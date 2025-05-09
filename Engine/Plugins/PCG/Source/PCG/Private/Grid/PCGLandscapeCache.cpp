@@ -285,14 +285,13 @@ void FPCGLandscapeCacheEntry::GetInterpolatedPointMetadataInternal(const PCGLand
 			const TArray<uint8>& CurrentLayerData = LayerData[LayerIndex];
 			check(Indices.X1Y1 < CurrentLayerData.Num());
 
-			if (FPCGMetadataAttributeBase* Attribute = OutMetadata->GetMutableAttribute(CurrentLayerName))
+			if (FPCGMetadataAttribute<float>* Attribute = OutMetadata->FindOrCreateAttribute<float>(CurrentLayerName))
 			{
-				check(Attribute->GetTypeId() == PCG::Private::MetadataTypes<float>::Id);
 				const float Y0Data = FMath::Lerp((float)CurrentLayerData[Indices.X0Y0] / 255.0f, (float)CurrentLayerData[Indices.X1Y0] / 255.0f, Indices.XFraction);
 				const float Y1Data = FMath::Lerp((float)CurrentLayerData[Indices.X0Y1] / 255.0f, (float)CurrentLayerData[Indices.X1Y1] / 255.0f, Indices.XFraction);
 				const float Data = FMath::Lerp(Y0Data, Y1Data, Indices.YFraction);
 
-				static_cast<FPCGMetadataAttribute<float>*>(Attribute)->SetValue(OutMetadataEntry, Data);
+				Attribute->SetValue(OutMetadataEntry, Data);
 			}
 		}
 	}

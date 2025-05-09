@@ -366,9 +366,10 @@ public:
 	virtual FBox GetBounds() const override { return Bounds; }
 	virtual FBox GetStrictBounds() const override { return Bounds; }
 	virtual bool IsBounded() const override { return !!Bounds.IsValid; }
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	virtual bool HasNonTrivialTransform() const override { return true; }
 	virtual FVector GetNormal() const override { return Transform.GetRotation().GetUpVector(); }
+	PCG_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
@@ -400,4 +401,8 @@ public:
 	
 	UPROPERTY()
 	FPCGWorldQueryActorFilterCache ActorFilter;
+	
+	/** Attributes related to landscape layers are added when we initialize the target metadata, so we need to cache them when this data gets initialized. */
+	UPROPERTY()
+	TSet<FName> CachedLandscapeLayerNames;
 };

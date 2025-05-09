@@ -219,7 +219,6 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 	Data->CollisionShape = Settings->CollisionShape;
 	Data->Initialize(World, Transform, /*InBounds=*/FBox(EForceInit::ForceInit), LocalBounds);
 
-	bool bHasLandscapeMetadata = false;
 	if (QueryParams.bApplyMetadataFromLandscape && Data->Metadata)
 	{
 		UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetInstance(World);
@@ -250,21 +249,13 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(Landscape))
 				{
-					const TArray<FName> Layers = LandscapeCache->GetLayerNames(LandscapeProxy);
-					for (FName Layer : Layers)
-					{
-						if (!Data->Metadata->HasAttribute(Layer))
-						{
-							Data->Metadata->CreateFloatAttribute(Layer, 0.0f, /*bAllowInterpolation=*/true);
-							bHasLandscapeMetadata = true;
-						}
-					}
+					Data->CachedLandscapeLayerNames.Append(LandscapeCache->GetLayerNames(LandscapeProxy));
 				}
 			}
 		}
 	}
 
-	if (!bHasLandscapeMetadata)
+	if (Data->CachedLandscapeLayerNames.IsEmpty())
 	{
 		Data->QueryParams.bApplyMetadataFromLandscape = false;
 	}

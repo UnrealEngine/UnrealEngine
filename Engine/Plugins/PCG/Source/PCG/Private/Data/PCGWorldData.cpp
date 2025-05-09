@@ -173,7 +173,7 @@ bool UPCGWorldVolumetricData::SamplePoint(const FTransform& InTransform, const F
 
 	check(World.IsValid());
 
-	FPCGMetadataAttribute<FSoftObjectPath>* ActorOverlappedAttribute = ((OutMetadata && QueryParams.bGetReferenceToActorHit) ? OutMetadata->GetMutableTypedAttribute<FSoftObjectPath>(PCGPointDataConstants::ActorReferenceAttribute) : nullptr);
+	FPCGMetadataAttribute<FSoftObjectPath>* ActorOverlappedAttribute = ((OutMetadata && QueryParams.bGetReferenceToActorHit) ? OutMetadata->FindOrCreateAttribute<FSoftObjectPath>(PCGPointDataConstants::ActorReferenceAttribute) : nullptr);
 
 	FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
 	FCollisionShape CollisionShape = FCollisionShape::MakeBox(InBounds.GetExtent() * InTransform.GetScale3D());
@@ -281,7 +281,6 @@ void UPCGWorldRayHitData::Initialize(UWorld* InWorld, const FTransform& InTransf
 	Transform = InTransform;
 	Bounds = InBounds;
 	LocalBounds = InLocalBounds;
-	PCGWorldQueryHelpers::CreateRayHitAttributes(QueryParams, Metadata);
 }
 
 void UPCGWorldRayHitData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -343,8 +342,6 @@ const UPCGPointArrayData* UPCGWorldRayHitData::CreatePointArrayData(FPCGContext*
 
 const UPCGBasePointData* UPCGWorldRayHitData::CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const
 {
-	PCGWorldQueryHelpers::CreateRayHitAttributes(QueryParams, Metadata);
-
 	FBox EffectiveBounds = Bounds;
 	if (InBounds.IsValid)
 	{
@@ -376,6 +373,30 @@ const UPCGBasePointData* UPCGWorldRayHitData::CreateBasePointData(FPCGContext* C
 	return PCGSurfaceSampler::SampleSurface(Context, Params, /*InSurface=*/this, /*InBoundingShape=*/nullptr, EffectiveBounds, PointDataClass);
 }
 
+void UPCGWorldRayHitData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+{
+	check(MetadataToInitialize);
+
+	// Initialize the new metadata normally
+	Super::InitializeTargetMetadata(InParams, MetadataToInitialize);
+	
+	// Only add those special attributes if the metadata to initialize support elements domain
+	FPCGMetadataDomain* MetadataDomain = MetadataToInitialize->GetMetadataDomain(PCGMetadataDomainID::Elements);
+	if (!MetadataDomain)
+	{
+		return;
+	}
+	
+	// Add all landscape layers
+	for (const FName LayerName : CachedLandscapeLayerNames)
+	{
+		MetadataDomain->FindOrCreateAttribute<float>(LayerName, 0.0f, /*bAllowInterpolation=*/true);
+	}
+
+	// Then all the other attributes
+	PCGWorldQueryHelpers::CreateRayHitAttributes(QueryParams, MetadataDomain);
+}
+
 UPCGSpatialData* UPCGWorldRayHitData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGWorldRayHitData* NewData = FPCGContext::NewObject_AnyThread<UPCGWorldRayHitData>(Context);
@@ -388,6 +409,7 @@ UPCGSpatialData* UPCGWorldRayHitData::CopyInternal(FPCGContext* Context) const
 	NewData->QueryParams = QueryParams;
 	NewData->QueryParams.Initialize();
 	NewData->ActorFilter.GetFilterActorsMutable() = ActorFilter.GetFilterActorsConst();
+	NewData->CachedLandscapeLayerNames = CachedLandscapeLayerNames;
 
 	return NewData;
 }

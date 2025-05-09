@@ -70,7 +70,6 @@ bool FPCGGetSplineControlPointsElement::ExecuteInternal(FPCGContext* InContext) 
 
 		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);	
 		FPCGInitializeFromDataParams Params(PolylineData);
-		Params.DomainMapping = {{PCGMetadataDomainID::Default, PCGMetadataDomainID::Elements}};
 		PointData->InitializeFromDataWithParams(Params);
 		PointData->SetNumPoints(NumPoints);
 		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::MetadataEntry);

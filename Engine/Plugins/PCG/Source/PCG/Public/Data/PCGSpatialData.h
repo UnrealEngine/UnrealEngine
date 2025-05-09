@@ -29,21 +29,22 @@ namespace PCGSpatialData
 	extern TAutoConsoleVariable<bool> CVarEnablePrepareForSpatialQuery;
 }
 
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI, BlueprintType)
 struct FPCGInitializeFromDataParams
 {
 	GENERATED_BODY()
 
-	FPCGInitializeFromDataParams() = default;
+	UE_API FPCGInitializeFromDataParams();
 	
-	FPCGInitializeFromDataParams(const UPCGSpatialData* InSource)
-		: Source(InSource)
-	{
-	}
+	UE_API FPCGInitializeFromDataParams(const UPCGSpatialData* InSource);
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	TObjectPtr<const UPCGSpatialData> Source = nullptr;
-		
+
+	/** In the case of collapse of composite data, we need to inherit metadata from another source. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TObjectPtr<const UPCGSpatialData> SourceOverride = nullptr;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	bool bInheritMetadata = true;
 
@@ -56,9 +57,8 @@ struct FPCGInitializeFromDataParams
 	// Special boolean to be set to true when we duplicate data.
 	bool bIsDuplicatingData = false;
 
-	/** When initializing metadata from different types, can provide an extra mapping to know how to initialize metadata across domains. If empty, will match with the same domains. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
-	TMap<FPCGMetadataDomainID, FPCGMetadataDomainID> DomainMapping;
+	/** When initializing metadata, can provide an extra set of params to initialize (for filtering attributes for example) */
+	FPCGMetadataInitializeParams MetadataInitializeParams;
 };
 
 /**
@@ -233,10 +233,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	bool bKeepZeroDensityPoints = false;
 
-	/** Internal function meant to be used by composite data to initialize their metadata using other sources, or ourselves. Need to be public to be called by child classes.
-	 * InitializeFromData or InitializeFromDataWithParams are the one to use normally.
+	/**
+	 * Initialize another metadata from this data. By default, it will just initialize/add attributes to the metadata to initialize.
+	 * But it can also be overridden if there is specific logic when there is a cross domain boundary (like Surface -> Points).
+	 * If MetadataToInitialize is not yet initialized, will initialize it. If it is already initialized, will add the attributes.
 	 */
-	UE_API void InitializeOtherMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
+	UE_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
 
 protected:
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
@@ -244,8 +246,8 @@ protected:
 
 	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CopyInternal, return nullptr;);
 	UE_API virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams);
-
-	UE_API virtual void InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const;
+	UE_API void InitializeMetadata(const FPCGInitializeFromDataParams& InParams);
+	UE_API virtual void InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams);
 
 private:
 	/** Cache to keep track of the latest attribute manipulated on this data. */

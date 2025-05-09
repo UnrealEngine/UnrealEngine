@@ -190,6 +190,7 @@ void UPCGUnionData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	Super::AddToCrc(Ar, bFullDataCrc);
 
 	// Implementation note: no metadata in composite data at this point.
+	// @todo_pcg: need metadata serialization now
 
 	FString ClassName = StaticClass()->GetPathName();
 	Ar << ClassName;
@@ -347,7 +348,7 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 	
 	const UPCGBasePointData* FirstSource = ToPointDataFunc(Context, DataRawPtr[0]);
 	InputMetadatas[0] = FirstSource->Metadata;
-	
+
 	for (int32 i = 1; i < DataRawPtr.Num(); i++)
 	{
 		InputMetadatas[i] = ToPointDataFunc(Context, DataRawPtr[i])->Metadata;
@@ -356,8 +357,10 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 	UPCGBasePointData* PointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	UPCGMetadata* OutMetadata = PointData->MutableMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(FirstSource);
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
 	InitializeFromDataParams.bInheritSpatialData = false;
+	// Since we have collapsed the source data, we need to inherit from this one.
+	InitializeFromDataParams.SourceOverride = FirstSource;
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 	switch (UnionType)
@@ -660,7 +663,7 @@ UPCGSpatialData* UPCGUnionData::CopyInternal(FPCGContext* Context) const
 	return NewUnionData;
 }
 
-void UPCGUnionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGUnionData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
@@ -668,17 +671,25 @@ void UPCGUnionData::InitializeOtherMetadataInternal(const FPCGInitializeFromData
 	// Duplicate data case, call the spatial base method
 	if (InParams.bIsDuplicatingData)
 	{
-		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		UPCGSpatialData::InitializeTargetMetadata(InParams, MetadataToInitialize);
 		return;
 	}
 
-	// In the case of the Union, we initialize the data from all the sources. The union will add its own
-	// attributes afterward.
-	FPCGInitializeFromDataParams CopyParams = InParams;
-	for (const UPCGSpatialData* UnionedData : Data)
+	if (!Data.IsEmpty())
 	{
-		CopyParams.Source = UnionedData;
-		UnionedData->InitializeOtherMetadata(InParams, MetadataToInitialize);
+		// In the case of the Union, we initialize the data from all the sources, special case for the first element, use the source override if specified.
+		// The union will add its own attributes afterward.
+		FPCGInitializeFromDataParams CopyParams = InParams;
+		CopyParams.SourceOverride = nullptr;
+		
+		for (int32 i = 0; i < Data.Num(); ++i)
+		{
+			if (const UPCGSpatialData* UnionedData = Data[i])
+			{
+				CopyParams.Source = (InParams.SourceOverride && i == 0) ? InParams.SourceOverride.Get() : UnionedData;
+				CopyParams.Source->InitializeTargetMetadata(CopyParams, MetadataToInitialize);
+			}
+		}
 	}
 
 	MetadataToInitialize->AddAttributes(Metadata);

@@ -23,6 +23,17 @@ namespace PCGSpatialData
 		TEXT("Enable UPCGSpatialData subclass PrepareForSpatialQuery task scheduling"));
 }
 
+FPCGInitializeFromDataParams::FPCGInitializeFromDataParams()
+	: FPCGInitializeFromDataParams(nullptr)
+{
+}
+
+FPCGInitializeFromDataParams::FPCGInitializeFromDataParams(const UPCGSpatialData* InSource)
+	: Source(InSource)
+	, MetadataInitializeParams(InSource ? InSource->ConstMetadata() : nullptr)
+{
+}
+
 UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -326,24 +337,44 @@ UPCGMetadata* UPCGSpatialData::CreateEmptyMetadata()
 	return Metadata;
 }
 
-void UPCGSpatialData::InitializeOtherMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGSpatialData::InitializeMetadata(const FPCGInitializeFromDataParams& InParams)
 {
 	if (InParams.bInheritMetadata)
 	{
-		InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		InitializeMetadataInternal(InParams);
 	}
 }
 
-void UPCGSpatialData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGSpatialData::InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams)
+{
+	check(InParams.Source);
+	InParams.Source->InitializeTargetMetadata(InParams, Metadata);
+}
+
+void UPCGSpatialData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
 
-	FPCGMetadataInitializeParams InitializeParams(Metadata, TSet<FName>(), InParams.bInheritAttributes ? EPCGMetadataFilterMode::ExcludeAttributes : EPCGMetadataFilterMode::IncludeAttributes);
-	InitializeParams.DomainMapping.Reserve(InParams.DomainMapping.Num());
-	Algo::Transform(InParams.DomainMapping, InitializeParams.DomainMapping, [](const auto& It) { return It; });
+	// Making sure the metadata initialized params are setup correctly.
+	const FPCGMetadataInitializeParams* ParamsToUse = &InParams.MetadataInitializeParams;
+	FPCGMetadataInitializeParams TemporaryParams{nullptr};
+	if (InParams.MetadataInitializeParams.Parent != InParams.Source->ConstMetadata())
+	{
+		TemporaryParams = InParams.MetadataInitializeParams;
+		TemporaryParams.Parent = InParams.Source->ConstMetadata();
+		ParamsToUse = &TemporaryParams;
+	}
 
-	MetadataToInitialize->Initialize(InitializeParams);
+	// If the metadata to initialize already have a parent, we can't initialize it again, so just add the attributes.
+	if (MetadataToInitialize->GetParent())
+	{
+		MetadataToInitialize->AddAttributes(*ParamsToUse);
+	}
+	else
+	{
+		MetadataToInitialize->Initialize(*ParamsToUse);
+	}
 }
 
 void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams)
@@ -373,7 +404,7 @@ void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const 
 		}
 		else
 		{
-			InSource->InitializeOtherMetadata(Params, Metadata);
+			InitializeMetadata(Params);
 		}
 	}
 }
@@ -386,7 +417,7 @@ void UPCGSpatialData::InitializeFromDataWithParams(const FPCGInitializeFromDataP
 	InitializeSpatialDataInternal(InParams);
 	if (InParams.Source)
 	{
-		InParams.Source->InitializeOtherMetadata(InParams, Metadata);
+		InitializeMetadata(InParams);
 	}
 }
 
@@ -396,14 +427,10 @@ UPCGSpatialData* UPCGSpatialData::DuplicateData(FPCGContext* Context, bool bInit
 	check(NewSpatialData);
 	check(NewSpatialData->Metadata);
 	
-	NewSpatialData->InitializeSpatialDataInternal(this);
-
-	if (bInitializeMetadata)
-	{
-		FPCGInitializeFromDataParams Params(this);
-		Params.bIsDuplicatingData = true;
-		InitializeOtherMetadata(Params, NewSpatialData->Metadata);
-	}
+	FPCGInitializeFromDataParams Params(this);
+	Params.bInheritMetadata = bInitializeMetadata;
+	Params.bIsDuplicatingData = true;
+	NewSpatialData->InitializeFromDataWithParams(Params);
 
 	if (bHasCachedLastSelector)
 	{

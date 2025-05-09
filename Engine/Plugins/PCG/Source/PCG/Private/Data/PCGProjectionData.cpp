@@ -93,6 +93,7 @@ void UPCGProjectionData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	Super::AddToCrc(Ar, bFullDataCrc);
 
 	// Implementation note: no metadata in composite data at this point.
+	// @todo_pcg: need metadata serialization now
 
 	FString ClassName = StaticClass()->GetPathName();
 	Ar << ClassName;
@@ -277,6 +278,8 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 	// Copy metadata attributes from source point including values
 	FPCGInitializeFromDataParams InitializeFromDataParams(this);
 	InitializeFromDataParams.bInheritSpatialData = false;
+	// Since we have collapsed the source data, we need to inherit from this one.
+	InitializeFromDataParams.SourceOverride = SourcePointData;
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 	UPCGMetadata* OutMetadata = PointData->Metadata;
 	check(OutMetadata);
@@ -286,6 +289,7 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 	if (Target->Metadata)
 	{
 		TempTargetMetadata = FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context);
+		TempTargetMetadata->SetupDomainsFromPCGDataType<UPCGBasePointData>();
 
 		// We achieve filtering of metadata attributes by manipulating this temporary metadata, which works because
 		// the projection operation operates on the attributes in this metadata.
@@ -295,15 +299,8 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 		// * An excluded attribute that does not exist on source data will not be kept in result
 		// * Included attributes are the only attributes that can be changed during projection
 		// * Included attributes are the only attributes that will be added from target data
-
-		TSet<FName> AttributesFilter;
-		GetIncludeExcludeAttributeNames(AttributesFilter);
-
-		TempTargetMetadata->InitializeWithAttributeFilter(Target->Metadata, AttributesFilter, ProjectionParams.AttributeMode);
+		SetupTargetMetadata(TempTargetMetadata);
 	}
-
-	// Add any attributes from filtered metadata to produce final list
-	OutMetadata->AddAttributes(TempTargetMetadata);
 
 	auto InitializeFunc = [PointData, SourcePointData]()
 	{
@@ -452,7 +449,26 @@ UPCGSpatialData* UPCGProjectionData::CopyInternal(FPCGContext* Context) const
 	return NewProjectionData;
 }
 
-void UPCGProjectionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGProjectionData::SetupTargetMetadata(UPCGMetadata* MetadataToInitialize) const
+{
+	if (!Target || !Target->ConstMetadata())
+	{
+		return;
+	}
+	
+	FPCGInitializeFromDataParams TargetInitializeFromDataParams(Target);
+	
+	TSet<FName> AttributesFilter;
+	GetIncludeExcludeAttributeNames(AttributesFilter);
+
+	FPCGMetadataDomainInitializeParams MetadataParams(nullptr, &AttributesFilter);
+	MetadataParams.FilterMode = ProjectionParams.AttributeMode;
+	TargetInitializeFromDataParams.MetadataInitializeParams.DomainInitializeParams.Emplace(PCGMetadataDomainID::Elements, std::move(MetadataParams));
+
+	Target->InitializeTargetMetadata(TargetInitializeFromDataParams, MetadataToInitialize);
+}
+
+void UPCGProjectionData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
@@ -460,16 +476,18 @@ void UPCGProjectionData::InitializeOtherMetadataInternal(const FPCGInitializeFro
 	// Duplicate data case, call the spatial base method
 	if (InParams.bIsDuplicatingData)
 	{
-		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		UPCGSpatialData::InitializeTargetMetadata(InParams, MetadataToInitialize);
 		return;
 	}
-	
+
 	if (Source)
 	{
 		FPCGInitializeFromDataParams ParamsCopy = InParams;
-		ParamsCopy.Source = Source;
-		Source->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
+		ParamsCopy.Source = InParams.SourceOverride ? InParams.SourceOverride : Source;
+		ParamsCopy.Source->InitializeTargetMetadata(ParamsCopy, MetadataToInitialize);
 	}
+
+	SetupTargetMetadata(MetadataToInitialize);
 
 	MetadataToInitialize->AddAttributes(Metadata);
 }

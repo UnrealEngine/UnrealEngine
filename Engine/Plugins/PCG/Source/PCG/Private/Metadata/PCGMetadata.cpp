@@ -73,8 +73,11 @@ void UPCGMetadata::FindFixOrCreateDomainInitializeParams(const FPCGMetadataIniti
 		OtherDomain = *It;
 	}
 
-	check(Params);
-	InFunc(FindOrCreateMetadataDomain(OtherDomain), *Params);
+	if (FPCGMetadataDomain* MetadataDomain = FindOrCreateMetadataDomain(OtherDomain))
+	{
+		check(Params);
+		InFunc(*MetadataDomain, *Params);
+	}
 }
 
 template <typename Func, typename ...Args>
@@ -137,66 +140,42 @@ decltype(auto) UPCGMetadata::WithConstMetadataDomain(const FPCGMetadataDomainID&
 template <typename Func>
 void UPCGMetadata::ForEachValidUniqueConstMetadataDomain(Func InFunc) const
 {
-	auto Apply = [this, &InFunc](const FPCGMetadataDomainID& DomainID)
-	{
-		if (DomainID == DefaultDomain && !DomainID.IsDefault())
-		{
-			return;
-		}
-		
-		const FPCGMetadataDomain* CurrentMetadataDomain = MetadataDomains[DomainID].Get();
-		if (!CurrentMetadataDomain)
-		{
-			return;
-		}
-		
-		InFunc(DomainID, *CurrentMetadataDomain);
-	};
-
-	// Always check the default first
-	Apply(PCGMetadataDomainID::Default);
-	
 	for (const auto& It : MetadataDomains)
 	{
-		if (It.Key.IsDefault())
+		const FPCGMetadataDomainID DomainID = It.Key;
+		if (DomainID.IsDefault())
+		{
+			continue;
+		}
+		
+		const FPCGMetadataDomain* MetadataDomain = It.Value.Get();
+		if (!MetadataDomain)
 		{
 			continue;
 		}
 
-		Apply(It.Key);
+		InFunc(It.Key, *MetadataDomain);
 	}
 }
 
 template <typename Func>
 void UPCGMetadata::ForEachValidUniqueMetadataDomain(Func InFunc)
-{	
-	auto Apply = [this, &InFunc](const FPCGMetadataDomainID& DomainID)
-	{
-		if (DomainID == DefaultDomain && !DomainID.IsDefault())
-		{
-			return;
-		}
-		
-		FPCGMetadataDomain* CurrentMetadataDomain = MetadataDomains[DomainID].Get();
-		if (!CurrentMetadataDomain)
-		{
-			return;
-		}
-		
-		InFunc(DomainID, *CurrentMetadataDomain);
-	};
-	
-	// Always check the default first
-	Apply(PCGMetadataDomainID::Default);
-	
+{
 	for (const auto& It : MetadataDomains)
 	{
-		if (It.Key.IsDefault())
+		const FPCGMetadataDomainID DomainID = It.Key;
+		if (DomainID.IsDefault())
+		{
+			continue;
+		}
+		
+		FPCGMetadataDomain* MetadataDomain = It.Value.Get();
+		if (!MetadataDomain)
 		{
 			continue;
 		}
 
-		Apply(It.Key);
+		InFunc(It.Key, *MetadataDomain);
 	}
 }
 
@@ -226,7 +205,7 @@ const FPCGMetadataDomain* UPCGMetadata::GetConstMetadataDomainFromSelector(const
 FPCGMetadataDomain* UPCGMetadata::FindOrCreateMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
 {
 	TSharedPtr<FPCGMetadataDomain>* FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
-	if(!ensure(FoundMetadataDomain))
+	if (!FoundMetadataDomain)
 	{
 		return nullptr;
 	}
@@ -505,9 +484,9 @@ void UPCGMetadata::Initialize(const FPCGMetadataInitializeParams& InParams)
 	
 	Parent->ForEachValidUniqueConstMetadataDomain([this, &InParams](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		auto InitializeFunc = [](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
+		auto InitializeFunc = [](FPCGMetadataDomain& CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
 		{
-			CurrentMetadataDomain->Initialize(DomainParams);
+			CurrentMetadataDomain.Initialize(DomainParams);
 		};
 		
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
@@ -545,12 +524,12 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 		
 	InParams.Parent->ForEachValidUniqueConstMetadataDomain([this, &bShouldParent, &InParams](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		auto InitializeFunc = [&bShouldParent, &InParams](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
+		auto InitializeFunc = [&bShouldParent, &InParams](FPCGMetadataDomain& CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
 		{
-			CurrentMetadataDomain->InitializeAsCopy(DomainParams);
+			CurrentMetadataDomain.InitializeAsCopy(DomainParams);
 
 			// We still validate that the parent was set correctly and it matches the metadata to copy.
-			if (CurrentMetadataDomain->Parent && CurrentMetadataDomain->Parent->TopMetadata == InParams.Parent)
+			if (CurrentMetadataDomain.Parent && CurrentMetadataDomain.Parent->TopMetadata == InParams.Parent)
 			{
 				bShouldParent = true;
 			}
@@ -587,9 +566,9 @@ void UPCGMetadata::AddAttributes(const FPCGMetadataInitializeParams& InParams)
 
 	InParams.Parent->ForEachValidUniqueConstMetadataDomain([this, &InParams, &bAddSucceeded](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		auto InitializeFunc = [&bAddSucceeded](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
+		auto InitializeFunc = [&bAddSucceeded](FPCGMetadataDomain& CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
 		{
-			bAddSucceeded |= CurrentMetadataDomain->AddAttributes(DomainParams);
+			bAddSucceeded |= CurrentMetadataDomain.AddAttributes(DomainParams);
 		};
 
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
@@ -636,8 +615,10 @@ void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
 
 	InOther->ForEachValidUniqueConstMetadataDomain([this](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
-		CurrentMetadataDomain->CopyAttributes(&OtherMetadataDomain);
+		if (FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID))
+		{
+			CurrentMetadataDomain->CopyAttributes(&OtherMetadataDomain);
+		}
 	});
 }
 

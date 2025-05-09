@@ -156,6 +156,7 @@ void UPCGDifferenceData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	Super::AddToCrc(Ar, bFullDataCrc);
 
 	// Implementation note: no metadata in composite data at this point.
+	// @todo_pcg: need metadata serialization now
 
 	FString ClassName = StaticClass()->GetPathName();
 	Ar << ClassName;
@@ -261,8 +262,10 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 	UPCGBasePointData* TargetPointData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	const UPCGMetadata* SourceMetadata = SourcePointData->ConstMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(SourcePointData);
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
 	InitializeFromDataParams.bInheritSpatialData = false;
+	// Since we have collapsed the source data, we need to inherit from this one.
+	InitializeFromDataParams.SourceOverride = SourcePointData;
 	TargetPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 	UPCGMetadata* OutMetadata = TargetPointData->Metadata;
@@ -271,7 +274,7 @@ const UPCGBasePointData* UPCGDifferenceData::CreateBasePointData(FPCGContext* Co
 	if (bDiffMetadata && OutMetadata)
 	{
 		TempDiffMetadata = FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context);
-		DifferenceData->InitializeOtherMetadata(FPCGInitializeFromDataParams{DifferenceData}, TempDiffMetadata);
+		DifferenceData->InitializeTargetMetadata(FPCGInitializeFromDataParams{DifferenceData}, TempDiffMetadata);
 	}
 
 	constexpr int ChunkSize = FPCGSpatialDataProcessing::DefaultSamplePointsChunkSize;
@@ -390,7 +393,7 @@ UPCGSpatialData* UPCGDifferenceData::CopyInternal(FPCGContext* Context) const
 	return NewDifferenceData;
 }
 
-void UPCGDifferenceData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGDifferenceData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
@@ -398,7 +401,7 @@ void UPCGDifferenceData::InitializeOtherMetadataInternal(const FPCGInitializeFro
 	// Duplicate data case, call the spatial base method
 	if (InParams.bIsDuplicatingData)
 	{
-		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		UPCGSpatialData::InitializeTargetMetadata(InParams, MetadataToInitialize);
 		return;
 	}
 
@@ -407,8 +410,10 @@ void UPCGDifferenceData::InitializeOtherMetadataInternal(const FPCGInitializeFro
 	if (Source)
 	{
 		FPCGInitializeFromDataParams CopyParams = InParams;
-		CopyParams.Source = Source;
-		Source->InitializeOtherMetadata(InParams, MetadataToInitialize);
+		CopyParams.SourceOverride = nullptr;
+
+		CopyParams.Source = InParams.SourceOverride ? InParams.SourceOverride : Source;
+		CopyParams.Source->InitializeTargetMetadata(CopyParams, MetadataToInitialize);
 	}
 
 	MetadataToInitialize->AddAttributes(Metadata);

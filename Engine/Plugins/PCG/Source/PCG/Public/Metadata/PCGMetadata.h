@@ -69,7 +69,7 @@ public:
 
 	/** If we have floating metadata , setup it to match a given data type. */
 	template <typename DataType, std::enable_if_t<std::is_base_of_v<UPCGData, DataType>, int> = 0>
-	void SetupDomainsFromPCGDataType() { SetupFromPCGDataType(DataType::StaticClass()); }
+	void SetupDomainsFromPCGDataType() { SetupDomainsFromPCGDataType(DataType::StaticClass()); }
 
 	UE_API void SetupDomainsFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType);
 

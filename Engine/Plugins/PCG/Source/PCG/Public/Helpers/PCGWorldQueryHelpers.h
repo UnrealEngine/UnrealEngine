@@ -11,6 +11,7 @@
 #include "PCGWorldQueryHelpers.generated.h"
 
 class AActor;
+class FPCGMetadataDomain;
 class UPCGComponent;
 class UPCGMetadata;
 struct FHitResult;
@@ -74,6 +75,9 @@ namespace PCGWorldQueryHelpers
 
 	/** Creates hit result attributes based off query params. Can be called before ApplyRayHitMetadata. */
 	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, UPCGMetadata* OutMetadata);
+	
+	/** Creates hit result attributes based off query params. Can be called before ApplyRayHitMetadata. */
+	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, FPCGMetadataDomain* OutMetadata);
 
 	/** Applies a 'miss' hit result to the metadata. To be called if the ray misses the target and the point should be kept. */
 	bool ApplyRayMissMetadata(const FPCGWorldRaycastQueryParams& QueryParams, int64& OutMetadataEntry, UPCGMetadata* OutMetadata);

@@ -851,7 +851,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 
 	if (InBinding && Metadata)
 	{
-		const FPCGMetadataDomainID DefaultDomain = Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
+		const FPCGMetadataDomainID MetadataDefaultDomainID = Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
 		
 		TArray<FPCGAttributeIdentifier> AttributeIdentifiers;
 		TArray<EPCGMetadataTypes> AttributeTypes;
@@ -865,10 +865,16 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 			// @todo_pcg: Attributes on other domains than the default are ignored at the moment, until we have a better way of representing
 			// different domains in the GPU header.
 			// It means those are lost.
-			const FPCGAttributeIdentifier AttributeIdentifier = AttributeIdentifiers[CustomAttributeIndex];
-			if (!AttributeIdentifier.MetadataDomain.IsDefault() && AttributeIdentifier.MetadataDomain != DefaultDomain)
+			FPCGAttributeIdentifier AttributeIdentifier = AttributeIdentifiers[CustomAttributeIndex];
+			if (AttributeIdentifier.MetadataDomain != PCGMetadataDomainID::Default && AttributeIdentifier.MetadataDomain != MetadataDefaultDomainID)
 			{
 				continue;
+			}
+
+			// If the domain is the default domain, force it to the default identifier.
+			if (AttributeIdentifier.MetadataDomain == MetadataDefaultDomainID)
+			{
+				AttributeIdentifier.MetadataDomain = PCGMetadataDomainID::Default;
 			}
 			
 			const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[CustomAttributeIndex]);

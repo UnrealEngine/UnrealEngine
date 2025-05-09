@@ -80,6 +80,7 @@ public:
 	UE_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	virtual bool HasNonTrivialTransform() const override { return true; }
 	UE_API virtual TArray<FPCGTaskId> PrepareForSpatialQuery(FPCGContext* InContext, const FBox& InBounds) const override;
+	UE_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 protected:
 	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
@@ -123,6 +124,8 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 private:
+	bool UseMetadata() const;
+
 	// Transient data
 	TArray<TPair<FBox, ULandscapeInfo*>> BoundsToLandscapeInfos;
 	TArray<ULandscapeInfo*> LandscapeInfos;

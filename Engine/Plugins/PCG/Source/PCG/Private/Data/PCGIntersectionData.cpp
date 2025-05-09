@@ -83,6 +83,7 @@ void UPCGIntersectionData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	Super::AddToCrc(Ar, bFullDataCrc);
 
 	// Implementation note: no metadata in composite data at this point.
+	// @todo_pcg: need metadata serialization now
 
 	FString ClassName = StaticClass()->GetPathName();
 	Ar << ClassName;
@@ -220,19 +221,18 @@ UPCGBasePointData* UPCGIntersectionData::CreateAndFilterPointData(FPCGContext* C
 	UPCGBasePointData* OutputData = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	UPCGMetadata* OutputMetadata = OutputData->MutableMetadata();
 
-	FPCGInitializeFromDataParams InitializeFromDataParams(SourcePointData);
+	FPCGInitializeFromDataParams InitializeFromDataParams(this);
 	InitializeFromDataParams.bInheritSpatialData = false;
+	// Since we have collapsed the source data, we need to inherit from this one.
+	InitializeFromDataParams.SourceOverride = SourcePointData;
 	OutputData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 	UPCGMetadata* TempYMetadata = nullptr;
 	if (Y && Y->ConstMetadata())
 	{
 		TempYMetadata = FPCGContext::NewObject_AnyThread<UPCGMetadata>(Context);
-		Y->InitializeOtherMetadata(FPCGInitializeFromDataParams{Y}, TempYMetadata);
-		OutputMetadata->AddAttributes(TempYMetadata);
+		Y->InitializeTargetMetadata(FPCGInitializeFromDataParams{Y}, TempYMetadata);
 	}
-
-	OutputMetadata->AddAttributes(ThisMetadata);
 
 	const bool bPointDataHasCommonAttributes = (SourceMetadata && TempYMetadata && SourceMetadata->HasCommonAttributes(TempYMetadata));
 
@@ -343,35 +343,34 @@ UPCGSpatialData* UPCGIntersectionData::CopyInternal(FPCGContext* Context) const
 	return NewIntersectionData;
 }
 
-void UPCGIntersectionData::InitializeOtherMetadataInternal(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
+void UPCGIntersectionData::InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
-	check(GetA());
-	check(GetB());
 
 	// Duplicate data case, call the spatial base method
 	if (InParams.bIsDuplicatingData)
 	{
-		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		UPCGSpatialData::InitializeTargetMetadata(InParams, MetadataToInitialize);
 		return;
 	}
+
+	check(GetA());
+	check(GetB());
 
 	// In the case of the intersection, we initialize the data from either A or B, depending on the dimension, not the intersection itself. The intersection will add its own
 	// attributes afterward.
 	FPCGInitializeFromDataParams ParamsCopy = InParams;
-	if (GetA()->GetDimension() <= GetB()->GetDimension())
-	{
-		ParamsCopy.Source = GetA();
-		GetA()->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
-		MetadataToInitialize->AddAttributes(GetB()->Metadata);
-	}
-	else
-	{
-		ParamsCopy.Source = GetB();
-		GetB()->InitializeOtherMetadata(ParamsCopy, MetadataToInitialize);
-		MetadataToInitialize->AddAttributes(GetA()->Metadata);
-	}
+	ParamsCopy.SourceOverride = nullptr;
+
+	const UPCGSpatialData* SourceData = (GetA()->GetDimension() <= GetB()->GetDimension()) ? GetA() : GetB();
+	const UPCGSpatialData* OtherData = SourceData == GetA() ? GetB() : GetA();
+
+	ParamsCopy.Source = InParams.SourceOverride ? InParams.SourceOverride.Get() : SourceData;
+	ParamsCopy.Source->InitializeTargetMetadata(ParamsCopy, MetadataToInitialize);
+
+	ParamsCopy.Source = OtherData;
+	ParamsCopy.Source->InitializeTargetMetadata(ParamsCopy, MetadataToInitialize);
 
 	MetadataToInitialize->AddAttributes(Metadata);
 }

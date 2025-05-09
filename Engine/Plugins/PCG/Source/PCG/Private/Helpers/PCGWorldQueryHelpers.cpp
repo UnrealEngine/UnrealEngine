@@ -8,6 +8,7 @@
 #include "Data/PCGWorldData.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
+#include "Metadata/PCGMetadataDomain.h"
 
 #include "LandscapeProxy.h"
 #include "StaticMeshResources.h"
@@ -203,6 +204,16 @@ namespace PCGWorldQueryHelpers
 
 	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, UPCGMetadata* OutMetadata)
 	{
+		return CreateRayHitAttributes(QueryParams, OutMetadata ? OutMetadata->GetDefaultMetadataDomain() : nullptr);
+	}
+
+	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, FPCGMetadataDomain* OutMetadata)
+	{
+		if (!OutMetadata)
+		{
+			return false;
+		}
+
 		auto CreateAttribute = [OutMetadata]<typename Type>(FName AttributeName, bool bShouldCreate, const Type& DefaultValue) -> bool
 		{
 			return !bShouldCreate || OutMetadata->FindOrCreateAttribute<Type>(AttributeName, DefaultValue, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/true);
@@ -273,7 +284,7 @@ namespace PCGWorldQueryHelpers
 				return true;
 			}
 
-			if (FPCGMetadataAttribute<Type>* Attribute = OutMetadata->GetMutableTypedAttribute<Type>(AttributeName))
+			if (FPCGMetadataAttribute<Type>* Attribute = OutMetadata->FindOrCreateAttribute<Type>(AttributeName))
 			{
 				OutMetadata->InitializeOnSet(OutMetadataEntry);
 				Attribute->SetValue(OutMetadataEntry, Value);
@@ -314,12 +325,10 @@ namespace PCGWorldQueryHelpers
 			{
 				if (UPCGLandscapeCache* LandscapeCache = World->GetSubsystem<UPCGSubsystem>()->GetLandscapeCache())
 				{
-					// TODO: This is not ideal, but we won't have the Landscape until execution and the LandscapeCache intends on requiring it
 					const TArray<FName> Layers = LandscapeCache->GetLayerNames(Landscape);
 					for (const FName& Layer : Layers)
 					{
-						// Use Threadsafe version for on the fly attribute creation.
-						OutMetadata->FindOrCreateAttribute<float>(Layer, float());
+						OutMetadata->FindOrCreateAttribute<float>(Layer);
 					}
 
 					LandscapeCache->SampleMetadataOnPoint(Landscape, InTransform, OutMetadataEntry, OutMetadata);
