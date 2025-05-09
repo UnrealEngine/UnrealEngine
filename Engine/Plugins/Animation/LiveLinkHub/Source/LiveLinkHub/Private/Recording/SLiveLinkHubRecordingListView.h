@@ -158,6 +158,7 @@ private:
 			AssetPickerConfig.bCanShowClasses = false;
 			AssetPickerConfig.bShowPathInColumnView = true;
 			AssetPickerConfig.bSortByPathInColumnView = false;
+			AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Tiny;
 			AssetPickerConfig.AssetShowWarningText = GetNoAssetsWarningText();
 
 			AssetPickerConfig.bForceShowEngineContent = true;
