@@ -646,13 +646,12 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
-				.MinWidth(118.0f)
-				.MaxWidth(118.0f)
+				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 				[
 					SNew(SButton)
-						.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
+						.Text(this, &SCineAssemblyConfigWindow::GetCreateButtonText)
 						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 						.HAlign(HAlign_Center)
 						.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
@@ -669,6 +668,15 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 						.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
 				]
 		];
+}
+
+FText SCineAssemblyConfigWindow::GetCreateButtonText() const
+{
+	if (SelectedSchema && !SelectedSchema->SchemaName.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("CreateAssetButtonWithSchema", "Create {0}"), FText::FromString(SelectedSchema->SchemaName));
+	}
+	return LOCTEXT("CreateAssetButton", "Create Assembly");
 }
 
 FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
@@ -730,12 +738,16 @@ TSharedRef<SWidget> SCineAssemblyEditWidget::BuildUI()
 			];
 	}
 
+	TSharedRef<IDetailsView> DetailsView = UE::CineAssemblyWidgets::Private::MakeDetailsView(CineAssembly);
+	DetailsView->SetIsCustomRowVisibleDelegate(FIsCustomRowVisible::CreateSP(this, &SCineAssemblyEditWidget::IsCustomRowVisible));
+	DetailsView->ForceRefresh();
+
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
 		[MakeOverviewWidget()]
 
 		+ SWidgetSwitcher::Slot()
-		[UE::CineAssemblyWidgets::Private::MakeDetailsView(CineAssembly)];
+		[DetailsView];
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
@@ -772,6 +784,15 @@ TSharedRef<SWidget> SCineAssemblyEditWidget::BuildUI()
 					TabSwitcher.ToSharedRef()
 				]
 		];
+}
+
+bool SCineAssemblyEditWidget::IsCustomRowVisible(FName RowName, FName ParentName)
+{
+	if (RowName == GET_MEMBER_NAME_CHECKED(UCineAssembly, SubAssemblyNames))
+	{
+		return false;
+	}
+	return true;
 }
 
 void SCineAssemblyEditWidget::FindAssembly(FGuid AssemblyID)

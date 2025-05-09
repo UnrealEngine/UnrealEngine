@@ -67,6 +67,9 @@ private:
 	/** Creates the widget to display for the Notes tab */
 	TSharedRef<SWidget> MakeNotesWidget();
 
+	/** Returns the text to display on the Create Asset button, based on the selected schema */
+	FText GetCreateButtonText() const;
+
 	/** Closes the window and indicates that a new asset should be created by the asset factory */
 	FReply OnCreateAssetClicked();
 
@@ -168,6 +171,9 @@ private:
 
 	/** Creates the widget to display for the Overview tab */
 	TSharedRef<SWidget> MakeOverviewWidget();
+
+	/** Filter used by the Details View to determine which custom rows to show */
+	bool IsCustomRowVisible(FName RowName, FName ParentName);
 
 private:
 	/** Switcher that controls which tab widget is currently visible */

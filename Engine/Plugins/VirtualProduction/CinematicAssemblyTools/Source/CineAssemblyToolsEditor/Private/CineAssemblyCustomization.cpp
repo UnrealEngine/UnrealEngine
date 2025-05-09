@@ -295,6 +295,7 @@ void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuild
 	for (int32 Index = 0; Index < SubAssemblyNames.Num(); ++Index)
 	{
 		SubsequenceCategory.AddCustomRow(FText::GetEmpty())
+			.RowTag(GET_MEMBER_NAME_CHECKED(UCineAssembly, SubAssemblyNames))
 			.NameContent()
 			.HAlign(HAlign_Right)
 			[
