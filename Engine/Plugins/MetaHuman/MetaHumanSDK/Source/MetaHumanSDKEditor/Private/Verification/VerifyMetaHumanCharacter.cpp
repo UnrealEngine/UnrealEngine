@@ -19,8 +19,273 @@
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanCharacter"
 
+namespace UE::MetaHuman::Private
+{
+const TSet<FName>& GetFdsCurves()
+{
+	static const TSet<FName> FdsCurves = {
+		FName(TEXT("CTRL_expressions_browDownL")),
+		FName(TEXT("CTRL_expressions_browDownR")),
+		FName(TEXT("CTRL_expressions_browLateralL")),
+		FName(TEXT("CTRL_expressions_browLateralR")),
+		FName(TEXT("CTRL_expressions_browRaiseInL")),
+		FName(TEXT("CTRL_expressions_browRaiseInR")),
+		FName(TEXT("CTRL_expressions_browRaiseOuterL")),
+		FName(TEXT("CTRL_expressions_browRaiseOuterR")),
+		FName(TEXT("CTRL_expressions_earUpL")),
+		FName(TEXT("CTRL_expressions_earUpR")),
+		FName(TEXT("CTRL_expressions_eyeBlinkL")),
+		FName(TEXT("CTRL_expressions_eyeBlinkR")),
+		FName(TEXT("CTRL_expressions_eyeCheekRaiseL")),
+		FName(TEXT("CTRL_expressions_eyeCheekRaiseR")),
+		FName(TEXT("CTRL_expressions_eyeFaceScrunchL")),
+		FName(TEXT("CTRL_expressions_eyeFaceScrunchR")),
+		FName(TEXT("CTRL_expressions_eyeLidPressL")),
+		FName(TEXT("CTRL_expressions_eyeLidPressR")),
+		FName(TEXT("CTRL_expressions_eyeLookDownL")),
+		FName(TEXT("CTRL_expressions_eyeLookDownR")),
+		FName(TEXT("CTRL_expressions_eyeLookLeftL")),
+		FName(TEXT("CTRL_expressions_eyeLookLeftR")),
+		FName(TEXT("CTRL_expressions_eyeLookRightL")),
+		FName(TEXT("CTRL_expressions_eyeLookRightR")),
+		FName(TEXT("CTRL_expressions_eyeLookUpL")),
+		FName(TEXT("CTRL_expressions_eyeLookUpR")),
+		FName(TEXT("CTRL_expressions_eyeLowerLidDownL")),
+		FName(TEXT("CTRL_expressions_eyeLowerLidDownR")),
+		FName(TEXT("CTRL_expressions_eyeLowerLidUpL")),
+		FName(TEXT("CTRL_expressions_eyeLowerLidUpR")),
+		FName(TEXT("CTRL_expressions_eyeParallelLookDirection")),
+		FName(TEXT("CTRL_expressions_eyePupilNarrowL")),
+		FName(TEXT("CTRL_expressions_eyePupilNarrowR")),
+		FName(TEXT("CTRL_expressions_eyePupilWideL")),
+		FName(TEXT("CTRL_expressions_eyePupilWideR")),
+		FName(TEXT("CTRL_expressions_eyeRelaxL")),
+		FName(TEXT("CTRL_expressions_eyeRelaxR")),
+		FName(TEXT("CTRL_expressions_eyeSquintInnerL")),
+		FName(TEXT("CTRL_expressions_eyeSquintInnerR")),
+		FName(TEXT("CTRL_expressions_eyeUpperLidUpL")),
+		FName(TEXT("CTRL_expressions_eyeUpperLidUpR")),
+		FName(TEXT("CTRL_expressions_eyeWidenL")),
+		FName(TEXT("CTRL_expressions_eyeWidenR")),
+		FName(TEXT("CTRL_expressions_eyelashesDownINL")),
+		FName(TEXT("CTRL_expressions_eyelashesDownINR")),
+		FName(TEXT("CTRL_expressions_eyelashesDownOUTL")),
+		FName(TEXT("CTRL_expressions_eyelashesDownOUTR")),
+		FName(TEXT("CTRL_expressions_eyelashesUpINL")),
+		FName(TEXT("CTRL_expressions_eyelashesUpINR")),
+		FName(TEXT("CTRL_expressions_eyelashesUpOUTL")),
+		FName(TEXT("CTRL_expressions_eyelashesUpOUTR")),
+		FName(TEXT("CTRL_expressions_jawBack")),
+		FName(TEXT("CTRL_expressions_jawChinCompressL")),
+		FName(TEXT("CTRL_expressions_jawChinCompressR")),
+		FName(TEXT("CTRL_expressions_jawChinRaiseDL")),
+		FName(TEXT("CTRL_expressions_jawChinRaiseDR")),
+		FName(TEXT("CTRL_expressions_jawChinRaiseUL")),
+		FName(TEXT("CTRL_expressions_jawChinRaiseUR")),
+		FName(TEXT("CTRL_expressions_jawClenchL")),
+		FName(TEXT("CTRL_expressions_jawClenchR")),
+		FName(TEXT("CTRL_expressions_jawFwd")),
+		FName(TEXT("CTRL_expressions_jawLeft")),
+		FName(TEXT("CTRL_expressions_jawOpen")),
+		FName(TEXT("CTRL_expressions_jawOpenExtreme")),
+		FName(TEXT("CTRL_expressions_jawRight")),
+		FName(TEXT("CTRL_expressions_mouthCheekBlowL")),
+		FName(TEXT("CTRL_expressions_mouthCheekBlowR")),
+		FName(TEXT("CTRL_expressions_mouthCheekSuckL")),
+		FName(TEXT("CTRL_expressions_mouthCheekSuckR")),
+		FName(TEXT("CTRL_expressions_mouthCornerDepressL")),
+		FName(TEXT("CTRL_expressions_mouthCornerDepressR")),
+		FName(TEXT("CTRL_expressions_mouthCornerDownL")),
+		FName(TEXT("CTRL_expressions_mouthCornerDownR")),
+		FName(TEXT("CTRL_expressions_mouthCornerNarrowL")),
+		FName(TEXT("CTRL_expressions_mouthCornerNarrowR")),
+		FName(TEXT("CTRL_expressions_mouthCornerPullL")),
+		FName(TEXT("CTRL_expressions_mouthCornerPullR")),
+		FName(TEXT("CTRL_expressions_mouthCornerRounderDL")),
+		FName(TEXT("CTRL_expressions_mouthCornerRounderDR")),
+		FName(TEXT("CTRL_expressions_mouthCornerRounderUL")),
+		FName(TEXT("CTRL_expressions_mouthCornerRounderUR")),
+		FName(TEXT("CTRL_expressions_mouthCornerSharpenDL")),
+		FName(TEXT("CTRL_expressions_mouthCornerSharpenDR")),
+		FName(TEXT("CTRL_expressions_mouthCornerSharpenUL")),
+		FName(TEXT("CTRL_expressions_mouthCornerSharpenUR")),
+		FName(TEXT("CTRL_expressions_mouthCornerUpL")),
+		FName(TEXT("CTRL_expressions_mouthCornerUpR")),
+		FName(TEXT("CTRL_expressions_mouthCornerWideL")),
+		FName(TEXT("CTRL_expressions_mouthCornerWideR")),
+		FName(TEXT("CTRL_expressions_mouthDimpleL")),
+		FName(TEXT("CTRL_expressions_mouthDimpleR")),
+		FName(TEXT("CTRL_expressions_mouthDown")),
+		FName(TEXT("CTRL_expressions_mouthFunnelDL")),
+		FName(TEXT("CTRL_expressions_mouthFunnelDR")),
+		FName(TEXT("CTRL_expressions_mouthFunnelUL")),
+		FName(TEXT("CTRL_expressions_mouthFunnelUR")),
+		FName(TEXT("CTRL_expressions_mouthLeft")),
+		FName(TEXT("CTRL_expressions_mouthLipsBlowL")),
+		FName(TEXT("CTRL_expressions_mouthLipsBlowR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPressL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPressR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPullDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPullDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPullUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPullUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPurseUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPushDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPushDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsPushUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsPushUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyLPh1")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyLPh2")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyLPh3")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyRPh1")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyRPh2")),
+		FName(TEXT("CTRL_expressions_mouthLipsStickyRPh3")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickInwardDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickInwardDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickInwardUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickInwardUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThickUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinInwardDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinInwardDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinInwardUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinInwardUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsThinUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTightenDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTightenDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTightenUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTightenUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTogetherUR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTowardsDL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTowardsDR")),
+		FName(TEXT("CTRL_expressions_mouthLipsTowardsUL")),
+		FName(TEXT("CTRL_expressions_mouthLipsTowardsUR")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipBiteL")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipBiteR")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipDepressL")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipDepressR")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipRollInL")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipRollInR")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipRollOutL")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipRollOutR")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipShiftLeft")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipShiftRight")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipTowardsTeethL")),
+		FName(TEXT("CTRL_expressions_mouthLowerLipTowardsTeethR")),
+		FName(TEXT("CTRL_expressions_mouthPressDL")),
+		FName(TEXT("CTRL_expressions_mouthPressDR")),
+		FName(TEXT("CTRL_expressions_mouthPressUL")),
+		FName(TEXT("CTRL_expressions_mouthPressUR")),
+		FName(TEXT("CTRL_expressions_mouthRight")),
+		FName(TEXT("CTRL_expressions_mouthSharpCornerPullL")),
+		FName(TEXT("CTRL_expressions_mouthSharpCornerPullR")),
+		FName(TEXT("CTRL_expressions_mouthStickyDC")),
+		FName(TEXT("CTRL_expressions_mouthStickyDINL")),
+		FName(TEXT("CTRL_expressions_mouthStickyDINR")),
+		FName(TEXT("CTRL_expressions_mouthStickyDOUTL")),
+		FName(TEXT("CTRL_expressions_mouthStickyDOUTR")),
+		FName(TEXT("CTRL_expressions_mouthStickyUC")),
+		FName(TEXT("CTRL_expressions_mouthStickyUINL")),
+		FName(TEXT("CTRL_expressions_mouthStickyUINR")),
+		FName(TEXT("CTRL_expressions_mouthStickyUOUTL")),
+		FName(TEXT("CTRL_expressions_mouthStickyUOUTR")),
+		FName(TEXT("CTRL_expressions_mouthStretchL")),
+		FName(TEXT("CTRL_expressions_mouthStretchLipsCloseL")),
+		FName(TEXT("CTRL_expressions_mouthStretchLipsCloseR")),
+		FName(TEXT("CTRL_expressions_mouthStretchR")),
+		FName(TEXT("CTRL_expressions_mouthUp")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipBiteL")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipBiteR")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRaiseL")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRaiseR")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRollInL")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRollInR")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRollOutL")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipRollOutR")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipShiftLeft")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipShiftRight")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipTowardsTeethL")),
+		FName(TEXT("CTRL_expressions_mouthUpperLipTowardsTeethR")),
+		FName(TEXT("CTRL_expressions_neckDigastricDown")),
+		FName(TEXT("CTRL_expressions_neckDigastricUp")),
+		FName(TEXT("CTRL_expressions_neckMastoidContractL")),
+		FName(TEXT("CTRL_expressions_neckMastoidContractR")),
+		FName(TEXT("CTRL_expressions_neckStretchL")),
+		FName(TEXT("CTRL_expressions_neckStretchR")),
+		FName(TEXT("CTRL_expressions_neckSwallowPh1")),
+		FName(TEXT("CTRL_expressions_neckSwallowPh2")),
+		FName(TEXT("CTRL_expressions_neckSwallowPh3")),
+		FName(TEXT("CTRL_expressions_neckSwallowPh4")),
+		FName(TEXT("CTRL_expressions_neckThroatDown")),
+		FName(TEXT("CTRL_expressions_neckThroatExhale")),
+		FName(TEXT("CTRL_expressions_neckThroatInhale")),
+		FName(TEXT("CTRL_expressions_neckThroatUp")),
+		FName(TEXT("CTRL_expressions_noseNasolabialDeepenL")),
+		FName(TEXT("CTRL_expressions_noseNasolabialDeepenR")),
+		FName(TEXT("CTRL_expressions_noseNostrilCompressL")),
+		FName(TEXT("CTRL_expressions_noseNostrilCompressR")),
+		FName(TEXT("CTRL_expressions_noseNostrilDepressL")),
+		FName(TEXT("CTRL_expressions_noseNostrilDepressR")),
+		FName(TEXT("CTRL_expressions_noseNostrilDilateL")),
+		FName(TEXT("CTRL_expressions_noseNostrilDilateR")),
+		FName(TEXT("CTRL_expressions_noseWrinkleL")),
+		FName(TEXT("CTRL_expressions_noseWrinkleR")),
+		FName(TEXT("CTRL_expressions_noseWrinkleUpperL")),
+		FName(TEXT("CTRL_expressions_noseWrinkleUpperR")),
+		FName(TEXT("CTRL_expressions_teethBackD")),
+		FName(TEXT("CTRL_expressions_teethBackU")),
+		FName(TEXT("CTRL_expressions_teethDownD")),
+		FName(TEXT("CTRL_expressions_teethDownU")),
+		FName(TEXT("CTRL_expressions_teethFwdD")),
+		FName(TEXT("CTRL_expressions_teethFwdU")),
+		FName(TEXT("CTRL_expressions_teethLeftD")),
+		FName(TEXT("CTRL_expressions_teethLeftU")),
+		FName(TEXT("CTRL_expressions_teethRightD")),
+		FName(TEXT("CTRL_expressions_teethRightU")),
+		FName(TEXT("CTRL_expressions_teethUpD")),
+		FName(TEXT("CTRL_expressions_teethUpU")),
+		FName(TEXT("CTRL_expressions_tongueBendDown")),
+		FName(TEXT("CTRL_expressions_tongueBendUp")),
+		FName(TEXT("CTRL_expressions_tongueDown")),
+		FName(TEXT("CTRL_expressions_tongueIn")),
+		FName(TEXT("CTRL_expressions_tongueLeft")),
+		FName(TEXT("CTRL_expressions_tongueNarrow")),
+		FName(TEXT("CTRL_expressions_tongueOut")),
+		FName(TEXT("CTRL_expressions_tonguePress")),
+		FName(TEXT("CTRL_expressions_tongueRight")),
+		FName(TEXT("CTRL_expressions_tongueRoll")),
+		FName(TEXT("CTRL_expressions_tongueThick")),
+		FName(TEXT("CTRL_expressions_tongueThin")),
+		FName(TEXT("CTRL_expressions_tongueTipDown")),
+		FName(TEXT("CTRL_expressions_tongueTipLeft")),
+		FName(TEXT("CTRL_expressions_tongueTipRight")),
+		FName(TEXT("CTRL_expressions_tongueTipUp")),
+		FName(TEXT("CTRL_expressions_tongueTwistLeft")),
+		FName(TEXT("CTRL_expressions_tongueTwistRight")),
+		FName(TEXT("CTRL_expressions_tongueUp")),
+		FName(TEXT("CTRL_expressions_tongueWide"))
+	};
+
+	return FdsCurves;
+}
+}
+
+
 void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
+	using namespace UE::MetaHuman::Private;
+
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
 	{
 		return;
@@ -117,25 +382,36 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				if (FaceSkeleton->GetName() != "Face_Archetype_skel")
 				{
 					// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_skel"
-					Report->AddWarning({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_skel\""), Args), ToVerify});
+					Report->AddWarning({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_skel\""), Args), FaceSkeleton});
 				}
 
 				// 1012	Face Skeleton Compatible	Bone Names	Bone names don't match original "Face_Archetype_skel" skeleton
 				if (!UMetaHumanAssetManager::IsMetaHumanFaceCompatibleSkeleton(FaceSkeleton))
 				{
-					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Face skeleton"), Args), ToVerify});
+					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Face skeleton"), Args), FaceSkeleton});
+				}
+
+				TArray<FName> CurveNames;
+				FaceSkeleton->GetCurveMetaDataNames(CurveNames);
+				TSet<FName> MissingCurves = GetFdsCurves().Difference(TSet<FName>(CurveNames));
+				if (!MissingCurves.IsEmpty())
+				{
+					TArray<FString> MissingCurveStrings;
+					Algo::Transform(MissingCurves, MissingCurveStrings, [](const FName& Name){return Name.ToString();});
+					Args.Add("MissingCurveNames", FText::FromString(FString::Join(MissingCurveStrings, TEXT(", "))));
+					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeletonCurves", "The animation curves on Skeleton {SkeletonName} are not compatible with the MetaHuman facial description standard. The character will not animate with MetaHuman Animator. Missing curves are: {MissingCurveNames}"), Args), FaceSkeleton});
 				}
 			}
 			else
 			{
 				// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_skel"
-				Report->AddError({FText::Format(LOCTEXT("MissingFaceSkeleton", "The SkelMesh {FaceSkelMeshName} does not have a skeleton assigned"), Args), ToVerify});
+				Report->AddError({FText::Format(LOCTEXT("MissingFaceSkeleton", "The SkelMesh {FaceSkelMeshName} does not have a skeleton assigned"), Args), FaceSkelMesh});
 			}
 
 			if (!FaceSkelMesh->GetPostProcessAnimBlueprint())
 			{
 				// 1018	Face animBP	Asset exists	No face animBP, face wont work
-				Report->AddError({FText::Format(LOCTEXT("MissingFaceAnimBP", "The SkelMesh {FaceSkelMeshName} does not have a post-process AnimBP and will not animate correctly"), Args), ToVerify});
+				Report->AddError({FText::Format(LOCTEXT("MissingFaceAnimBP", "The SkelMesh {FaceSkelMeshName} does not have a post-process AnimBP and will not animate correctly"), Args), FaceSkelMesh});
 			}
 		}
 		else
