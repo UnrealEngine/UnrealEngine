@@ -492,8 +492,12 @@ void UAnimationModifier::ApplyToAll(TSubclassOf<UAnimationModifier> ModifierSubC
 			USkeleton* Skeleton = Cast<USkeleton>(AssetUserData->GetOuter());
 			ensure(AnimSequence || Skeleton);
 
-			IAnimationDataController& Controller = AnimSequence->GetController();
-			IAnimationDataController::FScopedBracket ScopedBracket(Controller, LOCTEXT("ApplyingAnimationModifier", "Applying Animation Modifiers"));
+			TUniquePtr<IAnimationDataController::FScopedBracket> ScopedBracket;
+			if (AnimSequence)
+			{
+				IAnimationDataController& Controller = AnimSequence->GetController();
+				ScopedBracket = MakeUnique<IAnimationDataController::FScopedBracket>(Controller, LOCTEXT("ApplyingAnimationModifier", "Applying Animation Modifiers"));
+			}
 			
 			for (UAnimationModifier* Modifier : AssetUserData->AnimationModifierInstances)
 			{
