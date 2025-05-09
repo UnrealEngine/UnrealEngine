@@ -1226,6 +1226,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 		&& Object->GetFName() == FPackageName::GetShortName(CastChecked<UPackage>(Object->GetOuter())))
 	{
 		// This object is already the principal asset of its package and doesn't need unpacking
+		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(Object);
+		
 		return true;
 	}
 
@@ -1314,6 +1316,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	// Notify the asset registry so that the asset appears in the Content Browser
 	if (!ExistingAsset)
 	{
+		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(Object);
+
 		FAssetRegistryModule::AssetCreated(Object);
 	}
 
@@ -1879,6 +1883,9 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 
 			return nullptr;
 		}
+
+		// Set the current MetaHuman version to the update BP
+		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedBP);
 	}
 	else
 	{
