@@ -259,7 +259,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		OutState.CollisionQueryParams = FPCGWorldRaycastQueryParams::ConvertPCGRaycastQueryToCollisionQuery(Settings->WorldQueryParams);
+		OutState.CollisionQueryParams = Settings->WorldQueryParams.ToCollisionQuery();
 		OutState.CollisionObjectQueryParams = FCollisionObjectQueryParams(Settings->WorldQueryParams.CollisionChannel);
 
 		return EPCGTimeSliceInitResult::Success;

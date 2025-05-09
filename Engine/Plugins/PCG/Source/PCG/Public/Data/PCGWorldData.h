@@ -213,18 +213,18 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 	int32 UVChannel = 0;
 
 	// Helper function to ensure cohesive conversion of FPCGWorldRaycastQueryParams->FCollisionQueryParams.
-	static FCollisionQueryParams ConvertPCGRaycastQueryToCollisionQuery(const FPCGWorldRaycastQueryParams& InParams)
+	FCollisionQueryParams ToCollisionQuery() const
 	{
 		FCollisionQueryParams Params;
-		Params.bTraceComplex = InParams.bTraceComplex;
-		Params.bReturnPhysicalMaterial = InParams.bGetReferenceToPhysicalMaterial;
+		Params.bTraceComplex = bTraceComplex;
+		Params.bReturnPhysicalMaterial = bGetReferenceToPhysicalMaterial;
 		// We need the face index to calculate UVs, Render Material, and Mesh information.
 		Params.bReturnFaceIndex =
-			InParams.bGetFaceIndex
-			|| InParams.bGetUVCoords
-			|| InParams.bGetSectionIndex
-			|| InParams.bGetRenderMaterialIndex
-			|| InParams.bGetReferenceToRenderMaterial;
+			bGetFaceIndex
+			|| bGetUVCoords
+			|| bGetSectionIndex
+			|| bGetRenderMaterialIndex
+			|| bGetReferenceToRenderMaterial;
 
 		return Params;
 	}
