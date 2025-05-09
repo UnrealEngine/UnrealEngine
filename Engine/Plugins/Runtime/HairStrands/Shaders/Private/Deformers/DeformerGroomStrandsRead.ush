@@ -16,7 +16,8 @@ uint {DataInterfaceName}_TotalCurveCount;
 #define HAIR_STRANDS_ATTRIBUTE_ACCESSORS(Name) {DataInterfaceName}_##Name
 #include "/Engine/Private/HairStrands/HairStrandsAttributeTemplate.ush"
 
-ByteAddressBuffer {DataInterfaceName}_InterpolationBuffer;
+ByteAddressBuffer {DataInterfaceName}_CurveInterpolationBuffer;
+ByteAddressBuffer {DataInterfaceName}_PointInterpolationBuffer;
 
 #if ENABLE_SKINNED_TRANSFORM == 0
 float4x4 {DataInterfaceName}_RigidRestTransform;

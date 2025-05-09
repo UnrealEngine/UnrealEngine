@@ -84,6 +84,8 @@ private:
 		FRDGBufferSRVRef TriangleDeformedPositions = nullptr;
 		FRDGBufferSRVRef CurveBarycentricCoordinates = nullptr;
 		FRDGBufferSRVRef CurveTriangleIndices = nullptr;
+		FRDGBufferSRVRef CurveInterpolationBuffer = nullptr;
+		FRDGBufferSRVRef PointInterpolationBuffer = nullptr;
 	};
 	TArray<FBindingResources> BindingResources;
 

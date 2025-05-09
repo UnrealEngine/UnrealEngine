@@ -88,9 +88,9 @@ private:
 	{
 		FRDGBufferSRVRef DeformedPositionOffset = nullptr;
 		FRDGBufferSRVRef PointRestPositions = nullptr;
-		FRDGBufferUAVRef PointDeformedPositions = nullptr;
-		FRDGBufferUAVRef PointAttributeBuffer = nullptr;
-		FRDGBufferUAVRef CurveAttributeBuffer = nullptr;
+		FRDGBufferUAVRef OutPointDeformedPositions = nullptr;
+		FRDGBufferUAVRef OutPointAttributeBuffer = nullptr;
+		FRDGBufferUAVRef OutCurveAttributeBuffer = nullptr;
 	};
 	TArray<FDispatchResources> GroupResources;
 

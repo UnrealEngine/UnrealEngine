@@ -118,9 +118,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomStrandsWriteParameters, )
 	SHADER_PARAMETER(uint32, TotalCurveCount)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, DeformedPositionOffset)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointRestPositions)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, PointDeformedPositions)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CurveAttributeBuffer)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, PointAttributeBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutPointDeformedPositions)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutCurveAttributeBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutPointAttributeBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 void UOptimusGroomStrandsWriteDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -208,7 +208,7 @@ void FOptimusGroomStrandsWriteProviderProxy::AllocateResources(FRDGBuilder& Grap
 			{
 				Resource.DeformedPositionOffset 	= Register(GraphBuilder, GroupInstance->Strands.RestResource->PositionOffsetBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
 				Resource.PointRestPositions 		= Register(GraphBuilder, GroupInstance->Strands.RestResource->PositionBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
-				Resource.PointDeformedPositions 	= Register(GraphBuilder, GroupInstance->Strands.DeformedResource->GetDeformerBuffer(GraphBuilder), ERDGImportedBufferFlags::CreateUAV).UAV;
+				Resource.OutPointDeformedPositions 	= Register(GraphBuilder, GroupInstance->Strands.DeformedResource->GetDeformerBuffer(GraphBuilder), ERDGImportedBufferFlags::CreateUAV).UAV;
 			}
 			
 			// Always copy the attributes from the rest asset, so that if deformer write different attribute at different tick, it all remains consistent with the source data
@@ -217,32 +217,32 @@ void FOptimusGroomStrandsWriteProviderProxy::AllocateResources(FRDGBuilder& Grap
 				// Curve Attributes
 				if (OutputMask & 0x38)
 				{
-					FRDGExternalBuffer CurveAttributeBufferExt = GroupInstance->Strands.DeformedResource->GetDeformerCurveAttributeBuffer(GraphBuilder);
-					if (CurveAttributeBufferExt.Buffer)
+					FRDGExternalBuffer OutCurveAttributeBufferExt = GroupInstance->Strands.DeformedResource->GetDeformerCurveAttributeBuffer(GraphBuilder);
+					if (OutCurveAttributeBufferExt.Buffer)
 					{
-						FRDGImportedBuffer DstCurveAttributeBuffer = Register(GraphBuilder, CurveAttributeBufferExt, ERDGImportedBufferFlags::CreateUAV);
+						FRDGImportedBuffer DstCurveAttributeBuffer = Register(GraphBuilder, OutCurveAttributeBufferExt, ERDGImportedBufferFlags::CreateUAV);
 						FRDGImportedBuffer SrcCurveAttributeBuffer = Register(GraphBuilder, GroupInstance->Strands.RestResource->CurveAttributeBuffer, ERDGImportedBufferFlags::None);
 						if (SrcCurveAttributeBuffer.Buffer)
 						{
 							AddCopyBufferPass(GraphBuilder, DstCurveAttributeBuffer.Buffer, SrcCurveAttributeBuffer.Buffer);
 						}
-						Resource.CurveAttributeBuffer = DstCurveAttributeBuffer.UAV;
+						Resource.OutCurveAttributeBuffer = DstCurveAttributeBuffer.UAV;
 					}
 				}
 
 				// Point Attributes
 				if (OutputMask & 0x1c0)
 				{
-					FRDGExternalBuffer PointAttributeBufferExt = GroupInstance->Strands.DeformedResource->GetDeformerPointAttributeBuffer(GraphBuilder);
-					if (PointAttributeBufferExt.Buffer)
+					FRDGExternalBuffer OutPointAttributeBufferExt = GroupInstance->Strands.DeformedResource->GetDeformerPointAttributeBuffer(GraphBuilder);
+					if (OutPointAttributeBufferExt.Buffer)
 					{
-						FRDGImportedBuffer DstPointAttributeBuffer = Register(GraphBuilder, PointAttributeBufferExt, ERDGImportedBufferFlags::CreateUAV);
+						FRDGImportedBuffer DstPointAttributeBuffer = Register(GraphBuilder, OutPointAttributeBufferExt, ERDGImportedBufferFlags::CreateUAV);
 						FRDGImportedBuffer SrcPointAttributeBuffer = Register(GraphBuilder, GroupInstance->Strands.RestResource->PointAttributeBuffer, ERDGImportedBufferFlags::None);
 						if(SrcPointAttributeBuffer.Buffer)
 						{
 							AddCopyBufferPass(GraphBuilder, DstPointAttributeBuffer.Buffer, SrcPointAttributeBuffer.Buffer);
 						}
-						Resource.PointAttributeBuffer = DstPointAttributeBuffer.UAV;
+						Resource.OutPointAttributeBuffer = DstPointAttributeBuffer.UAV;
 					}
 				}
 			}
@@ -262,7 +262,7 @@ void FOptimusGroomStrandsWriteProviderProxy::GatherDispatchData(FDispatchData co
 		{
 			FDispatchResources& Resource = GroupResources[InvocationIndex];
 
-			const bool bValid = Resource.PointDeformedPositions != nullptr && Resource.PointRestPositions != nullptr && Resource.DeformedPositionOffset != nullptr;
+			const bool bValid = Resource.OutPointDeformedPositions != nullptr && Resource.PointRestPositions != nullptr && Resource.DeformedPositionOffset != nullptr;
 			const FHairGroupPublicData::FVertexFactoryInput VFInput = ComputeHairStrandsVertexInputData(GroupInstance, EGroomViewMode::None);		
 
 			FParameters& Parameters = ParameterArray[InvocationIndex];
@@ -277,9 +277,9 @@ void FOptimusGroomStrandsWriteProviderProxy::GatherDispatchData(FDispatchData co
 			
 			Parameters.DeformedPositionOffset 	= bValid ? Resource.DeformedPositionOffset : FallbackPositionBufferSRV;
 			Parameters.PointRestPositions 		= bValid ? Resource.PointRestPositions : FallbackPositionBufferSRV;
-			Parameters.PointDeformedPositions 	= bValid ? Resource.PointDeformedPositions : FallbackPositionBufferUAV;
-			Parameters.PointAttributeBuffer 	= bValid ? Resource.PointAttributeBuffer : FallbackAttributeBufferUAV;
-			Parameters.CurveAttributeBuffer 	= bValid ? Resource.CurveAttributeBuffer : FallbackAttributeBufferUAV;
+			Parameters.OutPointDeformedPositions= bValid ? Resource.OutPointDeformedPositions : FallbackPositionBufferUAV;
+			Parameters.OutPointAttributeBuffer 	= bValid ? Resource.OutPointAttributeBuffer : FallbackAttributeBufferUAV;
+			Parameters.OutCurveAttributeBuffer 	= bValid ? Resource.OutCurveAttributeBuffer : FallbackAttributeBufferUAV;
 		}
 	}
 
