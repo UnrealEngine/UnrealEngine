@@ -81,7 +81,11 @@ public:
 	void QueueCustomDrawIndirectArgsReadback(FRHICommandListImmediate& CommandList);
 	
 	bool CollectStats() const { return bCollectStats; }
-	void RequestDumpStats() { bRequestDumpStats = true; }	
+	void RequestDumpStats(const FString& InOptionalCategory)
+	{
+		bRequestDumpStats = true;
+		OptionalCategory = InOptionalCategory;
+	}	
 	void Update();
 	
 private:
@@ -207,7 +211,8 @@ private:
 	int32 CurrentFrameNumber = 0;			//< Ever incrementing frame number
 	bool bRequestDumpStats = false;			//< Dump stats requested via command?
 	bool bCollectStats = false;				//< Collect stats during next frame?
-	
+
+	FString OptionalCategory;				//< Optional category to append to stats filename. Empty string if no category.
 	FCriticalSection FrameDataCS;			
 	TArray<FFrameData*> Frames;						//< All active frames (contains the frame for which we are collecting stats now and all frames waiting for GPU readback)
 	FStats Stats;									//< Last updated frame stats

@@ -577,7 +577,8 @@ void FMeshDrawCommandStatsManager::Update()
 
 void FMeshDrawCommandStatsManager::DumpStats(FFrameData* FrameData)
 {
-	const FString Filename = FString::Printf(TEXT("%sMeshDrawCommandStats-%s.csv"), *FPaths::ProfilingDir(), *FDateTime::Now().ToString());
+	const FString Category = OptionalCategory.IsEmpty() ? TEXT("") : FString::Printf(TEXT("%s-"), *OptionalCategory);
+	const FString Filename = FString::Printf(TEXT("%sMeshDrawCommandStats-%s%s.csv"), *FPaths::ProfilingDir(), *Category, *FDateTime::Now().ToString());
 	FArchive* CSVFile = IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_AllowRead);
 	if (CSVFile == nullptr)
 	{
@@ -670,12 +671,14 @@ void FMeshDrawCommandStatsManager::DumpStats(FFrameData* FrameData)
 
 static FAutoConsoleCommand GDumpMeshDrawCommandStatsCmd(
 	TEXT("r.MeshDrawCommands.DumpStats"),
-	TEXT("Dumps all of the Mesh Draw Command stats for a single frame to a csv file in the saved profile directory.\n"),
-	FConsoleCommandDelegate::CreateStatic([]()
+	TEXT("Dumps all of the Mesh Draw Command stats for a single frame to a csv file in the saved profile directory.\nOptionally pass in a category string to be appened to the filename"),
+	FConsoleCommandWithArgsDelegate::CreateStatic([](const TArray<FString>& Args)
 {
+	const FString& OptionalCategory = Args.Num() == 1 ? Args[0] : FString();	
+		
 	if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
 	{
-		Instance->RequestDumpStats();
+		Instance->RequestDumpStats(OptionalCategory);
 	}
 }));
 
