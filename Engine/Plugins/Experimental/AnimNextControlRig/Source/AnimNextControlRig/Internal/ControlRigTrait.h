@@ -196,6 +196,7 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 
 		ControlRig::FAnimNextControlRigHierarchyMappings ControlRigHierarchyMappings;
 		FControlRigVariableMappings ControlRigVariableMappings;
+		FControlRigVariableMappings::FCustomPropertyMappings PropertyMappings;
 
 		TWeakObjectPtr<UNodeMappingContainer> NodeMappingContainer;
 		FControlRigIOSettings InputSettings;
