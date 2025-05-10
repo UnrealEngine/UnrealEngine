@@ -1304,6 +1304,13 @@ class DevicenDisplay(DeviceUnreal):
         if DevicenDisplay.csettings['incremental_gc_reachability'].get_value(self.name):
             dp_cvars.append('gc.AllowIncrementalReachability=1')
 
+        # PSO Eviction time.
+        #
+        # PSO eviction may cause PSO rebuilding and may induce hitches.
+        # Currently, only non-editor builds support pre-caching, so for now a way to avoid
+        # these hitches is by lengthening the eviction time from the default 60 seconds.
+        dp_cvars.append(f'r.pso.evictiontime={60*60}')
+
         # Add user set dp cvars, overriding any of the forced ones.
         user_dp_cvars = self.conform_dpcvars(self.csettings['ndisplay_dp_cvars'].get_value(self.name))
         dp_cvars = self.add_or_override_cvars(dp_cvars, user_dp_cvars)
