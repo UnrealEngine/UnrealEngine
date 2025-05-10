@@ -239,9 +239,9 @@ namespace UE::MassAvoidance
 		}
 	}
 
-	static void DebugDrawForce(const FDebugContext& Context, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness)
+	static void DebugDrawForce(const FDebugContext& Context, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const FString& Text = FString())
 	{
-		DebugDrawArrow(Context, Start, End, Color, /*HeadSize*/4.f, Thickness);
+		DebugDrawArrow(Context, Start, End, Color, /*HeadSize*/4.f, Thickness, Text);
 	}
 
 	static void DebugDrawSummedForce(const FDebugContext& Context, const FVector& Start, const FVector& End, const FColor& Color)
