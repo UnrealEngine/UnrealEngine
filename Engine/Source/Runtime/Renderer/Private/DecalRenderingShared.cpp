@@ -75,6 +75,8 @@ FDecalVisibilityViewPacket::FDecalVisibilityViewPacket(const FDecalVisibilityTas
 	: TaskData(InTaskData)
 	, View(InView)
 {
+	RelevantDecalsMap.Reserve((int32)EDecalRenderStage::Num);
+
 	VisibleDecals.Task = LaunchSceneRenderTask(TEXT("BuildVisibleDecalList"), [&OutputList = VisibleDecals.List, &InputList = Scene.Decals, &View = View]
 	{
 		OutputList = DecalRendering::BuildVisibleDecalList(InputList, View);
