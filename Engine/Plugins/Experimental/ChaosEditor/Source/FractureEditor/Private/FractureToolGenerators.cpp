@@ -1010,18 +1010,7 @@ AGeometryCollectionActor* UFractureToolGenerateAsset::ConvertActorsToGeometryCol
 	if (Params.bUseRootProxies)
 	{
 		FracturedGeometryCollection->CustomRendererType = UGeometryCollectionRootProxyRenderer::StaticClass();
-		FracturedGeometryCollection->RootProxyData.ProxyMeshes.Reserve(FracturedGeometryCollection->GeometrySource.Num());
-		FracturedGeometryCollection->RootProxyData.MeshTransforms.Reserve(FracturedGeometryCollection->GeometrySource.Num());
-
-		for (const FGeometryCollectionSource& Source : FracturedGeometryCollection->GeometrySource)
-		{
-			UObject* SourceMesh = Source.SourceGeometryObject.TryLoad();
-			if (UStaticMesh* SourceStaticMesh = Cast<UStaticMesh>(SourceMesh))
-			{
-				FracturedGeometryCollection->RootProxyData.ProxyMeshes.Add(SourceStaticMesh);
-				FracturedGeometryCollection->RootProxyData.MeshTransforms.Add(FTransform3f(Source.LocalTransform));
-			}
-		}
+		FracturedGeometryCollection->SetRootProxiesFromGeometrySources();
 	}
 
 	FracturedGeometryCollection->InitializeMaterials(bAddInternalMaterials);

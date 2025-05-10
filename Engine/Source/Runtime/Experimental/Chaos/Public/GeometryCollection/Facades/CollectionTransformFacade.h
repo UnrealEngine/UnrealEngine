@@ -33,6 +33,9 @@ namespace GeometryCollection::Facades
 		/** Gets the root index */
 		CHAOS_API TArray<int32> GetRootIndices() const;
 
+		/** Gets the main root transform */
+		CHAOS_API FTransform GetRootTransform() const;
+
 		/**
 		* Returns the parent indices from the collection. Null if not initialized.
 		*/

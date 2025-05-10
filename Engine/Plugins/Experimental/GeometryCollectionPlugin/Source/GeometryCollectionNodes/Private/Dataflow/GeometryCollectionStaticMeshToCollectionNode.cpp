@@ -10,6 +10,7 @@
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "GeometryCollection/Facades/CollectionTransformFacade.h"
 
 namespace UE::Dataflow
 {

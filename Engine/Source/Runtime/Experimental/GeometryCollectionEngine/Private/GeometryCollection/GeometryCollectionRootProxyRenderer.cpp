@@ -62,7 +62,7 @@ void UGeometryCollectionRootProxyRenderer::CreateRootProxyComponents(UGeometryCo
 	{
 		return;
 	}
-
+	ClearRootProxyComponents();
 	StaticMeshComponents.Reserve(GeometryCollection->RootProxyData.ProxyMeshes.Num());
 
 	for (UStaticMesh* ProxyMesh : GeometryCollection->RootProxyData.ProxyMeshes)

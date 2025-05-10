@@ -67,6 +67,20 @@ namespace GeometryCollection::Facades
 		return Chaos::Facades::FCollectionHierarchyFacade::GetRootIndices(ParentAttribute);
 	}
 
+	FTransform FCollectionTransformFacade::GetRootTransform() const
+	{
+		const TArray<int32> RootIndices = GetRootIndices();
+		if (RootIndices.Num() > 0)
+		{
+			const int32 RootIndex = RootIndices[0];
+			if (TransformAttribute.IsValid())
+			{
+				return FTransform(TransformAttribute[RootIndex]);
+			}
+		}
+		return FTransform::Identity;
+	}
+
 	TArray<FTransform> FCollectionTransformFacade::ComputeCollectionSpaceTransforms() const
 	{
 		TArray<FTransform> OutTransforms;

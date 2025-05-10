@@ -499,11 +499,15 @@ public:
 
 	/** Propogate the fact that transform have been updated to all components */
 	GEOMETRYCOLLECTIONENGINE_API void PropagateTransformUpdateToComponents() const;
+
+	/** Create root proxies from geometryt sources */
+	GEOMETRYCOLLECTIONENGINE_API void SetRootProxiesFromGeometrySources();
+
 #endif
 
 	GEOMETRYCOLLECTIONENGINE_API void InitResources();
 	GEOMETRYCOLLECTIONENGINE_API void ReleaseResources();
-
+	
 	/** Fills params struct with parameters used for precomputing content. */
 	GEOMETRYCOLLECTIONENGINE_API void GetSharedSimulationParams(FSharedSimulationParameters& OutParams) const;
 

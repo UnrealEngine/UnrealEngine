@@ -1524,6 +1524,36 @@ void  UGeometryCollection::PropagateTransformUpdateToComponents() const
 	}
 }
 
+void UGeometryCollection::SetRootProxiesFromGeometrySources()
+{
+	RootProxyData.ProxyMeshes.Reset();
+	RootProxyData.MeshTransforms.Reset();
+
+	// make sure the root index is properly cached
+	if (RootIndex == INDEX_NONE)
+	{
+		UpdateRootIndex();
+	}
+
+	FTransform3f RootTransform = FTransform3f::Identity;
+	if (GeometryCollection && GeometryCollection->Transform.IsValidIndex(RootIndex))
+	{
+		RootTransform = GeometryCollection->Transform[RootIndex];
+	}
+
+	for (const FGeometryCollectionSource& Source : GeometrySource)
+	{
+		UObject* SourceMesh = Source.SourceGeometryObject.TryLoad();
+		if (UStaticMesh* SourceStaticMesh = Cast<UStaticMesh>(SourceMesh))
+		{
+			RootProxyData.ProxyMeshes.Add(SourceStaticMesh);
+
+			const FTransform3f MeshTransform = FTransform3f(Source.LocalTransform).GetRelativeTransform(RootTransform);
+			RootProxyData.MeshTransforms.Add(MeshTransform);
+		}
+	}
+}
+
 TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> UGeometryCollection::GenerateMinimalGeometryCollection() const
 {
 	TMap<FName, TSet<FName>> SkipList;
