@@ -13,6 +13,7 @@
 #include "UObject/ObjectSaveContext.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FPoseSearchRoledSkeleton::FPoseSearchRoledSkeleton(const FPoseSearchRoledSkeleton&) = default;
 FPoseSearchRoledSkeleton& FPoseSearchRoledSkeleton::operator=(const FPoseSearchRoledSkeleton&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

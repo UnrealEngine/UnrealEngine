@@ -38,6 +38,7 @@ struct FPoseSearchRoledSkeleton
 
 	// Declared to be able to disable deprecation warnings
 	FPoseSearchRoledSkeleton& operator=(const FPoseSearchRoledSkeleton&);
+	FPoseSearchRoledSkeleton(const FPoseSearchRoledSkeleton&);
 
 	// Skeleton Reference for Motion Matching Database assets. Must be set to a compatible skeleton to the animation data in the database.
 	UPROPERTY(EditAnywhere, Category = "Schema")
