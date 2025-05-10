@@ -105,7 +105,7 @@ ReportSocketError(int32 ErrorCode, ELogLevel LogLevel)
 	ErrorCode = WSAGetLastError();
 #endif
 
-	LogPrintf(LogLevel, L"Socket error: %d", ErrorCode);
+	LogPrintf(LogLevel, L"Socket error: %d\n", ErrorCode);
 	UNSYNC_BREAK_ON_ERROR_LEVEL(LogLevel);
 }
 
@@ -113,7 +113,7 @@ static void
 ReportSocketError(tls* TlsCtx, ELogLevel LogLevel)
 {
 	const char* ErrorString = tls_error(TlsCtx);
-	LogPrintf(LogLevel, L"TLS error: %hs", ErrorString);
+	LogPrintf(LogLevel, L"TLS error: %hs\n", ErrorString);
 	UNSYNC_BREAK_ON_ERROR_LEVEL(LogLevel);
 }
 
@@ -340,6 +340,11 @@ SocketSetRecvTimeout(FSocketHandle Socket, uint32 Seconds)
 bool
 SocketValid(FSocketHandle Socket)
 {
+	if (Socket == INVALID_SOCKET)
+	{
+		return false;
+	}
+
 	int RecvResult = send(Socket, nullptr, 0, 0);
 	return RecvResult != SOCKET_ERROR;
 }

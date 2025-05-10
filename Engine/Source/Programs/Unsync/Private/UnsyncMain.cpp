@@ -255,8 +255,8 @@ InnerMain(int Argc, char** Argv)
 	SubCommands.push_back(SubPush);
 
 	CLI::App* SubInfo = Cli.add_subcommand("info", "Display information about a manifest file or diff two manifests");
-	SubInfo->add_option("Input 1", InputFilenameUtf8, "Input manifest file or root directory")->required();
-	SubInfo->add_option("Input 2", InputFilename2Utf8, "Optional input manifest file or root directory");
+	SubInfo->add_option("InputA", InputFilenameUtf8, "Input manifest file or root directory")->required();
+	SubInfo->add_option("InputB", InputFilename2Utf8, "Optional input manifest file or root directory");
 	SubInfo->add_flag("--files", bInfoFiles, "List all files in the manifest");
 	SubInfo->add_option(
 		"--include",

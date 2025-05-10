@@ -54,7 +54,7 @@ Compress(const uint8* Data, uint64 DataSize, int ZstdCompressionLevel)
 bool
 Decompress(const uint8* InputData, uint64 InputDataSize, uint8* OutputData, uint64 OutputDataSize)
 {
-	uint64 DecompressedSizeExpected = ZSTD_getDecompressedSize(InputData, InputDataSize);
+	uint64 DecompressedSizeExpected = ZSTD_getFrameContentSize(InputData, InputDataSize);
 	if (OutputDataSize >= DecompressedSizeExpected)
 	{
 		uint64 DecompressedSizeActual = ZSTD_decompress(OutputData, OutputDataSize, InputData, InputDataSize);
@@ -67,7 +67,7 @@ Decompress(const uint8* InputData, uint64 InputDataSize, uint8* OutputData, uint
 FBuffer
 Decompress(const uint8* Data, uint64 DataSize)
 {
-	uint64	DecompressedSizeExpected = ZSTD_getDecompressedSize(Data, DataSize);
+	uint64	DecompressedSizeExpected = ZSTD_getFrameContentSize(Data, DataSize);
 	FBuffer Result(DecompressedSizeExpected);
 
 	if (DecompressedSizeExpected == 0)

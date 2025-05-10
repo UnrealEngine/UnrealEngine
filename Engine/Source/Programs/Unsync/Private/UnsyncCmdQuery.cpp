@@ -44,7 +44,10 @@ RunHttpPing(std::string_view Address, uint16 Port)
 	Request.Method			   = EHttpMethod::GET;
 
 	// Don't time the connection handshake, only query time itself
-	Connection.Open();
+	if (!Connection.Open())
+	{
+		return -1;
+	}
 
 	FTimePoint	  TimeBegin	   = TimePointNow();
 	FHttpResponse PingResponse = HttpRequest(Connection, Request);

@@ -590,6 +590,10 @@ FHttpConnection::Open()
 	if (TlsRequirement != ETlsRequirement::None)
 	{
 		FSocketHandle RawSocketHandle = SocketConnectTcp(HostAddress.c_str(), HostPort);
+		if (!SocketValid(RawSocketHandle))
+		{
+			return false;
+		}
 
 		FTlsClientSettings ClientSettings;
 		ClientSettings.bVerifyCertificate = bTlsVerifyCertificate;
@@ -617,6 +621,10 @@ FHttpConnection::Open()
 	if (!Socket && TlsRequirement != ETlsRequirement::Required)
 	{
 		FSocketHandle RawSocketHandle = SocketConnectTcp(HostAddress.c_str(), HostPort);
+		if (!SocketValid(RawSocketHandle))
+		{
+			return false;
+		}
 
 		Socket = std::unique_ptr<FSocketRaw>(new FSocketRaw(RawSocketHandle));
 	}
