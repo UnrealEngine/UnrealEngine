@@ -39,7 +39,7 @@ enum class ENotifyRegistrationPhase;
 
 extern const FName PrestreamPackageClassNameLoad;
 
-/** Returns true if we're inside a FGCScopeLock */
+/** Returns true if we're inside a FGCScopeGuard */
 extern bool IsGarbageCollectionLocked();
 
 bool IsNativeCodePackage(UPackage* Package);

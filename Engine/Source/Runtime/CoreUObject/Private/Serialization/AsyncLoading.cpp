@@ -501,7 +501,7 @@ static FName StaticGetNativeClassName(UClass* InClass)
 	return InClass ? InClass->GetFName() : NAME_None;
 }
 
-/** Returns true if we're inside a FGCScopeLock */
+/** Returns true if we're inside a FGCScopeGuard */
 bool IsGarbageCollectionLocked();
 
 #if UE_ENABLE_TRACKED_IO
