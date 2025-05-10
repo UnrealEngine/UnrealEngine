@@ -50,11 +50,11 @@ public:
 	/**
 	* Configure scene view for upscalers.
 	* @param InUpscalerSettings - (in) the settings to apply for view
-	* @param InOutViewFamily    - (in) ViewFamily that own this view.
+	* @param InViewFamily       - (in) ViewFamily that own this view.
 	* @param InOutViews         - (in, out) The views that will be configured. 
 	*/
 	static void SetupSceneView(
 		const FDisplayClusterUpscalerSettings& InUpscalerSettings,
-		const FSceneViewFamily& InOutViewFamily,
+		const FSceneViewFamily& InViewFamily,
 		FSceneView& InOutView);
 };

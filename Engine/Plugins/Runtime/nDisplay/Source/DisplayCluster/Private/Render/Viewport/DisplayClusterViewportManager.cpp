@@ -826,10 +826,8 @@ void FDisplayClusterViewportManager::PostConfigureViewFamily(
 	const float InDPIScale
 )
 {
-	const float DisplayClusterScreenPercentage = FMath::Clamp(InFrameViewFamily.CustomBufferRatio, 0.01f, 1.0f);
-
 	// Configure upscaler
-	const FName CustomUpscalerName = FDisplayClusterUpscaler::PostConfigureViewFamily(InFrameViewFamily.UpscalerSettings, DisplayClusterScreenPercentage, InDPIScale, ViewFamily, Views);
+	const FName CustomUpscalerName = FDisplayClusterUpscaler::PostConfigureViewFamily(InFrameViewFamily.UpscalerSettings, InFrameViewFamily.CustomBufferRatio, InDPIScale, ViewFamily, Views);
 
 	// Add ViewExtensions from the Custom Upscaler to this view family
 	if (!CustomUpscalerName.IsNone() && InFrameViewFamily.UpscalerSettings.CustomUpscalerName == CustomUpscalerName)
