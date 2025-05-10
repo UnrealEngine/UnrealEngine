@@ -33,7 +33,7 @@
 #include "Engine/WorldInitializationValues.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Engine/ScopedMovementUpdate.h"
-
+#include "PSOPrecacheFwd.h"
 #include "World.generated.h"
 
 #define UE_API ENGINE_API
@@ -1638,6 +1638,10 @@ private:
 	/** Array of components that need game thread updates at the end of the frame */
 	UPROPERTY(Transient, NonTransactional)
 	TArray<TObjectPtr<UActorComponent>> ComponentsThatNeedEndOfFrameUpdate_OnGameThread;
+
+	/** Array of components that need to be marked dirty *after* updating, because it wasn't safe to do so during an update. */
+	UPROPERTY(Transient, NonTransactional)
+	TArray<TObjectPtr<UActorComponent>> ComponentsThatNeedEndOfFrameMarkRenderStateDirty;
 
 	struct FEndOfFrameUpdateContext;
 	TArray<FEndOfFrameUpdateContext*> EndOfFrameUpdateContexts;
@@ -3302,6 +3306,13 @@ public:
 	 * @param bBlockTillComplete - if true, do not return until all ticks are complete
 	 */
 	UE_API void RunTickGroup(ETickingGroup Group, bool bBlockTillComplete);
+
+#if UE_WITH_PSO_PRECACHING
+	/**
+	 * Informs the world that a primitive component has completed a PSO pre-cache operation.
+	 */
+	UE_API void AddPrimitiveComponentPSOPrecacheCompleted(UPrimitiveComponent* Component);
+#endif
 
 	/**
 	 * Mark a component as needing an end of frame update

@@ -913,6 +913,20 @@ void UWorld::UpdateActorComponentEndOfFrameUpdateState(UActorComponent* Componen
 }
 #endif
 
+#if UE_WITH_PSO_PRECACHING
+void UWorld::AddPrimitiveComponentPSOPrecacheCompleted(UPrimitiveComponent* Component)
+{
+	if (Component->IsRenderStateUpdating())
+	{
+		ComponentsThatNeedEndOfFrameMarkRenderStateDirty.Emplace(Component);
+	}
+	else
+	{
+		Component->MarkRenderStateDirty();
+	}
+}
+#endif
+
 void UWorld::ClearActorComponentEndOfFrameUpdate(UActorComponent* Component)
 {
 	check(!bPostTickComponentUpdate); // can't call this while we are doing the updates
@@ -1318,6 +1332,12 @@ void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 
 		TRACE_END_REGION(UE_END_OF_FRAME_UPDATE_REGION);
 	}
+
+	for (UActorComponent* Component : ComponentsThatNeedEndOfFrameMarkRenderStateDirty)
+	{
+		Component->MarkRenderStateDirty();
+	}
+	ComponentsThatNeedEndOfFrameMarkRenderStateDirty.Empty();
 }
 
 /**

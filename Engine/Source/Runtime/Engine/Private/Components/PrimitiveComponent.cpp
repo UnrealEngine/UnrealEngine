@@ -5167,7 +5167,11 @@ struct FPSOPrecacheFinishedTask
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
 			int32 CurrJobSetCompleted = PC->LatestPSOPrecacheJobSetCompleted.load();
 			while (CurrJobSetCompleted < JobSetThatJustCompleted && !PC->LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)){}
-			PC->MarkRenderStateDirty();
+
+			if (PC->GetWorld())
+			{
+				PC->GetWorld()->AddPrimitiveComponentPSOPrecacheCompleted(PC);
+			}
 		}
 	}
 

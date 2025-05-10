@@ -2001,17 +2001,17 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		RedrawViewports();
 	}
 
-	if (GUseUnifiedTimeBudgetForStreaming)
-	{
-		HandleUnifiedStreaming(DeltaSeconds);
-	}
-
 	for (FWorldContext& Context : WorldList)
 	{
 		if (Context.World())
 		{
 			Context.World()->FinishAsyncSendAllEndOfFrameUpdates();
 		}
+	}
+
+	if (GUseUnifiedTimeBudgetForStreaming)
+	{
+		HandleUnifiedStreaming(DeltaSeconds);
 	}
 
 	if (bIsRenderingScene)
