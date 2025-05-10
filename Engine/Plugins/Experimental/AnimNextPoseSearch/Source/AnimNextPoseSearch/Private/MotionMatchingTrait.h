@@ -91,6 +91,14 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FAnimNextModuleHandle MotionMatchingResultModuleHandle;
 
+	// Same as MotionMatchingResultVariableName but for an alternative destination variable
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FName MotionMatchingResultVariableNameAlt = NAME_None;
+
+	// Same as MotionMatchingResultModuleHandle but for an alternative destination variable
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FAnimNextModuleHandle MotionMatchingResultModuleHandleAlt;
+
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	TArray<FPoseSearchInteractionAvailability> Availabilities;
 
@@ -135,6 +143,8 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(MotionMatchingResultVariableName) \
 		GeneratorMacro(AlignmentTransformVariableName) \
 		GeneratorMacro(MotionMatchingResultModuleHandle) \
+		GeneratorMacro(MotionMatchingResultVariableNameAlt) \
+		GeneratorMacro(MotionMatchingResultModuleHandleAlt) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bKeepInteractionAlive) \
@@ -164,6 +174,9 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate, IGarbageCollec
 #if WITH_EDITOR
 		bool bIsPostEvaluateBeingCalled = true;
 #endif // WITH_EDITOR
+
+		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
+		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	// IUpdate impl
