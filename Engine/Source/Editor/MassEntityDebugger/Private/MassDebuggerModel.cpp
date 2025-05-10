@@ -795,10 +795,14 @@ void FMassDebuggerModel::MarkAsStale()
 
 bool FMassDebuggerModel::IsStale() const 
 { 
+#if WITH_MASSENTITY_DEBUG
 	return Environment.IsValid() == false
 		|| Environment->EntityManager.IsValid() == false
 		|| FMassDebugger::IsEntityManagerInitialized(*Environment->EntityManager.Pin()) == false
 		|| (Environment->NeedsValidWorld() == true && Environment->IsWorldValid() == false);
+#else
+	return true;
+#endif //WITH_MASSENTITY_DEBUG
 }
 
 const TSharedPtr<FMassDebuggerProcessorData>& FMassDebuggerModel::GetProcessorDataChecked(const UMassProcessor& Processor) const

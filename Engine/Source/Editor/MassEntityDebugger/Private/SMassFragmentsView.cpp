@@ -186,8 +186,6 @@ void SFragmentsTableRow::Construct(const FArguments& InArgs, const TSharedRef<ST
 		.ShowSelection(false)
 		, InOwnerTableView);
 
-#else // WITH_MASSENTITY_DEBUG
-	SMultiColumnTableRow<FFragmentsTableRowPtr>::Construct(FArguments(), InOwnerTableView);
 #endif //WITH_MASSENTITY_DEBUG
 }
 
