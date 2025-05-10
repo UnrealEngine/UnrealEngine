@@ -52,6 +52,8 @@ struct FPhysicsControlObjectVersion
 
 		ControlRigRemoveResetCooldownFrames,
 
+		ControlRigDriveRelativeToAnimation,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

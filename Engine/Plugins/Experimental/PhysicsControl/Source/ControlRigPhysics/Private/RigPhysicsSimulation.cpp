@@ -1087,6 +1087,9 @@ void FRigPhysicsSimulation::UpdateJointPrePhysics(
 			Settings.LinearDriveDamping.SquaredLength() > 0.0f)
 		{
 			// Multiplier on the velocity calculated from the current and previous target
+			//
+			// Danny TODO surely this should always be taken from DriveData? Do we/can we
+			// distinguish between manual and animation velocities?
 			float TargetVelocityMultiplier = 1.0f;
 
 			FRigElementKey ChildSourceKey;
@@ -1101,37 +1104,45 @@ void FRigPhysicsSimulation::UpdateJointPrePhysics(
 				TargetVelocityMultiplier = DriveData.SkeletalAnimationVelocityMultiplier;
 			}
 
-			FRigElementKey ParentSourceKey;
-			if (const FRigPhysicsBodyComponent* ParentPhysicsComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy->FindComponent(Record.ParentBodyComponentKey)))
+			UE::PhysicsControl::FPosQuat DriveTargetTM;
+			if (DriveData.bUseSkeletalAnimation)
 			{
-				ParentSourceKey = ParentPhysicsComponent->BodySolverSettings.SourceBone;
-				if (!ParentSourceKey.IsValid())
+				FRigElementKey ParentSourceKey;
+				if (const FRigPhysicsBodyComponent* ParentPhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+					Hierarchy->FindComponent(Record.ParentBodyComponentKey)))
 				{
-					ParentSourceKey = Record.ParentBodyComponentKey.ElementKey;
+					ParentSourceKey = ParentPhysicsComponent->BodySolverSettings.SourceBone;
+					if (!ParentSourceKey.IsValid())
+					{
+						ParentSourceKey = Record.ParentBodyComponentKey.ElementKey;
+					}
 				}
+
+				if (!ChildSourceKey.IsValid() || !ParentSourceKey.IsValid())
+				{
+					return;
+				}
+
+				// Danny TODO now all transforms are being cached in the record, get them from there
+				// rather than the hierarchy
+
+				// Note that the drive operates between a parent and child part, so we
+				// don't need to worry about global/component (etc) space.
+				const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
+				const FTransform ParentTM = Hierarchy->GetGlobalTransform(ParentSourceKey);
+
+				const UE::PhysicsControl::FPosQuat ComponentSpaceParentFrameTM = 
+					Settings.ConnectorTransforms[1] * ParentTM;
+				const UE::PhysicsControl::FPosQuat ComponentSpaceChildFrameTM = 
+					Settings.ConnectorTransforms[0] * ChildTM;
+
+				DriveTargetTM = ComponentSpaceParentFrameTM.Inverse() * ComponentSpaceChildFrameTM;
 			}
 
-			if (!ChildSourceKey.IsValid() || !ParentSourceKey.IsValid())
-			{
-				return;
-			}
-
-			// Danny TODO now all transforms are being cached in the record, get them from there
-			// rather than the hierarchy
-
-			// Note that the drive operates between a parent and child part, so we
-			// don't need to worry about global/component (etc) space.
-			const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
-			const FTransform ParentTM = Hierarchy->GetGlobalTransform(ParentSourceKey);
-
-			const UE::PhysicsControl::FPosQuat ComponentSpaceParentFrameTM = 
-				Settings.ConnectorTransforms[1] * ParentTM;
-			const UE::PhysicsControl::FPosQuat ComponentSpaceChildFrameTM = 
-				Settings.ConnectorTransforms[0] * ChildTM;
-
-			const UE::PhysicsControl::FPosQuat DriveTargetTM =
-				ComponentSpaceParentFrameTM.Inverse() * ComponentSpaceChildFrameTM;
+			// Apply the offset in the frame of the (potentially animation) target
+			DriveTargetTM = DriveTargetTM * UE::PhysicsControl::FPosQuat(
+				DriveData.LinearDriveConstraint.PositionTarget, 
+				DriveData.AngularDriveConstraint.OrientationTarget.Quaternion());
 
 			Constraint->SetLinearDrivePositionTarget(DriveTargetTM.GetTranslation());
 			Constraint->SetAngularDrivePositionTarget(DriveTargetTM.GetRotation());

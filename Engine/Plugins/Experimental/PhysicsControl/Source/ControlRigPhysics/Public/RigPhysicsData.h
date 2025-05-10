@@ -592,6 +592,11 @@ struct FRigPhysicsDriveData
 	UPROPERTY(EditAnywhere, Category = AngularDrive)
 	FAngularDriveConstraint AngularDriveConstraint;
 
+	// If true, then targets in the linear and angular drives will be applied on top of the pose
+	// from animation.
+	UPROPERTY(EditAnywhere, Category = Drive)
+	bool bUseSkeletalAnimation = true;
+
 	// The amount of skeletal animation velocity to use in the targets
 	UPROPERTY(EditAnywhere, Category = Drive)
 	float SkeletalAnimationVelocityMultiplier = 1.0f;

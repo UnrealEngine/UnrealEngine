@@ -83,6 +83,21 @@ FRigUnit_HierarchySetJointDriveData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetJointDriveUseSkeletalAnimation_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	{
+		Component->DriveData.bUseSkeletalAnimation = bUseSkeletalAnimation;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_MakeArticulationJointData_Execute()
 {
 	FVector SoftStiffness;

@@ -305,15 +305,6 @@ static void SetUpJointData(
 }
 
 //======================================================================================================================
-static void SetUpDriveData(
-	FRigPhysicsDriveData&               DriveData, 
-	const FConstraintProfileProperties& ConstraintProfileProperties)
-{
-	DriveData.LinearDriveConstraint = ConstraintProfileProperties.LinearDrive;
-	DriveData.AngularDriveConstraint = ConstraintProfileProperties.AngularDrive;
-}
-
-//======================================================================================================================
 FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -539,7 +530,10 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 			FRigPhysicsDriveData DriveData;
 			if (bEnableDrives)
 			{
-				SetUpDriveData(DriveData, ConstraintProfileProperties);
+				DriveData.LinearDriveConstraint = ConstraintProfileProperties.LinearDrive;
+				DriveData.AngularDriveConstraint = ConstraintProfileProperties.AngularDrive;
+				// RBAN doesn't use skeletal animation, and by default we want to replicate that.
+				DriveData.bUseSkeletalAnimation = false;
 			}
 
 			// Add the component

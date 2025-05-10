@@ -362,6 +362,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDriveData& Data)
 		}
 	}
 	Ar << Data.SkeletalAnimationVelocityMultiplier;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigDriveRelativeToAnimation)
+	{
+		Ar << Data.bUseSkeletalAnimation;
+	}
 	return Ar;
 }
 
