@@ -29,7 +29,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 		OutCumulativeMove.DirectionIntent = MoveStep.DirectionIntent;
 	}
 
-	if (ActiveMove.MixMode == EMoveMixMode::OverrideVelocity)
+	if (MoveStep.MixMode == EMoveMixMode::OverrideVelocity)
 	{
 		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
 		{
@@ -48,7 +48,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 			OutCumulativeMove.AngularVelocity = MoveStep.AngularVelocity;
 		}
 	}
-	else if (ActiveMove.MixMode == EMoveMixMode::AdditiveVelocity)
+	else if (MoveStep.MixMode == EMoveMixMode::AdditiveVelocity)
 	{
 		if (OutCumulativeMove.MixMode != EMoveMixMode::OverrideVelocity && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll)
 		{
@@ -61,7 +61,7 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 			OutCumulativeMove.AngularVelocity += MoveStep.AngularVelocity;
 		}
 	}
-	else if (ActiveMove.MixMode == EMoveMixMode::OverrideAll)
+	else if (MoveStep.MixMode == EMoveMixMode::OverrideAll)
 	{
 		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
 		{
@@ -74,13 +74,26 @@ void UMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FP
 			OutCumulativeMove.MixMode = EMoveMixMode::OverrideAll;
 		}
 	}
+	else if (MoveStep.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
+	{
+		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
+		{
+			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
+			{
+				UE_LOG(LogMover, Log, TEXT("Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect."));
+			}
+
+			OutCumulativeMove = MoveStep;
+			OutCumulativeMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
+		}
+	}
 	else
 	{
 		ensureMsgf(false, TEXT("Unhandled move mix mode was found."));
 	}
 }
 
-void UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FProposedMove& OutCumulativeMove)
+void UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FVector UpDirection, FProposedMove& OutCumulativeMove)
 {
 	if (MoveToMix.bHasDirIntent && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll)
 	{
@@ -102,6 +115,15 @@ void UMovementMixer::MixProposedMoves(const FProposedMove& MoveToMix, FProposedM
 	{
 		OutCumulativeMove.LinearVelocity = MoveToMix.LinearVelocity;
 		OutCumulativeMove.AngularVelocity = MoveToMix.AngularVelocity;
+	}
+	else if (MoveToMix.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
+	{
+		const FVector IncomingVerticalVelocity = MoveToMix.LinearVelocity.ProjectOnToNormal(UpDirection);
+		const FVector IncomingNonVerticalVelocity = MoveToMix.LinearVelocity - IncomingVerticalVelocity;
+		const FVector ExistingVerticalVelocity = OutCumulativeMove.LinearVelocity.ProjectOnToNormal(UpDirection);
+
+		OutCumulativeMove = MoveToMix;
+		OutCumulativeMove.LinearVelocity = IncomingNonVerticalVelocity + ExistingVerticalVelocity;
 	}
 	else
 	{

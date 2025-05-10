@@ -131,7 +131,7 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		const FCharacterDefaultInputs* InputCmd = SimState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 
 		if (!bHasValidWarpingContext &&
-				((InputCmd && InputCmd->bIsJumpJustPressed) || MoverComp->HasGameplayTag(Mover_SkipAnimRootMotion, false)))
+				((InputCmd && InputCmd->bIsJumpJustPressed) || MoverComp->HasGameplayTagInState(SimState.SyncState, Mover_SkipAnimRootMotion, false)))
 		{
 			return false;	// do not perform root motion while we have the SkipAnimRootMotion tag. i.e. jumping or falling, so that we can have air control, unless we're under montage influence
 		}
@@ -150,6 +150,11 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 
 		OutProposedMove = FProposedMove();
 		OutProposedMove.MixMode = MixMode;
+
+		if (MoverComp->HasGameplayTagInState(SimState.SyncState, Mover_SkipVerticalAnimRootMotion, false) && MixMode == EMoveMixMode::OverrideAll)
+		{
+			OutProposedMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
+		}
 
 		// Convert the transform into linear and angular velocities
 		OutProposedMove.LinearVelocity  = WorldSpaceRootMotion.GetTranslation() * (1.f / DeltaSeconds);

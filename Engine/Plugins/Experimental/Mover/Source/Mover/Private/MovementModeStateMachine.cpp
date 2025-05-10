@@ -176,6 +176,8 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	int32 NumConsecutiveFullRefundedSubsteps = 0;
 	while (SubTimeStep.BaseSimTimeMs < EndingSimTimeMs)
 	{
+		WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
+
 		FMoverDefaultSyncState* OutputSyncState = &OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		OutputState.SyncState.MovementMode = CurrentModeName;
 
@@ -243,6 +245,8 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		for (TSharedPtr<FLayeredMoveBase>& ActiveMove : ActiveMoves)
 		{
 			FProposedMove MoveStep;
+			MoveStep.MixMode = ActiveMove->MixMode;	// Initialize using the move's mixmode, but allow it to be changed in GenerateMove
+
 			if (ActiveMove->GenerateMove(WorkingSubstepStartData, SubTimeStep, MoverComp, SimBlackboard, MoveStep))
 			{
 				// If this active move is already past it's first tick we don't need to set the preferred mode again
@@ -280,7 +284,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 			if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 			{
-				MoverComp->MovementMixer->MixProposedMoves(CombinedLayeredMove, CombinedMove);
+				MoverComp->MovementMixer->MixProposedMoves(CombinedLayeredMove, MoverComp->GetUpDirection(), CombinedMove);
 			}
 			else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
 			{
@@ -428,6 +432,11 @@ void UMovementModeStateMachine::OnSimulationPreRollback(const FMoverSyncState* I
 void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
 	ClearQueuedMode();
+
+	if (CurrentModeName != SyncState->MovementMode)
+	{
+		SetModeImmediately(SyncState->MovementMode);
+	}
 
 	{
 		FRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);

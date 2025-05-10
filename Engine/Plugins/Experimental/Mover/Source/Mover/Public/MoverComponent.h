@@ -479,6 +479,17 @@ public:	// Queries
 	MOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 	/**
+	 * Check Mover systems for a gameplay tag. Use the given state, as well as any loose tags on the MoverComponent.
+	 *
+	 * @param TagToFind			Tag to check on the MoverComponent or state
+	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include it's parent tags while matching
+	 *
+	 * @return True if the TagToFind was found
+	 */
+	UFUNCTION(BlueprintPure, Category = Mover, meta = (Keywords = "HasTag"))
+	MOVER_API bool HasGameplayTagInState(const FMoverSyncState& SyncState, FGameplayTag TagToFind, bool bExactMatch) const;
+
+	/**
   	 * Adds a gameplay tag to this Mover Component.
   	 * Note: Duplicate tags will not be added
   	 * @param TagToAdd			Tag to add to the Mover Component

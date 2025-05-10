@@ -22,6 +22,10 @@ enum class EMoveMixMode : uint8
 	OverrideVelocity = 1,
 	/** All move parameters should override others */
 	OverrideAll      = 2,
+
+	/** All move parameters should override others except linear velocity along the up/down axis. Commonly used for falling. */
+	OverrideAllExceptVerticalVelocity = 3,
+
 };
 
 

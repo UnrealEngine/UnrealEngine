@@ -25,7 +25,7 @@ public:
 	UE_API virtual void MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FProposedMove& MoveStep, FProposedMove& OutCumulativeMove);
 
 	/** In charge of mixing proposed moves together. Is similar to MixLayeredMove but is only responsible for mixing proposed moves instead of layered moves. */
-	UE_API virtual void MixProposedMoves(const FProposedMove& MoveToMix, FProposedMove& OutCumulativeMove);
+	UE_API virtual void MixProposedMoves(const FProposedMove& MoveToMix, FVector UpDirection, FProposedMove& OutCumulativeMove);
 
 	/** Resets all state used for mixing. Should be called before or after finished mixing moves. */
 	UE_API virtual void ResetMixerState();

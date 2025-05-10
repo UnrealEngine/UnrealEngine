@@ -729,12 +729,18 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 
 bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
+	return HasGameplayTagInState(MoverSyncStateDoubleBuffer.GetReadable(), TagToFind, bExactMatch);
+}
+
+bool UMoverComponent::HasGameplayTagInState(const FMoverSyncState& SyncState, FGameplayTag TagToFind, bool bExactMatch) const 
+{
+	// Check loose / external tags
 	if (bExactMatch)
 	{
 		if (ExternalGameplayTags.HasTagExact(TagToFind))
 		{
 			return true;
-		}	
+		}
 	}
 	else
 	{
@@ -743,19 +749,18 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 			return true;
 		}
 	}
-	
-	// Search Movement Modes
-	if (const UBaseMovementMode* ActiveMovementMode = GetMovementMode())
+
+	// Check active Movement Mode
+	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
 	{
 		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
 		{
 			return true;
 		}
 	}
-		
-	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
+
 	// Search Movement Modifiers
-	for (auto ModifierFromSyncStateIt = CachedSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
+	for (auto ModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
 	{
 		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
 		{
@@ -765,18 +770,19 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 			}
 		}
 	}
-		
+
 	// Search Layered Moves
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove :  CachedSyncState.LayeredMoves.GetActiveMoves())
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
 	{
 		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
 		{
 			return true;
 		}
 	}
-	
+
 	return false;
 }
+
 
 void UMoverComponent::AddGameplayTag(FGameplayTag TagToAdd)
 {
