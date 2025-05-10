@@ -1245,8 +1245,9 @@ void URigVM::CacheMemoryHandlesIfRequired(FRigVMExtendedExecuteContext& Context)
 	// Allocate all the space and zero it out to ensure all pages required for it are paged in immediately.
 	Context.CachedMemoryHandles.SetNumUninitialized(MemoryHandleCount);
 	
-	// Now cache the handles as needed.
-	ParallelFor(Instructions.Num(),	[&](int32 InstructionIndex)
+	// Now cache the handles as needed, in several batches as needed
+	const int32 TaskBatchSize = 10;
+	ParallelFor(TEXT("CacheMemoryHandlesIfRequired"), Instructions.Num(), TaskBatchSize, [this, &Context](int32 InstructionIndex)
 		{
 			InstructionOpEval(Context, InstructionIndex, FirstHandleForInstruction[InstructionIndex],
 				[&](FRigVMExtendedExecuteContext& Context, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InOp)
