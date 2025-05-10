@@ -87,7 +87,9 @@ void UPoseSearchSchema::InitBoneContainersFromRoledSkeleton(TMap<FName, FBoneCon
 		// Add a curve filter to our bone container to only eval curves actually used by the schema.
 		const UE::Anim::FCurveFilterSettings CurveFilterSettings(UE::Anim::ECurveFilterMode::AllowOnlyFiltered, &RoledSkeleton.RequiredCurves);
 
-		RoledBoneContainer.InitializeTo(RoledSkeleton.BoneIndicesWithParents, CurveFilterSettings, *RoledSkeleton.Skeleton);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		RoledBoneContainer.InitializeTo(RoledSkeleton.BoneIndicesWithParents_DEPRECATED, CurveFilterSettings, *RoledSkeleton.Skeleton);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -242,7 +244,9 @@ void UPoseSearchSchema::ResetFinalize()
 	for (FPoseSearchRoledSkeleton& RoledSkeleton : Skeletons)
 	{
 		RoledSkeleton.BoneReferences.Reset();
-		RoledSkeleton.BoneIndicesWithParents.Reset();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		RoledSkeleton.BoneIndicesWithParents_DEPRECATED.Reset();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FinalizedChannels.Reset();
@@ -331,13 +335,14 @@ void UPoseSearchSchema::Finalize()
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Initialize references to obtain bone indices and fill out bone index array
 	for (FPoseSearchRoledSkeleton& RoledSkeleton : Skeletons)
 	{
 		for (FBoneReference& BoneRef : RoledSkeleton.BoneReferences)
 		{
 			check(BoneRef.HasValidSetup());
-			RoledSkeleton.BoneIndicesWithParents.AddUnique(BoneRef.BoneIndex);
+			RoledSkeleton.BoneIndicesWithParents_DEPRECATED.AddUnique(BoneRef.BoneIndex);
 
 			if (RoledSkeleton.MirrorDataTable)
 			{
@@ -346,7 +351,7 @@ void UPoseSearchSchema::Finalize()
 					const FSkeletonPoseBoneIndex MirroredBoneIndex = RoledSkeleton.MirrorDataTable->BoneToMirrorBoneIndex[BoneRef.BoneIndex];
 					if (MirroredBoneIndex.IsValid())
 					{
-						RoledSkeleton.BoneIndicesWithParents.AddUnique(MirroredBoneIndex.GetInt());
+						RoledSkeleton.BoneIndicesWithParents_DEPRECATED.AddUnique(MirroredBoneIndex.GetInt());
 					}
 				}
 				else
@@ -357,10 +362,11 @@ void UPoseSearchSchema::Finalize()
 		}
 
 		// Build separate index array with parent indices guaranteed to be present. Sort for EnsureParentsPresent.
-		check(!RoledSkeleton.BoneIndicesWithParents.IsEmpty());
-		RoledSkeleton.BoneIndicesWithParents.Sort();
-		FAnimationRuntime::EnsureParentsPresent(RoledSkeleton.BoneIndicesWithParents, RoledSkeleton.Skeleton->GetReferenceSkeleton());
+		check(!RoledSkeleton.BoneIndicesWithParents_DEPRECATED.IsEmpty());
+		RoledSkeleton.BoneIndicesWithParents_DEPRECATED.Sort();
+		FAnimationRuntime::EnsureParentsPresent(RoledSkeleton.BoneIndicesWithParents_DEPRECATED, RoledSkeleton.Skeleton->GetReferenceSkeleton());
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchSchema::PostLoad()

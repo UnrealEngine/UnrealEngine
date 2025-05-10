@@ -50,8 +50,9 @@ struct FPoseSearchRoledSkeleton
 	UPROPERTY(Transient)
 	TArray<FBoneReference> BoneReferences;
 
+	UE_DEPRECATED(5.6, "no longer necessary property")
 	UPROPERTY(Transient)
-	TArray<uint16> BoneIndicesWithParents;
+	TArray<uint16> BoneIndicesWithParents_DEPRECATED;
 
 	UPROPERTY(Transient)
 	TArray<FName> RequiredCurves;
@@ -175,10 +176,9 @@ public:
 	UE_API bool AreSkeletonsCompatible(const UPoseSearchSchema* Other) const;
 	UE_API void AddDefaultChannels();
 
-	// we avoid exposing GetRoledSkeleton(RoleIndex) and all others method referencing Skeletons by index
-	// to avoid confusing the Role to index mapping in the Schema versus the Role to index mapping in other assets
-	// please use GetRoledSkeleton(Role)
+	UE_DEPRECATED(5.6, "No longer supported API")
 	UE_API void InitBoneContainersFromRoledSkeleton(TMap<FName, FBoneContainer>& RoledBoneContainers) const;
+
 	UE_DEPRECATED(5.6, "access the Skeletons via GetRoledSkeletons() and query for their MirrorDataTable instead")
 	UE_API bool AllRoledSkeletonHaveMirrorDataTable() const;
 	UE_API const FPoseSearchRoledSkeleton* GetRoledSkeleton(const UE::PoseSearch::FRole& Role) const;

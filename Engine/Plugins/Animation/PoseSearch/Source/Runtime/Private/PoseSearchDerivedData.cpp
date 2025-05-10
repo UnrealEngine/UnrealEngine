@@ -913,6 +913,86 @@ struct FSamplerMapKey
 	FVector BlendParameters = FVector::ZeroVector;
 };
 
+static void InitRoledBoneContainers(TMap<FRole, FBoneContainer>& RoledBoneContainers, const UPoseSearchDatabase* DatabaseToLookForAssets, const UPoseSearchSchema* Schema)
+{
+	auto AddBoneIndex = [](int32 BoneIndex, TArray<uint16>& BoneIndicesWithParents, const UMirrorDataTable* MirrorDataTable)
+	{
+		BoneIndicesWithParents.AddUnique(BoneIndex);
+
+		// adding mirrored BoneIndex if there's a valid MirrorDataTable
+		if (MirrorDataTable)
+		{
+			if (MirrorDataTable->BoneToMirrorBoneIndex.IsValidIndex(BoneIndex))
+			{
+				const FSkeletonPoseBoneIndex MirroredBoneIndex = MirrorDataTable->BoneToMirrorBoneIndex[BoneIndex];
+				if (MirroredBoneIndex.IsValid())
+				{
+					BoneIndicesWithParents.AddUnique(MirroredBoneIndex.GetInt());
+				}
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Warning, TEXT("InitBoneContainersFromRoledSkeleton: MirrorDataTable %s doesn't contain bone with index %d."), *MirrorDataTable->GetName(), BoneIndex);
+			}
+		}
+	};
+
+	RoledBoneContainers.Reset();
+	RoledBoneContainers.Reserve(Schema->GetRoledSkeletons().Num());
+
+	// filling up BoneIndicesWithParents with all the bone indexes from the bones in the 
+	// schema roled skeletons and from UAnimNotifyState_PoseSearchSamplingAttribute
+	TArray<uint16> BoneIndicesWithParents;
+	BoneIndicesWithParents.Reserve(128);
+
+	for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
+	{
+		BoneIndicesWithParents.Reset();
+
+		FBoneContainer& RoledBoneContainer = RoledBoneContainers.Add(RoledSkeleton.Role);
+		// Add a curve filter to our bone container to only eval curves actually used by the schema.
+		const UE::Anim::FCurveFilterSettings CurveFilterSettings(UE::Anim::ECurveFilterMode::AllowOnlyFiltered, &RoledSkeleton.RequiredCurves);
+
+		// Initialize references to obtain bone indices and fill out bone index array
+		for (const FBoneReference& BoneRef : RoledSkeleton.BoneReferences)
+		{
+			check(BoneRef.HasValidSetup());
+			AddBoneIndex(BoneRef.BoneIndex, BoneIndicesWithParents, RoledSkeleton.MirrorDataTable);
+		}
+
+		for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < DatabaseToLookForAssets->GetNumAnimationAssets(); ++AnimationAssetIndex)
+		{
+			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+			{
+				if (!DatabaseAsset->IsEnabled() || !DatabaseAsset->GetAnimationAsset())
+				{
+					continue;
+				}
+
+				const FAnimationAssetSampler Sampler(DatabaseAsset->GetAnimationAssetForRole(RoledSkeleton.Role), FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, true);
+				for (const FAnimNotifyEvent& AnimNotifyEvent : Sampler.GetAllAnimNotifyEvents())
+				{
+					if (const UAnimNotifyState_PoseSearchSamplingAttribute* SamplingAttribute = Cast<UAnimNotifyState_PoseSearchSamplingAttribute>(AnimNotifyEvent.NotifyStateClass))
+					{
+						FBoneReference TempBoneReference = SamplingAttribute->Bone;
+						TempBoneReference.Initialize(RoledSkeleton.Skeleton);
+						if (TempBoneReference.HasValidSetup())
+						{
+							AddBoneIndex(TempBoneReference.BoneIndex, BoneIndicesWithParents, RoledSkeleton.MirrorDataTable);
+						}
+					}
+				}
+			}
+		}
+
+		// Sort bone indexes and add eventual missing parent bone indexes
+		BoneIndicesWithParents.Sort();
+		FAnimationRuntime::EnsureParentsPresent(BoneIndicesWithParents, RoledSkeleton.Skeleton->GetReferenceSkeleton());
+
+		RoledBoneContainer.InitializeTo(BoneIndicesWithParents, CurveFilterSettings, *RoledSkeleton.Skeleton);
+	}
+}
+
 static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDatabase* DatabaseToLookForAssets, const UPoseSearchSchema* Schema, const FAssetSamplingContext& SamplingContext, const FFloatInterval& AdditionalExtrapolationTime, UE::DerivedData::FRequestOwner& Owner)
 {
 	if (!ensure(Schema))
@@ -962,7 +1042,7 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	Indexers.Reserve(SearchIndexBase.Assets.Num());
 
 	TMap<FRole, FBoneContainer> RoledBoneContainers;
-	Schema->InitBoneContainersFromRoledSkeleton(RoledBoneContainers);
+	InitRoledBoneContainers(RoledBoneContainers, DatabaseToLookForAssets, Schema);
 
 	TMap<FRole, FMirrorDataCache> RoledMirrorDataCaches;
 	RoledMirrorDataCaches.Reserve(RoledBoneContainers.Num());
@@ -2422,7 +2502,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 				if (Database->Schema)
 				{
 					TMap<FRole, FBoneContainer> RoledBoneContainers;
-					Database->Schema->InitBoneContainersFromRoledSkeleton(RoledBoneContainers);
+					InitRoledBoneContainers(RoledBoneContainers, Database, Database->Schema);
 
 					for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < Database->GetNumAnimationAssets(); ++AnimationAssetIndex)
 					{
