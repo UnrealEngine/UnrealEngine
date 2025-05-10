@@ -9,6 +9,7 @@
 
 class FRDGBuilder;
 class FRHICommandList;
+class FRenderCommandList;
 class FGPUSkinCache;
 class FSceneInterface;
 class FSkeletalMeshObject;
@@ -267,6 +268,25 @@ public:
 
 	ENGINE_API void Shutdown();
 
+	void BeginAsyncPushCommands()
+	{
+		check(IsInGameThread());
+		check(!bInAsyncPushCommandsRegion);
+		bInAsyncPushCommandsRegion = true;
+	}
+
+	void EndAsyncPushCommands()
+	{
+		check(IsInGameThread());
+		check(bInAsyncPushCommandsRegion);
+		bInAsyncPushCommandsRegion = false;
+		PushCommandsTask.Wait();
+		PushCommandsTask = {};
+	}
+
+	// Call to insert a task to push commands when the game thread task completes.
+	ENGINE_API UE::Tasks::FTask AddPushCommandsTask(const UE::Tasks::FTask& PrerequisiteTask);
+
 	//////////////////////////////////////////////////////////////////////////
 	// Render Thread Methods
 
@@ -294,7 +314,9 @@ private:
 	FGPUSkinCache* GPUSkinCache;
 	FDelegateHandle DelegateHandle;
 	TArray<FSkeletalMeshUpdateChannel> Channels;
+	UE::Tasks::FTask PushCommandsTask;
 	bool bSubmitting = false;
+	bool bInAsyncPushCommandsRegion = false;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -330,7 +352,7 @@ class FSkeletalMeshUpdateChannel
 		int32 Max = 0;
 	};
 
-	struct FOp
+	struct FOp : public TConcurrentLinearObject<FOp>
 	{
 		enum class EType : uint8
 		{

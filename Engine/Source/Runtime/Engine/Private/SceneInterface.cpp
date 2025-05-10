@@ -5,6 +5,20 @@
 #include "SceneTypes.h"
 #include "SceneUtils.h"
 
+static thread_local FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdaterInstanceTLS = nullptr;
+
+FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransformUpdater::SetInstanceTLS(IPrimitiveTransformUpdater* Instance)
+{
+	IPrimitiveTransformUpdater* PreviousInstance = PrimitiveTransformUpdaterInstanceTLS;
+	PrimitiveTransformUpdaterInstanceTLS = Instance;
+	return PreviousInstance;
+}
+
+FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransformUpdater::GetInstanceTLS()
+{
+	return PrimitiveTransformUpdaterInstanceTLS;
+}
+
 FSceneInterface::FSceneInterface(ERHIFeatureLevel::Type InFeatureLevel)
 	: FeatureLevel(InFeatureLevel)
 {

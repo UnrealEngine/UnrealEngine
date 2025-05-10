@@ -1956,6 +1956,14 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	}
 #endif
 
+	for (FWorldContext& Context : WorldList)
+	{
+		if (Context.World())
+		{
+			Context.World()->StartAsyncSendAllEndOfFrameUpdates();
+		}
+	}
+
 	// Tick the viewport
 	if ( GameViewport != NULL && !bIdleMode )
 	{
@@ -1996,6 +2004,14 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	if (GUseUnifiedTimeBudgetForStreaming)
 	{
 		HandleUnifiedStreaming(DeltaSeconds);
+	}
+
+	for (FWorldContext& Context : WorldList)
+	{
+		if (Context.World())
+		{
+			Context.World()->FinishAsyncSendAllEndOfFrameUpdates();
+		}
 	}
 
 	if (bIsRenderingScene)

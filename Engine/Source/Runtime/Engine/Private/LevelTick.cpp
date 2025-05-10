@@ -29,6 +29,7 @@
 #include "PhysicsEngine/CollisionAnalyzerCapture.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Stats/ThreadIdleStats.h"
+#include "SkeletalMeshUpdater.h"
 
 #if !UE_SERVER
 #include "IMediaModule.h"
@@ -791,12 +792,10 @@ void UWorld::RunTickGroup(ETickingGroup Group, bool bBlockTillComplete = true)
 static TAutoConsoleVariable<int32> CVarAllowAsyncRenderThreadUpdates(
 	TEXT("AllowAsyncRenderThreadUpdates"),
 	1,
-	TEXT("Used to control async renderthread updates. Also gated on FApp::ShouldUseThreadingForPerformance()."));
-
-static TAutoConsoleVariable<int32> CVarAllowAsyncRenderThreadUpdatesDuringGamethreadUpdates(
-	TEXT("AllowAsyncRenderThreadUpdatesDuringGamethreadUpdates"),
-	1,
-	TEXT("If > 0 then we do the gamethread updates _while_ doing parallel updates."));
+	TEXT("Used to control async renderthread updates. Also gated on FApp::ShouldUseThreadingForPerformance().")
+	TEXT("0: GameThread")
+	TEXT("1: GameThread with ParallelFor")
+	TEXT("2: Async task with ParallelFor"));
 
 static TAutoConsoleVariable<int32> CVarAllowAsyncRenderThreadUpdatesEditorGameWorld(
 	TEXT("AllowAsyncRenderThreadUpdatesEditorGameWorld"),
@@ -807,6 +806,39 @@ static TAutoConsoleVariable<int32> CVarAllowAsyncRenderThreadUpdatesEditor(
 	TEXT("AllowAsyncRenderThreadUpdatesEditor"),
 	0,
 	TEXT("Used to control async renderthread updates in the editor."));
+
+enum class EComponentEndOfFrameUpdateMode : uint8
+{
+	// Game thread only
+	GameThread,
+
+	// Parallel tasks with the game thread helping out
+	Parallel,
+
+	// Fully async tasks
+	Async
+};
+
+EComponentEndOfFrameUpdateMode GetComponentEndOfFrameUpdateMode(const UWorld* World)
+{
+	const auto GetMode = [] (int32 Value)
+	{
+		return FMath::Clamp<EComponentEndOfFrameUpdateMode>((EComponentEndOfFrameUpdateMode)Value, EComponentEndOfFrameUpdateMode::GameThread, EComponentEndOfFrameUpdateMode::Async);
+	};
+
+#if WITH_EDITOR
+	if (World->IsGameWorld())
+	{
+		return GetMode(CVarAllowAsyncRenderThreadUpdatesEditorGameWorld.GetValueOnAnyThread());
+	}
+	else
+	{
+		return GetMode(CVarAllowAsyncRenderThreadUpdatesEditor.GetValueOnAnyThread());
+	}
+#else
+	return GetMode(CVarAllowAsyncRenderThreadUpdates.GetValueOnAnyThread());
+#endif
+}
 
 namespace EComponentMarkedForEndOfFrameUpdateState
 {
@@ -831,6 +863,11 @@ private:
 		Component->MarkedForEndOfFrameUpdateArrayIndex = ArrayIndex;
 	}
 
+	FORCEINLINE static void ClearReadyForEarlyEndOfFrameUpdate(UActorComponent* Component)
+	{
+		Component->bReadyForEarlyEndOfFrameUpdate = false;
+	}
+
 	FORCEINLINE static int32 GetArrayIndex(UActorComponent* Component)
 	{
 		return Component->MarkedForEndOfFrameUpdateArrayIndex;
@@ -845,12 +882,17 @@ private:
 	{
 		Component->bMarkedForPreEndOfFrameSync = false;
 	}
+
+	FORCEINLINE static void SetUpdating(UActorComponent* Component, bool bUpdating)
+	{
+		Component->bRenderStateUpdating = bUpdating;
+	}
 };
 
 #if WITH_EDITOR
 void UWorld::UpdateActorComponentEndOfFrameUpdateState(UActorComponent* Component) const
 {
-	int32 MarkedIndex = ComponentsThatNeedEndOfFrameUpdate.IndexOfByKey(Component);
+	int32 MarkedIndex = GetComponentsThatNeedEndOfFrameUpdate(Component).IndexOfByKey(Component);
 
 	if (MarkedIndex != INDEX_NONE)
 	{
@@ -875,14 +917,23 @@ void UWorld::ClearActorComponentEndOfFrameUpdate(UActorComponent* Component)
 {
 	check(!bPostTickComponentUpdate); // can't call this while we are doing the updates
 
+	if (Component->IsRenderStateUpdating())
+	{
+		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+	}
+
 	const uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
+
+	auto& ComponentsToUpdate = GetComponentsThatNeedEndOfFrameUpdate(Component);
+	auto& ComponentsToSync   = GetComponentsThatNeedEndOfFrameSync(Component);
 
 	if (CurrentState == EComponentMarkedForEndOfFrameUpdateState::Marked)
 	{
 		const int32 ArrayIndex = FMarkComponentEndOfFrameUpdateState::GetArrayIndex(Component);
-		check(ComponentsThatNeedEndOfFrameUpdate.IsValidIndex(ArrayIndex));
-		check(ComponentsThatNeedEndOfFrameUpdate[ArrayIndex] == Component);
-		ComponentsThatNeedEndOfFrameUpdate[ArrayIndex] = nullptr;
+		check(ComponentsToUpdate.IsValidIndex(ArrayIndex));
+		check(ComponentsToUpdate[ArrayIndex] == Component);
+		ComponentsToUpdate[ArrayIndex] = nullptr;
+		FMarkComponentEndOfFrameUpdateState::ClearReadyForEarlyEndOfFrameUpdate(Component);
 	}
 	else if (CurrentState == EComponentMarkedForEndOfFrameUpdateState::MarkedForGameThread)
 	{
@@ -895,7 +946,7 @@ void UWorld::ClearActorComponentEndOfFrameUpdate(UActorComponent* Component)
 
 	if (Component->GetMarkedForPreEndOfFrameSync())
 	{
-		ComponentsThatNeedPreEndOfFrameSync.Remove(Component);
+		ComponentsToSync.Remove(Component);
 		FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
 	}
 }
@@ -904,15 +955,23 @@ void UWorld::MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Compon
 {
 	check(!bPostTickComponentUpdate); // can't call this while we are doing the updates
 
+	if (Component->IsRenderStateUpdating())
+	{
+		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+	}
+
 	uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
+
+	auto& ComponentsToUpdate = GetComponentsThatNeedEndOfFrameUpdate(Component);
+	auto& ComponentsToSync   = GetComponentsThatNeedEndOfFrameSync(Component);
 
 	// force game thread can be turned on later, but we are not concerned about that, those are only cvars and constants; if those are changed during a frame, they won't fully kick in till next frame.
 	if (CurrentState == EComponentMarkedForEndOfFrameUpdateState::Marked && bForceGameThread)
 	{
 		const int32 ArrayIndex = FMarkComponentEndOfFrameUpdateState::GetArrayIndex(Component);
-		check(ComponentsThatNeedEndOfFrameUpdate.IsValidIndex(ArrayIndex));
-		check(ComponentsThatNeedEndOfFrameUpdate[ArrayIndex] == Component);
-		ComponentsThatNeedEndOfFrameUpdate[ArrayIndex] = nullptr;
+		check(ComponentsToUpdate.IsValidIndex(ArrayIndex));
+		check(ComponentsToUpdate[ArrayIndex] == Component);
+		ComponentsToUpdate[ArrayIndex] = nullptr;
 		CurrentState = EComponentMarkedForEndOfFrameUpdateState::Unmarked;
 	}
 	// it is totally ok if it is currently marked for the gamethread but now they are not forcing game thread. It will run on the game thread this frame.
@@ -924,18 +983,7 @@ void UWorld::MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Compon
 		bForceGameThread = bForceGameThread || !GIsThreadedRendering || !FApp::ShouldUseThreadingForPerformance();
 		if (!bForceGameThread)
 		{
-#if WITH_EDITOR
-			if (IsGameWorld())
-			{
-				bForceGameThread = !CVarAllowAsyncRenderThreadUpdatesEditorGameWorld.GetValueOnAnyThread();
-			}
-			else
-			{
-				bForceGameThread = !CVarAllowAsyncRenderThreadUpdatesEditor.GetValueOnAnyThread();
-			}
-#else
-			bForceGameThread = !CVarAllowAsyncRenderThreadUpdates.GetValueOnAnyThread();
-#endif
+			bForceGameThread = GetComponentEndOfFrameUpdateMode(this) == EComponentEndOfFrameUpdateMode::GameThread;
 		}
 
 		if (bForceGameThread)
@@ -945,15 +993,15 @@ void UWorld::MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Compon
 		}
 		else
 		{
-			FMarkComponentEndOfFrameUpdateState::Set(Component, ComponentsThatNeedEndOfFrameUpdate.Num(), EComponentMarkedForEndOfFrameUpdateState::Marked);
-			ComponentsThatNeedEndOfFrameUpdate.Add(Component);
+			FMarkComponentEndOfFrameUpdateState::Set(Component, ComponentsToUpdate.Num(), EComponentMarkedForEndOfFrameUpdateState::Marked);
+			ComponentsToUpdate.Add(Component);
 		}
 
 		// If the component might have outstanding tasks when we get to EOF updates, we will need to call the sync function
 		if (Component->RequiresPreEndOfFrameSync())
 		{
 			FMarkComponentEndOfFrameUpdateState::SetMarkedForPreEndOfFrameSync(Component);
-			ComponentsThatNeedPreEndOfFrameSync.Add(Component);
+			ComponentsToSync.Add(Component);
 		}
 	}
 }
@@ -965,126 +1013,68 @@ void UWorld::SetMaterialParameterCollectionInstanceNeedsUpdate()
 
 bool UWorld::HasEndOfFrameUpdates() const
 {
-	return ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Num() > 0 || ComponentsThatNeedEndOfFrameUpdate.Num() > 0 || bMaterialParameterCollectionInstanceNeedsDeferredUpdate;
+	return ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Num() > 0 || ComponentsThatNeedEndOfFrameUpdate_AsyncTick.Num() > 0 || ComponentsThatNeedEndOfFrameUpdate.Num() > 0;
 }
 
 DECLARE_GPU_STAT(EndOfFrameUpdates);
 DECLARE_GPU_STAT(GPUSkinCacheRayTracingGeometry);
 
-/**
-	* Send all render updates to the rendering thread.
-	*/
-void UWorld::SendAllEndOfFrameUpdates()
+struct UWorld::FEndOfFrameUpdateContext
 {
-	SCOPED_NAMED_EVENT(UWorld_SendAllEndOfFrameUpdates, FColor::Yellow);
-	SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EndOfFrameUpdates);
-	CSV_SCOPED_SET_WAIT_STAT(EndOfFrameUpdates);
+	TArray<TObjectPtr<UActorComponent>> Components;
+	TArray<TObjectPtr<UActorComponent>> Components_OnGameThread;
+	TArray<TObjectPtr<UActorComponent>> ComponentsToSync;
+	FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdater = nullptr;
 
-	// Allow systems to complete async work that could introduce additional components to end of frame updates
-	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Broadcast(this);
-
-	if (!HasEndOfFrameUpdates())
+	void SetUpdating(bool bUpdating)
 	{
-		return;
-	}
-
-	// Wait for tasks that are generating data for the render proxies, but are not awaited in any TickFunctions 
-	// E.g., see cloth USkeletalMeshComponent::UpdateClothStateAndSimulate
-	static TArray<TObjectPtr<UActorComponent>> LocalComponentsThatNeedPreEndOfFrameSync;
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate_PreEndOfFrameSync_Gather);
-		check(IsInGameThread() && !LocalComponentsThatNeedPreEndOfFrameSync.Num());
-		LocalComponentsThatNeedPreEndOfFrameSync.Append(ComponentsThatNeedPreEndOfFrameSync.Array());
-	}
-
-	for (UActorComponent* Component : LocalComponentsThatNeedPreEndOfFrameSync)
-	{
-		if (Component)
-		{
-			check(!IsValid(Component) || Component->GetMarkedForPreEndOfFrameSync());
-			if (IsValid(Component))
-			{
-				Component->OnPreEndOfFrameSync();
-			}
-			FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
-		}
-	}
-	LocalComponentsThatNeedPreEndOfFrameSync.Reset();
-	ComponentsThatNeedPreEndOfFrameSync.Reset();
-
-	//If we call SendAllEndOfFrameUpdates during a tick, we must ensure that all marked objects have completed any async work etc before doing the updates.
-	if (bInTick)
-	{
-		SCOPE_CYCLE_COUNTER(STAT_OnEndOfFrameUpdateDuringTick);
-
-		//If this proves too slow we can possibly have the mark set a complimentary bit array that marks which components need this call? Or just another component array?
-		for (UActorComponent* Component : ComponentsThatNeedEndOfFrameUpdate)
+		for (UActorComponent* Component : Components)
 		{
 			if (Component)
 			{
-				Component->OnEndOfFrameUpdateDuringTick();
-			}
-		}
-		for (UActorComponent* Component : ComponentsThatNeedEndOfFrameUpdate_OnGameThread)
-		{
-			if (Component)
-			{
-				Component->OnEndOfFrameUpdateDuringTick();
+				FMarkComponentEndOfFrameUpdateState::SetUpdating(Component, bUpdating);
 			}
 		}
 	}
 
-#if WANTS_DRAW_MESH_EVENTS
-	RHI_BREADCRUMB_EVENT_GAMETHREAD("SendAllEndOfFrameUpdates");
-#endif
-
-	// update all dirty components. 
-	FGuardValue_Bitfield(bPostTickComponentUpdate, true); 
-
-	static TArray<UActorComponent*> LocalComponentsThatNeedEndOfFrameUpdate; 
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate_Gather);
-		check(IsInGameThread() && !LocalComponentsThatNeedEndOfFrameUpdate.Num());
-		LocalComponentsThatNeedEndOfFrameUpdate.Append(ComponentsThatNeedEndOfFrameUpdate);
-	}
-
-	const bool IsUsingParallelNotifyEvents = CVarAllowAsyncRenderThreadUpdatesDuringGamethreadUpdates.GetValueOnGameThread() > 0 && 
-		LocalComponentsThatNeedEndOfFrameUpdate.Num() > FTaskGraphInterface::Get().GetNumWorkerThreads() &&
-		FTaskGraphInterface::Get().GetNumWorkerThreads() > 2;
-
-	auto ParallelWork = [IsUsingParallelNotifyEvents](int32 Index)
+	void UpdateComponent_Parallel(FRenderCommandList* RenderCommandList, int32 Index)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DeferredRenderUpdates);
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		FRenderCommandList::FRecordScope RecordScope(RenderCommandList);
+		FSceneInterface::FPrimitiveTransformUpdateScope TransformScope(PrimitiveTransformUpdater);
+
 #if WITH_EDITOR
-		if (!IsInParallelGameThread() && IsInGameThread() && IsUsingParallelNotifyEvents)
+		if (!IsInParallelGameThread() && IsInGameThread())
 		{
 			FObjectCacheEventSink::ProcessQueuedNotifyEvents();
 		}
 #endif
-		UActorComponent* NextComponent = LocalComponentsThatNeedEndOfFrameUpdate[Index];
+
+		UActorComponent* NextComponent = Components[Index];
 		if (NextComponent)
 		{
 			if (NextComponent->IsRegistered() && !NextComponent->IsTemplate() && IsValid(NextComponent))
 			{
 				NextComponent->DoDeferredRenderUpdates_Concurrent();
 			}
+
 			check(!IsValid(NextComponent) || NextComponent->GetMarkedForEndOfFrameUpdateState() == EComponentMarkedForEndOfFrameUpdateState::Marked);
 			FMarkComponentEndOfFrameUpdateState::Set(NextComponent, INDEX_NONE, EComponentMarkedForEndOfFrameUpdateState::Unmarked);
 		}
 	};
 
-	auto GTWork = [this]()
+	void Update_GameThread(FSceneInterface* InScene, FRenderCommandList* RenderCommandList)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate_ForcedGameThread);
+		TRACE_CPUPROFILER_EVENT_SCOPE(DeferredRenderUpdates_GameThread);
+		FSceneInterface::FPrimitiveTransformUpdateScope TransformScope(PrimitiveTransformUpdater);
 
 		// To avoid any problems in case of reentrancy during the deferred update pass, we gather everything and clears the buffers first
 		// Reentrancy can occur if a render update need to force wait on an async resource and a progress bar ticks the game-thread during that time.
-		TArray< UActorComponent*> DeferredUpdates;
-		DeferredUpdates.Reserve(ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Num());
+		TArray<UActorComponent*> DeferredUpdates;
+		DeferredUpdates.Reserve(Components_OnGameThread.Num());
 
-		for (UActorComponent* Component : ComponentsThatNeedEndOfFrameUpdate_OnGameThread)
+		for (UActorComponent* Component : Components_OnGameThread)
 		{
 			if (Component)
 			{
@@ -1098,56 +1088,256 @@ void UWorld::SendAllEndOfFrameUpdates()
 			}
 		}
 
-		ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Reset();
-		ComponentsThatNeedEndOfFrameUpdate.Reset();
-
 		// We are only regenerating render state here, not components
-		FStaticMeshComponentBulkReregisterContext ReregisterContext(Scene, DeferredUpdates, EBulkReregister::RenderState);
+		FStaticMeshComponentBulkReregisterContext ReregisterContext(InScene, DeferredUpdates, EBulkReregister::RenderState);
 
 		for (UActorComponent* Component : DeferredUpdates)
 		{
+			FMarkComponentEndOfFrameUpdateState::SetUpdating(Component, true);
 			Component->DoDeferredRenderUpdates_Concurrent();
+			FMarkComponentEndOfFrameUpdateState::SetUpdating(Component, false);
+		}
+	}
+};
+
+#define UE_END_OF_FRAME_UPDATE_REGION TEXT("EndOfFrameUpdates")
+
+void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location)
+{
+	SCOPED_NAMED_EVENT(UWorld_SendAllEndOfFrameUpdates, FColor::Yellow);
+	SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EndOfFrameUpdates);
+	CSV_SCOPED_SET_WAIT_STAT(EndOfFrameUpdates);
+
+	const bool bAsyncInTick = Location == EEndOfFrameUpdateLocation::Async && bInTick;
+
+	if ((bAsyncInTick && ComponentsThatNeedEndOfFrameUpdate_AsyncTick.IsEmpty()) || !HasEndOfFrameUpdates())
+	{
+		return;
+	}
+
+	if (!bAsyncInTick)
+	{
+		// Allow systems to complete async work that could introduce additional components to end of frame updates
+		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Broadcast(this);
+	}
+
+	const auto MergeArray = [](TArray<TObjectPtr<UActorComponent>>& Dst, TArray<TObjectPtr<UActorComponent>>& Src)
+	{
+		if (Dst.IsEmpty())
+		{
+			Dst = MoveTemp(Src);
+			Src.Empty(Dst.Num());
+		}
+		else
+		{
+			Dst.Append(Src);
+			Src.Reset();
 		}
 	};
 
-	if (Scene)
+	const auto MergeSet = [](TArray<TObjectPtr<UActorComponent>>& Dst, TSet<TObjectPtr<UActorComponent>>& Src)
 	{
-		// We do not know in advance how many transform updates will occur so need to resize array to total number of components to avoid synchronization later
-		Scene->StartUpdatePrimitiveTransform(LocalComponentsThatNeedEndOfFrameUpdate.Num() + ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Num());
+		Dst.Reserve(Dst.Num() + Src.Num());
+		for (TObjectPtr<UActorComponent> Ptr : Src)
+		{
+			Dst.Emplace(Ptr);
+		}
+		Src.Reset();
+	};
+
+	FEndOfFrameUpdateContext* Context = new FEndOfFrameUpdateContext();
+	MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate_AsyncTick);
+	MergeSet(Context->ComponentsToSync, ComponentsThatNeedPreEndOfFrameSync_AsyncTick);
+
+	if (!bAsyncInTick)
+	{
+		MergeArray(Context->Components, ComponentsThatNeedEndOfFrameUpdate);
+		MergeSet(Context->ComponentsToSync, ComponentsThatNeedPreEndOfFrameSync);
+		Context->Components_OnGameThread = MoveTemp(ComponentsThatNeedEndOfFrameUpdate_OnGameThread);
+		ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Empty(Context->Components_OnGameThread.Num());
 	}
 
-	if (IsUsingParallelNotifyEvents)
+	for (UActorComponent* Component : Context->ComponentsToSync)
+	{
+		if (Component)
+		{
+			check(!IsValid(Component) || Component->GetMarkedForPreEndOfFrameSync());
+			if (IsValid(Component))
+			{
+				Component->OnPreEndOfFrameSync();
+			}
+			FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
+		}
+	}
+
+	// If we have a previous context active, then force this one to run asynchronously as well. They are not allowed to touch
+	// the same components (validated via IsInAsyncEndOfFrameUpdate) so it is safe to run the tasks concurrently.
+	const bool bLaunchAsyncTask = Scene && (!EndOfFrameUpdateContexts.IsEmpty() || Location == EEndOfFrameUpdateLocation::Async);
+
+	//If we call SendAllEndOfFrameUpdates during a tick, we must ensure that all marked objects have completed any async work etc before doing the updates.
+	if (bInTick)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_OnEndOfFrameUpdateDuringTick);
+
+		//If this proves too slow we can possibly have the mark set a complimentary bit array that marks which components need this call? Or just another component array?
+		for (UActorComponent* Component : Context->Components)
+		{
+			if (Component)
+			{
+				Component->OnEndOfFrameUpdateDuringTick();
+			}
+		}
+
+		for (UActorComponent* Component : Context->Components_OnGameThread)
+		{
+			if (Component)
+			{
+				Component->OnEndOfFrameUpdateDuringTick();
+			}
+		}
+	}
+
+	bPostTickComponentUpdate = true;
+
+	const auto ParallelWork = [Context](FRenderCommandList* InRenderCommandList, int32 Index)
+	{
+		Context->UpdateComponent_Parallel(InRenderCommandList, Index);
+	};
+
+	const EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced | (bAsyncInTick ? EParallelForFlags::BackgroundPriority : EParallelForFlags::None);
+
+	FRenderCommandList* RootRenderCommandList = FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit);
+	FRenderCommandList::FRecordScope RecordScope(RootRenderCommandList, FRenderCommandList::EStopRecordingAction::Submit);
+
+#if WANTS_DRAW_MESH_EVENTS
+	RHI_BREADCRUMB_EVENT_GAMETHREAD("SendAllEndOfFrameUpdates");
+#endif
+
+	FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdater = nullptr;
+
+	if (Scene)
+	{
+		PrimitiveTransformUpdater = Scene->CreatePrimitiveTransformUpdater(Context->Components.Num() + Context->Components_OnGameThread.Num());
+		Context->PrimitiveTransformUpdater = PrimitiveTransformUpdater;
+	}
+
+	if (bLaunchAsyncTask)
+	{
+		const int32 NumContexts = ParallelForImpl::GetNumberOfThreadTasks(Context->Components.Num(), 1, ParallelForFlags);
+
+		if (EndOfFrameUpdateContexts.IsEmpty())
+		{
+			Scene->GetSkeletalMeshUpdater()->BeginAsyncPushCommands();
+
+			TRACE_BEGIN_REGION(UE_END_OF_FRAME_UPDATE_REGION);
+#if WITH_EDITOR
+			FObjectCacheEventSink::BeginQueueNotifyEvents();
+#endif
+		}
+
+		EndOfFrameUpdateContexts.Emplace(Context);
+		Context->SetUpdating(true);
+
+		FRenderCommandList* TaskRenderCommandList = FRenderCommandList::Create();
+
+		EndOfFrameUpdateTasks.Emplace(UE::Tasks::Launch(UE_SOURCE_LOCATION, [Context, ParallelWork, TaskRenderCommandList, NumContexts, ParallelForFlags]
+		{
+			FRenderCommandList::FRecordScope RecordScope(TaskRenderCommandList, FRenderCommandList::EStopRecordingAction::Close);
+			FRenderCommandList::FParallelForContext ParallelForContext(TaskRenderCommandList, NumContexts);
+			ParallelForWithExistingTaskContext(TEXT("EndOfFrameUpdate"), ParallelForContext.GetCommandLists(), Context->Components.Num(), 1, ParallelWork, ParallelForFlags);
+
+		}, EndOfFrameUpdatePrerequisiteTask, UE::Tasks::ETaskPriority::High));
+
+		TaskRenderCommandList->Submit(RootRenderCommandList);
+
+		Context->Update_GameThread(Scene, RootRenderCommandList);
+	}
+	else
 	{
 #if WITH_EDITOR
 		FObjectCacheEventSink::BeginQueueNotifyEvents();
 #endif
-		ParallelForWithPreWork(LocalComponentsThatNeedEndOfFrameUpdate.Num(), ParallelWork, GTWork);
+
+		const auto GameThreadWork = [Context, Scene = Scene, RootRenderCommandList]
+		{
+			Context->Update_GameThread(Scene, RootRenderCommandList);
+		};
+
+		FRenderCommandList::FParallelForContext ParallelForContext(RootRenderCommandList, Context->Components.Num(), 1, ParallelForFlags);
+		ParallelForWithPreWorkWithExistingTaskContext(TEXT("EndOfFrameUpdate"), ParallelForContext.GetCommandLists(), Context->Components.Num(), 1, ParallelWork, GameThreadWork, ParallelForFlags);
+
 #if WITH_EDITOR
 		// Any remaining events will be flushed with this call
 		FObjectCacheEventSink::EndQueueNotifyEvents();
 #endif
-	}
-	else
-	{
-		GTWork();
-		ParallelFor(LocalComponentsThatNeedEndOfFrameUpdate.Num(), ParallelWork);
-	}
-	
-	if (Scene)
-	{
-		Scene->FinishUpdatePrimitiveTransform();
+
+		delete Context;
+		Context = nullptr;
 	}
 
-	for (UMaterialParameterCollectionInstance* ParameterCollectionInstance : ParameterCollectionInstances)
+	if (Scene)
 	{
-		if (ParameterCollectionInstance)
-		{
-			ParameterCollectionInstance->DeferredUpdateRenderState(false);
-		}
+		Scene->UpdatePrimitiveTransforms(PrimitiveTransformUpdater);
 	}
-	bMaterialParameterCollectionInstanceNeedsDeferredUpdate = false;
-			
-	LocalComponentsThatNeedEndOfFrameUpdate.Reset();
+
+	bPostTickComponentUpdate = false;
+}
+
+void UWorld::StartAsyncSendAllEndOfFrameUpdates()
+{
+	if (GetComponentEndOfFrameUpdateMode(this) != EComponentEndOfFrameUpdateMode::Async)
+	{
+		return;
+	}
+
+	SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation::Async);
+}
+
+void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
+{
+	if (!EndOfFrameUpdateContexts.IsEmpty())
+	{
+		Scene->GetSkeletalMeshUpdater()->EndAsyncPushCommands();
+
+		EndOfFrameUpdateTasks.Emplace(MoveTemp(EndOfFrameUpdatePrerequisiteTask));
+		UE::Tasks::Wait(EndOfFrameUpdateTasks);
+		EndOfFrameUpdateTasks.Reset();
+
+		for (FEndOfFrameUpdateContext* Context : EndOfFrameUpdateContexts)
+		{
+			Context->SetUpdating(false);
+			delete Context;
+		}
+		EndOfFrameUpdateContexts.Reset();
+
+#if WITH_EDITOR
+		// Any remaining events will be flushed with this call
+		FObjectCacheEventSink::EndQueueNotifyEvents();
+#endif
+
+		TRACE_END_REGION(UE_END_OF_FRAME_UPDATE_REGION);
+	}
+}
+
+/**
+ * Send all render updates to the rendering thread.
+ */
+void UWorld::SendAllEndOfFrameUpdates()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SendAllEndOfFrameUpdates);
+	SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation::Immediate);
+	FlushDeferredParameterCollectionInstanceUpdates();
+
+	if (!EndOfFrameUpdateTasks.IsEmpty())
+	{
+		UE::Tasks::FTaskEvent TaskEvent{ UE_SOURCE_LOCATION };
+		TaskEvent.AddPrerequisites(EndOfFrameUpdateTasks);
+		TaskEvent.Trigger();
+
+		EndOfFrameUpdateTasks.Reset();
+		EndOfFrameUpdatePrerequisiteTask = Scene->GetSkeletalMeshUpdater()->AddPushCommandsTask(TaskEvent);
+	}
 }
 
 /**
@@ -1582,6 +1772,9 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 					FTickableGameObject::TickObjects(this, TickType, bIsPaused, DeltaSeconds);
 				}
 			}
+
+			// Kick early end of frame updates after the major tick managers run, as they are the most likely to contain systems that touch components.
+			StartAsyncSendAllEndOfFrameUpdates();
 
 			// Update cameras
 #if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE

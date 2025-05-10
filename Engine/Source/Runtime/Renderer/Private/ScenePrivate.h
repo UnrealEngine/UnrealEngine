@@ -2936,10 +2936,11 @@ public:
 		FVector AttachmentRootPosition;
 	};
 
-	/** DoDeferredRenderUpdates_Concurrent can be called not only inside SendAllEndOfFrameUpdates so we should be able to enqueue commands also in immediate mode. */
-	bool bPrimitivesUpdateBatching = false;
-	std::atomic_int32_t PrimitiveUpdateIndex = 0;
-	TArray<FPrimitiveUpdateParams> PrimitivesUpdates;
+	struct FPrimitiveTransformUpdater : public IPrimitiveTransformUpdater
+	{
+		std::atomic_int32_t Index = 0;
+		TArray<FPrimitiveUpdateParams> Params;
+	};
 
 	/**
 	 * The following arrays are densely packed primitive data needed by various
@@ -3903,8 +3904,8 @@ private:
 	template<class T> 	
 	void UpdatePrimitiveTransformInternal(T* Primitive);
 
-	virtual void StartUpdatePrimitiveTransform(int32 NumPrimitives) override;
-	virtual void FinishUpdatePrimitiveTransform() override;
+	[[nodiscard]] virtual IPrimitiveTransformUpdater* CreatePrimitiveTransformUpdater(int32 MaxPrimitives) override;
+	virtual void UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* PrimitiveTransformUpdater) override;
 	
 	void RemoveViewLumenSceneData_RenderThread(FSceneViewStateInterface* ViewState);
 	void RemoveViewState_RenderThread(FSceneViewStateInterface*);

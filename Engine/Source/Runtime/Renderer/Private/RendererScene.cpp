@@ -1599,12 +1599,12 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 				bool bNeedsTransformCommand = true;
 
 				// Accumulate all transform updates and enqueue them as once
-				if (bPrimitivesUpdateBatching)
+				if (auto* Updater = static_cast<FPrimitiveTransformUpdater*>(IPrimitiveTransformUpdater::GetInstanceTLS()))
 				{
-					const int32 Index = PrimitiveUpdateIndex.fetch_add(1, std::memory_order_relaxed);
-					if (ensure(Index < PrimitivesUpdates.Num()))
+					const int32 Index = Updater->Index.fetch_add(1, std::memory_order_relaxed);
+					if (ensure(Index < Updater->Params.Num()))
 					{
-						PrimitivesUpdates[Index] = MoveTemp(UpdateParams);
+						Updater->Params[Index] = MoveTemp(UpdateParams);
 						bNeedsTransformCommand = false;
 					}
 				}
@@ -1652,60 +1652,57 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 	}
 }
 
-void FScene::StartUpdatePrimitiveTransform(int32 NumPrimitives)
+FScene::IPrimitiveTransformUpdater* FScene::CreatePrimitiveTransformUpdater(int32 MaxPrimitives)
 {
-	if (NumPrimitives > 0)
+	if (MaxPrimitives > 0)
 	{
-		PrimitivesUpdates.SetNum(NumPrimitives);
-		bPrimitivesUpdateBatching = true;
+		FPrimitiveTransformUpdater* Updater = new FPrimitiveTransformUpdater;
+		Updater->Params.SetNum(MaxPrimitives);
+		return Updater;
 	}
+	return nullptr;
 }
 
-void FScene::FinishUpdatePrimitiveTransform()
+void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 {
-	if (bPrimitivesUpdateBatching)
+	if (auto* Updater = static_cast<FPrimitiveTransformUpdater*>(InUpdater))
 	{
-		const int32 NumPrimitiveUpdates = FMath::Min(PrimitivesUpdates.Num(), PrimitiveUpdateIndex.load(std::memory_order_relaxed));
+		ENQUEUE_RENDER_COMMAND(UpdateTransformCommand)([Updater](FRHICommandListBase&)
+		{
+			const int32 NumPrimitiveUpdates = FMath::Min(Updater->Params.Num(), Updater->Index.load(std::memory_order_relaxed));
 
-		// Pass the collection and actual number of accumulated updates
-		ENQUEUE_RENDER_COMMAND(UpdateTransformCommand)(
-			[PrimitivesUpdates = MoveTemp(PrimitivesUpdates), NumPrimitiveUpdates](FRHICommandListBase&)
+			for (int32 Index = 0; Index < NumPrimitiveUpdates; ++Index)
 			{
-				for (int32 Index = 0; Index < NumPrimitiveUpdates; ++Index)
+				const auto& UpdateParams = Updater->Params[Index];
+				FScopeCycleCounter Context(UpdateParams.PrimitiveSceneProxy->GetStatId());
+				UpdateParams.Scene->UpdatePrimitiveTransform_RenderThread(
+					UpdateParams.PrimitiveSceneProxy,
+					UpdateParams.WorldBounds,
+					UpdateParams.LocalBounds,
+					UpdateParams.LocalToWorld,
+					UpdateParams.AttachmentRootPosition,
+					UpdateParams.PreviousTransform
+				);
+				if (FSimpleStreamableAssetManager::IsEnabled())
 				{
-					const auto& UpdateParams = PrimitivesUpdates[Index];
-					FScopeCycleCounter Context(UpdateParams.PrimitiveSceneProxy->GetStatId());
-					UpdateParams.Scene->UpdatePrimitiveTransform_RenderThread(
-						UpdateParams.PrimitiveSceneProxy,
-						UpdateParams.WorldBounds,
-						UpdateParams.LocalBounds,
-						UpdateParams.LocalToWorld,
-						UpdateParams.AttachmentRootPosition,
-						UpdateParams.PreviousTransform
+					const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
+					FSimpleStreamableAssetManager::Update(
+						FSimpleStreamableAssetManager::FUpdate
+						{
+							SceneProxy,
+							SceneProxy->SimpleStreamableAssetManagerIndex,
+							UpdateParams.WorldBounds,
+							SceneProxy->GetMinDrawDistance(),
+							SceneProxy->GetMaxDrawDistance(),
+							SceneProxy->GetPrimitiveSceneInfo()->LastRenderTime,
+							SceneProxy->IsForceMipStreaming()
+						}
 					);
-					if (FSimpleStreamableAssetManager::IsEnabled())
-					{
-						const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
-						FSimpleStreamableAssetManager::Update(
-							FSimpleStreamableAssetManager::FUpdate
-							{
-								SceneProxy,
-								SceneProxy->SimpleStreamableAssetManagerIndex,
-								UpdateParams.WorldBounds,
-								SceneProxy->GetMinDrawDistance(),
-								SceneProxy->GetMaxDrawDistance(),
-								SceneProxy->GetPrimitiveSceneInfo()->LastRenderTime,
-								SceneProxy->IsForceMipStreaming()
-							}
-						);
-					}
 				}
 			}
-		);
 
-		PrimitivesUpdates.Empty();
-		PrimitiveUpdateIndex = 0;
-		bPrimitivesUpdateBatching = false;
+			delete Updater;
+		});
 	}
 }
 
@@ -6677,9 +6674,6 @@ public:
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData&) override {}
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override {};	
-
-	virtual void StartUpdatePrimitiveTransform(int32 NumPrimitives) override {}
-	virtual void FinishUpdatePrimitiveTransform() override {}
 
 	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bDrawnInGame) override {}
 

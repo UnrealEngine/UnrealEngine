@@ -1759,6 +1759,8 @@ void UEngine::SendWorldEndOfFrameUpdates()
 
 	for (UWorld* World : Worlds)
 	{
+		World->FinishAsyncSendAllEndOfFrameUpdates();
+
 		// Make sure deferred component updates have been sent to the rendering thread before deleting any UObjects which the rendering thread may be referencing
 		// This fixes rendering thread crashes in the following order of operations 1) UMeshComponent::SetMaterial 2) GC 3) Rendering command that dereferences the UMaterial
 		World->SendAllEndOfFrameUpdates();

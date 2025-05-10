@@ -4803,6 +4803,8 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 		return;
 	}
 
+	FinishAsyncSendAllEndOfFrameUpdates();
+
 	GAdaptiveAddToWorld.SetEnabled(GAdaptiveAddToWorldEnabled == 1);
 
 	if ( GAdaptiveAddToWorld.IsEnabled() )

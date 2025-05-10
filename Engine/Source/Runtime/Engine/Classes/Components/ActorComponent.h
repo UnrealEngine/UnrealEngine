@@ -179,7 +179,16 @@ protected:
 
 private:
 	/** Used for fast removal of end of frame update */
-	int32 MarkedForEndOfFrameUpdateArrayIndex;
+	int32 MarkedForEndOfFrameUpdateArrayIndex : 28;
+
+	/** Tracks whether the component has been added to one of the world's end of frame update lists */
+	uint8 MarkedForEndOfFrameUpdateState : 2;
+
+	/** Tracks whether the component supports an early end of frame update. */
+	uint8 bReadyForEarlyEndOfFrameUpdate : 1;
+
+	/** Tracks whether the component is currently being updated or is scheduled for an async update. */
+	uint8 bRenderStateUpdating : 1;
 
 	/** Populated when the component is created and tracks the often used order of creation on a per archetype/per actor basis */
 	UPROPERTY()
@@ -371,9 +380,6 @@ private:
 
 	/** True if this component was owned by a net startup actor during level load. */
 	uint8 bIsNetStartupComponent : 1;
-
-	/** Tracks whether the component has been added to one of the world's end of frame update lists */
-	uint8 MarkedForEndOfFrameUpdateState:2;
 
 	/** Tracks whether the component has been added to the world's pre end of frame sync list */
 	uint8 bMarkedForPreEndOfFrameSync : 1;
@@ -1076,11 +1082,16 @@ public:
 	/** Marks the instances as dirty - changes to instance transforms/custom data will be sent to the render thread at the end of the frame*/
 	ENGINE_API void MarkRenderInstancesDirty();
 
-	/** If we belong to a world, mark this for a deferred update, otherwise do it now. */
-	ENGINE_API void MarkForNeededEndOfFrameUpdate();
+	/** If we belong to a world, mark this for a deferred update, otherwise do it now. If bReadyForEarlyUpdate is true we may launch an async update ASAP. */
+	ENGINE_API void MarkForNeededEndOfFrameUpdate(bool bReadyForEarlyUpdate = false);
 
 	/** If we belong to a world, mark this for a deferred update, otherwise do it now. */
 	ENGINE_API void MarkForNeededEndOfFrameRecreate();
+
+	inline bool IsReadyForEarlyEndOfFrameUpdate() const
+	{
+		return bReadyForEarlyEndOfFrameUpdate;
+	}
 
 	/** If we belong to a world, clear the request to do a deferred update. */
 	void ClearNeedEndOfFrameUpdate();
@@ -1119,6 +1130,11 @@ public:
 	bool IsPhysicsStateCreated() const
 	{
 		return bPhysicsStateCreated;
+	}
+
+	bool IsRenderStateUpdating() const
+	{
+		return bRenderStateUpdating;
 	}
 
 	/** Returns the rendering scene associated with this component */

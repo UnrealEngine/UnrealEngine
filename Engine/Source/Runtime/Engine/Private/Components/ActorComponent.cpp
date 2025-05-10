@@ -561,6 +561,7 @@ UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*=
 	PrimaryComponentTick.bRunTransactionally = true;
 	PrimaryComponentTick.SetTickFunctionEnable(false);
 
+	MarkedForEndOfFrameUpdateState = 0;
 	MarkedForEndOfFrameUpdateArrayIndex = INDEX_NONE;
 	UCSSerializationIndex = INDEX_NONE;
 
@@ -578,6 +579,8 @@ UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*=
 	bNavigationRelevant = false;
 
 	bMarkedForPreEndOfFrameSync = false;
+	bReadyForEarlyEndOfFrameUpdate = false;
+	bRenderStateUpdating = false;
 	bAsyncPhysicsTickEnabled = false;
 	bCallAsyncPhysicsStateCreatedDelegate = false;
 
@@ -2595,7 +2598,7 @@ void UActorComponent::MarkRenderDynamicDataDirty()
 	}
 }
 
-void UActorComponent::MarkForNeededEndOfFrameUpdate()
+void UActorComponent::MarkForNeededEndOfFrameUpdate(bool bReadyForEarlyUpdate)
 {
 	if (bNeverNeedsRenderUpdate)
 	{
@@ -2605,6 +2608,16 @@ void UActorComponent::MarkForNeededEndOfFrameUpdate()
 	UWorld* ComponentWorld = GetWorld();
 	if (ComponentWorld)
 	{
+		if (bReadyForEarlyUpdate)
+		{
+			if (!bReadyForEarlyEndOfFrameUpdate && MarkedForEndOfFrameUpdateArrayIndex != INDEX_NONE)
+			{
+				ComponentWorld->ClearActorComponentEndOfFrameUpdate(this);
+			}
+
+			bReadyForEarlyEndOfFrameUpdate = true;
+		}
+
 		ComponentWorld->MarkActorComponentForNeededEndOfFrameUpdate(this, RequiresGameThreadEndOfFrameUpdates());
 	}
 	else if (!IsUnreachable())

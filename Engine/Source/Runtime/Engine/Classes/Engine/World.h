@@ -1598,18 +1598,53 @@ public:
 #endif
 
 private:
+	enum class EEndOfFrameUpdateLocation
+	{
+		Immediate,
+		Async
+	};
+
+	inline TArray<TObjectPtr<UActorComponent>>& GetComponentsThatNeedEndOfFrameUpdate(UActorComponent* Component)
+	{
+		return Component->IsReadyForEarlyEndOfFrameUpdate() ? ComponentsThatNeedEndOfFrameUpdate_AsyncTick : ComponentsThatNeedEndOfFrameUpdate;
+	}
+
+	inline const TArray<TObjectPtr<UActorComponent>>& GetComponentsThatNeedEndOfFrameUpdate(UActorComponent* Component) const
+	{
+		return Component->IsReadyForEarlyEndOfFrameUpdate() ? ComponentsThatNeedEndOfFrameUpdate_AsyncTick : ComponentsThatNeedEndOfFrameUpdate;
+	}
+
+	inline TSet<TObjectPtr<UActorComponent>>& GetComponentsThatNeedEndOfFrameSync(UActorComponent* Component)
+	{
+		return Component->IsReadyForEarlyEndOfFrameUpdate() ? ComponentsThatNeedPreEndOfFrameSync_AsyncTick : ComponentsThatNeedPreEndOfFrameSync;
+	}
 
 	/** Array of components that need to wait on tasks before end of frame updates */
 	UPROPERTY(Transient, NonTransactional)
 	TSet<TObjectPtr<UActorComponent>> ComponentsThatNeedPreEndOfFrameSync;
 
+	/** Array of components that need to wait on tasks before end of frame updates */
+	UPROPERTY(Transient, NonTransactional)
+	TSet<TObjectPtr<UActorComponent>> ComponentsThatNeedPreEndOfFrameSync_AsyncTick;
+
 	/** Array of components that need updates at the end of the frame */
 	UPROPERTY(Transient, NonTransactional)
 	TArray<TObjectPtr<UActorComponent>> ComponentsThatNeedEndOfFrameUpdate;
 
+	/** Array of components that need updates at the end of the frame */
+	UPROPERTY(Transient, NonTransactional)
+	TArray<TObjectPtr<UActorComponent>> ComponentsThatNeedEndOfFrameUpdate_AsyncTick;
+
 	/** Array of components that need game thread updates at the end of the frame */
 	UPROPERTY(Transient, NonTransactional)
 	TArray<TObjectPtr<UActorComponent>> ComponentsThatNeedEndOfFrameUpdate_OnGameThread;
+
+	struct FEndOfFrameUpdateContext;
+	TArray<FEndOfFrameUpdateContext*> EndOfFrameUpdateContexts;
+	TArray<UE::Tasks::FTask> EndOfFrameUpdateTasks;
+	UE::Tasks::FTask EndOfFrameUpdatePrerequisiteTask;
+
+	void SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location);
 
 	/** The state of async tracing - abstracted into its own object for easier reference */
 	FWorldAsyncTraceState AsyncTraceState;
@@ -3304,6 +3339,16 @@ public:
 	 * Send all render updates to the rendering thread.
 	 */
 	UE_API void SendAllEndOfFrameUpdates();
+
+	/**
+	 * Starts an async region of sending frame updates to the render thread.
+	 */
+	UE_API void StartAsyncSendAllEndOfFrameUpdates();
+
+	/**
+	 * Waits for an async region of sending frame updates to the render thread.
+	 */
+	UE_API void FinishAsyncSendAllEndOfFrameUpdates();
 
 	/**
 	 * Flush any pending parameter collection updates to the render thrad.

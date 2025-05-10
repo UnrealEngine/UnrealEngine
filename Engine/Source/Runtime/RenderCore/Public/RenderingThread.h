@@ -34,6 +34,8 @@
 
 namespace UE { namespace Trace { class FChannel; } }
 
+enum class EParallelForFlags;
+
 ////////////////////////////////////
 // Render thread API
 ////////////////////////////////////
@@ -137,7 +139,6 @@ UE_TRACE_CHANNEL_EXTERN(RenderCommandsChannel, RENDERCORE_API);
 // ideally this would be inline, however that changes the module dependency situation
 extern RENDERCORE_API class FRHICommandListImmediate& GetImmediateCommandList_ForRenderCommand();
 
-
 DECLARE_STATS_GROUP(TEXT("Render Thread Commands"), STATGROUP_RenderThreadCommands, STATCAT_Advanced);
 
 // Log render commands on server for debugging
@@ -154,22 +155,42 @@ DECLARE_STATS_GROUP(TEXT("Render Thread Commands"), STATGROUP_RenderThreadComman
 	#define	ShouldExecuteOnRenderThread()			(LIKELY(GIsThreadedRendering || !IsInGameThread()))
 #endif // UE_SERVER
 
-/** Type that contains profiler data necessary to mark up render commands for various profilers. */
-template <typename TSTR>
-struct TRenderCommandTag
+class FRenderCommandTag
 {
-	static const TCHAR* GetName()
+public:
+	const TCHAR* GetName() const
 	{
-		return TSTR::TStr();
+		return Name;
 	}
 
-	static uint32& GetSpecId()
+	TStatId GetStatId() const
 	{
-		static uint32 SpecId;
+		return StatId;
+	}
+
+	uint32& GetSpecId() const
+	{
 		return SpecId;
 	}
 
-	static TStatId GetStatId()
+protected:
+	FRenderCommandTag(const TCHAR* InName, TStatId InStatId)
+		: Name(InName)
+		, StatId(InStatId)
+	{}
+
+private:
+	const TCHAR* Name;
+	TStatId StatId;
+	mutable uint32 SpecId;
+};
+
+/** Type that contains profiler data necessary to mark up render commands for various profilers. */
+template <typename TSTR>
+class TRenderCommandTag : public FRenderCommandTag
+{
+public:
+	static const TRenderCommandTag& Get()
 	{
 #if STATS
 		struct FStatData
@@ -200,12 +221,19 @@ struct TRenderCommandTag
 				return FPlatformMemory::MCR_Invalid;
 			}
 		};
-		static struct FThreadSafeStaticStat<FStatData> Stat;
-		return Stat.GetStatId();
+		static FThreadSafeStaticStat<FStatData> Stat;
+		static TRenderCommandTag Tag(TSTR::TStr(), Stat.GetStatId());
 #else
-		return TStatId();
+		static TRenderCommandTag Tag(TSTR::TStr(), TStatId());
 #endif
+
+		return Tag;
 	}
+
+private:
+	TRenderCommandTag(const TCHAR* InName, TStatId InStatId)
+		: FRenderCommandTag(InName, InStatId)
+	{}
 };
 
 /** Declares a new render command tag type from a name. */
@@ -217,48 +245,8 @@ struct TRenderCommandTag
 	}; \
 	using Type = TRenderCommandTag<PREPROCESSOR_JOIN(TSTR_, PREPROCESSOR_JOIN(Name, __LINE__))>;
 
-/** The parent class of commands stored in the rendering command queue. */
-class FRenderCommand
-{
-public:
-	// All render commands run on the render thread
-	static ENamedThreads::Type GetDesiredThread()
-	{
-		check(!GIsThreadedRendering || ENamedThreads::GetRenderThread() != ENamedThreads::GameThread);
-		return ENamedThreads::GetRenderThread();
-	}
-
-	static ESubsequentsMode::Type GetSubsequentsMode()
-	{
-		// Don't support tasks having dependencies on us, reduces task graph overhead tracking and dealing with subsequents
-		return ESubsequentsMode::FireAndForget;
-	}
-};
-
-template <typename TagType, typename LambdaType>
-class TEnqueueUniqueRenderCommandType : public FRenderCommand
-{
-public:
-	TEnqueueUniqueRenderCommandType(LambdaType&& InLambda) : Lambda(Forward<LambdaType>(InLambda)) {}
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(TagType::GetName(), RenderCommandsChannel);
-		FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
-		Lambda(RHICmdList);
-	}
-
-	FORCEINLINE_DEBUGGABLE TStatId GetStatId() const
-	{
-		return TagType::GetStatId();
-	}
-
-private:
-	LambdaType Lambda;
-};
-
 /** Describes which pipes are configured to use the render command pipe system. */
-enum class ERenderCommandPipeMode
+enum class ERenderCommandPipeMode : uint8
 {
 	/** Bypasses the render command pipe system altogether. Render commands are issued using tasks. */
 	None,
@@ -281,9 +269,15 @@ enum class ERenderCommandPipeFlags : uint8
 ENUM_CLASS_FLAGS(ERenderCommandPipeFlags);
 
 class FRenderCommandPipe;
-using FRenderCommandPipeBitArrayAllocator = TInlineAllocator<1, FConcurrentLinearBitArrayAllocator>;
+using FRenderCommandPipeBitArrayAllocator = TInlineAllocator<1, FConcurrentLinearArrayAllocator>;
 using FRenderCommandPipeBitArray = TBitArray<FRenderCommandPipeBitArrayAllocator>;
 using FRenderCommandPipeSetBitIterator = TConstSetBitIterator<FRenderCommandPipeBitArrayAllocator>;
+
+using FRenderCommandFunctionVariant = TVariant<
+	  TUniqueFunction<void()>
+	, TUniqueFunction<void(FRHICommandList&)>
+	, TUniqueFunction<void(FRHICommandListImmediate&)>
+>;
 
 namespace UE::RenderCommandPipe
 {
@@ -308,7 +302,7 @@ namespace UE::RenderCommandPipe
 	extern RENDERCORE_API FRenderCommandPipeBitArray StopRecording(TConstArrayView<FRenderCommandPipe*> Pipes);
 
 	// Returns the list of all registered pipes.
-	extern TConstArrayView<FRenderCommandPipe*> GetPipes();
+	extern RENDERCORE_API TConstArrayView<FRenderCommandPipe*> GetPipes();
 
 	// A delegate to receive events at sync points when recording is stopped. Input is a bit array of pipes that were stopped.
 	DECLARE_MULTICAST_DELEGATE_OneParam(FStopRecordingDelegate, const FRenderCommandPipeBitArray&);
@@ -325,98 +319,357 @@ namespace UE::RenderCommandPipe
 	private:
 		FRenderCommandPipeBitArray PipeBits;
 	};
+
+	// Utility class containing a simple linked list of render commands.
+	class FCommandList
+	{
+		enum class ECommandType : uint8
+		{
+			ExecuteFunction,
+			ExecuteCommandList
+		};
+
+		struct FCommand
+		{
+			virtual ~FCommand() = default;
+
+			FCommand(ECommandType InType)
+				: Type(InType)
+			{}
+
+			FCommand* Next = nullptr;
+			ECommandType Type;
+		};
+
+		struct FExecuteFunctionCommand
+			: public FCommand
+			, public UE::FInheritedContextBase
+		{
+			FExecuteFunctionCommand(FRenderCommandFunctionVariant&& InFunction, const FRenderCommandTag& InTag)
+				: FCommand(ECommandType::ExecuteFunction)
+				, Tag(InTag)
+				, Function(MoveTemp(InFunction))
+			{
+				CaptureInheritedContext();
+			}
+
+			const FRenderCommandTag& Tag;
+			FRenderCommandFunctionVariant Function;
+		};
+
+		struct FExecuteCommandListCommand : public FCommand
+		{
+			FExecuteCommandListCommand(FCommandList* InCommandList)
+				: FCommand(ECommandType::ExecuteCommandList)
+				, CommandList(InCommandList)
+			{}
+
+			FCommandList* CommandList;
+		};
+
+	public:
+		FCommandList(FMemStackBase& InAllocator)
+			: Allocator(InAllocator)
+		{}
+
+		// Assigns the allocator reference and then moves the command list and its allocator contents into this one.
+		FCommandList(FMemStackBase& InAllocator, FCommandList& CommandListToConsume)
+			: Allocator(InAllocator)
+		{
+			Allocator = MoveTemp(CommandListToConsume.Allocator);
+			Commands = CommandListToConsume.Commands;
+			CommandListToConsume.Commands = {};
+
+#if DO_CHECK
+			bClosed = CommandListToConsume.bClosed;
+			CommandListToConsume.bClosed = false;
+#endif
+		}
+
+		~FCommandList()
+		{
+			Release();
+		}
+
+		template <typename RenderCommandTag, typename FunctionType>
+		FORCEINLINE bool Enqueue(FunctionType&& Function)
+		{
+			return Enqueue<RenderCommandTag>(FRenderCommandFunctionVariant(TInPlaceType<FunctionType>(), MoveTemp(Function)));
+		}
+
+		template <typename RenderCommandTag>
+		FORCEINLINE bool Enqueue(FRenderCommandFunctionVariant&& Function)
+		{
+			return Enqueue(MoveTemp(Function), RenderCommandTag::Get());
+		}
+
+		RENDERCORE_API bool Enqueue(FRenderCommandFunctionVariant&& Function, const FRenderCommandTag& Tag);
+
+		RENDERCORE_API bool Enqueue(FCommandList* CommandList);
+
+		void Close()
+		{
+#if DO_CHECK
+			bClosed = true;
+#endif
+		}
+
+		template <typename LambdaType>
+		void ConsumeCommands(const LambdaType& Lambda)
+		{
+#if DO_CHECK
+			check(bClosed);
+#endif
+
+			for (FCommand* Command = Commands.Head; Command; Command = Command->Next)
+			{
+				if (Command->Type == ECommandType::ExecuteFunction)
+				{
+					FExecuteFunctionCommand* FunctionCommand = static_cast<FExecuteFunctionCommand*>(Command);
+					UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
+					Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
+					FunctionCommand->~FExecuteFunctionCommand();
+				}
+				else
+				{
+					check(Command->Type == ECommandType::ExecuteCommandList);
+					FExecuteCommandListCommand* CommandListCommand = static_cast<FExecuteCommandListCommand*>(Command);
+					CommandListCommand->CommandList->ConsumeCommands(Lambda);
+					CommandListCommand->~FExecuteCommandListCommand();
+				}
+			}
+			Commands = {};
+#if DO_CHECK
+			bClosed = false;
+#endif
+		}
+
+		FORCEINLINE int32 NumCommands() const
+		{
+			return Commands.Num;
+		}
+
+		FORCEINLINE bool IsEmpty() const
+		{
+			return !Commands.Head;
+		}
+
+	private:
+		RENDERCORE_API bool Enqueue(FCommand* Command);
+
+		template <typename T, typename... TArgs>
+		FORCEINLINE T* AllocNoDestruct(TArgs&&... Args)
+		{
+			return new (Allocator) T(Forward<TArgs&&>(Args)...);
+		}
+
+		RENDERCORE_API void Release();
+
+		FMemStackBase& Allocator;
+
+		struct
+		{
+			FCommand* Head = nullptr;
+			FCommand* Tail = nullptr;
+			int32     Num  = 0;
+
+		} Commands;
+
+#if DO_CHECK
+		bool bClosed = false;
+#endif
+	};
 }
 
 extern RENDERCORE_API ERenderCommandPipeMode GRenderCommandPipeMode;
 
-class FRenderThreadCommandPipe
+class FRenderCommandList;
+
+class FRenderCommandPipeBase
 {
 public:
-	template <typename RenderCommandTag, typename LambdaType>
-	FORCEINLINE_DEBUGGABLE static void Enqueue(LambdaType&& Lambda)
+	~FRenderCommandPipeBase()
 	{
-		if (GRenderCommandPipeMode != ERenderCommandPipeMode::None)
+		delete Context;
+	}
+
+protected:
+	void ResetContext()
+	{
+		// If the context's command list is not empty then a task must have been launched that will consume its contents.
+		// Replace the context with a new one and mark the old one for deletion. Any new commands issued into the new context
+		// will issue a new task scheduled after this command list executes.
+
+		if (!Context->CommandList.IsEmpty())
 		{
-			Instance.EnqueueAndLaunch(RenderCommandTag::GetName(), RenderCommandTag::GetSpecId(), RenderCommandTag::GetStatId(), MoveTemp(Lambda));
+			Context->bDeleteAfterExecute = true;
+			Context = new FContext();
+		}
+	}
+
+	struct FContext
+	{
+		FContext()
+			: Allocator(FMemStackBase::EPageSize::Large)
+			, CommandList(Allocator)
+		{}
+
+		FContext(FContext&& Other)
+			: CommandList(Allocator, Other.CommandList)
+			, bDeleteAfterExecute(Other.bDeleteAfterExecute)
+		{}
+
+		FMemStackBase Allocator;
+		UE::RenderCommandPipe::FCommandList CommandList;
+		bool bDeleteAfterExecute = false;
+	};
+
+	FContext* Context = new FContext;
+	UE::FMutex Mutex;
+};
+
+class FRenderThreadCommandPipe : public FRenderCommandPipeBase
+{
+	RENDERCORE_API static void ExecuteCommands(FRenderCommandList* CommandList);
+	RENDERCORE_API static void ExecuteCommands(UE::RenderCommandPipe::FCommandList& CommandList);
+
+	class FRenderCommandTaskBase
+	{
+	public:
+		static ENamedThreads::Type GetDesiredThread()
+		{
+			check(!GIsThreadedRendering || ENamedThreads::GetRenderThread() != ENamedThreads::GameThread);
+			return ENamedThreads::GetRenderThread();
+		}
+
+		static ESubsequentsMode::Type GetSubsequentsMode()
+		{
+			return ESubsequentsMode::FireAndForget;
+		}
+	};
+
+	template <typename LambdaType>
+	class TRenderCommandTask : public FRenderCommandTaskBase
+	{
+	public:
+		TRenderCommandTask(LambdaType&& InLambda, const FRenderCommandTag& InTag)
+			: Tag(InTag)
+			, Lambda(Forward<LambdaType>(InLambda))
+		{}
+
+		void DoTask(ENamedThreads::Type, const FGraphEventRef&)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(Tag.GetName(), RenderCommandsChannel);
+			Lambda(GetImmediateCommandList_ForRenderCommand());
+		}
+
+		FORCEINLINE_DEBUGGABLE TStatId GetStatId() const
+		{
+			return Tag.GetStatId();
+		}
+
+	private:
+		const FRenderCommandTag& Tag;
+		LambdaType Lambda;
+	};
+
+	class FRenderCommandListTask : public FRenderCommandTaskBase
+	{
+	public:
+		FRenderCommandListTask(FRenderCommandList* InCommandList)
+			: CommandList(InCommandList)
+		{}
+
+		void DoTask(ENamedThreads::Type, const FGraphEventRef&)
+		{
+			FRenderThreadCommandPipe::ExecuteCommands(CommandList);
+		}
+
+	private:
+		FRenderCommandList* CommandList;
+	};
+
+public:
+	template <typename RenderCommandTag, typename LambdaType>
+	static void Enqueue(LambdaType&& Lambda)
+	{
+		const FRenderCommandTag& Tag = RenderCommandTag::Get();
+		TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
+
+		if (!IsInRenderingThread() && ShouldExecuteOnRenderThread())
+		{
+			CheckNotBlockedOnRenderThread();
+
+			if (GRenderCommandPipeMode != ERenderCommandPipeMode::None)
+			{
+				Instance.EnqueueAndLaunch(MoveTemp(Lambda), Tag);
+			}
+			else
+			{
+				TGraphTask<TRenderCommandTask<LambdaType>>::CreateTask().ConstructAndDispatchWhenReady(MoveTemp(Lambda), Tag);
+			}
 		}
 		else
 		{
-			TGraphTask<TEnqueueUniqueRenderCommandType<RenderCommandTag, LambdaType>>::CreateTask().ConstructAndDispatchWhenReady(MoveTemp(Lambda));
+			FScopeCycleCounter CycleScope(Tag.GetStatId());
+			Lambda(GetImmediateCommandList_ForRenderCommand());
+		}
+	}
+
+	static void Enqueue(FRenderCommandList* CommandList)
+	{
+		if (CommandList)
+		{
+			if (!IsInRenderingThread() && ShouldExecuteOnRenderThread())
+			{
+				CheckNotBlockedOnRenderThread();
+
+				if (GRenderCommandPipeMode != ERenderCommandPipeMode::None)
+				{
+					Instance.EnqueueAndLaunch(CommandList);
+				}
+				else
+				{
+					TGraphTask<FRenderCommandListTask>::CreateTask().ConstructAndDispatchWhenReady(CommandList);
+				}
+			}
+			else
+			{
+				ExecuteCommands(CommandList);
+			}
 		}
 	}
 
 private:
 	static RENDERCORE_API FRenderThreadCommandPipe Instance;
 
-	RENDERCORE_API void EnqueueAndLaunch(const TCHAR* Name, uint32& SpecId, TStatId StatId, TUniqueFunction<void(FRHICommandListImmediate&)>&& Function);
-
-	struct FCommand : public UE::FInheritedContextBase
-	{
-		FCommand(const TCHAR* InName, uint32& OutSpecId, TStatId InStatId, TUniqueFunction<void(FRHICommandListImmediate&)>&& InFunction)
-			: Name(InName)
-			, SpecId(&OutSpecId)
-			, StatId(InStatId)
-			, Function(MoveTemp(InFunction))
-		{
-			CaptureInheritedContext();
-		}
-
-		const TCHAR* Name;
-		uint32* SpecId;
-		TStatId StatId;
-		TUniqueFunction<void(FRHICommandListImmediate&)> Function;
-	};
-
-	int32 ProduceIndex = 0;
-	TStaticArray<TArray<FCommand>, 2> Queues;
-	UE::FMutex Mutex;
+	RENDERCORE_API void EnqueueAndLaunch(FRenderCommandList* CommandList);
+	RENDERCORE_API void EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag);
+	RENDERCORE_API void Enqueue(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag);
 };
 
-template<typename RenderCommandTag, typename LambdaType>
-FORCEINLINE_DEBUGGABLE void EnqueueUniqueRenderCommand(LambdaType&& Lambda)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(RenderCommandTag::GetSpecId(), RenderCommandTag::GetName(), EventScope, RenderCommandsChannel, true); 
-
-	if (IsInRenderingThread())
-	{
-		Lambda(GetImmediateCommandList_ForRenderCommand());
-	}
-	else if (ShouldExecuteOnRenderThread())
-	{
-		CheckNotBlockedOnRenderThread();
-		FRenderThreadCommandPipe::Enqueue<RenderCommandTag, LambdaType>(MoveTemp(Lambda));
-	}
-	else
-	{
-		FScopeCycleCounter CycleScope(RenderCommandTag::GetStatId());
-		Lambda(GetImmediateCommandList_ForRenderCommand());
-	}
-}
-
-template<typename RenderCommandTag, typename LambdaType>
-FORCEINLINE_DEBUGGABLE void EnqueueUniqueRenderCommand(LambdaType& Lambda)
-{
-	static_assert(sizeof(LambdaType) == 0, "EnqueueUniqueRenderCommand enforces use of rvalue and therefore move to avoid an extra copy of the Lambda");
-}
-
-class FRenderCommandPipe
+class FRenderCommandPipe : public FRenderCommandPipeBase
 {
 public:
 	using FCommandListFunction = TUniqueFunction<void(FRHICommandList&)>;
 	using FEmptyFunction = TUniqueFunction<void()>;
 
 	RENDERCORE_API FRenderCommandPipe(const TCHAR* Name, ERenderCommandPipeFlags Flags, const TCHAR* CVarName, const TCHAR* CVarDescription);
-	RENDERCORE_API ~FRenderCommandPipe();
 
 	FORCEINLINE const TCHAR* GetName() const
 	{
 		return Name;
 	}
 
+	FORCEINLINE int32 GetIndex() const
+	{
+		return Index;
+	}
+
 	FORCEINLINE bool IsReplaying() const
 	{
 		ensure(IsInParallelRenderingThread());
-		return Frame_RenderThread != nullptr;
+		return bReplaying;
 	}
 
 	FORCEINLINE bool IsRecording() const
@@ -426,7 +679,7 @@ public:
 
 	FORCEINLINE bool IsEmpty() const
 	{
-		return NumInFlightCommands.load(std::memory_order_relaxed) == 0;
+		return NumInFlightCommands.load(std::memory_order_relaxed) == 0 && NumInFlightCommandLists.load(std::memory_order_relaxed) == 0;
 	}
 
 	void SetEnabled(bool bInIsEnabled)
@@ -435,141 +688,428 @@ public:
 		bEnabled = bInIsEnabled;
 	}
 
-	template <typename RenderCommandTag>
-	static void Enqueue(FRenderCommandPipe* Pipe, FCommandListFunction&& Function)
+	//////////////////////////////////////////////////////////////////////////
+
+	bool Enqueue(FRenderCommandList* RenderCommandList)
 	{
-		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe
-#if WITH_STATE_STREAM
-			&& !IsInRenderingThread() // Note, when statestream enabled lots of the commands are happening on the render thread (and should not be commands at all)
-#endif
-			)
+		if (RenderCommandList)
 		{
-			// Execute the function directly if this is being called recursively from within another pipe command.
-			if (UE::RenderCommandPipe::IsReplaying(*Pipe))
-			{
-				Pipe->ExecuteCommand(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
-				return;
-			}
+			UE::TScopeLock Lock(Mutex);
 
-			UE::TScopeLock Lock(Pipe->Mutex);
+			checkf(!UE::RenderCommandPipe::IsReplaying(*this), TEXT("Enqueuing command queues from the render command pipe replay task is not allowed."));
 
-			if (Pipe->Frame_GameThread)
+			if (RecordTask.IsValid())
 			{
-				Pipe->EnqueueAndLaunch(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
-				return;
+				EnqueueAndLaunch(RenderCommandList);
+				return true;
 			}
 		}
-
-		EnqueueUniqueRenderCommand<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) { Function(RHICmdList); });
+		return false;
 	}
 
 	template <typename RenderCommandTag>
-	static void Enqueue(FRenderCommandPipe& Pipe, FCommandListFunction&& Function)
+	bool Enqueue(FCommandListFunction& Function)
 	{
-		Enqueue<RenderCommandTag>(&Pipe, MoveTemp(Function));
-	}
-
-	template <typename RenderCommandTag>
-	static void Enqueue(FRenderCommandPipe* Pipe, FEmptyFunction&& Function)
-	{
-		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe)
+		// Execute the function directly if this is being called recursively from within another pipe command.
+		if (UE::RenderCommandPipe::IsReplaying(*this))
 		{
-			// Execute the function directly if this is being called recursively from within another pipe command.
-			if (UE::RenderCommandPipe::IsReplaying(*Pipe))
-			{
-				Pipe->ExecuteCommand(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
-				return;
-			}
-
-			UE::TScopeLock Lock(Pipe->Mutex);
-
-			if (Pipe->Frame_GameThread)
-			{
-				Pipe->EnqueueAndLaunch(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
-				return;
-			}
+			ExecuteCommand(MoveTemp(Function), RenderCommandTag::Get());
+			return true;
 		}
 
-		EnqueueUniqueRenderCommand<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate&) { Function(); });
+		UE::TScopeLock Lock(Mutex);
+
+		if (RecordTask.IsValid())
+		{
+			EnqueueAndLaunch(MoveTemp(Function), RenderCommandTag::Get());
+			return true;
+		}
+
+		return false;
 	}
 
 	template <typename RenderCommandTag>
-	static void Enqueue(FRenderCommandPipe& Pipe, FEmptyFunction&& Function)
+	bool Enqueue(FEmptyFunction& Function)
 	{
-		Enqueue<RenderCommandTag>(&Pipe, MoveTemp(Function));
+		// Execute the function directly if this is being called recursively from within another pipe command.
+		if (UE::RenderCommandPipe::IsReplaying(*this))
+		{
+			ExecuteCommand(MoveTemp(Function), RenderCommandTag::Get());
+			return true;
+		}
+
+		UE::TScopeLock Lock(Mutex);
+
+		if (RecordTask.IsValid())
+		{
+			EnqueueAndLaunch(MoveTemp(Function), RenderCommandTag::Get());
+			return true;
+		}
+
+		return false;
 	}
 
-	template <typename RenderCommandTag, typename LambdaType>
-	FORCEINLINE static void Enqueue(LambdaType&& Lambda)
-	{
-		EnqueueUniqueRenderCommand<RenderCommandTag>(MoveTemp(Lambda));
-	}
+	//////////////////////////////////////////////////////////////////////////
 
 private:
 	friend class FRenderCommandPipeRegistry;
+	friend class FRenderCommandDispatcher;
 
-	using FFunctionVariant = TVariant<FEmptyFunction, FCommandListFunction>;
+	RENDERCORE_API void EnqueueAndLaunch(FRenderCommandList* CommandList);
+	RENDERCORE_API void EnqueueAndLaunch(FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag);
 
-	RENDERCORE_API void EnqueueAndLaunch(FFunctionVariant&& FunctionVariant, const TCHAR* Name, uint32& SpecId);
-
-	void EnqueueAndLaunch(FCommandListFunction&& Function, const TCHAR* CommandName, uint32& CommandSpecId)
+	void EnqueueAndLaunch(FCommandListFunction&& Function, const FRenderCommandTag& Tag)
 	{
-		EnqueueAndLaunch(FFunctionVariant(TInPlaceType<FCommandListFunction>(), MoveTemp(Function)), CommandName, CommandSpecId);
+		EnqueueAndLaunch(FRenderCommandFunctionVariant(TInPlaceType<FCommandListFunction>(), MoveTemp(Function)), Tag);
 	}
 
-	void EnqueueAndLaunch(FEmptyFunction&& Function, const TCHAR* CommandName, uint32& CommandSpecId)
+	void EnqueueAndLaunch(FEmptyFunction&& Function, const FRenderCommandTag& Tag)
 	{
-		EnqueueAndLaunch(FFunctionVariant(TInPlaceType<FEmptyFunction>(), MoveTemp(Function)), CommandName, CommandSpecId);
+		EnqueueAndLaunch(FRenderCommandFunctionVariant(TInPlaceType<FEmptyFunction>(), MoveTemp(Function)), Tag);
 	}
 
-	RENDERCORE_API void ExecuteCommand(FFunctionVariant&& FunctionVariant, const TCHAR* CommandName, uint32& CommandSpecId);
+	RENDERCORE_API void ExecuteCommand(FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag);
 
-	void ExecuteCommand(FCommandListFunction&& Function, const TCHAR* CommandName, uint32& CommandSpecId)
+	void ExecuteCommand(FCommandListFunction&& Function, const FRenderCommandTag& Tag)
 	{
-		ExecuteCommand(FFunctionVariant(TInPlaceType<FCommandListFunction>(), MoveTemp(Function)), CommandName, CommandSpecId);
+		ExecuteCommand(FRenderCommandFunctionVariant(TInPlaceType<FCommandListFunction>(), MoveTemp(Function)), Tag);
 	}
 
-	void ExecuteCommand(FEmptyFunction&& Function, const TCHAR* CommandName, uint32& CommandSpecId)
+	void ExecuteCommand(FEmptyFunction&& Function, const FRenderCommandTag& Tag)
 	{
-		ExecuteCommand(FFunctionVariant(TInPlaceType<FEmptyFunction>(), MoveTemp(Function)), CommandName, CommandSpecId);
+		ExecuteCommand(FRenderCommandFunctionVariant(TInPlaceType<FEmptyFunction>(), MoveTemp(Function)), Tag);
 	}
 
-	struct FCommand : public UE::FInheritedContextBase
-	{
-		FCommand(FFunctionVariant&& InFunction, const TCHAR* InName, uint32& InOutSpecId)
-			: Function(MoveTemp(InFunction))
-			, Name(InName)
-			, SpecId(&InOutSpecId)
-		{
-			CaptureInheritedContext();
-		}
-
-		FFunctionVariant Function;
-		const TCHAR* Name;
-		uint32* SpecId;
-	};
-
-	struct FFrame : public TConcurrentLinearObject<FFrame>
-	{
-		FFrame(const UE::Tasks::FTaskEvent& InTaskEvent)
-			: LastTask(InTaskEvent)
-		{}
-
-		UE::Tasks::FTask LastTask;
-		TArray<FCommand> Queue;
-		FRHICommandList* RHICmdList = nullptr;
-	};
+	void ExecuteCommands(UE::RenderCommandPipe::FCommandList& CommandList);
+	void ExecuteCommands(FRenderCommandList* CommandList);
 
 	const TCHAR* Name;
-	UE::FMutex Mutex;
-	FFrame* Frame_GameThread = nullptr;
-	FFrame* Frame_RenderThread = nullptr;
+	UE::Tasks::FTask RecordTask;
+	FRHICommandList* RHICmdList = nullptr;
 	TLinkedList<FRenderCommandPipe*> GlobalListLink;
 	FAutoConsoleVariable ConsoleVariable;
 	std::atomic_int32_t NumInFlightCommands{ 0 };
+	std::atomic_int32_t NumInFlightCommandLists{ 0 };
 	uint16 Index = uint16(-1);
 	bool bRecording = false;
+	bool bReplaying = false;
 	bool bEnabled = true;
+};
+
+enum class ERenderCommandListFlags : uint8
+{
+	None,
+
+	// Closes the command list on a call to Submit. Enables an optimization to skip submitting empty lists.
+	CloseOnSubmit = 1 << 0
+};
+ENUM_CLASS_FLAGS(ERenderCommandListFlags);
+
+/*
+	Represents a command list of render commands that can be recorded on a thread and submitted. Recording is done using the FRecordScope which
+	sets the command list in TLS, diverting any render commands enqueued via ENQUEUE_RENDER_COMMAND into the command list. Command lists can
+	submit into other command lists as well as the main render command pipes. Command lists are useful for a couple reasons. First, the cost
+	of queuing commands into command lists is very light when recording into command lists as there are no locks, at the cost of deferring
+	submission of the work. Second, command lists can be submitted and recorded asynchronously from each other.
+
+	Command lists actually contain several sub-command lists, one for each render command pipe. At submission time the sub-command lists are
+	submitted separately. It doesn't matter if commands are enqueued to a pipe, they all go into the same command list.
+
+	Command lists have two calls, Close and Submit. Call Close when recording is complete. Call Submit to patch the command list into a parent
+	command list or the global render command pipes.
+
+	Command lists support a fast-path with ERenderCommandListFlags::CloseOnSubmit. This fuses the Close / Submit operations but enables an optimization
+	to skip empty lists at the end, which is helpful when managing a large number of command lists (see FParallelForContext for a concrete use case).
+*/
+class FRenderCommandList final : public TConcurrentLinearObject<FRenderCommandList>
+{
+	friend class FRenderCommandPipe;
+	friend class FRenderThreadCommandPipe;
+	friend class FRenderCommandDispatcher;
+
+	static thread_local FRenderCommandList* InstanceTLS;
+	static RENDERCORE_API FRenderCommandList* GetInstanceTLS();
+	static RENDERCORE_API FRenderCommandList* SetInstanceTLS(FRenderCommandList* CommandList);
+
+public:
+	using EPageSize = FMemStackBase::EPageSize;
+
+	static FRenderCommandList* Create(ERenderCommandListFlags InFlags = ERenderCommandListFlags::None, EPageSize InPageSize = EPageSize::Small)
+	{
+		return new FRenderCommandList(InFlags, InPageSize);
+	}
+
+	RENDERCORE_API ~FRenderCommandList();
+
+	enum class EStopRecordingAction
+	{
+		None,
+
+		// Calls Close on the command list when the scope is complete.
+		Close,
+
+		// Calls Close and Submit on the command list when the scope is complete.
+		Submit
+	};
+
+	class FRecordScope
+	{
+	public:
+		RENDERCORE_API ~FRecordScope();
+		RENDERCORE_API FRecordScope(FRenderCommandList* InCommandList, EStopRecordingAction StopAction = EStopRecordingAction::None);
+
+		FRecordScope(const FRecordScope&) = delete;
+
+	private:
+		FRenderCommandList* CommandList;
+		FRenderCommandList* PreviousCommandList;
+		EStopRecordingAction StopAction;
+	};
+
+	// Call when the command list recording is finished.
+	RENDERCORE_API void Close();
+
+	/**
+	 * Call to submit commands into a parent command list or render command pipes. If the parent command list is null the recording instance
+	 * is pulled from the currently bound render command list (set via FRecordScope). If both are null the commands are submitted to the
+	 * global render command pipes.
+	 */
+	RENDERCORE_API void Submit(FRenderCommandList* InParentCommandList = nullptr);
+
+	/*
+		A task context for use with parallel for that allocates a command list for each task thread.
+
+		Example Usage:
+
+			FRenderCommandList* ParentCommandList = FRenderCommandList::Create();
+
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [ParentCommandList]
+			{
+				// Closes recording of the command list on completion of the scope.
+				FRenderCommandList::FRecordScope RecordScope(ParentCommandList, FRenderCommandList::EStopRecordingAction::Close);
+
+				// Constructs a parallel for context with the command list as the root.
+				FRenderCommandList::FParallelForContext ParallelForContext(ParentCommandList, NumContexts);
+
+				// Issue a parallel with a command list per thread.
+				ParallelForWithExistingTaskContext(TEXT("ParallelFor"), ParallelForContext.GetCommandLists(), ..., [] (FRenderCommandList* InRenderCommandList)
+				{
+					FRenderCommandList::FRecordScope RecordScope(InRenderCommandList);
+				
+					// Commands are recorded into InRenderCommandList.
+				});
+			});
+
+			ENQUEUE_RENDER_COMMAND(... [] { ... }); // Command A
+
+			// Submit the command list at any time. All included render commands are patched between commands A and C.
+			ParentCommandList->Submit();
+
+			ENQUEUE_RENDER_COMMAND(... [] { ... }); // Command C
+	*/
+	class FParallelForContext
+	{
+	public:
+		~FParallelForContext()
+		{
+			Submit();
+		}
+		
+		RENDERCORE_API FParallelForContext(FRenderCommandList* InRootCommandList, int32 NumContexts);
+		RENDERCORE_API FParallelForContext(FRenderCommandList* InRootCommandList, int32 NumTasks, int32 BatchSize, EParallelForFlags Flags);
+
+		FParallelForContext(const FParallelForContext&) = delete;
+
+		FRenderCommandList* GetRootCommandList()
+		{
+			return RootCommandList;
+		}
+
+		TArrayView<FRenderCommandList*> GetCommandLists()
+		{
+			return TaskCommandLists;
+		}
+
+		RENDERCORE_API void Submit();
+
+	private:
+		FRenderCommandList* RootCommandList;
+		TArray<FRenderCommandList*, FConcurrentLinearArrayAllocator> TaskCommandLists;
+		bool bSubmitRootCommandList = false;
+	};
+
+	UE::Tasks::FTask GetDispatchTask() const
+	{
+		if (DispatchTaskEvent)
+		{
+			return *DispatchTaskEvent;
+		}
+		return {};
+	}
+
+private:
+	RENDERCORE_API FRenderCommandList(ERenderCommandListFlags InFlags, EPageSize InPageSize);
+
+	const UE::Tasks::FTask* TryGetDispatchTask() const
+	{
+		return DispatchTaskEvent.GetPtrOrNull();
+	}
+
+	int32 ReleasePipeRefs(int32 InNumRefs)
+	{
+		int32 NumRefs = NumPipeRefs.fetch_sub(InNumRefs, std::memory_order_acq_rel) - InNumRefs;
+		check(NumRefs >= 0);
+		if (!NumRefs)
+		{
+			delete this;
+		}
+		return NumRefs;
+	}
+
+	int32 ReleasePipeRef()
+	{
+		return ReleasePipeRefs(1);
+	}
+
+	bool HasDispatchTask()
+	{
+		return DispatchTaskEvent.IsSet();
+	}
+
+	void LazyInit()
+	{
+		if (!bInitialized)
+		{
+			Init();
+		}
+	}
+
+	RENDERCORE_API void Init();
+
+	template <typename RenderCommandTag, typename FunctionType>
+	FORCEINLINE bool Enqueue(FunctionType&& Function)
+	{
+		return GetRenderThread().Enqueue<RenderCommandTag>(MoveTemp(Function));
+	}
+
+	template <typename RenderCommandTag, typename FunctionType>
+	FORCEINLINE bool Enqueue(FRenderCommandPipe* Pipe, FunctionType&& Function)
+	{
+		return Get(Pipe).Enqueue<RenderCommandTag>(MoveTemp(Function));
+	}
+
+	FORCEINLINE UE::RenderCommandPipe::FCommandList& GetRenderThread()
+	{
+		LazyInit();
+		return CommandLists.Last();
+	}
+
+	FORCEINLINE UE::RenderCommandPipe::FCommandList& Get(int32 PipeIndex)
+	{
+		LazyInit();
+		return CommandLists[PipeIndex];
+	}
+
+	FORCEINLINE UE::RenderCommandPipe::FCommandList& Get(FRenderCommandPipe* Pipe)
+	{
+		LazyInit();
+		return Pipe ? CommandLists[Pipe->GetIndex()] : GetRenderThread();
+	}
+
+	FMemStackBase Allocator;
+	TArray<UE::RenderCommandPipe::FCommandList, FConcurrentLinearArrayAllocator> CommandLists;
+	TOptional<UE::Tasks::FTaskEvent> DispatchTaskEvent;
+
+	std::atomic_int32_t NumPipeRefs = 0;
+
+	const ERenderCommandListFlags Flags;
+	uint8 bInitialized : 1 = false;
+	uint8 bRecording   : 1 = true;
+	uint8 bSubmitted   : 1 = false;
+
+#if DO_CHECK
+	uint8 NumRecordScopeRefs = 0;
+#endif
+
+	struct
+	{
+		FRenderCommandList* Head = nullptr;
+		FRenderCommandList* Tail = nullptr;
+
+	} Children;
+
+	FRenderCommandList* Parent = nullptr;
+	FRenderCommandList* NextSibling = nullptr;
+
+	FRenderCommandPipeBitArray PipeEnqueueFailedBits;
+};
+
+class FRenderCommandDispatcher
+{
+public:
+	template <typename RenderCommandTag>
+	static void Enqueue(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+	{
+#if !WITH_STATE_STREAM
+		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
+		{
+			CommandList->Enqueue<RenderCommandTag>(MoveTemp(Function));
+			return;
+		}
+#endif
+
+		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>(MoveTemp(Function));
+	}
+
+	template <typename RenderCommandTag>
+	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FCommandListFunction&& Function)
+	{
+#if !WITH_STATE_STREAM
+		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
+		{
+			CommandList->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
+			return;
+		}
+
+		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe && Pipe->Enqueue<RenderCommandTag>(Function))
+		{
+			return;
+		}
+#endif
+
+		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate& RHICmdList) { Function(RHICmdList); });
+	}
+
+	template <typename RenderCommandTag>
+	FORCEINLINE static void Enqueue(FRenderCommandPipe& Pipe, FRenderCommandPipe::FCommandListFunction&& Function)
+	{
+		Enqueue<RenderCommandTag>(&Pipe, MoveTemp(Function));
+	}
+
+	template <typename RenderCommandTag>
+	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FEmptyFunction&& Function)
+	{
+#if !WITH_STATE_STREAM
+		if (FRenderCommandList* CommandListSet = FRenderCommandList::GetInstanceTLS())
+		{
+			CommandListSet->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
+			return;
+		}
+
+		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe && Pipe->Enqueue<RenderCommandTag>(Function))
+		{
+			return;
+		}
+#endif
+
+		FRenderThreadCommandPipe::Enqueue<RenderCommandTag>([Function = MoveTemp(Function)](FRHICommandListImmediate&) { Function(); });
+	}
+
+	template <typename RenderCommandTag>
+	FORCEINLINE  static void Enqueue(FRenderCommandPipe& Pipe, FRenderCommandPipe::FEmptyFunction&& Function)
+	{
+		Enqueue<RenderCommandTag>(&Pipe, MoveTemp(Function));
+	}
 };
 
 /** Declares an extern reference to a render command pipe. */
@@ -596,46 +1136,11 @@ private:
  */
 #define ENQUEUE_RENDER_COMMAND(Type) \
 	DECLARE_RENDER_COMMAND_TAG(PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__)), Type) \
-	FRenderCommandPipe::Enqueue<PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__))>
+	FRenderCommandDispatcher::Enqueue<PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__))>
 
 ////////////////////////////////////
 // RenderThread scoped work
 ////////////////////////////////////
-
-class FRenderThreadScope
-{
-	typedef TFunction<void(FRHICommandListImmediate&)> RenderCommandFunction;
-	typedef TArray<RenderCommandFunction> RenderCommandFunctionArray;
-public:
-	FRenderThreadScope()
-	{
-		RenderCommands = new RenderCommandFunctionArray;
-	}
-
-	~FRenderThreadScope()
-	{
-		RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
-
-		ENQUEUE_RENDER_COMMAND(DispatchScopeCommands)(
-			[RenderCommandArray](FRHICommandListImmediate& RHICmdList)
-		{
-			for(int32 Index = 0; Index < RenderCommandArray->Num(); Index++)
-			{
-				(*RenderCommandArray)[Index](RHICmdList);
-			}
-
-			delete RenderCommandArray;
-		});
-	}
-
-	void EnqueueRenderCommand(RenderCommandFunction&& Lambda)
-	{
-		RenderCommands->Add(MoveTemp(Lambda));
-	}
-
-private:
-	RenderCommandFunctionArray* RenderCommands;
-};
 
 struct FRenderThreadStructBase
 {
@@ -767,5 +1272,82 @@ using FStopRenderingThreadDelegate = FStopRenderingThread::FDelegate;
 extern RENDERCORE_API FDelegateHandle RegisterStopRenderingThreadDelegate(const FStopRenderingThreadDelegate& InDelegate);
 
 extern RENDERCORE_API void UnregisterStopRenderingThreadDelegate(FDelegateHandle InDelegateHandle);
+
+///////////////////////////////////////////////////////////////////////////////
+// Deprecated Types
+
+class UE_DEPRECATED(5.6, "FRenderThreadScope is no longer used.") FRenderThreadScope
+{
+	typedef TFunction<void(FRHICommandListImmediate&)> RenderCommandFunction;
+	typedef TArray<RenderCommandFunction> RenderCommandFunctionArray;
+public:
+	FRenderThreadScope()
+	{
+		RenderCommands = new RenderCommandFunctionArray;
+	}
+
+	~FRenderThreadScope()
+	{
+		RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
+
+		ENQUEUE_RENDER_COMMAND(DispatchScopeCommands)(
+			[RenderCommandArray](FRHICommandListImmediate& RHICmdList)
+		{
+			for(int32 Index = 0; Index < RenderCommandArray->Num(); Index++)
+			{
+				(*RenderCommandArray)[Index](RHICmdList);
+			}
+
+			delete RenderCommandArray;
+		});
+	}
+
+	void EnqueueRenderCommand(RenderCommandFunction&& Lambda)
+	{
+		RenderCommands->Add(MoveTemp(Lambda));
+	}
+
+private:
+	RenderCommandFunctionArray* RenderCommands;
+};
+
+class UE_DEPRECATED(5.6, "FRenderCommand is no longer used") FRenderCommand
+{
+public:
+	static ENamedThreads::Type GetDesiredThread()
+	{
+		check(!GIsThreadedRendering || ENamedThreads::GetRenderThread() != ENamedThreads::GameThread);
+		return ENamedThreads::GetRenderThread();
+	}
+
+	static ESubsequentsMode::Type GetSubsequentsMode()
+	{
+		return ESubsequentsMode::FireAndForget;
+	}
+};
+
+template <typename TagType, typename LambdaType>
+class UE_DEPRECATED(5.6, "TEnqueueUniqueRenderCommandType is no longer used.") TEnqueueUniqueRenderCommandType : public FRenderCommand
+{
+public:
+	TEnqueueUniqueRenderCommandType(LambdaType&& InLambda) : Lambda(Forward<LambdaType>(InLambda)) {}
+
+	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(TagType::GetName(), RenderCommandsChannel);
+		FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
+		Lambda(RHICmdList);
+	}
+
+	FORCEINLINE_DEBUGGABLE TStatId GetStatId() const
+	{
+		return TagType::GetStatId();
+	}
+
+private:
+	LambdaType Lambda;
+};
+
+///////////////////////////////////////////////////////////////////////////////
 
 #undef UE_API

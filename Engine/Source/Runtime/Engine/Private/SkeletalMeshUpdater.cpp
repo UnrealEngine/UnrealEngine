@@ -193,7 +193,7 @@ void FSkeletalMeshUpdateChannel::Shutdown()
 
 TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue> FSkeletalMeshUpdateChannel::PopFromQueue()
 {
-	check(IsInGameThread());
+	check(IsInGameThread() || IsInParallelGameThread());
 
 	if (OpQueue->Num.load(std::memory_order_relaxed) == 0)
 	{
@@ -230,6 +230,11 @@ FSkeletalMeshUpdater::FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCac
 {
 	DelegateHandle = UE::RenderCommandPipe::GetStopRecordingDelegate().AddLambda([this] (const FRenderCommandPipeBitArray&)
 	{
+		if (bInAsyncPushCommandsRegion)
+		{
+			return;
+		}
+
 		TArray<TPair<FSkeletalMeshUpdateChannel*, TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue>>, FConcurrentLinearArrayAllocator> ChannelsToPush;
 		ChannelsToPush.Reserve(Channels.Num());
 
@@ -262,6 +267,42 @@ void FSkeletalMeshUpdater::Shutdown()
 	{
 		Channel.Shutdown();
 	}
+}
+
+UE::Tasks::FTask FSkeletalMeshUpdater::AddPushCommandsTask(const UE::Tasks::FTask& PrerequisiteTask)
+{
+	check(bInAsyncPushCommandsRegion);
+
+	using FChannelsToPush = TArray<TPair<FSkeletalMeshUpdateChannel*, TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue>>, FConcurrentLinearArrayAllocator>;
+
+	FChannelsToPush* ChannelsToPush = new FChannelsToPush();
+
+	PushCommandsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChannelsToPush]
+	{
+		FTaskTagScope TagScope(ETaskTag::EParallelGameThread);
+		ChannelsToPush->Reserve(Channels.Num());
+
+		for (FSkeletalMeshUpdateChannel& Channel : Channels)
+		{
+			if (TUniquePtr<FSkeletalMeshUpdateChannel::FOpQueue> Ops{ Channel.PopFromQueue() }; Ops.IsValid())
+			{
+				ChannelsToPush->Emplace(&Channel, MoveTemp(Ops));
+			}
+		}
+
+	}, MakeArrayView({ PushCommandsTask, PrerequisiteTask }), UE::Tasks::ETaskPriority::Default, UE::Tasks::EExtendedTaskPriority::Inline);
+
+	ENQUEUE_RENDER_COMMAND(FSkeletalMeshUpdater_PopFromQueues)([this, ChannelsToPush, ChannelsToPushTask = PushCommandsTask](FRHICommandList& RHICmdList) mutable
+	{
+		ChannelsToPushTask.Wait();
+		for (auto& KeyValue : *ChannelsToPush)
+		{
+			KeyValue.Key->PushToStream(MoveTemp(KeyValue.Value));
+		}
+		delete ChannelsToPush;
+	});
+
+	return PushCommandsTask;
 }
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FSkeletalMeshUpdater::FSubmitTasks);

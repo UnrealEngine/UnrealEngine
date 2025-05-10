@@ -34,6 +34,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/ThreadManager.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Async/ParallelFor.h"
 
 //
 // Globals
@@ -1523,40 +1524,456 @@ static FAutoConsoleCommand CVarRHIThreadEnable(
 	FConsoleCommandWithArgsDelegate::CreateStatic(&HandleRHIThreadEnableChanged)
 	);
 
+//////////////////////////////////////////////////////////////////////////
+
+namespace UE::RenderCommandPipe
+{
+
+bool FCommandList::Enqueue(FRenderCommandFunctionVariant&& Function, const FRenderCommandTag& Tag)
+{
+	return Enqueue(AllocNoDestruct<FExecuteFunctionCommand>(MoveTemp(Function), Tag));
+}
+
+bool FCommandList::Enqueue(FCommandList* CommandList)
+{
+	return Enqueue(AllocNoDestruct<FExecuteCommandListCommand>(CommandList));
+}
+
+bool FCommandList::Enqueue(FCommand* Command)
+{
+#if DO_CHECK
+	check(!bClosed);
+#endif
+
+	bool bWasEmpty = IsEmpty();
+	if (bWasEmpty)
+	{
+		Commands.Head = Commands.Tail = Command;
+	}
+	else
+	{
+		Commands.Tail->Next = Command;
+		Commands.Tail       = Command;
+	}
+	Commands.Num++;
+	return bWasEmpty;
+}
+
+void FCommandList::Release()
+{
+	if (!IsEmpty())
+	{
+		ensureMsgf(false, TEXT("UE::RenderCommandPipe::FCommandList was released without consuming commands. You must call ConsumeCommands first."));
+
+		for (FCommand* Command = Commands.Head; Command; Command = Command->Next)
+		{
+			Command->~FCommand();
+		}
+	}
+	Commands = {};
+}
+
+} //! UE::RenderCommandPipe
+
+//////////////////////////////////////////////////////////////////////////
+
+void ExecuteCommand(FRHICommandList& RHICmdList, const FRenderCommandFunctionVariant& Function, const FRenderCommandTag& Tag)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(Tag.GetSpecId(), Tag.GetName(), EventScope, RenderCommandsChannel, true);
+	FScopeCycleCounter Scope(Tag.GetStatId(), true);
+
+	switch (Function.GetIndex())
+	{
+	case FRenderCommandFunctionVariant::IndexOfType<TUniqueFunction<void(FRHICommandListImmediate&)>>():
+		Function.Get<TUniqueFunction<void(FRHICommandListImmediate&)>>()(RHICmdList.GetAsImmediate());
+		break;
+
+	case FRenderCommandFunctionVariant::IndexOfType<TUniqueFunction<void(FRHICommandList&)>>():
+		Function.Get<TUniqueFunction<void(FRHICommandList&)>>()(RHICmdList);
+		break;
+
+	case FRenderCommandFunctionVariant::IndexOfType<TUniqueFunction<void()>>():
+		Function.Get<TUniqueFunction<void()>>()();
+		break;
+
+	default: checkNoEntry();
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+thread_local FRenderCommandList* FRenderCommandList::InstanceTLS = nullptr;
+
+FRenderCommandList* FRenderCommandList::GetInstanceTLS()
+{
+	return InstanceTLS;
+}
+
+FRenderCommandList* FRenderCommandList::SetInstanceTLS(FRenderCommandList* CommandList)
+{
+	FRenderCommandList* PreviousCommandList = InstanceTLS;
+	InstanceTLS = CommandList;
+	return PreviousCommandList;
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FRenderCommandList::FRecordScope::FRecordScope(FRenderCommandList* InCommandList, EStopRecordingAction InStopAction)
+	: CommandList(InCommandList)
+	, StopAction(InStopAction)
+{
+#if DO_CHECK
+	CommandList->NumRecordScopeRefs++;
+	checkf(CommandList->NumRecordScopeRefs != 0, TEXT("FRecordScope is either being nested recursively on the same command list or is recording from multiple threads."));
+	check(CommandList->bRecording);
+#endif
+
+	PreviousCommandList = SetInstanceTLS(InCommandList);
+}
+
+FRenderCommandList::FRecordScope::~FRecordScope()
+{
+	SetInstanceTLS(PreviousCommandList);
+
+#if DO_CHECK
+	CommandList->NumRecordScopeRefs--;
+#endif
+
+	if (StopAction == EStopRecordingAction::Close)
+	{
+		CommandList->Close();
+	}
+	else if (StopAction == EStopRecordingAction::Submit)
+	{
+		CommandList->Close();
+		CommandList->Submit();
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FRenderCommandList::FParallelForContext::FParallelForContext(FRenderCommandList* InRootCommandList, int32 NumTasks, int32 BatchSize, EParallelForFlags Flags)
+	: FParallelForContext(InRootCommandList, ParallelForImpl::GetNumberOfThreadTasks(NumTasks, BatchSize, Flags))
+{}
+
+FRenderCommandList::FParallelForContext::FParallelForContext(FRenderCommandList* InRootCommandList, int32 NumContexts)
+	: RootCommandList(InRootCommandList)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderCommandList::FParallelForContext::Init);
+
+	if (!RootCommandList)
+	{
+		RootCommandList = FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit);
+		bSubmitRootCommandList = true;
+	}
+
+	TaskCommandLists.Reserve(NumContexts);
+
+	for (int32 Index = 0; Index < NumContexts - 1; ++Index)
+	{
+		TaskCommandLists.Emplace(FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit));
+	}
+
+	TaskCommandLists.Emplace(RootCommandList);
+}
+
+void FRenderCommandList::FParallelForContext::Submit()
+{
+	if (RootCommandList)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRenderCommandList::FParallelForContext::Submit);
+
+		for (int32 Index = 0; Index < TaskCommandLists.Num() - 1; ++Index)
+		{
+			TaskCommandLists[Index]->Submit(RootCommandList);
+		}
+
+		if (bSubmitRootCommandList)
+		{
+			RootCommandList->Submit();
+		}
+
+		RootCommandList = nullptr;
+		TaskCommandLists.Empty();
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+FRenderCommandList::FRenderCommandList(ERenderCommandListFlags InFlags, EPageSize PageSize)
+	: Allocator(PageSize)
+	, Flags(InFlags)
+{
+	if (!EnumHasAnyFlags(Flags, ERenderCommandListFlags::CloseOnSubmit))
+	{
+		DispatchTaskEvent.Emplace(UE_SOURCE_LOCATION);
+		Init();
+	}
+}
+
+FRenderCommandList::~FRenderCommandList()
+{
+	for (FRenderCommandList* Child = Children.Head; Child; Child = Child->NextSibling)
+	{
+		delete Child;
+	}
+	Children = {};
+
+	if (DispatchTaskEvent)
+	{
+		DispatchTaskEvent->Trigger();
+	}
+}
+
+void FRenderCommandList::Init()
+{
+	check(!bInitialized);
+	bInitialized = true;
+	const int32 NumCommandLists = UE::RenderCommandPipe::GetPipes().Num() + 1;
+	CommandLists.Reserve(NumCommandLists);
+	for (int32 Index = 0; Index < NumCommandLists; ++Index)
+	{
+		CommandLists.Emplace(Allocator);
+	}
+}
+
+void FRenderCommandList::Close()
+{
+#if DO_CHECK
+	checkf(NumRecordScopeRefs == 0, TEXT("Close called on command list while FRecordScope is active!"));
+	checkf(bRecording, TEXT("Close has already been called on this command list."));
+#endif
+
+	bRecording = false;
+
+	for (UE::RenderCommandPipe::FCommandList& CommandList : CommandLists)
+	{
+		CommandList.Close();
+	}
+
+	if (DispatchTaskEvent)
+	{
+		DispatchTaskEvent->Trigger();
+	}
+}
+
+void FRenderCommandList::Submit(FRenderCommandList* InParent)
+{
+	const bool bCloseOnSubmit = EnumHasAnyFlags(Flags, ERenderCommandListFlags::CloseOnSubmit);
+
+	if (bCloseOnSubmit)
+	{
+		if (bRecording)
+		{
+			Close();
+		}
+
+		if (!bInitialized)
+		{
+			delete this;
+			return;
+		}
+	}
+
+	checkf(!bSubmitted, TEXT("FRenderCommandList::Submit cannot be called multiple times."));
+	bSubmitted = true;
+
+	Parent = InParent;
+
+	if (!Parent)
+	{
+		Parent = GetInstanceTLS();
+	}
+
+	TConstArrayView<FRenderCommandPipe*> Pipes = UE::RenderCommandPipe::GetPipes();
+
+	// Submit into parent.
+	if (Parent)
+	{
+		bool bSkippedAllLists = true;
+
+		for (int32 Index = 0; Index < Pipes.Num(); ++Index)
+		{
+			FRenderCommandPipe* Pipe = Pipes[Index];
+			UE::RenderCommandPipe::FCommandList& CommandList = CommandLists[Index];
+			const bool bSkipEmptyList = bCloseOnSubmit && CommandList.IsEmpty();
+
+			if (!bSkipEmptyList)
+			{
+				Parent->Get(Pipe).Enqueue(&CommandList);
+				bSkippedAllLists = false;
+			}
+		}
+
+		UE::RenderCommandPipe::FCommandList& CommandList = CommandLists.Last();
+		const bool bSkipEmptyList = bCloseOnSubmit && CommandList.IsEmpty();
+
+		if (!bSkipEmptyList)
+		{
+			Parent->GetRenderThread().Enqueue(&CommandList);
+			bSkippedAllLists = false;
+		}
+
+		if (bSkippedAllLists)
+		{
+			delete this;
+			return;
+		}
+
+		check(Parent->bInitialized);
+
+		// Parent takes ownership of the child command list for deletion purposes.
+		if (Parent->Children.Tail)
+		{
+			Parent->Children.Tail->NextSibling = this;
+			Parent->Children.Tail              = this;
+		}
+		else
+		{
+			Parent->Children.Head = Parent->Children.Tail = this;
+		}
+
+		// If have a valid recording task event, either we are still recording or one of our children is, so we have to propagate the event up to the parent.
+		if (DispatchTaskEvent)
+		{
+			if (!Parent->DispatchTaskEvent)
+			{
+				check(!Parent->bSubmitted && Parent->bRecording);
+				Parent->DispatchTaskEvent.Emplace(UE_SOURCE_LOCATION);
+			}
+
+			Parent->DispatchTaskEvent->AddPrerequisites(*DispatchTaskEvent);
+		}
+	}
+	// Submit into command pipe.
+	else
+	{
+		// Start by setting the maximum amount of refs. This has to happen first to avoid race with release on pipe threads.
+		const int32 MaxNumRefs = CommandLists.Num();
+		NumPipeRefs.fetch_add(MaxNumRefs, std::memory_order_relaxed);
+
+		int32 NumEnqueues = 0;
+		int32 NumPipeEnqueueFailed = 0;
+
+		for (int32 Index = 0; Index < Pipes.Num(); ++Index)
+		{
+			FRenderCommandPipe* Pipe = Pipes[Index];
+			UE::RenderCommandPipe::FCommandList& CommandList = CommandLists[Index];
+			const bool bSkipEmptyList = bCloseOnSubmit && CommandList.IsEmpty();
+
+			if (!bSkipEmptyList)
+			{
+				if (Pipes[Index]->Enqueue(this))
+				{
+					NumEnqueues++;
+				}
+				else
+				{
+					if (PipeEnqueueFailedBits.IsEmpty())
+					{
+						PipeEnqueueFailedBits.Init(false, Pipes.Num());
+					}
+					PipeEnqueueFailedBits[Index] = true;
+					NumPipeEnqueueFailed++;
+				}
+			}
+		}
+
+		UE::RenderCommandPipe::FCommandList& CommandList = CommandLists.Last();
+		const bool bSkipEmptyList = bCloseOnSubmit && CommandList.IsEmpty();
+
+		if (NumPipeEnqueueFailed > 0 || !bSkipEmptyList)
+		{
+			FRenderThreadCommandPipe::Enqueue(this);
+			NumEnqueues++;
+		}
+
+		const int32 NumRefsSkipped = MaxNumRefs - NumEnqueues;
+		ReleasePipeRefs(NumRefsSkipped);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 FRenderThreadCommandPipe FRenderThreadCommandPipe::Instance;
 
-void FRenderThreadCommandPipe::EnqueueAndLaunch(const TCHAR* Name, uint32& SpecId, TStatId StatId, TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
+DECLARE_RENDER_COMMAND_TAG(FRenderCommandTag_ExecuteCommandLists, ExecuteCommandLists);
+
+namespace UE::RenderCommandPipe
+{
+	static const FRenderCommandTag& GetExecuteCommandListTag()
+	{
+		DECLARE_RENDER_COMMAND_TAG(FTag, ExecuteCommandList);
+		return FTag::Get();
+	}
+}
+
+void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
+{
+	EnqueueAndLaunch([this, CommandList](FRHICommandListImmediate&)
+	{
+		ExecuteCommands(CommandList);
+
+	}, UE::RenderCommandPipe::GetExecuteCommandListTag());
+}
+
+void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
 	Mutex.Lock();
-	bool bWasEmpty = Queues[ProduceIndex].IsEmpty();
-	Queues[ProduceIndex].Emplace(Name, SpecId, StatId, MoveTemp(Function));
+	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 	Mutex.Unlock();
 
 	if (bWasEmpty)
 	{
-		TGraphTask<TFunctionGraphTaskImpl<void(), ESubsequentsMode::FireAndForget>>::CreateTask().ConstructAndDispatchWhenReady([this]
+		TGraphTask<TFunctionGraphTaskImpl<void(), ESubsequentsMode::FireAndForget>>::CreateTask().ConstructAndDispatchWhenReady([this, ContextToConsume = Context] () mutable
 		{
-			FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
-
 			Mutex.Lock();
-			TArray<FCommand>& ConsumeCommands = Queues[ProduceIndex];
-			ProduceIndex ^= 1;
+			const bool bDeleteAfterExecute = ContextToConsume->bDeleteAfterExecute;
+			FContext ContextToExecute(MoveTemp(*ContextToConsume));
 			Mutex.Unlock();
 
-			for (FCommand& Command : ConsumeCommands)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(*Command.SpecId, Command.Name, EventScope, RenderCommandsChannel, true);
-				FScopeCycleCounter Scope(Command.StatId, true);
+			ContextToExecute.CommandList.Close();
+			ExecuteCommands(ContextToExecute.CommandList);
 
-				UE::FInheritedContextScope InheritedContextScope = Command.RestoreInheritedContext();
-				Command.Function(RHICmdList);
-				Command.Function = {};
+			if (bDeleteAfterExecute)
+			{
+				delete ContextToConsume;
 			}
-			ConsumeCommands.Reset();
 
 		}, TStatId(), ENamedThreads::GetRenderThread());
 	}
 }
+
+void FRenderThreadCommandPipe::ExecuteCommands(UE::RenderCommandPipe::FCommandList& CommandList)
+{
+	CommandList.ConsumeCommands([&RHICmdList = GetImmediateCommandList_ForRenderCommand()] (FRenderCommandFunctionVariant&& Function, const FRenderCommandTag& Tag)
+	{
+		ExecuteCommand(RHICmdList, Function, Tag);
+	});
+}
+
+void FRenderThreadCommandPipe::ExecuteCommands(FRenderCommandList* CommandList)
+{
+	// Wait for recording of commands to be complete prior to replay.
+	if (const UE::Tasks::FTask* DispatchTask = CommandList->TryGetDispatchTask())
+	{
+		DispatchTask->Wait();
+	}
+
+	// Execute commands for pipes that failed to enqueue due to not being in a recording state.
+	if (!CommandList->PipeEnqueueFailedBits.IsEmpty())
+	{
+		for (TConstSetBitIterator<FRenderCommandPipeBitArrayAllocator> BitIt(CommandList->PipeEnqueueFailedBits); BitIt; ++BitIt)
+		{
+			ExecuteCommands(CommandList->Get(BitIt.GetIndex()));
+		}
+	}
+
+	ExecuteCommands(CommandList->GetRenderThread());
+	CommandList->ReleasePipeRef();
+}
+
+//////////////////////////////////////////////////////////////////////////
 
 class FRenderCommandPipeRegistry
 {
@@ -1627,20 +2044,10 @@ public:
 		UE_RENDER_COMMAND_BEGIN_REGION(UE_RENDER_COMMAND_PIPE_RECORD_REGION);
 
 		UE::Tasks::FTaskEvent TaskEvent{ UE_SOURCE_LOCATION };
+		int32 NumPipesToStartRecording = 0;
 
-		struct FPipeToStartRecording
-		{
-			FPipeToStartRecording(FRenderCommandPipe* InPipe, FRenderCommandPipe::FFrame* InFrame)
-				: Pipe(InPipe)
-				, Frame(InFrame)
-			{}
-
-			FRenderCommandPipe* Pipe;
-			FRenderCommandPipe::FFrame* Frame;
-		};
-
-		TArray<FPipeToStartRecording, FConcurrentLinearArrayAllocator> PipesToStartRecording;
-		PipesToStartRecording.Reserve(AllPipes.Num());
+		FRenderCommandPipeBitArray PipesToStartRecordingBits;
+		PipesToStartRecordingBits.Init(false, PipeBits.Num());
 
 		for (FRenderCommandPipeSetBitIterator BitIt(PipeBits); BitIt; ++BitIt)
 		{
@@ -1649,28 +2056,26 @@ public:
 			if (Pipe->bEnabled && !Pipe->bRecording)
 			{
 				Pipe->bRecording = true;
-
-				FRenderCommandPipe::FFrame* NextFrame = new FRenderCommandPipe::FFrame(TaskEvent);
-				PipesToStartRecording.Emplace(Pipe, NextFrame);
+				NumPipesToStartRecording++;
+				PipesToStartRecordingBits[BitIt.GetIndex()] = true;
 
 				UE::TScopeLock PipeLock(Pipe->Mutex);
-				Pipe->Frame_GameThread = NextFrame;
+				Pipe->RecordTask = TaskEvent;
 			}
 		}
 
-		NumPipesRecording += PipesToStartRecording.Num();
+		NumPipesRecording += NumPipesToStartRecording;
 
-		ENQUEUE_RENDER_COMMAND(RenderCommandPipe_Start)([this, TaskEvent, PipesToStartRecording = MoveTemp(PipesToStartRecording)](FRHICommandListImmediate&) mutable
+		ENQUEUE_RENDER_COMMAND(RenderCommandPipe_Start)([this, TaskEvent = MoveTemp(TaskEvent), PipesToStartRecordingBits, NumPipesToStartRecording](FRHICommandListImmediate&) mutable
 		{
-			RHIResourceLifetimeAddRef(PipesToStartRecording.Num());
-
-			for (FPipeToStartRecording Pipe : PipesToStartRecording)
-			{
-				Pipe.Pipe->Frame_RenderThread = Pipe.Frame;
-			}
-
-			NumPipesReplaying += PipesToStartRecording.Num();
+			RHIResourceLifetimeAddRef(NumPipesToStartRecording);
+			NumPipesReplaying += NumPipesToStartRecording;
 			TaskEvent.Trigger();
+
+			for (FRenderCommandPipeSetBitIterator BitIt(PipesToStartRecordingBits); BitIt; ++BitIt)
+			{
+				AllPipes[BitIt.GetIndex()]->bReplaying = true;
+			}
 		});
 	}
 
@@ -1756,6 +2161,7 @@ private:
 	{
 		SCOPED_NAMED_EVENT(FRenderCommandPipe_StopRecording, FColor::Magenta);
 
+		UE::Tasks::FTaskEvent TaskEvent{ UE_SOURCE_LOCATION };
 		uint32 NumPipesToStopRecording = 0;
 
 		for (FRenderCommandPipeSetBitIterator BitIt(PipeBits); BitIt; ++BitIt)
@@ -1766,31 +2172,33 @@ private:
 			NumPipesToStopRecording++;
 
 			Pipe->Mutex.Lock();
-			Pipe->Frame_GameThread = nullptr;
+
+			Pipe->ResetContext();
+			TaskEvent.AddPrerequisites(Pipe->RecordTask);
+			Pipe->RecordTask = {};
 		}
 
 		NumPipesRecording -= NumPipesToStopRecording;
+		TaskEvent.Trigger();
 
-		ENQUEUE_RENDER_COMMAND(RenderCommandPipe_Stop)([this, PipeBits, NumPipesToStopRecording](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(RenderCommandPipe_Stop)([this, PipeBits, TaskEvent = MoveTemp(TaskEvent), NumPipesToStopRecording](FRHICommandListImmediate& RHICmdList)
 		{
 			TArray<FRHICommandListImmediate::FQueuedCommandList, FConcurrentLinearArrayAllocator> QueuedCommandLists;
 			QueuedCommandLists.Reserve(NumPipesToStopRecording);
+			TaskEvent.Wait();
 
 			for (FRenderCommandPipeSetBitIterator BitIt(PipeBits); BitIt; ++BitIt)
 			{
 				FRenderCommandPipe* Pipe = AllPipes[BitIt.GetIndex()];
-				FRenderCommandPipe::FFrame*& Frame_RenderThread = Pipe->Frame_RenderThread;
-				check(Frame_RenderThread);
-				Frame_RenderThread->LastTask.Wait();
 
-				if (Frame_RenderThread->RHICmdList)
+				if (Pipe->RHICmdList)
 				{
-					Frame_RenderThread->RHICmdList->FinishRecording();
-					QueuedCommandLists.Emplace(Frame_RenderThread->RHICmdList);
+					Pipe->RHICmdList->FinishRecording();
+					QueuedCommandLists.Emplace(Pipe->RHICmdList);
+					Pipe->RHICmdList = nullptr;
 				}
 
-				delete Frame_RenderThread;
-				Frame_RenderThread = nullptr;
+				Pipe->bReplaying = false;
 			}
 
 			NumPipesReplaying -= NumPipesToStopRecording;
@@ -1926,6 +2334,8 @@ namespace UE::RenderCommandPipe
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////
+
 FRenderCommandPipe::FRenderCommandPipe(const TCHAR* InName, ERenderCommandPipeFlags Flags, const TCHAR* CVarName, const TCHAR* CVarDescription)
 	: Name(InName)
 	, GlobalListLink(this)
@@ -1939,76 +2349,98 @@ FRenderCommandPipe::FRenderCommandPipe(const TCHAR* InName, ERenderCommandPipeFl
 #endif
 }
 
-FRenderCommandPipe::~FRenderCommandPipe()
+void FRenderCommandPipe::ExecuteCommand(FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag)
 {
-	delete Frame_GameThread;
-	Frame_GameThread = nullptr;
-	delete Frame_RenderThread;
-	Frame_RenderThread = nullptr;
+	if (!RHICmdList && FunctionVariant.IsType<TUniqueFunction<void(FRHICommandList&)>>())
+	{
+		RHICmdList = new FRHICommandList();
+		RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
+	}
+
+	::ExecuteCommand(*RHICmdList, FunctionVariant, Tag);
 }
 
-void FRenderCommandPipe::ExecuteCommand(FFunctionVariant&& FunctionVariant, const TCHAR* CommandName, uint32& CommandSpecId)
+void FRenderCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(CommandSpecId, CommandName, CommandEventScope, RenderCommandsChannel, true);
-	if (FCommandListFunction* Function = FunctionVariant.TryGet<FCommandListFunction>())
-	{
-		if (!Frame_RenderThread->RHICmdList)
-		{
-			FRHICommandList* RHICmdList = new FRHICommandList(FRHIGPUMask::All());
-			RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
-			Frame_RenderThread->RHICmdList = RHICmdList;
-		}
+	NumInFlightCommandLists.fetch_add(1, std::memory_order_relaxed);
 
-		(*Function)(*Frame_RenderThread->RHICmdList);
+	auto ExecuteLambda = [this, CommandList]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("RenderCommandPipe ReplayCommands", RenderCommandsChannel);
+		SCOPED_NAMED_EVENT_TCHAR(Name, FColor::Magenta);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
+		ExecuteCommands(CommandList->Get(this));
+		NumInFlightCommandLists.fetch_sub(1, std::memory_order_relaxed);
+		CommandList->ReleasePipeRef();
+	};
+
+	if (const UE::Tasks::FTask* DispatchTask = CommandList->TryGetDispatchTask())
+	{
+		ResetContext();
+
+		RecordTask = UE::Tasks::Launch(Name, MoveTemp(ExecuteLambda), MakeArrayView<UE::Tasks::FTask>({ RecordTask, *DispatchTask }));
 	}
 	else
 	{
-		FunctionVariant.Get<FEmptyFunction>()();
+		EnqueueAndLaunch(MoveTemp(ExecuteLambda), UE::RenderCommandPipe::GetExecuteCommandListTag());
 	}
 }
 
-void FRenderCommandPipe::EnqueueAndLaunch(FFunctionVariant&& FunctionVariant, const TCHAR* CommandName, uint32& CommandSpecId)
+void FRenderCommandPipe::EnqueueAndLaunch(FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag)
 {
 	ensureMsgf(!UE::RenderCommandPipe::ReplayingPipe, TEXT("Attempting to launch render command to render command pipe %s from another pipe %s"), Name, UE::RenderCommandPipe::ReplayingPipe->Name);
 
-	bool bWasEmpty = Frame_GameThread->Queue.IsEmpty();
-	Frame_GameThread->Queue.Emplace(MoveTemp(FunctionVariant), CommandName, CommandSpecId);
+	bool bWasEmpty = Context->CommandList.Enqueue(MoveTemp(FunctionVariant), Tag);
 	NumInFlightCommands.fetch_add(1, std::memory_order_relaxed);
-	
+
 	if (bWasEmpty)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("RenderCommandPipe LaunchTask", RenderCommandsChannel)
-	
-		Frame_GameThread->LastTask = UE::Tasks::Launch(Name, [this]
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("RenderCommandPipe LaunchTask", RenderCommandsChannel);
+
+		RecordTask = UE::Tasks::Launch(Name, [this, ContextToConsume = Context]
 		{
-			check(Frame_RenderThread);
 			TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("RenderCommandPipe ReplayCommands", RenderCommandsChannel)
 			SCOPED_NAMED_EVENT_TCHAR(Name, FColor::Magenta);
 			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-	
-			TArray<FCommand> PoppedQueue;
-	
+
 			Mutex.Lock();
-			PoppedQueue = MoveTemp(Frame_RenderThread->Queue);
-			Frame_RenderThread->Queue.Reserve(128);
+			const bool bDeleteAfterExecute = ContextToConsume->bDeleteAfterExecute;
+			FContext ContextToExecute(MoveTemp(*ContextToConsume));
 			Mutex.Unlock();
-	
-			FRenderCommandPipe* const PreviousReplayingPipe = UE::RenderCommandPipe::ReplayingPipe;
-			UE::RenderCommandPipe::ReplayingPipe = this;
-	
-			for (FCommand& Command : PoppedQueue)
+
+			ContextToExecute.CommandList.Close();
+			ExecuteCommands(ContextToExecute.CommandList);
+
+			const int32 NumCommands = ContextToExecute.CommandList.NumCommands();
+			const int32 LocalNumInFlightCommands = NumInFlightCommands.fetch_sub(NumCommands, std::memory_order_release) - NumCommands;
+			check(LocalNumInFlightCommands >= 0);
+
+			if (bDeleteAfterExecute)
 			{
-				UE::FInheritedContextScope InheritedContextScope = Command.RestoreInheritedContext();
-				ExecuteCommand(MoveTemp(Command.Function), Command.Name, *Command.SpecId);
-				Command.Function = {};
+				delete ContextToConsume;
 			}
-	
-			UE::RenderCommandPipe::ReplayingPipe = PreviousReplayingPipe;
-			NumInFlightCommands.fetch_sub(PoppedQueue.Num(), std::memory_order_release);
-	
-		}, Frame_GameThread->LastTask);
+
+		}, RecordTask);
 	}
 }
+
+void FRenderCommandPipe::ExecuteCommands(UE::RenderCommandPipe::FCommandList& CommandList)
+{
+	FRenderCommandPipe* const PreviousReplayingPipe = UE::RenderCommandPipe::ReplayingPipe;
+	UE::RenderCommandPipe::ReplayingPipe = this;
+
+	int32 NumCommands = CommandList.NumCommands();
+
+	CommandList.ConsumeCommands([this](FRenderCommandFunctionVariant&& FunctionVariant, const FRenderCommandTag& Tag)
+	{
+		ExecuteCommand(MoveTemp(FunctionVariant), Tag);
+	});
+
+	UE::RenderCommandPipe::ReplayingPipe = PreviousReplayingPipe;
+}
+
+//////////////////////////////////////////////////////////////////////////
 
 TAutoConsoleVariable<int32> CVarAllowOneFrameThreadLag(
 	TEXT("r.OneFrameThreadLag"),

@@ -161,6 +161,13 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 
 				if (UE::Anim::Private::GUseDeferredRenderDataUpdate)
 				{
+					// Skip components that have a system tag as they will likely be modified later.
+					if (Component->ComponentTags.IsEmpty())
+					{
+						const bool bReadyForEarlyUpdate = true;
+						Component->MarkForNeededEndOfFrameUpdate(bReadyForEarlyUpdate);
+					}
+
 					// Need to send new bounds to the render thread
 					Component->MarkRenderTransformDirty();
 
