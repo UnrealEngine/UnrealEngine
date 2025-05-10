@@ -62,6 +62,22 @@ FRigUnit_HierarchySetControlEnabled_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetControlCustomControlPoint_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.CustomControlPoint = CustomControlPoint;
+			Component->ControlData.bUseCustomControlPoint = bUseCustomControlPoint;
+		}
+	}
+}
+
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

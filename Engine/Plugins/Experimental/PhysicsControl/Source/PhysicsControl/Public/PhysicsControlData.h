@@ -551,7 +551,8 @@ struct FPhysicsControlData
 	GENERATED_BODY()
 
 	FPhysicsControlData()
-		: LinearStrength(0.0f)
+		: bEnabled(true)
+		, LinearStrength(0.0f)
 		, LinearDampingRatio(1.0f)
 		, LinearExtraDamping(0.0f)
 		, MaxForce(0.0f)
@@ -563,7 +564,6 @@ struct FPhysicsControlData
 		, AngularTargetVelocityMultiplier(1.0f)
 		, SkeletalAnimationVelocityMultiplier(1.0f)
 		, CustomControlPoint(FVector::ZeroVector)
-		, bEnabled(true)
 		, bUseCustomControlPoint(false)
 		, bUseSkeletalAnimation(true)
 		, bDisableCollision(false)
@@ -597,6 +597,10 @@ struct FPhysicsControlData
 
 	/** Applies the values that have been flagged as enabled from the sparse data */
 	UE_API void UpdateFromSparseData(const FPhysicsControlSparseData& SparseData);
+
+	/** Whether this control should be enabled */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
+	bool bEnabled;
 
 	/** The strength used to drive linear motion */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
@@ -672,10 +676,6 @@ struct FPhysicsControlData
 	/** The position of the control point relative to the child mesh, when using a custom control point. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FVector CustomControlPoint;
-
-	/** Whether this control should be enabled */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	bool bEnabled;
 
 	/** Whether or not to use the custom control point position */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)

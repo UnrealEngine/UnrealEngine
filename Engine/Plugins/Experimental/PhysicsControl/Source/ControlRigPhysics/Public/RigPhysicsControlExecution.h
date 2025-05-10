@@ -80,6 +80,33 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlEnabled : public FRigUn
 	bool bEnabled = true;
 };
 
+// Sets the custom control point on a control
+USTRUCT(meta = (DisplayName = "Set Physics Control Custom Control Point", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlCustomControlPoint : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlCustomControlPoint()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	// The position of the control point relative to the child mesh, when using a custom control point.
+	UPROPERTY(meta = (Input))
+	FVector CustomControlPoint = FVector::ZeroVector;
+
+	// Whether or not to use the custom control point position
+	UPROPERTY(meta = (Input))
+	bool bUseCustomControlPoint = true;
+};
+
 
 // Sets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Data", Varying))
