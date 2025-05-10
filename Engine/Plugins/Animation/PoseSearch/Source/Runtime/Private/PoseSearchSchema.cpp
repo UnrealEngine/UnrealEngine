@@ -12,6 +12,10 @@
 #include "PoseSearch/PoseSearchFeatureChannel_Trajectory.h"
 #include "UObject/ObjectSaveContext.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FPoseSearchRoledSkeleton& FPoseSearchRoledSkeleton::operator=(const FPoseSearchRoledSkeleton&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 void UPoseSearchSchema::AddChannel(UPoseSearchFeatureChannel* Channel)
 {
 	Channels.Add(Channel);
