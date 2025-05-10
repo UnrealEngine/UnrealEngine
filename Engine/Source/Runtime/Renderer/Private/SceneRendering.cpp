@@ -473,6 +473,13 @@ static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT(" 2: optimized pull transfer (destination GPU runs copy, with transfers delayed to last view's render); (default)"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarSkyLightRealTimeReflectionCapturePreExposure(
+	TEXT("r.SkyLight.RealTimeReflectionCapture.PreExposure"),
+	8.0f,
+	TEXT("Fixed pre-exposure value for real time sky light capture in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
 // cleanup OcclusionSubmittedFence to avoid undefined order of destruction that can destroy it after its allocator
@@ -1867,7 +1874,8 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	ViewUniformShaderParameters.RenderingReflectionCaptureMask = bIsReflectionCapture ? 1.0f : 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapture = 0.0f;
-	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = 1.0f; // This must be 1 for now. If changed, we need to update the SkyLight AverageExposure and take it into account when sampling sky specular and diffuse irradiance.
+	const float RealTimeReflectionCapturePreExposureInv = FMath::Exp2(CVarSkyLightRealTimeReflectionCapturePreExposure.GetValueOnAnyThread());
+	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = 1.0f / RealTimeReflectionCapturePreExposureInv;
 
 	ViewUniformShaderParameters.bPrimitiveAlphaHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(*this);
 
@@ -1882,11 +1890,17 @@ void FViewInfo::SetupUniformBufferParameters(
 	{
 		FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
 
+		float SkyPreExposureInv = 1.0f;
+		if (SkyLight->bRealTimeCaptureEnabled)
+		{
+			SkyPreExposureInv = RealTimeReflectionCapturePreExposureInv;
+		}
+
 		// Setup the sky color mulitpler, and use it to nullify the sky contribution in case SkyLighting is disabled.
 		// Note: we cannot simply select the base pass shader permutation skylight=0 because we would need to trigger bScenesPrimitivesNeedStaticMeshElementUpdate.
 		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
 		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
-		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() : FLinearColor::Black;
+		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv : FLinearColor::Black;
 
 		bool bApplyPrecomputedBentNormalShadowing = 
 			SkyLight->bCastShadows 

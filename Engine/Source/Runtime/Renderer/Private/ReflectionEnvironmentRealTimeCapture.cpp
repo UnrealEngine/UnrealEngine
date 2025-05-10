@@ -570,6 +570,9 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				CubeView.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled = 0;
 				// Notify the fact that we render a reflection, e.g. use special exposure.
 				CubeView.CachedViewUniformShaderParameters->RealTimeReflectionCapture = 1.0f;
+				// Clamp emissive to max10bits for real time capture
+				const static float Max10BitsFloat = 64512.0f;
+				CubeView.CachedViewUniformShaderParameters->MaterialMaxEmissiveValue = Max10BitsFloat;
 			};
 
 			auto SetupViewSkyAtmosphereParametersAndResources = [&](FViewInfo& OutView)

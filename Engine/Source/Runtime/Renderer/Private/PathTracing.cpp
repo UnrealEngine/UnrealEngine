@@ -2718,6 +2718,14 @@ bool PrepareSkyTexture(FRDGBuilder& GraphBuilder, FScene* Scene, const FViewInfo
 	// should we remember the skylight prep for the next frame?
 	const bool IsSkylightCachingEnabled = CVarPathTracingSkylightCaching.GetValueOnAnyThread() != 0;
 	FLinearColor SkyColor = Scene->SkyLight->GetEffectiveLightColor();
+	if (Scene->SkyLight->bRealTimeCaptureEnabled)
+	{
+		// Apply same logic as for RealTimeReflectionCapturePreExposure View parameter.
+		const float RealTimeReflectionCapturePreExposureInv = 1.0f / View.CachedViewUniformShaderParameters->RealTimeReflectionCapturePreExposure;
+		SkyColor.R *= RealTimeReflectionCapturePreExposureInv;
+		SkyColor.G *= RealTimeReflectionCapturePreExposureInv;
+		SkyColor.B *= RealTimeReflectionCapturePreExposureInv;
+	}
 	const bool bSkylightColorChanged = SkyColor != Scene->PathTracingSkylightColor;
 	if (!IsSkylightCachingEnabled || bSkylightColorChanged)
 	{

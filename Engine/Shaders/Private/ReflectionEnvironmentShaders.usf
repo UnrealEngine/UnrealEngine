@@ -982,14 +982,6 @@ float3 GetIlluminance()
 	return IlluminanceAcc.rgb;
 }
 
-float GetSimpleAutoExposure()
-{
-	float3 IlluminanceAcc = GetIlluminance();
-	float MaxIlluminance = max3(IlluminanceAcc.r, IlluminanceAcc.g, IlluminanceAcc.b);
-	float SimpleAutoExposure = 1.0f / (MaxIlluminance <= 0.0 ? 0.01f : MaxIlluminance);
-	return 1.0;// SimpleAutoExposure; Disabled for now, using the view exposure
-}
-
 float4 SampleCubeAsLatLon(TextureCube CubeTexture, SamplerState CubeSampler, float2 UV)
 {
 	float HAngle = UV.x * 2.0 * PI;
@@ -998,7 +990,6 @@ float4 SampleCubeAsLatLon(TextureCube CubeTexture, SamplerState CubeSampler, flo
 	float3 DirFromLatLong = float3(cos(HAngle) * CosVAngle, sin(HAngle) * CosVAngle, -sin(VAngle));
 
 	float4 DebugVis = TextureCubeSampleLevel(CubeTexture, CubeSampler, DirFromLatLong, 0);
-	DebugVis.rgb *= GetSimpleAutoExposure();
 	return DebugVis;
 }
 
@@ -1022,7 +1013,6 @@ float4 SampleCubeAsSphere(TextureCube CubeTexture, SamplerState CubeSampler, flo
 		}
 
 		DebugVis = TextureCubeSampleLevel(CubeTexture, CubeSampler, mul(N, (float3x3)ResolvedView.ViewToTranslatedWorld), 0);
-		DebugVis.rgb *= GetSimpleAutoExposure();
 	}
 
 	return DebugVis;
@@ -1117,6 +1107,7 @@ void VisualizeIlluminanceMeterPS(
 	{
 		float2 UV = (SVPos.xy - float2(SkyMapPreviewOrigin)) / float2(SkyMapPreviewSize);
 		float4 DebugVis = SampleCubeAsLatLon(SkyLightCubeTexture, SkyLightCubeSampler, UV);
+		DebugVis.rgb *= ResolvedView.SkyLightColor.rgb;
 		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
 	}
 	else if (all(uint2(SVPos.xy) >= SphereIlluMapPreviewOrigin) && all(uint2(SVPos.xy) <= (SphereIlluMapPreviewOrigin + SphereIlluMapPreviewSize)))
@@ -1130,6 +1121,7 @@ void VisualizeIlluminanceMeterPS(
 	{
 		float2 UV = (SVPos.xy - float2(SphereSkyMapPreviewOrigin)) / float2(SphereSkyMapPreviewSize);
 		float4 DebugVis = SampleCubeAsSphere(SkyLightCubeTexture, SkyLightCubeSampler, UV);
+		DebugVis.rgb *= ResolvedView.SkyLightColor.rgb;
 		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
 	}
 	else
