@@ -283,6 +283,8 @@ namespace UnrealGameSync
 		{
 			InitializeComponent();
 
+			s_syncActionsInactiveToolTip.ShowAlways = true;
+
 			// Winforms doesn't seem to DPI scale the left gutter for toolstrip menus correctly, but setting a custom image forces it to work correctly. (?)
 			OptionsContextMenu_ApplicationSettings.Image = s_hackToolStripMenuGutter;
 
@@ -985,21 +987,24 @@ namespace UnrealGameSync
 			
 			if (!syncOnly)
 			{
-				if (_settings.GenerateProjectAfterSync)
+				if (ProjectInfo.IsUEFNProject == false)
 				{
-					options |= WorkspaceUpdateOptions.GenerateProjectFiles;
-				}
-				if (_settings.BuildAfterSync)
-				{
-					options |= WorkspaceUpdateOptions.Build;
-				}
-				if ((_settings.BuildAfterSync || ShouldSyncPrecompiledEditor) && _settings.RunAfterSync)
-				{
-					options |= WorkspaceUpdateOptions.RunAfterSync;
-				}
-				if (_settings.OpenSolutionAfterSync)
-				{
-					options |= WorkspaceUpdateOptions.OpenSolutionAfterSync;
+					if (_settings.GenerateProjectAfterSync)
+					{
+						options |= WorkspaceUpdateOptions.GenerateProjectFiles;
+					}
+					if (_settings.BuildAfterSync)
+					{
+						options |= WorkspaceUpdateOptions.Build;
+					}
+					if ((_settings.BuildAfterSync || ShouldSyncPrecompiledEditor) && _settings.RunAfterSync)
+					{
+						options |= WorkspaceUpdateOptions.RunAfterSync;
+					}
+					if (_settings.OpenSolutionAfterSync)
+					{
+						options |= WorkspaceUpdateOptions.OpenSolutionAfterSync;
+					}
 				}
 			}
 			StartWorkspaceUpdate(changeNumber, options, callback, skipKnownChangeLists);
@@ -5115,26 +5120,35 @@ namespace UnrealGameSync
 
 		private void GenerateAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
-			_settings.GenerateProjectAfterSync = GenerateAfterSyncCheckBox.Checked;
-			_settings.Save(_logger);
+			if (ProjectInfo.IsUEFNProject == false)
+			{
+				_settings.GenerateProjectAfterSync = GenerateAfterSyncCheckBox.Checked;
+				_settings.Save(_logger);
 
-			UpdateSyncActionCheckboxes();
+				UpdateSyncActionCheckboxes();
+			}
 		}
 
 		private void BuildAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
-			_settings.BuildAfterSync = BuildAfterSyncCheckBox.Checked;
-			_settings.Save(_logger);
+			if (ProjectInfo.IsUEFNProject == false)
+			{
+				_settings.BuildAfterSync = BuildAfterSyncCheckBox.Checked;
+				_settings.Save(_logger);
 
-			UpdateSyncActionCheckboxes();
+				UpdateSyncActionCheckboxes();
+			}
 		}
 
 		private void RunAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
-			_settings.RunAfterSync = RunAfterSyncCheckBox.Checked;
-			_settings.Save(_logger);
+			if (ProjectInfo.IsUEFNProject == false)
+			{
+				_settings.RunAfterSync = RunAfterSyncCheckBox.Checked;
+				_settings.Save(_logger);
 
-			UpdateSyncActionCheckboxes();
+				UpdateSyncActionCheckboxes();
+			}
 		}
 
 		private void BuildListToolTip_Draw(object sender, DrawToolTipEventArgs e)
@@ -5146,11 +5160,17 @@ namespace UnrealGameSync
 
 		private void OpenSolutionAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
-			_settings.OpenSolutionAfterSync = OpenSolutionAfterSyncCheckBox.Checked;
-			_settings.Save(_logger);
+			if (ProjectInfo.IsUEFNProject == false)
+			{
+				_settings.OpenSolutionAfterSync = OpenSolutionAfterSyncCheckBox.Checked;
+				_settings.Save(_logger);
 
-			UpdateSyncActionCheckboxes();
+				UpdateSyncActionCheckboxes();
+			}
 		}
+
+		private static readonly ToolTip s_syncActionsInactiveToolTip = new ToolTip();
+		private const string _syncActionsInactiveToolTipText = "After sync actions disabled for UEFN projects";
 
 		private void UpdateSyncActionCheckboxes()
 		{
@@ -5168,6 +5188,27 @@ namespace UnrealGameSync
 				BuildAfterSyncCheckBox.ReadOnly = true;
 				RunAfterSyncCheckBox.ReadOnly = true;
 				OpenSolutionAfterSyncCheckBox.ReadOnly = true;
+			}
+			else if (ProjectInfo.IsUEFNProject)
+			{
+				// Make the checkboxes inactive
+				AfterSyncingLabel.ForeColor = theme.DimmedText;
+				GenerateAfterSyncCheckBox.ReadOnly = true;
+				BuildAfterSyncCheckBox.ReadOnly = true;
+				RunAfterSyncCheckBox.ReadOnly = true;
+				OpenSolutionAfterSyncCheckBox.ReadOnly = true;
+
+				// Uncheck all options to avoid confusing users
+				GenerateAfterSyncCheckBox.Checked = false;
+				BuildAfterSyncCheckBox.Checked = false;
+				RunAfterSyncCheckBox.Checked = false;
+				OpenSolutionAfterSyncCheckBox.Checked = false;
+
+				s_syncActionsInactiveToolTip.SetToolTip(AfterSyncingLabel, _syncActionsInactiveToolTipText);
+				s_syncActionsInactiveToolTip.SetToolTip(GenerateAfterSyncCheckBox, _syncActionsInactiveToolTipText);
+				s_syncActionsInactiveToolTip.SetToolTip(BuildAfterSyncCheckBox, _syncActionsInactiveToolTipText);
+				s_syncActionsInactiveToolTip.SetToolTip(RunAfterSyncCheckBox, _syncActionsInactiveToolTipText);
+				s_syncActionsInactiveToolTip.SetToolTip(OpenSolutionAfterSyncCheckBox, _syncActionsInactiveToolTipText);
 			}
 			else
 			{
@@ -5947,7 +5988,13 @@ namespace UnrealGameSync
 				}
 				else
 				{
-					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.ScheduledBuild;
+					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.ScheduledBuild;
+
+					if ( ProjectInfo.IsUEFNProject == false )
+					{
+						options |= WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.Build;
+					}
+
 					if (_settings.Global.AutoResolveConflicts)
 					{
 						options |= WorkspaceUpdateOptions.AutoResolveChanges;
