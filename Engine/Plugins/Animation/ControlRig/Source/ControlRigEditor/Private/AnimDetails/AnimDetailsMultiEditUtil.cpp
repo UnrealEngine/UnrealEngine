@@ -11,7 +11,6 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyBase.h"
 #include "AnimDetailsMathOperation.h"
 #include "Editor.h"
-#include "MovieSceneTrackEditor.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 
@@ -50,7 +49,7 @@ namespace UE::ControlRigEditor
 					EPropertyChangeType::Interactive : 
 					EPropertyChangeType::ValueSet;
 
-				 PropertyHandle->NotifyPostChange(ChangeType);
+				 PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 			}
 		}
 
@@ -200,8 +199,6 @@ namespace UE::ControlRigEditor
 			return;
 		}
 
-		const FMovieSceneTrackEditor::FScopeSuspendTransactionsOnPropertyChanges SuspendSequencerTransactions = FMovieSceneTrackEditor::SuspendTransactionsOnPropertyChanges();
-
 		const FScopedTransaction ScopedTransaction(LOCTEXT("MultiEditSetTransaction", "Set Property Value"));
 
 		for (const TSharedRef<IPropertyHandle>& PropertyHandle : GetPropertiesBeingEdited<ValueType>(ProxyManager, InstigatorProperty))
@@ -226,8 +223,6 @@ namespace UE::ControlRigEditor
 		{
 			return;
 		}
-
-		const FMovieSceneTrackEditor::FScopeSuspendTransactionsOnPropertyChanges SuspendSequencerTransactions = FMovieSceneTrackEditor::SuspendTransactionsOnPropertyChanges();
 
 		const FScopedTransaction ScopedTransaction(LOCTEXT("MultiEditMathTransaction", "Set Property Value"));
 
@@ -269,8 +264,6 @@ namespace UE::ControlRigEditor
 		const TSharedRef<IPropertyHandle>& InstigatorProperty, 
 		const bool bInteractive)
 	{
-		const FMovieSceneTrackEditor::FScopeSuspendTransactionsOnPropertyChanges SuspendSequencerTransactions = FMovieSceneTrackEditor::SuspendTransactionsOnPropertyChanges();
-
 		if (bInteractive && !IsInteractive())
 		{
 			GEditor->BeginTransaction(LOCTEXT("MultiEditSetPropertyValues", "Set Property Value"));

@@ -164,21 +164,6 @@ public:
 		return Result;
 	}
 
-	/** A struct to suspend track editor from generating transactions on property changes */
-	struct FScopeSuspendTransactionsOnPropertyChanges
-	{
-	public:
-		FScopeSuspendTransactionsOnPropertyChanges()
-		{
-			FMovieSceneTrackEditor::SuspendTransactionCounter++;
-		}
-
-		~FScopeSuspendTransactionsOnPropertyChanges()
-		{
-			FMovieSceneTrackEditor::SuspendTransactionCounter--;
-		}
-	};
-
 	/** @return The sequencer bound to this handler */
 	TSharedPtr<ISequencer> GetSequencer() const;
 
@@ -213,12 +198,6 @@ public:
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override { return true; }
 	virtual void Tick(float DeltaTime) override;
 
-	/** Creates a scope in which track editor doesn't generate transactions on property changes */
-	[[nodiscard]] static FScopeSuspendTransactionsOnPropertyChanges SuspendTransactionsOnPropertyChanges()
-	{
-		return FScopeSuspendTransactionsOnPropertyChanges();
-	}
-
 protected:
 
 	/**
@@ -229,6 +208,7 @@ protected:
 	UMovieScene* GetFocusedMovieScene() const;
 
 private:
+
 	/** The sequencer bound to this handler.  Used to access movie scene and time info during auto-key */
 	TWeakPtr<ISequencer> WeakSequencerPtr;
 
@@ -237,7 +217,4 @@ private:
 
 	/** Indicates whether we're currently in a keying operation where multiple keys may be created (ie. drag and drop) */
 	static bool bKeying;
-
-	/** Counter to suspend transactions on generic property changes */
-	static int32 SuspendTransactionCounter;
 };
