@@ -3,6 +3,8 @@
 #include "Channels/IntegerChannelKeyProxy.h"
 
 #include "Channels/MovieSceneIntegerChannel.h"
+#include "Channels/MovieSceneChannelHandle.h"
+
 #include "HAL/PlatformCrt.h"
 
 struct FPropertyChangedEvent;
@@ -16,12 +18,24 @@ void UIntegerChannelKeyProxy::Initialize(FKeyHandle InKeyHandle, TMovieSceneChan
 
 void UIntegerChannelKeyProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	int32 NewValue = Value;
+
+	if (ChannelHandle.GetMetaData()->bInvertValue)
+	{
+		NewValue = -NewValue;
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	OnProxyValueChanged(ChannelHandle, WeakSection.Get(), KeyHandle, Value, Time);
+	OnProxyValueChanged(ChannelHandle, WeakSection.Get(), KeyHandle, NewValue, Time);
 }
 
 void UIntegerChannelKeyProxy::UpdateValuesFromRawData()
 {
 	RefreshCurrentValue(ChannelHandle, KeyHandle, Value, Time);
+
+	if (ChannelHandle.GetMetaData()->bInvertValue)
+	{
+		Value = -Value;
+	}
 }

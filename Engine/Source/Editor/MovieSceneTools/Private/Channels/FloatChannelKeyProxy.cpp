@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Channels/FloatChannelKeyProxy.h"
+#include "Channels/MovieSceneChannelHandle.h"
 
 #include "HAL/PlatformCrt.h"
 
@@ -16,12 +17,24 @@ void UFloatChannelKeyProxy::Initialize(FKeyHandle InKeyHandle, TMovieSceneChanne
 
 void UFloatChannelKeyProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	FMovieSceneFloatValue NewValue = Value;
+
+	if (ChannelHandle.GetMetaData()->bInvertValue)
+	{
+		NewValue.Value = -NewValue.Value;
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	OnProxyValueChanged(ChannelHandle, WeakSection.Get(), KeyHandle, Value, Time);
+	OnProxyValueChanged(ChannelHandle, WeakSection.Get(), KeyHandle, NewValue, Time);
 }
 
 void UFloatChannelKeyProxy::UpdateValuesFromRawData()
 {
 	RefreshCurrentValue(ChannelHandle, KeyHandle, Value, Time);
+
+	if (ChannelHandle.GetMetaData()->bInvertValue)
+	{
+		Value.Value = -Value.Value;
+	}
 }
