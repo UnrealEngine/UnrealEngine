@@ -108,7 +108,7 @@ namespace UE::NNERuntimeIREE
 			FModel(TSharedRef<UE::NNERuntimeIREE::RDG::Private::FDevice> InDevice, TSharedRef<UE::NNERuntimeIREE::Private::FModule> InModule);
 
 		public:
-			static TSharedPtr<FModel> Make(const FString& InDirPath, const FString& InVmfbFileName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData);
+			static TSharedPtr<FModel> Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables);
 
 		public:
 			//~ Begin IModelRDG Interface

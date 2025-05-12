@@ -16,23 +16,19 @@ namespace Private
 class FNoOpExecutableCache
 {
 public:
-	static iree_status_t Create(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_executable_cache_t** OutExecutableCache)
+	static iree_status_t Create(iree_allocator_t HostAllocator, const TMap<FString, TArray<uint8>>* Executables, iree_hal_executable_cache_t** OutExecutableCache)
 	{
+		check(Executables);
 		check(OutExecutableCache);
 
 		FNoOpExecutableCache* ExecutableCache;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*ExecutableCache), (void**)&ExecutableCache));
 		iree_hal_resource_initialize((const void*)&FNoOpExecutableCache::VTable, &ExecutableCache->Resource);
 		ExecutableCache->HostAllocator = HostAllocator;
-		ExecutableCache->BasePath = BasePath;
+		ExecutableCache->Executables = Executables;
 
 		*OutExecutableCache = (iree_hal_executable_cache_t*)ExecutableCache;
 		return iree_ok_status();
-	}
-
-	FString GetBasePath() const
-	{
-		return BasePath;
 	}
 
 private:
@@ -79,14 +75,14 @@ private:
 
 		FNoOpExecutableCache* ExecutableCache = Cast(BaseExecutableCache);
 
-		return ExecutableCreate(ExecutableCache->HostAllocator, ExecutableCache->GetBasePath(), ExecutableParams, OutExecutable);
+		return ExecutableCreate(ExecutableCache->HostAllocator, ExecutableCache->Executables, ExecutableParams, OutExecutable);
 	}
 
 	static const iree_hal_executable_cache_vtable_t VTable;
 
 	iree_hal_resource_t Resource;
 	iree_allocator_t HostAllocator;
-	FString BasePath;
+	const TMap<FString, TArray<uint8>>* Executables;
 };
 
 const iree_hal_executable_cache_vtable_t FNoOpExecutableCache::VTable = 
@@ -98,9 +94,9 @@ const iree_hal_executable_cache_vtable_t FNoOpExecutableCache::VTable =
 
 } // namespace Private
 
-iree_status_t NoOpExecutableCacheCreate(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_executable_cache_t** OutExecutableCache)
+iree_status_t NoOpExecutableCacheCreate(iree_allocator_t HostAllocator, const TMap<FString, TArray<uint8>>* Executables, iree_hal_executable_cache_t** OutExecutableCache)
 {
-	return Private::FNoOpExecutableCache::Create(HostAllocator, BasePath, OutExecutableCache);
+	return Private::FNoOpExecutableCache::Create(HostAllocator, Executables, OutExecutableCache);
 }
 
 } // UE::IREE

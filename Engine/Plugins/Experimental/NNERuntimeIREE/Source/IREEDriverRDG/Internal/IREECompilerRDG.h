@@ -9,6 +9,18 @@
 #include "IREECompilerRDG.generated.h"
 
 USTRUCT()
+struct FIREECompilerRDGExecutableData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Name;
+
+	UPROPERTY()
+	TArray<uint8> Data;
+};
+
+USTRUCT()
 struct FIREECompilerRDGBuildTargetResult
 {
 	GENERATED_BODY()
@@ -17,13 +29,41 @@ struct FIREECompilerRDGBuildTargetResult
 	FString ShaderPlatform;
 
 	UPROPERTY()
-	FString RelativeDirPath;
-	
-	UPROPERTY()
-	TArray<FString> SharedLibraryFileNames;
+	TArray<FIREECompilerRDGExecutableData> Executables;
 
-	UPROPERTY()
-	FString VmfbFileName;
+	int64 DataSize;
+	TArray64<uint8> VmfbData;
+
+	bool Serialize(FArchive& Ar)
+	{
+		// Serialize normal UPROPERTY tagged data
+		UScriptStruct* Struct = FIREECompilerRDGBuildTargetResult::StaticStruct();
+		Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
+
+		if (Ar.IsLoading())
+		{
+			Ar << DataSize;
+			VmfbData.SetNumUninitialized(DataSize);
+			Ar.Serialize((void*)VmfbData.GetData(), DataSize);
+		}
+		else if (Ar.IsSaving())
+		{
+			DataSize = VmfbData.Num();
+			Ar << DataSize;
+			Ar.Serialize((void*)VmfbData.GetData(), DataSize);
+		}
+
+		return true;
+	}
+};
+
+template<>
+struct TStructOpsTypeTraits<FIREECompilerRDGBuildTargetResult> : public TStructOpsTypeTraitsBase2<FIREECompilerRDGBuildTargetResult>
+{
+	enum
+	{
+		WithSerializer = true
+	};
 };
 
 USTRUCT()
@@ -32,7 +72,7 @@ struct FIREECompilerRDGResult
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<FIREECompilerRDGBuildTargetResult> BuildTargetResult;
+	TArray<FIREECompilerRDGBuildTargetResult> BuildTargetResults;
 };
 
 #ifdef WITH_IREE_DRIVER_RDG

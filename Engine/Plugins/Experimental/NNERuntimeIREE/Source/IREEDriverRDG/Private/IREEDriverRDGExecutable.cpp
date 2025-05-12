@@ -51,10 +51,11 @@ TArray<uint32> GetBufferBindings(const FIREEDriverRDGShaderParametersMetadata& M
 class FExecutable
 {
 public:
-	static iree_status_t Create(iree_allocator_t HostAllocator, const FString& BasePath, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable)
+	static iree_status_t Create(iree_allocator_t HostAllocator, const TMap<FString, TArray<uint8>>* Executables, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable)
 	{
 		SCOPED_NAMED_EVENT_TEXT("FExecutable::Create", FColor::Magenta);
 
+		check(Executables);
 		check(OutExecutable);
 
 		FExecutable* Executable;
@@ -74,18 +75,16 @@ public:
 			// flatbuffers_string_t EntryPoint = iree_hal_unreal_UnrealShaderDef_entry_point_get(UnrealShaderDef);
 		
 			const FString ShaderMapFileNameNoExt(ANSI_TO_TCHAR(SourceFileName));
-			const FString ShaderMapFileName = ShaderMapFileNameNoExt + TEXT(".ireeshadermap");
-			const FString ShaderMapFullPath = FPaths::Combine(BasePath, ShaderMapFileName);
+
+			const TArray<uint8> *Data = Executables->Find(ShaderMapFileNameNoExt);
+			if (!Data)
+			{
+				return iree_make_status(IREE_STATUS_NOT_FOUND, "Executable not found.");
+			}
 
 			Executable->DebugShaderInfos.Add(ShaderMapFileNameNoExt);
 
-			TArray/*64*/<uint8> Data;
-			if (!FFileHelper::LoadFileToArray(Data, *ShaderMapFullPath))
-			{
-				return iree_make_status(IREE_STATUS_NOT_FOUND, "Could not load shader map.");
-			}
-
-			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
+			FMemoryReaderView Reader(*Data, /*bIsPersitent =*/ true);
 
 			FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata{};
 			FIREEDriverRDGShaderParametersMetadata::StaticStruct()->SerializeBin(Reader, &IREEShaderParametersMetadata);
@@ -170,9 +169,9 @@ private:
 
 } // namespace Private
 
-iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, const FString& BasePath, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable)
+iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, const TMap<FString, TArray<uint8>>* Executables, const iree_hal_executable_params_t* ExecutableParams, iree_hal_executable_t** OutExecutable)
 {
-	return Private::FExecutable::Create(HostAllocator, BasePath, ExecutableParams, OutExecutable);
+	return Private::FExecutable::Create(HostAllocator, Executables, ExecutableParams, OutExecutable);
 }
 
 iree_status_t ExecutableGetResource(iree_hal_executable_t* Executable, int32 EntryPoint, const FNNERuntimeIREEResource** OutResource)

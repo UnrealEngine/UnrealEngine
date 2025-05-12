@@ -4,6 +4,7 @@
 
 #ifdef WITH_IREE_DRIVER_RDG
 
+#include "Containers/Map.h"
 #include "IREEDriverRDGDeviceAllocator.h"
 #include "IREEDriverRDGDirectCommandBuffer.h"
 #include "IREEDriverRDGLog.h"
@@ -42,7 +43,7 @@ namespace Private
 class FDevice
 {
 public:
-	static iree_status_t Create(iree_string_view_t Identifier, iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice)
+	static iree_status_t Create(iree_string_view_t Identifier, iree_allocator_t HostAllocator, const TMap<FString, TConstArrayView<uint8>>& Executables, iree_hal_device_t** OutDevice)
 	{
 		check(OutDevice);
 
@@ -64,7 +65,11 @@ public:
 			return Status;
 		}
 
-		Device->BasePath = BasePath;
+		for (const auto& Pair : Executables)
+		{
+			Device->Executables.Emplace(Pair.Key, Pair.Value);
+		}
+
 		iree_arena_block_pool_initialize(32 * 1024, HostAllocator, &Device->BlockPool);
 
 		*OutDevice = (iree_hal_device_t*)Device;
@@ -234,7 +239,7 @@ private:
 #endif
 
 		FDevice* Device = Cast(BaseDevice);
-		return NoOpExecutableCacheCreate(Device->HostAllocator, Device->BasePath, OutExecutableCache);
+		return NoOpExecutableCacheCreate(Device->HostAllocator, &Device->Executables, OutExecutableCache);
 	}
 
 	static iree_status_t ImportFile(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_memory_access_t Access, iree_io_file_handle_t *Handle, iree_hal_external_file_flags_t Flags, iree_hal_file_t **OutFile)
@@ -444,7 +449,7 @@ private:
 	iree_allocator_t HostAllocator;
 	iree_hal_allocator_t* DeviceAllocator;
 	iree_hal_channel_provider_t* ChannelProvider;
-	FString BasePath;
+	TMap<FString, TArray<uint8>> Executables;
 	// Block pool used for command buffers with a larger block size (as command
 	// buffers can contain inlined data uploads).
 	iree_arena_block_pool_t BlockPool;
@@ -484,9 +489,9 @@ const iree_hal_device_vtable_t FDevice::VTable =
 
 } // namespace Private
 
-iree_status_t DeviceCreate(iree_string_view_t Identifier, iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice)
+iree_status_t DeviceCreate(iree_string_view_t Identifier, iree_allocator_t HostAllocator, const TMap<FString, TConstArrayView<uint8>>& Executables, iree_hal_device_t** OutDevice)
 {
-	return Private::FDevice::Create(Identifier, HostAllocator, BasePath, OutDevice);
+	return Private::FDevice::Create(Identifier, HostAllocator, Executables, OutDevice);
 }
 
 } // UE::IREE

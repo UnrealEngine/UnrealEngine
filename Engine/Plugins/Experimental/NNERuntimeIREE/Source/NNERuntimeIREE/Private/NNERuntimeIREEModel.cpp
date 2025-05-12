@@ -388,36 +388,37 @@ namespace UE::NNERuntimeIREE
 				iree_vm_module_release(Module);
 			}
 
-			static TSharedPtr<FModule> Make(const FString& InVmfbPath, const FString& InVmfbName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+			static TSharedPtr<UE::NNE::FSharedModelData> GetVmfbAsModelData(const FString& InVmfbPath)
 			{
-				check(!InVmfbName.IsEmpty());
-				check(!InModuleMetaData.FunctionMetaData.IsEmpty());
+				check(!InVmfbPath.IsEmpty());
 
-				FString CombinedPath = FPaths::Combine(InVmfbPath, InVmfbName);
-				if (Modules.Contains(CombinedPath) && Modules[CombinedPath].IsValid())
-				{
-					return Modules[CombinedPath].Pin();
-				}
-
-				TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*CombinedPath, 0));
+				TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*InVmfbPath));
 				if (!Reader)
 				{
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: Failed to open the vmfb data file '%s'"), *CombinedPath);
-					return TSharedPtr<FModule>();
+					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: Failed to open the vmfb data file '%s'"), *InVmfbPath);
+					return {};
 				}
 				int64 DataSize = Reader->TotalSize();
 				if (DataSize < 1)
 				{
-					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: vmfb data file '%s' is empty"), *CombinedPath);
-					return TSharedPtr<FModule>();
+					UE_LOG(LogNNERuntimeIREE, Error, TEXT("CPU module: vmfb data file '%s' is empty"), *InVmfbPath);
+					return {};
 				}
 
 				void* Data = FMemory::Malloc(DataSize, IREE_HAL_HEAP_BUFFER_ALIGNMENT);
 				Reader->Serialize(Data, DataSize);
-				TSharedPtr<UE::NNE::FSharedModelData> ModelData = MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(Data, DataSize, FMemory::Free), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
-				if (!ModelData.IsValid())
+
+				return MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(Data, DataSize, FMemory::Free), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
+			}
+
+			static TSharedPtr<FModule> Make(const FString& InVmfbPath, TSharedRef<UE::NNE::FSharedModelData> ModelData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+			{
+				check(!InVmfbPath.IsEmpty());
+				check(!InModuleMetaData.FunctionMetaData.IsEmpty());
+
+				if (Modules.Contains(InVmfbPath) && Modules[InVmfbPath].IsValid())
 				{
-					return TSharedPtr<FModule>();
+					return Modules[InVmfbPath].Pin();
 				}
 
 				TSharedPtr<FInstance> Instance = FInstance::GetInstance();
@@ -432,8 +433,8 @@ namespace UE::NNERuntimeIREE
 					return TSharedPtr<FModule>();
 				}
 
-				TSharedPtr<FModule> Result = TSharedPtr<FModule>(new FModule(Instance.ToSharedRef(), ModelData.ToSharedRef(), Module, InModuleMetaData.FunctionMetaData));
-				Modules.Add(CombinedPath, Result);
+				TSharedPtr<FModule> Result = TSharedPtr<FModule>(new FModule(Instance.ToSharedRef(), ModelData, Module, InModuleMetaData.FunctionMetaData));
+				Modules.Add(InVmfbPath, Result);
 				return Result;
 			}
 
@@ -1062,10 +1063,17 @@ namespace UE::NNERuntimeIREE
 				return TSharedPtr<FModel>();
 			}
 
-			TSharedPtr<UE::NNERuntimeIREE::Private::FModule> Module = UE::NNERuntimeIREE::Private::FModule::Make(InDirPath, InVmfbFileName, InModuleMetaData);
+			const FString CombinedPath = FPaths::Combine(InDirPath, InVmfbFileName);
+			const TSharedPtr<UE::NNE::FSharedModelData> ModelData = UE::NNERuntimeIREE::Private::FModule::GetVmfbAsModelData(CombinedPath);
+			if (!ModelData.IsValid())
+			{
+				return {};
+			}
+
+			TSharedPtr<UE::NNERuntimeIREE::Private::FModule> Module = UE::NNERuntimeIREE::Private::FModule::Make(CombinedPath, ModelData.ToSharedRef(), InModuleMetaData);
 			if (!Module.IsValid())
 			{
-				return TSharedPtr<FModel>();
+				return {};
 			}
 
 			return TSharedPtr<FModel>(new FModel(Device.ToSharedRef(), Module.ToSharedRef()));
@@ -1094,7 +1102,7 @@ namespace UE::NNERuntimeIREE
 					iree_hal_device_release(Device);
 				}
 
-				static TSharedPtr<FDevice> Make(const FString& BasePath)
+				static TSharedPtr<FDevice> Make(const TMap<FString, TConstArrayView<uint8>>& Executables)
 				{
 					TSharedPtr<UE::NNERuntimeIREE::Private::FInstance> Instance = UE::NNERuntimeIREE::Private::FInstance::GetInstance();
 					if (!Instance.IsValid())
@@ -1105,7 +1113,7 @@ namespace UE::NNERuntimeIREE
 					iree_string_view_t Identifier = iree_make_cstring_view("unreal");
 
 					iree_hal_device_t* Device = nullptr;
-					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, iree_allocator_system(), BasePath, &Device);
+					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, iree_allocator_system(), Executables, &Device);
 					if (!iree_status_is_ok(Status))
 					{
 						UE_LOG(LogNNERuntimeIREE, Error, TEXT("Could not create IREE RDG device!"));
@@ -1561,18 +1569,30 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, const FString& InVmfbFileName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables)
 		{
-			check(!InVmfbFileName.IsEmpty());
+			check(!InDirPath.IsEmpty());
+			check(!VmfbData.IsEmpty());
 			check(!InModuleMetaData.FunctionMetaData.IsEmpty());
 
-			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make(InDirPath);
+			TSharedPtr<Private::FDevice> Device = Private::FDevice::Make(Executables);
 			if (!Device.IsValid())
 			{
 				return {};
 			}
 
-			TSharedPtr<UE::NNERuntimeIREE::Private::FModule> Module = UE::NNERuntimeIREE::Private::FModule::Make(InDirPath, InVmfbFileName, InModuleMetaData);
+			const int64 DataSize = VmfbData.Num();
+
+			void* Data = FMemory::Malloc(DataSize, IREE_HAL_HEAP_BUFFER_ALIGNMENT);
+			FMemory::Memcpy(Data, VmfbData.GetData(), DataSize);
+
+			TSharedPtr<UE::NNE::FSharedModelData> ModelData = MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(Data, DataSize, FMemory::Free), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
+			if (!ModelData.IsValid())
+			{
+				return {};
+			}
+
+			TSharedPtr<UE::NNERuntimeIREE::Private::FModule> Module = UE::NNERuntimeIREE::Private::FModule::Make(InDirPath, ModelData.ToSharedRef(), InModuleMetaData);
 			if (!Module.IsValid())
 			{
 				return {};

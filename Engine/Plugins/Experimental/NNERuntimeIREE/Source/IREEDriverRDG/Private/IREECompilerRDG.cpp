@@ -115,8 +115,10 @@ namespace UE::IREE::Compiler
 				}
 			}
 
-			bool CompileAndSerializeShaderFromHLSLSource(const FString& HlslFilepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL)
+			bool CompileAndSerializeShaderFromHLSLSource(const FString& HlslFilepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL, FIREECompilerRDGExecutableData& ExecutableData)
 			{
+				UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilepath);
+
 				FString HlslSource;
 				if (!FFileHelper::LoadFileToString(HlslSource, *HlslFilepath))
 				{
@@ -169,7 +171,9 @@ namespace UE::IREE::Compiler
 					return false;
 				}
 
+#ifdef IREE_DEBUG_OUTPUT_SHADERMAP
 				const FString ShaderMapOutputFilepath = FPaths::Combine(Outdir, FPaths::GetBaseFilename(HlslFilepath, true) + ".ireeshadermap");
+#endif
 
 				TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
 
@@ -187,9 +191,39 @@ namespace UE::IREE::Compiler
 				// note: Ignore return value for now since errors should already be reported
 				/*bool bShaderMapValid = */ KernelResource->SerializeShaderMap(Writer);
 
+#ifdef IREE_DEBUG_OUTPUT_SHADERMAP
 				FFileHelper::SaveArrayToFile(ResultData, *ShaderMapOutputFilepath);
+#endif
+
+				ExecutableData.Name = FPaths::GetBaseFilename(HlslFilepath, true);
+				ExecutableData.Data = MoveTemp(ResultData);
 
 				return true;
+			}
+
+			TArray64<uint8> ReadVmfb(const FString& InVmfbPath)
+			{
+				check(!InVmfbPath.IsEmpty());
+			
+				TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*InVmfbPath, 0));
+				if (!Reader)
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to open the vmfb data file '%s'"), *InVmfbPath);
+					return {};
+				}
+				int64 DataSize = Reader->TotalSize();
+				if (DataSize < 1)
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG vmfb data file '%s' is empty"), *InVmfbPath);
+					return {};
+				}
+
+				TArray64<uint8> Result;
+				Result.SetNumUninitialized(DataSize);
+
+				Reader->Serialize(Result.GetData(), DataSize);
+
+				return Result;
 			}
 		} // Private
 
@@ -368,9 +402,9 @@ namespace UE::IREE::Compiler
 
 		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TConstArrayView<EShaderPlatform> ShaderPlatforms, FIREECompilerRDGResult& OutCompilerResult)
 		{
-			using namespace Private;
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::CompileMlir", FColor::Magenta);
 
-			UE_LOG(LogIREEDriverRDG, Log, TEXT("FCompiler::CompileMlir %s"), *InModelName);
+			using namespace Private;
 
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -422,6 +456,14 @@ namespace UE::IREE::Compiler
 					continue;
 				}
 
+				TArray64<uint8> VmfbData = ReadVmfb(VmfbFilePath);
+				if (VmfbData.IsEmpty())
+				{
+					// Log in function...
+					bResult = false;
+					continue;
+				}
+
 				TArray<FString> HlslFilenames;
 				PlatformFile.FindFiles(HlslFilenames, *IntermediateDirPath, TEXT(".hlsl"));
 				if (HlslFilenames.IsEmpty())
@@ -447,46 +489,30 @@ namespace UE::IREE::Compiler
 					continue;
 				}
 
+				TArray<FIREECompilerRDGExecutableData> Executables;
 				for (const FString& HlslFilename : HlslFilenames)
 				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilename);
-
-					if (!CompileAndSerializeShaderFromHLSLSource(HlslFilename, ShaderPlatform, TargetPlatform, IntermediateDirPath, true))
+					FIREECompilerRDGExecutableData& ExecutableData = Executables.Emplace_GetRef();
+					if (!CompileAndSerializeShaderFromHLSLSource(HlslFilename, ShaderPlatform, TargetPlatform, IntermediateDirPath, true, ExecutableData))
 					{
 						bResult = false;
 					}
 				}
 
-				TArray<FString> ShaderPlatformShaderMapFilenames;
-				PlatformFile.FindFiles(ShaderPlatformShaderMapFilenames, *IntermediateDirPath, TEXT(".ireeshadermap"));
-				
-				if (ShaderPlatformShaderMapFilenames.Num() != HlslFilenames.Num())
-				{
-					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Not all shaders could be generated!"));
-					bResult = false;
-					continue;
-				}
-
-				TArray<FString> ShaderMapFilenames;
-				for (const FString& ShaderMapFilepath : ShaderPlatformShaderMapFilenames)
-				{
-					ShaderMapFilenames.Add(FPaths::GetCleanFilename(ShaderMapFilepath));
-				}
-
-				FIREECompilerRDGBuildTargetResult ArchitectureInfo;
-				ArchitectureInfo.ShaderPlatform = Target->ShaderPlatform;
-				ArchitectureInfo.RelativeDirPath = Target->ShaderPlatform;
-				ArchitectureInfo.VmfbFileName = InModelName + ".vmfb";
-				ArchitectureInfo.SharedLibraryFileNames = ShaderMapFilenames;
+				FIREECompilerRDGBuildTargetResult Result;
+				Result.ShaderPlatform = Target->ShaderPlatform;
+				Result.Executables = MoveTemp(Executables);
+				Result.DataSize = VmfbData.Num();
+				Result.VmfbData = MoveTemp(VmfbData);
 			
-				OutCompilerResult.BuildTargetResult.Add(MoveTemp(ArchitectureInfo));
+				OutCompilerResult.BuildTargetResults.Add(MoveTemp(Result));
 			}
 
-			bResult &= !OutCompilerResult.BuildTargetResult.IsEmpty();
+			bResult &= !OutCompilerResult.BuildTargetResults.IsEmpty();
 			
 			if (!bResult)
 			{
-				OutCompilerResult.BuildTargetResult.Empty();
+				OutCompilerResult.BuildTargetResults.Empty();
 			}
 			
 			return bResult;
