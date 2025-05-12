@@ -14,6 +14,10 @@ public class VHACD : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			VHACDLibPath = VHACDLibPath + "lib/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/";
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				VHACDLibPath += "arm64/";
+			}
 
 			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
 			{
