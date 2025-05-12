@@ -25,7 +25,7 @@ struct WAVEFUNCTIONCOLLAPSE_API FWaveFunctionCollapseOption
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse", meta = (AllowedClasses = "StaticMesh, Blueprint"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.Blueprint"))
 	FSoftObjectPath BaseObject;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse")
@@ -133,7 +133,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse")
 	TMap<FWaveFunctionCollapseOption, FWaveFunctionCollapseAdjacencyToOptionsMap> Constraints;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse", meta = (AllowedClasses = "StaticMesh, Blueprint"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WaveFunctionCollapse", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.Blueprint"))
 	TArray<FSoftObjectPath> SpawnExclusion;
 
 	/**

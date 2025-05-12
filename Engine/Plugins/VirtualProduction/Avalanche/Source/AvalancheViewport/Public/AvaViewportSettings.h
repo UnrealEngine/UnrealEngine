@@ -109,7 +109,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Pixel Grid")
 	FLinearColor PixelGridColor;
 
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Snapping", Meta = (Bitmask, BitmaskEnum = "/Script/AvalancheViewport/EAvaViewportSnapState"))
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Snapping", Meta = (Bitmask, BitmaskEnum = "/Script/AvalancheViewport.EAvaViewportSnapState"))
 	int32 SnapState;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Snapping")
