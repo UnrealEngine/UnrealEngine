@@ -315,8 +315,10 @@ protected:
 	/** <switch> */
 	void ConnectSwitchInputToOutput(const FConnectNode& Connect);
 
+#if MATERIALX_MINOR_VERSION < 39
 	/** <swizzle> */
 	void ConnectSwizzleInputToOutput(const FConnectNode& Connect);
+#endif // MATERIALX_MINOR_VERSION < 39
 
 	/** <normalmap> */
 	void ConnectNormalMapInputToOutput(const FConnectNode& Connect);
