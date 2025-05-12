@@ -182,6 +182,11 @@ public:
 		CleanUp();
 	}
 
+	bool IsInOwnerThread() const
+	{
+		return OwnerThreadId == FPlatformTLS::GetCurrentThreadId();
+	}
+
 private:
 	friend FMassEntityManager;
 
