@@ -126,7 +126,7 @@ static EPixelFormat GetSceneColorFormat(bool bRequiresAlphaChannel)
 		Format = PF_FloatRGBA;
 	}
 
-	if (bRequiresAlphaChannel && Format != PF_FloatRGBA)
+	if (bRequiresAlphaChannel && !(Format == PF_FloatRGBA || Format == PF_A32B32G32R32F))
 	{
 		UE_CALL_ONCE([]()
 			{
