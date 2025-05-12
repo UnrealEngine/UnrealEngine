@@ -150,16 +150,6 @@ public:
 	}
 };
 
-FGCCSyncObject::FGCCSyncObject()
-{
-	GCUnlockedEvent = FPlatformProcess::GetSynchEventFromPool(true);
-}
-FGCCSyncObject::~FGCCSyncObject()
-{
-	FPlatformProcess::ReturnSynchEventToPool(GCUnlockedEvent);
-	GCUnlockedEvent = nullptr;
-}
-
 FGCCSyncObject* GGCSingleton;
 
 void FGCCSyncObject::Create()
@@ -184,12 +174,15 @@ FGCCSyncObject& FGCCSyncObject::Get()
 #define UE_LOG_FGCScopeGuard_LockAsync_Time 0
 
 FGCScopeGuard::FGCScopeGuard()
+#if !UE_LOG_FGCScopeGuard_LockAsync_Time
+	: bNeedUnlock(FGCCSyncObject::Get().LockAsync())
+#endif
 {
 #if UE_LOG_FGCScopeGuard_LockAsync_Time
 	const double StartTime = FPlatformTime::Seconds();
-#endif
-	FGCCSyncObject::Get().LockAsync();
-#if UE_LOG_FGCScopeGuard_LockAsync_Time
+
+	bNeedUnlock = FGCCSyncObject::Get().LockAsync();
+
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 	if (FPlatformProperties::RequiresCookedData() && ElapsedTime > 0.001)
 	{
@@ -201,7 +194,10 @@ FGCScopeGuard::FGCScopeGuard()
 
 FGCScopeGuard::~FGCScopeGuard()
 {
-	FGCCSyncObject::Get().UnlockAsync();
+	if (bNeedUnlock)
+	{
+		FGCCSyncObject::Get().UnlockAsyncUnconditional();
+	}
 }
 
 FGCScopeTryGuard::FGCScopeTryGuard()
