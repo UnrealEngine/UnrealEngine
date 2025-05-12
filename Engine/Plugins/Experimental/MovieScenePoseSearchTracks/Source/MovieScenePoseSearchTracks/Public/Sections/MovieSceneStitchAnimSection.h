@@ -90,10 +90,10 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 	mutable float MatchedAssetTime = 0.f;
 
 	UPROPERTY(Transient)
-	mutable float MatchedAssetPlayRate = 1.f;
+	FTransform MeshToActorTransform = FTransform::Identity;
 
 	UPROPERTY(Transient)
-	FTransform MeshToActorTransform = FTransform::Identity;
+	mutable float MatchedAssetActualIntervalTime = 0.f;
 };
 
 
