@@ -71,6 +71,7 @@ struct FPrimitiveSceneProxyDesc
 		bShadowIndirectOnly = false;
 		bShouldRenderProxyFallbackToDefaultMaterial = false;
 		bShouldRenderSelected = false;
+		bWantsEditorEffects = false;
 
 #if WITH_EDITOR
 		bIsOwnedByFoliage = false;
