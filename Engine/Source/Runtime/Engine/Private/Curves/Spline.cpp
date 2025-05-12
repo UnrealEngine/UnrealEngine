@@ -2329,8 +2329,7 @@ void FNewSpline::UpdateReparamTable()
 		return;
 	}
 
-	const int32 NumPoints = GetSpline().GetNumPoints();
-	const int32 NumSegments = NumPoints - 1;
+	const int32 NumSegments = GetSpline().GetNumSegments();
 	
 	// Start by clearing it
 	ClearAttributeChannel(ParamToLengthAttrName);
