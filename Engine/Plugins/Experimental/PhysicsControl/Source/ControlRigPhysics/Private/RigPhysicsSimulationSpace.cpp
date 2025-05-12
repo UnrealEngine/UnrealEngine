@@ -419,10 +419,11 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
 	{
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
-			FString::Printf(TEXT("Sim %s dt %.2fms Space speed %.3f accel %.3f"),
+			FString::Printf(TEXT("Sim %s dt %6.2fms Space P %35s V %35s A %35s"),
 				*OwningControlRig->GetName(), Dt * 1000.0f,
-				SimulationSpaceData.LinearVelocity.Length(),
-				SimulationSpaceData.LinearAcceleration.Length()));
+				*SimulationSpaceState.SimulationSpaceTM.GetLocation().ToString(),
+				*SimulationSpaceData.LinearVelocity.ToString(),
+				*SimulationSpaceData.LinearAcceleration.ToString()));
 	}
 
 	return SimulationSpaceData;

@@ -355,6 +355,8 @@ namespace ImmediatePhysics_Chaos
 		Chaos::FReal RollingAverageStepTime;
 		int32 NumRollingAverageStepTimes;
 		int32 MaxNumRollingAverageStepTimes; // Set to 1 to disable smoothing
+		bool bUseMinStepTime = true;
+		bool bUseFixedStepTolerance = true;
 
 		bool bActorsDirty;
 	};
@@ -868,6 +870,17 @@ namespace ImmediatePhysics_Chaos
 		}
 	}
 
+	void FSimulation::SetUseMinStepTime(bool bUse)
+	{
+		Implementation->bUseMinStepTime = bUse;
+	}
+
+	void FSimulation::SetUseFixedStepTolerance(bool bUse)
+	{
+		Implementation->bUseFixedStepTolerance = bUse;
+	}
+
+
 	void FSimulation::DebugDraw()
 	{
 #if CHAOS_DEBUG_DRAW
@@ -1020,7 +1033,7 @@ namespace ImmediatePhysics_Chaos
 
 		// Use fixed step mode anyway if StepTime is too low
 		// This can prevent collision push resolution introducing large velocities at small DTs
-		if ((FixedStepTime <= 0.0f) && (StepTime < ChaosImmediate_Evolution_MinStepTime))
+		if (Implementation->bUseMinStepTime && (FixedStepTime <= 0.0f) && (StepTime < ChaosImmediate_Evolution_MinStepTime))
 		{
 			FixedStepTime = ChaosImmediate_Evolution_MinStepTime;
 		}
@@ -1032,7 +1045,7 @@ namespace ImmediatePhysics_Chaos
 			StepTime = FixedStepTime;
 			NumSteps = FMath::FloorToInt(DeltaTime / StepTime);
 			FReal RemainderTime = DeltaTime - NumSteps * StepTime;
-			if (RemainderTime > ChaosImmediate_Evolution_FixedStepTolerance * StepTime)
+			if (!Implementation->bUseFixedStepTolerance || RemainderTime > ChaosImmediate_Evolution_FixedStepTolerance * StepTime)
 			{
 				++NumSteps;
 				RewindTime = StepTime - RemainderTime;

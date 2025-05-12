@@ -1642,6 +1642,9 @@ void FRigPhysicsSimulation::StepSimulation(
 		SolverSettings.ProjectionIterations,
 		SolverSettings.bUseManifolds);
 
+	Simulation->SetUseMinStepTime(false);
+	Simulation->SetUseFixedStepTolerance(false);
+
 	Chaos::FCollisionDetectorSettings CollisionDetectorSettings = Simulation->GetCollisionDetectorSettings();
 	CollisionDetectorSettings.BoundsVelocityInflation = SolverSettings.BoundsVelocityMultiplier;
 	CollisionDetectorSettings.MaxVelocityBoundsExpansion = SolverSettings.MaxVelocityBoundsExpansion;
