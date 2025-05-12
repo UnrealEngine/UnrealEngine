@@ -67,15 +67,33 @@ struct DATAVALIDATION_API FValidateAssetsDetails
 };
 
 USTRUCT(BlueprintType)
+struct DATAVALIDATION_API FValidatorStatistics
+{
+	GENERATED_BODY()
+
+	/** Number of assets validated by this validator */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
+	int32 AssetsValidated;
+
+	/** Number of assets that this validator marked as needing validation e.g. because a dependency changed */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
+	int32 AssetsAddedForValidation;
+};
+
+USTRUCT(BlueprintType)
 struct DATAVALIDATION_API FValidateAssetsResults
 {
 	GENERATED_BODY()
 
 	FValidateAssetsResults() = default;
 	
-	/** Total amount of assets that were gathered to validate. */
+	/** Total amount of assets that were gathered to validate, not including external objects such as actors. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	int NumRequested = 0;
+
+	/** Total amount of external objects to validate with their owning asset (e.g. actors with maps). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	int NumExternalObjects = 0;
 
 	/** Amount of tested assets */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
@@ -104,6 +122,10 @@ struct DATAVALIDATION_API FValidateAssetsResults
 	/** True if FValidateAssetSettings::MaxAssetsToValidation was reached */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	bool bAssetLimitReached = false;
+
+	/** Per-validator statistics on assets validated and assets added for validation */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStatistics;
 
 	/** 
 	 * Per asset details
@@ -366,7 +388,8 @@ public:
 		UDataValidationChangelist* 		InChangelist,
 		const FValidateAssetsSettings& 	Settings,
 		TSet<FAssetData>& 				OutAssets,
-		FDataValidationContext& 		InContext) const;
+		FDataValidationContext& 		InContext,
+		FValidateAssetsResults& 		OutResults) const;
 
 	
 	/** 
@@ -461,7 +484,8 @@ protected:
 	EDataValidationResult ValidateObjectInternal(
 		const FAssetData& InAssetData,
 		UObject* InObject,
-		FDataValidationContext& InContext) const;
+		FDataValidationContext& InContext,
+		TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics = nullptr) const;
 protected:
 	/**
 	 * Directories to ignore for data validation. Useful for test assets
