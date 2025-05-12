@@ -12,7 +12,7 @@
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
 #include "/Engine/Private/RayTracing/RayTracingHitGroupCommon.ush"
 
-#if COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && ENABLE_BINDLESS_RESOURCES && PLATFORM_SUPPORTS_BINDLESS
+#if COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && UE_BINDLESS_ENABLED
 
 #define PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES 1
 
@@ -67,4 +67,4 @@ FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	return LoadTriangleBaseAttributes(IndexBuffer, IndexBufferOffsetInBytes, IndexBufferStride, VertexBuffer, VertexBufferOffsetInBytes, VertexStride, PrimitiveIndex);
 }
 
-#endif // COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && ENABLE_BINDLESS_RESOURCES && PLATFORM_SUPPORTS_BINDLESS
+#endif // COMPILER_DXC && PLATFORM_SUPPORTS_INLINE_RAY_TRACING && UE_BINDLESS_ENABLED

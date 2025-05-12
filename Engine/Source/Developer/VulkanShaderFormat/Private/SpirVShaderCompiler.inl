@@ -15,7 +15,7 @@ public:
 		, ParameterParser(InParameterParser)
 		, bUseBindlessUniformBuffer(InInput.IsRayTracingShader() && ((EShaderFrequency)InInput.Target.Frequency != SF_RayGen))
 		, bIsRayHitGroupShader(InInput.IsRayTracingShader() && ((EShaderFrequency)InInput.Target.Frequency == SF_RayHitGroup))
-		, bSupportsBindless(InInput.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || InInput.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers))
+		, bSupportsBindless(InInput.IsBindlessEnabled())
 		, bDebugDump(InInput.DumpDebugInfoEnabled())
 	{
 		if (bIsRayHitGroupShader)

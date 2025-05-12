@@ -24,11 +24,12 @@ class Error;
 class IShaderFormat;
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
+struct FShaderCompilerInput;
 class FShaderPipelineCompileJob;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 30;
+inline const int32 ShaderCompileWorkerInputVersion = 31;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 28;
 // this is for the protocol, not the data.
@@ -42,7 +43,13 @@ inline static const FGuid UE_SHADER_CACHE_VERSION = FGuid("B04528D6-1A2C-44C8-A7
 
 namespace UE::ShaderCompiler
 {
+	RENDERCORE_API ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform);
+	RENDERCORE_API bool ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input);
+
+	UE_DEPRECATED(5.7, "GetBindlessResourcesConfiguration is now GetBindlessConfiguration")
 	RENDERCORE_API ERHIBindlessConfiguration GetBindlessResourcesConfiguration(FName ShaderFormat);
+
+	UE_DEPRECATED(5.7, "GetBindlessSamplersConfiguration is now GetBindlessConfiguration")
 	RENDERCORE_API ERHIBindlessConfiguration GetBindlessSamplersConfiguration(FName ShaderFormat);
 }
 
@@ -213,8 +220,6 @@ struct FShaderCompilerInput
 	TArray<FString> RequiredSymbols;
 	
 	// Shader pipeline information
-	bool bCompilingForShaderPipeline = false;
-	bool bIncludeUsedOutputs = false;
 	TArray<FString> UsedOutputs;
 
 	// Dump debug path (up to platform) e.g. "D:/Project/Saved/ShaderDebugInfo/PCD3D_SM5"
@@ -250,6 +255,12 @@ struct FShaderCompilerInput
 
 	/** Oodle-specific compression level - used if CompressionFormat is set to NAME_Oodle. */
 	FOodleDataCompression::ECompressionLevel OodleLevel;
+
+	bool bCompilingForShaderPipeline = false;
+	bool bIncludeUsedOutputs = false;
+
+	// Internal only flag to signal that bindless is enabled
+	bool bBindlessEnabled = false;
 
 	bool DumpDebugInfoEnabled() const 
 	{
@@ -373,6 +384,11 @@ struct FShaderCompilerInput
 		}
 
 		return RootParametersStructure != nullptr;
+	}
+
+	bool IsBindlessEnabled() const
+	{
+		return bBindlessEnabled;
 	}
 
 	/** Returns the shader debug info path for this shader compiler input and create the directory if it doesn't exist yet. */

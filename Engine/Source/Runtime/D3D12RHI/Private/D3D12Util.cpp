@@ -1210,6 +1210,7 @@ static void QuantizeBoundShaderStateCommon(
 	SetBoundShaderStateFlags(OutQBSS, ShaderData);
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 static bool IsCompatibleWithBindlessSamplers(const FD3D12ShaderData* ShaderData)
 {
 	if (ensure(ShaderData))
@@ -1229,6 +1230,9 @@ static bool IsCompatibleWithBindlessResources(const FD3D12ShaderData* ShaderData
 	}
 	return true;
 }
+#endif
+
+#if USE_STATIC_ROOT_SIGNATURE
 
 inline bool BSSUsesRootConstants(const FBoundShaderStateInput& BSS)
 {
@@ -1265,18 +1269,79 @@ inline bool BSSUsesRootConstants(const FBoundShaderStateInput& BSS)
 
 	return bUsesRootConstants;
 }
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+inline bool BSSUsesBindless(const FBoundShaderStateInput& BSS)
+{
+	if (!GRHIGlobals.bSupportsBindless)
+	{
+		return false;
+	}
+
+	TArray<const FD3D12ShaderData*, TInlineAllocator<5>> ShaderDatas;
+
+	ShaderDatas.Add(FD3D12DynamicRHI::ResourceCast(BSS.GetVertexShader()));
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	ShaderDatas.Add(FD3D12DynamicRHI::ResourceCast(BSS.GetMeshShader()));
+	ShaderDatas.Add(FD3D12DynamicRHI::ResourceCast(BSS.GetAmplificationShader()));
+#endif
+	ShaderDatas.Add(FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()));
+	ShaderDatas.Add(FD3D12DynamicRHI::ResourceCast(BSS.GetGeometryShader()));
+
+	bool bAnyBindless = false;
+	bool bAnyBindful = false;
+	for (const FD3D12ShaderData* ShaderData : ShaderDatas)
+	{
+		if (ShaderData)
+		{
+			if (ShaderData->UsesBindlessResources())
+			{
+				// These should both be set at the same time for static root signatures
+				checkSlow(ShaderData->UsesBindlessSamplers());
+				bAnyBindless = true;
+			}
+			else
+			{
+				bAnyBindful = true;
+			}
+		}
+	}
+
+	check(bAnyBindful != bAnyBindless);
+
+	return bAnyBindless;
+}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
+
+#endif
 	
 const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FBoundShaderStateInput& BSS)
 {
 #if USE_STATIC_ROOT_SIGNATURE
 
-	if (BSSUsesRootConstants(BSS))
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BSSUsesBindless(BSS))
 	{
-		return &StaticGraphicsWithConstantsRootSignature;
+		if (BSSUsesRootConstants(BSS))
+		{
+			return &StaticBindlessGraphicsWithConstantsRootSignature;
+		}
+		else
+		{
+			return &StaticBindlessGraphicsRootSignature;
+		}
 	}
 	else
+#endif
 	{
-		return &StaticGraphicsRootSignature;
+		if (BSSUsesRootConstants(BSS))
+		{
+			return &StaticGraphicsWithConstantsRootSignature;
+		}
+		else
+		{
+			return &StaticGraphicsRootSignature;
+		}
 	}
 
 #else //! USE_STATIC_ROOT_SIGNATURE
@@ -1343,13 +1408,29 @@ const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FD3D12ComputeSh
 {
 #if USE_STATIC_ROOT_SIGNATURE
 
-	if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (ComputeShader->UsesBindlessResources() && GRHIGlobals.bSupportsBindless)
 	{
-		return &StaticComputeWithConstantsRootSignature;
+		if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+		{
+			return &StaticBindlessComputeWithConstantsRootSignature;
+		}
+		else
+		{
+			return &StaticBindlessComputeRootSignature;
+		}
 	}
 	else
+#endif
 	{
-		return &StaticComputeRootSignature;
+		if (ComputeShader->UsesRootConstants() && GRHISupportsShaderRootConstants)
+		{
+			return &StaticComputeWithConstantsRootSignature;
+		}
+		else
+		{
+			return &StaticComputeRootSignature;
+		}
 	}
 
 #else //! USE_STATIC_ROOT_SIGNATURE

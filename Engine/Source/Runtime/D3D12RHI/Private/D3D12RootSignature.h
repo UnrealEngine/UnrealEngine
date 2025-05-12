@@ -198,8 +198,14 @@ public:
 	inline bool HasTableResources() const { return bHasUAVs || bHasSRVs; }
 	inline bool HasTableConstants() const { return bHasCBVs; }
 	inline bool HasSamplers() const { return bHasSamplers; }
-	inline bool UsesDynamicResources() const { return bUsesDynamicResources; }
-	inline bool UsesDynamicSamplers() const { return bUsesDynamicSamplers; }
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	bool UsesDynamicResources() const { return bUsesDynamicResources; }
+	bool UsesDynamicSamplers() const { return bUsesDynamicSamplers; }
+#else
+	constexpr bool UsesDynamicResources() const { return false; }
+	constexpr bool UsesDynamicSamplers() const { return false; }
+#endif
 
 	inline bool HasVS() const { return Stage[SF_Vertex].bVisible; }
 	inline bool HasMS() const { return Stage[SF_Mesh].bVisible; }
@@ -475,9 +481,10 @@ private:
 	uint8 bHasCBVs : 1;
 	uint8 bHasRootCBs : 1;
 	uint8 bHasSamplers : 1;
-	uint8 bHasVendorExtensionSpace : 1;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	uint8 bUsesDynamicResources : 1;
 	uint8 bUsesDynamicSamplers : 1;
+#endif
 };
 
 class FD3D12RootSignatureManager : public FD3D12AdapterChild

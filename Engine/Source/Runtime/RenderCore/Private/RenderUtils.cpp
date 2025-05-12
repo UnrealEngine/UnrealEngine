@@ -2024,9 +2024,8 @@ namespace Substrate
 		{
 			if (FConfigCacheIni* PlatformConfig = TargetPlatform->GetConfigSystem())
 			{
-				const FString ShaderFormatStr = ShaderFormatName.ToString();
 				int32 ConfigClosurePerPixel = 0;
-				if (PlatformConfig->GetInt(*ShaderFormatStr, ClosureName, ConfigClosurePerPixel, GEngineIni))
+				if (RHIGetShaderPlatformConfigurationInt(ConfigClosurePerPixel, PlatformConfig, InPlatform, ClosureName))
 				{
 					OutClosurePerPixel = FMath::Min(OutClosurePerPixel, ConfigClosurePerPixel);
 				}
@@ -2036,8 +2035,7 @@ namespace Substrate
 		static int32 ConfigClosurePerPixel = 0;
 		if (GConfig && ConfigClosurePerPixel == 0)
 		{
-			const FString ShaderFormatStr = LegacyShaderPlatformToShaderFormat(InPlatform).ToString();
-			const bool bExists = GConfig->GetInt(*ShaderFormatStr, ClosureName, ConfigClosurePerPixel, GEngineIni);
+			const bool bExists = RHIGetShaderPlatformConfigurationInt(ConfigClosurePerPixel, GConfig, InPlatform, ClosureName);
 			ConfigClosurePerPixel = bExists ? ConfigClosurePerPixel : OutClosurePerPixel;
 		}		
 		OutClosurePerPixel = FMath::Min(OutClosurePerPixel, ConfigClosurePerPixel);

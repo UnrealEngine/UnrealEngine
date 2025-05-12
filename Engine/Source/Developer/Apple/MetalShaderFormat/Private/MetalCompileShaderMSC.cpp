@@ -167,8 +167,6 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 	uint32 NumUAVs = 0;
 	uint32 NumSamplers = 0;
 
-	const bool bBindlessEnabled = (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || Input.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers));
-	
 	bool bFoundGlobalOrRoot = false;
 	bool bFoundGlobal = false;
 	bool bFoundRoot = false;
@@ -582,7 +580,6 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	TMap<FString, TArray<FMetalResourceTableEntry>> IABs;
 
 	FString PreprocessedShader = InPreprocessedShader;
-	const bool bBindlessEnabled = (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || Input.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers));
 	
 	uint32 NumCBVs = 0;
 	const char* ReflectionJSON = nullptr;

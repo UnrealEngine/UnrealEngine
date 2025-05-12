@@ -291,7 +291,7 @@ public:
 
 		// working around bindless conversion specific issue where globallycoherent on a function return type is flagged as ignored even though it is necessary.
 		// github issue: https://github.com/microsoft/DirectXShaderCompiler/issues/4537
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources))
+		if (Input.IsBindlessEnabled())
 		{
 			ExtraArguments.Add(TEXT("-Wno-ignored-attributes"));
 		}
@@ -873,10 +873,9 @@ bool CompileAndProcessD3DShaderDXC(
 	{
 		// Gather reflection information
 		FD3DShaderCompileData CompileData;
-		CompileData.bBindlessResources = Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources);
-		CompileData.bBindlessSamplers = Input.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers);
+		CompileData.bBindlessEnabled = Input.IsBindlessEnabled();
 
-		if (CompileData.bBindlessSamplers)
+		if (Input.IsBindlessEnabled())
 		{
 			CompileData.MaxSamplers = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 		}
@@ -889,7 +888,7 @@ bool CompileAndProcessD3DShaderDXC(
 			CompileData.MaxSamplers = D3D12_COMMONSHADER_SAMPLER_REGISTER_COUNT;
 		}
 
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources))
+		if (Input.IsBindlessEnabled())
 		{
 			CompileData.MaxSRVs = D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2;
 		}
@@ -1082,12 +1081,9 @@ bool CompileAndProcessD3DShaderDXC(
 			// @todo - working around DXC issue https://github.com/microsoft/DirectXShaderCompiler/issues/4715
 			if (LibraryDesc.FunctionCount > 0)
 			{
-				if (CompileData.bBindlessResources)
+				if (CompileData.bBindlessEnabled)
 				{
 					ShaderRequiresFlags |= D3D_SHADER_REQUIRES_RESOURCE_DESCRIPTOR_HEAP_INDEXING;
-				}
-				if (CompileData.bBindlessSamplers)
-				{
 					ShaderRequiresFlags |= D3D_SHADER_REQUIRES_SAMPLER_DESCRIPTOR_HEAP_INDEXING;
 				}
 			}

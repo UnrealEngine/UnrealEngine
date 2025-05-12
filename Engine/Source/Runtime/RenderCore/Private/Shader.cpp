@@ -2731,23 +2731,26 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("MS_T1"));
 	}
 
-	if (RHIGetBindlessSupport(Platform) != ERHIBindlessSupport::Unsupported)
+	if (FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
 	{
-		const ERHIBindlessConfiguration ResourcesConfig = UE::ShaderCompiler::GetBindlessResourcesConfiguration(ShaderFormatName);
-		const ERHIBindlessConfiguration SamplersConfig = UE::ShaderCompiler::GetBindlessSamplersConfiguration(ShaderFormatName);
-
-		if (ResourcesConfig != ERHIBindlessConfiguration::Disabled)
+		const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(Platform);
+		if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
 		{
 			KeyGen.AppendSeparator();
-			KeyGen.Append(ResourcesConfig == ERHIBindlessConfiguration::RayTracingShaders ?
-				TEXT("BNDLSRTRES") : TEXT("BNDLSRES"));
-		}
+			KeyGen.Append("BNDLS");
 
-		if (SamplersConfig != ERHIBindlessConfiguration::Disabled)
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(SamplersConfig == ERHIBindlessConfiguration::RayTracingShaders ?
-				TEXT("BNDLSRTSAM") : TEXT("BNDLSSAM"));
+			switch (BindlessConfig)
+			{
+			case ERHIBindlessConfiguration::RayTracing:
+				KeyGen.Append("RT");
+				break;
+			case ERHIBindlessConfiguration::Minimal:
+				KeyGen.Append("MIN");
+				break;
+			case ERHIBindlessConfiguration::All:
+				KeyGen.Append("ALL");
+				break;
+			}
 		}
 	}
 

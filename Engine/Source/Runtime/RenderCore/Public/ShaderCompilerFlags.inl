@@ -74,10 +74,8 @@ SHADER_COMPILER_FLAGS_ENTRY(PrecompileWithDXC)
 SHADER_COMPILER_FLAGS_ENTRY(HLSL2021)
 // Allow warnings to be treated as errors
 SHADER_COMPILER_FLAGS_ENTRY(WarningsAsErrors)
-// Enabled if bindless resources are enabled for the platform
-SHADER_COMPILER_FLAGS_ENTRY(BindlessResources)
-// Enabled if bindless samplers are enabled for the platform
-SHADER_COMPILER_FLAGS_ENTRY(BindlessSamplers)
+SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED(BindlessResources, 5.7, "This flag is now internal to the shader compiler.")
+SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED(BindlessSamplers, 5.7, "This flag is now internal to the shader compiler.")
 // Force disable bindless resources and samplers on a shader
 SHADER_COMPILER_FLAGS_ENTRY(ForceBindful)
 // EXPERIMENTAL: Run the shader re-writer that removes any unused functions/resources/types from source code before compilation.
@@ -107,6 +105,9 @@ SHADER_COMPILER_FLAGS_ENTRY(ShaderBindingLayout)
 SHADER_COMPILER_FLAGS_ENTRY(OutputAnalysisArtifacts)
 // Force to generate debug info, i.e. FShaderConductorOptions::bEnableDebugInfo.
 SHADER_COMPILER_FLAGS_ENTRY(ForceSpirvDebugInfo)
+
+// Include in the "Minimal" bindless configuration.
+SHADER_COMPILER_FLAGS_ENTRY(SupportsMinimalBindless)
 
 #undef SHADER_COMPILER_FLAGS_ENTRY
 #undef SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED

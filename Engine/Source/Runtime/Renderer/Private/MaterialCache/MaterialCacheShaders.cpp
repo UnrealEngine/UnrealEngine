@@ -55,9 +55,7 @@ bool FMaterialCacheNaniteShadeCS::ShouldCompilePermutation(const FMeshMaterialSh
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
-		RHIGetBindlessSupport(Parameters.Platform) == ERHIBindlessSupport::AllShaderTypes &&
-		// Hack: There's something awry with detecting the bindless support from SP alone
-		RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::AllShaders &&
+		FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform) &&
 		Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
 		bSupportsMaterialCache;
@@ -97,9 +95,7 @@ bool FMaterialCacheShadeCS::ShouldCompilePermutation(const FMeshMaterialShaderPe
 
 	return
 		IsMaterialCacheSupported(Parameters.Platform) &&
-		RHIGetBindlessSupport(Parameters.Platform) == ERHIBindlessSupport::AllShaderTypes &&
-		// Hack: There's something awry with detecting the bindless support from SP alone
-		RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::AllShaders &&
+		FDataDrivenShaderPlatformInfo::GetSupportsBindless(Parameters.Platform) &&
 		Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 		Parameters.VertexFactoryType->SupportsComputeShading() &&
 		bSupportsMaterialCache;

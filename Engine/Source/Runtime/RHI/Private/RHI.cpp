@@ -1120,123 +1120,123 @@ static TAutoConsoleVariable<int32> CVarGPUCrashOnOutOfMemory(
 	ECVF_ReadOnly
 );
 
-FString GRHIBindlessResourceConfiguration = TEXT("Disabled");
-static FAutoConsoleVariableRef CVarEnableBindlessResources(
-	TEXT("rhi.Bindless.Resources"),
-	GRHIBindlessResourceConfiguration,
-	TEXT("Set to Enabled to enable for all shader types. Set to RayTracingOnly to restrict to Raytracing shaders."),
+FString GRHIBindlessConfiguration = TEXT("Disabled");
+static FAutoConsoleVariableRef CVarEnableBindless(
+	TEXT("rhi.Bindless"),
+	GRHIBindlessConfiguration,
+	TEXT("Set to Enabled to enable for all shader types. Set to RayTracing to restrict to Raytracing shaders."),
 	ECVF_ReadOnly
 );
 
-FString GRHIBindlessSamplerConfiguration = TEXT("Disabled");
-static FAutoConsoleVariableRef CVarEnableBindlessSamplers(
-	TEXT("rhi.Bindless.Samplers"),
-	GRHIBindlessSamplerConfiguration,
-	TEXT("Set to Enabled to enable for all shader types. Set to RayTracingOnly to restrict to Raytracing shaders."),
-	ECVF_ReadOnly
-);
-
-static ERHIBindlessConfiguration ParseConfigurationFromString(const FString& InSetting)
+bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
 {
-	if (InSetting.IsEmpty())
-	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
+	FStringBuilderBase CategoryName;
+	FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
 
-	if (FCString::Stricmp(*InSetting, TEXT("Disabled")) == 0)
+	if (CategoryName.Len() > 0)
 	{
-		return ERHIBindlessConfiguration::Disabled;
-	}
-
-	if (FCString::Stricmp(*InSetting, TEXT("Enabled")) == 0)
-	{
-		return ERHIBindlessConfiguration::AllShaders;
-	}
-
-	if (FCString::Stricmp(*InSetting, TEXT("RayTracingOnly")) == 0)
-	{
-		return ERHIBindlessConfiguration::RayTracingShaders;
-	}
-
-	return ERHIBindlessConfiguration::Disabled;
-}
-
-static bool GetBindlessConfigurationSetting(FString& OutSetting, EShaderPlatform Platform, const TCHAR* SettingName)
-{
-	const FString ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform).ToString();
-	if (!ShaderFormat.IsEmpty())
-	{
-		return GConfig->GetString(*ShaderFormat, SettingName, OutSetting, GEngineIni);
+		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
+		return Config->GetInt(*CategoryName, SettingName, OutSetting, GEngineIni);
 	}
 
 	return false;
 }
 
-ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSettingString, const FString& CVarSettingString)
+bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName)
 {
-	const ERHIBindlessSupport BindlessSupport = RHIGetBindlessSupport(Platform);
+	FStringBuilderBase CategoryName;
+	FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(CategoryName);
 
-	if (BindlessSupport == ERHIBindlessSupport::Unsupported)
+	if (CategoryName.Len() > 0)
+	{
+		CategoryName.InsertAt(0, TEXT("ShaderPlatformConfig "));
+		return Config->GetString(*CategoryName, SettingName, OutSetting, GEngineIni);
+	}
+
+	return false;
+}
+
+TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration()
+{
+#if WITH_EDITOR
+	static const bool bCachedOff = FParse::Param(FCommandLine::Get(), TEXT("BindlessOff"));
+	if (bCachedOff)
 	{
 		return ERHIBindlessConfiguration::Disabled;
 	}
 
-#if WITH_EDITOR
-	// We have to check the -bindless command line option here to make sure the shaders are compiled with bindless enabled too.
-	static const bool bRegularCommandLine = FParse::Param(FCommandLine::Get(), TEXT("Bindless"));
-	static const bool bRTOnlyCommandLine = FParse::Param(FCommandLine::Get(), TEXT("BindlessRT"));
-	if (bRegularCommandLine || bRTOnlyCommandLine)
+	static const bool bCachedRayTracing = FParse::Param(FCommandLine::Get(), TEXT("BindlessRT"));
+	if (bCachedRayTracing)
 	{
-		// Only allow what the platform supports
-		if (BindlessSupport == ERHIBindlessSupport::RayTracingOnly || bRTOnlyCommandLine)
-		{
-			return ERHIBindlessConfiguration::RayTracingShaders;
-		}
+		return ERHIBindlessConfiguration::RayTracing;
+	}
 
-		return ERHIBindlessConfiguration::AllShaders;
+	static const bool bCachedMinimal = FParse::Param(FCommandLine::Get(), TEXT("BindlessMinimal"));
+	if (bCachedMinimal)
+	{
+		return ERHIBindlessConfiguration::Minimal;
+	}
+
+	static const bool bCachedAll = FParse::Param(FCommandLine::Get(), TEXT("BindlessAll"));
+	if (bCachedAll)
+	{
+		return ERHIBindlessConfiguration::All;
+	}
+
+	// As of 5.7, -Bindless only means "Minimal". This may change in the future to be All.
+	static const bool bCachedBindless = FParse::Param(FCommandLine::Get(), TEXT("Bindless"));
+	if (bCachedBindless)
+	{
+		return ERHIBindlessConfiguration::Minimal;
 	}
 #endif
 
-	const ERHIBindlessConfiguration ConfigSetting = ParseConfigurationFromString(ConfigSettingString);
-	const ERHIBindlessConfiguration CVarSetting = ParseConfigurationFromString(CVarSettingString);
+	return TOptional<ERHIBindlessConfiguration>();
+}
+
+ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSettingString, const FString& CVarSettingString)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
+	{
+		return ERHIBindlessConfiguration::Disabled;
+	}
+
+	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration())
+	{
+		return ForcedConfig.GetValue();
+	}
+
+	ERHIBindlessConfiguration ConfigSetting = ERHIBindlessConfiguration::Disabled;
+	GetBindlessConfigurationFromString(ConfigSettingString, ConfigSetting);
+
+	ERHIBindlessConfiguration CVarSetting = ERHIBindlessConfiguration::Disabled;
+	GetBindlessConfigurationFromString(CVarSettingString, CVarSetting);
 
 	if (ConfigSetting == ERHIBindlessConfiguration::Disabled && CVarSetting == ERHIBindlessConfiguration::Disabled)
 	{
 		return ERHIBindlessConfiguration::Disabled;
 	}
 
-	// There's no choice here if the platform only supports RayTracing.
-	if (BindlessSupport == ERHIBindlessSupport::RayTracingOnly)
-	{
-		return ERHIBindlessConfiguration::RayTracingShaders;
-	}
-
 	// CVar should always take precedence over the config setting
 	return CVarSetting != ERHIBindlessConfiguration::Disabled ? CVarSetting : ConfigSetting;
 }
 
-static ERHIBindlessConfiguration DetermineBindlessConfiguration(EShaderPlatform Platform, const TCHAR* ConfigName, const FString& CVarSetting)
+static ERHIBindlessConfiguration DetermineRuntimeBindlessConfiguration(EShaderPlatform Platform, const TCHAR* ConfigName, const FString& CVarSetting)
 {
-	const ERHIBindlessSupport BindlessSupport = RHIGetBindlessSupport(Platform);
-	if (BindlessSupport == ERHIBindlessSupport::Unsupported)
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
 	{
 		return ERHIBindlessConfiguration::Disabled;
 	}
 
 	FString ConfigSetting;
-	GetBindlessConfigurationSetting(ConfigSetting, Platform, ConfigName);
+	RHIGetShaderPlatformConfigurationString(ConfigSetting, GConfig, Platform, ConfigName);
 
 	return RHIParseBindlessConfiguration(Platform, ConfigSetting, CVarSetting);
 }
 
-ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform)
 {
-	return DetermineBindlessConfiguration(Platform, TEXT("BindlessResources"), GRHIBindlessResourceConfiguration);
-}
-
-ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform)
-{
-	return DetermineBindlessConfiguration(Platform, TEXT("BindlessSamplers"), GRHIBindlessSamplerConfiguration);
+	return DetermineRuntimeBindlessConfiguration(Platform, TEXT("BindlessConfiguration"), GRHIBindlessConfiguration);
 }
 
 // By default, read only states and UAV states are allowed to participate in state merging.

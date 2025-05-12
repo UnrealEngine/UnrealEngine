@@ -411,9 +411,8 @@ static bool CheckDeviceForEmulatedAtomic64Support(IDXGIAdapter* Adapter, ID3D12D
 
 inline bool ShouldCheckBindlessSupport(EShaderPlatform ShaderPlatform)
 {
-	// Note: only checking against AllShaders allows the RayTracingOnly configuration to not raise the requirements for projects that aren't using RayTracing.
-	return RHIGetRuntimeBindlessResourcesConfiguration(ShaderPlatform) == ERHIBindlessConfiguration::AllShaders
-		|| RHIGetRuntimeBindlessSamplersConfiguration(ShaderPlatform) == ERHIBindlessConfiguration::AllShaders;
+	// Note: only checking against All allows the RayTracingOnly configuration to not raise the requirements for projects that aren't using RayTracing.
+	return RHIGetRuntimeBindlessConfiguration(ShaderPlatform) > ERHIBindlessConfiguration::RayTracing;
 }
 
 inline ERHIFeatureLevel::Type FindMaxRHIFeatureLevel(D3D_FEATURE_LEVEL InMaxFeatureLevel, D3D_SHADER_MODEL InMaxShaderModel, D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, bool bSupportsWaveOps, bool bSupportsAtomic64)

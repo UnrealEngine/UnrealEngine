@@ -218,7 +218,6 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 
 	FString PreprocessedShader = InPreprocessedShader;
 	bool bUsingInlineRayTracing = Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing);
-	const bool bBindlessEnabled = (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || Input.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers));
 	const bool bOutputAnalysisArtifacts = Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts);
 
 #if PLATFORM_MAC || PLATFORM_WINDOWS

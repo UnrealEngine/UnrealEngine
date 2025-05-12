@@ -9520,16 +9520,17 @@ void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::PostEditChangeProper
 static bool IsBindlessEnabledForCompiler(FMaterialCompiler* Compiler)
 {
 	const EShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
-	const ERHIBindlessConfiguration BindlessConfiguration = UE::ShaderCompiler::GetBindlessResourcesConfiguration(LegacyShaderPlatformToShaderFormat(ShaderPlatform));
+	const ERHIBindlessConfiguration BindlessConfiguration = UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform);
 
-	if (BindlessConfiguration == ERHIBindlessConfiguration::AllShaders)
+	switch (BindlessConfiguration)
 	{
+	case ERHIBindlessConfiguration::All:
 		return true;
-	}
+	case ERHIBindlessConfiguration::Minimal:
+		return true;
 
-	if (BindlessConfiguration == ERHIBindlessConfiguration::RayTracingShaders && IsRayTracingShaderFrequency(Compiler->GetCurrentShaderFrequency()))
-	{
-		return true;
+	case ERHIBindlessConfiguration::RayTracing:
+		return IsRayTracingShaderFrequency(Compiler->GetCurrentShaderFrequency());
 	}
 
 	return false;

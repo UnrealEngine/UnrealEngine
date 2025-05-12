@@ -611,6 +611,21 @@ inline uint32 GetExpectedFeatureLevelMaxTextureSamplers(const FStaticFeatureLeve
 	return 16;
 }
 
+RHI_API bool RHIGetShaderPlatformConfigurationInt(int32& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
+RHI_API bool RHIGetShaderPlatformConfigurationString(FString& OutSetting, FConfigCacheIni* Config, EShaderPlatform Platform, const TCHAR* SettingName);
+
+RHI_API TOptional<ERHIBindlessConfiguration> RHIGetForcedBindlessConfiguration();
 RHI_API ERHIBindlessConfiguration RHIParseBindlessConfiguration(EShaderPlatform Platform, const FString& ConfigSetting, const FString& CvarSetting);
-RHI_API ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform);
-RHI_API ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform);
+RHI_API ERHIBindlessConfiguration RHIGetRuntimeBindlessConfiguration(EShaderPlatform Platform);
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPlatform Platform)
+{
+	return RHIGetRuntimeBindlessConfiguration(Platform);
+}
+
+UE_DEPRECATED(5.7, "RHIGetRuntimeBindlessConfiguration should be used")
+inline ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform)
+{
+	return RHIGetRuntimeBindlessConfiguration(Platform);
+}

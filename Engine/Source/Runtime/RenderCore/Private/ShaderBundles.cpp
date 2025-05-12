@@ -26,6 +26,7 @@ void FDispatchShaderBundleCS::ModifyCompilationEnvironment(const FGlobalShaderPe
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceBindful);
 	}
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
+	OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 
 	OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
 	OutEnvironment.SetDefine(TEXT("USE_SHADER_ROOT_CONSTANTS"), RHISupportsShaderRootConstants(Parameters.Platform) ? 1 : 0);

@@ -42,7 +42,7 @@ void WorkGraphMainCS(
 	{
 		const uint ArgOffset  = ArgBaseOffset + DispatchIndex * ArgStride;
 
-#if ENABLE_BINDLESS_RESOURCES && PLATFORM_SUPPORTS_BINDLESS
+#if UE_BINDLESS_ENABLED
 		const uint RecordArgBufferHandle = InputRecord.Get().PlatformData.z;
 		ByteAddressBuffer BindlessRecordArgBuffer = GetResourceFromHeap(ByteAddressBuffer, RecordArgBufferHandle);
 		DispatchGridSize = BindlessRecordArgBuffer.Load(ArgOffset);

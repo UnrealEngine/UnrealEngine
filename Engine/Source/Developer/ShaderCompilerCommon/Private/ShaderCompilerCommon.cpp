@@ -689,7 +689,7 @@ EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FSh
 {
 	EUniformBufferMemberReflectionReason Reason{};
 
-	if (Input.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || Input.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers))
+	if (Input.IsBindlessEnabled())
 	{
 		Reason |= EUniformBufferMemberReflectionReason::Bindless;
 	}

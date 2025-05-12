@@ -375,28 +375,26 @@ void FD3D12Device::SetupAfterDeviceCreation()
 
 	check(GOnlineDescriptorHeapSize <= GGlobalResourceDescriptorHeapSize);
 
-	bool bFullyBindlessResources = false;
-	bool bFullyBindlessSamplers = false;
+	bool bFullyBindless = false;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	BindlessDescriptorManager.Init();
 
-	bFullyBindlessResources = BindlessDescriptorManager.AreResourcesFullyBindless();
-	bFullyBindlessSamplers = BindlessDescriptorManager.AreSamplersFullyBindless();
+	bFullyBindless = IsBindlessFullyEnabled(BindlessDescriptorManager.GetConfiguration());
 #endif
 
-	DescriptorHeapManager.Init(bFullyBindlessResources ? 0 : GGlobalResourceDescriptorHeapSize, bFullyBindlessSamplers ? 0 : GGlobalSamplerDescriptorHeapSize);
+	DescriptorHeapManager.Init(bFullyBindless ? 0 : GGlobalResourceDescriptorHeapSize, bFullyBindless ? 0 : GGlobalSamplerDescriptorHeapSize);
 
-	if (!bFullyBindlessSamplers)
+	if (!bFullyBindless)
 	{
 		GlobalSamplerHeap.Init(GGlobalSamplerHeapSize);
 	}
 
 	{
-		const uint32 HeapSize = bFullyBindlessResources ? GBindlessOnlineDescriptorHeapSize : GOnlineDescriptorHeapSize;
-		const uint32 BlockSize = bFullyBindlessResources ? GBindlessOnlineDescriptorHeapBlockSize : GOnlineDescriptorHeapBlockSize;
+		const uint32 HeapSize = bFullyBindless ? GBindlessOnlineDescriptorHeapSize : GOnlineDescriptorHeapSize;
+		const uint32 BlockSize = bFullyBindless ? GBindlessOnlineDescriptorHeapBlockSize : GOnlineDescriptorHeapBlockSize;
 
-		OnlineDescriptorManager.Init(HeapSize, BlockSize, bFullyBindlessResources);
+		OnlineDescriptorManager.Init(HeapSize, BlockSize, bFullyBindless);
 	}
 
 	// Make sure we create the default views before the first command context

@@ -376,8 +376,7 @@ public:
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
-		const bool bUseMetalShaderConverter = Input.Target.GetPlatform() == EShaderPlatform::SP_METAL_SM6
-		&& RHIGetBindlessSupport(EShaderPlatform::SP_METAL_SM6) != ERHIBindlessSupport::Unsupported;
+		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
 		
 		if (bUseMetalShaderConverter)
 		{

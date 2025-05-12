@@ -160,7 +160,7 @@ enum class ERHIFeatureSupport : uint8
 	NumBits = 2,
 };
 
-enum class ERHIBindlessSupport : uint8
+enum class UE_DEPRECATED(5.7, "ERHIBindlessSupport is not used anymore, it is now a boolean") ERHIBindlessSupport : uint8
 {
 	Unsupported,
 	RayTracingOnly,
@@ -1352,12 +1352,45 @@ private:
 	uint8     Type{ (uint8)ERHIDescriptorHeapType::Invalid };
 };
 
+// Configuration levels for Bindless. Each value should include more shaders than the previous.
 enum class ERHIBindlessConfiguration
 {
 	Disabled,
-	AllShaders,
-	RayTracingShaders,
+
+	// Only RayTracing shaders
+	RayTracing,
+
+	// RayTracing + Materials + shader types that have opted-in for bindless
+	Minimal,
+
+	// All shaders
+	All
 };
+
+inline bool IsBindlessDisabled(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration == ERHIBindlessConfiguration::Disabled;
+}
+
+inline bool IsBindlessEnabledForOnlyRayTracing(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration == ERHIBindlessConfiguration::RayTracing;
+}
+
+inline bool IsBindlessEnabledForRayTracing(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration >= ERHIBindlessConfiguration::RayTracing;
+}
+
+inline bool IsBindlessEnabledForAnyGraphics(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration >= ERHIBindlessConfiguration::Minimal;
+}
+
+inline bool IsBindlessFullyEnabled(ERHIBindlessConfiguration Configuration)
+{
+	return Configuration == ERHIBindlessConfiguration::All;
+}
 
 enum class EColorSpaceAndEOTF
 {

@@ -653,8 +653,13 @@ struct FRHIGlobals
 	/** True if the RHI supports pipeline precompiling from any thread. */
 	bool SupportsAsyncPipelinePrecompile = true;
 
-	/** Whether dynamic (bindless) resources are supported */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "BindlessSupport is not used anymore, it is now a bool in bSupportsBindless")
 	ERHIBindlessSupport BindlessSupport = ERHIBindlessSupport::Unsupported;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Whether dynamic (bindless) resources are supported */
+	bool bSupportsBindless = false;
 
 	struct FReservedResources
 	{

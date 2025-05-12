@@ -347,6 +347,7 @@ protected:
 
 	uint32 ActiveQueries = 0;
 
+public:
 	// Open the command list if it's not already open.
 	void OpenIfNotAlready()
 	{
@@ -356,7 +357,6 @@ protected:
 		}
 	}
 
-public:
 	// Flushes any pending commands in this context to the GPU.
 	void FlushCommands(ED3D12FlushFlags FlushFlags = ED3D12FlushFlags::None);
 

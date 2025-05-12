@@ -797,9 +797,12 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 	}
 
 #if WITH_EDITOR
-	if (!ForcedRHI && GIsEditor && (FParse::Param(FCommandLine::Get(), TEXT("Bindless")) || FParse::Param(FCommandLine::Get(), TEXT("BindlessRT"))))
+	if (!ForcedRHI)
 	{
-		ForcedRHI = EWindowsRHI::D3D12;
+		if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration(); ForcedConfig && ForcedConfig != ERHIBindlessConfiguration::Disabled)
+		{
+			ForcedRHI = EWindowsRHI::D3D12;
+		}
 	}
 #endif
 
@@ -854,7 +857,7 @@ static TOptional<ERHIFeatureLevel::Type> GetForcedFeatureLevel()
 	}
 
 #if WITH_EDITOR
-	if (GIsEditor && (FParse::Param(FCommandLine::Get(), TEXT("Bindless")) || FParse::Param(FCommandLine::Get(), TEXT("BindlessRT"))))
+	if (TOptional<ERHIBindlessConfiguration> ForcedConfig = RHIGetForcedBindlessConfiguration(); ForcedConfig && ForcedConfig != ERHIBindlessConfiguration::Disabled)
 	{
 		ForcedFeatureLevel = ERHIFeatureLevel::SM6;
 	}

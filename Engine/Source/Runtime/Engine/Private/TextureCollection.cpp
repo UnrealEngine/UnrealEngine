@@ -179,8 +179,8 @@ void UTextureCollection::UpdateResource()
 	}
 
 	// TODO: christopher.waters - We should add a way to query the RHI to see if bindless is enabled.
-	ERHIBindlessConfiguration BindlessResourcesConfig = RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform);
-	if (BindlessResourcesConfig == ERHIBindlessConfiguration::Disabled || GRHIGlobals.BindlessSupport == ERHIBindlessSupport::Unsupported)
+	ERHIBindlessConfiguration BindlessConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+	if (BindlessConfig == ERHIBindlessConfiguration::Disabled || !GRHIGlobals.bSupportsBindless)
 	{
 		return;
 	}

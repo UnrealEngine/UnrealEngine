@@ -196,20 +196,14 @@ static inline VkMemoryPropertyFlags GetDescriptorBufferMemoryType(FVulkanDevice&
 // Check all the requirements to be running in Bindless using Descriptor Buffers
 bool FVulkanBindlessDescriptorManager::VerifySupport(FVulkanDevice& Device)
 {
-	const bool bFullyDisabled =
-		(RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::Disabled) &&
-		(RHIGetRuntimeBindlessSamplersConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::Disabled);
+	const ERHIBindlessConfiguration BindlessConfig = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
 
-	if (bFullyDisabled)
+	if (BindlessConfig == ERHIBindlessConfiguration::Disabled)
 	{
 		return false;
 	}
 
-	const bool bFullyEnabled =
-		(RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::AllShaders) &&
-		(RHIGetRuntimeBindlessSamplersConfiguration(GMaxRHIShaderPlatform) == ERHIBindlessConfiguration::AllShaders);
-
-	if (bFullyEnabled)
+	if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
 	{
 		const VkPhysicalDeviceProperties& GpuProps = Device.GetDeviceProperties();
 		const FOptionalVulkanDeviceExtensions& OptionalDeviceExtensions = Device.GetOptionalExtensions();

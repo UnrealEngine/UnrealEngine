@@ -348,6 +348,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 
 	D3D12_ROOT_SIGNATURE_FLAGS Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (QBSS.bUseDirectlyIndexedResourceHeap)
 	{
 		Flags |= D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
@@ -357,6 +358,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 	{
 		Flags |= D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
 	}
+#endif
 
 #if D3D12_RHI_RAYTRACING
 	if (IsLocalRootSignature(QBSS.RootSignatureType))
@@ -629,8 +631,10 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 		TotalRootSignatureSizeInDWORDs = 0;
 	}
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	bUsesDynamicResources = (Desc.Flags & D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED) != 0;
 	bUsesDynamicSamplers = (Desc.Flags & D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED) != 0;
+#endif
 
 	const bool bDenyVS = (Desc.Flags & D3D12_ROOT_SIGNATURE_FLAG_DENY_VERTEX_SHADER_ROOT_ACCESS) != 0;
 	const bool bDenyGS = (Desc.Flags & D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS) != 0;

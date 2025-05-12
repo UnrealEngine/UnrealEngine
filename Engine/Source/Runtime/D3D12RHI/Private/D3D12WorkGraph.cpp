@@ -871,7 +871,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	}
 
 	FD3D12ExplicitDescriptorCache TransientDescriptorCache(GetParentDevice(), MaxTasks /* Worker Count */);
-	TransientDescriptorCache.Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::AllShaders);
+	TransientDescriptorCache.Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::Minimal);
 
 	TArray<FShaderBundleBinderOps, TInlineAllocator<MaxWorkers>> BinderOps;
 	BinderOps.SetNum(MaxTasks);
@@ -1169,7 +1169,7 @@ void FD3D12CommandContext::DispatchWorkGraphShaderBundle(
 	}
 
 	FD3D12ExplicitDescriptorCache TransientDescriptorCache(GetParentDevice(), MaxTasks /* Worker Count */);
-	TransientDescriptorCache.Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::AllShaders);
+	TransientDescriptorCache.Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::Minimal);
 
 	TArray<FShaderBundleBinderOps, TInlineAllocator<MaxWorkers>> BinderOps;
 	BinderOps.SetNum(MaxTasks);

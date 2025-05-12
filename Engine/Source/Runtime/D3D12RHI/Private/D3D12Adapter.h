@@ -621,6 +621,14 @@ protected:
 	FD3D12RootSignature StaticGraphicsWithConstantsRootSignature;
 	FD3D12RootSignature StaticComputeRootSignature;
 	FD3D12RootSignature StaticComputeWithConstantsRootSignature;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	FD3D12RootSignature StaticBindlessGraphicsRootSignature;
+	FD3D12RootSignature StaticBindlessGraphicsWithConstantsRootSignature;
+	FD3D12RootSignature StaticBindlessComputeRootSignature;
+	FD3D12RootSignature StaticBindlessComputeWithConstantsRootSignature;
+#endif
+
 	FD3D12RootSignature StaticRayTracingGlobalRootSignature;
 	FD3D12RootSignature StaticRayTracingLocalRootSignature;
 #endif

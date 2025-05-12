@@ -429,7 +429,8 @@ protected:
 	void InternalSetIndexBuffer(FD3D12Resource* Resource);
 	void InternalSetStreamSource(FD3D12ResourceLocation* VertexBufferLocation, uint32 StreamIndex, uint32 Stride, uint32 Offset);
 
-	bool InternalSetRootSignature(ED3D12PipelineType InPipelineType, const FD3D12RootSignature* InRootSignature);
+	bool InternalSetDescriptorHeaps(bool bBindless);
+	bool InternalSetRootSignature(ED3D12PipelineType InPipelineType, const FD3D12RootSignature* InRootSignature, bool bForce);
 	void InternalSetPipelineState(FD3D12PipelineState* InPipelineState);
 
 private:
@@ -676,10 +677,10 @@ public:
 #endif // D3D12_RHI_RAYTRACING
 
 	void ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType PipelineType);
-	void ApplySamplers(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
-	void ApplyResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
-	void ApplyBindlessResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
-	void ApplyConstants(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
+	void ApplySamplerTables(const FD3D12RootSignature* pRootSignature, uint32 StartStage, uint32 EndStage);
+	void ApplyResourceTables(const FD3D12RootSignature* pRootSignature, uint32 StartStage, uint32 EndStage);
+	void ApplyBindlessResources(const FD3D12RootSignature* pRootSignature, uint32 StartStage, uint32 EndStage);
+	void ApplyConstants(const FD3D12RootSignature* pRootSignature, uint32 StartStage, uint32 EndStage);
 	void DirtyStateForNewCommandList();
 	void DirtyState();
 	void DirtyViewDescriptorTables();
@@ -758,6 +759,9 @@ public:
 	void ForceSetGraphicsRootSignature() { PipelineState.Graphics.bNeedSetRootSignature = true; }
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	void SetNewBindlessResourcesHeap(FD3D12DescriptorHeap* InHeap);
+	void SetNewBindlessSamplerHeap(FD3D12DescriptorHeap* InHeap);
+
 	void BindlessHeapsInvalidated()
 	{
 		// If we just switched to a new bindless heap, we have to make sure to set the RootSignatures again.

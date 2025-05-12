@@ -384,6 +384,12 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 	, StaticGraphicsWithConstantsRootSignature(this)
 	, StaticComputeRootSignature(this)
 	, StaticComputeWithConstantsRootSignature(this)
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	, StaticBindlessGraphicsRootSignature(this)
+	, StaticBindlessGraphicsWithConstantsRootSignature(this)
+	, StaticBindlessComputeRootSignature(this)
+	, StaticBindlessComputeWithConstantsRootSignature(this)
+#endif
 	, StaticRayTracingGlobalRootSignature(this)
 	, StaticRayTracingLocalRootSignature(this)
 #endif
@@ -1076,7 +1082,7 @@ void FD3D12Adapter::InitializeDevices()
 			//     ResourceDescriptorHeap/SamplerDescriptorHeap must be supported on devices that support both D3D12_RESOURCE_BINDING_TIER_3 and D3D_SHADER_MODEL_6_6
 			if (GetHighestShaderModel() >= D3D_SHADER_MODEL_6_6 && GetResourceBindingTier() >= D3D12_RESOURCE_BINDING_TIER_3)
 			{
-				GRHIBindlessSupport = GMaxRHIFeatureLevel == ERHIFeatureLevel::SM5 ? ERHIBindlessSupport::RayTracingOnly : ERHIBindlessSupport::AllShaderTypes;
+				GRHIGlobals.bSupportsBindless = (GMaxRHIFeatureLevel > ERHIFeatureLevel::SM5);
 				UE_LOG(LogD3D12RHI, Log, TEXT("Bindless resources are supported"));
 			}
 
@@ -1134,7 +1140,7 @@ void FD3D12Adapter::InitializeDevices()
 					&& !FParse::Param(FCommandLine::Get(), TEXT("noraytracing")))
 				{
 					if (D3D12Caps5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1
-						&& GRHIBindlessSupport != ERHIBindlessSupport::Unsupported
+						&& GRHIGlobals.bSupportsBindless
 						&& RootDevice7)
 					{
 						if (bRayTracingAllowedOnCurrentShaderPlatform)
@@ -1144,10 +1150,10 @@ void FD3D12Adapter::InitializeDevices()
 							GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform);
 							GRHISupportsRayTracingShaders = GRHISupportsRayTracing && RHISupportsRayTracingShaders(GMaxRHIShaderPlatform);
 
-							ERHIBindlessConfiguration BindlessResourcesConfiguration = RHIGetRuntimeBindlessResourcesConfiguration(GMaxRHIShaderPlatform);
+							const ERHIBindlessConfiguration BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
 
 							GRHISupportsRayTracingPSOAdditions = true;
-							GRHISupportsInlineRayTracing = GRHISupportsRayTracing && RHISupportsInlineRayTracing(GMaxRHIShaderPlatform) && (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) && (BindlessResourcesConfiguration != ERHIBindlessConfiguration::Disabled);
+							GRHISupportsInlineRayTracing = GRHISupportsRayTracing && RHISupportsInlineRayTracing(GMaxRHIShaderPlatform) && (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) && !IsBindlessDisabled(BindlessConfiguration);
 														
 							// Inline RayTracing SBT is required
 							GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = GRHISupportsInlineRayTracing;
@@ -1157,7 +1163,7 @@ void FD3D12Adapter::InitializeDevices()
  							UE_LOG(LogD3D12RHI, Log, TEXT("Ray tracing is disabled because SM6 shader platform is required."));
 						}
 					}
-					else if (GRHIBindlessSupport == ERHIBindlessSupport::Unsupported)
+					else if (GRHIGlobals.bSupportsBindless)
 					{
 						UE_LOG(LogD3D12RHI, Log, TEXT("Ray tracing is disabled because bindless resources are not supported (Shader Model 6.6 and Resource Binding Tier 3 are required)."));
 					}
@@ -1340,19 +1346,17 @@ void FD3D12Adapter::InitializeDevices()
 		bTrackAllAllocation = (GD3D12TrackAllAllocations || UE::RHI::UseGPUCrashDebugging() || bTraceMemAlloc) && (GetResourceHeapTier() == D3D12_RESOURCE_HEAP_TIER_2);
 #endif
 
-		ERHIBindlessConfiguration BindlessResourcesConfig = ERHIBindlessConfiguration::Disabled;
-		ERHIBindlessConfiguration BindlessSamplersConfig = ERHIBindlessConfiguration::Disabled;
-
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		ERHIBindlessConfiguration BindlessConfig = ERHIBindlessConfiguration::Disabled;
+
 		if (Desc.MaxSupportedFeatureLevel >= D3D_FEATURE_LEVEL_12_0 && Desc.MaxSupportedShaderModel >= D3D_SHADER_MODEL_6_6 && Desc.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3)
 		{
 			// Needs to happen before device creation below
 			BindlessDescriptorAllocator.Init();
 
-			BindlessResourcesConfig = BindlessDescriptorAllocator.GetResourcesConfiguration();
-			BindlessSamplersConfig = BindlessDescriptorAllocator.GetSamplersConfiguration();
+			BindlessConfig = BindlessDescriptorAllocator.GetConfiguration();
 
-			GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters = (BindlessResourcesConfig == ERHIBindlessConfiguration::AllShaders || BindlessSamplersConfig == ERHIBindlessConfiguration::AllShaders);
+			GRHIGlobals.ShaderBundles.RequiresSharedBindlessParameters = (BindlessConfig > ERHIBindlessConfiguration::RayTracing);
 		}
 #endif
 
@@ -1401,30 +1405,35 @@ void FD3D12Adapter::InitializeDevices()
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 		EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::AllowMeshShaders);
 #endif
-		if (BindlessResourcesConfig == ERHIBindlessConfiguration::AllShaders)
-		{
-			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessResources);
-		}
-		if (BindlessSamplersConfig == ERHIBindlessConfiguration::AllShaders)
-		{
-			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessSamplers);
-		}
 
 		StaticGraphicsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags);
 		StaticGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
 		StaticComputeRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags);
 		StaticComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (BindlessConfig > ERHIBindlessConfiguration::RayTracing)
+		{
+			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessResources);
+			EnumAddFlags(GraphicsFlags, EShaderBindingLayoutFlags::BindlessSamplers);
+
+			StaticBindlessGraphicsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags);
+			StaticBindlessGraphicsWithConstantsRootSignature.InitStaticGraphicsRootSignature(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
+			StaticBindlessComputeRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags);
+			StaticBindlessComputeWithConstantsRootSignature.InitStaticComputeRootSignatureDesc(GraphicsFlags | EShaderBindingLayoutFlags::RootConstants);
+		}
+#endif
+
 #if D3D12_RHI_RAYTRACING
 		EShaderBindingLayoutFlags RayTracingFlags{};
-		if (BindlessResourcesConfig != ERHIBindlessConfiguration::Disabled)
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (BindlessConfig != ERHIBindlessConfiguration::Disabled)
 		{
 			EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessResources);
-		}
-		if (BindlessSamplersConfig != ERHIBindlessConfiguration::Disabled)
-		{
 			EnumAddFlags(RayTracingFlags, EShaderBindingLayoutFlags::BindlessSamplers);
 		}
+#endif
 
 		if (RHIGetStaticShaderBindingLayoutSupport(GMaxRHIShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported)
 		{

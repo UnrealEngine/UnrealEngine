@@ -173,6 +173,7 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 		OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 		OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 	}
 
 	static EShaderCompileJobPriority GetOverrideJobPriority()

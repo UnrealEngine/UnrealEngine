@@ -35,8 +35,7 @@ public:
 
 	void Init();
 
-	ERHIBindlessConfiguration GetResourcesConfiguration() const { return BindlessResourcesConfiguration; }
-	ERHIBindlessConfiguration GetSamplersConfiguration() const { return BindlessSamplersConfiguration; }
+	ERHIBindlessConfiguration GetConfiguration() const { return BindlessConfiguration; }
 
 	bool AreResourcesBindless() const { return ResourceAllocator != nullptr; }
 	bool AreSamplersBindless() const { return SamplerAllocator != nullptr; }
@@ -60,8 +59,7 @@ public:
 #endif
 
 private:
-	ERHIBindlessConfiguration BindlessResourcesConfiguration{};
-	ERHIBindlessConfiguration BindlessSamplersConfiguration{};
+	ERHIBindlessConfiguration BindlessConfiguration{};
 
 	uint32 MaxResourceHeapSize = 0;
 	uint32 MaxSamplerHeapSize = 0;
@@ -246,25 +244,28 @@ public:
 	void Init();
 	void CleanupResources();
 
-	FD3D12BindlessDescriptorAllocator& GetAllocator() { return Allocator; }
+	FD3D12BindlessDescriptorAllocator& GetAllocator()
+	{
+		return Allocator;
+	}
 
-	FD3D12BindlessResourceManager* GetResourceManager() const { return ResourceManager.Get(); }
-	FD3D12BindlessSamplerManager*  GetSamplerManager()  const { return SamplerManager.Get();  }
+	FD3D12BindlessResourceManager* GetResourceManager() const
+	{
+		return ResourceManager.Get();
+	}
 
-	ERHIBindlessConfiguration GetResourcesConfiguration() const { return ResourcesConfiguration; }
-	ERHIBindlessConfiguration GetSamplersConfiguration()  const { return SamplersConfiguration; }
+	FD3D12BindlessSamplerManager* GetSamplerManager()  const
+	{
+		return SamplerManager.Get();
+	}
 
-	bool AreResourcesBindless() const { return GetResourcesConfiguration() != ERHIBindlessConfiguration::Disabled; }
-	bool AreSamplersBindless()  const { return GetSamplersConfiguration()  != ERHIBindlessConfiguration::Disabled; }
+	ERHIBindlessConfiguration GetConfiguration() const
+	{
+		return Configuration;
+	}
 
-	bool AreResourcesBindless(ERHIBindlessConfiguration InConfiguration) const { return GetResourcesConfiguration() != ERHIBindlessConfiguration::Disabled && GetResourcesConfiguration() <= InConfiguration; }
-	bool AreSamplersBindless(ERHIBindlessConfiguration InConfiguration)  const { return GetSamplersConfiguration()  != ERHIBindlessConfiguration::Disabled && GetSamplersConfiguration() <= InConfiguration; }
-
-	bool AreResourcesFullyBindless() const { return GetResourcesConfiguration() == ERHIBindlessConfiguration::AllShaders; }
-	bool AreSamplersFullyBindless () const { return GetSamplersConfiguration()  == ERHIBindlessConfiguration::AllShaders; }
-
-	void                 ImmediateFree(FRHIDescriptorHandle InHandle);
-	void                 DeferredFreeFromDestructor(FRHIDescriptorHandle InHandle);
+	void ImmediateFree(FRHIDescriptorHandle InHandle);
+	void DeferredFreeFromDestructor(FRHIDescriptorHandle InHandle);
 
 	void GarbageCollect();
 	void Recycle(FD3D12DescriptorHeap* DescriptorHeap);
@@ -293,8 +294,7 @@ private:
 	TUniquePtr<FD3D12BindlessResourceManager> ResourceManager;
 	TUniquePtr<FD3D12BindlessSamplerManager>  SamplerManager;
 
-	ERHIBindlessConfiguration ResourcesConfiguration{};
-	ERHIBindlessConfiguration SamplersConfiguration{};
+	ERHIBindlessConfiguration Configuration{};
 };
 
 #endif // !PLATFORM_SUPPORTS_BINDLESS_RENDERING

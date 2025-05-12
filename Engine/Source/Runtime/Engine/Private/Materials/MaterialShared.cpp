@@ -2473,6 +2473,11 @@ void FMaterial::SetupMaterialEnvironment(
 	// Add the material uniform buffer definition.
 	FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("Material"), InUniformBufferStruct, Platform, OutEnvironment);
 
+	if (GetMaterialDomain() == MD_Surface)
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+	}
+
 	// Mark as using external texture if uniform expression contains external texture
 	if (InUniformExpressionSet.UniformExternalTextureParameters.Num() > 0)
 	{

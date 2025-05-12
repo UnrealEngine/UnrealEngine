@@ -18,8 +18,7 @@ struct FD3DShaderCompileData
 	TArray<FString> UniformBufferNames;
 	TBitArray<> UsedUniformBufferSlots;
 
-	bool bBindlessResources = false;
-	bool bBindlessSamplers = false;
+	bool bBindlessEnabled = false;
 	bool bGlobalUniformBufferUsed = false;
 	bool bDiagnosticBufferUsed = false;
 
@@ -89,8 +88,6 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 		FShaderCompilerOutput& Output
 	)
 {
-	const bool bBindlessEnabled = (CompileData.bBindlessResources || CompileData.bBindlessSamplers);
-
 	// Add parameters for shader resources (constant buffers, textures, samplers, etc. */
 	for (uint32 ResourceIndex = 0; ResourceIndex < ShaderDesc.BoundResources; ResourceIndex++)
 	{
@@ -373,9 +370,9 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 // (DX11 has an API limit on 128 SRVs, 16 Samplers, 8 UAVs and 14 CBs but if you go over these values then the shader won't compile)
 inline bool ValidateResourceCounts(const FD3DShaderCompileData& CompileData, TArray<FString>& OutFilteredErrors)
 {
-	const bool bTooManySRVs     = !CompileData.bBindlessResources && CompileData.NumSRVs     > CompileData.MaxSRVs;
-	const bool bTooManyUAVs     = !CompileData.bBindlessResources && CompileData.NumUAVs     > CompileData.MaxUAVs;
-	const bool bTooManySamplers = !CompileData.bBindlessSamplers && CompileData.NumSamplers  > CompileData.MaxSamplers;
+	const bool bTooManySRVs     = !CompileData.bBindlessEnabled && CompileData.NumSRVs     > CompileData.MaxSRVs;
+	const bool bTooManyUAVs     = !CompileData.bBindlessEnabled && CompileData.NumUAVs     > CompileData.MaxUAVs;
+	const bool bTooManySamplers = !CompileData.bBindlessEnabled && CompileData.NumSamplers > CompileData.MaxSamplers;
 	const bool bTooManyCBs = CompileData.NumCBs > CompileData.MaxCBs;
 
 	if (bTooManySRVs || bTooManySamplers || bTooManyUAVs || bTooManyCBs)
@@ -412,22 +409,18 @@ inline FShaderCodePackedResourceCounts InitPackedResourceCounts(const FD3DShader
 
 	if (CompileData.bGlobalUniformBufferUsed)
 	{
-		PackedResourceCounts.UsageFlags |= EShaderResourceUsageFlags::GlobalUniformBuffer;
+		EnumAddFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::GlobalUniformBuffer);
 	}
 
-	if (CompileData.bBindlessResources)
+	if (CompileData.bBindlessEnabled)
 	{
-		PackedResourceCounts.UsageFlags |= EShaderResourceUsageFlags::BindlessResources;
-	}
-
-	if (CompileData.bBindlessSamplers)
-	{
-		PackedResourceCounts.UsageFlags |= EShaderResourceUsageFlags::BindlessSamplers;
+		EnumAddFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources);
+		EnumAddFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessSamplers);
 	}
 
 	if (CompileData.bDiagnosticBufferUsed)
 	{
-		PackedResourceCounts.UsageFlags |= EShaderResourceUsageFlags::DiagnosticBuffer;
+		EnumAddFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::DiagnosticBuffer);
 	}
 
 	PackedResourceCounts.NumSamplers = static_cast<uint8>(CompileData.NumSamplers);
@@ -450,8 +443,8 @@ inline void GenerateFinalOutput(
 	TFunction<void(FMemoryWriter&)> PostSRTWriterCallback,
 	TFunction<void(FShaderCode&)> AddOptionalDataCallback)
 {
-	const uint32 NumBindlessResources = CompileData.bBindlessResources ? Output.ParameterMap.CountParametersOfType(EShaderParameterType::BindlessSRV) : 0;
-	const uint32 NumBindlessSamplers = CompileData.bBindlessSamplers ? Output.ParameterMap.CountParametersOfType(EShaderParameterType::BindlessSampler) : 0;
+	const uint32 NumBindlessResources = CompileData.bBindlessEnabled ? Output.ParameterMap.CountParametersOfType(EShaderParameterType::BindlessSRV) : 0;
+	const uint32 NumBindlessSamplers = CompileData.bBindlessEnabled ? Output.ParameterMap.CountParametersOfType(EShaderParameterType::BindlessSampler) : 0;
 
 	// Build the SRT for this shader.
 	FShaderResourceTable SRT;
@@ -561,22 +554,16 @@ inline void GenerateFinalOutput(
 
 	// SRV Limits
 	{
-		if (CompileData.bBindlessResources)
+		if (CompileData.bBindlessEnabled)
 		{
 			Output.AddStatistic<uint32>(TEXT("Bindless Resources"), NumBindlessResources);
+			Output.AddStatistic<uint32>(TEXT("Bindless Samplers"), NumBindlessSamplers);
 		}
 		else
 		{
 			Output.AddStatistic<uint32>(TEXT("Resources Used"), CompileData.NumSRVs);
 			Output.AddStatistic<uint32>(TEXT("Resource Limit"), CompileData.MaxSRVs);
-		}
 
-		if (CompileData.bBindlessSamplers)
-		{
-			Output.AddStatistic<uint32>(TEXT("Bindless Samplers"), NumBindlessSamplers);
-		}
-		else
-		{
 			Output.AddStatistic<uint32>(TEXT("Samplers Used"), CompileData.NumSamplers);
 			Output.AddStatistic<uint32>(TEXT("Sampler Limit"), CompileData.MaxSamplers);
 		}

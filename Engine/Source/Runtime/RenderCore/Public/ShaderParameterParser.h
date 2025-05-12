@@ -234,8 +234,7 @@ protected:
 
 	TMap<FString, FParsedShaderParameter> ParsedParameters;
 
-	bool bBindlessResources = false;
-	bool bBindlessSamplers = false;
+	bool bBindlessEnabled = false;
 
 	/** Indicates that parameters should be moved to the root cosntant buffer. */
 	bool bNeedToMoveToRootConstantBuffer = false;

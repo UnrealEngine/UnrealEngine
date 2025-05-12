@@ -743,3 +743,32 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	}
 	return TEXT("");
 }
+
+bool GetBindlessConfigurationFromString(FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
+{
+	if (InString.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase))
+	{
+		OutBindlessConfiguration = ERHIBindlessConfiguration::Disabled;
+		return true;
+	}
+
+	if (InString.Equals(TEXT("RayTracing"), ESearchCase::IgnoreCase))
+	{
+		OutBindlessConfiguration = ERHIBindlessConfiguration::RayTracing;
+		return true;
+	}
+
+	if (InString.Equals(TEXT("Minimal"), ESearchCase::IgnoreCase))
+	{
+		OutBindlessConfiguration = ERHIBindlessConfiguration::Minimal;
+		return true;
+	}
+
+	if (InString.Equals(TEXT("All"), ESearchCase::IgnoreCase))
+	{
+		OutBindlessConfiguration = ERHIBindlessConfiguration::All;
+		return true;
+	}
+
+	return false;
+}

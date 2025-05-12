@@ -351,18 +351,29 @@ void FD3D12StateCache::SetScissorRects(uint32 Count, const D3D12_RECT* const Sci
 	}
 }
 
+bool FD3D12StateCache::InternalSetDescriptorHeaps(bool bBindless)
+{
+	ED3D12SetDescriptorHeapsFlags Flags = ED3D12SetDescriptorHeapsFlags::None;
+	if (bBindless)
+	{
+		EnumAddFlags(Flags, ED3D12SetDescriptorHeapsFlags::Bindless);
+	}
+
+	return DescriptorCache.SetDescriptorHeaps(Flags);
+}
+
 inline bool ShouldSkipStage(uint32 Stage)
 {
 	return ((Stage == SF_Mesh || Stage == SF_Amplification) && !GRHISupportsMeshShadersTier0);
 }
 
-bool FD3D12StateCache::InternalSetRootSignature(ED3D12PipelineType InPipelineType, const FD3D12RootSignature* InRootSignature)
+bool FD3D12StateCache::InternalSetRootSignature(ED3D12PipelineType InPipelineType, const FD3D12RootSignature* InRootSignature, bool bForce)
 {
 	bool bWasRootSignatureChanged = false;
 
 	if (InPipelineType == ED3D12PipelineType::Compute)
 	{
-		if (PipelineState.Compute.bNeedSetRootSignature)
+		if (PipelineState.Compute.bNeedSetRootSignature || bForce)
 		{
 			CmdContext.GraphicsCommandList()->SetComputeRootSignature(InRootSignature->GetRootSignature());
 			PipelineState.Compute.bNeedSetRootSignature = false;
@@ -380,7 +391,7 @@ bool FD3D12StateCache::InternalSetRootSignature(ED3D12PipelineType InPipelineTyp
 	else if (InPipelineType == ED3D12PipelineType::Graphics)
 	{
 		// See if we need to set a graphics root signature
-		if (PipelineState.Graphics.bNeedSetRootSignature)
+		if (PipelineState.Graphics.bNeedSetRootSignature || bForce)
 		{
 			CmdContext.GraphicsCommandList()->SetGraphicsRootSignature(InRootSignature->GetRootSignature());
 			PipelineState.Graphics.bNeedSetRootSignature = false;
@@ -420,6 +431,10 @@ void FD3D12StateCache::InternalSetPipelineState(FD3D12PipelineState* InPipelineS
 
 void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType PipelineType)
 {
+	// Make sure the command list is opened before we start caching anything.
+	// There are certain situations where no command list actions were taken before here and we need it to be open before we cache anything.
+	CmdContext.OpenIfNotAlready();
+
 	//SCOPE_CYCLE_COUNTER(STAT_D3D12ApplyStateTime);
 	const bool bForceState = false;
 	if (bForceState)
@@ -449,46 +464,64 @@ void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType 
 		return;
 	}
 
-	bool bBindlessResources = PSOCommonData->RootSignature->UsesDynamicResources();
-	bool bBindlessSamplers = PSOCommonData->RootSignature->UsesDynamicSamplers();
+	const bool bShaderUsesBindlessResources = PSOCommonData->RootSignature->UsesDynamicResources();
+	const bool bShaderUsesBindlessSamplers  = PSOCommonData->RootSignature->UsesDynamicSamplers();
 
-	const bool bHasTableResources = PSOCommonData->RootSignature->HasTableResources();
-	const bool bHasSamplers = PSOCommonData->RootSignature->HasSamplers();
+	const bool bShaderUsesBindfulResources = PSOCommonData->RootSignature->HasTableResources();
+	const bool bShaderUsesBindfulSamplers  = PSOCommonData->RootSignature->HasSamplers();
 
-	const bool bApplyResources = !bBindlessResources && bHasTableResources;
-	const bool bApplySamplers = !bBindlessSamplers && bHasSamplers;
+	const bool bApplyResourceTables = !bShaderUsesBindlessResources && bShaderUsesBindfulResources;
+	const bool bApplySamplerTables = !bShaderUsesBindlessSamplers && bShaderUsesBindfulSamplers;
+
+	bool bBindlessDescriptorHeaps = false;
+	bool bSetExplicitDescriptorCache = false;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	{
 		FD3D12BindlessDescriptorManager& BindlessManager = GetParentDevice()->GetBindlessDescriptorManager();
 
-		bool bHaveResourceHeap = BindlessManager.AreResourcesBindless(ERHIBindlessConfiguration::AllShaders);
-		bool bHaveSamplerHeap = BindlessManager.AreSamplersBindless(ERHIBindlessConfiguration::AllShaders);
-
-		bool bRequireExplicitDescriptorCacheSet = bBindlessResources && !bHaveResourceHeap;
-		if (bRequireExplicitDescriptorCacheSet)
+		// Require explicit descriptor heaps if 
+		if (bShaderUsesBindlessResources && BindlessManager.GetConfiguration() == ERHIBindlessConfiguration::RayTracing)
 		{
 			// Samplers should be bindless as well
-			check(bBindlessSamplers);
+			check(bShaderUsesBindlessSamplers);
+
 			// Should have any SRVs or UAVs
-			check(!bHasTableResources);
+			check(!bShaderUsesBindfulResources);
 
 			// Everything bindless, don't require any CVS, SRV and UAV view data
 			FD3D12ExplicitDescriptorCache TransientDescriptorCache(GetParentDevice(), 1);
-			TransientDescriptorCache.Init(0, 0, 0, ERHIBindlessConfiguration::RayTracingShaders);
+			TransientDescriptorCache.Init(0, 0, 0, ERHIBindlessConfiguration::RayTracing);
 
-			CmdContext.SetExplicitDescriptorCache(TransientDescriptorCache);
-			
-			PipelineState.Compute.bNeedSetRootSignature = true;
-			PipelineState.Graphics.bNeedSetRootSignature = true;
+			GetDescriptorCache()->SetExplicitDescriptorCache(TransientDescriptorCache);
+
+			bSetExplicitDescriptorCache = true;
 		}
+		else if (IsBindlessFullyEnabled(BindlessManager.GetConfiguration()))
+		{
+			check(bShaderUsesBindlessResources || !bShaderUsesBindfulResources);
+			check(bShaderUsesBindlessSamplers || !bShaderUsesBindfulSamplers);
 
-		check(!(bHaveResourceHeap && bHasTableResources));
-		check(!(bHaveSamplerHeap  && bHasSamplers      ));
+			bBindlessDescriptorHeaps = true;
+		}
+		else if (IsBindlessEnabledForAnyGraphics(BindlessManager.GetConfiguration()))
+		{
+			const bool bAnyBindless = (bShaderUsesBindlessResources || bShaderUsesBindlessSamplers);
+			const bool bAnyBindful = (bShaderUsesBindfulResources || bShaderUsesBindfulSamplers);
+
+			check(bAnyBindless != bAnyBindful || !bAnyBindful);
+
+			bBindlessDescriptorHeaps = bAnyBindless;
+		}
+		else
+		{
+			check(!bShaderUsesBindlessResources && !bShaderUsesBindlessSamplers);
+		}
 	}
 #endif
 
-	const bool bRootSignatureChanged = InternalSetRootSignature(PipelineType, PSOCommonData->RootSignature);
+	const bool bDescriptorHeapsChanged = bSetExplicitDescriptorCache || InternalSetDescriptorHeaps(bBindlessDescriptorHeaps);
+	const bool bRootSignatureChanged = InternalSetRootSignature(PipelineType, PSOCommonData->RootSignature, bDescriptorHeapsChanged);
 
 	// Ensure the correct graphics PSO is set.
 	InternalSetPipelineState(PSOCommonData->PipelineState);
@@ -568,16 +601,16 @@ void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType 
 	//
 
 	// Samplers
-	if (bApplySamplers)
+	if (bApplySamplerTables)
 	{
-		ApplySamplers(PSOCommonData->RootSignature, StartStage, EndStage);
+		ApplySamplerTables(PSOCommonData->RootSignature, StartStage, EndStage);
 	}
 
-	if (bApplyResources)
+	if (bApplyResourceTables)
 	{
-		ApplyResources(PSOCommonData->RootSignature, StartStage, EndStage);
+		ApplyResourceTables(PSOCommonData->RootSignature, StartStage, EndStage);
 	}
-	else if (bBindlessResources)
+	else if (bShaderUsesBindlessResources)
 	{
 		ApplyBindlessResources(PSOCommonData->RootSignature, StartStage, EndStage);
 	}
@@ -618,7 +651,7 @@ void FD3D12StateCache::ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType 
 #endif
 }
 
-void FD3D12StateCache::ApplyResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
+void FD3D12StateCache::ApplyResourceTables(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
 {
 	const bool bUAVs = pRootSignature->HasUAVs();
 	const bool bSRVs = pRootSignature->HasSRVs();
@@ -898,7 +931,7 @@ void FD3D12StateCache::ApplyConstants(const FD3D12RootSignature* const pRootSign
 }
 
 
-void FD3D12StateCache::ApplySamplers(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
+void FD3D12StateCache::ApplySamplerTables(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage)
 {
 	bool HighLevelCacheMiss = false;
 
@@ -1595,3 +1628,17 @@ void FD3D12StateCache::SetRenderTargets(uint32 NumSimultaneousRenderTargets, FD3
 		}
 	}
 }
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+void FD3D12StateCache::SetNewBindlessResourcesHeap(FD3D12DescriptorHeap* InHeap)
+{
+	DescriptorCache.SetBindlessResourcesHeap(InHeap);
+	BindlessHeapsInvalidated();
+}
+
+void FD3D12StateCache::SetNewBindlessSamplerHeap(FD3D12DescriptorHeap* InHeap)
+{
+	DescriptorCache.SetBindlessSamplersHeap(InHeap);
+	BindlessHeapsInvalidated();
+}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING

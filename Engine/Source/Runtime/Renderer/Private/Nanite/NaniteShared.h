@@ -489,6 +489,7 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
 		OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("NANITE_MATERIAL_SHADER"), 1);

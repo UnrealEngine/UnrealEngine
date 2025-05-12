@@ -146,8 +146,7 @@ extern bool GMetalCommandBufferDebuggingEnabled;
 
 FORCEINLINE bool IsMetalBindlessEnabled()
 {
-	return GRHIBindlessSupport != ERHIBindlessSupport::Unsupported &&
-			GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6;
+	return GRHIGlobals.bSupportsBindless && GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6;
 }
 
 // Access the underlying surface object from any kind of texture

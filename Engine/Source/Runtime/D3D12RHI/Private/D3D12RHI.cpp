@@ -751,7 +751,7 @@ void FD3D12DynamicRHI::RHIFinishExternalComputeWork(FRHICommandListBase& Executi
 	check(InCommandList == Context.GraphicsCommandList().GetNoRefCount());
 
 	Context.StateCache.ForceSetComputeRootSignature();
-	Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(true);
+	Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::ForceChanged);
 }
 
 void FD3D12DynamicRHI::RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource)

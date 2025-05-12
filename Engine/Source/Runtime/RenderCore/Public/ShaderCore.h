@@ -756,6 +756,7 @@ enum class EShaderOptionalDataKey : uint8
 
 enum class EShaderResourceUsageFlags : uint8
 {
+	None                  = 0,
 	GlobalUniformBuffer   = 1 << 0,
 	BindlessResources     = 1 << 1,
 	BindlessSamplers      = 1 << 2,

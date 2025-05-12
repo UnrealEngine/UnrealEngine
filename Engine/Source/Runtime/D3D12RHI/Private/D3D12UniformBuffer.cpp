@@ -13,7 +13,7 @@ inline bool AreBindlessUniformConstantsEnabled(FD3D12Device* Device)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
-	if (Manager.AreResourcesBindless() || Manager.AreSamplersBindless())
+	if (!IsBindlessDisabled(Manager.GetConfiguration()))
 	{
 		return true;
 	}

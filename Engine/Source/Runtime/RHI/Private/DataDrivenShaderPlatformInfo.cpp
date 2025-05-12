@@ -116,33 +116,6 @@ static inline uint32 GetSectionFeatureSupport(const FConfigSection& Section, FNa
 	return OriginalValue;
 }
 
-static inline uint32 GetSectionBindlessSupport(const FConfigSection& Section, FName Key, uint32 OriginalValue)
-{
-	const FConfigValue* ConfigValue = Section.Find(Key);
-	if (ConfigValue != nullptr)
-	{
-		FString Value = ConfigValue->GetValue();
-		if (Value == TEXT("Unsupported"))
-		{
-			return uint32(ERHIBindlessSupport::Unsupported);
-		}
-		if (Value == TEXT("RayTracingOnly"))
-		{
-			return uint32(ERHIBindlessSupport::RayTracingOnly);
-		}
-		else if (Value == TEXT("AllShaderTypes"))
-		{
-			return uint32(ERHIBindlessSupport::AllShaderTypes);
-		}
-		else
-		{
-			checkf(false, TEXT("Unknown ERHIBindlessSupport value \"%s\" for %s"), *Value, *Key.ToString());
-		}
-	}
-
-	return OriginalValue;
-}
-
 static inline uint32 GetSectionStaticShaderBindingLayoutSupport(const FConfigSection& Section, FName Key, uint32 OriginalValue)
 {
 	const FConfigValue* ConfigValue = Section.Find(Key);
@@ -229,10 +202,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	Info.SettingName = GetSectionFeatureSupport(Section, #SettingName, Info.SettingName); \
 	ADD_TO_PROPERTIES_STRING(SettingName, Info.SettingName)
 
-#define GET_SECTION_BINDLESS_SUPPORT_HELPER(SettingName) \
-	Info.SettingName = GetSectionBindlessSupport(Section, #SettingName, Info.SettingName); \
-	ADD_TO_PROPERTIES_STRING(SettingName, Info.SettingName)
-		
 #define GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(SettingName) \
 	Info.SettingName = GetSectionStaticShaderBindingLayoutSupport(Section, #SettingName, Info.SettingName); \
 	ADD_TO_PROPERTIES_STRING(SettingName, Info.SettingName)
@@ -328,7 +297,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bOverrideFMaterial_NeedsGBufferEnabled);
 	GET_SECTION_BOOL_HELPER(bSupportsFFTBloom);
 	GET_SECTION_BOOL_HELPER(bSupportsVertexShaderLayer);
-	GET_SECTION_BINDLESS_SUPPORT_HELPER(BindlessSupport);
+	GET_SECTION_BOOL_HELPER(bSupportsBindless);
 	GET_SECTION_STATIC_SHADER_BINDING_LAYOUT_SUPPORT_HELPER(StaticShaderBindingLayoutSupport);
 	GET_SECTION_BOOL_HELPER(bSupportsVolumeTextureAtomics);
 	GET_SECTION_BOOL_HELPER(bSupportsROV);

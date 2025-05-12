@@ -13,7 +13,7 @@
 bool FD3D12DescriptorCache::HeapRolledOver(ERHIDescriptorHeapType InHeapType)
 {
 	// A heap rolled over, so set the descriptor heaps again and return if the heaps actually changed.
-	return SetDescriptorHeaps();
+	return SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
 }
 
 void FD3D12DescriptorCache::HeapLoopedAround(ERHIDescriptorHeapType InHeapType)
@@ -47,19 +47,20 @@ void FD3D12DescriptorCache::Init(uint32 InNumLocalViewDescriptors, uint32 InNumS
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorManager& BindlessDescriptorManager = GetParentDevice()->GetBindlessDescriptorManager();
+	const ERHIBindlessConfiguration BindlessConfiguration = BindlessDescriptorManager.GetConfiguration();
 
-	bBindlessResources = BindlessDescriptorManager.AreResourcesFullyBindless();
-	bBindlessSamplers = BindlessDescriptorManager.AreSamplersFullyBindless();
+	bCouldUseBindless = IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
+	bFullyBindless = IsBindlessFullyEnabled(BindlessConfiguration);
 
 #if !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-	bUsingViewHeap = !bBindlessResources;
+	bUsingViewHeap = !IsFullyBindless();
 #endif
 #endif
 
 	// Always Init a local sampler heap as the high level cache will always miss initialy
 	// so we need something to fall back on (The view heap never rolls over so we init that one
 	// lazily as a backup to save memory)
-	LocalSamplerHeap.Init(IsUsingBindlessSamplers() ? 0 : InNumSamplerDescriptors, ERHIDescriptorHeapType::Sampler);
+	LocalSamplerHeap.Init(IsFullyBindless() ? 0 : InNumSamplerDescriptors, ERHIDescriptorHeapType::Sampler);
 
 	NumLocalViewDescriptors = bUsingViewHeap ? InNumLocalViewDescriptors : 0;
 
@@ -67,27 +68,28 @@ void FD3D12DescriptorCache::Init(uint32 InNumLocalViewDescriptors, uint32 InNumS
 	CurrentSamplerHeap = nullptr;
 }
 
-bool FD3D12DescriptorCache::SetDescriptorHeaps(bool bForceHeapChanged)
+bool FD3D12DescriptorCache::SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags SetFlags)
 {
 	const ERHIPipeline Pipeline = Context.GetPipeline();
 
 	// See if the descriptor heaps changed.
-	bool bHeapChanged = bForceHeapChanged;
+	bool bHeapChanged = EnumHasAnyFlags(SetFlags, ED3D12SetDescriptorHeapsFlags::ForceChanged);
 
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING && DO_CHECK
-	if (IsUsingBindlessResources())
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	bool bSetBindlessHeaps = CouldUseBindless() && EnumHasAnyFlags(SetFlags, ED3D12SetDescriptorHeapsFlags::Bindless);
+
+#if DO_CHECK
+	if (bSetBindlessHeaps)
 	{
 		checkf(BindlessResourcesHeap, TEXT("Bindless resource heap was not set in OpenCommandList!"));
-	}
-	if (IsUsingBindlessSamplers())
-	{
 		checkf(BindlessSamplersHeap, TEXT("Bindless sampler heap was not set in OpenCommandList!"));
 	}
+#endif
 #endif
 
 	ID3D12DescriptorHeap* PendingViewHeap =
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		BindlessResourcesHeap ? BindlessResourcesHeap->GetHeap() :
+		bSetBindlessHeaps ? BindlessResourcesHeap->GetHeap() :
 #endif
 		CurrentViewHeap->GetHeap();
 	if (LastSetViewHeap != PendingViewHeap)
@@ -96,7 +98,7 @@ bool FD3D12DescriptorCache::SetDescriptorHeaps(bool bForceHeapChanged)
 		bHeapChanged = true;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		if (!BindlessResourcesHeap)
+		if (!bSetBindlessHeaps)
 #endif
 		{
 			Context.StateCache.DirtyViewDescriptorTables();
@@ -107,7 +109,7 @@ bool FD3D12DescriptorCache::SetDescriptorHeaps(bool bForceHeapChanged)
 
 	ID3D12DescriptorHeap* PendingSamplerHeap =
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-		IsUsingBindlessSamplers() ? BindlessSamplersHeap->GetHeap() :
+		bSetBindlessHeaps ? BindlessSamplersHeap->GetHeap() :
 #endif
 		CurrentSamplerHeap->GetHeap();
 	if (LastSetSamplerHeap != PendingSamplerHeap)
@@ -115,7 +117,9 @@ bool FD3D12DescriptorCache::SetDescriptorHeaps(bool bForceHeapChanged)
 		// The sampler heap changed, so dirty the descriptor tables.
 		bHeapChanged = true;
 
-		if (!IsUsingBindlessSamplers())
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (!bSetBindlessHeaps)
+#endif
 		{
 			Context.StateCache.DirtySamplerDescriptorTables();
 
@@ -129,11 +133,19 @@ bool FD3D12DescriptorCache::SetDescriptorHeaps(bool bForceHeapChanged)
 	// Set the descriptor heaps.
 	if (bHeapChanged)
 	{
-		ID3D12DescriptorHeap* ppHeaps[] = { PendingViewHeap, PendingSamplerHeap };
+		ID3D12DescriptorHeap* ppHeaps[] =
+		{
+			PendingViewHeap,
+			PendingSamplerHeap
+		};
 		Context.GraphicsCommandList()->SetDescriptorHeaps(UE_ARRAY_COUNT(ppHeaps), ppHeaps);
 
 		LastSetViewHeap = PendingViewHeap;
 		LastSetSamplerHeap = PendingSamplerHeap;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		bLastSetHeapsBindless = bSetBindlessHeaps;
+#endif
 	}
 
 	check(LastSetSamplerHeap == PendingSamplerHeap);
@@ -152,14 +164,14 @@ void FD3D12DescriptorCache::OpenCommandList()
 	// Always call the Bindless Manager OpenCommandList, it will determine when it needs to do anything.
 	GetParentDevice()->GetBindlessDescriptorManager().OpenCommandList(Context);
 
-	if (!IsUsingBindlessSamplers())
+	if (!IsFullyBindless())
 #endif
 	{
 		// The global sampler heap doesn't care about the current command list
 		LocalSamplerHeap.OpenCommandList();
 	}
 
-	if (!IsUsingBindlessSamplers())
+	if (!IsFullyBindless())
 	{
 		SwitchToGlobalSamplerHeap();
 	}
@@ -168,11 +180,6 @@ void FD3D12DescriptorCache::OpenCommandList()
 	{
 		CurrentViewHeap->OpenCommandList();
 	}
-
-	// Make sure the heaps are set
-	SetDescriptorHeaps();
-
-	check(IsUsingBindlessSamplers() || IsHeapSet(GetParentDevice()->GetGlobalSamplerHeap().GetHeap()));
 }
 
 void FD3D12DescriptorCache::CloseCommandList()
@@ -183,7 +190,7 @@ void FD3D12DescriptorCache::CloseCommandList()
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if (!IsUsingBindlessSamplers())
+	if (!IsFullyBindless())
 #endif
 	{
 		if (bLocalSamplerHeapOpen)
@@ -749,7 +756,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 
 bool FD3D12DescriptorCache::SwitchToContextLocalViewHeap()
 {
-	check(!IsUsingBindlessResources());
+	check(!IsFullyBindless());
 
 	if (LocalViewHeap == nullptr)
 	{
@@ -773,7 +780,7 @@ bool FD3D12DescriptorCache::SwitchToContextLocalViewHeap()
 	CurrentViewHeap = LocalViewHeap;
 	CurrentViewHeap->OpenCommandList();
 
-	const bool bDescriptorHeapsChanged = SetDescriptorHeaps();
+	const bool bDescriptorHeapsChanged = SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
 	check(IsHeapSet(LocalViewHeap->GetHeap()));
 
 	return bDescriptorHeapsChanged;
@@ -781,14 +788,14 @@ bool FD3D12DescriptorCache::SwitchToContextLocalViewHeap()
 
 bool FD3D12DescriptorCache::SwitchToContextLocalSamplerHeap()
 {
-	check(!IsUsingBindlessSamplers());
+	check(!IsFullyBindless());
 
 	LocalSamplerHeap.OpenCommandList();
 	bLocalSamplerHeapOpen = true;
 
 	CurrentSamplerHeap = &LocalSamplerHeap;
 
-	bool bDescriptorHeapsChanged = SetDescriptorHeaps();
+	bool bDescriptorHeapsChanged = SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
 	check(IsHeapSet(LocalSamplerHeap.GetHeap()));
 
 	return bDescriptorHeapsChanged;
@@ -796,36 +803,13 @@ bool FD3D12DescriptorCache::SwitchToContextLocalSamplerHeap()
 
 void FD3D12DescriptorCache::SwitchToGlobalSamplerHeap()
 {
-	check(!IsUsingBindlessSamplers());
+	check(!IsFullyBindless());
 	check(!bLocalSamplerHeapOpen);
 
 	FD3D12GlobalOnlineSamplerHeap& GlobalSamplerHeap = GetParentDevice()->GetGlobalSamplerHeap();
 	LocalSamplerSet = GlobalSamplerHeap.GetUniqueDescriptorTables();
 	CurrentSamplerHeap = &GlobalSamplerHeap;
 }
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-bool FD3D12DescriptorCache::SwitchToNewBindlessResourceHeap(FD3D12DescriptorHeap* InHeap)
-{
-	bool bSetNewHeaps = false;
-
-	if (ensure(IsUsingBindlessResources()))
-	{
-		BindlessResourcesHeap = InHeap;
-
-		// TODO: should we be forced open before here?
-		if (IsUsingBindlessSamplers())
-		{
-			check(BindlessSamplersHeap != nullptr);
-		}
-
-		// Switch to the new heaps
-		bSetNewHeaps = SetDescriptorHeaps();
-	}
-
-	return bSetNewHeaps;
-}
-#endif
 
 void FD3D12DescriptorCache::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache)
 {
@@ -868,6 +852,10 @@ void FD3D12DescriptorCache::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorC
 
 		bUsingExplicitCacheHeaps = true;
 		bExplicitViewHeapIsBindless = bViewHeapIsBindless;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		bLastSetHeapsBindless = bViewHeapIsBindless;
+#endif
 	}
 }
 
@@ -875,7 +863,8 @@ void FD3D12DescriptorCache::UnsetExplicitDescriptorCache()
 {
 	if (bUsingExplicitCacheHeaps)
 	{
-		SetDescriptorHeaps();
+		SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
+
 		bUsingExplicitCacheHeaps = false;
 		bExplicitViewHeapIsBindless = false;
 	}

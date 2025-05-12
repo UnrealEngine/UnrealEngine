@@ -782,16 +782,14 @@ public:
 	}
 };
 
-inline ERHIBindlessConfiguration GetBindlessConfiguration(FName ShaderFormat, const TCHAR* SettingName, IConsoleVariable* CVar)
+inline ERHIBindlessConfiguration GetBindlessConfiguration(EShaderPlatform ShaderPlatform, const TCHAR* SettingName, IConsoleVariable* CVar)
 {
-	const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-
 	FString SettingValue;
 #if WITH_EDITOR
+	const FName ShaderFormat = FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform);
 	if (FConfigCacheIni* PlatformConfig = FShaderSettingHelper::GetPlatformConfigForFormat(ShaderFormat))
 	{
-		const FString ShaderFormatStr = ShaderFormat.ToString();
-		SettingValue = PlatformConfig->GetStr(*ShaderFormatStr, SettingName, GEngineIni);
+		RHIGetShaderPlatformConfigurationString(SettingValue, PlatformConfig, ShaderPlatform, SettingName);
 	}
 #endif
 
@@ -804,17 +802,70 @@ inline ERHIBindlessConfiguration GetBindlessConfiguration(FName ShaderFormat, co
 	return RHIParseBindlessConfiguration(ShaderPlatform, SettingValue, CVarString);
 }
 
-ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessResourcesConfiguration(FName ShaderFormat)
+ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessConfiguration(EShaderPlatform ShaderPlatform)
 {
-	static IConsoleVariable* const BindlessResourcesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("rhi.Bindless.Resources"));
-	return GetBindlessConfiguration(ShaderFormat, TEXT("BindlessResources"), BindlessResourcesCVar);
+	static IConsoleVariable* const BindlessResourcesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("rhi.Bindless"));
+	return GetBindlessConfiguration(ShaderPlatform, TEXT("BindlessConfiguration"), BindlessResourcesCVar);
 }
 
+// deprecated
+ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessResourcesConfiguration(FName ShaderFormat)
+{
+	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
+}
+
+// deprecated
 ERHIBindlessConfiguration UE::ShaderCompiler::GetBindlessSamplersConfiguration(FName ShaderFormat)
 {
-	static IConsoleVariable* const BindlessSamplersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("rhi.Bindless.Samplers"));
-	return GetBindlessConfiguration(ShaderFormat, TEXT("BindlessSamplers"), BindlessSamplersCVar);
+	return GetBindlessConfiguration(ShaderFormatToLegacyShaderPlatform(ShaderFormat));
 }
+
+static bool CheckCombinedCompilerFlags(const FShaderCompilerInput& Input, ECompilerFlags InFlags)
+{
+	return Input.Environment.CompilerFlags.Contains(InFlags) || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(InFlags));
+}
+
+bool UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(EShaderPlatform ShaderPlatform, const FShaderCompilerInput& Input)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform()) || Input.Environment.CompilerFlags.Contains(CFLAG_ForceBindful))
+	{
+		return false;
+	}
+
+	// If inline raytracing is enabled and bindless is required, make sure bindless is enabled for raytracing at least
+	if (Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing) && FDataDrivenShaderPlatformInfo::GetRequiresBindlessForInlineRayTracing(Input.Target.GetPlatform()))
+	{
+		check(UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform) != ERHIBindlessConfiguration::Disabled);
+		return true;
+	}
+
+	const ERHIBindlessConfiguration BindlessConfig = UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform);
+
+	switch (BindlessConfig)
+	{
+	case ERHIBindlessConfiguration::All:
+		return true;
+
+	case ERHIBindlessConfiguration::Minimal:
+		if (CheckCombinedCompilerFlags(Input, CFLAG_SupportsMinimalBindless))
+		{
+			return true;
+		}
+		[[fallthrough]];
+
+	case ERHIBindlessConfiguration::RayTracing:
+		if (IsRayTracingShaderFrequency(Input.Target.GetFrequency()))
+		{
+			return true;
+		}
+		[[fallthrough]];
+
+	default:
+	case ERHIBindlessConfiguration::Disabled:
+		return false;
+	}
+}
+
 
 bool ShouldGenerateShaderSymbols(FName ShaderFormat)
 {
@@ -4120,8 +4171,6 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	Ar << Input.EntryPointName;
 	Ar << Input.ShaderName;
 	Ar << Input.SupportedHardwareMask;
-	Ar << Input.bCompilingForShaderPipeline;
-	Ar << Input.bIncludeUsedOutputs;
 	Ar << Input.UsedOutputs;
 	Ar << Input.DumpDebugInfoRootPath;
 	Ar << Input.DumpDebugInfoPath;
@@ -4134,6 +4183,9 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	Ar << Input.ExtraSettings;
 	Ar << reinterpret_cast<uint8&>(Input.OodleCompressor);
 	Ar << reinterpret_cast<uint8&>(Input.OodleLevel);
+	Ar << Input.bCompilingForShaderPipeline;
+	Ar << Input.bIncludeUsedOutputs;
+	Ar << Input.bBindlessEnabled;
 
 	// Note: skipping Input.SharedEnvironment, which is handled by FShaderCompileUtilities::DoWriteTasks in order to maintain sharing
 
@@ -4241,6 +4293,8 @@ FShaderCompilerInputHash FShaderCompileJob::GetInputHash()
 
 	// Include this flag, so shader pipeline jobs get a different hash from single shader jobs, even if the preprocessed shader is otherwise the same.
 	Hasher << Input.bCompilingForShaderPipeline;
+
+	Hasher << Input.bBindlessEnabled;
 
 	FShaderCompilerEnvironment MergedEnvironment = Input.Environment;
 	if (Input.SharedEnvironment)

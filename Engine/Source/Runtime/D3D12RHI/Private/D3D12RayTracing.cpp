@@ -1285,11 +1285,11 @@ private:
 	FD3D12RootSignature DefaultLocalRootSignature; // Default empty root signature used for default hit shaders.
 };
 
-inline bool AreBindlessResourcesEnabled(FD3D12Adapter* Adapter)
+inline bool AreBindlessResourcesEnabledForRayTracing(FD3D12Adapter* Adapter)
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorManager& Manager = Adapter->GetDevice(0)->GetBindlessDescriptorManager();
-	if (Manager.AreResourcesBindless())
+	if (IsBindlessEnabledForRayTracing(Manager.GetConfiguration()))
 	{
 		return true;
 	}
@@ -1389,7 +1389,7 @@ public:
 				const uint32 NumSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 
 				DescriptorCache = new FD3D12ExplicitDescriptorCache(Device, MaxBindingWorkers);
-				DescriptorCache->Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::RayTracingShaders);
+				DescriptorCache->Init(0, NumViewDescriptors, NumSamplerDescriptors, ERHIBindlessConfiguration::RayTracing);
 			}
 
 			uint32 TotalDataSize = 0;
@@ -3923,7 +3923,7 @@ void FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 void FD3D12RayTracingGeometry::RegisterAsRenameListener(uint32 InGPUIndex)
 {
 	// Not needed if bindless
-	if (AreBindlessResourcesEnabled(GetParentAdapter()))
+	if (AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()))
 	{
 		return;
 	}
@@ -3958,7 +3958,7 @@ void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 		return;
 	}
 
-	check(!AreBindlessResourcesEnabled(GetParentAdapter()));
+	check(!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()));
 
 	FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
 	if (IndexBuffer)
@@ -3983,7 +3983,7 @@ void FD3D12RayTracingGeometry::UnregisterAsRenameListener(uint32 InGPUIndex)
 
 void FD3D12RayTracingGeometry::ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation)
 {
-	check(!AreBindlessResourcesEnabled(GetParentAdapter()));
+	check(!AreBindlessResourcesEnabledForRayTracing(GetParentAdapter()));
 
 	// Empty resource location is used on destruction of the base shader resource but this
 	// shouldn't happen for RT Geometries because it keeps smart pointers to it's resources.
@@ -4043,7 +4043,7 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 {
 	D3D12_RAYTRACING_GEOMETRY_TYPE GeometryType = TranslateRayTracingGeometryType(Initializer.GeometryType);
 
-	bool bBindless = AreBindlessResourcesEnabled(GetParentAdapter());
+	bool bBindless = AreBindlessResourcesEnabledForRayTracing(GetParentAdapter());
 
 	TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = HitGroupSystemParameters[InGPUIndex];
 	HitGroupSystemParametersForThisGPU.Reset(Initializer.Segments.Num());
@@ -5585,7 +5585,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 	else
 	{
 		FD3D12ExplicitDescriptorCache TransientDescriptorCache(CommandContext.GetParentDevice(), FD3D12RayTracingShaderBindingTableInternal::MaxBindingWorkers);
-		TransientDescriptorCache.Init(0, MAX_SRVS + MAX_UAVS, MAX_SAMPLERS, ERHIBindlessConfiguration::RayTracingShaders);
+		TransientDescriptorCache.Init(0, MAX_SRVS + MAX_UAVS, MAX_SAMPLERS, ERHIBindlessConfiguration::RayTracing);
 
 		CommandContext.SetExplicitDescriptorCache(TransientDescriptorCache);
 		CommandContext.GraphicsCommandList()->SetComputeRootSignature(Pipeline->GlobalRootSignature);

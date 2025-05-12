@@ -3459,6 +3459,7 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 	OutEnvironment.CompilerFlags.Add(CFLAG_ShaderBundle);
 	OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
+	OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 }
 
 IMPLEMENT_VERTEX_FACTORY_TYPE(FNaniteVertexFactory, "/Engine/Private/Nanite/NaniteVertexFactory.ush",

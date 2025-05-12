@@ -3116,7 +3116,6 @@ void GlobalBeginCompileShader(
 	GetShaderCompressionOodleSettings(Input.OodleCompressor, Input.OodleLevel);
 	Input.VirtualSourceFilePath = SourceFilename;
 	Input.EntryPointName = FunctionName;
-	Input.bIncludeUsedOutputs = false;
 	Input.DumpDebugInfoRootPath = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / Input.ShaderPlatformName.ToString();
 	Input.DebugInfoFlags = GShaderCompilingManager->GetDumpShaderDebugInfoFlags();
 	// asset material name or "Global"
@@ -3126,23 +3125,22 @@ void GlobalBeginCompileShader(
 	Input.RootParametersStructure = ShaderType->GetRootParametersMetadata();
 	Input.ShaderName = ShaderType->GetName();
 
+	Input.bIncludeUsedOutputs = false;
+	Input.bBindlessEnabled = UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(ShaderPlatform, Input);
+
 	if (GDumpShaderDebugInfoBindless)
 	{
-		auto GetBindlessString = [](ERHIBindlessConfiguration InConfig)
-			{
-				switch (InConfig)
-				{
-				default:
-				case ERHIBindlessConfiguration::Disabled:          return TEXT("Off");
-				case ERHIBindlessConfiguration::AllShaders:        return TEXT("On");
-				case ERHIBindlessConfiguration::RayTracingShaders: return TEXT("RT");
-				}
-			};
-
 		FStringBuilderBase Builder;
-		Builder.Append("BindlessR").Append(GetBindlessString(UE::ShaderCompiler::GetBindlessResourcesConfiguration(ShaderFormatName)));
-		Builder.Append("_");
-		Builder.Append("BindlessS").Append(GetBindlessString(UE::ShaderCompiler::GetBindlessSamplersConfiguration(ShaderFormatName)));
+		Builder.Append("Bindless");
+
+		switch (UE::ShaderCompiler::GetBindlessConfiguration(ShaderPlatform))
+		{
+		default:
+		case ERHIBindlessConfiguration::Disabled:   Builder.Append(TEXT("Off"));
+		case ERHIBindlessConfiguration::RayTracing: Builder.Append(TEXT("RT"));
+		case ERHIBindlessConfiguration::Minimal:    Builder.Append(TEXT("Min"));
+		case ERHIBindlessConfiguration::All:        Builder.Append(TEXT("All"));
+		}
 
 		Input.DebugGroupName = Builder.ToString() / Input.DebugGroupName;
 	}
@@ -4001,46 +3999,14 @@ void GlobalBeginCompileShader(
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS, FDataDrivenShaderPlatformInfo::GetSupportsUniformBufferObjects(EShaderPlatform(Target.Platform)) ? 1 : 0);
 	SET_SHADER_DEFINE(Input.Environment, COMPILER_SUPPORTS_BARYCENTRIC_INTRINSICS, FDataDrivenShaderPlatformInfo::GetSupportsBarycentricsIntrinsics(EShaderPlatform(Target.Platform)));
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BARYCENTRICS_SEMANTIC, FDataDrivenShaderPlatformInfo::GetSupportsBarycentricsSemantic(EShaderPlatform(Target.Platform)) != ERHIFeatureSupport::Unsupported);
+	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BINDLESS, FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform));
 
-	bool bEnableBindlessMacro = false;
-	if (RHIGetBindlessSupport(ShaderPlatform) != ERHIBindlessSupport::Unsupported && !Input.Environment.CompilerFlags.Contains(CFLAG_ForceBindful))
-	{
-		const bool bIsRaytracingShader = IsRayTracingShaderFrequency(Input.Target.GetFrequency());
-		const bool bIsInlineRaytracingShader = Input.Environment.CompilerFlags.Contains(CFLAG_InlineRayTracing);
-		const bool bInlineRayTracingRequiresBindless = FDataDrivenShaderPlatformInfo::GetRequiresBindlessForInlineRayTracing(EShaderPlatform(Target.Platform));
-
-		const ERHIBindlessConfiguration ResourcesConfig = UE::ShaderCompiler::GetBindlessResourcesConfiguration(ShaderFormatName);
-		const ERHIBindlessConfiguration SamplersConfig = UE::ShaderCompiler::GetBindlessSamplersConfiguration(ShaderFormatName);
-
-		// If inline raytracing is enabled and bindless is required make sure bindless is enabled for raytracing at least
-		if (bIsInlineRaytracingShader && bInlineRayTracingRequiresBindless)
-		{
-			check(ResourcesConfig != ERHIBindlessConfiguration::Disabled);
-			check(SamplersConfig != ERHIBindlessConfiguration::Disabled);
-		}
-
-		bool EnableBindlessForInlineRaytracing = (bIsInlineRaytracingShader && bInlineRayTracingRequiresBindless && ResourcesConfig != ERHIBindlessConfiguration::Disabled && SamplersConfig != ERHIBindlessConfiguration::Disabled);
-		if (ResourcesConfig == ERHIBindlessConfiguration::AllShaders || (ResourcesConfig == ERHIBindlessConfiguration::RayTracingShaders && bIsRaytracingShader) || EnableBindlessForInlineRaytracing)
-		{
-			bEnableBindlessMacro = true;
-			Input.Environment.CompilerFlags.Add(CFLAG_BindlessResources);
-			SET_SHADER_DEFINE(Input.Environment, ENABLE_BINDLESS_RESOURCES, true);
-		}
-
-		if (SamplersConfig == ERHIBindlessConfiguration::AllShaders || (SamplersConfig == ERHIBindlessConfiguration::RayTracingShaders && bIsRaytracingShader) || EnableBindlessForInlineRaytracing)
-		{
-			bEnableBindlessMacro = true;
-			Input.Environment.CompilerFlags.Add(CFLAG_BindlessSamplers);
-			SET_SHADER_DEFINE(Input.Environment, ENABLE_BINDLESS_SAMPLERS, true);
-		}
-	}
+	SET_SHADER_DEFINE(Input.Environment, UE_BINDLESS_ENABLED, Input.bBindlessEnabled);
 
 	if (Input.Environment.ShaderBindingLayout)
 	{
  		Input.Environment.CompilerFlags.Add(CFLAG_ShaderBindingLayout);
 	}
-
-	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BINDLESS, bEnableBindlessMacro);
 
 	if (CVarShadersRemoveDeadCode.GetValueOnAnyThread())
 	{

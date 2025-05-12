@@ -133,8 +133,7 @@ public:
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	ERHIBindlessConfiguration BindlessConfiguration{};
-	bool bBindlessViews = false;
-	bool bBindlessSamplers = false;
+	bool bBindless = false;
 #endif
 
 	template<typename KeyType>

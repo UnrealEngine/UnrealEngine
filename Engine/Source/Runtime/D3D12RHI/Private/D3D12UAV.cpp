@@ -380,8 +380,10 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 				FD3D12OfflineDescriptor OfflineHandle = UAV.GetOfflineCpuHandle();
 				D3D12_GPU_DESCRIPTOR_HANDLE GPUHandle{};
 
+				Context.OpenIfNotAlready();
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-				if (Context.StateCache.GetDescriptorCache()->IsActiveViewHeapBindless())
+				if (Context.StateCache.GetDescriptorCache()->IsUsingBindlessHeap())
 				{
 					check(UAV.GetBindlessHandle().IsValid());
 
@@ -390,6 +392,9 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 					Context.GetBindlessState().RefreshDescriptorHeap();
 
 					Context.FlushPendingDescriptorUpdates();
+
+					// Make sure a descriptor heap is actually bound. This will noop if they were bound previously.
+					Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::Bindless);
 
 					FD3D12DescriptorHeap* BindlessHeap = Context.GetBindlessResourcesHeap();
 					UE::D3D12Descriptors::CopyDescriptor(ParentDevice, BindlessHeap, UAV.GetBindlessHandle(), OfflineHandle);
@@ -403,6 +408,9 @@ void FD3D12CommandContext::ClearUAV(TRHICommandList_RecursiveHazardous<FD3D12Com
 					{
 						Context.StateCache.GetDescriptorCache()->GetCurrentViewHeap()->RollOver();
 					}
+
+					// Make sure a descriptor heap is actually bound. This will noop if they were bound previously.
+					Context.StateCache.GetDescriptorCache()->SetDescriptorHeaps(ED3D12SetDescriptorHeapsFlags::None);
 
 					uint32 ReservedSlot = Context.StateCache.GetDescriptorCache()->GetCurrentViewHeap()->ReserveSlots(1);
 					D3D12_CPU_DESCRIPTOR_HANDLE DestSlot = Context.StateCache.GetDescriptorCache()->GetCurrentViewHeap()->GetCPUSlotHandle(ReservedSlot);

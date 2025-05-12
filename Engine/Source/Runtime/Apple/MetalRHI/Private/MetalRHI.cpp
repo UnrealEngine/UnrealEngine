@@ -487,7 +487,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GMaxRHIShaderPlatform = SP_METAL_SM5;
 	}
 
-    GRHIBindlessSupport = RHIGetBindlessSupport(GMaxRHIShaderPlatform);
+    GRHIGlobals.bSupportsBindless = FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform);
 	
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     GRHISupportsMeshShadersTier0 = RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform);
@@ -1204,7 +1204,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 #endif
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(GRHIBindlessSupport != ERHIBindlessSupport::Unsupported)
+	if (GRHIGlobals.bSupportsBindless)
 	{
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device->GetBindlessDescriptorManager();
 		BindlessDescriptorManager->Init();

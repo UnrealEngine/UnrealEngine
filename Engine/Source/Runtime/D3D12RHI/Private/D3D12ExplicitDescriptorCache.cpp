@@ -319,20 +319,18 @@ void FD3D12ExplicitDescriptorCache::Init(uint32 NumConstantDescriptors, uint32 N
 	FD3D12BindlessDescriptorManager& BindlessManager = GetParentDevice()->GetBindlessDescriptorManager();
 
 	BindlessConfiguration = BindlessConfig;
-	bBindlessViews = BindlessManager.AreResourcesBindless(BindlessConfig);
-	bBindlessSamplers = BindlessManager.AreSamplersBindless(BindlessConfig);
+	bBindless = (BindlessConfig != ERHIBindlessConfiguration::Disabled && BindlessManager.GetConfiguration() >= BindlessConfig);
 #else
-	const bool bBindlessViews = false;
-	const bool bBindlessSamplers = false;
+	const bool bBindless = false;
 #endif
 
-	const uint32 TotalViewDescriptors = NumConstantDescriptors + (bBindlessViews ? 0 : NumViewDescriptors);
+	const uint32 TotalViewDescriptors = NumConstantDescriptors + (bBindless ? 0 : NumViewDescriptors);
 	if (TotalViewDescriptors)
 	{
 		ViewHeap.Init(TotalViewDescriptors, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	}
 		
-	if (!bBindlessSamplers)
+	if (!bBindless)
 	{
 		SamplerHeap.Init(NumSamplerDescriptors, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 	}
