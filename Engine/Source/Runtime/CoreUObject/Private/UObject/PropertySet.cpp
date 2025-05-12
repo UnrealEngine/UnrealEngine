@@ -838,6 +838,10 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 			ElementProp->InstanceSubobjects(ElementPtr, nullptr, InOwner, InstanceGraph);
 		}
 	}
+
+
+	// Instancing keys will likely have invalidated the hash, so rehash
+	SetHelper.Rehash();
 }
 
 bool FSetProperty::SameType(const FProperty* Other) const

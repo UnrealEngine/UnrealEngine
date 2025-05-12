@@ -1397,6 +1397,12 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 			}
 		}
 	}
+
+	// Instancing keys will likely have invalidated the hash, so rehash
+	if (bInstancedKey)
+	{
+		MapHelper.Rehash();
+	}
 }
 
 bool FMapProperty::SameType(const FProperty* Other) const
