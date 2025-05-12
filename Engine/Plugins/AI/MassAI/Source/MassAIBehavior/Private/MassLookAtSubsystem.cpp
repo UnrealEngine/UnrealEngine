@@ -6,7 +6,8 @@
 #include "MassAIBehaviorTypes.h"
 #include "MassEntitySubsystem.h"
 #include "MassEntityView.h"
-#include "Debugger/StateTreeDebuggerTypes.h"
+#include "MassSignalSubsystem.h"
+#include "MassStateTreeTypes.h"
 
 namespace UE::Mass::LookAt::Private
 {
@@ -32,7 +33,7 @@ bool CreateRequests(FMassEntityManager& InEntityManager
 	, const FMassEntityHandle TargetEntity
 	, const FMassLookAtPriority Priority
 	, const EMassLookAtInterpolationSpeed InterpolationSpeed
-	, const float CustomInterpolationSpeed = UE::Mass::LookAt::DefaultCustomInterpolationSpeed)
+	, const float CustomInterpolationSpeed = DefaultCustomInterpolationSpeed)
 {
 	if (Viewers.IsEmpty())
 	{
@@ -562,19 +563,87 @@ void UMassLookAtSubsystem::UpdateLookAts(const FMassExecutionContext& Context, c
 
 	Context.Defer().PushCommand<FMassDeferredSetCommand>([Updated = MoveTemp(Updated)](const FMassEntityManager& Manager)
 		{
+			TArray<FMassEntityHandle> EntitiesToSignal;
+			EntitiesToSignal.Reserve(Updated.Num());
 			for (const TPair<FMassEntityHandle, FMassLookAtRequestFragment>& Pair : Updated)
 			{
-				if (Manager.IsEntityValid(Pair.Key))
+				const FMassEntityHandle Entity = Pair.Key;
+				if (FMassLookAtFragment* LookAtFragment = Manager.IsEntityValid(Entity) ? Manager.GetFragmentDataPtr<FMassLookAtFragment>(Entity) : nullptr)
 				{
-					if (FMassLookAtFragment* LookAtFragment = Manager.GetFragmentDataPtr<FMassLookAtFragment>(Pair.Key))
+					const FMassLookAtRequestFragment& Request = Pair.Value;
+
+					// Default request is used to clear the override
+					const bool bIsClearOverrideRequest = !Request.ViewerEntity.IsSet();
+
+					switch (LookAtFragment->OverrideState)
 					{
-						// Only update main LookAt information and don't modify gaze related one
-						const FMassLookAtRequestFragment& Request = Pair.Value;
-						LookAtFragment->InterpolationSpeed = Request.InterpolationSpeed;
-						LookAtFragment->CustomInterpolationSpeed = Request.CustomInterpolationSpeed;
-						LookAtFragment->LookAtMode = Request.LookAtMode;
-						LookAtFragment->TrackedEntity = Request.TargetEntity;
+					case FMassLookAtFragment::EOverrideState::AllDisabled:
+						if (bIsClearOverrideRequest)
+						{
+							// Already disabled no need to change the fragment
+							continue;
+						}
+
+						LookAtFragment->OverrideState = FMassLookAtFragment::EOverrideState::ActiveOverrideOnly;
+						break;
+
+					case FMassLookAtFragment::EOverrideState::ActiveOverrideOnly:
+						if (bIsClearOverrideRequest)
+						{
+							LookAtFragment->OverrideState = FMassLookAtFragment::EOverrideState::AllDisabled;
+						}
+
+						// In both cases we set values from the request to apply the override or to clear the active one
+						break;
+
+					case FMassLookAtFragment::EOverrideState::ActiveSystemicOnly:
+						if (bIsClearOverrideRequest)
+						{
+							// Override already cleared, do not change the fragment (systemic is active)
+							continue;
+						}
+
+						// Switch to 'OverridenSystemic' state and apply request parameters
+						LookAtFragment->OverrideState = FMassLookAtFragment::EOverrideState::OverridenSystemic;
+						break;
+
+					case FMassLookAtFragment::EOverrideState::OverridenSystemic:
+						if (bIsClearOverrideRequest)
+						{
+							// Mark as pending reactivation and signal the entity to wake up the task to retry activation of the systemic LookAt
+							LookAtFragment->OverrideState = FMassLookAtFragment::EOverrideState::PendingSystemicReactivation;
+							EntitiesToSignal.Add(Pair.Key);
+							continue;
+						}
+						// Stay in 'OverridenSystemic' state and apply new request parameters
+						break;
+
+					case FMassLookAtFragment::EOverrideState::PendingSystemicReactivation:
+						if (bIsClearOverrideRequest)
+						{
+							// Already pending reactivation and signaled, no need to signal again
+							continue;
+						}
+
+						// Switch back to 'OverridenSystemic' so task will not apply its values when processing the signal
+						LookAtFragment->OverrideState = FMassLookAtFragment::EOverrideState::OverridenSystemic;
+						break;
 					}
+
+					// Only update main LookAt information and don't modify gaze related one
+					LookAtFragment->InterpolationSpeed = Request.InterpolationSpeed;
+					LookAtFragment->CustomInterpolationSpeed = Request.CustomInterpolationSpeed;
+					LookAtFragment->LookAtMode = Request.LookAtMode;
+					LookAtFragment->TrackedEntity = Request.TargetEntity;
+				}
+			}
+
+			// Signal all entities
+			if (EntitiesToSignal.Num())
+			{
+				if (UMassSignalSubsystem* SignalSubsystem = Manager.GetWorld()->GetSubsystem<UMassSignalSubsystem>())
+				{
+					SignalSubsystem->SignalEntities(UE::Mass::Signals::LookAtFinished, EntitiesToSignal);
 				}
 			}
 		});

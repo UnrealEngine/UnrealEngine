@@ -34,10 +34,6 @@ struct FMassLookAtTaskInstanceData
 	/** Accumulated time used to stop task if duration is set */
 	UPROPERTY()
 	float Time = 0.f;
-
-	/** Request created for the main LookAt */
-	UPROPERTY()
-	FMassEntityHandle Request;
 };
 
 USTRUCT(meta = (DisplayName = "Mass LookAt Task"))
@@ -49,11 +45,17 @@ struct FMassLookAtTask : public FMassStateTreeTaskBase
 	
 protected:
 	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
-	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
+
+	bool TryActivateSystemicLookAt(const FStateTreeExecutionContext& Context, const FInstanceDataType& InstanceData, FMassLookAtFragment& Fragment) const;
 
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FMassLookAtFragment, EStateTreeExternalDataRequirement::Optional> LookAtHandle;

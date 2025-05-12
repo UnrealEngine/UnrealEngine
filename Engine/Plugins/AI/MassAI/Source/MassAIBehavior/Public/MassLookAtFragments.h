@@ -44,11 +44,6 @@ struct FMassLookAtFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	FMassLookAtFragment()
-		: bRandomGazeEntities(false)
-	{
-	}
-
 	/** Resets gaze related properties in the fragment to their default values */
 	void ResetGaze()
 	{
@@ -66,13 +61,42 @@ struct FMassLookAtFragment : public FMassFragment
 	/** Resets all properties in the fragment to their default values */
 	void ResetAll()
 	{
+		ResetMainLookAt();
 		ResetGaze();
+	}
 
+	/** Resets main LookAt related properties in the fragment to their default values */
+	void ResetMainLookAt()
+	{
 		MainTargetLocation = FVector::ZeroVector;
 		Direction = FVector::ForwardVector;
 		TrackedEntity.Reset();
 		LastSeenActionID = 0;
 		LookAtMode = EMassLookAtMode::LookForward;
+	}
+
+	/** Resets gaze and main LookAt (if override not active) related properties in the fragment to their default values */
+	void ResetSystemicLookAt()
+	{
+		if (OverrideState == EOverrideState::ActiveSystemicOnly
+			|| OverrideState == EOverrideState::OverridenSystemic
+			|| OverrideState == EOverrideState::PendingSystemicReactivation)
+		{
+			ResetGaze();
+
+			// Only reset main LookAt properties if no override is active.
+			// In that case it will be handled by the LookAtSubsystem when updating the override requests.
+			if (OverrideState == EOverrideState::ActiveSystemicOnly
+				|| OverrideState == EOverrideState::PendingSystemicReactivation)
+			{
+				ResetMainLookAt();
+				OverrideState = EOverrideState::AllDisabled;
+			}
+			else
+			{
+				OverrideState = EOverrideState::ActiveOverrideOnly;
+			}
+		}
 	}
 
 	/** Current look at main target location. */
@@ -138,9 +162,33 @@ struct FMassLookAtFragment : public FMassFragment
 	UPROPERTY(Transient)
 	uint8 RandomGazePitchVariation = 0;
 
-	/** Tru if random gaze can also pick interesting entities to look at. */
+	/** Whether random gaze can also pick interesting entities to look at. */
 	UPROPERTY(Transient)
-	uint8 bRandomGazeEntities : 1;
+	uint8 bRandomGazeEntities : 1 = false;
+
+	enum class EOverrideState : uint8
+	{
+		/** No active task and no active override */
+		AllDisabled,
+
+		/** No active task, only an active override */
+		ActiveOverrideOnly,
+
+		/** Active task only, no active override */
+		ActiveSystemicOnly,
+
+		/** Active task overriden */
+		OverridenSystemic,
+
+		/**
+		 * Intermediate state used from 'OverridenSystemic' after removing last override request
+		 * to allow active task to reapply its values and transition to 'ActiveSystemicOnly'
+		 */
+		PendingSystemicReactivation
+	};
+
+	/** Current state based on the systemic task and active overrides */
+	EOverrideState OverrideState : 7 = EOverrideState::AllDisabled;
 };
 
 /**

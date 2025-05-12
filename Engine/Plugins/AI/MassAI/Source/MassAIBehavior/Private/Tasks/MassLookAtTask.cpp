@@ -23,6 +23,39 @@ void FMassLookAtTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuil
 	Builder.AddReadWrite<UMassSignalSubsystem>();
 }
 
+bool FMassLookAtTask::TryActivateSystemicLookAt(const FStateTreeExecutionContext& Context, const FInstanceDataType& InstanceData, FMassLookAtFragment& Fragment) const
+{
+	// We can activate systemic LookAt in the following cases:
+	// - nothing is currently active
+	// - a systemic one is active (the leaf task has priority preserving the original implementation)
+	// - the last override got removed while a systemic task is still running
+	if (Fragment.OverrideState == FMassLookAtFragment::EOverrideState::AllDisabled
+		|| Fragment.OverrideState == FMassLookAtFragment::EOverrideState::ActiveSystemicOnly
+		|| Fragment.OverrideState == FMassLookAtFragment::EOverrideState::PendingSystemicReactivation)
+	{
+		Fragment.InterpolationSpeed = InterpolationSpeed;
+		Fragment.CustomInterpolationSpeed = CustomInterpolationSpeed;
+		Fragment.LookAtMode = LookAtMode;
+		Fragment.TrackedEntity = InstanceData.TargetEntity;
+		Fragment.OverrideState = FMassLookAtFragment::EOverrideState::ActiveSystemicOnly;
+
+		// When using 'LookAtEntity' we validate the target entity to use it,
+		// or we use the default 'LookForward' as fallback.
+		if (LookAtMode == EMassLookAtMode::LookAtEntity)
+		{
+			if (!InstanceData.TargetEntity.IsSet())
+			{
+				MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
+				Fragment.LookAtMode = EMassLookAtMode::LookForward;
+				Fragment.TrackedEntity = {};
+			}
+		}
+		return true;
+	}
+
+	return false;
+}
+
 EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
@@ -33,51 +66,7 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 	FMassLookAtFragment* LookAtFragment = MassStateTreeContext.GetExternalDataPtr(LookAtHandle);
 	if (LookAtFragment != nullptr)
 	{
-		MassStateTreeContext.GetMassEntityExecutionContext().Defer()
-			.PushCommand<FMassDeferredCreateCommand>(
-				[&Context, SelfEntity = MassStateTreeContext.GetEntity()
-				, &InstanceData
-				, Mode = LookAtMode
-				, Priority = Priority
-				, InterpolationSpeed = InterpolationSpeed
-				, CustomInterpolationSpeed = CustomInterpolationSpeed]
-				(FMassEntityManager& InEntityManager)
-				{
-					const FMassArchetypeCompositionDescriptor Composition{FMassFragmentBitSet(*FMassLookAtRequestFragment::StaticStruct())};
-
-					constexpr int32 NumRequestsToCreate = 1;
-					TArray<FMassEntityHandle> Requests;
-					const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext =
-						InEntityManager.BatchCreateEntities(InEntityManager.CreateArchetype(Composition), NumRequestsToCreate, Requests);
-
-					if (Requests.Num() == NumRequestsToCreate)
-					{
-						InstanceData.Request = Requests.Top();
-						FMassLookAtRequestFragment RequestFragment
-						{
-							SelfEntity
-							, Priority
-							, Mode
-							, InstanceData.TargetEntity
-							, InterpolationSpeed
-							, CustomInterpolationSpeed
-						};
-
-						// When using 'LookAtEntity' we validate the target entity to use it,
-						// or we use the default 'LookForward' as fallback.
-						if (Mode == EMassLookAtMode::LookAtEntity)
-						{
-							if (!InstanceData.TargetEntity.IsSet())
-							{
-								MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
-								RequestFragment.LookAtMode = EMassLookAtMode::LookForward;
-								RequestFragment.TargetEntity = {};
-							}
-						}
-
-						InEntityManager.SetEntityFragmentValues(InstanceData.Request, { FInstancedStruct::Make(RequestFragment) });
-					}
-				});
+		TryActivateSystemicLookAt(Context, InstanceData, *LookAtFragment);
 
 		LookAtFragment->RandomGazeMode = RandomGazeMode;
 		LookAtFragment->RandomGazeYawVariation = RandomGazeYawVariation;
@@ -106,31 +95,33 @@ void FMassLookAtTask::ExitState(FStateTreeExecutionContext& Context, const FStat
 {
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 
-	// Reset gaze directly since it is used only by the task and not by the requests
 	if (FMassLookAtFragment* LookAtFragment = MassStateTreeContext.GetExternalDataPtr(LookAtHandle))
 	{
-		LookAtFragment->ResetGaze();
-
-		// Destroy any associated request for the main LookAt
-		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		if (InstanceData.Request.IsSet())
-		{
-			MassStateTreeContext.GetMassEntityExecutionContext().Defer()
-				.PushCommand<FMassDeferredDestroyCommand>([Request = InstanceData.Request](FMassEntityManager& InEntityManager)
-				{
-					InEntityManager.DestroyEntity(Request);
-				});
-
-			InstanceData.Request.Reset();
-		}
+		LookAtFragment->ResetSystemicLookAt();
 	}
 }
 
 EStateTreeRunStatus FMassLookAtTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	
+
 	InstanceData.Time += DeltaTime;
-	
-	return InstanceData.Duration <= 0.0f ? EStateTreeRunStatus::Running : (InstanceData.Time < InstanceData.Duration ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded);
+
+	const EStateTreeRunStatus Status = InstanceData.Duration <= 0.0f ? EStateTreeRunStatus::Running : (InstanceData.Time < InstanceData.Duration ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded);
+
+	// We might get notified that a LookAt override finished so we can try to activate again
+	if (Status == EStateTreeRunStatus::Running)
+	{
+		const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
+		if (FMassLookAtFragment* Fragment = MassStateTreeContext.GetExternalDataPtr(LookAtHandle); Fragment != nullptr)
+		{
+			// Only care about reactivation in the Tick
+			if (Fragment->OverrideState == FMassLookAtFragment::EOverrideState::PendingSystemicReactivation)
+			{
+				TryActivateSystemicLookAt(Context, InstanceData, *Fragment);
+			}
+		}
+	}
+
+	return Status;
 }
