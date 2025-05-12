@@ -38,8 +38,7 @@ void FWidgetChildTypeCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> 
 	.MaxDesiredWidth(FDetailWidgetRow::DefaultValueMaxWidth * 2)
 	[
 		SAssignNew(WidgetListComboButton, SComboButton)
-		.ButtonStyle(FAppStyle::Get(), "PropertyEditor.AssetComboStyle")
-		.ForegroundColor(FAppStyle::GetColor("PropertyEditor.AssetName.ColorAndOpacity"))
+		.ForegroundColor(FSlateColor::UseForeground())
 		.OnGetMenuContent(this, &FWidgetChildTypeCustomization::GetPopupContent)
 		.ContentPadding(2.0f)
 		.ButtonContent()
