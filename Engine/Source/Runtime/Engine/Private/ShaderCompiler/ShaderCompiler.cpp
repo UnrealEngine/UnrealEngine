@@ -5210,7 +5210,10 @@ static bool TryLoadCookedGlobalShaderMap(EShaderPlatform Platform, FScopedSlowTa
 
 void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bRefreshShaderMap)
 {
+	// as there is no assets tags, there is no need to register this
+#if LLM_ALLOW_ASSETS_TAGS
 	LLM_SCOPE_RENDER_RESOURCE(TEXT("GlobalShaderMap"));
+#endif // LLM_ALLOW_ASSETS_TAGS
 
 	// No global shaders needed on dedicated server or clients that use NullRHI. Note that cook commandlet needs to have them, even if it is not allowed to render otherwise.
 	if (FPlatformProperties::IsServerOnly() || (!IsRunningCommandlet() && !FApp::CanEverRender()))
