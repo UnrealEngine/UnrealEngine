@@ -570,6 +570,12 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 
 FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)
 {
+	FChooserEvaluationContext Context;
+	return IterateChooser(Context, Chooser, Callback);
+}
+
+FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(IterateChooser);
 
 	if (Chooser == nullptr)
@@ -604,7 +610,22 @@ FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooser
 		if (ResultsArray->IsValidIndex(SelectedIndexData.Index))
 		{
 			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
-			FObjectChooserBase::EIteratorStatus Status = SelectedResult.IterateObjects(Callback);
+
+			for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+			{
+				const FChooserColumnBase& Column = ColumnData.Get<FChooserColumnBase>();
+
+				#if WITH_EDITORONLY_DATA
+				if (Column.bDisabled)
+				{
+					continue;
+				}
+				#endif
+				
+				Column.SetOutputs(Context, SelectedIndexData.Index);
+			}
+
+			FObjectChooserBase::EIteratorStatus Status = SelectedResult.IterateObjects(Context, Callback);
 			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
 			{
 				return FObjectChooserBase::EIteratorStatus::Stop;
@@ -615,7 +636,13 @@ FObjectChooserBase::EIteratorStatus UChooserTable::IterateChooser(const UChooser
 	if (Chooser->FallbackResult.IsValid())
 	{
 		const FObjectChooserBase& SelectedResult = Chooser->FallbackResult.Get<FObjectChooserBase>();
-		return SelectedResult.IterateObjects(Callback);
+		for (const FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+		{
+			const FChooserColumnBase& Column = ColumnData.Get<FChooserColumnBase>();
+			Column.SetOutputs(Context, ChooserColumn_SpecialIndex_Fallback);
+		}
+
+		return SelectedResult.IterateObjects(Context, Callback);
 	}
 
 	return FObjectChooserBase::EIteratorStatus::Continue;
@@ -653,9 +680,9 @@ FObjectChooserBase::EIteratorStatus FEvaluateChooser::ChooseMulti(FChooserEvalua
 	return UChooserTable::EvaluateChooser(Context, Chooser, Callback);
 }
 
-FObjectChooserBase::EIteratorStatus FEvaluateChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus FEvaluateChooser::IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
-	return UChooserTable::IterateChooser(Chooser, Callback);
+	return UChooserTable::IterateChooser(Context, Chooser, Callback);
 }
 
 void FEvaluateChooser::GetDebugName(FString& OutDebugName) const
@@ -702,9 +729,9 @@ FObjectChooserBase::EIteratorStatus FNestedChooser::ChooseMulti(FChooserEvaluati
 	return UChooserTable::EvaluateChooser(Context, Chooser, Callback);
 }
 
-FObjectChooserBase::EIteratorStatus FNestedChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus FNestedChooser::IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
-	return UChooserTable::IterateChooser(Chooser, Callback);
+	return UChooserTable::IterateChooser(Context, Chooser, Callback);
 }
 
 void FNestedChooser::GetDebugName(FString& OutDebugName) const

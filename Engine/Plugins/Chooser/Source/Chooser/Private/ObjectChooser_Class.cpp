@@ -7,7 +7,7 @@ UObject* FClassChooser::ChooseObject(FChooserEvaluationContext& Context) const
 	return Class;
 }
 
-FObjectChooserBase::EIteratorStatus FClassChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus FClassChooser::IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
 	return Callback.Execute(Class);
 }

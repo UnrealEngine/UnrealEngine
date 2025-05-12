@@ -15,7 +15,7 @@ struct FClassChooser : public FObjectChooserBase
 	
 	// FObjectChooserBase interface
 	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 public: 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	TObjectPtr<UClass> Class;

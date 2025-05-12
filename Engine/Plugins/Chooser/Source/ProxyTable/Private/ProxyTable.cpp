@@ -262,7 +262,7 @@ FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGui
     return FObjectChooserBase::EIteratorStatus::Continue;
 }
 
-FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FChooserEvaluationContext& Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
 {
 	const int FoundIndex = Algo::BinarySearch(Keys, Key);
 	if (FoundIndex != INDEX_NONE)
@@ -270,11 +270,17 @@ FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid
 		const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
 		const FObjectChooserBase& EntryValue = EntryValueData.Value.Get<const FObjectChooserBase>();
 
-		FObjectChooserBase::EIteratorStatus Result = EntryValue.IterateObjects(Callback);
+		FObjectChooserBase::EIteratorStatus Result = EntryValue.IterateObjects(Context, Callback);
 		return Result;
 	}
 
 	return FObjectChooserBase::EIteratorStatus::Continue;
+}
+
+FObjectChooserBase::EIteratorStatus UProxyTable::IterateProxyObjects(const FGuid& Key, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
+{
+	FChooserEvaluationContext Context;
+	return IterateProxyObjects(Key, Context, Callback);
 }
 
 UProxyTable::UProxyTable(const FObjectInitializer& Initializer)

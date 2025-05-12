@@ -198,6 +198,7 @@ public:
 	bool IsCookedData() const { return !CookedResults.IsEmpty(); }
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback);
+	static CHOOSER_API FObjectChooserBase::EIteratorStatus IterateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus IterateChooser(const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
 };
 
@@ -210,7 +211,7 @@ struct FNestedChooser : public FObjectChooserBase
 	CHOOSER_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
-	CHOOSER_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
 	
 	public:
@@ -229,7 +230,7 @@ struct FEvaluateChooser : public FObjectChooserBase
 	CHOOSER_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
-	CHOOSER_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	CHOOSER_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 	CHOOSER_API virtual void GetDebugName(FString& OutDebugName) const override;
 	
 	public:

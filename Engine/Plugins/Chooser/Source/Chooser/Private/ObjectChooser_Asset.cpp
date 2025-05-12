@@ -7,7 +7,7 @@ UObject* FAssetChooser::ChooseObject(FChooserEvaluationContext& Context) const
 	return Asset;
 }
 
-FObjectChooserBase::EIteratorStatus FAssetChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus FAssetChooser::IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
 	return Callback.Execute(Asset);
 }
@@ -22,7 +22,7 @@ UObject* FSoftAssetChooser::ChooseObject(FChooserEvaluationContext& Context) con
 	return Asset.Get();
 }
 
-FObjectChooserBase::EIteratorStatus FSoftAssetChooser::IterateObjects(FObjectChooserIteratorCallback Callback) const
+FObjectChooserBase::EIteratorStatus FSoftAssetChooser::IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
 	return Callback.Execute(Asset.LoadSynchronous());
 }

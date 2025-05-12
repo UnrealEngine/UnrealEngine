@@ -15,7 +15,7 @@ struct FAssetChooser : public FObjectChooserBase
 	
 	// FObjectChooserBase interface
 	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 
 #if WITH_EDITOR
 	virtual UObject* GetReferencedObject() const override { return Asset; }
@@ -33,7 +33,7 @@ struct FSoftAssetChooser : public FObjectChooserBase
 	// FObjectChooserBase interface
 	UE_API virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const final override;
 	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	UE_API virtual EIteratorStatus IterateObjects(FObjectChooserIteratorCallback Callback) const final override;
+	UE_API virtual EIteratorStatus IterateObjects(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const final override;
 	
 #if WITH_EDITOR
 	virtual UObject* GetReferencedObject() const override { return Asset.LoadSynchronous(); }

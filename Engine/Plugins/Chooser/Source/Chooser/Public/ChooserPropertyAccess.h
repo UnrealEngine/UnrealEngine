@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "IHasContext.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IObjectChooser.h"
@@ -116,9 +117,12 @@ struct FChooserPropertyBinding
 	
 	template <typename T>
 	bool GetValue(FChooserEvaluationContext& Context, T& Value) const;
-	
+
 	template <typename T>
-	bool SetValue(FChooserEvaluationContext& Context, const T& Value) const;
+	typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type SetValue(FChooserEvaluationContext& Context, const T& Value) const;
+
+	template <typename T>
+	typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type SetValue(FChooserEvaluationContext& Context, const T& Value) const;
 };
 
 USTRUCT()
@@ -369,7 +373,7 @@ bool FChooserPropertyBinding::GetValue(FChooserEvaluationContext& Context, T& Ou
 }
 
 template <typename T>
-bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& InValue) const
+typename TEnableIf<TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
 {
 	using namespace  UE::Chooser;
 
@@ -380,19 +384,24 @@ bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const
 		{
 			switch (Result.PropertyType)
 			{
+			case EChooserPropertyAccessType::None:
+			{
+				*reinterpret_cast<T*>(Result.Container + Result.PropertyOffset) = Value;
+				break;
+			}
 			case EChooserPropertyAccessType::Float:
 				{
-					*reinterpret_cast<float*>(Result.Container + Result.PropertyOffset) = static_cast<float>(InValue);
+					*reinterpret_cast<float*>(Result.Container + Result.PropertyOffset) = static_cast<float>(Value);
 					break;
 				}
 			case EChooserPropertyAccessType::Double:
 				{
-					*reinterpret_cast<double*>(Result.Container + Result.PropertyOffset) = static_cast<double>(InValue);
+					*reinterpret_cast<double*>(Result.Container + Result.PropertyOffset) = static_cast<double>(Value);
 					break;
 				}
 			case EChooserPropertyAccessType::Int32:
 				{
-					*reinterpret_cast<int*>(Result.Container + Result.PropertyOffset) = static_cast<int>(InValue);
+					*reinterpret_cast<int*>(Result.Container + Result.PropertyOffset) = static_cast<int>(Value);
 					break;
 				}
 			case EChooserPropertyAccessType::Bool:
@@ -400,18 +409,35 @@ bool FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const
 				uint8* ByteValue = Result.Container + Result.PropertyOffset;
 				if (Result.Mask == 255) // regular bool
 				{
-					*reinterpret_cast<bool*>(Result.Container + Result.PropertyOffset) = static_cast<bool>(InValue);
+					*reinterpret_cast<bool*>(Result.Container + Result.PropertyOffset) = static_cast<bool>(Value);
 				}
 				else // bitset bool
 				{
-					*ByteValue = ((*ByteValue) & ~Result.Mask) | (InValue ? Result.Mask : 0);
+					*ByteValue = ((*ByteValue) & ~Result.Mask) | (Value ? Result.Mask : 0);
 				}
 				break;
 			}
 			default:
-				*reinterpret_cast<T*>(Result.Container + Result.PropertyOffset) = InValue;
+				*reinterpret_cast<T*>(Result.Container + Result.PropertyOffset) = Value;
 				break;
 			}
+			return true;
+		}
+	}
+	return false;
+}
+
+template <typename T>
+typename TEnableIf<!TIsArithmetic<T>::Value, bool>::Type FChooserPropertyBinding::SetValue(FChooserEvaluationContext& Context, const T& Value) const
+{
+	using namespace  UE::Chooser;
+
+	FResolvedPropertyChainResult Result;
+	if (ResolvePropertyChain(Context, *this, Result))
+	{
+		if (Result.Function == nullptr)
+		{
+			*reinterpret_cast<T*>(Result.Container + Result.PropertyOffset) = Value;
 			return true;
 		}
 	}

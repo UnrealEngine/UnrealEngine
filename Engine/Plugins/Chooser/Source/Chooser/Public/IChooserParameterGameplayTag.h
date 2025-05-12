@@ -10,6 +10,7 @@
 #include "IChooserParameterGameplayTag.generated.h"
 
 struct FGameplayTagContainer;
+struct FGameplayTagQuery;
 
 UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
 class UChooserParameterGameplayTag : public UInterface
@@ -29,4 +30,11 @@ struct FChooserParameterGameplayTagBase : public FChooserParameterBase
 {
 	GENERATED_BODY()
 	virtual bool GetValue(FChooserEvaluationContext& Context, const FGameplayTagContainer*& OutResult) const { return false; }
+};
+
+USTRUCT()
+struct FChooserParameterGameplayTagQueryBase : public FChooserParameterBase
+{
+	GENERATED_BODY()
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FGameplayTagQuery& Value) const { return false; }
 };

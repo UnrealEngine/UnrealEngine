@@ -6,8 +6,10 @@
 
 #include "GameplayTagQueryColumn.h"
 #include "ObjectChooserWidgetFactories.h"
+#include "OutputGameplayTagQueryColumn.h"
 #include "SGameplayTagQueryEntryBox.h"
 #include "SGameplayTagWidget.h"
+#include "SPropertyAccessChainWidget.h"
 #include "SSimpleComboButton.h"
 #include "Widgets/Images/SImage.h"
 
@@ -70,6 +72,7 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 			return FGameplayTagQuery::EmptyQuery;
 		})
 		.ReadOnly(false)
+		.DescriptionMaxWidth(1000.f)
 		.OnTagQueryChanged_Lambda([GameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
 		{
 			if (Row < GameplayTagQueryColumn->RowValues.Num())
@@ -78,10 +81,63 @@ TSharedRef<SWidget> CreateGameplayTagQueryColumnWidget(UChooserTable* Chooser, F
 			}
 		});
 }
+
+TSharedRef<SWidget> CreateOutputGameplayTagQueryColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)
+{
+	FOutputGameplayTagQueryColumn* OutputGameplayTagQueryColumn = static_cast<struct FOutputGameplayTagQueryColumn*>(Column);
 	
+	if (Row == ColumnWidget_SpecialIndex_Fallback)
+	{
+		return SNullWidget::NullWidget;
+	}
+	else if (Row == ColumnWidget_SpecialIndex_Header)
+	{
+		// create column header widget
+		const FSlateBrush* ColumnIcon = FCoreStyle::Get().GetBrush("Icons.ArrowRight");
+		const FText ColumnTooltip = LOCTEXT("Output Gameplay Tag Query Tooltip", "Output Gameplay Tag Query: writes the value from cell in the result row to the bound variable");
+		const FText ColumnName = LOCTEXT("Output Gameplay Tag Query", "Output Gameplay Tag Query");
+		
+		TSharedPtr<SWidget> DebugWidget = nullptr;
+		return MakeColumnHeaderWidget(Chooser, Column, ColumnName, ColumnTooltip, ColumnIcon, DebugWidget);
+	}
+
+	// create cell widget
+	return SNew(SGameplayTagQueryEntryBox)
+		.TagQuery_Lambda([OutputGameplayTagQueryColumn, Row]()
+		{
+			if (Row < OutputGameplayTagQueryColumn->RowValues.Num())
+			{
+				return OutputGameplayTagQueryColumn->RowValues[Row];
+			}
+			return FGameplayTagQuery::EmptyQuery;
+		})
+		.ReadOnly(false)
+		.DescriptionMaxWidth(1000.f)
+		.OnTagQueryChanged_Lambda([OutputGameplayTagQueryColumn, Row](const FGameplayTagQuery& UpdatedQuery)
+		{
+			if (Row < OutputGameplayTagQueryColumn->RowValues.Num())
+			{
+				OutputGameplayTagQueryColumn->RowValues[Row] = UpdatedQuery;
+			}
+		});
+}
+
+TSharedRef<SWidget> CreateGameplayTagQueryPropertyWidget(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged ValueChanged)
+{
+	IHasContextClass* HasContextClass = Cast<IHasContextClass>(TransactionObject);
+
+	FGameplayTagQueryContextProperty* ContextProperty = reinterpret_cast<FGameplayTagQueryContextProperty*>(Value);
+
+	return SNew(SPropertyAccessChainWidget).ContextClassOwner(HasContextClass).BindingColor("StructPinTypeColor").TypeFilter("FGameplayTagQuery")
+		.PropertyBindingValue(&ContextProperty->Binding)
+		.OnValueChanged(ValueChanged);
+}
+
 void RegisterGameplayTagQueryWidgets()
 {
+	FObjectChooserWidgetFactories::RegisterWidgetCreator(FGameplayTagQueryContextProperty::StaticStruct(), CreateGameplayTagQueryPropertyWidget);
 	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FGameplayTagQueryColumn::StaticStruct(), CreateGameplayTagQueryColumnWidget);
+	FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FOutputGameplayTagQueryColumn::StaticStruct(), CreateOutputGameplayTagQueryColumnWidget);
 	// No need to make and register a creator for gameplay tag containers - it's already registered in GameplayTagColumnEditor
 }
 	
