@@ -46,7 +46,13 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 		
 		void Update(FTimespan AllottedTime);
 
+		/** Whether or not there are still any tasks remaining. If this is called during update it may not provide accurate results. */
 		bool HasRemainingTasks() const;
+		/** 
+		 * Collects all tasks pending on various threads and compile them together into a list of remaining tasks. This cannot be safely
+		 * called if Update is doing work.
+		 */
+		void PrintRemainingTaskList(FString& Output);
 
 	private:
 		struct FTaskBarrier {};
@@ -69,11 +75,6 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 			TArrayView<FPrefix> Output;
 		};
 		struct FCopyPrefixesToRowHandleArrayTask
-		{
-			TArrayView<RowHandle> Output;
-			TConstArrayView<FPrefix> Input;
-		};
-		struct FCopyPrefixesToRowHandleArrayViewTask
 		{
 			TArrayView<RowHandle> Output;
 			TConstArrayView<FPrefix> Input;
@@ -115,7 +116,6 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 			FRefreshPrefixesTask,
 			FRadixSortPrefixesTask,
 			FCopyPrefixesToRowHandleArrayTask,
-			FCopyPrefixesToRowHandleArrayViewTask,
 			FComparativeSortRowHandleRangeTask,
 			FComparativeSortRowHandlePrefixRangeTask,
 			FMergeSortedAdjacentRangesTask,
@@ -135,13 +135,27 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 			void operator()(const FRefreshPrefixesTask& Task);
 			void operator()(const FRadixSortPrefixesTask& Task);
 			void operator()(const FCopyPrefixesToRowHandleArrayTask& Task);
-			void operator()(const FCopyPrefixesToRowHandleArrayViewTask& Task);
 			void operator()(const FComparativeSortRowHandleRangeTask& Task);
 			void operator()(const FComparativeSortRowHandlePrefixRangeTask& Task);
 			void operator()(const FMergeSortedAdjacentRangesTask& Task);
 			void operator()(const FBucketizeRangesTask& Task);
 
 			FSortTasks& Owner;
+		};
+
+		struct FTaskPrinter
+		{
+			void operator()(const FTaskBarrier& Task);
+			void operator()(const FCollectPrefixesTask& Task);
+			void operator()(const FRefreshPrefixesTask& Task);
+			void operator()(const FRadixSortPrefixesTask& Task);
+			void operator()(const FCopyPrefixesToRowHandleArrayTask& Task);
+			void operator()(const FComparativeSortRowHandleRangeTask& Task);
+			void operator()(const FComparativeSortRowHandlePrefixRangeTask& Task);
+			void operator()(const FMergeSortedAdjacentRangesTask& Task);
+			void operator()(const FBucketizeRangesTask& Task);
+
+			FString& Output;
 		};
 		
 		using TaskChain = TArray<FPrefixCollectionBatch>;
@@ -154,7 +168,6 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 			TSharedPtr<const FColumnSorterInterface> Sorter, uint32 ByteIndex, int32 BatchSize);
 		void RadixSortPrefixes(TaskChain& Tasks, TArrayView<FPrefix> Output);
 		void CopyPrefixesToRowHandleArray(TaskChain& Tasks, TArrayView<RowHandle> Output, TConstArrayView<FPrefix> Input);
-		void CopyPrefixesToRowHandleArrayView(TaskChain& Tasks, TArrayView<RowHandle> Output, TConstArrayView<FPrefix> Input);
 		void ComparativeSortRowHandleRanges(TaskChain& Tasks, TArrayView<RowHandle> Rows, const ICoreProvider& Storage,
 			TSharedPtr<const FColumnSorterInterface> Sorter, int32 BatchSize);
 		void ComparativeSortRowHandlePrefixRanges(TaskChain& Tasks, TArrayView<FPrefix> Rows, const ICoreProvider& Storage,

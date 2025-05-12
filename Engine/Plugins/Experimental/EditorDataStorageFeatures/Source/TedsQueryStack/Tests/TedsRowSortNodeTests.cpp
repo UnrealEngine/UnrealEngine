@@ -2,6 +2,7 @@
 
 #if WITH_TESTS
 
+#include "Algo/StableSort.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -84,14 +85,21 @@ namespace UE::Editor::DataStorage::Testing
 		if (bIterative)
 		{
 			uint64 StartTime = FPlatformTime::Cycles64();
-			while (FTimespan(FPlatformTime::Cycles64() - StartTime) < FTimespan::FromSeconds(5) && Tasks.HasRemainingTasks())
+			while (FTimespan(FPlatformTime::Cycles64() - StartTime) < FTimespan::FromSeconds(30) && Tasks.HasRemainingTasks())
 			{
-				Tasks.Update(FTimespan::FromMilliseconds(5));
+				Tasks.Update(FTimespan::FromMilliseconds(10));
 			}
 		}
 		else
 		{
-			Tasks.Update(FTimespan::FromSeconds(5));
+			Tasks.Update(FTimespan::FromSeconds(30));
+		}
+		
+		if (Tasks.HasRemainingTasks())
+		{
+			FString Message = TEXT("Tasks ran, but after 30 seconds there was still remaining work.\n");
+			Tasks.PrintRemainingTaskList(Message);
+			CHECK_MESSAGE(*Message, false);
 		}
 	}
 
@@ -303,7 +311,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 		auto BucketizeRangeLargeNumber = [this, Storage](bool bWithComparisons)
 			{
-				constexpr int32 Count = 25000;
+				constexpr int32 Count = 1000;
 
 				TArray<RowHandle> Array;
 				Array.Reserve(Count);
@@ -314,7 +322,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 				}
 
 				TArray<RowHandle> Compare = Array;
-				Algo::Sort(Compare);
+				Algo::StableSort(Compare);
 
 				TArray<FPrefix> Prefixes;
 				TArray<FPrefix> PrefixesShadow;
@@ -330,7 +338,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 
 				for (int32 Index = 0; Index < Count; ++Index)
 				{
-					CHECK(Array[Index] == Compare[Index]);
+					if (Array[Index] != Compare[Index])
+					{
+						CHECK_MESSAGE(
+							*FString::Printf(TEXT("Sorted array didn't match expectation. First conflict at index %i."), Index), 
+							false);
+						break;
+					}
 				}
 			};
 

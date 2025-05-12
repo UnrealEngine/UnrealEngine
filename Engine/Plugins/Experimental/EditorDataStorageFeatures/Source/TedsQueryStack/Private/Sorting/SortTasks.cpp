@@ -159,6 +159,40 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 		return !MainTaskList.IsEmpty() || !PendingTasks.IsEmpty() || !PendingTasksQueue.IsEmpty();
 	}
 
+	void FSortTasks::PrintRemainingTaskList(FString& Output)
+	{
+		checkf(!bIsUpdating, TEXT("It's not allowed to call CompileRemainingTaskList while updating."));
+
+		FTaskPrinter Printer{ .Output = Output };
+
+		// Collect pending tasks to make them accessible.
+		while (TaskChain* Next = PendingTasksQueue.Peek())
+		{
+			PendingTasks.Add(MoveTemp(*Next));
+			PendingTasksQueue.Dequeue();
+		}
+
+		auto ReportChain = [](FTaskPrinter& Printer, const TaskChain& Chain)
+			{
+				for (const FPrefixCollectionBatch& Batch : Chain)
+				{
+					Printer.Output.Append(TEXT("    "));
+					Visit(Printer, Batch.Task);
+					Printer.Output.Append(Batch.bCompleted ? TEXT(" (Completed)\n") : TEXT("\n"));
+				}
+			};
+
+		Output.Append(TEXT("  Main task list\n"));
+		ReportChain(Printer, MainTaskList);
+		
+		int32 BatchCount = 0;
+		for (TaskChain& Chain : PendingTasks)
+		{
+			Output.Appendf(TEXT("  Batch %i\n"), BatchCount++);
+			ReportChain(Printer, Chain);
+		}
+	}
+
 	void FSortTasks::FTaskVisitor::operator()(const FTaskBarrier& Task)
 	{
 		checkf(false, TEXT("Task barriers should never be processed."));
@@ -227,20 +261,6 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 			*OutputIt = InputIt->Row;
 			OutputIt++;
 			InputIt++;
-		}
-	}
-
-	void FSortTasks::FTaskVisitor::operator()(const FCopyPrefixesToRowHandleArrayViewTask& Task)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE("[TEDS Sorting] Copy out prefixes to array view");
-
-		RowHandle* WriteIt = Task.Output.GetData();
-		const FPrefix* ReadIt = Task.Input.GetData();
-		const FPrefix* ReadEnd = ReadIt + Task.Input.Num();
-
-		for (; ReadIt < ReadEnd; ++ReadIt)
-		{
-			*WriteIt++ = ReadIt->Row;
 		}
 	}
 
@@ -436,7 +456,7 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 						CompareSortTask.Reserve(3);
 						Owner.ComparativeSortRowHandlePrefixRanges(CompareSortTask, SubPrefixView, Task.Storage, Task.Sorter);
 						Owner.AddBarrier(CompareSortTask);
-						Owner.CopyPrefixesToRowHandleArrayView(CompareSortTask, Task.Array.Slice(Offset, Count), SubPrefixView);
+						Owner.CopyPrefixesToRowHandleArray(CompareSortTask, Task.Array.Slice(Offset, Count), SubPrefixView);
 						Owner.PendingTasksQueue.Enqueue(MoveTemp(CompareSortTask));
 					}
 					else
@@ -456,6 +476,61 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 		{
 			Owner.PendingTasksQueue.Enqueue(MoveTemp(SubTasks));
 		}
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FTaskBarrier& Task)
+	{
+		Output += TEXT("- Barrier -");
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FCollectPrefixesTask& Task)
+	{
+		Output.Appendf(TEXT("Collect prefixes - Input [0x%p, %i], Output [0x%p, %i]"), 
+			Task.Input.GetData(), Task.Input.Num(), Task.Output.GetData(), Task.Output.Num());
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FRefreshPrefixesTask& Task)
+	{
+		Output.Appendf(TEXT("Refresh prefixes - Prefixes [0x%p, %i], Byte Index %u"), 
+			Task.Prefixes.GetData(), Task.Prefixes.Num(), Task.ByteIndex);
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FRadixSortPrefixesTask& Task)
+	{
+		Output.Appendf(TEXT("Radix sort prefixes - Output [0x%p, %i]"), Task.Output.GetData(), Task.Output.Num());
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FCopyPrefixesToRowHandleArrayTask& Task)
+	{
+		Output.Appendf(TEXT("Copy prefixes to row handle array - Input [0x%p, %i], Output [0x%p, %i]"), 
+			Task.Input.GetData(), Task.Input.Num(), Task.Output.GetData(), Task.Output.Num());
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FComparativeSortRowHandleRangeTask& Task)
+	{
+		Output.Appendf(TEXT("Comparative sort - Rows [0x%p, %i]"), Task.Rows.GetData(), Task.Rows.Num());
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FComparativeSortRowHandlePrefixRangeTask& Task)
+	{
+		Output.Appendf(TEXT("Comparative sort (prefixed) - Rows [0x%p, %i]"), Task.Rows.GetData(), Task.Rows.Num());
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FMergeSortedAdjacentRangesTask& Task)
+	{
+		Output.Appendf(TEXT("Comparative sort (prefixed) - Array [0x%p, %i], Scratch [0x%p, %i], Split pos %i"), 
+			Task.Array.GetData(), Task.Array.Num(),
+			Task.Scratch.GetData(), Task.Scratch.Num(),
+			Task.SplitPosition);
+	}
+
+	void FSortTasks::FTaskPrinter::operator()(const FBucketizeRangesTask& Task)
+	{
+		Output.Appendf(TEXT("Bucketize range - Array [0x%p, %i], Prefixes [0x%p, %i], Shadow Prefixes [0x%p, %i] Prefix batch size %i, Sort batch size %i, Index %i"),
+			Task.Array.GetData(), Task.Array.Num(),
+			Task.Prefixes.GetData(), Task.Prefixes.Num(),
+			Task.PrefixesShadow.GetData(), Task.PrefixesShadow.Num(),
+			Task.PrefixBatchSize, Task.SortBatchSize, Task.Index);
 	}
 
 	void FSortTasks::AddBarrier(TaskChain& Tasks)
@@ -532,20 +607,6 @@ namespace UE::Editor::DataStorage::QueryStack::Sorting
 		Tasks.Emplace(FPrefixCollectionBatch
 			{
 				.Task = TaskVariant(TInPlaceType<FCopyPrefixesToRowHandleArrayTask>(), FCopyPrefixesToRowHandleArrayTask
-					{
-						.Output = Output,
-						.Input = Input
-					})
-			});
-	}
-
-	void FSortTasks::CopyPrefixesToRowHandleArrayView(TaskChain& Tasks, TArrayView<RowHandle> Output, TConstArrayView<FPrefix> Input)
-	{
-		checkf(Output.Num() == Input.Num(),
-			TEXT("The input sort prefix list doesn't have the same number of entries as the row handle output array view."));
-		Tasks.Emplace(FPrefixCollectionBatch
-			{
-				.Task = TaskVariant(TInPlaceType<FCopyPrefixesToRowHandleArrayViewTask>(), FCopyPrefixesToRowHandleArrayViewTask
 					{
 						.Output = Output,
 						.Input = Input
