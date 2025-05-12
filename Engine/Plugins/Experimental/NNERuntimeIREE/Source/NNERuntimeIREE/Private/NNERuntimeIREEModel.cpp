@@ -1085,6 +1085,7 @@ namespace UE::NNERuntimeIREE
 		}
 	} // CPU
 
+#ifdef WITH_NNE_RUNTIME_IREE_RDG
 	namespace RDG
 	{
 		namespace Private
@@ -1607,7 +1608,7 @@ namespace UE::NNERuntimeIREE
 		}
 
 	} // namespace RDG
-
+#endif // WITH_NNE_RUNTIME_IREE_RDG
 } // UE::NNERuntimeIREE
 
 #endif // WITH_NNE_RUNTIME_IREE

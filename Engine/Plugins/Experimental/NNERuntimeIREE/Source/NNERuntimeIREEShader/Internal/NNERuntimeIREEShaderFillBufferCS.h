@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "GlobalShader.h"
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
@@ -32,3 +34,5 @@ public:
 };
 
 } // UE::NNERuntimeIREEShader::Internal
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

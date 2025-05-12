@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "ShaderParameterMetadata.h"
@@ -19,3 +21,5 @@ struct NNERUNTIMEIREESHADER_API FNNERuntimeIREEShaderParametersMetadataAllocatio
 
 	~FNNERuntimeIREEShaderParametersMetadataAllocations();
 };
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

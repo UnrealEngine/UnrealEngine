@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "CoreMinimal.h"
 #include "NNERuntimeIREEShaderCompileResult.h"
 #include "Engine/EngineTypes.h"
@@ -438,3 +440,5 @@ private:
 	uint32 bLoadedCookedShaderMapId : 1;
 	FNNERuntimeIREEShaderMapId CookedShaderMapId;
 };
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

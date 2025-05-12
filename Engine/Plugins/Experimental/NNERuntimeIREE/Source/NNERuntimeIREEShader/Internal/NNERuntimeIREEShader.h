@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "Shader.h"
 #include "ShaderParameters.h"
 #include "NNERuntimeIREEShaderType.h"
@@ -19,3 +21,5 @@ public:
 	{
 	};
 };
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

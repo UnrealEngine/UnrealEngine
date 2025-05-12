@@ -5,7 +5,9 @@
 #ifdef WITH_NNE_RUNTIME_IREE
 
 #include "NNERuntimeCPU.h"
+#ifdef WITH_NNE_RUNTIME_IREE_RDG
 #include "NNERuntimeRDG.h"
+#endif // WITH_NNE_RUNTIME_IREE_RDG
 #include "NNERuntimeIREEMetaData.h"
 
 LLM_DECLARE_TAG(NNERuntimeIREE_Cpu);
@@ -69,6 +71,7 @@ namespace UE::NNERuntimeIREE
 		};
 	} // CPU
 
+#ifdef WITH_NNE_RUNTIME_IREE_RDG
 	namespace RDG
 	{
 		namespace Private 
@@ -120,7 +123,7 @@ namespace UE::NNERuntimeIREE
 			TSharedRef<UE::NNERuntimeIREE::Private::FModule> Module;
 		};
 	} // namespace RDG
-
+#endif // WITH_NNE_RUNTIME_IREE_RDG
 } // UE::NNERuntimeIREE
 
 #endif // WITH_NNE_RUNTIME_IREE

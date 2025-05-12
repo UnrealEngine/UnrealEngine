@@ -20,5 +20,18 @@ public class NNERuntimeIREEShader : ModuleRules
 				"RHI",
 			}
 		);
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_SHADER");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_SHADER");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_SHADER");
+		}
 	}
 }

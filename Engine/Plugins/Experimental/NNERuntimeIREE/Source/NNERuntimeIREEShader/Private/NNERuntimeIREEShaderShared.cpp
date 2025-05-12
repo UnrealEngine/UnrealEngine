@@ -2,6 +2,8 @@
 
 #include "NNERuntimeIREEShaderShared.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "NNERuntimeIREEShader.h"
@@ -353,3 +355,5 @@ bool FNNERuntimeIREEShaderMapId::ContainsShaderType(const FShaderType* ShaderTyp
 
 	return false;
 }
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

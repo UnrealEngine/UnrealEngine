@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "NNERuntimeIREEShaderShared.h"
 #include "ShaderCompiler.h"
 
@@ -58,3 +60,4 @@ private:
 extern FNNERuntimeIREEShaderCompilationManager GNNERuntimeIREEShaderCompilationManager;
 
 #endif // WITH_EDITOR
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

@@ -2,6 +2,8 @@
 
 #include "NNERuntimeIREEShaderCompilationManager.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -412,3 +414,4 @@ void FNNERuntimeIREEShaderCompilationManager::FinishCompilation(const TCHAR* InK
 }
 
 #endif // WITH_EDITOR
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

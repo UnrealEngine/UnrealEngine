@@ -2,6 +2,8 @@
 
 #include "NNERuntimeIREEShader.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "NNERuntimeIREEShaderType.h"
 
 IMPLEMENT_SHADER_TYPE(, FNNERuntimeIREEShader, TEXT("/Plugin/NNERuntimeIREEShader/NNERuntimeIREEShader.usf"), TEXT("__"), SF_Compute)
@@ -13,3 +15,5 @@ FNNERuntimeIREEShader::FNNERuntimeIREEShader(const FNNERuntimeIREEShaderType::Co
 
 	Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, ShaderParametersMetadata, true);
 }
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

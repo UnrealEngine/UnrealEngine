@@ -2,6 +2,8 @@
 
 #include "NNERuntimeIREEShaderFillBufferCS.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 namespace UE::NNERuntimeIREEShader::Internal
 {
 
@@ -21,3 +23,5 @@ bool FFillBufferCS::ShouldCompilePermutation(const FGlobalShaderPermutationParam
 IMPLEMENT_GLOBAL_SHADER(FFillBufferCS, "/Plugin/NNERuntimeIREEShader/NNERuntimeIREEShaderFillBuffer.usf", "Main", SF_Compute);
 
 } // UE::NNERuntimeIREEShader::Internal
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

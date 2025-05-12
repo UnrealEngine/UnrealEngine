@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "GlobalShader.h"
@@ -166,3 +168,5 @@ protected:
 	}
 #endif // WITH_EDITOR
 };
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

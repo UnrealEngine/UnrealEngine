@@ -2,6 +2,8 @@
 
 #pragma once
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "CoreMinimal.h"
 
 /** Struct containing a message returned by shader compilation. */
@@ -35,3 +37,5 @@ struct NNERUNTIMEIREESHADER_API FNNERuntimeIREEShaderCompileResults
 {
 	TArray<FNNERuntimeIREEShaderCompileMessage> Messages;
 };
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER

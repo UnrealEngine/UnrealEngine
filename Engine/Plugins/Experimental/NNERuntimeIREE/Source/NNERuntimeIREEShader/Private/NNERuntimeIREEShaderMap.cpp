@@ -2,6 +2,8 @@
 
 #include "NNERuntimeIREEShader.h"
 
+#ifdef WITH_NNE_RUNTIME_IREE_SHADER
+
 #include "NNERuntimeIREEShaderShared.h"
 #include "NNERuntimeIREEShaderCompilationManager.h"
 #include "NNERuntimeIREEShaderLog.h"
@@ -524,3 +526,5 @@ bool FNNERuntimeIREEShaderMap::Serialize(FArchive& Ar)
 	FShaderSerializeContext Ctx(Ar);
 	return Super::Serialize(Ctx);
 }
+
+#endif // WITH_NNE_RUNTIME_IREE_SHADER
