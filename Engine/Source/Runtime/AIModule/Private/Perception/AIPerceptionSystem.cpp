@@ -380,7 +380,7 @@ void UAIPerceptionSystem::UnregisterSource(AActor& SourceActor, const TSubclassO
 		{
 			// Unregister the source actor from a single sense
 			const FAISenseID SenseID = UAISense::GetSenseID(Sense);
-			if (Senses[SenseID] != nullptr && StimuliSource->RelevantSenses.ShouldRespondToChannel(Senses[SenseID]->GetSenseID()))
+			if (IsSenseInstantiated(SenseID) && StimuliSource->RelevantSenses.ShouldRespondToChannel(Senses[SenseID]->GetSenseID()))
 			{
 				Senses[SenseID]->UnregisterSource(SourceActor);
 				StimuliSource->RelevantSenses.FilterOutChannel(SenseID);
