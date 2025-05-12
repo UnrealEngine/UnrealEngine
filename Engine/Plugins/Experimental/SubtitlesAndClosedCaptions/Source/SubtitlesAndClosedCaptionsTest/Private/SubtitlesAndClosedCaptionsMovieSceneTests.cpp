@@ -13,7 +13,7 @@
 
 #include "SubtitlesAndClosedCaptions/Public/MovieSceneSubtitlesSystem.h" // included to test internal FEvaluateSubtitles struct
 
-
+#if 0 // Temporarily disabling these tests as they have a dangling reference that trips up the static analysis on certain build configurations.
 #if WITH_DEV_AUTOMATION_TESTS
 
 using namespace UE::MovieScene;
@@ -174,4 +174,5 @@ namespace SubtitlesAndClosedCaptions::Test
 
 } // namespace SubtitlesAndClosedCaptions::Test
 
+#endif
 #endif

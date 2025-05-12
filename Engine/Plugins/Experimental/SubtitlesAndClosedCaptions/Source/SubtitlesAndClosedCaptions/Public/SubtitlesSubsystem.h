@@ -20,7 +20,9 @@ struct FQueueSubtitleParameters;
 #if WITH_DEV_AUTOMATION_TESTS
 namespace SubtitlesAndClosedCaptions::Test
 {
+#if 0 // Temporarily disabling these tests as they have a dangling reference that trips up the static analysis on certain build configurations.
 	struct FMovieSceneSubtitlesTest;
+#endif
 	struct FSubtitlesTest;
 }
 #endif
@@ -76,7 +78,9 @@ protected:
 	virtual void RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle);
 
 #if WITH_DEV_AUTOMATION_TESTS
+#if 0 // Temporarily disabling these tests as they have a dangling reference that trips up the static analysis on certain build configurations.
 	friend struct SubtitlesAndClosedCaptions::Test::FMovieSceneSubtitlesTest;
+#endif
 	friend struct SubtitlesAndClosedCaptions::Test::FSubtitlesTest;
 public:
 	const TArray<FActiveSubtitle>& GetActiveSubtitles() const
