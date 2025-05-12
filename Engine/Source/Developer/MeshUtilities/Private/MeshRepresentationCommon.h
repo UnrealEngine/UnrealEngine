@@ -13,6 +13,7 @@
 	#include <embree3/rtcore_ray.h>
 #endif
 #else
+	#define RTC_INVALID_GEOMETRY_ID ((unsigned int)-1)
 	typedef void* RTCDevice;
 	typedef void* RTCScene;
 	typedef void* RTCGeometry;
