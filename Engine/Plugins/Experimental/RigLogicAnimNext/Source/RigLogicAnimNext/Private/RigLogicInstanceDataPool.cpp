@@ -7,6 +7,8 @@ namespace UE::AnimNext
 {
 	TSharedPtr<FRigLogicAnimNextInstanceData> FRigLogicInstanceDataPool::RequestData(const UE::AnimNext::FReferencePose* InReferencePose)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
+
 		// Only lock while searching
 		{
 			FScopeLock Lock(&PoolAccessCriticalSection);
@@ -32,6 +34,7 @@ namespace UE::AnimNext
 
 	void FRigLogicInstanceDataPool::FreeData(TWeakObjectPtr<const USkeletalMesh> SkeletalMesh, TSharedPtr<FRigLogicAnimNextInstanceData> InData)
 	{
+		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 		FScopeLock Lock(&PoolAccessCriticalSection);
 
 		// Do we have an element for the given skel mesh?
@@ -52,6 +55,7 @@ namespace UE::AnimNext
 
 	void FRigLogicInstanceDataPool::GarbageCollect()
 	{
+		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 		FScopeLock Lock(&PoolAccessCriticalSection);
 
 		for (auto Iterator = Datas.CreateIterator(); Iterator; ++Iterator)
