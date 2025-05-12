@@ -3,6 +3,7 @@
 #include "ConsolidateWindow.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ObjectRedirector.h"
+#include "IAssetTools.h"
 #include "InputCoreTypes.h"
 #include "Layout/Visibility.h"
 #include "Input/Reply.h"
@@ -91,9 +92,9 @@ public:
 		}
 
 		/** @return		The full name of the object this item represents */
-		FString GetObjectName() const
+		FText GetObjectName() const
 		{
-			return Object->GetFullName();
+			return FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object));
 		}
 		/** @return		The UObject this item represents */	
 		const UObject* GetObject() const
@@ -465,7 +466,7 @@ TSharedRef<ITableRow> SConsolidateToolWidget::OnGenerateRowForList( TSharedPtr<F
 			.OnCheckStateChanged( ListItemPtr.ToSharedRef(), &FListItem::OnAssetSelected )
 			[
 				SNew (STextBlock)
-				.Text( FText::FromString(ListItemPtr->GetObjectName()) )
+				.Text( ListItemPtr.ToSharedRef(), &FListItem::GetObjectName )
 			]
 		];
 }

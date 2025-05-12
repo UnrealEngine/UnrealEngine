@@ -677,6 +677,75 @@ public:
 	/** Delegate to control whether we are showing content Verse paths or not */
 	UE_INTERNAL virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() = 0;
 
+	/**
+	 * Return the path to display to the user in editor UI for the given package path.
+	 * Attempts to convert the folder to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given long package name.
+	 * Attempts to convert the primary asset in the package to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingLongPackageName(FName PackageName) const = 0;
+
+	/**
+	 * Return the paths to display to the user in editor UI for the given long package names.
+	 * Attempts to convert the primary asset in each package to a Verse path if ShowingContentVersePath is true.
+	 * @note The array return value is guaranteed to have the same size as PackageNames.
+	 */
+	UE_INTERNAL virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const = 0;
+
+	/**
+	* Return the path to display to the user in editor UI for the given soft object path.
+	* Attempts to convert the object path to a Verse path if ShowingContentVersePath is true.
+	*/
+	UE_INTERNAL virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const = 0;
+
+	/**
+	 * Return the paths to display to the user in editor UI for the given soft object paths.
+	 * Attempts to convert each object path to a Verse path if ShowingContentVersePath is true.
+	 * @note The array return value is guaranteed to have the same size as ObjectPaths.
+	 */
+	UE_INTERNAL virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given package.
+	 * Attempts to convert the primary asset in the package to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingLongPackageName(const UPackage& Package) const = 0;
+
+	/**
+	 * Return the paths to display to the user in editor UI for the given packages.
+	 * Attempts to convert the primary asset in each package to a Verse path if ShowingContentVersePath is true.
+	 * @note The array return value is guaranteed to have the same size as Packages.
+	 */
+	UE_INTERNAL virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<const UPackage*> Packages) const = 0;
+
+	/**
+	 * Return the full name to display to the user in editor UI for the given object.
+	 * Attempts to convert the object path portion of the full name to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingFullName(const UObject& Object) const = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given asset data.
+	 * Attempts to convert the object path to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingPathName(const UObject& Object) const = 0;
+
+	/**
+	 * Return the full name to display to the user in editor UI for the given object.
+	 * Attempts to convert the asset path portion of the full name to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingFullName(const FAssetData& AssetData) const = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given asset data.
+	 * Attempts to convert the asset path to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingPathName(const FAssetData& AssetData) const = 0;
+
 	/** Returns true if all in list pass writable folder filter */
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const = 0;
 

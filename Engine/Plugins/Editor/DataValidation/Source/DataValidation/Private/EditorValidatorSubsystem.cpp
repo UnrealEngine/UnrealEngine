@@ -18,6 +18,7 @@
 #include "EditorValidatorBase.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
+#include "IAssetTools.h"
 #include "IDirectoryWatcher.h"
 #include "ISourceControlModule.h"
 #include "LoadExternalObjectsForValidation.h"
@@ -555,7 +556,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 		if (!InSettings.bSilent)
 		{
-			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(Data.GetFullName())));
+			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
 		}
 		
 		if (OutResults.NumChecked >= InSettings.MaxAssetsToValidate)

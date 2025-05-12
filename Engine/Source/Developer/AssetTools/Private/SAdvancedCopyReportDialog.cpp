@@ -137,14 +137,14 @@ bool FAdvancedCopyReportNode::AddPackage_Recursive(const FString& InSource, cons
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SAdvancedCopyReportDialog::Construct( const FArguments& InArgs, const FAdvancedCopyParams& InParams, const FText& InReportMessage, const TArray<TMap<FString, FString>>& InDestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const SAdvancedCopyReportDialog::FOnReportConfirmed& InOnReportConfirmed )
+void SAdvancedCopyReportDialog::Construct( const FArguments& InArgs, const FAdvancedCopyParams& InParams, const FString& InDestination, const TArray<TMap<FString, FString>>& InDestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const SAdvancedCopyReportDialog::FOnReportConfirmed& InOnReportConfirmed )
 {
 	OnReportConfirmed = InOnReportConfirmed;
 	InitialDestinationMap = InDestinationMap;
 	CloneSet = MakeShared<TSet<FString>>();
 	PackageReportRootNode.IncludedSet = CloneSet;
 	CurrentCopyParams = InParams;
-	ReportString = InReportMessage.ToString();
+	Destination = InDestination;
 	ConstructNodeTree(InDestinationMap, DependencyMap);
 
 	TSharedRef< SHeaderRow > HeaderRowWidget = SNew(SHeaderRow);
@@ -176,7 +176,7 @@ void SAdvancedCopyReportDialog::Construct( const FArguments& InArgs, const FAdva
 			.Padding(0, 4)
 			[
 				SNew(STextBlock)
-				.Text(this, &SAdvancedCopyReportDialog::GetHeaderText, InReportMessage)
+				.Text(this, &SAdvancedCopyReportDialog::GetHeaderText, FText::FromString(IAssetTools::Get().GetUserFacingLongPackagePath(Destination)))
 				.TextStyle( FAppStyle::Get(), "PackageMigration.DialogTitle" )
 				.AutoWrapText(true)
 			]
@@ -314,11 +314,11 @@ void SAdvancedCopyReportDialog::ToggleGeneratingDependencies(ECheckBoxState NewS
 {
 	CurrentCopyParams.bShouldCheckForDependencies = NewState == ECheckBoxState::Checked;
 	CloseDialog();
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	IAssetTools& AssetTools = IAssetTools::Get();
 	AssetTools.InitAdvancedCopyFromCopyParams(CurrentCopyParams);
 }
 
-void SAdvancedCopyReportDialog::OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FText& ReportMessage, const TArray<TMap<FString, FString>>& InDestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const SAdvancedCopyReportDialog::FOnReportConfirmed& InOnReportConfirmed)
+void SAdvancedCopyReportDialog::OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FString& Destination, const TArray<TMap<FString, FString>>& InDestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const SAdvancedCopyReportDialog::FOnReportConfirmed& InOnReportConfirmed)
 {
 	TSharedRef<SWindow> ReportWindow = SNew(SWindow)
 		.Title(LOCTEXT("AdvancedCopyReportWindowTitle", "Advanced Copy Asset Report"))
@@ -326,7 +326,7 @@ void SAdvancedCopyReportDialog::OpenPackageReportDialog(const FAdvancedCopyParam
 		.SupportsMaximize(true)
 		.SupportsMinimize(true)
 		[
-			SNew(SAdvancedCopyReportDialog, InParams, ReportMessage, InDestinationMap, DependencyMap, InOnReportConfirmed)
+			SNew(SAdvancedCopyReportDialog, InParams, Destination, InDestinationMap, DependencyMap, InOnReportConfirmed)
 		];
 
 	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
@@ -414,10 +414,10 @@ FReply SAdvancedCopyReportDialog::OkClicked()
 					FPackageName::SplitLongPackageName(It.Value(), OutPackageRoot, OutPackagePath, OutPackageName);
 
 					FString CroppedDestination = It.Value();
-					const bool bDidRemovePrefix = CroppedDestination.RemoveFromStart(ReportString);
+					const bool bDidRemovePrefix = CroppedDestination.RemoveFromStart(Destination);
 					if (bDidRemovePrefix)
 					{
-						It.Value() = ReportString / CroppedDestination.Replace(*FindString, *ReplaceString);
+						It.Value() = Destination / CroppedDestination.Replace(*FindString, *ReplaceString);
 					}
 				}
 			}
@@ -548,13 +548,22 @@ const TSharedRef< SWidget > SAdvancedCopyColumn::ConstructRowWidget(TSharedPtr<s
 	}
 	else if (ColumnName == SourceColumnLabel)
 	{
+		FString Source;
+		if (FPackageName::DoesPackageExist(TreeItem.Get()->Source))
+		{
+			Source = IAssetTools::Get().GetUserFacingLongPackageName(FName(TreeItem.Get()->Source));
+		}
+		else
+		{
+			Source = IAssetTools::Get().GetUserFacingLongPackagePath(TreeItem.Get()->Source);
+		}
 		return SNew(STextBlock)
-			.Text(FText::FromString(TreeItem.Get()->Source));
+			.Text(FText::FromString(MoveTemp(Source)));
 	}
 	else if (ColumnName == RelativeDestinationColumnLabel)
 	{
 		FString CroppedDestination = TreeItem.Get()->Destination;
-		const bool bDidRemovePrefix = CroppedDestination.RemoveFromStart(Row.GetReportDialog()->GetReportString());
+		const bool bDidRemovePrefix = CroppedDestination.RemoveFromStart(Row.GetReportDialog()->GetDestination());
 		if (bDidRemovePrefix)
 		{
 			CroppedDestination = TEXT(".") + CroppedDestination;

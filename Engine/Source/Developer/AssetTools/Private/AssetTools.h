@@ -149,6 +149,17 @@ public:
 	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
 	virtual bool ShowingContentVersePath() const override;
 	virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() override;
+	virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const override;
+	virtual FString GetUserFacingLongPackageName(FName PackageName) const override;
+	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const override;
+	virtual FString GetUserFacingObjectPath(const FSoftObjectPath& ObjectPath) const override;
+	virtual TArray<FString> GetUserFacingObjectPaths(TConstArrayView<FSoftObjectPath> ObjectPaths) const override;
+	virtual FString GetUserFacingLongPackageName(const UPackage& Package) const override;
+	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<const UPackage*> Packages) const override;
+	virtual FString GetUserFacingFullName(const UObject& Object) const override;
+	virtual FString GetUserFacingPathName(const UObject& Object) const override;
+	virtual FString GetUserFacingFullName(const FAssetData& AssetData) const override;
+	virtual FString GetUserFacingPathName(const FAssetData& AssetData) const override;
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const override;
 	virtual void NotifyBlockedByWritableFolderFilter() const;
 	virtual bool IsNameAllowed(const FString& Name, FText* OutErrorMessage = nullptr) const override;

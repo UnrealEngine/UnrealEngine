@@ -1972,10 +1972,9 @@ namespace ObjectTools
 			}
 
 			FString DirtiedPackageNames;
-			for ( TArray<UPackage*>::TConstIterator DirtyPkgIter( DirtiedPackages ); DirtyPkgIter; ++DirtyPkgIter )
+			for (const FString& UserFacingPath : IAssetTools::Get().GetUserFacingLongPackageNames(DirtiedPackages))
 			{
-				const UPackage* CurDirtyPkg = *DirtyPkgIter;
-				DirtiedPackageNames += CurDirtyPkg->GetName() + TEXT("\n");
+				DirtiedPackageNames += UserFacingPath + TEXT("\n");
 			}
 
 			FFormatNamedArguments Arguments;
@@ -4473,7 +4472,6 @@ namespace ObjectTools
 			// Make sure there is no async compilation outstanding in the package we're going to unload
 			UPackageTools::FlushAsyncCompilation( { Object->GetPackage() });
 
-			FString OldObjectFullName = Object->GetFullName();
 			FString OldObjectPathName = Object->GetPathName();
 			GEditor->RenameObject( Object, NewPackage, *ObjName, bLeaveRedirector ? REN_None : REN_DontCreateRedirectors );
 
@@ -4518,11 +4516,11 @@ namespace ObjectTools
 			if(bMoveRedirectorFailed)
 			{
 				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectRedirectorF", "Couldn't rename '{0}' object because there is an object redirector of the same name, please fixup redirect from editor by enabling Show Redirects in content browser.\n"),
-					FText::FromString(Object->GetFullName()) ).ToString();
+					FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object)) ).ToString();
 			}
 			else
 			{
-				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectF", "Couldn't rename '{0}'.\n"), FText::FromString(Object->GetFullName()) ).ToString();
+				ErrorMessage += FText::Format( NSLOCTEXT("UnrealEd", "Error_CouldntRenameObjectF", "Couldn't rename '{0}'.\n"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(*Object)) ).ToString();
 			}
 
 			// @todo asset: Find an appropriate place for localized sounds

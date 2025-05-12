@@ -79,21 +79,21 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct( const FArguments& InArgs, const FAdvancedCopyParams& InParams, const FText& InReportMessage, const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const FOnReportConfirmed& InOnReportConfirmed );
+	void Construct( const FArguments& InArgs, const FAdvancedCopyParams& InParams, const FString& InDestination, const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const FOnReportConfirmed& InOnReportConfirmed );
 		
 	ECheckBoxState IsGeneratingDependencies() const;
 
 	void ToggleGeneratingDependencies(ECheckBoxState NewState);
 
 	/** Opens the dialog in a new window */
-	static void OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FText& ReportMessage, const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const FOnReportConfirmed& InOnReportConfirmed);
+	static void OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FString& Destination, const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const FOnReportConfirmed& InOnReportConfirmed);
 
 	/** Closes the dialog. */
 	void CloseDialog();
 
 	TMap<FName, TSharedPtr<SAdvancedCopyColumn>> GetColumns() const { return Columns; }
 
-	FString GetReportString() const { return ReportString; }
+	const FString& GetDestination() const { return Destination; }
 
 private:
 	/** Constructs the node tree given the list of package names */
@@ -123,7 +123,7 @@ private:
 	TSharedPtr<TSet<FString>> CloneSet;
 	/** Map of columns that are shown on this report. */
 	TMap<FName, TSharedPtr<SAdvancedCopyColumn>> Columns;
-	FString ReportString;
+	FString Destination;
 	FAdvancedCopyParams CurrentCopyParams;
 	TArray<TMap<FString, FString>> InitialDestinationMap;
 	FString FindString;

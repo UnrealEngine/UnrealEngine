@@ -15,6 +15,8 @@
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 
 #if WITH_EDITOR
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
 #include "Settings/LevelEditorMiscSettings.h"
 #include "LevelInstance/LevelInstanceEditorLevelStreaming.h"
 #include "LevelInstance/LevelInstanceEditorPropertyOverrideLevelStreaming.h"
@@ -340,7 +342,9 @@ void ULevelInstanceSubsystem::UpdateStreamingStateInternal()
 		for (const TPair<ILevelInstanceInterface*, bool>& Pair : LevelInstancesToLoadOrUpdateCopy)
 		{
 #if WITH_EDITOR
-			SlowTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("LoadingLevelInstance", "Loading Level Instance {0}"), FText::FromString(Pair.Key->GetWorldAsset().ToString())));
+			SlowTask.EnterProgressFrame(1.f, FText::Format(
+				LOCTEXT("LoadingLevelInstance", "Loading Level Instance {0}"),
+				FText::FromString(FAssetToolsModule::GetModule().Get().GetUserFacingObjectPath(Pair.Key->GetWorldAsset().ToSoftObjectPath()))));
 #endif
 			LoadLevelInstance(Pair.Key);
 		}
