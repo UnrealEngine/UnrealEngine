@@ -1025,7 +1025,18 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 		FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
+	RenderTargetsInfo.NumSamples = 1;
+	if (bTranslucentBasePass)
+	{		
+		EPixelFormat SceneColorFormat = SceneTexturesConfig.ColorFormat;
+		ETextureCreateFlags SceneColorCreateFlags = SceneTexturesConfig.ColorCreateFlags;
+		AddRenderTargetInfo(SceneColorFormat, SceneColorCreateFlags, RenderTargetsInfo);
+		ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
+	}
+	else
+	{
+		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
+	}
 	SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil, RenderTargetsInfo);
 	SetupMultiViewInfo(RenderTargetsInfo);

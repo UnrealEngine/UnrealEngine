@@ -414,13 +414,24 @@ void UMaterialBillboardComponent::CollectPSOPrecacheData(const FPSOPrecacheParam
 			else
 			{
 				FVertexDeclarationElementList VtxElements;
-				//Position Float3, 2x PackedNormal, 1x UVs Half2, Color, InstancingID
 				VtxElements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
 				VtxElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal) * 2));
 				VtxElements.Add(FVertexElement(1, sizeof(FPackedNormal), VET_PackedNormal, 2, sizeof(FPackedNormal) * 2));
-				VtxElements.Add(FVertexElement(2, 0, VET_Half2, 3, 4));
-				VtxElements.Add(FVertexElement(3, 0, VET_Color, 4, sizeof(FColor)));
-				VtxElements.Add(FVertexElement(4, 0, VET_UInt, 13, sizeof(uint32), true));
+				VtxElements.Add(FVertexElement(2, 0, VET_Color, 3, sizeof(FColor)));
+				VtxElements.Add(FVertexElement(3, 0, VET_Half2, 4, 4));
+				VtxElements.Add(FVertexElement(3, 0, VET_Half2, 5, 4));
+				VtxElements.Add(FVertexElement(3, 0, VET_Half2, 6, 4));
+				VtxElements.Add(FVertexElement(3, 0, VET_Half2, 7, 4));
+				VtxElements.Add(FVertexElement(3, 0, VET_Half2, 15, 4));
+				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
+				{
+					VtxElements.Add(FVertexElement(4, 0, VET_Float4, 14, 0));
+					VtxElements.Add(FVertexElement(5, 0, VET_UInt, 13, 0, true));
+				}
+				else
+				{
+					VtxElements.Add(FVertexElement(4, 0, VET_UInt, 13, 0, true));
+				}
 				ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(VFType, VtxElements));
 			}
 		}
