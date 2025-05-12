@@ -6,7 +6,7 @@
 #error SSE2_MEM_CPY already defined
 #endif
 
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS && !defined(_M_ARM64)
 	#define SSE2_MEM_CPY
 	#include <intrin.h>
 #elif PLATFORM_LINUX
