@@ -24,10 +24,19 @@ struct FChildSubObjectsInfo
 	uint32 NumSubObjects = 0U;
 };
 
+enum class EDependentFilterTrait : uint8
+{
+	/** Allow the dependent object to be relevant even if the parent isn't*/
+	None,
+	/** The dependent object can only be relevant if the parent also is */
+	ParentMustBeRelevant,
+};
+
 struct FDependentObjectInfo
 {
 	FInternalNetRefIndex NetRefIndex = 0U;
 	EDependentObjectSchedulingHint SchedulingHint = EDependentObjectSchedulingHint::Default;
+	EDependentFilterTrait ParentFilterTrait = EDependentFilterTrait::None;
 };
 
 class FNetDependencyData

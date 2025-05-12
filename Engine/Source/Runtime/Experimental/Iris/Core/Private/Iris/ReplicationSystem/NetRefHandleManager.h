@@ -256,7 +256,12 @@ public:
 	// DependentObjects
 	const FNetBitArrayView GetDependentObjectInternalIndices() const { return MakeNetBitArrayView(DependentObjectInternalIndices); }
 	const FNetBitArrayView GetObjectsWithDependentObjectsInternalIndices() const { return MakeNetBitArrayView(ObjectsWithDependentObjectsInternalIndices); }
-	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint);
+	const FNetBitArrayView GetDependentObjectsWithParentFilter() const
+	{
+		return MakeNetBitArrayView(DependentObjectsWithParentFilter);
+	}
+
+	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint, EDependentFilterTrait FilterTrait = EDependentFilterTrait::None);
 	void RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle);
 
 	// Remove DependentHandles from all dependent object tracking
@@ -457,6 +462,9 @@ private:
 
 	// Bitset containing all internal indices that are dependentObjects
 	FNetBitArray DependentObjectInternalIndices;
+
+	// Dependent objects that need their parent to be relevant too
+	FNetBitArray DependentObjectsWithParentFilter;
 
 	// Bitset containing all internal indices that have dependentObjects
 	FNetBitArray ObjectsWithDependentObjectsInternalIndices;

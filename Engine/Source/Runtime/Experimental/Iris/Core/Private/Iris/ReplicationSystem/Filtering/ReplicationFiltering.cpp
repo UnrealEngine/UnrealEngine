@@ -161,7 +161,7 @@ private:
 	const FNetRefHandleManager* NetRefHandleManager = nullptr;
 };
 
-// Helper class instance to avoid logging redundant depewndent objects more than once per object class.
+// Helper class instance to avoid logging redundant dependent objects more than once per object class.
 #if !UE_BUILD_SHIPPING
 static FIrisLogOnceTracker ReplicationFiltering_MootDependentObjectTracker;
 #endif
@@ -1351,6 +1351,44 @@ void FReplicationFiltering::PreUpdateDynamicFiltering()
 	}
 }
 
+void FReplicationFiltering::UpdateParentFilterDependent(uint32 DependentIndex, const FNetBitArrayView DependentsWithParentFilter,  FNetBitArrayView OutConnectionObjectsInScope, bool bRecursive) const
+{
+	const bool bStartedRelevant = OutConnectionObjectsInScope.IsBitSet(DependentIndex);
+	if (!bStartedRelevant)
+	{
+		// No need to check it's parents, the object must be relevant by itself first.
+		return;
+	}
+
+	const TArrayView<const FInternalNetRefIndex> Parents = NetRefHandleManager->GetDependentObjectParents(DependentIndex);
+
+	for (FInternalNetRefIndex ParentIndex : Parents)
+	{
+		const bool bIsParentDependent = DependentsWithParentFilter.IsBitSet(ParentIndex);
+					
+		// If the parent is a dependent AND relevant check his status first
+		//TODO: Optimize this by flagging which parents were processed already or not
+		if (bIsParentDependent && OutConnectionObjectsInScope.IsBitSet(ParentIndex))
+		{
+			constexpr bool bIsRecursiveCall = true;
+			UpdateParentFilterDependent(ParentIndex, DependentsWithParentFilter, OutConnectionObjectsInScope, bIsRecursiveCall);
+		}
+
+		const bool bIsParentRelevant = OutConnectionObjectsInScope.IsBitSet(ParentIndex);
+		OutConnectionObjectsInScope.AndBitValue(DependentIndex, bIsParentRelevant);
+	}
+
+	// Check if we are still relevant, if not clear our subobjects
+	const bool bIsStillRelevant = OutConnectionObjectsInScope.IsBitSet(DependentIndex);
+	if (!bRecursive && !bIsStillRelevant)
+	{
+		for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(DependentIndex))
+		{
+			OutConnectionObjectsInScope.ClearBit(SubObjectIndex);
+		}
+	}
+};
+
 /**
  * Per connection we will combine the effects of connection/owner and group filtering before passing
  * the objects with a specific dynamic filter set. The filter can then decide which objects should
@@ -1384,8 +1422,10 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 	const FNetBitArrayView DependentObjectsView = NetRefHandleManager->GetDependentObjectInternalIndices();
 	const uint32* DependentObjectsData = DependentObjectsView.GetDataChecked(WordCountForObjectBitArrays);
-	
 
+	const FNetBitArrayView DependentsWithParentFilter = NetRefHandleManager->GetDependentObjectsWithParentFilter();
+	const uint32* DependentsWithParentFilterData = DependentsWithParentFilter.GetDataChecked(WordCountForObjectBitArrays);
+	
 	uint32* ConnectionIds = static_cast<uint32*>(FMemory_Alloca(ValidConnections.GetNumBits() * sizeof(uint32)));
 	uint32 ConnectionCount = 0;
 	ValidConnections.ForAllSetBits([ConnectionIds, &ConnectionCount](uint32 Bit) { ConnectionIds[ConnectionCount++] = Bit; });
@@ -1454,7 +1494,8 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			for (uint32 WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
 			{
 				const uint32 SubObjects = SubObjectsData[WordIt];
-				const uint32 DependentObjects = DependentObjectsData[WordIt];
+				// Set of dependents objects that don't have the parent filter trait
+				const uint32 DependentObjects = (DependentObjectsData[WordIt] & ~DependentsWithParentFilterData[WordIt]);
 				const uint32 ObjectsRequiringUpdate = ObjectsRequiringDynamicFilterUpdateData[WordIt];
 				const uint32 PrevFilteredOutObjects = DynamicFilteredOutObjectsData[WordIt];
 				// Mask off group included objects in this loops so they're accounted for when updating hysteresis. A no longer group included object should also be subject to hysteresis.
@@ -1621,6 +1662,17 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 			{
 				ConnectionInfo.ObjectsInScope.ClearBit(DependentObjectIndex);
 			}
+		}
+
+		// Update dependent objects that can only be relevant if their parent also is
+		{
+			IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateDependentsWithParentFilter);
+			FNetBitArrayView ConnectionObjectsInScope = MakeNetBitArrayView(ConnectionInfo.ObjectsInScope);
+			FNetBitArrayView::ForAllSetBits(DependentsWithParentFilter, ConnectionObjectsInScope, FNetBitArrayView::AndOp, [&](uint32 DependentIndex)
+			{
+				constexpr bool bIsNotRecursive = false;
+				this->UpdateParentFilterDependent(DependentIndex, DependentsWithParentFilter, ConnectionObjectsInScope, bIsNotRecursive);
+			});
 		}
 
 		// The scope for the connection is now fully updated, apart from disabled dependent objects.

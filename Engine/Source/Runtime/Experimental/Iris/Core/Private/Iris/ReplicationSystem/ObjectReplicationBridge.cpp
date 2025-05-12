@@ -725,6 +725,28 @@ void UObjectReplicationBridge::RemoveDependentObject(FNetRefHandle ParentHandle,
 	}
 }
 
+void UObjectReplicationBridge::AddDependentObjectWithParentRelevancy(FNetRefHandle Parent, FNetRefHandle DependentObject)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+	FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
+
+	if (LocalNetRefHandleManager.AddDependentObject(Parent, DependentObject, EDependentObjectSchedulingHint::Default, EDependentFilterTrait::ParentMustBeRelevant))
+	{
+		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
+		const FInternalNetRefIndex DependentInternalIndex = LocalNetRefHandleManager.GetInternalIndex(DependentObject);
+		Filtering.NotifyAddedDependentObject(DependentInternalIndex);
+
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("AddDependentObjectWithParentRelevancy Added dependent object %s to parent %s"), *PrintObjectFromNetRefHandle(DependentObject), *PrintObjectFromNetRefHandle(Parent));
+	}
+	else
+	{
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning , TEXT("AddDependentObjectWithParentRelevancy Failed to add dependent object %s to parent %s"), *PrintObjectFromNetRefHandle(DependentObject), *PrintObjectFromNetRefHandle(Parent));
+	}
+}
+
 bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 {
 	using namespace UE::Net;

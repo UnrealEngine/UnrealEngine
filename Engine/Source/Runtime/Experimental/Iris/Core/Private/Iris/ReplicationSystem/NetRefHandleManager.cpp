@@ -68,6 +68,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&AssignedInternalIndices);
 		InitNetBitArray(&SubObjectInternalIndices);
 		InitNetBitArray(&DependentObjectInternalIndices);
+		InitNetBitArray(&DependentObjectsWithParentFilter);
 		InitNetBitArray(&ObjectsWithDependentObjectsInternalIndices);
 		InitNetBitArray(&DestroyedStartupObjectInternalIndices);
 		InitNetBitArray(&WantToBeDormantInternalIndices);
@@ -792,7 +793,7 @@ FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject
 	return SubObjectIndex != InvalidInternalIndex ? ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex : InvalidInternalIndex;
 }
 
-bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint)
+bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint, EDependentFilterTrait FilterTrait)
 {
 	check(ParentRefHandle != DependentObjectRefHandle);
 
@@ -843,6 +844,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	FDependentObjectInfo DependentObjectInfo;
 	DependentObjectInfo.NetRefIndex = DependentObjectInternalIndex;
 	DependentObjectInfo.SchedulingHint = SchedulingHint;
+	DependentObjectInfo.ParentFilterTrait = FilterTrait;
 	ParentDependentObjectsArray.Add(DependentObjectInfo);
 
 	// Add parent to dependent's list
@@ -853,6 +855,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	ParentObjectData.bHasDependentObjects = true;
 	ObjectsWithDependentObjectsInternalIndices.SetBit(ParentInternalIndex);
 	DependentObjectInternalIndices.SetBit(DependentObjectInternalIndex);
+	DependentObjectsWithParentFilter.SetBitValue(DependentObjectInternalIndex, FilterTrait == EDependentFilterTrait::ParentMustBeRelevant);
 
 	return true;
 }
@@ -879,6 +882,7 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex Pa
 				FReplicatedObjectData& DependentObjectData = GetReplicatedObjectDataNoCheck(DependentInternalIndex);
 				DependentObjectData.bIsDependentObject = false;
 				DependentObjectInternalIndices.ClearBit(DependentInternalIndex);
+				DependentObjectsWithParentFilter.ClearBit(DependentInternalIndex);
 			}
 		}
 	}
@@ -935,6 +939,7 @@ void FNetRefHandleManager::InternalRemoveDependentObject(FInternalNetRefIndex De
 	DependentObjectData.bHasDependentObjects = false;
 	ObjectsWithDependentObjectsInternalIndices.ClearBit(DependentInternalIndex);
 	DependentObjectInternalIndices.ClearBit(DependentInternalIndex);
+	DependentObjectsWithParentFilter.ClearBit(DependentInternalIndex);
 }
 
 void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle)
