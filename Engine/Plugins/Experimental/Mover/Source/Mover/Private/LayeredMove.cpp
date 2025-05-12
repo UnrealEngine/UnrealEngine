@@ -285,6 +285,35 @@ bool FLayeredMoveGroup::operator!=(const FLayeredMoveGroup& Other) const
 	return !(FLayeredMoveGroup::operator==(Other));
 }
 
+bool FLayeredMoveGroup::HasSameContents(const FLayeredMoveGroup& Other) const
+{
+	// Only compare the types of moves contained, not the state
+	if (ActiveLayeredMoves.Num() != Other.ActiveLayeredMoves.Num() ||
+		QueuedLayeredMoves.Num() != Other.QueuedLayeredMoves.Num())
+	{
+		return false;
+	}
+
+	for (int32 i = 0; i < ActiveLayeredMoves.Num(); ++i)
+	{
+		if (ActiveLayeredMoves[i]->GetScriptStruct() != Other.ActiveLayeredMoves[i]->GetScriptStruct())
+		{
+			return false;
+		}
+	}
+
+	for (int32 i = 0; i < QueuedLayeredMoves.Num(); ++i)
+	{
+		if (QueuedLayeredMoves[i]->GetScriptStruct() != Other.QueuedLayeredMoves[i]->GetScriptStruct())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+
 void FLayeredMoveGroup::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
 	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : ActiveLayeredMoves)

@@ -349,9 +349,21 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 
 	if (OnPostFinalize.IsBound())
 	{
-		OnPostFinalize.Broadcast(*SyncState, *AuxState);
+		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
 	}
 }
+
+void UMoverComponent::FinalizeUnchangedFrame()
+{
+	CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+
+	if (OnPostFinalize.IsBound())
+	{
+		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
+	}
+}
+
 
 void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {

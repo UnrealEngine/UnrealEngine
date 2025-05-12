@@ -182,6 +182,7 @@ protected:
 
 	FMoverSyncState CachedLastSyncState;
 	FMoverAuxStateContext CachedLastAuxState;
+	bool bIsCachedStateDirty = false;	// If true, we need to propagate the state to our MoverComponent during ApplyState
 
 	FRWLock StateDataLock;	// used when reading/writing to our cached state (sync/aux) data
 

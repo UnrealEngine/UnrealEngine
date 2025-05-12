@@ -236,6 +236,9 @@ struct FMoverDataCollection
 	/** Decay input based on DecayAmount for resimulation and forward prediction */
 	UE_API void Decay(float DecayAmount);
 
+	/** Checks only whether there are matching structs inside, but NOT necessarily identical states of each one */
+	UE_API bool HasSameContents(const FMoverDataCollection& Other) const;
+
 	/** Exposes references to GC system */
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 

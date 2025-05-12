@@ -33,6 +33,8 @@ struct FMovementRecord
 {
 	GENERATED_BODY()
 
+	UE_API void Reset();
+
 	UE_API void Append(FMovementSubstep Substep);
 
 	// TODO: consider changing this to only allow locking as irrelevant

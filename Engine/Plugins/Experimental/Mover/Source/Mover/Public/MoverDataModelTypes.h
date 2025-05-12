@@ -216,6 +216,8 @@ public:
 	UE_API bool UpdateCurrentMovementBase();
 
 	// Queries
+	bool IsNearlyEqual(const FMoverDefaultSyncState& Other) const;
+
 	UPrimitiveComponent* GetMovementBase() const { return MovementBase.Get(); }
 	FName GetMovementBaseBoneName() const { return MovementBaseBoneName; }
 	FVector GetCapturedMovementBasePos() const { return MovementBasePos; }

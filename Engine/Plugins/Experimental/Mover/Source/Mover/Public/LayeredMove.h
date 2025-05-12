@@ -206,6 +206,9 @@ struct FLayeredMoveGroup
 	/** Comparison operator */
 	UE_API bool operator!=(const FLayeredMoveGroup& Other) const;
 
+	/** Checks only whether there are matching LayeredMoves, but NOT necessarily identical states of each move */
+	UE_API bool HasSameContents(const FLayeredMoveGroup& Other) const;
+
 	/** Exposes references to GC system */
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 

@@ -50,6 +50,7 @@ struct FMovementModeTickEndState
 	{
 		RemainingMs = 0.f;
 		NextModeName = NAME_None;
+		bEndedWithNoChanges = false;
 	}
 
 	// Any unused tick time
@@ -58,6 +59,11 @@ struct FMovementModeTickEndState
 
 	UPROPERTY(BlueprintReadWrite, Category=Mover)
 	FName NextModeName = NAME_None;
+
+	// Affirms that no state changes were made during this simulation tick. Can help optimizations if modes set this during sim tick.
+	UPROPERTY(BlueprintReadWrite, Category=Mover)
+	bool bEndedWithNoChanges = false;
+
 };
 
 
@@ -131,7 +137,16 @@ public:
 		MovementMode = NAME_None;
 	}
 
+	bool HasSameContents(const FMoverSyncState& Other) const
+	{
+		return MovementMode == Other.MovementMode &&
+			LayeredMoves.HasSameContents(Other.LayeredMoves) &&
+			MovementModifiers.HasSameContents(Other.MovementModifiers) &&
+			SyncStateCollection.HasSameContents(Other.SyncStateCollection);
+	}
+
 	UScriptStruct* GetStruct() const { return StaticStruct(); }
+
 
 	void NetSerialize(const FNetSerializeParams& P)
 	{
@@ -288,6 +303,12 @@ struct FMoverTickEndData
 	{
 		this->SyncState = *SyncState;
 		this->AuxState = *AuxState;
+	}
+
+	void InitForNewFrame()
+	{
+		MovementEndState.ResetToDefaults();
+		MoveRecord.Reset();
 	}
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Mover)

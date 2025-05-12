@@ -3,6 +3,18 @@
 #include "MoveLibrary/MovementRecord.h"
 #include "MoverLog.h"
 
+void FMovementRecord::Reset()
+{
+	TotalMoveDelta = FVector::ZeroVector;
+	RelevantMoveDelta = FVector::ZeroVector;
+	TotalDeltaSeconds = 0.f;
+
+	bIsRelevancyLocked = false;
+	bRelevancyLockValue = false;
+
+	Substeps.Empty(Substeps.Num());	// leaving space for the next user, as this is likely to fill up again
+}
+
 void FMovementRecord::Append(FMovementSubstep Substep)
 {
 	if (bIsRelevancyLocked)

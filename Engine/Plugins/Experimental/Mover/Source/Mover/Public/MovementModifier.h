@@ -206,6 +206,9 @@ struct FMovementModifierGroup
 	/** Comparison operator */
 	UE_API bool operator!=(const FMovementModifierGroup& Other) const;
 
+	/** Checks only whether there are matching modifiers, but NOT necessarily identical states of each one */
+	UE_API bool HasSameContents(const FMovementModifierGroup& Other) const;
+
 	/** Exposes references to GC system */
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 

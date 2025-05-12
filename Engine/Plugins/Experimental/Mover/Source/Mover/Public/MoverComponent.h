@@ -129,6 +129,9 @@ public:
 	// Take output for simulation. Called by backend system.
 	MOVER_API void FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
+	// Take output for simulation when no simulation state changes have occurred. Called by backend system.
+	MOVER_API void FinalizeUnchangedFrame();
+
 	// Take smoothed simulation state. Called by backend system, if supported.
 	MOVER_API void FinalizeSmoothingFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 

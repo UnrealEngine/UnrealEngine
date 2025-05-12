@@ -250,6 +250,36 @@ bool FMovementModifierGroup::operator!=(const FMovementModifierGroup& Other) con
 	return !(FMovementModifierGroup::operator==(Other));
 }
 
+
+bool FMovementModifierGroup::HasSameContents(const FMovementModifierGroup& Other) const
+{
+	// Only compare the types of modifiers contained, not the state
+	if (ActiveModifiers.Num() != Other.ActiveModifiers.Num() ||
+		QueuedModifiers.Num() != Other.QueuedModifiers.Num())
+	{
+		return false;
+	}
+
+	for (int32 i = 0; i < ActiveModifiers.Num(); ++i)
+	{
+		if (ActiveModifiers[i]->GetScriptStruct() != Other.ActiveModifiers[i]->GetScriptStruct())
+		{
+			return false;
+		}
+	}
+
+	for (int32 i = 0; i < QueuedModifiers.Num(); ++i)
+	{
+		if (QueuedModifiers[i]->GetScriptStruct() != Other.QueuedModifiers[i]->GetScriptStruct())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+
 void FMovementModifierGroup::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
 	for (const TSharedPtr<FMovementModifierBase>& Modifier : ActiveModifiers)

@@ -321,6 +321,25 @@ void FMoverDataCollection::Decay(float DecayAmount)
 	}
 }
 
+
+bool FMoverDataCollection::HasSameContents(const FMoverDataCollection& Other) const
+{
+	if (DataArray.Num() != Other.DataArray.Num())
+	{
+		return false;
+	}
+
+	for (int32 i = 0; i < DataArray.Num(); ++i)
+	{
+		if (DataArray[i]->GetScriptStruct() != Other.DataArray[i]->GetScriptStruct())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void FMoverDataCollection::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
 	for (const TSharedPtr<FMoverDataStructBase>& Data : DataArray)

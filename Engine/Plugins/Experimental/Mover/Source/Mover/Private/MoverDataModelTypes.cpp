@@ -355,6 +355,21 @@ bool FMoverDefaultSyncState::UpdateCurrentMovementBase()
 	return bDidGetBaseTransform;
 }
 
+bool FMoverDefaultSyncState::IsNearlyEqual(const FMoverDefaultSyncState& Other) const
+{
+	const bool bHasSameBaseBaseInfo = (!MovementBase.IsValid() && !Other.MovementBase.IsValid()) ||
+											(MovementBase == Other.MovementBase && 
+											 MovementBaseBoneName == Other.MovementBaseBoneName &&
+											 (MovementBasePos - Other.MovementBasePos).IsNearlyZero() && 
+											 MovementBaseQuat.Equals(Other.MovementBaseQuat));
+
+	return (Location-Other.Location).IsNearlyZero() &&
+		   (Orientation-Other.Orientation).IsNearlyZero() &&
+		   (Velocity-Other.Velocity).IsNearlyZero() &&
+		   (MoveDirectionIntent-Other.MoveDirectionIntent).IsNearlyZero() &&
+		    bHasSameBaseBaseInfo;
+}
+
 FVector FMoverDefaultSyncState::GetLocation_WorldSpace() const
 {
 	if (MovementBase.IsValid())
