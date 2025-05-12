@@ -11,6 +11,7 @@
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "Operations/FFDLattice.h"
 #include "Solvers/ConstrainedMeshDeformer.h"
+#include "LatticeManager.h"
 
 #include "LatticeDeformerTool.generated.h"
 
@@ -24,6 +25,7 @@ namespace UE::Geometry
 class ULatticeControlPointsMechanic;
 class UMeshOpPreviewWithBackgroundCompute;
 class UMeshSculptLayerProperties;
+class ILatticeStateStorage;
 
 UCLASS(MinimalAPI)
 class ULatticeDeformerToolBuilder : public UMultiTargetWithSelectionToolBuilder
@@ -40,16 +42,6 @@ private:
 	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
-
-UENUM()
-enum class ELatticeInterpolationType : uint8
-{
-	/** Use trilinear interpolation to get new mesh vertex positions from the lattice */
-	Linear UMETA(DisplayName = "Linear"),
-
-	/** Use tricubic interpolation to get new mesh vertex positions from the lattice */
-	Cubic UMETA(DisplayName = "Cubic")
-};
 
 UENUM()
 enum class ELatticeDeformerToolAction  : uint8
@@ -163,6 +155,7 @@ public:
 	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	UE_API UE::Geometry::FVector3i GetLatticeResolution() const;
+	UE_API void SetLatticeStorage(const TScriptInterface<ILatticeStateStorage>& InLatticeStorage);
 
 	// IInteractiveToolManageGeometrySelectionAPI -- this tool won't update external geometry selection or change selection-relevant mesh IDs
 	virtual bool IsInputSelectionValidOnOutput() override
@@ -192,6 +185,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UMeshSculptLayerProperties> SculptLayerProperties;
+
+	UPROPERTY()
+	TScriptInterface<ILatticeStateStorage> LatticeStorage;
 
 	UPROPERTY()
 	bool bLatticeDeformed = false;

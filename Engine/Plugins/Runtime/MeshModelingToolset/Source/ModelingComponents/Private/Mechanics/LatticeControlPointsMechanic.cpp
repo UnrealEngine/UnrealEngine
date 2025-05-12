@@ -385,6 +385,15 @@ void ULatticeControlPointsMechanic::UpdatePointLocations(const TMap<int32, FVect
 	UpdateDrawables();
 }
 
+void ULatticeControlPointsMechanic::UpdatePointLocations(const TArray<FVector3d>& NewLocations)
+{
+	if (ControlPoints.Num() == NewLocations.Num())
+	{
+		ControlPoints = NewLocations;
+	}
+	UpdateDrawables();
+}
+
 bool ULatticeControlPointsMechanic::HitTest(const FInputDeviceRay& ClickPos, FInputRayHit& ResultOut)
 {
 	FGeometrySet3::FNearest Nearest;

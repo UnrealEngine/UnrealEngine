@@ -59,6 +59,7 @@ namespace FFDLatticeHelpers
 
 
 FFFDLattice::FFFDLattice(const FVector3i& InDims, const FDynamicMesh3& Mesh, float Padding) :
+	Transform(FTransformSRT3d::Identity()),
 	Dimensions(InDims)
 {
 	check(InDims.X > 1 && InDims.Y > 1 && InDims.Z > 1);
@@ -69,24 +70,47 @@ FFFDLattice::FFFDLattice(const FVector3i& InDims, const FDynamicMesh3& Mesh, flo
 		InitialBounds = FAxisAlignedBox3d(FVector3d::Zero(), FVector3d::Zero());
 	}
 
-	// Expand the initial bounding box to make the computation of which grid cell a mesh vertex is inside of a little 
-	// less susceptible to numerical error issues.
-
-	const float ClampedPadding = FMath::Clamp(Padding, 0.01f, 5.0f);
 	const FVector3d Center = InitialBounds.Center();
-	FVector3d Extents = InitialBounds.Extents();
+	const FVector3d Extents = InitialBounds.Extents();
+	Transform.SetTranslation(Center - Extents);
 
-	// Compute padding based on maximum component of the diagonal. Avoids problems when one or more component is zero.
-	double MaxDiagonal = MaxElement(InitialBounds.Diagonal());
-	Extents = Extents + (0.5 * ClampedPadding * MaxDiagonal);
-
-	InitialBounds.Min = Center - Extents;
-	InitialBounds.Max = Center + Extents;
-	
-	FVector3d Diag = InitialBounds.Diagonal();
-	CellSize = Diag / FVector3d(Dimensions - 1);
+	InitLattice(Padding);
 
 	ComputeInitialEmbedding(Mesh);
+}
+
+FFFDLattice::FFFDLattice(const FVector3i& InDims, const FDynamicMesh3* Mesh, float Padding, const FAxisAlignedBox3d& InInitialBounds, const FTransformSRT3d& LatticeTransform) :
+	Transform(LatticeTransform),
+	Dimensions(InDims),
+	InitialBounds(InInitialBounds)
+{
+	check(InDims.X > 1 && InDims.Y > 1 && InDims.Z > 1);
+
+	if (InitialBounds.IsEmpty())
+	{
+		InitialBounds = FAxisAlignedBox3d(FVector3d::Zero(), FVector3d::Zero());
+	}
+
+	InitLattice(Padding);
+
+	if (Mesh)
+	{
+		ComputeInitialEmbedding(*Mesh);
+	}
+}
+
+void FFFDLattice::InitLattice(float Padding)
+{
+	// Create initial bounding box with user-specified padding
+	const FVector3d Extents = InitialBounds.Extents();
+	const float ClampedPadding = FMath::Clamp(Padding, 0.0f, 5.0f);
+	const double MaxDiagonal = MaxElement(InitialBounds.Diagonal());
+
+	InitialBounds.Min = FVector3d(-0.5 * ClampedPadding * MaxDiagonal);
+	InitialBounds.Max = 2.0 * Extents + 0.5 * ClampedPadding * MaxDiagonal;
+
+	const FVector3d Diag = InitialBounds.Diagonal();
+	CellSize = Diag / FVector3d(Dimensions - 1);
 }
 
 void FFFDLattice::GenerateInitialLatticePositions(TArray<FVector3d>& OutLatticePositions) const
@@ -105,7 +129,7 @@ void FFFDLattice::GenerateInitialLatticePositions(TArray<FVector3d>& OutLatticeP
 				int PointID = ControlPointIndexFromCoordinates(i, j, k);
 				double Z = CellSize.Z * k;
 
-				OutLatticePositions[PointID] = InitialBounds.Min + FVector3d{ X,Y,Z };
+				OutLatticePositions[PointID] = Transform.TransformPosition(FVector3d{ X,Y,Z });
 			}
 		}
 	}
@@ -147,35 +171,72 @@ void FFFDLattice::GenerateLatticeEdges(TArray<FVector2i>& OutLatticeEdges) const
 
 FVector3d FFFDLattice::ComputeTrilinearWeights(const FVector3d& QueryPoint, FVector3i& GridCoordinates) const
 {
-	FVector3d GridPoint = (QueryPoint - InitialBounds.Min) / CellSize;
+	const FVector3d GridPoint = QueryPoint / CellSize;
 	GridCoordinates = FVector3i(GridPoint);
 	FVector3d Weights = GridPoint - FVector3d(GridCoordinates);
+
+	for (int32 Coord = 0; Coord < 3; ++Coord)
+	{
+		double OrigWeight = Weights[Coord];
+
+		if (GridCoordinates[Coord] < 0)
+		{
+			GridCoordinates[Coord] = 0;
+			Weights[Coord] = 0.0;
+		}
+		if (GridCoordinates[Coord] > Dimensions[Coord] - 2)
+		{
+			GridCoordinates[Coord] = Dimensions[Coord] - 2;
+			Weights[Coord] = 1.0;
+		}
+	}
+
 	return Weights;
 }
 
-
 void FFFDLattice::ComputeInitialEmbedding(const FDynamicMesh3& Mesh, FLatticeExecutionInfo ExecutionInfo)
 {
-	int MaxVertexID = Mesh.MaxVertexID();
+	const int MaxVertexID = Mesh.MaxVertexID();
 	VertexEmbeddings.SetNum(MaxVertexID);
 
-	EParallelForFlags ParallelForFlags = ExecutionInfo.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+	const EParallelForFlags ParallelForFlags = ExecutionInfo.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+
+	// Expand the box a little to catch vertices right on the lattice boundary. Points which are a bit outside the box will have their embedding cells/weights clamped 
+	// in ComputeTrilinearWeights. Note this is different than the user-supplied padding which changes the dimensions of the bounding box.
+	FAxisAlignedBox3d ExpandedBox = InitialBounds;
+	ExpandedBox.Expand(UE_KINDA_SMALL_NUMBER);
 
 	ParallelFor(MaxVertexID,
-				[this, &Mesh, MaxVertexID](int VertexID)
+				[this, &Mesh, &ExpandedBox, MaxVertexID](int VertexID)
 	{
+		FEmbedding& Embedding = VertexEmbeddings[VertexID];
+		Embedding.LatticeCell = { -1, -1, -1 };
+
 		if (!Mesh.IsVertex(VertexID))
 		{
 			return;
 		}
 
-		FVector3d VertexPosition = Mesh.GetVertex(VertexID);
+		const FVector3d MeshVertexPosition = Mesh.GetVertex(VertexID);
+		const FVector3d LatticeSpaceVertexPosition = Transform.InverseTransformPosition(MeshVertexPosition);
 
-		FEmbedding& Embedding = VertexEmbeddings[VertexID];
-		Embedding.CellWeighting = ComputeTrilinearWeights(VertexPosition, Embedding.LatticeCell);
+		if (!ExpandedBox.Contains(LatticeSpaceVertexPosition))
+		{
+			return;
+		}
+
+		Embedding.CellWeighting = ComputeTrilinearWeights(LatticeSpaceVertexPosition, Embedding.LatticeCell);
 	},
-				ParallelForFlags);
+	ParallelForFlags);
+}
 
+bool FFFDLattice::VertexHasValidEmbedding(int32 VertexIndex) const
+{
+	return (VertexIndex >= 0) 
+		&& (VertexIndex < VertexEmbeddings.Num()) 
+		&& (VertexEmbeddings[VertexIndex].LatticeCell[0] >= 0) 
+		&& (VertexEmbeddings[VertexIndex].LatticeCell[1] >= 0) 
+		&& (VertexEmbeddings[VertexIndex].LatticeCell[2] >= 0);
 }
 
 

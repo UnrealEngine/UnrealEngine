@@ -114,7 +114,22 @@ void ULatticeDeformerToolProperties::PostAction(ELatticeDeformerToolAction Actio
 
 UMultiTargetWithSelectionTool* ULatticeDeformerToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
 {
-	return NewObject<ULatticeDeformerTool>(SceneState.ToolManager);
+	const TObjectPtr<ULatticeDeformerTool> Tool = NewObject<ULatticeDeformerTool>(SceneState.ToolManager);
+
+	// Check if the selected component implements ILatticeStateStorage 
+	ensure(SceneState.TargetManager->CountSelectedAndTargetable(SceneState, GetTargetRequirements()) == 1);		// should be enforced by CanBuildTool
+	SceneState.TargetManager->EnumerateSelectedAndTargetableComponents(SceneState, GetTargetRequirements(), [&Tool](UActorComponent* Component)
+	{
+		if (Component->GetClass()->ImplementsInterface(ULatticeStateStorage::StaticClass()))
+		{
+			TScriptInterface<ILatticeStateStorage> LatticeInterface;
+			LatticeInterface.SetObject(Component);
+			LatticeInterface.SetInterface(Cast<ILatticeStateStorage>(Component));
+			Tool->SetLatticeStorage(LatticeInterface);
+		}
+	});
+
+	return Tool;
 }
 
 bool ULatticeDeformerToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
@@ -205,16 +220,27 @@ void ULatticeDeformerTool::InitializeLattice(TArray<FVector3d>& OutLatticePoints
 	{
 		MeshToDeform = OriginalMesh.Get();
 	}
-	Lattice = MakeShared<FFFDLattice, ESPMode::ThreadSafe>(GetLatticeResolution(), *MeshToDeform, Settings->Padding);
 
+	if (!LatticeStorage)
+	{
+		Lattice = MakeShared<FFFDLattice, ESPMode::ThreadSafe>(GetLatticeResolution(), *MeshToDeform, Settings->Padding);
+	}
+	else
+	{
+		Lattice = MakeShared<FFFDLattice, ESPMode::ThreadSafe>(GetLatticeResolution(), MeshToDeform, Settings->Padding, LatticeStorage->GetInitialBounds(), LatticeStorage->GetTransform());
+	}
 
 	Lattice->GenerateInitialLatticePositions(OutLatticePoints);
 
-	// Put the lattice in world space
-	FTransform3d LocalToWorld(Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform());
-	Algo::ForEach(OutLatticePoints, [&LocalToWorld](FVector3d& Point) {
-		Point = LocalToWorld.TransformPosition(Point);
-	});
+	// Put the lattice in world space. (If we have LatticeStorage they will be copied over in world space later.)
+	if (!LatticeStorage)
+	{
+		FTransform3d LocalToWorld(Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform());
+		Algo::ForEach(OutLatticePoints, [&LocalToWorld](FVector3d& Point)
+		{
+			Point = LocalToWorld.TransformPosition(Point);
+		});
+	}
 
 	Lattice->GenerateLatticeEdges(OutLatticeEdges);
 }
@@ -280,6 +306,13 @@ void ULatticeDeformerTool::Setup()
 		}
 	});
 
+	if (LatticeStorage)
+	{
+		const FVector3i StoredResolution = LatticeStorage->GetResolution();
+		Settings->XAxisResolution = StoredResolution[0];
+		Settings->YAxisResolution = StoredResolution[1];
+		Settings->ZAxisResolution = StoredResolution[2];
+	}
 
 	TArray<FVector3d> LatticePoints;
 	TArray<FVector2i> LatticeEdges;
@@ -350,6 +383,26 @@ void ULatticeDeformerTool::Setup()
 		}
 	}
 
+	if (LatticeStorage)
+	{
+		TArray<FVector3d> SavedPoints;
+		LatticeStorage->ReadLatticePoints(SavedPoints);
+		if (SavedPoints.Num() == LatticePoints.Num())
+		{
+			ControlPointsMechanic->UpdatePointLocations(SavedPoints);
+			ControlPointsMechanic->bHasChanged = true;
+			OnPointsChangedLambda();
+		}
+
+		Settings->InterpolationType = LatticeStorage->ReadInterpolationType();
+	}
+
+	if (Settings->bSoftDeformation)
+	{
+		RebuildDeformer();
+	}
+
+	Settings->SilentUpdateWatched();		// On next tick, don't react to any settings changes made in this function
 }
 
 
@@ -445,6 +498,12 @@ void ULatticeDeformerTool::SoftDeformLattice()
 
 void ULatticeDeformerTool::OnShutdown(EToolShutdownType ShutdownType)
 {
+	if (ShutdownType == EToolShutdownType::Accept && LatticeStorage)
+	{
+		LatticeStorage->StoreLatticePoints(ControlPointsMechanic->GetControlPoints());
+		LatticeStorage->StoreInterpolationType(Settings->InterpolationType);
+	}
+
 	Settings->SaveProperties(this);
 	ControlPointsMechanic->Shutdown();
 
@@ -559,6 +618,11 @@ void ULatticeDeformerTool::Render(IToolsContextRenderAPI* RenderAPI)
 	{
 		ControlPointsMechanic->Render(RenderAPI);
 	}
+}
+
+void ULatticeDeformerTool::SetLatticeStorage(const TScriptInterface<ILatticeStateStorage>& InLatticeStorage)
+{
+	LatticeStorage = InLatticeStorage;
 }
 
 void ULatticeDeformerTool::RequestAction(ELatticeDeformerToolAction Action)

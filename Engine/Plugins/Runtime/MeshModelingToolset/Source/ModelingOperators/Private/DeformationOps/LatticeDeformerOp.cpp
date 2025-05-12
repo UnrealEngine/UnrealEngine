@@ -66,7 +66,10 @@ void FLatticeDeformerOp::CalculateResult(FProgressCancel* Progress)
 		// if deforming entire mesh, all the mesh's new positions will be in DeformedPositions
 		for (const int VID : ResultMesh->VertexIndicesItr())
 		{
-			ResultMesh->SetVertex(VID, DeformedPositions[VID]);
+			if (Lattice->VertexHasValidEmbedding(VID))
+			{
+				ResultMesh->SetVertex(VID, DeformedPositions[VID]);
+			}
 		}
 	}
 

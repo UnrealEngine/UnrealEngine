@@ -50,6 +50,13 @@ public:
 	/// the weight of each mesh vertex inside the appropriate lattice cell.
 	UE_API FFFDLattice(const FVector3i& InDims, const FDynamicMesh3& InMesh, float Padding);
 
+	/// Create a lattice that fits the oriented box defined by the AABB and Transform, and has the given resolution along each dimension. Also precompute
+	/// the weight of each mesh vertex inside the appropriate lattice cell. Mesh vertices outside of the oriented bounding box should have a LatticeCell value of {-1, -1, -1}.
+	UE_API FFFDLattice(const FVector3i& InDims, const FDynamicMesh3* Mesh, float Padding, const FAxisAlignedBox3d& InInitialBounds, const FTransformSRT3d& LatticeTransform = FTransformSRT3d::Identity());
+
+	/// Whether the given vertex has a valid embedding, i.e. whether the original vertex location was inside a lattice cell and it would be affected by lattice deformation
+	UE_API bool VertexHasValidEmbedding(int32 VertexIndex) const;
+
 	/// Using the Lattice's current control point positions and the original embedding information, compute the
 	/// deformed mesh vertex positions.
 	UE_API void GetDeformedMeshVertexPositions(const TArray<FVector3d>& LatticeControlPoints,
@@ -115,6 +122,9 @@ public:
 
 protected:
 
+	// Lattice transform
+	FTransformSRT3d Transform;
+
 	// Number of lattice points in each dimension
 	FVector3i Dimensions;
 
@@ -126,6 +136,9 @@ protected:
 
 	// Interpolation weights and cell indices per vertex of the input FDynamicMesh3
 	TArray<FEmbedding> VertexEmbeddings;
+
+	// Ccnstructor helper function for setting up lattice data
+	void InitLattice(float Padding);
 
 	/// For each vertex in Mesh, compute the lattice cell it resides in and its weighting
 	UE_API void ComputeInitialEmbedding(const FDynamicMesh3& Mesh, FLatticeExecutionInfo ExecutionInfo = FLatticeExecutionInfo());

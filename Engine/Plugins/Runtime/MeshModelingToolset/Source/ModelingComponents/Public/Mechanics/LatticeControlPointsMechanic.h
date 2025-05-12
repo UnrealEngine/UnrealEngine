@@ -105,6 +105,9 @@ public:
 
 	UE_API void UpdatePointLocations(const TMap<int32, FVector3d>& NewLocations);
 
+	/// Set all lattice control points
+	UE_API void UpdatePointLocations(const TArray<FVector3d>& NewLocations);
+
 	bool IsGizmoBeingDragged() const
 	{
 		return bGizmoBeingDragged;
