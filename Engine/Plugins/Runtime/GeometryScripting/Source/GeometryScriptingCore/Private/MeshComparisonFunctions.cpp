@@ -51,7 +51,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshComparisonFunctions::IsSameMeshAs(
 			CompareOptions.bCheckUVs = Options.bCheckUVs;
 			CompareOptions.bCheckGroups = Options.bCheckGroups;
 			CompareOptions.bCheckAttributes = Options.bCheckAttributes;
-			CompareOptions.Epsilon = Options.Epsilon;
+			CompareOptions.EpsilonFloat = Options.Epsilon;
+			CompareOptions.EpsilonDouble = static_cast<double>(Options.Epsilon);
 			bIsSameMesh = ReadMesh.IsSameAs(OtherMesh, CompareOptions, Difference);
 			auto ConvertIDType = [](FDynamicMesh3::FMeshDifferenceInfo::EIDType IDType)
 			{

@@ -75,7 +75,6 @@ namespace VectorUtil
 		Normalize(edge2);
 		// Unreal has Left-Hand Coordinate System so we need to reverse this cross-product to get proper triangle normal
 		TVector<RealType> vCross(edge2.Cross(edge1));
-		//TVector<RealType> vCross(edge1.Cross(edge2));
 		return Normalized(vCross);
 	}
 
@@ -87,7 +86,6 @@ namespace VectorUtil
 	{
 		// Unreal has Left-Hand Coordinate System so we need to reverse this cross-product to get proper triangle normal
 		return (V2 - V0).Cross(V1 - V0);
-		//return (V1 - V0).Cross(V2 - V0);
 	}
 
 	/**
@@ -146,26 +144,25 @@ namespace VectorUtil
 		TVector<RealType> edge2(V2 - V0);
 		// Unreal has Left-Hand Coordinate System so we need to reverse this cross-product to get proper triangle normal
 		FVector3d vCross = edge2.Cross(edge1);
-		//FVector3d vCross = edge1.Cross(edge2);
 		AreaOut = RealType(0.5) * Normalize(vCross);
 		return vCross;
 	}
 
-	/** @return true if Abs(A-B) is less than Epsilon */
+	/** @return true if Abs(A-B) is less or equal than Epsilon */
 	template <typename RealType>
 	inline bool EpsilonEqual(RealType A, RealType B, RealType Epsilon)
 	{
-		return TMathUtil<RealType>::Abs(A - B) < Epsilon;
+		return TMathUtil<RealType>::Abs(A - B) <= Epsilon;
 	}
 
-	/** @return true if all coordinates of V0 and V1 are within Epsilon of eachother */
+	/** @return true if all coordinates of V0 and V1 are within Epsilon of each other */
 	template <typename RealType>
 	inline bool EpsilonEqual(const TVector2<RealType>& V0, const TVector2<RealType>& V1, RealType Epsilon)
 	{
 		return EpsilonEqual(V0.X, V1.X, Epsilon) && EpsilonEqual(V0.Y, V1.Y, Epsilon);
 	}
 
-	/** @return true if all coordinates of V0 and V1 are within Epsilon of eachother */
+	/** @return true if all coordinates of V0 and V1 are within Epsilon of each other */
 	template <typename RealType>
 	inline bool EpsilonEqual(const TVector<RealType>& V0, const TVector<RealType>& V1, RealType Epsilon)
 	{

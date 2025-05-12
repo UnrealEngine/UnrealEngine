@@ -1521,7 +1521,11 @@ public:
 		// Ignore gaps and padding in the data layout, i.e. the exact index is irrelevant as long as valid entries are equal in value and in the same order.
 		bool bIgnoreDataLayout = false;
 
-		float Epsilon = TMathUtil<float>::Epsilon;
+		// comparisons check for smaller or equal than this value. used on on 32-bit floating point checks
+		float EpsilonFloat { TMathUtil<float>::Epsilon };
+
+		// comparisons check for smaller or equal than this value. used for 64-bit comparisons, such as on points.
+		double EpsilonDouble{ static_cast<double>(TMathUtil<float>::Epsilon) };
 	};
 
 	struct FMeshDifferenceInfo
