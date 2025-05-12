@@ -95,6 +95,11 @@ public:
 	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const = 0;
 
 	/**
+	 * Gets the tool tip text used for axis components of widgets describing translations and scales
+	 */
+	virtual FText GetAxisToolTip(EAxisList::Type Axis) const = 0;
+
+	/**
 	 * Gets the display name to use for the given axis.
 	 *
 	 * @param Axis The axis whose display name you are requesting
@@ -118,7 +123,19 @@ public:
 	 */
 	virtual FLinearColor GetAxisColor(EAxisList::Type Axis) = 0;
 
+	/**
+	 * Gets the tool tip text used for axis components of widgets describing rotations
+	 */
+	virtual FText GetRotationAxisToolTip(EAxisList::Type Axis) const = 0;
+	/**
+	 * Gets the display name use for axis components of widgets describing rotations
+	 * Typically this would be used as a label or title
+	 */
 	virtual FText GetRotationAxisName(EAxisList::Type Axis) = 0;
+	/**
+	 * Gets a short display name use for axis components of widgets describing rotations
+	 * Typically this would be used as a label or title where little room is available
+	 */
 	virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) = 0;
 
 	/**
