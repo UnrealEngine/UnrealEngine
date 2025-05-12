@@ -1122,9 +1122,9 @@ void FClassActorThumbnailScene::SpawnPreviewActor(UClass* InClass)
 		{
 			const FBoxSphereBounds Bounds = GetPreviewActorBounds();
 			const float BoundsZOffset = GetBoundsZOffset(Bounds);
-			const FTransform Transform(-Bounds.Origin + FVector(0, 0, BoundsZOffset));
+			const FVector TargetLocation(-Bounds.Origin + FVector(0, 0, BoundsZOffset));
 
-			PreviewActor->SetActorTransform(Transform);
+			PreviewActor->SetActorLocation(TargetLocation);
 		}
 	}
 }
