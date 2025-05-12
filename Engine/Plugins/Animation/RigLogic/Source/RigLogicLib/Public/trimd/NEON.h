@@ -28,7 +28,9 @@ struct F128 {
     explicit F128(float value) : F128{vdupq_n_f32(value)} {
     }
 
-    F128(float v1, float v2, float v3, float v4) : data{v1, v2, v3, v4} {
+    F128(float v1, float v2, float v3, float v4) {
+		const float source[4] = {v1, v2, v3, v4};
+		data = vld1q_f32(source);
     }
 
     static F128 fromAlignedSource(const float* source) {

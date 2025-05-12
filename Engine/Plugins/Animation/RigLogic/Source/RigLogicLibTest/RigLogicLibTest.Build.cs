@@ -14,9 +14,16 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER=1");
 
-			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64)
+			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				PrivateDefinitions.Add("RL_BUILD_WITH_SSE=1");
+				if (Target.Architecture == UnrealArch.X64)
+				{
+					PrivateDefinitions.Add("RL_BUILD_WITH_SSE=1");
+				}
+				else if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
+				{
+					PrivateDefinitions.Add("RL_BUILD_WITH_NEON");
+				}
 				PublicDefinitions.Add("GTEST_OS_WINDOWS=1");
 			}
 
