@@ -149,7 +149,8 @@ TAutoConsoleVariable<int32> CVarStreamingDropMips(
 	TEXT("0: Drop No Mips \n")
 	TEXT("1: Drop Cached Mips\n")
 	TEXT("2: Drop Cached and Hidden Mips\n")
-	TEXT("3: Drop cached mips and non-inlined LODs of no-ref meshes"),
+	TEXT("3: Drop cached mips and non-inlined LODs of no-ref meshes\n")
+	TEXT("4: Drop non-inlined LODs of no-ref meshes"),
 	ECVF_Default);
 
 TAutoConsoleVariable<int32> CVarStreamingHLODStrategy(

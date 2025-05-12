@@ -313,7 +313,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 
 			// Ignore bUseUnkownRefHeuristic if they haven't been used in the last 90 sec.
 			// If critical, it must be implemented using the ForceFullyLoad logic.
-			if (StreamingRenderAsset.bUseUnkownRefHeuristic && StreamingRenderAsset.LastRenderTime < 90.0f && (Settings.DropMips != 3 || AssetType == EStreamableRenderAssetType::Texture))
+			if (StreamingRenderAsset.bUseUnkownRefHeuristic && StreamingRenderAsset.LastRenderTime < 90.0f && ((Settings.DropMips != 3 && Settings.DropMips != 4) || AssetType == EStreamableRenderAssetType::Texture))
 			{
 				if (bOutputToLog) UE_LOG(LogContentStreaming, Log,  TEXT("  UnkownRef"));
 				MaxSize = FMath::Max(MaxSize, MaxAllowedSize); // affected by HiddenPrimitiveScale
@@ -841,7 +841,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 	// Handle drop mips debug option
 	//*************************************
 #if !UE_BUILD_SHIPPING
-	if (Settings.DropMips > 0)
+	if (Settings.DropMips > 0 && Settings.DropMips != 4)
 	{
 		for (FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 		{
