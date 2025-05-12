@@ -1887,7 +1887,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x7290caa3;
+	static constexpr int32 DerivedDataVersion = 0x1a376aa8;
 };
 
 #if WITH_EDITOR

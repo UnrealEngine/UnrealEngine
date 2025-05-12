@@ -35,7 +35,7 @@ namespace mu
 	};
 	static_assert(sizeof(FConstantResourceIndex) == 4);
 	MUTABLE_DEFINE_POD_SERIALISABLE(FConstantResourceIndex);
-	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
+	//MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
 
 	/** This is encoded with minimal bits. Make sure to review all uses if extended. */
 	enum class ERomDataType : uint32
