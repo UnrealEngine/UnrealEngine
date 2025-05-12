@@ -25,9 +25,7 @@ public:
 	FORCEINLINE FWindowsRecursiveMutex()
 	{
 		CA_SUPPRESS(28125);
-		Windows::InitializeCriticalSection(&CriticalSection);
-		Windows::SetCriticalSectionSpinCount(&CriticalSection, 4000);
-		//Windows::InitializeCriticalSectionAndSpinCount(&CriticalSection, 4000);
+		Windows::InitializeCriticalSectionAndSpinCount(&CriticalSection, 4000);
 	}
 
 	FORCEINLINE ~FWindowsRecursiveMutex()
