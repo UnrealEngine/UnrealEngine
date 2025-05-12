@@ -625,7 +625,8 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::Instantiate(const FRigPhysicsSolverComponent* SolverComponent)
+void FRigPhysicsSimulation::Instantiate(
+	const FRigVMExecuteContext& ExecuteContext, const FRigPhysicsSolverComponent* SolverComponent)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Instantiate);
@@ -638,7 +639,7 @@ void FRigPhysicsSimulation::Instantiate(const FRigPhysicsSolverComponent* Solver
 	// We need the simulation space in order to instantiate properly. This is not ideal, as we may
 	// end up updating the simulation space data twice (thus inserting data into the history). This
 	// shouldn't really matter as it will only be on the first step.
-	UpdateSimulationSpaceStateAndCalculateData(SolverComponent, 0.0f);
+	UpdateSimulationSpaceStateAndCalculateData(ExecuteContext, SolverComponent, 0.0f);
 
 	InitialiseSimulation(SolverComponent);
 
@@ -1609,12 +1610,13 @@ void FRigPhysicsSimulation::StepSimulation(
 	}
 
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
-	SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(SolverComponent, PhysicsSimulationSpaceDeltaTime);
+	SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
+		ExecuteContext, SolverComponent, PhysicsSimulationSpaceDeltaTime);
 
 	// We instantiate when we do the first simulation - this makes sure any changes applied by
 	// the user have been made. It also means there is no overhead if physics is never stepped.
 	// However, there may be a hitch due to the creation, so it may also happen during construction.
-	Instantiate(SolverComponent); // There is an early out if it's already been done
+	Instantiate(ExecuteContext, SolverComponent); // There is an early out if it's already been done
 
 	if (!Simulation)
 	{

@@ -108,7 +108,7 @@ FRigUnit_StepPhysicsSolver_Execute()
 
 				if (ControlRig->RegisterPhysicsSimulation(NewPhysicsSimulation, PhysicsSolverComponentKey))
 				{
-					NewPhysicsSimulation->Instantiate(SolverComponent);
+					NewPhysicsSimulation->Instantiate(ExecuteContext, SolverComponent);
 				}
 				PhysicsSimulation = NewPhysicsSimulation.Get();
 			}
@@ -162,6 +162,7 @@ FRigUnit_SetPhysicsSolverExternalVelocity_Execute()
 		{
 			SolverComponent->SimulationSpaceSettings.ExternalLinearVelocity = ExternalLinearVelocity;
 			SolverComponent->SimulationSpaceSettings.ExternalAngularVelocity = ExternalAngularVelocity;
+			SolverComponent->SimulationSpaceSettings.ExternalTurbulenceVelocity = ExternalTurbulenceVelocity;
 		}
 	}
 }
@@ -183,7 +184,7 @@ FRigUnit_InstantiatePhysics_Execute()
 
 			if (ControlRig->RegisterPhysicsSimulation(PhysicsSimulation, PhysicsSolverComponentKey))
 			{
-				PhysicsSimulation->Instantiate(SolverComponent);
+				PhysicsSimulation->Instantiate(ExecuteContext, SolverComponent);
 			}
 		}
 	}

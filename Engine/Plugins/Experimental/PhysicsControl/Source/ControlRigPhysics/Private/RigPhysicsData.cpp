@@ -215,6 +215,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
 	Ar << Data.ExternalLinearDrag;
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigDetectExternalVelocityTurbulence)
+	{
+		Ar << Data.ExternalTurbulenceVelocity;
+	}
 	return Ar;
 }
 

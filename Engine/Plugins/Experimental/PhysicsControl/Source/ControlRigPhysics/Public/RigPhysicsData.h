@@ -393,6 +393,11 @@ struct FRigPhysicsSimulationSpaceSettings
 	// itself rotating. Vector is in world space. Units are deg/s.
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
+
+	// This will treat the external velocity like a wind field and add turbulence to it. Units are
+	// the same as velocity, so this is the approximate magnitude of the turbulence.
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
 /**

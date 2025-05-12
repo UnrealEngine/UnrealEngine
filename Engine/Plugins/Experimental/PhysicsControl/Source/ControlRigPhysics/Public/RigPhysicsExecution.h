@@ -195,6 +195,11 @@ struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMu
 	// itself rotating. Vector is in world space. Units are deg/s.
 	UPROPERTY(meta = (Input))
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
+
+	// This will treat the external velocity like a wind field and add turbulence to it. Units are
+	// the same as velocity, so this is the approximate magnitude of the turbulence.
+	UPROPERTY(meta = (Input))
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
 /**

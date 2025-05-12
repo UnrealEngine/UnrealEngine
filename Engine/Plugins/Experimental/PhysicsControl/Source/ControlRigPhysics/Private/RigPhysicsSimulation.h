@@ -146,7 +146,7 @@ public:
 		TObjectPtr<UControlRig> InOwningControlRig = nullptr);
 
 	// This will initialise/create the simulation and then create everything we need in it. 
-	void Instantiate(const FRigPhysicsSolverComponent* SolverComponent);
+	void Instantiate(const FRigVMExecuteContext& ExecuteContext, const FRigPhysicsSolverComponent* SolverComponent);
 
 	// Integrates the simulation forwards.
 	// If DeltaTimeOverride is +ve, then that value is used.
@@ -289,7 +289,9 @@ private:
 	void CheckForResetsPrePhysics(FRigPhysicsSolverComponent* SolverComponent, const float DeltaTime);
 
 	FSimulationSpaceData UpdateSimulationSpaceStateAndCalculateData(
-		const FRigPhysicsSolverComponent* SolverComponent, const float Dt);
+		const FRigVMExecuteContext&       ExecuteContext,
+		const FRigPhysicsSolverComponent* SolverComponent, 
+		const float                       Dt);
 
 	// Returns the simulation space transform, in world space
 	FTransform GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const;
