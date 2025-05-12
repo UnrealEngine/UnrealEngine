@@ -310,9 +310,13 @@ void UAITask_UseGameplayBehaviorSmartObject::Abort()
 		if (GameplayBehavior != nullptr)
 		{
 			check(OwnerController);
-			check(OwnerController->GetPawn());
 			GameplayBehavior->GetOnBehaviorFinishedDelegate().Remove(OnBehaviorFinishedNotifyHandle);
-			GameplayBehavior->AbortBehavior(*OwnerController->GetPawn());
+
+			// Check for a valid pawn first - this is used by the 'shutdown' path so pawn is not guaranteed to still be valid.
+			if (APawn* OwnerPawn = OwnerController->GetPawn())
+			{
+				GameplayBehavior->AbortBehavior(*OwnerPawn);
+			}
 		}
 	}
 
