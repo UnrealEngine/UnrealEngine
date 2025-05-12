@@ -189,6 +189,16 @@ struct FAssetDependency
 			Properties };
 	}
 
+	friend inline uint32 GetTypeHash(const FAssetDependency& InHash)
+	{
+		uint32 Hash = GetTypeHash(InHash.AssetId);
+		Hash = HashCombine(Hash, GetTypeHash(InHash.Category));
+		Hash = HashCombine(Hash, GetTypeHash(InHash.Properties));
+
+		return Hash;
+	}
+
+
 	ASSETREGISTRY_API void WriteCompactBinary(FCbWriter& Writer) const;
 private:
 	friend FCbWriter& operator<<(FCbWriter& Writer, const FAssetDependency& Dependency)
