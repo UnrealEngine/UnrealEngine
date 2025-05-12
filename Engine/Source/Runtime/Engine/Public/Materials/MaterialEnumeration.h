@@ -36,11 +36,11 @@ struct FMaterialEnumerationEntry
 
 	// Entry identifier.
 	UPROPERTY(EditAnywhere, Category=MaterialEnumerationEntry)
-	FName Name; 
+	FName Name{};
 
 	// Associated integer value.
 	UPROPERTY(EditAnywhere, Category=MaterialEnumerationEntry)
-	int32 Value;
+	int32 Value{};
 };
 
 UCLASS(MinimalAPI)
