@@ -104,6 +104,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	TObjectPtr<UTexture2D> BakedFoamTexture;
 
+	UPROPERTY(EditAnywhere, Category = "Shallow Water")
+	TObjectPtr<UTexture2D> BakedWaterSurfaceNormalTexture;
+
 	//UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
@@ -175,6 +178,9 @@ protected:
 	TObjectPtr<UTextureRenderTarget2D> BakedFoamRT;
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceNormalRT;
+
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
 
 	UE_API bool QueryWaterAtSplinePoint(TSoftObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
@@ -193,12 +199,6 @@ private:
 	UPROPERTY()
 	FVector SystemPos;
 	
-	UPROPERTY()
-	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceNormalRT;
-
-	UPROPERTY()
-	TObjectPtr<UTextureRenderTarget2D> FoamRT;
-
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2D> NormalDetailRT;
 
