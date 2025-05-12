@@ -268,6 +268,16 @@ namespace UE::DisplayCluster::Upscaler
 			}
 		}
 
+		if(AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TAA
+		|| AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TSR)
+		{
+			// TemporalAA/TSR requires the view to have a valid state.
+			if (InSceneView.State == nullptr)
+			{	
+				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
+			}
+		}
+
 		return AntiAliasingMethod;
 	}
 };
