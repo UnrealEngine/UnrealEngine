@@ -441,6 +441,13 @@ public:
 	UPROPERTY()
 	uint8 bHasCookedComponentInstancingData:1;
 
+	/** **** Experimental ****
+	 * This will enable dynamic subobject instancing, which will use default data to determine which
+	 * properties need instancing at construction/serialization time rather than reflected property
+	 * 'Instanced' semantics. */
+	UPROPERTY()
+	uint8 bSupportsDynamicInstancedReference:1;
+
 #if WITH_EDITORONLY_DATA
 	/** Used to check if this class has sparse data that can be serialized. This will be false when loading the data if it hasn't already been saved out. */
 	UPROPERTY()
@@ -629,6 +636,7 @@ protected:
 	ENGINE_API virtual FName FindPropertyNameFromGuid(const FGuid& PropertyGuid) const override;
 	ENGINE_API virtual FGuid FindPropertyGuidFromName(const FName InName) const override;
 	ENGINE_API virtual bool ArePropertyGuidsAvailable() const override;
+	ENGINE_API virtual bool SupportsDynamicInstancedReference() const override;
 	//~ End UClass interface
 
 	/**

@@ -2166,7 +2166,7 @@ bool FBlueprintCompileReinstancer::IsReinstClass(const UClass* Class)
 	return Class && Class->GetFName().ToString().StartsWith(ReinstPrefix);
 }
 
-static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, TMap<UObject*, UObject*>& OldToNewInstanceMap, const TMap<UClass*, UClass*>& OldToNewClassMap, TMap<UObject*, FName>& OldToNewNameMap, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TArray<UObject*>& PotentialEditorsForRefreshing, TSet<AActor*>& OwnersToRerunConstructionScript, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate)
+void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, TMap<UObject*, UObject*>& OldToNewInstanceMap, const TMap<UClass*, UClass*>& OldToNewClassMap, TMap<UObject*, FName>& OldToNewNameMap, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TArray<UObject*>& PotentialEditorsForRefreshing, TSet<AActor*>& OwnersToRerunConstructionScript, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate)
 {
 	SCOPED_LOADTIMER_ASSET_TEXT(*WriteToString<256>(TEXT("ReplaceObjectHelper "), *GetPathNameSafe(OldObject)));
 	// If the old object was spawned from an archetype (i.e. not the CDO), we must use the new version of that archetype as the template object when constructing the new instance.
@@ -2280,8 +2280,11 @@ static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*&
 			}
 		}
 
+		FObjectInstancingGraph InstancingGraph;
+		const bool bUseInstancingGraph = PrePopulateInstancingGraphForArchetype(InstancingGraph, OldObject, NewArchetype, &OldToNewInstanceMap);
+		
 		FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
-		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, nullptr, OldExternalPackage);
+		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, bUseInstancingGraph ? &InstancingGraph : nullptr, OldExternalPackage);
 	}
 
 	check(NewUObject != nullptr);
@@ -2290,7 +2293,7 @@ static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*&
 
 	TMap<UObject*, UObject*> CreatedInstanceMap;
 	TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
-	FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(OldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, &OldToNewInstanceMap, &OrderedListOfObjectToCopy);
+	PreCreateSubObjectsForReinstantiation(OldToNewClassMap, OldObject, NewUObject, CreatedInstanceMap, &OldToNewInstanceMap, &OrderedListOfObjectToCopy);
 	OldToNewInstanceMap.Append(CreatedInstanceMap);
 
 	// Copy property values
@@ -3275,6 +3278,76 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 		// Post add for deep first order
 		OrderedListOfObjectToCopy->Add({OldObject, NewUObject});
 	}
+}
+
+bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, TNotNull<UObject*> InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
+{
+	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
+
+	// Check if we are re-instancing from an archetype, otherwise nothing to do
+	if (InArchetype->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return false;
+	}
+
+	// Only needed for objects that are using OS for now
+	if (!FOverridableManager::Get().IsEnabled(OldInstance))
+	{
+		return false;
+	}
+
+	// Find the root of the instantiation
+	UObject* InstancingGraphRoot = OldInstance;
+	{
+		if (UObject** NewInstancingGraphRoot = OldToNewInstanceMap ? OldToNewInstanceMap->Find(InstancingGraphRoot) : nullptr)
+		{
+			InstancingGraphRoot = *NewInstancingGraphRoot;
+		}
+		InstancingGraphRoot = InstancingGraphRoot->GetOuter();
+	} while (InstancingGraphRoot && !InstancingGraphRoot->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject));
+
+	// Sanitization of the found instancing root
+	if (!InstancingGraphRoot || InstancingGraphRoot->IsA<UPackage>())
+	{
+		UE_LOG(LogClass, Warning, TEXT("Object %s was created from an archetype we could not find the root of the instancing graph."), *GetPathNameSafe(OldInstance));
+		return false;
+	}
+
+	auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
+	{
+		InstancingGraph.AddNewObject(Instance, Template);
+
+		ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse](UObject* SubObject)
+		{
+			// Skip the object that is about to be re-instantiated
+			if (SubObject == OldInstance)
+			{
+				return;
+			}
+
+			// Just handle subobject that are created from archetype, skip the others
+			UObject* SubObjectArchetype = SubObject->GetArchetype();
+			if (SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return;
+			}
+
+			// Sanitization of the archetype
+			if (SubObjectArchetype->GetOuter() != Template)
+			{
+				UE_LOG(LogClass, Warning, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
+						*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
+				return;
+			}
+
+			GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
+
+		}, /*bIncludeNestedObjects*/false);
+	};
+
+	GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
+
+	return true;
 }
 
 void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(

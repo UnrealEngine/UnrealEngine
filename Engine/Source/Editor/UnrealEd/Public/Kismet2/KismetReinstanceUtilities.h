@@ -11,6 +11,7 @@
 class FReinstanceFinalizer;
 class UBlueprint;
 class FEditorCacheArchetypeManager;
+struct FObjectInstancingGraph;
 
 DECLARE_STATS_GROUP(TEXT("Kismet Reinstancer"), STATGROUP_KismetReinstancer, STATCAT_Advanced);
 
@@ -328,6 +329,22 @@ public:
 	static UNREALED_API void PreCreateSubObjectsForReinstantiation(const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy = nullptr);
 
 private:
+
+	/** Helper to replace an instance of an object*/
+	static UNREALED_API void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, TMap<UObject*, UObject*>& OldToNewInstanceMap, const TMap<UClass*, UClass*>& OldToNewClassMap, TMap<UObject*, FName>& OldToNewNameMap, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TArray<UObject*>& PotentialEditorsForRefreshing, TSet<AActor*>& OwnersToRerunConstructionScript, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate);
+
+	/**
+	 * Pre-populate instancing graph for a specified instance if needed
+	 *
+	 * @param InstancingGraph The instancing graph to populate
+	 * @param OldInstance Object that is about to be reallocated
+	 * @param InArchetype Archetype of ObjectInstance
+	 * @param OldToNewInstanceMap Possible instance mapping of instances
+	 * @return false if the instancing graph is not needed
+	 */
+	static UNREALED_API bool PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, TNotNull<UObject*> InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
+
+
 	/** Handles the sub object pre-creation recursively */
 	static UNREALED_API void PreCreateSubObjectsForReinstantiation_Inner(const TSet<UObject*>* OldInstancedSubObjects, const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy);
 

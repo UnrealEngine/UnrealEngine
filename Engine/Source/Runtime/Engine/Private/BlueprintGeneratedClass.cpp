@@ -402,6 +402,7 @@ UBlueprintGeneratedClass::UBlueprintGeneratedClass(const FObjectInitializer& Obj
 {
 	NumReplicatedProperties = 0;
 	bHasCookedComponentInstancingData = false;
+	bSupportsDynamicInstancedReference = false;
 	bCustomPropertyListForPostConstructionInitialized = false;
 #if WITH_EDITORONLY_DATA
 	bIsSparseClassDataSerializable = false;
@@ -2885,6 +2886,11 @@ bool UBlueprintGeneratedClass::ArePropertyGuidsAvailable() const
 	}
 
 	return false;
+}
+
+bool UBlueprintGeneratedClass::SupportsDynamicInstancedReference() const
+{
+	return bSupportsDynamicInstancedReference;
 }
 
 FName UBlueprintGeneratedClass::FindPropertyNameFromGuid(const FGuid& PropertyGuid) const
