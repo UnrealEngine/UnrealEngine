@@ -153,6 +153,7 @@ public:
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FObjectKey InObject) const;
 	void AssignRootMotion(FObjectKey InObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
 
+	void PreInitializeAllRootMotion();
 	void InitializeAllRootMotion();
 
 private:

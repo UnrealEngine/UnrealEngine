@@ -586,6 +586,18 @@ void UMovieSceneAnimMixerSystem::AssignRootMotion(FObjectKey InObject, TSharedPt
 	}
 }
 
+void UMovieSceneAnimMixerSystem::PreInitializeAllRootMotion()
+{
+	for (auto It = RootMotionByObject.CreateIterator(); It; ++It)
+	{
+		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = It.Value().Pin();
+		if (RootMotion)
+		{
+			RootMotion->bActorTransformSet = false;
+		}
+	}
+}
+
 void UMovieSceneAnimMixerSystem::InitializeAllRootMotion()
 {
 	for (auto It = RootMotionByObject.CreateIterator(); It; ++It)

@@ -72,7 +72,7 @@ namespace UE::MovieScene
 
 		void PreTask()
 		{
-			AnimMixer->InitializeAllRootMotion();
+			AnimMixer->PreInitializeAllRootMotion();
 		}
 
 		void ForEachEntity(UObject* BoundObject,
@@ -111,6 +111,7 @@ namespace UE::MovieScene
 					if (InScaleZ) { Scale.Z = *InScaleZ; }
 
 					RootMotion->ActorTransform = FTransform(Rotation, Location, Scale);
+					RootMotion->bActorTransformSet = true;
 					return;
 				}
 			}
@@ -131,6 +132,11 @@ namespace UE::MovieScene
 			if (InScaleZ) { IntermediateTransform.S_Z = *InScaleZ; }
 
 			UE::MovieScene::FIntermediate3DTransform::ApplyTransformTo(SceneComponent, IntermediateTransform);
+		}
+
+		void PostTask()
+		{
+			AnimMixer->InitializeAllRootMotion();
 		}
 	};
 
@@ -216,7 +222,10 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 			InverseMeshToActorRotation = RootComponent->GetComponentTransform().GetRelativeTransformReverse(BoundObject->GetComponentTransform()).GetRotation();
 		}
 
-		ActorTransform = RootComponent->GetRelativeTransform();
+		if (!bActorTransformSet)
+		{
+			ActorTransform = RootComponent->GetRelativeTransform();
+		}
 	}
 
 	switch (RootDestination)
