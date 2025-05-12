@@ -13,7 +13,10 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				PrivateDefinitions.Add("GS_BUILD_WITH_SSE=1");
+				if (Target.Architecture != UnrealArch.Arm64)
+				{
+					PrivateDefinitions.Add("GS_BUILD_WITH_SSE=1");
+				}
 				PublicDefinitions.Add("GTEST_OS_WINDOWS=1");
 			}
 
