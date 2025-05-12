@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Integral.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Requires.h"
@@ -50,7 +51,7 @@
  * As-is, the current approach is not the fastest, but it's not presently intended to be used in contexts
  * where speed of arithmetic operations is a major concern.
  */
-template<typename IntType>
+template<CIntegral IntType>
 class TGuardedInt
 {
 private:
@@ -69,10 +70,7 @@ public:
 	[[nodiscard]] TGuardedInt() = default;
 
 	/** Construct a TGuardedInt from a regular signed integer value. If it's out of range, it results in an invalid value. */
-	template<
-		typename ValueType
-		UE_REQUIRES(std::is_integral_v<ValueType>)
-	>
+	template<CIntegral ValueType>
 	[[nodiscard]] explicit TGuardedInt(ValueType InValue)
 		: Value((IntType)InValue), bIsValid(false)
 	{
@@ -99,7 +97,7 @@ public:
 	}
 
 	/** @return The value if valid, DefaultValue otherwise. */
-	[[nodiscard]]  IntType Get(const IntType DefaultValue) const
+	[[nodiscard]] IntType Get(const IntType DefaultValue) const
 	{
 		return IsValid() ? Value : DefaultValue;
 	}

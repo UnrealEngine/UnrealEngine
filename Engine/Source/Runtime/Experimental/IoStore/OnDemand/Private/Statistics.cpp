@@ -871,9 +871,9 @@ private:
 	/** This wrapper class allows us to treat raw integer types and FCounter types  as the same thing */
 	//template<typename CounterType, CounterType& Counter, int32 INDEX = -1>
 	template<typename CounterType, const CounterType& Counter, int32 INDEX = -1>
-	struct FTrackedValue
+	struct TTrackedValue
 	{
-		FTrackedValue()
+		TTrackedValue()
 		{
 			Value = GetCurrentValue();
 		}
@@ -897,23 +897,16 @@ private:
 		}
 
 	private:
-
-		template <
-			typename U = CounterType
-			UE_REQUIRES(!std::is_integral_v<U>)
-		>
 		int64 GetCurrentValue() const
 		{
-			return Counter.Get();
-		}
-
-		template <
-			typename U = CounterType
-			UE_REQUIRES(std::is_integral_v<U>)
-		>
-		int64 GetCurrentValue() const
-		{
-			return Counter;
+			if constexpr (std::is_integral_v<CounterType>)
+			{
+				return Counter;
+			}
+			else
+			{
+				return Counter.Get();
+			}
 		}
 
 		int64 Value;
@@ -923,26 +916,26 @@ private:
 	/** Http Stats */
 	struct FHttpStats
 	{
-		FTrackedValue<FCounterInt, GHttpErrorCount[0]>				ErrorCount;
-		FTrackedValue<FCounterAtomicInt, GHttpDecodeErrorCount[0]>	DecodeErrorCount;
-		FTrackedValue<FCounterInt, GHttpRetryCount[0]>				RetryCount;
-		FTrackedValue<FCounterInt, GHttpGetCount[0]>				GetCount;
-		FTrackedValue<FCounterInt, GHttpDownloadedBytes[0]>			DownloadedBytes;
-		FTrackedValue<int64, GHttpDurationMsSum[0]>					TotalDuration;
+		TTrackedValue<FCounterInt, GHttpErrorCount[0]>				ErrorCount;
+		TTrackedValue<FCounterAtomicInt, GHttpDecodeErrorCount[0]>	DecodeErrorCount;
+		TTrackedValue<FCounterInt, GHttpRetryCount[0]>				RetryCount;
+		TTrackedValue<FCounterInt, GHttpGetCount[0]>				GetCount;
+		TTrackedValue<FCounterInt, GHttpDownloadedBytes[0]>			DownloadedBytes;
+		TTrackedValue<int64, GHttpDurationMsSum[0]>					TotalDuration;
 		
 	} Http;
 
 	/** Cache Stats */
 	struct FCacheStats
 	{
-		FTrackedValue<FCounterAtomicInt, GCacheErrorCount>			ErrorCount;
-		FTrackedValue<FCounterAtomicInt, GCacheDecodeErrorCount>	DecodeErrorCount;
-		FTrackedValue<FCounterAtomicInt, GCacheGetCount>			GetCount;
-		FTrackedValue<FCounterAtomicInt, GCachePutCount>			PutCount;
+		TTrackedValue<FCounterAtomicInt, GCacheErrorCount>			ErrorCount;
+		TTrackedValue<FCounterAtomicInt, GCacheDecodeErrorCount>	DecodeErrorCount;
+		TTrackedValue<FCounterAtomicInt, GCacheGetCount>			GetCount;
+		TTrackedValue<FCounterAtomicInt, GCachePutCount>			PutCount;
 
-		FTrackedValue<FCounterAtomicInt, GCacheWrittenBytes>		WrittenBytes;
-		FTrackedValue<FCounterAtomicInt, GCacheReadBytes>			ReadBytes;
-		FTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
+		TTrackedValue<FCounterAtomicInt, GCacheWrittenBytes>		WrittenBytes;
+		TTrackedValue<FCounterAtomicInt, GCacheReadBytes>			ReadBytes;
+		TTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
 	} Cache;
 
 	const FBackendStatus& BackendStatus;

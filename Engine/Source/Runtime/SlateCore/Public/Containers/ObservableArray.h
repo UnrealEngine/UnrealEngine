@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Integral.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
@@ -340,10 +341,7 @@ public:
 		Array.RemoveAt(Index, AllowShrinking);
 		ArrayChangedDelegate.Broadcast(ObservableArrayChangedArgsType::MakeRemoveAction({ &RemovedElement, 1 }, Index));
 	}
-	template <
-		typename CountType
-		UE_REQUIRES(std::is_integral_v<CountType>)
-	>
+	template <CIntegral CountType>
 	void RemoveAt(SizeType Index, CountType NumToRemove, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		static_assert(!std::is_same_v<CountType, bool>, "TObservableArray::RemoveAt: unexpected bool passed as the Count argument");
@@ -388,10 +386,7 @@ public:
 		Array.RemoveAtSwap(Index, AllowShrinking);
 		ArrayChangedDelegate.Broadcast(ObservableArrayChangedArgsType::MakeRemoveSwapAction({ &RemovedElement, 1 }, Index, PreviousNum - SwapAmount));
 	}
-	template <
-		typename CountType
-		UE_REQUIRES(std::is_integral_v<CountType>)
-	>
+	template <CIntegral CountType>
 	void RemoveAtSwap(SizeType Index, CountType NumToRemove, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		static_assert(!std::is_same_v<CountType, bool>, "TObservableArray::RemoveAtSwap: unexpected bool passed as the Count argument");

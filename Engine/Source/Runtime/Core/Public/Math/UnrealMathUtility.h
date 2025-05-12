@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Integral.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/PlatformMath.h"
 #include "Math/MathFwd.h"
@@ -534,13 +535,10 @@ public:
 	 * Converts an integral type to a nearest less or equal integer.
 	 * Unlike std::floor, it returns an IntegralType.
 	 */
-	template <
-		typename IntegralType
-		UE_REQUIRES(std::is_integral_v<IntegralType>)
-	>
+	template <CIntegral IntegralType>
 	[[nodiscard]] static constexpr FORCEINLINE IntegralType Floor(IntegralType I)
 	{
-	    return I;
+		return I;
 	}
 
 
@@ -659,10 +657,7 @@ public:
 	}
 
 	/** Wraps X to be between Min and Max, exclusive. Will never return Max. */
-	template <
-		typename T
-		UE_REQUIRES(std::is_integral_v<T>)
-	>
+	template <CIntegral T>
 	[[nodiscard]] static constexpr FORCEINLINE T WrapExclusive(const T X, const T Min, const T Max)
 	{
 		// Use unsigned type allow for large ranges which don't overflow on subtraction.

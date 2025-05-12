@@ -8,6 +8,7 @@
 
 #ifdef __clang__
 
+#include "Concepts/Integral.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
 // HEADER_UNIT_UNSUPPORTED - Clang not supporting header units
@@ -128,10 +129,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the addition is written to OutResult.
 	 */
-	template <
-		typename IntType
-		UE_REQUIRES(std::is_integral_v<IntType>)
-	>
+	template <CIntegral IntType>
 	static FORCEINLINE bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_add_overflow(A, B, &OutResult);
@@ -142,10 +140,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the subtraction is written to OutResult.
 	 */
-	template <
-		typename IntType
-		UE_REQUIRES(std::is_integral_v<IntType>)
-	>
+	template <CIntegral IntType>
 	static FORCEINLINE bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_sub_overflow(A, B, &OutResult);
@@ -156,10 +151,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the multiplication is written to OutResult.
 	 */
-	template <
-		typename IntType
-		UE_REQUIRES(std::is_integral_v<IntType>)
-	>
+	template <CIntegral IntType>
 	static FORCEINLINE bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		return !__builtin_mul_overflow(A, B, &OutResult);

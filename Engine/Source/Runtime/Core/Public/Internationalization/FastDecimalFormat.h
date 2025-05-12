@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Integral.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
@@ -77,10 +78,7 @@ struct FDecimalNumberIntegralLimits
 	uint64 NumericLimitMax;
 	bool bIsNumericSigned;
 
-	template <
-		typename IntegralType
-		UE_REQUIRES(std::is_integral_v<IntegralType>)
-	>
+	template <CIntegral IntegralType>
 	static FDecimalNumberIntegralLimits FromNumericLimits()
 	{
 		return FDecimalNumberIntegralLimits(TNumericLimits<IntegralType>::Lowest(), TNumericLimits<IntegralType>::Max(), std::is_signed_v<IntegralType>);
