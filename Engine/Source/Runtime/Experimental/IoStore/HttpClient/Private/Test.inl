@@ -255,12 +255,6 @@ static void TlsTest()
 		WaitForLoopIdle();
 	}
 
-	if (false) {
-		FRequest Request = Loop.Request("HEAD", "https://github.com/mridgers/clink/releases/download/1.0.0a4/clink-1.0.0a4.zip");
-		Loop.Send(MoveTemp(Request), OkSink);
-		WaitForLoopIdle();
-	}
-
 	{
 		FCertRoots NotACert(FMemoryView("493", 3));
 		check(NotACert.IsValid() == false);
@@ -662,6 +656,23 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 			Path << "/data?pool=" << i << "x" << j;
 			FRequest Request = Loop.Get(Path, Pool);
 			Loop.Send(MoveTemp(Request), HashSink);
+		}
+		WaitForLoopIdle();
+	}
+
+	// head barage
+	{
+		FConnectionPool::FParams Params;
+		Params.SetHostFromUrl(BuildUrl());
+		Params.VerifyCert = VerifyCert;
+		Params.ConnectionCount = 1;
+		FConnectionPool Pool(Params);
+		for (int32 i = 0; i < 61; ++i)
+		{
+			TAnsiStringBuilder<16> Path;
+			Path << "/data?head";
+			FRequest Request = Loop.Request("HEAD", Path, Pool);
+			Loop.Send(MoveTemp(Request), NullSink);
 		}
 		WaitForLoopIdle();
 	}

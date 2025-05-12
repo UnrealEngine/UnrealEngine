@@ -52,7 +52,6 @@ def proxy_impl(client, httpd):
 
     # extract request
     method, path, proto = line.split(b" ")
-    assert method == b"GET"
 
     if b"?" in path:
         _, query = path.split(b"?", 1)
@@ -69,11 +68,12 @@ def proxy_impl(client, httpd):
     # get response
     line, headers = intercept(httpd)
     close = close or (headers.get("Connection", "").lower() == "close")
-    content_len = int(headers.get("Content-Length", "0"))
 
     # get data to retransmit
     data = make_preamble(line, headers)
-    data += httpd.read(content_len)
+    if method != b"HEAD":
+        content_len = int(headers.get("Content-Length", "0"))
+        data += httpd.read(content_len)
     data_size = len(data)
 
     if stall:
@@ -295,7 +295,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         self.send_response(200)
-        self.send_header("Content-Length", 0)
+        if random.random() < 0.75:
+            self.send_header("Content-Length", 0)
         self.end_headers()
 
     def end_headers(self):

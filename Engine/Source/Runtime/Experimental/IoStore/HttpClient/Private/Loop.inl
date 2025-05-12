@@ -175,7 +175,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	int32 Count = 3;
 	bool bChunked = false;
 	bool IsKeepAlive = true;
-	int32 ContentLength = -1;
+	int32 ContentLength = Activity->NoContent ? 0 : -1;
 	EnumerateHeaders(
 		Headers,
 		[&ContentLength, &bChunked, &IsKeepAlive, &Count] (FAnsiStringView Name, FAnsiStringView Value)
