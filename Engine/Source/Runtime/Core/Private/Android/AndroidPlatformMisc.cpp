@@ -60,6 +60,7 @@
 #include "VulkanCommon.h"
 #include "IVulkanDynamicRHI.h"
 #include <vulkan/vulkan_android.h>
+#include "Android/AndroidPlatformProperties.h"
 
 #if USE_ANDROID_JNI
 extern AAssetManager * AndroidThunkCpp_GetAssetManager();
@@ -1645,6 +1646,11 @@ bool FAndroidMisc::SupportsTouchInput()
 	}
 
 	return true;
+}
+
+const TCHAR* FAndroidMisc::GetDefaultDeviceProfileName()
+{ 
+	return ANDROID_DEFAULT_DEVICE_PROFILE_NAME; 
 }
 
 extern void AndroidThunkCpp_RegisterForRemoteNotifications();

@@ -12,6 +12,7 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformProperties.h"
 
+#define ANDROID_DEFAULT_DEVICE_PROFILE_NAME TEXT("Android_Default")
 
 /**
  * Implements Android platform properties.

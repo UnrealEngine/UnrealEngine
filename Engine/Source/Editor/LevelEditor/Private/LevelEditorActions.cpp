@@ -615,6 +615,10 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName 
 					FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
 					GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
 				}
+				else
+				{
+					UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not match any MatchProfile"), *JsonFile);
+				}
 			}
 		}
 	}

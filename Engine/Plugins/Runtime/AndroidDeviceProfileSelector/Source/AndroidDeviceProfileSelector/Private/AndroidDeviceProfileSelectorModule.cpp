@@ -15,6 +15,7 @@
 
 #endif
 #include "Misc/ConfigCacheIni.h"
+#include "Android/AndroidPlatformProperties.h"
 
 IMPLEMENT_MODULE(FAndroidDeviceProfileSelectorModule, AndroidDeviceProfileSelector);
 
@@ -123,7 +124,7 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 
 const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
 {
-	FString ProfileName; 
+	FString ProfileName = ANDROID_DEFAULT_DEVICE_PROFILE_NAME;
 
 	// ensure SelectorProperties does actually contain our parameters
 	check(FAndroidDeviceProfileSelector::GetSelectorProperties().Num() > 0);

@@ -106,7 +106,7 @@ public:
 	static CORE_API void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
 	static CORE_API bool GetUseVirtualJoysticks();
 	static CORE_API bool SupportsTouchInput();
-	static const TCHAR* GetDefaultDeviceProfileName() { return TEXT("Android_Default"); }
+	static const TCHAR* GetDefaultDeviceProfileName();
 	static CORE_API bool GetVolumeButtonsHandledBySystem();
 	static CORE_API void SetVolumeButtonsHandledBySystem(bool enabled);
 	// Returns current volume, 0-15
