@@ -3261,8 +3261,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 	if (AddedLayers.Num() > 0 || bForceFullDynamicLayerUpdate)
 	{
 		// if all were added at the end (or there's no replay), we can just apply them without rewinding
-		// since commandline needs to trump the layers, we can't use this optimization if there are overrides
-		if (!bInsertedBeforeEnd && !bForceFullDynamicLayerUpdate && CommandLineOverrides.Num() == 0)
+		if (!bInsertedBeforeEnd && !bForceFullDynamicLayerUpdate)
 		{
 			for (FConfigCommandStream* NewLayer : AddedLayers)
 			{
@@ -3280,7 +3279,6 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 			{
 				FinalCombinedLayers.ApplyFile(*Node);
 			}
-			FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 			bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 			InMemoryFile = FinalCombinedLayers;
 			InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
@@ -3364,9 +3362,7 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 		}
 	}
 
-	// if we inserted at the end, and there are no commandline options that need to stomp on layers,
-	// then there's a chance of optimization
-	if (!bInsertedAtEnd || CommandLineOverrides.Num() > 0)
+	if (!bInsertedAtEnd)
 	{
 		// rebuild
 		FinalCombinedLayers = CombinedStaticLayers;
@@ -3374,7 +3370,6 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 		{
 			FinalCombinedLayers.ApplyFile(*Node);
 		}
-		FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 		bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 		InMemoryFile = FinalCombinedLayers;
 		InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
@@ -3439,7 +3434,6 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 	{
 		FinalCombinedLayers.ApplyFile(*Node);
 	}
-	FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 	bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 	InMemoryFile = FinalCombinedLayers;
 	InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;

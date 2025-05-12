@@ -1207,7 +1207,6 @@ bool FConfigContext::GenerateDestIniFile()
 		// process any commandline overrides
 		FConfigFile::OverrideFromCommandline(&Branch->CommandLineOverrides, BaseIniName);
 		// and push it into the current values
-		Branch->FinalCombinedLayers.ApplyFile(&Branch->CommandLineOverrides);
 		Branch->InMemoryFile.ApplyFile(&Branch->CommandLineOverrides);
 #endif
 
