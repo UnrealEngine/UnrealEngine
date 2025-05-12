@@ -205,7 +205,7 @@ public:
 	// Window-based interpolation for spline implementations
 	static FQuat InterpolateWithBasis(TArrayView<const FQuat* const> Window, TArrayView<const float> Basis)
 	{
-		FQuat Result = FQuat::Identity;
+		FQuat Result(0.f, 0.f, 0.f, 0.f);
 		float TotalWeight = 0.0f;
 
 		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
