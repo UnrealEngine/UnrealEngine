@@ -1693,7 +1693,7 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
     // Create any legacy effects tables that might come up
     {
         // Duplicate the latest table and augment the meaning of decides to imply diverges as this aligns with the legacy effects (pre-CL33775275)
-        for (const auto& DescPair : _EffectDescriptorTable)
+        for (const TKeyValuePair<const CClass*, SEffectDescriptor>& DescPair : _EffectDescriptorTable)
         {
             _EffectDescriptorTable_Pre3100.Insert(DescPair._Key, DescPair._Value);
         }
@@ -1701,12 +1701,12 @@ void CSemanticProgram::PopulateEffectDescriptorTable()
         _EffectDescriptorTable_Pre3100[_decidesClass]._EffectSet |= EffectSets::Computes;
     }
 
-    for (const auto& DescPair : _EffectDescriptorTable)
+    for (const TKeyValuePair<const CClass*, SEffectDescriptor>& DescPair : _EffectDescriptorTable)
     {
         _AllEffectClasses.Add(DescPair._Key);
     }
 
-    for (const auto& DescPair : _EffectDescriptorTable)
+    for (const TKeyValuePair<const CClass*, SEffectDescriptor>& DescPair : _EffectDescriptorTable)
     {
         if (DescPair._Value._AllowInDecomposition)
         {
