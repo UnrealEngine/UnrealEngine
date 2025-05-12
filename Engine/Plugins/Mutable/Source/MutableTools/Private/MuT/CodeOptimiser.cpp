@@ -15,7 +15,7 @@
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 #include "MuT/ASTOpMeshApplyPose.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpReferenceResource.h"
 
@@ -583,10 +583,10 @@ namespace mu
 						bHasSpecialOpInSubgraph = true;
 						break;
 
-					case EOpType::ME_ADDTAGS:
+					case EOpType::ME_ADDMETADATA:
 					{
-						const ASTOpMeshAddTags* AddTags = static_cast<const ASTOpMeshAddTags*>(SubgraphRoot.get());
-						if (AddTags->Source && AddTags->Source->GetParentCount()==1)
+						const ASTOpMeshAddMetadata* AddMetadata = static_cast<const ASTOpMeshAddMetadata*>(SubgraphRoot.get());
+						if (AddMetadata->Source && AddMetadata->Source->GetParentCount() == 1)
 						{
 							// We could resolve the constant if there are no other constraints since this op's mesh op is only referenced once.
 							bGetFromChildren = true;

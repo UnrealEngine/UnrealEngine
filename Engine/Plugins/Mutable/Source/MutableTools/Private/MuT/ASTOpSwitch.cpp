@@ -4,7 +4,7 @@
 
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantInt.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "Containers/Map.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/ImagePrivate.h"
@@ -615,17 +615,21 @@ namespace mu
 		{
 			switch (BranchOpType)
 			{
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
 				// Move the add tags out of the switch if all tags are the same
-				bool bAllTagsAreTheSame = true;
+				bool bAllMetadataIsTheSame = true;
 				TArray<FString> Tags;
+				TArray<uint64> ResourceIds;
+				TArray<uint32> SkeletonIds;
 
 				if (Default)
 				{
-					check(Default->GetOpType()==EOpType::ME_ADDTAGS);
-					const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(Default.child().get());
+					check(Default->GetOpType() == EOpType::ME_ADDMETADATA);
+					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Default.child().get());
 					Tags = Typed->Tags;
+					ResourceIds = Typed->ResourceIds;
+					SkeletonIds = Typed->SkeletonIds;
 				}
 
 				for (const FCase& Case : Cases)
@@ -635,36 +639,43 @@ namespace mu
 						continue;
 					}
 
-					check(Case.Branch->GetOpType() == EOpType::ME_ADDTAGS);
-					const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(Case.Branch.child().get());
-					if (Tags.IsEmpty())
+					check(Case.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
+					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Case.Branch.child().get());
+					if (Tags.IsEmpty() && ResourceIds.IsEmpty() && SkeletonIds.IsEmpty())
 					{
 						Tags = Typed->Tags;
+						ResourceIds = Typed->ResourceIds;
+						SkeletonIds = Typed->SkeletonIds;
 					}
-					else if (Typed->Tags!=Tags)
+					else if (
+							Typed->Tags != Tags || 
+							Typed->ResourceIds != ResourceIds || 
+							Typed->SkeletonIds != SkeletonIds)
 					{
-						bAllTagsAreTheSame = false;
+						bAllMetadataIsTheSame = false;
 						break;
 					}
 				}
 
-				if (bAllTagsAreTheSame)
+				if (bAllMetadataIsTheSame)
 				{
-					Ptr<ASTOpMeshAddTags> New = new ASTOpMeshAddTags();
+					Ptr<ASTOpMeshAddMetadata> New = new ASTOpMeshAddMetadata();
 					New->Tags = Tags;
-					
+					New->ResourceIds = ResourceIds;
+					New->SkeletonIds = SkeletonIds;
+
 					{
 						Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(this);
 
 						// Replace all branches removing the "add tags" operation.
 						if (Default)
 						{
-							check(Default->GetOpType() == EOpType::ME_ADDTAGS);
-							const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(Default.child().get());
+							check(Default->GetOpType() == EOpType::ME_ADDMETADATA);
+							const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(Default.child().get());
 							NewSwitch->Default = Typed->Source.child();
 						}
 
-						for (int32 CaseIndex=0; CaseIndex<Cases.Num();++CaseIndex)
+						for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
 						{
 							const FCase& SourceCase = Cases[CaseIndex];
 							if (!SourceCase.Branch)
@@ -674,8 +685,8 @@ namespace mu
 
 							FCase& NewCase = NewSwitch->Cases[CaseIndex];
 
-							check(SourceCase.Branch->GetOpType() == EOpType::ME_ADDTAGS);
-							const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(SourceCase.Branch.child().get());
+							check(SourceCase.Branch->GetOpType() == EOpType::ME_ADDMETADATA);
+							const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(SourceCase.Branch.child().get());
 							NewCase.Branch = Typed->Source.child();
 						}
 

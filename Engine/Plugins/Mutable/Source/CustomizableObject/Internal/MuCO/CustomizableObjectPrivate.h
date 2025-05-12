@@ -1619,6 +1619,8 @@ enum class ECustomizableObjectVersions : int32
 	IncorrectBonePoseMerging,
 
 	CoreParameterUObjects,
+
+	MoveMeshMetadataToOperation,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
@@ -1885,7 +1887,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x34789a1c;
+	static constexpr int32 DerivedDataVersion = 0x7290caa3;
 };
 
 #if WITH_EDITOR

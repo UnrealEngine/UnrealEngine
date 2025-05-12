@@ -13,7 +13,7 @@ namespace mu
 	struct FProgram;
 
 	/** Add tags to a mesh. */
-	class ASTOpMeshAddTags final : public ASTOp
+	class ASTOpMeshAddMetadata final : public ASTOp
 	{
 	public:
 
@@ -22,20 +22,26 @@ namespace mu
 
 		/** Tags to add. */
 		TArray<FString> Tags;
+	
+		/** ResourceIds to add. */
+		TArray<uint64> ResourceIds;
+
+		/** SkeletonIds to add. */
+		TArray<uint32> SkeletonIds;
 
 	public:
 
-		ASTOpMeshAddTags();
-		ASTOpMeshAddTags(const ASTOpMeshAddTags&) = delete;
-		virtual ~ASTOpMeshAddTags() override;
+		ASTOpMeshAddMetadata();
+		ASTOpMeshAddMetadata(const ASTOpMeshAddMetadata&) = delete;
+		virtual ~ASTOpMeshAddMetadata() override;
 
 		// ASTOp interface
-		virtual EOpType GetOpType() const override { return EOpType::ME_ADDTAGS; }
+		virtual EOpType GetOpType() const override { return EOpType::ME_ADDMETADATA; }
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
-		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		virtual void Link(FProgram& program, FLinkerOptions*) override;
+		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
+		virtual void Link(FProgram& Program, FLinkerOptions*) override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 	};
 

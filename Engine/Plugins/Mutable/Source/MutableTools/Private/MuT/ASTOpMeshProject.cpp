@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/ASTOpMeshProject.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpSwitch.h"
 
@@ -149,19 +149,19 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
 			// Add the tags after layout
-			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(SourceAt);
+			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = mu::Clone<ASTOpMeshAddMetadata>(SourceAt);
 
-			if (NewAddTags->Source)
+			if (NewAddMetadata->Source)
 			{
 				Ptr<ASTOpMeshProject> NewAt = mu::Clone<ASTOpMeshProject>(this);
-				NewAt->Mesh = NewAddTags->Source.child();
-				NewAddTags->Source = NewAt;
+				NewAt->Mesh = NewAddMetadata->Source.child();
+				NewAddMetadata->Source = NewAt;
 			}
 
-			NewOp = NewAddTags;
+			NewOp = NewAddMetadata;
 			break;
 		}
 

@@ -7,7 +7,7 @@
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpSwitch.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpMeshProject.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
@@ -271,10 +271,10 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
-			// Ignore tags
-			const ASTOpMeshAddTags* typedSource = static_cast<const ASTOpMeshAddTags*>(sourceAt.get());
+			// Ignore metadata
+			const ASTOpMeshAddMetadata* typedSource = static_cast<const ASTOpMeshAddMetadata*>(sourceAt.get());
 			Ptr<ASTOpImageRasterMesh> rasterOp = mu::Clone<ASTOpImageRasterMesh>(this);
 			rasterOp->mesh = typedSource->Source.child();
 			at = rasterOp;

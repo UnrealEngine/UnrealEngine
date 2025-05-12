@@ -2,7 +2,7 @@
 
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -133,18 +133,18 @@ namespace mu
 		switch (SourceType)
 		{
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
-			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(Source.child());
+			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = mu::Clone<ASTOpMeshAddMetadata>(Source.child());
 
-			if (NewAddTags->Source)
+			if (NewAddMetadata->Source)
 			{
 				Ptr<ASTOpMeshClipMorphPlane> New = mu::Clone<ASTOpMeshClipMorphPlane>(this);
-				New->Source = NewAddTags->Source.child();
-				NewAddTags->Source = New;
+				New->Source = NewAddMetadata->Source.child();
+				NewAddMetadata->Source = New;
 			}
 
-			NewOp = NewAddTags;
+			NewOp = NewAddMetadata;
 			break;
 		}
 

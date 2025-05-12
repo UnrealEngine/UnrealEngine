@@ -9,7 +9,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 
 
 namespace mu
@@ -263,9 +263,9 @@ namespace mu
 				break;
 			}
 
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
-				Ptr<ASTOpMeshAddTags> NewAdd = mu::Clone<ASTOpMeshAddTags>(BaseAt);
+				Ptr<ASTOpMeshAddMetadata> NewAdd = mu::Clone<ASTOpMeshAddMetadata>(BaseAt);
 
 				if (NewAdd->Source)
 				{
@@ -340,10 +340,10 @@ namespace mu
 				break;
 			}
 
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
 				// Ignore tags in this branch
-				const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(TargetAt.get());
+				const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(TargetAt.get());
 
 				Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
 				NewDiff->Target = Add->Source.child();

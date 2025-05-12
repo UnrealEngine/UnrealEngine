@@ -31,8 +31,8 @@
 #include "MuT/ASTOpMeshTransform.h"
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpReferenceResource.h"
 #include "MuT/CodeGenerator.h"
@@ -777,19 +777,35 @@ namespace mu
 					return FMeshGenerationResult();
 				}
 
-				// Separate the tags from the mesh
+				// Separate metadata from the mesh
 				TArray<FString> Tags = ReferenceMesh->Tags;
-				if (!Mesh->Tags.IsEmpty())
-				{
-					Tags.Append(Mesh->Tags);
-					TSharedPtr<FMesh> TaglessMesh = CloneOrTakeOver(Mesh);
-					TaglessMesh->Tags.SetNum(0, EAllowShrinking::No);
-					Mesh = TaglessMesh;
-				}
+				TArray<uint64> ResourceIds = ReferenceMesh->StreamedResources;
+				TArray<uint32> SkeletonIds = ReferenceMesh->SkeletonIDs;
 
-				for (uint64 StreamedResource : ReferenceMesh->StreamedResources)
+				if (Mesh->Tags.Num() + Mesh->StreamedResources.Num() + Mesh->SkeletonIDs.Num() > 0)
 				{
-					Mesh->StreamedResources.AddUnique(StreamedResource);
+					for (FString& Tag : Mesh->Tags)
+					{
+						Tags.AddUnique(Tag);
+					}
+
+					for (uint64 ResourceId : Mesh->StreamedResources)
+					{
+						ResourceIds.AddUnique(ResourceId);
+					}
+
+					for (uint32 SkeletonId : Mesh->SkeletonIDs)
+					{
+						SkeletonIds.AddUnique(SkeletonId);
+					}
+
+					TSharedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(Mesh);
+
+					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->SkeletonIDs.SetNum(0, EAllowShrinking::No);
+
+					Mesh = MetadatalessMesh;
 				}
 
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
@@ -853,13 +869,17 @@ namespace mu
 
 				Result.BaseMeshOp = LastMeshOp;
 
-				// Add the tags operation
-				if (Tags.Num())
+				// Add the metadata operation
+				if (Tags.Num() + ResourceIds.Num() + SkeletonIds.Num() > 0)
 				{
-					Ptr<ASTOpMeshAddTags> AddTagsOp = new ASTOpMeshAddTags;
-					AddTagsOp->Source = LastMeshOp;
-					AddTagsOp->Tags = Tags;
-					LastMeshOp = AddTagsOp;
+					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
+					AddMetadataOp->Source = LastMeshOp;
+
+					AddMetadataOp->Tags        = MoveTemp(Tags);
+					AddMetadataOp->ResourceIds = MoveTemp(ResourceIds);
+					AddMetadataOp->SkeletonIds = MoveTemp(SkeletonIds);
+
+					LastMeshOp = AddMetadataOp;
 				}
 
 				Result.MeshOp = LastMeshOp;

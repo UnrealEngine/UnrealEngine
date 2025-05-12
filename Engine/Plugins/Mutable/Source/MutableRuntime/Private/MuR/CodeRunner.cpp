@@ -2948,27 +2948,21 @@ namespace mu
             break;
         }
 
-        case EOpType::ME_ADDTAGS:
+        case EOpType::ME_ADDMETADATA:
 		{
-			MUTABLE_CPUPROFILER_SCOPE(ME_ADDTAGS)
+			MUTABLE_CPUPROFILER_SCOPE(ME_ADDMETADATA)
 
-			// Decode op
-			// TODO: Partial decode for each stage
-			const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-			OP::ADDRESS Source;
-			FMemory::Memcpy(&Source, Data, sizeof(OP::ADDRESS));
-			Data += sizeof(OP::ADDRESS);
+			const OP::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<OP::MeshAddMetadataArgs>(Item.At);
 
 			// Schedule next stages
 			switch (Item.Stage)
 			{
 			case 0:
 			{
-				if (Source)
+				if (OpArgs.Source)
 				{
 					// Request the source
-					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Source, Item));
+					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(OpArgs.Source, Item));
 				}
 				else
 				{
@@ -2979,46 +2973,90 @@ namespace mu
 
 			case 1:
 			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_ADDTAGS_2)
+				MUTABLE_CPUPROFILER_SCOPE(ME_ADDMETADATA_2)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::MetaData))
-				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Source, Item));
-					StoreMesh(Item, SourceMesh);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Source, Item));
+				TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(OpArgs.Source, Item));
 
-					if (!SourceMesh)
+				TSharedPtr<FMesh> Result = nullptr;
+				if (SourceMesh)
+				{
+					Result = CloneOrTakeOver(SourceMesh);
+
+					using OpEnumFlags = OP::MeshAddMetadataArgs::EnumFlags;
+					bool bIsTagList      = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsTagList);
+					bool bIsResourceList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsResourceList);
+					bool bIsSkeletonList = EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSkeletonList);
+
+					if (bIsTagList)
 					{
-						StoreMesh(Item, nullptr);
+						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Tags.ListAddress))
+						{
+							const TArray<uint32>& ConstantTagList = Program.ConstantUInt32Lists[OpArgs.Tags.ListAddress];
+							Result->Tags.Reserve(Result->Tags.Num() + ConstantTagList.Num());
+
+							for (uint32 TagIndex : ConstantTagList)
+							{
+								if (Program.ConstantStrings.IsValidIndex(TagIndex))
+								{
+									Result->Tags.Add(Program.ConstantStrings[TagIndex]);
+								}
+								else
+								{
+									check(false);
+								}
+							}
+						}
+						else
+						{
+							check(false);
+						}
 					}
 					else
 					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(SourceMesh);
-
-						// Decode the tags
-						uint16 TagCount;
-						FMemory::Memcpy(&TagCount, Data, sizeof(uint16));
-						Data += sizeof(uint16);
-
-						int32 FirstMeshTagIndex = Result->Tags.Num();
-						Result->Tags.SetNum(FirstMeshTagIndex+TagCount);
-						for (uint16 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
+						if (Program.ConstantStrings.IsValidIndex(OpArgs.Tags.TagAddress))
 						{
-							OP::ADDRESS TagConstant;
-							FMemory::Memcpy(&TagConstant, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
-
-							check(TagConstant < (uint32)InModel->GetPrivate()->Program.ConstantStrings.Num());
-							const FString& Name = Program.ConstantStrings[TagConstant];
-							Result->Tags[FirstMeshTagIndex+TagIndex] = Name;
+							Result->Tags.Add(Program.ConstantStrings[OpArgs.Tags.TagAddress]);
 						}
+						else
+						{
+							check(false);
+						}
+					}
 
-						StoreMesh(Item, Result);
+					if (bIsResourceList)
+					{
+						if (Program.ConstantUInt64Lists.IsValidIndex(OpArgs.ResourceIds.ListAddress))
+						{
+							Result->StreamedResources.Append(Program.ConstantUInt64Lists[OpArgs.ResourceIds.ListAddress]);
+						}
+						else
+						{
+							check(false);
+						}
+					}
+					else
+					{
+						Result->StreamedResources.Add(OpArgs.ResourceIds.ResourceId);
+					}
+
+					if (bIsSkeletonList)
+					{
+						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
+						{
+							Result->SkeletonIDs.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
+						}
+						else
+						{
+							check(false);
+						}
+					}
+					else
+					{
+						Result->SkeletonIDs.Add(OpArgs.SkeletonIds.SkeletonId);
 					}
 				}
+
+				StoreMesh(Item, Result);
 				break;
 			}
 

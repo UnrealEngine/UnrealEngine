@@ -19,7 +19,7 @@
 #include "MuT/ASTOpMeshFormat.h"
 #include "MuT/ASTOpMeshApplyShape.h"
 #include "MuT/ASTOpMeshBindShape.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpMeshMerge.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpLayoutMerge.h"
@@ -187,10 +187,10 @@ namespace mu
 					break;
 				}
 
-				case EOpType::ME_ADDTAGS:
+				case EOpType::ME_ADDMETADATA:
 				{
 					// Sink, ignoring the op
-					const ASTOpMeshAddTags* Typed = static_cast<const ASTOpMeshAddTags*>(at.get());
+					const ASTOpMeshAddMetadata* Typed = static_cast<const ASTOpMeshAddMetadata*>(at.get());
 					newAt = Visit(Typed->Source.child(), CurrentSinkingOp);
 					break;
 				}

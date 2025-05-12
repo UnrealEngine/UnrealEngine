@@ -2,7 +2,7 @@
 
 #include "MuT/ASTOpMeshMorph.h"
 
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -107,19 +107,19 @@ namespace mu
 		switch (BaseType)
 		{
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
 			// Add the base tags after morphing
-			Ptr<ASTOpMeshAddTags> NewAddTags = mu::Clone<ASTOpMeshAddTags>(Base.child());
+			Ptr<ASTOpMeshAddMetadata> NewAddMetadata = mu::Clone<ASTOpMeshAddMetadata>(Base.child());
 
-			if (NewAddTags->Source)
+			if (NewAddMetadata->Source)
 			{
 				Ptr<ASTOpMeshMorph> New = mu::Clone<ASTOpMeshMorph>(this);
-				New->Base = NewAddTags->Source.child();
-				NewAddTags->Source = New;
+				New->Base = NewAddMetadata->Source.child();
+				NewAddMetadata->Source = New;
 			}
 
-			NewOp = NewAddTags;
+			NewOp = NewAddMetadata;
 			break;
 		}
 
@@ -136,13 +136,13 @@ namespace mu
 			switch (MorphType)
 			{
 
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
 				// Ignore the morph target tags
-				const ASTOpMeshAddTags* AddTags = static_cast<const ASTOpMeshAddTags*>(Target.child().get());
+				const ASTOpMeshAddMetadata* AddMetadata = static_cast<const ASTOpMeshAddMetadata*>(Target.child().get());
 
 				Ptr<ASTOpMeshMorph> New = mu::Clone<ASTOpMeshMorph>(this);
-				New->Target = AddTags->Source.child();
+				New->Target = AddMetadata->Source.child();
 				NewOp = New;
 
 				break;

@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 
 #include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
@@ -180,9 +180,9 @@ namespace mu
 					break;
 				}
 
-				case EOpType::ME_ADDTAGS:
+				case EOpType::ME_ADDMETADATA:
 				{
-					mu::Ptr<ASTOpMeshAddTags> newOp = mu::Clone<ASTOpMeshAddTags>(at);
+					mu::Ptr<ASTOpMeshAddMetadata> newOp = mu::Clone<ASTOpMeshAddMetadata>(at);
 					newOp->Source = Visit(newOp->Source.child());
 					newAt = newOp;
 					break;
@@ -253,7 +253,7 @@ namespace mu
 				EOpType RemoveType = removes[RemoveIndex].Value->GetOpType();
 				switch (RemoveType)
 				{
-				case EOpType::ME_ADDTAGS:
+				case EOpType::ME_ADDMETADATA:
 				{
 					// It can be ignored.
 					if (!NewOp)
@@ -261,7 +261,7 @@ namespace mu
 						NewOp = mu::Clone<ASTOpMeshRemoveMask>(this);
 					}
 
-					const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(removes[RemoveIndex].Value.child().get());
+					const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(removes[RemoveIndex].Value.child().get());
 					NewOp->removes[RemoveIndex].Value = Add->Source.child();
 
 					break;

@@ -121,7 +121,7 @@ namespace mu
 		{ EDataType::Mesh,			},	// ME_CLIPDEFORM
 		{ EDataType::Mesh,			},	// ME_MORPHRESHAPE
 		{ EDataType::Mesh,			},	// ME_OPTIMIZESKINNING
-		{ EDataType::Mesh,			},	// ME_ADDTAGS
+		{ EDataType::Mesh,			},	// ME_ADDMETADATA
 		{ EDataType::Mesh,			},	// ME_TRANSFORMWITHMESH
 
 		{ EDataType::Instance,		},	// IN_ADDMESH
@@ -636,12 +636,10 @@ namespace mu
             break;
         }
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
-			const uint8_t* data = program.GetOpArgsPointer(at);
-			mu::OP::ADDRESS source;
-			FMemory::Memcpy(&source, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
-			f(source);
+			OP::MeshAddMetadataArgs Args = program.GetOpArgs<OP::MeshAddMetadataArgs>(at);
+			f(Args.Source);
 			break;
 		}
 

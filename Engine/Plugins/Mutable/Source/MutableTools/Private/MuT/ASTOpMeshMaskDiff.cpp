@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/ASTOpMeshMaskDiff.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuR/ModelPrivate.h"
@@ -94,10 +94,10 @@ namespace mu
 		switch (FragmentType)
 		{
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
 			// Tags in the fragment can be ignored.
-			const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(Fragment.child().get());
+			const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(Fragment.child().get());
 
 			Ptr<ASTOpMeshMaskDiff> NewAt = mu::Clone<ASTOpMeshMaskDiff>(this);
 			NewAt->Fragment = Add->Source.child();
@@ -154,10 +154,10 @@ namespace mu
 			switch (SourceType)
 			{
 
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
 				// Tags in the source can be ignored for mask generation.
-				const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(Source.child().get());
+				const ASTOpMeshAddMetadata* Add = static_cast<const ASTOpMeshAddMetadata*>(Source.child().get());
 
 				Ptr<ASTOpMeshMaskDiff> NewAt = mu::Clone<ASTOpMeshMaskDiff>(this);
 				NewAt->Source = Add->Source.child();

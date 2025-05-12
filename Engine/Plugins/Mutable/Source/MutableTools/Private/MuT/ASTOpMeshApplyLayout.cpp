@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuT/ASTOpMeshApplyLayout.h"
-#include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpSwitch.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 
 #include "HAL/PlatformMath.h"
 #include "MuR/ModelPrivate.h"
@@ -103,9 +103,9 @@ namespace mu
 
 		switch (MeshOpType)
 		{
-			case EOpType::ME_ADDTAGS:
+			case EOpType::ME_ADDMETADATA:
 			{
-				Ptr<ASTOpMeshAddTags> New = mu::Clone<ASTOpMeshAddTags>(MeshAt);
+				Ptr<ASTOpMeshAddMetadata> New = mu::Clone<ASTOpMeshAddMetadata>(MeshAt);
 				if (New->Source)
 				{
 					Ptr<ASTOpMeshApplyLayout> NewApplyPose = mu::Clone<ASTOpMeshApplyLayout>(this);

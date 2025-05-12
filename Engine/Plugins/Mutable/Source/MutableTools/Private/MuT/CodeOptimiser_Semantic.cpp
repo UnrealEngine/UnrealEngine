@@ -17,7 +17,7 @@
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpImageResize.h"
 #include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuR/Image.h"

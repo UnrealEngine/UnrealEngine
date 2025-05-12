@@ -49,7 +49,7 @@ namespace mu
 	*/
     struct FRomDataRuntime
     {
-		//! Size of the rom
+		/** Size of the rom */
 		uint32 Size : 30;
 
 		/** Index of the resource in its type-specific array. See ERomDataType. */
@@ -59,7 +59,7 @@ namespace mu
 		uint32 IsHighRes : 1;
 
 		// TODO: Store the offset here and delete the FModelStreamableBlock map?
-		//! Offset in file
+		/** Offset in file */
 		// uint32 Offset = 0;
     };
 
@@ -185,26 +185,30 @@ namespace mu
 
         struct FState
         {
-            //! Name of the state
+            /** Name of the state */
             FString Name;
 
-            //! First instruction of the full build of an instance in this state
+            /** First instruction of the full build of an instance in this state */
             OP::ADDRESS Root = 0;
 
-            //! List of parameters index (to FProgram::Parameters) of the runtime parameters of
-            //! this state.
+            /** 
+			 * List of parameters index (to FProgram::Parameters) of the runtime parameters of
+             * this state.
+			 */
 			TArray<int> m_runtimeParameters;
 
-            //! List of instructions that need to be cached to efficiently update this state
+            /** List of instructions that need to be cached to efficiently update this state */
 			TArray<OP::ADDRESS> m_updateCache;
 
-            //! List of root instructions for the dynamic resources that depend on the runtime
-            //! parameters of this state, with a mask of relevant runtime parameters.
-            //! The mask has a bit on for every runtime parameter in the m_runtimeParameters array.
-			//! The uint64 is linked to MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE
+            /** 
+			 * List of root instructions for the dynamic resources that depend on the runtime
+			 * parameters of this state, with a mask of relevant runtime parameters.
+             * The mask has a bit on for every runtime parameter in the m_runtimeParameters array.
+			 * The uint64 is linked to MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE
+			 */
 			TArray< TPair<OP::ADDRESS,uint64> > m_dynamicResources;
 
-            //!
+            /** */
             inline void Serialise( FOutputArchive& arch ) const
             {
                 arch << Name;
@@ -214,7 +218,7 @@ namespace mu
                 arch << m_dynamicResources;
             }
 
-            //!
+            /** */
             inline void Unserialise( FInputArchive& arch )
             {
                 arch >> Name;
@@ -243,7 +247,7 @@ namespace mu
                 return res;
             }
 
-            //!
+            /** */
             bool IsUpdateCache( OP::ADDRESS at ) const
             {
                 bool res = false;
@@ -259,7 +263,7 @@ namespace mu
                 return res;
             }
 
-            //!
+            /** */ 
             void AddUpdateCache( OP::ADDRESS at )
             {
                 if ( !IsUpdateCache(at) )
@@ -269,13 +273,13 @@ namespace mu
             }
         };
 
-        //! Location in the ByteCode of the beginning of each operation
+        /** Location in the ByteCode of the beginning of each operation */
 		TArray<uint32> OpAddress;
 
-        //! Byte-coded representation of the program, using variable-sized op data.
+        /** Byte-coded representation of the program, using variable-sized op data. */
 		TArray<uint8> ByteCode;
 
-        //!
+        /** */
 		TArray<FState> States;
 
 		/** Data for every rom required in-game. */
@@ -298,10 +302,10 @@ namespace mu
 		*/
 		TMap<uint32, TSharedPtr<const FImage>> ConstantImageLODsStreamed;
 
-		//! Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs.
+		/** Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs. */
 		TArray<FConstantResourceIndex> ConstantImageLODIndices;
 
-		//! Constant image data.
+		/** Constant image data. */
 		TArray<FImageLODRange> ConstantImages;
 
 		/** Constant mesh content indices: ranges in this array are defined in FMeshContentRange and the indices here refer to ConstantMeshes. */
@@ -321,113 +325,127 @@ namespace mu
 		*/
 		TMap<uint32, TSharedPtr<const FMesh>> ConstantMeshesStreamed;
 
-		//! Constant FExtensionData
+		/** Constant FExtensionData */
 		TArray<FExtensionDataConstant> ConstantExtensionData;
 
-        //! Constant string data
+        /** Constant string data */
 		TArray<FString> ConstantStrings;
 
-        //! Constant layout data
+		/** */
+		TArray<TArray<uint32>> ConstantUInt32Lists;
+
+		/** */
+		TArray<TArray<uint64>> ConstantUInt64Lists;
+
+        /** Constant layout data */
 		TArray<TSharedPtr<const FLayout>> ConstantLayouts;
 
-        //! Constant projectors
+        /** Constant projectors */
 		TArray<FProjector> ConstantProjectors;
 
-        //! Constant matrices, usually used for transforms
+        /** Constant matrices, usually used for transforms */
 		TArray<FMatrix44f> ConstantMatrices;
 
-		//! Constant shapes
+		/** Constant shapes */
 		TArray<FShape> ConstantShapes;
 
-        //! Constant curves
+        /** Constant curves */
 		TArray<FRichCurve> ConstantCurves;
 
-        //! Constant skeletons
+        /** Constant skeletons */
 		TArray<TSharedPtr<const FSkeleton>> ConstantSkeletons;
 
-		//! Constant Physics Bodies
+		/** Constant Physics Bodies */
 		TArray<TSharedPtr<const FPhysicsBody>> ConstantPhysicsBodies;
 
-        //! FParameters of the model.
-        //! The value stored here is the default value.
+        /** FParameters of the model. */
+        /** The value stored here is the default value. */
 		TArray<FParameterDesc> Parameters;
 
-        //! Ranges for iteration of the model operations.
+        /** Ranges for iteration of the model operations. */
 		TArray<FRangeDesc> Ranges;
 
-        //! List of parameter lists. These are used in several places, like storing the
-        //! pregenerated list of parameters influencing a resource.
-        //! The parameter lists are sorted.
+        /** 
+		 * List of parameter lists. These are used in several places, like storing the
+         * pregenerated list of parameters influencing a resource.
+         * The parameter lists are sorted. 
+		 */
 		TArray<TArray<uint16>> ParameterLists;
 
 #if WITH_EDITOR
-		//! State of the program. True unless the streamed resources were destroyed,
-		//! which could happen in the editor after recompiling the CO.
+		/** 
+		 * State of the program. True unless the streamed resources were destroyed,
+		 * which could happen in the editor after recompiling the CO. 
+		 */
 		bool bIsValid = true;
 #endif
-        //!
-        void Serialise( FOutputArchive& arch ) const
+        /** */
+        void Serialise(FOutputArchive& Arch) const
         {
-            arch << OpAddress;
-            arch << ByteCode;
-            arch << States;
-			arch << Roms;
-			arch << RomsCompileData;
-			arch << ConstantImageLODsPermanent;
-			arch << ConstantImageLODIndices;
-			arch << ConstantImages;
-			arch << ConstantMeshesPermanent;
-			arch << ConstantMeshContentIndices;
-			arch << ConstantMeshes;
-			arch << ConstantExtensionData;
-			arch << ConstantStrings;
-            arch << ConstantLayouts;
-            arch << ConstantProjectors;
-			arch << ConstantMatrices;
-			arch << ConstantShapes;
-            arch << ConstantCurves;
-            arch << ConstantSkeletons;
-			arch << ConstantPhysicsBodies;
-            arch << Parameters;
-            arch << Ranges;
-            arch << ParameterLists;
+            Arch << OpAddress;
+            Arch << ByteCode;
+            Arch << States;
+			Arch << Roms;
+			Arch << RomsCompileData;
+			Arch << ConstantImageLODsPermanent;
+			Arch << ConstantImageLODIndices;
+			Arch << ConstantImages;
+			Arch << ConstantMeshesPermanent;
+			Arch << ConstantMeshContentIndices;
+			Arch << ConstantMeshes;
+			Arch << ConstantExtensionData;
+			Arch << ConstantStrings;
+			Arch << ConstantUInt32Lists;
+			Arch << ConstantUInt64Lists;
+            Arch << ConstantLayouts;
+            Arch << ConstantProjectors;
+			Arch << ConstantMatrices;
+			Arch << ConstantShapes;
+            Arch << ConstantCurves;
+            Arch << ConstantSkeletons;
+			Arch << ConstantPhysicsBodies;
+            Arch << Parameters;
+            Arch << Ranges;
+            Arch << ParameterLists;
         }
 
-        //!
-        void Unserialise( FInputArchive& arch )
+        /** */
+        void Unserialise(FInputArchive& Arch)
         {
-            arch >> OpAddress;
-            arch >> ByteCode;
-            arch >> States;
-			arch >> Roms;
-			arch >> RomsCompileData;
-			arch >> ConstantImageLODsPermanent;
-			arch >> ConstantImageLODIndices;
-			arch >> ConstantImages;
-			arch >> ConstantMeshesPermanent;
-			arch >> ConstantMeshContentIndices;
-			arch >> ConstantMeshes;
-			arch >> ConstantExtensionData;
-			arch >> ConstantStrings;
-            arch >> ConstantLayouts;
-            arch >> ConstantProjectors;
-			arch >> ConstantMatrices;
-			arch >> ConstantShapes;
-            arch >> ConstantCurves;
-            arch >> ConstantSkeletons;
-			arch >> ConstantPhysicsBodies;
-            arch >> Parameters;
-            arch >> Ranges;
-            arch >> ParameterLists;
+            Arch >> OpAddress;
+            Arch >> ByteCode;
+            Arch >> States;
+			Arch >> Roms;
+			Arch >> RomsCompileData;
+			Arch >> ConstantImageLODsPermanent;
+			Arch >> ConstantImageLODIndices;
+			Arch >> ConstantImages;
+			Arch >> ConstantMeshesPermanent;
+			Arch >> ConstantMeshContentIndices;
+			Arch >> ConstantMeshes;
+			Arch >> ConstantExtensionData;
+			Arch >> ConstantStrings;
+			Arch >> ConstantUInt32Lists;
+			Arch >> ConstantUInt64Lists;
+            Arch >> ConstantLayouts;
+            Arch >> ConstantProjectors;
+			Arch >> ConstantMatrices;
+			Arch >> ConstantShapes;
+            Arch >> ConstantCurves;
+            Arch >> ConstantSkeletons;
+			Arch >> ConstantPhysicsBodies;
+            Arch >> Parameters;
+            Arch >> Ranges;
+            Arch >> ParameterLists;
         }
 
-        //! Debug method that sanity-checks the program with a variety of tests.
+        /** Debug method that sanity-checks the program with a variety of tests. */
         void Check();
 
-        //! Debug method that logs the top used instruction types.
+        /** Debug method that logs the top used instruction types. */
         void LogHistogram() const;
 
-		//! Return true if the given ROM is loaded.
+		/** Return true if the given ROM is loaded. */
 		FORCEINLINE bool IsRomLoaded(int32 RomIndex) const
 		{
 			switch (Roms[RomIndex].ResourceType)
@@ -575,21 +593,35 @@ namespace mu
             return index;
         }
 
-        OP::ADDRESS AddConstant( const FString& str )
-        {            
-            // Ensure unique
-            for (int32 i=0; i<ConstantStrings.Num(); ++i)
-            {
-                if (ConstantStrings[i]==str)
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantStrings.Num() );
-            ConstantStrings.Add( str );
-            return index;
+        OP::ADDRESS AddConstant(const FString& Str)
+        {     
+			return (OP::ADDRESS)ConstantStrings.AddUnique(Str);
         }
+		
+		OP::ADDRESS AddConstant(const TArray<uint32>& UInt32List)
+		{
+			return (OP::ADDRESS)ConstantUInt32Lists.AddUnique(UInt32List);
+		}
+
+		OP::ADDRESS AddConstant(const TArray<uint64>& UInt64List)
+		{
+			return (OP::ADDRESS)ConstantUInt64Lists.AddUnique(UInt64List);
+		}
+
+		OP::ADDRESS AddConstant(const TArray<FString>& StringList)
+		{
+			const int32 NumStrings = StringList.Num();
+
+			TArray<uint32> StringAddrs;
+			StringAddrs.SetNum(NumStrings);
+
+			for (int32 StringIndex = 0; StringIndex < NumStrings; ++StringIndex)
+			{
+				StringAddrs[StringIndex] = AddConstant(StringList[StringIndex]);
+			}
+
+			return (OP::ADDRESS)AddConstant(StringAddrs);
+		}
 
         OP::ADDRESS AddConstant( const FMatrix44f& m )
         {
@@ -669,7 +701,7 @@ namespace mu
 		}
 
 
-        //! Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary.
+        /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary. */
 		template <typename CreateImageFunc>
         void GetConstant( uint32 ConstantIndex, TSharedPtr<const FImage>& res, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
         {

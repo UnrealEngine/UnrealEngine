@@ -1535,20 +1535,40 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 		break;
 	}
 
-	case mu::EOpType::ME_ADDTAGS:
+	case mu::EOpType::ME_ADDMETADATA:
 	{
-		const uint8* OpData = InProgram.GetOpArgsPointer(InParentAddress);
+		mu::OP::MeshAddMetadataArgs Args = InProgram.GetOpArgs<mu::OP::MeshAddMetadataArgs>(InParentAddress);
 
-		mu::OP::ADDRESS SourceAddress;
-		FMemory::Memcpy(&SourceAddress, OpData, sizeof(mu::OP::ADDRESS));
-		OpData += sizeof(mu::OP::ADDRESS);
+		using OpEnumFlags = mu::OP::MeshAddMetadataArgs::EnumFlags;
 
-		uint16 TagCount;
-		FMemory::Memcpy(&TagCount, OpData, sizeof(uint16));
-		OpData += sizeof(uint16);
+		// Set count to 1 if is not a list.
+		int32 TagCount      = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsTagList));
+		int32 ResourceCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsResourceList));
+		int32 SkeletonCount = int32(!EnumHasAnyFlags(Args.Flags, OpEnumFlags::IsSkeletonList));
 
-		FString Caption = FString::Printf(TEXT("add %d tags to "), TagCount);
-		AddOpFunc(SourceAddress, Caption);
+		if (!TagCount)
+		{
+			TagCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.Tags.ListAddress) 
+					? InProgram.ConstantUInt32Lists[Args.Tags.ListAddress].Num() 
+					: 0;
+		}
+
+		if (!ResourceCount)
+		{
+			ResourceCount = InProgram.ConstantUInt64Lists.IsValidIndex(Args.ResourceIds.ListAddress) 
+					? InProgram.ConstantUInt64Lists[Args.ResourceIds.ListAddress].Num() 
+					: 0;
+		}
+
+		if (!SkeletonCount)
+		{
+			SkeletonCount = InProgram.ConstantUInt32Lists.IsValidIndex(Args.SkeletonIds.ListAddress) 
+					? InProgram.ConstantUInt32Lists[Args.SkeletonIds.ListAddress].Num() 
+					: 0;
+		}
+
+		FString Caption = FString::Printf(TEXT("add %d tags %d resources and %d skeletons to "), TagCount, ResourceCount, SkeletonCount);
+		AddOpFunc(Args.Source, Caption);
 
 		break;
 	}
@@ -2595,7 +2615,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 						Data += sizeof(int32);
 					}
 				}
-				else if (OperationType == mu::EOpType::ME_ADDTAGS)
+				else if (OperationType == mu::EOpType::ME_ADDMETADATA)
 				{
 					 const uint8* OpData = InProgram.GetOpArgsPointer(OperationAddress);
 					

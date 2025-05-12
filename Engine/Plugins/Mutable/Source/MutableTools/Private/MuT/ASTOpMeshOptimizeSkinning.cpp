@@ -4,7 +4,7 @@
 
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpMeshMorph.h"
-#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuR/ModelPrivate.h"
@@ -152,9 +152,9 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_ADDTAGS:
+		case EOpType::ME_ADDMETADATA:
 		{
-			Ptr<ASTOpMeshAddTags> NewOp = mu::Clone<ASTOpMeshAddTags>(at);
+			Ptr<ASTOpMeshAddMetadata> NewOp = mu::Clone<ASTOpMeshAddMetadata>(at);
 			NewOp->Source = Visit(NewOp->Source.child(), CurrentSinkOp);
 			NewAt = NewOp;
 			break;

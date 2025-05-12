@@ -272,8 +272,8 @@ namespace mu
 		//! Optimize skinning before adding a mesh to the component
 		ME_OPTIMIZESKINNING,
 
-		//! Add a set of tags to a mesh
-		ME_ADDTAGS,
+		//! Add a metadata to a mesh
+		ME_ADDMETADATA,
 
     	//! Transform with a 4x4 matrix the geometry channels of a mesh that are bounded by another mesh
     	ME_TRANSFORMWITHMESH,
@@ -959,6 +959,43 @@ namespace mu
 		{
 			ADDRESS source;
 		};
+         
+        struct MeshAddMetadataArgs
+        {
+            enum class EnumFlags : uint32
+            {
+                None           = 0,
+                IsTagList      = 1 << 0,
+                IsResourceList = 1 << 1,
+                IsSkeletonList = 1 << 2
+            };
+
+            union TagAddressOrUInt32ListAddress
+            {
+                ADDRESS TagAddress;
+                ADDRESS ListAddress;
+            };
+
+            union SkeletonIdOrUInt32ListAddress
+            {
+                uint32 SkeletonId;
+                ADDRESS ListAddress;
+            };
+
+            union ResourceIdOrUInt64ListAddress
+            {
+                uint64 ResourceId;
+                ADDRESS ListAddress;
+            };
+
+            EnumFlags Flags; 
+            ADDRESS Source;
+            TagAddressOrUInt32ListAddress Tags;
+            SkeletonIdOrUInt32ListAddress SkeletonIds;
+            ResourceIdOrUInt64ListAddress ResourceIds;
+        };
+        static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*3, "MeshAddMetadataArgs has an unexpected size.");
+
 
         struct InstanceAddArgs
         {
@@ -1027,8 +1064,10 @@ namespace mu
 		};
     };
 
+
     typedef TOperation<uint32> OP;
 
+    ENUM_CLASS_FLAGS(OP::MeshAddMetadataArgs::EnumFlags);
 
 	//! Types of data handled by the Mutable runtime.
 	enum class EDataType : uint8
