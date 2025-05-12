@@ -27,7 +27,7 @@ public:
 		{}
 		~FArgs() = default;
 		/** The platform application to be passed to the screen reader for initialization. */
-		const TSharedRef<GenericApplication>& PlatformApplication;
+		const TSharedRef<GenericApplication> PlatformApplication;
 	};
 	/**
 	* A pure virtual function to build a screen reader.
