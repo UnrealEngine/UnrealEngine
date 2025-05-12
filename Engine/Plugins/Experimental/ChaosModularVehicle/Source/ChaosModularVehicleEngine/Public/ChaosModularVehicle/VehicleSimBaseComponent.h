@@ -62,6 +62,8 @@ public:
 	virtual int32 GetAnimationSetupIndex() const { return INDEX_NONE; }
 	virtual void SetTreeIndex(const int32 NewValue) {}
 	virtual int32 GetTreeIndex() const { return INDEX_NONE; }
+	virtual void OnAdded() {}
+	virtual void OnRemoved() {}
 };
 
 /** This if for sim components that need scene component properties along with rendering and collision. */

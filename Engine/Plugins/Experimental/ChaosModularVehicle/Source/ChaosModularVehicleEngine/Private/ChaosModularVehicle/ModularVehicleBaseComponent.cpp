@@ -171,6 +171,9 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 		ClusterUnionComponent->OnComponentAddedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::AddComponentToSimulation);
 		ClusterUnionComponent->OnComponentRemovedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::RemoveComponentFromSimulation);
 
+		OnModuleAddedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleInitialized);
+		OnModuleRemovedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleRemoved);
+
 		// #TODO: this doesn't appear to be working
 		if (bKeepVehicleAwake && ClusterUnionComponent->GetPhysicsProxy())
 		{
@@ -183,6 +186,8 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 
 	// convert the game thread side UVehicleSimBaseComponent(s) to physics thread simulation ISimulationModuleBase(s)
 	CreateVehicleSim();
+
+	SetupInputConfiguration();
 
 	if (bUsingNetworkPhysicsPrediction)
 	{
@@ -216,6 +221,9 @@ void UModularVehicleBaseComponent::OnDestroyPhysicsState()
 		ClusterUnionComponent->OnComponentAddedNativeEvent.RemoveAll(this);
 		ClusterUnionComponent->OnComponentRemovedNativeEvent.RemoveAll(this);
 	}
+
+	OnModuleAddedNativeEvent.RemoveAll(this);
+	OnModuleRemovedNativeEvent.RemoveAll(this);
 
 	DestroyVehicleSim();
 
@@ -375,6 +383,8 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 		ComponentData.Guid = GenerateNewGuid();
 		NewModule->SetGuid(ComponentData.Guid);
 
+		PhysicsGuidToComponent.Add(ComponentData.Guid, AttachedComponent);
+
 		NewModule->SetInitialParticleTransform(InitialTransform);
 		NewModule->SetComponentTransform(ComponentTransform);
 
@@ -491,6 +501,8 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 		FVehicleComponentData& ComponentData = ComponentToPhysicsObjects.FindOrAdd(AttachedComponent);
 		ComponentData.Guid = GenerateNewGuid();
 		NewModule->SetGuid(ComponentData.Guid);
+
+		PhysicsGuidToComponent.Add(ComponentData.Guid, AttachedComponent);
 
 		NewModule->SetInitialParticleTransform(InitialTransform);
 		NewModule->SetComponentTransform(ComponentTransform);
@@ -647,6 +659,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// this only happens on the server - the client is setup from OnComponentAddedNativeEvent callback
 	const bool bHasAuthority = GetOwner()->HasAuthority();
 	if (bHasAuthority)
 	{
@@ -660,8 +673,10 @@ void UModularVehicleBaseComponent::BeginPlay()
 		}
 	}
 
-	//AddSimulationComponentsFromOwnedActor();
-	
+}
+
+void UModularVehicleBaseComponent::SetupInputConfiguration()
+{
 	// control input setup - unfortunately can't do this in OnCreatePhysics since RootComponent->GetChildrenComponents will not work 
 	// at that time and AssimilateComponentInputs will not find any controls in the component hierarchy
 	TArray<FModuleInputSetup> CombinedInputConfiguration;
@@ -1082,6 +1097,14 @@ void UModularVehicleBaseComponent::ActionTreeUpdates(Chaos::FSimTreeUpdates* Nex
 	{
 		if (Chaos::FPBDRigidsSolver* Solver = Proxy->GetSolver<Chaos::FPBDRigidsSolver>())
 		{
+			for (const Chaos::FPendingModuleAdds& AddedModule : NextTreeUpdates->GetNewModules())
+			{
+				if (AddedModule.NewSimModule)
+				{
+					BroadcastModuleAddedEvent(AddedModule.NewSimModule->GetSimType(), AddedModule.NewSimModule->GetGuid(), AddedModule.NewSimModule->GetTreeIndex());
+				}
+			}
+
 			Solver->EnqueueCommandImmediate([Proxy, this, NextTreeUpdates = *NextTreeUpdates]() mutable
 			{
 				if (IsValidChecked(this) && bPhysicsStateCreated && VehicleSimulationPT)
@@ -1153,6 +1176,43 @@ int32 UModularVehicleBaseComponent::FindParentsLastSimComponent(const USceneComp
 	}
 
 	return INDEX_NONE;
+}
+
+
+void UModularVehicleBaseComponent::OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex)
+{
+	if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+	{
+		if (Component->IsValid())
+		{
+			if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+			{
+				BaseSceneComponent->OnAdded();
+			}
+			else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
+			{
+				BaseComponent->OnAdded();
+			}
+		}
+	}
+}
+
+void UModularVehicleBaseComponent::OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex)
+{
+	if (const TWeakObjectPtr<USceneComponent>* Component = PhysicsGuidToComponent.Find(Guid))
+	{
+		if (Component->IsValid())
+		{
+			if (UVehicleSimBaseSceneComponent* BaseSceneComponent = Cast<UVehicleSimBaseSceneComponent>(Component->Get()))
+			{
+				BaseSceneComponent->OnRemoved();
+			}
+			else if (UVehicleSimBaseComponent* BaseComponent = Cast<UVehicleSimBaseComponent>(Component->Get()))
+			{
+				BaseComponent->OnRemoved();
+			}
+		}
+	}
 }
 
 void UModularVehicleBaseComponent::AddComponentToSimulation(UPrimitiveComponent* InComponent, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew)
@@ -1251,6 +1311,9 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 					{
 						if (SimModule->GetGuid() == TreeUpdate.Guid)
 						{
+							BroadcastModuleRemovedEvent(SimModule->GetSimType(), SimModule->GetGuid(), SimModule->GetTreeIndex());
+							PhysicsGuidToComponent.Remove(SimModule->GetGuid());
+
 							SimModule->SetAnimationEnabled(false);
 							SimModule->SetStateFlags(Chaos::eSimModuleState::Disabled);
 							SimModule->OnTermination_External();
@@ -1379,6 +1442,7 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 				PVehicleOutput.Reset(nullptr);
 			}
 
+			// This is a managed pointer, so do we need to do this?
 			if (VehicleSimulationPT)
 			{
 				VehicleSimulationPT->Terminate();
@@ -1637,6 +1701,30 @@ int32 UModularVehicleBaseComponent::GetCurrentGear()
 bool UModularVehicleBaseComponent::IsReversing()
 {
 	return (GetCurrentGear() < 0);
+}
+
+void UModularVehicleBaseComponent::BroadcastModuleAddedEvent(const FName& SimType, int Guid, int TreeIndex)
+{
+	if (OnModuleAddedEvent.IsBound())
+	{
+		OnModuleAddedEvent.Broadcast(SimType, Guid, TreeIndex);
+	}
+	if (OnModuleAddedNativeEvent.IsBound())
+	{
+		OnModuleAddedNativeEvent.Broadcast(SimType, Guid, TreeIndex);
+	}
+}
+
+void UModularVehicleBaseComponent::BroadcastModuleRemovedEvent(const FName& SimType, int Guid, int TreeIndex)
+{
+	if (OnModuleRemovedEvent.IsBound())
+	{
+		OnModuleRemovedEvent.Broadcast(SimType, Guid, TreeIndex);
+	}
+	if (OnModuleRemovedNativeEvent.IsBound())
+	{
+		OnModuleRemovedNativeEvent.Broadcast(SimType, Guid, TreeIndex);
+	}
 }
 
 

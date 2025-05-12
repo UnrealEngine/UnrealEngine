@@ -168,6 +168,22 @@ public:
 	}
 
 	UE_API FORCEINLINE const FTransform& GetComponentTransform() const;
+	
+	// native (fast, low overhead) versions 
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleAddedNative, const FName&, int, int);
+	FOnModuleAddedNative OnModuleAddedNativeEvent;
+
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemovedNative, const FName&, int, int);
+	FOnModuleRemovedNative OnModuleRemovedNativeEvent;
+
+	// standard events
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnModuleAdded, const FName&, SimType, int, Guid, int, TreeIndex);
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FOnModuleAdded OnModuleAddedEvent;
+
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, const FName&, SimType, int, Guid, int, TreeIndex);
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FOnModuleRemoved OnModuleRemovedEvent;
 
 	/** Use to naturally decelerate linear velocity of objects */
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
@@ -211,6 +227,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	
+	UFUNCTION()
+	UE_API void OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex);
+
+	UFUNCTION()
+	UE_API void OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex);
+
 	// CONTROLS
 	// 
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);
@@ -283,6 +305,9 @@ public:
 	/*** Map simulation component to our vehicle setup data */
 	TMap<TObjectKey<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
 
+	/*** Map physics sim GUID to actor component */
+	TMap<int, TWeakObjectPtr<USceneComponent>> PhysicsGuidToComponent;
+
 	UClusterUnionComponent* ClusterUnionComponent;
 
 	/** Set all channels to the specified response - for wheel raycasts */
@@ -338,6 +363,9 @@ protected:
 
 	UE_API int32 FindComponentAddOrder(USceneComponent* InComponent);
 	UE_API bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
+
+	UE_API void BroadcastModuleAddedEvent(const FName& SimType, int Guid, int TreeIndex);
+	UE_API void BroadcastModuleRemovedEvent(const FName& SimType, int Guid, int TreeIndex);
 
 	// replicated state of vehicle 
 	UPROPERTY(Transient, Replicated)
@@ -412,6 +440,8 @@ public:
 	TUniquePtr<FModularVehicleSimulation> VehicleSimulationPT;	/* simulation code running on the physics thread async callback */
 
 private:
+
+	void SetupInputConfiguration();
 
 	int NextTransformIndex = 0; // is there a better way, getting from size of map/array?
 	UPrimitiveComponent* MyComponent = nullptr;
