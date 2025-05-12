@@ -718,6 +718,11 @@ void UGeometryCollection::InitializeMaterials(bool bHasLegacyInternalMaterialsPa
 {
 	Modify();
 
+	if (Materials.IsEmpty())
+	{
+		Materials.Add({}); // add an empty material is none exist
+	}
+
 	// Initialize the BoneSelectedMaterial separate from the materials on the collection
 	UMaterialInterface* BoneSelectedMaterial = GetBoneSelectedMaterial();
 
