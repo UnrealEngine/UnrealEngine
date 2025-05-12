@@ -1199,18 +1199,25 @@ public:
     /** Gets incoming tangent for the specified point */
     ValueType GetTangentIn(int32 Index) const
     {
+		const int32 NumPoints = GetNumPoints();
+
+		if (NumPoints <= 1)
+		{
+			return ValueType();
+		}
+		
         if (Index == 0)
         {
             // Special case for first point
-            if (InternalSpline.IsClosedLoop() && InternalSpline.GetNumSegments() > 0)
+            if (IsClosedLoop())
             {
-                // For closed loop, look at last segment
-                const int32 LastSegment = InternalSpline.GetNumSegments() - 1;
-                ValueType P3 = InternalSpline.GetValue(LastSegment * 4 + 3);
-                ValueType P2 = InternalSpline.GetValue(LastSegment * 4 + 2);
-                return (P3 - P2) * 3.0f;
+                return GetTangentIn(NumPoints - 1);
             }
-            return ValueType();
+            else
+            {
+            	// If spline is unclosed, in tangent == out tangent at first point.
+				return GetTangentOut(Index);
+            }
         }
         
         // Normal case - get from previous segment's control points
@@ -1224,25 +1231,39 @@ public:
         return ValueType();
     }
     
-    /** Gets outgoing tangent for the specified point */
-    ValueType GetTangentOut(int32 Index) const
-    {
-        const int32 NumPoints = GetNumPoints();
-        if (Index == NumPoints - 1 && !IsClosedLoop())
+	/** Gets outgoing tangent for the specified point */
+	ValueType GetTangentOut(int32 Index) const
+	{
+		const int32 NumPoints = GetNumPoints();
+
+		if (NumPoints <= 1)
 		{
 			return ValueType();
 		}
-        
-        // Normal case - get from next segment's control points
-        const int32 BezierIndex = Index * 4;
-        if (BezierIndex + 1 < InternalSpline.NumKeys())
-        {
-            ValueType P0 = InternalSpline.GetValue(BezierIndex);
-            ValueType P1 = InternalSpline.GetValue(BezierIndex + 1);
-            return (P1 - P0) * 3.0f;
-        }
-        return ValueType();
-    }
+		
+		if (Index == NumPoints - 1)
+		{
+			if (IsClosedLoop())
+			{
+				return GetTangentOut(0);
+			}
+			else
+			{
+				// If spline is unclosed, out tangent == in tangent at final point.
+				return GetTangentIn(Index);
+			}
+		}
+		
+		// Normal case - get from next segment's control points
+		const int32 BezierIndex = Index * 4;
+		if (BezierIndex + 1 < InternalSpline.NumKeys())
+		{
+			ValueType P0 = InternalSpline.GetValue(BezierIndex);
+			ValueType P1 = InternalSpline.GetValue(BezierIndex + 1);
+			return (P1 - P0) * 3.0f;
+		}
+		return ValueType();
+	}
 
     /** Sets tangent in for the specified point */
     void SetTangentIn(int32 Index, const ValueType& NewTangent)

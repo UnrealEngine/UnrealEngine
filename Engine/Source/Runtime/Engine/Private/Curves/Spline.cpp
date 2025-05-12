@@ -2077,6 +2077,8 @@ void FNewSpline::SetLocation(int32 Index, const FVector& InLocation)
     }
 	
 	GetSpline().ModifyPoint(Index, {InLocation, GetSpline().GetTangentIn(Index), GetSpline().GetTangentOut(Index), GetSpline().GetTangentMode(Index)});
+
+	MarkReparamTableDirty();
     RebuildLegacyCurves();
 }
 
@@ -2099,6 +2101,8 @@ void FNewSpline::SetInTangent(const int32 Index, const FVector& InTangent)
 
 	GetSpline().SetPointTangentMode(Index, ETangentMode::User);
     GetSpline().SetTangentIn(Index, InTangent);
+
+	MarkReparamTableDirty();
     RebuildLegacyCurves();
 }
 
@@ -2121,6 +2125,8 @@ void FNewSpline::SetOutTangent(const int32 Index, const FVector& OutTangent)
 	
 	GetSpline().SetPointTangentMode(Index, ETangentMode::User);
 	GetSpline().SetTangentOut(Index, OutTangent);
+
+	MarkReparamTableDirty();
     RebuildLegacyCurves();
 }
 
@@ -2190,7 +2196,8 @@ void FNewSpline::SetSplinePointType(int32 Index, EInterpCurveMode Type)
     }
 	
 	GetSpline().SetPointTangentMode(Index, ConvertInterpCurveModeToTangentMode(Type));
-    
+
+	MarkReparamTableDirty();
     RebuildLegacyCurves();
 }
 
