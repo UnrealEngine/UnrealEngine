@@ -135,12 +135,6 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 	}
 	TickPerFrameCounter = 0;
 
-
-	if (bEntireClusterRendered && RenderFrameSetting.IsPreviewFreezeRender())
-	{
-		return;
-	}
-
 	int32 ViewportsAmmount = RenderFrameSetting.PreviewSettings.ViewportsPerFrame;
 	int32 CycleDepth = 0;
 	FString FirstClusterNodeId;
@@ -187,13 +181,6 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 		{
 			// When rendering of all nodes in the cluster is complete, generate events for subscribers
 			OnEntireClusterPreviewGenerated.ExecuteIfBound();
-
-			// When preview rendering is freeze, we render a preview just once
-			if (RenderFrameSetting.IsPreviewFreezeRender())
-			{
-				bEntireClusterRendered = true;
-				break;
-			}
 		}
 	}
 }
@@ -222,6 +209,8 @@ void FDisplayClusterViewportManagerPreview::Release()
 			ViewportPreviewIt->Release();
 		}
 	}
+
+	ResetEntireClusterPreviewRendering();
 }
 
 const TArray<TSharedPtr<IDisplayClusterViewportPreview, ESPMode::ThreadSafe>> FDisplayClusterViewportManagerPreview::GetEntireClusterPreviewViewports() const

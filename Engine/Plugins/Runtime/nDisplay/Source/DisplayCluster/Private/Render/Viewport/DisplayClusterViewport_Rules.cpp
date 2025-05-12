@@ -433,6 +433,37 @@ bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 	return false;
 }
 
+bool FDisplayClusterViewport::ShouldFreezeRender() const
+{
+	// Freeze preview rendering for all viewport
+	if (Configuration->GetRenderFrameSettings().IsPreviewFreezeRender())
+	{
+		return true;
+	}
+
+	// ICVFX: Freeze only some viewports
+	if (const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings())
+	{	
+		if (StageSettings->bFreezeRenderOuterViewports)
+		{
+			// Freeze rendering for outer viewports
+			if (!IsInternalViewport())
+			{
+				return true;
+			}
+
+			// Enable\Disable freeze rendering for lightcards when outer viewports rendering also freezed. This will impact performance.
+			if (!StageSettings->Lightcard.bIgnoreOuterViewportsFreezingForLightcards
+				&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
+			{
+				return true;
+			}
+		}
+	}
+	
+	return false;
+}
+
 bool FDisplayClusterViewport::IsOpenColorIOEquals(const FDisplayClusterViewport& InViewport) const
 {
 	bool bEnabledOCIO_1 = OpenColorIO.IsValid();

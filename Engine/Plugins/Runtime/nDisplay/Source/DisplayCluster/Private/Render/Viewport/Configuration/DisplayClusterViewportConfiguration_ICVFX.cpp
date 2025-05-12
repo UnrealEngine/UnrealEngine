@@ -184,36 +184,6 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 		}
 	}
 
-	if (StageSettings->bFreezeRenderOuterViewports || RenderFrameSettings.IsPreviewFreezeRender())
-	{
-		// Freeze rendering for outer viewports
-		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& TargetIt : TargetViewports)
-		{
-			if (TargetIt.IsValid())
-			{
-				// Gain direct access to internal settings of the viewport:
-				FDisplayClusterViewport_RenderSettings& InOutRenderSettings = TargetIt->GetRenderSettingsImpl();
-
-				InOutRenderSettings.bFreezeRendering = true;
-			}
-		}
-
-		// Freeze render for lightcards when outer viewports freezed
-		if (StageSettings->Lightcard.bIgnoreOuterViewportsFreezingForLightcards == false)
-		{
-			for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
-			{
-				if (ViewportIt.IsValid() && EnumHasAnyFlags(ViewportIt->GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
-				{
-					// Gain direct access to internal settings of the viewport:
-					FDisplayClusterViewport_RenderSettings& InOutRenderSettings = ViewportIt->GetRenderSettingsImpl();
-
-					InOutRenderSettings.bFreezeRendering = true;
-				}
-			}
-		}
-	}
-
 	ImplFinishReallocateViewports();
 }
 

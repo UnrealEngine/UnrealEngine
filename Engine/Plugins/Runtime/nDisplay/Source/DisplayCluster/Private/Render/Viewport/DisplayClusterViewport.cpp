@@ -516,29 +516,33 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	const uint32 ViewportContextAmount = RenderSettings.bForceMono ? 1 : FrameTargetsAmount;
 
 	// Freeze the image in the viewport only after the frame has been rendered
-	if (RenderSettings.bFreezeRendering && RenderSettings.bEnable)
+	const bool bViewportRendered = Contexts.Num() > 0 && Contexts.Num() == Resources[EDisplayClusterViewportResource::InputShaderResources].Num();
+	if (bViewportRendered && RenderSettings.bEnable && ShouldFreezeRender())
 	{
-		// Freeze only when all resources valid
-		if (Contexts.Num() > 0 && Contexts.Num() == Resources[EDisplayClusterViewportResource::InputShaderResources].Num())
+		// Raise freeze flag for this viewport logic
+		RenderSettings.bFreezeRendering = true;
+
+		// Block image resources from being re-allocated
+		Resources.FreezeRendering(EDisplayClusterViewportResource::InputShaderResources);
+		Resources.FreezeRendering(EDisplayClusterViewportResource::AdditionalTargetableResources);
+		Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
+
+		// Update context links for freezed viewport
+		for (FDisplayClusterViewport_Context& ContextIt : Contexts)
 		{
-			Resources.FreezeRendering(EDisplayClusterViewportResource::InputShaderResources);
-			Resources.FreezeRendering(EDisplayClusterViewportResource::AdditionalTargetableResources);
-			Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
+			ContextIt.StereoscopicPass = FDisplayClusterViewportStereoscopicPass::EncodeStereoscopicPass(ContextIt.ContextNum, ViewportContextAmount, InFrameSettings);
+			ContextIt.StereoViewIndex = (int32)(InStereoViewIndex + ContextIt.ContextNum);
+			ContextIt.bDisableRender = true;
+			ContextIt.FrameTargetRect = FDisplayClusterViewportHelpers::GetValidViewportRect(DesiredFrameTargetRect, GetId(), TEXT("Context Frame"));
 
-			// Update context links for freezed viewport
-			for (FDisplayClusterViewport_Context& ContextIt : Contexts)
-			{
-				ContextIt.StereoscopicPass = FDisplayClusterViewportStereoscopicPass::EncodeStereoscopicPass(ContextIt.ContextNum, ViewportContextAmount, InFrameSettings);
-				ContextIt.StereoViewIndex = (int32)(InStereoViewIndex + ContextIt.ContextNum);
-				ContextIt.bDisableRender = true;
-				ContextIt.FrameTargetRect = FDisplayClusterViewportHelpers::GetValidViewportRect(DesiredFrameTargetRect, GetId(), TEXT("Context Frame"));
-			}
-
-			// Release only part of the resources, leaving resources that can be used by other viewports (viewport override feature)
-			Resources.ReleaseNotSharedResources();
-
-			return true;
+			// Reset context state, and invalidate caches from previous frame.
+			ContextIt.ContextState = EDisplayClusterViewportContextState::None;
 		}
+
+		// Release only part of the resources, leaving resources that can be used by other viewports (viewport override feature)
+		Resources.ReleaseNotSharedResources();
+
+		return true;
 	}
 
 	// Release old contexts

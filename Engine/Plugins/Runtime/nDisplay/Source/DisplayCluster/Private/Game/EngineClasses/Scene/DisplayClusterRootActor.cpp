@@ -854,6 +854,12 @@ void ADisplayClusterRootActor::InitializeRootActor()
 	// where the instanced media settings may be incorrectly considered dirty and therefore
 	// not propagated from the template to the instance.
 	UE::DisplayCluster::RootActor::PropagateMediaSettingsFromDefault(this);
+
+	// At this point, the DCRA components have been re-created and these changes should be reflected in the ViewportManager.
+	if (IDisplayClusterViewportManager* ViewportManager = GetViewportManager())
+	{
+		ViewportManager->GetConfiguration().ReleaseConfiguration();
+	}
 }
 
 void ADisplayClusterRootActor::UpdateProceduralMeshComponentData(const UProceduralMeshComponent* InProceduralMeshComponent)
