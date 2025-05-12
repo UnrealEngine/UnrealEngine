@@ -465,8 +465,6 @@ private:
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	TSharedPtr<SGraphEditorActionMenu> ActionMenu;
-
 	TSoftObjectPtr<UPCGComponent> PCGComponentBeingInspected;
 	// Implementation note: we'll keep the last valid component inspected so we don't un-inspect on spurious selection changes
 	TSoftObjectPtr<UPCGComponent> LastValidPCGComponentBeingInspected;

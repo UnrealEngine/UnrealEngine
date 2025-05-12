@@ -1608,18 +1608,19 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& I
 
 FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed)
 {
-	SAssignNew(ActionMenu, SGraphEditorActionMenu)
-	.GraphObj(InGraph)
-	.NewNodePosition(Location)
-	.DraggedFromPins(InDraggedPins)
-	.AutoExpandActionMenu(bAutoExpand)
-	.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateLambda(
-		[](const FCreateWidgetForActionData* const Data)
-		{
-			return SNew(SPCGGraphActionWidget, Data);
-		}));
+	TSharedRef<SGraphEditorActionMenu> Menu = SNew(SGraphEditorActionMenu)
+		.GraphObj(InGraph)
+		.NewNodePosition(Location)
+		.DraggedFromPins(InDraggedPins)
+		.AutoExpandActionMenu(bAutoExpand)
+		.OnClosedCallback(OnMenuClosed)
+		.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateLambda(
+			[](const FCreateWidgetForActionData* const Data)
+			{
+				return SNew(SPCGGraphActionWidget, Data);
+			}));
 
-	return FActionMenuContent(ActionMenu.ToSharedRef(), ActionMenu->GetFilterTextBox());
+	return FActionMenuContent(Menu, Menu->GetFilterTextBox());
 }
 
 void FPCGEditor::OnCollapseNodesInSubgraph()
