@@ -1011,7 +1011,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 					Owner->GetDevice(),
 					AdjustTimeStamp(FTimespan::FromMicroseconds(SampleTime / 10), EMediaTrackType::Video),
 					FTimespan::FromMicroseconds(SampleDuration / 10),
-					FIntPoint(DimX, DimY),
+					FIntPoint(videoArea.Area.cx, videoArea.Area.cy),
 					PixelFormat,
 					MediaTextureSampleFormat);
 
@@ -1024,8 +1024,8 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 				SrcBox.left = 0;
 				SrcBox.top = 0;
 				SrcBox.front = 0;
-				SrcBox.right = DimX;
-				SrcBox.bottom = DimY;
+				SrcBox.right = videoArea.Area.cx;
+				SrcBox.bottom = videoArea.Area.cy;
 				SrcBox.back = 1;
 
 				UE_LOG(LogWmfMedia, VeryVerbose, TEXT("CopySubresourceRegion() ViewIndex:%d Time:%f"), dwViewIndex, FTimespan::FromMicroseconds(SampleTime / 10).GetTotalSeconds());

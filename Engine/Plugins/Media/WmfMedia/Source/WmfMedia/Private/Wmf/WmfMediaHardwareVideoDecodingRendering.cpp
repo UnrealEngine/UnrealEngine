@@ -189,7 +189,7 @@ bool FWmfMediaHardwareVideoDecodingParameters::ConvertTextureFormat_RenderThread
 			const FHardwareVideoDecodingShaderParams Parameters = FWmfMediaHardwareVideoDecodingShader::GetParameters(Y_SRV, UV_SRV, InSample->IsOutputSrgb());
 
 			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), Parameters);
-			SetShaderParameters(RHICmdList, PixelShader, VertexShader.GetPixelShader(), Parameters);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), Parameters);
 		}
 		else if ((InSample->GetFormat() == EMediaTextureSampleFormat::CharBGRA) ||
 			(InSample->GetFormat() == EMediaTextureSampleFormat::DXT1) ||
