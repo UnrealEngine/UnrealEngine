@@ -19,6 +19,9 @@
 #include "MuR/Types.h"
 #include "Templates/Tuple.h"
 
+class UTexture;
+class USkeletalMesh;
+
 
 namespace mu
 {
@@ -365,23 +368,7 @@ namespace mu
     	if (OutProjectionAngle) *OutProjectionAngle = Projector.projectionAngle;
 	}
 
-
-	FName FModel::GetImageDefaultValue(int32 Index) const
-    {
-	    check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Image);
-
-        // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Image)
-        {
-            return {};
-        }
-		
-        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamAssetType>();
-    }
-
-
+	
     int32 FModel::GetRomCount() const
     {
     	return m_pD->Program.Roms.Num();
@@ -431,8 +418,11 @@ namespace mu
     }
 
 
-    TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters )
-    {
+	TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model,
+		const FParameters* OldParameters,
+		const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults,
+		const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults)
+	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
         TSharedPtr<FParameters> pRes = MakeShared<FParameters>();
@@ -499,6 +489,30 @@ namespace mu
                 }
             }
         }
+
+    	if (ImageDefaults)
+    	{
+    		for (const TPair<FName, TObjectPtr<UTexture>>& Pair : *ImageDefaults)
+    		{
+    			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
+				check(Index != INDEX_NONE);
+    			check(pRes->GetType(Index) == EParameterType::Image);
+    			
+    			pRes->SetImageValue(Index, Pair.Value);
+    		}
+    	}
+    	
+    	if (MeshDefaults)
+    	{
+    		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& Pair : *MeshDefaults)
+    		{
+    			int32 Index = pRes->GetPrivate()->Find(Pair.Key.ToString());
+    			check(Index != INDEX_NONE);
+    			check(pRes->GetType(Index) == EParameterType::Mesh);
+    			
+    			pRes->SetMeshValue(Index, Pair.Value);
+    		}
+    	}
 
         return pRes;
     }

@@ -53,22 +53,6 @@ FMutableUpdateContext::FMutableUpdateContext(
 	Parameters(InParameters),
 	State(InState)
 {
-	if (Parameters)
-	{
-		const UCustomizableObjectSystemPrivate* Private = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-		Private->GetResourceProviderChecked()->CacheImages(*Parameters);
-	}
-}
-
-
-FMutableUpdateContext::~FMutableUpdateContext()
-{
-	if (Parameters &&
-		UCustomizableObjectSystem::IsCreated())
-	{
-		const UCustomizableObjectSystemPrivate* Private = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-		Private->GetResourceProviderChecked()->UnCacheImages(*Parameters);
-	}
 }
 
 
@@ -90,7 +74,7 @@ TSharedPtr<mu::FSystem> FMutableUpdateContext::GetSystem() const
 }
 
 
-TSharedPtr<mu::FModel, ESPMode::ThreadSafe> FMutableUpdateContext::GetModel() const
+TSharedPtr<mu::FModel> FMutableUpdateContext::GetModel() const
 {
 	return Model;
 }

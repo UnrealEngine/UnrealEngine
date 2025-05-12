@@ -96,7 +96,7 @@ namespace mu
     }
 
 	
-    FInputMemoryStream::FInputMemoryStream( const void* InBuffer, uint64 InSize )
+	FInputMemoryStream::FInputMemoryStream( const void* InBuffer, uint64 InSize )
     {
         Buffer = InBuffer;
         Size = InSize;

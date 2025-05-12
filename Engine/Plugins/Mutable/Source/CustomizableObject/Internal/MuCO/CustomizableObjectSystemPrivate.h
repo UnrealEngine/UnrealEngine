@@ -580,9 +580,7 @@ public:
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor);
 
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
-
-	~FUpdateContextPrivate();
-
+	
 	bool IsContextValid() const;
 	
 	void SetMinLOD(const TMap<FName, uint8>& MinLOD);
@@ -969,10 +967,6 @@ public:
 	 * Used for stats that are costly to update. */
 	void UpdateStats();
 
-	void CacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const;
-
-	void UnCacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const;
-
 #if WITH_EDITOR
 	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
 	 * to do things like check-if-up-to-date or compile.
@@ -992,14 +986,9 @@ public:
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 #if WITH_EDITORONLY_DATA
-	/** Mutable default image provider. Used by the COIEditor and Instance/Descriptor APIs. */
-	UPROPERTY(Transient)
-	TObjectPtr<UEditorImageProvider> EditorImageProvider = nullptr;
-
 	/** List of CustomizableObjects pending to complete loading. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
-
 #endif
 
 	FLogBenchmarkUtil LogBenchmarkUtil;
@@ -1088,5 +1077,18 @@ CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSha
 
 /** Return true if Streaming is enabled for the given Object. */
 bool IsStreamingEnabled(const UCustomizableObject& Object);
+
+
+template<typename Type>
+Type* ToObject(const FString& Parameter)
+{
+	return Cast<Type>(FSoftObjectPath::ConstructFromStringPath(Parameter).TryLoad());
+}
+template<typename Type>
+Type* ToObject(const FName& Parameter)
+{
+	return ToObject<Type>(Parameter.ToString());
+}
+
 
 #undef UE_API

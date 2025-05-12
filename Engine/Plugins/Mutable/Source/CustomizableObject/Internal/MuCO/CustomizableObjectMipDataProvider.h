@@ -9,7 +9,6 @@
 #include "MuR/Image.h"
 #include "Streaming/TextureMipDataProvider.h"
 
-#include "MuCO/DefaultImageProvider.h"
 #include "MuR/System.h"
 
 #include "CustomizableObjectMipDataProvider.generated.h"
@@ -35,9 +34,7 @@ public:
 	
 	FMutableUpdateContext(const FString& InCustomizableObjectPathName, const FString& InInstancePathName, TSharedPtr<mu::FSystem> InSystem,
 		TSharedPtr<mu::FModel, ESPMode::ThreadSafe> InModel, TSharedPtr<FModelStreamableBulkData> InModelStreamable, TSharedPtr<const mu::FParameters> InParameters, int32 InState);
-
-	~FMutableUpdateContext();
-
+	
 	const FString& GetCustomizableObjectPathName() const;
 
 	const FString& GetInstancePathName() const;

@@ -2578,7 +2578,7 @@ namespace mu
 			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), args.variable);
 
-			const FName Id = Params->GetImageValue(args.variable, Index.Get());
+			UTexture* Image = Params->GetImageValue(args.variable, Index.Get());
 
 			check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
 			check(ImageLOD + static_cast<int32>(item.ExecutionOptions) < TNumericLimits<uint8>::Max());
@@ -2586,7 +2586,7 @@ namespace mu
 			const uint8 MipmapsToSkip = item.ExecutionOptions + static_cast<uint8>(ImageLOD);
 
 			CodeRunner::FExternalResourceId FullId;
-			FullId.ParameterId = Id;
+			FullId.ImageParameter = Image;
 			Issued = MakeShared<FImageExternalLoadTask>(item, MipmapsToSkip, FullId);
 
 			break;
@@ -2616,13 +2616,13 @@ namespace mu
 			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), Args.variable);
 
-			const FName Id = Params->GetMeshValue(Args.variable, Index.Get());
+			USkeletalMesh* Id = Params->GetMeshValue(Args.variable, Index.Get());
 
 			int32 LODIndex = Args.LOD;
 			int32 SectionIndex = Args.Section;
 
 			CodeRunner::FExternalResourceId FullId;
-			FullId.ParameterId = Id;
+			FullId.MeshParameter = Id;
 			Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex, Args.MeshID);
 
 			break;

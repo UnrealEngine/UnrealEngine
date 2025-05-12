@@ -219,7 +219,7 @@ namespace mu
 			if (Id.ReferenceResourceId < 0)
 			{
 				// It's a parameter image
-				return System->ExternalResourceProvider->GetImageAsync(Id.ParameterId, MipmapsToSkip, ResultCallback);
+				return System->ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
 			}
 			else
 			{
@@ -248,7 +248,7 @@ namespace mu
 			if (Id.ReferenceResourceId < 0)
 			{
 				// It's a parameter mesh
-				return System->ExternalResourceProvider->GetMeshAsync(Id.ParameterId, LODIndex, SectionIndex, ResultCallback);
+				return System->ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
 			}
 			else
 			{
@@ -266,7 +266,7 @@ namespace mu
 	}
 
 	
-	FExtendedImageDesc CodeRunner::GetExternalImageDesc(FName Id)
+	FExtendedImageDesc CodeRunner::GetExternalImageDesc(UTexture* Image)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetExternalImageDesc);
 
@@ -274,7 +274,7 @@ namespace mu
 
 		if (System->ExternalResourceProvider)
 		{
-			return System->ExternalResourceProvider->GetImageDesc(Id);
+			return System->ExternalResourceProvider->GetImageDesc(Image);
 		}
 		else
 		{
@@ -6380,10 +6380,10 @@ namespace mu
 			check(Item.Stage == 0);
 
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			FName Id = pParams->GetImageValue(Args.variable);
+			UTexture* Image = pParams->GetImageValue(Args.variable);
 
 			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-			Result = GetExternalImageDesc(Id);
+			Result = GetExternalImageDesc(Image);
 
 			StoreValidDesc(Item);
 			break;

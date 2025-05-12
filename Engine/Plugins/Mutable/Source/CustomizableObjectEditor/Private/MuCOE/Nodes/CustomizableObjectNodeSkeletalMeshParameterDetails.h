@@ -9,7 +9,7 @@ class IDetailLayoutBuilder;
 struct FLayoutEditorMeshSection;
 
 
-class FCustomizableObjectNodeMeshParameterDetails : public FCustomizableObjectNodeDetails
+class FCustomizableObjectNodeSkeletalMeshParameterDetails : public FCustomizableObjectNodeDetails
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
@@ -23,5 +23,5 @@ private:
 	void GenerateMeshSectionOptions(TArray<FLayoutEditorMeshSection>& OutMeshSections);
 
 	// Pointer to the node represented in this details
-	class UCustomizableObjectNodeMeshParameter* Node;
+	class UCustomizableObjectNodeSkeletalMeshParameter* Node;
 };

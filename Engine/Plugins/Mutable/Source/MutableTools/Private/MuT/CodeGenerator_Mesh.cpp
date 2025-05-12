@@ -1317,7 +1317,7 @@ namespace mu
 				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
 				check(bParseOk);
 				param.Type = EParameterType::Mesh;
-				param.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
+				param.DefaultValue.Set<FParamSkeletalMeshType>(nullptr);
 
 				Op = new ASTOpParameter();
 				Op->Type = EOpType::ME_PARAMETER;

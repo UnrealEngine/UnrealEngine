@@ -1904,8 +1904,8 @@ namespace mu
 
 			case EParameterType::Image:
 			{
-				DataSize = sizeof(FName);
-				Blob.Serialize((void*)&Params->GetPrivate()->Values[ParamIndex].Get<FParamAssetType>(), DataSize);
+				FString Path = Params->GetPrivate()->Values[ParamIndex].Get<FParamTextureType>()->GetPathName();
+				Blob.Serialize(GetData(Path), Path.GetAllocatedSize());
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
@@ -1914,7 +1914,27 @@ namespace mu
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.Serialize((void*)&v.Value.Get<FParamAssetType>(), DataSize);
+						Path = v.Value.Get<FParamTextureType>()->GetPathName();
+						Blob.Serialize(GetData(Path), Path.GetAllocatedSize());
+					}
+				}
+				break;
+			}
+
+			case EParameterType::Mesh:
+			{
+				FString Path = Params->GetPrivate()->Values[ParamIndex].Get<FParamSkeletalMeshType>()->GetPathName();
+				Blob.Serialize(GetData(Path), Path.GetAllocatedSize());
+
+				// Multi-values
+				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
+				{
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params->GetPrivate()->MultiValues[ParamIndex];
+					AddMultiValueKeys(Blob, Multi);
+					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
+					{
+						Path = v.Value.Get<FParamSkeletalMeshType>()->GetPathName();
+						Blob.Serialize(GetData(Path), Path.GetAllocatedSize());
 					}
 				}
 				break;

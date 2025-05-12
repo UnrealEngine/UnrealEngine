@@ -20,7 +20,6 @@ class IConsoleVariable;
 class UCustomizableInstanceLODManagementBase;
 class ITargetPlatform;
 class UCustomizableObject;
-class UDefaultImageProvider;
 class USkeletalMesh;
 class UMaterialInterface;
 class UTexture2D;
@@ -141,54 +140,6 @@ struct FCustomizableObjectExternalTexture
 };
 
 
-/** Base class for Image provider.
- * 
- *  An image provider only needs to be alive when calling UpdateSkeletalMeshAsync. Once called it can be safety destructed.
- *  Mutable will cache those images in case they are needed due to MIP updates. */
-UCLASS(MinimalAPI, abstract)
-class UCustomizableSystemImageProvider : public UObject
-{
-public:
-	GENERATED_BODY()
-
-	enum class ValueType : uint8
-	{
-		// This texture is not provided by this provider.
-		None,
-
-		// Data will be provided with size and pointer
-		Raw,
-
-		// Data will be provided from an unreal texture, loaded in the game thread and kept in memory
-		Unreal,
-
-		// Data will be provided from an unreal texture, and will only be loaded when actually needed in the Mutable thread
-		Unreal_Deferred,
-
-		// Number of elements of this enum.
-		Count
-	};
-
-	// Query that Mutable will run to find out if a texture will be provided as an Unreal UTexture2D,
-	// or as a raw data blob.
-	virtual ValueType HasTextureParameterValue(const FName& ID) { return ValueType::None; }
-
-	// In case IsTextureParameterValueUnreal returns false, this will be used to query the texture size data.
-	virtual FIntVector GetTextureParameterValueSize(const FName& ID) { return FIntVector(0, 0, 0); }
-
-	// In case IsTextureParameterValueUnreal returns false, this will be used to query the texture data that must
-	// be copied in the preallocated buffer. The pixel format is assumed to be 4-channel RGBA, uint8_t per channel.
-	virtual void GetTextureParameterValueData(const FName& ID, uint8* OutData) {}
-
-	// In case IsTextureParameterValueUnreal returns true, this will be used to query the texture.
-	virtual UTexture2D* GetTextureParameterValue(const FName& ID) { return nullptr; }
-
-	// Used in the editor to show the list of available options.
-	// Only necessary if the images are required in editor previews.
-	virtual void GetTextureParameterValues(TArray<FCustomizableObjectExternalTexture>& OutValues) {}
-};
-
-
 UCLASS(MinimalAPI, BlueprintType)
 class UCustomizableObjectSystem : public UObject
 {
@@ -270,28 +221,6 @@ public:
 #if WITH_EDITOR
 	UE_API void SetImagePixelFormatOverride(const mu::FImageOperator::FImagePixelFormatFunc&);
 #endif
-
-	/** [Texture FParameters] Get a list of all the possible values for external texture parameters according to the various providers registered with RegisterImageProvider. */
-	UE_API TArray<FCustomizableObjectExternalTexture> GetTextureParameterValues();
-
-	/** [Texture FParameters] Add a new image provider to the CustomizableObject System. This will be queried for when an external image ID is provided to mutable in an Texture Parameter node. */
-	UE_API void RegisterImageProvider(UCustomizableSystemImageProvider* Provider);
-
-	/** [Texture FParameters] Remove a previously registered provider. */
-	UE_API void UnregisterImageProvider(UCustomizableSystemImageProvider* Provider);
-
-	/** [Texture FParameters] Interface to actually cache Images in the Mutable system and make them available at run-time.
-		Any cached image has to be registered by an Image provider before caching it.
-		Have in mind that once an image has been cached, it will spend memory according to its size, except in the case
-		of images of type UCustomizableSystemImageProvider::ValueType::Unreal_Deferred, where only a very small amount of
-		memory is used and the real texel data is loaded when needed during an update and then immediately discarded */
-
-	/** [Texture FParameters] Cache an image which has to have been previously registered by an Image provider with the parameter id. */
-	UE_API void CacheImage(FName ImageId);
-	/** [Texture FParameters] Remove an image from the cache. */
-	UE_API void UnCacheImage(FName ImageId);
-	/** [Texture FParameters] Remove all images from the cache. */
-	UE_API void ClearImageCache();
 
 	// Show a warning on-screen and via a notification (if in Editor) and log an error when a CustomizableObject is
 	// being used and it's not compiled.  Callers can add additional information to the error log.

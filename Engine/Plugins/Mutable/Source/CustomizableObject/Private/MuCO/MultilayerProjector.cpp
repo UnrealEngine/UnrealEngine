@@ -26,12 +26,12 @@ void FMultilayerProjectorLayer::Read(const FCustomizableObjectInstanceDescriptor
 
 	{
 		const int32 ImageParamIndex = Descriptor.FindTypedParameterIndex(ParamName + IMAGE_PARAMETER_POSTFIX, EMutableParameterType::Int);
-		Image = Descriptor.GetIntParameters()[ImageParamIndex].ParameterRangeValueNames[LayerIndex];
+		Image = Descriptor.IntParameters[ImageParamIndex].ParameterRangeValueNames[LayerIndex];
 	}
 
 	{
 		const int32 OpacityParamIndex = Descriptor.FindTypedParameterIndex(ParamName + OPACITY_PARAMETER_POSTFIX, EMutableParameterType::Float);
-		Opacity = Descriptor.GetFloatParameters()[OpacityParamIndex].ParameterRangeValues[LayerIndex];
+		Opacity = Descriptor.FloatParameters[OpacityParamIndex].ParameterRangeValues[LayerIndex];
 	}
 }
 

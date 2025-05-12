@@ -1779,12 +1779,12 @@ TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGen
 	}
 	else if (bIsCompileTime)
 	{
-        Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(Texture, InvalidEntry);
+        Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
 		Num = GenerationContext.CompileTimeTextureMap.Num();
 	}
 	else
 	{
-		Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(Texture, InvalidEntry);
+		Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
 		Num = GenerationContext.RuntimeReferencedTextureMap.Num();
 	}
 

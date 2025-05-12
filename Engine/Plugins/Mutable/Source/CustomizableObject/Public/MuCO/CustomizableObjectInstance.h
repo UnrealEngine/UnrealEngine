@@ -289,7 +289,6 @@ public:
 	
 	// UObject interface.
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif //WITH_EDITOR
@@ -440,12 +439,18 @@ public:
 	
 	/** Gets the value of a texture parameter with name "TextureParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FName GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex = -1) const;
+	UE_API UTexture* GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex = -1) const;
 
 	/** Sets the texture value "TextureValue" of a texture parameter with index "TextureParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, const FString& TextureValue, int32 RangeIndex = -1);
+	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, int32 RangeIndex = -1);
 
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_API USkeletalMesh* GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex = -1);
+
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	UE_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
+	
 	/** Gets the value of a color parameter with name "ColorParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	UE_API FLinearColor GetColorParameterSelectedOption(const FString& ColorParamName) const;
@@ -740,14 +745,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UCustomizableInstancePrivate> PrivateData;
 
-public:
-#if WITH_EDITORONLY_DATA
-	/** Textures which can used as values in Texture Parameters. */
-	UPROPERTY(EditAnywhere, Category = TextureParameter)
-	TArray<TObjectPtr<UTexture2D>> TextureParameterDeclarations;
-#endif
-
-private:
 	// Deprecated properties	
 	UPROPERTY()
 	TObjectPtr<UCustomizableObject> CustomizableObject_DEPRECATED;
@@ -762,7 +759,7 @@ private:
 	TArray<FCustomizableObjectFloatParameterValue> FloatParameters_DEPRECATED;
 
 	UPROPERTY()																																						
-	TArray<FCustomizableObjectAssetParameterValue> TextureParameters_DEPRECATED;
+	TArray<FCustomizableObjectTextureParameterValue> TextureParameters_DEPRECATED;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectVectorParameterValue> VectorParameters_DEPRECATED;

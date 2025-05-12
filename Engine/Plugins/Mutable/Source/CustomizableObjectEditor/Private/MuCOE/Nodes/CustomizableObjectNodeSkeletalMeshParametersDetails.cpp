@@ -1,24 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameterDetails.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameterDetails.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailsView.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/PinViewer/SPinViewer.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectNodeMaterialDetails"
 
 
-TSharedRef<IDetailCustomization> FCustomizableObjectNodeMeshParameterDetails::MakeInstance()
+TSharedRef<IDetailCustomization> FCustomizableObjectNodeSkeletalMeshParameterDetails::MakeInstance()
 {
-	return MakeShareable(new FCustomizableObjectNodeMeshParameterDetails);
+	return MakeShareable(new FCustomizableObjectNodeSkeletalMeshParameterDetails);
 }
 
 
-void FCustomizableObjectNodeMeshParameterDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FCustomizableObjectNodeSkeletalMeshParameterDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 
@@ -26,7 +26,7 @@ void FCustomizableObjectNodeMeshParameterDetails::CustomizeDetails(IDetailLayout
 
     if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
-		Node = Cast<UCustomizableObjectNodeMeshParameter>(DetailsView->GetSelectedObjects()[0].Get());
+		Node = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(DetailsView->GetSelectedObjects()[0].Get());
 	}
 
     if (!Node)
@@ -36,7 +36,7 @@ void FCustomizableObjectNodeMeshParameterDetails::CustomizeDetails(IDetailLayout
 
     IDetailCategoryBuilder& CustomizableObject = DetailBuilder.EditCategory("CustomizableObject");
 
-	TSharedRef<IPropertyHandle> DefaultValueProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMeshParameter, DefaultValue));
+	TSharedRef<IPropertyHandle> DefaultValueProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeSkeletalMeshParameter, DefaultValue));
 
 	TArray<FLayoutEditorMeshSection> MeshSectionsAndLayouts;
 	GenerateMeshSectionOptions(MeshSectionsAndLayouts);
@@ -61,7 +61,7 @@ void FCustomizableObjectNodeMeshParameterDetails::CustomizeDetails(IDetailLayout
 }
 
 
-void FCustomizableObjectNodeMeshParameterDetails::GenerateMeshSectionOptions(TArray<FLayoutEditorMeshSection>& OutMeshSections)
+void FCustomizableObjectNodeSkeletalMeshParameterDetails::GenerateMeshSectionOptions(TArray<FLayoutEditorMeshSection>& OutMeshSections)
 {
 	OutMeshSections.Empty();
 
@@ -72,7 +72,7 @@ void FCustomizableObjectNodeMeshParameterDetails::GenerateMeshSectionOptions(TAr
 
 	for (const UEdGraphPin* Pin : Node->GetAllNonOrphanPins())
 	{
-		if (const UCustomizableObjectNodeMeshParameterPinDataSection* PinData = Cast<UCustomizableObjectNodeMeshParameterPinDataSection>(Node->GetPinData(*Pin)))
+		if (const UCustomizableObjectNodeSkeletalMeshParameterPinDataSection* PinData = Cast<UCustomizableObjectNodeSkeletalMeshParameterPinDataSection>(Node->GetPinData(*Pin)))
 		{
 			FLayoutEditorMeshSection& MeshSection = OutMeshSections.AddDefaulted_GetRef();
 			MeshSection.MeshName = MakeShareable(new FString(Pin->PinFriendlyName.ToString()));

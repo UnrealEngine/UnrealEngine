@@ -139,12 +139,13 @@ namespace  mu
 			int32 ReferenceResourceId = -1;
 
 			/** If it is an image or mesh parameter.*/
-			FName ParameterId; 
+			UTexture* ImageParameter = nullptr; 
+			USkeletalMesh* MeshParameter = nullptr; 
 		};
 
 		/** Load an external image asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback);
- 	    mu::FExtendedImageDesc GetExternalImageDesc(FName Id);
+ 	    mu::FExtendedImageDesc GetExternalImageDesc(UTexture* Id);
 
 		/** Load an external mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
 		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback);

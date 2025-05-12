@@ -385,19 +385,6 @@ void UCustomizableInstancePrivate::BindObjectDelegates(UCustomizableObject*  Cur
 }
 
 
-void UCustomizableObjectInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	const FName PropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableObjectInstance, TextureParameterDeclarations))
-	{
-		UpdateSkeletalMeshAsync(true, true);
-	}
-}
-
-
 bool UCustomizableObjectInstance::CanEditChange(const FProperty* InProperty) const
 {
 	bool bIsMutable = Super::CanEditChange(InProperty);
@@ -510,12 +497,6 @@ void UCustomizableInstancePrivate::ReleaseMutableResources(bool bCalledFromBegin
 					ReleaseMutableTexture(Texture.Key, Cast<UTexture2D>(Texture.Texture), Cache);
 				}
 			}
-		}
-
-		// Remove all references to cached Texture Parameters. Only if we're destroying the COI.
-		if (bCalledFromBeginDestroy)
-		{
-			CustomizableObjectSystem->UnCacheTextureParameters(CommittedDescriptor.GetTextureParameters());
 		}
 	}
 
@@ -759,12 +740,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 
 	case EMutableParameterType::Projector:
 		{
-			const FCustomizableObjectProjectorParameterValue* Result = Descriptor.GetProjectorParameters().FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
+			const FCustomizableObjectProjectorParameterValue* Result = Descriptor.ProjectorParameters.FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectProjectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetProjectorParameters().FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
+			const FCustomizableObjectProjectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.ProjectorParameters.FindByPredicate([&](const FCustomizableObjectProjectorParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -794,12 +775,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		}		
 	case EMutableParameterType::Texture:
 		{
-			const FCustomizableObjectAssetParameterValue* Result = Descriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectAssetParameterValue& Value)
+			const FCustomizableObjectTextureParameterValue* Result = Descriptor.TextureParameters.FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectAssetParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectAssetParameterValue& Value)
+			const FCustomizableObjectTextureParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.TextureParameters.FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -830,12 +811,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 
 	case EMutableParameterType::Bool:
 		{
-			const FCustomizableObjectBoolParameterValue* Result = Descriptor.GetBoolParameters().FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
+			const FCustomizableObjectBoolParameterValue* Result = Descriptor.BoolParameters.FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectBoolParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetBoolParameters().FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
+			const FCustomizableObjectBoolParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.BoolParameters.FindByPredicate([&](const FCustomizableObjectBoolParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -858,12 +839,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		}
 	case EMutableParameterType::Int:
 		{
-			const FCustomizableObjectIntParameterValue* Result = Descriptor.GetIntParameters().FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
+			const FCustomizableObjectIntParameterValue* Result = Descriptor.IntParameters.FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectIntParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetIntParameters().FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
+			const FCustomizableObjectIntParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.IntParameters.FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -894,12 +875,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		
 	case EMutableParameterType::Float:
 		{
-			const FCustomizableObjectFloatParameterValue* Result = Descriptor.GetFloatParameters().FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
+			const FCustomizableObjectFloatParameterValue* Result = Descriptor.FloatParameters.FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectFloatParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetFloatParameters().FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
+			const FCustomizableObjectFloatParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.FloatParameters.FindByPredicate([&](const FCustomizableObjectFloatParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -930,12 +911,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		
 	case EMutableParameterType::Color:
 		{
-			const FCustomizableObjectVectorParameterValue* Result = Descriptor.GetVectorParameters().FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
+			const FCustomizableObjectVectorParameterValue* Result = Descriptor.VectorParameters.FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectVectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetVectorParameters().FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
+			const FCustomizableObjectVectorParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.VectorParameters.FindByPredicate([&](const FCustomizableObjectVectorParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -2718,15 +2699,27 @@ void UCustomizableObjectInstance::SetFloatParameterSelectedOption(const FString&
 }
 
 
-FName UCustomizableObjectInstance::GetTextureParameterSelectedOption(const FString& TextureParamName, const int32 RangeIndex) const
+UTexture* UCustomizableObjectInstance::GetTextureParameterSelectedOption(const FString& TextureParamName, const int32 RangeIndex) const
 {
 	return Descriptor.GetTextureParameterSelectedOption(TextureParamName, RangeIndex);
 }
 
 
-void UCustomizableObjectInstance::SetTextureParameterSelectedOption(const FString& TextureParamName, const FString& TextureValue, const int32 RangeIndex)
+void UCustomizableObjectInstance::SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, const int32 RangeIndex)
 {
 	Descriptor.SetTextureParameterSelectedOption(TextureParamName, TextureValue, RangeIndex);
+}
+
+
+USkeletalMesh* UCustomizableObjectInstance::GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex)
+{
+	return Descriptor.GetSkeletalMeshParameterSelectedOption(SkeletalMeshParamName, RangeIndex);
+}
+
+
+void UCustomizableObjectInstance::SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex)
+{
+	Descriptor.SetSkeletalMeshParameterSelectedOption(SkeletalMeshParamName, SkeletalMeshValue, RangeIndex);
 }
 
 
@@ -3134,9 +3127,9 @@ bool UCustomizableInstancePrivate::MigrateProfileParametersToCurrentInstance(int
 		}
 	}
 
-	for (FCustomizableObjectAssetParameterValue& Parameter : TempProfile.TextureParameters)
+	for (FCustomizableObjectTextureParameterValue& Parameter : TempProfile.TextureParameters)
 	{
-		using ParamValType = FCustomizableObjectAssetParameterValue;
+		using ParamValType = FCustomizableObjectTextureParameterValue;
 		ParamValType* Found = Profile.TextureParameters.FindByPredicate(
 			[&Parameter](const ParamValType& P) { return P.ParameterName == Parameter.ParameterName; });
 
@@ -3146,10 +3139,10 @@ bool UCustomizableInstancePrivate::MigrateProfileParametersToCurrentInstance(int
 		}
 	}
 
-	for (FCustomizableObjectAssetParameterValue& Parameter : TempProfile.MeshParameters)
+	for (FCustomizableObjectSkeletalMeshParameterValue& Parameter : TempProfile.SkeletalMeshParameters)
 	{
-		using ParamValType = FCustomizableObjectAssetParameterValue;
-		ParamValType* Found = Profile.MeshParameters.FindByPredicate(
+		using ParamValType = FCustomizableObjectSkeletalMeshParameterValue;
+		ParamValType* Found = Profile.SkeletalMeshParameters.FindByPredicate(
 			[&Parameter](const ParamValType& P) { return P.ParameterName == Parameter.ParameterName; });
 
 		if (Found)

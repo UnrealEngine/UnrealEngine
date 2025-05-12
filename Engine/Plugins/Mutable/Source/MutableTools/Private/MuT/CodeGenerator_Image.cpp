@@ -267,7 +267,7 @@ namespace mu
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
 				check(bParseOk);
 				op->Parameter.Type = EParameterType::Image;
-				op->Parameter.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
+				op->Parameter.DefaultValue.Set<FParamTextureType>(nullptr);
 
 				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
 			}

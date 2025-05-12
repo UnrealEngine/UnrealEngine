@@ -1471,7 +1471,7 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 
 			case mu::EParameterType::Mesh:
 			{
-				Data.Type = EMutableParameterType::Mesh;
+				Data.Type = EMutableParameterType::SkeletalMesh;
 				break;
 			}
 
@@ -1895,23 +1895,17 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 }
 
 
-FName UCustomizableObject::GetTextureParameterDefaultValue(const FString& InParameterName) const
+UTexture* UCustomizableObject::GetTextureParameterDefaultValue(const FString& ParameterName) const
 {
-	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
-	if (ParameterIndex == INDEX_NONE)
-	{
-		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent texture parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
-		return FCustomizableObjectAssetParameterValue::DEFAULT_PARAMETER_VALUE;
-	}
-
-	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
-	if (!Model)
-	{
-		checkNoEntry();
-		return FCustomizableObjectAssetParameterValue::DEFAULT_PARAMETER_VALUE;
-	}
-	
-	return Model->GetImageDefaultValue(ParameterIndex);
+	const TObjectPtr<UTexture>* Result = GetPrivate()->GetModelResources()->TextureParameterDefaultValues.Find(FName(ParameterName));
+	return Result ? *Result : nullptr;
+}
+ 
+ 
+USkeletalMesh* UCustomizableObject::GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const
+{
+	const TObjectPtr<USkeletalMesh>* Result = GetPrivate()->GetModelResources()->SkeletalMeshParameterDefaultValues.Find(FName(ParameterName));
+	return Result ? *Result : nullptr;
 }
 
 

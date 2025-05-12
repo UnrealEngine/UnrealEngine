@@ -15,6 +15,10 @@
 #include "Containers/Map.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/StrongObjectPtr.h"
+
+class UTexture;
+class USkeletalMesh;
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -406,6 +410,21 @@ namespace mu
 	// Bool size is not a standard
 	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const bool&);
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, bool&);
+
+
+	// Do not serialize pointers to UObjects.
+	template<typename T>
+	void operator<<(FOutputArchive& Arch, const TStrongObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.	
+	}
+
+	template<typename T>
+	void operator>>(FInputArchive& Arch, TStrongObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.	
+	}
 }
+
 
 #undef UE_API

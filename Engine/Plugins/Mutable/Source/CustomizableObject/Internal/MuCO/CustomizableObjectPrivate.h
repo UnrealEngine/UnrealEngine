@@ -1189,7 +1189,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** Runtime referenced textures used by the mu::FModel. */
 	UPROPERTY()
-	TArray<TSoftObjectPtr<const UTexture>> RuntimeReferencedTextures;
+	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
 	
 	/** Runtime referenced meshes used by the mu::FModel.
 	* TODO: Move to FMutableSourceMeshData when runtime is really implemented.
@@ -1329,6 +1329,12 @@ public:
 	/** Minimum LOD to render per Quality level. */
 	UPROPERTY()
 	TMap<FName, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 	
 	UPROPERTY()
 	FString ReleaseVersion;
@@ -1611,6 +1617,8 @@ enum class ECustomizableObjectVersions : int32
 	FixMeshReusalDueToLayouts,
 
 	IncorrectBonePoseMerging,
+
+	CoreParameterUObjects,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

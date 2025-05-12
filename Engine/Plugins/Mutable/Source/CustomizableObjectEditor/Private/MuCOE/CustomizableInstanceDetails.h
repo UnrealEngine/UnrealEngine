@@ -103,12 +103,13 @@ private:
 	void OnFloatParameterSpinBoxEnd(float Value, const FString ParamName, int32 RangeIndex);
 	void OnFloatParameterSliderEnd();
 	void OnFloatParameterCommited(float Value, ETextCommit::Type Type, const FString ParamName, int32 RangeIndex);	// Needed to have undo/redo
- 
+
 	// Texture FParameters Functions
-	TSharedRef<SWidget> GenerateTextureWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName);
-	void GenerateTextureParameterOptions();
-	void OnTextureParameterComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, const FString ParamName);
+	void OnTextureParameterSelected(const FAssetData& AssetData, const FString ParamName);
 	
+	// Skeletal Mesh FParameters Functions
+	void OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName);
+
 	// Color FParameters Functions
 	TSharedRef<SWidget> GenerateColorWidget(const FString& ParamName);
 	FLinearColor GetColorParameterValue(const FString ParamName) const;
@@ -171,12 +172,7 @@ private:
 
 	/** Array with all the possible states for the states combo box */
 	TArray< TSharedPtr<FString> > StateNames;
-
-	// These arrays store the textures available for texture parameters of the model.
-	// These come from the texture generators registered in the CustomizableObjectSystem
-	TArray<TSharedPtr<FString>> TextureParameterValueNames;
-	TArray<FName> TextureParameterValues;
-
+	
 	/** Weak pointer of the open editor */
 	TWeakPtr<ICustomizableObjectInstanceEditor> WeakEditor;
 

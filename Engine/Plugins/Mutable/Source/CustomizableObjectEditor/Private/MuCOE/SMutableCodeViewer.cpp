@@ -2782,7 +2782,7 @@ namespace
 	public:
 
 
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override
 		{
 			MUTABLE_CPUPROFILER_SCOPE(TestImageProvider_GetImage);
 
@@ -2824,7 +2824,7 @@ namespace
 			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 		}
 
-		virtual mu::FExtendedImageDesc GetImageDesc(FName Id) override
+		virtual mu::FExtendedImageDesc GetImageDesc(UTexture* Texture) override
 		{
 			return mu::FExtendedImageDesc{ IMAGE_DESC };
 		}
@@ -2834,24 +2834,34 @@ namespace
 		{
 			check(ReferencedTextures.IsValidIndex(Id));
 
-			TSoftObjectPtr<const UTexture> TexturePtr = ReferencedTextures[Id].Get();
-			const UTexture2D* Texture = Cast<UTexture2D>( TexturePtr.Get() );
-			check(Texture);
+			const UTexture* Texture = ReferencedTextures[Id].Get();
+			if (!Texture)
+			{
+				UE_LOG(LogMutable, Warning, TEXT("Failed to load Referenced Image [%i]. Nullptr."), Id);
+				return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+			}
+			
+			const UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
+			if (!Texture2D)
+			{
+				UE_LOG(LogMutable, Warning, TEXT("Invalid Referenced Image [%i, %s]. Is not a UTexture2D."), Id, *Texture->GetName());
+				return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+			}
 			
 			// In the editor the src data can be directly accessed
-			int32 MipIndex = (MipmapsToSkip < Texture->GetPlatformData()->Mips.Num()) ? MipmapsToSkip : Texture->GetPlatformData()->Mips.Num() - 1;
+			int32 MipIndex = (MipmapsToSkip < Texture2D->GetPlatformData()->Mips.Num()) ? MipmapsToSkip : Texture2D->GetPlatformData()->Mips.Num() - 1;
 			check(MipIndex >= 0);
 
 			TSharedPtr<mu::FImage> ResultImage = MakeShared<mu::FImage>();
 
-			FMutableSourceTextureData Tex(*Texture);
+			FMutableSourceTextureData Tex(*Texture2D);
 			EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(ResultImage.Get(), Tex, MipmapsToSkip);
 
 			if (Error != EUnrealToMutableConversionError::Success)
 			{
 				// This could happen in the editor, because some source textures may have changed while there was a background compilation.
 				// We just show a warning and move on. This cannot happen during cooks, so it is fine.
-				UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for [%s]. Some textures may be corrupted."), *Texture->GetName());
+				UE_LOG(LogMutable, Warning, TEXT("Failed to load some source texture data for Referenced Image [%i, %s]. Some textures may be corrupted."), Id, *Texture->GetName());
 			}
 
 			ResultCallback(ResultImage);
@@ -2860,16 +2870,14 @@ namespace
 		}
 
 
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
 		{
 			// Thread: worker
 			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
 
-			TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
-
-			// TODO: Do it async
-			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(FSoftObjectPath(Id.ToString()).TryLoad());
 			check(SkeletalMesh);
+
+			TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
 
 			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, nullptr, Result.Get());
 

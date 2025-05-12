@@ -35,7 +35,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
@@ -4579,7 +4579,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		}
 	}
 
-	else if (const UCustomizableObjectNodeMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeMeshParameter>(Node))
+	else if (const UCustomizableObjectNodeSkeletalMeshParameter* TypedNodeParam = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
 		mu::Ptr<mu::NodeMeshParameter> ParameterNode = new mu::NodeMeshParameter();
 
@@ -4588,7 +4588,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 		if (TypedNodeParam->DefaultValue)
 		{
-			ParameterNode->DefaultValue = FName(TypedNodeParam->DefaultValue->GetPathName());
+			GenerationContext.SkeletalMeshParameterDefaultValues.Add(FName(TypedNodeParam->ParameterName), MutablePrivate::LoadObject(TypedNodeParam->DefaultValue));
 		}
 
 		const int32 LODIndex = 0;

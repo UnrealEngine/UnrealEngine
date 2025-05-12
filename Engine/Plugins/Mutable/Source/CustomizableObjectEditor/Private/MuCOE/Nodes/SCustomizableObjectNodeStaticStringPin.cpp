@@ -6,7 +6,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectChild.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
@@ -53,7 +53,7 @@ FText SCustomizableObjectNodeStaticStringPin::GetNodeStringValue() const
 	{
 		return FText::FromName(AddComponentNode->GetParentComponentName());
 	}
-	else if (const UCustomizableObjectNodeMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeMeshParameter>(Node))
+	else if (const UCustomizableObjectNodeSkeletalMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
 		return FText::FromString(MeshParamNode->ParameterName);
 	}
@@ -100,7 +100,7 @@ void SCustomizableObjectNodeStaticStringPin::OnTextCommited(const FText& InValue
 	{
 		AddComponentNode->SetParentComponentName(FName(*InValue.ToString()));
 	}
-	else if (UCustomizableObjectNodeMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeMeshParameter>(Node))
+	else if (UCustomizableObjectNodeSkeletalMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(Node))
 	{
 		MeshParamNode->ParameterName = InValue.ToString();
 	}

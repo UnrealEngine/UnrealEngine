@@ -10,7 +10,7 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-class UTexture2D;
+class UTexture;
 enum class ECustomizableObjectProjectorType : uint8;
 
 class FArchive;
@@ -82,22 +82,6 @@ struct FCustomizableObjectInstanceDescriptor
 	// ------------------------------------------------------------
 	// FParameters
 	// ------------------------------------------------------------
-
-	UE_API const TArray<FCustomizableObjectBoolParameterValue>& GetBoolParameters() const;
-	
-	UE_API const TArray<FCustomizableObjectIntParameterValue>& GetIntParameters() const;
-
-	UE_API const TArray<FCustomizableObjectFloatParameterValue>& GetFloatParameters() const;
-	
-	UE_API const TArray<FCustomizableObjectAssetParameterValue>& GetTextureParameters() const;
-
-	UE_API const TArray<FCustomizableObjectAssetParameterValue>& GetMeshParameters() const;
-
-	UE_API const TArray<FCustomizableObjectVectorParameterValue>& GetVectorParameters() const;
-
-	UE_API const TArray<FCustomizableObjectProjectorParameterValue>& GetProjectorParameters() const;
-	
-	UE_API const TArray<FCustomizableObjectTransformParameterValue>& GetTransformParameters() const;
 	
 	/** Return true if there are any parameters. */
 	UE_API bool HasAnyParameters() const;
@@ -118,10 +102,16 @@ struct FCustomizableObjectInstanceDescriptor
 	UE_API void SetFloatParameterSelectedOption(const FString& FloatParamName, float FloatValue, int32 RangeIndex = -1);
 
 	/** Gets the value of a texture parameter with name "TextureParamName". */
-	UE_API FName GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex) const;
+	UE_API UTexture* GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex) const;
 
 	/** Sets the texture value "TextureValue" of a texture parameter with index "TextureParamIndex". */
-	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, const FString& TextureValue, int32 RangeIndex);
+	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, int32 RangeIndex);
+	
+	/** Gets the value of a skeletalMesh parameter with name "SkeletalMeshParamName". */
+	UE_API USkeletalMesh* GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex = -1) const;
+
+	/** Sets the skeletalMesh value "SkeletalMeshValue" of a skeletalMesh parameter with index "SkeletalMeshParamIndex". */
+	UE_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
 	
 	/** Gets the value of a color parameter with name "ColorParamName". */
 	UE_API FLinearColor GetColorParameterSelectedOption(const FString& ColorParamName) const;
@@ -316,10 +306,10 @@ struct FCustomizableObjectInstanceDescriptor
 	TArray<FCustomizableObjectFloatParameterValue> FloatParameters;
 
 	UPROPERTY()
-	TArray<FCustomizableObjectAssetParameterValue> TextureParameters;
+	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
 
 	UPROPERTY()
-	TArray<FCustomizableObjectAssetParameterValue> MeshParameters;
+	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectVectorParameterValue> VectorParameters;

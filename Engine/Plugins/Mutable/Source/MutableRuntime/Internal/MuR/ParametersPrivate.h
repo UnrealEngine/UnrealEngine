@@ -11,6 +11,9 @@
 #include "MuR/Image.h"
 #include "MuR/Model.h"
 
+#include "Engine/Texture.h"
+#include "Engine/SkeletalMesh.h"
+
 #define UE_API MUTABLERUNTIME_API
 
 namespace mu
@@ -251,12 +254,13 @@ namespace Private
 	using FParamFloatType = float;
 	using FParamColorType = FVector4f;
 	using FParamProjectorType = Private::TIndirectObject<FProjector>;
-	using FParamAssetType = FName;
+	using FParamTextureType = TStrongObjectPtr<UTexture>;
+	using FParamSkeletalMeshType = TStrongObjectPtr<USkeletalMesh>;
 	using FParamStringType = Private::TIndirectObject<FString>;
 	using FParamMatrixType = Private::TIndirectObject<FMatrix44f>;
 	
 	using FParameterValue = TVariant<
-            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamAssetType, FParamStringType, FParamMatrixType>;
+            FParamBoolType, FParamIntType, FParamFloatType, FParamColorType, FParamProjectorType, FParamTextureType, FParamSkeletalMeshType, FParamStringType, FParamMatrixType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
     static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");

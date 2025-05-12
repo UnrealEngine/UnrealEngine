@@ -655,11 +655,11 @@ struct FMutableGraphGenerationContext
 
 	// Cache of runtime images and their IDs used in the core to identify them.
 	// These textures will remain as external references even in optimized models.
-	TMap<TSoftObjectPtr<const UTexture>, FGeneratedReferencedTexture> RuntimeReferencedTextureMap;
+	TMap<TSoftObjectPtr<UTexture2D>, FGeneratedReferencedTexture> RuntimeReferencedTextureMap;
 	
 	// Cache of runtime pass-through images and their IDs used in the core to identify them
 	// These textures will become mutable images in the compiled model.
-	TMap<TSoftObjectPtr<const UTexture>, FGeneratedReferencedTexture> CompileTimeTextureMap;
+	TMap<TSoftObjectPtr<UTexture2D>, FGeneratedReferencedTexture> CompileTimeTextureMap;
 
 	// Mutable meshes already build for source UStaticMesh or USkeletalMesh.
 	struct FGeneratedMeshData
@@ -886,6 +886,9 @@ struct FMutableGraphGenerationContext
 	// This should be automatized (create a struct that each time that a Macro is stacked, it adds 1 to the count.
 	// it also substracts 1 each time we remove a Macro from the stack)
 	TArray<const UCustomizableObjectNodeMacroInstance*> MacroNodesStack;
+	
+	TMap<FName, TObjectPtr<UTexture>> TextureParameterDefaultValues;
+	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 };
 
 

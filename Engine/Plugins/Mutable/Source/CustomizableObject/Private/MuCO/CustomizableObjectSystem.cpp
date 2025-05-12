@@ -14,7 +14,6 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "MuCO/CustomizableObjectUIData.h"
-#include "MuCO/DefaultImageProvider.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/LogBenchmarkUtil.h"
@@ -36,7 +35,6 @@
 #include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
-#include "MuCO/EditorImageProvider.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #else
 #include "Engine/Engine.h"
@@ -330,9 +328,6 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	
 	check(MutableSystem);
 
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-	System->GetPrivate()->CacheTextureParameters(CapturedDescriptor.GetTextureParameters());
-
 	bValid = true;
 }
 
@@ -576,18 +571,6 @@ bool FUpdateContextPrivate::IsContextValid() const
 FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInstance) :
 	FUpdateContextPrivate(InInstance, InInstance.GetPrivate()->GetDescriptor())
 {
-}
-
-
-FUpdateContextPrivate::~FUpdateContextPrivate()
-{
-	check(IsInGameThread());
-
-	if (bValid && UCustomizableObjectSystem::IsCreated())
-	{
-		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		System->GetPrivate()->UnCacheTextureParameters(CapturedDescriptor.GetTextureParameters());
-	}
 }
 
 
@@ -930,12 +913,6 @@ void UCustomizableObjectSystem::InitSystem()
 	Private->ResourceProvider = Provider;
 	Private->MutableSystem->SetExternalResourceProvider(Provider);
 
-#if WITH_EDITORONLY_DATA
-	Private->EditorImageProvider = NewObject<UEditorImageProvider>();
-	check(Private->EditorImageProvider);
-	RegisterImageProvider(Private->EditorImageProvider);
-#endif
-	
 	GetPrivate()->DefaultInstanceLODManagement = NewObject<UCustomizableInstanceLODManagement>();
 	check(GetPrivate()->DefaultInstanceLODManagement != nullptr);
 	GetPrivate()->CurrentInstanceLODManagement = GetPrivate()->DefaultInstanceLODManagement;
@@ -1185,22 +1162,11 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		case EUpdateResult::Success:
 		case EUpdateResult::Warning:
 			PrivateInstance->SkeletalMeshStatus = ESkeletalMeshStatus::Success;
-
-			if (SystemPrivate)
-			{
-				SystemPrivate->UnCacheTextureParameters(PrivateInstance->CommittedDescriptor.GetTextureParameters());				
-			}
-
+			
 			PrivateInstance->CommittedDescriptor = Context->MoveCommittedDescriptor();
 			PrivateInstance->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
 
 			PrivateInstance->bAutomaticUpdateRequired = false;
-
-			if (SystemPrivate)
-			{
-				// Cache new Texture FParameters
-				SystemPrivate->CacheTextureParameters(PrivateInstance->CommittedDescriptor.GetTextureParameters());
-			}
 			
 			// Delegates must be called only after updating the Instance flags.
 			Instance->UpdatedDelegate.Broadcast(Instance);
@@ -3696,7 +3662,7 @@ namespace impl
 
 #if WITH_EDITOR
 		// Async load all Runtime Referenced Textures.
-		const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures = ModelResources.RuntimeReferencedTextures;
+		const TArray<TSoftObjectPtr<UTexture2D>>& RuntimeReferencedTextures = ModelResources.RuntimeReferencedTextures;
 		if (!RuntimeReferencedTextures.IsEmpty())
 		{
 			UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Texture"));
@@ -3704,7 +3670,7 @@ namespace impl
 
 			TArray<FSoftObjectPath> Textures;
 			Textures.Reserve(RuntimeReferencedTextures.Num());
-			for (const TSoftObjectPtr<const UTexture>& Texture : RuntimeReferencedTextures)
+			for (const TSoftObjectPtr<UTexture2D>& Texture : RuntimeReferencedTextures)
 			{
 				Textures.Add(Texture.ToSoftObjectPath());
 			}
@@ -4384,62 +4350,6 @@ bool UCustomizableObjectSystem::IsUpdating(const UCustomizableObjectInstance* In
 }
 
 
-TArray<FCustomizableObjectExternalTexture> UCustomizableObjectSystem::GetTextureParameterValues()
-{
-	TArray<FCustomizableObjectExternalTexture> Result;
-
-	for (const TWeakObjectPtr<UCustomizableSystemImageProvider> Provider : GetPrivate()->GetResourceProviderChecked()->ImageProviders)
-	{
-		if (Provider.IsValid())
-		{
-			Provider->GetTextureParameterValues(Result);
-		}
-	}
-
-	return Result;
-}
-
-
-void UCustomizableObjectSystem::RegisterImageProvider(UCustomizableSystemImageProvider* Provider)
-{
-	GetPrivate()->GetResourceProviderChecked()->ImageProviders.Add(Provider);
-}
-
-
-void UCustomizableObjectSystem::UnregisterImageProvider(UCustomizableSystemImageProvider* Provider)
-{
-	GetPrivate()->GetResourceProviderChecked()->ImageProviders.Remove(Provider);
-}
-
-
-void UCustomizableObjectSystemPrivate::CacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const
-{
-	for (const FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
-	{
-		ResourceProvider->CacheImage(TextureParameter.ParameterValue, false);
-
-		for (const FName& RangeValue : TextureParameter.ParameterRangeValues)
-		{
-			ResourceProvider->CacheImage(RangeValue, false);
-		}
-	}
-}
-
-
-void UCustomizableObjectSystemPrivate::UnCacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const
-{
-	for (const FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
-	{
-		ResourceProvider->UnCacheImage(TextureParameter.ParameterValue, false);
-
-		for (const FName& RangeValue : TextureParameter.ParameterRangeValues)
-		{
-			ResourceProvider->UnCacheImage(RangeValue, false);
-		}
-	}
-}
-
-
 bool UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings()
 {
 	return bUseBenchmarkingSettings;
@@ -4682,24 +4592,6 @@ uint64 UCustomizableObjectSystem::GetMaxChunkSizeForPlatform(const ITargetPlatfo
 }
 
 #endif // WITH_EDITOR
-
-
-void UCustomizableObjectSystem::CacheImage(FName ImageId)
-{
-	GetPrivate()->GetResourceProviderChecked()->CacheImage(ImageId, true);
-}
-
-
-void UCustomizableObjectSystem::UnCacheImage(FName ImageId)
-{
-	GetPrivate()->GetResourceProviderChecked()->UnCacheImage(ImageId, true);
-}
-
-
-void UCustomizableObjectSystem::ClearImageCache()
-{
-	GetPrivate()->GetResourceProviderChecked()->ClearCache(true);
-}
 
 
 bool UCustomizableObjectSystemPrivate::IsMutableAnimInfoDebuggingEnabled() const

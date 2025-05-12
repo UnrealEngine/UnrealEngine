@@ -87,11 +87,11 @@ struct FProfileParameterDat
 
 	////
 	UPROPERTY()
-	TArray<FCustomizableObjectAssetParameterValue> TextureParameters;
+	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
 
 	////
 	UPROPERTY()
-	TArray<FCustomizableObjectAssetParameterValue> MeshParameters;
+	TArray<FCustomizableObjectSkeletalMeshParameterValue> SkeletalMeshParameters;
 
 	////
 	UPROPERTY()
@@ -458,10 +458,13 @@ public:
 	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterDefaultValue(const FString& ParameterName) const;
 	
 	/** Get the default value of a parameter of type Texture.
-	  * @param InParameterName The name of the Projector parameter to get the default value of.
-	  * @return An id representing the default parameter's texture. */
-	CUSTOMIZABLEOBJECT_API FName GetTextureParameterDefaultValue(const FString& InParameterName) const;
+	  * @param InParameterName The name of the Projector parameter to get the default value of. */
+	CUSTOMIZABLEOBJECT_API UTexture* GetTextureParameterDefaultValue(const FString& InParameterName) const;
 
+	/** Get the default value of a parameter of type Skeletal Mesh.
+	  * @param InParameterName The name of the Projector parameter to get the default value of. */
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshParameterDefaultValue(const FString& ParameterName) const;
+	
 	UE_DEPRECATED(5.6, "Use the ParameterName signature instead")
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
 	

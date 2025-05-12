@@ -15,14 +15,13 @@
 #include "Serialization/BufferArchive.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Math/Transform.h"
-
+#include "PropertyCustomizationHelpers.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-
 #include "AssetThumbnail.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "SSearchableComboBox.h"
@@ -41,6 +40,8 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Engine/Texture.h"
+#include "Engine/SkeletalMesh.h"
 
 class UObject;
 
@@ -113,9 +114,6 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	IDetailCategoryBuilder& ResourcesCategory = DetailBuilder->EditCategory("Generated Resources");
 	IDetailCategoryBuilder& VisibilitySettingsCategory = DetailBuilder->EditCategory("ParametersVisibility");
 	IDetailCategoryBuilder& ParametersCategory = DetailBuilder->EditCategory("Instance Parameters");
-	IDetailCategoryBuilder& OldParametersCategory = DetailBuilder->EditCategory("Old Instance Parameters");
-	IDetailCategoryBuilder& SkeletalMeshCategory = DetailBuilder->EditCategory("CustomizableSkeletalMesh");
-	IDetailCategoryBuilder& TextureParametersCategory = DetailBuilder->EditCategory("TextureParameter");
 
 	// Showing warning message in case that the instance has not been compiled
 	UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
@@ -139,9 +137,6 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 
 	ResourcesCategory.InitiallyCollapsed(true);
 	IDetailPropertyRow* PrivateDataRow = ResourcesCategory.AddExternalObjects(Private, EPropertyLocation::Default, PrivatePropertyParams);
-
-	// Store which Texture Parameter values can be selected.
-	GenerateTextureParameterOptions();
 
 	// State Selector Widget
 	VisibilitySettingsCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_StateSelector", "State"))
@@ -977,7 +972,23 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 		}
 		case EMutableParameterType::Texture:
 		{
-			return GenerateTextureWidget(CustomizableObject, ParamName);
+			UTexture* Texture = CustomInstance->GetTextureParameterSelectedOption(ParamName);
+			const FString ObjectPath = Texture ? Texture->GetPathName() : TEXT("");
+
+			return SNew(SObjectPropertyEntryBox)
+				.AllowedClass(UTexture2D::StaticClass())
+				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnTextureParameterSelected, ParamName)
+				.ObjectPath(ObjectPath);
+		}
+		case EMutableParameterType::SkeletalMesh:
+		{
+			USkeletalMesh* SkeletalMesh = CustomInstance->GetSkeletalMeshParameterSelectedOption(ParamName);
+			const FString ObjectPath = SkeletalMesh ? SkeletalMesh->GetPathName() : TEXT("");
+
+			return SNew(SObjectPropertyEntryBox)
+				.AllowedClass(USkeletalMesh::StaticClass())
+				.OnObjectChanged(this, &FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected, ParamName)
+				.ObjectPath(ObjectPath);
 		}
 		case EMutableParameterType::Transform:
 		{
@@ -1308,107 +1319,22 @@ void FCustomizableInstanceDetails::OnFloatParameterCommited(float Value, ETextCo
 	}
 }
 
-
 // TEXTURE PARAMETERS -----------------------------------------------------------------------------------------------------------------
 
-TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateTextureWidget(const UCustomizableObject& CustomizableObject, const FString& ParamName)
+void FCustomizableInstanceDetails::OnTextureParameterSelected(const FAssetData& AssetData, const FString ParamName)
 {
-	const FName ParameterValue = CustomInstance->GetTextureParameterSelectedOption(ParamName);
-	TSharedPtr<FString> InitiallySelected;
-
-	// Look for the value index
-	for (int32 ValueIndex = 0; ValueIndex < TextureParameterValueNames.Num(); ++ValueIndex)
-	{
-		if (ParameterValue == TextureParameterValues[ValueIndex])
-		{
-			InitiallySelected = TextureParameterValueNames[ValueIndex];
-			break;
-		}
-	}
-
-	return SNew(STextComboBox)
-		.OptionsSource(&TextureParameterValueNames)
-		.InitiallySelectedItem(InitiallySelected)
-		.OnSelectionChanged(this, &FCustomizableInstanceDetails::OnTextureParameterComboBoxSelectionChanged, ParamName);
-}
-
-
-void FCustomizableInstanceDetails::GenerateTextureParameterOptions()
-{
-	UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
-
-	for (const FCustomizableObjectAssetParameterValue& TextureParameter : CustomInstance->GetPrivate()->GetDescriptor().GetTextureParameters())
-	{
-		// Get default values.
-		const FName& DefaultValue = CustomizableObject->GetTextureParameterDefaultValue(TextureParameter.ParameterName);
-
-		if (!TextureParameterValues.Contains(DefaultValue))
-		{
-			TextureParameterValueNames.Add(MakeShareable(new FString(DefaultValue.ToString())));
-			TextureParameterValues.Add(DefaultValue);
-		}
-
-		// Selected parameter value
-		const FName& SelectedValue = TextureParameter.ParameterValue;
-
-		if (!TextureParameterValues.Contains(SelectedValue))
-		{
-			TextureParameterValueNames.Add(MakeShareable(new FString(SelectedValue.ToString())));
-			TextureParameterValues.Add(SelectedValue);
-		}
-	}
-
-	// Get values from registered providers providers.
-	TArray<FCustomizableObjectExternalTexture> Textures = UCustomizableObjectSystem::GetInstance()->GetTextureParameterValues();
-	for (int i = 0; i < Textures.Num(); ++i)
-	{
-		const FName& Value = FName(Textures[i].Value);
-
-		if (!TextureParameterValues.Contains(Value))
-		{
-			TextureParameterValueNames.Add(MakeShareable(new FString(Textures[i].Name)));
-			TextureParameterValues.Add(Value);
-		}
-	}
-
-	// Get values from TextureParameterDeclarations.
-	for (TObjectPtr<UTexture2D> Declaration : CustomInstance->TextureParameterDeclarations)
-	{
-		if (!Declaration)
-		{
-			continue;
-		}
-
-		const FName Value = FName(Declaration.GetPathName());
-
-		if (!TextureParameterValues.Contains(Value))
-		{
-			TextureParameterValueNames.Add(MakeShareable(new FString(Declaration.GetName())));
-			TextureParameterValues.Add(Value);
-		}
-	}
-}
-
-
-void FCustomizableInstanceDetails::OnTextureParameterComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, FString ParamName)
-{
-	if (!Selection.IsValid())
-	{
-		return;
-	}
-
-	const int32 Index = TextureParameterValueNames.Find(Selection);
-	check(Index != INDEX_NONE);
-	
-	FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnTextureParameterSelected", "Set Texture Parameter: {0}"), FText::FromString(ParamName)));
-	CustomInstance->Modify();
-	CustomInstance->SetTextureParameterSelectedOption(ParamName, TextureParameterValues[Index].ToString());
+	CustomInstance->SetTextureParameterSelectedOption(ParamName, Cast<UTexture2D>(AssetData.GetAsset()));
 	UpdateInstance();
-
-	// Non-continuous change: collect garbage.
-	GEngine->ForceGarbageCollection();
 }
 
+
+// SKELETAL MESH PARAMETERS -----------------------------------------------------------------------------------------------------------------
+
+void FCustomizableInstanceDetails::OnSkeletalMeshParameterSelected(const FAssetData& AssetData, const FString ParamName)
+{
+	CustomInstance->SetSkeletalMeshParameterSelectedOption(ParamName, Cast<USkeletalMesh>(AssetData.GetAsset()));
+	UpdateInstance();
+}
 
 // COLOR PARAMETERS -----------------------------------------------------------------------------------------------------------------
 
@@ -1886,7 +1812,7 @@ FReply FCustomizableInstanceDetails::OnProjectorCopyTransform(const FString Para
 
 	if ((ParameterIndexInObject >= 0) && (ProjectorParamIndex >= 0))
 	{
-		const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().GetProjectorParameters();
+		const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().ProjectorParameters;
 		FCustomizableObjectProjector Value;
 
 		if (RangeIndex == -1)
@@ -1966,7 +1892,7 @@ FReply FCustomizableInstanceDetails::OnProjectorResetTransform(const FString Par
 TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjector(const UCustomizableObject& CustomizableObject, const FString& ParamName, const int32 ParamIndexInObject)
 {
 	const TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
-	const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().GetProjectorParameters();
+	const TArray<FCustomizableObjectProjectorParameterValue>& ProjectorParameters = CustomInstance->GetPrivate()->GetDescriptor().ProjectorParameters;
 	const int32 ProjectorParamIndex = CustomInstance->GetPrivate()->FindProjectorParameterNameIndex(ParamName);
 
 	check(ProjectorParamIndex < ProjectorParameters.Num());

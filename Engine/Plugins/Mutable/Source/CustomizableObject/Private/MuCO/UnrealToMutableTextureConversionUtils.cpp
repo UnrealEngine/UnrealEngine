@@ -173,10 +173,8 @@ void BlurNormalForComposite(FImage& Image)
 } //namespace UnrealToMutableImageConversion_Internal
 
 
-FMutableSourceTextureData::FMutableSourceTextureData(const UTexture& Texture)
+FMutableSourceTextureData::FMutableSourceTextureData(const UTexture2D& Texture)
 {
-	check(IsInGameThread());
-
 	Source = Texture.Source.CopyTornOff();
 	bFlipGreenChannel = Texture.bFlipGreenChannel;
 	bHasAlphaChannel = Texture.AdjustMinAlpha != Texture.AdjustMaxAlpha &&

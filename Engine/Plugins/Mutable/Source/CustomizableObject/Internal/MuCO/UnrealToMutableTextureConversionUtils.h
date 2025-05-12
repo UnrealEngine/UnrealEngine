@@ -22,7 +22,7 @@ struct FMutableSourceTextureData
 {
 	FMutableSourceTextureData() = default;
 	
-	UE_API FMutableSourceTextureData(const UTexture& Texture);
+	UE_API FMutableSourceTextureData(const UTexture2D& Texture);
 	
 	UE_API FTextureSource& GetSource();
 	

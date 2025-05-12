@@ -8,6 +8,9 @@
 #include "Templates/SharedPointer.h"
 #include "VectorTypes.h"
 
+class UTexture;
+class USkeletalMesh;
+
 #define UE_API MUTABLERUNTIME_API
 
 
@@ -311,19 +314,19 @@ namespace mu
         //! \param index Index of the parameter from 0 to GetCount()-1
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
 	    //! \return The externalId specified when setting the image value (\see SetImageValue)
-		UE_API FName GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
+		UE_API UTexture* GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
 
 		/** */
-		UE_API FName GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+		UE_API USkeletalMesh* GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
 
         //! If the parameter is of the image type, set its value.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param externalId Application-specific id used to identify this image during replication.
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetImageValue( int32 Index, FName externalId, const FRangeIndex* = nullptr);
+		UE_API void SetImageValue( int32 Index, UTexture* externalId, const FRangeIndex* = nullptr);
 
 		/** */
-		UE_API void SetMeshValue(int32 Index, FName externalId, const FRangeIndex* = nullptr);
+		UE_API void SetMeshValue(int32 Index, USkeletalMesh* externalId, const FRangeIndex* = nullptr);
 
         //! Return the value of a float parameter.
         //! \pre The parameter specified by index is a T_FLOAT.

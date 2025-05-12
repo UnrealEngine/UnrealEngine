@@ -67,7 +67,10 @@ namespace mu
 		//! Create a set of new parameters of the model with the default values.
 		//! If old parameters are provided, they will be reused when possible instead of the
 		//! default values.
-        static UE_API TSharedPtr<FParameters> NewParameters( TSharedPtr<const FModel> Model, const FParameters* Old = nullptr );
+        static UE_API TSharedPtr<FParameters> NewParameters(TSharedPtr<const FModel> Model,
+        	const FParameters* OldParameters = nullptr,
+        	const TMap<FName, TObjectPtr<UTexture>>* ImageDefaults = nullptr,
+        	const TMap<FName, TObjectPtr<USkeletalMesh>>* MeshDefaults = nullptr);
 
 		/** Return true if the parameter is multi-dimensional */
 		UE_API bool IsParameterMultidimensional(int32 ParameterIndex) const;
@@ -129,12 +132,6 @@ namespace mu
         //! \param OutScale Pointer to the projector-space scaling of the projector.
     	UE_API void GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
     	 	FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const;
-
-        //! Return the default value of an image parameter.
-        //! \pre The parameter specified by index is a T_IMAGE.
-        //! \param Index Index of the parameter from 0 to GetCount()-1
-		//! \return The externalId specified when setting the image value (\see SetImageValue)
-		UE_API FName GetImageDefaultValue(int32 Index) const;
 
     	UE_API int32 GetRomCount() const;
 

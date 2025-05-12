@@ -16,10 +16,6 @@ namespace mu
 	class MUTABLETOOLS_API NodeMeshParameter : public NodeMesh
 	{
 	public:
-
-		/** Full asset name for the default value of the parameter. */
-		FName DefaultValue;
-
 		/** */
 		TArray<Ptr<NodeLayout>> Layouts;
 

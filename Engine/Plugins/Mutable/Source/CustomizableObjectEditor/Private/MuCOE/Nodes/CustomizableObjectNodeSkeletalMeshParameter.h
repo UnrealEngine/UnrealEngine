@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMesh.h"
 
-#include "CustomizableObjectNodeMeshParameter.generated.h"
+#include "CustomizableObjectNodeSkeletalMeshParameter.generated.h"
 
 namespace ENodeTitleType { enum Type : int; }
 
@@ -15,7 +15,7 @@ struct FSkeletalMaterial;
 
 /** PinData of a pin that belongs to a Skeletal Mesh Section. */
 UCLASS()
-class UCustomizableObjectNodeMeshParameterPinDataSection : public UCustomizableObjectNodePinData
+class UCustomizableObjectNodeSkeletalMeshParameterPinDataSection : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -41,7 +41,7 @@ private:
 
 
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMeshParameter : public UCustomizableObjectNodeMesh
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeSkeletalMeshParameter : public UCustomizableObjectNodeMesh
 {
 public:
 	GENERATED_BODY()

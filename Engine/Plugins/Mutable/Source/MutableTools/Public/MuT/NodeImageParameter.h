@@ -15,10 +15,6 @@ namespace mu
     class MUTABLETOOLS_API NodeImageParameter : public NodeImage
 	{
 	public:
-
-		/** Full asset name for the default value of the parameter. */
-		FName DefaultValue;
-		
 		/** Name of the parameter */
 		FString Name;
 
