@@ -32,8 +32,8 @@ private:
 	static void ViewCacheStatistics_Clicked();
 	static void ViewResourceUsage_Clicked();
 	static void ViewServerStatus_Clicked();
-	static void LaunchZenDashboard_Clicked();
 	static void ViewZenStore_Clicked();
+	static void LaunchZenDashboard_Clicked();
 	static void StartZenServer_Clicked();
 	static void StopZenServer_Clicked();
 	static void RestartZenServer_Clicked();
@@ -44,8 +44,8 @@ public:
 	TSharedPtr< FUICommandInfo > ViewResourceUsage;
 	TSharedPtr< FUICommandInfo > ViewCacheStatistics;
 	TSharedPtr< FUICommandInfo > ViewServerStatus;
-	TSharedPtr< FUICommandInfo > LaunchZenDashboard;
 	TSharedPtr< FUICommandInfo > ViewZenStore;
+	TSharedPtr< FUICommandInfo > LaunchZenDashboard;
 	TSharedPtr< FUICommandInfo > StartZenServer;
 	TSharedPtr< FUICommandInfo > StopZenServer;
 	TSharedPtr< FUICommandInfo > RestartZenServer;

@@ -42,7 +42,7 @@ void FZenEditor::StartupModule()
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetIcon(CacheStatisticsIcon);
 
-	const FSlateIcon ZenServerIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Server");
+	const FSlateIcon ZenServerIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server");
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ZenServerStatusTabName, FOnSpawnTab::CreateRaw(this, &FZenEditor::CreateZenServerStatusTab))
 		.SetDisplayName(LOCTEXT("ZenServerStatusTabTitle", "Zen Server Status"))

@@ -85,8 +85,8 @@ void FZenStausBarCommands::RegisterCommands()
 	UI_COMMAND(ViewCacheStatistics, "Cache Statistics", "Opens the Cache Statistics panel.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewResourceUsage, "Cache Resource Usage", "Opens the Cache Resource Usage panel.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewServerStatus, "Server Status", "Opens the Zen Server Status panel.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(LaunchZenDashboard, "Launch Dashboard", "Launches the Zen Dashboard utility.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewZenStore, "View Store", "Opens the Zen Store page in your browser.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(LaunchZenDashboard, "Launch Dashboard", "Launches the Zen Dashboard utility.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(StartZenServer, "Start Server", "Starts the Zen Server.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(StopZenServer, "Stop Server", "Stops the Zen Server.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RestartZenServer, "Restart Server", "Restarts the Zen Server.", EUserInterfaceActionType::Button, FInputChord());
@@ -112,13 +112,13 @@ void FZenStausBarCommands::RegisterCommands()
 	);
 
 	ActionList->MapAction(
-		LaunchZenDashboard,
-		FExecuteAction::CreateStatic(&FZenStausBarCommands::LaunchZenDashboard_Clicked)
+		ViewZenStore,
+		FExecuteAction::CreateStatic(&FZenStausBarCommands::ViewZenStore_Clicked)
 	);
 
 	ActionList->MapAction(
-		ViewZenStore,
-		FExecuteAction::CreateStatic(&FZenStausBarCommands::ViewZenStore_Clicked)
+		LaunchZenDashboard,
+		FExecuteAction::CreateStatic(&FZenStausBarCommands::LaunchZenDashboard_Clicked)
 	);
 
 	ActionList->MapAction(
@@ -160,12 +160,6 @@ void FZenStausBarCommands::ViewServerStatus_Clicked()
 	ZenEditor.ShowZenServerStatusTab();
 }
 
-void FZenStausBarCommands::LaunchZenDashboard_Clicked()
-{
-	using namespace UE::Zen;
-	FZenDashboardLauncher::Get()->StartZenDashboard(FZenDashboardLauncher::Get()->GetZenDashboardApplicationPath());
-}
-
 void FZenStausBarCommands::StartZenServer_Clicked()
 {
 	FZenEditor& ZenEditor = FModuleManager::LoadModuleChecked<FZenEditor>("ZenEditor");
@@ -196,6 +190,13 @@ void FZenStausBarCommands::ViewZenStore_Clicked()
 	}
 }
 
+void FZenStausBarCommands::LaunchZenDashboard_Clicked()
+{
+	using namespace UE::Zen;
+	FZenDashboardLauncher::Get()->StartZenDashboard(FZenDashboardLauncher::Get()->GetZenDashboardApplicationPath());
+}
+
+
 TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 {
 	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ZenMenuName, NAME_None, EMultiBoxType::Menu, false);
@@ -207,9 +208,10 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 			FZenStausBarCommands::Get().LaunchZenDashboard,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.LaunchDashboard")
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Dashboard.Icon")
 		);
 	}
+
 	{
 		FToolMenuSection& Section = Menu->AddSection(ZenMenuServerSectionName, LOCTEXT("ZenMenuServerSection", "Server"));
 
@@ -217,7 +219,7 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 			FZenStausBarCommands::Get().ViewServerStatus,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Server")
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server")
 		);
 
 		{
@@ -234,14 +236,14 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 								FZenStausBarCommands::Get().StopZenServer,
 								TAttribute<FText>(),
 								TAttribute<FText>(),
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Server.Stop")
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server.Stop")
 							);
 
 							Section.AddMenuEntry(
 								FZenStausBarCommands::Get().RestartZenServer,
 								TAttribute<FText>(),
 								TAttribute<FText>(),
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Server.Restart")
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server.Restart")
 							);
 						}
 						else
@@ -250,7 +252,7 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 								FZenStausBarCommands::Get().StartZenServer,
 								TAttribute<FText>(),
 								TAttribute<FText>(),
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Server.Start")
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Server.Start")
 							);
 						}
 					}));
@@ -264,7 +266,7 @@ TSharedRef<SWidget> SZenStatusBarWidget::CreateStatusBarMenu()
 			FZenStausBarCommands::Get().ViewZenStore,
 			TAttribute<FText>(),
 			TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Icons.Store")
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Zen.Store")
 		);
 	}
 
@@ -342,7 +344,7 @@ void SZenStatusBarWidget::Construct(const FArguments& InArgs)
 				.VAlign(VAlign_Top)
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Uploading"))
+					.Image(FAppStyle::Get().GetBrush("Zen.Status.Uploading"))
 					.ColorAndOpacity_Lambda([this] { return IsUploading? FLinearColor::White.CopyWithNewOpacity(FMath::MakePulsatingValue(ElapsedUploadTime, 2)) : FLinearColor(0,0,0,0); })
 					.ToolTipText_Lambda([this] { return GetServerStateToolTipText(); })
 				]
@@ -352,7 +354,7 @@ void SZenStatusBarWidget::Construct(const FArguments& InArgs)
 				.VAlign(VAlign_Top)
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Downloading"))
+					.Image(FAppStyle::Get().GetBrush("Zen.Status.Downloading"))
 					.ColorAndOpacity_Lambda([this] { return IsDownloading ? FLinearColor::White.CopyWithNewOpacity(FMath::MakePulsatingValue(ElapsedDownloadTime, 2)) : FLinearColor(0, 0, 0, 0); })
 					.ToolTipText_Lambda([this] { return GetServerStateToolTipText(); })
 				]				
@@ -542,20 +544,20 @@ const FSlateBrush* SZenStatusBarWidget::GetServerStateBackgroundIcon() const
 {
 	if (IsRunning)
 	{
-		return IsBusy ? FAppStyle::Get().GetBrush("DerivedData.RemoteCache.BusyBG") : FAppStyle::Get().GetBrush("DerivedData.RemoteCache.IdleBG");
+		return IsBusy ? FAppStyle::Get().GetBrush("Zen.Status.BusyBG") : FAppStyle::Get().GetBrush("Zen.Status.IdleBG");
 	}
 
-	return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.UnavailableBG");
+	return FAppStyle::Get().GetBrush("Zen.Status.UnavailableBG");
 }
 
 const FSlateBrush* SZenStatusBarWidget::GetServerStateBadgeIcon() const
 {
 	if (IsRunning)
 	{
-		return IsBusy ? FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Busy") : FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Idle");
+		return IsBusy ? FAppStyle::Get().GetBrush("Zen.Status.Busy") : FAppStyle::Get().GetBrush("Zen.Status.Idle");
 	}
 
-	return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Unavailable");
+	return FAppStyle::Get().GetBrush("Zen.Status.Unavailable");
 }
 
 

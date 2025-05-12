@@ -257,7 +257,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			})
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Zen.Icons.WebBrowser"))
+				.Image(FAppStyle::Get().GetBrush("Zen.WebBrowser"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]
@@ -355,7 +355,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			.OnClicked(this, &SZenServiceStatus::ExploreDataPath_OnClicked)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Zen.Icons.FolderExplore"))
+				.Image(FAppStyle::Get().GetBrush("Zen.FolderExplore"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]
@@ -408,7 +408,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			.OnClicked(this, &SZenServiceStatus::ExploreExecutablePath_OnClicked)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Zen.Icons.FolderExplore"))
+				.Image(FAppStyle::Get().GetBrush("Zen.FolderExplore"))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 		]
