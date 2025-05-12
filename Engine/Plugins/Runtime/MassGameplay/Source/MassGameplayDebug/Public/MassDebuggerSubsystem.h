@@ -65,6 +65,7 @@ protected:
 	TArray<FVector> Locations;
 	FMassEntityHandle SelectedEntity;
 	FString SelectedEntityDetails;
+	uint64 UpdateFrameNumber = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMassDebugVisualizationComponent> VisualizationComponent;

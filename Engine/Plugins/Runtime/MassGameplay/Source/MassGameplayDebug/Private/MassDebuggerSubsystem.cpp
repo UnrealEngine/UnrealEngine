@@ -57,7 +57,6 @@ void UMassDebuggerSubsystem::PreTickProcessors()
 {
 	Entities.Reset();
 	Locations.Reset();
-	SelectedEntityDetails.Empty();
 }
 
 void UMassDebuggerSubsystem::OnProcessingPhaseStarted(const float DeltaSeconds)
@@ -73,6 +72,12 @@ void UMassDebuggerSubsystem::SetSelectedEntity(const FMassEntityHandle InSelecte
 
 void UMassDebuggerSubsystem::AppendSelectedEntityInfo(const FString& Info)
 {
+	if (UpdateFrameNumber != GFrameNumber)
+	{
+		SelectedEntityDetails.Empty();
+		UpdateFrameNumber = GFrameNumber;
+	}
+
 	SelectedEntityDetails += Info;
 }
 
