@@ -1836,13 +1836,17 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		}
 	}
 
+#if !IS_PROGRAM && !IS_MONOLITHIC
 	FString EngineBinariesRootDirectory = FPlatformMisc::EngineDir();
+#endif
 	FString ProjectBinariesRootDirectory;
 	if (FApp::HasProjectName())
 	{
 		ProjectBinariesRootDirectory = FPlatformMisc::ProjectDir();
 #if !IS_MONOLITHIC
+#if !IS_PROGRAM
 		FPlatformMisc::GetEngineAndProjectAbsoluteDirsFromExecutable(ProjectBinariesRootDirectory, EngineBinariesRootDirectory);
+#endif
 		
 		// Loading preinit/common module if it exists.
 		// PreInit module can contain things like decryption logic for pak files and things that is project specific but needs to initialize very early
