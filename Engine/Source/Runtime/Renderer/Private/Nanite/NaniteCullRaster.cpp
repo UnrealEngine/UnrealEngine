@@ -383,8 +383,8 @@ static TAutoConsoleVariable<int32> CVarNaniteInstanceHierarchyArgsMaxWorkGroups(
 
 static TAutoConsoleVariable<bool> CVarNaniteAllowStaticGeometryPath(
 	TEXT("r.Nanite.StaticGeometryInstanceCull"),
-	true,
-	TEXT("If enabled (default: on) static instances are use a specialized instance culling permutation which doesn't need to use the previous transform, reducing register pressure significantly."),
+	false,
+	TEXT("If enabled (default: off) static instances are use a specialized instance culling permutation which doesn't need to use the previous transform, reducing register pressure significantly."),
 	ECVF_RenderThreadSafe
 );
 
