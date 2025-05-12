@@ -28,6 +28,13 @@
 #include "Templates/Atomic.h"
 #include "Trace/Trace.inl"
 
+static_assert(static_cast<uint32>(ELLMTagSet::Max) == 4, "You added a new TagSet, please update the #ifs bellow");
+#if LLM_ALLOW_ASSETS_TAGS
+#define LLM_TAGSET_MAX 3
+#else
+#define LLM_TAGSET_MAX 2
+#endif
+
 // Enable to allow memory tracking to be passed through to external tools without the extra overhead of LLM also tracking allocations.
 #define UE_ONLY_USE_PLATFORM_TRACKER 0
 
@@ -1454,6 +1461,32 @@ public:
 #endif
 		}
 
+		FORCEINLINE static int32 GetIndexFromTagSet(ELLMTagSet InTagSet)
+		{
+#if LLM_ALLOW_ASSETS_TAGS
+			switch (InTagSet)
+			{
+				case ELLMTagSet::None: return 0;
+				case ELLMTagSet::Assets: return 1;
+				case ELLMTagSet::AssetClasses: return 2;
+
+				default: 
+					LLMCheck(false);
+					return 0;
+			}
+#elif LLM_ALLOW_UOBJECTCLASSES_TAGS
+			switch (InTagSet)
+			{
+				case ELLMTagSet::None: return 0;
+				case ELLMTagSet::UObjectClasses: return 1; 
+
+				default: 
+					LLMCheck(false);
+					return 0;
+			}
+#endif
+		}
+
 		void SetTag(const FTagData* InTag, FLowLevelMemTracker& InLLMRef
 #if LLM_ALLOW_ASSETS_TAGS || LLM_ALLOW_UOBJECTCLASSES_TAGS
 		, ELLMTagSet InTagSet = ELLMTagSet::None
@@ -1464,7 +1497,8 @@ public:
 #if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
 			Tag = InTag->GetIndex();
 #else
-			Tag[static_cast<int32>(InTagSet)] = InTag ? InTag->GetIndex() : InvalidCompressedTagValue;
+			int32 TagSetIndex = GetIndexFromTagSet(InTagSet);
+			Tag[TagSetIndex] = InTag ? InTag->GetIndex() : InvalidCompressedTagValue;
 #endif //!LLM_ALLOW_ASSETS_TAGS
 #else
 			Tag = InTag->GetEnumTag();
@@ -1482,7 +1516,8 @@ public:
 #if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
 			return (*InLLMRef.TagDatas)[Tag];
 #else
-			return Tag[static_cast<int32>(InTagSet)] >= 0 ? (*InLLMRef.TagDatas)[Tag[static_cast<int32>(InTagSet)]] : nullptr;
+			int32 TagSetIndex = GetIndexFromTagSet(InTagSet);
+			return Tag[TagSetIndex] >= 0 ? (*InLLMRef.TagDatas)[Tag[TagSetIndex]] : nullptr;
 #endif
 #else
 			return InLLMRef.FindTagData(Tag);
@@ -1495,7 +1530,8 @@ public:
 #if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
 			return (InTagSet == ELLMTagSet::None) ? Tag : InvalidCompressedTagValue;
 #else
-			return Tag[static_cast<int32>(InTagSet)];
+			int32 TagSetIndex = GetIndexFromTagSet(InTagSet);
+			return Tag[TagSetIndex];
 #endif
 		}
 
@@ -1507,7 +1543,8 @@ public:
 				Tag = InTag;
 			}
 #else
-			Tag[static_cast<int32>(InTagSet)] = InTag;
+			int32 TagSetIndex = GetIndexFromTagSet(InTagSet);
+			Tag[TagSetIndex] = InTag;
 #endif
 		}
 #else
@@ -1522,13 +1559,11 @@ public:
 #if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
 		int32 Tag = 0;
 #else
-		int32 Tag[static_cast<int32>(ELLMTagSet::Max)];
-#if LLM_ALLOW_ASSETS_TAGS
-#define TAG_SET_MAX 3
-#else
-#define TAG_SET_MAX 2
-#endif
-		static_assert(static_cast<uint32>(ELLMTagSet::Max) <= TAG_SET_MAX, "Every new TagSet enum adds 4 bytes of LLM overhead memory for every active allocation. Do not add them without measuring the cost of the overhead in the cook and runtime of large projects.");
+		int32 Tag[LLM_TAGSET_MAX];
+
+		static_assert(LLM_TAGSET_MAX <= 3, 
+			"Incrementing the maximum amount of TagSet enums that can be defined at the same time adds 4 bytes of LLM overhead memory FOR EVERY ACTIVE ALLOCATION (e.g. 10 million * 4 == 40 million bytes). "
+			"Do not add them without measuring the cost of the overhead in the cook and runtime of large projects.");
 #endif // LLM_ALLOW_ASSETS_TAGS
 #else
 		ELLMTag Tag = ELLMTag::Untagged;
@@ -2349,8 +2384,7 @@ void FLowLevelMemTracker::ProcessCommandLine(const TCHAR* CmdLine)
 
 	// activate tag sets (we ignore None set, it's always on)
 	FString SetList;
-	static_assert((uint8)ELLMTagSet::Max == TAG_SET_MAX,
-		"You added a tagset, without updating FLowLevelMemTracker::ProcessCommandLine");
+	static_assert(static_cast<uint8>(ELLMTagSet::Max) == 4, "You added a tagset, without updating FLowLevelMemTracker::ProcessCommandLine");
 	if (FParse::Value(CmdLine, TEXT("LLMTAGSETS="), SetList, false /* bShouldStopOnSeparator */))
 	{
 		TArray<FString> Sets;
@@ -6367,18 +6401,13 @@ void FLLMTraceWriter::Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSize
 		bTagSetSpecSent = true;
 		FAnsiStringView TagSetNames[] = { 
 			"System", 
-#if LLM_ALLOW_ASSETS_TAGS
-			"Assets", "AssetClasses", 
-#elif LLM_ALLOW_UOBJECTCLASSES_TAGS
+			"Assets", 
+			"AssetClasses", 
 			"UObjectClasses" 
-#endif // LLM_ALLOW_UOBJECTCLASSES_TAGS
 		};
-#if LLM_ALLOW_ASSETS_TAGS
 		static_assert((int)ELLMTagSet::Assets == 1, "");
 		static_assert((int)ELLMTagSet::AssetClasses == 2, "");
-#elif LLM_ALLOW_UOBJECTCLASSES_TAGS
-		static_assert((int)ELLMTagSet::UObjectClasses == 1, "");
-#endif // LLM_ALLOW_UOBJECTCLASSES_TAGS
+		static_assert((int)ELLMTagSet::UObjectClasses == 3, "");
 		static_assert(UE_ARRAY_COUNT(TagSetNames) == (int)ELLMTagSet::Max, "");
 		for (uint8 TagSet = 0; TagSet < (uint8)ELLMTagSet::Max; ++TagSet)
 		{

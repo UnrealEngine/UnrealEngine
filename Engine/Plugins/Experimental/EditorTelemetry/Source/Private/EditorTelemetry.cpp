@@ -336,7 +336,6 @@ void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, TArray<FAna
 		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedNoneMemory, ELLMTracker::Default, ELLMTagSet::None);
 		RecordLLMMemoryEvent(Context, TEXT("None"), LLMTrackedNoneMemory);
 
-#if LLM_ALLOW_ASSETS_TAGS
 		// AssetClasses TagSet
 		TMap<FName, uint64> LLMTrackedAssetClassesMemory;
 		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedAssetClassesMemory, ELLMTracker::Default, ELLMTagSet::AssetClasses);
@@ -346,7 +345,6 @@ void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, TArray<FAna
 		TMap<FName, uint64> LLMTrackedAssetMemory;
 		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedAssetMemory, ELLMTracker::Default, ELLMTagSet::Assets);
 		RecordLLMMemoryEvent(Context, TEXT("Assets"), LLMTrackedAssetMemory);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	}
 #endif
 }
