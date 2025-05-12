@@ -4,6 +4,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Online/CoreOnline.h"
+#include "Online/OnlineError.h"
 
 namespace UE::Online {
 
@@ -33,6 +34,8 @@ extern ONLINESERVICESINTERFACE_API FOnOnlineServicesCreated OnOnlineServicesCrea
  * @param DurationInSeconds the duration of the operation from start to complete
  */
 DECLARE_MULTICAST_DELEGATE_FourParams(FOnOnlineAsyncOpCompleted, const FString& OpName, const FOnlineServicesCommon& OnlineServicesCommon, const UE::Online::FOnlineError& OnlineError, double DurationInSeconds);
+UE_DEPRECATED(5.6, "OnOnlineAsyncOpCompleted has been deprecated, use OnOnlineAsyncOpCompletedV2 instead")
 extern ONLINESERVICESINTERFACE_API FOnOnlineAsyncOpCompleted OnOnlineAsyncOpCompleted;
+
 
 /* UE::Online */ }

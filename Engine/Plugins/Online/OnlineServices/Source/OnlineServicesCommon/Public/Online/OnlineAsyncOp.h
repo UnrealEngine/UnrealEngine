@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "Online/OnlineAsyncOpHandle.h"
 #include "Online/OnlineResult.h"
+#include "Online/OnlineServicesCommonDelegates.h"
 #include "Online/OnlineServicesDelegates.h"
 #include "Online/OnlineServicesLog.h"
 #include "Online/OnlineTypeInfo.h"
@@ -1554,6 +1555,8 @@ public:
 	TOnlineEvent<void(const TOnlineAsyncOp<OpType>&)> OnStart() { return OnStartEvent; }
 	TOnlineEvent<void(const TOnlineAsyncOp<OpType>&, const TOnlineResult<OpType>&)> OnComplete() { return OnCompleteEvent; }
 
+	void SetInterfaceName(FStringView InName) { InterfaceName = InName; }
+
 protected:
 	FOnlineServicesCommon& Services;
 
@@ -1593,11 +1596,25 @@ protected:
 			SharedHandleState->TriggerOnComplete(Result);
 		}
 
-		// The general callback OnOnlineAsyncOpCompleted needs to be called before OnCompleteEvent, because 
+		// The general callback OnOnlineAsyncOpCompletedV2 needs to be called before OnCompleteEvent, because 
 		// user code triggered by OnCompleteEvent could potentially remove the last reference of OnlineServices
-		// instance and destroy it, which will make it invalid for OnOnlineAsyncOpCompleted callback
+		// instance and destroy it, which will make it invalid for OnOnlineAsyncOpCompletedV2 callback
 		double DurationInSeconds = FPlatformTime::Seconds() - OpStartTimeAbsoluteSeconds;
-		OnOnlineAsyncOpCompleted.Broadcast(OpType::Name, Services, Result.IsOk() ? FOnlineError(Errors::ErrorCode::Common::Success) : Result.GetErrorValue(), DurationInSeconds);
+		TOptional<FOnlineError> ErrorValue;
+		if (Result.IsError())
+		{
+			ErrorValue = Result.GetErrorValue();
+		}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnOnlineAsyncOpCompleted.Broadcast(OpType::Name, Services, ErrorValue.Get(FOnlineError(Errors::ErrorCode::Common::Success)), DurationInSeconds);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		FOnOnlineAsyncOpCompletedParams Params(Services, ErrorValue);
+		Params.DurationInSeconds = DurationInSeconds;
+		Params.InterfaceName = InterfaceName;
+		Params.OpName = OpType::Name;
+		OnOnlineAsyncOpCompletedV2.Broadcast(Params);
 
 		OnCompleteEvent.Broadcast(*this, Result);
 	}
@@ -1731,6 +1748,7 @@ protected:
 
 	friend class FOnlineAsyncOpCache;
 	FOnlineEventDelegateHandle OpCacheHandle; // Delegate handle for FOnlineAsyncOpCache internal usage
+	FString InterfaceName;
 };
 
 template <typename OpType>
