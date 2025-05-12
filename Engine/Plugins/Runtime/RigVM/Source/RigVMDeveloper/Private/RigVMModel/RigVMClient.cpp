@@ -1315,6 +1315,14 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 				{
 					FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer.SetLibraryNodePath(FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer.LibraryNode_DEPRECATED.ToString());
 				}
+
+				for (URigVMPin* Pin : FunctionReferenceNode->GetPins())
+				{
+					if (Pin->IsArray())
+					{
+						Pin->bIsDynamicArray = true;
+					}
+				}
 			}
 
 			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
@@ -1339,6 +1347,35 @@ void FRigVMClient::PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, T
 
 			for (URigVMLibraryNode* LibraryNode : FunctionLibrary->GetFunctions())
 			{
+				// Fix array pins to be marked as dynamic array
+				for (URigVMPin* Pin : LibraryNode->GetPins())
+				{
+					if (Pin->IsArray())
+					{
+						Pin->bIsDynamicArray = true;
+					}
+				}
+				if (URigVMFunctionEntryNode* EntryNode = LibraryNode->GetEntryNode())
+				{
+					for (URigVMPin* Pin : EntryNode->GetPins())
+					{
+						if (Pin->IsArray())
+						{
+							Pin->bIsDynamicArray = true;
+						}
+					}
+				}
+				if (URigVMFunctionReturnNode* ReturnNode = LibraryNode->GetReturnNode())
+				{
+					for (URigVMPin* Pin : ReturnNode->GetPins())
+					{
+						if (Pin->IsArray())
+						{
+							Pin->bIsDynamicArray = true;
+						}
+					}
+				}
+
 				bool bIsPublic = FunctionLibrary->IsFunctionPublic(LibraryNode->GetFName());
 				if (!bIsPublic)
 				{

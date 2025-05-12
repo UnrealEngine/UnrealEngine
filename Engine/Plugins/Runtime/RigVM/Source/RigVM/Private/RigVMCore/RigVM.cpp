@@ -2260,7 +2260,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					CurrentWorkMemory.Add(FString::Printf(TEXT(" -- %s"), *Line));
 				}
 			}
-			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			for (const FRigVMExternalVariable& ExternalVariable : GetExternalVariables(Context))
 			{
 				if (ExternalVariable.Memory == nullptr)
 				{

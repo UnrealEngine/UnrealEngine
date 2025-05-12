@@ -289,7 +289,7 @@ public:
 
 #if UE_RIGVM_DEBUG_EXECUTION
 	bool bDebugExecutionEnabled = false;
-	const FString GetDebugExecutionString();
+	UE_API const FString GetDebugExecutionString();
 #endif
 
 	/** Provide access to the ExtendedExecuteContext */

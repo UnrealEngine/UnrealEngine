@@ -643,6 +643,7 @@ private:
 	friend struct FRigVMSetPinCategoryAction;
 	friend class URigVMLibraryNode;
 	friend class URigVMEdGraphNode;
+	friend struct FRigVMClient;
 };
 
 class RIGVMDEVELOPER_API FRigVMPinDefaultValueImportErrorContext : public FOutputDevice
