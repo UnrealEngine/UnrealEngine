@@ -89,6 +89,13 @@ namespace PCGComputeHelpers
 		return (Type | PCGComputeConstants::AllowedDataCollectionTypes) == PCGComputeConstants::AllowedDataCollectionTypes;
 	}
 
+	bool ShouldImportAttributesFromData(const UPCGData* InData)
+	{
+		// We only read and expose attributes to compute from the following types. Other types are supported but we don't
+		// register/upload their metadata attributes automatically.
+		return InData && (InData->IsA<UPCGParamData>() || InData->IsA<UPCGPointData>());
+	}
+
 #if PCG_KERNEL_LOGGING_ENABLED
 	void LogKernelWarning(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText)
 	{

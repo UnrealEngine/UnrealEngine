@@ -98,6 +98,9 @@ namespace PCGComputeHelpers
 	/** True if 'Type' is valid in a GPU data collection. Some types are only supported as DataInterfaces, and cannot be uploaded in data collections. */
 	bool IsTypeAllowedInDataCollection(EPCGDataType Type);
 
+	/** Whether metadata attributes should be read from the given data and registered for use in GPU graphs. */
+	bool ShouldImportAttributesFromData(const UPCGData* InData);
+
 #if PCG_KERNEL_LOGGING_ENABLED
 	/** Logs a warning on a GPU node in the graph and console. */
 	void LogKernelWarning(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText);

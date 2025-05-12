@@ -335,6 +335,8 @@ UPCGProceduralISMComponent::UPCGProceduralISMComponent(const FObjectInitializer&
 
 void UPCGProceduralISMComponent::PostLoad()
 {
+	Super::PostLoad();
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (LocalBounds.IsValid)
 	{

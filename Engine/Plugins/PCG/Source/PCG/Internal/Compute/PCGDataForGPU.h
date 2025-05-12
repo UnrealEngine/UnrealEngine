@@ -96,8 +96,11 @@ struct FPCGKernelAttributeTable
 
 	int32 GetAttributeId(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType) const;
 
-	/** Adds an attribute of given name and type. Returns added attribute ID. */
+	/** Adds an attribute of given name and type. Returns index or INDEX_NONE if add failed (happens if max table size reached). */
+	int32 AddAttribute(const FPCGKernelAttributeKey& Key);
 	int32 AddAttribute(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType);
+
+	int32 Num() const { return AttributeTable.Num(); }
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog() const;
@@ -106,8 +109,6 @@ struct FPCGKernelAttributeTable
 protected:
 	UPROPERTY()
 	TArray<FPCGKernelAttributeKey> AttributeTable;
-
-	friend class FPCGGraphCompilerGPU;
 };
 
 /** Data description for a metadata attribute. Stores identifying name and type as well as the unique attribute ID. */

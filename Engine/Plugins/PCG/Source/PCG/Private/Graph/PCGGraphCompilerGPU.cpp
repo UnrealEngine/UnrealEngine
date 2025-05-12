@@ -843,13 +843,19 @@ void FPCGGraphCompilerGPU::BuildComputeGraphStaticData(
 
 			for (const FPCGKernelAttributeKey& Key : AttributeKeys)
 			{
-				InOutComputeGraph->StaticAttributeTable.AttributeTable.AddUnique(Key);
+				if (InOutComputeGraph->StaticAttributeTable.AddAttribute(Key) == INDEX_NONE)
+				{
+					UE_LOG(LogPCG, Error, TEXT("FPCGGraphCompilerGPU: Static attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+					break;
+				}
 			}
 
 			// Record strings.
 			Kernel->AddStaticCreatedStrings(InOutComputeGraph->StringTable);
 		}
 	}
+
+	ensure(InOutComputeGraph->StaticAttributeTable.Num() <= PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
 }
 
 void FPCGGraphCompilerGPU::CreateDataInterfaces(

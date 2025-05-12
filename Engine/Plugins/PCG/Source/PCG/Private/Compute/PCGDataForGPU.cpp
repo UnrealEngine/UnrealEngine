@@ -687,9 +687,22 @@ int32 FPCGKernelAttributeTable::GetAttributeId(FPCGAttributeIdentifier InIdentif
 	return GetAttributeId(FPCGKernelAttributeKey(InIdentifier, InType));
 }
 
+int32 FPCGKernelAttributeTable::AddAttribute(const FPCGKernelAttributeKey& Key)
+{
+	int32 Index = AttributeTable.Find(Key);
+
+	if (Index == INDEX_NONE && AttributeTable.Num() < PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS)
+	{
+		Index = AttributeTable.Num();
+		AttributeTable.Add(Key);
+	}
+
+	return Index;
+}
+
 int32 FPCGKernelAttributeTable::AddAttribute(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType)
 {
-	return AttributeTable.AddUnique(FPCGKernelAttributeKey(InIdentifier, InType));
+	return AddAttribute(FPCGKernelAttributeKey(InIdentifier, InType));
 }
 
 #if PCG_KERNEL_LOGGING_ENABLED
@@ -847,7 +860,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 	}
 	else { /* TODO: More types! */ }
 
-	const UPCGMetadata* Metadata = InData ? InData->ConstMetadata() : nullptr;
+	const UPCGMetadata* Metadata = (InData && PCGComputeHelpers::ShouldImportAttributesFromData(InData)) ? InData->ConstMetadata() : nullptr;
 
 	if (InBinding && Metadata)
 	{

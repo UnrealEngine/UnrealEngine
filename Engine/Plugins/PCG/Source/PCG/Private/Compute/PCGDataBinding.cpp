@@ -332,7 +332,7 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 				}
 			}
 		}
-		else if (const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr)
+		else if (const UPCGMetadata* Metadata = (Data.Data && PCGComputeHelpers::ShouldImportAttributesFromData(Data.Data)) ? Data.Data->ConstMetadata() : nullptr)
 		{
 			const FPCGMetadataDomainID MetadataDefaultDomainID = Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
 			
@@ -360,10 +360,16 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 					
 				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
 
-				AttributeTable.AddAttribute(AttributeIdentifier, AttributeType);
+				if (AttributeTable.AddAttribute(AttributeIdentifier, AttributeType) == INDEX_NONE)
+				{
+					UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+					break;
+				}
 			}
 		}
 	}
+
+	ensure(AttributeTable.Num() <= PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
 }
 
 void UPCGDataBinding::AddInputDataStringsToTable()
