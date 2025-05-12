@@ -49,6 +49,7 @@ namespace uba
 		void SetAllowSpawn(bool allow);
 
 		u64 GetBestPing();
+		u32 GetMaxProcessCount();
 
 		bool Exists(const StringView& path, u32& outAttributes);
 

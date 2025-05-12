@@ -829,6 +829,10 @@ namespace uba
 			consoleTitle.Appendf(TC("UbaAgent v%s%s"), Version, dbgStr);
 			SetConsoleTitleW(consoleTitle.data);
 		}
+
+		// Uncomment to log winsock behavior in wine.. requires WINEDEBUG to be allowed though
+		//if (IsRunningWine())
+		//	SetEnvironmentVariable(TC("WINEDEBUG"), TC("+timestamp,+winsock"));
 #endif
 
 		u64 storageCapacity = u64(storageCapacityGb)*1000*1000*1000;
@@ -1418,7 +1422,11 @@ namespace uba
 						else
 							newProcessCount = 1;
 
-						sessionClient->SetMaxProcessCount(newProcessCount);
+						if (sessionClient->GetMaxProcessCount() != newProcessCount)
+						{
+							logger.Info(TC("Changed max process count to %u"), newProcessCount);
+							sessionClient->SetMaxProcessCount(newProcessCount);
+						}
 					}
 				}
 				// This is an estimation based on tcp limitations (ack and sliding windows).

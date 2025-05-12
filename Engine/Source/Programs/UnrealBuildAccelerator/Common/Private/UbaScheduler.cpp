@@ -573,7 +573,7 @@ namespace uba
 			if (isLocal)
 				m_session.RunProcess(si, true, canDetour);
 			else
-				m_session.RunProcessRemote(si, 1.0f, info->knownInputs, info->knownInputsCount);
+				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount);
 			return true;
 		}
 	}

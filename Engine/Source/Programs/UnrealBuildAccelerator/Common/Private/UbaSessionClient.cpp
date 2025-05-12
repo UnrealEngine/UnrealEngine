@@ -192,6 +192,11 @@ namespace uba
 		return m_bestPing;
 	}
 
+	u32 SessionClient::GetMaxProcessCount()
+	{
+		return m_maxProcessCount;
+	}
+
 	bool SessionClient::Exists(const StringView& path, u32& outAttributes)
 	{
 		u32 tableOffset = 0;
