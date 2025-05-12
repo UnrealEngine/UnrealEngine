@@ -961,9 +961,6 @@ private:
 	/** Internal function to filter and add visualizers to a specific list */
 	UNREALED_API void AddVisualizers(AActor* Actor, TArray<FCachedComponentVisualizer>& Visualizers, TFunctionRef<bool(const TSharedPtr<FComponentVisualizer>&)> Condition);
 
-	/** Delegate Called after files have been deleted to perform necessary cleanups. */
-	FDelegateHandle SourceControlFilesDeletedHandle;
-
 	/** Keep track of need to stop stall detector thread */
 	bool bRequiresStallDetectorShutdown = false;
 };

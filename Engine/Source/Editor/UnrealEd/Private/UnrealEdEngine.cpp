@@ -511,11 +511,6 @@ void UUnrealEdEngine::FinishDestroy()
 		delete PerformanceMonitor;
 	}
 
-	if (ISourceControlModule* SourceControlModule = FModuleManager::GetModulePtr<ISourceControlModule>(FName("SourceControl")))
-	{
-		SourceControlModule->UnregisterFilesDeleted(SourceControlFilesDeletedHandle);
-	}
-
 	FPackageName::OnContentPathMounted().RemoveAll(this);
 	FPackageName::OnContentPathDismounted().RemoveAll(this);
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
