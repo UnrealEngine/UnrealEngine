@@ -466,7 +466,7 @@ const FFontData& FCompositeFontCache::GetFontDataForCodepoint(const FSlateFontIn
 		if (const FFontData* FoundFontData = GetFontDataForCharacterInTypeface(CachedFallbackTypefaceData, CachedDefaultTypefaceData, /*InSkipCharacterCheck*/true))
 		{
 			OutScalingFactor = CachedFallbackTypefaceData->GetScalingFactor();
-			UE_LOG(LogSlate, Log, TEXT("Last resort fallback font was requested. %s"), *FoundFontData->GetFontFilename());
+			UE_LOG(LogSlate, Verbose, TEXT("Using fallback font %s for codepoint U+%x, as it was not found in default nor sub typefaces of SlateFontInfo %s."), *FoundFontData->GetFontFilename(), InCodepoint, *InFontInfo.TypefaceFontName.ToString());
 			return *FoundFontData;
 		}
 

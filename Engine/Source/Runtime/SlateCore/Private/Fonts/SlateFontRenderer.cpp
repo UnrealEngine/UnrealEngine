@@ -376,7 +376,7 @@ FFreeTypeFaceGlyphData FSlateFontRenderer::GetFontFaceForCodepoint(const FFontDa
 
 		if (bCanFallback && FLegacySlateFontInfoCache::Get().IsLastResortFontAvailable())
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Could not find Glyph Index %u, getting last resort font data %s"), ReturnVal.GlyphIndex, *InFontData.GetFontFilename());
+			UE_LOG(LogSlate, Warning, TEXT("Could not find Glyph Index %u with codepoint U+%x, getting last resort font data %s"), ReturnVal.GlyphIndex, InCodepoint, *InFontData.GetFontFilename());
 			ReturnVal.FaceAndMemory = CompositeFontCache->GetFontFace(FLegacySlateFontInfoCache::Get().GetLastResortFontData(FLegacySlateFontInfoCache::FFallbackContext(&InFontData, InCodepoint)));
 
 			if (ReturnVal.FaceAndMemory.IsValid())

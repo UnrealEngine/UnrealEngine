@@ -127,6 +127,15 @@ TSharedRef<const FCompositeFont> FLegacySlateFontInfoCache::GetDefaultFont()
 			APPEND_FONT(MutableDefaultFont->FallbackTypeface.Typeface, "Regular", "DroidSansFallback.ttf", EFontHinting::Default);
 		}
 
+		// Explicit fallback for glyphs missing from Roboto.
+		{
+			FCompositeSubFont& SubFont = MutableDefaultFont->SubTypefaces[MutableDefaultFont->SubTypefaces.AddDefaulted()];
+			APPEND_RANGE(SubFont, BoxDrawing);
+			APPEND_RANGE(SubFont, BlockElements);
+			APPEND_RANGE(SubFont, HalfwidthAndFullwidthForms);
+			APPEND_FONT(SubFont.Typeface, "Regular", "DroidSansFallback.ttf", EFontHinting::Default);
+		}
+
 		// Arabic
 		{
 			FCompositeSubFont& SubFont = MutableDefaultFont->SubTypefaces[MutableDefaultFont->SubTypefaces.AddDefaulted()];
@@ -173,6 +182,37 @@ TSharedRef<const FCompositeFont> FLegacySlateFontInfoCache::GetDefaultFont()
 			APPEND_EDITOR_FONT(SubFont.Typeface, "BlackItalic", "GenEiGothicPro-Heavy.otf", EFontHinting::AutoLight);
 			APPEND_EDITOR_FONT(SubFont.Typeface, "Light", "GenEiGothicPro-Light.otf", EFontHinting::AutoLight);
 			APPEND_EDITOR_FONT(SubFont.Typeface, "VeryLight", "GenEiGothicPro-Light.otf", EFontHinting::AutoLight);
+		}
+
+		// Simplified Chinese (editor-only)
+		if (GIsEditor)
+		{
+			FCompositeSubFont& SubFont = MutableDefaultFont->SubTypefaces[MutableDefaultFont->SubTypefaces.AddDefaulted()];
+			SubFont.Cultures = TEXT("zh-Hans");
+			APPEND_RANGE(SubFont, CJKCompatibility);
+			APPEND_RANGE(SubFont, CJKCompatibilityForms);
+			APPEND_RANGE(SubFont, CJKCompatibilityIdeographs);
+			APPEND_RANGE(SubFont, CJKCompatibilityIdeographsSupplement);
+			APPEND_RANGE(SubFont, CJKRadicalsSupplement);
+			APPEND_RANGE(SubFont, CJKStrokes);
+			APPEND_RANGE(SubFont, CJKSymbolsAndPunctuation);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographs);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographsExtensionA);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographsExtensionB);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographsExtensionC);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographsExtensionD);
+			APPEND_RANGE(SubFont, CJKUnifiedIdeographsExtensionE);
+			APPEND_RANGE(SubFont, EnclosedCJKLettersAndMonths);
+			APPEND_FONT(SubFont.Typeface, "Regular", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "Italic", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "Bold", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "BoldItalic", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "BoldCondensed", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "BoldCondensedItalic", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "Black", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "BlackItalic", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "Light", "DroidSansFallback.ttf", EFontHinting::Default);
+			APPEND_FONT(SubFont.Typeface, "VeryLight", "DroidSansFallback.ttf", EFontHinting::Default);
 		}
 
 		// Korean (editor-only)
