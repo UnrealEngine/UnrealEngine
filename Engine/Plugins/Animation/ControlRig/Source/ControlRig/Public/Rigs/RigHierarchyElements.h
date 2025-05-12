@@ -1069,6 +1069,9 @@ struct FRigTransformElement : public FRigBaseElement
 	UE_API const FRigCurrentAndInitialDirtyState& GetDirtyState() const;
 	UE_API FRigCurrentAndInitialDirtyState& GetDirtyState();
 
+	UE_API virtual bool IsElementDirty(ERigTransformType::Type InTransformType) const;
+	UE_API virtual void MarkElementDirty(ERigTransformType::Type InTransformType);
+
 protected:
 	
 	FRigTransformElement(URigHierarchy* InOwner, const ERigElementType InType) :
@@ -1282,6 +1285,9 @@ struct FRigMultiParentElement : public FRigTransformElement
 
 	UE_API virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
 	
+	UE_API virtual bool IsElementDirty(ERigTransformType::Type InTransformType) const override;
+	UE_API virtual void MarkElementDirty(ERigTransformType::Type InTransformType)  override;
+
 	FRigElementParentConstraintArray ParentConstraints;
 	TMap<FRigElementKey, int32> IndexLookup;
 
@@ -1794,6 +1800,9 @@ struct FRigControlElement final : public FRigMultiParentElement
 	UE_API virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	UE_API virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
+
+	UE_API virtual bool IsElementDirty(ERigTransformType::Type InTransformType) const override;
+	UE_API virtual void MarkElementDirty(ERigTransformType::Type InTransformType) override;
 
 protected:
 

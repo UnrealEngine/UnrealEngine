@@ -7127,127 +7127,45 @@ void URigHierarchy::ShrinkComponentStorage()
 
 void URigHierarchy::PropagateDirtyFlags(FRigTransformElement* InTransformElement, bool bInitial, bool bAffectChildren, bool bComputeOpposed, bool bMarkDirty) const
 {
-	if(!bEnableDirtyPropagation)
+	if (!bEnableDirtyPropagation)
 	{
 		return;
 	}
-	
+
 	check(InTransformElement);
 
 	const ERigTransformType::Type LocalType = bInitial ? ERigTransformType::InitialLocal : ERigTransformType::CurrentLocal;
 	const ERigTransformType::Type GlobalType = bInitial ? ERigTransformType::InitialGlobal : ERigTransformType::CurrentGlobal;
 
-	if(bComputeOpposed)
-	{
-		for(const FRigTransformElement::FElementToDirty& ElementToDirty : InTransformElement->ElementsToDirty)
-		{
-			ERigTransformType::Type TypeToCompute = bAffectChildren ? LocalType : GlobalType;
-			ERigTransformType::Type TypeToDirty = SwapLocalAndGlobal(TypeToCompute);
-			
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element))
-			{
-				// animation channels never dirty their local value
-				if(ControlElement->IsAnimationChannel())
-				{
-					if(ERigTransformType::IsLocal(TypeToDirty))
-					{
-						Swap(TypeToDirty, TypeToCompute);
-					}
-				}
-				
-				if(ERigTransformType::IsGlobal(TypeToDirty))
-				{
-					if(ControlElement->GetOffsetDirtyState().IsDirty(TypeToDirty) &&
-						ControlElement->GetDirtyState().IsDirty(TypeToDirty) &&
-						ControlElement->GetShapeDirtyState().IsDirty(TypeToDirty))
-					{
-						continue;
-					}
-				}
-			}
-			else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ElementToDirty.Element))
-			{
-				if(ERigTransformType::IsGlobal(TypeToDirty))
-				{
-					if(MultiParentElement->GetDirtyState().IsDirty(TypeToDirty))
-					{
-						continue;
-					}
-				}
-			}
-			else
-			{
-				if(ElementToDirty.Element->GetDirtyState().IsDirty(TypeToDirty))
-				{
-					continue;
-				}
-			}
+	const ERigTransformType::Type TypeToCompute = bAffectChildren ? LocalType : GlobalType;
+	const ERigTransformType::Type TypeToDirty = SwapLocalAndGlobal(TypeToCompute);
 
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element))
+	for (const FRigTransformElement::FElementToDirty& ElementToDirty : InTransformElement->ElementsToDirty)
+	{
+		if (ElementToDirty.Element->IsElementDirty(TypeToDirty))
+		{
+			continue;
+		}
+
+		if (bComputeOpposed)
+		{
+			if (FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element))
 			{
 				GetControlOffsetTransform(ControlElement, LocalType);
 			}
 			GetTransform(ElementToDirty.Element, TypeToCompute); // make sure the local / global transform is up 2 date
 
-			PropagateDirtyFlags(ElementToDirty.Element, bInitial, bAffectChildren, true, false);
+			if (bAffectChildren)
+			{
+				PropagateDirtyFlags(ElementToDirty.Element, bInitial, bAffectChildren, true, false);
+			}
 		}
-	}
 
-	if(bMarkDirty)
-	{
-		for(const FRigTransformElement::FElementToDirty& ElementToDirty : InTransformElement->ElementsToDirty)
+		if (bMarkDirty)
 		{
-			ERigTransformType::Type TypeToCompute = bAffectChildren ? LocalType : GlobalType;
-			ERigTransformType::Type TypeToDirty = SwapLocalAndGlobal(TypeToCompute);
+			ElementToDirty.Element->MarkElementDirty(TypeToDirty);
 
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element))
-			{
-				// animation channels never dirty their local value
-				if(ControlElement->IsAnimationChannel())
-				{
-					if(ERigTransformType::IsLocal(TypeToDirty))
-					{
-						Swap(TypeToDirty, TypeToCompute);
-					}
-				}
-
-				if(ERigTransformType::IsGlobal(TypeToDirty))
-				{
-					if(ControlElement->GetOffsetDirtyState().IsDirty(TypeToDirty) &&
-						ControlElement->GetDirtyState().IsDirty(TypeToDirty) &&
-					    ControlElement->GetShapeDirtyState().IsDirty(TypeToDirty))
-					{
-						continue;
-					}
-				}
-			}
-			else if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(ElementToDirty.Element))
-			{
-				if(ERigTransformType::IsGlobal(TypeToDirty))
-				{
-					if(MultiParentElement->GetDirtyState().IsDirty(TypeToDirty))
-					{
-						continue;
-					}
-				}
-			}
-			else
-			{
-				if(ElementToDirty.Element->GetDirtyState().IsDirty(TypeToDirty))
-				{
-					continue;
-				}
-			}
-						
-			ElementToDirty.Element->GetDirtyState().MarkDirty(TypeToDirty);
-		
-			if(FRigControlElement* ControlElement = Cast<FRigControlElement>(ElementToDirty.Element))
-			{
-				ControlElement->GetOffsetDirtyState().MarkDirty(GlobalType);
-				ControlElement->GetShapeDirtyState().MarkDirty(GlobalType);
-			}
-
-			if(bAffectChildren)
+			if (bAffectChildren)
 			{
 				PropagateDirtyFlags(ElementToDirty.Element, bInitial, bAffectChildren, false, true);
 			}

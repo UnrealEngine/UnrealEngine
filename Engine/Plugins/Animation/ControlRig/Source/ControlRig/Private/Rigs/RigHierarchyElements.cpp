@@ -1067,6 +1067,16 @@ FRigCurrentAndInitialDirtyState& FRigTransformElement::GetDirtyState()
 	return PoseDirtyState;
 }
 
+bool FRigTransformElement::IsElementDirty(ERigTransformType::Type InTransformType) const
+{
+	return PoseDirtyState.IsDirty(InTransformType);
+}
+
+void FRigTransformElement::MarkElementDirty(ERigTransformType::Type InTransformType)
+{
+	PoseDirtyState.MarkDirty(InTransformType);
+}
+
 void FRigTransformElement::CopyFrom(const FRigBaseElement* InOther)
 {
 	Super::CopyFrom(InOther);
@@ -1316,6 +1326,17 @@ void FRigMultiParentElement::CopyPose(FRigBaseElement* InOther, bool bCurrent, b
 		}
 	}
 }
+
+bool FRigMultiParentElement::IsElementDirty(ERigTransformType::Type InTransformType) const
+{
+	return PoseDirtyState.IsDirty(ERigTransformType::MakeGlobal(InTransformType));
+}
+
+void FRigMultiParentElement::MarkElementDirty(ERigTransformType::Type InTransformType)
+{
+	PoseDirtyState.MarkDirty(ERigTransformType::MakeGlobal(InTransformType));
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////
 // FRigBoneElement
@@ -1955,6 +1976,39 @@ void FRigControlElement::CopyPose(FRigBaseElement* InOther, bool bCurrent, bool 
 			PreferredEulerAngles.SetAngles(Other->PreferredEulerAngles.GetAngles(true), true);
 		}
 	}
+}
+
+bool FRigControlElement::IsElementDirty(ERigTransformType::Type InTransformType) const
+{
+	if (IsAnimationChannel())
+	{
+		// animation channels never dirty their local value
+		InTransformType = ERigTransformType::MakeGlobal(InTransformType);
+	}
+
+	if (ERigTransformType::IsGlobal(InTransformType))
+	{
+		return (GetOffsetDirtyState().IsDirty(InTransformType)
+			&& GetDirtyState().IsDirty(InTransformType)
+			&& GetShapeDirtyState().IsDirty(InTransformType));
+	}
+
+	return PoseDirtyState.IsDirty(InTransformType);
+}
+
+void FRigControlElement::MarkElementDirty(ERigTransformType::Type InTransformType)
+{
+	const ERigTransformType::Type GlobalType = ERigTransformType::MakeGlobal(InTransformType);
+
+	if (IsAnimationChannel())
+	{
+		// animation channels never dirty their local value
+		InTransformType = GlobalType;
+	}
+
+	PoseDirtyState.MarkDirty(InTransformType);
+	GetOffsetDirtyState().MarkDirty(GlobalType);
+	GetShapeDirtyState().MarkDirty(GlobalType);
 }
 
 void FRigControlElement::LinkStorage(const TArrayView<FTransform>& InTransforms, const TArrayView<bool>& InDirtyStates,
