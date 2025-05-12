@@ -20,7 +20,8 @@ rm -f "$PLUGIN_MACRHI_PATH"
 
 echo "Creating .rhp package"
 mkdir "$PLUGIN_RHP_PATH"
-cp "$DATASMITH_FACADE_BINARY_DIR/"*".dylib" "$PLUGIN_RHP_PATH"
+
+cp "$DATASMITH_FACADE_BINARY_DIR/DatasmithFacadeCSharp.dylib" "$PLUGIN_RHP_PATH"
 cp "$TBB_BINARY_DIR/"*".dylib" "$PLUGIN_RHP_PATH"
 cp "$PLUGIN_BINARY_DIR/$PLUGIN_NAME.dll" "$PLUGIN_RHP_PATH/$PLUGIN_NAME.rhp"
 cp "$PLUGIN_BASE_DIR/Config/DatasmithRhino.rhp.config" "$PLUGIN_RHP_PATH/$PLUGIN_NAME.rhp.config"
