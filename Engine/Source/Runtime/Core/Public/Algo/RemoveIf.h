@@ -46,23 +46,22 @@ namespace Algo
 			// Skip removed elements at the end
 			for (;;)
 			{
-				if (!Invoke(Pred, *(IterEnd - 1)))
-				{
-					break;
-				}
-
 				--IterEnd;
 
 				if (IterStart == IterEnd)
 				{
 					return UE_PTRDIFF_TO_INT32(IterStart - First);
 				}
+
+				if (!Invoke(Pred, *IterEnd))
+				{
+					break;
+				}
 			}
 
-			*IterStart = MoveTemp(*(IterEnd - 1));
+			*IterStart = MoveTemp(*IterEnd);
 
 			++IterStart;
-			--IterEnd;
 		}
 	}
 
