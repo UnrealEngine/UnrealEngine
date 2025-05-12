@@ -933,7 +933,7 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, float3 WorldNormal,
 	float3 ProbeLightingNormal = WorldNormal;
 
 #if SHORT_RANGE_AO 
-	// Use more bent normal in occluded corners
+	// Material normal is a better bent normal approximation when there's no occlusion
 	ProbeLightingNormal = normalize(lerp(UnitBentNormal, WorldNormal, AO));
 #endif
 
@@ -1041,6 +1041,7 @@ float3 InverseTonemapLighting(float3 TonemappedLighting)
 
 uint ApplyMaterialAO;
 float MaxAOMultibounceAlbedo;
+float LumenFoliageOcclusionStrength;
 uint LumenReflectionInputIsSSR;
 
 StructuredBuffer<uint> IntegrateTileData;
@@ -1186,9 +1187,15 @@ void ScreenProbeIntegrateCS(
 
 			#if SHORT_RANGE_AO 
 			{
-				float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[ScreenCoord.SvPositionFlatten]);
+				float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[IntegrateCoord]);
 				AO = length(BentNormal);
 				UnitBentNormal = AO > 0 ? BentNormal / AO : Material.WorldNormal;
+				AO = saturate(AO);
+
+				if (Material.bHasBackfaceDiffuse)
+				{
+					AO = lerp(1, AO, LumenFoliageOcclusionStrength);
+				}
 			}
 			#endif // SHORT_RANGE_AO
 
@@ -1344,7 +1351,12 @@ void ScreenProbeIntegrateCS(
 
 			#if (SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO) && (!SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0) // SUBSTRATE_TODO: Need to extract an average base color value?
 			{
-				DiffuseLighting *= DistantIlluminationRescale(min(Material.GBufferData.BaseColor, MaxAOMultibounceAlbedo), AO);
+				// AO was already applied to DiffuseLighting, so apply here only AO boost approximating multi-bounce GI
+				// It would be more correct to apply it before (e.g. inside EvaluateSHIrradiance2), but this is cheaper and looks pretty similar
+				if (AO > 0.0f)
+				{
+					DiffuseLighting *= AOMultiBounce(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), AO) / AO;
+				}
 			}
 			#endif
 

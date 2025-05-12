@@ -403,11 +403,21 @@ namespace LumenScreenProbeGather
 		return StateFrameIndex;
 	}
 
+	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags)
+	{
+		return GLumenScreenProbeGatherReferenceMode ? false : (GLumenShortRangeAmbientOcclusion != 0 && ShowFlags.LumenShortRangeAmbientOcclusion);
+	}
+
+	uint32 GetRequestedIntegrateDownsampleFactor()
+	{
+		return FMath::Clamp(CVarLumenScreenProbeIntegrateDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+	}
+
 	uint32 GetIntegrateDownsampleFactor(const FViewInfo& View)
 	{
-		// For now downsampling is only supported on a specific rendering path
-		if (LumenShortRangeAO::ShouldApplyDuringIntegration()
-			|| GLumenScreenProbeIntegrationTileClassification == 0
+		uint32 IntegrateDownsampleFactor = GetRequestedIntegrateDownsampleFactor();
+
+		if (GLumenScreenProbeIntegrationTileClassification == 0
 			// For now, we don't support ScreenProbeGather integrate downsample factor !=1.
 			// Substrate overflow tiles are randomly scatter (i.e.,  not grouped in 2x2 8px-Tile), which causes a lot of complication. 
 			// * Classification: this can be handled by loading 4 8x8-subtile to mark correctly the type of integration. 
@@ -418,7 +428,15 @@ namespace LumenScreenProbeGather
 			return 1;
 		}
 
-		return FMath::Clamp(CVarLumenScreenProbeIntegrateDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+		// For now downsampling is only supported on a specific rendering path
+		if (UseShortRangeAmbientOcclusion(View.Family->EngineShowFlags)
+			&& LumenShortRangeAO::ShouldApplyDuringIntegration()
+			&& LumenShortRangeAO::GetRequestedDownsampleFactor() != IntegrateDownsampleFactor)
+		{
+			return 1;
+		}
+
+		return IntegrateDownsampleFactor;
 	}
 
 	int32 GetTracingOctahedronResolution(const FViewInfo& View)
@@ -479,11 +497,6 @@ namespace LumenScreenProbeGather
 		}
 
 		return FMath::Clamp(UnclampedDownsampleFactor, MinDownsampleFactor, 64);
-	}
-
-	bool UseShortRangeAmbientOcclusion(const FEngineShowFlags& ShowFlags)
-	{
-		return GLumenScreenProbeGatherReferenceMode ? false : (GLumenShortRangeAmbientOcclusion != 0 && ShowFlags.LumenShortRangeAmbientOcclusion);
 	}
 
 	bool UseProbeSpatialFilter()
@@ -1078,6 +1091,7 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecularForFoliage)
 		SHADER_PARAMETER(uint32, ApplyMaterialAO)
 		SHADER_PARAMETER(float, MaxAOMultibounceAlbedo)
+		SHADER_PARAMETER(float, LumenFoliageOcclusionStrength)
 		SHADER_PARAMETER(uint32, LumenReflectionInputIsSSR)
 		SHADER_PARAMETER(uint32, DefaultDiffuseIntegrationMethod)
 		SHADER_PARAMETER(FIntPoint, ViewportTileDimensions)
@@ -1414,7 +1428,7 @@ void InterpolateAndIntegrate(
 	FRDGTextureRef RoughSpecularIndirect,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bApplyShortRangeAO = ScreenSpaceBentNormalParameters.ShortRangeAOTexture && LumenShortRangeAO::ShouldApplyDuringIntegration();
+	const bool bApplyShortRangeAO = LumenScreenProbeGather::UseShortRangeAmbientOcclusion(View.Family->EngineShowFlags) && ScreenSpaceBentNormalParameters.ShortRangeAOTexture && LumenShortRangeAO::ShouldApplyDuringIntegration();
 	const bool bUseTileClassification = GLumenScreenProbeIntegrationTileClassification != 0 && LumenScreenProbeGather::GetDiffuseIntegralMethod() != 2;
 	const bool bSupportBackfaceDiffuse = BackfaceDiffuseIndirect != nullptr;
 	const int32 RoughSpecularSamplingMode = GLumenScreenProbeRoughSpecularSamplingMode > 0 ? 1 : 0;
@@ -1624,6 +1638,7 @@ void InterpolateAndIntegrate(
 				PassParameters->MaxRoughnessToEvaluateRoughSpecularForFoliage = GVarLumenScreenProbeMaxRoughnessToEvaluateRoughSpecularForFoliage.GetValueOnRenderThread();
 				PassParameters->ApplyMaterialAO = GLumenScreenProbeMaterialAO;
 				PassParameters->MaxAOMultibounceAlbedo = GLumenMaxShortRangeAOMultibounceAlbedo;
+				PassParameters->LumenFoliageOcclusionStrength = LumenShortRangeAO::GetFoliageOcclusionStrength();
 				PassParameters->LumenReflectionInputIsSSR = bSSREnabled ? 1 : 0;
 				PassParameters->ScreenSpaceBentNormalParameters = ScreenSpaceBentNormalParameters;
 				PassParameters->DefaultDiffuseIntegrationMethod = (uint32)LumenScreenProbeGather::GetDiffuseIntegralMethod();

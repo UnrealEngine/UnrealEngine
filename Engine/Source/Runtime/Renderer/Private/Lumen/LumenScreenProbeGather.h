@@ -44,6 +44,7 @@ namespace LumenScreenProbeGather
 	bool UseScreenProbeExtraAO();
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	uint32 GetStateFrameIndex(const FSceneViewState* ViewState);
+	uint32 GetRequestedIntegrateDownsampleFactor();
 
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;
