@@ -1771,11 +1771,11 @@ void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& R
 			}
 
 			GraphBuilder.Execute();
+
+			RHICmdList.BindDebugLabelName(Texture2DRHI, *Name);
 		}
 
 		TextureRHI = Texture2DRHI;
-		TextureRHI->SetName(TextureName);
-		RHIBindDebugLabelName(TextureRHI, *Name);
 		
 		// Only update texture reference if necessary.
 		if (TextureRHI != TextureReferenceRHI->GetReferencedTexture())

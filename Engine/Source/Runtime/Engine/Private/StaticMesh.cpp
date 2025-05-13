@@ -1511,17 +1511,17 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex)
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ENQUEUE_RENDER_COMMAND(NameRHIResources)(
-		[this, DebugName = (Parent ? Parent->GetFName() : NAME_None)](FRHICommandListImmediate&)
+		[this, DebugName = (Parent ? Parent->GetFName() : NAME_None)](FRHICommandListImmediate& RHICmdList)
 	{
 		TStringBuilder<512> StringBuilder;
-		auto SetDebugName = [&StringBuilder, DebugName](FRHIBuffer* RHIBuffer, const TCHAR* Extension)
+		auto SetDebugName = [&RHICmdList, &StringBuilder, DebugName](FRHIBuffer* RHIBuffer, const TCHAR* Extension)
 		{
 			if (RHIBuffer)
 			{
 				StringBuilder.Reset();
 				DebugName.ToString(StringBuilder);
 				StringBuilder.Append(Extension);
-				RHIBindDebugLabelName(RHIBuffer, StringBuilder.ToString());
+				RHICmdList.BindDebugLabelName(RHIBuffer, StringBuilder.ToString());
 			}
 		};
 		SetDebugName(IndexBuffer.IndexBufferRHI, TEXT("_IB"));

@@ -345,7 +345,7 @@ public:
 		return PF_FloatRGBA;
 	}
 
-	FTextureRHIRef CreateStateTextureRHI(const TCHAR* Name, EPixelFormat PixelFormat)
+	FTextureRHIRef CreateStateTextureRHI(FRHICommandListBase& RHICmdList, const TCHAR* Name, EPixelFormat PixelFormat)
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(Name)
@@ -355,7 +355,7 @@ public:
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		return RHICreateTexture(Desc);
+		return RHICmdList.CreateTexture(Desc);
 	}
 
 	/**
@@ -365,11 +365,11 @@ public:
 	{
 		// 32-bit per channel RGBA texture for position.
 		check( !IsValidRef( PositionTextureRHI ) );
-		PositionTextureRHI = CreateStateTextureRHI(PaticlePositonTextureName, GetParticlePositionFormat());
+		PositionTextureRHI = CreateStateTextureRHI(RHICmdList, PaticlePositonTextureName, GetParticlePositionFormat());
 
 		// 16-bit per channel RGBA texture for velocity.
 		check(!IsValidRef(VelocityTextureRHI));
-		VelocityTextureRHI = CreateStateTextureRHI(PaticleVelocityTextureName, GetParticleVelocityFormat());
+		VelocityTextureRHI = CreateStateTextureRHI(RHICmdList, PaticleVelocityTextureName, GetParticleVelocityFormat());
 
 		// using FName's ability to append a number to a string (..._0) without an extra string allocation, except suffixing is done when number > 0 hence the +1 here : 
 		FName PositionTextureName(PaticlePositonTextureName, ParticleStateIndex + 1);
@@ -400,8 +400,8 @@ public:
 		RenderTargetSize.Y = SizeY;
 
 		// allocate the new textures
-		FTextureRHIRef NewPositionTextureRHI = CreateStateTextureRHI(PaticlePositonTextureName, PF_A32B32G32R32F);
-		FTextureRHIRef NewVelocityTextureRHI = CreateStateTextureRHI(PaticleVelocityTextureName, PF_FloatRGBA);
+		FTextureRHIRef NewPositionTextureRHI = CreateStateTextureRHI(RHICmdList, PaticlePositonTextureName, PF_A32B32G32R32F);
+		FTextureRHIRef NewVelocityTextureRHI = CreateStateTextureRHI(RHICmdList, PaticleVelocityTextureName, PF_FloatRGBA);
 		
 		RHICmdList.Transition(FRHITransitionInfo(NewPositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
 		RHICmdList.Transition(FRHITransitionInfo(PositionTextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
@@ -444,7 +444,7 @@ public:
 
 	FIntPoint RenderTargetSize = FIntPoint::ZeroValue;
 
-	FTextureRHIRef CreateAttributesTextureRHI()
+	FTextureRHIRef CreateAttributesTextureRHI(FRHICommandListBase& RHICmdList)
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(PaticleAttributeTextureName)
@@ -454,23 +454,18 @@ public:
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::NoFastClear)
 			.SetInitialState(ERHIAccess::RTV);
 
-		return RHICreateTexture(Desc);
+		return RHICmdList.CreateTexture(Desc);
 	}
 
 	/**
 	 * Initialize RHI resources used for particle simulation.
 	 */
-	virtual void InitRHI(FRHICommandListBase&) override
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		TextureRHI = CreateAttributesTextureRHI();
+		TextureRHI = CreateAttributesTextureRHI(RHICmdList);
 
- 		FName AttributesTextureName(PaticleAttributeTextureName);
- 		TextureRHI->SetName(AttributesTextureName);
- 		RHIBindDebugLabelName(TextureRHI, PaticleAttributeTextureName);
-
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		ClearRenderTarget(RHICmdList, TextureRHI);
-		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask));
+		ClearRenderTarget(RHICmdList.GetAsImmediate(), TextureRHI);
+		RHICmdList.GetAsImmediate().Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::RTV, ERHIAccess::SRVMask));
 	}
 
 	/**
@@ -490,7 +485,7 @@ public:
 		RenderTargetSize.Y = SizeY;
 
 		// allocate the new textures
-		FTextureRHIRef NewAttributesTextureRHI = CreateAttributesTextureRHI();
+		FTextureRHIRef NewAttributesTextureRHI = CreateAttributesTextureRHI(RHICmdList);
 
 		RHICmdList.Transition(FRHITransitionInfo(NewAttributesTextureRHI, ERHIAccess::RTV, ERHIAccess::CopyDest));
 		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));

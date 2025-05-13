@@ -686,8 +686,10 @@ int32 Device_FX::InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT)
 	check(IsInRenderingThread());
 	check(RT->GetResource());
 
-	RT->GetResource()->InitResource(FRHICommandListImmediate::Get());
-	FDeferredUpdateResource::UpdateResources(RHI());
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	RT->GetResource()->InitResource(RHICmdList);
+	FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 	FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)RT->GetRenderTargetResource();
 	check(RTRes);
@@ -698,7 +700,7 @@ int32 Device_FX::InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT)
 	FTextureRHIRef RHITexture = RTRes->GetTextureRHI();
 	check(RHITexture);
 
-	RHIBindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
+	RHICmdList.BindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
 
 	return 0;
 }

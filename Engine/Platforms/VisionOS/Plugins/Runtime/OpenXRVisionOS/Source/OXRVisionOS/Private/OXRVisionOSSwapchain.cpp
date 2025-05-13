@@ -114,6 +114,9 @@ FOXRVisionOSSwapchain::FOXRVisionOSSwapchain(const XrSwapchainCreateInfo* create
 				check(false);
 			}
 		}
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		const FRHITextureCreateDesc BackBufferDesc =
 			FRHITextureCreateDesc::Create2D(isColor ? TEXT("OXRVisionOSSwapchain") : TEXT("OXRVisionOSSwapchainDepth"),
 											CreateInfo.width, CreateInfo.height,
@@ -125,13 +128,13 @@ FOXRVisionOSSwapchain::FOXRVisionOSSwapchain(const XrSwapchainCreateInfo* create
 		Images.Reserve(SwapchainLength);
 		for (int32 BufferIndex = 0; BufferIndex < SwapchainLength; ++BufferIndex)
 		{
-			FTextureRHIRef Tex = RHICreateTexture(BackBufferDesc);
-			Images.Emplace(Tex, EImageState::Released);
+			const FString Name = FString::Printf(TEXT("%s_SwapChain%d"), (CreateInfo.usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) ? TEXT("Color") : TEXT("Depth"), BufferIndex);
 
-			// hacky way to set the debug label for these textures- this can go when everything is working, but it's helpful for debugging in the capture
-			FString Name = FString::Printf(TEXT("%s_SwapChain%d"), (CreateInfo.usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) ? TEXT("Color") : TEXT("Depth"), BufferIndex);
-			FRHICommandListBase* Base = (FRHICommandListBase*)nullptr;
-			GDynamicRHI->RHIBindDebugLabelName(*Base, Tex, *Name);
+			FRHITextureCreateDesc CurrentBackBufferDesc = BackBufferDesc;
+			CurrentBackBufferDesc.DebugName = *Name;
+
+			FTextureRHIRef Tex = RHICmdList.CreateTexture(CurrentBackBufferDesc);
+			Images.Emplace(Tex, EImageState::Released);
 		}
 	}
 }

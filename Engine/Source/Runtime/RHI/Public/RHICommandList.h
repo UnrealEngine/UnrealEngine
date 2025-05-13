@@ -5706,16 +5706,19 @@ FORCEINLINE FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeom
 	return GDynamicRHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);
 }
 
+UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
 FORCEINLINE void RHIBindDebugLabelName(FRHITexture* Texture, const TCHAR* Name)
 {
 	FRHICommandListImmediate::Get().BindDebugLabelName(Texture, Name);
 }
 
+UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
 FORCEINLINE void RHIBindDebugLabelName(FRHIBuffer* Buffer, const TCHAR* Name)
 {
 	FRHICommandListImmediate::Get().BindDebugLabelName(Buffer, Name);
 }
 
+UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
 FORCEINLINE void RHIBindDebugLabelName(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const TCHAR* Name)
 {
 	FRHICommandListImmediate::Get().BindDebugLabelName(UnorderedAccessViewRHI, Name);
