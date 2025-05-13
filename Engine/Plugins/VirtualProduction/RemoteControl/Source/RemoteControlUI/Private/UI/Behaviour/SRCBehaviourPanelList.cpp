@@ -256,7 +256,7 @@ void SRCBehaviourPanelList::SetIsBehaviourEnabled(const TSharedPtr<FRCBehaviourM
 
 void SRCBehaviourPanelList::AddBehaviourToList(URCBehaviour* InBehaviour)
 {
-	if (!BehaviourPanelWeakPtr.IsValid())
+	if (!InBehaviour || !BehaviourPanelWeakPtr.IsValid())
 	{
 		return;
 	}

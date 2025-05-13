@@ -336,6 +336,11 @@ bool UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(const URemo
 
 	for (const URCBehaviour* Behavior : Controller->Behaviours)
 	{
+		if (!Behavior)
+		{
+			continue;
+		}
+
 		// Special case: SetAssetByPath behaviors have an extra 'TargetEntity' that these behaviors control outside of RC Actions.
 		if (const URCSetAssetByPathBehaviour* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
 		{
@@ -384,8 +389,11 @@ namespace UE::AvaPlayableRemoteControl
 			PreviousBehavioursEnabled.Reserve(Controller->Behaviours.Num());			
 			for (URCBehaviour* const Behavior : Controller->Behaviours)
 			{
-				PreviousBehavioursEnabled.Add(Behavior->bIsEnabled);
-				Behavior->bIsEnabled = bInBehavioursEnabled;
+				if (Behavior)
+				{
+					PreviousBehavioursEnabled.Add(Behavior->bIsEnabled);
+					Behavior->bIsEnabled = bInBehavioursEnabled;
+				}
 			}
 		}
 	}
@@ -397,7 +405,10 @@ namespace UE::AvaPlayableRemoteControl
 			int32 BehaviourIndex = 0;
 			for (URCBehaviour* const Behavior : Controller->Behaviours)
 			{
-				Behavior->bIsEnabled = PreviousBehavioursEnabled[BehaviourIndex++];
+				if (Behavior)
+				{
+					Behavior->bIsEnabled = PreviousBehavioursEnabled[BehaviourIndex++];
+				}
 			}
 		}
 	}
