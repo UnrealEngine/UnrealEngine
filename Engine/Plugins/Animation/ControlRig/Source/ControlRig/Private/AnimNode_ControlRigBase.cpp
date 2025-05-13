@@ -234,10 +234,12 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid
 		// corrupted state
 		UE::TScopeLock LockRig(ControlRig->GetEvaluateMutex());
-		
-		// temporarily give control rig access to the stack allocated attribute container
+
+		UE::Anim::FMeshAttributeContainer MeshAttributeContainer;
+		MeshAttributeContainer.CopyFrom(InOutput.CustomAttributes, InOutput.Pose.GetBoneContainer());
+		// temporarily give control rig access to the heap allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
-		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, InOutput.CustomAttributes);
+		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, MeshAttributeContainer);
 
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 		if(Hierarchy == nullptr)
@@ -321,6 +323,7 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 
 		// now update output
 		UpdateOutput(ControlRig, InOutput);
+		InOutput.CustomAttributes.CopyFrom(MeshAttributeContainer, InOutput.Pose.GetBoneContainer());
 	}
 }
 

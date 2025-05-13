@@ -53,8 +53,9 @@ namespace UE
 			template<>
 			inline FMeshPoseBoneIndex MakeIndex(FCompactPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer)
 			{
-				
-				return BoneContainer.MakeMeshPoseIndex(BoneIndex);
+				// Guard against invalid compact-pose indexing
+				const bool bValidBoneIndex = BoneContainer.GetBoneIndicesArray().IsValidIndex(BoneIndex.GetInt());
+				return bValidBoneIndex ? BoneContainer.MakeMeshPoseIndex(BoneIndex) : FMeshPoseBoneIndex(INDEX_NONE);
 			}
 			
 			template<>

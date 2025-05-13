@@ -123,9 +123,8 @@ public:
 	
 	void Construct(const FArguments& InArgs);
 
-	template <typename ContainerType>
 	void DisplayNewAttributeContainerSnapshots(
-		const TArray<TTuple<FName, const ContainerType&>>& InSnapshots, 
+		const TArray<TTuple<FName, const UE::Anim::FMeshAttributeContainer&>>& InSnapshots, 
 		const USkeletalMeshComponent* InOwningComponent)
 	{
 		if (!ensure(InSnapshots.Num() != 0))
@@ -153,13 +152,13 @@ public:
 			
 			for (int32 SnapshotIndex = 0; SnapshotIndex < InSnapshots.Num(); SnapshotIndex++)
 			{
-				const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[SnapshotIndex];
+				const TTuple<FName, const UE::Anim::FMeshAttributeContainer&> Snapshot = InSnapshots[SnapshotIndex];
 				CachedSnapshotNameIndexMap.FindOrAdd(Snapshot.Key) = SnapshotIndex;
 				
 				TTuple<FName, TArray<FAnimationAttributeIdentifier>>& CachedIdentifierList = CachedAttributeIdentifierLists[SnapshotIndex];
 				CachedIdentifierList.Key = Snapshot.Key;
 
-				const ContainerType& AttributeContainer = Snapshot.Value;
+				const UE::Anim::FMeshAttributeContainer& AttributeContainer = Snapshot.Value;
 				TArray<FAnimationAttributeIdentifier>& CachedIdentifiers = CachedIdentifierList.Value;
 
 				CachedIdentifiers.AddDefaulted(AttributeContainer.Num());
@@ -204,8 +203,8 @@ public:
 				const int32* SnapshotIndex = CachedSnapshotNameIndexMap.Find(ValueView.SnapshotName);
 				if (ensure(SnapshotIndex) && ensure(InSnapshots.IsValidIndex(*SnapshotIndex)))
 				{
-					const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[*SnapshotIndex];
-					const ContainerType& AttributeContainer = Snapshot.Value;
+					const TTuple<FName, const UE::Anim::FMeshAttributeContainer&> Snapshot = InSnapshots[*SnapshotIndex];
+					const UE::Anim::FMeshAttributeContainer& AttributeContainer = Snapshot.Value;
 
 					ValueView.UpdateValue(AttributeContainer);
 				}
