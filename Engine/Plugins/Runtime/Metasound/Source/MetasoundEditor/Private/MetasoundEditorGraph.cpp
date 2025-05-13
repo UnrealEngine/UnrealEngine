@@ -2889,6 +2889,7 @@ void UMetasoundEditorGraph::IterateMembers(TFunctionRef<void(UMetasoundEditorGra
 void UMetasoundEditorGraph::ValidateInternal(Metasound::Editor::FGraphValidationResults& OutResults)
 {
 	using namespace Metasound::Editor;
+	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
 	OutResults = FGraphValidationResults();
@@ -2896,6 +2897,7 @@ void UMetasoundEditorGraph::ValidateInternal(Metasound::Editor::FGraphValidation
 	TArray<UMetasoundEditorGraphNode*> NodesToValidate;
 	GetNodesOfClass<UMetasoundEditorGraphNode>(NodesToValidate);
 	bool bNodeIdFound = false;
+	const FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&GetMetasoundChecked());
 	for (UMetasoundEditorGraphNode* Node : NodesToValidate)
 	{
 		Node->CacheBreadcrumb();
@@ -2913,7 +2915,7 @@ void UMetasoundEditorGraph::ValidateInternal(Metasound::Editor::FGraphValidation
 			}
 		}
 
-		Node->Validate(NodeResult);
+		Node->Validate(Builder, NodeResult);
 
 		OutResults.NodeResults.Add(MoveTemp(NodeResult));
 	}

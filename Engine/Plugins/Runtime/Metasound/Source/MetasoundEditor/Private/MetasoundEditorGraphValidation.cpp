@@ -90,6 +90,14 @@ namespace Metasound
 			}
 		}
 
+		void FGraphNodeValidationResult::SetUpgradeMessage(const FText& InMessage)
+		{
+			if (Node)
+			{
+				Node->NodeUpgradeMessage = InMessage;
+			}
+		}
+
 		EMessageSeverity::Type FGraphValidationResults::GetHighestMessageSeverity() const
 		{
 			int32 HighestMessageSeverity = static_cast<int32>(EMessageSeverity::Info);

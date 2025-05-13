@@ -1081,6 +1081,7 @@ struct FMetasoundFrontendInterfaceStyle
 	UE_API void SortVertices(TArray<const FMetasoundFrontendVertex*>& OutVertices, TFunctionRef<FText(const FMetasoundFrontendVertex&)> InGetDisplayNamePredicate) const;
 
 	template <typename HandleType, typename NamePredicateType>
+	UE_DEPRECATED(5.7, "Use SortVertices and the builder API instead of this template (which is built primarily for use with the controller API, currently being deprecated)")
 	void SortDefaults(TArray<HandleType>& OutHandles, NamePredicateType InGetDisplayNamePredicate) const
 	{
 		TMap<FGuid, int32> NodeIDToSortIndex;

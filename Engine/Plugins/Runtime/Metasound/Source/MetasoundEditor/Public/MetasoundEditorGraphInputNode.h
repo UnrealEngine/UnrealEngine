@@ -13,6 +13,9 @@
 
 #include "MetasoundEditorGraphInputNode.generated.h"
 
+// Forward Declarations
+struct FMetaSoundFrontendDocumentBuilder;
+
 
 UCLASS()
 class METASOUNDEDITOR_API UMetasoundEditorGraphInputNode : public UMetasoundEditorGraphMemberNode
@@ -45,7 +48,7 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FSlateIcon GetNodeTitleIcon() const override;
 	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;
-	virtual void Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult) override;
+	virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
 	virtual bool EnableInteractWidgets() const override;
 	virtual FText GetTooltipText() const override;
 

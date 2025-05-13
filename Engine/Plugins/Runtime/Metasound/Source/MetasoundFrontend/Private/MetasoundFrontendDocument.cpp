@@ -1117,7 +1117,7 @@ bool FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(FMetasoun
 			{
 				AddRegistryVertexMetadata(InputMembers, Input, InputStyle);
 			});
-			InOutDependency.GetDefaultInterface().SetInputStyle(InputStyle);
+			InOutDependency.GetDefaultInterface().SetInputStyle(MoveTemp(InputStyle));
 
 			FMetasoundFrontendInterfaceStyle OutputStyle;
 			FVertexMetadataMap OutputMembers;
@@ -1126,7 +1126,7 @@ bool FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(FMetasoun
 			{
 				AddRegistryVertexMetadata(OutputMembers, Output, OutputStyle);
 			});
-			InOutDependency.GetDefaultInterface().SetOutputStyle(OutputStyle);
+			InOutDependency.GetDefaultInterface().SetOutputStyle(MoveTemp(OutputStyle));
 
 			return true;
 		}

@@ -168,12 +168,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	/*
-	 * Caches transient metadata (class & vertex) found in the registry
-	 * that is not necessary for serialization or core graph generation.
-	 *
-	 * @return - Whether class was found in the registry & data was cached successfully.
-	 */
+	UE_DEPRECATED(5.7, "Moved to FMetaSoundFrontendDocumentBuilder")
 	UE_API void CacheRegistryMetadata();
 
 	UE_API FMetasoundFrontendDocumentModifyContext& GetModifyContext();

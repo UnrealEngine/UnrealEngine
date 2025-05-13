@@ -362,7 +362,10 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 #if WITH_EDITOR
 	// Must be completed after auto-update to ensure all non-transient referenced dependency data is up-to-date (ex.
 	// class version), which is required for most accurately caching current registry metadata.
-	CacheRegistryMetadata();
+	if (DocBuilder)
+	{
+		DocBuilder->CacheRegistryMetadata();
+	}
 #endif // WITH_EDITOR
 
 	GraphRegistryKey = FNodeClassRegistry::Get().RegisterGraph(Owner);
@@ -423,7 +426,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 #if WITH_EDITOR
 	// Must be completed after auto-update to ensure all non-transient referenced dependency data is up-to-date (ex.
 	// class version), which is required for most accurately caching current registry metadata.
-	CacheRegistryMetadata();
+	DocBuilder.CacheRegistryMetadata();
 #endif // WITH_EDITOR
 
 	{
@@ -589,119 +592,10 @@ void FMetasoundAssetBase::CacheRegistryMetadata()
 
 	using namespace Metasound::Frontend;
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (!ensure(Document))
-	{
-		return;
-	}
-
-	using FNameDataTypePair = TPair<FName, FName>;
-	const TSet<FMetasoundFrontendVersion>& InterfaceVersions = Document->Interfaces;
-	FMetasoundFrontendClassInterface& RootGraphClassInterface = Document->RootGraph.GetDefaultInterface();
-
-	// 1. Gather inputs/outputs managed by interfaces
-	TMap<FNameDataTypePair, FMetasoundFrontendClassInput*> Inputs;
-	for (FMetasoundFrontendClassInput& Input : RootGraphClassInterface.Inputs)
-	{
-		FNameDataTypePair NameDataTypePair = FNameDataTypePair(Input.Name, Input.TypeName);
-		Inputs.Add(MoveTemp(NameDataTypePair), &Input);
-	}
-
-	TMap<FNameDataTypePair, FMetasoundFrontendClassOutput*> Outputs;
-	for (FMetasoundFrontendClassOutput& Output : RootGraphClassInterface.Outputs)
-	{
-		FNameDataTypePair NameDataTypePair = FNameDataTypePair(Output.Name, Output.TypeName);
-		Outputs.Add(MoveTemp(NameDataTypePair), &Output);
-	}
-
-	// 2. Copy metadata for inputs/outputs managed by interfaces, removing them from maps generated
-	auto CacheInterfaceMetadata = [](const FMetasoundFrontendVertexMetadata& InRegistryMetadata, FMetasoundFrontendVertexMetadata& OutMetadata)
-	{
-		const int32 CachedSortOrderIndex = OutMetadata.SortOrderIndex;
-		OutMetadata = InRegistryMetadata;
-		OutMetadata.SortOrderIndex = CachedSortOrderIndex;
-	};
-
-	for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
-	{
-		const FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(Version);
-		const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey);
-
-		UE_CLOG(nullptr == Entry, LogMetaSound, Error, TEXT("Failed to find interface (%s) when caching registry data for %s. MetaSound inputs and outputs for asset may not function correctly."), *Version.ToString(), *GetOwningAssetName());
-
-		if (Entry)
-		{
-			for (const FMetasoundFrontendClassInput& InterfaceInput : Entry->GetInterface().Inputs)
-			{
-				const FNameDataTypePair NameDataTypePair = FNameDataTypePair(InterfaceInput.Name, InterfaceInput.TypeName);
-				if (FMetasoundFrontendClassInput* Input = Inputs.FindRef(NameDataTypePair))
-				{
-					CacheInterfaceMetadata(InterfaceInput.Metadata, Input->Metadata);
-					Inputs.Remove(NameDataTypePair);
-				}
-			}
-
-			for (const FMetasoundFrontendClassOutput& InterfaceOutput : Entry->GetInterface().Outputs)
-			{
-				const FNameDataTypePair NameDataTypePair = FNameDataTypePair(InterfaceOutput.Name, InterfaceOutput.TypeName);
-				if (FMetasoundFrontendClassOutput* Output = Outputs.FindRef(NameDataTypePair))
-				{
-					CacheInterfaceMetadata(InterfaceOutput.Metadata, Output->Metadata);
-					Outputs.Remove(NameDataTypePair);
-				}
-			}
-		}
-	}
-
-	// 3. Iterate remaining inputs/outputs not managed by interfaces and set to serialize text
-	// (in case they were orphaned by an interface no longer being implemented).
-	for (TPair<FNameDataTypePair, FMetasoundFrontendClassInput*>& Pair : Inputs)
-	{
-		Pair.Value->Metadata.SetSerializeText(true);
-	}
-
-	for (TPair<FNameDataTypePair, FMetasoundFrontendClassOutput*>& Pair : Outputs)
-	{
-		Pair.Value->Metadata.SetSerializeText(true);
-	}
-
-	// 4. Refresh style as order of members could've changed
-	{
-		FMetasoundFrontendInterfaceStyle InputStyle;
-		Algo::ForEach(RootGraphClassInterface.Inputs, [&InputStyle](const FMetasoundFrontendClassInput& Input)
-		{
-			InputStyle.DefaultSortOrder.Add(Input.Metadata.SortOrderIndex);
-		});
-		RootGraphClassInterface.SetInputStyle(InputStyle);
-	}
-
-	{
-		FMetasoundFrontendInterfaceStyle OutputStyle;
-		Algo::ForEach(RootGraphClassInterface.Outputs, [&OutputStyle](const FMetasoundFrontendClassOutput& Output)
-		{
-			OutputStyle.DefaultSortOrder.Add(Output.Metadata.SortOrderIndex);
-		});
-		RootGraphClassInterface.SetOutputStyle(OutputStyle);
-	}
-
-	// 5. Cache registry data on document dependencies
-	for (FMetasoundFrontendClass& Dependency : Document->Dependencies)
-	{
-		if (!FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(Dependency))
-		{
-			UE_LOG(LogMetaSound, Warning,
-				TEXT("'%s' failed to cache dependency registry data: Registry missing class with key '%s'"),
-				*GetOwningAssetName(),
-				*Dependency.Metadata.GetClassName().ToString());
-			UE_LOG(LogMetaSound, Warning,
-				TEXT("Asset '%s' may fail to build runtime graph unless re-registered after dependency with given key is loaded."),
-				*GetOwningAssetName());
-		}
-	}
+	UObject* Owner = GetOwningAsset();
+	check(Owner);
+	FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
+	DocBuilder.CacheRegistryMetadata();
 }
 
 FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetModifyContext()

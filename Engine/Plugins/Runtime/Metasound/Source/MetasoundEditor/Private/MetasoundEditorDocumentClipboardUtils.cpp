@@ -289,7 +289,7 @@ namespace Metasound::Editor
 			if (ensure(FrontendVariable))
 			{
 				// Can only have one mutator/setter node
-				const FNodeClassName NodeClassName = VariableNode->GetClassName().ToNodeClassName();
+				const FNodeClassName NodeClassName = VariableNode->GetBreadcrumb().ClassName.ToNodeClassName();
 				const bool bMatchesMutatorNodeID = VariableNode->GetNodeID() == FrontendVariable->MutatorNodeID;
 				bool bIsDuplicateMutatorNode = false;
 				if (const FMetasoundFrontendNode* MutatorNode = DocBuilder.FindNode(FrontendVariable->MutatorNodeID))

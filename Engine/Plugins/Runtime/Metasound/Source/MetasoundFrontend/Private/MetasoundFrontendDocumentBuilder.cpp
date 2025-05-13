@@ -1893,7 +1893,7 @@ const FMetasoundFrontendGraph& FMetaSoundFrontendDocumentBuilder::AddGraphPage(c
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-void FMetaSoundFrontendDocumentBuilder::CacheRegistryMetadata()
+void FMetaSoundFrontendDocumentBuilder::CacheRegistryMetadata() const
 {
 	using namespace Metasound::Frontend;
 	using FNameDataTypePair = TPair<FName, FName>;

@@ -26,6 +26,8 @@ class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphVariable;
 class UMetasoundEditorGraphMemberDefaultFloat;
 
+struct FMetaSoundFrontendDocumentBuilder;
+
 namespace EMessageSeverity { enum Type : int32; }
 
 namespace Metasound::Editor
@@ -181,13 +183,14 @@ public:
 
 	TSet<FString> GetDisallowedPinClassNames(const UEdGraphPin& InPin) const;
 
-	UE_DEPRECATED(5.4, "Use the Frontend node or Breadcrumb directly to get the class name.")
-	virtual FMetasoundFrontendClassName GetClassName() const { return FMetasoundFrontendClassName(); }
-
 	virtual FGuid GetNodeID() const { return FGuid(); }
 	virtual FText GetDisplayName() const;
 	virtual void CacheTitle();
-	virtual void Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult);
+
+	UE_DEPRECATED(5.7, "Use const version that is passed builder")
+	virtual void Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult) { }
+
+	virtual void Validate(const FMetaSoundFrontendDocumentBuilder& Builder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const;
 
 	// Mark node for refresh
 	void SyncChangeIDs();
@@ -279,9 +282,6 @@ public:
 
 	virtual void CacheBreadcrumb() override;	
 
-	UE_DEPRECATED(5.4, "Use the Frontend node or Breadcrumb directly to get the class name.")
-	virtual FMetasoundFrontendClassName GetClassName() const override;
-
 	virtual FGuid GetNodeID() const override;
 	virtual UMetasoundEditorGraphMember* GetMember() const override;
 
@@ -299,7 +299,7 @@ public:
 	// Disables interact widgets (ex. sliders, knobs) when input is connected
 	virtual bool EnableInteractWidgets() const override;
 
-	virtual void Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult) override;
+	virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
 
 protected:
 	// Breadcrumb used if associated FrontendNode cannot be found or has been unlinked
@@ -334,9 +334,6 @@ protected:
 	bool bIsClassNative = true;
 
 public:
-	UE_DEPRECATED(5.4, "Use the Frontend node or Breadcrumb directly to get the class name.")
-	virtual FMetasoundFrontendClassName GetClassName() const override { return Breadcrumb.ClassName; }
-
 	virtual const FMetasoundEditorGraphNodeBreadcrumb& GetBreadcrumb() const;
 	virtual FGuid GetNodeID() const override { return NodeID; }
 	virtual FLinearColor GetNodeTitleColor() const override;
@@ -352,7 +349,7 @@ public:
 	bool CanAutoUpdate() const;
 
 	// Validates node and returns whether or not the node is valid.
-	virtual void Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult) override;
+	virtual void Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const override;
 
 	/**Set Unconnected Pins hidden/Unhidden*/
 	void HideUnconnectedPins(const bool InHidePins);
@@ -396,7 +393,6 @@ public:
 	virtual UMetasoundEditorGraphMember* GetMember() const override;
 	virtual bool EnableInteractWidgets() const override;
 
-	virtual FMetasoundFrontendClassName GetClassName() const override;
 	virtual FGuid GetNodeID() const override;
 	virtual FName GetCornerIcon() const override;
 	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;

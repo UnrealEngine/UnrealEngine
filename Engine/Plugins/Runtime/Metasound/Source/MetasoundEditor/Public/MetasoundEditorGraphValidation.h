@@ -31,6 +31,7 @@ namespace Metasound
 
 			void SetMessage(EMessageSeverity::Type InSeverity, const FString& InMessage);
 			void SetPinOrphaned(UEdGraphPin& Pin, bool bIsOrphaned);
+			void SetUpgradeMessage(const FText& InMessage);
 
 		private:
 			// Node associated with validation result

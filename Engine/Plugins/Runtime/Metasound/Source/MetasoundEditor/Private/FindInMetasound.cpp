@@ -680,7 +680,7 @@ namespace Metasound::Editor
 					// Get specific node type and display name for variables
 					if (const UMetasoundEditorGraphVariableNode* VariableNode = Cast<UMetasoundEditorGraphVariableNode>(MetaSoundNode))
 					{
-						NodeName = VariableNode->GetClassName().ToString();
+						NodeName = VariableNode->GetBreadcrumb().ClassName.ToString();
 						switch (VariableNode->GetClassType())
 						{
 						case EMetasoundFrontendClassType::VariableMutator:

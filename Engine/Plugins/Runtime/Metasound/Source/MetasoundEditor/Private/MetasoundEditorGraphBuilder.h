@@ -208,21 +208,12 @@ namespace Metasound
 			// Retrieves the proper pin color for the given PinType
 			static FLinearColor GetPinCategoryColor(const FEdGraphPinType& PinType);
 
-			// Rebuilds all editor node pins based on the provided node handle's class definition.
-			static void RebuildNodePins(UMetasoundEditorGraphNode& InGraphNode);
-
 			// Deletes both the editor graph & frontend nodes from respective graphs
 			static bool DeleteNode(UEdGraphNode& InNode, bool bRemoveUnusedDependencies = true);
 
 			// Returns Editor Graph associated with the given builder's MetaSound object. If the editor graph was created, initialized, and
 			// bound to builder's MetaSound object, returns true (false if it already existed).  Sets (optional) pointer to the bound graph.
 			static bool BindEditorGraph(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph** OutGraph = nullptr);
-
-			// Adds an Input UEdGraphPin to a UMetasoundEditorGraphNode
-			static UEdGraphPin* AddPinToNode(UMetasoundEditorGraphNode& InEditorNode, Frontend::FConstInputHandle InInputHandle);
-
-			// Adds an Output UEdGraphPin to a UMetasoundEditorGraphNode
-			static UEdGraphPin* AddPinToNode(UMetasoundEditorGraphNode& InEditorNode, Frontend::FConstOutputHandle InOutputHandle);
 
 			// Refreshes pin state from class FrontendClassVertexMetadata
 			static void RefreshPinMetadata(UEdGraphPin& InPin, bool bAdvancedView = false);
@@ -234,7 +225,7 @@ namespace Metasound
 			// @param OutGraph - Graph to mutate to conform to provided builder's selected build graph
 			// @param bSkipIfModifyContextUnchanged - If true, recursively checks deprecated document modification for builder's document and all referenced documents, and skips EdGraph synchronization if no modifications are logged.
 			// @return whether or not EditorGraph synchronization was performed.
-			static bool SynchronizeGraph(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph, bool bSkipIfModifyContextUnchanged = true);
+			static bool SynchronizeGraph(FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph, bool bSkipIfModifyContextUnchanged = true);
 
 			// Synchronizes editor nodes with frontend nodes, removing editor nodes that are not represented in the frontend, and adding editor nodes to represent missing frontend nodes.
 			static void SynchronizeNodes(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph);
@@ -247,7 +238,12 @@ namespace Metasound
 			// Adds and removes pins so that the UMetasoundEditorGraphNode matches the InNode.
 			//
 			// @return True if the UMetasoundEditorGraphNode was altered. False otherwise.
-			static bool SynchronizeNodePins(UMetasoundEditorGraphNode& InEditorNode, Frontend::FConstNodeHandle InNode, bool bRemoveUnusedPins = true, bool bLogChanges = true);
+			static bool SynchronizeNodePins(
+				const FMetaSoundFrontendDocumentBuilder& InBuilder,
+				UMetasoundEditorGraphNode& InEditorNode,
+				const FMetasoundFrontendNode& InNode,
+				const FMetasoundFrontendClass& InClass,
+				bool bRemoveUnusedPins = true);
 
 			static bool SynchronizeComments(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph);
 
@@ -268,11 +264,11 @@ namespace Metasound
 			// @return True if the UEdGraph was altered. False otherwise.
 			static bool SynchronizeGraphMembers(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph);
 
-			// Returns true if the FInputHandle and UEdGraphPin match each other.
-			static bool IsMatchingInputHandleAndPin(const Frontend::FConstInputHandle& InInputHandle, const UEdGraphPin& InEditorPin);
+			// Returns true if the given input vertex and UEdGraphPin match each other.
+			static bool IsMatchingInputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
 
-			// Returns true if the FOutputHandle and UEdGraphPin match each other.
-			static bool IsMatchingOutputHandleAndPin(const Frontend::FConstOutputHandle& InOutputHandle, const UEdGraphPin& InEditorPin);
+			// Returns true if the given output vertex and UEdGraphPin match each other.
+			static bool IsMatchingOutputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
 
 			// Function signature for visiting a node doing depth first traversal.
 			//
@@ -286,6 +282,17 @@ namespace Metasound
 			// This implementation avoids recursive function calls to support deep
 			// graphs.
 			static void DepthFirstTraversal(UEdGraphNode* InInitialNode, FDepthFirstVisitFunction InVisitFunction);
+
+		private:
+			// Adds an input or output UEdGraphPin to a UMetasoundEditorGraphNode
+			static UEdGraphPin* AddPinToNode(
+				const IMetasoundEditorModule& EditorModule,
+				const FMetaSoundFrontendDocumentBuilder& InBuilder,
+				UMetasoundEditorGraphNode& InEditorNode,
+				const FMetasoundFrontendClass& InClass,
+				const FMetasoundFrontendNode& InNode,
+				const FMetasoundFrontendVertex& InVertex,
+				EEdGraphPinDirection Direction);
 		};
 	} // namespace Editor
 } // namespace Metasound

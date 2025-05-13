@@ -199,7 +199,7 @@ public:
 #if WITH_EDITOR
 	// Caches transient dependency metadata & style (class & vertex) found in the
 	// registry that is not necessary for serialization or core graph generation.
-	UE_API void CacheRegistryMetadata();
+	UE_API void CacheRegistryMetadata() const;
 #endif // WITH_EDITOR
 
 	// Returns whether or not the given edge can be added, which requires that its input

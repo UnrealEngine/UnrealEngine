@@ -45,7 +45,7 @@ namespace Metasound
 			}
 
 #if WITH_EDITOR
-			FGetNodeDisplayNameProjection NodeDisplayNameProjection;
+			FGetNodeDisplayNameProjection NodeDisplayNameProjection = [] (const FNodeHandle&) { return FText(); };
 
 			bool GetVersioningLoggingEnabled()
 			{
@@ -823,7 +823,9 @@ namespace Metasound
 			FMetasoundFrontendInterfaceStyle Style = ReferencedGraphHandle->GetInputStyle();
 			InPresetGraphHandle->SetInputStyle(MoveTemp(Style));
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Style.SortDefaults(NodeHandles, DocumentTransform::GetNodeDisplayNameProjection());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			InputNodeLocation = FVector2D::ZeroVector;
 			for (const FNodeHandle& NodeHandle : NodeHandles)
@@ -868,7 +870,9 @@ namespace Metasound
 			FMetasoundFrontendInterfaceStyle Style = ReferencedGraphHandle->GetOutputStyle();
 			InPresetGraphHandle->SetOutputStyle(MoveTemp(Style));
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Style.SortDefaults(NodeHandles, DocumentTransform::GetNodeDisplayNameProjection());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Set output node location
 			for (const FNodeHandle& OutputNode : NodeHandles)

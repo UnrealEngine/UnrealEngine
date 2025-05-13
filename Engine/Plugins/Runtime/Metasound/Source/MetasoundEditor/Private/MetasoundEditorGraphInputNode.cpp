@@ -180,12 +180,12 @@ void UMetasoundEditorGraphInputNode::ReconstructNode()
 	Super::ReconstructNode();
 }
 
-void UMetasoundEditorGraphInputNode::Validate(Metasound::Editor::FGraphNodeValidationResult& OutResult)
+void UMetasoundEditorGraphInputNode::Validate(const FMetaSoundFrontendDocumentBuilder& InBuilder, Metasound::Editor::FGraphNodeValidationResult& OutResult) const
 {
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	Super::Validate(OutResult);
+	Super::Validate(InBuilder, OutResult);
 
 	if (const UMetasoundEditorGraphVertex* Vertex = Cast<UMetasoundEditorGraphVertex>(GetMember()))
 	{
@@ -200,8 +200,7 @@ void UMetasoundEditorGraphInputNode::Validate(Metasound::Editor::FGraphNodeValid
 					const TArray<FMetasoundFrontendVertex>& Outputs = Node->Interface.Outputs;
 					if (ensure(!Outputs.IsEmpty()))
 					{
-						const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
-						if (!Builder.IsNodeOutputConnected(Node->GetID(), Outputs.Last().VertexID))
+						if (!InBuilder.IsNodeOutputConnected(Node->GetID(), Outputs.Last().VertexID))
 						{
 							OutResult.SetMessage(EMessageSeverity::Warning, *RequiredText.ToString());
 						}
