@@ -4767,6 +4767,9 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			{
 				if (Scene && IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()))
 				{
+					// Need GPUSkinCache results to be available in order to get correct skel. mesh data
+					Scene->GetGPUSkinCacheTask().Wait();
+
 					// 1.Update binding surfaces
 					// Prepare surface data (MeshLODData)
 					RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessBindingSurfaceUpdate, Parameters);

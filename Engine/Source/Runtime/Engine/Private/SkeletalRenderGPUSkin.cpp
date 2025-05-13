@@ -2474,7 +2474,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 		{
 			// Get the cached geometry SRVs from the skin cache.
 			FRWBuffer* PositionBuffer = FGPUSkinCache::GetPositionBuffer(GraphBuilder, SkinCacheEntry, SectionIndex);
-			if (!PositionBuffer)
+			if (!PositionBuffer || !PositionBuffer->SRV)
 			{
 				return false;
 			}

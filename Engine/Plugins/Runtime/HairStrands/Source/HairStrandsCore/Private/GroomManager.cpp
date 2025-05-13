@@ -646,8 +646,8 @@ static FCachedGeometry GetCacheGeometryForHair(
 			if (const FSkeletalMeshSceneProxy* SceneProxy = static_cast<const FSkeletalMeshSceneProxy*>(PrimitiveSceneInfo->Proxy))
 			{
 				// 1. Get cached geometry from GPU SkinCache, if enabled
-				SceneProxy->GetCachedGeometry(GraphBuilder, Out);
-				if (Out.Sections.Num() > 0)
+				const bool bValidCachedGeometry = SceneProxy->GetCachedGeometry(GraphBuilder, Out);
+				if (bValidCachedGeometry && Out.Sections.Num() > 0)
 				{
 					OutHairGeometryCache.AddDebug(Instance, SceneProxy, Out, PositionUpdateType, FHairGeometryCache::ECacheType::SkinCache);
 				}
