@@ -1116,9 +1116,9 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 void FD3D12DynamicRHIModule::StartupModule()
 {
 #if D3D12RHI_SUPPORTS_WIN_PIX
-#if PLATFORM_CPU_ARM_FAMILY
+#if defined(_M_ARM64)
 	static FString WindowsPixDllRelativePath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/WinPixEventRuntime/arm64"));
-	static const TCHAR* WindowsPixDll = TEXT("WinPixEventRuntime_UAP.dll");
+	static const TCHAR* WindowsPixDll = TEXT("WinPixEventRuntime.dll");
 #else
 	static FString WindowsPixDllRelativePath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/WinPixEventRuntime/x64"));
 	static const TCHAR* WindowsPixDll = TEXT("WinPixEventRuntime.dll");

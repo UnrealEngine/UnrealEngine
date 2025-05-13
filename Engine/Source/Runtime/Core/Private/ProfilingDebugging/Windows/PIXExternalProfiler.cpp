@@ -110,9 +110,9 @@ public:
 	bool Initialize()
 	{
 #if USE_PIX
-#if PLATFORM_CPU_ARM_FAMILY
+#if defined(_M_ARM64)
 		FString WindowsPixDllRelativePath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/WinPixEventRuntime/arm64"));
-		FString WindowsPixDll("WinPixEventRuntime_UAP.dll");
+		FString WindowsPixDll("WinPixEventRuntime.dll");
 #else
 		FString WindowsPixDllRelativePath = FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries/ThirdParty/Windows/WinPixEventRuntime/x64"));
 		FString WindowsPixDll("WinPixEventRuntime.dll");

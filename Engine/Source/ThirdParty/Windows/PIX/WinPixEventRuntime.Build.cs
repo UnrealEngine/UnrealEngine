@@ -9,14 +9,14 @@ public class WinPixEventRuntime : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64 || Target.WindowsPlatform.Architecture == UnrealArch.X64)
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			string ThirdPartyDir = Path.Combine(Target.UEThirdPartySourceDirectory, "Windows", "PIX");
 			string IncludeDir = Path.Combine(ThirdPartyDir, "include");
-			string LibrariesDir = Path.Combine(ThirdPartyDir, "Lib", Target.WindowsPlatform.Architecture.ToString());
-			string BinariesDir = Path.Combine("$(EngineDir)", "Binaries", "ThirdParty", "Windows", "WinPixEventRuntime", Target.WindowsPlatform.Architecture.ToString());
+			string LibrariesDir = Path.Combine(ThirdPartyDir, "Lib", Target.Architecture.WindowsLibDir);
+			string BinariesDir = Path.Combine("$(EngineDir)", "Binaries", "ThirdParty", "Windows", "WinPixEventRuntime", Target.Architecture.WindowsLibDir);
 
-			string BinaryBaseName = Target.WindowsPlatform.Architecture == UnrealArch.Arm64 ? "WinPixEventRuntime_UAP" : "WinPixEventRuntime";
+			string BinaryBaseName = "WinPixEventRuntime";
 			string WinPixDll = BinaryBaseName + ".dll";
 			string WinPixLib = BinaryBaseName + ".lib";
 

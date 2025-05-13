@@ -33954,7 +33954,7 @@
     <File Name="Engine/Binaries/ThirdParty/Windows/DirectX/x64/d3dconfig.exe" Hash="08283d3a397802d048ac6dabdf300820c45614dd" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/Windows/DirectX/x64/d3dconfig.pdb" Hash="8834f44d4a0487d5e2069f25bed29e90a46fe777" />
     <File Name="Engine/Binaries/ThirdParty/Windows/DirectX/x86/d3dcompiler_47.dll" Hash="d702ecdb87482e730134609c430ce81e10a3b4ec" />
-    <File Name="Engine/Binaries/ThirdParty/Windows/WinPixEventRuntime/ARM64/WinPixEventRuntime_UAP.dll" Hash="239f40023e1f9ecd72ad1e286c601753b4376d6c" />
+    <File Name="Engine/Binaries/ThirdParty/Windows/WinPixEventRuntime/ARM64/WinPixEventRuntime.dll" Hash="33ce13247f8e659042ffd098ab109debe9b231ad" />
     <File Name="Engine/Binaries/ThirdParty/Windows/WinPixEventRuntime/x64/WinPixEventRuntime.dll" Hash="42eadcef8cd30200137f504d45e8876503598ae1" />
     <File Name="Engine/Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll" Hash="f0103c77e4e3fb5640a6d01a79644a8cfc5e4eed" />
     <File Name="Engine/Binaries/ThirdParty/Windows/XAudio2_9/x86/xaudio2_9redist.dll" Hash="0fc94b00bce7f90e12baa230f4f6c58da80bc5d8" />
@@ -106457,7 +106457,7 @@
     <File Name="Engine/Source/ThirdParty/Windows/DirectXLegacy/Lib/x86/d3dx9d.lib" Hash="def8a71f590cf024642f288e3c4d1f503c8e41be" />
     <File Name="Engine/Source/ThirdParty/Windows/DirectXLegacy/Lib/x86/d3dxof.lib" Hash="3e801a71cd3a1b19ad150ef9d66b668ed02d87a2" />
     <File Name="Engine/Source/ThirdParty/Windows/DirectXLegacy/Lib/x86/dsetup.lib" Hash="fddcf2d2e920b283f517e55fe304236dc338d90e" />
-    <File Name="Engine/Source/ThirdParty/Windows/PIX/Lib/ARM64/WinPixEventRuntime_UAP.lib" Hash="3d6347af2c8e363f727a1588d1a781ac5f0ea5d3" />
+    <File Name="Engine/Source/ThirdParty/Windows/PIX/Lib/ARM64/WinPixEventRuntime.lib" Hash="697018378ee42a1603abcaf0a175b75736203985" />
     <File Name="Engine/Source/ThirdParty/Windows/PIX/Lib/x64/WinPixEventRuntime.lib" Hash="a1a2c4603282ea87d52ebdfc68cb8b75c7a08e12" />
     <File Name="Engine/Source/ThirdParty/Windows/XAudio2_9/Lib/x64/xaudio2_9redist.lib" Hash="8e0565b24fa2afc15c5c387a6c430a715e45856f" />
     <File Name="Engine/Source/ThirdParty/Windows/XAudio2_9/Lib/x86/xaudio2_9redist.lib" Hash="ee01589176b3f6f361be01c4a65b801cc2ddd8cb" />
@@ -120413,7 +120413,6 @@
     <Blob Hash="239a9ce8c87419252429989b88f6385f42120181" Size="10709" PackHash="5b8721da03f7ea75f4e479f585bc4b67d1a7c16b" PackOffset="271525" />
     <Blob Hash="239c69c361a4665dc0f5d78f7920f7f7ed64c28e" Size="1191" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1030646" />
     <Blob Hash="239ced52eab239de7d36d793df61ff33f04bca8b" Size="441" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1895957" />
-    <Blob Hash="239f40023e1f9ecd72ad1e286c601753b4376d6c" Size="58264" PackHash="f7805a263e21b196e2088ed1d494943cd105da14" PackOffset="8" />
     <Blob Hash="239fbefd8625b97a7750a7ecd376cfdc1f6904d4" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="621449" />
     <Blob Hash="23a006399e530ddf8608cd52bfc3f9872d05c3b4" Size="6265" PackHash="24fe2cbadcbf9ec68fa6b34c4d8696420622257f" PackOffset="8" />
     <Blob Hash="23a063075313f37198695b1437e1a3a11ee700bc" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="1338268" />
@@ -124780,6 +124779,7 @@
     <Blob Hash="33cb92dbce8c4817ba5549296286b9ef65352167" Size="151" PackHash="5705e6d3b3aec4e198ee3acdf0f5d8184e975ed3" PackOffset="1886904" />
     <Blob Hash="33cd570f0958b0e6391dbe17d285d8022204793d" Size="47018" PackHash="8ed14e25c16544373552b7e16956bb3058fe8e26" PackOffset="1082070" />
     <Blob Hash="33cddc5db69724ea75e5ffd5e2e5b635b9c67cd3" Size="2233" PackHash="353153beefa2240d07358709d870d40a00c5e3aa" PackOffset="8" />
+    <Blob Hash="33ce13247f8e659042ffd098ab109debe9b231ad" Size="58736" PackHash="9be5fe32e168d09f021b7fb64e642893297798b0" PackOffset="8" />
     <Blob Hash="33d1ebd7212d747c8723cfb9e4292c99a641b964" Size="21736" PackHash="03a48e95a11f19cb8c0c2433929369fb8ef5ab4c" PackOffset="1236736" />
     <Blob Hash="33d2b46638286f8f164a5ad49473bd9ee98073b0" Size="366407" PackHash="89320817835baf2f24f1bebc0827c32adcdc9438" PackOffset="1319712" />
     <Blob Hash="33d2c4ff151235ab0405f21beae130338fc24108" Size="144" PackHash="9125ddee7aa48ac70839eb3442c5945955556d58" PackOffset="422476" />
@@ -127401,7 +127401,6 @@
     <Blob Hash="3d5e00f48767186c5a4b3e36740dc7d134cb410a" Size="8431" PackHash="a8a7f0d7f5f5d5a0f9b23d61852d140873d28354" PackOffset="331390" />
     <Blob Hash="3d60e45f2a1ed4d605c8649827ada69c0154d372" Size="6037" PackHash="661d5831628d75409680af64dc11d77975d97034" PackOffset="2088219" />
     <Blob Hash="3d62f500475446ab6b0b1dbd529461ca9f265d07" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="842148" />
-    <Blob Hash="3d6347af2c8e363f727a1588d1a781ac5f0ea5d3" Size="6330" PackHash="f7805a263e21b196e2088ed1d494943cd105da14" PackOffset="116640" />
     <Blob Hash="3d63cdcc8dd79b5a701d6307fc3a23b6374cacf7" Size="35462" PackHash="f3b7b85a14b6fb2f9b5dcde637e36e6d9e8b76dc" PackOffset="389265" />
     <Blob Hash="3d65ca0c6cc0fdc61871a83cd1667e11f9e39c9b" Size="17744" PackHash="b1da960e7aafb63435ae3d92e8da3afaf73b89db" PackOffset="1297823" />
     <Blob Hash="3d66d8fb2cea369562fb83f4ab295fdf232538ef" Size="199" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="965060" />
@@ -139459,6 +139458,7 @@
     <Blob Hash="696ecc9278e8b9ec2c6870aaa022a96cb3392436" Size="192" PackHash="566d79b10ad701be8af44ed6b70087bf325e05d8" PackOffset="2080707" />
     <Blob Hash="696ee266ae0058afe0c62ba9920b7b77635cd1d3" Size="4208" PackHash="711b0d45426da128fad48cf208a368fc824785b6" PackOffset="686220" />
     <Blob Hash="696fe9bd9343b7bbe26041326571c2c99cc485db" Size="100" PackHash="48d24e2982f6d98825baced1b4ff4d71c7aecf7a" PackOffset="1793372" />
+    <Blob Hash="697018378ee42a1603abcaf0a175b75736203985" Size="6230" PackHash="9be5fe32e168d09f021b7fb64e642893297798b0" PackOffset="58744" />
     <Blob Hash="697150ed2084a322656e23b2dc97b5c8dc49e4ac" Size="284" PackHash="efd73054c096cd4a5bc1ba2dbe16349a22f5f682" PackOffset="2095240" />
     <Blob Hash="697165f6a5fd500cb22b000cc29ec4e502b8deed" Size="267" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1981628" />
     <Blob Hash="697311c5124b3998487074e76b07e43fe2a475b1" Size="5888" PackHash="6bd24e51249faffa7e43788839d4eb604c09d5e8" PackOffset="1690278" />
@@ -186805,6 +186805,7 @@
     <Pack Hash="9bd8dec36a494e254f00e9c591cfb33da01448b6" Size="5978664" CompressedSize="2107431" RemotePath="UnrealEngine-34284423" />
     <Pack Hash="9bdf0cbc1a09f216c4480874af34eff7698a6cd0" Size="2536376" CompressedSize="1239159" RemotePath="UnrealEngine-25385806" />
     <Pack Hash="9bdf96869483867a8916cc35a5398ded7cbd1fcf" Size="2078728" CompressedSize="1171739" RemotePath="UnrealEngine-33809424" />
+    <Pack Hash="9be5fe32e168d09f021b7fb64e642893297798b0" Size="64974" CompressedSize="29112" RemotePath="UnrealEngine-42521558" />
     <Pack Hash="9bea4ab5b03dd66f460cb36b215d7b7519560db7" Size="12297390" CompressedSize="1899840" RemotePath="UnrealEngine-40998740" />
     <Pack Hash="9beb61628d1a59370ed7638c44263a2f49c0331a" Size="3703" CompressedSize="1019" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="9becf6f77000e8bb68f55a6bf41146091b26c844" Size="9638" CompressedSize="2692" RemotePath="UnrealEngine-36820217" />
