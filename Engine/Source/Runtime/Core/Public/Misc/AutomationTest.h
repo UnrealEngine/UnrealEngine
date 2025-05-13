@@ -43,6 +43,8 @@
 #include "Misc/SourceLocation.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/Timespan.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -1380,7 +1382,7 @@ private:
 	 private:
 		 std::atomic<FAutomationTestBase*> CurTest;
 		 std::atomic<FFeedbackContext*> DestinationContext;
-		 FCriticalSection ActionCS;
+		 FTransactionallySafeCriticalSection ActionCS;
 	 };
 
 	friend class FAutomationTestOutputDevice;
@@ -2640,7 +2642,7 @@ private:
 	TSet<FAutomationExpectedMessage> ExpectedMessages;
 
 	/** Critical section lock */
-	FRWLock ActionCS;
+	FTransactionallySafeRWLock ActionCS;
 };
 
 class FBDDAutomationTestBase : public FAutomationTestBase
@@ -2963,7 +2965,7 @@ private:
 					return true;
 				}
 
-				FScopeLock CriticalSection(&ActionCS);
+				UE::TScopeLock CriticalSection(ActionCS);
 				bDone = false;
 				StartedRunning = FDateTime::UtcNow();
 				Future = Async(Execution, [this]() {
@@ -2990,7 +2992,7 @@ private:
 
 		void Done()
 		{
-			FScopeLock CriticalSection(&ActionCS);
+			UE::TScopeLock CriticalSection(ActionCS);
 			if (Future.IsValid())
 			{
 				bDone = true;
@@ -2999,7 +3001,7 @@ private:
 
 		void Reset()
 		{
-			FScopeLock CriticalSection(&ActionCS);
+			UE::TScopeLock CriticalSection(ActionCS);
 			// Reset the done for the next potential run of this command
 			bDone = false;
 			Future.Reset();
@@ -3016,7 +3018,7 @@ private:
 		FThreadSafeBool bDone;
 		FDateTime StartedRunning;
 		TFuture<void> Future;
-		FCriticalSection ActionCS;
+		FTransactionallySafeCriticalSection ActionCS;
 	};
 
 	class FAsyncLatentCommand : public IAutomationLatentCommand
@@ -3044,7 +3046,7 @@ private:
 					return true;
 				}
 
-				FScopeLock CriticalSection(&ActionCS);
+				UE::TScopeLock CriticalSection(ActionCS);
 				bDone = false;
 				StartedRunning = FDateTime::UtcNow();
 				Future = Async(Execution, [this]() {
@@ -3072,7 +3074,7 @@ private:
 
 		void Done()
 		{
-			FScopeLock CriticalSection(&ActionCS);
+			UE::TScopeLock CriticalSection(ActionCS);
 			if (Future.IsValid())
 			{
 				bDone = true;
@@ -3081,7 +3083,7 @@ private:
 
 		void Reset()
 		{
-			FScopeLock CriticalSection(&ActionCS);
+			UE::TScopeLock CriticalSection(ActionCS);
 			// Reset the done for the next potential run of this command
 			bDone = false;
 			Future.Reset();
@@ -3098,7 +3100,7 @@ private:
 		FThreadSafeBool bDone;
 		FDateTime StartedRunning;
 		TFuture<void> Future;
-		FCriticalSection ActionCS;
+		FTransactionallySafeCriticalSection ActionCS;
 	};
 
 	struct FSpecIt
