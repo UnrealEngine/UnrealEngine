@@ -3298,6 +3298,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjec
 
 	// Find the root of the instantiation
 	UObject* InstancingGraphRoot = OldInstance;
+	do
 	{
 		if (UObject** NewInstancingGraphRoot = OldToNewInstanceMap ? OldToNewInstanceMap->Find(InstancingGraphRoot) : nullptr)
 		{
