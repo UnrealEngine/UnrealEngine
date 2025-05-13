@@ -102,6 +102,12 @@ class RIGVMEDITOR_API FRigVMEditorStyle final
 			
 			Set( "TagButton", TagButton );
 		}
+
+		// Tag Capsule styles
+		{
+			Set("RigVM.TagCapsule", new FSlateRoundedBoxBrush(FStyleColors::Secondary, 3.0f));
+			Set("RigVM.TagCapsuleDark", new FSlateRoundedBoxBrush(FStyleColors::Header, 3.0f));
+		}
 	}
 public:
 

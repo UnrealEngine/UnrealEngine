@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Editor/RigVMEditorStyle.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
@@ -19,6 +20,7 @@ public:
 		: _Padding(0.f)
 		, _EnableContextMenu(false)
 		, _MinDesiredLabelWidth(0.f)
+		, _CapsuleTagBorder(FRigVMEditorStyle::Get().GetBrush("RigVM.TagCapsule"))
 	{
 	}
 	SLATE_ATTRIBUTE(FName, Name)
@@ -30,6 +32,7 @@ public:
 	SLATE_EVENT(FRigVMVariant_OnRemoveTag, OnRemoveTag)
 	SLATE_ATTRIBUTE(bool, EnableContextMenu)
 	SLATE_ARGUMENT(float, MinDesiredLabelWidth)
+	SLATE_ATTRIBUTE(const FSlateBrush*, CapsuleTagBorder)
 	SLATE_END_ARGS()
 
 	SRigVMVariantCapsule();
@@ -62,6 +65,7 @@ public:
 		, _EnableContextMenu(false)
 		, _MinDesiredLabelWidth(0.f)
 		, _EnableTick(true)
+		, _CapsuleTagBorder(FRigVMEditorStyle::Get().GetBrush("RigVM.TagCapsule"))
 	{
 	}
 	SLATE_ARGUMENT(EOrientation, Orientation)
@@ -72,6 +76,7 @@ public:
 	SLATE_EVENT(FRigVMVariant_OnRemoveTag, OnRemoveTag)
 	SLATE_ARGUMENT(float, MinDesiredLabelWidth)
 	SLATE_ARGUMENT(bool, EnableTick)
+	SLATE_ATTRIBUTE(const FSlateBrush*, CapsuleTagBorder)
 	SLATE_END_ARGS()
 
 	SRigVMVariantTagWidget();
@@ -96,6 +101,7 @@ private:
 	FRigVMVariant_OnRemoveTag OnRemoveTag;
 	TAttribute<bool> CanAddTags;
 	TAttribute<bool> EnableContextMenu;
+	TAttribute<const FSlateBrush*> CapsuleTagBorder;
 	uint32 LastTagHash;
 	float MinDesiredLabelWidth;
 };
