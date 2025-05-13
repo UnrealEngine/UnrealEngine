@@ -87,6 +87,8 @@ public:
 		SLATE_ARGUMENT_DEFAULT(bool, bSortChildNode) = false;
 		/** Show a search box. */
 		SLATE_ARGUMENT_DEFAULT(bool, bShowSearchBox) = false;
+		/** Focus the search box when the widget is first displayed. */
+		SLATE_ARGUMENT_DEFAULT(bool, bFocusSearchBox) = false;
 		/** Is selection enabled. */ 
 		SLATE_ARGUMENT_DEFAULT(ESelectionMode::Type, SelectionMode) = ESelectionMode::Single;
 		/** Which properties/functions to show. FFieldIterator_BlueprintVisible is the default. */

@@ -549,6 +549,26 @@ TSharedRef<SWidget> FPropertyViewerImpl::Construct(const SPropertyViewer::FArgum
 				[
 					CreateSearch()
 				];
+
+			if (InArgs._bFocusSearchBox)
+			{
+				SearchBox->RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSPLambda(this, [this](double InCurrentTime, float InDeltaTime)
+				{
+					if (SearchBoxWidget.IsValid())
+					{
+						FWidgetPath WidgetToFocusPath;
+						FSlateApplication::Get().GeneratePathToWidgetUnchecked(SearchBoxWidget.ToSharedRef(), WidgetToFocusPath);
+						if(WidgetToFocusPath.IsValid())
+						{
+							FSlateApplication::Get().SetKeyboardFocus(WidgetToFocusPath, EFocusCause::SetDirectly);
+							WidgetToFocusPath.GetWindow()->SetWidgetToFocusOnActivate(SearchBoxWidget);
+						}
+						return EActiveTimerReturnType::Stop;
+					}
+
+					return EActiveTimerReturnType::Continue;
+				}));
+			}
 		}
 		else
 		{
