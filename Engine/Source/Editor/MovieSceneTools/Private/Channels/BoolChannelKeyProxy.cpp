@@ -20,7 +20,7 @@ void UBoolChannelKeyProxy::PostEditChangeProperty(FPropertyChangedEvent& Propert
 {
 	bool bNewValue = bValue;
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		bNewValue = !bNewValue;
 	}
@@ -34,7 +34,7 @@ void UBoolChannelKeyProxy::UpdateValuesFromRawData()
 {
 	RefreshCurrentValue(ChannelHandle, KeyHandle, bValue, Time);
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		bValue = !bValue;
 	}

@@ -20,7 +20,7 @@ void UIntegerChannelKeyProxy::PostEditChangeProperty(FPropertyChangedEvent& Prop
 {
 	int32 NewValue = Value;
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		NewValue = -NewValue;
 	}
@@ -34,7 +34,7 @@ void UIntegerChannelKeyProxy::UpdateValuesFromRawData()
 {
 	RefreshCurrentValue(ChannelHandle, KeyHandle, Value, Time);
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		Value = -Value;
 	}

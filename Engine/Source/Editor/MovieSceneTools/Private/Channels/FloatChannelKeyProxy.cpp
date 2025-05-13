@@ -19,7 +19,7 @@ void UFloatChannelKeyProxy::PostEditChangeProperty(FPropertyChangedEvent& Proper
 {
 	FMovieSceneFloatValue NewValue = Value;
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		NewValue.Value = -NewValue.Value;
 	}
@@ -33,7 +33,7 @@ void UFloatChannelKeyProxy::UpdateValuesFromRawData()
 {
 	RefreshCurrentValue(ChannelHandle, KeyHandle, Value, Time);
 
-	if (ChannelHandle.GetMetaData()->bInvertValue)
+	if (ChannelHandle.GetMetaData() != nullptr && ChannelHandle.GetMetaData()->bInvertValue)
 	{
 		Value.Value = -Value.Value;
 	}

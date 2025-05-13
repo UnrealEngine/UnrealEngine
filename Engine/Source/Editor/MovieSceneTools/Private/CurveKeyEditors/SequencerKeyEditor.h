@@ -202,7 +202,7 @@ struct TSequencerKeyEditor
 		const FKeySelection& KeySelection = Sequencer->GetViewModel()->GetSelection()->KeySelection;
 
 		ValueType NewValue = InValue;
-		if (ChannelMetaData->bInvertValue)
+		if (ChannelMetaData && ChannelMetaData->bInvertValue)
 		{
 			InvertValue(NewValue);
 		}
