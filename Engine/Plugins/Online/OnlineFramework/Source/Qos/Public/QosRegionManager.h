@@ -638,6 +638,11 @@ private:
 	 */
 	UE_API bool IsSubspaceBiasOrderEnabled(const FQosRegionInfo& RegionDefinition) const;
 
+	/**
+	 * Rebuild the list of usable subregions sorted by ping ascending.
+	 */
+	void RefreshUsableSubregions();
+
 	/** Number of times to ping a given region using random sampling of available servers */
 	UPROPERTY(Config)
 	int32 NumTestsPerRegion;
@@ -659,6 +664,10 @@ private:
 	 */
 	UPROPERTY(Config)
 	FString SubspaceDelimiter;
+
+	/** Granular settings for biased subspace-based sorting algorithm which applies when returning all subregions for queries */
+	UPROPERTY(Config)
+	FQosSubspaceComparisonParams SubspaceBiasParams;
 
 	/** Metadata about existing regions */
 	UPROPERTY(Config)
@@ -690,6 +699,8 @@ private:
 	/** Value set by the game to be the current region */
 	UPROPERTY()
 	FString SelectedRegionId;
+	/** List of all useable subregions sorted by ping. Does not include accelerated regions. */
+	TArray<FString> UsableSubregions;
 
 	FOnQosEvalCompleteDelegate OnQosEvalCompleteDelegate;
 

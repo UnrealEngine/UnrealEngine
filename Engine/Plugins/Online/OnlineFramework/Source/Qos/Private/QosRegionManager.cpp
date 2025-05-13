@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "QosRegionManager.h"
+
+#include "Algo/Transform.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/TrackedActivity.h"
@@ -13,6 +15,17 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QosRegionManager)
 
 #define LAST_REGION_EVALUATION 3
+
+namespace QosCvars
+{
+	static bool bIncludeAllSubregionPreferences = true;
+	static FAutoConsoleVariableRef CVarbIncludeAllSubregionPreferences(
+		TEXT("QOS.IncludeAllSubregionPreferences"),
+		bIncludeAllSubregionPreferences,
+		TEXT("Whether requesting subregions includes all subregions regardless of parent region.\n")
+		TEXT("true Enables. false disables."),
+		ECVF_Default);
+}
 
 bool FDatacenterQosInstance::IsLessWhenBiasedTowardsNonSubspace(
 	const FDatacenterQosInstance& A,
@@ -254,6 +267,7 @@ void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 			TrySetDefaultRegion();
 		}
 
+		RefreshUsableSubregions();
 		SanityCheckDefinitions();
 	}
 }
@@ -287,6 +301,36 @@ bool UQosRegionManager::IsSubspaceBiasOrderEnabled() const
 bool UQosRegionManager::IsSubspaceBiasOrderEnabled(const FQosRegionInfo& RegionDefinition) const
 {
 	return IsSubspaceBiasOrderEnabled() && RegionDefinition.bAllowSubspaceBias;
+}
+
+void UQosRegionManager::RefreshUsableSubregions()
+{
+	TArray<const FDatacenterQosInstance*> UsableDatacentersByPing;
+	UsableDatacentersByPing.Reserve(DatacenterDefinitions.Num());
+	for (const FRegionQosInstance& RegionInstance : RegionOptions)
+	{
+		if (RegionInstance.IsUsable())
+		{
+			for (const FDatacenterQosInstance& DatacenterInstance : RegionInstance.DatacenterOptions)
+			{
+				UsableDatacentersByPing.Add(&DatacenterInstance);
+			}
+		}
+	}
+
+	UsableDatacentersByPing.Sort(
+		[&SubspaceBiasParams = SubspaceBiasParams, SubspaceDelimiter = GetSubspaceDelimiter()](const FDatacenterQosInstance& A, const FDatacenterQosInstance& B) {
+			return FDatacenterQosInstance::IsLessWhenBiasedTowardsNonSubspace(A, B, SubspaceBiasParams, SubspaceDelimiter);
+		});
+
+	UsableSubregions.Empty(UsableDatacentersByPing.Num());
+	Algo::Transform(UsableDatacentersByPing, UsableSubregions,
+		[](const FDatacenterQosInstance* Datacenter)
+		{
+			return Datacenter->Definition.Id;
+		});
+
+	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::RefreshUsableSubregions] Refreshed subreion list. [%s]"), *FString::Join(UsableSubregions, TEXT(",")));
 }
 
 // static
@@ -475,6 +519,7 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 		}
 	}
 
+	RefreshUsableSubregions();
 	LastCheckTimestamp = FDateTime::UtcNow();
 
 	if (!SelectedRegionId.IsEmpty() && SelectedRegionId == NO_REGION)
@@ -608,6 +653,12 @@ FString UQosRegionManager::GetBestRegion() const
 
 void UQosRegionManager::GetSubregionPreferences(const FString& RegionId, TArray<FString>& OutSubregions) const
 {
+	if (QosCvars::bIncludeAllSubregionPreferences && !bRegionForcedViaCommandline)
+	{
+		OutSubregions = UsableSubregions;
+		return;
+	}
+
 	const TArray<FRegionQosInstance>& LocalRegionOptions = GetRegionOptions();
 	for (const FRegionQosInstance& Region : LocalRegionOptions)
 	{
