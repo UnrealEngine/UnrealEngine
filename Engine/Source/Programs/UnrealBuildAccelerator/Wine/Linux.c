@@ -6,10 +6,10 @@
 
 int unix_get_tcp_info(int fd, void *buf, int *len)
 {
-    socklen_t l = *len;
-    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, buf, &l) == -1)
-        return -errno;
+	socklen_t l = *len;
+	if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, buf, &l) == -1)
+		return -errno;
 
-    *len = (int)l;
-    return 0;
+	*len = (int)l;
+	return 0;
 }
