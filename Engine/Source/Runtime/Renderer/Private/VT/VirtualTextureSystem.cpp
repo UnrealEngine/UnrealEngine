@@ -508,6 +508,7 @@ void FVirtualTextureSystem::DumpFromConsole()
 void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 {
 	uint64 TotalPhysicalMemory = 0u;
+	uint64 TotalLockedMemory = 0u;
 	for(int32 i = 0; i < PhysicalSpaces.Num(); ++i)
 	{
 		if (PhysicalSpaces[i] && PhysicalSpaces[i]->IsInitialized())
@@ -516,25 +517,27 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 			const FVTPhysicalSpaceDescription& Desc = PhysicalSpace.GetDescription();
 			const FTexturePagePool& PagePool = PhysicalSpace.GetPagePool();
 			const uint32 TotalSizeInBytes = PhysicalSpace.GetSizeInBytes();
+			const uint32 NumTiles = PhysicalSpace.GetNumTiles();
 
 			UE_LOG(LogConsoleResponse, Display, TEXT("PhysicalPool: [%i] %s (%ix%i):"), i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
 			
-			const int32 AllocatedTiles = PagePool.GetNumAllocatedPages();
-			const float AllocatedLoad = (float)AllocatedTiles / (float)PhysicalSpace.GetNumTiles();
-			const float AllocatedMemory = AllocatedLoad * TotalSizeInBytes / 1024.0f / 1024.0f;
+			const uint32 AllocatedTiles = PagePool.GetNumAllocatedPages();
+			const uint32 AllocatedMemoryInBytes = AllocatedTiles * (TotalSizeInBytes / NumTiles);
+			const float AllocatedMemory = (float)AllocatedMemoryInBytes / 1024.0f / 1024.0f;
 
-			const int32 LockedTiles = PagePool.GetNumLockedPages();
-			const float LockedLoad = (float)LockedTiles / (float)PhysicalSpace.GetNumTiles();
-			const float LockedMemory = LockedLoad * TotalSizeInBytes / 1024.0f / 1024.0f;
+			const uint32 LockedTiles = PagePool.GetNumLockedPages();
+			const uint32 LockedMemoryInBytes = LockedTiles * (TotalSizeInBytes / NumTiles);
+			const float LockedMemory = (float)LockedMemoryInBytes / 1024.0f / 1024.0f;
 
 			UE_LOG(LogConsoleResponse, Display, TEXT("  SizeInMegabyte= %f"), (float)TotalSizeInBytes / 1024.0f / 1024.0f);
 			UE_LOG(LogConsoleResponse, Display, TEXT("  Dimensions= %ix%i"), PhysicalSpace.GetTextureSize(), PhysicalSpace.GetTextureSize());
-			UE_LOG(LogConsoleResponse, Display, TEXT("  Tiles= %i"), PhysicalSpace.GetNumTiles());
+			UE_LOG(LogConsoleResponse, Display, TEXT("  Tiles= %i"), NumTiles);
 			UE_LOG(LogConsoleResponse, Display, TEXT("  Tiles Allocated= %i (%fMB)"), AllocatedTiles, AllocatedMemory);
 			UE_LOG(LogConsoleResponse, Display, TEXT("  Tiles Locked= %i (%fMB)"), LockedTiles, LockedMemory);
 			UE_LOG(LogConsoleResponse, Display, TEXT("  Tiles Mapped= %i"), PagePool.GetNumMappedPages());
 
 			TotalPhysicalMemory += TotalSizeInBytes;
+			TotalLockedMemory += LockedMemoryInBytes;
 		}
 	}
 
@@ -577,6 +580,7 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 
 	UE_LOG(LogConsoleResponse, Display, TEXT("TotalPageTableMemory: %fMB"), (double)TotalPageTableMemory / 1024.0 / 1024.0);
 	UE_LOG(LogConsoleResponse, Display, TEXT("TotalPhysicalMemory: %fMB"), (double)TotalPhysicalMemory / 1024.0 / 1024.0);
+	UE_LOG(LogConsoleResponse, Display, TEXT("TotalLockedMemory: %fMB"), (double)TotalLockedMemory / 1024.0 / 1024.0);
 }
 
 void FVirtualTextureSystem::DumpPoolUsageFromConsole()
@@ -591,31 +595,32 @@ void FVirtualTextureSystem::DumpPoolUsageFromConsole()
 
 			UE_LOG(LogConsoleResponse, Display, TEXT("PhysicalPool: [%i] %s (%ix%i):"), i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
 
-			TMap<uint32, uint32> ProducerCountMap;
+			TMap<uint32, FUintVector2> ProducerCountMap;
 			PagePool.CollectProducerCounts(ProducerCountMap);
 
-			TSet< TPair<uint32, uint32> > SortedProducerCounts;
-			for (TPair<uint32, uint32> ProducerCount : ProducerCountMap)
+			TSet<TPair<uint32, FUintVector2>> SortedProducerCounts;
+			for (TPair<uint32, FUintVector2> ProducerCount : ProducerCountMap)
 			{
-				// Filter out producers that only have locked page mapped.
+				// Filter out producers that only have locked pages mapped.
 				// Keep all producers for non compressed formats (assuming that we want to avoid these as much as possible).
 				// In future we can add other filters here (count, age etc), or we can dump more info and process off line.
-				if (ProducerCount.Value > 1 || GPixelFormats[PhysicalSpace.GetFormat(0)].BlockSizeX == 1)
+				if (ProducerCount.Value.X > 1 || GPixelFormats[PhysicalSpace.GetFormat(0)].BlockSizeX == 1)
 				{
 					SortedProducerCounts.Add(ProducerCount);
 				}
 			}
-			SortedProducerCounts.Sort([](TPair<uint32, uint32> const& LHS, TPair<uint32, uint32> const& RHS) { return LHS.Value > RHS.Value; });
+			SortedProducerCounts.Sort([](TPair<uint32, FUintVector2> const& LHS, TPair<uint32, FUintVector2> const& RHS) { return LHS.Value.X > RHS.Value.X; });
 
-			for (TPair<uint32, uint32> ProducerCount : SortedProducerCounts)
+			for (TPair<uint32, FUintVector2> ProducerCount : SortedProducerCounts)
 			{
 				const uint32 PackedProducerHandle = ProducerCount.Key;
-				const uint32 Count = ProducerCount.Value;
+				const uint32 Count = ProducerCount.Value.X;
+				const uint32 LockedCount = ProducerCount.Value.Y;
 
 				FVirtualTextureProducer* Producer = Producers.FindProducer(FVirtualTextureProducerHandle(PackedProducerHandle));
 				if (Producer != nullptr)
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("   %s %d"), *Producer->GetName().ToString(), Count);
+					UE_LOG(LogConsoleResponse, Display, TEXT("   %s %d (%d)"), *Producer->GetName().ToString(), Count, LockedCount);
 				}
 			}
 		}
@@ -1325,26 +1330,28 @@ void FVirtualTextureSystem::SetMipLevelToLock(FVirtualTextureProducerHandle Prod
 	UE::TScopeLock Lock(Mutex);
 
 	FVirtualTextureProducer& Producer = Producers.GetProducer(ProducerHandle);
-	const int32 MaxLevel = Producer.GetMaxLevel();
-	const int32 MaxLoadLevel = MaxLevel - FMath::FloorLog2(Producer.GetDescription().TileSize);
-	const int32 NumLockMips = FMath::Max(MaxLoadLevel - InMipLevel + 1, 0);
+	const uint32 TileCountX = Producer.GetWidthInTiles();
+	const uint32 TileCountY = Producer.GetHeightInTiles();
+	const uint32 NumLevels = Producer.GetMaxLevel() + 1;
+	const uint32 NumNonStreamingLevels = FMath::FloorLog2(Producer.GetDescription().TileSize);
+	const uint32 NumLockMips = NumLevels - FMath::Min(NumLevels, InMipLevel + NumNonStreamingLevels);
 
 	// Compare with current setting on the producer and Lock or Unlock tiles to reach the new setting.
-	const int32 NumLockMipsPrevious = Producer.GetLockedMipCount();
+	const uint32 NumLockMipsPrevious = Producer.GetLockedMipCount();
 	Producer.SetLockedMipCount(NumLockMips);
 
 	const bool bLock = NumLockMips > NumLockMipsPrevious;
-	const int32 FirstMip = bLock ? NumLockMips : NumLockMipsPrevious;
-	const int32 LastMip = bLock ? NumLockMipsPrevious : NumLockMips;
+	const uint32 FirstMip = NumNonStreamingLevels + (bLock ? NumLockMipsPrevious : NumLockMips);
+	const uint32 LastMip = NumNonStreamingLevels + (bLock ? NumLockMips : NumLockMipsPrevious);
 
-	for (int32 MipIndex = FirstMip; MipIndex > LastMip; --MipIndex)
+	for (uint32 MipIndex = FirstMip; MipIndex < LastMip; ++MipIndex)
 	{
-		const int32 vLevel = MaxLoadLevel - MipIndex;
-		const int32 MipWidthInTiles = 1 << MipIndex;
-		const int32 MipHeightInTiles = 1 << MipIndex;
-		for (int32 PosY = 0; PosY < MipHeightInTiles; PosY++)
+		const uint32 vLevel = NumLevels - MipIndex - 1;
+		const uint32 MipWidthInTiles = FMath::DivideAndRoundUp(TileCountX, 1u << vLevel);
+		const uint32 MipHeightInTiles = FMath::DivideAndRoundUp(TileCountY, 1u << vLevel);
+		for (uint32 PosY = 0; PosY < MipHeightInTiles; PosY++)
 		{
-			for (int32 PosX = 0; PosX < MipWidthInTiles; PosX++)
+			for (uint32 PosX = 0; PosX < MipWidthInTiles; PosX++)
 			{
 				const uint32 Address = FMath::MortonCode2(PosX) | (FMath::MortonCode2(PosY) << 1);
 				const FVirtualTextureLocalTile Tile(ProducerHandle, Address, vLevel);

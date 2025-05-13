@@ -833,41 +833,72 @@ int32 UTexture2D::CalcTextureMemorySize( int32 MipCount ) const
 #endif
 
 	int32 Size = 0;
-	if (GetPlatformData())
+	if (FTexturePlatformData const* PlatformDataPtr = GetPlatformData())
 	{
-		static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
-		check(CVarReducedMode);
-
-		ETextureCreateFlags TexCreateFlags = (SRGB ? TexCreate_SRGB : TexCreate_None) | (bNoTiling ? TexCreate_NoTiling : TexCreate_None) | (bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_Streamable;
-		const bool bCanUsePartiallyResidentMips = CanCreateWithPartiallyResidentMips(TexCreateFlags);
-
-		const int32 SizeX = GetSizeX();
-		const int32 SizeY = GetSizeY();
-		const int32 NumMips = GetNumMips();
-		const int32 FirstMip = FMath::Max(0, NumMips - MipCount);
-		const EPixelFormat Format = GetPixelFormat();
-
-		// Must be consistent with the logic in FTexture2DResource::InitRHI
-		if (IsStreamable() && bCanUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnAnyThread() || MipCount > UTexture2D::GetMinTextureResidentMipCount()))
+		if (FVirtualTextureBuiltData const* VTData = PlatformDataPtr->VTData)
 		{
-			const FRHITextureDesc Desc =
-				FRHITextureCreateDesc::Create2D(TEXT("Temp"), SizeX, SizeY, Format)
-				.SetNumMips(NumMips)
-				.SetFlags(TexCreateFlags | TexCreate_Virtual);
+			const uint32 TileSize = VTData->GetPhysicalTileSize();
+			const uint32 LayerCount = VTData->GetNumLayers();
+			
+			uint32 TileMemorySize = 0;				
+			for (uint32 LayerIndex = 0; LayerIndex < LayerCount; ++LayerIndex)
+			{
+				const EPixelFormat Format = VTData->LayerTypes[LayerIndex];
+				TileMemorySize += CalculateImageBytes(TileSize, TileSize, 1, Format);
+			}
 
-			Size = RHICalcTexturePlatformSize(Desc, FirstMip).Size;
+			// Get number of tiles in all mips up to and including this mip level.
+			// Stop iteration when we get down to one tile since this tile is shared by the mip tail.
+			const int32 MipLevel = FMath::Max<int32>(VTData->GetNumMips() - MipCount, 0);
+			uint32 TileCountX = FMath::Max(VTData->GetWidthInTiles() >> MipLevel, 1u);
+			uint32 TileCountY = FMath::Max(VTData->GetHeightInTiles() >> MipLevel, 1u);
+			uint32 TileCount = TileCountX * TileCountY;
+
+			while (TileCountX > 1 && TileCountY > 1)
+			{
+				TileCountX = FMath::DivideAndRoundUp(TileCountX, 2u);
+				TileCountY = FMath::DivideAndRoundUp(TileCountY, 2u);
+				TileCount += TileCountX * TileCountY;
+			}
+
+			Size = TileCount * TileMemorySize;
 		}
 		else
 		{
-			const FIntPoint MipExtents = CalcMipMapExtent(SizeX, SizeY, Format, FirstMip);
+			static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
+			check(CVarReducedMode);
 
-			const FRHITextureDesc Desc =
-				FRHITextureCreateDesc::Create2D(TEXT("Temp"), MipExtents, Format)
-				.SetNumMips(FMath::Max(1, MipCount))
-				.SetFlags(TexCreateFlags)
-				.SetExtData(GetPlatformData()->GetExtData());
+			ETextureCreateFlags TexCreateFlags = (SRGB ? TexCreate_SRGB : TexCreate_None) | (bNoTiling ? TexCreate_NoTiling : TexCreate_None) | (bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_Streamable;
+			const bool bCanUsePartiallyResidentMips = CanCreateWithPartiallyResidentMips(TexCreateFlags);
 
-			Size = RHICalcTexturePlatformSize(Desc).Size;
+			const int32 SizeX = GetSizeX();
+			const int32 SizeY = GetSizeY();
+			const int32 NumMips = GetNumMips();
+			const int32 FirstMip = FMath::Max(0, NumMips - MipCount);
+			const EPixelFormat Format = GetPixelFormat();
+
+			// Must be consistent with the logic in FTexture2DResource::InitRHI
+			if (IsStreamable() && bCanUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnAnyThread() || MipCount > UTexture2D::GetMinTextureResidentMipCount()))
+			{
+				const FRHITextureDesc Desc =
+					FRHITextureCreateDesc::Create2D(TEXT("Temp"), SizeX, SizeY, Format)
+					.SetNumMips(NumMips)
+					.SetFlags(TexCreateFlags | TexCreate_Virtual);
+
+				Size = RHICalcTexturePlatformSize(Desc, FirstMip).Size;
+			}
+			else
+			{
+				const FIntPoint MipExtents = CalcMipMapExtent(SizeX, SizeY, Format, FirstMip);
+
+				const FRHITextureDesc Desc =
+					FRHITextureCreateDesc::Create2D(TEXT("Temp"), MipExtents, Format)
+					.SetNumMips(FMath::Max(1, MipCount))
+					.SetFlags(TexCreateFlags)
+					.SetExtData(GetPlatformData()->GetExtData());
+
+				Size = RHICalcTexturePlatformSize(Desc).Size;
+			}
 		}
 	}
 	return Size;

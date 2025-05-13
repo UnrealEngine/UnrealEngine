@@ -417,8 +417,8 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 
 			if (FVirtualTexture2DResource* VirtualTextureResource = NewResource->GetVirtualTexture2DResource())
 			{
-				const uint8 NonStreamingMips = FMath::FloorLog2(VirtualTextureResource->GetTileSize()) + 1;
-				const uint8 NumMips = VirtualTextureResource->GetNumMips();
+				const uint8 NonStreamingMips = FMath::FloorLog2(VirtualTextureResource->GetTileSize());
+				const uint8 NumMips = FMath::Min(VirtualTextureResource->GetNumMips(), FStreamableRenderResourceState::MAX_LOD_COUNT);
 				const uint8 MaxStreamingMip = FMath::Min(VirtualTexturePrefetchMips, NumMips);
 				
 				if (MaxStreamingMip > NonStreamingMips)

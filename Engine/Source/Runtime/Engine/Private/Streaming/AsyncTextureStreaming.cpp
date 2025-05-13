@@ -882,15 +882,14 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedVirtualTextureMips_Async()
 			}
 			else
 			{
-				MemoryBudgeted += StreamingRenderAsset.UpdateRetentionPriority_Async(Settings.bPrioritizeMeshLODRetention);;
-		
-				if (StreamingRenderAsset.IsMaxResolutionAffectedByGlobalBias())
+				MemoryBudgeted += StreamingRenderAsset.UpdateRetentionPriority_Async(Settings.bPrioritizeMeshLODRetention);
+				// Don't consider the virtual texture root pages as part of our budget.
+				MemoryBudgeted -= StreamingRenderAsset.GetSize(StreamingRenderAsset.MinAllowedMips);
+
+				const int32 MinAllowedMips = FMath::Max(StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.NumForcedMips);
+				if (StreamingRenderAsset.BudgetedMips > MinAllowedMips)
 				{
-					const int32 MinAllowedMips = FMath::Max(StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.NumForcedMips);
-					if (StreamingRenderAsset.BudgetedMips > MinAllowedMips)
-					{
-						AssetIndices.Add(AssetIndex);
-					}
+					AssetIndices.Add(AssetIndex);
 				}
 			}
 		}
@@ -1153,7 +1152,13 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 		{
 			++Stats.NumVirtualTextures;
 			Stats.RequiredVirtualTexturePool += RequiredSize;
-			Stats.UsedVirtualTexturePool += FMath::Min<int64>(RequiredSize, BudgetedSize);
+			Stats.UsedVirtualTexturePool += ResidentSize;
+			// For virtual textures we don't include the root pages in the budget since they are managed completely 
+			// by the virtual texture system. We can't even assume that root pages are always locked because the virtual 
+			// texture system usually only locks them when a material using the texture allocates a VT.
+			const int64 RootPageSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.MinAllowedMips);
+			Stats.RequiredVirtualTexturePool -= RootPageSize;
+			Stats.UsedVirtualTexturePool -= RootPageSize;
 			continue;
 		}
 

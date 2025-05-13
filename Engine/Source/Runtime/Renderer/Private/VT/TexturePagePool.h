@@ -132,9 +132,9 @@ public:
 	uint32		GetNumVisiblePages(uint32 Frame) const;
 
 	/**
-	 * Returns a map between producer handle and number of tiles that the producer uses in the pool.
+	 * Returns a map between producer handle and a uint2 containing number of tiles and number of locked tils that the producer uses in the pool.
 	 */
-	void		CollectProducerCounts(TMap<uint32, uint32>& OutProducerCountMap) const;
+	void		CollectProducerCounts(TMap<uint32, FUintVector2>& OutProducerCountMap) const;
 
 	/**
 	* Map the physical address to a specific virtual address.

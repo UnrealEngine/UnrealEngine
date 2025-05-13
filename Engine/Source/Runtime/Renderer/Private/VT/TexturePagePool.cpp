@@ -369,14 +369,15 @@ uint32 FTexturePagePool::GetNumVisiblePages(uint32 Frame) const
 	return Count;
 }
 
-void FTexturePagePool::CollectProducerCounts(TMap<uint32, uint32>& OutProducerCountMap) const
+void FTexturePagePool::CollectProducerCounts(TMap<uint32, FUintVector2>& OutProducerCountMap) const
 {
 	for (uint32 i = NumReservedPages; i < NumPages; ++i)
 	{
 		const uint32 PackedProducerHandle = Pages[i].PackedProducerHandle;
 		if (PackedProducerHandle != 0u)
 		{
-			OutProducerCountMap.FindOrAdd(PackedProducerHandle) += 1;
+			const uint32 IsLocked = FreeHeap.IsPresent(i) ? 0u : 1u;
+			OutProducerCountMap.FindOrAdd(PackedProducerHandle) += FUintVector2(1u, IsLocked);
 		}
 	}
 }
