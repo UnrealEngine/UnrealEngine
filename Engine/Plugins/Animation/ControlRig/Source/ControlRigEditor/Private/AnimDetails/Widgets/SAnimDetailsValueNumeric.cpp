@@ -142,12 +142,11 @@ namespace UE::ControlRigEditor
 				{
 					FAnimDetailsMultiEditUtil::Get().MultiEditSet(*WeakProxyManager.Get(), Value, PropertyHandle.ToSharedRef());
 				}
-			}
-
-			NumericType NewValue;
-			if (PropertyHandle->GetValue(NewValue) == FPropertyAccess::Success)
-			{
-				return NewValue;
+				NumericType NewValue;
+				if (PropertyHandle->GetValue(NewValue) == FPropertyAccess::Success)
+				{
+					return NewValue;
+				}
 			}
 
 			return TOptional<NumericType>();
