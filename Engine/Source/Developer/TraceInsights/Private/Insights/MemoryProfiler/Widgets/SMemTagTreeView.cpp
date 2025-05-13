@@ -1437,8 +1437,8 @@ void SMemTagTreeView::ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags", "Generate New Color"),
-			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags_Desc", "Generates new color for the selected memory tags."),
-			FSlateIcon(),
+			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags_Desc", "Generates a new random color for the selected memory tags."),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Refresh"),
 			Action_GenerateColorForSelectedMemTags,
 			NAME_None,
 			EUserInterfaceActionType::Button
@@ -1453,7 +1453,7 @@ void SMemTagTreeView::ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder)
 		(
 			LOCTEXT("ContextMenu_EditColorForSelectedMemTags", "Edit Color..."),
 			LOCTEXT("ContextMenu_EditColorForSelectedMemTags_Desc", "Changes color for the selected memory tags."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.EyeDropper"),
 			Action_EditColorForSelectedMemTags,
 			NAME_None,
 			EUserInterfaceActionType::Button

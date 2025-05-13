@@ -6,6 +6,7 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GenericPlatform/GenericPlatformTime.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "ISourceCodeAccessModule.h"
@@ -14,6 +15,8 @@
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -133,6 +136,18 @@ public:
 			EUserInterfaceActionType::Button,
 			FInputChord());
 
+		UI_COMMAND(Command_GenerateNewColor,
+			"Generate New Color",
+			"Generates a new random color for the selected timers.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_EditColor,
+			"Edit Color...",
+			"Changes color for the selected timers.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
 		UI_COMMAND(Command_FindMaxInstance,
 			"Maximum Duration Instance",
 			"Navigates to and selects the timing event instance with the maximum duration, for the selected timer.",
@@ -167,6 +182,8 @@ public:
 	TSharedPtr<FUICommandInfo> Command_ExportThreads;
 	TSharedPtr<FUICommandInfo> Command_ExportTimers;
 	TSharedPtr<FUICommandInfo> Command_OpenSource;
+	TSharedPtr<FUICommandInfo> Command_GenerateNewColor;
+	TSharedPtr<FUICommandInfo> Command_EditColor;
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMinInstance;
 	TSharedPtr<FUICommandInfo> Command_FindMaxInstanceInSelection;
@@ -219,6 +236,8 @@ void STimersView::InitCommandList()
 	CommandList->MapAction(FTimersViewCommands::Get().Command_ExportThreads, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_ExportThreads_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_ExportThreads_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_ExportTimers, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_ExportTimers_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_ExportTimers_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_OpenSource, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_OpenSource_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_OpenSource_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_GenerateNewColor, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_GenerateNewColor_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_GenerateNewColor_CanExecute));
+	CommandList->MapAction(FTimersViewCommands::Get().Command_EditColor, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_EditColor_Execute), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_EditColor_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, true), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMinInstance, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_Execute, false), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstance_CanExecute));
 	CommandList->MapAction(FTimersViewCommands::Get().Command_FindMaxInstanceInSelection, FExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_Execute, true), FCanExecuteAction::CreateSP(this, &STimersView::ContextMenu_FindInstanceInSelection_CanExecute));
@@ -666,6 +685,24 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 				ItemToolTip,
 				FSlateIcon(SourceCodeAccessor.GetStyleSet(), SourceCodeAccessor.GetOpenIconName()));
 		}
+
+		MenuBuilder.AddMenuEntry
+		(
+			FTimersViewCommands::Get().Command_GenerateNewColor,
+			NAME_None,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Refresh")
+		);
+
+		MenuBuilder.AddMenuEntry
+		(
+			FTimersViewCommands::Get().Command_EditColor,
+			NAME_None,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.EyeDropper")
+		);
 	}
 	MenuBuilder.EndSection();
 
@@ -2718,6 +2755,7 @@ void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphT
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
+		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -2776,6 +2814,7 @@ void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> Grap
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
+		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -2850,6 +2889,7 @@ void STimersView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameTyp
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
+		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -3381,6 +3421,171 @@ void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Generate and Edit Colors
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimersView::ContextMenu_GenerateNewColor_CanExecute() const
+{
+	return AreSelectedTimerNodesValid() && GetTimingView().IsValid();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::ContextMenu_GenerateNewColor_Execute() const
+{
+	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FTimerNode>())
+		{
+			FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
+			constexpr bool bSetRandomColor = true;
+			SetColorToNode(TimerNode, FLinearColor(), bSetRandomColor);
+		}
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor, bool bSetRandomColor) const
+{
+	if (bSetRandomColor)
+	{
+		uint64 Time = FPlatformTime::Cycles64();
+		uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
+		Hash = ((Hash << 5) + Hash) * 0xfb23618f;
+
+		const uint8 H = Hash & 0xFF;
+		const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+		const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+		CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
+		CustomColor.A = 1.0f;
+
+		TimerNode.SetColor(CustomColor);
+	}
+	else
+	{
+		TimerNode.SetColor(CustomColor);
+	}
+
+	const uint32 TimerId = TimerNode.GetTimerId();
+	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
+
+	if (GetTimingView().IsValid())
+	{
+		TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
+
+		if (GraphTrack.IsValid())
+		{
+			for (const TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
+			{
+				if (Series->Is<FTimingGraphSeries>())
+				{
+					if (StaticCastSharedPtr<FTimingGraphSeries>(Series)->TimerId == TimerId)
+					{
+						Series->SetColor(CustomColor, BorderColor);
+					}
+				}
+			}
+		}
+	}
+
+	if (GetFrameTrack().IsValid())
+	{
+		TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
+
+		if (FrameTrack.IsValid())
+		{
+			for (const TSharedPtr<FFrameTrackSeries>& Series : GetFrameTrack()->GetSeries())
+			{
+				if (Series->Type == EFrameTrackSeriesType::TimerFrameStats)
+				{
+					if (StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series)->TimerId == TimerId)
+					{
+						Series->Color = CustomColor;
+					}
+				}
+			}
+		}
+	}
+
+	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimersView::ContextMenu_EditColor_CanExecute() const
+{
+	return AreSelectedTimerNodesValid() && GetTimingView().IsValid();
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::ContextMenu_EditColor_Execute()
+{
+	if (GetTimingView().IsValid())
+	{
+		EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+		const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		for (const FTimerNodePtr& SelectedNode : SelectedNodes)
+		{
+			if (SelectedNode->Is<FTimerNode>())
+			{
+				FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
+				EditableColorValue = TimerNode.GetColor();
+				break;
+			}
+		}
+
+		FColorPickerArgs PickerArgs;
+		{
+			PickerArgs.bUseAlpha = true;
+			PickerArgs.bOnlyRefreshOnMouseUp = false;
+			PickerArgs.bOnlyRefreshOnOk = false;
+			PickerArgs.bExpandAdvancedSection = false;
+			PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &STimersView::SetEditableColor);
+			PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &STimersView::ColorPickerCancelled);
+			PickerArgs.InitialColor = EditableColorValue;
+			PickerArgs.ParentWidget = SharedThis(this);
+		}
+
+		OpenColorPicker(PickerArgs);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor STimersView::GetEditableColor() const
+{
+	return EditableColorValue;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::SetEditableColor(FLinearColor NewColor)
+{
+	EditableColorValue = NewColor;
+
+	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FTimerNode>())
+		{
+			FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
+			constexpr bool bSetRandomColor = false;
+			SetColorToNode(TimerNode, EditableColorValue, bSetRandomColor);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::ColorPickerCancelled(FLinearColor OriginalColor)
+{
+	SetEditableColor(OriginalColor);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // Find Min/Max Instance
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -3601,6 +3806,20 @@ FReply STimersView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool STimersView::AreSelectedTimerNodesValid() const
+{
+	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (!SelectedNode.IsValid())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 } // namespace UE::Insights::TimingProfiler
 
 #undef LOCTEXT_NAMESPACE

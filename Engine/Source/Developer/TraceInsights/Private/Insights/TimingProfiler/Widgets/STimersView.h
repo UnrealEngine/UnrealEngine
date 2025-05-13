@@ -169,6 +169,20 @@ private:
 	void OpenSourceFileInIDE(FTimerNodePtr InNode) const;
 
 	//////////////////////////////////////////////////
+	// Generate and Edit Timer Colors
+
+	bool ContextMenu_GenerateNewColor_CanExecute() const;
+	void ContextMenu_GenerateNewColor_Execute() const;
+
+	bool ContextMenu_EditColor_CanExecute() const;
+	void ContextMenu_EditColor_Execute();
+
+	void SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor, bool bSetRandomColor) const;
+	FLinearColor GetEditableColor() const;
+	void SetEditableColor(FLinearColor NewColor);
+	void ColorPickerCancelled(FLinearColor OriginalColor);
+
+	//////////////////////////////////////////////////
 	// Plot (Graph Series)
 
 	void TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder);
@@ -209,6 +223,9 @@ private:
 	void TreeView_OnSelectionChanged(FTimerNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
 
 	FTimerNodePtr GetSingleSelectedTimerNode() const;
+
+	/** Checks validity of one or more selected nodes*/
+	bool AreSelectedTimerNodesValid() const;
 
 	/** Called by STreeView when a tree item is double clicked. */
 	void TreeView_OnMouseButtonDoubleClick(FTimerNodePtr TreeNode);
@@ -386,6 +403,9 @@ private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 
 	TSharedPtr<FUICommandList> CommandList;
+
+	/** Eye-Dropper selected color for graphing.*/
+	FLinearColor EditableColorValue;
 
 	//////////////////////////////////////////////////
 	// Tree View, Columns

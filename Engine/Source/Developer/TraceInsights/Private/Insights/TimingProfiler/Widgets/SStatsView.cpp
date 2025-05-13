@@ -6,11 +6,14 @@
 #include "Framework/Commands/Commands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GenericPlatform/GenericPlatformTime.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "Logging/MessageLog.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -78,6 +81,18 @@ public:
 	UE_DISABLE_OPTIMIZATION_SHIP
 	virtual void RegisterCommands() override
 	{
+		UI_COMMAND(Command_GenerateNewColor,
+			"Generate New Color",
+			"Generates a new random color for the selected counters.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
+		UI_COMMAND(Command_EditColor,
+			"Edit Color...",
+			"Changes color for the selected counters.",
+			EUserInterfaceActionType::Button,
+			FInputChord());
+
 		UI_COMMAND(Command_CopyToClipboard,
 			"Copy To Clipboard",
 			"Copies the selection (counters and their aggregated statistics) to clipboard.",
@@ -116,6 +131,8 @@ public:
 	}
 	UE_ENABLE_OPTIMIZATION_SHIP
 
+	TSharedPtr<FUICommandInfo> Command_GenerateNewColor;
+	TSharedPtr<FUICommandInfo> Command_EditColor;
 	TSharedPtr<FUICommandInfo> Command_CopyToClipboard;
 	TSharedPtr<FUICommandInfo> Command_CopyNameToClipboard;
 	TSharedPtr<FUICommandInfo> Command_Export;
@@ -165,6 +182,8 @@ void SStatsView::InitCommandList()
 {
 	FStatsViewCommands::Register();
 	CommandList = MakeShared<FUICommandList>();
+	CommandList->MapAction(FStatsViewCommands::Get().Command_GenerateNewColor, FExecuteAction::CreateSP(this, &SStatsView::ContextMenu_GenerateNewColor_Execute), FCanExecuteAction::CreateSP(this, &SStatsView::ContextMenu_GenerateNewColor_CanExecute));
+	CommandList->MapAction(FStatsViewCommands::Get().Command_EditColor, FExecuteAction::CreateSP(this, &SStatsView::ContextMenu_EditColor_Execute), FCanExecuteAction::CreateSP(this, &SStatsView::ContextMenu_EditColor_CanExecute));
 	CommandList->MapAction(FStatsViewCommands::Get().Command_CopyToClipboard, FExecuteAction::CreateSP(this, &SStatsView::ContextMenu_CopySelectedToClipboard_Execute), FCanExecuteAction::CreateSP(this, &SStatsView::ContextMenu_CopySelectedToClipboard_CanExecute));
 	CommandList->MapAction(FStatsViewCommands::Get().Command_CopyNameToClipboard, FExecuteAction::CreateSP(this, &SStatsView::ContextMenu_CopySelectedNameToClipboard_Execute), FCanExecuteAction::CreateSP(this, &SStatsView::ContextMenu_CopySelectedNameToClipboard_CanExecute));
 	CommandList->MapAction(FStatsViewCommands::Get().Command_Export, FExecuteAction::CreateSP(this, &SStatsView::ContextMenu_Export_Execute), FCanExecuteAction::CreateSP(this, &SStatsView::ContextMenu_Export_CanExecute));
@@ -486,6 +505,24 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 				);
 			}
 		}
+
+		MenuBuilder.AddMenuEntry
+		(
+			FStatsViewCommands::Get().Command_GenerateNewColor,
+			NAME_None,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Refresh")
+		);
+
+		MenuBuilder.AddMenuEntry
+		(
+			FStatsViewCommands::Get().Command_EditColor,
+			NAME_None,
+			TAttribute<FText>(),
+			TAttribute<FText>(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.EyeDropper")
+		);
 	}
 	MenuBuilder.EndSection();
 
@@ -2209,6 +2246,140 @@ void SStatsView::ToggleTimingViewMainGraphEventSeries(FStatsNodePtr CounterNode)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Generate and Edit Colors
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SStatsView::ContextMenu_GenerateNewColor_CanExecute() const
+{
+	return AreSelectedCounterNodesValid() && GetStatsView().IsValid();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::ContextMenu_GenerateNewColor_Execute() const
+{
+	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FStatsNode>())
+		{
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			constexpr bool bSetRandomColor = true;
+			SetColorToNode(StatsNode, FLinearColor(), bSetRandomColor);
+		}
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor, bool bSetRandomColor) const
+{
+	if (bSetRandomColor)
+	{
+		uint64 Time = FPlatformTime::Cycles64();
+		uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
+		Hash = ((Hash << 5) + Hash) * 0xfb23618f;
+
+		const uint8 H = Hash & 0xFF;
+		const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+		const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+		CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
+		CustomColor.A = 1.0f;
+
+		StatsNode.SetColor(CustomColor);
+	}
+	else
+	{
+		StatsNode.SetColor(CustomColor);
+	}
+
+	const uint32 CounterId = StatsNode.GetCounterId();
+	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
+
+	if (GetStatsView().IsValid())
+	{
+		TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
+		if (CounterSeries.IsValid())
+		{
+			CounterSeries->SetColor(CustomColor, BorderColor);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SStatsView::ContextMenu_EditColor_CanExecute() const
+{
+	return AreSelectedCounterNodesValid() && GetStatsView().IsValid();
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::ContextMenu_EditColor_Execute()
+{
+	if (GetStatsView().IsValid())
+	{
+		EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+		const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+		{
+			if (SelectedNode->Is<FStatsNode>())
+			{
+				FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+				EditableColorValue = StatsNode.GetColor();
+				break;
+			}
+		}
+
+		FColorPickerArgs PickerArgs;
+		{
+			PickerArgs.bUseAlpha = true;
+			PickerArgs.bOnlyRefreshOnMouseUp = false;
+			PickerArgs.bOnlyRefreshOnOk = false;
+			PickerArgs.bExpandAdvancedSection = false;
+			PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SStatsView::SetEditableColor);
+			PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SStatsView::ColorPickerCancelled);
+			PickerArgs.InitialColor = EditableColorValue;
+			PickerArgs.ParentWidget = SharedThis(this);
+		}
+
+		OpenColorPicker(PickerArgs);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor SStatsView::GetEditableColor() const
+{
+	return EditableColorValue;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::SetEditableColor(FLinearColor NewColor)
+{
+	EditableColorValue = NewColor;
+
+	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FStatsNode>())
+		{
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			constexpr bool bSetRandomColor = false;
+			SetColorToNode(StatsNode, EditableColorValue, bSetRandomColor);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SStatsView::ColorPickerCancelled(FLinearColor OriginalColor)
+{
+	SetEditableColor(OriginalColor);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SStatsView::ContextMenu_CopySelectedToClipboard_CanExecute() const
 {
@@ -2615,6 +2786,29 @@ IFileHandle* SStatsView::OpenExportFile(const TCHAR* InFilename) const
 FReply SStatsView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<SStatsView> SStatsView::GetStatsView() const
+{
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	return ProfilerWindow.IsValid() ? ProfilerWindow->GetStatsView() : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SStatsView::AreSelectedCounterNodesValid() const
+{
+	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (!SelectedNode.IsValid())
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

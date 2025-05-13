@@ -143,6 +143,7 @@ public:
 
 	bool HasAnySeriesForTimer(uint32 TimerId) const;
 	uint32 GetNumSeriesForTimer(uint32 TimerId) const;
+	TArray<TSharedPtr<FFrameTrackSeries>>& GetSeries() { return AllSeries; };
 
 protected:
 	TSharedRef<FFrameTrackSeries> FindOrAddSeries(ETraceFrameType FrameType);

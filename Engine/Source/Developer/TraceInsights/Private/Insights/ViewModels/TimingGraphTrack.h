@@ -21,6 +21,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FSeriesVisibilityChangedDelegate, bool bOnOf
 
 class FTimingGraphSeries : public FGraphSeries
 {
+	INSIGHTS_DECLARE_RTTI(FTimingGraphSeries, FGraphSeries)
+
 public:
 	enum class ESeriesType
 	{

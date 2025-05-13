@@ -124,6 +124,22 @@ private:
 	void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
 	void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
 
+	//////////////////////////////////////////////////
+	// Generate and Edit Counters Colors
+
+	bool ContextMenu_GenerateNewColor_CanExecute() const;
+	void ContextMenu_GenerateNewColor_Execute() const;
+
+	bool ContextMenu_EditColor_CanExecute() const;
+	void ContextMenu_EditColor_Execute();
+
+	void SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor, bool bSetRandomColor) const;
+	FLinearColor GetEditableColor() const;
+	void SetEditableColor(FLinearColor NewColor);
+	void ColorPickerCancelled(FLinearColor OriginalColor);
+
+	//////////////////////////////////////////////////
+
 	bool ContextMenu_CopySelectedToClipboard_CanExecute() const;
 	void ContextMenu_CopySelectedToClipboard_Execute();
 
@@ -171,6 +187,9 @@ private:
 
 	/** Called by STreeView when a tree item is double clicked. */
 	void TreeView_OnMouseButtonDoubleClick(FStatsNodePtr TreeNode);
+
+	/** Checks validity of one or more selected nodes*/
+	bool AreSelectedCounterNodesValid() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Table Row
@@ -300,6 +319,8 @@ private:
 	 */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	TSharedPtr<SStatsView> GetStatsView() const;
+
 private:
 	/** Table view model. */
 	TSharedPtr<FTable> Table;
@@ -308,6 +329,9 @@ private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 
 	TSharedPtr<FUICommandList> CommandList;
+
+	/** Eye-Dropper selected color for graphing.*/
+	FLinearColor EditableColorValue;
 
 	//////////////////////////////////////////////////
 	// Tree View, Columns

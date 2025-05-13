@@ -97,6 +97,8 @@ public:
 		return Color;
 	}
 
+	void SetColor(const FLinearColor& InColor);
+
 	bool IsAddedToGraph() const
 	{
 		return bIsAddedToGraphs;
