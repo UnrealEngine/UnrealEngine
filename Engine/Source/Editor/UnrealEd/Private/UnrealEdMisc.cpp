@@ -558,6 +558,8 @@ void FUnrealEdMisc::OnInit()
 
 	// install message log delegates
 	FMessageLog::OnMessageSelectionChanged().BindRaw(this, &FUnrealEdMisc::OnMessageSelectionChanged);
+	FMessageLog::OnMultiSelectActorBegin().BindRaw(this, &FUnrealEdMisc::OnMultiSelectActorFromMessageTokenBegin);
+	FMessageLog::OnMultiSelectActorEnd().BindRaw(this, &FUnrealEdMisc::OnMultiSelectActorFromMessageTokenEnd);
 	FUObjectToken::DefaultOnMessageTokenActivated().BindRaw(this, &FUnrealEdMisc::OnMessageTokenActivated);
 	FUObjectToken::DefaultOnGetObjectDisplayName().BindRaw(this, &FUnrealEdMisc::OnGetDisplayName);
 	FAssetNameToken::OnGotoAsset().BindRaw(this, &FUnrealEdMisc::OnGotoAsset);
@@ -1080,6 +1082,8 @@ void FUnrealEdMisc::OnExit()
 
 	FInputBindingManager::Get().UnregisterUserDefinedChordChanged(OnUserDefinedChordChangedDelegateHandle);
 	FMessageLog::OnMessageSelectionChanged().Unbind();
+	FMessageLog::OnMultiSelectActorBegin().Unbind();
+	FMessageLog::OnMultiSelectActorEnd().Unbind();
 	FUObjectToken::DefaultOnMessageTokenActivated().Unbind();
 	FUObjectToken::DefaultOnGetObjectDisplayName().Unbind();
 	FAssetNameToken::OnGotoAsset().Unbind();
@@ -1417,6 +1421,12 @@ void FUnrealEdMisc::OnMessageTokenActivated(const TSharedRef<IMessageToken>& Tok
 		ULightmappedSurfaceCollection* SurfaceCollection = Cast<ULightmappedSurfaceCollection>(Object);
 		if (SurfaceCollection)
 		{
+			// Ignore surface collection for actor multi-select
+			if (bActorMultiSelect)
+			{
+				return;
+			}
+
 			// Deselect all selected object...
 			GEditor->SelectNone( true, true );
 
@@ -1456,6 +1466,12 @@ void FUnrealEdMisc::OnMessageTokenActivated(const TSharedRef<IMessageToken>& Tok
 			}
 			else
 			{
+				// Ignore blueprint objects for actor multi-select
+				if (bActorMultiSelect)
+				{
+					return;
+				}
+
 				TArray<UObject*> ObjectArray;
 
 				if (Object->IsInBlueprint())
@@ -1529,6 +1545,12 @@ void FUnrealEdMisc::OnAssetDataTokenActivated(const TSharedRef<class IMessageTok
 	// If this is a standalone asset, jump to it in the content browser
 	if (AssetData.GetOptionalOuterPathName().IsNone())
 	{
+		// Actor multi-select only cares about actors, not assets
+		if (bActorMultiSelect)
+		{
+			return;
+		}
+
 		GEditor->SyncBrowserToObjects({ AssetData });
 	}
 	// If this is a loaded actor, resolve the pointer and select it
@@ -1546,12 +1568,26 @@ void FUnrealEdMisc::OnAssetDataTokenActivated(const TSharedRef<class IMessageTok
 			TUniquePtr<FWorldPartitionActorDesc> Desc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData);
 			if (Desc.IsValid())
 			{
-				GEditor->BroadcastSelectUnloadedActors({ Desc->GetGuid() });
+				if (bActorMultiSelect)
+				{
+					// Selection is deferred to OnMultiSelectActorEnd when multi-select is active
+					UnloadedActorsSelected.AddUnique(Desc->GetGuid());
+				}
+				else
+				{
+					GEditor->BroadcastSelectUnloadedActors({ Desc->GetGuid() });
+				}
 			}
 		}
 		// If this is an actor in an unloaded level, jump to the level in the content browser
 		else 
 		{
+			// Actor multi-select doesn't care about browsing to unloaded levels
+			if (bActorMultiSelect)
+			{
+				return;
+			}
+
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 			IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 			TArray<FAssetData> OutAssets;
@@ -1572,18 +1608,71 @@ void FUnrealEdMisc::OnActorTokenActivated(const TSharedRef<class IMessageToken>&
 		}
 		else
 		{
-			GEditor->BroadcastSelectUnloadedActors({ ActorToken->GetActorGuid() });
+			if (bActorMultiSelect)
+			{
+				// Selection is deferred to OnMultiSelectActorEnd when multi-select is active
+				UnloadedActorsSelected.AddUnique(ActorToken->GetActorGuid());
+			}
+			else
+			{
+				GEditor->BroadcastSelectUnloadedActors({ ActorToken->GetActorGuid() });
+			}
 		}
 	}
 }
 
 void FUnrealEdMisc::SelectActorFromMessageToken(AActor* InActor)
 {
+	if (bActorMultiSelect)
+	{
+		// Selection is deferred to OnMultiSelectActorEnd when multi-select is active
+		ActorsSelected.AddUnique(InActor);
+		return;
+	}
+
 	// Select the actor
 	GEditor->SelectNone(false, true);
 	GEditor->SelectActor(InActor, /*InSelected=*/true, /*bNotify=*/false, /*bSelectEvenIfHidden=*/true);
 	GEditor->NoteSelectionChange();
 	GEditor->MoveViewportCamerasToActor(*InActor, false);
+
+	// Update the property windows and create one if necessary
+	GUnrealEd->ShowActorProperties();
+	GUnrealEd->UpdateFloatingPropertyWindows();
+}
+
+UNREALED_API void FUnrealEdMisc::OnMultiSelectActorFromMessageTokenBegin()
+{
+	check(bActorMultiSelect == false);
+	bActorMultiSelect = true;
+}
+
+UNREALED_API void FUnrealEdMisc::OnMultiSelectActorFromMessageTokenEnd()
+{
+	check(bActorMultiSelect == true);
+	bActorMultiSelect = false;
+
+	// Clear selection
+	GEditor->SelectNone(false, true);
+
+	// Notify about selection of unloaded actors
+	if (UnloadedActorsSelected.Num())
+	{
+		GEditor->BroadcastSelectUnloadedActors(UnloadedActorsSelected);
+		UnloadedActorsSelected.Empty();
+	}
+
+	// Select the actors
+	if (ActorsSelected.Num())
+	{
+		for (AActor* Actor : ActorsSelected)
+		{
+			GEditor->SelectActor(Actor, /*InSelected=*/true, /*bNotify=*/false, /*bSelectEvenIfHidden=*/true);
+		}
+		GEditor->NoteSelectionChange();
+		GEditor->MoveViewportCamerasToActor(ActorsSelected, false);
+		ActorsSelected.Empty();
+	}
 
 	// Update the property windows and create one if necessary
 	GUnrealEd->ShowActorProperties();

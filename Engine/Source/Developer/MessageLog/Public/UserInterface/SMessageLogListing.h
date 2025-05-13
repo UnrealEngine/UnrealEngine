@@ -154,6 +154,10 @@ private:
 	/** Called when map check message line selection has changed */
 	UE_API void OnLineSelectionChanged( TSharedPtr< class FTokenizedMessage > Selection, ESelectInfo::Type SelectInfo );
 
+	void ContextMenuSelect() const;
+	void ContextMenuSelectByMessage(const TCHAR* FormatKey) const;
+	TSharedPtr<SWidget> ContextMenuOpening();
+
 private:
 	/** The list of commands with bound delegates for the message log */
 	const TSharedRef< FUICommandList > UICommandList;

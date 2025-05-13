@@ -127,6 +127,13 @@ public:
 	/** Helper function to retrieve a log color for a specified message severity */
 	CORE_API static const TCHAR* const GetLogColor( EMessageSeverity::Type InSeverity );
 
+	/** Delegates for multi-select of message token actors */
+	DECLARE_DELEGATE(FMultiSelectActorBegin);
+	static FMultiSelectActorBegin& OnMultiSelectActorBegin() { return MultiSelectActorBegin; }
+
+	DECLARE_DELEGATE(FMultiSelectActorEnd);
+	static FMultiSelectActorEnd& OnMultiSelectActorEnd() { return MultiSelectActorEnd; }
+
 private:
 	/** Buffer for messages */
 	TArray< TSharedRef<FTokenizedMessage> > Messages;
@@ -145,6 +152,10 @@ private:
 
 	/** Delegate for message selection */
 	CORE_API static FMessageSelectionChanged MessageSelectionChanged;
+
+	/** Delegates for multi-select of message token actors */
+	CORE_API static FMultiSelectActorBegin MultiSelectActorBegin;
+	CORE_API static FMultiSelectActorEnd MultiSelectActorEnd;
 };
 
 /**

@@ -9,6 +9,8 @@
 FMessageLog::FGetLog FMessageLog::GetLog;
 
 FMessageLog::FMessageSelectionChanged FMessageLog::MessageSelectionChanged;
+FMessageLog::FMultiSelectActorBegin FMessageLog::MultiSelectActorBegin;
+FMessageLog::FMultiSelectActorEnd FMessageLog::MultiSelectActorEnd;
 
 #define LOCTEXT_NAMESPACE "MessageLog"
 

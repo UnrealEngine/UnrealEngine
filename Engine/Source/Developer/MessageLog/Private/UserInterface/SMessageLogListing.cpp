@@ -16,6 +16,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Styling/StyleColors.h"
+#include "Logging/MessageLog.h"
 
 
 #define LOCTEXT_NAMESPACE "Developer.MessageLog"
@@ -48,7 +49,8 @@ void SMessageLogListing::Construct( const FArguments& InArgs, const TSharedRef< 
 		.OnGenerateRow(this, &SMessageLogListing::MakeMessageLogListItemWidget)
 		.OnSelectionChanged(this, &SMessageLogListing::OnLineSelectionChanged)
 		.ExternalScrollbar(ScrollBar)
-		.ConsumeMouseWheel(EConsumeMouseWheel::Always);
+		.ConsumeMouseWheel(EConsumeMouseWheel::Always)
+		.OnContextMenuOpening(this, &SMessageLogListing::ContextMenuOpening);
 
 	ChildSlot
 	[
@@ -298,6 +300,155 @@ TSharedRef<ITableRow> SMessageLogListing::MakeMessageLogListItemWidget( TSharedR
 		.OnMessageDoubleClicked( this, &SMessageLogListing::BroadcastMessageDoubleClicked );
 }
 
+static bool CanMessageTokenBeActor(EMessageToken::Type TokenType)
+{
+	return (TokenType == EMessageToken::Actor || TokenType == EMessageToken::Object || TokenType == EMessageToken::AssetData);
+}
+
+static void ActivateMessageToken(const TSharedRef<FTokenizedMessage>& Message)
+{
+	const TArray<TSharedRef<IMessageToken>>& MessageTokens = Message->GetMessageTokens();
+	for (const TSharedRef<IMessageToken>& Token : MessageTokens)
+	{
+		if (CanMessageTokenBeActor(Token->GetType()))
+		{
+			const FOnMessageTokenActivated& ActivateDelegate = Token->GetOnMessageTokenActivated();
+			if (ActivateDelegate.IsBound())
+			{
+				ActivateDelegate.Execute(Token);
+				return;
+			}
+		}
+	}
+}
+
+// The source string for a formatted message is the original format specifier string, without any substitutions.  Optional FormatKey
+// can be used to also return the value of a specific field in the formatted string.
+static FString GetSourceStringFromMessage(const TArray<TSharedRef<IMessageToken>>& MessageTokens, const TCHAR* FormatKey, FString& OutFormatValue)
+{
+	OutFormatValue.Empty();
+
+	const TSharedRef<IMessageToken>* TextToken = MessageTokens.FindByPredicate([](const TSharedRef<IMessageToken>& Token) { return Token->GetType() == EMessageToken::Text; });
+	if (TextToken)
+	{
+		const FText& Text = (*TextToken)->ToText();
+		TArray<FHistoricTextFormatData> TextHistory;
+		FTextInspector::GetHistoricFormatData(Text, TextHistory);
+
+		if (TextHistory.Num() > 0)
+		{
+			if (FormatKey)
+			{
+				const FFormatArgumentValue* FoundValue = TextHistory[0].Arguments.Find(FormatKey);
+				if (FoundValue)
+				{
+					OutFormatValue = FoundValue->GetTextValue().ToString();
+				}
+			}
+
+			return TextHistory[0].SourceFmt.GetSourceString();
+		}
+	}
+
+	return FString();
+}
+
+void SMessageLogListing::ContextMenuSelect() const
+{
+	FMessageLog::OnMultiSelectActorBegin().ExecuteIfBound();
+	TArray<TSharedRef<FTokenizedMessage>> SelectedMessages = GetSelectedMessages();
+	for (TSharedRef<FTokenizedMessage>& Message : SelectedMessages)
+	{
+		ActivateMessageToken(Message);
+	}
+	FMessageLog::OnMultiSelectActorEnd().ExecuteIfBound();
+}
+
+// Optional FormatKey requires the value of the given field in the format specifier to match across all messages.
+void SMessageLogListing::ContextMenuSelectByMessage(const TCHAR* FormatKey) const
+{
+	TArray<TSharedRef<FTokenizedMessage>> SelectedMessages = GetSelectedMessages();
+	if (SelectedMessages.Num() == 1)
+	{
+		TSharedRef<FTokenizedMessage>& SelectedMessage = SelectedMessages[0];
+		const TArray<TSharedRef<IMessageToken>>& SelectedMessageTokens = SelectedMessage->GetMessageTokens();
+		FString SelectedFormatValue;
+		FString SelectedSourceString = GetSourceStringFromMessage(SelectedMessageTokens, FormatKey, SelectedFormatValue);
+
+		if (!SelectedSourceString.IsEmpty() && (FormatKey == nullptr || !SelectedFormatValue.IsEmpty()) &&
+			SelectedMessageTokens.ContainsByPredicate([](const TSharedRef<IMessageToken>& Token) { return CanMessageTokenBeActor(Token->GetType()); }))
+		{
+			FMessageLog::OnMultiSelectActorBegin().ExecuteIfBound();
+			for (const TSharedRef<FTokenizedMessage>& MessageItem : MessageListView->GetItems())
+			{
+				const TArray<TSharedRef<IMessageToken>>& MessageItemTokens = MessageItem->GetMessageTokens();
+				FString MessageItemFormatValue;
+				FString MessageItemSourceString = GetSourceStringFromMessage(MessageItemTokens, FormatKey, MessageItemFormatValue);
+
+				if (MessageItemSourceString == SelectedSourceString && MessageItemFormatValue == SelectedFormatValue)
+				{
+					ActivateMessageToken(MessageItem);
+				}
+			}
+			FMessageLog::OnMultiSelectActorEnd().ExecuteIfBound();
+		}
+	}
+}
+
+TSharedPtr<SWidget> SMessageLogListing::ContextMenuOpening()
+{
+	// Only show actor selection context menu for map check message log
+	if (MessageLogListingViewModel->GetLabel().BuildSourceString() == TEXT("Map Check"))
+	{
+		// Search for a message with an actor, object, or asset token
+		TArray<TSharedRef<FTokenizedMessage>> SelectedMessages = GetSelectedMessages();
+		for (TSharedRef<FTokenizedMessage>& Message : SelectedMessages)
+		{
+			const TArray<TSharedRef<IMessageToken>>& MessageTokens = Message->GetMessageTokens();
+			if (MessageTokens.ContainsByPredicate([](const TSharedRef<IMessageToken>& Token) { return CanMessageTokenBeActor(Token->GetType()); }))
+			{
+				// Found a relevant message, start building the context menu
+				FMenuBuilder MenuBuilder(true, nullptr);
+
+				// Batch selection by message type or mesh name is only supported for single selection, for simplicity and clarity
+				if (SelectedMessages.Num() == 1)
+				{
+					MenuBuilder.AddMenuEntry(LOCTEXT("SelectActor", "Select actor"), LOCTEXT("SelectActorTooltip", "Select actor referenced by message"), FSlateIcon(),
+						FUIAction(FExecuteAction::CreateRaw(this, &SMessageLogListing::ContextMenuSelect)));
+
+					const TSharedRef<IMessageToken>* TextToken = MessageTokens.FindByPredicate([](const TSharedRef<IMessageToken>& Token) { return Token->GetType() == EMessageToken::Text; });
+					if (TextToken)
+					{
+						const FText& Text = (*TextToken)->ToText();
+						TArray<FHistoricTextFormatData> TextHistory;
+						FTextInspector::GetHistoricFormatData(Text, TextHistory);
+
+						if (TextHistory.Num() > 0)
+						{
+							MenuBuilder.AddMenuEntry(LOCTEXT("SelectActorsByMessage", "Select actors by message"), LOCTEXT("SelectActorsByMessageTooltip", "Select actors with the same map check message"), FSlateIcon(),
+								FUIAction(FExecuteAction::CreateRaw(this, &SMessageLogListing::ContextMenuSelectByMessage, (const TCHAR*)nullptr)));
+
+							if (TextHistory[0].Arguments.Contains(TEXT("MeshName")))
+							{
+								MenuBuilder.AddMenuEntry(LOCTEXT("SelectActorsByMessageAndMesh", "Select actors by message / mesh"), LOCTEXT("SelectActorsByMessageAndMeshTooltip", "Select actors with the same map check message and mesh"), FSlateIcon(),
+									FUIAction(FExecuteAction::CreateRaw(this, &SMessageLogListing::ContextMenuSelectByMessage, (const TCHAR*)TEXT("MeshName"))));
+							}
+						}
+					}
+				}
+				else
+				{
+					MenuBuilder.AddMenuEntry(LOCTEXT("SelectActors", "Select actors"), LOCTEXT("SelectActorsTooltip", "Select actors referenced by all selected messages"), FSlateIcon(),
+						FUIAction(FExecuteAction::CreateRaw(this, &SMessageLogListing::ContextMenuSelect)));
+				}
+
+				return MenuBuilder.MakeWidget();
+			}
+		}
+	}
+
+	return nullptr;
+}
 
 void SMessageLogListing::OnLineSelectionChanged( TSharedPtr< FTokenizedMessage > Selection, ESelectInfo::Type /*SelectInfo*/ )
 {
