@@ -1257,7 +1257,7 @@ void FormatData(const TInType& In, uint8* Out, uint32& OutByteCount)
 {
 	TOutType* OutTyped = (TOutType*)Out;
 	OutTyped[0] = ConvertInputFormat<typename TFormatConversionTraits<TInType>::Type, TOutType, InputFormatType>(In[0]);
-	OutByteCount = 4;
+	OutByteCount = sizeof(TOutType);
 }
 
 template <typename TInType>
