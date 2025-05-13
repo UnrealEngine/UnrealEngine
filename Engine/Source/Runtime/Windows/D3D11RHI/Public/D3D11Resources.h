@@ -457,6 +457,11 @@ public:
 	{
 		return FRHIResource::GetRefCount();
 	}
+
+	ID3D11Resource* GetResource() const
+	{
+		return Resource.GetReference();
+	}
 };
 
 class FD3D11StagingBuffer final : public FRHIStagingBuffer

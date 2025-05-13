@@ -44,47 +44,60 @@ void FD3D12DynamicRHI::ForEachDevice(ID3D12Device* inDevice, const PerDeviceFunc
 	}
 }
 
-static FString GetUniqueName()
+bool ShouldSetD3D12ResourceName(const FD3D12ResourceLocation& ResourceLocation)
 {
-	static int64 ID = 0;
-	const int64 UniqueID = FPlatformAtomics::InterlockedIncrement(&ID);
-	const FString UniqueName = FString::Printf(TEXT("D3D12RHIObjectUniqueName%lld"), UniqueID);
-	return UniqueName;
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	// only rename the underlying d3d12 resource if it's not sub allocated (requires resource state tracking or stand alone allocated)
+	return ResourceLocation.GetResource() && (ResourceLocation.GetResource()->RequiresResourceStateTracking() || ResourceLocation.GetType() == FD3D12ResourceLocation::ResourceLocationType::eStandAlone);
+#else
+	return false;
+#endif
 }
 
-void SetName(ID3D12Object* const Object, const TCHAR* const Name)
+void SetD3D12ObjectName(ID3D12Object* Object, const TCHAR* Name)
 {
-#if NAME_OBJECTS
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	if (Object && Name)
 	{
 		VERIFYD3D12RESULT(Object->SetName(Name));
 	}
-	else if (Object)
-	{
-		VERIFYD3D12RESULT(Object->SetName(*GetUniqueName()));
-	}
-#else
-	UNREFERENCED_PARAMETER(Object);
-	UNREFERENCED_PARAMETER(Name);
 #endif
 }
 
-void SetName(FD3D12Resource* const Resource, const TCHAR* const Name)
+void SetD3D12ResourceName(FD3D12Resource* Resource, const TCHAR* Name)
 {
-#if NAME_OBJECTS
-	// Special case for FD3D12Resources because we also store the name as a member in FD3D12Resource
-	if (Resource && Name)
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (Resource)
 	{
 		Resource->SetName(Name);
 	}
-	else if (Resource)
-	{
-		Resource->SetName(*GetUniqueName());
-	}
-#else
-	UNREFERENCED_PARAMETER(Resource);
-	UNREFERENCED_PARAMETER(Name);
 #endif
+}
+
+void SetD3D12ResourceName(FD3D12ResourceLocation& ResourceLocation, const TCHAR* Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (ShouldSetD3D12ResourceName(ResourceLocation))
+	{
+		SetD3D12ResourceName(ResourceLocation.GetResource(), Name);
+	}
+#endif
+}
+
+void SetD3D12ResourceName(FD3D12Buffer* Buffer, const TCHAR* Name)
+{
+	if (Buffer)
+	{
+		SetD3D12ResourceName(Buffer->ResourceLocation, Name);
+	}
+}
+
+void SetD3D12ResourceName(FD3D12Texture* Texture, const TCHAR* Name)
+{
+	if (Texture)
+	{
+		SetD3D12ResourceName(Texture->ResourceLocation, Name);
+	}
 }
 
 FString GetD312ObjectName(ID3D12Object* const Object)

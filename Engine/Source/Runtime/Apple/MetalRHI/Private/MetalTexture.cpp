@@ -605,6 +605,10 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		}
 	}
 
+#if RHI_USE_RESOURCE_DEBUG_NAME
+    NS::String* DebugName = FStringToNSString(CreateDesc.DebugName);
+#endif
+
 	if (!Texture)
 	{
 		// Non VR/media texture case (i.e. a regular texture
@@ -691,6 +695,10 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		}
 		
 		METAL_FATAL_ASSERT(Texture, TEXT("Failed to create texture, desc %s"), *NSStringToFString(CreateDesc.Desc->description()));
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+		Texture->setLabel(DebugName);
+#endif
 	}
 
 	// calculate size of the texture
@@ -768,6 +776,10 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		{
             UE_LOG(LogMetal, Fatal, TEXT("Failed to create MSAA texture"));
 		}
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+		MSAATexture->setLabel(DebugName);
+#endif
 	}
 	
 	// create a stencil buffer if needed
@@ -1917,18 +1929,23 @@ void FMetalDynamicRHI::RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHIT
 
 void FMetalDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {
+#if RHI_USE_RESOURCE_DEBUG_NAME
 	MTL_SCOPED_AUTORELEASE_POOL;
-    FMetalSurface* Surf = GetMetalSurfaceFromRHITexture(TextureRHI);   
-	
-    NS::String* LabelString = FStringToNSString(Name);
-    if(Surf->Texture)
-    {
-        Surf->Texture->setLabel(LabelString);
-    }
-    if(Surf->MSAATexture)
-    {
-        Surf->MSAATexture->setLabel(LabelString);
-    }
+
+	TextureRHI->SetName(Name);
+
+	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
+
+	NS::String* LabelString = FStringToNSString(Name);
+	if (Surface->Texture)
+	{
+		Surface->Texture->setLabel(LabelString);
+	}
+	if (Surface->MSAATexture)
+	{
+		Surface->MSAATexture->setLabel(LabelString);
+	}
+#endif
 }
 
 inline bool MetalRHICopyTexutre_IsTextureFormatCompatible(EPixelFormat SrcFmt, EPixelFormat DstFmt)

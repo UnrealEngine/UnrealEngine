@@ -15,6 +15,42 @@
 #define D3DERR(x) case x: ErrorCodeText = TEXT(#x); break;
 #define LOCTEXT_NAMESPACE "Developer.MessageLog"
 
+void SetD3D11ObjectName(ID3D11DeviceChild* Object, FAnsiStringView Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (Object)
+	{
+		Object->SetPrivateData(WKPDID_D3DDebugObjectName, Name.Len() + 1, GetData(Name));
+	}
+#endif
+}
+
+void SetD3D11ObjectName(ID3D11DeviceChild* Object, FStringView Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (Object != nullptr)
+	{
+		FAnsiString AnsiString(Name);
+		SetD3D11ObjectName(Object, AnsiString);
+	}
+#endif
+}
+
+void SetD3D11ResourceName(FD3D11Texture* Texture, FStringView Name)
+{
+	SetD3D11ObjectName(Texture->GetResource(), Name);
+}
+
+void SetD3D11ResourceName(FD3D11Buffer* Buffer, FStringView Name)
+{
+	SetD3D11ObjectName(Buffer->GetResource(), Name);
+}
+
+void SetD3D11ResourceName(FD3D11UnorderedAccessView* UAV, FStringView Name)
+{
+	SetD3D11ObjectName(UAV->View, Name);
+}
+
 static FString GetD3D11DeviceHungErrorString(HRESULT ErrorCode)
 {
 	FString ErrorCodeText;

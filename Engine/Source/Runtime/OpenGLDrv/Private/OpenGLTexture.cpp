@@ -1290,10 +1290,9 @@ void FOpenGLTexture::RestoreEvictedGLResource(bool bAttemptToRetainMips)
 	}
 
 #if GLDEBUG_LABELS_ENABLED
-	FAnsiCharArray& TextureDebugName = EvictionParamsPtr->GetDebugLabelName();
-	if(TextureDebugName.Num())
+	if (FAnsiString& TextureDebugName = EvictionParamsPtr->GetDebugLabelName(); TextureDebugName.Len())
 	{
-		FOpenGL::LabelObject(GL_TEXTURE, this->GetRawResourceName(), TextureDebugName.GetData());
+		SetOpenGLResourceName(this, *TextureDebugName);
 		if (RetainMips == 0)
 		{
 			TextureDebugName.Empty();
@@ -1835,22 +1834,15 @@ void FOpenGLDynamicRHI::InvalidateUAVResourceInCache(GLuint Resource)
 
 void FOpenGLDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {
+	TextureRHI->SetName(Name);
+
 #if GLDEBUG_LABELS_ENABLED
-	FAnsiCharArray TextureDebugName;
-	TextureDebugName.Append(TCHAR_TO_ANSI(Name), FCString::Strlen(Name) + 1);
-	RHICmdList.EnqueueLambda([TextureRHI, TextureDebugName = MoveTemp(TextureDebugName)] (FRHICommandListBase& RHICmdList)
-	{
-		VERIFY_GL_SCOPE();
-		FOpenGLTexture* Texture = ResourceCast(TextureRHI);
-		if (Texture->IsEvicted())
+	RHICmdList.EnqueueLambda(
+		[TextureRHI, Name = FAnsiString(Name)] (FRHICommandListBase& RHICmdList)
 		{
-			Texture->EvictionParamsPtr->SetDebugLabelName(TextureDebugName);
+			SetOpenGLResourceName(ResourceCast(TextureRHI), *Name);
 		}
-		else
-		{
-			FOpenGL::LabelObject(GL_TEXTURE, Texture->GetResource(), TextureDebugName.GetData());
-		}
-	});
+	);
 #endif
 }
 

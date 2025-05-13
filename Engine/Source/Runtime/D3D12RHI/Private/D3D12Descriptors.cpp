@@ -484,7 +484,7 @@ static FD3D12DescriptorHeap* CreateDescriptorHeap(FD3D12Device* Device, const TC
 	TRefCountPtr<ID3D12DescriptorHeap> Heap;
 	VERIFYD3D12RESULT(Device->GetDevice()->CreateDescriptorHeap(&Desc, IID_PPV_ARGS(Heap.GetInitReference())));
 
-	SetName(Heap, DebugName);
+	SetD3D12ObjectName(Heap, DebugName);
 
 	return new FD3D12DescriptorHeap(Device, MoveTemp(Heap), NumDescriptors, HeapType, Flags, bIsGlobal);
 }

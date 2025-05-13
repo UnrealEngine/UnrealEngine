@@ -556,7 +556,7 @@ void FD3D12PipelineStateCache::Init(FString& GraphicsCacheFileName, FString& Com
 				VERIFYD3D12RESULT(pDevice1->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(PipelineLibrary.GetInitReference())));
 			}
 
-			SetName(PipelineLibrary, L"Pipeline Library");
+			SetD3D12ObjectName(PipelineLibrary, L"Pipeline Library");
 		}
 	}
 }

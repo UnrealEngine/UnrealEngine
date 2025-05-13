@@ -2736,7 +2736,10 @@ void FD3D12DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 		return;
 	}
 
-#if NAME_OBJECTS
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	// Also set on RHI object
+	TextureRHI->SetName(Name);
+
 	FD3D12Texture::FLinkedObjectIterator BaseTexture(GetD3D12TextureFromRHITexture(TextureRHI));
 
 	if (GNumExplicitGPUsForRendering > 1)
@@ -2765,17 +2768,14 @@ void FD3D12DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 
 			DebugName[GPUIndexOffset] = TEXT('0') + BaseTexture->GetParentDevice()->GetGPUIndex();
 
-			SetName(Resource, DebugName);
+			SetD3D12ResourceName(Resource, DebugName);
 		}
 	}
 	else
 	{
-		SetName(BaseTexture->GetResource(), Name);
+		SetD3D12ResourceName(BaseTexture->GetResource(), Name);
 	}
 #endif
-
-	// Also set on RHI object
-	TextureRHI->SetName(Name);
 }
 
 FD3D12Texture* FD3D12DynamicRHI::CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource)

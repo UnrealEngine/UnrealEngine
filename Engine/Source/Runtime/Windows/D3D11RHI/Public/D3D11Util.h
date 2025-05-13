@@ -10,13 +10,22 @@
 #include "RHIDefinitions.h"
 #include "Templates/RefCounting.h"
 #include "Windows/D3D11ThirdParty.h"
+#include "Containers/StringFwd.h"
 
+class FD3D11Buffer;
+class FD3D11Texture;
+class FD3D11UnorderedAccessView;
 class FRHIBuffer;
 class FRHITexture;
 
 #define D3D11RHI_IMMEDIATE_CONTEXT	(GD3D11RHI->GetDeviceContext())
 #define D3D11RHI_DEVICE				(GD3D11RHI->GetDevice())
 
+void SetD3D11ObjectName(ID3D11DeviceChild* Object, FAnsiStringView Name);
+void SetD3D11ObjectName(ID3D11DeviceChild* Object, FStringView Name);
+void SetD3D11ResourceName(FD3D11Texture* Texture, FStringView Name);
+void SetD3D11ResourceName(FD3D11Buffer* Buffer, FStringView Name);
+void SetD3D11ResourceName(FD3D11UnorderedAccessView* UAV, FStringView Name);
 
 /**
  * Checks that the given result isn't a failure.  If it is, the application does not exit and only logs an appropriate error message.

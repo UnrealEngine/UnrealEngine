@@ -609,6 +609,13 @@ void FD3D11DynamicRHI::FinalizeCreateTexture2DInternal(FD3D11Texture* Texture, T
 		SafeCreateTexture2D(Direct3DDevice, Format, &Desc, pSubresourceData, TextureResource.GetInitReference(), *DebugName);
 	}
 
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (Texture->GetName() != NAME_None)
+	{
+		SetD3D11ObjectName(TextureResource, DebugName);
+	}
+#endif
+
 	TArray<TRefCountPtr<ID3D11RenderTargetView>> RenderTargetViews;
 	bool bCreatedRTVPerSlice = false;
 
@@ -721,6 +728,13 @@ void FD3D11DynamicRHI::FinalizeCreateTexture3DInternal(FD3D11Texture* Texture, T
 
 	TRefCountPtr<ID3D11Texture3D> TextureResource;
 	SafeCreateTexture3D(Direct3DDevice, TextureDesc.Format, &Desc, pSubresourceData, TextureResource.GetInitReference(), *DebugName);
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (Texture->GetName() != NAME_None)
+	{
+		SetD3D11ObjectName(TextureResource, DebugName);
+	}
+#endif
 
 	// Create a shader resource view for the texture.
 	TRefCountPtr<ID3D11ShaderResourceView> ShaderResourceView;
@@ -1303,23 +1317,12 @@ void FD3D11DynamicRHI::RHIEndUpdateTexture3D(FRHICommandListBase& RHICmdList, FU
 	UpdateData.Data = nullptr;
 }
 
-/*-----------------------------------------------------------------------------
-	Cubemap texture support.
------------------------------------------------------------------------------*/
-
 void FD3D11DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {
-	FD3D11Texture* Texture = ResourceCast(TextureRHI);
-
-	//todo: require names at texture creation time.
-	FName DebugName(Name);
-	Texture->SetName(DebugName);
 #if RHI_USE_RESOURCE_DEBUG_NAME
-	ID3D11Resource* ResourceD3D = Texture->GetResource();
-	if (ResourceD3D != nullptr)
-	{
-		ResourceD3D->SetPrivateData(WKPDID_D3DDebugObjectName, FCString::Strlen(Name) + 1, TCHAR_TO_ANSI(Name));
-	}
+	TextureRHI->SetName(Name);
+
+	SetD3D11ResourceName(ResourceCast(TextureRHI), Name);
 #endif
 }
 

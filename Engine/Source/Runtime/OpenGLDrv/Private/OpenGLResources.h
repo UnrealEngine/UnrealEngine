@@ -870,12 +870,12 @@ public:
 	uint32 FrameLastRendered;
 
 #if GLDEBUG_LABELS_ENABLED
-	FAnsiCharArray TextureDebugName;
-	void SetDebugLabelName(const FAnsiCharArray& TextureDebugNameIn) { TextureDebugName = TextureDebugNameIn; }
+	FAnsiString TextureDebugName;
+	void SetDebugLabelName(const FAnsiString& TextureDebugNameIn) { TextureDebugName = TextureDebugNameIn; }
 	void SetDebugLabelName(const ANSICHAR * TextureDebugNameIn) { TextureDebugName.Append(TextureDebugNameIn, FCStringAnsi::Strlen(TextureDebugNameIn) + 1); }
-	FAnsiCharArray& GetDebugLabelName() { return TextureDebugName; }
+	FAnsiString& GetDebugLabelName() { return TextureDebugName; }
 #else
-	void SetDebugLabelName(FAnsiCharArray TextureDebugNameIn) { checkNoEntry(); }
+	void SetDebugLabelName(const FAnsiString& TextureDebugNameIn) { checkNoEntry(); }
 	FAnsiCharArray& GetDebugLabelName() { checkNoEntry(); static FAnsiCharArray Dummy;  return Dummy; }
 #endif
 

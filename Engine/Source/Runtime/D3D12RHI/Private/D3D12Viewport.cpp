@@ -187,7 +187,7 @@ FD3D12Texture* GetSwapChainSurface(FD3D12Device* Parent, EPixelFormat PixelForma
 		return NewTexture;
 	});
 
-	SetName(SwapChainTexture->GetResource(), *Name);
+	SetD3D12ResourceName(SwapChainTexture->GetResource(), *Name);
 
 	const D3D12_RESOURCE_ALLOCATION_INFO AllocationInfo = Parent->GetDevice()->GetResourceAllocationInfo(0, 1, &SwapChainTexture->GetResource()->GetDesc());
 	SwapChainTexture->ResourceLocation.SetSize(AllocationInfo.SizeInBytes);

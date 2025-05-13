@@ -10,6 +10,8 @@
 #include "OpenGLThirdParty.h"
 #include "OpenGLShaderResources.h"
 
+class FOpenGLTexture;
+
 /** Set to 1 to enable the VERIFY_GL macros which call glGetError */
 #define ENABLE_VERIFY_GL (0 & DO_CHECK)
 #define ENABLE_VERIFY_GL_TRACE 0
@@ -41,6 +43,9 @@ int32 GetOGLDebugOutputLevel();
 #define ENABLE_OPENGL_DEBUG_GROUPS 1
 
 #define OPENGL_PERFORMANCE_DATA_INVALID (ENABLE_VERIFY_GL | ENABLE_UNIFORM_BUFFER_LAYOUT_VERIFICATION | DEBUG_GL_SHADERS)
+
+void SetOpenGLResourceName(FOpenGLTexture* Texture, const ANSICHAR* Name);
+void SetOpenGLResourceName(FOpenGLTexture* Texture, const TCHAR* Name);
 
 /**
 * Convert from ECubeFace to GLenum type

@@ -823,14 +823,15 @@ void FD3D12DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 		return;
 	}
 
-#if NAME_OBJECTS
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	// Also set on RHI object
+	BufferRHI->SetName(Name);
+
 	FD3D12Buffer* Buffer = FD3D12DynamicRHI::ResourceCast(BufferRHI);
 
 	// only rename the underlying d3d12 resource if it's not sub allocated (requires resource state tracking or stand alone allocated)
-	if (Buffer->GetResource() != nullptr && (Buffer->GetResource()->RequiresResourceStateTracking() || Buffer->ResourceLocation.GetType() == FD3D12ResourceLocation::ResourceLocationType::eStandAlone))
+	if (ShouldSetD3D12ResourceName(Buffer->ResourceLocation))
 	{
-		FD3D12Buffer::FLinkedObjectIterator BufferIt(Buffer);
-
 		if (GNumExplicitGPUsForRendering > 1)
 		{
 			// Generate string of the form "Name (GPU #)" -- assumes GPU index is a single digit.  This is called many times
@@ -851,24 +852,21 @@ void FD3D12DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 			FMemory::Memcpy(&DebugName[0], Name, NameLength * sizeof(TCHAR));
 			FMemory::Memcpy(&DebugName[NameLength], NameSuffix, NameSuffixLengthWithTerminator * sizeof(TCHAR));
 
-			for (; BufferIt; ++BufferIt)
+			for (FD3D12Buffer::FLinkedObjectIterator BufferIt(Buffer); BufferIt; ++BufferIt)
 			{
 				FD3D12Resource* Resource = BufferIt->GetResource();
 
 				DebugName[GPUIndexOffset] = TEXT('0') + BufferIt->GetParentDevice()->GetGPUIndex();
 
-				SetName(Resource, DebugName);
+				SetD3D12ResourceName(BufferIt->GetResource(), DebugName);
 			}
 		}
 		else
 		{
-			SetName(Buffer->GetResource(), Name);
+			SetD3D12ResourceName(Buffer->GetResource(), Name);
 		}
 	}
 #endif
-
-	// Also set on RHI object
-	BufferRHI->SetName(Name);
 }
 
 void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64 DstOffset, FRHIBuffer* SourceBufferRHI, uint64 SrcOffset, uint64 NumBytes)

@@ -2220,52 +2220,10 @@ bool FVulkanTexture::GetTextureResourceInfo(FRHIResourceInfo& OutResourceInfo) c
 
 void FVulkanDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, const TCHAR* Name)
 {
-#if VULKAN_ENABLE_IMAGE_TRACKING_LAYER
-	{
-		FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
-		VulkanRHI::BindDebugLabelName(VulkanTexture->Image, Name);
-	}
-#endif
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	TextureRHI->SetName(Name);
 
-#if VULKAN_ENABLE_DUMP_LAYER
-	{
-// TODO: this dies in the printf on android. Needs investigation.
-#if !PLATFORM_ANDROID
-		FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
-#if VULKAN_ENABLE_DUMP_LAYER
-		VulkanRHI::PrintfBegin(*FString::Printf(TEXT("vkDebugMarkerSetObjectNameEXT(0x%p=%s)\n"), VulkanTexture->Image, Name));
-#endif
-#endif
-	}
-#endif
-
-#if VULKAN_ENABLE_DRAW_MARKERS
-	if (auto* SetDebugName = Device->GetSetDebugName())
-	{
-		FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
-		FTCHARToUTF8 Converter(Name);
-		VulkanRHI::SetDebugName(SetDebugName, Device->GetInstanceHandle(), VulkanTexture->Image, Converter.Get());
-	}
-#endif
-	FName DebugName(Name);
-	TextureRHI->SetName(DebugName);
-}
-
-void FVulkanDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHIUnorderedAccessView* UnorderedAccessViewRHI, const TCHAR* Name)
-{
-#if VULKAN_ENABLE_DUMP_LAYER
-	//if (Device->SupportsDebugMarkers())
-	{
-		//if (FRHITexture* Tex2d = UnorderedAccessViewRHI->GetTexture2D())
-		//{
-		//	FVulkanTexture2D* VulkanTexture = (FVulkanTexture2D*)Tex2d;
-		//	VkDebugMarkerObjectTagInfoEXT Info;
-		//	ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_DEBUG_MARKER_OBJECT_NAME_INFO_EXT);
-		//	Info.objectType = VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT;
-		//	Info.object = VulkanTexture->Image;
-		//	vkDebugMarkerSetObjectNameEXT(Device->GetInstanceHandle(), &Info);
-		//}
-	}
+	SetVulkanResourceName(Device, ResourceCast(TextureRHI), Name);
 #endif
 }
 

@@ -344,7 +344,7 @@ public:
 		if (DebugName != Name)
 		{
 			DebugName = FName(Name);
-			::SetName(Resource, Name);
+			SetD3D12ObjectName(GetResource(), Name);
 		}
 	}
 

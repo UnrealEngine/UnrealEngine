@@ -49,10 +49,20 @@ namespace D3D12RHI
 
 using namespace D3D12RHI;
 
+class FD3D12Buffer;
 class FD3D12Resource;
+class FD3D12ResourceLocation;
+class FD3D12Texture;
 
-void SetName(ID3D12Object* const Object, const TCHAR* const Name);
-void SetName(FD3D12Resource* const Resource, const TCHAR* const Name);
+bool ShouldSetD3D12ResourceName(const FD3D12ResourceLocation& ResourceLocation);
+
+void SetD3D12ObjectName(ID3D12Object* Object, const TCHAR* Name);
+
+void SetD3D12ResourceName(FD3D12ResourceLocation& ResourceLocation, const TCHAR* Name);
+void SetD3D12ResourceName(FD3D12Resource* Resource, const TCHAR* Name);
+void SetD3D12ResourceName(FD3D12Buffer* Resource, const TCHAR* Name);
+void SetD3D12ResourceName(FD3D12Texture* Resource, const TCHAR* Name);
+
 FString GetD312ObjectName(ID3D12Object* const Object);
 
 enum EShaderVisibility

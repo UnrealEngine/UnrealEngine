@@ -10,6 +10,30 @@
 #include "OpenGLDrvPrivate.h"
 #include "RHICoreStats.h"
 
+void SetOpenGLResourceName(FOpenGLTexture* Texture, const ANSICHAR* Name)
+{
+#if GLDEBUG_LABELS_ENABLED
+	VERIFY_GL_SCOPE();
+
+	if (Texture->IsEvicted())
+	{
+		Texture->EvictionParamsPtr->SetDebugLabelName(Name);
+	}
+	else
+	{
+		FOpenGL::LabelObject(GL_TEXTURE, Texture->GetResource(), Name);
+	}
+#endif
+}
+
+void SetOpenGLResourceName(FOpenGLTexture* Texture, const TCHAR* Name)
+{
+#if GLDEBUG_LABELS_ENABLED
+	const FAnsiString AnsiName(Name);
+	SetOpenGLResourceName(Texture, *AnsiName);
+#endif
+}
+
 #if ENABLE_DEBUG_OUTPUT
 
 // Enable GL debug output

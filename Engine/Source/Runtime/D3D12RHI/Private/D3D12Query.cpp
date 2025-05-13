@@ -87,7 +87,7 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 		QueryHeapDesc.NodeMask = GetGPUMask().GetNative();
 
 		VERIFYD3D12RESULT(Device->GetDevice()->CreateQueryHeap(&QueryHeapDesc, IID_PPV_ARGS(D3DQueryHeap.GetInitReference())));
-		SetName(D3DQueryHeap, QueryHeapName);
+		SetD3D12ObjectName(D3DQueryHeap, QueryHeapName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT && 0 // Temporary workaround for missing resource usage tracking for query heap
 		D3DX12Residency::Initialize(ResidencyHandle, D3DQueryHeap, GetResultSize() * NumQueries, this);
@@ -114,7 +114,7 @@ FD3D12QueryHeap::FD3D12QueryHeap(FD3D12Device* Device, D3D12_QUERY_TYPE QueryTyp
 			ResultBuffer.GetInitReference(),
 			ResultBufferName
 		));
-		SetName(ResultBuffer, ResultBufferName);
+		SetD3D12ResourceName(ResultBuffer, ResultBufferName);
 	}
 
 	// Map the readback buffer. Resources in a readback heap are allowed

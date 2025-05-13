@@ -891,3 +891,31 @@ RHI_API FShaderResourceViewInitializer::FShaderResourceViewInitializer(FRHIBuffe
 {
 	SetTypeFromBuffer(InBuffer);
 }
+
+void FDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* Texture, const TCHAR* Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	Texture->SetName(Name);
+#endif
+}
+
+void FDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, const TCHAR* Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	Buffer->SetName(Name);
+#endif
+}
+
+void FDynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHIUnorderedAccessView* UnorderedAccessViewRHI, const TCHAR* Name)
+{
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	if (UnorderedAccessViewRHI->IsTexture())
+	{
+		RHICmdList.BindDebugLabelName(UnorderedAccessViewRHI->GetTexture(), Name);
+	}
+	else
+	{
+		RHICmdList.BindDebugLabelName(UnorderedAccessViewRHI->GetBuffer(), Name);
+	}
+#endif
+}

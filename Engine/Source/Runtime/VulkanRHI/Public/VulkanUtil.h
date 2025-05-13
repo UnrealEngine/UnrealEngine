@@ -12,6 +12,7 @@
 #include "VulkanThirdParty.h"
 
 class FVulkanDevice;
+class FVulkanTexture;
 
 namespace VulkanRHI
 {
@@ -31,6 +32,7 @@ namespace VulkanRHI
 #define VERIFYVULKANRESULT(VkFunction)				{ const VkResult ScopedResult = VkFunction; if (ScopedResult != VK_SUCCESS) { VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); }}
 #define VERIFYVULKANRESULT_EXPANDED(VkFunction)		{ const VkResult ScopedResult = VkFunction; if (ScopedResult < VK_SUCCESS) { VulkanRHI::VerifyVulkanResult(ScopedResult, #VkFunction, __FILE__, __LINE__); }}
 
+void SetVulkanResourceName(FVulkanDevice* Device, FVulkanTexture* Texture, const TCHAR* Name);
 
 template<typename T>
 inline bool CopyAndReturnNotEqual(T& A, T B)

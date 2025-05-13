@@ -214,9 +214,9 @@ FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, F
 	Interfaces.IntelCommandListHandle = UE::RHICore::Intel::GPUCrashDumps::D3D12::RegisterCommandList( Interfaces.GraphicsCommandList );
 #endif
 
-#if NAME_OBJECTS
-	FString Name = FString::Printf(TEXT("FD3D12CommandList (GPU %d)"), Device->GetGPUIndex());
-	SetName(Interfaces.CommandList, Name.GetCharArray().GetData());
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	const FString Name = FString::Printf(TEXT("FD3D12CommandList (GPU %d)"), Device->GetGPUIndex());
+	SetD3D12ObjectName(Interfaces.CommandList, GetData(Name));
 #endif
 
 	D3DX12Residency::Open(ResidencySet);

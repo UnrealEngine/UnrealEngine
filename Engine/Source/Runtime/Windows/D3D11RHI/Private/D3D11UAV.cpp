@@ -134,15 +134,9 @@ FUnorderedAccessViewRHIRef FD3D11DynamicRHI::RHICreateUnorderedAccessView(class 
 void FD3D11DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHIUnorderedAccessView* UnorderedAccessViewRHI, const TCHAR* Name)
 {
 #if RHI_USE_RESOURCE_DEBUG_NAME
-	FD3D11UnorderedAccessView* UAV = ResourceCast(UnorderedAccessViewRHI);
-	if (UAV->View != nullptr)
-	{
-		UAV->View->SetPrivateData(WKPDID_D3DDebugObjectName, FCString::Strlen(Name) + 1, TCHAR_TO_ANSI(Name));
-	}
+	SetD3D11ResourceName(ResourceCast(UnorderedAccessViewRHI), Name);
 #endif
 }
-
-
 
 // -----------------------------------------------------------------------------------------------------
 //

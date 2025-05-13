@@ -675,7 +675,7 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 	HeapName = InName;
 	HeapDesc = Heap->GetDesc();
 
-	SetName(HeapIn, InName);
+	SetD3D12ObjectName(HeapIn, InName);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 	bRequiresResidencyTracking = IsGPUOnly(HeapDesc.Properties.Type, &HeapDesc.Properties);
@@ -824,7 +824,7 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		(*ppOutResource)->AddRef();
 
 		// Set a default name (can override later).
-		SetName(*ppOutResource, Name);
+		SetD3D12ResourceName(*ppOutResource, Name);
 
 		(*ppOutResource)->StartTrackingForResidency();
 		
@@ -919,7 +919,7 @@ HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, 
 		(*ppOutResource)->AddRef();
 
 		// Set a default name (can override later).
-		SetName(*ppOutResource, Name);
+		SetD3D12ResourceName(*ppOutResource, Name);
 		
 		// NOTE: reserved resource residency is not tracked/managed by the engine, so we don't need to call StartTrackingForResidency().
 	}
@@ -1028,7 +1028,7 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 		}
 
 		// Set a default name (can override later).
-		SetName(*ppOutResource, Name);
+		SetD3D12ResourceName(*ppOutResource, Name);
 
 		(*ppOutResource)->AddRef();
 	}
