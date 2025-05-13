@@ -59,11 +59,13 @@ namespace UE::PixelStreaming2
 			float SampleRateConversionRatio = static_cast<float>(SampleRate) / static_cast<float>(InSampleRate);
 			Resampler.Init(Audio::EResamplingMethod::Linear, SampleRateConversionRatio, InNumChannels);
 
-			int32 NumConvertedSamples = InNumSamples / SampleRateConversionRatio;
+			int32 NumOriginalSamples = InNumSamples / InNumChannels;
+			int32 NumConvertedSamples = FMath::CeilToInt(InNumSamples / InNumChannels * SampleRateConversionRatio);
 			int32 OutputSamples = INDEX_NONE;
-			AudioBuffer.AddZeroed(NumConvertedSamples);
+			AudioBuffer.AddZeroed(NumConvertedSamples * InNumChannels);
+
 			// Perform the sample rate conversion
-			int32 ErrorCode = Resampler.ProcessAudio(const_cast<float*>(AudioData), InNumSamples, false, AudioBuffer.GetData(), AudioBuffer.Num(), OutputSamples);
+			int32 ErrorCode = Resampler.ProcessAudio(const_cast<float*>(AudioData), NumOriginalSamples, false, AudioBuffer.GetData(), NumConvertedSamples, OutputSamples);
 			verifyf(OutputSamples <= NumConvertedSamples, TEXT("OutputSamples > NumConvertedSamples"));
 			if (ErrorCode != 0)
 			{
