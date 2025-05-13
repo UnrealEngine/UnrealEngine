@@ -59,8 +59,9 @@ public:
 	EChaosClothAssetWeightMapOverrideType MapOverrideType = EChaosClothAssetWeightMapOverrideType::ReplaceChanged;
 
 	/**
-	 * The type of transfer used to transfer the weight map when a TransferCollection is connected.
-	 * This property is disabled when no TransferCollection input has been conencted.
+	 * The type of transfer used to transfer the weight map when a TransferCollection is connected and MeshTarget is Simulation.
+	 * Render weight maps always do a 3D transfer.
+	 * This property is disabled when no TransferCollection input has been connected.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Weight Map")
 	EChaosClothAssetWeightMapTransferType TransferType = EChaosClothAssetWeightMapTransferType::Use2DSimMesh;

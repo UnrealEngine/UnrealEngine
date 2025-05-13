@@ -64,40 +64,66 @@ void FChaosClothAssetWeightMapNode::OnTransfer(UE::Dataflow::FContext& Context)
 		FCollectionClothConstFacade TransferClothFacade(TransferClothCollection);
 		const FName InInputName = GetInputName(Context);
 
-		if (TransferClothFacade.HasWeightMap(InInputName))
+		if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
 		{
-			// Remap the weights
-			TArray<float> RemappedWeights;
-			RemappedWeights.SetNumZeroed(ClothFacade.GetNumSimVertices3D());
-
-			switch (TransferType)
+			if (TransferClothFacade.HasWeightMap(InInputName))
 			{
-			case EChaosClothAssetWeightMapTransferType::Use2DSimMesh:
-				Private::TransferWeightMap(
-					TransferClothFacade.GetSimPosition2D(),
-					TransferClothFacade.GetSimIndices2D(),
-					TransferClothFacade.GetSimVertex3DLookup(),
-					TransferClothFacade.GetWeightMap(InInputName),
-					ClothFacade.GetSimPosition2D(),
-					ClothFacade.GetSimIndices2D(),
-					ClothFacade.GetSimVertex3DLookup(),
-					RemappedWeights);
-				break;
-			case EChaosClothAssetWeightMapTransferType::Use3DSimMesh:
-				FClothGeometryTools::TransferWeightMap(
-					TransferClothFacade.GetSimPosition3D(),
-					TransferClothFacade.GetSimIndices3D(),
-					TransferClothFacade.GetWeightMap(InInputName),
-					ClothFacade.GetSimPosition3D(),
-					ClothFacade.GetSimNormal(),
-					ClothFacade.GetSimIndices3D(),
-					TArrayView<float>(RemappedWeights));
-				break;
-			default: unimplemented();
-			}
+				// Remap the weights
+				TArray<float> RemappedWeights;
+				RemappedWeights.SetNumZeroed(ClothFacade.GetNumSimVertices3D());
 
-			// TODO: Allow for transferring render weights from InTransferCollection?
-			SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights);
+				switch (TransferType)
+				{
+				case EChaosClothAssetWeightMapTransferType::Use2DSimMesh:
+					Private::TransferWeightMap(
+						TransferClothFacade.GetSimPosition2D(),
+						TransferClothFacade.GetSimIndices2D(),
+						TransferClothFacade.GetSimVertex3DLookup(),
+						TransferClothFacade.GetWeightMap(InInputName),
+						ClothFacade.GetSimPosition2D(),
+						ClothFacade.GetSimIndices2D(),
+						ClothFacade.GetSimVertex3DLookup(),
+						RemappedWeights);
+					break;
+				case EChaosClothAssetWeightMapTransferType::Use3DSimMesh:
+					FClothGeometryTools::TransferWeightMap(
+						TransferClothFacade.GetSimPosition3D(),
+						TransferClothFacade.GetSimIndices3D(),
+						TransferClothFacade.GetWeightMap(InInputName),
+						ClothFacade.GetSimPosition3D(),
+						ClothFacade.GetSimNormal(),
+						ClothFacade.GetSimIndices3D(),
+						TArrayView<float>(RemappedWeights));
+					break;
+				default: unimplemented();
+				}
+
+				SetVertexWeights(ClothFacade.GetWeightMap(InInputName), RemappedWeights);
+			}
+		}
+		else 
+		{
+			check(MeshTarget == EChaosClothAssetWeightMapMeshTarget::Render);
+
+			// Try to get a render weight map
+			TConstArrayView<float> TransferWeightMap = TransferClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices);
+			if (TransferWeightMap.Num() == TransferClothFacade.GetNumRenderVertices())
+			{
+				// Remap the weights
+				TArray<float> RemappedWeights;
+				RemappedWeights.SetNumZeroed(ClothFacade.GetNumRenderVertices());
+
+				FClothGeometryTools::TransferWeightMap(
+					TransferClothFacade.GetRenderPosition(),
+					TransferClothFacade.GetRenderIndices(),
+					TransferWeightMap,
+					ClothFacade.GetRenderPosition(),
+					ClothFacade.GetRenderNormal(),
+					ClothFacade.GetRenderIndices(),
+					TArrayView<float>(RemappedWeights));
+
+				SetVertexWeights(ClothFacade.GetUserDefinedAttribute<float>(InInputName, ClothCollectionGroup::RenderVertices), RemappedWeights);
+			}
 		}
 	}
 }
