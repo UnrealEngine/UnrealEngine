@@ -3373,11 +3373,13 @@ void ULevelSequenceEditorSubsystem::AddChangeBindingTypeMenu(FMenuBuilder& MenuB
 		});
 
 		MenuBuilder.AddSubMenu(
-			LOCTEXT("ConvertToProxy", "Convert to Proxy"),
+			LOCTEXT("ConvertToProxy", "Proxy Binding"),
 			LOCTEXT("ConvertToProxyTooltip", "Convert selected binding(s) to a proxy binding that simply references a binding in another sequence"),
 			FNewMenuDelegate::CreateLambda([ProxyPicker](FMenuBuilder& SubMenuBuilder) {
 				ProxyPicker->GetPickerMenu(SubMenuBuilder);
-			})
+			}),
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.ProxyIconOverlay")
 		);
 	}
 
