@@ -96,7 +96,7 @@ private:
 
 	struct FRayTracingGeometryGroup
 	{
-		TArray<FGeometryHandle> GeometryHandles;
+		TArray<FGeometryHandle, TInlineAllocator<2>> GeometryHandles;
 
 		TSet<FPrimitiveSceneProxy*> ProxiesWithCachedRayTracingState;
 

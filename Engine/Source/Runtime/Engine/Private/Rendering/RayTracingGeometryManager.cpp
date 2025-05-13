@@ -550,6 +550,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 #endif
 
 	const bool bUsingReferenceBasedResidency = IsRayTracingUsingReferenceBasedResidency();
+	const int32 NumAlwaysResidentLODs = GRayTracingNumAlwaysResidentLODs;
 
 	checkf(bUsingReferenceBasedResidency || (ReferencedGeometryHandles.IsEmpty() && ReferencedGeometryGroups.IsEmpty() && ReferencedGeometryGroupsForDynamicUpdate.IsEmpty()),
 		TEXT("ReferencedGeometryHandles, ReferencedGeometryGroups and ReferencedGeometryGroupsForDynamicUpdate are expected to be empty when not using reference based residency"));
@@ -579,7 +580,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			}
 
 			const FRayTracingGeometryGroup& Group = RegisteredGroups[RegisteredGeometry.Geometry->GroupHandle];
-			if (RegisteredGeometry.Geometry->LODIndex >= Group.GeometryHandles.Num() - GRayTracingNumAlwaysResidentLODs)
+			if (RegisteredGeometry.Geometry->LODIndex >= Group.GeometryHandles.Num() - NumAlwaysResidentLODs)
 			{
 				AlwaysResidentGeometries.Add(RegisteredGeometry.Geometry->RayTracingGeometryHandle);
 				TotalAlwaysResidentSize += RegisteredGeometry.Size;
@@ -713,8 +714,9 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			checkf(RegisteredGroups.IsValidIndex(GroupHandle), TEXT("RayTracingGeometryGroupHandle must be valid"));
 
 			const FRayTracingGeometryGroup& Group = RegisteredGroups[GroupHandle];
+			const int32 NumGeometriesInGroup = Group.GeometryHandles.Num();
 
-			for (uint8 LODIndex = Group.CurrentFirstLODIdx; LODIndex < Group.GeometryHandles.Num(); ++LODIndex)
+			for (uint8 LODIndex = Group.CurrentFirstLODIdx; LODIndex < NumGeometriesInGroup; ++LODIndex)
 			{
 				FGeometryHandle GeometryHandle = Group.GeometryHandles[LODIndex];
 
@@ -725,7 +727,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 					RequestedSize += RegisteredGeometry.Size;
 
-					if (LODIndex >= Group.GeometryHandles.Num() - GRayTracingNumAlwaysResidentLODs)
+					if (LODIndex >= NumGeometriesInGroup - NumAlwaysResidentLODs)
 					{
 						checkf(!RegisteredGeometry.bEvicted, TEXT("Always resident ray tracing geometry was unexpectely evicted."));
 					}
