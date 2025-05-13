@@ -40,6 +40,9 @@
 
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfigurationHelpers_Postprocess.h"
 
+#include "RenderGraphUtils.h"
+#include "RenderGraphBuilder.h"
+
 #include <utility>
 
 namespace UE::DisplayCluster::DeviceBaseHelpers
@@ -392,17 +395,10 @@ void FDisplayClusterDeviceBase::FinalizeNewFrame()
 
 DECLARE_GPU_STAT_NAMED(nDisplay_Device_RenderTexture, TEXT("nDisplay RenderDevice::RenderTexture"));
 
-#include "RenderGraphUtils.h"
-#include "RenderGraphBuilder.h"
-
-BEGIN_SHADER_PARAMETER_STRUCT(FResolveFrameTargetToBackBufferPass, )
-	RDG_TEXTURE_ACCESS(DstTexture, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
 void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const
 {
-	const FIntPoint SrcSize = SrcTexture->GetRHI()->GetSizeXY();
-	const FIntPoint DstSize = BackBuffer->GetRHI()->GetSizeXY();
+	const FIntVector SrcSize = SrcTexture->Desc.GetSize();
+	const FIntVector DstSize = BackBuffer->Desc.GetSize();
 
 	FRHICopyTextureInfo CopyInfo;
 	CopyInfo.Size.X = FMath::Min(SrcSize.X, DstSize.X);
@@ -410,22 +406,14 @@ void FDisplayClusterDeviceBase::RenderTexture_RenderThread(class FRDGBuilder& Gr
 
 	AddCopyTexturePass(GraphBuilder, SrcTexture, BackBuffer, CopyInfo);
 
-	// TODO - Perform this with "add pass" type functions or otherwise make GraphBuilder of aware of transitions
-	FResolveFrameTargetToBackBufferPass* Params = GraphBuilder.AllocParameters<FResolveFrameTargetToBackBufferPass>();
-	Params->DstTexture = BackBuffer;
-
-	GraphBuilder.AddPass(RDG_EVENT_NAME("nDisplay_Device_RenderTexture"), Params, ERDGPassFlags::Copy,
-		[Params, WindowSize, this](FRHICommandListImmediate& RHICmdList)
+	if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
+	{
+		if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = GetViewportManagerProxy_RenderThread())
 		{
-			if (RenderFrameMode == EDisplayClusterRenderFrameMode::Stereo)
-			{
-				if (FDisplayClusterViewportManagerProxy* ViewportManagerProxy = GetViewportManagerProxy_RenderThread())
-				{
-					// QuadBufStereo: Copy RIGHT_EYE to backbuffer
-					ViewportManagerProxy->ResolveFrameTargetToBackBuffer_RenderThread(RHICmdList, 1, 1, Params->DstTexture->GetRHI(), FVector2D(WindowSize));
-				}
-			}
-		});
+			// QuadBufStereo: Copy RIGHT_EYE to backbuffer
+			ViewportManagerProxy->ImplResolveFrameTargetToBackBuffer_RenderThread(GraphBuilder, 1, 1, BackBuffer, WindowSize);
+		}
+	}
 
 	const bool bClearTextureEnabled = CVarClearTextureEnabled.GetValueOnRenderThread() != 0;
 	if (bClearTextureEnabled)

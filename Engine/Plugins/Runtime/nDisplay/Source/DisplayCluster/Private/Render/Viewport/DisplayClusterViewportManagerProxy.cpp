@@ -568,9 +568,85 @@ bool FDisplayClusterViewportManagerProxy::GetFrameTargets_RenderThread(TArray<FR
 	return false;
 }
 
+bool FDisplayClusterViewportManagerProxy::ImplResolveFrameTargetToBackBuffer_RenderThread(FRDGBuilder& GraphBuilder, const uint32 InContextNum, const int32 DestArrayIndex, FRDGTextureRef DestTexture, FVector2f WindowSize) const
+{
+	check(IsInRenderingThread());
+
+	if (!DestTexture)
+	{
+		return false;
+	}
+
+	// Output texture must supports quadbuffer stereo.
+	if (DestArrayIndex > 0)
+	{
+		// Check if the backbuffer texture has a second slice for stereo.
+		const bool bStereoTexture = DestTexture->Desc.Dimension == ETextureDimension::Texture2DArray && DestTexture->Desc.ArraySize > 1;
+		if (!bStereoTexture)
+		{
+			return false;
+		}
+	}
+
+	TArray<FRHITexture*>   FrameResources;
+	TArray<FIntPoint>      TargetOffsets;
+	if (GetFrameTargets_RenderThread(FrameResources, TargetOffsets) && FrameResources.IsValidIndex(InContextNum))
+	{
+		// Use internal frame textures as source
+		if (FRHITexture* FrameTexture = FrameResources[InContextNum])
+		{
+			FIntRect SrcRect(FIntPoint::ZeroValue, FrameTexture->GetDesc().Extent);
+
+			const FIntPoint& DestOffset = TargetOffsets[InContextNum];
+			FIntRect DestRect(DestOffset, DestOffset + FrameTexture->GetDesc().Extent);
+
+			// Check if resources with the specified regions can be resolved.
+			if (!FDisplayClusterViewportHelpers::GetValidResourceRectsForResolve(FrameTexture->GetDesc().Extent, DestTexture->Desc.Extent, SrcRect, DestRect))
+			{
+				// The SrcRect or DestRect is invalid.
+				return false;
+			}
+
+			FRHICopyTextureInfo CopyInfo;
+
+			CopyInfo.SourceSliceIndex = 0;
+			CopyInfo.DestSliceIndex = DestArrayIndex;
+
+			CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
+			CopyInfo.DestPosition = FIntVector(DestRect.Min.X, DestRect.Min.Y, 0);
+
+			CopyInfo.Size = FIntVector(DestRect.Width(), DestRect.Height(), 0);
+
+			FRDGTextureRef SrcTexture = RegisterExternalTexture(GraphBuilder, FrameTexture->GetTexture2D(), TEXT("DisplayClusterStereoTexture"));
+
+			AddCopyTexturePass(GraphBuilder, SrcTexture, DestTexture, CopyInfo);
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool FDisplayClusterViewportManagerProxy::ResolveFrameTargetToBackBuffer_RenderThread(FRHICommandListImmediate& RHICmdList, const uint32 InContextNum, const int32 DestArrayIndex, FRHITexture* DestTexture, FVector2D WindowSize) const
 {
 	check(IsInRenderingThread());
+
+	if (!DestTexture)
+	{
+		return false;
+	}
+
+	// Output texture must supports quadbuffer stereo.
+	if (DestArrayIndex > 0)
+	{
+		// Check if the backbuffer texture has a second slice for stereo.
+		const bool bStereoTexture = DestTexture->GetDesc().Dimension == ETextureDimension::Texture2DArray && DestTexture->GetDesc().ArraySize > 1;
+		if (!bStereoTexture)
+		{
+			return false;
+		}
+	}
 
 	TArray<FRHITexture*>   FrameResources;
 	TArray<FIntPoint>        TargetOffsets;
@@ -585,7 +661,7 @@ bool FDisplayClusterViewportManagerProxy::ResolveFrameTargetToBackBuffer_RenderT
 			FIntRect DestRect(DestOffset, DestOffset + FrameTexture->GetDesc().Extent);
 
 			// Check if resources with the specified regions can be resolved.
-			if (!FDisplayClusterViewportHelpers::GetValidResourceRectsForResolve(FrameTexture, DestTexture, SrcRect, DestRect))
+			if (!FDisplayClusterViewportHelpers::GetValidResourceRectsForResolve(FrameTexture->GetDesc().Extent, DestTexture->GetDesc().Extent, SrcRect, DestRect))
 			{
 				// The SrcRect or DestRect is invalid.
 				return false;

@@ -8,6 +8,10 @@
 #include "Render/Viewport/DisplayClusterViewportProxy.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
+
+#include "RenderGraphUtils.h"
+#include "RenderGraphBuilder.h"
+
 #include "Templates/SharedPointer.h"
 
 class FDisplayClusterRenderTargetManager;
@@ -68,6 +72,19 @@ public:
 	virtual bool ResolveFrameTargetToBackBuffer_RenderThread(FRHICommandListImmediate& RHICmdList, const uint32 InContextNum, const int32 DestArrayIndex, FRHITexture* DestTexture, FVector2D WindowSize) const override;
 	//~~IDisplayClusterViewportManagerProxy
 
+	/**
+	* Resolve to backbuffer
+	* [RDG version]
+	* 
+	* @param GraphBuilder   - Render Graph interface
+	* @param InContextNum   - renderframe source context num
+	* @param DestArrayIndex - dest array index on backbuffer
+	* @param DestTexture    - dest RDG texture
+	* @param WindowSize     - dest backbuffer window size
+	*
+	* @return - true if success
+	*/
+	bool ImplResolveFrameTargetToBackBuffer_RenderThread(FRDGBuilder& GraphBuilder, const uint32 InContextNum, const int32 DestArrayIndex, FRDGTextureRef DestTexture, FVector2f WindowSize) const;
 
 	/** Release all textures on render thread. */
 	void ReleaseTextures_RenderThread();

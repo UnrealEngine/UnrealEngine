@@ -226,21 +226,13 @@ EPixelFormat FDisplayClusterViewportHelpers::GetDefaultPixelFormat()
 }
 
 bool FDisplayClusterViewportHelpers::GetValidResourceRectsForResolve(
-	const FRHITexture* InSourceTexture,
-	const FRHITexture* InDestTexture,
+	const FIntPoint& InputResourceSize,
+	const FIntPoint& OutputResourceSize,
 	FIntRect& InOutSourceRect,
 	FIntRect& InOutDestRect)
 {
-	if (!InSourceTexture || !InDestTexture)
-	{
-		return false;
-	}
-
 	FIntRect SrcRect(InOutSourceRect);
 	FIntRect DestRect(InOutDestRect);
-
-	const FIntPoint& InputResourceSize = InSourceTexture->GetDesc().Extent;
-	const FIntPoint& OutputResourceSize = InDestTexture->GetDesc().Extent;
 
 	// If SrcRect or DestRect exceeds the texture size, RHI will crash. Let's adjust it to the texture size.
 	{
@@ -265,13 +257,22 @@ bool FDisplayClusterViewportHelpers::GetValidResourceRectsForResolve(
 		FMath::Max(0, -InOutDestRect.Min.X),
 		FMath::Max(0, -InOutDestRect.Min.Y));
 
-	// SrcRect.Min and DestRect.Min always > 0
-
 	// Check the SrcRect and DestRect
+	// SrcRect.Min and DestRect.Min should be always > 0
 	if (SrcRect.Size().GetMin() <= 0 || DestRect.Size().GetMin() <= 0)
 	{
 		// The SrcRect or DestRect is invalid.
 		return false;
+	}
+
+	// if the SrcRect.Max>DestRect.Max, truncate
+	if (SrcRect.Width() > DestRect.Width())
+	{
+		SrcRect.Max.X = SrcRect.Min.X + DestRect.Width();
+	}
+	if (SrcRect.Height() > DestRect.Height())
+	{
+		SrcRect.Max.Y = SrcRect.Min.Y + DestRect.Height();
 	}
 
 	// Can be resolved
