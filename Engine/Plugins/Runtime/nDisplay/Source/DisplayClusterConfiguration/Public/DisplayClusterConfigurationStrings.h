@@ -50,7 +50,7 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* StereoCategory               = TEXT("Stereo");
 
 		static constexpr const TCHAR* ViewPointStereoCategory              = TEXT("Stereo");
-		static constexpr const TCHAR* ViewPointCameraPostProcessCategory   = TEXT("Camera Post Process");
+		static constexpr const TCHAR* ViewPointCameraPostProcessCategory   = TEXT("Camera Settings");
 		static constexpr const TCHAR* ViewPointInFrustumProjectionCategory = TEXT("Frustum Fit");
 	}
 
