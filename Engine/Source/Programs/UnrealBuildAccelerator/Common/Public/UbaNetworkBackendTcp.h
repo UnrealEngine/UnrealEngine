@@ -61,6 +61,7 @@ namespace uba
 		bool PostIocpRead(Connection& connection, u8* data, u32 dataSize);
 
 		void ThreadStatus(u32 statusUpdateSeconds);
+		void PrintTcpStatistics(u32 statusUpdateSeconds, void* prevStats);
 
 		LoggerWithWriter m_logger;
 		Futex m_listenEntriesLock;
