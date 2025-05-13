@@ -712,18 +712,6 @@ bool UEngineReplicationBridge::CanCreateDestructionInfo() const
 	return false;
 }
 
-float UEngineReplicationBridge::GetPollFrequencyOfRootObject(const UObject* ReplicatedObject) const
-{
-	if (const AActor* ReplicatedActor = Cast<AActor>(ReplicatedObject))
-	{
-		float PollFrequency = ReplicatedActor->GetNetUpdateFrequency();
-		GetClassPollFrequency(ReplicatedActor->GetClass(), PollFrequency);
-		return PollFrequency;
-	}
-	//TODO: Ask NetObjectFactory for this value instead
-	return 100.0f;
-}
-
 bool UEngineReplicationBridge::IsClassReplicatedByDefault(const UClass* Class) const
 {
 	if (Class && Class->IsChildOf(AActor::StaticClass()))

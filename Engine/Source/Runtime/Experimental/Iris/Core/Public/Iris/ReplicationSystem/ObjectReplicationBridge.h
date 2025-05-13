@@ -331,9 +331,6 @@ protected:
 	/** Transform a poll frequency (in updates per second) to an equivalent number of frames. */
 	IRISCORE_API uint8 ConvertPollFrequencyIntoFrames(float PollFrequency) const;
 
-	/** Returns the poll frequency of a specific root object. */
-	IRISCORE_API virtual float GetPollFrequencyOfRootObject(const UObject* ReplicatedObject) const;
-
 	/** Re-initialize the poll frequency of all replicated root objects. */
 	IRISCORE_API void ReinitPollFrequency();
 
@@ -412,6 +409,9 @@ private:
 
 	/** Tries to load the classes used in poll period overrides. */
 	void FindClassesInPollPeriodOverrides();
+
+	/** Returns the poll frequency of a specific root object. */
+	float GetPollFrequencyOfRootObject(UE::Net::Private::FInternalNetRefIndex RootObjectIndex) const;
 
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
 	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId);

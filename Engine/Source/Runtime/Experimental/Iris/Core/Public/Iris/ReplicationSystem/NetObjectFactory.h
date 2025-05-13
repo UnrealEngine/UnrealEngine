@@ -170,6 +170,9 @@ public:
 	 */
 	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) PURE_VIRTUAL(UNetObjectFactory::GetWorldInfo,);
 
+	/** Return the poll frequency of a root object managed by this factory. */
+	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) PURE_VIRTUAL(UNetObjectFactory::GetPollFrequency, return 100.f;);
+
 public:
 
 	/** Result of the instantiate request */

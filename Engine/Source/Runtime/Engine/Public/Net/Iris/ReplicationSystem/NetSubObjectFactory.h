@@ -35,6 +35,8 @@ public:
 
 	virtual void GetWorldInfo(const FWorldInfoContext& Context, FWorldInfoData& OutData) override;
 
+	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) override;
+
 protected:
 
 	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndFillHeader(UE::Net::FNetRefHandle Handle) override;

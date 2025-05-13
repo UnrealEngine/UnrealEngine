@@ -141,7 +141,6 @@ protected:
 	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle) override;
 	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
 	virtual bool CanCreateDestructionInfo() const override;
-	virtual float GetPollFrequencyOfRootObject(const UObject* ReplicatedObject) const override;
 
 	/** Returns true if the class is derived from Actor and its CDO has set bReplicates. */
 	virtual bool IsClassReplicatedByDefault(const UClass* Class) const;

@@ -2393,10 +2393,23 @@ uint8 UObjectReplicationBridge::ConvertPollFrequencyIntoFrames(float PollFrequen
 	return static_cast<uint8>(FMath::Clamp<uint32>(FramesBetweenUpdatesForObject, 0U, UE::Net::Private::FObjectPollFrequencyLimiter::GetMaxPollingFrames()));
 }
 
-float UObjectReplicationBridge::GetPollFrequencyOfRootObject(const UObject* ReplicatedObject) const
+float UObjectReplicationBridge::GetPollFrequencyOfRootObject(UE::Net::Private::FInternalNetRefIndex RootObjectIndex) const
 {
-	float PollFrequency = 0.0f;
-	GetClassPollFrequency(ReplicatedObject->GetClass(), PollFrequency);
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	UObject* RootObjectInstance = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex);
+	FNetRefHandle RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
+	
+	FNetObjectFactoryId FactoryId = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectIndex).NetFactoryId;
+	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
+
+	float PollFrequency = Factory->GetPollFrequency(RootObjectHandle, RootObjectInstance);
+
+	if (RootObjectInstance)
+	{
+		GetClassPollFrequency(RootObjectInstance->GetClass(), PollFrequency);
+	}
 
 	return PollFrequency;
 }
@@ -2411,25 +2424,23 @@ void UObjectReplicationBridge::ReinitPollFrequency()
 
 	auto UpdatePollFrequency = [this, &LocalNetRefHandleManager](uint32 RootObjectIndex)
 	{
-		if (UObject* RootObjectInstance = LocalNetRefHandleManager.GetReplicatedObjectInstance(RootObjectIndex))
+		const float PollFrequency = GetPollFrequencyOfRootObject(RootObjectIndex);
+		const uint8 PollFramePeriod = ConvertPollFrequencyIntoFrames(PollFrequency);
+
+		PollFrequencyLimiter->SetPollFramePeriod(RootObjectIndex, PollFramePeriod);
+
+		// Make sure the subobjects are polled the same frame as the root object.
+		for (const FInternalNetRefIndex SubObjectIndex : LocalNetRefHandleManager.GetSubObjects(RootObjectIndex))
 		{
-			const float PollFrequency = GetPollFrequencyOfRootObject(RootObjectInstance);
-			const uint8 PollFramePeriod = ConvertPollFrequencyIntoFrames(PollFrequency);
-
-			PollFrequencyLimiter->SetPollFramePeriod(RootObjectIndex, PollFramePeriod);
-
-			// Make sure the subobjects are polled the same frame as the root object.
-			for (const FInternalNetRefIndex SubObjectIndex : LocalNetRefHandleManager.GetSubObjects(RootObjectIndex))
-			{
-				PollFrequencyLimiter->SetPollWithObject(RootObjectIndex, SubObjectIndex);
-			}
+			PollFrequencyLimiter->SetPollWithObject(RootObjectIndex, SubObjectIndex);
 		}
 	};
 
-	const FNetBitArrayView RootObjects = LocalNetRefHandleManager.GetGlobalScopableInternalIndices();
+	// Update frequency on all root objects
+	const FNetBitArrayView ReplicatedObjects = LocalNetRefHandleManager.GetGlobalScopableInternalIndices();
 	const FNetBitArrayView SubObjects = MakeNetBitArrayView(LocalNetRefHandleManager.GetSubObjectInternalIndices());
 
-	FNetBitArrayView::ForAllSetBits(RootObjects, SubObjects, FNetBitArrayView::AndNotOp, UpdatePollFrequency);
+	FNetBitArrayView::ForAllSetBits(ReplicatedObjects, SubObjects, FNetBitArrayView::AndNotOp, UpdatePollFrequency);
 }
 
 void UObjectReplicationBridge::SetPollFrequency(FNetRefHandle RefHandle, float PollFrequency)
