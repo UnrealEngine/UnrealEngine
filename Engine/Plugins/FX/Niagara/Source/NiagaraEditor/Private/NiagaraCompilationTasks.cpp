@@ -9,11 +9,11 @@
 #include "Misc/PathViews.h"
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraDigestDatabase.h"
-#include "NiagaraEditorSettings.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraGraphDigest.h"
 #include "NiagaraCompilationBridge.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraSettings.h"
 #include "NiagaraShader.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSimulationStageBase.h"
@@ -621,7 +621,7 @@ FNiagaraSystemCompilationTask::FNiagaraSystemCompilationTask(FNiagaraCompilation
 	, DDCRequestOwner(UE::DerivedData::EPriority::Normal)
 	, System_GT(InSystem)
 {
-	bGenerateCompileMetaData = GetDefault<UNiagaraEditorSettings>()->GetGenerateMetaDataOnCompile();
+	bGenerateCompileMetaData = GetDefault<UNiagaraSettings>()->bGenerateMetaDataOnCompile;
 
 	CompilationTaskId = FGuid::NewGuid();
 }
