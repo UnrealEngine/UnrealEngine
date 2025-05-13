@@ -576,6 +576,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ability|GameplayAbility", meta=(DisplayName="Is Active",DefaultToSelf=GameplayAbility))
 	static UE_API bool IsGameplayAbilityActive(const UGameplayAbility* GameplayAbility);
 
+	/** Returns true if the ASC has any abilities that meet a given predicate.
+	 * @param AbilitySystemComponent         The ability system component we are checking abilities on.
+	 * @param Predicate                      The predicate to run on each ability
+	 * @param bOnlyRunPredicateOnAbilityCDOs If true, we will only run the predicate on the ability specs' Ability CDO instead of on its instance(s).
+	 * @return                               Returns true if any abilities passed the predicate.
+	 */
+	static UE_API bool HasAnyAbilitiesByPredicate(
+		const UAbilitySystemComponent* AbilitySystemComponent, 
+		const TFunctionRef<bool(const UGameplayAbility& AbilityRef)> Predicate, 
+		bool bOnlyRunPredicateOnAbilityCDOs = false);
+
+	/** Returns true if the ASC has any abilities that have a specific asset tag.*/
+	UFUNCTION(BlueprintPure, Category = "Ability|GameplayAbility")
+	static UE_API bool HasAnyAbilitiesWithAssetTag(const UAbilitySystemComponent* AbilitySystemComponent, FGameplayTag AssetTag);
+
 	/** Equality operator for two Gameplay Ability Spec Handles */
 	UFUNCTION(BlueprintPure, Category = "Ability|GameplayAbility", meta = (DisplayName = "Equal (Gameplay Ability Spec Handle)", CompactNodeTitle = "==", ScriptOperator = "=="))
 	static UE_API bool EqualEqual_GameplayAbilitySpecHandle(const FGameplayAbilitySpecHandle& A, const FGameplayAbilitySpecHandle& B);

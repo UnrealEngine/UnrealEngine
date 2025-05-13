@@ -1459,6 +1459,68 @@ bool UAbilitySystemBlueprintLibrary::IsGameplayAbilityActive(const UGameplayAbil
 	return GameplayAbility->IsActive();
 }
 
+bool UAbilitySystemBlueprintLibrary::HasAnyAbilitiesByPredicate(
+	const UAbilitySystemComponent* AbilitySystemComponent, 
+	const TFunctionRef<bool(const UGameplayAbility& AbilityRef)> Predicate, 
+	bool bOnlyRunPredicateOnAbilityCDOs /*= false*/)
+{
+	if (AbilitySystemComponent == nullptr)
+	{
+		return false;
+	}
+
+	// Copy off the ActivatableAbilities for safety to avoid situations where the Predicate is affecting the list while iterating.
+	TArray<FGameplayAbilitySpec> ActivatableAbilitiesCopy = AbilitySystemComponent->GetActivatableAbilities();
+	for (const FGameplayAbilitySpec& Spec : ActivatableAbilitiesCopy)
+	{
+		if (Spec.Ability == nullptr)
+		{
+			continue;
+		}
+
+		TArray<UGameplayAbility*> AbilitiesToCheck;
+
+		if (Spec.Ability->IsInstantiated() && !bOnlyRunPredicateOnAbilityCDOs)
+		{
+			AbilitiesToCheck.Append(Spec.GetAbilityInstances());
+		}
+		else
+		{
+			AbilitiesToCheck.Add(Spec.Ability);
+		}
+
+		for (UGameplayAbility* AbilityToCheck : AbilitiesToCheck)
+		{
+			if (AbilityToCheck == nullptr)
+			{
+				continue;
+			}
+
+			const bool bPassesCondition = Predicate(*AbilityToCheck);
+			if (bPassesCondition)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool UAbilitySystemBlueprintLibrary::HasAnyAbilitiesWithAssetTag(const UAbilitySystemComponent* AbilitySystemComponent, FGameplayTag AssetTag)
+{
+	if (AbilitySystemComponent == nullptr)
+	{
+		return false;
+	}
+
+	constexpr bool bOnlyCheckAbilityCDO = true;
+	return HasAnyAbilitiesByPredicate(AbilitySystemComponent, [AssetTag](const UGameplayAbility& AbilityRef) -> bool
+	{
+		return AbilityRef.GetAssetTags().HasTag(AssetTag);
+	}, bOnlyCheckAbilityCDO);
+}
+
 bool UAbilitySystemBlueprintLibrary::EqualEqual_GameplayAbilitySpecHandle(const FGameplayAbilitySpecHandle& A, const FGameplayAbilitySpecHandle& B)
 {
 	return A == B;
