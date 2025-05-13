@@ -157,7 +157,7 @@ FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLin
 		/** Compute the final transform by concatentating the transforms in the frame data. */
 		for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
 		{
-			FinalTransform *= ToUnrealTransform(Transform);
+			FinalTransform = ToUnrealTransform(Transform) * FinalTransform;
 		}
 	}
 
@@ -170,7 +170,7 @@ FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLin
 		FVector(1, 1, 1)
 	);
 
-	FinalTransform *= PupilOffset;
+	FinalTransform = PupilOffset * FinalTransform;
 
 	FQualifiedFrameTime SampleTC;
 	if (Data.Timing.IsDefault())
