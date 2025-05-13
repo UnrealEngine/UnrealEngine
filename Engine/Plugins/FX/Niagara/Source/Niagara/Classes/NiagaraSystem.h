@@ -970,6 +970,9 @@ protected:
 
 	/** A multicast delegate that is called whenever the effect type or the effect type values are changed */
 	FOnScalabilityChanged OnScalabilityChangedDelegate;
+
+	// If true then we need to manually update the asset registry after the system is fully loaded
+	mutable bool bUpdateTagsAfterLoad = false;
 #endif
 
 	/** The fixed bounding box value for the whole system. When placed in the level and the bounding box is not visible to the camera, the effect is culled from rendering. */

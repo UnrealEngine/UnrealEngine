@@ -815,6 +815,14 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 			}
 		}
 	}
+
+	if (bUpdateTagsAfterLoad && HasAnyFlags(RF_ClassDefaultObject) == false)
+	{
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			AssetRegistry->AssetUpdateTags(this, EAssetRegistryTagsCaller::FullUpdate);
+		}
+	}
 #endif
 }
 
@@ -1649,9 +1657,15 @@ void UNiagaraSystem::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) co
 
 void UNiagaraSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	if (HasAnyFlags(RF_ClassDefaultObject) == false)
+	if (HasAnyFlags(RF_ClassDefaultObject) || !bFullyLoaded)
 	{
-		EnsureFullyLoaded();
+		// We're currently not fully loaded and can't do so in the context of asset tags, as it could cause a deadlock with emitter merging.
+		// The system will update the asset registry manually once fully loaded.
+#if WITH_EDITORONLY_DATA
+		bUpdateTagsAfterLoad = true;
+#endif
+		Super::GetAssetRegistryTags(Context);
+		return;
 	}
 
 #if WITH_EDITOR
