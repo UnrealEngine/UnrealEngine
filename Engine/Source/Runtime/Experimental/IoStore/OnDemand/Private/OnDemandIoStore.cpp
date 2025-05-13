@@ -1364,10 +1364,8 @@ void FOnDemandIoStore::CreateContainersFromToc(
 {
 	static FName AssetClassName(TEXT("OnDemandIoStore"));
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-#if LLM_ALLOW_ASSETS_TAGS
 	LLM_TAGSET_SCOPE(FName(MountId), ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountId), AssetClassName, FName(TocPath));
 	const FOnDemandTocHeader& Header = Toc.Header;
 	const FName CompressionFormat(Header.CompressionFormat);
@@ -1479,10 +1477,8 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		}
 
 		// Do not count output container memory as being allocated for utocs
-#if LLM_ALLOW_ASSETS_TAGS
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-#endif // LLM_ALLOW_ASSETS_TAGS
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		Out.Add(MoveTemp(Container));
 	}

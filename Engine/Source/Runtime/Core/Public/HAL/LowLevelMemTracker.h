@@ -131,12 +131,9 @@ enum class ELLMTracker : uint8
 enum class ELLMTagSet : uint8
 {
 	None,
-#if LLM_ALLOW_ASSETS_TAGS
 	Assets,
 	AssetClasses,
-#elif LLM_ALLOW_UOBJECTCLASSES_TAGS
 	UObjectClasses,
-#endif // LLM_ALLOW_UOBJECTCLASSES_TAGS
 	
 	Max, // note: see FLowLevelMemTracker::ShouldReduceThreads and IsAssetTagForAssets if you add any asset-style tagsets
 };
