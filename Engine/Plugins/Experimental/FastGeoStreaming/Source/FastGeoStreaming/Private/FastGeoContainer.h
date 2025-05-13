@@ -37,6 +37,8 @@ struct FFastGeoComponentClusterPendingState
 	} RenderState;
 
 	bool bPhysicsState;
+
+	bool bIsInBlockingWait;
 	
 	FFastGeoComponentClusterPendingState()
 	{
@@ -49,7 +51,7 @@ struct FFastGeoComponentClusterPendingState
 		RenderState.NumToProcess = 0;
 		RenderState.NumProcessed = 0;
 		RenderState.TotalNumProcessed = 0;
-
+		bIsInBlockingWait = false;
 		bPhysicsState = false;
 	}
 

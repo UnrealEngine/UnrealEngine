@@ -20,6 +20,23 @@
 static FName NAME_FastGeoColorHandler(TEXT("FastGeo"));
 bool UFastGeoWorldSubsystem::bEnableDebugView = false;
 
+namespace FastGeo
+{
+	static float GAsyncRenderStateTaskTimeBudgetMS = 0.0f;
+	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskTimeBudgetMS(
+		TEXT("FastGeo.AsyncRenderStateTask.TimeBudgetMS"),
+		GAsyncRenderStateTaskTimeBudgetMS,
+		TEXT("Maximum time budget in milliseconds for the async render state tasks (0 = no time limit)"),
+		ECVF_Default);
+
+	static int32 GAsyncRenderStateTaskMaxNumComponentsToProcess = 0;
+	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskMaxNumComponentsToProcess(
+		TEXT("FastGeo.AsyncRenderStateTask.MaxNumComponentsToProcess"),
+		GAsyncRenderStateTaskMaxNumComponentsToProcess,
+		TEXT("Maximum number of components to process (0 = no component limit)"),
+		ECVF_Default);
+}
+
 CSV_DEFINE_CATEGORY(FastGeo, true);
 
 bool UFastGeoWorldSubsystem::IsEnableDebugView()
@@ -241,15 +258,17 @@ void UFastGeoWorldSubsystem::OnLevelComponentsCleared(UWorld* World, ULevel* Lev
 	}
 }
 
-void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted)
+void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* InLevel, const bool bInWaitForCompletion, bool& bOutHasCompleted)
 {
-	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	TGuardValue<bool> GuardValue(bWaitingForCompletion, bInWaitForCompletion);
+
+	if (UFastGeoContainer* FastGeo = InLevel->GetAssetUserData<UFastGeoContainer>())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnAddLevelToWorldExtension);
 
 		if (FastGeo->HasAnyPendingCreateTasks())
 		{
-			FastGeo->Tick(bWaitForCompletion);
+			FastGeo->Tick(bInWaitForCompletion);
 		}
 
 		if (FastGeo->HasAnyPendingCreateTasks())
@@ -259,15 +278,17 @@ void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* Level, const boo
 	}
 }
 
-void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted)
+void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* InLevel, const bool bInWaitForCompletion, bool& bOutHasCompleted)
 {
-	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	TGuardValue<bool> GuardValue(bWaitingForCompletion, bInWaitForCompletion);
+
+	if (UFastGeoContainer* FastGeo = InLevel->GetAssetUserData<UFastGeoContainer>())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension);
 
 		if (FastGeo->HasAnyPendingDestroyTasks())
 		{
-			FastGeo->Tick(bWaitForCompletion);
+			FastGeo->Tick(bInWaitForCompletion);
 		}
 
 		if (FastGeo->HasAnyPendingDestroyTasks())
@@ -386,5 +407,72 @@ void UFastGeoWorldSubsystem::OnLevelRemovedFromWorld(ULevel* Level, UWorld* Worl
 	}
 }
 #endif
+
+bool UFastGeoWorldSubsystem::IsWaitingForCompletion() const
+{
+	return bWaitingForCompletion ||
+			GetWorld()->GetIsInBlockTillLevelStreamingCompleted() ||
+			GetWorld()->GetShouldForceUnloadStreamingLevels() ||
+			GetWorld()->IsBeingCleanedUp();
+}
+
+void UFastGeoWorldSubsystem::Tick(float DeltaTime)
+{
+	FWriteScopeLock ScopeLock(Lock);
+
+	++TimeEpoch;
+	UsedAsyncRenderStateTasksTimeBudgetMS = 0;
+	UsedNumComponentsToProcessBudget = 0;
+}
+
+TStatId UFastGeoWorldSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UFastGeoWorldSubsystem, STATGROUP_Tickables);
+}
+
+void UFastGeoWorldSubsystem::RequestAsyncRenderStateTasksBudget_Concurrent(float& OutAvailableTimeBudgetMS, int32& OutAvailableComponentsBudget, int32& OutTimeEpoch)
+{
+	FWriteScopeLock ScopeLock(Lock);
+
+	bool bUnlimitedBudget = IsInGameThread() ? IsWaitingForCompletion() : false;
+
+	if (bUnlimitedBudget || FastGeo::GAsyncRenderStateTaskTimeBudgetMS == 0)
+	{
+		OutAvailableTimeBudgetMS = FLT_MAX;
+	}
+	else
+	{
+		OutAvailableTimeBudgetMS = FMath::Max(FastGeo::GAsyncRenderStateTaskTimeBudgetMS - UsedAsyncRenderStateTasksTimeBudgetMS, 0);
+	}
+
+	if (bUnlimitedBudget || FastGeo::GAsyncRenderStateTaskMaxNumComponentsToProcess == 0)
+	{
+		OutAvailableComponentsBudget = INT32_MAX;
+	}
+	else
+	{
+		OutAvailableComponentsBudget = FMath::Max(FastGeo::GAsyncRenderStateTaskMaxNumComponentsToProcess - UsedNumComponentsToProcessBudget, 0);
+	}
+
+	OutTimeEpoch = TimeEpoch;
+}
+
+void UFastGeoWorldSubsystem::CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 InTimeEpoch)
+{
+	FWriteScopeLock ScopeLock(Lock);
+
+	if (InTimeEpoch == TimeEpoch)
+	{
+		if (FastGeo::GAsyncRenderStateTaskTimeBudgetMS != 0)
+		{
+			UsedAsyncRenderStateTasksTimeBudgetMS += InUsedTimeBudgetMS;
+		}
+
+		if (FastGeo::GAsyncRenderStateTaskMaxNumComponentsToProcess != 0)
+		{
+			UsedNumComponentsToProcessBudget += InUsedComponentsBudget;
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

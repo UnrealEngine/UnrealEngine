@@ -13,7 +13,7 @@ class IWorldPartitionHLODObject;
 enum class ELevelStreamingState : uint8;
 
 UCLASS()
-class FASTGEOSTREAMING_API UFastGeoWorldSubsystem : public UWorldSubsystem
+class FASTGEOSTREAMING_API UFastGeoWorldSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -21,20 +21,27 @@ class FASTGEOSTREAMING_API UFastGeoWorldSubsystem : public UWorldSubsystem
 	~UFastGeoWorldSubsystem();
 
 public:
-	//~Begin WorldSubsystem interface
-	virtual void PostInitialize() override;
+	//~Begin USubsystem interface
 	virtual void Deinitialize() override;
-	//~End WorldSubsystem interface
+	//~End USubsystem interface
 
-	//~ Begin UWorldSubsystem Interface.
+	//~ Begin UWorldSubsystem interface.
+	virtual void PostInitialize() override;
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
-	//~ End UWorldSubsystem Interface.
+	//~ End UWorldSubsystem interface.
+
+	//~ Begin UTickableWorldSubsystem interface
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~ End UTickableWorldSubsystem interface
 
 	void AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
 	void RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
 	void ProcessPendingRecreate();
 
 	static bool IsEnableDebugView();
+
+	bool IsWaitingForCompletion() const;
 
 private:
 	void OnUpdateLevelStreaming();
@@ -53,6 +60,9 @@ private:
 
 	void ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell*, TFunction<void(IWorldPartitionHLODObject*)>);
 
+	void RequestAsyncRenderStateTasksBudget_Concurrent(float& OutAvailableTimeBudgetMS, int32& OutAvaiableComponentsBudget, int32& OutTimeEpoch);
+	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
+
 	FDelegateHandle Handle_OnLevelStreamingStateChanged;
 	FDelegateHandle Handle_OnLevelBeginAddToWorld;
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
@@ -60,4 +70,12 @@ private:
 
 	TArray<FWeakFastGeoComponent> ComponentsPendingRecreate;
 	static bool bEnableDebugView;
+
+	FRWLock Lock;
+	int32 TimeEpoch = 0;
+	float UsedAsyncRenderStateTasksTimeBudgetMS = 0;
+	int32 UsedNumComponentsToProcessBudget = 0;
+	bool bWaitingForCompletion = false;
+
+	friend class UFastGeoContainer;
 };

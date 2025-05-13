@@ -2,6 +2,7 @@
 
 #include "FastGeoAsyncRenderStateJobQueue.h"
 #include "FastGeoContainer.h"
+#include "FastGeoWorldSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "SceneInterface.h"
@@ -122,10 +123,7 @@ void FFastGeoAsyncRenderStateJobQueue::Tick(bool bForceWaitCompletion)
 	Launch();
 
 	// Wait for tasks if the world is inside a blocking load
-	if (bForceWaitCompletion ||
-		Scene->GetWorld()->GetIsInBlockTillLevelStreamingCompleted() ||
-		Scene->GetWorld()->GetShouldForceUnloadStreamingLevels() ||
-		Scene->GetWorld()->IsBeingCleanedUp())
+	if (Scene->GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
 	{
 		WaitForAsyncTasksExecution();
 	}

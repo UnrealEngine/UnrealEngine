@@ -5,6 +5,7 @@
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
 #include "FastGeoStreamingManager.h"
+#include "FastGeoWorldSubsystem.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "Async/ParallelFor.h"
@@ -32,20 +33,6 @@ namespace FastGeo
 		GAsyncRenderStateTaskParallelWorkerCount,
 		TEXT("Set the max number of workers to use when creating FastGeo render state. ")
 		TEXT("Only taken into account if value is greater than 1."),
-		ECVF_Default);
-
-	static float GAsyncRenderStateTaskTimeBudgetMS = 0.0f;
-	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskTimeBudgetMS(
-		TEXT("FastGeo.AsyncRenderStateTask.TimeBudgetMS"),
-		GAsyncRenderStateTaskTimeBudgetMS,
-		TEXT("Maximum time budget in milliseconds for the async render state tasks (0 = no time limit)"),
-		ECVF_Default);
-
-	static int32 GAsyncRenderStateTaskMaxNumComponentsToProcess = 0;
-	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskMaxNumComponentsToProcess(
-		TEXT("FastGeo.AsyncRenderStateTask.MaxNumComponentsToProcess"),
-		GAsyncRenderStateTaskMaxNumComponentsToProcess,
-		TEXT("Maximum number of components to process (0 = no component limit)"),
 		ECVF_Default);
 
 	class FAssetRemapArchive : public FArchiveProxy
@@ -391,17 +378,17 @@ void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()
 	check(PendingCreate.RenderState.NumToProcess == 0);
 	check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 
+	PendingCreate.bIsInBlockingWait = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+
 	PendingCreate.RenderState.NumToProcess = PendingCreate.RenderState.ComponentsToProcess.Num() - PendingCreate.RenderState.TotalNumProcessed;
-	if (FastGeo::GAsyncRenderStateTaskMaxNumComponentsToProcess > 0)
-	{
-		PendingCreate.RenderState.NumToProcess = FMath::Min(FastGeo::GAsyncRenderStateTaskMaxNumComponentsToProcess, PendingCreate.RenderState.NumToProcess);
-	}
 }
 
 void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 {
 	check(PendingDestroy.RenderState.NumToProcess == 0);
 	check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
+
+	PendingDestroy.bIsInBlockingWait = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
 
 	// TODO_FASTGEO: Evaluate if we need throttling of the async destruction task
 	PendingDestroy.RenderState.NumToProcess = PendingDestroy.RenderState.ComponentsToProcess.Num();
@@ -411,46 +398,59 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 {
 	static const int32 MinNumElementsToProcessPerThread = 8;
 	const int32 NumComponentsToProcess = PendingCreate.RenderState.NumToProcess;
-	const int32 NumThreads = FMath::Clamp(NumComponentsToProcess / MinNumElementsToProcessPerThread, 1, FastGeo::GAsyncRenderStateTaskParallelWorkerCount);
+	const int32 MaxNumThreads = PendingCreate.bIsInBlockingWait ? INT32_MAX : FastGeo::GAsyncRenderStateTaskParallelWorkerCount;
+	const int32 NumThreads = FMath::Clamp(NumComponentsToProcess / MinNumElementsToProcessPerThread, 1, MaxNumThreads);
 	const bool bIsParallelForAllowed = NumThreads > 1 && FApp::ShouldUseThreadingForPerformance();
 
-	const bool bTimeLimit = FastGeo::GAsyncRenderStateTaskTimeBudgetMS != 0;
-	const double TimeBudgetSeconds = FastGeo::GAsyncRenderStateTaskTimeBudgetMS / 1000.0;
-	UE::FTimeout Timeout = bTimeLimit ? UE::FTimeout(TimeBudgetSeconds) : UE::FTimeout::Never();
+	float AvailableTimeBudgetMS;
+	int32 AvailableComponentsBudget;
+	int32 TimeEpoch;
+
+	UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+	WorldSubsystem->RequestAsyncRenderStateTasksBudget_Concurrent(AvailableTimeBudgetMS, AvailableComponentsBudget, TimeEpoch);
+	
+	const int32 ComponentsBudget = FMath::Min(NumComponentsToProcess, AvailableComponentsBudget);
+	const double TimeBudgetSeconds = AvailableTimeBudgetMS / 1000.0;
+	UE::FTimeout Timeout = UE::FTimeout(TimeBudgetSeconds);
 
 	TAtomic<int32> NextIndex = 0;
 	TAtomic<int32> NumProcessed = 0;
 
-	ParallelFor(NumThreads, [&](int32 Index)
+	if (ComponentsBudget > 0 && !Timeout.IsExpired())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
-		// Currently necessary for FSimpleStreamableAssetManager::FRegister (to be revisited)
-		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-
-		while(true)
+		ParallelFor(NumThreads, [&](int32 Index)
 		{
-			// Time budget exceeded ?
-			if (Timeout.IsExpired())
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
+			// Currently necessary for FSimpleStreamableAssetManager::FRegister (to be revisited)
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+
+			while(true)
 			{
-				return; 
+				// Time budget exceeded ?
+				if (Timeout.IsExpired())
+				{
+					return; 
+				}
+
+				// All work completed ?
+				int32 LocalIdx = NextIndex++;
+				if (LocalIdx >= ComponentsBudget)
+				{
+					return; 
+				}
+
+				FFastGeoPrimitiveComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
+				ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
+
+				NumProcessed++;
 			}
-
-			// All work completed ?
-			int32 LocalIdx = NextIndex++;
-			if (LocalIdx >= NumComponentsToProcess)
-			{
-				return; 
-			}
-
-			FFastGeoPrimitiveComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
-			ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
-
-			NumProcessed++;
-		}
-	}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+		}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+	}
 
 	// Adjust NumRenderStatesToProcess to the actual number of states we processed. 
 	PendingCreate.RenderState.NumProcessed = NumProcessed.Load(EMemoryOrder::Relaxed);
+
+	WorldSubsystem->CommitAsyncRenderStateTasksBudget_Concurrent(Timeout.GetElapsedSeconds() * 1000, PendingCreate.RenderState.NumProcessed, TimeEpoch);
 }
 
 void UFastGeoContainer::OnDestroyRenderState_Concurrent()
@@ -479,6 +479,7 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 	PendingCreate.RenderState.TotalNumProcessed += PendingCreate.RenderState.NumProcessed;
 	PendingCreate.RenderState.NumToProcess = 0;
 	PendingCreate.RenderState.NumProcessed = 0;
+	PendingCreate.bIsInBlockingWait = false;
 
 	if (PendingCreate.RenderState.TotalNumProcessed < PendingCreate.RenderState.ComponentsToProcess.Num())
 	{
@@ -494,6 +495,7 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 	PendingDestroy.RenderState.TotalNumProcessed += PendingDestroy.RenderState.NumProcessed;
 	PendingDestroy.RenderState.NumToProcess = 0;
 	PendingDestroy.RenderState.NumProcessed = 0;	
+	PendingDestroy.bIsInBlockingWait = false;
 
 	if (PendingDestroy.RenderState.TotalNumProcessed < PendingDestroy.RenderState.ComponentsToProcess.Num())
 	{
