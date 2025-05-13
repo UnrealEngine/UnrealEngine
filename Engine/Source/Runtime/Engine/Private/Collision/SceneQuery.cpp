@@ -40,7 +40,7 @@ thread_local bool bIgnoreQueryHandler = false;
 bool GetIgnoreQueryHandler()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-return bIgnoreQueryHandler
+return bIgnoreQueryHandler;
 #endif
 return false;
 }
