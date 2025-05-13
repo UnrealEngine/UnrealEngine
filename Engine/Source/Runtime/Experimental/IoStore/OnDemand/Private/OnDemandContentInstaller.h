@@ -152,7 +152,7 @@ class FOnDemandContentInstaller
 		static uint32	NextSeqNo;
 
 		uint32						SeqNo = NextSeqNo++;
-		uint32						Priority = 0;
+		int32						Priority = 0;
 		uint64						StartTimeCycles = FPlatformTime::Cycles64();
 		FString						ErrorReason;
 		std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
