@@ -58,6 +58,11 @@ public:
 	 */
 	void OnUpdatedTransactions(const TArray<FOnlinePurchaseTransactionIOS>& Transactions);
 	
+	/**
+	 * Method used internally by FStoreKitPurchaseProxy to handle finalized transactions. Not meant to be called by user code
+	 */
+	void OnRemovedTransactions(const TArray<FOnlinePurchaseTransactionIOS>& Transactions);
+	
     /**
      * Method used internally by FStoreKitPurchaseProxy to notify that transactions were restored. Not meant to be called by user code
      */
@@ -110,10 +115,17 @@ private:
     TSharedPtr<const FOnlinePurchaseInProgressTransactionIOS> InProgressTransaction;
 	
 	/** Cache of known transactions */
-	TArray< FKnownTransaction > CachedReceipts;
+	TArray<FKnownTransaction> CachedReceipts;
+	
+	/** Transactions in the process of being finalized */
+	TArray<FKnownTransaction> FinalizingTransactions;
 
 	/** Reference to the parent subsystem */
 	FOnlineSubsystemIOS* Subsystem;
+	
+	/** Delegate fired when a transaction is finalized */
+	using FOnTransactionFinalized = TMulticastDelegate<void(const FOnlinePurchaseTransactionIOS&)>;
+	FOnTransactionFinalized OnTransactionFinalized;
 };
 
 typedef TSharedPtr<FOnlinePurchaseIOS, ESPMode::ThreadSafe> FOnlinePurchaseIOSPtr;
