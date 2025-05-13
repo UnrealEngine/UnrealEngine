@@ -327,6 +327,7 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 			InOutSettings = UnionSettings;
 			OutValue = UnionSettings.Value;
 		}
+		break;
 
 		case EModulationRouting::Inherit:
 		{
@@ -358,6 +359,7 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 		InOutSettings = OverrideSettings;
 		OutValue = OverrideSettings.Value;	
 	}
+	break;
 
 	case EModulationRouting::Disable:
 	default:
