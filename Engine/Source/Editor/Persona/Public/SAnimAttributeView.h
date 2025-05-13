@@ -379,25 +379,18 @@ inline void SAnimAttributeView::ClearListView()
 
 class PERSONA_API SAnimAttributeViewer : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS( SAnimAttributeViewer )
-	{}
-	
+	SLATE_BEGIN_ARGS( SAnimAttributeViewer ) {}
 	SLATE_END_ARGS()
 	
-	void Construct( const FArguments& InArgs, const TSharedRef<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);
-	
-	virtual ~SAnimAttributeViewer() override {}
-	
+	void Construct( const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);	
+	virtual ~SAnimAttributeViewer() override {}	
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+protected:
 	UAnimInstance* GetAnimInstance() const;
-
 protected:
 	/** Pointer to the preview scene we are bound to */
 	TWeakPtr<class IPersonaPreviewScene> PreviewScenePtr;
-
-	/** Pointer to the editable skeleton */
-	TWeakPtr<class IEditableSkeleton> EditableSkeletonPtr;
 
 	TSharedPtr<SAnimAttributeView> AttributeView;	
 	TSharedPtr<SPoseWatchPicker> PoseWatchPicker;

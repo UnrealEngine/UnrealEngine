@@ -836,9 +836,8 @@ TSharedRef<SWidget> FAssetPropertiesSummoner::CreateTabBody(const FWorkflowTabSp
 /////////////////////////////////////////////////////
 // FAnimAttributeViewerTabSummoner
 
-FAnimAttributeViewerTabSummoner::FAnimAttributeViewerTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<IEditableSkeleton>& InEditableSkeleton, const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
+FAnimAttributeViewerTabSummoner::FAnimAttributeViewerTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
 	: FWorkflowTabFactory(FPersonaTabs::AnimAttributeViewID, InHostingApp)
-	, EditableSkeleton(InEditableSkeleton)
 	, PreviewScene(InPreviewScene)
 {
 	TabLabel = LOCTEXT("AnimAttributeViewTabTitle", "Animation Attributes");	
@@ -853,7 +852,7 @@ FAnimAttributeViewerTabSummoner::FAnimAttributeViewerTabSummoner(TSharedPtr<clas
 
 TSharedRef<SWidget> FAnimAttributeViewerTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-	return SNew(SAnimAttributeViewer, EditableSkeleton.Pin().ToSharedRef(), PreviewScene.Pin().ToSharedRef());
+	return SNew(SAnimAttributeViewer, PreviewScene.Pin().ToSharedRef());
 }
 
 

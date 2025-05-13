@@ -381,10 +381,9 @@ TSharedRef<FWorkflowTabFactory> FPersonaModule::CreatePersonaToolboxTabFactory(c
 	return MakeShareable(new FToolBoxSummoner(InHostingApp));
 }
 
-TSharedRef<FWorkflowTabFactory> FPersonaModule::CreateAttributeViewerTabFactory(const TSharedRef<FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IEditableSkeleton>& InEditableSkeleton,
-	const TSharedRef<IPersonaPreviewScene>& InPreviewScene) const
+TSharedRef<FWorkflowTabFactory> FPersonaModule::CreateAttributeViewerTabFactory(const TSharedRef<FWorkflowCentricApplication>& InHostingApp, const TSharedRef<IPersonaPreviewScene>& InPreviewScene) const
 {
-	return MakeShareable(new FAnimAttributeViewerTabSummoner(InHostingApp, InEditableSkeleton, InPreviewScene));
+	return MakeShareable(new FAnimAttributeViewerTabSummoner(InHostingApp, InPreviewScene));
 }
 
 TSharedRef<SWidget> FPersonaModule::CreateBlendSpacePreviewWidget(TAttribute<const UBlendSpace*> InBlendSpace, TAttribute<FVector> InPosition, TAttribute<FVector> InFilteredPosition) const

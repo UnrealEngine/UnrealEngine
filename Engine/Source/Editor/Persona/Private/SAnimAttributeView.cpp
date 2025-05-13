@@ -511,10 +511,9 @@ SAnimAttributeView::FAttributeValueView::FAttributeValueView(FName InSnapshotNam
 	ViewWidget->SetStructureData(StructData);
 }
 
-void SAnimAttributeViewer::Construct(const FArguments& InArgs, const TSharedRef<IEditableSkeleton>& InEditableSkeleton, const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
+void SAnimAttributeViewer::Construct(const FArguments& InArgs, const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
 {
 	PreviewScenePtr = InPreviewScene;
-	EditableSkeletonPtr = InEditableSkeleton;
 
 	SAssignNew(AttributeView, SAnimAttributeView);
 	SAssignNew(PoseWatchPicker, SPoseWatchPicker)
