@@ -33,6 +33,18 @@ float DebugLineLifetime = 2.f;
 
 CSV_DEFINE_CATEGORY(SceneQuery, false);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+thread_local bool bIgnoreQueryHandler = false;
+#endif
+
+bool GetIgnoreQueryHandler()
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+return bIgnoreQueryHandler
+#endif
+return false;
+}
+
 enum class ESingleMultiOrTest : uint8
 {
 	Single,
@@ -880,7 +892,7 @@ bool TSceneCastCommon(const UWorld* World, OutHitsType& OutHits, const GeomInput
 	else
 	{
 		UPhysicsQueryHandler* QueryHandler = World->PhysicsQueryHandler;
-		if (QueryHandler == nullptr)
+		if (GetIgnoreQueryHandler() || QueryHandler == nullptr)
 		{
 			return TraceCommonImp<SweepOrRay, SingleMultiOrTest>(ThreadContext, World, OutHits, GeomInputs, Start, End, TraceChannel, Params, ResponseParams, ObjectParams, AccelContainer);
 		}
@@ -1306,7 +1318,7 @@ bool GeomOverlapMultiHelper(const UWorld* World, const GeomType& InGeom, const F
 	else
 	{
 		UPhysicsQueryHandler* QueryHandler = World->PhysicsQueryHandler;
-		if (QueryHandler == nullptr)
+		if (GetIgnoreQueryHandler() || QueryHandler == nullptr)
 		{
 			return GeomOverlapMultiHelper<InfoType>(ThreadContext, World, InGeom, GeomPose, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, AccelContainer);
 		}
@@ -1613,4 +1625,11 @@ namespace Chaos::Private
 	{
 		return SweepCommon<ESingleMultiOrTest::Multi>(ThreadContext, World, SweepData, CommonData, OutHits);
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	void FQueryInterface_Internal::SetIgnoreQueryHandlerThreadLocal(bool bIgnore)
+	{
+		bIgnoreQueryHandler = bIgnore;
+	}
+#endif
 }
