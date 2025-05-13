@@ -13,6 +13,7 @@
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "Chaos/ChaosUserEntity.h"
 #include "PSOPrecacheFwd.h"
+#include "Templates/DontCopy.h"
 #include "FastGeoPrimitiveComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -233,6 +234,9 @@ protected:
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 
+	TDontCopy<FRWLock> Lock;
+
+	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;
 	friend class FFastGeoPhysicsBodyInstanceOwner;
 	friend class UFastGeoContainer;

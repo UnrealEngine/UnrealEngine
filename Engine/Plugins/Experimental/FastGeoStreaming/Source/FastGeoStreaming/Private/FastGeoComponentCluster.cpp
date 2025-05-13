@@ -3,6 +3,8 @@
 #include "FastGeoComponentCluster.h"
 #include "FastGeoContainer.h"
 #include "SceneInterface.h"
+#include "PrimitiveSceneInfo.h"
+#include "FastGeoWeakElement.h"
 
 const FFastGeoElementType FFastGeoComponentCluster::Type(&IFastGeoElement::Type);
 
@@ -98,9 +100,11 @@ ULevel* FFastGeoComponentCluster::GetLevel() const
 
 void FFastGeoComponentCluster::UpdateVisibility()
 {
-	TArray<FPrimitiveSceneProxy*, TInlineAllocator<32>> ShowProxies;
-	TArray<FPrimitiveSceneProxy*, TInlineAllocator<32>> HideProxies;
-	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowProxies, &HideProxies](FFastGeoPrimitiveComponent& Component)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponentCluster::UpdateVisibility);
+
+	TArray<FFastGeoPrimitiveComponent*> ShowComponents;
+	TArray<FFastGeoPrimitiveComponent*> HideComponents;
+	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowComponents, &HideComponents](FFastGeoPrimitiveComponent& Component)
 	{
 		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
 		Component.UpdateVisibility();
@@ -111,28 +115,94 @@ void FFastGeoComponentCluster::UpdateVisibility()
 			{
 				if (bIsDrawnInGame)
 				{
-					ShowProxies.Add(SceneProxy);
+					ShowComponents.Add(&Component);
 				}
 				else
 				{
-					HideProxies.Add(SceneProxy);
+					HideComponents.Add(&Component);
 				}
 			}
 		}
 	});
 
-	if (!ShowProxies.IsEmpty() || !HideProxies.IsEmpty())
+	UpdateVisibility_Internal(MoveTemp(ShowComponents), MoveTemp(HideComponents));
+}
+
+void FFastGeoComponentCluster::ForceUpdateVisibility(const TArray<FFastGeoPrimitiveComponent*>& Components, int32 UpdateCounter)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponentCluster::ForceUpdateVisibility);
+
+	TArray<FFastGeoPrimitiveComponent*> ShowComponents;
+	TArray<FFastGeoPrimitiveComponent*> HideComponents;
+	for (FFastGeoPrimitiveComponent* Component : Components)
 	{
-		ENQUEUE_RENDER_COMMAND()([ShowProxies = MoveTemp(ShowProxies), HideProxies = MoveTemp(HideProxies)](FRHICommandListBase&) mutable
+		FWriteScopeLock WriteLock(Component->Lock.Get());
+		Component->UpdateVisibility();
+		const bool bIsDrawnInGame = Component->IsDrawnInGame();
+		if (FPrimitiveSceneProxy* SceneProxy = Component->GetSceneProxy())
 		{
-			if (!ShowProxies.IsEmpty())
+			if (bIsDrawnInGame)
 			{
-				ShowProxies[0]->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(ShowProxies, true);
+				ShowComponents.Add(Component);
+			}
+			else
+			{
+				HideComponents.Add(Component);
+			}
+		}
+	}
+
+	UpdateVisibility_Internal(MoveTemp(ShowComponents), MoveTemp(HideComponents), ++UpdateCounter);
+}
+
+void FFastGeoComponentCluster::UpdateVisibility_Internal(TArray<FFastGeoPrimitiveComponent*>&& ShowComponents, TArray<FFastGeoPrimitiveComponent*>&& HideComponents, int32 UpdateCounter)
+{
+	if (!ShowComponents.IsEmpty() || !HideComponents.IsEmpty())
+	{
+		FWeakFastGeoComponentCluster ClusterWeak(this);
+		ENQUEUE_RENDER_COMMAND()([ClusterWeak, UpdateCounter, ShowComponents = MoveTemp(ShowComponents), HideComponents = MoveTemp(HideComponents)](FRHICommandListBase&) mutable
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponentCluster::UpdateVisibility_RenderThread);
+
+			if (!ClusterWeak.Get())
+			{
+				return;
 			}
 
-			if (!HideProxies.IsEmpty())
+			TArray<FFastGeoPrimitiveComponent*> NotReadyComponents;
+			auto ProcessComponents = [&NotReadyComponents](TArray<FFastGeoPrimitiveComponent*>& InOutComponents, bool bShow)
 			{
-				HideProxies[0]->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(HideProxies, false);
+				for (FFastGeoPrimitiveComponent* Component : InOutComponents)
+				{
+					FReadScopeLock ReadLock(Component->Lock.Get());
+					if (FPrimitiveSceneProxy* Proxy = Component->GetSceneProxy())
+					{
+						// Test whether the primitive was added to the scene (or is pending)
+						FPrimitiveSceneInfo* PrimitiveSceneInfo = Proxy->GetPrimitiveSceneInfo();
+						if (!PrimitiveSceneInfo->IsIndexValid())
+						{
+							NotReadyComponents.Add(Component);
+						}
+						else
+						{
+							Proxy->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(MakeArrayView(&Proxy, 1), bShow);
+						}
+					}
+				}
+			};
+
+			ProcessComponents(ShowComponents, true);
+			ProcessComponents(HideComponents, false);
+
+			if (!NotReadyComponents.IsEmpty())
+			{
+				UE::Tasks::Launch(TEXT("ForceUpdateVisibility"), [ClusterWeak, UpdateCounter, NotReadyComponents = MoveTemp(NotReadyComponents)]()
+				{
+					if (FFastGeoComponentCluster* Cluster = ClusterWeak.Get())
+					{
+						Cluster->ForceUpdateVisibility(NotReadyComponents, UpdateCounter);
+					}
+				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 		});
 	}

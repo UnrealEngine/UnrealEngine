@@ -1793,17 +1793,36 @@ void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveScene
 	{
 		if (PrimitiveSceneProxy->IsDrawnInGame() != bDrawnInGame)
 		{
-			if (!bDrawnInGame)
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+			const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
+			const bool bPrimitiveIndexValid = PrimitiveSceneInfo->IsIndexValid();
+			check(bPrimitiveIndexValid);
+
+			if (!bDrawnInGame && bPrimitiveIndexValid)
 			{
-				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneInfo);
+				LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveIndex);
 			}
 
 			PrimitiveSceneProxy->SetDrawnInGame_RenderThread(bDrawnInGame);
 
-			if (bDrawnInGame)
+			if (bDrawnInGame && bPrimitiveIndexValid)
 			{
-				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
+				LumenAddPrimitive(PrimitiveSceneInfo);
 			}
+				
+#if RHI_RAYTRACING
+			if (bPrimitiveIndexValid && PrimitiveSceneProxy->HasRayTracingRepresentation())
+			{
+				FRayTracingInstance CachedRayTracingInstance;
+				ERayTracingPrimitiveFlags& Flags = PrimitiveRayTracingFlags[PrimitiveIndex];
+
+				// Write flags
+				Flags = PrimitiveSceneInfo->Proxy->GetCachedRayTracingInstance(CachedRayTracingInstance);
+				FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(PrimitiveSceneInfo, CachedRayTracingInstance, Flags);
+			}
+#endif
 		}
 	}
 }
