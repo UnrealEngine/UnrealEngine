@@ -332,10 +332,11 @@ void UWorldPartitionBuilder::LoadDataLayers(UWorld* InWorld)
 		{
 			// Forced inclusion
 			const bool bForceIncludeEditorDataLayer = bLoadNonDynamicDataLayers && !DataLayer->IsRuntime();
-			const bool bIsForceIncluded = IsForceIncludedDataLayer(DataLayer) || bForceIncludeEditorDataLayer;
+			const bool bForceIncludeInitiallyActivatedRuntimeDataLayer = bIncludeInitiallyActivatedRuntimeDataLayers && DataLayer->IsRuntime() && DataLayer->GetInitialRuntimeState() == EDataLayerRuntimeState::Activated;
+			const bool bIsForceIncluded = IsForceIncludedDataLayer(DataLayer) || bForceIncludeEditorDataLayer || bForceIncludeInitiallyActivatedRuntimeDataLayer;
 
 			// Forced exclusion
-			const bool bForceExcludeNonInitiallyActivatedRuntimeDataLayer = (bExcludeNonInitiallyActivatedRuntimeDataLayer && DataLayer->IsRuntime()) ? DataLayer->GetInitialRuntimeState() != EDataLayerRuntimeState::Activated : false;
+			const bool bForceExcludeNonInitiallyActivatedRuntimeDataLayer = (bExcludeNonInitiallyActivatedRuntimeDataLayers && DataLayer->IsRuntime()) ? DataLayer->GetInitialRuntimeState() != EDataLayerRuntimeState::Activated : false;
 			const bool bIsForceExcluded = IsForceExcludedDataLayer(DataLayer) || bForceExcludeNonInitiallyActivatedRuntimeDataLayer;
 
 			// Default state

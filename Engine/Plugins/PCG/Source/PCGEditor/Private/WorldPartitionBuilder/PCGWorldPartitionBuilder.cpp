@@ -548,7 +548,7 @@ bool UPCGWorldPartitionBuilder::PreRun(UWorld* World, FPackageSourceControlHelpe
 	// Setup DataLayers
 	// Set Base Builder Class fields
 	bLoadNonDynamicDataLayers = Args.bLoadEditorOnlyDataLayers;
-	bExcludeNonInitiallyActivatedRuntimeDataLayer = Args.bLoadActivatedRuntimeDataLayers;
+	bIncludeInitiallyActivatedRuntimeDataLayers = Args.bLoadActivatedRuntimeDataLayers;
 
 	IncludedDataLayers.Append(Args.IncludedDataLayers);
 	ExcludedDataLayers.Append(Args.ExcludedDataLayers);

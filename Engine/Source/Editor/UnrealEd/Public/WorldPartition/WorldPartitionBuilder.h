@@ -159,9 +159,10 @@ protected:
 	TSet<TObjectPtr<UDataLayerAsset>> ExcludedDataLayers;
 
 	bool bLoadNonDynamicDataLayers = true;
-	bool bExcludeNonInitiallyActivatedRuntimeDataLayer = false;
+	bool bIncludeInitiallyActivatedRuntimeDataLayers = false;
+	bool bExcludeNonInitiallyActivatedRuntimeDataLayers = false;
 
-	UE_DEPRECATED(5.6, "This has been renamed to bExcludeNonInitiallyActivatedRuntimeDataLayer")
+	UE_DEPRECATED(5.6, "This has been renamed to bExcludeNonInitiallyActivatedRuntimeDataLayers")
 	bool bLoadInitiallyActiveDataLayers = true;
 
 	FModifiedFilesHandler ModifiedFilesHandler;
