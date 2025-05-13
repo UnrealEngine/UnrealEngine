@@ -27,12 +27,13 @@
 
 namespace RigPhysicsSolverDraw
 {
-	FLinearColor DynamicColor = FColor::Yellow;
-	FLinearColor KinematicColor = FColor::Blue;
+	FLinearColor DynamicCollisionColor = FColor::Yellow;
+	FLinearColor DynamicNoCollisionColor = FColor::Orange;
+	FLinearColor KinematicCollisionColor = FColor::Blue;
+	FLinearColor KinematicNoCollisionColor = FColor::Purple;
 
 	FLinearColor ActiveContactColor = FColor::Red;
 	FLinearColor InactiveContactColor = FColor::Silver;
-
 }
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsShowActiveContactsOverride(
@@ -44,10 +45,26 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsShowInactiveContactsOverride(
 	TEXT("Whether to draw inactive contacts (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
 //======================================================================================================================
+static FLinearColor GetColor(bool bIsKinematic, bool bCollides)
+{
+	if (bIsKinematic)
+	{
+		return bCollides 
+			? RigPhysicsSolverDraw::KinematicCollisionColor : RigPhysicsSolverDraw::KinematicNoCollisionColor;
+	}
+	else
+	{
+		return bCollides 
+			? RigPhysicsSolverDraw::DynamicCollisionColor : RigPhysicsSolverDraw::DynamicNoCollisionColor;
+	}
+}
+
+//======================================================================================================================
 static void DrawShapes(
 	FRigVMDrawInterface*                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const bool                              bIsKinematic,
+	const bool                              bCollides,
 	const Chaos::FGeometryParticleHandle*   Particle,
 	const FTransform&                       ShapeTransform, 
 	const Chaos::FImplicitObject*           ImplicitObject,
@@ -79,7 +96,7 @@ static void DrawShapes(
 			ShapeTransform.GetRotation() * Transformed->GetTransform().GetRotation(),
 			ShapeTransform.TransformPosition(Transformed->GetTransform().GetLocation()));
 		DrawShapes(
-			DI, VisualizationSettings, bIsKinematic, Particle, 
+			DI, VisualizationSettings, bIsKinematic, bCollides, Particle, 
 			TransformedTransform, Transformed->GetTransformedObject(), Shape);
 		return;
 	}
@@ -87,7 +104,7 @@ static void DrawShapes(
 	{
 		const Chaos::FSphere* Sphere = ImplicitObject->GetObject<Chaos::FSphere>();
 		DI->DrawSphere(ShapeTransform, FTransform(FVec3(Sphere->GetCenterOfMass())), Sphere->GetRadiusf(),
-			bIsKinematic ? RigPhysicsSolverDraw::KinematicColor : RigPhysicsSolverDraw::DynamicColor,
+			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
 		break;
 	}
@@ -95,7 +112,7 @@ static void DrawShapes(
 	{
 		const TBox<FReal, 3>* Box = ImplicitObject->GetObject<TBox<FReal, 3>>();
 		DI->DrawBox(ShapeTransform, FTransform(FQuat::Identity, Box->GetCenter(), Box->Extents()),
-			bIsKinematic ? RigPhysicsSolverDraw::KinematicColor : RigPhysicsSolverDraw::DynamicColor,
+			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
 		break;
 	}
@@ -105,7 +122,7 @@ static void DrawShapes(
 		const FQuat Q = FRotationMatrix::MakeFromZ(Capsule->GetAxis()).ToQuat();
 		DI->DrawCapsule(ShapeTransform, FTransform(Q, Capsule->GetCenterOfMass()),
 			Capsule->GetRadiusf(), Capsule->GetHeightf(),
-			bIsKinematic ? RigPhysicsSolverDraw::KinematicColor : RigPhysicsSolverDraw::DynamicColor,
+			GetColor(bIsKinematic, bCollides),
 			VisualizationSettings.LineThickness);
 		break;
 	}
@@ -113,7 +130,6 @@ static void DrawShapes(
 		// If we don't know what it is, don't draw it.
 		break;
 	}
-
 }
 
 //======================================================================================================================
@@ -124,13 +140,15 @@ static void DrawActor(
 	const ImmediatePhysics::FActorHandle&   ActorHandle)
 {
 	bool bIsKinematic = ActorHandle.GetIsKinematic();
+	bool bCollides = ActorHandle.GetHasCollision();
+
 	const Chaos::FGeometryParticleHandle* GeometryParticleHandle = ActorHandle.GetParticle();
 	const FTransform ParticleTransform = GeometryParticleHandle->GetTransformXR() * SpaceTransform;
 	for (const Chaos::FShapeInstancePtr& ShapeInstance : GeometryParticleHandle->ShapeInstances())
 	{
 		const Chaos::FImplicitObject* ImplicitObject = ShapeInstance->GetGeometry();
 		DrawShapes(
-			DI, VisualizationSettings, bIsKinematic, GeometryParticleHandle,
+			DI, VisualizationSettings, bIsKinematic, bCollides, GeometryParticleHandle,
 			ParticleTransform, ImplicitObject, ShapeInstance.Get());
 	}
 }

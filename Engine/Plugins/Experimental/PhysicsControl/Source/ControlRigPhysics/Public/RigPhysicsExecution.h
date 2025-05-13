@@ -35,7 +35,7 @@ struct FRigUnit_PhysicsBase : public FRigUnit
  * Adds a new physics solver as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Construction,Create,New,Simulation", Varying))
+USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Spawn,Construction,Create,New,Simulation", Varying))
 struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -235,7 +235,7 @@ struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
 
 
 // Adds a set of physics components including the body, joint and controls
-USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New", Varying))
+USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Spawn,Construction,Create,New", Varying))
 struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -244,7 +244,7 @@ struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 	{
 		Owner.Type = ERigElementType::Bone;
 		Solver.PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
-		Solver.PhysicsSolverComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+		Solver.PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
 	}
 
 	RIGVM_METHOD()
@@ -310,6 +310,60 @@ struct FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlData ParentSpaceControlData;
 };
 
+// Imports/creates bones from the physics asset and creates collision for them.
+// The bones will lose their hierarchy and be placed under the specified parent - ready to be moved around.
+USTRUCT(meta = (DisplayName = "Import Collision From Physics Asset", Keywords = "Construction,Create,New", Varying))
+struct FRigUnit_HierarchyImportCollisionFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyImportCollisionFromPhysicsAsset()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Note that setting the solver component, if known, has the benefit of avoiding the need to
+	// search for an automatic solver.
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// If true (and the physics solver is not explicitly set), then this component will be added to
+	// any physics solver that exists above it in the hierarchy, if that solver allows automatically
+	// adding physics components.
+	UPROPERTY(meta = (Input))
+	bool bUseAutomaticSolver = true;
+
+	UPROPERTY(meta = (Input))
+	TObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	// Name of the constraint profile to use. If empty (or invalid), the default profile will be used
+	UPROPERTY(meta = (Input))
+	FName ConstraintProfileName;
+
+	// If this is empty, then all bones with bodies in the physics asset will be created. Otherwise
+	// only bodies that relate to the specified bones will be created.
+	UPROPERTY(meta = (Input))
+	TArray<FName> BonesToUse;
+
+	// Prefix to the bone names
+	UPROPERTY(meta = (Input))
+	FName NameSpace = "Physics_";
+
+	// Parent/owner for all the new bones
+	UPROPERTY(meta = (Input))
+	FRigElementKey Owner;
+
+	UPROPERTY(meta = (Output))
+	TArray<FRigElementKey> BoneKeys;
+
+	UPROPERTY(meta = (Output))
+	TArray<FRigComponentKey> PhysicsBodyComponentKeys;
+};
+
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
 USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Keywords = "Construction,Create,New", Varying))
@@ -319,13 +373,23 @@ struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBa
 
 	FRigUnit_HierarchyInstantiateFromPhysicsAsset()
 	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
 	}
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
+	// Note that setting the solver component, if known, has the benefit of avoiding the need to
+	// search for an automatic solver.
 	UPROPERTY(meta = (Input))
-	FRigPhysicsBodySolverSettings Solver;
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// If true (and the physics solver is not explicitly set), then this component will be added to
+	// any physics solver that exists above it in the hierarchy, if that solver allows automatically
+	// adding physics components.
+	UPROPERTY(meta = (Input))
+	bool bUseAutomaticSolver = true;
 
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
