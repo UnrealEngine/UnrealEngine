@@ -8,8 +8,7 @@ namespace UE::Editor::DataStorage
 	// FGlobalLock
 	//
 
-
-	FRWLock FGlobalLock::Lock;
+	FTransactionallySafeRWLock FGlobalLock::Lock;
 	thread_local EGlobalLockStatus FGlobalLock::LockStatus = EGlobalLockStatus::Unlocked;
 	thread_local uint64 FGlobalLock::LockCount = 0;
 	std::atomic<EGlobalLockStatus> FGlobalLock::InternalLockStatus = EGlobalLockStatus::Unlocked;

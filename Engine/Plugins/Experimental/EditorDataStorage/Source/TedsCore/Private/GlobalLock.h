@@ -5,6 +5,7 @@
 #include <atomic>
 #include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -55,7 +56,7 @@ namespace UE::Editor::DataStorage
 		static void InternalSharedLock();
 		static void InternalSharedUnlock();
 
-		static FRWLock Lock;
+		static FTransactionallySafeRWLock Lock;
 		/** Keep track of the lock status because FRWLock is non-recursive and with a global lock it's easy to get recursive calls. */
 		static thread_local EGlobalLockStatus LockStatus;
 		static thread_local uint64 LockCount;
