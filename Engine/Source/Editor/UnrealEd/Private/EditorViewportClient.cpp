@@ -4823,11 +4823,6 @@ FVector FEditorViewportClient::TranslateDelta( FKey InKey, float InDelta, bool I
 					case LVT_Perspective:
 						break;
 					}
-
-					if (IsOrtho() && AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
-					{
-						vec.Y = -vec.Y;
-					}
 				}
 			}
 		}
