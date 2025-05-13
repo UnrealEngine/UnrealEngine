@@ -45,10 +45,11 @@ public:
 	 * @param InKey The key of the element to select
 	 * @param bSelect If set to false the element will be deselected
 	 * @param bClearSelection If this is true the selection will be cleared
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool SelectElement(FRigElementKey InKey, bool bSelect = true, bool bClearSelection = false);
+	UE_API bool SelectElement(FRigElementKey InKey, bool bSelect = true, bool bClearSelection = false, bool bSetupUndo = false);
 
 	/**
 	 * Deselects or deselects an element in the hierarchy
@@ -66,10 +67,11 @@ public:
 	 * @param InKey The key of the component to select
 	 * @param bSelect If set to false the component will be deselected
 	 * @param bClearSelection If this is true the selection will be cleared
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool SelectComponent(FRigComponentKey InKey, bool bSelect = true, bool bClearSelection = false);
+	UE_API bool SelectComponent(FRigComponentKey InKey, bool bSelect = true, bool bClearSelection = false, bool bSetupUndo = false);
 
 	/**
 	 * Deselects or deselects a component in the hierarchy
@@ -87,32 +89,37 @@ public:
 	 * @param InKey The key of the component or an element to select
 	 * @param bSelect If set to false the component or an element will be deselected
 	 * @param bClearSelection If this is true the selection will be cleared
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect = true, bool bClearSelection = false);
+	UE_API bool SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect = true, bool bClearSelection = false, bool bSetupUndo = false);
 
 	/**
 	 * Deselects or deselects a component or an element in the hierarchy
 	 * @param InKey The key of the component or element to deselect
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	bool DeselectHierarchyKey(FRigHierarchyKey InKey)
+	bool DeselectHierarchyKey(FRigHierarchyKey InKey, bool bSetupUndo = false)
 	{
-		return SelectHierarchyKey(InKey, false);
+		return SelectHierarchyKey(InKey, false, false, bSetupUndo);
 	}
 
 	/**
 	 * Sets the selection based on a list of element keys
 	 * @param InKeys The array of keys of the elements to select
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand = false);
+	UE_API bool SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand = false, bool bSetupUndo = false);
 
 	/**
 	 * Sets the selection based on a list of component keys
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
 	 * @param InKeys The array of keys of the component to select
 	 * @return Returns true if the selection was applied
 	 */
@@ -122,19 +129,22 @@ public:
 	/**
 	 * Sets the selection based on a list of component keys
 	 * @param InKeys The array of keys of the component to select
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API bool SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand = false);
+	UE_API bool SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand = false, bool bSetupUndo = false);
 
 	/**
 	 * Clears the selection
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
 	 * @return Returns true if the selection was applied
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-    bool ClearSelection()
+    bool ClearSelection(bool bSetupUndo = false)
 	{
-		return SetSelection(TArray<FRigElementKey>());
+		return SetSelection(TArray<FRigElementKey>(), false, bSetupUndo);
 	}
 	
 	/**

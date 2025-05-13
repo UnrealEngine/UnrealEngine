@@ -365,10 +365,17 @@ public:
 	CONTROLRIG_API virtual void CreateRigControlsForCurveContainer();
 	CONTROLRIG_API virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const;
 
+	/**
+	 * Selects or deselects an element in the hierarchy
+	 * @param InControlName The key of the element to select
+	 * @param bSelect If set to false the element will be deselected
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	CONTROLRIG_API virtual void SelectControl(const FName& InControlName, bool bSelect = true);
+	CONTROLRIG_API virtual void SelectControl(const FName& InControlName, bool bSelect = true, bool bSetupUndo = false);
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	CONTROLRIG_API virtual bool ClearControlSelection();
+	/** @param bSetupUndo If set to true the stack will record the change for undo / redo */
+	CONTROLRIG_API virtual bool ClearControlSelection(bool bSetupUndo = false);
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
 	CONTROLRIG_API virtual TArray<FName> CurrentControlSelection() const;
 	UFUNCTION(BlueprintPure, Category = "Control Rig")

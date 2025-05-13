@@ -85,17 +85,17 @@ void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
 	}
 }
 
-bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, bool bClearSelection)
+bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, bool bClearSelection, bool bSetupUndo)
 {
-	return SelectHierarchyKey(InKey, bSelect, bClearSelection);
+	return SelectHierarchyKey(InKey, bSelect, bClearSelection, bSetupUndo);
 }
 
-bool URigHierarchyController::SelectComponent(FRigComponentKey InKey, bool bSelect, bool bClearSelection)
+bool URigHierarchyController::SelectComponent(FRigComponentKey InKey, bool bSelect, bool bClearSelection, bool bSetupUndo)
 {
-	return SelectHierarchyKey(InKey, bSelect, bClearSelection);
+	return SelectHierarchyKey(InKey, bSelect, bClearSelection, bSetupUndo);
 }
 
-bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect, bool bClearSelection)
+bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bSelect, bool bClearSelection, bool bSetupUndo)
 {
 	if(!IsValid())
 	{
@@ -115,7 +115,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 	{
 		if(URigHierarchyController* ControllerForSelection = HierarchyForSelection->GetController())
 		{
-			return ControllerForSelection->SelectHierarchyKey(InKey, bSelect, bClearSelection);
+			return ControllerForSelection->SelectHierarchyKey(InKey, bSelect, bClearSelection, bSetupUndo);
 		}
 	}
 
@@ -170,7 +170,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		}
 
 		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
-		if (GUndo)
+		if (bSetupUndo && GUndo)
 		{
 			Hierarchy->Modify();
 		}
@@ -213,7 +213,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		}
 
 		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
-		if (GUndo)
+		if (bSetupUndo && GUndo)
 		{
 			Hierarchy->Modify();
 		}
@@ -244,7 +244,7 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 	return true;
 }
 
-bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand)
+bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys, bool bPrintPythonCommand, bool bSetupUndo)
 {
 	TArray<FRigHierarchyKey> Keys;
 	Keys.Reserve(InKeys.Num());
@@ -252,7 +252,7 @@ bool URigHierarchyController::SetSelection(const TArray<FRigElementKey>& InKeys,
 	{
 		Keys.Emplace(Key);
 	}
-	return SetHierarchySelection(Keys);
+	return SetHierarchySelection(Keys, bPrintPythonCommand, bSetupUndo);
 }
 
 bool URigHierarchyController::SetComponentSelection(const TArray<FRigComponentKey>& InKeys, bool bPrintPythonCommand)
@@ -266,7 +266,7 @@ bool URigHierarchyController::SetComponentSelection(const TArray<FRigComponentKe
 	return SetHierarchySelection(Keys);
 }
 
-bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand)
+bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKey>& InKeys, bool bPrintPythonCommand, bool bSetupUndo)
 {
 	if(!IsValid())
 	{
@@ -279,7 +279,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 	{
 		if(URigHierarchyController* ControllerForSelection = HierarchyForSelection->GetController())
 		{
-			return ControllerForSelection->SetHierarchySelection(InKeys);
+			return ControllerForSelection->SetHierarchySelection(InKeys, false, bSetupUndo);
 		}
 	}
 
@@ -294,7 +294,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 		{
 			if(!InKeys.Contains(KeyToDeselect))
 			{
-				if(!SelectHierarchyKey(KeyToDeselect, false))
+				if(!SelectHierarchyKey(KeyToDeselect, false, false, bSetupUndo))
 				{
 					bResult = false;
 				}
@@ -305,7 +305,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 		{
 			if(!PreviousSelection.Contains(KeyToSelect))
 			{
-				if(!SelectHierarchyKey(KeyToSelect, true))
+				if(!SelectHierarchyKey(KeyToSelect, true, false, bSetupUndo))
 				{
 					bResult = false;
 				}

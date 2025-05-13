@@ -2377,7 +2377,8 @@ void FControlRigEditMode::ClearRigElementSelection(uint32 InTypes)
 	{
 		if (URigHierarchyController* Controller = GetController(RuntimeRigPtr.Get()))
 		{
-			Controller->ClearSelection();
+			constexpr bool bSetupUndo = true;
+			Controller->ClearSelection(bSetupUndo);
 		}
 	}
 }
@@ -2387,7 +2388,8 @@ void FControlRigEditMode::SetRigElementSelectionInternal(UControlRig* ControlRig
 {
 	if(URigHierarchyController* Controller = ControlRig->GetHierarchy()->GetController())
 	{
-		Controller->SelectElement(FRigElementKey(InRigElementName, Type), bSelected);
+		constexpr bool bSetupUndo = true;
+		Controller->SelectElement(FRigElementKey(InRigElementName, Type), bSelected, false, bSetupUndo);
 	}
 }
 
@@ -2448,7 +2450,8 @@ void FControlRigEditMode::SetRigElementsSelectionInternal(const TMap<UControlRig
 		{
 			for (const FRigElementKey& Element : Elements)
 			{
-				Controller->SelectElement(Element, bSelected);
+				constexpr bool bSetupUndo = true;
+				Controller->SelectElement(Element, bSelected, false, bSetupUndo);
 			}					
 		}
 	}

@@ -3007,7 +3007,8 @@ void FControlRigParameterTrackEditor::OnSelectionChanged(TArray<UMovieSceneTrack
 				if (ControlRig && ControlRig->CurrentControlSelection().Num() > 0)
 				{
 					FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !GIsTransacting);
-					ControlRig->ClearControlSelection();
+					constexpr bool bSetupUndo = true;
+					ControlRig->ClearControlSelection(bSetupUndo);
 				}
 			}
 		}

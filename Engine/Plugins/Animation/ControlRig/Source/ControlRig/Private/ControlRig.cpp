@@ -2571,24 +2571,24 @@ const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& UControlRig::GetShapeLibr
 	return Libraries;
 }
 
-void UControlRig::SelectControl(const FName& InControlName, bool bSelect)
+void UControlRig::SelectControl(const FName& InControlName, bool bSelect, bool bSetupUndo)
 {
 	if(DynamicHierarchy)
 	{
 		if(URigHierarchyController* Controller = DynamicHierarchy->GetController(true))
 		{
-			Controller->SelectElement(FRigElementKey(InControlName, ERigElementType::Control), bSelect);
+			Controller->SelectElement(FRigElementKey(InControlName, ERigElementType::Control), bSelect, false, bSetupUndo);
 		}
 	}
 }
 
-bool UControlRig::ClearControlSelection()
+bool UControlRig::ClearControlSelection(bool bSetupUndo)
 {
 	if(DynamicHierarchy)
 	{
 		if(URigHierarchyController* Controller = DynamicHierarchy->GetController(true))
 		{
-			return Controller->ClearSelection();
+			return Controller->ClearSelection(bSetupUndo);
 		}
 	}
 	return false;
