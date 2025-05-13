@@ -832,86 +832,6 @@ public:
 	}
 
 	/**
-	 * Returns a component for a given top level name
-	 * @param InName The name of the component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	CONTROLRIG_API const FRigBaseComponent* FindTopLevelComponent(const FName& InName) const;
-
-	/**
-	 * Returns a component for given top level name
-	 * @param InName The name of the component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	CONTROLRIG_API FRigBaseComponent* FindTopLevelComponent(const FName& InName);
-
-	/**
-	 * Returns a component at a given index or nullptr.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	CONTROLRIG_API const FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex) const;
-
-	/**
-	 * Returns a component at a given index or nullptr.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	CONTROLRIG_API FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex);
-
-	/**
-	 * Returns a component at a given index or nullptr.
-	 * This templated method also casts to the chosen
-	 * component type but does not guarantee a valid result.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	template<typename T>
-	const T* GetTopLevelComponent(int32 InTopLevelComponentIndex) const
-	{
-		return Cast<T>(GetTopLevelComponent(InTopLevelComponentIndex));
-	}
-
-	/**
-	 * Returns a component at a given index or nullptr.
-	 * This templated method also casts to the chosen
-	 * component type but does not guarantee a valid result.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	template<typename T>
-	T* GetTopLevelComponent(int32 InTopLevelComponentIndex)
-	{
-		return Cast<T>(GetTopLevelComponent(InTopLevelComponentIndex));
-	}
-
-	/**
-	 * Returns a component at a given index.
-	 * This templated method also casts to the chosen
-	 * component type and checks for a the valid result.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	template<typename T>
-	const T* GetTopLevelComponentChecked(int32 InTopLevelComponentIndex) const
-	{
-		return CastChecked<T>(GetTopLevelComponent(InTopLevelComponentIndex));
-	}
-
-	/**
-	 * Returns a component at a given index.
-	 * This templated method also casts to the chosen
-	 * component type and checks for a the valid result.
-	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
-	 * @return The retrieved component or nullptr.
-	 */
-	template<typename T>
-    T* GetTopLevelComponentChecked(int32 InTopLevelComponentIndex)
-	{
-		return CastChecked<T>(GetTopLevelComponent(InTopLevelComponentIndex));
-	}
-
-	/**
 	 * Returns the count of all components
 	 * @return The count of all components
 	 */
@@ -955,28 +875,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
 	CONTROLRIG_API FString GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const;
 
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API int32 NumTopLevelComponents() const;
-
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API TArray<FRigComponentKey> GetTopLevelComponentKeys() const;
-
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API FRigComponentKey GetTopLevelComponentKey(int32 InTopLevelComponentIndex) const;
-
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API FName GetTopLevelComponentName(int32 InTopLevelComponentIndex) const;
-	
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API UScriptStruct* GetTopLevelComponentType(int32 InTopLevelComponentIndex) const;
-
-	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	CONTROLRIG_API FString GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const;
-
 	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason = nullptr) const;
 	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason = nullptr) const;
-
-	static CONTROLRIG_API const FRigElementKey& GetTopLevelComponentElementKey();
 
 private:
 	/**
@@ -4850,9 +4750,6 @@ private:
 	// to reduce memory consumption. Only elements created by MakeComponent point to
 	// the component storage.
 	TArray<FInstancedStruct> ElementComponents;
-
-	// List of top level component indices
-	TArray<int32> TopLevelComponentIndices;
 
 	// A quick-lookup cache for elements' children. Each element that has a ChildCacheIndex
 	// not equal to INDEX_NONE is an index into the offset and count cache below, which in

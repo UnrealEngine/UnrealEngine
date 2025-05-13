@@ -967,12 +967,6 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 				bContinue = true;
 			});
 
-			// first add the root components
-			for(int32 Index = 0; Index < Hierarchy->NumTopLevelComponents(); Index++)
-			{
-				AddComponent(Hierarchy->GetTopLevelComponent(Index));
-			}
-
 			// sort the sockets by depth
 			Algo::SortBy(Sockets, [ElementDepth](const FRigSocketElement* Socket) -> int32
 			{

@@ -959,15 +959,11 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 
-	FRigBaseElement* Element = nullptr;
-	if(InElement != URigHierarchy::GetTopLevelComponentElementKey())
+	FRigBaseElement* Element = Hierarchy->Find(InElement);
+	if(Element == nullptr)
 	{
-		Element = Hierarchy->Find(InElement);
-		if(Element == nullptr)
-		{
-			ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
-			return FRigComponentKey();
-		}
+		ReportErrorf(TEXT("The element '%s' could not be found."), *InElement.ToString());
+		return FRigComponentKey();
 	}
 
 	FString FailureReason;
@@ -1026,12 +1022,6 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 #endif
 
 	return NewComponent->GetKey();
-}
-
-FRigComponentKey URigHierarchyController::AddTopLevelComponent(UScriptStruct* InComponentStruct, FName InName, FString InContent, bool bSetupUndo,
-	bool bPrintPythonCommand)
-{
-	return AddComponent(InComponentStruct, InName, URigHierarchy::GetTopLevelComponentElementKey(), InContent, bSetupUndo, bPrintPythonCommand);
 }
 
 bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool bSetupUndo, bool bPrintPythonCommand)
@@ -2800,10 +2790,7 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 {
 	TArray<FString> Commands;
 
-	const FString ElementKeyStr =
-		Component->GetElement() ?
-		Component->GetElement()->GetKey().ToPythonString() :
-		URigHierarchy::GetTopLevelComponentElementKey().ToPythonString();
+	const FString ElementKeyStr = Component->GetElement()->GetKey().ToPythonString();
 
 	FString ContentStr;
 	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);
@@ -3460,7 +3447,7 @@ bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, 
 		return false;
 	}
 
-	const FRigElementKey NewParentKey = InParentElement ? InParentElement->GetKey() : URigHierarchy::GetTopLevelComponentElementKey();
+	const FRigElementKey NewParentKey = InParentElement->GetKey();
 
 	URigHierarchy* Hierarchy = GetHierarchy();
 	if(!Hierarchy->CanAddComponent(NewParentKey, InComponent))
@@ -3478,11 +3465,7 @@ bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, 
 		DeselectComponent(OldKey);
 	}
 
-	if(OldKey.ElementKey == URigHierarchy::GetTopLevelComponentElementKey())
-	{
-		verify(Hierarchy->TopLevelComponentIndices.Remove(InComponent->IndexInHierarchy) > 0);
-	}
-	else if(FRigBaseElement* OldParentElement = Hierarchy->Find(OldKey.ElementKey))
+	if(FRigBaseElement* OldParentElement = Hierarchy->Find(OldKey.ElementKey))
 	{
 		OldParentElement->ComponentIndices.Remove(InComponent->IndexInHierarchy);
 	}
@@ -3491,33 +3474,16 @@ bool URigHierarchyController::ReparentComponent(FRigBaseComponent* InComponent, 
 	InComponent->Key.ElementKey = NewParentKey;
 	InComponent->CachedNameString.Reset();
 
-	if(NewParentKey == URigHierarchy::GetTopLevelComponentElementKey())
-	{
-		check(!Hierarchy->TopLevelComponentIndices.Contains(InComponent->IndexInHierarchy));
-		Hierarchy->TopLevelComponentIndices.Add(InComponent->IndexInHierarchy);
-		InComponent->Element = nullptr;
-		
-		for(int32 IndexInElement = 0; IndexInElement < Hierarchy->TopLevelComponentIndices.Num(); IndexInElement++)
-		{
-			if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(Hierarchy->TopLevelComponentIndices[IndexInElement]))
-			{
-				RemainingComponent->IndexInElement = IndexInElement;
-			}
-		}
-	}
-	else
-	{
-		check(InParentElement);
-		check(!InParentElement->ComponentIndices.Contains(InComponent->IndexInHierarchy));
-		InParentElement->ComponentIndices.Add(InComponent->IndexInHierarchy);
-		InComponent->Element = InParentElement;
+	check(InParentElement);
+	check(!InParentElement->ComponentIndices.Contains(InComponent->IndexInHierarchy));
+	InParentElement->ComponentIndices.Add(InComponent->IndexInHierarchy);
+	InComponent->Element = InParentElement;
 
-		for(int32 IndexInElement = 0; IndexInElement < InParentElement->ComponentIndices.Num(); IndexInElement++)
+	for(int32 IndexInElement = 0; IndexInElement < InParentElement->ComponentIndices.Num(); IndexInElement++)
+	{
+		if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(InParentElement->ComponentIndices[IndexInElement]))
 		{
-			if(FRigBaseComponent* RemainingComponent = Hierarchy->GetComponent(InParentElement->ComponentIndices[IndexInElement]))
-			{
-				RemainingComponent->IndexInElement = IndexInElement;
-			}
+			RemainingComponent->IndexInElement = IndexInElement;
 		}
 	}
 	

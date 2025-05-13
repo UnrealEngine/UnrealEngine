@@ -498,8 +498,7 @@ void FRigComponentKey::Load(FArchive& Ar)
 
 bool FRigComponentKey::IsValid() const
 {
-	return Name.IsValid() && Name != NAME_None &&
-		(ElementKey.IsValid() || ElementKey == URigHierarchy::GetTopLevelComponentElementKey());
+	return Name.IsValid() && Name != NAME_None && ElementKey.IsValid();
 }
 
 FString FRigComponentKey::ToPythonString() const
@@ -511,11 +510,6 @@ FString FRigComponentKey::ToPythonString() const
 #else
 	return FString();
 #endif
-}
-
-bool FRigComponentKey::IsTopLevel() const
-{
-	return ElementKey == URigHierarchy::GetTopLevelComponentElementKey();
 }
 
 FRigComponentKey FRigComponentKey::ConvertToModuleNameFormat(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName) const

@@ -108,15 +108,8 @@ bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
 			// Note that getting the parent of an element at the root doesn't return the top-level element
 			ElementKey = Hierarchy->GetFirstParent(ElementKey);
 		}
-
-		for (FRigComponentKey CK : Hierarchy->GetTopLevelComponentKeys())
-		{
-			if (CK == SolverComponentKey)
-			{
-				return true;
-			}
-		}
 	}
+
 	return false;
 }
 

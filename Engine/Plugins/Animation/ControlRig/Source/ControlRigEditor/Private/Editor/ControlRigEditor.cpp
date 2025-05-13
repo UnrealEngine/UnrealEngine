@@ -5958,8 +5958,6 @@ void FControlRigBaseEditor::HandleMakeComponentGetterSetter(bool bIsGetter, TArr
 
 	static const FRigVMDispatchFactory* GetComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_GetComponentContent().GetFactoryName());
 	static const FRigVMDispatchFactory* SetComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_SetComponentContent().GetFactoryName());
-	static const FRigVMDispatchFactory* GetTopLevelComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_GetTopLevelComponentContent().GetFactoryName());
-	static const FRigVMDispatchFactory* SetTopLevelComponentFactory = FRigVMRegistry_RWLock::Get().FindDispatchFactory(FRigDispatch_SetTopLevelComponentContent().GetFactoryName());
 
 	TArray<FName> NewNodes;
 
@@ -5979,14 +5977,7 @@ void FControlRigBaseEditor::HandleMakeComponentGetterSetter(bool bIsGetter, TArr
 		}
 
 		const FRigVMDispatchFactory* Factory = nullptr;
-		if(Key.IsTopLevel())
-		{
-			Factory = bIsGetter ? GetTopLevelComponentFactory : SetTopLevelComponentFactory;
-		}
-		else
-		{
-			Factory = bIsGetter ? GetComponentFactory : SetComponentFactory;
-		}
+		Factory = bIsGetter ? GetComponentFactory : SetComponentFactory;
 
 		check(Factory);
 

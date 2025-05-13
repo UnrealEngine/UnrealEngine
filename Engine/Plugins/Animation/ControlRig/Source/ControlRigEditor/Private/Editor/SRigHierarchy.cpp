@@ -1540,10 +1540,6 @@ void SRigHierarchy::CreateContextMenu()
 										SelectedElements.Add(SelectedItem->Key.GetElement());
 									}
 								}
-								if(SelectedElements.IsEmpty())
-								{
-									SelectedElements.Add(URigHierarchy::GetTopLevelComponentElementKey());
-								}
 
 								for(UScriptStruct* RigComponentStruct : RigComponentStructs)
 								{

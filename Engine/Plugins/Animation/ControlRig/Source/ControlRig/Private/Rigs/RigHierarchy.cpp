@@ -679,7 +679,6 @@ void URigHierarchy::Load(FArchive& Ar)
 	{
 		ElementComponents.Reset();
 		ComponentIndexLookup.Reset();
-		TopLevelComponentIndices.Reset();
 
 		int32 NumComponents = 0;
 		*ArchiveForElements << NumComponents;
@@ -734,19 +733,12 @@ void URigHierarchy::Load(FArchive& Ar)
 
 				Component->IndexInHierarchy = ComponentIndex;
 
-				if(Component->GetElementKey() == GetTopLevelComponentElementKey())
-				{
-					Component->Element = nullptr;
-					Component->IndexInElement = TopLevelComponentIndices.Add(Component->IndexInHierarchy);
-				}
-				else
-				{
-					FRigBaseElement* Element = Find(Component->GetElementKey());
-					check(Element);
+				FRigBaseElement* Element = Find(Component->GetElementKey());
+				check(Element);
 					
-					Component->Element = Element;
-					Component->IndexInElement = Element->ComponentIndices.Add(Component->IndexInHierarchy);
-				}
+				Component->Element = Element;
+				Component->IndexInElement = Element->ComponentIndices.Add(Component->IndexInHierarchy);
+
 				ComponentIndexLookup.Add(Component->GetKey(), ComponentIndex);
 			}
 		}
@@ -814,7 +806,6 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 		// clearing the components first will avoid cost of looping over
 		// each component per elements and destroying them one by onw
 		ElementComponents.Reset();
-		TopLevelComponentIndices.Reset();
 
 		// walk in reverse since certain elements might not have been allocated themselves
 		for(int32 ElementIndex = Elements.Num() - 1; ElementIndex >= 0; ElementIndex--)
@@ -1140,8 +1131,6 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 		ElementComponents.Reserve(InHierarchy->ElementComponents.Num());
 		ComponentIndexLookup.Reset();
 		ComponentIndexLookup.Reserve(InHierarchy->ElementComponents.Num());
-		TopLevelComponentIndices.Reset();
-		TopLevelComponentIndices.Reserve(InHierarchy->TopLevelComponentIndices.Num());
 
 		for(int32 SourceComponentIndex = 0; SourceComponentIndex < InHierarchy->ElementComponents.Num(); SourceComponentIndex++)
 		{
@@ -1153,16 +1142,9 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 			FRigBaseComponent* TargetComponent = ElementComponents[TargetComponentIndex].GetMutablePtr<FRigBaseComponent>();
 			TargetComponent->IndexInHierarchy = TargetComponentIndex;
 
-			if(TargetComponent->IsTopLevel())
-			{
-				TargetComponent->Element = nullptr;
-				TargetComponent->IndexInElement = TopLevelComponentIndices.Add(TargetComponentIndex);
-			}
-			else
-			{
-				TargetComponent->Element = Find(TargetComponent->GetElementKey());
-				TargetComponent->IndexInElement = TargetComponent->Element->ComponentIndices.Add(TargetComponent->IndexInHierarchy);
-			}
+			TargetComponent->Element = Find(TargetComponent->GetElementKey());
+			TargetComponent->IndexInElement = TargetComponent->Element->ComponentIndices.Add(TargetComponent->IndexInHierarchy);
+	
 			ComponentIndexLookup.Add(TargetComponent->GetKey(), TargetComponentIndex);
 		}
 
@@ -1853,34 +1835,6 @@ TArray<const FRigBaseComponent*> URigHierarchy::GetComponents(const UScriptStruc
 	return Result;
 }
 
-const FRigBaseComponent* URigHierarchy::FindTopLevelComponent(const FName& InName) const
-{
-	return FindComponent(FRigComponentKey(GetTopLevelComponentElementKey(), InName));
-}
-
-FRigBaseComponent* URigHierarchy::FindTopLevelComponent(const FName& InName)
-{
-	return FindComponent(FRigComponentKey(GetTopLevelComponentElementKey(), InName));
-}
-
-const FRigBaseComponent* URigHierarchy::GetTopLevelComponent(int32 InTopLevelComponentIndex) const
-{
-	if(TopLevelComponentIndices.IsValidIndex(InTopLevelComponentIndex))
-	{
-		return GetComponent(TopLevelComponentIndices[InTopLevelComponentIndex]);
-	}
-	return nullptr;
-}
-
-FRigBaseComponent* URigHierarchy::GetTopLevelComponent(int32 InTopLevelComponentIndex)
-{
-	if(TopLevelComponentIndices.IsValidIndex(InTopLevelComponentIndex))
-	{
-		return GetComponent(TopLevelComponentIndices[InTopLevelComponentIndex]);
-	}
-	return nullptr;
-}
-
 int32 URigHierarchy::GetComponentIndex(const FRigComponentKey& InComponentKey, bool bFollowRedirector) const
 {
 	if(bFollowRedirector)
@@ -1899,7 +1853,7 @@ int32 URigHierarchy::GetComponentIndex(const FRigComponentKey& InComponentKey, b
 		}
 	}
 	
-	if(bFollowRedirector && !InComponentKey.IsTopLevel())
+	if(bFollowRedirector)
 	{
 		const int32 ElementIndex = GetIndex(InComponentKey.ElementKey);
 		if(ElementIndex != INDEX_NONE)
@@ -1967,10 +1921,6 @@ int32 URigHierarchy::NumComponents(const UScriptStruct* InComponentStruct) const
 
 int32 URigHierarchy::NumComponents(FRigElementKey InElement) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		return NumTopLevelComponents();
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		return Element->NumComponents();
@@ -1987,10 +1937,6 @@ TArray<FRigComponentKey> URigHierarchy::GetAllComponentKeys() const
 
 TArray<FRigComponentKey> URigHierarchy::GetComponentKeys(FRigElementKey InElement) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		return GetTopLevelComponentKeys();
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		return Element->GetComponentKeys();
@@ -2000,13 +1946,6 @@ TArray<FRigComponentKey> URigHierarchy::GetComponentKeys(FRigElementKey InElemen
 
 FRigComponentKey URigHierarchy::GetComponentKey(FRigElementKey InElement, int32 InComponentIndex) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		if(const FRigBaseComponent* Component = GetTopLevelComponent(InComponentIndex))
-		{
-			return Component->GetKey();
-		}
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
@@ -2019,13 +1958,6 @@ FRigComponentKey URigHierarchy::GetComponentKey(FRigElementKey InElement, int32 
 
 FName URigHierarchy::GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		if(const FRigBaseComponent* Component = GetTopLevelComponent(InComponentIndex))
-		{
-			return Component->GetFName();
-		}
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
@@ -2038,13 +1970,6 @@ FName URigHierarchy::GetComponentName(FRigElementKey InElement, int32 InComponen
 
 UScriptStruct* URigHierarchy::GetComponentType(FRigElementKey InElement, int32 InComponentIndex) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		if(const FRigBaseComponent* Component = GetTopLevelComponent(InComponentIndex))
-		{
-			return Component->GetScriptStruct();
-		}
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
@@ -2057,13 +1982,6 @@ UScriptStruct* URigHierarchy::GetComponentType(FRigElementKey InElement, int32 I
 
 FString URigHierarchy::GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const
 {
-	if(InElement == GetTopLevelComponentElementKey())
-	{
-		if(const FRigBaseComponent* Component = GetTopLevelComponent(InComponentIndex))
-		{
-			return Component->GetContentAsText();
-		}
-	}
 	if(const FRigBaseElement* Element = Find(InElement))
 	{
 		if(const FRigBaseComponent* Component = Element->GetComponent(InComponentIndex))
@@ -2074,47 +1992,11 @@ FString URigHierarchy::GetComponentContent(FRigElementKey InElement, int32 InCom
 	return FString();
 }
 
-int32 URigHierarchy::NumTopLevelComponents() const
-{
-	return TopLevelComponentIndices.Num();
-}
-
-TArray<FRigComponentKey> URigHierarchy::GetTopLevelComponentKeys() const
-{
-	TArray<FRigComponentKey> Keys;
-	Keys.Reserve(NumTopLevelComponents());
-	for(int32 Index = 0; Index < NumTopLevelComponents(); Index++)
-	{
-		Keys.Add(GetTopLevelComponentKey(Index));
-	}
-	return Keys;
-}
-
-FRigComponentKey URigHierarchy::GetTopLevelComponentKey(int32 InTopLevelComponentIndex) const
-{
-	return GetComponentKey(GetTopLevelComponentElementKey(), InTopLevelComponentIndex);
-}
-
-FName URigHierarchy::GetTopLevelComponentName(int32 InTopLevelComponentIndex) const
-{
-	return GetComponentName(GetTopLevelComponentElementKey(), InTopLevelComponentIndex);
-}
-
-UScriptStruct* URigHierarchy::GetTopLevelComponentType(int32 InTopLevelComponentIndex) const
-{
-	return GetComponentType(GetTopLevelComponentElementKey(), InTopLevelComponentIndex);
-}
-
-FString URigHierarchy::GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const
-{
-	return GetComponentContent(GetTopLevelComponentElementKey(), InTopLevelComponentIndex);
-}
-
 bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason) const
 {
 	check(InComponentStruct);
 
-	if(InElementKey != GetTopLevelComponentElementKey() && !InElementKey.IsValid())
+	if(!InElementKey.IsValid())
 	{
 		if(OutFailureReason)
 		{
@@ -2133,7 +2015,7 @@ bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const UScriptSt
 	}
 
 	const FRigBaseElement* Element = Find(InElementKey);
-	if(Element == nullptr && InElementKey != GetTopLevelComponentElementKey())
+	if(Element == nullptr)
 	{
 		if(OutFailureReason)
 		{
@@ -2164,23 +2046,6 @@ bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const UScriptSt
 					}
 				}
 			}
-			else
-			{
-				for(int32 Index = 0; Index < NumTopLevelComponents(); Index++)
-				{
-					if(const FRigBaseComponent* ExistingComponent = GetTopLevelComponent(Index))
-					{
-						if(ExistingComponent->GetScriptStruct() == InComponentStruct)
-						{
-							if(OutFailureReason)
-							{
-								*OutFailureReason = FString::Printf(TEXT("A component of type '%s' already exists at the top level."), *InComponentStruct->GetName());
-							}
-							return false;
-						}
-					}
-				}
-			}
 		}
 		if(!StructMemory->CanBeAddedTo(InElementKey, this, OutFailureReason))
 		{
@@ -2205,12 +2070,6 @@ bool URigHierarchy::CanAddComponent(FRigElementKey InElementKey, const FRigBaseC
 		return false;
 	}
 	return true;
-}
-
-const FRigElementKey& URigHierarchy::GetTopLevelComponentElementKey()
-{
-	static const FRigElementKey TopLevelComponentElementKey = FRigElementKey(TEXT("TopLevel"), ERigElementType::None);
-	return TopLevelComponentElementKey;
 }
 
 TArray<FRigSocketState> URigHierarchy::GetSocketStates() const
@@ -6986,10 +6845,8 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 {
 	check(InComponentStruct);
 	check(InComponentStruct->IsChildOf(FRigBaseComponent::StaticStruct()));
-	if(InElement)
-	{
-		check(InElement->GetOwner() == this);
-	}
+	check(InElement != nullptr);
+	check(InElement->GetOwner() == this);
 	
 	int32 ComponentIndex = INDEX_NONE;
 	for(int32 ExistingIndex = 0; ExistingIndex < ElementComponents.Num(); ExistingIndex++)
@@ -7007,22 +6864,14 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 		ComponentIndex = ElementComponents.Emplace(InComponentStruct);
 	}
 
-	const FRigName UniqueName = GetSafeNewComponentName(InElement ? InElement->GetKey() : GetTopLevelComponentElementKey(), InName);
+	const FRigName UniqueName = GetSafeNewComponentName(InElement->GetKey(), InName);
 	
 	FRigBaseComponent* Component = ElementComponents[ComponentIndex].GetMutablePtr<FRigBaseComponent>();
 	Component->IndexInHierarchy = ComponentIndex;
-	if(InElement)
-	{
-		Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName.GetFName());
-		Component->Element = InElement;
-		Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
-	}
-	else
-	{
-		Component->Key = FRigComponentKey(GetTopLevelComponentElementKey(), UniqueName.GetFName());
-		Component->Element = nullptr;
-		Component->IndexInElement = TopLevelComponentIndices.Add(Component->IndexInHierarchy);
-	}
+
+	Component->Key = FRigComponentKey(InElement->GetKey(), UniqueName.GetFName());
+	Component->Element = InElement;
+	Component->IndexInElement = InElement->ComponentIndices.Add(Component->IndexInHierarchy);
 
 	ComponentIndexLookup.Add(Component->GetKey(), Component->GetIndexInHierarchy());
 	
@@ -7037,19 +6886,7 @@ void URigHierarchy::DestroyComponent(FRigBaseComponent*& InComponent)
 		const FRigBaseComponent* Component = InstancedStruct.GetMutablePtr<FRigBaseComponent>();
 		if(Component == InComponent)
 		{
-			if(Component->GetElementKey() == GetTopLevelComponentElementKey())
-			{
-				TopLevelComponentIndices.Remove(ComponentIndex);
-				
-				for(int32 TopLevelComponentIndex = 0; TopLevelComponentIndex < NumTopLevelComponents(); TopLevelComponentIndex++)
-				{
-					if(FRigBaseComponent* RemainingComponent = GetTopLevelComponent(TopLevelComponentIndex))
-					{
-						RemainingComponent->IndexInElement = TopLevelComponentIndex;
-					}
-				}
-			}
-			else if(FRigBaseElement* Element = Find(Component->GetElementKey()))
+			if(FRigBaseElement* Element = Find(Component->GetElementKey()))
 			{
 				Element->ComponentIndices.Remove(ComponentIndex);
 				
@@ -7098,8 +6935,6 @@ void URigHierarchy::ShrinkComponentStorage()
 		Element->ComponentIndices.Reset();
 	}
 
-	TopLevelComponentIndices.Reset();
-
 	ElementComponents.RemoveAll([](const FInstancedStruct& InstancedStruct) -> bool
 	{
 		return !InstancedStruct.IsValid();
@@ -7116,10 +6951,6 @@ void URigHierarchy::ShrinkComponentStorage()
 		{
 			Component->Element = Find(Component->GetElementKey());
 			Component->Element->ComponentIndices.Add(ComponentIndex);
-		}
-		else if(Component->GetElementKey() == GetTopLevelComponentElementKey())
-		{
-			TopLevelComponentIndices.Add(ComponentIndex);
 		}
 		ComponentIndexLookup.Add(Component->GetKey(), ComponentIndex);
 	}

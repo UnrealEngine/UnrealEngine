@@ -78,36 +78,6 @@ protected:
 };
 
 /**
- * Spawns a top level component
- */
-USTRUCT(meta=(DisplayName="Spawn Top Level Component"))
-struct FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_ComponentBase
-{
-	GENERATED_BODY()
-
-	FRigDispatch_SpawnTopLevelComponent()
-	{
-		// this is only needed for engine test
-		FactoryScriptStruct = FRigDispatch_SpawnTopLevelComponent::StaticStruct();
-	}
-
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-#if WITH_EDITOR
-	UE_API virtual FString GetKeywords() const override;
-#endif
-
-protected:
-
-	virtual bool IsMutable() const override { return true; }
-
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
-	{
-		return &Execute;
-	}
-	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
-};
-
-/**
  * Gets the component
  */
 USTRUCT(meta=(DisplayName="Get Component"))
@@ -147,64 +117,6 @@ struct FRigDispatch_SetComponentContent : public FRigDispatch_ComponentBase
 	}
 
 	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-
-protected:
-
-	virtual bool IsMutable() const override { return true; }
-
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
-	{
-		return &Execute;
-	}
-	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
-};
-
-/**
- * Gets the top level component
- */
-USTRUCT(meta=(DisplayName="Get Top Level Component"))
-struct FRigDispatch_GetTopLevelComponentContent : public FRigDispatch_ComponentBase
-{
-	GENERATED_BODY()
-
-	FRigDispatch_GetTopLevelComponentContent()
-	{
-		// this is only needed for engine test
-		FactoryScriptStruct = FRigDispatch_GetTopLevelComponentContent::StaticStruct();
-	}
-
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-#if WITH_EDITOR
-	UE_API virtual FString GetKeywords() const override;
-#endif
-
-protected:
-
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
-	{
-		return &Execute;
-	}
-	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
-};
-
-/**
- * Set the content of a component
- */
-USTRUCT(meta=(DisplayName="Set Top Level Component"))
-struct FRigDispatch_SetTopLevelComponentContent : public FRigDispatch_ComponentBase
-{
-	GENERATED_BODY()
-
-	FRigDispatch_SetTopLevelComponentContent()
-	{
-		// this is only needed for engine test
-		FactoryScriptStruct = FRigDispatch_SetTopLevelComponentContent::StaticStruct();
-	}
-
-	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-#if WITH_EDITOR
-	UE_API virtual FString GetKeywords() const override;
-#endif
 
 protected:
 

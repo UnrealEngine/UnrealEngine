@@ -338,18 +338,6 @@ public:
 	UE_API FRigComponentKey AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent = TEXT(""), bool bSetupUndo = false, bool bPrintPythonCommand = false);
 
 	/**
-	 * Adds a component to the hierarchy top level of the hierarchy
-	 * @param InComponentStruct The script struct of the component to add
-	 * @param InName The suggested name of the new component.
-	 * @param InContent The (optional) serialized text default for the component
-	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
-	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
-	 * @return The name of the newly created component
-	 */
-	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
-	UE_API FRigComponentKey AddTopLevelComponent(UScriptStruct* InComponentStruct, FName InName, FString InContent = TEXT(""), bool bSetupUndo = false, bool bPrintPythonCommand = false);
-
-	/**
      * Removes a component from the hierarchy
      * @param InComponent The component to remove
      * @param bSetupUndo If set to true the stack will record the change for undo / redo
