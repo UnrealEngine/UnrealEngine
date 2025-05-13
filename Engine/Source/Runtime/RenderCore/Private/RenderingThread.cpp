@@ -1316,6 +1316,7 @@ void FRenderCommandFence::Wait(bool bProcessGameThreadTasks) const
 {
 	if (!IsFenceComplete())
 	{
+		FRenderCommandList::FFlushScope FlushScope;
 		FlushRenderCommandFenceBundler();
 		GameThreadWaitForTask(CompletionTask, bProcessGameThreadTasks);
 		CompletionTask = {}; // release the internal memory as soon as it's not needed anymore
@@ -1333,6 +1334,7 @@ void FlushRenderingCommands()
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FlushRenderingCommands);
+	FRenderCommandList::FFlushScope FlushScope;
 	FCoreRenderDelegates::OnFlushRenderingCommandsStart.Broadcast();
 	FSuspendRenderingTickables SuspendRenderingTickables;
 
@@ -1623,9 +1625,12 @@ FRenderCommandList::FRecordScope::FRecordScope(FRenderCommandList* InCommandList
 	, StopAction(InStopAction)
 {
 #if DO_CHECK
-	CommandList->NumRecordScopeRefs++;
-	checkf(CommandList->NumRecordScopeRefs != 0, TEXT("FRecordScope is either being nested recursively on the same command list or is recording from multiple threads."));
-	check(CommandList->bRecording);
+	if (CommandList)
+	{
+		CommandList->NumRecordScopeRefs++;
+		checkf(CommandList->NumRecordScopeRefs != 0, TEXT("FRecordScope is either being nested recursively on the same command list or is recording from multiple threads."));
+		check(CommandList->bRecording);
+	}
 #endif
 
 	PreviousCommandList = SetInstanceTLS(InCommandList);
@@ -1635,18 +1640,39 @@ FRenderCommandList::FRecordScope::~FRecordScope()
 {
 	SetInstanceTLS(PreviousCommandList);
 
-#if DO_CHECK
-	CommandList->NumRecordScopeRefs--;
-#endif
+	if (CommandList)
+	{
+	#if DO_CHECK
+		CommandList->NumRecordScopeRefs--;
+	#endif
 
-	if (StopAction == EStopRecordingAction::Close)
-	{
-		CommandList->Close();
+		if (StopAction == EStopRecordingAction::Close)
+		{
+			CommandList->Close();
+		}
+		else if (StopAction == EStopRecordingAction::Submit)
+		{
+			CommandList->Close();
+			CommandList->Submit();
+		}
 	}
-	else if (StopAction == EStopRecordingAction::Submit)
+}
+
+FRenderCommandList::FFlushScope::FFlushScope()
+{
+	CommandList = SetInstanceTLS(nullptr);
+
+	if (CommandList)
 	{
-		CommandList->Close();
-		CommandList->Submit();
+		CommandList->Flush();
+	}
+}
+
+FRenderCommandList::FFlushScope::~FFlushScope()
+{
+	if (CommandList)
+	{
+		SetInstanceTLS(CommandList);
 	}
 }
 
@@ -1726,6 +1752,25 @@ FRenderCommandList::~FRenderCommandList()
 	{
 		DispatchTaskEvent->Trigger();
 	}
+}
+
+void FRenderCommandList::Flush()
+{
+	if (bSubmitted || !bInitialized || !EnumHasAnyFlags(Flags, ERenderCommandListFlags::CloseOnSubmit))
+	{
+		return;
+	}
+
+	FRenderCommandList* FlushCommandList = FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit);
+	FlushCommandList->Allocator = MoveTemp(Allocator);
+	FlushCommandList->CommandLists = MoveTemp(CommandLists);
+	FlushCommandList->DispatchTaskEvent = MoveTemp(DispatchTaskEvent);
+	FlushCommandList->bInitialized = true;
+	FlushCommandList->Children = Children;
+	FlushCommandList->Submit();
+
+	bInitialized = false;
+	Children = {};
 }
 
 void FRenderCommandList::Init()

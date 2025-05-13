@@ -858,6 +858,7 @@ public:
 		Submit
 	};
 
+	// A scope to bind a command list for recording on the current thread.
 	class FRecordScope
 	{
 	public:
@@ -870,6 +871,19 @@ public:
 		FRenderCommandList* CommandList;
 		FRenderCommandList* PreviousCommandList;
 		EStopRecordingAction StopAction;
+	};
+
+	// A scope to unbind and flush the contents of the currently recording command list if there is one.
+	class FFlushScope
+	{
+	public:
+		RENDERCORE_API FFlushScope();
+		RENDERCORE_API ~FFlushScope();
+
+		FFlushScope(const FFlushScope&) = delete;
+
+	private:
+		FRenderCommandList* CommandList;
 	};
 
 	// Call when the command list recording is finished.
@@ -991,6 +1005,8 @@ private:
 	}
 
 	RENDERCORE_API void Init();
+
+	RENDERCORE_API void Flush();
 
 	template <typename RenderCommandTag, typename FunctionType>
 	FORCEINLINE bool Enqueue(FunctionType&& Function)
