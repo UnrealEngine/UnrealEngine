@@ -30,7 +30,7 @@ public class ShaderFormatOpenGL : ModuleRules
 
         if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
         {
-            AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL2");
+            AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
         }
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
 		{

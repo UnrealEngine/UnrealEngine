@@ -7,7 +7,7 @@
 #include "Templates/SharedPointer.h"
 #include "GenericPlatform/GenericWindow.h"
 
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 class FLinuxApplication;
 struct FGenericWindowDefinition;

@@ -14,7 +14,7 @@ public class InputCore : ModuleRules
 		}
 		if(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
-			PrivateIncludePathModuleNames.Add("SDL2");
+			PrivateIncludePathModuleNames.Add("SDL3");
 		}
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

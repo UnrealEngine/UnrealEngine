@@ -2,10 +2,10 @@
 
 #include "WebMAudioBackend.h"
 #include "WebMMovieCommon.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 FWebMAudioBackendSDL::FWebMAudioBackendSDL()
-	: AudioDevice(0)
+	: AudioStream(nullptr)
 	, bSDLInitialized(false)
 	, bPaused(false)
 {
@@ -51,24 +51,11 @@ bool FWebMAudioBackendSDL::StartStreaming(int32 SampleRate, int32 NumOfChannels,
 		return false;
 	}
 
-	SDL_AudioSpec AudioSpec;
-	memset(&AudioSpec, 0, sizeof(SDL_AudioSpec));
-	AudioSpec.freq = SampleRate;
-	AudioSpec.format = AUDIO_S16;
-	AudioSpec.channels = NumOfChannels;
-	AudioSpec.samples = 4096;
+	SDL_AudioSpec AudioSpec = {SDL_AUDIO_S16LE, NumOfChannels, SampleRate };
 
-	FString DefaultDeivceName = GetDefaultDeviceName();
-	if (DefaultDeivceName.Len() > 0)
-	{
-		AudioDevice = SDL_OpenAudioDevice(TCHAR_TO_ANSI(*DefaultDeivceName), 0, &AudioSpec, nullptr, 0);
-	}
-	else
-	{
-		AudioDevice = SDL_OpenAudioDevice(nullptr, 0, &AudioSpec, nullptr, 0);
-	}
+	AudioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &AudioSpec, nullptr, nullptr);
 
-	if (!AudioDevice)
+	if (!AudioStream)
 	{
 		UE_LOG(LogWebMMoviePlayer, Error, TEXT("SDL_OpenAudioDevice failed"));
 		return false;
@@ -81,16 +68,17 @@ bool FWebMAudioBackendSDL::StartStreaming(int32 SampleRate, int32 NumOfChannels,
 
 void FWebMAudioBackendSDL::StopStreaming()
 {
-	if (AudioDevice)
+	if (AudioStream)
 	{
-		SDL_CloseAudioDevice(AudioDevice);
-		AudioDevice = 0;
+		SDL_CloseAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
+		AudioStream = nullptr;
 	}
 }
 
 bool FWebMAudioBackendSDL::SendAudio(const FTimespan& Timespan, const uint8* Buffer, size_t BufferSize)
 {
-	int32 Result = SDL_QueueAudio(AudioDevice, Buffer, BufferSize);
+
+	int32 Result = SDL_PutAudioStreamData(AudioStream, Buffer, BufferSize);
 	if (Result < 0)
 	{
 		UE_LOG(LogWebMMoviePlayer, Error, TEXT("SDL_QueueAudio failed: %d"), Result);
@@ -100,7 +88,7 @@ bool FWebMAudioBackendSDL::SendAudio(const FTimespan& Timespan, const uint8* Buf
 	{
 		if (!bPaused)
 		{
-			SDL_PauseAudioDevice(AudioDevice, 0);
+			SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
 		}
 		return true;
 	}
@@ -109,7 +97,10 @@ bool FWebMAudioBackendSDL::SendAudio(const FTimespan& Timespan, const uint8* Buf
 void FWebMAudioBackendSDL::Pause(bool bPause)
 {
 	bPaused = bPause;
-	SDL_PauseAudioDevice(AudioDevice, bPaused ? 1 : 0);
+	if(bPause)
+		SDL_PauseAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
+	else
+		SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
 }
 
 bool FWebMAudioBackendSDL::IsPaused() const

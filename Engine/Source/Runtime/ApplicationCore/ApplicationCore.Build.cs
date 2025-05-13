@@ -60,7 +60,7 @@ public class ApplicationCore : ModuleRules
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
-				"SDL2"
+				"SDL3"
 			);
 
 			// We need FreeType2 and GL for the Splash, but only in the Editor

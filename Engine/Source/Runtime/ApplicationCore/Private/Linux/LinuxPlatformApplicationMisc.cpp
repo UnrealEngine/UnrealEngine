@@ -12,14 +12,15 @@
 #include "Linux/LinuxApplication.h"
 
 THIRD_PARTY_INCLUDES_START
-	#include <SDL.h>
+	#include <SDL3/SDL.h>
+	#include <SDL3/SDL_vulkan.h>
 THIRD_PARTY_INCLUDES_END
 
 bool GInitializedSDL = false;
 
 namespace
 {
-	uint32 GWindowStyleSDL = SDL_WINDOW_VULKAN;
+	uint64 GWindowStyleSDL = SDL_WINDOW_VULKAN;
 
 	FString GetHeadlessMessageBoxMessage(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption, EAppReturnType::Type& Answer)
 	{
@@ -79,7 +80,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 
 
 #if DO_CHECK
-	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_EVERYTHING);
+	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_VIDEO);
 	check(InitializedSubsystems & SDL_INIT_VIDEO);
 #endif // DO_CHECK
 
@@ -92,7 +93,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
 		Buttons[0].text = "Ok";
-		Buttons[0].buttonid = EAppReturnType::Ok;
+		Buttons[0].buttonID = EAppReturnType::Ok;
 		break;
 
 	case EAppMsgType::YesNo:
@@ -100,10 +101,10 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Yes";
-		Buttons[0].buttonid = EAppReturnType::Yes;
+		Buttons[0].buttonID = EAppReturnType::Yes;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "No";
-		Buttons[1].buttonid = EAppReturnType::No;
+		Buttons[1].buttonID = EAppReturnType::No;
 		break;
 
 	case EAppMsgType::OkCancel:
@@ -111,10 +112,10 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Ok";
-		Buttons[0].buttonid = EAppReturnType::Ok;
+		Buttons[0].buttonID = EAppReturnType::Ok;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "Cancel";
-		Buttons[1].buttonid = EAppReturnType::Cancel;
+		Buttons[1].buttonID = EAppReturnType::Cancel;
 		break;
 
 	case EAppMsgType::YesNoCancel:
@@ -122,13 +123,13 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Yes";
-		Buttons[0].buttonid = EAppReturnType::Yes;
+		Buttons[0].buttonID = EAppReturnType::Yes;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "No";
-		Buttons[1].buttonid = EAppReturnType::No;
+		Buttons[1].buttonID = EAppReturnType::No;
 		Buttons[2].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[2].text = "Cancel";
-		Buttons[2].buttonid = EAppReturnType::Cancel;
+		Buttons[2].buttonID = EAppReturnType::Cancel;
 		break;
 
 	case EAppMsgType::CancelRetryContinue:
@@ -136,13 +137,13 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Continue";
-		Buttons[0].buttonid = EAppReturnType::Continue;
+		Buttons[0].buttonID = EAppReturnType::Continue;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "Retry";
-		Buttons[1].buttonid = EAppReturnType::Retry;
+		Buttons[1].buttonID = EAppReturnType::Retry;
 		Buttons[2].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[2].text = "Cancel";
-		Buttons[2].buttonid = EAppReturnType::Cancel;
+		Buttons[2].buttonID = EAppReturnType::Cancel;
 		break;
 
 	case EAppMsgType::YesNoYesAllNoAll:
@@ -150,16 +151,16 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Yes";
-		Buttons[0].buttonid = EAppReturnType::Yes;
+		Buttons[0].buttonID = EAppReturnType::Yes;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "No";
-		Buttons[1].buttonid = EAppReturnType::No;
+		Buttons[1].buttonID = EAppReturnType::No;
 		Buttons[2].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[2].text = "Yes to all";
-		Buttons[2].buttonid = EAppReturnType::YesAll;
+		Buttons[2].buttonID = EAppReturnType::YesAll;
 		Buttons[3].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[3].text = "No to all";
-		Buttons[3].buttonid = EAppReturnType::NoAll;
+		Buttons[3].buttonID = EAppReturnType::NoAll;
 		break;
 
 	case EAppMsgType::YesNoYesAllNoAllCancel:
@@ -167,19 +168,19 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Yes";
-		Buttons[0].buttonid = EAppReturnType::Yes;
+		Buttons[0].buttonID = EAppReturnType::Yes;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "No";
-		Buttons[1].buttonid = EAppReturnType::No;
+		Buttons[1].buttonID = EAppReturnType::No;
 		Buttons[2].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[2].text = "Yes to all";
-		Buttons[2].buttonid = EAppReturnType::YesAll;
+		Buttons[2].buttonID = EAppReturnType::YesAll;
 		Buttons[3].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[3].text = "No to all";
-		Buttons[3].buttonid = EAppReturnType::NoAll;
+		Buttons[3].buttonID = EAppReturnType::NoAll;
 		Buttons[4].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[4].text = "Cancel";
-		Buttons[4].buttonid = EAppReturnType::Cancel;
+		Buttons[4].buttonID = EAppReturnType::Cancel;
 		break;
 
 	case EAppMsgType::YesNoYesAll:
@@ -187,13 +188,13 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 		Buttons = new SDL_MessageBoxButtonData[NumberOfButtons];
 		Buttons[0].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[0].text = "Yes";
-		Buttons[0].buttonid = EAppReturnType::Yes;
+		Buttons[0].buttonID = EAppReturnType::Yes;
 		Buttons[1].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[1].text = "No";
-		Buttons[1].buttonid = EAppReturnType::No;
+		Buttons[1].buttonID = EAppReturnType::No;
 		Buttons[2].flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 		Buttons[2].text = "Yes to all";
-		Buttons[2].buttonid = EAppReturnType::YesAll;
+		Buttons[2].buttonID = EAppReturnType::YesAll;
 		break;
 	}
 
@@ -236,8 +237,8 @@ void UngrabAllInputImpl()
 		SDL_Window* GrabbedWindow = SDL_GetGrabbedWindow();
 		if (GrabbedWindow)
 		{
-			SDL_SetWindowGrab(GrabbedWindow, SDL_FALSE);
-			SDL_SetWindowKeyboardGrab(GrabbedWindow, SDL_FALSE);
+			SDL_SetWindowMouseGrab(GrabbedWindow, false);
+			SDL_SetWindowKeyboardGrab(GrabbedWindow, false);
 		}
 
 		SDL_Window* MouseFocusedWindow = SDL_GetMouseFocus();
@@ -246,13 +247,13 @@ void UngrabAllInputImpl()
 			SDL_SetWindowMouseRect(MouseFocusedWindow, nullptr);
 		}
 
-		SDL_SetRelativeMouseMode(SDL_FALSE);
-		SDL_ShowCursor(SDL_ENABLE);
-		SDL_CaptureMouse(SDL_FALSE);
+		SDL_SetWindowRelativeMouseMode(GrabbedWindow, false);
+		SDL_ShowCursor();
+		SDL_CaptureMouse(false);
 	}
 }
 
-uint32 FLinuxPlatformApplicationMisc::WindowStyle()
+uint64 FLinuxPlatformApplicationMisc::WindowStyle()
 {
 	return GWindowStyleSDL;
 }
@@ -277,13 +278,31 @@ void FLinuxPlatformApplicationMisc::Init()
 	UngrabAllInputCallback = UngrabAllInputImpl;
 }
 
+DEFINE_LOG_CATEGORY_STATIC( LogSDL3, Log, All );
+
+static void SDLCALL SDLLogOutputFunction(void *userdata, int category, SDL_LogPriority priority, const char *message)
+{
+	UE_LOG(LogSDL3, Log, TEXT("%s"), UTF8_TO_TCHAR(message));
+}
+
 bool FLinuxPlatformApplicationMisc::InitSDL()
 {
 	if (!GInitializedSDL)
 	{
 		UE_LOG(LogInit, Log, TEXT("Initializing SDL."));
 
-		SDL_SetHint("SDL_VIDEO_X11_REQUIRE_XRANDR", "1");  // workaround for misbuilt SDL libraries on X11.
+#if !UE_BUILD_SHIPPING || USE_LOGGING_IN_SHIPPING
+		SDL_SetLogOutputFunction(SDLLogOutputFunction, NULL);
+#else
+		SDL_SetLogOutputFunction(NULL, NULL);
+#endif
+
+		// In debug mode, let's log all the SDL warnings + errors, etc.
+#if UE_BUILD_DEBUG		
+		SDL_SetLogPriorities(SDL_LOG_PRIORITY_VERBOSE);
+#endif		
+
+
 
 		// pass the string as is (SDL will parse)
 		FString EglDeviceHint;
@@ -297,7 +316,6 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// SDL_SetRelativeMouseMode when enabled is warping the mouse in default mode but we don't want that. 
 		// Furthermore SDL hides the mouse which we prevent by setting SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE
 		SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, "1"); // When relative mouse mode is active, don't hide cursor.
-		SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_WARP, "0"); // Don't warp the cursor to the center in relative mouse mode.
 
 		// If we're rendering offscreen, use the "dummy" SDL video driver
 		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_VIDEODRIVER"))
@@ -306,8 +324,8 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			setenv("SDL_VIDEODRIVER", "dummy", 1);
 		}
 
-		// we don't use SDL for audio
-		if (SDL_Init((SDL_INIT_EVERYTHING ^ SDL_INIT_AUDIO) | SDL_INIT_NOPARACHUTE) != 0)
+		// do we need SDL_INIT_HAPTIC, SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
+		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_HAPTIC | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
 		{
 			FString ErrorMessage = UTF8_TO_TCHAR(SDL_GetError());
 			if(ErrorMessage != FString(TEXT("No message system available")))
@@ -318,16 +336,18 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			return false;
 		}
 
+		// Engine will control enabling and disabling the screensaver itself but SDL init always defaults the screen saver to disabled.
+		// We are going to enable the screen saver here just so the logic the rest of engine uses works
+		SDL_EnableScreenSaver();
+
 		// print out version information
-		SDL_version CompileTimeSDLVersion;
-		SDL_version RunTimeSDLVersion;
-		SDL_VERSION(&CompileTimeSDLVersion);
-		SDL_GetVersion(&RunTimeSDLVersion);
+		int CompileTimeSDLVersion = SDL_VERSION;
+		int RunTimeSDLVersion = SDL_GetVersion();
 		FString SdlRevision = UTF8_TO_TCHAR(SDL_GetRevision());
 		UE_LOG(LogInit, Log, TEXT("Initialized SDL %d.%d.%d revision: %s (compiled against %d.%d.%d)"),
-			RunTimeSDLVersion.major, RunTimeSDLVersion.minor, RunTimeSDLVersion.patch,
+			SDL_VERSIONNUM_MAJOR(RunTimeSDLVersion), SDL_VERSIONNUM_MINOR(RunTimeSDLVersion), SDL_VERSIONNUM_MICRO(RunTimeSDLVersion),
 			*SdlRevision,
-			CompileTimeSDLVersion.major, CompileTimeSDLVersion.minor, CompileTimeSDLVersion.patch
+			SDL_VERSIONNUM_MAJOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MINOR(CompileTimeSDLVersion), SDL_VERSIONNUM_MICRO(CompileTimeSDLVersion)
 			);
 
 		char const* SdlVideoDriver = SDL_GetCurrentVideoDriver();
@@ -338,8 +358,6 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			);
 		}
 
-		// Used to make SDL push SDL_TEXTINPUT events.
-		SDL_StartTextInput();
 
 		GInitializedSDL = true;
 
@@ -465,7 +483,7 @@ void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 
 bool FLinuxPlatformApplicationMisc::IsScreensaverEnabled()
 {
-	return SDL_IsScreenSaverEnabled();
+	return SDL_ScreenSaverEnabled();
 }
 
 bool FLinuxPlatformApplicationMisc::ControlScreensaver(EScreenSaverAction Action)
@@ -495,52 +513,13 @@ namespace LinuxPlatformApplicationMisc
 
 float FLinuxPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 {
-	float Scale = 1.0f;
+	SDL_Point Point = {(int)X, (int)Y};
+	SDL_DisplayID DisplayID = SDL_GetDisplayForPoint(&Point);
+	float Scale = LinuxPlatformApplicationMisc::QuantizeScale(SDL_GetDisplayContentScale(DisplayID));
 
-	if ((GIsEditor || IS_PROGRAM) && IsHighDPIAwarenessEnabled())
-	{
-		FDisplayMetrics DisplayMetrics;
-		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
-		// find the monitor
-		int32 XInt = static_cast<int32>(X);
-		int32 YInt = static_cast<int32>(Y);
-		static bool bHaveShownDPIWarnings = false;
-		int NumWarningsShown = 0;
-		for(int Idx = 0, NumMonitors = DisplayMetrics.MonitorInfo.Num(); Idx < NumMonitors; ++Idx)
-		{
-			const FMonitorInfo & MonitorInfo = DisplayMetrics.MonitorInfo[Idx];
-			float HorzDPI = 1.0f, VertDPI = 1.0f;
-			if (SDL_GetDisplayDPI(Idx, nullptr, &HorzDPI, &VertDPI) == 0)
-			{
-				if (MonitorInfo.DisplayRect.Left <= XInt && MonitorInfo.DisplayRect.Right > XInt &&
-					MonitorInfo.DisplayRect.Top <= YInt && MonitorInfo.DisplayRect.Bottom > YInt)
-				{
-					Scale = LinuxPlatformApplicationMisc::QuantizeScale((HorzDPI + VertDPI) / 192.0f);	// average between two scales (divided by 96.0f)
-					UE_LOG(LogLinux, Verbose, TEXT("Scale at X=%f, Y=%f: %f (monitor=#%d, HDPI=%f (horz scale: %f), VDPI=%f (vert scale: %f))"), X, Y, Scale, Idx, HorzDPI, HorzDPI / 96.0f, VertDPI, VertDPI / 96.0f);
-
-					// There is a bug in the X11 RandR library in some versions of Linux that can return a bonkers scale.  Even on an 8K display,
-					// it's unlikely that we'd need more than a 4x scale, so capping there for now
-					if(Scale > 4.0f)
-						Scale = 1.0f;
-				}
-			}
-			else
-			{
-				if (!bHaveShownDPIWarnings)
-				{
-					UE_LOG(LogLinux, Log, TEXT("Could not get DPI information for monitor #%d, assuming it to have 1.0f scale"), Idx);
-					++NumWarningsShown;
-				}
-			}
-		}
-
-		if(NumWarningsShown > 0)
-		{
-			bHaveShownDPIWarnings = true;
-		}
-	}
-
+	UE_LOG(LogLinux, Verbose, TEXT("Scale at X=%f, Y=%f: %f (monitor=#%d)"), X, Y, Scale, DisplayID);
 	return Scale;
+
 }
 
 void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)

@@ -81,7 +81,7 @@ public class VulkanRHI : ModuleRules
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
 			PrivateDependencyModuleNames.Add("ApplicationCore");
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL2");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
 
 			// Always add the SDK's loader in the ThirdParty binaries, it might be used if the local system's loader is not supported
 			RuntimeDependencies.Add(Path.Combine(Unreal.EngineDirectory.ToString(), "Binaries/ThirdParty/Vulkan/Linux/libvulkan.so"), StagedFileType.NonUFS);

@@ -9,8 +9,8 @@
 
 FLinuxCursor::FLinuxCursor()
 	: 	bHidden(false)
-	,	CachedGlobalXPosition(0)
-	,	CachedGlobalYPosition(0)
+	,	CachedGlobalXPosition(0.0f)
+	,	CachedGlobalYPosition(0.0f)
 	,	bPositionCacheIsValid(false)
 {
 	if (!FApp::CanEverRender())
@@ -28,7 +28,7 @@ FLinuxCursor::FLinuxCursor()
 	}
 
 #if DO_CHECK
-	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_EVERYTHING);
+	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_VIDEO);
 	check(InitializedSubsystems & SDL_INIT_VIDEO);
 #endif // DO_CHECK
 
@@ -47,31 +47,31 @@ FLinuxCursor::FLinuxCursor()
 			break;
 
 		case EMouseCursor::Default:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_ARROW );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_DEFAULT );
 			break;
 
 		case EMouseCursor::TextEditBeam:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_IBEAM );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_TEXT );
 			break;
 
 		case EMouseCursor::ResizeLeftRight:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_SIZEWE );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_EW_RESIZE );
 			break;
 
 		case EMouseCursor::ResizeUpDown:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_SIZENS );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_NS_RESIZE );
 			break;
 
 		case EMouseCursor::ResizeSouthEast:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_SIZENWSE );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_NWSE_RESIZE );
 			break;
 
 		case EMouseCursor::ResizeSouthWest:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_SIZENESW );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_NESW_RESIZE );
 			break;
 
 		case EMouseCursor::CardinalCross:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_SIZEALL );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_MOVE );
 			break;
 
 		case EMouseCursor::Crosshairs:
@@ -79,7 +79,7 @@ FLinuxCursor::FLinuxCursor()
 			break;
 
 		case EMouseCursor::Hand:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_HAND );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_POINTER );
 			break;
 
 		case EMouseCursor::GrabHand:
@@ -87,7 +87,7 @@ FLinuxCursor::FLinuxCursor()
 				FString path(FPlatformProcess::BaseDir() / FPaths::EngineContentDir() / FString("Editor/Slate/Cursor/grabhand.bmp") );
 				SDL_Surface *surf = SDL_LoadBMP(TCHAR_TO_ANSI(*path));
 				CursorHandle = SDL_CreateColorCursor(surf, 15, 15);
-				SDL_FreeSurface(surf);
+				SDL_DestroySurface(surf);
 			}
 			break;
 
@@ -96,12 +96,12 @@ FLinuxCursor::FLinuxCursor()
 				FString path(FPlatformProcess::BaseDir() / FPaths::EngineContentDir() / FString("Editor/Slate/Cursor/grabhand_closed.bmp") );
 				SDL_Surface *surf = SDL_LoadBMP(TCHAR_TO_ANSI(*path));
 				CursorHandle = SDL_CreateColorCursor(surf, 8, 8);
-				SDL_FreeSurface(surf);
+				SDL_DestroySurface(surf);
 			}
 			break;
 
 		case EMouseCursor::SlashedCircle:
-			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_NO );
+			CursorHandle = SDL_CreateSystemCursor( SDL_SYSTEM_CURSOR_NOT_ALLOWED );
 			break;
 
 		case EMouseCursor::EyeDropper:
@@ -162,7 +162,7 @@ FLinuxCursor::~FLinuxCursor()
 			case EMouseCursor::GrabHand:
 			case EMouseCursor::GrabHandClosed:
 			case EMouseCursor::EyeDropper:
-				SDL_FreeCursor(CursorHandles[CurCursorIndex]);
+				SDL_DestroyCursor(CursorHandles[CurCursorIndex]);
 				break;
 
 			default:
@@ -180,12 +180,12 @@ void* FLinuxCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Width
 	uint32 Bmask = 0x00ff0000;
 	uint32 Amask = 0xff000000;
 
-	SDL_Surface* Surface = SDL_CreateRGBSurfaceFrom((void*) Pixels, Width, Height, 32, Width * 4, Rmask, Gmask, Bmask, Amask);
+	SDL_Surface* Surface = SDL_CreateSurfaceFrom(Width, Height, SDL_GetPixelFormatForMasks(32, Rmask, Gmask, Bmask, Amask),(void*) Pixels, Width*4);
 	if (Surface)
 	{
 		SDL_HCursor CursorHandle = SDL_CreateColorCursor(Surface, FMath::RoundToInt(InHotSpot.X * Width), FMath::RoundToInt(InHotSpot.Y * Height));
 
-		SDL_FreeSurface(Surface);
+		SDL_DestroySurface(Surface);
 
 		return CursorHandle;
 	}
@@ -206,8 +206,8 @@ FVector2D FLinuxCursor::GetPosition() const
 		bPositionCacheIsValid = true;
 	}
 
-	int CursorX = CachedGlobalXPosition;
-	int CursorY = CachedGlobalYPosition;
+	float CursorX = CachedGlobalXPosition;
+	float CursorY = CachedGlobalYPosition;
 
 	return FVector2D( CursorX, CursorY );
 }
@@ -217,7 +217,7 @@ void FLinuxCursor::InvalidateCaches()
 	bPositionCacheIsValid = false;
 }
 
-void FLinuxCursor::SetCachedPosition( const int32 X, const int32 Y )
+void FLinuxCursor::SetCachedPosition( const float X, const float Y )
 {
 	CachedGlobalXPosition = X;
 	CachedGlobalYPosition = Y;
@@ -246,14 +246,14 @@ void FLinuxCursor::SetPosition( const int32 X, const int32 Y )
 			SDL_GetWindowPosition(WndFocus, &WndX, &WndY);
 		}
 
-		SDL_WarpMouseInWindow(WndFocus, X - WndX, Y - WndY);
+		SDL_WarpMouseInWindow(WndFocus, (float)(X - WndX), (float)(Y - WndY));
 	}
 	else
 	{
-		SDL_WarpMouseGlobal(X, Y);
+		SDL_WarpMouseGlobal((float)X, (float)Y);
 	}
 
-	SetCachedPosition(X, Y);
+	SetCachedPosition((float)X, (float)Y);
 }
 
 void FLinuxCursor::SetType(const EMouseCursor::Type InNewCursor)
@@ -269,13 +269,13 @@ void FLinuxCursor::SetType(const EMouseCursor::Type InNewCursor)
 		{
 			bHidden = true;
 		}
-		SDL_ShowCursor(SDL_DISABLE);
+		SDL_HideCursor();
 		SDL_SetCursor(CursorHandles[0]);
 	}
 	else
 	{
 		bHidden = false;
-		SDL_ShowCursor(SDL_ENABLE);
+		SDL_ShowCursor();
 		SDL_SetCursor(CurrentCursor);
 	}
 }
@@ -292,13 +292,13 @@ void FLinuxCursor::Show( bool bShow )
 	{
 		// Show mouse cursor.
 		bHidden = false;
-		SDL_ShowCursor(SDL_ENABLE);
+		SDL_ShowCursor();
 	}
 	else
 	{
 		// Disable the cursor.
 		bHidden = true;
-		SDL_ShowCursor(SDL_DISABLE);
+		SDL_HideCursor();
 	}
 }
 

@@ -25,8 +25,8 @@ IVoiceCapture* CreateVoiceCaptureObject(const FString& DeviceName, int32 SampleR
 #include "VoiceCodecOpus.h"
 #include "Voice.h"
 
-#include "SDL.h"
-#include "SDL_audio.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_audio.h>
 
 class FVoiceCaptureSDL : public IVoiceCapture
 {
@@ -50,8 +50,7 @@ public:
 	virtual void DumpState() const override;
 
 private:
-	SDL_AudioDeviceID AudioDeviceID;
-	SDL_AudioSpec AudioSpec;
+	SDL_AudioStream* AudioStream;
 	EVoiceCaptureState::Type VoiceCaptureState;
 
 	/** Array to be used as a ring buffer */
@@ -61,7 +60,7 @@ private:
 };
 
 FVoiceCaptureSDL::FVoiceCaptureSDL()
-	: AudioDeviceID(0)
+	: AudioStream(nullptr)
 	, VoiceCaptureState(EVoiceCaptureState::UnInitialized)
 	, AudioBufferWritePos(0)
 	, AudioBufferAvailableData(0)
@@ -109,6 +108,20 @@ void FVoiceCaptureSDL::ReadData(Uint8* Stream, int Length)
 	AudioBufferAvailableData = FMath::Min(AudioBufferAvailableData + Length, AudioBuffer.Num());
 }
 
+static void SDLCALL VoiceCallbackWrapper(void *UserData, SDL_AudioStream *AudioStream, int AdditionalAmount, int TotalAmount)
+{
+	if (AdditionalAmount > 0)
+	{
+		Uint8 *Data = SDL_stack_alloc(Uint8, AdditionalAmount);
+		if(Data)
+		{
+			FVoiceCaptureSDL::AudioCallback(UserData, Data, AdditionalAmount);
+			SDL_PutAudioStreamData(AudioStream, Data, AdditionalAmount);
+			SDL_stack_free(Data);
+		}
+	}
+}
+
 bool FVoiceCaptureSDL::Init(const FString& DeviceName, int32 SampleRate, int32 NumChannels)
 {
 	check(VoiceCaptureState == EVoiceCaptureState::UnInitialized);
@@ -125,24 +138,37 @@ bool FVoiceCaptureSDL::Init(const FString& DeviceName, int32 SampleRate, int32 N
 		return false;
 	}
 
-	SDL_AudioSpec DesiredAudioSpec;
-	SDL_memset(&DesiredAudioSpec, 0, sizeof(DesiredAudioSpec));
-	DesiredAudioSpec.freq = SampleRate;
-	DesiredAudioSpec.format = AUDIO_S16;
-	DesiredAudioSpec.channels = NumChannels;
-	DesiredAudioSpec.samples = static_cast<Uint16>(SampleRate / 50); // 20ms worth of samples, may be worth making this configurable
-	DesiredAudioSpec.callback = &FVoiceCaptureSDL::AudioCallback;
-	DesiredAudioSpec.userdata = this;
 
-	AudioDeviceID = SDL_OpenAudioDevice(nullptr, 1, &DesiredAudioSpec, &AudioSpec, 0);
-	if (AudioDeviceID == 0)
+	const SDL_AudioSpec DesiredAudioSpec = { SDL_AUDIO_S16LE, NumChannels, SampleRate };
+	AudioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &DesiredAudioSpec, &VoiceCallbackWrapper, this);
+	if (AudioStream == nullptr)
 	{
-		UE_LOG(LogVoiceCapture, Error, TEXT("Unable to open Audio Device: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+		UE_LOG(LogVoiceCapture, Error, TEXT("Unable to open Audio Stream: %s"), ANSI_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
-	int32 BytesPerSample = AudioSpec.size / AudioSpec.samples;
-	AudioBuffer.SetNum(SampleRate * BytesPerSample); // allow up to 1s to be buffered, may be worth making this configurable
+	int SampleSizeInBytes;
+	
+	switch(DesiredAudioSpec.format)
+	{
+		case SDL_AUDIO_U8:	// intentional fallthrough
+		case SDL_AUDIO_S8:
+			SampleSizeInBytes = 1;
+			break;
+		case SDL_AUDIO_S16LE:	// intentional fallthrough
+		case SDL_AUDIO_S16BE:
+			SampleSizeInBytes = 2;
+			break;
+		case SDL_AUDIO_S32LE:	// intentional fallthrough
+		case SDL_AUDIO_S32BE:
+		case SDL_AUDIO_F32LE:
+		case SDL_AUDIO_F32BE:
+			SampleSizeInBytes = 4;
+			break;
+		default: SampleSizeInBytes = -1;
+			 break;
+	}
+	AudioBuffer.SetNum(DesiredAudioSpec.channels * DesiredAudioSpec.freq * SampleSizeInBytes);
 
 	return true;
 }
@@ -159,10 +185,10 @@ void FVoiceCaptureSDL::Shutdown()
 			Stop();
 			// intentional fall-through
 		case EVoiceCaptureState::NotCapturing:
-			if (AudioDeviceID != 0)
+			if (AudioStream != nullptr)
 			{
-				SDL_CloseAudioDevice(AudioDeviceID);
-				AudioDeviceID = 0;
+				SDL_DestroyAudioStream(AudioStream);
+				AudioStream = nullptr;
 			}
 			VoiceCaptureState = EVoiceCaptureState::UnInitialized;
 			break;
@@ -180,8 +206,8 @@ bool FVoiceCaptureSDL::Start()
 	AudioBufferWritePos = 0;
 	AudioBufferAvailableData = 0;
 
-	SDL_PauseAudioDevice(AudioDeviceID, 0);
-	if (SDL_GetAudioDeviceStatus(AudioDeviceID) == SDL_AUDIO_PLAYING)
+	SDL_ResumeAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
+	if (SDL_AudioDevicePaused(SDL_GetAudioStreamDevice(AudioStream)) == false)
 	{
 		VoiceCaptureState = EVoiceCaptureState::Ok;
 		return true;
@@ -196,7 +222,7 @@ bool FVoiceCaptureSDL::Start()
 void FVoiceCaptureSDL::Stop()
 {
 	check(IsCapturing());
-	SDL_PauseAudioDevice(AudioDeviceID, 1);
+	SDL_PauseAudioDevice(SDL_GetAudioStreamDevice(AudioStream));
 
 	VoiceCaptureState = EVoiceCaptureState::NotCapturing;
 	AudioBufferWritePos = 0;
@@ -211,7 +237,7 @@ bool FVoiceCaptureSDL::ChangeDevice(const FString& DeviceName, int32 SampleRate,
 
 bool FVoiceCaptureSDL::IsCapturing()
 {
-	return AudioDeviceID > 0 && VoiceCaptureState > EVoiceCaptureState::NotCapturing;
+	return AudioStream != nullptr && VoiceCaptureState > EVoiceCaptureState::NotCapturing;
 }
 
 EVoiceCaptureState::Type FVoiceCaptureSDL::GetCaptureState(uint32& OutAvailableVoiceData) const
@@ -219,9 +245,9 @@ EVoiceCaptureState::Type FVoiceCaptureSDL::GetCaptureState(uint32& OutAvailableV
 	if (VoiceCaptureState == EVoiceCaptureState::Ok)
 	{
 		// may be better to use atomics to avoid locking here
-		SDL_LockAudioDevice(AudioDeviceID);
+		SDL_LockAudioStream(AudioStream);
 		OutAvailableVoiceData = AudioBufferAvailableData;
-		SDL_UnlockAudioDevice(AudioDeviceID);
+		SDL_UnlockAudioStream(AudioStream);
 	}
 	else
 	{
@@ -238,13 +264,7 @@ EVoiceCaptureState::Type FVoiceCaptureSDL::GetVoiceData(uint8* OutVoiceBuffer, u
 
 	if (VoiceCaptureState == EVoiceCaptureState::Ok)
 	{
-		if (SDL_GetAudioDeviceStatus(AudioDeviceID) == SDL_AUDIO_STOPPED)
-		{
-			VoiceCaptureState = EVoiceCaptureState::Error;
-			return EVoiceCaptureState::Error;
-		}
-
-		SDL_LockAudioDevice(AudioDeviceID);
+		SDL_LockAudioStream(AudioStream);
 
 		uint32 AvailableVoiceData = AudioBufferAvailableData;
 
@@ -275,7 +295,7 @@ EVoiceCaptureState::Type FVoiceCaptureSDL::GetVoiceData(uint8* OutVoiceBuffer, u
 			AudioBufferAvailableData -= OutAvailableVoiceData;
 		}
 
-		SDL_UnlockAudioDevice(AudioDeviceID);
+		SDL_UnlockAudioStream(AudioStream);
 	}
 	return ReturnState;
 }

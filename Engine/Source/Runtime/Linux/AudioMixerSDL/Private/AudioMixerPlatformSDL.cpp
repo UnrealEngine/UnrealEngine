@@ -18,15 +18,27 @@ DEFINE_LOG_CATEGORY(LogAudioMixerSDL);
 namespace Audio
 {
 	// Static callback function used in SDL
-	static void OnBufferEnd(void* BufferContext, uint8* OutputBuffer, int32 OutputBufferLength)
+
+	static void SDLCALL OnBufferEndWrapper(void* UserData, SDL_AudioStream* Stream, int AdditionalAmount, int TotalAmount)
 	{
-		check(BufferContext);
-		FMixerPlatformSDL* MixerPlatform = (FMixerPlatformSDL*)BufferContext;
-		MixerPlatform->HandleOnBufferEnd(OutputBuffer, OutputBufferLength);
+		if (AdditionalAmount > 0)
+		{
+			FMixerPlatformSDL* MixerPlatform = (FMixerPlatformSDL*)UserData;
+			int OutputBufferByteLength = MixerPlatform->GetOutputBufferByteLength();
+
+			Uint8* Data = SDL_stack_alloc(Uint8, OutputBufferByteLength);
+			if (Data)
+			{
+				MixerPlatform->HandleOnBufferEnd(Data, OutputBufferByteLength);
+				SDL_PutAudioStreamData(Stream, Data, OutputBufferByteLength);
+				SDL_stack_free(data);
+			}
+		}
 	}
 
 	FMixerPlatformSDL::FMixerPlatformSDL()
 		: AudioDeviceID(INDEX_NONE)
+		, AudioStream(nullptr)		
 		, OutputBuffer(nullptr)
 		, OutputBufferByteLength(0)
 		, bSuspended(false)
@@ -97,72 +109,64 @@ namespace Audio
 	{
 		if (!bInitialized)
 		{
-			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL2 Audio is not initialized."));
+			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL3 Audio is not initialized."));
 			return false;
 		}
 
-		SDL_bool IsCapture = SDL_FALSE;
-		OutNumOutputDevices = SDL_GetNumAudioDevices(IsCapture);
+		int NumDevices = 0;
+		SDL_AudioDeviceID* Devices = SDL_GetAudioPlaybackDevices(&NumDevices);
+		OutNumOutputDevices = NumDevices;
+		SDL_free(Devices);
 		return true;
 	}
 
-	bool FMixerPlatformSDL::GetOutputDeviceInfo(const uint32 InDeviceIndex, FAudioPlatformDeviceInfo& OutInfo)
+	bool FMixerPlatformSDL::GetOutputDeviceInfo(const uint32 InDeviceID, FAudioPlatformDeviceInfo& OutInfo)
 	{
-		// To figure out the output device info, attempt to init at 7.1, and 48k.
-		// SDL_OpenAudioDevice will attempt open the audio device with that spec but return what it actually used. We'll report that in OutInfo
 		FAudioPlatformSettings PlatformSettings = GetPlatformSettings();
-		SDL_AudioSpec DesiredSpec;
-		DesiredSpec.freq = PlatformSettings.SampleRate;
+		AudioSpec  = { GetPlatformAudioFormat(), GetPlatformChannels(), PlatformSettings.SampleRate };
 
-		DesiredSpec.format = GetPlatformAudioFormat();
-		DesiredSpec.channels = GetPlatformChannels();
-
-		DesiredSpec.samples = PlatformSettings.CallbackBufferFrameSize;
-		DesiredSpec.callback = OnBufferEnd;
-		DesiredSpec.userdata = (void*)this;
-
-		// It's not possible with SDL to tell whether a given index is default. It only supports directly opening a device handle by passing in a nullptr to SDL_OpenAudioDevice.
-		OutInfo.bIsSystemDefault = false;
-
-		const char* AudioDeviceName = nullptr;
 		FString DeviceName;
+		int NumDevices = 0;
+		SDL_AudioDeviceID* Devices = SDL_GetAudioPlaybackDevices(&NumDevices);
 
-		if (InDeviceIndex != AUDIO_MIXER_DEFAULT_DEVICE_INDEX)
+		if (NumDevices)
 		{
-			AudioDeviceName = SDL_GetAudioDeviceName(InDeviceIndex, SDL_FALSE);
+			SDL_AudioDeviceID DevId;
+
+			if (InDeviceID != AUDIO_MIXER_DEFAULT_DEVICE_INDEX)
+			{
+				DevId = Devices[InDeviceID];
+			}
+			else
+			{
+				DevId = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+			}
+
+			const char* AudioDeviceName = nullptr;
+
+			AudioDeviceName = SDL_GetAudioDeviceName(DevId);
 			DeviceName = ANSI_TO_TCHAR(AudioDeviceName);
-		}
-		else
-		{
-			DeviceName = TEXT("Default Audio Device");
+
+			SDL_free(Devices);
+			Devices = nullptr;
 		}
 
-		SDL_AudioSpec ActualSpec;
-		SDL_AudioDeviceID TempAudioDeviceID = SDL_OpenAudioDevice(AudioDeviceName, SDL_FALSE, &DesiredSpec, &ActualSpec, SDL_AUDIO_ALLOW_CHANNELS_CHANGE);
-		if (!TempAudioDeviceID)
-		{
-			const char* ErrorText = SDL_GetError();
-			UE_LOG(LogAudioMixerSDL, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorText));
-		}
 
-		// Name and Id are the same for SDL
+		// opening a physical device no longer changes the spec we pass in, so there's no reason to bother with any of the previous code.
+		// Just take the device instance we have and return exactly what we asked for.  The backend automatically takes care of making sure
+		// the physical device is actually set to a capable sample rate, etc to accommodate our requested format
 		OutInfo.DeviceId = DeviceName;
-		OutInfo.Name = OutInfo.DeviceId;
-		OutInfo.SampleRate = ActualSpec.freq;
-		
+		OutInfo.Name = DeviceName;
+		OutInfo.SampleRate = PlatformSettings.SampleRate;	// sample rate conversion now happens in the SDL audio code, so our code can send whatever we like
 		OutInfo.Format = GetAudioStreamFormat();
-
-		ensure(ActualSpec.channels <= AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-		OutInfo.NumChannels = FMath::Min<int32>(static_cast<int32>(ActualSpec.channels), AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-
+		OutInfo.NumChannels = FMath::Min<int32>(static_cast<int32>(GetPlatformChannels()), AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+		
 		// Assume default channel map order, SDL doesn't support us querying it directly
 		OutInfo.OutputChannelArray.Reset();
 		for (int32 i = 0; i < OutInfo.NumChannels; ++i)
 		{
 			OutInfo.OutputChannelArray.Add(EAudioMixerChannel::Type(i));
 		}
-
-		SDL_CloseAudioDevice(TempAudioDeviceID);
 
 		return true;
 	}
@@ -181,13 +185,25 @@ namespace Audio
 			return false;
 		}
 
-		uint32 NumOutputDevices = 0;
-		if (!GetNumOutputDevices(NumOutputDevices))
+		int NumOutputDevices = 0;
+		SDL_AudioDeviceID* Devices = SDL_GetAudioPlaybackDevices(&NumOutputDevices);
+		if (!Devices || NumOutputDevices == 0)
 		{
 			return false;
 		}
-		
+
 		OpenStreamParams = Params;
+
+		if (OpenStreamParams.OutputDeviceIndex!= AUDIO_MIXER_DEFAULT_DEVICE_INDEX)
+		{
+			AudioDeviceID =  Devices[OpenStreamParams.OutputDeviceIndex];
+		}
+		else
+		{
+			AudioDeviceID =  SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+		}
+		SDL_free(Devices);
+		Devices = nullptr;
 
 		AudioStreamInfo.Reset();
 		AudioStreamInfo.AudioMixer = OpenStreamParams.AudioMixer;
@@ -205,46 +221,35 @@ namespace Audio
 
 			AudioStreamInfo.OutputDeviceIndex = OpenStreamParams.OutputDeviceIndex;
 
-			AudioSpecPrefered.format = GetPlatformAudioFormat();
-			AudioSpecPrefered.freq = Params.SampleRate;
-			AudioSpecPrefered.channels = AudioStreamInfo.DeviceInfo.NumChannels;
-			AudioSpecPrefered.samples = OpenStreamParams.NumFrames;
-			AudioSpecPrefered.callback = OnBufferEnd;
-			AudioSpecPrefered.userdata = (void*)this;
+			AudioSpec.format = GetPlatformAudioFormat();
+			AudioSpec.freq = Params.SampleRate;
+			AudioSpec.channels = AudioStreamInfo.DeviceInfo.NumChannels;
 
 			const char* DeviceName = nullptr;
-			if (OpenStreamParams.OutputDeviceIndex != AUDIO_MIXER_DEFAULT_DEVICE_INDEX && OpenStreamParams.OutputDeviceIndex < (uint32)SDL_GetNumAudioDevices(0))
-			{
-				DeviceName = SDL_GetAudioDeviceName(OpenStreamParams.OutputDeviceIndex, 0);
-			}
+			DeviceName = SDL_GetAudioDeviceName(AudioDeviceID);
 
 			// only the default device can be overriden
 			FString CurrentDeviceNameString = GetCurrentDeviceName();
 			if (OpenStreamParams.OutputDeviceIndex != AUDIO_MIXER_DEFAULT_DEVICE_INDEX || CurrentDeviceNameString.Len() <= 0)
 			{
 				UE_LOG(LogAudioMixerSDL, Log, TEXT("Opening %s audio device (device index %d)"), DeviceName ? ANSI_TO_TCHAR(DeviceName) : TEXT("default"), OpenStreamParams.OutputDeviceIndex);
-				AudioDeviceID = SDL_OpenAudioDevice(DeviceName, 0, &AudioSpecPrefered, &AudioSpecReceived, 0);
 			}
 			else
 			{
 				UE_LOG(LogAudioMixerSDL, Log, TEXT("Opening overridden '%s' audio device (device index %d)"), *CurrentDeviceNameString, OpenStreamParams.OutputDeviceIndex);
-				AudioDeviceID = SDL_OpenAudioDevice(TCHAR_TO_ANSI(*CurrentDeviceNameString), 0, &AudioSpecPrefered, &AudioSpecReceived, 0);
 			}
+	
+			AudioStream = SDL_OpenAudioDeviceStream(AudioDeviceID, &AudioSpec, OnBufferEndWrapper, (void*)this);
 
-			if (!AudioDeviceID)
+			if (!AudioStream)
 			{
 				const char* ErrorText = SDL_GetError();
 				UE_LOG(LogAudioMixerSDL, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorText));
 				return false;
 			}
 
-			// Make sure our device initialized as expected, we should have already filtered this out before this point.
-			check(AudioSpecReceived.channels == AudioSpecPrefered.channels);
-			check(AudioSpecReceived.samples == OpenStreamParams.NumFrames);
-
 			// Compute the expected output byte length
 			OutputBufferByteLength = OpenStreamParams.NumFrames * AudioStreamInfo.DeviceInfo.NumChannels * GetAudioStreamChannelSize();
-			check(OutputBufferByteLength == AudioSpecReceived.size);
 		}
 		else
 		{
@@ -253,7 +258,8 @@ namespace Audio
 			AudioStreamInfo.DeviceInfo.NumChannels = 2;			
 			AudioStreamInfo.DeviceInfo.Format = EAudioMixerStreamDataFormat::Float;
 		}
-		
+
+		bInitialized = true;
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Open;
 
 		return true;
@@ -271,12 +277,12 @@ namespace Audio
 			return false;
 		}
 
-		if (AudioDeviceID != INDEX_NONE)
+		if (AudioStream != nullptr)
 		{
 			FScopeLock ScopedLock(&OutputBufferMutex);
 
-			SDL_CloseAudioDevice(AudioDeviceID);
-
+			SDL_DestroyAudioStream(AudioStream);
+			AudioStream = nullptr;
 			OutputBuffer = nullptr;
 			OutputBufferByteLength = 0;
 		}
@@ -295,11 +301,10 @@ namespace Audio
 		// Start generating audio
 		BeginGeneratingAudio();
 
-		// If we're not using the Null renderer AudioDeviceID will be set to something other than INDEX_NONE.
-		if (AudioDeviceID != INDEX_NONE)
+		if (AudioStream != nullptr)
 		{
 			// Unpause audio device to start it rendering audio
-			SDL_PauseAudioDevice(AudioDeviceID, 0);
+			SDL_ResumeAudioStreamDevice(AudioStream);
 		}
 		else
 		{
@@ -314,12 +319,17 @@ namespace Audio
 
 	bool FMixerPlatformSDL::StopAudioStream()
 	{
+		if (!bInitialized)
+		{
+			return false;
+		}
+
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
 		{
-			if (AudioDeviceID != INDEX_NONE)
+			if (AudioStream != nullptr)
 			{
 				// Pause the audio device
-				SDL_PauseAudioDevice(AudioDeviceID, 1);
+				SDL_PauseAudioStreamDevice(AudioStream);
 			}
 			else
 			{
@@ -377,9 +387,13 @@ namespace Audio
 	{
 		if (bSuspended)
 		{
-			SDL_UnlockAudioDevice(AudioDeviceID);
-			UE_LOG(LogAudioMixerSDL, Display, TEXT("Resuming Audio"));
-			bSuspended = false;
+			if (AudioStream != nullptr)
+			{
+				SDL_ResumeAudioStreamDevice(AudioStream);
+				UE_LOG(LogAudioMixerSDL, Display, TEXT("Resuming Audio"));
+				bSuspended = false;
+	
+			}
 		}
 	}
 
@@ -387,9 +401,12 @@ namespace Audio
 	{
 		if (!bSuspended)
 		{
-			SDL_LockAudioDevice(AudioDeviceID);
-			UE_LOG(LogAudioMixerSDL, Display, TEXT("Suspending Audio"));
-			bSuspended = true;
+			if (AudioStream != nullptr)
+			{
+				SDL_PauseAudioStreamDevice(AudioStream);
+				UE_LOG(LogAudioMixerSDL, Display, TEXT("Suspending Audio"));
+				bSuspended = true;
+			}
 		}
 	}
 

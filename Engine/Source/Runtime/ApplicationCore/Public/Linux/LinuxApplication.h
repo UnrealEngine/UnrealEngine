@@ -161,8 +161,6 @@ private:
 
 	FLinuxApplication();
 
-	TCHAR ConvertChar( SDL_Keysym Keysym );
-
 	/**
 	 * Finds a window associated with the event (if there is such an association).
 	 *
@@ -231,7 +229,7 @@ public:
 	virtual void ResetLightColor(int32 ControllerId) override { }
 
 private:
-	void AddGameController(int Index);
+	void AddGameController(SDL_JoystickID Id);
 	void RemoveGameController(SDL_JoystickID Id);
 
 	/** Stores context information about a currently active touch. */
@@ -256,7 +254,7 @@ private:
 	struct SDLControllerState
 	{
 		/** SDL controller */
-		SDL_GameController* Controller;
+		SDL_Gamepad* Controller;
 
 		/** Tracks whether the "button" was previously pressed so we don't generate extra events */
 		bool AnalogOverThreshold[10];

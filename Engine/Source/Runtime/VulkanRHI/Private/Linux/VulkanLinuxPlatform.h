@@ -55,6 +55,7 @@ public:
 
 protected:
 	static void* VulkanLib;
+	static bool bLoadedSDLVulkanLibrary;
 	static bool bAttemptedLoad;
 };
 

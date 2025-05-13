@@ -12,7 +12,7 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void TearDown();
 	static APPLICATIONCORE_API void LoadPreInitModules();
 	static APPLICATIONCORE_API void LoadStartupModules();
-	static APPLICATIONCORE_API uint32 WindowStyle();
+	static APPLICATIONCORE_API uint64 WindowStyle();
 	static APPLICATIONCORE_API class FOutputDeviceConsole* CreateConsoleOutputDevice();
 	static APPLICATIONCORE_API class FOutputDeviceError* GetErrorOutputDevice();
 	static APPLICATIONCORE_API class FFeedbackContext* GetFeedbackContext();

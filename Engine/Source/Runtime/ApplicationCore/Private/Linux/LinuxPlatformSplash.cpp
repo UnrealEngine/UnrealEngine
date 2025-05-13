@@ -23,7 +23,7 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #if WITH_EDITOR
 
@@ -110,7 +110,7 @@ FLinuxSplashState::~FLinuxSplashState()
 
 	if (SplashSurface)
 	{
-		SDL_FreeSurface(SplashSurface);
+		SDL_DestroySurface(SplashSurface);
 	}
 
 	if (SplashWindow)
@@ -221,7 +221,8 @@ void FLinuxSplashState::DrawCharacter(int32 PenX, int32 PenY, FT_GlyphSlot Glyph
 	unsigned char *Pixels = Glyph->bitmap.buffer;
 
 	const int SplashWidth = SplashSurface->w;
-	const int SplashBPP = SplashSurface->format->BytesPerPixel;
+	const SDL_PixelFormatDetails *PixelFormat = SDL_GetPixelFormatDetails(SplashSurface->format);
+	const int SplashBPP = PixelFormat->bytes_per_pixel;
 
 	// draw glyph raster to texture
 	for (int GlyphY = 0; GlyphY < GlyphHeight; GlyphY++)
@@ -271,7 +272,8 @@ void FLinuxSplashState::RenderStrings()
 
 	const int SplashWidth = SplashSurface->w;
 	const int SplashHeight =  SplashSurface->h;
-	const int SplashBPP = SplashSurface->format->BytesPerPixel;
+	const SDL_PixelFormatDetails *PixelFormat = SDL_GetPixelFormatDetails(SplashSurface->format);
+	const int SplashBPP = PixelFormat->bytes_per_pixel;
 	unsigned char *SplashPixels = reinterpret_cast<unsigned char *>(SplashSurface->pixels);
 
 	// clear the rendering scratch pad.
@@ -427,12 +429,13 @@ SDL_Surface* FLinuxSplashState::LoadImage(const FString &ImagePath)
 			TArray<uint8> RawData;
 			if (ImageWrapper->GetRaw(ERGBFormat::BGRA, 8, RawData))
 			{
-				SDL_Surface *Surface = SDL_CreateRGBSurfaceWithFormat(0, ImageWrapper->GetWidth(), ImageWrapper->GetHeight(), 32, SDL_PIXELFORMAT_BGRA32);
+				SDL_Surface *Surface = SDL_CreateSurface(ImageWrapper->GetWidth(), ImageWrapper->GetHeight(), SDL_PIXELFORMAT_BGRA32);
 				if (Surface)
 				{
 					const int Width = Surface->w;
 					const int Height =  Surface->h;
-					const int BytesPerPixel = Surface->format->BytesPerPixel;
+					const SDL_PixelFormatDetails *PixelFormat = SDL_GetPixelFormatDetails(Surface->format);
+					const int BytesPerPixel = PixelFormat->bytes_per_pixel;
 					FMemory::Memcpy(Surface->pixels, (void*)RawData.GetData(), Width * Height * BytesPerPixel);
 					return Surface;
 				}
@@ -467,7 +470,8 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 	const int SplashWidth = SplashSurface->w;
 	const int SplashHeight =  SplashSurface->h;
-	const int SplashBPP = SplashSurface->format->BytesPerPixel;
+	const SDL_PixelFormatDetails *PixelFormat = SDL_GetPixelFormatDetails(SplashSurface->format);
+	const int SplashBPP = PixelFormat->bytes_per_pixel;
 
 	if (SplashWidth <= 0 || SplashHeight <= 0)
 	{
@@ -490,11 +494,25 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 	const char *_OriginalHint = SDL_GetHint(SDL_HINT_VIDEO_X11_NET_WM_PING);  // (SDL_SetHint will free this pointer.)
 	char *OriginalHint = _OriginalHint ? SDL_strdup(_OriginalHint) : NULL;
 	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_PING, "0");
-	SplashWindow = SDL_CreateWindow(TCHAR_TO_UTF8(*AppName.ToString()),
-									SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-									SplashWidth, SplashHeight,
-									SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN
-									);
+	SDL_PropertiesID Props = SDL_CreateProperties();
+	if (Props == 0)
+	{
+		if (OriginalHint)
+		{
+			SDL_free(OriginalHint);
+		}
+		UE_LOG(LogHAL, Error, TEXT("Failed to create SDL properties"));
+		return false;
+	}
+	SDL_SetStringProperty(Props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, TCHAR_TO_UTF8(*AppName.ToString()));
+	SDL_SetNumberProperty(Props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, SplashWidth);
+	SDL_SetNumberProperty(Props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, SplashHeight);
+	SDL_SetNumberProperty(Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(0));
+	SDL_SetNumberProperty(Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(0));
+	SDL_SetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
+	SDL_SetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
+	
+	SplashWindow = SDL_CreateWindowWithProperties(Props);
 
 	if (SplashWindow == nullptr)
 	{
@@ -515,12 +533,12 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 		else
 		{
 			SDL_SetWindowIcon(SplashWindow, SplashIconImage);  // SDL_SetWindowIcon() makes a copy of this.
-			SDL_FreeSurface(SplashIconImage);
+			SDL_DestroySurface(SplashIconImage);
 		}
 	}
 
 #if WITH_EDITOR
-	SplashRenderer = SDL_CreateRenderer(SplashWindow, -1, 0);
+	SplashRenderer = SDL_CreateRenderer(SplashWindow, nullptr);
 #endif
 
 	// it's safe to set the hint back once the Renderer is created (since it might recreate the window to get a GL or whatever visual).
@@ -535,7 +553,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 		return false;
 	}
 
-	SplashTexture = SDL_CreateTexture(SplashRenderer, SplashSurface->format->format, SDL_TEXTUREACCESS_STATIC, SplashSurface->w, SplashSurface->h);
+	SplashTexture = SDL_CreateTexture(SplashRenderer, SDL_GetPixelFormatDetails(SplashSurface->format)->format, SDL_TEXTUREACCESS_STATIC, SplashSurface->w, SplashSurface->h);
 	if (SplashTexture == nullptr)
 	{
 		UE_LOG(LogHAL, Error, TEXT("FLinuxSplashState::InitSplashResources() : Splash screen texture could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
@@ -600,7 +618,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 	}
 
 	SDL_BlitSurface(SplashSurface, NULL, WindowSurface, NULL);
-	SDL_FreeSurface(WindowSurface);
+	SDL_DestroySurface(WindowSurface);
 
 	SDL_ShowWindow(SplashWindow);
 	Pump();
@@ -640,7 +658,7 @@ void FLinuxSplashState::Redraw()
 		SDL_GLContext CurrentContext = SDL_GL_GetCurrentContext();
 
 		RenderStrings();
-		SDL_RenderCopy(SplashRenderer, SplashTexture, NULL, NULL);
+		SDL_RenderTexture(SplashRenderer, SplashTexture, NULL, NULL);
 		SDL_RenderPresent(SplashRenderer);
 		bNeedsRedraw = false;
 
@@ -666,7 +684,7 @@ void FLinuxSplashState::Pump()
 		SDL_Event Event;
 		while (SDL_PollEvent(&Event))
 		{
-			if ((Event.type == SDL_WINDOWEVENT) && (Event.window.event == SDL_WINDOWEVENT_EXPOSED) && (SDL_GetWindowID(SplashWindow) == Event.window.windowID))
+			if ((Event.type == SDL_EVENT_WINDOW_EXPOSED) && (SDL_GetWindowID(SplashWindow) == Event.window.windowID))
 			{
 				bNeedsRedraw = true;
 			}

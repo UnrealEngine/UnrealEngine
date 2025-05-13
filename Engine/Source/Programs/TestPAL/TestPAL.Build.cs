@@ -30,7 +30,7 @@ public class TestPAL : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"SDL2",
+					"SDL3",
 				}
 			);
 		}

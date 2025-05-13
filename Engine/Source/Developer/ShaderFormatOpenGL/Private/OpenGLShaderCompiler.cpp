@@ -34,7 +34,7 @@
 #elif PLATFORM_LINUX
 	#include <GL/glcorearb.h>
 	#include <GL/glext.h>
-	#include "SDL.h"
+	#include <SDL3/SDL.h>
 	#include <stdio.h>
 	#include <wchar.h>
 	typedef SDL_Window*		SDL_HWindow;
@@ -294,8 +294,8 @@ static void _PlatformCreateDummyGLWindow(FPlatformOpenGLContext *OutContext)
 
 	// Create a dummy window.
 	OutContext->hWnd = SDL_CreateWindow(NULL,
-		0, 0, 1, 1,
-		SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN | SDL_WINDOW_SKIP_TASKBAR );
+		1, 1,
+		SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN | SDL_WINDOW_UTILITY );
 }
 
 static void _PlatformCreateOpenGLContextCore(FPlatformOpenGLContext* OutContext)
@@ -327,7 +327,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		}
 		else
 		{
-			Uint32 InitializedSubsystemsMask = SDL_WasInit(SDL_INIT_EVERYTHING);
+			Uint32 InitializedSubsystemsMask = SDL_WasInit(SDL_INIT_VIDEO);
 			if ((InitializedSubsystemsMask & SDL_INIT_VIDEO) == 0)
 			{
 				SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -401,7 +401,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 static void PlatformReleaseOpenGL(void* ContextPtr, void* PrevContextPtr)
 {
 	SDL_GL_MakeCurrent(SDL_GL_GetCurrentWindow(), reinterpret_cast<SDL_HGLContext>(PrevContextPtr));
-	SDL_GL_DeleteContext(reinterpret_cast<SDL_HGLContext>(ContextPtr));
+	SDL_GL_DestroyContext(reinterpret_cast<SDL_HGLContext>(ContextPtr));
 }
 #elif PLATFORM_MAC
 static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InMajorVersion, int InMinorVersion)

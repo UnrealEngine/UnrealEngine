@@ -35,7 +35,7 @@ public class DesktopPlatform : ModuleRules
 				DynamicallyLoadedModuleNames.Add("SlateFileDialogs");
 			}
 
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL2");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
 		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

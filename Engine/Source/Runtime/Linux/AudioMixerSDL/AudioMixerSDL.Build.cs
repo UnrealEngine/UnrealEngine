@@ -34,7 +34,7 @@ public class AudioMixerSDL : ModuleRules
 			"UEOgg",
 			"Vorbis",
 			"VorbisFile",
-			"SDL2"
+			"SDL3"
 			);
 	}
 }

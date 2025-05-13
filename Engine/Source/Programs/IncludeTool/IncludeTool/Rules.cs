@@ -90,6 +90,7 @@ namespace IncludeTool
 			"fios2.h",
 			"SDL.h",
 			"SDL_timer.h",
+			"SDL3/",
 			"zlib.h",
 			"sqlite3.h",
 			"emscripten.h",

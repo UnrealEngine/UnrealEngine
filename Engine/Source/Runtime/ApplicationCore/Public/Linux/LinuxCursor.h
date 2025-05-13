@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Math/Vector2D.h"
 #include "GenericPlatform/ICursor.h"
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 typedef SDL_Cursor*		SDL_HCursor;
 
@@ -59,7 +59,7 @@ public:
 	void InvalidateCaches();
 
 	/** Set the internal cached position, setting the cache to valid */
-	void SetCachedPosition( const int32 X, const int32 Y );
+	void SetCachedPosition( const float X, const float Y );
 
 private:
 
@@ -75,10 +75,10 @@ private:
 	SDL_Rect CursorClipRect;
 
 	/** Cached global X position */
-	mutable int32 CachedGlobalXPosition;
+	mutable float CachedGlobalXPosition;
 
 	/** Cached global Y position */
-	mutable int32 CachedGlobalYPosition;
+	mutable float CachedGlobalYPosition;
 
 	/** Whether mouse position cache is valid */
 	mutable bool bPositionCacheIsValid;

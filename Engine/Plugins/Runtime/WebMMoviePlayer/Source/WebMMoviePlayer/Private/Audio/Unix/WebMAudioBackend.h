@@ -5,7 +5,7 @@
 #include "HAL/PlatformMath.h"
 
 THIRD_PARTY_INCLUDES_START
-#include "SDL_audio.h"
+#include <SDL3/SDL_audio.h>
 THIRD_PARTY_INCLUDES_END
 
 class FString;
@@ -38,7 +38,7 @@ public:
 	virtual FString GetDefaultDeviceName();
 
 protected:
-	SDL_AudioDeviceID AudioDevice;
+	SDL_AudioStream* AudioStream;
 	bool bSDLInitialized;
 
 	/** Whether we're pausing playing back sound. */

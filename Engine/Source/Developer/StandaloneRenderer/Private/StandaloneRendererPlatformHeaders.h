@@ -54,6 +54,6 @@
 //#define GLCOREARB_PROTOTYPES 
 #include <GL/glcorearb.h>
 //#include <GL/glext.h>
-#include "SDL.h"
+#include <SDL3/SDL.h>
 
 #endif // PLATFORM_LINUX

@@ -84,14 +84,12 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	}
 
 #if DO_CHECK
-	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_EVERYTHING);
+	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_VIDEO);
 	check(InitializedSubsystems & SDL_INIT_VIDEO);
 #endif // DO_CHECK
 
 	// Finally, let's initialize the new native window object.  Calling this function will often cause OS
 	// window messages to be sent! (such as activation messages)
-	uint32 WindowExStyle = 0;
-	uint32 WindowStyle = 0;
 
 	RegionWidth = RegionHeight = INDEX_NONE;
 
@@ -113,29 +111,36 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	int32 WindowWidth = ClientWidth;
 	int32 WindowHeight = ClientHeight;
 
-	WindowStyle |= FLinuxPlatformApplicationMisc::WindowStyle() | SDL_WINDOW_SHOWN;
 
-	if ( !Definition->HasOSWindowBorder )
+        //      The SDL window doesn't need to be reshaped.
+        //      the size of the window you input is the sizeof the client.
+	bool bIsResizable = false;
+        SDL_PropertiesID Props = SDL_CreateProperties();
+        SDL_SetStringProperty( Props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, TCHAR_TO_ANSI( *Definition->Title ) );
+        SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, X );
+        SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, Y );
+        SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ClientWidth );
+        SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ClientHeight );
+
+	UE_LOG(LogLinuxWindowType, Verbose, TEXT("Linux Window: X=%d Y=%d, Width=%d, Height=%d"), X, Y, ClientWidth, ClientHeight);
+	switch(FLinuxPlatformApplicationMisc::WindowStyle())
 	{
-		WindowStyle |= SDL_WINDOW_BORDERLESS;
-
-		if (Definition->IsTopmostWindow)
-		{
-			WindowStyle |= SDL_WINDOW_ALWAYS_ON_TOP;
-		}
-
-		if (!Definition->AppearsInTaskbar)
-		{
-			WindowStyle |= SDL_WINDOW_SKIP_TASKBAR;
-		}
+		case SDL_WINDOW_VULKAN:
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true );
+			break;
+		case SDL_WINDOW_OPENGL:
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true );
+			break;
 	}
 
 	if (Definition->IsRegularWindow && Definition->HasSizingFrame)
 	{
-		WindowStyle |= SDL_WINDOW_RESIZABLE;
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true );
+		bIsResizable = true;
 	}
 
 	const bool bShouldActivate = Definition->ActivationPolicy != EWindowActivationPolicy::Never;
+	const char *SDLWindowType = nullptr;			// use this to set the X11 Window Type if necessary
 
 	// This is a tool tip window.
 	if (!InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -144,7 +149,9 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->HasSizingFrame && !Definition->IsModalWindow &&
 		!Definition->IsRegularWindow && Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_TOOLTIP;
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true );
+		// We don't set SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN to true here because it requires a parent and Slate isn't set up
+		// to provide one for tooltips
 		bIsTooltipWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Tooltip Window ***"));
 	}
@@ -155,7 +162,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		!bShouldActivate && Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_NOTIFICATION;
+		SDLWindowType = "_NET_WM_WINDOW_TYPE_NOTIFICATION";
 		bIsNotificationWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Notification Window ***"));
 	}
@@ -166,7 +173,9 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		bShouldActivate && !Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_NOTIFICATION;
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
+        SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+		SDLWindowType = "_NET_WM_WINDOW_TYPE_NOTIFICATION";
 		bIsNotificationWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is another Notification Window ***"));
 	}
@@ -177,7 +186,9 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		bShouldActivate && !Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_POPUP_MENU;
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
 		bIsPopupWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Popup Menu Window ***"));
 	}
@@ -188,7 +199,9 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		!bShouldActivate && !Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_POPUP_MENU;
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
 		bIsConsoleWindow = true;
 		bIsPopupWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Console Window ***"));
@@ -201,7 +214,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!bShouldActivate && !Definition->SizeWillChangeOften)
 	{
 		// TODO Experimental (The SDL_WINDOW_DND sets focus)
-		WindowStyle |= SDL_WINDOW_DND;
+		SDLWindowType = "_NET_WM_WINDOW_TYPE_DND";
 		bIsDragAndDropWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Drag and Drop Window ***"));
 	}
@@ -212,7 +225,9 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		Definition->IsRegularWindow && bShouldActivate &&
 		!Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_DIALOG;
+		SDLWindowType = "_NET_WM_WINDOW_TYPE_DIALOG";
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
+		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
 		bIsDialogWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Modal Dialog Window ***"));
 	}
@@ -223,7 +238,6 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->IsModalWindow && Definition->IsRegularWindow &&
 		bShouldActivate && !Definition->SizeWillChangeOften)
 	{
-		WindowStyle |= SDL_WINDOW_DIALOG;
 		bIsUtilityWindow = true;
 		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a BP, Cascade, etc. Window ***"));
 	}
@@ -233,43 +247,81 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		bIsTopLevelWindow = true;
 	}
 
-	//	The SDL window doesn't need to be reshaped.
-	//	the size of the window you input is the sizeof the client.
-	HWnd = SDL_CreateWindow( TCHAR_TO_ANSI( *Definition->Title ), X, Y, ClientWidth, ClientHeight, WindowStyle  );
+	if ( !Definition->HasOSWindowBorder )
+	{
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
+
+		if (Definition->IsTopmostWindow)
+		{
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_ALWAYS_ON_TOP_BOOLEAN, true );
+		}
+
+		// MODAL and NOTIFICATION windows will already not be shown in the task bar
+		if (!Definition->AppearsInTaskbar && !Definition->IsModalWindow && !bIsNotificationWindow)
+		{
+
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
+		}
+	}
+
+	/* 
+			Do not set for Notification Windows the transient flag because the WM's usually raise the the parent window
+			if the Notificaton Window gets raised. That behaviour is to aggresive and disturbs users doing other things 
+			while UnrealEngine calculates lights and other things and pop ups notifications. Notifications will be handled so that 
+			they are some sort of independend but will be raised if the TopLevel Window gets focused or activated.
+	*/
+	
+	// Set parent and make the Window modal if necessary
+	if (bIsUtilityWindow || bIsDialogWindow || bIsConsoleWindow)
+	{
+		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+		if (Definition->IsModalWindow)
+		{
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
+		}
+	}
+
+	// This lets us override the X11 window type
+	if (SDLWindowType != nullptr)
+	{
+		SDL_SetHint(SDL_HINT_X11_WINDOW_TYPE, SDLWindowType);
+	}
+
+	HWnd = SDL_CreateWindowWithProperties( Props );
+	SDL_DestroyProperties( Props );
+
+	// Restore the X11 Window Type
+	if (SDLWindowType != nullptr)
+	{
+		SDL_ResetHint(SDL_HINT_X11_WINDOW_TYPE);
+	}
+	
 	// produce a helpful message for common driver errors
 	if (HWnd == nullptr)
 	{
 		FString ErrorMessage;
 
-		if ((WindowStyle & SDL_WINDOW_VULKAN) != 0)
-		{
-			ErrorMessage = LOCTEXT("VulkanWindowCreationFailedLinux", "Unable to create a Vulkan window - make sure an up-to-date libvulkan.so.1 is installed.").ToString();
-			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage,
-										 *LOCTEXT("VulkanWindowCreationFailedLinuxTitle", "Unable to create a Vulkan window.").ToString());
-		}
-		else if ((WindowStyle & SDL_WINDOW_OPENGL) != 0)
-		{
-			ErrorMessage = LOCTEXT("OpenGLWindowCreationFailedLinux", "Unable to create an OpenGL window - make sure your drivers support at least OpenGL 4.3.").ToString();
-			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage,
-										 *LOCTEXT("OpenGLWindowCreationFailedLinuxTitle", "Unable to create an OpenGL window.").ToString());
-		}
-		else
-		{
-			ErrorMessage = FText::Format(LOCTEXT("SDLWindowCreationFailedLinuxFmt", "Window creation failed (SDL error: '{0}'')"), FText::FromString(UTF8_TO_TCHAR(SDL_GetError()))).ToString();
-			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage,
-										 *LOCTEXT("SDLWindowCreationFailedLinuxTitle", "Unable to create an SDL window.").ToString());
-		}
+		ErrorMessage = FText::Format(LOCTEXT("SDLWindowCreationFailedLinuxFmt", "Window creation failed (SDL error: '{0}'')"), FText::FromString(UTF8_TO_TCHAR(SDL_GetError()))).ToString();
+		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage,
+									 *LOCTEXT("SDLWindowCreationFailedLinuxTitle", "Unable to create an SDL window.").ToString());
 
 		checkf(false, TEXT("%s"), *ErrorMessage);
 		// unreachable
 		return;
 	}
 
+	// SDL_StartTextInput is no longer a global state, so we need to set it on every
+	// window we create to have it work like it used to
+	if (Definition->AcceptsInput)
+	{
+		SDL_StartTextInput(HWnd);
+	}
+
 	// SDL_SetWindow[Minimum/Maximum]Size() requires a valid value for BOTH width and height, we can't do one or the other without magic numbers
 	const bool bIsMinSizeSet = Definition->SizeLimits.GetMinWidth().IsSet() && Definition->SizeLimits.GetMinHeight().IsSet();
 	const bool bIsMaxSizeSet = Definition->SizeLimits.GetMaxWidth().IsSet() && Definition->SizeLimits.GetMaxHeight().IsSet();
 
-	if ((WindowStyle & SDL_WINDOW_RESIZABLE) && !bIsMinSizeSet)
+	if (bIsResizable && !bIsMinSizeSet)
 	{
 		// Set a reasonable minimum size if none are set
 		// Vulkan will fail to create a swap chain if the back buffer is 0x0
@@ -333,24 +385,12 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		{
 			SDL_SetWindowIcon(HWnd, IconImage);
 
-			SDL_FreeSurface(IconImage);
+			SDL_DestroySurface(IconImage);
 			IconImage = nullptr;
 		}
 	}
 
 	SDL_SetWindowHitTest( HWnd, FLinuxWindow::HitTest, this );
-
-	/* 
-		Do not set for Notification Windows the transient flag because the WM's usually raise the the parent window
-		if the Notificaton Window gets raised. That behaviour is to aggresive and disturbs users doing other things 
-		while UnrealEngine calculates lights and other things and pop ups notifications. Notifications will be handled so that 
-		they are some sort of independend but will be raised if the TopLevel Window gets focused or activated.
-	*/
-	// Make the Window modal for it's parent.
-	if (bIsUtilityWindow || bIsDialogWindow || bIsConsoleWindow || bIsNotificationWindow)
-	{
-		SDL_SetWindowModalFor(HWnd, InParent->GetHWnd());
-	}
 
 	VirtualWidth  = ClientWidth;
 	VirtualHeight = ClientHeight;
@@ -379,7 +419,14 @@ SDL_HitTestResult FLinuxWindow::HitTest( SDL_Window *SDLwin, const SDL_Point *po
 	TSharedPtr< FLinuxWindow > self = pself->OwningApplication->FindWindowBySDLWindow( SDLwin );
 	if ( !self.IsValid() ) 
 	{
-		UE_LOG(LogLinuxWindow, Warning, TEXT("BAD EVENT: SDL window = %p\n"), SDLwin);
+		// When a window is being destroyed it can receive events before the window is actually removed.
+		// At this point it is no longer in UE's Window list so fails the IsValid test
+		if (pself->GetHWnd() == SDLwin)
+		{
+			return SDL_HITTEST_NORMAL;
+		}
+
+		UE_LOG(LogLinuxWindow, Warning, TEXT("BAD HIT TEST EVENT: SDL window = %p\n"), SDLwin);
 		return SDL_HITTEST_NORMAL;
 	}
 
@@ -509,23 +556,31 @@ static void GetBestFullscreenResolution( SDL_HWindow hWnd, int32 *pWidth, int32 
 	uint32 BestHeight = 0;
 	uint32 ModeIndex = 0;
 
-	int32 dsp_idx = SDL_GetWindowDisplayIndex( hWnd );
-	if ( dsp_idx < 0 )
-	{	dsp_idx = 0;	}
+	int32 DisplayIndex = SDL_GetDisplayForWindow( hWnd );
+	if ( DisplayIndex < 0 )
+	{	
+		DisplayIndex = 0;
+	}
 
-	SDL_DisplayMode dsp_mode;
-	FMemory::Memzero( &dsp_mode, sizeof(SDL_DisplayMode) );
-
-	while ( !SDL_GetDisplayMode( dsp_idx, ModeIndex++, &dsp_mode ) )
+	int NumModes = 0;
+	SDL_DisplayMode** Modes = SDL_GetFullscreenDisplayModes(DisplayIndex, &NumModes);
+	if (Modes)
 	{
-		bool IsEqualOrBetterWidth  = FMath::Abs((int32)dsp_mode.w - (int32)(*pWidth))  <= FMath::Abs((int32)BestWidth  - (int32)(*pWidth ));
-		bool IsEqualOrBetterHeight = FMath::Abs((int32)dsp_mode.h - (int32)(*pHeight)) <= FMath::Abs((int32)BestHeight - (int32)(*pHeight));
-		if	(!InitializedMode || (IsEqualOrBetterWidth && IsEqualOrBetterHeight))
+		for (int i = 0; i < NumModes; ++i)
 		{
-			BestWidth = dsp_mode.w;
-			BestHeight = dsp_mode.h;
-			InitializedMode = true;
+			SDL_DisplayMode* Mode = Modes[i];
+			bool IsEqualOrBetterWidth  = FMath::Abs((int32)Mode->w - (int32)(*pWidth))  <= FMath::Abs((int32)BestWidth  - (int32)(*pWidth ));
+			bool IsEqualOrBetterHeight = FMath::Abs((int32)Mode->h - (int32)(*pHeight)) <= FMath::Abs((int32)BestHeight - (int32)(*pHeight));
+			if (!InitializedMode || (IsEqualOrBetterWidth && IsEqualOrBetterHeight))
+			{
+				BestWidth = Mode->w;
+				BestHeight = Mode->h;
+				InitializedMode = true;
+			}
+
+			
 		}
+		SDL_free(Modes);
 	}
 
 	check(InitializedMode);
@@ -563,8 +618,9 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 		case EWindowMode::Fullscreen:
 		case EWindowMode::WindowedFullscreen:
 		{
-			SDL_SetWindowFullscreen( HWnd, 0 );
-			SDL_SetWindowFullscreen( HWnd, SDL_WINDOW_FULLSCREEN_DESKTOP );
+			// these are asynchronous calls now, so we need to sync to ensure they've completed
+			SDL_SetWindowFullscreen( HWnd, true );
+			SDL_SyncWindow( HWnd );
 			bWasFullscreen = true;
 		}
 		break;
@@ -580,6 +636,8 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 			}
 			SDL_SetWindowPosition( HWnd, NewX, NewY );
 			SDL_SetWindowSize( HWnd, NewWidth, NewHeight );
+			SDL_SetWindowFullscreen(HWnd, false);
+			SDL_SyncWindow( HWnd );
 
 			bWasFullscreen = false;
 
@@ -593,16 +651,8 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 	VirtualHeight = NewHeight;
 
 	// Avoid broadcasting we have set a zero size as it will attempt to resize the backbuffer which on some RHI is invalid per the spec (ie. Vulkan)
-	if (LinuxWindow )
-	{
-		OwningApplication->GetMessageHandler()->OnSizeChanged(
-			LinuxWindow.ToSharedRef(),
-			VirtualWidth,
-			VirtualHeight,
-			//  bWasMinimized
-			false
-		);
-	}
+	// OnSizeChanged will be called already since SDL_EVENT_WINDOW_RESIZED is now always sent even when SDL_SetWindowSize() is called
+	// on SDL3
 }
 
 /** Toggle native window between fullscreen and normal mode */
@@ -627,7 +677,8 @@ void FLinuxWindow::SetWindowMode( EWindowMode::Type NewWindowMode )
 						OwningApplication->GetMessageHandler()->OnResizingWindow( LinuxWindow.ToSharedRef() );
 					}
 
-					SDL_SetWindowFullscreen( HWnd, SDL_WINDOW_FULLSCREEN_DESKTOP );
+					SDL_SetWindowFullscreen( HWnd, true );
+					SDL_SyncWindow( HWnd );
 					bWasFullscreen = true;
 
 					if ( LinuxWindow )
@@ -653,10 +704,12 @@ void FLinuxWindow::SetWindowMode( EWindowMode::Type NewWindowMode )
 				int SmallerHeight = FMath::Max(100, VirtualHeight - 100);
 				SDL_SetWindowSize(HWnd, SmallerWidth, SmallerHeight);
 
-				SDL_SetWindowFullscreen( HWnd, 0 );
-				SDL_SetWindowBordered( HWnd, SDL_TRUE );
+				SDL_SetWindowFullscreen( HWnd, false );
+				SDL_SetWindowBordered( HWnd, true );
 
-				SDL_SetWindowGrab( HWnd, SDL_FALSE );
+				SDL_SetWindowMouseGrab( HWnd, false );
+
+				SDL_SyncWindow( HWnd );
 
 				bWasFullscreen = false;
 			}
@@ -708,8 +761,8 @@ bool FLinuxWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& H
 {
 	SDL_Rect DisplayRect;
 
-	int DisplayIdx = SDL_GetWindowDisplayIndex(HWnd);
-	if (DisplayIdx >= 0 && SDL_GetDisplayBounds(DisplayIdx, &DisplayRect) == 0)
+	int DisplayIdx = SDL_GetDisplayForWindow(HWnd);
+	if (DisplayIdx >= 0 && SDL_GetDisplayBounds(DisplayIdx, &DisplayRect))
 	{
 		X = DisplayRect.x;
 		Y = DisplayRect.y;

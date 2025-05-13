@@ -156,13 +156,13 @@ static SDL_Window* CreateDummyGLWindow()
 	FPlatformApplicationMisc::InitSDL(); //	will not initialize more than once
 
 #if DO_CHECK
-	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_EVERYTHING);
+	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_VIDEO);
 	check(InitializedSubsystems & SDL_INIT_VIDEO);
 #endif // DO_CHECK
 
 	// Create a dummy window.
 	SDL_Window *h_wnd = SDL_CreateWindow(	NULL,
-		0, 0, 1, 1,
+		1, 1,
 		SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN );
 
 	return h_wnd;
@@ -193,7 +193,7 @@ void FSlateOpenGLContext::Initialize( void* InWindow, const FSlateOpenGLContext*
 		bReleaseWindowOnDestroy = true;
 	}
 
-	if (SDL_GL_LoadLibrary(nullptr))
+	if (SDL_GL_LoadLibrary(nullptr) == false)
 	{
 		FString SdlError(ANSI_TO_TCHAR(SDL_GetError()));
 		UE_LOG(LogInit, Fatal, TEXT("FSlateOpenGLContext::Initialize - Unable to dynamically load libGL: %s\n."), *SdlError);
@@ -288,7 +288,7 @@ void FSlateOpenGLContext::Destroy()
 #if LINUX_USE_OPENGL_3_2
 		glDeleteVertexArrays(1, &VertexArrayObject);
 #endif // LINUX_USE_OPENGL_3_2
-		SDL_GL_DeleteContext( Context );
+		SDL_GL_DestroyContext( Context );
 
 		if	( bReleaseWindowOnDestroy )
 		{

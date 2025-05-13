@@ -6,8 +6,8 @@
 #include "VulkanRayTracing.h"
 #include "VulkanExtensions.h"
 #include <dlfcn.h>
-#include <SDL.h>
-#include <SDL_vulkan.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 #include "Linux/LinuxPlatformApplicationMisc.h"
 #include "Linux/LinuxPlatformProperties.h"
 
@@ -19,6 +19,7 @@ static bool GRenderOffScreen = false;
 
 void* FVulkanLinuxPlatform::VulkanLib = nullptr;
 bool FVulkanLinuxPlatform::bAttemptedLoad = false;
+bool FVulkanLinuxPlatform::bLoadedSDLVulkanLibrary = false;
 
 bool FVulkanLinuxPlatform::IsSupported()
 {
@@ -152,12 +153,15 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	UE_LOG(LogVulkanRHI, Display, TEXT("Updated LD_LIBRARY_PATH=%s"), *PreviousLibPath);
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
+	FAnsiString FinalVulkanLoaderPath;
+		
 	if (!FParse::Param(FCommandLine::Get(), TEXT("UseLocalVulkanLoader")))
 	{
 		const ANSICHAR* LoaderFilename = "libvulkan.so.1";
 		
 		// Try to load the default libvulkan.so
 		void* GlobalVulkanLib = dlopen(LoaderFilename, RTLD_NOW | RTLD_LOCAL);
+		FinalVulkanLoaderPath = LoaderFilename;
 		
 		if (FParse::Param(FCommandLine::Get(), TEXT("UseGlobalVulkanLoader")))
 		{
@@ -191,6 +195,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 		FAnsiString VulkanLoaderPath(UEVulkanBinariesPath);
 		VulkanLoaderPath.Append("/libvulkan.so");
 		VulkanLib = dlopen(*VulkanLoaderPath, RTLD_NOW | RTLD_LOCAL);
+		FinalVulkanLoaderPath = *VulkanLoaderPath;
 	}
 
 
@@ -204,6 +209,8 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 		return false;
 	}
 	
+	bLoadedSDLVulkanLibrary = SDL_Vulkan_LoadLibrary(*FinalVulkanLoaderPath);	// SDL needs to use the same Vulkan Engine is so load it with the path we used
+	
 	bool bFoundAllEntryPoints = true;
 #define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
 
@@ -215,6 +222,11 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	{
 		dlclose(VulkanLib);
 		VulkanLib = nullptr;
+		if (bLoadedSDLVulkanLibrary)
+		{
+			SDL_Vulkan_UnloadLibrary();
+			bLoadedSDLVulkanLibrary = false;
+		}
 		return false;
 	}
 
@@ -276,6 +288,12 @@ void FVulkanLinuxPlatform::FreeVulkanLibrary()
 
 		dlclose(VulkanLib);
 		VulkanLib = nullptr;
+
+		if (bLoadedSDLVulkanLibrary)
+		{
+			SDL_Vulkan_UnloadLibrary();
+			bLoadedSDLVulkanLibrary = false;
+		}
 	}
 	bAttemptedLoad = false;
 }
@@ -340,7 +358,7 @@ void FVulkanLinuxPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowCon
 {
 	EnsureSDLIsInited();
 
-	if (SDL_Vulkan_CreateSurface((SDL_Window*)WindowContext.GetWindowHandle(), Instance, OutSurface) == SDL_FALSE)
+	if (SDL_Vulkan_CreateSurface((SDL_Window*)WindowContext.GetWindowHandle(), Instance, VulkanRHI::GetMemoryAllocator(nullptr), OutSurface) == false)
 	{
 		UE_LOG(LogInit, Error, TEXT("Error initializing SDL Vulkan Surface: %hs"), SDL_GetError());
 		check(0);

@@ -31,7 +31,7 @@ public class OpenGLDrv : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
-			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL2");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)

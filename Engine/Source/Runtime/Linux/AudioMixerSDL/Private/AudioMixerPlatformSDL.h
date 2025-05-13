@@ -5,8 +5,8 @@
 #include "AudioMixer.h"
 
 THIRD_PARTY_INCLUDES_START
-#include "SDL.h"
-#include "SDL_audio.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_audio.h>
 THIRD_PARTY_INCLUDES_END
 
 namespace Audio
@@ -21,7 +21,7 @@ namespace Audio
 		virtual ~FMixerPlatformSDL();
 
 		//~ Begin IAudioMixerPlatformInterface Interface
-		FString GetPlatformApi() const override { return TEXT("SDL2"); }
+		FString GetPlatformApi() const override { return TEXT("SDL3"); }
 		bool InitializeHardware() override;
 		bool TeardownHardware() override;
 		bool IsInitialized() const override;
@@ -42,19 +42,20 @@ namespace Audio
 
 		void HandleOnBufferEnd(uint8* InOutputBuffer, int32 InOutputBufferLength);
 
-		SDL_AudioFormat GetPlatformAudioFormat() { return AUDIO_F32; }
+		SDL_AudioFormat GetPlatformAudioFormat() { return SDL_AUDIO_F32LE; }
 		Uint8 GetPlatformChannels() { return 6; }
 		EAudioMixerStreamDataFormat::Type GetAudioStreamFormat() { return EAudioMixerStreamDataFormat::Float; }
 		int32 GetAudioStreamChannelSize() { return sizeof(float); }
-
+		int32 GetOutputBufferByteLength() { return OutputBufferByteLength; }
+		
 	protected:
 		FCriticalSection OutputBufferMutex;
 
 	private:
 
 		SDL_AudioDeviceID AudioDeviceID;
-		SDL_AudioSpec AudioSpecPrefered;
-		SDL_AudioSpec AudioSpecReceived;
+		SDL_AudioSpec AudioSpec;
+		SDL_AudioStream *AudioStream;
 
 		uint8* OutputBuffer;
 		int32 OutputBufferByteLength;

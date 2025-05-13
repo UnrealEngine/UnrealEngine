@@ -4,7 +4,7 @@
 
 #include "Misc/ScopeLock.h"
 #include "OpenGLDrv.h"
-#include "SDL.h"
+#include <SDL3/SDL.h>
 #include "OpenGLDrvPrivate.h"
 #include "ComponentReregisterContext.h"
 #include "Linux/LinuxPlatformApplicationMisc.h"
@@ -102,8 +102,8 @@ void Linux_PlatformCreateDummyGLWindow(FPlatformOpenGLContext* OutContext)
 
 	// Create a dummy window.
 	SDL_HWindow DummyWindow = SDL_CreateWindow(NULL,
-		0, 0, 1, 1,
-		SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN | SDL_WINDOW_SKIP_TASKBAR);
+		1, 1,
+		SDL_WINDOW_OPENGL | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN | SDL_WINDOW_UTILITY );
 	if (DummyWindow == nullptr)
 	{
 		FString SdlError(UTF8_TO_TCHAR(SDL_GetError()));
@@ -294,7 +294,7 @@ void PlatformReleaseOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
 			}
 		}
 
-		SDL_GL_DeleteContext(Context->hGLContext);
+		SDL_GL_DestroyContext(Context->hGLContext);
 		Context->hGLContext = NULL;
 	}
 
@@ -386,7 +386,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext,
 
 		int WinW = 0;
 		int WinH = 0;
-		SDL_GL_GetDrawableSize(Context->hWnd, &WinW, &WinH);
+		SDL_GetWindowSizeInPixels(Context->hWnd, &WinW, &WinH);
 		GLenum BlitFilter;
 		GLint DestX0, DestY0, DestX1, DestY1;
 
@@ -581,18 +581,23 @@ void PlatformGetSupportedResolution(uint32& Width, uint32& Height)
 	uint32 BestHeight = 0;
 	uint32 ModeIndex = 0;
 
-	SDL_DisplayMode DisplayMode;
-	FMemory::Memzero(&DisplayMode, sizeof(DisplayMode));
-
-	while (!SDL_GetDisplayMode(0, ModeIndex++, &DisplayMode))
+	SDL_DisplayID DisplayID = SDL_GetPrimaryDisplay();
+	int NumModes = 0;
+	SDL_DisplayMode** Modes = SDL_GetFullscreenDisplayModes(DisplayID, &NumModes);
+	if (Modes)
 	{
-		bool IsEqualOrBetterWidth = FMath::Abs((int32)DisplayMode.w - (int32)Width) <= FMath::Abs((int32)BestWidth - (int32)Width);
-		bool IsEqualOrBetterHeight = FMath::Abs((int32)DisplayMode.h - (int32)Height) <= FMath::Abs((int32)BestHeight - (int32)Height);
-		if (!InitializedMode || (IsEqualOrBetterWidth && IsEqualOrBetterHeight))
+		for (int i=0; i < NumModes; ++i)
 		{
-			BestWidth = DisplayMode.w;
-			BestHeight = DisplayMode.h;
-			InitializedMode = true;
+			SDL_DisplayMode* Mode = Modes[i];
+			bool IsEqualOrBetterWidth = FMath::Abs((int32)Mode->w - (int32)Width) <= FMath::Abs((int32)BestWidth - (int32)Width);
+			bool IsEqualOrBetterHeight = FMath::Abs((int32)Mode->h - (int32)Height) <= FMath::Abs((int32)BestHeight - (int32)Height);
+			if (!InitializedMode || (IsEqualOrBetterWidth && IsEqualOrBetterHeight))
+			{
+				BestWidth = Mode->w;
+				BestHeight = Mode->h;
+				InitializedMode = true;
+			}
+
 		}
 	}
 	check(InitializedMode);
@@ -623,54 +628,59 @@ bool PlatformGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool b
 		MaxAllowableRefreshRate = 10480;
 	}
 
-	uint32 ModeIndex = 0;
-	SDL_DisplayMode DisplayMode;
-	FMemory::Memzero(&DisplayMode, sizeof(SDL_DisplayMode));
 
-	while (!SDL_GetDisplayMode(0, ModeIndex++, &DisplayMode))
+	SDL_DisplayID Display = SDL_GetPrimaryDisplay();
+	int NumModes = 0;
+	SDL_DisplayMode** Modes = SDL_GetFullscreenDisplayModes(Display, &NumModes);
+	if (Modes)
 	{
-		if (((int32)DisplayMode.w >= MinAllowableResolutionX) &&
-			((int32)DisplayMode.w <= MaxAllowableResolutionX) &&
-			((int32)DisplayMode.h >= MinAllowableResolutionY) &&
-			((int32)DisplayMode.h <= MaxAllowableResolutionY)
-			)
+		for (int32 i = 0; i < NumModes; i++)
 		{
-			bool bAddIt = true;
-			if (bIgnoreRefreshRate == false)
+			SDL_DisplayMode* Mode = Modes[i];
+			if (((int32)Mode->w >= MinAllowableResolutionX) &&
+				((int32)Mode->w <= MaxAllowableResolutionX) &&
+				((int32)Mode->h >= MinAllowableResolutionY) &&
+				((int32)Mode->h <= MaxAllowableResolutionY)
+			   	)
 			{
-				if (((int32)DisplayMode.refresh_rate < MinAllowableRefreshRate) ||
-					((int32)DisplayMode.refresh_rate > MaxAllowableRefreshRate))
+				bool bAddIt = true;
+				if (bIgnoreRefreshRate == false)
 				{
-					continue;
-				}
-			}
-			else
-			{
-				// See if it is in the list already
-				for (int32 CheckIndex = 0; CheckIndex < Resolutions.Num(); CheckIndex++)
-				{
-					FScreenResolutionRHI& CheckResolution = Resolutions[CheckIndex];
-					if ((CheckResolution.Width == DisplayMode.w) &&
-						(CheckResolution.Height == DisplayMode.h))
+					if (((int32)Mode->refresh_rate < MinAllowableRefreshRate) ||
+						((int32)Mode->refresh_rate > MaxAllowableRefreshRate))
 					{
-						// Already in the list...
-						bAddIt = false;
-						break;
+						continue;
 					}
 				}
-			}
+				else
+				{
+					// See if it is in the list already
+					for (int32 CheckIndex = 0; CheckIndex < Resolutions.Num(); CheckIndex++)
+					{
+						FScreenResolutionRHI& CheckResolution = Resolutions[CheckIndex];
+						if ((CheckResolution.Width == Mode->w) &&
+							(CheckResolution.Height == Mode->h))
+						{
+							// Already in the list...
+							// bAddIt = false;
+							break;
+						}
+					}
+				}
 
-			if (bAddIt)
-			{
-				// Add the mode to the list
-				int32 Temp2Index = Resolutions.AddZeroed();
-				FScreenResolutionRHI& ScreenResolution = Resolutions[Temp2Index];
+				if (bAddIt)
+				{
+					// Add the mode to the list
+					int32 Temp2Index = Resolutions.AddZeroed();
+					FScreenResolutionRHI& ScreenResolution = Resolutions[Temp2Index];
 
-				ScreenResolution.Width = DisplayMode.w;
-				ScreenResolution.Height = DisplayMode.h;
-				ScreenResolution.RefreshRate = DisplayMode.refresh_rate;
+					ScreenResolution.Width = Mode->w;
+					ScreenResolution.Height = Mode->h;
+					ScreenResolution.RefreshRate = Mode->refresh_rate;
+				}
 			}
 		}
+		SDL_free(Modes);
 	}
 
 	return true;
@@ -694,7 +704,7 @@ bool PlatformInitOpenGL()
 	}
 
 #if DO_CHECK
-	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_EVERYTHING);
+	uint32 InitializedSubsystems = SDL_WasInit(SDL_INIT_VIDEO);
 	check(InitializedSubsystems & SDL_INIT_VIDEO);
 #endif // DO_CHECK
 
@@ -783,7 +793,7 @@ bool PlatformInitOpenGL()
 		if (DummyContext.hGLContext)
 		{
 			Linux_ContextMakeCurrent(NULL, NULL);
-			SDL_GL_DeleteContext(DummyContext.hGLContext);
+			SDL_GL_DestroyContext(DummyContext.hGLContext);
 		}
 		check(DummyContext.bReleaseWindowOnDestroy);
 		SDL_DestroyWindow(DummyContext.hWnd);

@@ -3503,7 +3503,8 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		{
 			if ( PlatformApplication->IsUsingHighPrecisionMouseMode() )
 			{
-				PlatformApplication->SetHighPrecisionMouseMode(false, nullptr);
+				const TSharedRef< SWindow> Window = CurrentEventPath.GetWindow();
+				PlatformApplication->SetHighPrecisionMouseMode(false, Window->GetNativeWindow());
 				PlatformApplication->SetCapture(nullptr);
 
 #if WITH_SLATE_DEBUGGING

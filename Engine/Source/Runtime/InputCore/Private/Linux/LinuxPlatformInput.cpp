@@ -3,7 +3,7 @@
 #include "Linux/LinuxPlatformInput.h"
 
 THIRD_PARTY_INCLUDES_START
-	#include <SDL.h>
+	#include <SDL3/SDL.h>
 THIRD_PARTY_INCLUDES_END
 
 uint32 FLinuxPlatformInput::GetKeyMap( uint32* KeyCodes, FString* KeyNames, uint32 MaxMappings )
