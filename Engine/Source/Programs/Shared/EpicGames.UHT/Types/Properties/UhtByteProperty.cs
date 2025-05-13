@@ -75,18 +75,24 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Form in which the uint8 was specified
 		/// </summary>
-		public UhtByteCppForm CppForm { get; set; } = UhtByteCppForm.UnsignedInt8;
+		public UhtByteCppForm CppForm { get; init; } = UhtByteCppForm.UnsignedInt8;
 
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
+		/// <param name="cppForm">For the byte appears in code</param>
 		/// <param name="enumObj">Optional referenced enum</param>
-		public UhtByteProperty(UhtPropertySettings propertySettings, UhtEnum? enumObj = null) : base(propertySettings)
+		public UhtByteProperty(UhtPropertySettings propertySettings, UhtByteCppForm cppForm = UhtByteCppForm.UnsignedInt8, UhtEnum? enumObj = null) : base(propertySettings)
 		{
+			CppForm = cppForm;
 			Enum = enumObj;
 			PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint |
 				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
+			if (cppForm == UhtByteCppForm.Utf8Char)
+			{
+				PropertyCaps |= UhtPropertyCaps.SupportsVerse;
+			}
 			if (Enum != null)
 			{
 				PropertyCaps |= UhtPropertyCaps.IsRigVMEnum;
@@ -238,8 +244,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				UhtByteProperty property = new(args.PropertySettings);
-				property.CppForm = UhtByteCppForm.Utf8Char;
+				UhtByteProperty property = new(args.PropertySettings, UhtByteCppForm.Utf8Char);
 				return property;
 			}
 		}

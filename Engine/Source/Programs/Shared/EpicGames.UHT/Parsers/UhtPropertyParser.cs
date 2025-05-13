@@ -1140,20 +1140,7 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TValType(UhtPropertyResolveArgs args)
 		{
-			if (!args.SkipExpectedType())
-			{
-				return null;
-			}
-
-			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TVal;
-			args.TokenReader.Require('<');
-			UhtProperty? inner = args.ParseWrappedType();
-			if (inner == null)
-			{
-				return null;
-			}
-			args.TokenReader.Require('>');
-			return inner;
+			return args.ParseWrappedType(EPropertyFlags.None, UhtPropertyExportFlags.TVal);
 		}
 
 		[UhtPropertyType(Keyword = "verse::TPtr", Options = UhtPropertyTypeOptions.Immediate)]
@@ -1161,20 +1148,7 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseTPtrType(UhtPropertyResolveArgs args)
 		{
-			if (!args.SkipExpectedType())
-			{
-				return null;
-			}
-
-			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TPtr;
-			args.TokenReader.Require('<');
-			UhtProperty? inner = args.ParseWrappedType();
-			if (inner == null)
-			{
-				return null;
-			}
-			args.TokenReader.Require('>');
-			return inner;
+			return args.ParseWrappedType(EPropertyFlags.None, UhtPropertyExportFlags.TPtr);
 		}
 
 		[UhtPropertyType(Keyword = "TVerseTask", Options = UhtPropertyTypeOptions.Immediate)]
@@ -1182,20 +1156,7 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseTaskType(UhtPropertyResolveArgs args)
 		{
-			if (!args.SkipExpectedType())
-			{
-				return null;
-			}
-
-			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TVerseTask;
-			args.TokenReader.Require('<');
-			UhtProperty? inner = args.ParseWrappedType();
-			if (inner == null)
-			{
-				return null;
-			}
-			args.TokenReader.Require('>');
-			return inner;
+			return args.ParseWrappedType(EPropertyFlags.None, UhtPropertyExportFlags.TVerseTask);
 		}
 	}
 
@@ -1284,11 +1245,22 @@ namespace EpicGames.UHT.Parsers
 				{
 					propertySettings.MetaData.Add(UhtNames.NativeConst, "");
 				}
-				tokenReader.Require('*');
+
+				// If we didn't parse a TNonNullPtr, then we need to parse a pointer 
+				if (!propertySettings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr))
+				{
+					tokenReader.Require('*');
+				}
 
 				// Optionally emit messages about native pointer members and swallow trailing 'const' after pointer properties
-				args.ConditionalLogPointerUsage(args.Config.EngineNativePointerMemberBehavior, args.Config.EnginePluginNativePointerMemberBehavior,
-					args.Config.NonEngineNativePointerMemberBehavior, "Native pointer", typeStartPos, "TObjectPtr");
+				// NOTE: At this time we aren't checking TNonNullPtr declarations since the engine support isn't that good.
+				// First off, TOptional<TNonNullPtr<TObjectPtr<>>> is 16 bytes.  Second, the Init method when wrapped in a 
+				// TVal seems to prevent the Init method from working.
+				if (!propertySettings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr))
+				{
+					args.ConditionalLogPointerUsage(args.Config.EngineNativePointerMemberBehavior, args.Config.EnginePluginNativePointerMemberBehavior,
+						args.Config.NonEngineNativePointerMemberBehavior, "Native pointer", typeStartPos, "TObjectPtr");
+				}
 
 				if (propertySettings.PropertyCategory == UhtPropertyCategory.Member)
 				{

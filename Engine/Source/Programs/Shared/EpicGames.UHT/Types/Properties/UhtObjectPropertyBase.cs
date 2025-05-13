@@ -52,11 +52,6 @@ namespace EpicGames.UHT.Types
 		TSoftClassPtr,
 
 		/// <summary>
-		/// TNonNullPtr
-		/// </summary>
-		TNonNullPtr,
-
-		/// <summary>
 		/// TSubclassOf
 		/// </summary>
 		TSubclassOf,
@@ -106,7 +101,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TSoftObjectPtr:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 					return true;
 
@@ -148,7 +142,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.TObjectPtrObject:
 				case UhtObjectCppForm.TSoftObjectPtr:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 					return false;
 
@@ -175,7 +168,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftObjectPtr:
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseCastableType:
@@ -204,7 +196,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftObjectPtr:
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TSubclassOf:
 					return false;
 
@@ -242,9 +233,6 @@ namespace EpicGames.UHT.Types
 
 				case UhtObjectCppForm.TSoftClassPtr:
 					return "SOFTCLASS";
-
-				case UhtObjectCppForm.TNonNullPtr:
-					return "NONNULLPTROBJECT";
 
 				case UhtObjectCppForm.TSubclassOf:
 					return "OBJECT";
@@ -289,7 +277,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TObjectPtrClass:
 				case UhtObjectCppForm.TSoftObjectPtr:
 				case UhtObjectCppForm.TSoftClassPtr:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TSubclassOf:
 				case UhtObjectCppForm.VerseSubtype:
 				case UhtObjectCppForm.VerseCastableSubtype:
@@ -318,7 +305,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftObjectPtr:
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.VerseType:
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
@@ -367,6 +353,7 @@ namespace EpicGames.UHT.Types
 					return (property.Session.UClass, property.ReferencedClass);
 
 				case UhtObjectCppForm.TInterfaceInstance:
+					property.PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 					property.MetaData.Add("ObjectMustImplement", property.ReferencedClass.PathName);
 					return (property.Session.UObject, null);
 
@@ -374,6 +361,7 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseCastableType:
 				case UhtObjectCppForm.VerseSubtype:
 				case UhtObjectCppForm.VerseCastableSubtype:
+					property.PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 					property.MetaData.Add("AllowAbstract", "True");
 					if (property.ReferencedClass.ClassType == UhtClassType.Interface)
 					{
@@ -385,10 +373,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSubclassOf:
 					property.PropertyFlags |= EPropertyFlags.UObjectWrapper;
 					return (property.Session.UClass, property.ReferencedClass);
-
-				case UhtObjectCppForm.TNonNullPtr:
-					property.PropertyFlags |= EPropertyFlags.NonNullable;
-					return (property.ReferencedClass, null);
 
 				default:
 					throw new NotImplementedException();
@@ -466,6 +450,11 @@ namespace EpicGames.UHT.Types
 			if (propertySettings.PropertyCategory != UhtPropertyCategory.Member && Class.ClassFlags.HasAnyFlags(EClassFlags.Const) && !propertySettings.Options.HasAnyFlags(UhtPropertyOptions.NoAutoConst))
 			{
 				PropertyFlags |= EPropertyFlags.ConstParm;
+			}
+
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr))
+			{
+				PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 			}
 
 			PropertyCaps &= ~(UhtPropertyCaps.CanHaveConfig);
@@ -578,7 +567,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TObjectPtrClass:
 				case UhtObjectCppForm.TSoftObjectPtr:
 				case UhtObjectCppForm.TSoftClassPtr:
-				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.TSubclassOf:
 					builder.AppendVerseScopeAndName(type, UhtVerseNameMode.Default);
@@ -598,11 +586,21 @@ namespace EpicGames.UHT.Types
 		/// <exception cref="NotImplementedException"></exception>
 		protected StringBuilder AppendTemplateType(StringBuilder builder)
 		{
+			bool isNonNullPtr = PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr);
+			bool isIsWrappedType = isNonNullPtr;
+			if (isNonNullPtr)
+			{
+				builder.Append("TNonNullPtr<");
+			}
 			switch (CppForm)
 			{
 				case UhtObjectCppForm.NativeObject:
 				case UhtObjectCppForm.NativeClass:
-					builder.Append(Class.SourceName).Append('*');
+					builder.Append(Class.SourceName);
+					if (!isIsWrappedType)
+					{
+						builder.Append('*');
+					}
 					break;
 
 				case UhtObjectCppForm.TObjectPtrObject:
@@ -616,10 +614,6 @@ namespace EpicGames.UHT.Types
 
 				case UhtObjectCppForm.TSoftClassPtr:
 					builder.Append("TSoftObjectPtr<").Append(Class.SourceName).Append('>');
-					break;
-
-				case UhtObjectCppForm.TNonNullPtr:
-					builder.Append("TNonNullPtr<").Append(Class.SourceName).Append('>');
 					break;
 
 				case UhtObjectCppForm.TSubclassOf:
@@ -649,6 +643,10 @@ namespace EpicGames.UHT.Types
 				default:
 					throw new NotImplementedException();
 			}
+			if (isNonNullPtr)
+			{
+				builder.Append('>');
+			}
 			return builder;
 		}
 
@@ -673,9 +671,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TNonNullPtrType(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
-				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.TNonNullPtr, referencedClass);
-			});
+			return args.ParseWrappedType(EPropertyFlags.NonNullable, UhtPropertyExportFlags.TNonNullPtr);
 		}
 
 		[UhtPropertyType(Keyword = "TObjectPtr")]

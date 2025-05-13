@@ -75,7 +75,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// If true, a template argument is being resolved
 		/// </summary>
-		public readonly bool IsTemplate => TypeTokens.SegmentIndex != 0;
+		public readonly bool IsTemplate => TypeTokens.DeclarationSegmentIndex != 0;
 
 		/// <summary>
 		/// When processing type, make sure that the next token is the expected token
@@ -87,7 +87,7 @@ namespace EpicGames.UHT.Utils
 			{
 				TokenReader.LogError("Const properties are not supported.");
 			}
-			foreach (UhtToken token in TypeTokens.MyType.Span)
+			foreach (UhtToken token in TypeTokens.TypeTokens.Span)
 			{
 				if (!TokenReader.TryOptional(token.Value))
 				{
@@ -103,7 +103,7 @@ namespace EpicGames.UHT.Utils
 		/// resolve any previously parsed property to the final version.
 		/// </summary>
 		/// <returns></returns>
-		public UhtProperty? ResolveProperty()
+		public readonly UhtProperty? ResolveProperty()
 		{
 			if (ResolvePropertyType(out UhtPropertyType propertyType))
 			{
@@ -164,7 +164,7 @@ namespace EpicGames.UHT.Utils
 			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
 			specifierContext.MessageSite = TokenReader;
 			specifierContext.PropertySettings.Copy(PropertySettings);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
+			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment(), TypeTokens.FullDeclarationSegmentIndex);
 			specifierContext.MetaData = PropertySettings.MetaData;
 			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
 			specifierContext.SeenEditSpecifier = false;
@@ -178,6 +178,31 @@ namespace EpicGames.UHT.Utils
 			// Parse the type
 			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
 			return templateArgs.ResolveProperty();
+		}
+
+		/// <summary>
+		/// For types such as TPtr or TVal, this method parses the template parameter and extracts the type
+		/// </summary>
+		/// <param name="additionalFlags">Additional flags to be applied to the property</param>
+		/// <param name="additionalExportFlags">Additional export flags to be applied to the property</param>
+		/// <returns></returns>
+		public readonly UhtProperty? ParseWrappedType(EPropertyFlags additionalFlags, UhtPropertyExportFlags additionalExportFlags)
+		{
+			if (!SkipExpectedType())
+			{
+				return null;
+			}
+
+			PropertySettings.PropertyFlags |= additionalFlags;
+			PropertySettings.PropertyExportFlags |= additionalExportFlags;
+			TokenReader.Require('<');
+			UhtProperty? inner = ParseWrappedType();
+			if (inner == null)
+			{
+				return null;
+			}
+			TokenReader.Require('>');
+			return inner;
 		}
 
 		/// <summary>
@@ -399,10 +424,10 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The referenced property type or null if we don't have a parser for the type in question.</returns>
 		private readonly bool ResolvePropertyType(out UhtPropertyType propertyType)
 		{
-			ReadOnlySpan<UhtToken> type = TypeTokens.MyType.Span;
+			ReadOnlySpan<UhtToken> type = TypeTokens.TypeTokens.Span;
 
 			// Remove any leading 'class', 'struct', or 'enum' keyword
-			if (TypeTokens.Segment.FindFilter != UhtFindOptions.None)
+			if (TypeTokens.DeclarationSegment.FindFilter != UhtFindOptions.None)
 			{
 				type = type[1..];
 			}
@@ -452,8 +477,8 @@ namespace EpicGames.UHT.Utils
 		{
 			// From the current segment index, look forward for the template segment being parsed
 			int tokenIndex = TokenReader.GetReplayTokenIndex();
-			int templateSegmentIndex = TypeTokens.SegmentIndex + 1;
-			foreach (UhtTypeSegment segment in TypeTokens.Segments[(TypeTokens.SegmentIndex + 1)..].Span)
+			int templateSegmentIndex = TypeTokens.DeclarationSegmentIndex + 1;
+			foreach (UhtTypeSegment segment in TypeTokens.Segments[(TypeTokens.DeclarationSegmentIndex + 1)..].Span)
 			{
 				if (tokenIndex < segment.Start)
 				{

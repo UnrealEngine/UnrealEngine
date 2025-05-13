@@ -41,10 +41,12 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertySettings">Property settings</param>
 		public UhtVerseStringProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
+			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 			UhtPropertySettings charTypePropertySettings = new();
 			charTypePropertySettings.Reset(this, 0, PropertyCategory, 0);
 			charTypePropertySettings.SourceName = propertySettings.SourceName;
 			CharTypeProperty = new UhtByteProperty(propertySettings);
+			CharTypeProperty.PropertyCaps |= UhtPropertyCaps.SupportsVerse; // needed so we don't generate errors
 		}
 
 		/// <inheritdoc/>

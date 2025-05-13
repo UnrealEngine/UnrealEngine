@@ -46,7 +46,7 @@ namespace EpicGames.UHT.Types
 		{
 			ScriptStruct = scriptStruct;
 			HeaderFile.AddReferencedHeader(scriptStruct);
-			PropertyCaps |= UhtPropertyCaps.SupportsRigVM;
+			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 
 			UpdateCaps();
 		}

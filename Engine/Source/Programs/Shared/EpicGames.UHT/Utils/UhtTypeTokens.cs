@@ -258,24 +258,40 @@ namespace EpicGames.UHT.Utils
 		public readonly ReadOnlyMemory<UhtTypeSegment> Segments { get; }
 
 		/// <summary>
-		/// Index of the segment being referenced
+		/// Index of the segment that contains only the declaration used to generate the property.
+		/// This will not include such things as TPtr which themselves do not generate a property.
 		/// </summary>
-		public readonly int SegmentIndex { get; }
+		public readonly int DeclarationSegmentIndex { get; }
 
 		/// <summary>
-		/// The type segment for this reference
+		/// Index of the full segment that includes not only the declaration used to generate the 
+		/// property, but any templates such as TPtr that wrap the property declaration.
 		/// </summary>
-		public readonly UhtTypeSegment Segment => Segments.Span[SegmentIndex];
+		public readonly int FullDeclarationSegmentIndex { get; }
 
 		/// <summary>
-		/// The collection of my types for this declaration
+		/// The segment that contains only the declaration used to generate the property.
+		/// This will not include such things as TPtr which themselves do not generate a property.
 		/// </summary>
-		public readonly ReadOnlyMemory<UhtToken> MyType
+		public readonly UhtTypeSegment DeclarationSegment => Segments.Span[DeclarationSegmentIndex];
+
+		/// <summary>
+		/// the full segment that includes not only the declaration used to generate the 
+		/// property, but any templates such as TPtr that wrap the property declaration.
+		/// </summary>
+		public readonly UhtTypeSegment FullDeclarationSegment => Segments.Span[FullDeclarationSegmentIndex];
+
+		/// <summary>
+		/// The tokens that represent the property's basic type.
+		/// Example: "const USomeType*" has type tokens of "USomeType" 
+		/// Example: "const verse::my_verse_type*" has type tokens of "verse::my_verse_type" 
+		/// </summary>
+		public readonly ReadOnlyMemory<UhtToken> TypeTokens
 		{
 			get
 			{
-				int typeStart = Segment.TypeStart;
-				int typeEnd = Segment.TypeEnd;
+				int typeStart = DeclarationSegment.TypeStart;
+				int typeEnd = DeclarationSegment.TypeEnd;
 				return typeStart >= 0 ? AllTokens[typeStart..typeEnd] : new();
 			}
 		}
@@ -283,12 +299,25 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// The collection of tokens that define this type
 		/// </summary>
-		public readonly ReadOnlyMemory<UhtToken> MyTokens
+		public readonly ReadOnlyMemory<UhtToken> DeclarationTokens
 		{
 			get
 			{
-				int start = Segment.Start;
-				int end = Segment.End;
+				int start = DeclarationSegment.Start;
+				int end = DeclarationSegment.End;
+				return AllTokens[start..end];
+			}
+		}
+
+		/// <summary>
+		/// The collection of tokens that define this type
+		/// </summary>
+		public readonly ReadOnlyMemory<UhtToken> FullDeclarationTokens
+		{
+			get
+			{
+				int start = FullDeclarationSegment.Start;
+				int end = FullDeclarationSegment.End;
 				return AllTokens[start..end];
 			}
 		}
@@ -297,30 +326,46 @@ namespace EpicGames.UHT.Utils
 		/// Construct a new instance of a type tokens
 		/// </summary>
 		/// <param name="typeTokens">Complete type tokens</param>
-		/// <param name="segmentIndex">Segment index</param>
-		public UhtTypeTokensRef(UhtTypeTokens typeTokens, int segmentIndex)
+		/// <param name="declarationSegmentIndex">Segment index</param>
+		public UhtTypeTokensRef(UhtTypeTokens typeTokens, int declarationSegmentIndex)
 		{
 			AllTokens = typeTokens.AllTokens;
 			Segments = typeTokens.Segments;
-			SegmentIndex = segmentIndex;
+			DeclarationSegmentIndex = declarationSegmentIndex;
+			FullDeclarationSegmentIndex = declarationSegmentIndex;
 		}
 
 		/// <summary>
 		/// Construct a new instance of a type tokens
 		/// </summary>
 		/// <param name="typeTokens">Complete type tokens</param>
-		/// <param name="segmentIndex">Segment index</param>
-		public UhtTypeTokensRef(UhtTypeTokensRef typeTokens, int segmentIndex)
+		/// <param name="declarationSegmentIndex">Segment index</param>
+		public UhtTypeTokensRef(UhtTypeTokensRef typeTokens, int declarationSegmentIndex)
 		{
 			AllTokens = typeTokens.AllTokens;
 			Segments = typeTokens.Segments;
-			SegmentIndex = segmentIndex;
+			DeclarationSegmentIndex = declarationSegmentIndex;
+			FullDeclarationSegmentIndex = declarationSegmentIndex;
+		}
+
+		/// <summary>
+		/// Construct a new instance of a type tokens
+		/// </summary>
+		/// <param name="typeTokens">Complete type tokens</param>
+		/// <param name="declarationSegmentIndex">Segment index</param>
+		/// <param name="fullDeclarationSegmentIndex">Segment index for wrapped type</param>
+		public UhtTypeTokensRef(UhtTypeTokensRef typeTokens, int declarationSegmentIndex, int fullDeclarationSegmentIndex)
+		{
+			AllTokens = typeTokens.AllTokens;
+			Segments = typeTokens.Segments;
+			DeclarationSegmentIndex = declarationSegmentIndex;
+			FullDeclarationSegmentIndex = fullDeclarationSegmentIndex;
 		}
 
 		/// <inheritdoc/>
 		public override readonly string ToString()
 		{
-			return UhtTypeTokens.ToString(MyTokens.Span);
+			return UhtTypeTokens.ToString(DeclarationTokens.Span);
 		}
 	}
 

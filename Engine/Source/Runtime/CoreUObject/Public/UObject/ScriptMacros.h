@@ -111,9 +111,6 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 #define P_GET_UTF8CHAR(PropertyType, ParamName)		UTF8CHAR ParamName = (UTF8CHAR)0; Stack.StepCompiledIn<FByteProperty>(&ParamName);
 #define P_GET_UTF8CHAR_REF(PropertyType, ParamName)	UTF8CHAR ParamName##Temp = (UTF8CHAR)0; UTF8CHAR& ParamName = Stack.StepCompiledInRef<FByteProperty, UTF8CHAR>(&ParamName##Temp);
 
-#define P_GET_NONNULLPTROBJECT(ElementType,ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, TNonNullPtr<ElementType>, EDefaultConstructNonNullPtr::UnsafeDoNotUse)
-#define P_GET_NONNULLPTROBJECT_REF(ElementType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, TNonNullPtr<ElementType>)
-
 #define P_GET_OBJECTPTR(ElementType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FObjectPropertyBase, TObjectPtr<ElementType>)
 #define P_GET_OBJECTPTR_REF(ElementType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, TObjectPtr<ElementType>)
 

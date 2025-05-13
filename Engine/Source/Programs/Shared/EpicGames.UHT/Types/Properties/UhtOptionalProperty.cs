@@ -47,7 +47,7 @@ namespace EpicGames.UHT.Types
 				ValueProperty.MetaData.Remove(UhtNames.NativeConst);
 			}
 
-			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef;
+			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.SupportsVerse;
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeContainerKey);
 			UpdateCaps();
 

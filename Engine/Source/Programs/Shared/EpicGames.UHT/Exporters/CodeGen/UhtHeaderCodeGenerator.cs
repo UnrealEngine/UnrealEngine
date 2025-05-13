@@ -730,7 +730,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					returnProperty = optionalProperty.ValueProperty;
 				}
-				builder.AppendTokens(returnProperty.TypeTokens.MyTokens);
+				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 			return builder;
 		}
@@ -835,11 +835,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			else
 			{
-				builder.AppendTokens(returnProperty.TypeTokens.MyTokens);
+				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
 
-			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.MyTokens), () => builder.Append("FDecidesContext")).Append(")>");
+			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), () => builder.Append("FDecidesContext")).Append(")>");
 			return builder;
 		}
 

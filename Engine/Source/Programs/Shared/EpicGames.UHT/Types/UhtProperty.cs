@@ -102,6 +102,11 @@ namespace EpicGames.UHT.Types
 		/// If true, the type is a TVerseTask
 		/// </summary>
 		TVerseTask = 0x00010000,
+
+		/// <summary>
+		/// If true, the type is a TNonNullPtr 
+		/// </summary>
+		TNonNullPtr = 0x00020000,
 	};
 
 	/// <summary>
@@ -414,6 +419,11 @@ namespace EpicGames.UHT.Types
 		/// If true, the property type can be TOptional value
 		/// </summary>
 		CanBeOptionalValue = 1 << 16,
+
+		/// <summary>
+		/// If true, the property type can be used in conjunction with verse
+		/// </summary>
+		SupportsVerse = 1 << 17,
 	}
 
 	/// <summary>
@@ -1075,7 +1085,7 @@ namespace EpicGames.UHT.Types
 		/// Collection of tokens that declare the type of the property.
 		/// </summary>
 		[JsonIgnore]
-		public UhtTypeTokensRef TypeTokens { get; init; }
+		public UhtTypeTokensRef TypeTokens { get; set; }
 
 		/// <summary>
 		/// Replication notify name
@@ -1898,6 +1908,11 @@ namespace EpicGames.UHT.Types
 			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask) && (PropertyCategory != UhtPropertyCategory.Return || !outerStruct.IsVerseField))
 			{
 				this.LogError($"'TVerseTask' is only valid on the return value for Verse functions");
+			}
+
+			if (outerStruct.IsVerseField && !PropertyCaps.HasAnyFlags(UhtPropertyCaps.SupportsVerse))
+			{
+				this.LogError($"Property type '{outermostProperty.TypeTokens.ToString()}' isn't support as a Verse type");
 			}
 
 			if (!options.HasAnyFlags(UhtValidationOptions.IsKeyOrValue))

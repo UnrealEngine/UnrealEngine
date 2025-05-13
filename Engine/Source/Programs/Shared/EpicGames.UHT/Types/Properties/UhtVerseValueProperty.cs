@@ -34,6 +34,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertySettings">Property settings</param>
 		public UhtVerseValueProperty(UhtPropertySettings propertySettings) : base(propertySettings)
 		{
+			PropertyCaps |= UhtPropertyCaps.SupportsVerse;
 		}
 
 		/// <inheritdoc/>

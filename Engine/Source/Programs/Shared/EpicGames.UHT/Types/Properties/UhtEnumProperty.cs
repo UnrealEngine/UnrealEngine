@@ -38,7 +38,7 @@ namespace EpicGames.UHT.Types
 		public UhtEnum Enum { get; set; }
 
 		/// <summary>
-		/// Underlying property set when the enum has an underlying interger type
+		/// Underlying property set when the enum has an underlying integer type
 		/// </summary>
 		[JsonIgnore]
 		public UhtProperty? UnderlyingProperty { get; set; }
@@ -57,7 +57,7 @@ namespace EpicGames.UHT.Types
 		public UhtEnumProperty(UhtPropertySettings propertySettings, UhtEnum enumObj) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanExposeOnSpawn | UhtPropertyCaps.IsParameterSupportedByBlueprint |
-				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.IsRigVMEnum;
+				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.IsRigVMEnum | UhtPropertyCaps.SupportsVerse;
 			Enum = enumObj;
 			HeaderFile.AddReferencedHeader(enumObj);
 			if (Enum.CppForm == UhtEnumCppForm.EnumClass)
@@ -362,7 +362,7 @@ namespace EpicGames.UHT.Types
 					enumObj = outer.FindType(UhtFindOptions.Enum | UhtFindOptions.SourceName, tokenList, args.TokenReader) as UhtEnum;
 				})
 				.Require('>');
-			return enumObj != null ? new UhtByteProperty(args.PropertySettings, enumObj) : null;
+			return enumObj != null ? new UhtByteProperty(args.PropertySettings, UhtByteCppForm.UnsignedInt8, enumObj) : null;
 		}
 		#endregion
 	}

@@ -124,7 +124,7 @@ namespace EpicGames.UHT.Types
 		public UhtBoolProperty(UhtPropertySettings propertySettings, UhtBoolType boolType) : base(propertySettings)
 		{
 			PropertyCaps |= UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.IsParameterSupportedByBlueprint |
-				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
+				UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 			if (boolType == UhtBoolType.Native || boolType == UhtBoolType.UInt8)
 			{
 				PropertyCaps |= UhtPropertyCaps.CanExposeOnSpawn;
