@@ -1768,6 +1768,7 @@ void FRenderCommandList::Flush()
 	FlushCommandList->bInitialized = true;
 	FlushCommandList->Children = Children;
 	FlushCommandList->Submit();
+	FlushCommandList = nullptr;
 
 	bInitialized = false;
 	Children = {};
