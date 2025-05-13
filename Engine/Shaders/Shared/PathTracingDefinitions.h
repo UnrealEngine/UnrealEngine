@@ -75,6 +75,8 @@
 #define PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK       (2048u * 31) // What bounce are we rendering? (5 bits, so bounces>31 are clamped)
 #define PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT      (11)
 
+// Flags beyond this point are not visible to the cloud callable shader
+#define PATH_TRACER_VOLUME_SHOW_PLANET_GROUND               (65536u)
 
 // Constants related to debugging
 #define PATH_TRACER_DEBUG_VIZ_RADIANCE					0 

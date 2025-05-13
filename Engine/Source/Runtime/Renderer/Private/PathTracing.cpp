@@ -328,6 +328,14 @@ TAutoConsoleVariable<int32> CVarPathTracingAtmosphereOpticalDepthLutNumSamples(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<bool> CVarPathTracingEnableAtmosphereGround(
+	TEXT("r.PathTracing.EnableAtmosphereGround"),
+	false,
+	TEXT("Should the planet ground surface of the atmosphere model be visible by the path tracer?\n")
+	TEXT("The planet ground is always visible to volume bounces to influence the color of the atmosphere\n"),
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<int32> CVarPathTracingCloudAccelerationMapResolution(
 	TEXT("r.PathTracing.CloudAccelerationMap.Resolution"),
 	512,
@@ -932,6 +940,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 		PathTracingData.VolumeFlags |= Scene->ExponentialFogs.Num() > 0 && IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) ? PATH_TRACER_VOLUME_HOLDOUT_FOG : 0;
 	}
 	PathTracingData.VolumeFlags |= CVarPathTracingUseAnalyticTransmittance.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE : 0;
+	PathTracingData.VolumeFlags |= CVarPathTracingEnableAtmosphereGround.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_SHOW_PLANET_GROUND : 0;
 
 	PathTracingData.CloudRoughnessCutoff = bVolumeCloudsVisible ? CVarPathTracingCloudRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
 	if (bVolumeCloudsVisible &&
