@@ -1076,7 +1076,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		buf.Append(cmdLine, exePos - cmdLine);
 		buf.Append(g_virtualApplicationDir);
 		TString realCmdLine(buf.data);
-		realCmdLine += (cmdLine + g_exeDir.count);
+		realCmdLine += (cmdLine + g_exeDir.count + 1);
 		g_virtualCommandLineW = g_memoryBlock.Strdup(realCmdLine).data;
 	}
 	//else
@@ -1093,6 +1093,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	#if UBA_DEBUG_LOG_ENABLED
 	if (isLogging())
 	{
+		if (g_virtualCommandLineW)
+			cmdLine = g_virtualCommandLineW;
 		u64 cmdLineLen = wcslen(cmdLine);
 		wchar_t temp[LogBufSize - 10];
 		if (cmdLineLen > sizeof_array(temp))

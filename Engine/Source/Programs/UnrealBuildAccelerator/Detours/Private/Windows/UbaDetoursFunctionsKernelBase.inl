@@ -1295,7 +1295,7 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 	StringBuffer<512> moduleName;
 	{
 		DWORD res = True_GetModuleFileNameW(hModule, moduleName.data, moduleName.capacity);
-		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"%llu  %u (%ls) -> %u", uintptr_t(hModule), moduleName.capacity, moduleName.data, res);
+		DEBUG_LOG_TRUE(L"GetModuleFileNameW", L"(INTERNAL) %llu  %u (%ls) -> %u", uintptr_t(hModule), moduleName.capacity, moduleName.data, res);
 		if (res == 0)
 			return res;
 		UBA_ASSERT(GetLastError() != ERROR_INSUFFICIENT_BUFFER);
@@ -1374,7 +1374,18 @@ BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *p
 		DevirtualizePath(path);
 		lpModuleName = path.data;
 	}
-	return True_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
+
+	// We don't want to trigger lots of downloading of dlls and searching through paths on remote machines... 
+	// Will need to revisit this if it causes issues
+	if (g_runningRemote)
+		t_ntOpenFileDisallowed = true;
+
+	DEBUG_LOG_TRUE(L"GetModuleHandleExW", L"%s", lpModuleName);
+	BOOL res = True_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
+
+	if (g_runningRemote)
+		t_ntOpenFileDisallowed = false;
+	return res;
 }
 
 BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
@@ -2801,7 +2812,7 @@ HMODULE GetModuleHandleNoSyscall(const tchar* moduleName)
 #endif
 }
 
-HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
+HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, bool& mightExist)
 {
 	if (!g_runningRemote && !g_trackInputsMem)
 		return NULL;
@@ -2832,8 +2843,14 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 	const wchar_t* newPath = fileName;
 	u64 newPathLen = pathLen;
 	if (g_runningRemote)
+	{
 		Rpc_GetFullFileName(newPath, newPathLen, tempBuf, false);
-
+		if (newPath[1] != ':')
+		{
+			mightExist = false;
+			return 0;
+		}
+	}
 	AdditionalLoads additionalLoads(g_memoryBlock); // Don't do allocations
 	VisitedModules visitedModules(g_memoryBlock);
 	HMODULE res = Recursive_LoadLibraryExW(ToView(newPath), fileName, dwFlags, additionalLoads, visitedModules);
@@ -2860,9 +2877,16 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		return True_LoadLibraryExW(fileName, hFile, dwFlags);
 	}
 
-	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags))
+	bool mightExist = true;
+	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags, mightExist))
 		return res;
 
+	if (!mightExist)
+	{
+		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"(NOTFOUND) %s", lpLibFileName);
+		return 0;
+	}
+	
 	StringBuffer<> fileName;
 	if (lpLibFileName[1] == ':')
 	{
@@ -3571,6 +3595,22 @@ HMODULE Detoured_LoadLibraryW(LPCWSTR lpLibFileName)
 	return True_LoadLibraryW(lpLibFileName);
 }
 #endif
+
+BOOL Detoured_SetDllDirectoryW(LPCWSTR lpPathName)
+{
+	DETOURED_CALL(SetDllDirectoryW);
+	BOOL res = True_SetDllDirectoryW(lpPathName);
+	DEBUG_LOG_TRUE(L"SetDllDirectoryW", L"(%ls) -> %s", lpPathName, ToString(res));
+	return res;
+}
+
+BOOL Detoured_GetDllDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)
+{
+	DETOURED_CALL(GetDllDirectoryW);
+	BOOL res = True_GetDllDirectoryW(nBufferLength, lpBuffer);
+	DEBUG_LOG_TRUE(L"GetDllDirectoryW", L"%u -> %s (%ls)", nBufferLength, ToString(res), lpBuffer);
+	return res;
+}
 
 DWORD Detoured_GetModuleBaseNameA(HANDLE hProcess, HMODULE hModule, LPSTR lpBaseName, DWORD nSize)
 {
