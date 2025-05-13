@@ -925,16 +925,16 @@ float InterpolateScreenProbeExtraAO(FScreenProbeSample ScreenProbeSample, float3
 	return AO;
 }
 
-float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, float3 WorldNormal, float3 RoughSpecularMainDirection, bool bHasBackfaceDiffuse, float3 UnitBentNormal, float AO, inout float3 BackfaceDiffuseLighting, inout float3 RoughSpecularLighting)
+float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData Material, float3 RoughSpecularMainDirection, bool bHasBackfaceDiffuse, float3 UnitBentNormal, float AO, inout float3 BackfaceDiffuseLighting, inout float3 RoughSpecularLighting)
 {
 	float3 DiffuseLighting = 0.0f;
 	const float PreintegratedTwoSidedBxDF = 1.0f / PI;
 
-	float3 ProbeLightingNormal = WorldNormal;
+	float3 ProbeLightingNormal = Material.WorldNormal;
 
 #if SHORT_RANGE_AO 
 	// Material normal is a better bent normal approximation when there's no occlusion
-	ProbeLightingNormal = normalize(lerp(UnitBentNormal, WorldNormal, AO));
+	ProbeLightingNormal = normalize(lerp(UnitBentNormal, Material.WorldNormal, AO));
 #endif
 
 	#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_SH3
@@ -962,7 +962,7 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, float3 WorldNormal,
 #if SUPPORT_BACKFACE_DIFFUSE
 		if (bHasBackfaceDiffuse)
 		{
-			float3 BackfaceSHDiffuseLighting = EvaluateSHIrradiance(-WorldNormal, 0.0f, LightingSH);
+			float3 BackfaceSHDiffuseLighting = EvaluateSHIrradiance(-Material.WorldNormal, 0.0f, LightingSH);
 			BackfaceDiffuseLighting += 4 * PI * PreintegratedTwoSidedBxDF * BackfaceSHDiffuseLighting;
 		}
 #endif
@@ -976,11 +976,18 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, float3 WorldNormal,
 #if SUPPORT_BACKFACE_DIFFUSE
 		if (bHasBackfaceDiffuse)
 		{
-			BackfaceDiffuseLighting += PreintegratedTwoSidedBxDF * InterpolateScreenProbeIrradiance(ScreenProbeSample, -WorldNormal);
+			BackfaceDiffuseLighting += PreintegratedTwoSidedBxDF * InterpolateScreenProbeIrradiance(ScreenProbeSample, -Material.WorldNormal);
 		}
 #endif
 	}
-	#endif	
+	#endif
+
+	// AO was already applied to DiffuseLighting, so apply here only AO boost approximating multi-bounce GI
+	// It would be more correct to apply it before (e.g. inside EvaluateSHIrradiance), but this is cheaper and looks pretty similar
+	if (AO > 0.0f)
+	{
+		DiffuseLighting *= AOMultiBounce(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), AO) / AO;
+	}
 
 	return DiffuseLighting;
 }
@@ -1185,7 +1192,7 @@ void ScreenProbeIntegrateCS(
 			float3 RoughSpecularLighting = 0;
 			float3 BackfaceDiffuseLighting = 0;
 
-			#if SHORT_RANGE_AO 
+			#if SHORT_RANGE_AO
 			{
 				float3 BentNormal = UnpackScreenBentNormal(ShortRangeAOTexture[IntegrateCoord]);
 				AO = length(BentNormal);
@@ -1212,7 +1219,7 @@ void ScreenProbeIntegrateCS(
 				float3 R = 2.0f * dot(V, Material.WorldNormal) * Material.WorldNormal - V;
 				R = normalize(GetOffSpecularPeakReflectionDir(Material.WorldNormal, R, Material.Roughness));
 
-				DiffuseLighting += EvaluateDiffuse(ScreenProbeSample, Material.WorldNormal, R, Material.bHasBackfaceDiffuse, UnitBentNormal, AO, BackfaceDiffuseLighting, RoughSpecularLighting);
+				DiffuseLighting += EvaluateDiffuse(ScreenProbeSample, Material, R, Material.bHasBackfaceDiffuse, UnitBentNormal, AO, BackfaceDiffuseLighting, RoughSpecularLighting);
 			}
 		#if INTEGRATE_TILE_CLASSIFICATION_MODE != TILE_CLASSIFICATION_SIMPLE_DIFFUSE
 			else if (DiffuseIntegrationMethod == DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF)
@@ -1243,13 +1250,15 @@ void ScreenProbeIntegrateCS(
 
 					#if SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO
 						float LVisibility = saturate(Evaluate(VisibleSG, BxDFSample.L) / Evaluate(HemisphereSG, BxDFSample.L));
-						DirectionVisibility *= LVisibility;
+						// #lumen_todo: temporarily apply scalar AO at the end in order to match ApplyDuringIntegration 0 path better
+						//DirectionVisibility *= LVisibility;
 					#endif
 
 					DiffuseLighting += InterpolatedRadiance * BxDFSample.Weight * DirectionVisibility;
 				}
 
-				DiffuseLighting = DiffuseLighting * PI / ((float)NumPixelSamples * AO);
+				DiffuseLighting = DiffuseLighting * PI / ((float)NumPixelSamples);
+				DiffuseLighting *= DistantIlluminationRescale(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), AO);
 
 				#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
 				if (ApplyMaterialAO > 0)
@@ -1310,7 +1319,8 @@ void ScreenProbeIntegrateCS(
 
 							#if SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO
 								float LVisibility = saturate(Evaluate(VisibleSG, WorldConeDirection) / Evaluate(HemisphereSG, WorldConeDirection));
-								DirectionalOcclusion *= LVisibility;
+								// #lumen_todo: temporarily apply scalar AO at the end in order to match ApplyDuringIntegration 0 path better
+								//DirectionalOcclusion *= LVisibility;
 							#endif
 
 							DiffuseLighting += InterpolatedRadiance * SampleWeight * DirectionalOcclusion;
@@ -1335,10 +1345,12 @@ void ScreenProbeIntegrateCS(
 
 				if (NumValidSamples > 0)
 				{
-					float NormalizeTerm = 2 * PI / (NumValidSamples * AO);
+					float NormalizeTerm = 2 * PI / (NumValidSamples);
 					DiffuseLighting *= NormalizeTerm;
 					BackfaceDiffuseLighting *= NormalizeTerm;
 				}
+
+				DiffuseLighting *= DistantIlluminationRescale(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), AO);
 			}
 		#endif // INTEGRATE_TILE_CLASSIFICATION_MODE == TILE_CLASSIFICATION_DISABLED
 
@@ -1346,17 +1358,6 @@ void ScreenProbeIntegrateCS(
 			if (ApplyMaterialAO > 0)
 			{
 				DiffuseLighting *= AOMultiBounce(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), Material.MaterialAO);
-			}
-			#endif
-
-			#if (SHORT_RANGE_AO || SCREEN_PROBE_EXTRA_AO) && (!SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0) // SUBSTRATE_TODO: Need to extract an average base color value?
-			{
-				// AO was already applied to DiffuseLighting, so apply here only AO boost approximating multi-bounce GI
-				// It would be more correct to apply it before (e.g. inside EvaluateSHIrradiance2), but this is cheaper and looks pretty similar
-				if (AO > 0.0f)
-				{
-					DiffuseLighting *= AOMultiBounce(min(Material.DiffuseAlbedo, MaxAOMultibounceAlbedo), AO) / AO;
-				}
 			}
 			#endif
 
