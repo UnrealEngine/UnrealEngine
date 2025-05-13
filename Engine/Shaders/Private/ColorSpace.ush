@@ -255,6 +255,14 @@ float3 LinearRGB_2_HSV(in float3 RGB)
 	return float3(HCV.x, s, HCV.z);
 }
 
+// adapted from https://www.shadertoy.com/view/MsS3Wc by Inigo Quilez
+float3 HSV_2_LinearRGB_Smooth(float3 HSV)
+{
+	float3 RGB = clamp(abs((HSV.x * 6.0 + float3(0.0, 4.0, 2.0)) % 6.0 - 3.0) - 1.0, 0.0, 1.0);
+	RGB = RGB * RGB * (3.0 - 2.0 * RGB); // cubic smoothing	
+	return HSV.z * lerp(float3(1.0, 1.0, 1.0), RGB, HSV.y);
+}
+
 //------------------------------------------------------------------
 // LCH
 //------------------------------------------------------------------

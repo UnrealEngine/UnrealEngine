@@ -75,6 +75,14 @@ namespace
 		ECVF_RenderThreadSafe
 	);
 
+	TAutoConsoleVariable<int32> CVarMotionBlurVisualize(
+		TEXT("vr.MotionBlur.Visualize"),
+		0,
+		TEXT("0: Default view.\n")
+		TEXT("1: HSV view. Encode direction in H, and magnitude in V.\n")
+		TEXT("2: Plasma view. Encode motion vector magnitude only.")
+	);
+
 	TAutoConsoleVariable<int32> CVarOrthoUsePreviousMotionVelocityFlattenPass(
 		TEXT("r.Ortho.UsePreviousMotionVelocityFlattenPass"),
 		0,
@@ -546,6 +554,7 @@ class FMotionBlurVisualizePS : public FMotionBlurShader
 		SHADER_PARAMETER(FScreenTransform, SvPositionToScreenPos)
 		SHADER_PARAMETER(FScreenTransform, ScreenPosToVelocityUV)
 		SHADER_PARAMETER(int, CheckerboardEnabled)
+		SHADER_PARAMETER(int, VisualizeMode)
 
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -1220,6 +1229,7 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 	const FMotionBlurViewports Viewports(FScreenPassTextureViewport(Inputs.SceneColor), FScreenPassTextureViewport(Inputs.SceneDepth));
 
 	const bool bVisualizeDebugInfo = CVarVisualizeMotionBlurEnableDebugInformation.GetValueOnRenderThread();
+	const int32 VisualizeMode = CVarMotionBlurVisualize.GetValueOnRenderThread();
 
 	{
 		FMotionBlurVisualizePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMotionBlurVisualizePS::FParameters>();
@@ -1247,6 +1257,7 @@ FScreenPassTextureSlice AddVisualizeMotionBlurPass(FRDGBuilder& GraphBuilder, co
 			Inputs.SceneDepth, FScreenTransform::ETextureBasis::ScreenPosition, FScreenTransform::ETextureBasis::TextureUV);
 
 		PassParameters->CheckerboardEnabled = bVisualizeDebugInfo;
+		PassParameters->VisualizeMode = VisualizeMode;
 
 		TShaderMapRef<FMotionBlurVisualizePS> PixelShader(View.ShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
