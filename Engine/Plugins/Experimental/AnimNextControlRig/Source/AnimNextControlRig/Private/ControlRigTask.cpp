@@ -59,8 +59,6 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 
 	if (ControlRig)
 	{
-		FMemMark Mark(FMemStack::Get());
-
 		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid corrupted state
 		// TODO : Is this really needed ? 
 		//FScopeLock LockRig(&ControlRig->GetEvaluateMutex());
