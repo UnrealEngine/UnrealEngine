@@ -12,13 +12,13 @@ public class StorageServerWidgets : ModuleRules
 				"ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"DesktopPlatform",
 				"InputCore",
 				"Json",
 				"Projects",	
 				"Slate",
 				"SlateCore",
-				"Zen",
-				"DesktopPlatform"
+				"Zen"
 			});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

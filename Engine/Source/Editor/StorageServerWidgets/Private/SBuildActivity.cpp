@@ -17,6 +17,17 @@
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
 
+namespace UE::BuildActivity::Internal
+{
+	namespace FBuildActivityIds
+	{
+		const FName ColStatus = TEXT("Status");
+		const FName ColName = TEXT("Name");
+		const FName ColPlatform = TEXT("Platform");
+		const FName ColDescription = TEXT("Description");
+	}
+}
+
 void SBuildActivity::Construct(const FArguments& InArgs)
 {
 	ZenServiceInstance = InArgs._ZenServiceInstance;
@@ -36,16 +47,28 @@ void SBuildActivity::Construct(const FArguments& InArgs)
 	];
 }
 
+TSharedRef<ITableRow> SBuildActivity::GenerateBuildActivityRow(FBuildActivityPtr InItem, const TSharedRef<STableViewBase>& InOwningTable)
+{
+	return SNew(SBuildActivityTableRow, InOwningTable, InItem, BuildServiceInstance.Get());
+}
+
 TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 {
-	TSharedRef<SGridPanel> Panel = SNew(SGridPanel);
+	using namespace UE::BuildActivity::Internal;
+
+	TSharedRef<SVerticalBox> Panel = SNew(SVerticalBox)
+	.Visibility_Lambda([this]()
+	{
+		return BuildActivities.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+	});
 
 	const float RowMargin = 0.0f;
 	const float ColumnMargin = 10.0f;
 	const FSlateColor TitleColor = FStyleColors::AccentWhite;
 	const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
 
-	Panel->AddSlot(0, 0)
+	Panel->AddSlot()
+	.AutoHeight()
 	[
 		SNew(STextBlock)
 		.Margin(FMargin(ColumnMargin, RowMargin))
@@ -54,14 +77,126 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 		.Text(LOCTEXT("BuildActivity_Activity", "Activity"))
 	];
 
-	Panel->AddSlot(0, 1)
+	Panel->AddSlot()
+	.AutoHeight()
 	.Padding(FMargin(ColumnMargin, RowMargin))
 	[
-		SNew(SListView<FBuildActivityItemPtr>)
+		SNew(SListView<FBuildActivityPtr>)
+			.ListItemsSource(&BuildActivities)
+			.OnGenerateRow(this, &SBuildActivity::GenerateBuildActivityRow)
+			.HeaderRow
+			(
+				SNew(SHeaderRow)
+				.Visibility(EVisibility::Collapsed)
+				+ SHeaderRow::Column(FBuildActivityIds::ColStatus).DefaultLabel(LOCTEXT("BuildActivity_ActivityStatus", "Status"))
+					.FillWidth(0.1f)
+				+ SHeaderRow::Column(FBuildActivityIds::ColName).DefaultLabel(LOCTEXT("BuildActivity_ActivityName", "Name"))
+					.FillWidth(0.2f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
+				+ SHeaderRow::Column(FBuildActivityIds::ColPlatform).DefaultLabel(LOCTEXT("BuildActivity_ActivityPlatform", "Platform"))
+					.FillWidth(0.1f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
+				+ SHeaderRow::Column(FBuildActivityIds::ColDescription).DefaultLabel(LOCTEXT("BuildActivity_ActivityDescription", "Description"))
+					.FillWidth(0.6f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+			)
 	];
 
 
 	return Panel;
+}
+
+void
+SBuildActivityTableRow::Construct(const FArguments& InArgs,
+	const TSharedRef<STableViewBase>& InOwnerTableView,
+	const FBuildActivityPtr InBuildActivity,
+	TSharedPtr<UE::Zen::Build::FBuildServiceInstance> InBuildServiceInstance)
+{
+	BuildActivity = InBuildActivity;
+	BuildServiceInstance = InBuildServiceInstance;
+
+	SMultiColumnTableRow<FBuildActivityPtr>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
+}
+
+TSharedRef<SWidget>
+SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
+{
+	using namespace UE::Zen::Build;
+	using namespace UE::BuildActivity::Internal;
+
+	if (ColumnName == FBuildActivityIds::ColStatus)
+	{
+		return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock).Text_Lambda([this]()
+						{
+							FString Status;
+							if (BuildServiceInstance)
+							{
+								switch(BuildActivity->Transfer.GetStatus())
+								{
+								case FBuildServiceInstance::EBuildTransferStatus::Invalid:
+									return LOCTEXT("BuildActivity_TransferStatusInvalid", "Invalid");
+								case FBuildServiceInstance::EBuildTransferStatus::Queued:
+									return LOCTEXT("BuildActivity_TransferStatusQueued", "Queued");
+								case FBuildServiceInstance::EBuildTransferStatus::Active:
+									return LOCTEXT("BuildActivity_TransferStatusActive", "Active");
+								case FBuildServiceInstance::EBuildTransferStatus::Failed:
+									return LOCTEXT("BuildActivity_TransferStatusFailed", "Failed");
+								case FBuildServiceInstance::EBuildTransferStatus::Canceled:
+									return LOCTEXT("BuildActivity_TransferStatusCanceled", "Canceled");
+								case FBuildServiceInstance::EBuildTransferStatus::Succeeded:
+									return LOCTEXT("BuildActivity_TransferStatusSucceeded", "Succeeded");
+								}
+							}
+							return LOCTEXT("BuildActivity_TransferStatusUnknown", "Unknown");
+						})
+				];
+	}
+	else if (ColumnName == FBuildActivityIds::ColName)
+	{
+		return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock).Text(FText::FromString(BuildActivity->Name))
+				];
+	}
+	else if (ColumnName == FBuildActivityIds::ColPlatform)
+	{
+		return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock).Text(FText::FromString(BuildActivity->Platform))
+				];
+	}
+	else if (ColumnName == FBuildActivityIds::ColDescription)
+	{
+		return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock).Text_Lambda([this]()
+						{
+							FString Description;
+							if (BuildServiceInstance)
+							{
+								Description = BuildActivity->Transfer.GetDescription();
+							}
+							return FText::FromString(Description);
+						})
+				];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+const FSlateBrush*
+SBuildActivityTableRow::GetBorder() const
+{
+	return STableRow<FBuildActivityPtr>::GetBorder();
+}
+
+FReply
+SBuildActivityTableRow::OnBrowseClicked()
+{
+	return FReply::Unhandled();
 }
 
 #undef LOCTEXT_NAMESPACE

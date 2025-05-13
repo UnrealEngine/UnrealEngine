@@ -472,21 +472,7 @@ FString FApp::GetZenStoreProjectId(FStringView SubProject)
 #if PLATFORM_DESKTOP
 	if (FPaths::IsProjectFilePathSet())
 	{
-		FString ProjectFilePath = FPaths::GetProjectFilePath();
-		FString AbsProjectFilePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ProjectFilePath);
-		AbsProjectFilePath = FPaths::FindCorrectCase(AbsProjectFilePath);
-		FTCHARToUTF8 AbsProjectFilePathUTF8(*AbsProjectFilePath);
-
-		FString HashString = FMD5::HashBytes((unsigned char*)AbsProjectFilePathUTF8.Get(), AbsProjectFilePathUTF8.Length()).Left(8);
-
-		if (SubProject.IsEmpty())
-		{
-			return FString::Printf(TEXT("%s.%.8s"), FApp::GetProjectName(), *HashString);
-		}
-		else
-		{
-			return FString::Printf(TEXT("%s.%.*s.%.8s"), FApp::GetProjectName(), SubProject.Len(), SubProject.GetData(), *HashString);
-		}
+		return GetZenStoreProjectIdForProject(FPaths::GetProjectFilePath());
 	}
 	UE_LOG(LogInit, Fatal, TEXT("GetZenStoreProjectId() called before having a valid project file path"));
 #else
@@ -494,6 +480,33 @@ FString FApp::GetZenStoreProjectId(FStringView SubProject)
 #endif
 	return FString();
 }
+
+#if PLATFORM_DESKTOP
+FString FApp::GetZenStoreProjectIdForProject(FStringView ProjectFilePath, FStringView SubProject)
+{
+	if (ProjectFilePath.IsEmpty())
+	{
+		return FString();
+	}
+
+	FString ProjectFilePathStr(ProjectFilePath);
+	FString AbsProjectFilePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ProjectFilePathStr);
+	AbsProjectFilePath = FPaths::FindCorrectCase(AbsProjectFilePath);
+	FTCHARToUTF8 AbsProjectFilePathUTF8(*AbsProjectFilePath);
+
+	FString HashString = FMD5::HashBytes((unsigned char*)AbsProjectFilePathUTF8.Get(), AbsProjectFilePathUTF8.Length()).Left(8);
+	FString ProjectName = FPaths::GetBaseFilename(ProjectFilePathStr);
+
+	if (SubProject.IsEmpty())
+	{
+		return FString::Printf(TEXT("%s.%.8s"), *ProjectName, *HashString);
+	}
+	else
+	{
+		return FString::Printf(TEXT("%s.%.*s.%.8s"), *ProjectName, SubProject.Len(), SubProject.GetData(), *HashString);
+	}
+}
+#endif
 
 
 FGuid FApp::GetInstanceId()

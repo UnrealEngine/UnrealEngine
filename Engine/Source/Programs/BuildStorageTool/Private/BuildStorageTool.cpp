@@ -152,7 +152,7 @@ public:
 		Window =
 			SNew(SWindow)
 			.Title(GetWindowTitle())
-			.ClientSize(FVector2D(700.0f, 400.0f))
+			.ClientSize(FVector2D(900.0f, 600.0f))
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::UserSized)
 			.IsTopmostWindow(false)
@@ -176,7 +176,7 @@ public:
 					// Login panel
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Top)
 					[
@@ -187,23 +187,28 @@ public:
 
 					// Selection panel
 					+ SVerticalBox::Slot()
-					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Top)
 					[
 						SNew(SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						.OnBuildTransferStarted_Lambda([this]
+							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
+							{
+								BuildActivity->AddBuildTransfer(Transfer, Name, Platform);
+							})
 					]
 
 					// Activity panel
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Bottom)
 					[
-						SNew(SBuildActivity)
+						SAssignNew(BuildActivity, SBuildActivity)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
 						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
 					]
@@ -259,6 +264,8 @@ private:
 	{
 		FCoreDelegates::ModalMessageDialog.Unbind();
 	}
+
+	TSharedPtr<SBuildActivity> BuildActivity;
 };
 
 int BuildStorageToolMain(const TCHAR* CmdLine)
@@ -270,6 +277,8 @@ int BuildStorageToolMain(const TCHAR* CmdLine)
 		FModuleManager::Get().UnloadModulesAtShutdown();
 		FEngineLoop::AppExit();
 	};
+
+	const FTaskTagScope Scope(ETaskTag::EGameThread);
 
 	// start up the main loop
 	GEngineLoop.PreInit(CmdLine);

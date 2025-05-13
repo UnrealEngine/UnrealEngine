@@ -239,11 +239,22 @@ public:
 	}
 
 	/**
-	 * Gets the Zen store project id for the current application instance.
+	 * Gets the Zen store project id for the current project file path.
 	 *
+	 * @param SubProject An optional subproject identifier (used for DLC).
 	 * @return Zen store project id.
 	 */
 	static CORE_API FString GetZenStoreProjectId(FStringView SubProject = FStringView());
+
+#if PLATFORM_DESKTOP
+	/**
+	 * Gets the Zen store project id for an explicitly specified project file path.
+	 *
+	 * @param SubProject An optional subproject identifier (used for DLC).
+	 * @return Zen store project id.
+	 */
+	static CORE_API FString GetZenStoreProjectIdForProject(FStringView ProjectFilePath, FStringView SubProject = FStringView());
+#endif
 
 	/**
 	 * Gets the globally unique identifier of this application instance.

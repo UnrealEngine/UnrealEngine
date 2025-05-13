@@ -7,15 +7,22 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Views/ITableRow.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 
 class SMultiSelectComboBox;
 
 namespace UE::BuildSelection::Internal{ struct FListBuildsState; }
+
+DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
+	FStringView /*Name*/,
+	FStringView /*Platform*/);
 
 class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 {
@@ -27,6 +34,7 @@ class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::FZenServiceInstance>, ZenServiceInstance);
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::Build::FBuildServiceInstance>, BuildServiceInstance);
 
+	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
 	SLATE_END_ARGS()
 
 	struct FBuildGroup : public TSharedFromThis<FBuildGroup, ESPMode::ThreadSafe>
@@ -34,6 +42,8 @@ class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 		FString Namespace;
 		FString DisplayName;
 		FString CommitIdentifier;
+		FString Suffix;
+		FDateTime CreatedAt;
 		FString Category;
 		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
 	};
@@ -41,16 +51,36 @@ class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 	void Construct(const FArguments& InArgs);
 
 private:
+	enum class EBuildType
+	{
+		Oplog,
+		StagedBuild,
+		PackagedBuild,
+		EditorPreCompiledBinary,
+		EditorInstalledBuild,
+		Unknown
+	};
+	EBuildType GetSelectedBuildType() const;
 	void RebuildLists();
+	void ReselectDestination(TSharedPtr<FBuildGroup> Item);
 	void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
+	void RegenerateActivePlatformFilters();
+	void ValidateBuildGroupSelection();
 	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
+	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
 	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	void OnOpenDestinationDirectoryClicked();
+	TSharedRef<SWidget> GetBuildDestinationPanel();
 	TSharedRef<SWidget> GetGridPanel();
+	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> StreamWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> BuildTypeWidget;
 	TSharedPtr<SMultiSelectComboBox> RequiredPlatformsWidget;
+
+	TSharedPtr<SGridPanel> SelectedGroupPlatformGrid;
+	TArray<FString> SelectedGroupSelectedPlatforms;
 
 	TMultiMap<FString, FString> BucketsToNamespaces;
 
@@ -58,6 +88,10 @@ private:
 	TArray<TSharedPtr<FString>> StreamList;
 	TArray<TSharedPtr<FString>> BuildTypeList;
 	TArray<TSharedPtr<FString>> PlatformList;
+
+	TArray<FString> ActivePlatformFilters;
+	FString DestinationFolderPath;
+	FString DestinationZenProjectId;
 
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
@@ -72,6 +106,22 @@ private:
 	SVerticalBox::FSlot* GridSlot = nullptr;
 	TAttribute<TSharedPtr<UE::Zen::FZenServiceInstance>> ZenServiceInstance;
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
+	FOnBuildTransferStarted OnBuildTransferStarted;
 };
 
 typedef TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe> FBuildSelectionBuildGroupPtr;
+
+class SBuildGroupTableRow : public SMultiColumnTableRow<FBuildSelectionBuildGroupPtr>
+{
+public:
+	SLATE_BEGIN_ARGS(SBuildGroupTableRow) { }
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const FBuildSelectionBuildGroupPtr InBuildGroup);
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
+	const FSlateBrush* GetBorder() const;
+	FReply OnBrowseClicked();
+
+private:
+	FBuildSelectionBuildGroupPtr BuildGroup;
+};

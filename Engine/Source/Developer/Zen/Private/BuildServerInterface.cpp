@@ -138,6 +138,11 @@ FBuildServiceInstance::FBuildServiceInstance(FStringView InstanceURL)
 
 FBuildServiceInstance::~FBuildServiceInstance()
 {
+	bBuildTransferThreadStopping = true;
+	if (BuildTransferThread.IsJoinable())
+	{
+		BuildTransferThread.Join();
+	}
 }
 
 void
@@ -318,6 +323,72 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 		}
 
 	});
+}
+
+FBuildServiceInstance::FBuildTransfer
+FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
+{
+	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
+	TSharedPtr<FBuildTransferCommand> NewTransferCommand = MakeShared<FBuildTransferCommand>();
+	NewTransferCommand->Type = EBuildTransferType::Files;
+	NewTransferCommand->BuildId = BuildId;
+	NewTransferCommand->Namespace = Namespace;
+	NewTransferCommand->Bucket = Bucket;
+	NewTransferCommand->Destination = DestinationFolder;
+	BuildTransferThreadCommands.Enqueue(NewTransferCommand.ToSharedRef());
+	KickBuildTransferThread();
+
+	FBuildTransfer NewTransfer;
+	NewTransfer.BuildTransferCommand = NewTransferCommand;
+	return NewTransfer;
+}
+
+FBuildServiceInstance::FBuildTransfer
+FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket)
+{
+	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
+	TSharedPtr<FBuildTransferCommand> NewTransferCommand = MakeShared<FBuildTransferCommand>();
+	NewTransferCommand->Type = EBuildTransferType::Oplog;
+	NewTransferCommand->BuildId = BuildId;
+	NewTransferCommand->Namespace = Namespace;
+	NewTransferCommand->Bucket = Bucket;
+	NewTransferCommand->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
+	NewTransferCommand->ProjectFilePath = ProjectFilePath;
+	BuildTransferThreadCommands.Enqueue(NewTransferCommand.ToSharedRef());
+	KickBuildTransferThread();
+
+	FBuildTransfer NewTransfer;
+	NewTransfer.BuildTransferCommand = NewTransferCommand;
+	return NewTransfer;
+}
+
+FString
+FBuildServiceInstance::FBuildTransfer::GetDescription() const
+{
+	if (!BuildTransferCommand)
+	{
+		return TEXT("null");
+	}
+
+	FReadScopeLock _(BuildTransferCommand->Lock);
+	int32 Index = 0;
+	if (BuildTransferCommand->Output.FindLastChar(TCHAR('\n'), Index))
+	{
+		return BuildTransferCommand->Output.RightChop(Index+1);
+	}
+	return BuildTransferCommand->Output;
+}
+
+FBuildServiceInstance::EBuildTransferStatus
+FBuildServiceInstance::FBuildTransfer::GetStatus() const
+{
+	if (!BuildTransferCommand)
+	{
+		return EBuildTransferStatus::Invalid;
+	}
+
+	FReadScopeLock _(BuildTransferCommand->Lock);
+	return BuildTransferCommand->Status;
 }
 
 FBuildServiceInstance::EConnectionState
@@ -555,6 +626,131 @@ FBuildServiceInstance::CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNames
 	}
 
 	RefreshNamespacesAndBucketsComplete.Broadcast();
+}
+
+void
+FBuildServiceInstance::KickBuildTransferThread()
+{
+	if (!bBuildTransferThreadStarting.load(std::memory_order_relaxed) && !bBuildTransferThreadStarting.exchange(true, std::memory_order_relaxed))
+	{
+		BuildTransferThread = FThread(TEXT("BuildTransfer"), [this] { BuildTransferThreadLoop(); }, 128 * 1024);
+	}
+}
+
+void
+FBuildServiceInstance::BuildTransferThreadLoop()
+{
+	while (!BuildTransferThreadCommands.IsEmpty() || !bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+	{
+		TOptional<TSharedRef<FBuildTransferCommand>> OptionalCommand = BuildTransferThreadCommands.Dequeue();
+		if (!OptionalCommand)
+		{
+			FPlatformProcess::Sleep(0.2f);
+			continue;
+		}
+		TSharedRef<FBuildTransferCommand> TransferCommand(OptionalCommand.GetValue());
+
+ 		FString ZenUtilityPath = FPaths::ConvertRelativePathToFull(UE::Zen::GetLocalInstallUtilityPath());
+ 		FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
+
+		FString CommandLineArgs;
+		switch (TransferCommand->Type)
+		{
+		case EBuildTransferType::Files:
+			CommandLineArgs = FString::Printf(TEXT("builds download --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s --oidctoken-exe-path \"%s\""),
+				*WriteToString<64>(EffectiveDomain), *FPaths::ConvertRelativePathToFull(TransferCommand->Destination), *TransferCommand->Namespace, *TransferCommand->Bucket,
+				*WriteToString<64>(TransferCommand->BuildId), *OidcTokenExecutableFilename);
+			break;
+		case EBuildTransferType::Oplog:
+			{
+				UE::Zen::FZenLocalServiceRunContext RunContext;
+				if (UE::Zen::TryGetLocalServiceRunContext(RunContext) && !TransferCommand->ProjectFilePath.IsEmpty())
+				{
+					UE::Zen::StartLocalService(RunContext);
+				}
+				FString DestinationProjectId, DestinationOplogId;
+				FString SplitDelim(TEXT("/"));
+				TransferCommand->Destination.Split(SplitDelim, &DestinationProjectId, &DestinationOplogId);
+				CommandLineArgs = FString::Printf(TEXT("oplog-import %s %s --clean --builds %s --namespace %s --bucket %s --builds-id %s --access-token \"%s\""),
+					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
+					*TransferCommand->Namespace, *TransferCommand->Bucket,
+					*WriteToString<64>(TransferCommand->BuildId), *GetAccessToken());
+			}
+			break;
+		}
+
+		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineArgs, FPaths::GetPath(ZenUtilityPath), true);
+		MonitoredUtilityProcess.OnOutput().BindSPLambda(TransferCommand, [TransferCommand](FString Output)
+		{
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->Output += TEXT("\n");
+			TransferCommand->Output += Output;
+		});
+
+		{
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->Status = EBuildTransferStatus::Active;
+		}
+		if (!MonitoredUtilityProcess.Launch())
+		{
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build: '%s'."), *ZenUtilityPath);
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->Status = EBuildTransferStatus::Failed;
+			continue;
+		}
+
+		const uint64 StartTime = FPlatformTime::Cycles64();
+		while (MonitoredUtilityProcess.Update())
+		{
+			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+			{
+				return;
+			}
+			double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
+			if (TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+			{
+				MonitoredUtilityProcess.Cancel(true);
+				UE_LOG(LogBuildServiceInstance, Display, TEXT("Canceled launch of zen utility for downloading build data: '%s'."), *ZenUtilityPath);
+
+				// Wait for execution to be terminated
+				while (MonitoredUtilityProcess.Update())
+				{
+					if (bBuildTransferThreadStopping.load(std::memory_order_relaxed))
+					{
+						return;
+					}
+					Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
+					if (Duration > 15.0)
+					{
+						UE_LOG(LogBuildServiceInstance, Warning, TEXT("Canceled launch of zen utility for downloading build data: '%s'. Failed waiting for termination."), *ZenUtilityPath);
+						break;
+					}
+					FPlatformProcess::Sleep(0.2f);
+				}
+
+				UE_LOG(LogBuildServiceInstance, Display, TEXT("Launch of zen utility for downloading build data: '%s' canceled."), *ZenUtilityPath);
+				FWriteScopeLock _(TransferCommand->Lock);
+				TransferCommand->Status = EBuildTransferStatus::Canceled;
+				continue;
+			}
+			FPlatformProcess::Sleep(0.1f);
+		}
+
+		FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
+		if (MonitoredUtilityProcess.GetReturnCode() == 0)
+		{
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+			TransferCommand->Status = EBuildTransferStatus::Succeeded;
+		}
+		else
+		{
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *TransferCommand->Output);
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+			TransferCommand->Status = EBuildTransferStatus::Failed;
+		}
+	}
 }
 
 } // namespace UE::StorageService::Build

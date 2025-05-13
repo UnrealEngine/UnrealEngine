@@ -51,12 +51,16 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 
 	Style.SetParentStyleName("CoreStyle");
 
+	const ISlateStyle* ParentStyle = FSlateStyleRegistry::FindSlateStyle("CoreStyle");
+	const FTextBlockStyle NormalText = ParentStyle->GetWidgetStyle<FTextBlockStyle>("NormalText");
+
 	const FVector2D Icon12x12(12.0f, 12.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
 	Style.Set( "AppIcon", new IMAGE_BRUSH( "Icons/DefaultAppIcon", FVector2D(20,20)) );
 
 	Style.Set("Zen.FolderExplore", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/ContentBrowser", Icon12x12));
+	Style.Set("Zen.BrowseContent", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/BrowseContent", Icon16x16));
 	Style.Set("Zen.Clipboard", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Clipboard", Icon16x16));
 
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
@@ -78,6 +82,26 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	Style.Set(TEXT("Status"), FTextBlockStyle(DefaultText)
 		.SetColorAndOpacity(FSlateColor::UseSubduedForeground())
 	);
+
+	{
+		// Navigation defaults
+		const FLinearColor NavHyperlinkColor(0.03847f, 0.33446f, 1.0f);
+		const FTextBlockStyle NavigationHyperlinkText = FTextBlockStyle(NormalText)
+			.SetFont(DEFAULT_FONT("Regular", 10))
+			.SetColorAndOpacity(NavHyperlinkColor);
+
+		const FButtonStyle NavigationHyperlinkButton = FButtonStyle()
+			.SetNormal(BORDER_BRUSH("Old/HyperlinkDotted", FMargin(0, 0, 0, 3 / 16.0f), NavHyperlinkColor))
+			.SetPressed(FSlateNoResource())
+			.SetHovered(BORDER_BRUSH("Old/HyperlinkUnderline", FMargin(0, 0, 0, 3 / 16.0f), NavHyperlinkColor));
+
+		FHyperlinkStyle NavigationHyperlink = FHyperlinkStyle()
+			.SetUnderlineStyle(NavigationHyperlinkButton)
+			.SetTextStyle(NavigationHyperlinkText)
+			.SetPadding(FMargin(0.0f));
+
+		Style.Set("NavigationHyperlink", NavigationHyperlink);
+	}
 
 
 	FSlateBrush* GenericWhiteBox = new IMAGE_BRUSH( "Old/White", Icon16x16 );

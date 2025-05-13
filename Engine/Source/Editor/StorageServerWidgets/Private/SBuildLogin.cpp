@@ -55,6 +55,7 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 	];
 
 	Panel->AddSlot(1, 0)
+	.Padding(FMargin(ColumnMargin, RowMargin))
 	[
 		SNew(STextBlock)
 		.Text_Lambda([this]
@@ -92,10 +93,10 @@ TSharedRef<SWidget> SBuildLogin::GetGridPanel()
 	];
 
 	Panel->AddSlot(2, 0)
+	.Padding(FMargin(ColumnMargin, RowMargin))
 	[
 		SNew(SHyperlink)
-		.Padding(FMargin(ColumnMargin, RowMargin))
-		.UnderlineStyle(FAppStyle::Get(), "NoBorder")
+		.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
 		.Text_Lambda([this]
 		{
 			FText BrowseText = LOCTEXT("BuildLogin_ConnectLink", "Click to connect");

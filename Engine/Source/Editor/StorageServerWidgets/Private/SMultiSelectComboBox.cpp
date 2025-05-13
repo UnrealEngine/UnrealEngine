@@ -15,6 +15,7 @@
 void SMultiSelectComboBox::Construct(const FArguments& InArgs)
 {
 	using namespace UE::Slate::Containers;
+	OnCheckedValuesChanged = InArgs._OnCheckedValuesChanged;
 	SelectValues = InArgs._SelectValues;
 
 	TSharedPtr<SHorizontalBox> HorizontalBox;
@@ -68,6 +69,11 @@ void SMultiSelectComboBox::Construct(const FArguments& InArgs)
 
 SMultiSelectComboBox::~SMultiSelectComboBox()
 {
+}
+
+bool SMultiSelectComboBox::IsChecked(FStringView Value) const
+{
+	return CheckedValues.Contains(Value);
 }
 
 TSharedRef<class SWidget> SMultiSelectComboBox::GenerateMenuItems()
@@ -124,12 +130,20 @@ void SMultiSelectComboBox::OnSelectedChangedFromMultiselect(TSharedPtr<FString> 
 	if(!CheckedValues.Contains(*Value))
 	{
 		CheckedValues.Add(FString(*Value));
+		OnCheckedValuesChanged.Execute();
 	}
 	else
 	{
+		bool bAnyRemoved = false;
 		while (CheckedValues.Contains(*Value))
 		{
 			CheckedValues.Remove(FString(*Value));
+			bAnyRemoved = true;
+		}
+
+		if (bAnyRemoved)
+		{
+			OnCheckedValuesChanged.Execute();
 		}
 	}
 }
