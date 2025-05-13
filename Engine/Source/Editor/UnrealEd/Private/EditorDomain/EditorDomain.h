@@ -23,6 +23,8 @@
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UnrealNames.h"
 
+#include <atomic>
+
 class FArchive;
 class FEditorDomainSaveClient;
 class FObjectPostSaveContext;
@@ -247,6 +249,10 @@ private:
 	void MarkLoadedFromEditorDomain(const FPackagePath& PackagePath, TRefCountPtr<FPackageSource>& PackageSource);
 	/** Callback for PostEngineInit, to handle saving of packages which we could not save before then. */
 	void OnPostEngineInit();
+	/** Callback for AssetRegistry's InitialScanComplete, to enable save/load if we disable before initial scan. */
+	void OnAssetRegistryInitialScanComplete();
+	/** Report whether we have set our flag from OnAssetRegistryInitialScanComplete. */
+	bool IsAssetRegistryInitialScanComplete() const;
 	/** EndLoad callback to handle saving the EditorDomain version of the package. */
 	void OnEndLoadPackage(const FEndLoadPackageContext& Context);
 	/** For each of the now-loaded packages, if we had to load from workspace domain, save into the editor domain. */
@@ -281,6 +287,10 @@ private:
 	bool bExternalSave = false;
 	/** Marker for whether our PostEngineInit callback has been called */
 	bool bHasPassedPostEngineInit = false;
+	/** Marker for whether AssetRegistry initial scan has finished. */
+	std::atomic<bool> bAssetRegistryInitialScanComplete{ false };
+	/** Configuration setting for whether save/load is allowed before the AssetRegistry initial scan has finished. */
+	bool bEnabledBeforeAssetRegistryGather = true;
 	/**
 	 * Configuration value for whether saves into the EditorDomain should be skipped for packages loaded before
 	 * the DDC server reports whether they exist in the upstream DDC.
