@@ -1024,7 +1024,12 @@ namespace uba
 				networkBackend = new NetworkBackendQuic(logWriter);
 			else
 			#endif
-				networkBackend = new NetworkBackendTcp(logWriter);
+			{
+				NetworkBackendTcpCreateInfo info(logWriter);
+				//info.statusUpdateSeconds = 2;
+				networkBackend = new NetworkBackendTcp(info);
+			}
+
 			auto backendGuard = MakeGuard([networkBackend]() { delete networkBackend; });
 
 			NetworkClientCreateInfo ncci(logWriter);
@@ -1330,10 +1335,6 @@ namespace uba
 			else
 				logger.Info(TC("----------- Session %s started -----------"), sessionClient->GetId());
 
-			#if 0 
-			u64 lastLogTime = GetTime();
-			#endif
-
 			u32 connectionCount = 1;
 
 			//#if PLATFORM_WINDOWS
@@ -1451,19 +1452,6 @@ namespace uba
 							LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("%s"), terminationReason.data);
 					}
 				}
-
-				#if 0 // Not needed anymore I think.. horde is now pinging in the background for itself
-				if (quiet)
-				{
-					u64 time = GetTime();
-					u64 timePast = time - lastLogTime;
-					if (TimeToMs(timePast) > 90 * 1000)
-					{
-						logger.Info(TC("Break the silence after %s (here to keep horde happy...). Agent active process count: %u"), TimeToText(timePast).str, sessionClient->GetActiveProcessCount());
-						lastLogTime = time;
-					}
-				}
-				#endif
 			}
 
 			disconnectAndStopLoggingThread.Execute();

@@ -197,7 +197,7 @@ namespace uba
 		outRecv = 0;
 	}
 
-	void NetworkBackendMemory::Validate(Logger& logger)
+	void NetworkBackendMemory::Validate(Logger& logger, const Vector<void*>& connections, bool full)
 	{
 		logger.Info(TC("  NetworkBackendMemory"));
 		logger.Info(TC("     NoInfo"));

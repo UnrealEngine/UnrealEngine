@@ -28,7 +28,7 @@ namespace uba
 		virtual void DeleteConnection(void* connection) override;
 
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) override;
-		virtual void Validate(Logger& logger) override;
+		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;
 
 	private:
 		struct Connection;

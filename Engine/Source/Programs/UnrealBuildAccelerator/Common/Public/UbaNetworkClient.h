@@ -49,7 +49,7 @@ namespace uba
 		bool IsConnected(u32 waitTimeoutMs = 0);
 		bool IsOrWasConnected(u32 waitTimeoutMs = 0);
 
-		void ValidateNetwork(Logger& logger);
+		void ValidateNetwork(Logger& logger, bool full);
 		void PrintSummary(Logger& logger);
 
 		using OnConnectedFunction = Function<void()>;

@@ -124,12 +124,15 @@ namespace uba
 			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, this, [](void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 				{
 					auto& conn = *(Connection*)context;
-					conn.m_server.m_logger.Warning(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, timeoutMs/1000, recvHint, hint);
+					u32 clientId = ~0u;
+					if (auto c = conn.m_client)
+						clientId = c->id;
+					conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
 					return false;
 				});
 
 			if (requiresCrypto)
-				m_backend.SetRecvCallbacks(m_backendConnection, this, 0, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
+				m_backend.SetRecvCallbacks(m_backendConnection, this, 1, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
 			else
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 4, ReceiveVersion, nullptr, TC("ReceiveVersion"));
 		}
@@ -276,7 +279,10 @@ namespace uba
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
-			conn.m_server.m_logger.Warning(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, totalTimeoutSeconds, recvHint, hint);
+			u32 clientId = ~0u;
+			if (auto c = conn.m_client)
+				clientId = c->id;
+			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, totalTimeoutSeconds, recvHint, hint);
 			return false;
 		}
 
@@ -534,6 +540,7 @@ namespace uba
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
 		{
+			//TrackHintScope ths(tws, TCV("Decrypt"));
 			TimerScope ts(connection.m_decryptTimer);
 			if (!Crypto::Decrypt(server.m_logger, cryptoKey, context.buffer.data(), context.dataSize))
 			{
@@ -557,25 +564,28 @@ namespace uba
 		mi.connectionId = connection.m_id;
 		mi.messageId = context.id;
 
-		if (!rec.func)
 		{
-			server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
-			connection.SetShouldDisconnect();
-			size = MessageErrorSize;
-		}
-		else if (!rec.func({&connection}, {tws}, mi, reader, writer))
-		{
-			if (connection.SetShouldDisconnect())
+			//TrackHintScope ths(tws, TCV("HandleMessage"));
+			if (!rec.func)
 			{
-				#if UBA_DEBUG
-				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
-				#endif
+				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+				connection.SetShouldDisconnect();
+				size = MessageErrorSize;
 			}
-			size = MessageErrorSize;
-		}
-		else
-		{
-			size = u32(writer.GetPosition());
+			else if (!rec.func({&connection}, {tws}, mi, reader, writer))
+			{
+				if (connection.SetShouldDisconnect())
+				{
+					#if UBA_DEBUG
+					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+					#endif
+				}
+				size = MessageErrorSize;
+			}
+			else
+			{
+				size = u32(writer.GetPosition());
+			}
 		}
 
 		if (mi.messageId)
@@ -585,6 +595,7 @@ namespace uba
 			u32 bodySize = u32(size - HeaderSize);
 			if (cryptoKey && size != MessageErrorSize && bodySize)
 			{
+				//TrackHintScope ths(tws, TCV("Encrypt"));
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
 				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize))
@@ -602,6 +613,7 @@ namespace uba
 			//if (size == MessageErrorSize)
 			//	UBA_ASSERT(false);
 
+			//TrackHintScope ths(tws, TCV("Send"));
 			connection.Send(writer.GetData(), size == MessageErrorSize ? HeaderSize : size, TC("MessageResponse"));
 		}
 			
