@@ -21,6 +21,26 @@ void UResistanceMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 		const float ZFriction = UpSpeedMaxFriction * UpSpeedRatio;
 		
 		Input.SurfaceFrictionModifier += ZFriction + SideFriction;
+		
+#if !UE_BUILD_SHIPPING
+		if(ShouldCollectDebugData())
+		{
+			if(!CachedDebugData.IsValid())
+			{
+				CachedDebugData.InitializeAs<FAudioMotorSimDebugDataBase>();;
+			}
+		
+			if(FAudioMotorSimDebugDataBase* DebugData = CachedDebugData.GetMutablePtr<FAudioMotorSimDebugDataBase>())
+			{
+				DebugData->ParameterValues.Add("SideSpeed", Input.SideSpeed);
+				DebugData->ParameterValues.Add("UpSpeed", Input.UpSpeed);
+				DebugData->ParameterValues.Add("Speed", Input.Speed);
+				DebugData->ParameterValues.Add("UpSpeed Ratio (UpSpeed / Speed)", UpSpeedRatio);
+				DebugData->ParameterValues.Add("ZFriction", ZFriction);
+				DebugData->ParameterValues.Add("SideFriction", SideFriction);
+			}
+		}
+#endif
 	}
 
 	Super::Update(Input, RuntimeInfo);

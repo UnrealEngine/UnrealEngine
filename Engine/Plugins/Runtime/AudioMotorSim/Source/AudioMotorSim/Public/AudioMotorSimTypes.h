@@ -80,6 +80,10 @@ struct FAudioMotorSimRuntimeContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "State")
 	int32 Gear = 0;
 	
+	// the virtual speed calculated by the Motor Physics Simulation
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "State", meta = (ForceUnits = "km/h"))
+    float VirtualSpeedKmh = 0.f;
+	
 	// normalized RPM [0-1] of the motor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "State")
 	float Rpm = 0.f;

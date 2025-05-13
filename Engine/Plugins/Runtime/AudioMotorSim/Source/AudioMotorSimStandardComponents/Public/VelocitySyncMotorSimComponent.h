@@ -12,23 +12,23 @@ class UVelocitySyncMotorSimComponent : public UAudioMotorSimComponent
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync", Meta=(ClampMin="0.0"))
 	float NoThrottleTime = 0.1f;
 
 	// Speed below which gears will be ignored, and RPM will sync directly to velocity
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync", Meta=(ClampMin="0.0"))
 	float SpeedThreshold = 200.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
 	FRuntimeFloatCurve SpeedToRpmCurve;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync", Meta=(ClampMin="0.0"))
 	float InterpSpeed = 3.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync", Meta=(ClampMin="0.0"))
 	float InterpTime = 0.1f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VelocitySync", Meta=(ClampMin="0.0"))
 	float FirstGearThrottleThreshold = 0.5f;
 	
 	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;

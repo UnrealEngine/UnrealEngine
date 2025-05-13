@@ -25,9 +25,17 @@ void URevLimiterMotorSimComponent::RevLimitToTarget(FAudioMotorSimInputContext& 
 	Input.Throttle = bActive ? 0.0f : Input.Throttle;
 }
 
+void URevLimiterMotorSimComponent::EngageClutchAndShiftBackToZero(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) const
+{
+	Input.bClutchEngaged = true;
+	if(bShiftBackToZero)
+	{
+		RuntimeInfo.Gear = 0;
+	}
+}
+
 void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo)
 {
-	
 	if(bRevLimitOnClutchEngaged && Input.bClutchEngaged)
 	{
 		RevLimitToTarget(Input, RuntimeInfo);
@@ -56,12 +64,12 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 	}
 	
 	Input.bCanShift = false;
-
+	
 	// We've hit the limiter
 	if (RuntimeInfo.Rpm >= LimiterMaxRpm)
 	{
 		TimeRemaining = LimitTime;
-		RuntimeInfo.Rpm = LimiterMaxRpm;
+		RuntimeInfo.Rpm = LimiterMaxRpm;				
 		OnRevLimiterHit.Broadcast();
 	}
 
@@ -70,13 +78,14 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 		Input.Throttle = 0.0f;
 
 		TimeRemaining -= Input.DeltaTime;
-		Input.bClutchEngaged = true;
+		
+		EngageClutchAndShiftBackToZero(Input, RuntimeInfo);
 	}
 	else if (Input.bDriving == false)
 	{
 		Input.bClutchEngaged = true;
 	}
-
+	
 	if (Input.bGrounded)
 	{
 		TimeInAir = 0.0f;
@@ -84,8 +93,8 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 		return;
 	}
 
-	Input.bClutchEngaged = true;
-
+	EngageClutchAndShiftBackToZero(Input, RuntimeInfo);
+	
 	if (TimeRemaining > 0.0f)
 	{
 		TimeInAir += Input.DeltaTime;
@@ -95,6 +104,24 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 	{
 		Input.Throttle = 0.0f;
 	}
+	
+#if !UE_BUILD_SHIPPING
+	if(ShouldCollectDebugData())
+	{
+		if(!CachedDebugData.IsValid())
+		{
+			CachedDebugData.InitializeAs<FAudioMotorSimDebugDataBase>();;
+		}
+		
+		if(FAudioMotorSimDebugDataBase* DebugData = CachedDebugData.GetMutablePtr<FAudioMotorSimDebugDataBase>())
+		{
+			DebugData->ParameterValues.Add("TimeRemaining", TimeRemaining);
+			DebugData->ParameterValues.Add("TimeInAir", TimeInAir);
+			DebugData->ParameterValues.Add("bActive", bActive);
+			DebugData->ParameterValues.Add("bRevLimitOnClutchEngaged", bRevLimitOnClutchEngaged);
+		}
+	}
+#endif
 
 	Super::Update(Input, RuntimeInfo);
 }

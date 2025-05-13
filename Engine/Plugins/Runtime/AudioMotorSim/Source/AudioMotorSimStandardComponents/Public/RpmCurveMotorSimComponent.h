@@ -33,7 +33,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Gears")
 	TArray<FMotorSimGearCurve> Gears;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gears")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gears", Meta=(ClampMin="0.0"))
 	float InterpSpeed = 0.f;
 
 	UPROPERTY(BlueprintAssignable)

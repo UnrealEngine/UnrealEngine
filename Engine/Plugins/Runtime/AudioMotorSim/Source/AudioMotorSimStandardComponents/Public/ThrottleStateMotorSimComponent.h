@@ -24,7 +24,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "ThrottleState")
 	FOnEngineBlowoff OnEngineBlowoff;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ThrottleState")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ThrottleState", Meta=(ClampMin="0.0"))
 	float BlowoffMinThrottleTime = 1.f;
 	
 	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;

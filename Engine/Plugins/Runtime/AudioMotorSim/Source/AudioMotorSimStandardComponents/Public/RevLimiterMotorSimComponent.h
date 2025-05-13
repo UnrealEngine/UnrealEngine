@@ -13,26 +13,35 @@ class URevLimiterMotorSimComponent : public UAudioMotorSimComponent
 {
 	GENERATED_BODY()
 public:
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	//How long will the throttle be cut for when the limiter kicks in  
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter", Meta=(ClampMin="0.0", ClampMax="5.0"))
 	float LimitTime = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter", Meta=(EditCondition=false, EditConditionHides, DeprecatedProperty, DeprecationMessage="DecelScale is deprecated."))
 	float DecelScale = 0.f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+
+	//How long should the rev limiter be enabled for while in air 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter", Meta=(ClampMin="0.0", ClampMax="10.0"))
 	float AirMaxThrottleTime = 0.f;
-	
+
+	//The side speed needed to trigger the rev limiter
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
 	float SideSpeedThreshold = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	//Ceiling RPM for the Rev Limiter
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter", Meta=(ClampMin="0.0", ClampMax="1.0"))
 	float LimiterMaxRpm = 0.f;
-	
+
+	//If the car should shift back to 0 when the rev limiter is engaged
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	bool bShiftBackToZero = false;
+
+	//If enabled, rev limiter behavior will be triggered by having the clutch engaged
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
 	bool bRevLimitOnClutchEngaged = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	//When rev limiting on clutch, the RPM at which the throttle will be re-enabled
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter", Meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="bRevLimitOnClutchEngaged", EditConditionHides))
 	float RecoverRPM = 0.f;
 
 	UPROPERTY(BlueprintAssignable)
@@ -43,7 +52,8 @@ public:
 
 private:
 	void RevLimitToTarget(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo);
-	
+	void EngageClutchAndShiftBackToZero(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) const;
+
 	// Time remaining where the limiter is forcing throttle down
 	float TimeRemaining = 0.f;
 	float TimeInAir = 0.f;
