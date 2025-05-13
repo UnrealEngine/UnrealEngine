@@ -172,7 +172,10 @@ void FMetalQueryBufferPool::ReleaseCurrentQueryBuffer()
 {
 	if (IsValidRef(CurrentBuffer) && (CurrentBuffer->WriteOffset > 0))
 	{
-		CurrentBuffer.SafeRelease();
+		FMetalDynamicRHI::Get().DeferredDelete([InBuffer = MoveTemp(CurrentBuffer)]() mutable
+		{
+			InBuffer.SafeRelease();
+		});
 	}
 }
 
