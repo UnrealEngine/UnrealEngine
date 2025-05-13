@@ -421,10 +421,10 @@ void UWidget::SetVisibility(ESlateVisibility InVisibility)
 
 void UWidget::SetVisibilityInternal(ESlateVisibility InVisibility)
 {
-	if (Visibility != InVisibility)
+	const bool bVisibilityChanged = Visibility != InVisibility;
+	if (bVisibilityChanged)
 	{
 		Visibility = InVisibility;
-		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::Visibility);
 	}
 
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
@@ -432,6 +432,11 @@ void UWidget::SetVisibilityInternal(ESlateVisibility InVisibility)
 	{
 		EVisibility SlateVisibility = UWidget::ConvertSerializedVisibilityToRuntime(InVisibility);
 		SafeWidget->SetVisibility(SlateVisibility);
+	}
+
+	if (bVisibilityChanged)
+	{
+		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::Visibility);
 	}
 }
 
