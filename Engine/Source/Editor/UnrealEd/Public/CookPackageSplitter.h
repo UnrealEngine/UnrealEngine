@@ -428,6 +428,9 @@ private:
  * // In cpp
  * REGISTER_COOKPACKAGE_SPLITTER(FMyCookPackageSplitter, UMySplitDataClass);
  */
+#define DEFINE_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
+friend class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Register)
+
 #define REGISTER_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
 class PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(SplitterClass, SplitDataClass), _Register) \
 	: public UE::Cook::Private::FRegisteredCookPackageSplitter \

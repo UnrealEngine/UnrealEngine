@@ -4,40 +4,20 @@
 
 #if WITH_EDITOR
 
-#include "CookPackageSplitter.h"
-#include "Engine/World.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "WorldCookPackageSplitter.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContext.h"
 
-class FWorldPartitionCookPackageSplitter : public FGCObject, public ICookPackageSplitter
+class FWorldPartitionCookPackageSplitter : public FGCObject, public FWorldCookPackageSplitter::FSubSplitter
 {
 public:
-	//~ Begin of ICookPackageSplitter
-	static bool ShouldSplit(UObject* SplitData);
-	static FString GetSplitterDebugName() { return TEXT("FWorldPartitionCookPackageSplitter"); }
-
-	FWorldPartitionCookPackageSplitter();
+	//~Begin FWorldCookPackageSplitter::FSubSplitter interface
 	virtual ~FWorldPartitionCookPackageSplitter();
-
-	virtual void Teardown(ETeardown Status) override;
-	virtual bool UseInternalReferenceToAvoidGarbageCollect() override
-	{
-		return true;
-	}
-	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override
-	{
-		return EGeneratedRequiresGenerator::Populate;
-	}
-	virtual bool RequiresGeneratorPackageDestructBeforeResplit() override
-	{
-		return true;
-	}
-
-	virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject) override;
-	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;
-	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext) override;
-	virtual void OnOwnerReloaded(UPackage* OwnerPackage, UObject* OwnerObject) override;
-	//~ End of ICookPackageSplitter
+	virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, TNotNull<const UWorld*> World) override;
+	virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;
+	virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) override;
+	virtual void OnOwnerReloaded(UPackage* OwnerPackage, TNotNull<const UWorld*> World) override;
+	virtual void Teardown(ICookPackageSplitter::ETeardown Status) override;
+	//~End FWorldCookPackageSplitter::FSubSplitter interface
 
 private:
 	void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);

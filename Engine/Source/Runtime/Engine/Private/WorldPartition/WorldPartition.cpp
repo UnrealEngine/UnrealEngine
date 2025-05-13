@@ -18,6 +18,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "WorldPartition/WorldPartitionSettings.h"
+#include "WorldPartition/WorldPartitionCookPackageSplitter.h"
 #include "GameFramework/WorldSettings.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -383,6 +384,24 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITOR
 	bAllowShowingHLODsInEditor = true;
 	WorldPartitionStreamingPolicyClass = UWorldPartitionLevelStreamingPolicy::StaticClass();
+
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject))
+	{
+		FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(
+			GetClass(),
+			{
+				.ShouldSplit =
+					[](TNotNull<const UWorld*> World) -> bool
+        			{
+						return World->IsPartitionedWorld();
+					},
+				.MakeInstance =
+					[]() -> FWorldCookPackageSplitter::FSubSplitter*
+        			{
+						return new FWorldPartitionCookPackageSplitter;
+					}
+			});
+	}
 #endif
 }
 
@@ -1723,6 +1742,14 @@ bool UWorldPartition::ResolveSubobject(const TCHAR* SubObjectPath, UObject*& Out
 void UWorldPartition::BeginDestroy()
 {
 	check(InitState == EWorldPartitionInitState::Uninitialized);
+
+#if WITH_EDITOR
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject))
+	{
+		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(GetClass());
+	}
+#endif
+
 	Super::BeginDestroy();
 }
 
