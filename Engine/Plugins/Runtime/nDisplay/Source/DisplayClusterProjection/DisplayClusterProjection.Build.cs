@@ -28,7 +28,6 @@ public class DisplayClusterProjection : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Composure",
 				"DisplayCluster",
 				"ProceduralMeshComponent",
 				"Projects",

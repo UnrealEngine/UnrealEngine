@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "Camera/CameraComponent.h"
 #include "CineCameraComponent.h"
-#include "ComposurePostMoves.h"
+#include "Math/PerspectiveMatrix.h"
 
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
@@ -122,8 +122,16 @@ bool FDisplayClusterProjectionCameraPolicy::GetProjectionMatrix(IDisplayClusterV
 	}
 	else
 	{
-		FComposurePostMoveSettings ComposureSettings;
-		OutPrjMatrix = ComposureSettings.GetProjectionMatrix(ClampedCameraFOVDegrees, CameraAspectRatio);
+		const float HalfFOV = 0.5 * FMath::DegreesToRadians(ClampedCameraFOVDegrees);
+
+		OutPrjMatrix = FReversedZPerspectiveMatrix(
+			HalfFOV,
+			HalfFOV,
+			/* XAxisMultiplier = */ 1.0,
+			/* YAxisMultiplier = */ CameraAspectRatio,
+			GNearClippingPlane,
+			GNearClippingPlane
+		);
 	}
 
 	if (!CameraSettings.OffCenterProjectionOffset.IsZero())

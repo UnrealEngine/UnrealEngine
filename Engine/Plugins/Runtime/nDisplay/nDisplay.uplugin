@@ -261,10 +261,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "Composure",
-			"Enabled": true
-		},
-		{
 			"Name": "ConcertSyncClient",
 			"Enabled": true
 		},
