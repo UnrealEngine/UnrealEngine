@@ -3280,12 +3280,12 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 	}
 }
 
-bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, TNotNull<UObject*> InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
+bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
 {
 	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
 
 	// Check if we are re-instancing from an archetype, otherwise nothing to do
-	if (InArchetype->HasAnyFlags(RF_ClassDefaultObject))
+	if (!InArchetype || InArchetype->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return false;
 	}

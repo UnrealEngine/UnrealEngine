@@ -342,7 +342,7 @@ private:
 	 * @param OldToNewInstanceMap Possible instance mapping of instances
 	 * @return false if the instancing graph is not needed
 	 */
-	static UNREALED_API bool PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, TNotNull<UObject*> InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
+	static UNREALED_API bool PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
 
 
 	/** Handles the sub object pre-creation recursively */
