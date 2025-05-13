@@ -821,8 +821,8 @@ ENUM_CLASS_FLAGS(ERenderCommandListFlags);
 	Command lists actually contain several sub-command lists, one for each render command pipe. At submission time the sub-command lists are
 	submitted separately. It doesn't matter if commands are enqueued to a pipe, they all go into the same command list.
 
-	Command lists have two calls, Close and Submit. Call Close when recording is complete. Call Submit to patch the command list into a parent
-	command list or the global render command pipes.
+	Command lists have two operations, Close and Submit. Call Close when recording is complete. Call Submit to patch the command list into a parent
+	command list or the global render command pipes. Use FRenderCommandDispatcher::Submit to submit command lists.
 
 	Command lists support a fast-path with ERenderCommandListFlags::CloseOnSubmit. This fuses the Close / Submit operations but enables an optimization
 	to skip empty lists at the end, which is helpful when managing a large number of command lists (see FParallelForContext for a concrete use case).
@@ -888,13 +888,6 @@ public:
 
 	// Call when the command list recording is finished.
 	RENDERCORE_API void Close();
-
-	/**
-	 * Call to submit commands into a parent command list or render command pipes. If the parent command list is null the recording instance
-	 * is pulled from the currently bound render command list (set via FRecordScope). If both are null the commands are submitted to the
-	 * global render command pipes.
-	 */
-	RENDERCORE_API void Submit(FRenderCommandList* InParentCommandList = nullptr);
 
 	/*
 		A task context for use with parallel for that allocates a command list for each task thread.
@@ -969,6 +962,9 @@ public:
 
 private:
 	RENDERCORE_API FRenderCommandList(ERenderCommandListFlags InFlags, EPageSize InPageSize);
+
+	/** Use FRenderCommandDispatcher::Submit to submit command lists. */
+	RENDERCORE_API void Submit(FRenderCommandList* InParentCommandList = nullptr);
 
 	const UE::Tasks::FTask* TryGetDispatchTask() const
 	{
@@ -1064,11 +1060,23 @@ private:
 	FRenderCommandList* NextSibling = nullptr;
 
 	FRenderCommandPipeBitArray PipeEnqueueFailedBits;
+
+	friend class FRenderCommandDispatcher;
 };
 
 class FRenderCommandDispatcher
 {
 public:
+	/**
+	 * Call to submit a command list into a parent command list or render command pipes. If the parent command list is null the recording instance
+	 * is pulled from the currently bound render command list (set via FRecordScope). If both are null the commands are submitted to the global render
+	 * command pipes.
+	 */
+	static void Submit(FRenderCommandList* RenderCommandList, FRenderCommandList* ParentCommandList = nullptr)
+	{
+		RenderCommandList->Submit(ParentCommandList);
+	}
+
 	template <typename RenderCommandTag>
 	static void Enqueue(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
 	{

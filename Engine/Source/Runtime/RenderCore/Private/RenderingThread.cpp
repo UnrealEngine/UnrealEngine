@@ -1653,7 +1653,7 @@ FRenderCommandList::FRecordScope::~FRecordScope()
 		else if (StopAction == EStopRecordingAction::Submit)
 		{
 			CommandList->Close();
-			CommandList->Submit();
+			FRenderCommandDispatcher::Submit(CommandList);
 		}
 	}
 }
@@ -1711,12 +1711,12 @@ void FRenderCommandList::FParallelForContext::Submit()
 
 		for (int32 Index = 0; Index < TaskCommandLists.Num() - 1; ++Index)
 		{
-			TaskCommandLists[Index]->Submit(RootCommandList);
+			FRenderCommandDispatcher::Submit(TaskCommandLists[Index], RootCommandList);
 		}
 
 		if (bSubmitRootCommandList)
 		{
-			RootCommandList->Submit();
+			FRenderCommandDispatcher::Submit(RootCommandList);
 		}
 
 		RootCommandList = nullptr;
@@ -1767,8 +1767,8 @@ void FRenderCommandList::Flush()
 	FlushCommandList->DispatchTaskEvent = MoveTemp(DispatchTaskEvent);
 	FlushCommandList->bInitialized = true;
 	FlushCommandList->Children = Children;
-	FlushCommandList->Submit();
-	FlushCommandList = nullptr;
+
+	FRenderCommandDispatcher::Submit(FlushCommandList);
 
 	bInitialized = false;
 	Children = {};

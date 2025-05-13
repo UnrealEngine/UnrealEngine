@@ -1263,7 +1263,7 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 
 		}, EndOfFrameUpdatePrerequisiteTask, UE::Tasks::ETaskPriority::High));
 
-		TaskRenderCommandList->Submit(RootRenderCommandList);
+		FRenderCommandDispatcher::Submit(TaskRenderCommandList, RootRenderCommandList);
 
 		Context->Update_GameThread(Scene, RootRenderCommandList);
 	}
