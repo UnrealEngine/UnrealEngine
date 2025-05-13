@@ -78,8 +78,15 @@ void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidge
 	check(InUserWidget->AnimationTickManager);
 
 	const bool bNeedsLegacyPlayer = NeedsLegacyPlayer();
+	const bool bNeedsPrivateLinker = EnumHasAnyFlags(InAnimation->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation);
 
 	UMovieSceneEntitySystemLinker* Linker = InUserWidget->AnimationTickManager->GetLinker();
+	if (bNeedsPrivateLinker)
+	{
+		Linker = UMovieSceneEntitySystemLinker::CreateLinker(InUserWidget->GetWorld(), UE::MovieScene::EEntitySystemLinkerRole::UMG);
+		PrivateLinker = Linker;
+	}
+
 	FInstanceRegistry* InstanceRegistry = Linker->GetInstanceRegistry();
 	FRootInstanceHandle RootInstanceHandle = InstanceRegistry->AllocateRootInstance(*InAnimation, InUserWidget);
 	{
@@ -147,6 +154,17 @@ bool FWidgetAnimationState::NeedsLegacyPlayer() const
 	else
 	{
 		return Requirement == ERequiresLegacyPlayer::Yes;
+	}
+}
+
+void FWidgetAnimationState::FlushIfPrivateLinker()
+{
+	using namespace UE::MovieScene;
+
+	if (PrivateLinker)
+	{
+		TSharedPtr<FMovieSceneEntitySystemRunner> EntitySystemRunner = PrivateLinker->GetRunner();
+		EntitySystemRunner->Flush();
 	}
 }
 
@@ -232,6 +250,8 @@ void FWidgetAnimationState::Tick(float InDeltaSeconds)
 					PlaybackManager.GetPlayRate());
 		}
 #endif
+
+		FlushIfPrivateLinker();
 	}
 	else
 	{
@@ -284,11 +304,16 @@ void FWidgetAnimationState::OnStopped()
 	if (SharedPlaybackState)
 	{
 		TSharedPtr<FMovieSceneEntitySystemRunner> EntitySystemRunner = SharedPlaybackState->GetRunner();
-		EntitySystemRunner->QueueFinalUpdate(SharedPlaybackState->GetRootInstanceHandle());
+		const bool bNeedsFinalFlush = EntitySystemRunner->QueueFinalUpdate(SharedPlaybackState->GetRootInstanceHandle());
 
 		// Even if our request to Finish the instance was queued, we can wait until the next flush for those effects to be seen
 		// This will most likely happen immediately anyway since the runner will keep looping until its queue is empty,
 		// And we are already inside an active evaluation
+
+		if (bNeedsFinalFlush)
+		{
+			FlushIfPrivateLinker();
+		}
 	}
 
 	if (SharedPlaybackState && bRestoreState)
@@ -526,6 +551,8 @@ void FWidgetAnimationState::Play(const FWidgetAnimationStatePlayParams& PlayPara
 				PlaybackManager.IsPingPongPlayback() ? TEXT(", PingPong") : TEXT(""));
 	}
 #endif
+
+	FlushIfPrivateLinker();
 }
 
 void FWidgetAnimationState::Stop()
@@ -541,6 +568,8 @@ void FWidgetAnimationState::Stop()
 
 	// TODO: we should use PlaybackManager.GetEffectiveStartTime(), but the old behavior always used frame zero.
 	PlaybackManager.SetCurrentTime(0);
+
+	bool bFlushPrivateLinker = false;
 
 	if (TSharedPtr<FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin())
 	{
@@ -561,6 +590,7 @@ void FWidgetAnimationState::Stop()
 					ERunnerUpdateFlags::Flush);
 
 			bIsStopping = true;
+			bFlushPrivateLinker = true;
 		}
 		else
 		{
@@ -579,6 +609,11 @@ void FWidgetAnimationState::Stop()
 				*GetNameSafe(Animation), StateIndex);
 	}
 #endif
+
+	if (bFlushPrivateLinker)
+	{
+		FlushIfPrivateLinker();
+	}
 }
 
 void FWidgetAnimationState::Pause()
@@ -609,6 +644,8 @@ void FWidgetAnimationState::Pause()
 				*LexToString(PlaybackManager.GetCurrentTime()));
 	}
 #endif
+
+	FlushIfPrivateLinker();
 }
 
 void FWidgetAnimationState::Reverse()
@@ -699,5 +736,6 @@ void FWidgetAnimationState::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(Animation);
 	Collector.AddReferencedObject(LegacyPlayer);
+	Collector.AddReferencedObject(PrivateLinker);
 }
 

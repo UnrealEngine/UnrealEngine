@@ -140,6 +140,8 @@ private:
 
 	bool NeedsLegacyPlayer() const;
 
+	void FlushIfPrivateLinker();
+
 	void OnBegunPlay();
 	void OnStopped();
 
@@ -171,6 +173,9 @@ private:
 
 	/** Shared playback state for the animation. */
 	TWeakPtr<UE::MovieScene::FSharedPlaybackState> WeakPlaybackState;
+	
+	/** Private linker for blocking/synchronous running. */
+	TObjectPtr<UMovieSceneEntitySystemLinker> PrivateLinker;
 
 	/** Playback manager for the animation. */
 	FMovieScenePlaybackManager PlaybackManager;
