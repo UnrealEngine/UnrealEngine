@@ -62,8 +62,5 @@ public class EpicWebHelperTarget : TargetRules
 		// Enable OSX 10.11 support (CEF3 requires 10.11+ on macOS)
 		bEnableOSX109Support = true;
 		//ForceOSXMinVersion = "10.11";
-
-		// Already a manifest specified through resource file
-		WindowsPlatform.ManifestFile = null;
 	}
 }
