@@ -22,6 +22,7 @@
 #include "LocalLightSceneProxy.h"
 #include "ReflectionEnvironment.h"
 #include "RenderCore.h"
+#include "LocalFogVolumeRendering.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(
@@ -347,7 +348,15 @@ void SetupMobileBasePassUniformParameters(
 	// Substrate
 	Substrate::BindSubstrateMobileForwardPasslUniformParameters(GraphBuilder, View, BasePassParameters.Substrate);
 
-	BasePassParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	if (bForRealtimeSkyCapture)
+	{
+		// LFV are not allowed in real time capture since they are local effects.
+		SetDummyLocalFogVolumeUniformParametersStruct(GraphBuilder, BasePassParameters.LFV);
+	}
+	else
+	{
+		BasePassParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	}
 
 	// We need to compose the half resolution LFV texture when rendering mesh with Sky materials. So that the Fog passes remains cheap and we can keep the stencil test on the fog pass.
 	if (BasePass > EMobileBasePass::DepthPrePass && !bForRealtimeSkyCapture)

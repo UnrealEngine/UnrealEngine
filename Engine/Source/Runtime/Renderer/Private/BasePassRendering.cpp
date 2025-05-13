@@ -30,6 +30,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "ShaderCompiler.h"
 #include "GBufferInfo.h"
+#include "LocalFogVolumeRendering.h"
 
 #include "BasePassRendering.inl"
 
@@ -800,7 +801,18 @@ void SetupSharedBasePassParameters(
 		SharedParameters.FogISR = SharedParameters.Fog;
 	}
 
-	SharedParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	if (bForRealtimeSkyCapture)
+	{
+		// LFV are not allowed in real time capture since they are local effects.
+		// Furthermore, this avoid having the sky capture pass on async compute being dependent on LFV culling pass resources,
+		// because those resources are in the View UB so they most be ready to read.
+		// So we bind dummy parameters and resources for real time capture.
+		SetDummyLocalFogVolumeUniformParametersStruct(GraphBuilder, SharedParameters.LFV);
+	}
+	else
+	{
+		SharedParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
+	}
 
 	SharedParameters.LightFunctionAtlas = *LightFunctionAtlas::GetGlobalParametersStruct(GraphBuilder, View);
 
