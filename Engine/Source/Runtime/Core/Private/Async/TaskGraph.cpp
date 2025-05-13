@@ -99,7 +99,7 @@ static FAutoConsoleVariableRef CVarForkedProcessMaxWorkerThreads(
 	TEXT("Configures the number of worker threads a forked process should spawn if it allows multithreading.")
 );
 
-// NOTE: the ECVF_ReadOnly cvars currently cannot be modified with ini files as they are applied too early
+// NOTE: the ECVF_ReadOnly cvars must be set in ini files that are read before InitThreadConfig
 
 CORE_API bool GTaskGraphUseDynamicPrioritization = 1;
 static FAutoConsoleVariableRef CVarTaskDynamicPrioritization(

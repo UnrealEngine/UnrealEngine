@@ -19675,7 +19675,24 @@ void InitThreadConfig()
 			GConfig->GetArray(TEXT("/Script/Engine.Engine"), *FString::Printf(TEXT("ThreadConfigs_%s"), *PlatformVariant), ThreadConfigEntries, GEngineIni);
 		}
 
-		if (!ThreadConfigEntries.IsEmpty())
+		auto IsCVarModified =
+			[](const TCHAR* CVarName) -> bool
+			{
+				if (IConsoleObject* ConsoleObject = IConsoleManager::Get().FindConsoleObject(CVarName))
+				{
+					return (ConsoleObject->GetFlags() & EConsoleVariableFlags::ECVF_SetByMask) != 0;
+				}
+
+				return false;
+			};
+
+		// These cvars are not read until after the initial thread setup, so we need to reapply if they are different
+		bool bRequiresRestart =
+			IsCVarModified(TEXT("TaskGraph.UseDynamicPrioritization")) ||
+			IsCVarModified(TEXT("TaskGraph.UseDynamicThreadCreation")) ||
+			IsCVarModified(TEXT("TaskGraph.OversubscriptionRatio"));
+
+		if (bRequiresRestart || !ThreadConfigEntries.IsEmpty())
 		{
 			SetupThreadConfig(ThreadConfigEntries);
 		}
