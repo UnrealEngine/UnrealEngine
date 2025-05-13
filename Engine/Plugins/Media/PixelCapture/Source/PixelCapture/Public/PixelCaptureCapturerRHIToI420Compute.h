@@ -14,13 +14,9 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerRHIToI420Compute : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerRHIToI420Compute>
 {
 public:
-	/**
-	 * Creates a new Capturer capturing the input frame at the given resolution.
-	 * @param InOutputResolution The resolution of the resulting output capture.
-	 */
-	static TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(FIntPoint InOutputResolution);
+	static TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(FPixelCaptureCapturerConfig Config = {});
 
-	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FIntPoint resolution")
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FPixelCaptureCapturerConfig instead")
 	static TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> Create(float InScale) { return nullptr; }
 
 	virtual ~FPixelCaptureCapturerRHIToI420Compute();
@@ -32,8 +28,6 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FIntPoint OutputResolution;
-
 	// dimensions of the texures
 	FIntPoint PlaneYDimensions;
 	FIntPoint PlaneUVDimensions;
@@ -62,7 +56,7 @@ private:
 	int32 UStride = 0;
 	int32 VStride = 0;
 
-	FPixelCaptureCapturerRHIToI420Compute(FIntPoint InOutputResolution);
+	FPixelCaptureCapturerRHIToI420Compute(FPixelCaptureCapturerConfig& Config);
 	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 	void CleanUp();
 };

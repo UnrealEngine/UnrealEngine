@@ -8,20 +8,20 @@
 
 #include "Async/Async.h"
 
-TSharedPtr<FPixelCaptureCapturerRHI> FPixelCaptureCapturerRHI::Create(FIntPoint InOutputResolution)
+TSharedPtr<FPixelCaptureCapturerRHI> FPixelCaptureCapturerRHI::Create(FPixelCaptureCapturerConfig Config)
 {
-	return TSharedPtr<FPixelCaptureCapturerRHI>(new FPixelCaptureCapturerRHI(InOutputResolution));
+	return TSharedPtr<FPixelCaptureCapturerRHI>(new FPixelCaptureCapturerRHI(Config));
 }
 
-FPixelCaptureCapturerRHI::FPixelCaptureCapturerRHI(FIntPoint InOutputResolution)
-	: OutputResolution(InOutputResolution)
+FPixelCaptureCapturerRHI::FPixelCaptureCapturerRHI(FPixelCaptureCapturerConfig& Config)
+	: FPixelCaptureCapturer(Config)
 {
 	RHIType = RHIGetInterfaceType();
 }
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHI::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	FRHITextureCreateDesc TextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHI Texture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8);
+	FRHITextureCreateDesc TextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHI Texture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8);
 
 	if (RHIGetInterfaceType() == ERHIInterfaceType::Metal)
 	{
@@ -34,6 +34,11 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHI::CreateOutputBuffer(int32 Inp
 		TextureDesc.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::Present);
+	}
+
+	if (Config.bIsSRGB)
+	{
+		TextureDesc.AddFlags(ETextureCreateFlags::SRGB);
 	}
 
 	TextureDesc.DetermineInititialState();

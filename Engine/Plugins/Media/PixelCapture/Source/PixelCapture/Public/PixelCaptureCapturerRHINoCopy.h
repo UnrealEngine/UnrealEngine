@@ -18,9 +18,9 @@ public:
 	/**
 	 * Creates a new capturer that assigns the output frame to the input frame. NOTE: This means this capturer doesn't support resolution or format changes
 	 */
-	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create();
+	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create(FPixelCaptureCapturerConfig Config = {});
 
-	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes no parameter instead")
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FPixelCaptureCapturerConfig instead")
 	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create(float InScale) { return nullptr; }
 
 	virtual ~FPixelCaptureCapturerRHINoCopy() = default;
@@ -31,5 +31,5 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FPixelCaptureCapturerRHINoCopy() = default;
+	FPixelCaptureCapturerRHINoCopy(FPixelCaptureCapturerConfig& Config);
 };

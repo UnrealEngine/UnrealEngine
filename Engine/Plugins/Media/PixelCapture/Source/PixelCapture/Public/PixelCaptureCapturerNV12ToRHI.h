@@ -12,7 +12,7 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerNV12ToRHI : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerNV12ToRHI>
 {
 public:
-	static TSharedPtr<FPixelCaptureCapturerNV12ToRHI> Create();
+	static TSharedPtr<FPixelCaptureCapturerNV12ToRHI> Create(FPixelCaptureCapturerConfig Config = {});
 	virtual ~FPixelCaptureCapturerNV12ToRHI();
 
 protected:
@@ -22,8 +22,7 @@ protected:
 	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FIntPoint Dimensions;
 	uint8_t* R8Buffer = nullptr;
 
-	FPixelCaptureCapturerNV12ToRHI() = default;
+	FPixelCaptureCapturerNV12ToRHI(FPixelCaptureCapturerConfig& Config);
 };

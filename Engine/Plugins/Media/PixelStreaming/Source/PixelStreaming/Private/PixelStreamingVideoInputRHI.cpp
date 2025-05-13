@@ -20,22 +20,22 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputRHI::CreateCapturer(i
 			// a significant performance increase
 			if (UE::PixelStreaming::Settings::CVarPixelStreamingCaptureUseFence.GetValueOnAnyThread())
 			{
-				return FPixelCaptureCapturerRHI::Create(Resolution);
+				return FPixelCaptureCapturerRHI::Create({ .OutputResolution = Resolution });
 			}
 			else
 			{
-				return FPixelCaptureCapturerRHIRDG::Create(Resolution);
+				return FPixelCaptureCapturerRHIRDG::Create({ .OutputResolution = Resolution });
 			}
 		}
 		case PixelCaptureBufferFormat::FORMAT_I420:
 		{
 			if (UE::PixelStreaming::Settings::CVarPixelStreamingVPXUseCompute.GetValueOnAnyThread())
 			{
-				return FPixelCaptureCapturerRHIToI420Compute::Create(Resolution);
+				return FPixelCaptureCapturerRHIToI420Compute::Create({ .OutputResolution = Resolution });
 			}
 			else
 			{
-				return FPixelCaptureCapturerRHIToI420CPU::Create(Resolution);
+				return FPixelCaptureCapturerRHIToI420CPU::Create({ .OutputResolution = Resolution });
 			}
 		}
 		default:

@@ -34,10 +34,9 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputVCam::CreateCapturer(
 	{
 		case PixelCaptureBufferFormat::FORMAT_RHI:
 		{
-			if(FPixelStreamingSettings::GetSimulcastParameters().Layers.Num() == 1 && 
-			   FPixelStreamingSettings::GetSimulcastParameters().Layers[0].Scaling == 1.0)
+			if (FPixelStreamingSettings::GetSimulcastParameters().Layers.Num() == 1 && FPixelStreamingSettings::GetSimulcastParameters().Layers[0].Scaling == 1.0)
 			{
-				// If we only have a single layer (and it's scale is 1), we can use the no copy capturer 
+				// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 				// as we know the output from the media capture will already be the correct format and scale
 				return FPixelCaptureCapturerRHINoCopy::Create();
 			}
@@ -48,11 +47,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputVCam::CreateCapturer(
 				// a significant performance increase
 				if (FPixelStreamingSettings::GetCaptureUseFence())
 				{
-					return FPixelCaptureCapturerRHI::Create(OutputResolution);
+					return FPixelCaptureCapturerRHI::Create({ .OutputResolution = OutputResolution });
 				}
 				else
 				{
-					return FPixelCaptureCapturerRHIRDG::Create(OutputResolution);
+					return FPixelCaptureCapturerRHIRDG::Create({ .OutputResolution = OutputResolution });
 				}
 			}
 		}
@@ -60,11 +59,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputVCam::CreateCapturer(
 		{
 			if (FPixelStreamingSettings::GetVPXUseCompute())
 			{
-				return FPixelCaptureCapturerRHIToI420Compute::Create(OutputResolution);
+				return FPixelCaptureCapturerRHIToI420Compute::Create({ .OutputResolution = OutputResolution });
 			}
 			else
 			{
-				return FPixelCaptureCapturerRHIToI420CPU::Create(OutputResolution);
+				return FPixelCaptureCapturerRHIToI420CPU::Create({ .OutputResolution = OutputResolution });
 			}
 		}
 		default:

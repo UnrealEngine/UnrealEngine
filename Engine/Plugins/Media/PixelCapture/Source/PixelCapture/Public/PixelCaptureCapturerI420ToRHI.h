@@ -12,7 +12,7 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerI420ToRHI : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerI420ToRHI>
 {
 public:
-	static TSharedPtr<FPixelCaptureCapturerI420ToRHI> Create();
+	static TSharedPtr<FPixelCaptureCapturerI420ToRHI> Create(FPixelCaptureCapturerConfig Config = {});
 	virtual ~FPixelCaptureCapturerI420ToRHI();
 
 protected:
@@ -22,8 +22,7 @@ protected:
 	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FIntPoint Dimensions;
 	uint8_t* ARGBBuffer = nullptr;
 
-	FPixelCaptureCapturerI420ToRHI() = default;
+	FPixelCaptureCapturerI420ToRHI(FPixelCaptureCapturerConfig& Config);
 };

@@ -105,11 +105,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 				// a significant performance increase
 				if (FPixelStreamingSettings::GetCaptureUseFence())
 				{
-					return FPixelCaptureCapturerRHI::Create(Resolution);
+					return FPixelCaptureCapturerRHI::Create({ .OutputResolution = Resolution });
 				}
 				else
 				{
-					return FPixelCaptureCapturerRHIRDG::Create(Resolution);
+					return FPixelCaptureCapturerRHIRDG::Create({ .OutputResolution = Resolution });
 				}
 			}
 		}
@@ -117,11 +117,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 		{
 			if (FPixelStreamingSettings::GetVPXUseCompute())
 			{
-				return FPixelCaptureCapturerRHIToI420Compute::Create(Resolution);
+				return FPixelCaptureCapturerRHIToI420Compute::Create({ .OutputResolution = Resolution });
 			}
 			else
 			{
-				return FPixelCaptureCapturerRHIToI420CPU::Create(Resolution);
+				return FPixelCaptureCapturerRHIToI420CPU::Create({ .OutputResolution = Resolution });
 			}
 		}
 		default:

@@ -18,15 +18,16 @@
 
 namespace UE::PixelStreaming2
 {
-	TSharedPtr<FVideoCapturer> FVideoCapturer::Create(TSharedPtr<FVideoProducer> InVideoProducer)
+	TSharedPtr<FVideoCapturer> FVideoCapturer::Create(TSharedPtr<FVideoProducer> InVideoProducer, bool bInIsSRGB)
 	{
-		TSharedPtr<FVideoCapturer> VideoCapturer = TSharedPtr<FVideoCapturer>(new FVideoCapturer(InVideoProducer));
+		TSharedPtr<FVideoCapturer> VideoCapturer = TSharedPtr<FVideoCapturer>(new FVideoCapturer(InVideoProducer, bInIsSRGB));
 
 		return VideoCapturer;
 	}
 
-	FVideoCapturer::FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer)
-		: VideoProducer(VideoProducer)
+	FVideoCapturer::FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer, bool bIsSRGB)
+		: bIsSRGB(bIsSRGB)
+		, VideoProducer(VideoProducer)
 	{
 		CreateFrameCapturer();
 
@@ -176,28 +177,28 @@ namespace UE::PixelStreaming2
 					{
 						if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 						{
-							return FPixelCaptureCapturerMediaCapture::Create(OutputResolution, FinalFormat);
+							return FPixelCaptureCapturerMediaCapture::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB }, FinalFormat);
 						}
 						else
 						{
 							if (UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
 							{
-								return FPixelCaptureCapturerRHI::Create(OutputResolution);
+								return FPixelCaptureCapturerRHI::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB });
 							}
 							else
 							{
-								return FPixelCaptureCapturerRHIRDG::Create(OutputResolution);
+								return FPixelCaptureCapturerRHIRDG::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB });
 							}
 						}
 					}
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 					{
-						return FPixelCaptureCapturerMediaCapture::Create(OutputResolution, FinalFormat);
+						return FPixelCaptureCapturerMediaCapture::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB }, FinalFormat);
 					}
 					else
 					{
-						return FPixelCaptureCapturerRHIToI420CPU::Create(OutputResolution);
+						return FPixelCaptureCapturerRHIToI420CPU::Create({ .OutputResolution = OutputResolution, .bIsSRGB = bIsSRGB });
 					}
 				default:
 					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for RHI input format", FinalFormat);

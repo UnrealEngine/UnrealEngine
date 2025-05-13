@@ -11,23 +11,23 @@ namespace
 {
 	inline void MemCpyStride(void* Dest, const void* Src, size_t DestStride, size_t SrcStride, size_t Height)
 	{
-		char* DestPtr = static_cast<char*>(Dest);
+		char*		DestPtr = static_cast<char*>(Dest);
 		const char* SrcPtr = static_cast<const char*>(Src);
-		size_t Row = Height;
+		size_t		Row = Height;
 		while (Row--)
 		{
 			FMemory::Memcpy(DestPtr + DestStride * Row, SrcPtr + SrcStride * Row, DestStride);
 		}
 	}
-}
+} // namespace
 
-TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> FPixelCaptureCapturerRHIToI420Compute::Create(FIntPoint InOutputResolution)
+TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> FPixelCaptureCapturerRHIToI420Compute::Create(FPixelCaptureCapturerConfig Config)
 {
-	return TSharedPtr<FPixelCaptureCapturerRHIToI420Compute>(new FPixelCaptureCapturerRHIToI420Compute(InOutputResolution));
+	return TSharedPtr<FPixelCaptureCapturerRHIToI420Compute>(new FPixelCaptureCapturerRHIToI420Compute(Config));
 }
 
-FPixelCaptureCapturerRHIToI420Compute::FPixelCaptureCapturerRHIToI420Compute(FIntPoint InOutputResolution)
-	: OutputResolution(InOutputResolution)
+FPixelCaptureCapturerRHIToI420Compute::FPixelCaptureCapturerRHIToI420Compute(FPixelCaptureCapturerConfig& Config)
+	: FPixelCaptureCapturer(Config)
 {
 }
 
@@ -40,8 +40,8 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
-	PlaneYDimensions = { OutputResolution.X, OutputResolution.Y };
-	PlaneUVDimensions = { (OutputResolution.X + 1) / 2, (OutputResolution.Y + 1) / 2 }; // UV is halved and rounded up
+	PlaneYDimensions = { Config.OutputResolution.X, Config.OutputResolution.Y };
+	PlaneUVDimensions = { (Config.OutputResolution.X + 1) / 2, (Config.OutputResolution.Y + 1) / 2 }; // UV is halved and rounded up
 
 	FRHITextureCreateDesc TextureDescY =
 		FRHITextureCreateDesc::Create2D(TEXT("Compute YUV Target"), PlaneYDimensions.X, PlaneYDimensions.Y, EPixelFormat::PF_R8)
@@ -96,7 +96,7 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420Compute::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(OutputResolution.X, OutputResolution.Y));
+	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(Config.OutputResolution.X, Config.OutputResolution.Y));
 }
 
 void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
@@ -108,7 +108,7 @@ void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInpu
 	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
-	FTextureRHIRef SourceTexture = RHISourceFrame.FrameTexture;
+	FTextureRHIRef					  SourceTexture = RHISourceFrame.FrameTexture;
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
@@ -140,7 +140,7 @@ void FPixelCaptureCapturerRHIToI420Compute::OnRHIStageComplete(TSharedPtr<IPixel
 	UE::PixelCapture::MarkGPUWorkEnd(OutputBuffer);
 
 	TSharedPtr<FPixelCaptureOutputFrameI420> OutputI420Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameI420>(OutputBuffer);
-	TSharedPtr<FPixelCaptureBufferI420> I420Buffer = OutputI420Buffer->GetI420Buffer();
+	TSharedPtr<FPixelCaptureBufferI420>		 I420Buffer = OutputI420Buffer->GetI420Buffer();
 
 	MemCpyStride(I420Buffer->GetMutableDataY(), MappedY, I420Buffer->GetStrideY(), YStride, PlaneYDimensions.Y);
 	MemCpyStride(I420Buffer->GetMutableDataU(), MappedU, I420Buffer->GetStrideUV(), UStride, PlaneUVDimensions.Y);

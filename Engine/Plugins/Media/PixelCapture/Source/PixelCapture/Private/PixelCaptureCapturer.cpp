@@ -75,8 +75,12 @@ namespace UE::PixelCapture
 	}
 } // namespace UE::PixelCapture
 
+FPixelCaptureCapturer::FPixelCaptureCapturer(FPixelCaptureCapturerConfig Config)
+	: Config(Config)
+{
+}
+
 // defined here so we can delete the FOutputFrameBuffer
-FPixelCaptureCapturer::FPixelCaptureCapturer() = default;
 FPixelCaptureCapturer::~FPixelCaptureCapturer() = default;
 
 TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturer::ReadOutput()

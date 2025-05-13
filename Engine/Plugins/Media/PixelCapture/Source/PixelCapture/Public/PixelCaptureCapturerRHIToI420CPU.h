@@ -15,13 +15,9 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerRHIToI420CPU : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerRHIToI420CPU>
 {
 public:
-	/**
-	 * Creates a new Capturer capturing the input frame at the given resolution.
-	 * @param InOutputResolution The resolution of the resulting output capture.
-	 */
-	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(FIntPoint InOutputResolution);
+	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(FPixelCaptureCapturerConfig Config = {});
 
-	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FIntPoint resolution")
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FPixelCaptureCapturerConfig instead")
 	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(float InScale) { return nullptr; }
 
 	virtual ~FPixelCaptureCapturerRHIToI420CPU();
@@ -33,11 +29,9 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FIntPoint OutputResolution;
-
 	FTextureRHIRef StagingTexture;
 
-	FPixelCaptureCapturerRHIToI420CPU(FIntPoint InOutputResolution);
+	FPixelCaptureCapturerRHIToI420CPU(FPixelCaptureCapturerConfig& Config);
 
 #if 1
 	TSharedPtr<FRHIGPUTextureReadback> TextureReader;

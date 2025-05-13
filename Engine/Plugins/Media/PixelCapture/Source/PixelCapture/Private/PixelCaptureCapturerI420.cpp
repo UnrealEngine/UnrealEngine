@@ -5,9 +5,14 @@
 #include "PixelCaptureInputFrameI420.h"
 #include "PixelCaptureBufferFormat.h"
 
-TSharedPtr<FPixelCaptureCapturerI420> FPixelCaptureCapturerI420::Create()
+TSharedPtr<FPixelCaptureCapturerI420> FPixelCaptureCapturerI420::Create(FPixelCaptureCapturerConfig Config)
 {
-	return TSharedPtr<FPixelCaptureCapturerI420>(new FPixelCaptureCapturerI420());
+	return TSharedPtr<FPixelCaptureCapturerI420>(new FPixelCaptureCapturerI420(Config));
+}
+
+FPixelCaptureCapturerI420::FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig& Config)
+	: FPixelCaptureCapturer(Config)
+{
 }
 
 void FPixelCaptureCapturerI420::Initialize(int32 InputWidth, int32 InputHeight)

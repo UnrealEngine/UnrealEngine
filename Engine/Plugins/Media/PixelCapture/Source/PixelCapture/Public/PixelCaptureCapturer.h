@@ -16,6 +16,11 @@ namespace UE::PixelCapture
 	PIXELCAPTURE_API void MarkGPUWorkEnd(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 } // namespace UE::PixelCapture
 
+struct PIXELCAPTURE_API FPixelCaptureCapturerConfig
+{
+	FIntPoint OutputResolution;
+	bool	  bIsSRGB = false;
+};
 /**
  * The base class for all Capturers in the system.
  * Incoming frames will be user types implementing IPixelCaptureInputFrame.
@@ -33,7 +38,7 @@ namespace UE::PixelCapture
 class PIXELCAPTURE_API FPixelCaptureCapturer
 {
 public:
-	FPixelCaptureCapturer();
+	FPixelCaptureCapturer(FPixelCaptureCapturerConfig Config = {});
 	virtual ~FPixelCaptureCapturer();
 
 	/**
@@ -108,7 +113,7 @@ protected:
 	 * @param OutputBuffer The destination buffer for the process. Is guaranteed to be of the type created in CreateOutputBuffer()
 	 */
 	UE_DEPRECATED(5.6, "BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) has been deprecated. Please use BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure memory safety.")
-	void BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) {};
+	void		 BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) {};
 	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) = 0;
 
 	/**
@@ -141,6 +146,9 @@ protected:
 	UE_DEPRECATED(5.6, "EndProcess(void) has been deprecated. Please use EndProcess(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
 	void EndProcess() {}
 	void EndProcess(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+
+protected:
+	FPixelCaptureCapturerConfig Config;
 
 private:
 	bool bInitialized = false;

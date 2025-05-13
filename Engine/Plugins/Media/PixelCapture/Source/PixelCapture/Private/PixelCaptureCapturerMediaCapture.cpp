@@ -192,6 +192,11 @@ ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 		Flags |= TexCreate_Shared;
 	}
 
+	if (bIsSRGB)
+	{
+		Flags |= TexCreate_SRGB;
+	}
+
 	return Flags;
 #endif
 }
@@ -211,9 +216,9 @@ void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 	}
 }
 
-TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture::Create(FIntPoint InOutputResolution, int32 InFormat)
+TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture::Create(FPixelCaptureCapturerConfig Config, int32 InFormat)
 {
-	TSharedPtr<FPixelCaptureCapturerMediaCapture> Capturer = TSharedPtr<FPixelCaptureCapturerMediaCapture>(new FPixelCaptureCapturerMediaCapture(InOutputResolution, InFormat));
+	TSharedPtr<FPixelCaptureCapturerMediaCapture> Capturer = TSharedPtr<FPixelCaptureCapturerMediaCapture>(new FPixelCaptureCapturerMediaCapture(Config, InFormat));
 
 	TWeakPtr<FPixelCaptureCapturerMediaCapture> WeakCapturer = Capturer;
 	AsyncTask(ENamedThreads::GameThread, [WeakCapturer]() {
@@ -226,10 +231,10 @@ TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture:
 	return Capturer;
 }
 
-FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(FIntPoint InOutputResolution, int32 InFormat)
-	: OutputResolution(InOutputResolution)
-	, Format(InFormat)
+FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(FPixelCaptureCapturerConfig& Config, int32 InFormat)
+	: FPixelCaptureCapturer(Config)
 {
+	Format = InFormat;
 	if (Format != PixelCaptureBufferFormat::FORMAT_RHI && Format != PixelCaptureBufferFormat::FORMAT_I420)
 	{
 		UE_LOGFMT(LogPixelCapture, Warning, "FPixelCaptureCapturerMediaCapture: Invalid pixel format. Expected either FORMAT_RHI or FORMAT_I420");
@@ -246,9 +251,10 @@ FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(FIntPoint I
 	// GPU flush depending on the EMediaCaptureOverrunAction option below). After testing, it was found that 8 textures (the max),
 	// reduced overruns to infrequent levels on the AWS T4 GPU.
 	MediaOutput->NumberOfTextureBuffers = 8;
-	MediaOutput->SetRequestedSize({ OutputResolution.X, OutputResolution.Y });
+	MediaOutput->SetRequestedSize(Config.OutputResolution);
 	MediaCapture->SetMediaOutput(MediaOutput);
 	MediaCapture->SetFormat(Format);
+	MediaCapture->SetIsSRGB(Config.bIsSRGB);
 }
 
 FPixelCaptureCapturerMediaCapture::~FPixelCaptureCapturerMediaCapture()

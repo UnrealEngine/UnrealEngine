@@ -13,13 +13,9 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerRHIRDG : public FPixelCaptureCapturer, public TSharedFromThis<FPixelCaptureCapturerRHIRDG>
 {
 public:
-	/**
-	 * Creates a new Capturer capturing the input frame at the given resolution.
-	 * @param InOutputResolution The resolution of the resulting output capture.
-	 */
-	static TSharedPtr<FPixelCaptureCapturerRHIRDG> Create(FIntPoint InOutputResolution);
+	static TSharedPtr<FPixelCaptureCapturerRHIRDG> Create(FPixelCaptureCapturerConfig Config = {});
 
-	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FIntPoint resolution")
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FPixelCaptureCapturerConfig instead")
 	static TSharedPtr<FPixelCaptureCapturerRHIRDG> Create(float InScale) { return nullptr; }
 
 	virtual ~FPixelCaptureCapturerRHIRDG() = default;
@@ -30,9 +26,7 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FIntPoint OutputResolution;
-
-	FPixelCaptureCapturerRHIRDG(FIntPoint InOutputResolution);
+	FPixelCaptureCapturerRHIRDG(FPixelCaptureCapturerConfig& Config);
 	void CheckComplete();
 	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 };

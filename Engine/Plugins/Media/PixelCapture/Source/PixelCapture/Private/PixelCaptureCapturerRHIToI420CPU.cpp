@@ -11,13 +11,13 @@
 
 #include "libyuv/convert.h"
 
-TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> FPixelCaptureCapturerRHIToI420CPU::Create(FIntPoint InOutputResolution)
+TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> FPixelCaptureCapturerRHIToI420CPU::Create(FPixelCaptureCapturerConfig Config)
 {
-	return TSharedPtr<FPixelCaptureCapturerRHIToI420CPU>(new FPixelCaptureCapturerRHIToI420CPU(InOutputResolution));
+	return TSharedPtr<FPixelCaptureCapturerRHIToI420CPU>(new FPixelCaptureCapturerRHIToI420CPU(Config));
 }
 
-FPixelCaptureCapturerRHIToI420CPU::FPixelCaptureCapturerRHIToI420CPU(FIntPoint InOutputResolution)
-	: OutputResolution(InOutputResolution)
+FPixelCaptureCapturerRHIToI420CPU::FPixelCaptureCapturerRHIToI420CPU(FPixelCaptureCapturerConfig& Config)
+	: FPixelCaptureCapturer(Config)
 {
 }
 
@@ -27,7 +27,7 @@ FPixelCaptureCapturerRHIToI420CPU::~FPixelCaptureCapturerRHIToI420CPU()
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420CPU::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(OutputResolution.X, OutputResolution.Y));
+	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(Config.OutputResolution.X, Config.OutputResolution.Y));
 }
 
 #if 1
@@ -35,7 +35,7 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420CPU::CreateOutputBuffer(
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
 	FRHITextureCreateDesc TextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::CopySrc)
@@ -136,7 +136,7 @@ void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(TSharedPtr<IPixelCapt
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
 	FRHITextureCreateDesc StagingTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::CopySrc)
@@ -153,7 +153,7 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 
 	StagingTexture = RHICreateTexture(StagingTextureDesc);
 
-	FRHITextureCreateDesc ReadbackTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU ReadbackTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
+	FRHITextureCreateDesc ReadbackTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU ReadbackTexture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 													.SetClearValue(FClearValueBinding::None)
 													.SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::HideInVisualizeTexture)
 													.SetInitialState(ERHIAccess::CopyDest)

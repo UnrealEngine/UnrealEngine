@@ -15,9 +15,14 @@
 #include "libyuv/video_common.h"
 #include "common_video/libyuv/include/webrtc_libyuv.h"
 
-TSharedPtr<FPixelCaptureCapturerI420ToRHI> FPixelCaptureCapturerI420ToRHI::Create()
+TSharedPtr<FPixelCaptureCapturerI420ToRHI> FPixelCaptureCapturerI420ToRHI::Create(FPixelCaptureCapturerConfig Config)
 {
-	return TSharedPtr<FPixelCaptureCapturerI420ToRHI>(new FPixelCaptureCapturerI420ToRHI());
+	return TSharedPtr<FPixelCaptureCapturerI420ToRHI>(new FPixelCaptureCapturerI420ToRHI(Config));
+}
+
+FPixelCaptureCapturerI420ToRHI::FPixelCaptureCapturerI420ToRHI(FPixelCaptureCapturerConfig& Config)
+	: FPixelCaptureCapturer(Config)
+{
 }
 
 FPixelCaptureCapturerI420ToRHI::~FPixelCaptureCapturerI420ToRHI()
@@ -30,9 +35,9 @@ FPixelCaptureCapturerI420ToRHI::~FPixelCaptureCapturerI420ToRHI()
 
 void FPixelCaptureCapturerI420ToRHI::Initialize(int32 InputWidth, int32 InputHeight)
 {
-	Dimensions = { InputWidth, InputHeight };
+	Config.OutputResolution = { InputWidth, InputHeight };
 
-	const uint32_t Size = webrtc::CalcBufferSize(webrtc::VideoType::kARGB, Dimensions.X, Dimensions.Y);
+	const uint32_t Size = webrtc::CalcBufferSize(webrtc::VideoType::kARGB, Config.OutputResolution.X, Config.OutputResolution.Y);
 	ARGBBuffer = new uint8_t[Size];
 
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
@@ -46,6 +51,11 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int
 			.SetFlags(ETextureCreateFlags::CPUWritable | ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::Present)
 			.DetermineInititialState();
+
+	if (Config.bIsSRGB)
+	{
+		TextureDesc.AddFlags(ETextureCreateFlags::SRGB);
+	}
 
 	if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
 	{
@@ -88,8 +98,8 @@ void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame&
 				UE::PixelCapture::MarkGPUWorkStart(OutputTexture);
 
 				// update our staging texture
-				FUpdateTextureRegion2D Region(0, 0, 0, 0, Self->Dimensions.X, Self->Dimensions.Y);
-				RHICmdList.UpdateTexture2D(OutputTexture->GetFrameTexture(), 0, Region, Self->Dimensions.X * 4, Self->ARGBBuffer);
+				FUpdateTextureRegion2D Region(0, 0, 0, 0, Self->Config.OutputResolution.X, Self->Config.OutputResolution.Y);
+				RHICmdList.UpdateTexture2D(OutputTexture->GetFrameTexture(), 0, Region, Self->Config.OutputResolution.X * 4, Self->ARGBBuffer);
 
 				UE::PixelCapture::MarkGPUWorkEnd(OutputTexture);
 				Self->EndProcess(OutputTexture);

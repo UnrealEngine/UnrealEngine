@@ -12,7 +12,7 @@
 class PIXELCAPTURE_API FPixelCaptureCapturerI420 : public FPixelCaptureCapturer
 {
 public:
-	static TSharedPtr<FPixelCaptureCapturerI420> Create();
+	static TSharedPtr<FPixelCaptureCapturerI420> Create(FPixelCaptureCapturerConfig Config = {});
 	virtual ~FPixelCaptureCapturerI420() = default;
 
 protected:
@@ -22,5 +22,5 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	FPixelCaptureCapturerI420() = default;
+	FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig& Config);
 };

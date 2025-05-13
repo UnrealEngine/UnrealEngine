@@ -18,7 +18,7 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2_API FVideoCapturer : public IPixelCaptureCapturerSource, public TSharedFromThis<FVideoCapturer>
 	{
 	public:
-		static TSharedPtr<FVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr);
+		static TSharedPtr<FVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr, bool bIsSRGB = false);
 		virtual ~FVideoCapturer();
 
 		// Begin IPixelCaptureCapturerSource Interface
@@ -52,12 +52,13 @@ namespace UE::PixelStreaming2
 		FOnFrameCapturerCreated OnFrameCapturerCreated;
 
 	protected:
-		FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer);
+		FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer, bool bIsSRGB);
 
 		int32 LastFrameWidth = -1;
 		int32 LastFrameHeight = -1;
 		int32 LastFrameType = -1;
 		bool  bReady = false;
+		bool  bIsSRGB = false;
 
 		TSharedPtr<FVideoProducer>					 VideoProducer;
 		TSharedPtr<FPixelCaptureCapturerMultiFormat> FrameCapturer;

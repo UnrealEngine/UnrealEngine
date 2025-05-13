@@ -46,6 +46,11 @@ public:
 		Format = InFormat;
 	}
 
+	void SetIsSRGB(bool bInIsSRGB)
+	{
+		bIsSRGB = bInIsSRGB;
+	}
+
 	DECLARE_EVENT_OneParam(UPixelCaptureMediaCapture, FOnCaptureComplete, TSharedPtr<IPixelCaptureOutputFrame>);
 	FOnCaptureComplete OnCaptureComplete;
 
@@ -107,6 +112,8 @@ protected:
 private:
 	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 
+	bool bIsSRGB = false;
+
 	TDeque<FGPUFenceRHIRef> Fences;
 
 	TDeque<TSharedPtr<IPixelCaptureOutputFrame>> OutputFrames;
@@ -124,7 +131,7 @@ public:
 	 * Creates a new Capturer capturing the input frame at the given resolution.
 	 * @param InOutputResolution The resolution of the resulting output capture.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(FIntPoint InOutputResolution, int32 InFormat);
+	static TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(FPixelCaptureCapturerConfig Config, int32 InFormat);
 	virtual ~FPixelCaptureCapturerMediaCapture() override;
 
 protected:
@@ -134,11 +141,10 @@ protected:
 
 private:
 	uint64 LastFrameCounterRenderThread = 0;
-	FIntPoint OutputResolution;
-	int32	  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
-	bool	  bMediaCaptureInitialized = false;
+	int32  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
+	bool   bMediaCaptureInitialized = false;
 
-	FPixelCaptureCapturerMediaCapture(FIntPoint InOutputResolution, int32 InFormat);
+	FPixelCaptureCapturerMediaCapture(FPixelCaptureCapturerConfig& Config, int32 InFormat);
 	void InitializeMediaCapture();
 
 	UPROPERTY(Transient)
