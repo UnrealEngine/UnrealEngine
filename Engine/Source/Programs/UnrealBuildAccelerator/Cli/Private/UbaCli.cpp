@@ -837,7 +837,7 @@ namespace uba
 				{
 					if (printImports)
 					{
-						if (*loaderPaths)
+						if (loaderPaths && *loaderPaths)
 						{
 							logger.Info(TC("LoaderPaths:"));
 							for (auto it=loaderPaths;*it; ++it)
