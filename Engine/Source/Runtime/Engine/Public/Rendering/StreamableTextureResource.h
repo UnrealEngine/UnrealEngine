@@ -79,8 +79,8 @@ public:
 
 protected:
 
-	virtual void CreateTexture() = 0;
-	virtual void CreatePartiallyResidentTexture() = 0;
+	virtual void CreateTexture(FRHICommandListBase& RHICmdList) = 0;
+	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) = 0;
 
 	/** Platform data should be ref counted eventually to remove any synchronization needed when the asset is rebuild. */
 	const FTexturePlatformData* PlatformData;

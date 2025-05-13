@@ -9,6 +9,8 @@
 #include "EngineLogs.h"
 #include "RenderUtils.h"
 
+static const FName NAME_FTexture3DResource(TEXT("FTexture3DResource"));
+
 //*****************************************************************************
 //************************* FVolumeTextureBulkData ****************************
 //*****************************************************************************
@@ -73,7 +75,7 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FStreamabl
 	{
 		// Compute the size of each mips so that they can be merged into a single allocation.
 		// -> this should be unnecessary now that TryLoadMipsWithSizes reports the sizes
-		if (GUseTexture3DBulkDataRHI)
+		if (GRHIGlobals.UseTexture3DBulkData)
 		{
 			for (int32 MipIndex = FirstLODIdx; MipIndex < InState.MaxNumLODs; ++MipIndex)
 			{
@@ -115,7 +117,7 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FTexture3D
 {
 }
 
-void FTexture3DResource::CreateTexture()
+void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 {
 	TArrayView<const FTexture2DMipMap*> MipsView = GetPlatformMipsView();
 	const int32 FirstMipIdx = InitialData.GetFirstMipIdx(); // == State.RequestedFirstLODIdx()
@@ -123,17 +125,17 @@ void FTexture3DResource::CreateTexture()
 	// Create the RHI texture.
 	{
 		const FTexture2DMipMap& FirstMip = *MipsView[FirstMipIdx];
-		const static FLazyName ClassName(TEXT("FTexture3DResource"));
+		const FString Name = TextureName.ToString();
 
 		FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create3D(TEXT("FTexture3DResource"), FirstMip.SizeX, FirstMip.SizeY, FirstMip.SizeZ, PixelFormat)
+			FRHITextureCreateDesc::Create3D(*Name, FirstMip.SizeX, FirstMip.SizeY, FirstMip.SizeZ, PixelFormat)
 			.SetNumMips(State.NumRequestedLODs)
 			.SetFlags(CreationFlags)
 			.SetExtData(PlatformData->GetExtData())
-			.SetClassName(ClassName)
+			.SetClassName(NAME_FTexture3DResource)
 			.SetOwnerName(GetOwnerName());
 
-		if (GUseTexture3DBulkDataRHI)
+		if (GRHIGlobals.UseTexture3DBulkData)
 		{
 			InitialData.MergeMips(State.MaxNumLODs);
 			Desc.SetInitActionBulkData(&InitialData);
@@ -141,10 +143,10 @@ void FTexture3DResource::CreateTexture()
 
 		Desc.DetermineInititialState();
 
-		TextureRHI = RHICreateTexture(Desc);
+		TextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
-	if (!GUseTexture3DBulkDataRHI) 
+	if (!GRHIGlobals.UseTexture3DBulkData) 
 	{
 		const int32 BlockSizeX = GPixelFormats[PixelFormat].BlockSizeX;
 		const int32 BlockSizeY = GPixelFormats[PixelFormat].BlockSizeY;
@@ -177,14 +179,14 @@ void FTexture3DResource::CreateTexture()
 					(int)MipBytes);
 				}
 
-				RHIUpdateTexture3D(TextureRHI, RHIMipIdx, UpdateRegion, NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes, MipData);
+				RHICmdList.UpdateTexture3D(TextureRHI, RHIMipIdx, UpdateRegion, NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes, MipData);
 			}
 		}
 		InitialData.Discard();
 	}
 }
 
-void FTexture3DResource::CreatePartiallyResidentTexture()
+void FTexture3DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
 {
 	unimplemented();
 	TextureRHI.SafeRelease();

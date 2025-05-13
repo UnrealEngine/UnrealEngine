@@ -11,7 +11,7 @@
 #include "RenderingThread.h"
 #include "Containers/ResourceArray.h"
 
-const static FLazyName Texture2DResourceName(TEXT("FTexture2DResource"));
+const static FName NAME_FTexture2DResource(TEXT("FTexture2DResource"));
 
 // TODO Only adding this setting to allow backwards compatibility to be forced.  The default
 // behavior is to NOT do this.  This variable should be removed in the future.  #ADDED 4.13
@@ -101,7 +101,7 @@ void FTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	if (ProxiedResource)
 	{
 		TextureRHI = ProxiedResource->TextureRHI;
-		RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
+		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 		SamplerStateRHI = ProxiedResource->SamplerStateRHI;
 		DeferredPassSamplerStateRHI = ProxiedResource->DeferredPassSamplerStateRHI;
 	}
@@ -111,18 +111,20 @@ void FTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	}
 }
 
-void FTexture2DResource::CreateTexture()
+void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 {
 	const int32 RequestedMipIdx = State.RequestedFirstLODIdx();
 	const FTexture2DMipMap* RequestedMip = GetPlatformMip(RequestedMipIdx);
 
+	const FString Name = TextureName.ToString();
+
 	// create texture with ResourceMem data when available
 	FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2D(TEXT("FTexture2DResource"), RequestedMip->SizeX, RequestedMip->SizeY, PixelFormat)
+		FRHITextureCreateDesc::Create2D(*Name, RequestedMip->SizeX, RequestedMip->SizeY, PixelFormat)
 		.SetNumMips(State.NumRequestedLODs)
 		.SetFlags(CreationFlags)
 		.SetExtData(PlatformData->GetExtData())
-		.SetClassName(Texture2DResourceName)
+		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
 	if (ResourceMem)
@@ -130,7 +132,7 @@ void FTexture2DResource::CreateTexture()
 		Desc.SetInitActionBulkData(ResourceMem);
 	}
 
-	TextureRHI = RHICreateTexture(Desc);
+	TextureRHI = RHICmdList.CreateTexture(Desc);
 
 	// if( ResourceMem && !State.bReadyForStreaming) // To investigate!
 	if (ResourceMem)
@@ -154,34 +156,35 @@ void FTexture2DResource::CreateTexture()
 			{
 				uint32 DestPitch = -1;
 				uint64 Size = ~0ULL;
-				void* TheMipData = RHILockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
+				void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, RHIMipIdx, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
 				//check(Size != ~0ULL);
 
 				GetData( ResourceMipIdx, TheMipData, DestPitch, Size );
-				RHIUnlockTexture2D(TextureRHI, RHIMipIdx, false );
+				RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, RHIMipIdx, false );
 			}
 		}
 	}
 }
 
-void FTexture2DResource::CreatePartiallyResidentTexture()
+void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
 {
+	const FString Name = TextureName.ToString();
 	const int32 CurrentFirstMip = State.RequestedFirstLODIdx();
 
 	check(bUsePartiallyResidentMips);
 
 	const FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2D(TEXT("FTexture2DResource-PRT"), SizeX, SizeY, PixelFormat)
+		FRHITextureCreateDesc::Create2D(*Name, SizeX, SizeY, PixelFormat)
 		.SetNumMips(State.MaxNumLODs)
 		.SetFlags(CreationFlags | ETextureCreateFlags::Virtual)
 		.SetExtData(PlatformData->GetExtData())
-		.SetClassName(Texture2DResourceName)
+		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
-	TextureRHI = RHICreateTexture(Desc);
+	TextureRHI = RHICmdList.CreateTexture(Desc);
 
-	RHIVirtualTextureSetFirstMipInMemory(TextureRHI, CurrentFirstMip);
-	RHIVirtualTextureSetFirstMipVisible(TextureRHI, CurrentFirstMip);
+	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipInMemory(TextureRHI, CurrentFirstMip);
+	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipVisible(TextureRHI, CurrentFirstMip);
 
 	check( ResourceMem == nullptr );
 
@@ -192,11 +195,11 @@ void FTexture2DResource::CreatePartiallyResidentTexture()
 		{
 			uint32 DestPitch = -1;
 			uint64 Size = ~0ULL;
-			void* TheMipData = RHILockTexture2D(TextureRHI, MipIndex, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
+			void* TheMipData = RHICmdList.GetAsImmediate().LockTexture2D(TextureRHI, MipIndex, RLM_WriteOnly, DestPitch, false /* bLockWithinMiptail */, true /* bFlushRHIThread */, &Size);
 			//check(Size != ~0ULL);
 
 			GetData( MipIndex, TheMipData, DestPitch, Size);
-			RHIUnlockTexture2D(TextureRHI, MipIndex, false );
+			RHICmdList.GetAsImmediate().UnlockTexture2D(TextureRHI, MipIndex, false);
 		}
 	}
 }

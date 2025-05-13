@@ -9,6 +9,8 @@
 #include "Engine/Texture2DArray.h"
 #include "RenderUtils.h"
 
+static const FName NAME_FTexture2DArrayResource(TEXT("FTexture2DArrayResource"));
+
 //*****************************************************************************
 //************************* FTexture2DArrayResource ***************************
 //*****************************************************************************
@@ -47,18 +49,22 @@ FTexture2DArrayResource::FTexture2DArrayResource(UTexture2DArray* InOwner, const
 {
 }
 
-void FTexture2DArrayResource::CreateTexture()
+void FTexture2DArrayResource::CreateTexture(FRHICommandListBase& RHICmdList)
 {
 	TArrayView<const FTexture2DMipMap*> MipsViewPostLODBias = GetPlatformMipsView();
 	const FTexture2DMipMap& FirstMip = *MipsViewPostLODBias[State.RequestedFirstLODIdx()];
 
+	const FString Name = TextureName.ToString();
+
 	const FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2DArray(TEXT("FTexture2DArrayResource"), FirstMip.SizeX, FirstMip.SizeY, FirstMip.SizeZ, PixelFormat)
+		FRHITextureCreateDesc::Create2DArray(*Name, FirstMip.SizeX, FirstMip.SizeY, FirstMip.SizeZ, PixelFormat)
 		.SetNumMips(State.NumRequestedLODs)
 		.SetFlags(CreationFlags)
-		.SetExtData(PlatformData->GetExtData());
+		.SetExtData(PlatformData->GetExtData())
+		.SetClassName(NAME_FTexture2DArrayResource)
+		.SetOwnerName(GetOwnerName());
 
-	TextureRHI = RHICreateTexture(Desc);
+	TextureRHI = RHICmdList.CreateTexture(Desc);
 
 	// Copy the mip data in to the texture.
 	for (int32 MipIndex = 0; MipIndex < AllMipsData.Num(); MipIndex++)
@@ -66,7 +72,7 @@ void FTexture2DArrayResource::CreateTexture()
 		for (uint32 ArrayIndex = 0; ArrayIndex < SizeZ; ++ArrayIndex)
 		{
 			uint32 DestStride = 0;
-			void* DestData = RHILockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
+			void* DestData = RHICmdList.GetAsImmediate().LockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, RLM_WriteOnly, DestStride, false);
 			if (DestData)
 			{
 				GetData(FirstMip.SizeX, FirstMip.SizeY, ArrayIndex, MipIndex, DestData, DestStride);
@@ -75,14 +81,14 @@ void FTexture2DArrayResource::CreateTexture()
 			{
 				UE_LOG(LogTexture, Warning, TEXT("Failed to lock texture 2d array mip/slice %d / %d (%s)"), MipIndex, ArrayIndex, *TextureName.ToString());
 			}
-			RHIUnlockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, false);
+			RHICmdList.GetAsImmediate().UnlockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, false);
 		}
 	}
 
 	AllMipsData.Empty();
 }
 
-void FTexture2DArrayResource::CreatePartiallyResidentTexture()
+void FTexture2DArrayResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
 {
 	unimplemented();
 	TextureRHI.SafeRelease();

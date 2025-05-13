@@ -200,7 +200,7 @@ void FStreamableTextureResource::DecrementTextureStats() const
 }
 #endif
 
-void FStreamableTextureResource::InitRHI(FRHICommandListBase&)
+void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	SCOPED_LOADTIMER(FStreamableTextureResource_InitRHI);
 
@@ -216,23 +216,19 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase&)
 	check(CVarReducedMode);
 	if (bUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnRenderThread() || State.NumRequestedLODs > State.NumNonStreamingLODs))
 	{
-		CreatePartiallyResidentTexture();
+		CreatePartiallyResidentTexture(RHICmdList);
 	}
 	else
 	{
-		CreateTexture();
+		CreateTexture(RHICmdList);
 	}
 
 	// Update mip-level fading.
 	MipBiasFade.SetNewMipCount( State.NumRequestedLODs, State.NumRequestedLODs, LastRenderTime, MipFadeSetting );
 
-	TextureRHI->SetOwnerName(GetOwnerName());
-	TextureRHI->SetName(TextureName);
-	RHIBindDebugLabelName(TextureRHI, *TextureName.ToString());
-
 	if (ensure(TextureReferenceRHI.IsValid()))
 	{
-		RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
+		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 	}
 }
 

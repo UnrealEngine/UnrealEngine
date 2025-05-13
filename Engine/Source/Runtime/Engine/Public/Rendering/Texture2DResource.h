@@ -58,8 +58,8 @@ private:
 	 */
 	FTexture2DResource(UTexture2D* InOwner, const FTexture2DResource* InProxiedResource);
 
-	virtual void CreateTexture() final override;
-	virtual void CreatePartiallyResidentTexture() final override;
+	virtual void CreateTexture(FRHICommandListBase& RHICmdList) final override;
+	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) final override;
 
 	/** Texture streaming command classes that need to be friends in order to call Update/FinalizeMipCount.	*/
 	friend class UTexture2D;
