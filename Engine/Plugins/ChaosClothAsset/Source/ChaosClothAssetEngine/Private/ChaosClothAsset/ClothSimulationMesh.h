@@ -59,6 +59,7 @@ namespace UE::Chaos::ClothAsset
 		virtual TConstArrayView<FMeshToMeshVertData> GetTransitionDownSkinData(int32 LODIndex) const override;
 		virtual TSharedPtr<const FManagedArrayCollection> GetManagedArrayCollection(int32 LODIndex) const override;
 		virtual int32 FindMorphTargetByName(int32 LODIndex, const FString& Name) const override;
+		virtual TConstArrayView<FString> GetAllMorphTargetNames(int32 LODIndex) const override;
 		virtual TConstArrayView<FVector3f> GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const override;
 		virtual TConstArrayView<FVector3f> GetMorphTargetTangentZDeltas(int32 LODIndex, int32 MorphTargetIndex) const override;
 		virtual TConstArrayView<int32> GetMorphTargetIndices(int32 LODIndex, int32 MorphTargetIndex) const override;

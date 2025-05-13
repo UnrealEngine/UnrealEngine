@@ -3067,6 +3067,7 @@ namespace Chaos
 			}
 		}
 	}
+
 	void FClothVisualizationNoGC::DrawTeleportReset(FPrimitiveDrawInterface* PDI) const
 	{
 		if (!Solver)
@@ -3166,6 +3167,16 @@ namespace Chaos
 		return AllNames.Array();
 	}
 
+	TArray<FString> FClothVisualizationNoGC::GetAllMorphTargetNames() const
+	{
+		TSet<FString> AllNames;
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			AllNames.Append(Cloth->GetAllMorphTargetNames());
+		}
+		return AllNames.Array();
+	}
+
 	void FClothVisualizationNoGC::DrawKinematicColliderShaded(FPrimitiveDrawInterface* PDI) const
 	{
 		if (!Solver || !FMaterials::GetInstance().GetCollisionMaterial())
@@ -3212,6 +3223,66 @@ namespace Chaos
 
 		const FMatrix LocalSimSpaceToWorld = GetLocalSpaceToWorld(*Solver);
 		MeshBuilder.Draw(PDI, LocalSimSpaceToWorld, FMaterials::GetInstance().GetCollisionMaterial()->GetRenderProxy(), Chaos::Private::GetDepthPriority(), false, false);
+	}
+
+	void FClothVisualizationNoGC::DrawSimMorphTarget(FPrimitiveDrawInterface* PDI, const FString& Name) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+		static const FLinearColor Color = FColor::Turquoise;
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const int32 LODIndex = Cloth->GetLODIndex(Solver);
+
+			if (const FClothingSimulationMesh* const Mesh = Cloth->GetMesh())
+			{
+				int32 MorphTargetIndex = Mesh->FindMorphTargetByName(LODIndex, Name);
+				if (MorphTargetIndex == INDEX_NONE)
+				{
+					MorphTargetIndex = Cloth->GetCurrentMorphTargetIndex(Solver);
+				}
+
+				if (MorphTargetIndex != INDEX_NONE)
+				{
+					TConstArrayView<FVector3f> PositionDeltas = Mesh->GetMorphTargetPositionDeltas(LODIndex, MorphTargetIndex);
+					TConstArrayView<int32> Indices = Mesh->GetMorphTargetIndices(LODIndex, MorphTargetIndex);
+					TConstArrayView<FVector3f> OrigPositions = Mesh->GetPositions(LODIndex);
+
+					TArray<FVector3f> Positions(OrigPositions.GetData(), OrigPositions.Num());
+					for (int32 Index = 0; Index < Indices.Num(); ++Index)
+					{
+						const int32 Vertex = Indices[Index];
+						Positions[Vertex] += PositionDeltas[Index];
+					}
+
+
+					// Elements are local indexed for new solver
+					const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
+
+					const TConstArrayView<TVec3<int32>> Elements = Cloth->GetTriangleMesh(Solver).GetElements();
+					for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+					{
+						const TVec3<int32>& Element = Elements[ElementIndex];
+
+						const FVector Pos0 = GetWorldPosition(*Solver, Positions[Element.X - Offset]); // TODO: Triangle Mesh shouldn't really be solver dependent (ie not use an offset)
+						const FVector Pos1 = GetWorldPosition(*Solver, Positions[Element.Y - Offset]);
+						const FVector Pos2 = GetWorldPosition(*Solver, Positions[Element.Z - Offset]);
+
+						DrawLine(PDI, Pos0, Pos1, Color);
+						DrawLine(PDI, Pos1, Pos2, Color);
+						DrawLine(PDI, Pos2, Pos0, Color);
+					}
+				}
+			}
+		}
 	}
 #endif // #if WITH_EDITOR
 #else  // #if CHAOS_DEBUG_DRAW

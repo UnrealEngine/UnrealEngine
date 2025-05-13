@@ -93,7 +93,6 @@ namespace Chaos
 		void DrawFictitiousAngularForces(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		void DrawMultiResConstraint(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		void DrawClothClothConstraints(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
-		void DrawTeleportReset(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		void DrawExtremlyDeformedEdges(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 #endif  // #if CHAOS_DEBUG_DRAW
 
@@ -105,7 +104,10 @@ namespace Chaos
 		CHAOSCLOTH_API void DrawInpaintWeightsMatched(FPrimitiveDrawInterface* PDI = nullptr) const;
 		CHAOSCLOTH_API void DrawKinematicColliderShaded(FPrimitiveDrawInterface* PDI) const;
 		CHAOSCLOTH_API void DrawWeightMapWithName(FPrimitiveDrawInterface* PDI, const FString& Name) const;
+		/** Will draw current morph target (if any) if no name or an invalid name is specified */
+		CHAOSCLOTH_API void DrawSimMorphTarget(FPrimitiveDrawInterface* PDI = nullptr, const FString& Name = "") const;
 		CHAOSCLOTH_API TArray<FString> GetAllWeightMapNames() const;
+		CHAOSCLOTH_API TArray<FString> GetAllMorphTargetNames() const;
 #else  // #if WITH_EDITOR && CHAOS_DEBUG_DRAW
 		void DrawPhysMeshShaded(FPrimitiveDrawInterface* /*PDI*/) const {}
 		void DrawKinematicColliderShaded(FPrimitiveDrawInterface* /*PDI*/) const {}

@@ -251,6 +251,15 @@ namespace UE::Chaos::ClothAsset
 		return ClothFacades.IsValidIndex(LODIndex) ? ClothFacades[LODIndex]->FindSimMorphTargetIndexByName(Name) : INDEX_NONE;
 	}
 
+	TConstArrayView<FString> FClothSimulationMesh::GetAllMorphTargetNames(int32 LODIndex) const
+	{
+		if (ClothFacades.IsValidIndex(LODIndex))
+		{
+			return ClothFacades[LODIndex]->GetSimMorphTargetName();
+		}
+		return TConstArrayView<FString>();
+	}
+
 	TConstArrayView<FVector3f> FClothSimulationMesh::GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const
 	{
 		if (ClothFacades.IsValidIndex(LODIndex) && (MorphTargetIndex >= 0 && MorphTargetIndex < ClothFacades[LODIndex]->GetNumSimMorphTargets()))

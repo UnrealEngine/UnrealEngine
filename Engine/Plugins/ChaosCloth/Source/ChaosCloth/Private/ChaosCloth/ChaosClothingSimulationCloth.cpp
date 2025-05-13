@@ -814,6 +814,28 @@ int32 FClothingSimulationCloth::GetReferenceBoneIndex() const
 	return Mesh ? Mesh->GetReferenceBoneIndex() : INDEX_NONE;
 }
 
+int32 FClothingSimulationCloth::GetCurrentMorphTargetIndex(const FClothingSimulationSolver* Solver) const
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex]->ActiveMorphTarget : INDEX_NONE;
+}
+
+FRealSingle FClothingSimulationCloth::GetCurrentMorphTargetWeight(const FClothingSimulationSolver* Solver) const
+{
+	const int32 LODIndex = LODIndices.FindChecked(Solver);
+	return LODData.IsValidIndex(LODIndex) ? LODData[LODIndex]->ActiveMorphTargetWeight : 0.f;
+}
+
+TSet<FString> FClothingSimulationCloth::GetAllMorphTargetNames() const
+{
+	TSet<FString> Names;
+	for (int32 LODIndex = 0; LODIndex < LODData.Num(); ++LODIndex)
+	{
+		Names.Append(Mesh->GetAllMorphTargetNames(LODIndex));
+	}
+	return Names;
+}
+
 void FClothingSimulationCloth::PreUpdate(FClothingSimulationSolver* Solver)
 {
 	check(Solver);

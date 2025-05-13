@@ -36,9 +36,17 @@ public:
 	void RefreshMenusForClothComponent(const UChaosClothComponent* ClothComponent);
 
 	// WeightMaps 
-	const FString* GetCurrentlySelectedWeightMap() const { return CurrentlySelectedWeightMap.Get(); }
-	void ExtendViewportShowMenuWeightMapSelector(FMenuBuilder& MenuBuilder);
-
+	const FString* GetCurrentlySelectedWeightMap() const { return WeightMapSelection.CurrentlySelectedName.Get(); }
+	void ExtendViewportShowMenuWeightMapSelector(FMenuBuilder& MenuBuilder)
+	{
+		ExtendViewportShowMenuNameSelector(MenuBuilder, WeightMapSelection);
+	}
+	// Morph Targets
+	const FString* GetCurrentlySelectedMorphTarget() const { return MorphTargetSelection.CurrentlySelectedName.Get(); }
+	void ExtendViewportShowMenuMorphTargetSelector(FMenuBuilder& MenuBuilder)
+	{
+		ExtendViewportShowMenuNameSelector(MenuBuilder, MorphTargetSelection);
+	}
 	// Normals
 	void ExtendViewportShowMenuPointNormalsLength(FMenuBuilder& MenuBuilder)
 	{
@@ -57,6 +65,13 @@ public:
 	float GetAerodynamicsLengthScale() const { return AerodynamicsLengthScale; }
 
 private:
+	struct FNameSelectionData
+	{
+		TSharedPtr<STextComboBox> Selector;
+		TArray<TSharedPtr<FString>> Names;
+		TSharedPtr<FString> CurrentlySelectedName;
+	};
+
 
 	void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc);
 
@@ -64,15 +79,14 @@ private:
 	bool ShouldDisableSimulation() const;
 	/** Show/hide all cloth sections for the specified mesh compoment. */
 	void ShowClothSections(UChaosClothComponent* ClothComponent, bool bIsClothSectionsVisible) const;
-	/** Callback for weight map selection*/
-	void WeightMapSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
 	void ExtendViewportShowMenuSpinBox(FMenuBuilder& MenuBuilder, float& Value, const float MinValue, const float MaxValue, const float MinSliderValue, const float MaxSliderValue);
+	void ExtendViewportShowMenuNameSelector(FMenuBuilder& MenuBuilder, FNameSelectionData& SelectionData);
+
 private:
 	/** Flags used to store the checked status for the visualization options. */
 	TBitArray<> Flags;
-	TSharedPtr<STextComboBox> WeightMapSelector;
-	TArray<TSharedPtr<FString>> WeightMapNames;
-	TSharedPtr<FString> CurrentlySelectedWeightMap;
+	FNameSelectionData WeightMapSelection;
+	FNameSelectionData MorphTargetSelection;
 	float PointNormalLength = 20.f;
 	float AnimatedNormalLength = 20.f;
 	float AerodynamicsLengthScale = 10.f;

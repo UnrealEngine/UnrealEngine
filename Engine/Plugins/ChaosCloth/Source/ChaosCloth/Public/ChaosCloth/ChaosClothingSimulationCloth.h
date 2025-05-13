@@ -114,6 +114,9 @@ namespace Chaos
 		CHAOSCLOTH_API int32 GetReferenceBoneIndex() const;
 		// Return the local reference space transform for this cloth.
 		const FRigidTransform3& GetReferenceSpaceTransform() const { return ReferenceSpaceTransform;  }
+		CHAOSCLOTH_API int32 GetCurrentMorphTargetIndex(const FClothingSimulationSolver* Solver) const;
+		CHAOSCLOTH_API FRealSingle GetCurrentMorphTargetWeight(const FClothingSimulationSolver* Solver) const;
+		CHAOSCLOTH_API TSet<FString> GetAllMorphTargetNames() const;
 #if CHAOS_DEBUG_DRAW
 		FRealSingle GetTimeSinceLastTeleport() const { return TimeSinceLastTeleport; }
 		FRealSingle GetTimeSinceLastReset() const { return TimeSinceLastReset; }

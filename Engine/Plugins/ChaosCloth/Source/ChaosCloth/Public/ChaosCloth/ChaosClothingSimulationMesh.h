@@ -149,16 +149,25 @@ namespace Chaos
 			return INDEX_NONE;
 		}
 
+		/** Get a list of all MorphTargets for a given LODIndex. (Index matches FindMorphTargetByName) */
+		virtual TConstArrayView<FString> GetAllMorphTargetNames(int32 LODIndex) const
+		{
+			return TConstArrayView<FString>();
+		}
+
+		/** Get all Morph Target position deltas for a given MorphTargetIndex (e.g., index returned by FindMorphTargetByName). Deltas index back to Positions via MorphTargetIndices */
 		virtual TConstArrayView<FVector3f> GetMorphTargetPositionDeltas(int32 LODIndex, int32 MorphTargetIndex) const
 		{
 			return TConstArrayView<FVector3f>();
 		}
 
+		/** Get all Morph Target tangent z (normal) deltas for a given MorphTargetIndex (e.g., index returned by FindMorphTargetByName). Deltas index back to Normals via MorphTargetIndices */
 		virtual TConstArrayView<FVector3f> GetMorphTargetTangentZDeltas(int32 LODIndex, int32 MorphTargetIndex) const
 		{
 			return TConstArrayView<FVector3f>();
 		}
 
+		/** Get all Morph Target indices for a given MorphTargetIndex (e.g., index returned by FindMorphTargetByName). These indices can map MorphTargetDeltas back to Positions. */
 		virtual TConstArrayView<int32> GetMorphTargetIndices(int32 LODIndex, int32 MorphTargetIndex) const
 		{
 			return TConstArrayView<int32>();

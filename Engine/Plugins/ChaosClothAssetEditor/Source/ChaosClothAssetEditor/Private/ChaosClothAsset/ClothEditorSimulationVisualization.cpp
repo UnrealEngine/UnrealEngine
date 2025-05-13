@@ -426,6 +426,19 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 			EditorVisualization.ExtendViewportShowMenuWeightMapSelector(MenuBuilder);
 		})),
 	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
+			const FString* const MorphTargetName = EditorVisualization.GetCurrentlySelectedMorphTarget();
+			Visualization.DrawSimMorphTarget(PDI, MorphTargetName ? *MorphTargetName : FString());
+		}),
+		LOCTEXT("ChaosVisName_DrawSimMorphTarget", "Sim Morph Target"), 
+		LOCTEXT("ChaosVisName_DrawSimMorphTarget_ToolTip", "Draw a sim morph target. If none selected, the currently active morph target is displayed."), 
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/false, /*bDefaultFlagValue=*/false,
+		FAdditionalMenus::CreateLambda([](FClothEditorSimulationVisualization& EditorVisualization, FMenuBuilder& MenuBuilder)
+		{
+			EditorVisualization.ExtendViewportShowMenuMorphTargetSelector(MenuBuilder);
+		})),
+	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
 			Visualization.DrawInpaintWeightsMatched(PDI);
@@ -537,20 +550,18 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& M
 }
 
 
-void FClothEditorSimulationVisualization::ExtendViewportShowMenuWeightMapSelector(FMenuBuilder& MenuBuilder)
+void FClothEditorSimulationVisualization::ExtendViewportShowMenuNameSelector(FMenuBuilder& MenuBuilder, FNameSelectionData& SelectionData)
 {
-	WeightMapSelector =
+	SelectionData.Selector =
 		SNew(STextComboBox)
-		.OptionsSource(&WeightMapNames)
-		.OnSelectionChanged(STextComboBox::FOnTextSelectionChanged::CreateRaw(this, &FClothEditorSimulationVisualization::WeightMapSelectionChanged));
+		.OptionsSource(&SelectionData.Names)
+		.OnSelectionChanged(STextComboBox::FOnTextSelectionChanged::CreateLambda([&SelectionData](TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
+			{
+				SelectionData.CurrentlySelectedName = Selection;
+			}));
 
-	MenuBuilder.AddMenuEntry(FUIAction(), WeightMapSelector.ToSharedRef(),
+	MenuBuilder.AddMenuEntry(FUIAction(), SelectionData.Selector.ToSharedRef(),
 		NAME_None, LOCTEXT("WeightMapNameSelection", "Select weight map to draw."), EUserInterfaceActionType::None);
-}
-
-void FClothEditorSimulationVisualization::WeightMapSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	CurrentlySelectedWeightMap = Selection;
 }
 
 void FClothEditorSimulationVisualization::ExtendViewportShowMenuSpinBox(FMenuBuilder& MenuBuilder, float& Value, const float MinValue, const float MaxValue, const float MinSliderValue, const float MaxSliderValue)
@@ -571,38 +582,46 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenuSpinBox(FMenuBui
 void FClothEditorSimulationVisualization::RefreshMenusForClothComponent(const UChaosClothComponent* ClothComponent)
 {
 	TArray<FString> WeightMaps;
+	TArray<FString> MorphTargets;
 	if (const ::Chaos::FClothVisualizationNoGC* const Visualization = ClothComponent && ClothComponent->GetClothSimulationProxy() ? ClothComponent->GetClothSimulationProxy()->GetClothVisualization() : nullptr)
 	{
 		WeightMaps = Visualization->GetAllWeightMapNames();
+		MorphTargets = Visualization->GetAllMorphTargetNames();
 	}
 
-	bool bFoundCurrentlySelected = false;
-	WeightMapNames.Empty(WeightMaps.Num());
-	for (const FString& Map : WeightMaps)
-	{
-		const int32 Index = WeightMapNames.Emplace(MakeShared<FString>(Map));
-		if (!bFoundCurrentlySelected && CurrentlySelectedWeightMap && Map == *CurrentlySelectedWeightMap)
+	auto RefreshMenuNames = [](const TArray<FString>& AllNames, FNameSelectionData& SelectionData)
 		{
-			CurrentlySelectedWeightMap = WeightMapNames[Index];
-			bFoundCurrentlySelected = true;
-		}
-	}
-	if (!bFoundCurrentlySelected)
-	{
-		if (WeightMapNames.IsEmpty())
-		{
-			CurrentlySelectedWeightMap.Reset();
-		}
-		else
-		{
-			CurrentlySelectedWeightMap = WeightMapNames[0];
-		}
-	}
-	if (WeightMapSelector)
-	{
-		WeightMapSelector->RefreshOptions();
-		WeightMapSelector->SetSelectedItem(CurrentlySelectedWeightMap);
-	}
+			bool bFoundCurrentlySelected = false;
+			SelectionData.Names.Empty(AllNames.Num());
+			for (const FString& Map : AllNames)
+			{
+				const int32 Index = SelectionData.Names.Emplace(MakeShared<FString>(Map));
+				if (!bFoundCurrentlySelected && SelectionData.CurrentlySelectedName && Map == *SelectionData.CurrentlySelectedName)
+				{
+					SelectionData.CurrentlySelectedName = SelectionData.Names[Index];
+					bFoundCurrentlySelected = true;
+				}
+			}
+			if (!bFoundCurrentlySelected)
+			{
+				if (SelectionData.Names.IsEmpty())
+				{
+					SelectionData.CurrentlySelectedName.Reset();
+				}
+				else
+				{
+					SelectionData.CurrentlySelectedName = SelectionData.Names[0];
+				}
+			}
+			if (SelectionData.Selector)
+			{
+				SelectionData.Selector->RefreshOptions();
+				SelectionData.Selector->SetSelectedItem(SelectionData.CurrentlySelectedName);
+			}
+		};
+
+	RefreshMenuNames(WeightMaps, WeightMapSelection);
+	RefreshMenuNames(MorphTargets, MorphTargetSelection);
 }
 
 void FClothEditorSimulationVisualization::DebugDrawSimulation(const UChaosClothComponent* ClothComponent, FPrimitiveDrawInterface* PDI)
