@@ -280,7 +280,9 @@ void UUVTransferTool::ReinitializePreviews()
 	SourcePreview->UpdatePreview(Meshes[SourceIndex].Get());
 	SourcePreview->SetTransform((FTransform)UE::ToolTarget::GetLocalToWorldTransform(Targets[SourceIndex]));
 
-	UVChannelProperties->Initialize(Meshes[SourceIndex].Get(), false);
+	UVChannelProperties->Initialize(FMath::Min(
+		Meshes[SourceIndex] && Meshes[SourceIndex]->HasAttributes() ? Meshes[SourceIndex]->Attributes()->NumUVLayers() : 0,
+		Meshes[DestinationIndex] && Meshes[DestinationIndex]->HasAttributes() ? Meshes[DestinationIndex]->Attributes()->NumUVLayers() : 0), true);
 	UVChannelProperties->ValidateSelection(true);
 	DestinationMaterialSettings->UpdateUVChannels(
 		UVChannelProperties->GetSelectedChannelIndex(),
