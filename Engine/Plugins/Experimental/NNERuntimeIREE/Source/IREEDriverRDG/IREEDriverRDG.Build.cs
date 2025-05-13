@@ -35,7 +35,7 @@ public class IREEDriverRDG : ModuleRules
 			);
 		}
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
+		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 		{
 			PublicDefinitions.Add("WITH_IREE_DRIVER_RDG");
 			PrivateDefinitions.Add("IREE_DRIVER_RDG_VERBOSITY=0");
