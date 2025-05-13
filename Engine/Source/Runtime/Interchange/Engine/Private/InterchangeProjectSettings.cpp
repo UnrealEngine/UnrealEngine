@@ -4,6 +4,23 @@
 #include "InterchangeManager.h"
 #include "InterchangeSourceData.h"
 
+namespace UE::Interchange::Private
+{
+	TArray<UInterchangePipelineBase*> GetPipelineArrayFromSoftObjectArray(const TArray<FSoftObjectPath>& PipelineSoftObjectPaths)
+	{
+		TArray<UInterchangePipelineBase*> Pipelines;
+		Pipelines.Reserve(PipelineSoftObjectPaths.Num());
+		for (const FSoftObjectPath& PipelinePath : PipelineSoftObjectPaths)
+		{
+			if (UInterchangePipelineBase* PipelineBase = GeneratePipelineInstance(PipelinePath))
+			{
+				Pipelines.Add(PipelineBase);
+			}
+		}
+		return Pipelines;
+	}
+}
+
 #if WITH_EDITOR
 void UInterchangeProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -279,6 +296,53 @@ TArray<FName> FInterchangeProjectSettingsUtils::GetGroupNames()
 	}
 
 	return GroupNames;
+}
+
+TArray<UInterchangePipelineBase*> UInterchangeProjectSettingsScript::GetPipelineArrayFromPipelineStack(const FInterchangePipelineStack& InterchangePipelineStack)
+{
+	return UE::Interchange::Private::GetPipelineArrayFromSoftObjectArray(InterchangePipelineStack.Pipelines);
+}
+
+TArray<UInterchangePipelineBase*> UInterchangeProjectSettingsScript::GetPipelineArrayFromTranslatorPipelines(const FInterchangeTranslatorPipelines& InterchangeTranslatorPipeline)
+{
+	return UE::Interchange::Private::GetPipelineArrayFromSoftObjectArray(InterchangeTranslatorPipeline.Pipelines);
+}
+
+TArray<UInterchangePipelineBase*> UInterchangeProjectSettingsScript::GetPipelineStackFromSourceData(const bool bIsSceneImport, const UInterchangeSourceData* SourceData)
+{
+	TArray<UInterchangePipelineBase*> ResultPipelines;
+	FName DefaultStackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(bIsSceneImport, *SourceData);
+	const FInterchangeImportSettings& ImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bIsSceneImport);
+	if (!ImportSettings.PipelineStacks.Contains(DefaultStackName))
+	{
+		return ResultPipelines;
+	}
+
+	const FInterchangePipelineStack* InterchangePipelineStack = ImportSettings.PipelineStacks.Find(DefaultStackName);
+	if (!InterchangePipelineStack)
+	{
+		return ResultPipelines;
+	}
+
+	UE::Interchange::FScopedTranslator ScopedTranslator(SourceData);
+	const TArray<FSoftObjectPath>* Pipelines = &InterchangePipelineStack->Pipelines;
+	// If applicable, check to see if a specific pipeline stack is associated with this translator
+	for (const FInterchangeTranslatorPipelines& TranslatorPipelines : InterchangePipelineStack->PerTranslatorPipelines)
+	{
+		const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
+		if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+		{
+			Pipelines = &TranslatorPipelines.Pipelines;
+			break;
+		}
+	}
+
+	if(Pipelines)
+	{
+		//Copy the pipelines
+		ResultPipelines = UE::Interchange::Private::GetPipelineArrayFromSoftObjectArray(*Pipelines);
+	}
+	return ResultPipelines;
 }
 
 void UInterchangeEditorSettings::SetUsedGroupName(const FName& InUsedGroupName)
