@@ -1906,6 +1906,7 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 	uint64 ReferencedBytes = 0;
 	uint64 FragmentedBytes = 0;
 	uint64 TotalReferencedBlockBytes = 0;
+	int64 OldestBlockAccess = FDateTime::MaxValue().GetTicks();
 
 	const uint64 TotalUncachedBytes = AddReferencesToBlocks(Containers, ChunkEntryIndices, ChunksToInstall, BlockInfo, ReferencedBytes);
 	for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
@@ -1919,9 +1920,14 @@ FIoStatus FOnDemandInstallCache::Purge(TSet<FIoHash>&& ChunksToInstall)
 		{
 			TotalReferencedBlockBytes += Info.FileSize;
 		}
+		if (Info.LastAccess < OldestBlockAccess)
+		{
+			OldestBlockAccess = Info.LastAccess;
+		}
 	}
 
-	FOnDemandInstallCacheStats::OnCacheUsage(MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes);
+	FOnDemandInstallCacheStats::OnCacheUsage(
+		MaxCacheSize, TotalCachedBytes, TotalReferencedBlockBytes, ReferencedBytes, FragmentedBytes, OldestBlockAccess);
 
 	const uint64 TotalRequiredBytes = TotalCachedBytes + TotalUncachedBytes;
 	if (TotalRequiredBytes <= MaxCacheSize)

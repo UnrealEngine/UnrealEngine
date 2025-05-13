@@ -123,7 +123,8 @@ public:
 		uint64 CacheSize,
 		uint64 ReferencedBlockSize,
 		uint64 ReferencedSize,
-		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
+		uint64 FragmentedSize,
+		int64 OldestBlockAccess) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

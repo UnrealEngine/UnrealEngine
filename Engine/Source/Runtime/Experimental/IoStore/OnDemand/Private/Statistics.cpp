@@ -469,6 +469,7 @@ struct FInstallCacheAnalytics
 	uint64 MaxReferencedBlockSize = 0;
 	uint64 MaxReferencedSize = 0;
 	uint64 MaxFragmentedSize = 0;
+	int64 OldestBlockAccess = FDateTime::MaxValue().GetTicks();
 };
 FMutex FInstallCacheAnalytics::Mutex;
 static FInstallCacheAnalytics InstallCacheAnalytics;
@@ -1177,6 +1178,10 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		InstallCacheAnalytics			= FInstallCacheAnalytics();
 	}
 
+	const FDateTime Now = FDateTime::UtcNow();
+	const FDateTime OldestBlockAccess(CurrentInstallCacheAnalytics.OldestBlockAccess);
+	const FTimespan OldestBlockAge = (Now >= OldestBlockAccess) ? (Now - OldestBlockAccess) : FTimespan::MaxValue();
+
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 		, TEXT("IadTotalInstallCount"), CurrentInstallerAnalytics.InstallCount
 		, TEXT("IadTotalInstallErrorCount"), CurrentInstallerAnalytics.InstallErrorCount 
@@ -1200,6 +1205,7 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		, TEXT("IadInstallInstallCacheMaxReferencedBlockSize"), CurrentInstallCacheAnalytics.MaxReferencedBlockSize
 		, TEXT("IadInstallInstallCacheMaxReferencedSize"), CurrentInstallCacheAnalytics.MaxReferencedSize
 		, TEXT("IadInstallInstallCacheMaxFragmentedSize"), CurrentInstallCacheAnalytics.MaxFragmentedSize
+		, TEXT("IadInstallInstallCacheOldestBlockAgeMinutes"), OldestBlockAge.GetTotalMinutes()
 	);
 }
 
@@ -1269,7 +1275,8 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	uint64 CacheSize,
 	uint64 ReferencedBlockSize,
 	uint64 ReferencedSize,
-	uint64 FragmentedSize)
+	uint64 FragmentedSize,
+	int64 OldestBlockAccess)
 {
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
 	InstallCacheAnalytics.MaxCacheSize				= MaxCacheSize; 
@@ -1277,6 +1284,7 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	InstallCacheAnalytics.MaxReferencedBlockSize	= FMath::Max(InstallCacheAnalytics.MaxReferencedBlockSize, ReferencedBlockSize);
 	InstallCacheAnalytics.MaxReferencedSize			= FMath::Max(InstallCacheAnalytics.MaxReferencedSize, ReferencedSize);
 	InstallCacheAnalytics.MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics.MaxFragmentedSize, FragmentedSize);
+	InstallCacheAnalytics.OldestBlockAccess			= FMath::Min(InstallCacheAnalytics.OldestBlockAccess, OldestBlockAccess);
 }
 
 } // namespace UE::IoStore
