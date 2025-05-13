@@ -31,6 +31,9 @@ namespace Audio
 			}
 			return nullptr;
 		}
+
+		virtual void Free(void*) override {}
+
 		virtual uint32 GetCurrentLifetime() const override
 		{
 			return CurrentLifetime;
