@@ -1735,7 +1735,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 	FTransform HeadPose;
 	if (AnimationFrame.Pose.IsValid())
 	{
-		if (InPerformance->InputType == EDataInputType::Audio)
+		if (InPerformance->InputType == EDataInputType::Audio && !InPerformance->bRealtimeAudio)
 		{
 			FTransform HeadPoseAtHeadBone = InPerformance->AudioDrivenHeadPoseTransformInverse(AnimationFrame.Pose);
 			HeadPose = HeadPoseAtHeadBone * FTransform(InVisualizeMeshHeightOffset);
@@ -2074,7 +2074,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 			FTransform HeadPose;
 
-			if (InPerformance->InputType == EDataInputType::Audio)
+			if (InPerformance->InputType == EDataInputType::Audio && !InPerformance->bRealtimeAudio)
 			{
 				HeadPose = InPerformance->AudioDrivenHeadPoseTransformInverse(FrameAnimData.Pose);
 			}
