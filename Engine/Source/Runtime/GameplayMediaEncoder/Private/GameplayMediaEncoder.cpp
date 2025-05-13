@@ -99,9 +99,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 bool FGameplayMediaEncoder::RegisterListener(IGameplayMediaEncoderListener* Listener)
 {
 	check(IsInGameThread());
-	FScopeLock Lock(&ListenersCS);
 
-	if(Listeners.Num() == 0)
+	ListenersCS.Lock();
+	bool bFirstListener = Listeners.Num() == 0;
+	ListenersCS.Unlock();
+	
+	if(bFirstListener)
 	{
 		UE_LOG(GameplayMediaEncoder, Log, TEXT("Registering the first listener"));
 		if(!Start())
@@ -110,6 +113,7 @@ bool FGameplayMediaEncoder::RegisterListener(IGameplayMediaEncoderListener* List
 		}
 	}
 
+	FScopeLock Lock(&ListenersCS);
 	Listeners.AddUnique(Listener);
 	return true;
 }
