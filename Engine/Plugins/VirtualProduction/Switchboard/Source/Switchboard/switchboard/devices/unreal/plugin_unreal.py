@@ -2688,7 +2688,10 @@ class DeviceUnreal(Device):
                     if error_pattern.search(line):
                         LOGGER.error(f"{self.name}: {line}")
 
-            if UnrealJobs.BuildProject.value == program_name:
+            remaining_build_names = list(filter(lambda name: name.startswith(UnrealJobs.BuildPrefix.value),
+                                                self.program_start_queue.rd_puuid_by_name.keys()))
+
+            if not remaining_build_names:
                 for device in self.devices_sharing_workspace():
                     device.status = DeviceStatus.CLOSED
 

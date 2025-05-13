@@ -248,7 +248,7 @@ class DeviceLiveLinkHub(DeviceUnreal):
         requesting_device: DeviceUnreal,
         puuid_dependency: UUID | None = None,
     ) -> UUID | None:
-        ubt_args = (f'LiveLinkHub {self.target_platform} Development -Progress')
+        ubt_args = (f'LiveLinkHub {requesting_device.target_platform} Development -Progress')
         return requesting_device._queue_build('livelinkhub', ubt_args, puuid_dependency)
 
 
