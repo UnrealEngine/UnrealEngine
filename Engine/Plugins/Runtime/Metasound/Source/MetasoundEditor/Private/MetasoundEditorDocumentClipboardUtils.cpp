@@ -373,9 +373,15 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					FNodeHandle NodeHandle = FGraphBuilder::AddExternalNodeHandle(MetaSound, Breadcrumb.ClassName);
-					ExternalNode->NodeID = NodeHandle->GetID();
-					if (!NodeHandle->IsValid())
+					FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
+					const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
+					if (NewNode)
+					{
+						const FGuid& NewNodeID = NewNode->GetID();
+						ExternalNode->NodeID = NewNodeID;
+						Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+					}
+					else
 					{
 						OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 						Graph.RemoveNode(ExternalNode);
@@ -404,9 +410,15 @@ namespace Metasound::Editor
 					FMetasoundFrontendClass ExternalClass;
 					if (ISearchEngine::Get().FindClassWithHighestVersion(Breadcrumb.ClassName, ExternalClass))
 					{
-						FConstNodeHandle NodeHandle = FGraphBuilder::AddExternalNodeHandle(MetaSound, Breadcrumb.ClassName);
-						ExternalNode->NodeID = NodeHandle->GetID();
-						if (!NodeHandle->IsValid())
+						FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(OutAsset.GetOwningAsset());
+						const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(Breadcrumb.ClassName);
+						if (NewNode)
+						{
+							const FGuid& NewNodeID = NewNode->GetID();
+							ExternalNode->NodeID = NewNodeID;
+							Builder.SetNodeConfiguration(NewNodeID, Breadcrumb.NodeConfiguration);
+						}
+						else
 						{
 							OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 							Graph.RemoveNode(ExternalNode);

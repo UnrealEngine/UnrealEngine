@@ -622,6 +622,10 @@ public:
 	// Sets the editor-only Unconnected Pins Hidden for a node with the given ID.
 	UE_API bool SetNodeUnconnectedPinsHidden(const FGuid& InNodeID, const bool bUnconnectedPinsHidden, const FGuid* InPageID = nullptr);
 #endif // WITH_EDITOR
+	
+	// Sets the node configuration for the given node and updates the interface
+	// returns true if the node configuration is set
+	UE_API bool SetNodeConfiguration(const FGuid& InNodeID, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InNodeConfiguration, const FGuid* InPageID = nullptr);
 
 	UE_API bool SetNodeInputDefault(const FGuid& InNodeID, const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral, const FGuid* InPageID = nullptr);
 
