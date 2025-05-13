@@ -960,13 +960,13 @@ void SInteractiveCurveEditorView::DrawValueIndicatorLines(
 {
 	UpdatedKeysWithValueIndicatorLines(*InCurveEditor);
 	
-	const FCurveEditorScreenSpace ViewSpace = GetViewSpace();
 	const FCurveModel* CurveModel = ValueIndicatorLineDrawData ? InCurveEditor->FindCurve(ValueIndicatorLineDrawData->HighlightedCurve) : nullptr;
 	if (!CurveModel)
 	{
 		return;
 	}
 
+	const FCurveEditorScreenSpace ViewSpace = GetCurveSpace(ValueIndicatorLineDrawData->HighlightedCurve);
 	const auto DrawLine = [&](const FKeyHandle& Handle)
 	{
 		FKeyPosition Position;
