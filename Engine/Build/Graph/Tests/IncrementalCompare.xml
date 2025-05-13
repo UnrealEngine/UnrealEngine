@@ -82,6 +82,8 @@
 				<Property Name="PreflightChange" Value=""/>
 				<Property Name="SnapshotBranch" Value="$(EscapedBranch)"/>
 				<StringOp Input="$(EscapedBranch)" Method="Replace" Arguments=".;-" Output="SnapshotBranch"/>
+				<Property Name="JobURL" Value="" If="'$(UE_HORDE_JOBID)' == ''" />
+				<Property Name="JobURL" Value="https://horde.devtools.epicgames.com/job/$(UE_HORDE_JOBID)" If="'$(UE_HORDE_JOBID)' != ''" />
 				<Property Name="StepId" Value="$(UE_HORDE_STEPID)"/>
 				<Property Name="BuildVersion" Value="$(EscapedBranch)-CL-$(Change)"/>
 				<Property Name="SnapshotIdentifier" Value="$(UE_HORDE_TEMPLATEID).$(BuildVersion).$(UE_HORDE_JOBID:-6).$(StepId)"/>
@@ -94,7 +96,7 @@
 				<StringOp Input="$(TargetPlatform)" Method="SplitFirst" Arguments="Client" Output="ClientPrefix"/>
 				<Property Name="TargetType" Value="Client" If="'$(ClientPrefix)' != ''"/>
 
-				<Property Name="SnapshotBuildMetaData" Value="name=$(SnapshotIdentifier).$(TargetPlatform);depot=$(Depot);branch=$(Branch);baselineBranch=$(SnapshotBuildBaselineBranch);project=$(ProjectName);runtime=$(TargetType);platform=Win64;cookPlatform=$(TargetPlatform);changelist=$(Change);codeChangelist=$(CodeChange);isPreflight=$(IsPreflight);isBuildMachine=$(IsBuildMachine);isHordeEnv=$(IsHordeEnv)"/>
+				<Property Name="SnapshotBuildMetaData" Value="name=$(SnapshotIdentifier).$(TargetPlatform);depot=$(Depot);branch=$(Branch);baselineBranch=$(SnapshotBuildBaselineBranch);project=$(ProjectName);runtime=$(TargetType);platform=Win64;cookPlatform=$(TargetPlatform);changelist=$(Change);commit=$(Change);codeChangelist=$(CodeChange);codeCommit=$(CodeChange);job=$(UE_HORDE_JOBID);step=$(UE_HORDE_STEPID);buildurl=$(JobURL);type=oplog;isPreflight=$(IsPreflight);isBuildMachine=$(IsBuildMachine);isHordeEnv=$(IsHordeEnv)"/>
 				<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);preflightChangelist=$(PreflightChange)" If="'$(PreflightChange)' != ''" />
 				<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);hordeTemplateId=$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''" />
 				<Log Message="Exporting cook state with metadata '$(SnapshotBuildMetaData)'"/>

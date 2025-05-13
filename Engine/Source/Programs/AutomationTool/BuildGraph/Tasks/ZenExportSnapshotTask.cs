@@ -627,10 +627,13 @@ namespace AutomationTool.Tasks
 						string destinationId;
 						if (destinationStorageType == SnapshotStorageType.Builds)
 						{
+							StringBuilder metadata = new StringBuilder();
+							metadata.AppendFormat("createdAt={0}", DateTime.UtcNow.ToString("O"));
 							if (!String.IsNullOrEmpty(_parameters.Metadata))
 							{
-								exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", _parameters.Metadata);
+								metadata.AppendFormat(";{0}", _parameters.Metadata);
 							}
+							exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", metadata.ToString());
 							CbObjectId objectId = CbObjectId.NewObjectId();
 							destinationId = objectId.ToString().ToLowerInvariant();
 						}
