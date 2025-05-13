@@ -1127,14 +1127,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 			FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
 			uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 			uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
-			
-			//#dxr_todo: do we need support for separate sections in FRayTracingGeometryData?
-			uint32 TotalNumTriangles = 0;
-			for (int32 SectionIndex = 0; SectionIndex < LODModel.RenderSections.Num(); SectionIndex++)
-			{
-				const FSkelMeshRenderSection& Section = LODModel.RenderSections[SectionIndex];
-				TotalNumTriangles += Section.NumTriangles;
-			}
 
 			FRayTracingGeometryInitializer Initializer;
 
@@ -1153,7 +1145,6 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 
 			Initializer.OwnerName = MeshObject->GetAssetPathName(LODIndex);
 			Initializer.IndexBuffer = IndexBufferRHI;
-			Initializer.TotalPrimitiveCount = TotalNumTriangles;
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
 			Initializer.bAllowUpdate = true;
@@ -1175,7 +1166,22 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 
 				// TODO: If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
 				Segment.bEnabled = !MeshObject->IsMaterialHidden(LODIndex, Section.MaterialIndex) && Section.IsValid() && Section.bVisibleInRayTracing;
+
+				if (Segment.bEnabled)
+				{
+					checkf(Segment.VertexBuffer != nullptr, TEXT("Must provide valid vertex buffer when segment is enabled."));
+				}
+				else if (Segment.VertexBuffer == nullptr) // TODO: Consider always doing this when !Segment.bEnabled
+				{
+					// TODO: RHIs should accept NULL VertexBuffer when Segment is disabled.
+					// For now use the static PositionVertexBuffer as placeholder.
+					// TODO: Consider also setting Segment.NumPrimitives = 0; in this case
+					Segment.VertexBuffer = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetRHI();
+				}
+
 				Initializer.Segments.Add(Segment);
+
+				Initializer.TotalPrimitiveCount += Segment.NumPrimitives;
 			}
 
 			if (RayTracingGeometry.GetRHI() != nullptr)

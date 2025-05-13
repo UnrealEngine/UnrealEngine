@@ -707,7 +707,19 @@ const FCardRepresentationData* FSkeletalMeshSceneProxy::GetMeshCardRepresentatio
 
 void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode) const
 {
-	Mesh.VertexFactory = MeshObject->GetSkinVertexFactory(View, LODIndex, SectionIndex, VFMode);
+	const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
+
+	if (Section.bDisabled && VFMode == ESkinVertexFactoryMode::RayTracing)
+	{
+		// Use static skin vertex factory when section is disabled since the StaticVertexBuffers.PositionVertexBuffer is used to build BLAS 
+		// (see FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal)
+		// TODO: Should also do this for ESkinVertexFactoryMode::Default?
+		Mesh.VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, VFMode);
+	}
+	else
+	{
+		Mesh.VertexFactory = MeshObject->GetSkinVertexFactory(View, LODIndex, SectionIndex, VFMode);
+	}
 	Mesh.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
 #if RHI_RAYTRACING
 	Mesh.SegmentIndex = SectionIndex;
@@ -715,13 +727,13 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const 
 #endif
 
 	FMeshBatchElement& BatchElement = Mesh.Elements[0];
-	BatchElement.FirstIndex = LODData.RenderSections[SectionIndex].BaseIndex;
+	BatchElement.FirstIndex = Section.BaseIndex;
 	BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
-	BatchElement.MinVertexIndex = LODData.RenderSections[SectionIndex].GetVertexBufferIndex();
-	BatchElement.MaxVertexIndex = LODData.RenderSections[SectionIndex].GetVertexBufferIndex() + LODData.RenderSections[SectionIndex].GetNumVertices() - 1;
+	BatchElement.MinVertexIndex = Section.GetVertexBufferIndex();
+	BatchElement.MaxVertexIndex = Section.GetVertexBufferIndex() + Section.GetNumVertices() - 1;
 
 	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-	BatchElement.NumPrimitives = LODData.RenderSections[SectionIndex].NumTriangles;
+	BatchElement.NumPrimitives = Section.NumTriangles;
 }
 
 uint8 FSkeletalMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
