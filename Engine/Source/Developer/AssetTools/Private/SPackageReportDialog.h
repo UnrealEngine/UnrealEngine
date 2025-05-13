@@ -23,13 +23,15 @@ struct ReportPackageData
 struct FPackageReportNode
 {
 	/** The name of the tree node without the path */
-	FString NodeName; 
+	FString NodeName;
+	/** The display name of the tree node */
+	FText NodeText;
+	/** The tooltip of the tree node */
+	FText ToolTipText;
 	/** A user-exposed flag determining whether the content of this node and its children should be migrated or not. */
 	ECheckBoxState CheckedState;
 	/** A pointer to an external bool describing whether this node ultimately should be migrated or not. Is only non-null for leaf nodes.*/
 	bool* bShouldMigratePackage;
-	/** If true, this node is a folder instead of a package */
-	bool bIsFolder;
 	
 	/** The parent of this node */
 	FPackageReportNode* Parent;
@@ -39,7 +41,7 @@ struct FPackageReportNode
 
 	/** Constructor */
 	FPackageReportNode();
-	FPackageReportNode(const FString& InNodeName, bool InIsFolder);
+	FPackageReportNode(FString&& InNodeName, FText&& InNodeText, FText&& InToolTipText, bool* bInShouldMigratePackage, FPackageReportNode& Parent);
 
 	/** Adds the path to the tree relative to this node, creating nodes as needed. */
 	void AddPackage(const FString& PackageName, bool* bInIsPackageIncluded);
@@ -47,14 +49,11 @@ struct FPackageReportNode
 	/** Expands this node and all its children */
 	void ExpandChildrenRecursively(const TSharedRef<PackageReportTree>& Treeview);
 
-private:
-	struct FChildrenState
-	{
-		bool bAnyChildIsChecked;
-		bool bAllChildrenAreChecked;
-	};
-	/** Helper function for AddPackage. PathElements is the tokenized path delimited by "/" */
-	FChildrenState AddPackage_Recursive(TArray<FString>& PathElements, bool* bInIsPackageIncluded);
+	/** Call after all nodes have been created to order the child nodes for display and calculate their initial CheckedState. */
+	void Finalize();
+
+	/** Updates CheckedState from this node's child CheckedStates if bShouldMigratePackage is null */
+	void UpdateCheckedStateFromChildren();
 };
 
 class SPackageReportDialog : public SCompoundWidget
@@ -95,7 +94,7 @@ private:
 	void GetChildrenForTree( TSharedPtr<FPackageReportNode> TreeItem, TArray< TSharedPtr<FPackageReportNode> >& OutChildren );
 
 	/** Determines which image to display next to a node */
-	const FSlateBrush* GetNodeIcon(const TSharedPtr<FPackageReportNode>& ReportNode) const;
+	const FSlateBrush* GetNodeIcon(TSharedPtr<FPackageReportNode> ReportNode) const;
 
 	/** Handler for when "Ok" is clicked */
 	FReply OkClicked();
