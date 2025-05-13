@@ -305,13 +305,17 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 					FMultiEndpointHttpClientResponse Response
 					{
 						.Body					= MoveTemp(Request.Body),
-						.Sample					= TicketStatus.GetPerf().GetSample(),
 						.DurationMilliseconds	= DurationMs,
 						.StatusCode				= Request.StatusCode,
 						.RetryCount				= Request.RetryCount,
 						.HostIndex				= Request.Host,
 						.CDNCacheStatus			= Request.CDNCacheStatus
 					};
+
+					if (TicketStatus.GetId() == FTicketStatus::EId::Content)
+					{
+						Response.Sample = TicketStatus.GetPerf().GetSample();
+					}
 
 					if (bError)
 					{
