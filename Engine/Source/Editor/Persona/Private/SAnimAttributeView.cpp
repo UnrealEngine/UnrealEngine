@@ -582,8 +582,8 @@ void SAnimAttributeViewer::Tick(const FGeometry& AllottedGeometry, const double 
 					{
 						if(AnimNodePoseWatch.PoseWatchPoseElement == PoseWatchPoseElement)
 						{
-							const UE::Anim::FMeshAttributeContainer& OutputSnapshot = AnimNodePoseWatch.GetAttributes();
-							const TArray<TTuple<FName, const UE::Anim::FMeshAttributeContainer&>> Snapshots =
+							const UE::Anim::FHeapAttributeContainer& OutputSnapshot = AnimNodePoseWatch.GetAttributes();
+							const TArray<TTuple<FName, const UE::Anim::FHeapAttributeContainer&>> Snapshots =
 							{
 								{*AnimNodePoseWatch.PoseWatch->GetLabel().ToString(), OutputSnapshot}
 							};

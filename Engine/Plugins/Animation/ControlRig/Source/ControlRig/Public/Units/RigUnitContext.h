@@ -77,7 +77,7 @@ struct FRigUnitContext
 	}
 
 	/** An external anim attribute container */
-	UE::Anim::FMeshAttributeContainer* AnimAttributeContainer;
+	UE::Anim::FStackAttributeContainer* AnimAttributeContainer;
 	
 	/** The registry to access data source */
 	const UAnimationDataSourceRegistry* DataSourceRegistry;

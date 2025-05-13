@@ -24,9 +24,9 @@ void FAnimNodePoseWatch::SetCurves(const FBlendedCurve& InCurves)
 	Curves.CopyFrom(InCurves);
 }
 
-void FAnimNodePoseWatch::SetAttributes(UE::Anim::FMeshAttributeContainer& InAttributes)
+void FAnimNodePoseWatch::SetAttributes(const UE::Anim::FStackAttributeContainer& InAttributes)
 {
-	MeshAttributes.MoveFrom(InAttributes);
+	HeapAttributes.CopyFrom(InAttributes);
 }
 
 void FAnimNodePoseWatch::SetWorldTransform(const FTransform& InWorldTransform)
@@ -83,9 +83,9 @@ const FBlendedHeapCurve& FAnimNodePoseWatch::GetCurves() const
 	return Curves;
 }
 
-const UE::Anim::FMeshAttributeContainer& FAnimNodePoseWatch::GetAttributes() const
+const UE::Anim::FHeapAttributeContainer& FAnimNodePoseWatch::GetAttributes() const
 {
-	return MeshAttributes;
+	return HeapAttributes;
 }
 
 const FTransform& FAnimNodePoseWatch::GetWorldTransform() const

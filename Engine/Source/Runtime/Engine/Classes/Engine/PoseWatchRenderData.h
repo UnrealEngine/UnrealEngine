@@ -35,8 +35,7 @@ public:
 
 	ENGINE_API void SetCurves(const FBlendedCurve& InCurves);
 
-	// _Moves_ Attributes out of InAttributes 
-	ENGINE_API void SetAttributes(UE::Anim::FMeshAttributeContainer& InAttributes);
+	ENGINE_API void SetAttributes(const UE::Anim::FStackAttributeContainer& InAttributes);
 
 	template<class TAllocator>
 	bool SetPose(const TArray<FBoneIndexType>& InRequiredBones, const TArray<FTransform, TAllocator>& InBoneTransforms)
@@ -60,7 +59,7 @@ public:
 
 	ENGINE_API const FBlendedHeapCurve& GetCurves() const;
 	
-	ENGINE_API const UE::Anim::FMeshAttributeContainer& GetAttributes() const;
+	ENGINE_API const UE::Anim::FHeapAttributeContainer& GetAttributes() const;
 	
 	ENGINE_API const FTransform& GetWorldTransform() const;
 
@@ -77,7 +76,7 @@ private:
 	TArray<FBoneIndexType> RequiredBones;
 	TArray<FTransform> BoneTransforms;
 	FBlendedHeapCurve Curves;
-	UE::Anim::FMeshAttributeContainer MeshAttributes;
+	UE::Anim::FHeapAttributeContainer HeapAttributes;
 	
 	// Mirrored properties updated on CopyPoseWatchData
 	FLinearColor BoneColor;

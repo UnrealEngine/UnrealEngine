@@ -3480,10 +3480,7 @@ void FAnimInstanceProxy::RegisterWatchedPose(const FPoseContext& PoseContext, in
 						PoseWatch.SetPose(TmpRequiredBones, BoneTransforms);
 						PoseWatch.SetCurves(PoseContext.Curve);
 						PoseWatch.SetWorldTransform(SkelMeshComponent->GetComponentTransform());
-
-						UE::Anim::FMeshAttributeContainer MeshAttributeContainer;
-						MeshAttributeContainer.CopyFrom(PoseContext.CustomAttributes, PoseContext.Pose.GetBoneContainer());
-						PoseWatch.SetAttributes(MeshAttributeContainer);
+						PoseWatch.SetAttributes(PoseContext.CustomAttributes);
 
 						TRACE_ANIM_POSE_WATCH(*this, PoseWatch.PoseWatchPoseElement, PoseWatch.NodeID, PoseWatch.GetBoneTransforms(), PoseWatch.GetCurves(), PoseWatch.GetRequiredBones(), PoseWatch.GetWorldTransform(), PoseWatch.PoseWatchPoseElement->GetIsVisible());
 						break;
@@ -3517,10 +3514,7 @@ void FAnimInstanceProxy::RegisterWatchedPose(const FComponentSpacePoseContext& P
 						PoseWatch.SetPose(TmpRequiredBones, BoneTransforms);
 						PoseWatch.SetCurves(PoseContext.Curve);
 						PoseWatch.SetWorldTransform(SkelMeshComponent->GetComponentTransform());
-
-						UE::Anim::FMeshAttributeContainer MeshAttributeContainer;
-						MeshAttributeContainer.CopyFrom(PoseContext.CustomAttributes, TempPose.GetBoneContainer());
-						PoseWatch.SetAttributes(MeshAttributeContainer);
+						PoseWatch.SetAttributes(PoseContext.CustomAttributes);
 
 						TRACE_ANIM_POSE_WATCH(*this, PoseWatch.PoseWatchPoseElement, PoseWatch.NodeID, PoseWatch.GetBoneTransforms(), PoseWatch.GetCurves(), PoseWatch.GetRequiredBones(), PoseWatch.GetWorldTransform(), PoseWatch.PoseWatchPoseElement->GetIsVisible());
 						break;

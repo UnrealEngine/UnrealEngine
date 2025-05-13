@@ -543,8 +543,9 @@ void UControlRigComponent::Update(float DeltaTime)
 				{
 					// Necessary for FStackAttributeContainer that uses a FAnimStackAllocator (TMemStackAllocator) which allocates from FMemStack.
 					// When allocating memory from FMemStack we need to explicitly use FMemMark to ensure items are freed when the scope exits. 
-					TempAttributeContainer.Empty();
-					UControlRig::FAnimAttributeContainerPtrScope AttributeScope(CR, TempAttributeContainer);
+					FMemMark Mark(FMemStack::Get());
+					TempAttributeContainer = MakeUnique<UE::Anim::FStackAttributeContainer>();
+					UControlRig::FAnimAttributeContainerPtrScope AttributeScope(CR, *TempAttributeContainer);
 				
 					CR->Evaluate_AnyThread();
 				}
@@ -1641,7 +1642,7 @@ void UControlRigComponent::TransferOutputs()
 
 						if (Proxy)
 						{
-							Proxy->StoredAttributes.CopyFrom(TempAttributeContainer);
+							Proxy->StoredAttributes.CopyFrom(*TempAttributeContainer);
 						}	
 					}
 				}
@@ -1749,7 +1750,7 @@ void UControlRigComponent::TransferOutputs()
 
 			if (Proxy)
 			{
-				Proxy->StoredAttributes.CopyFrom(TempAttributeContainer);
+				Proxy->StoredAttributes.CopyFrom(*TempAttributeContainer);
 			}			
 		}
 

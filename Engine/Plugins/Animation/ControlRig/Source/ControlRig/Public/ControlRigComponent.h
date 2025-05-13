@@ -671,7 +671,7 @@ private:
 	UPROPERTY(transient)
 	TObjectPtr<UControlRig> ControlRig;
 	
-	UE::Anim::FMeshAttributeContainer TempAttributeContainer;
+	TUniquePtr<UE::Anim::FStackAttributeContainer> TempAttributeContainer;
 
 	TMap<USkeletalMeshComponent*, FCachedSkeletalMeshComponentSettings> CachedSkeletalMeshComponentSettings;
 

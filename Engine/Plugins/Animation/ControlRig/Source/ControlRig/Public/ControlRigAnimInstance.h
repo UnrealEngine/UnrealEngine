@@ -36,7 +36,7 @@ public:
 
 	TMap<FMeshPoseBoneIndex, FTransform> StoredTransforms;
 	TMap<FName, float> StoredCurves;
-	UE::Anim::FMeshAttributeContainer StoredAttributes;
+	UE::Anim::FHeapAttributeContainer StoredAttributes;
 };
 
 UCLASS(MinimalAPI, transient, NotBlueprintable)
