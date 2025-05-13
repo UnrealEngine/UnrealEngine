@@ -678,23 +678,11 @@ public:
 	bool bWritesRuntimeVirtualTexture : 1;
 
 #if RHI_RAYTRACING
-	bool bDrawInGame : 1;
-	bool bRayTracingFarField : 1;
-	bool bCastHiddenShadow : 1;
-	bool bAffectIndirectLightingWhileHidden : 1;
-	bool bIsVisibleInSceneCaptures : 1;
-	bool bIsVisibleInSceneCapturesOnly : 1;
-	bool bIsRayTracingRelevant : 1;
-	bool bIsRayTracingStaticRelevant : 1;
-	bool bIsVisibleInRayTracing : 1;
-	bool bUsesLightingChannels : 1;
-	bool bCachedRaytracingDataDirty : 1;
+	bool bIsRelevantToPathTracing : 1;
 	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
 	bool bCachedRayTracingInstanceAnySegmentsDecal : 1;
 	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
 	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
-	Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 
 	struct FRayTracingLODData
 	{

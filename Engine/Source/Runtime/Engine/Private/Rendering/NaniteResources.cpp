@@ -1728,11 +1728,6 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 	}
 
-	if (GetPrimitiveSceneInfo())
-	{
-		GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
-	}
-
 	GetScene().UpdateCachedRayTracingState(this);
 #endif
 }

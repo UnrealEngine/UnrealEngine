@@ -522,11 +522,6 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
 	}
 
-	if (GetPrimitiveSceneInfo())
-	{
-		GetPrimitiveSceneInfo()->bIsRayTracingStaticRelevant = IsRayTracingStaticRelevant();
-	}
-
 	GetScene().UpdateCachedRayTracingState(this);
 #endif
 }

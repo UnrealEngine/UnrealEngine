@@ -791,6 +791,7 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 #endif
 #if RHI_RAYTRACING
 	check(Primitives.Num() == PrimitiveRayTracingFlags.Num());
+	check(Primitives.Num() == PrimitiveRayTracingDatas.Num());
 	check(Primitives.Num() == PrimitiveRayTracingGroupIds.Num());
 #endif
 	check(Primitives.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
@@ -4089,7 +4090,7 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 {
 	if (SceneProxy->GetPrimitiveSceneInfo())
 	{
-		SceneProxy->GetPrimitiveSceneInfo()->bCachedRaytracingDataDirty = true;
+		PrimitiveRayTracingDatas[SceneProxy->GetPrimitiveSceneInfo()->GetIndex()].bCachedRaytracingDataDirty = true;
 
 		// Clear the recounted pointer as well since we don't need it anymore
 		SceneProxy->GetPrimitiveSceneInfo()->CachedRayTracingInstance.GeometryRHI = nullptr;
@@ -4688,30 +4689,6 @@ inline void FScene::UpdateRayTracingGroupBounds_UpdatePrimitives(const RangeType
 	UpdateRayTracingGroupBounds(GroupsToUpdate);
 }
 #endif
-
-static inline bool IsPrimitiveRelevantToPathTracing(FPrimitiveSceneInfo* PrimitiveSceneInfo)
-{
-#if RHI_RAYTRACING
-	bool bIsAffectsIndirectLightingWhileHidden = false;
-	bool bCastsHiddenShadow = false;
-	if (PrimitiveSceneInfo->Proxy)
-	{
-		bIsAffectsIndirectLightingWhileHidden = PrimitiveSceneInfo->Proxy->AffectsIndirectLightingWhileHidden();
-		bCastsHiddenShadow = PrimitiveSceneInfo->Proxy->CastsHiddenShadow();
-	}
-
-	// returns true if the primitive is likely to impact the path traced image
-	return PrimitiveSceneInfo->bIsRayTracingRelevant &&
-		   PrimitiveSceneInfo->bIsVisibleInRayTracing &&
-		   (PrimitiveSceneInfo->bDrawInGame || 
-			   bIsAffectsIndirectLightingWhileHidden ||
-			   bCastsHiddenShadow) &&
-		   PrimitiveSceneInfo->bShouldRenderInMainPass;
-#else
-	return false;
-#endif
-}
-
 
 void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
@@ -5338,6 +5315,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						#endif
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
+							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
@@ -5397,6 +5375,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			#endif
 			#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.RemoveAt(SourceIndex, RemoveCount);
+			PrimitiveRayTracingDatas.RemoveAt(SourceIndex, RemoveCount);
 			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
 			#endif
 			PrimitivesNeedingStaticMeshUpdate.RemoveAt(SourceIndex, RemoveCount);
@@ -5450,9 +5429,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						Nanite::GRayTracingManager.Remove(PrimitiveSceneInfo);
 					}
 				}
-#endif
 
-				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || IsPrimitiveRelevantToPathTracing(PrimitiveSceneInfo);
+				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
+#endif
 
 				const int32 PersistentIndex = PrimitiveSceneInfo->PersistentIndex.Index;
 				PersistentPrimitiveIdAllocator.Free(PersistentIndex);
@@ -5581,6 +5560,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		#endif
 		#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.Reserve(PrimitiveRayTracingFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
+			PrimitiveRayTracingDatas.Reserve(PrimitiveRayTracingDatas.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
 			PrimitivesNeedingStaticMeshUpdate.Reserve(PrimitivesNeedingStaticMeshUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
@@ -5619,6 +5599,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				#endif
 				#if RHI_RAYTRACING
 					PrimitiveRayTracingFlags.AddZeroed();
+					PrimitiveRayTracingDatas.AddZeroed();
 					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
 				#endif
 					PrimitivesNeedingStaticMeshUpdate.Add(false);
@@ -5726,6 +5707,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						#endif
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
+							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
@@ -5781,13 +5763,40 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						Nanite::GRayTracingManager.Add(PrimitiveSceneInfo);
 					}
 				}
+
+				{
+					FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
+					PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
+					PrimitiveRayTracingData.bRayTracingFarField = SceneProxy->IsRayTracingFarField();
+					PrimitiveRayTracingData.bShouldRenderInMainPass = SceneProxy->ShouldRenderInMainPass();
+					PrimitiveRayTracingData.bCastHiddenShadow = SceneProxy->CastsHiddenShadow();
+					PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden = SceneProxy->AffectsIndirectLightingWhileHidden();
+					PrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
+					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
+					PrimitiveRayTracingData.bIsRayTracingRelevant = SceneProxy->IsRayTracingRelevant();
+					PrimitiveRayTracingData.bIsVisibleInRayTracing = SceneProxy->IsVisibleInRayTracing();
+					PrimitiveRayTracingData.bUsesLightingChannels = SceneProxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
+					PrimitiveRayTracingData.bCachedRaytracingDataDirty = true;
+					PrimitiveRayTracingData.CoarseMeshStreamingHandle = SceneProxy->GetCoarseMeshStreamingHandle();
+					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
+
+					// cache bIsRelevantToPathTracing in PrimitiveSceneInfo 
+					// since we can't access the corresponding PrimitiveRayTracingData entry when primitive is removed
+					PrimitiveSceneInfo->bIsRelevantToPathTracing =
+						PrimitiveRayTracingData.bIsRayTracingRelevant &&
+						PrimitiveRayTracingData.bIsVisibleInRayTracing &&
+						(PrimitiveRayTracingData.bDrawInGame ||
+							PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden ||
+							PrimitiveRayTracingData.bCastHiddenShadow) &&
+						PrimitiveRayTracingData.bShouldRenderInMainPass;
+				}
+
+				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
 #endif
 
 				QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
 				QueueAddToScene(PrimitiveSceneInfo);
 				QueueAddStaticMeshes(PrimitiveSceneInfo);
-
-				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || IsPrimitiveRelevantToPathTracing(PrimitiveSceneInfo);
 			}
 			AddedLocalPrimitiveSceneInfos.RemoveAt(StartIndex, AddedLocalPrimitiveSceneInfos.Num() - StartIndex, EAllowShrinking::No);
 		}
@@ -5833,8 +5842,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				VelocityData.UpdateTransform(PrimitiveSceneInfo, LocalToWorld, PrimitiveSceneProxy->GetLocalToWorld());
 			}
 
-			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (IsPrimitiveRelevantToPathTracing(PrimitiveSceneInfo) &&
+#if RHI_RAYTRACING
+			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (PrimitiveSceneInfo->bIsRelevantToPathTracing &&
 				!PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex].Equals(LocalToWorld, SMALL_NUMBER));
+#endif
 
 			// Update the primitive transform.
 			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
@@ -5934,7 +5945,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				LumenUpdatePrimitive(PrimitiveSceneInfo);
 			}
 
-			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || IsPrimitiveRelevantToPathTracing(PrimitiveSceneInfo);
+#if RHI_RAYTRACING
+			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
+#endif
 		}
 
 #if RHI_RAYTRACING

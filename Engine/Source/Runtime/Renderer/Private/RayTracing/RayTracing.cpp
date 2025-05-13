@@ -740,6 +740,7 @@ namespace RayTracing
 			const int32 PrimitiveIndex = DynamicRayTracingPrimitive.PrimitiveIndex;
 			FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
 			FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
+			const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
 			const FPersistentPrimitiveIndex PersistentPrimitiveIndex = SceneInfo->GetPersistentIndex();
 
 			TArrayView<FRayTracingInstance> TempRayTracingInstances = MakeArrayView(
@@ -835,7 +836,7 @@ namespace RayTracing
 						InstanceSceneDataOffset = ViewInstanceSceneDataOffset + Instance.Materials[0].Elements[0].DynamicPrimitiveInstanceSceneDataOffset;
 					}
 
-					const bool bUsesLightingChannels = SceneOptions.bLightingChannelsUsingAHS && SceneInfo->bUsesLightingChannels;
+					const bool bUsesLightingChannels = SceneOptions.bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
 
 					FRayTracingGeometryInstance RayTracingInstance;
 					RayTracingInstance.GeometryRHI = Geometry->GetRHI();
@@ -1031,20 +1032,19 @@ namespace RayTracing
 				}
 
 				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
 
 				check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Exclude));
 
-				const FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
-
-				const bool bRetainWhileHidden = SceneInfo->bCastHiddenShadow || SceneInfo->bAffectIndirectLightingWhileHidden;
+				const bool bRetainWhileHidden = PrimitiveRayTracingData.bCastHiddenShadow || PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden;
 
 				// #dxr_todo: ray tracing in scene captures should re-use the persistent RT scene. (UE-112448)
-				if (View.bIsSceneCapture && !SceneInfo->bIsVisibleInSceneCaptures && !bRetainWhileHidden)
+				if (View.bIsSceneCapture && !PrimitiveRayTracingData.bIsVisibleInSceneCaptures && !bRetainWhileHidden)
 				{
 					return;
 				}
 
-				if (!View.bIsSceneCapture && SceneInfo->bIsVisibleInSceneCapturesOnly)
+				if (!View.bIsSceneCapture && PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly)
 				{
 					return;
 				}
@@ -1052,7 +1052,7 @@ namespace RayTracing
 				// Some primitives should only be visible editor mode, however far field geometry 
 				// and geometry that retains visibility while hidden (affect indirect while hidden
 				// or hidden shadow casters) must still always be added to the RT scene.
-				if (bGameView && !SceneInfo->bDrawInGame && !SceneInfo->bRayTracingFarField && !bRetainWhileHidden)
+				if (bGameView && !PrimitiveRayTracingData.bDrawInGame && !PrimitiveRayTracingData.bRayTracingFarField && !bRetainWhileHidden)
 				{
 					return;
 				}
@@ -1060,18 +1060,18 @@ namespace RayTracing
 				// Marked visible and used after point, check if streaming then mark as used in the TLAS (so it can be streamed in)
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Streaming))
 				{
-					check(SceneInfo->CoarseMeshStreamingHandle != INDEX_NONE);
-					Context.UsedCoarseMeshStreamingHandles.AddElement(SceneInfo->CoarseMeshStreamingHandle);
+					check(PrimitiveRayTracingData.CoarseMeshStreamingHandle != INDEX_NONE);
+					Context.UsedCoarseMeshStreamingHandles.AddElement(PrimitiveRayTracingData.CoarseMeshStreamingHandle);
 				}
 
-				if (bUsingReferenceBasedResidency && SceneInfo->RayTracingGeometryGroupHandle != INDEX_NONE)
+				if (bUsingReferenceBasedResidency && PrimitiveRayTracingData.RayTracingGeometryGroupHandle != INDEX_NONE)
 				{
-					Context.ReferencedGeometryGroups.Add(SceneInfo->RayTracingGeometryGroupHandle);
+					Context.ReferencedGeometryGroups.Add(PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
 				}
 
 				// Is the cached data dirty?
 				// eg: mesh was streamed in/out
-				if (SceneInfo->bCachedRaytracingDataDirty)
+				if (PrimitiveRayTracingData.bCachedRaytracingDataDirty)
 				{
 					Context.DirtyCachedRayTracingPrimitives.AddElement(Scene.Primitives[PrimitiveIndex]);
 				}
@@ -1173,6 +1173,7 @@ namespace RayTracing
 				const FPrimitiveSceneProxy* SceneProxy = Scene.PrimitiveSceneProxies[PrimitiveIndex];
 				const FPrimitiveSceneInfo* SceneInfo = Scene.Primitives[PrimitiveIndex];
 				const ERayTracingPrimitiveFlags Flags = Scene.PrimitiveRayTracingFlags[PrimitiveIndex];
+				const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = Scene.PrimitiveRayTracingDatas[PrimitiveIndex];
 
 				const bool bUsingNaniteRayTracing = (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback) && SceneProxy->IsNaniteMesh();
 
@@ -1236,7 +1237,7 @@ namespace RayTracing
 						return;
 					}
 
-					const bool bUsesLightingChannels = bLightingChannelsUsingAHS && SceneInfo->bUsesLightingChannels;
+					const bool bUsesLightingChannels = bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
 					Context.bUsesLightingChannels |= bUsesLightingChannels;
 
 					FRelevantPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantPrimitive();
@@ -1245,7 +1246,7 @@ namespace RayTracing
 					RelevantPrimitive->RayTracingGeometry = SceneInfo->GetCachedRayTracingGeometry();
 					RelevantPrimitive->bUsesLightingChannels = bUsesLightingChannels;
 
-					ensureMsgf(!SceneInfo->bCachedRaytracingDataDirty, TEXT("Cached ray tracing instances must be up-to-date at this point"));
+					ensureMsgf(!PrimitiveRayTracingData.bCachedRaytracingDataDirty, TEXT("Cached ray tracing instances must be up-to-date at this point"));
 
 					RelevantPrimitive->CachedRayTracingInstance = &CachedRayTracingInstance;
 					RelevantPrimitive->CachedMeshCommandFlags.bAnySegmentsDecal = SceneInfo->bCachedRayTracingInstanceAnySegmentsDecal;
@@ -1331,7 +1332,7 @@ namespace RayTracing
 					// According to InitViews, we should hide the static mesh instance
 					if (SceneInfo->GetRayTracingLODDataNum() > uint32(LODIndex))
 					{
-						const bool bUsesLightingChannels = bLightingChannelsUsingAHS && SceneInfo->bUsesLightingChannels;
+						const bool bUsesLightingChannels = bLightingChannelsUsingAHS && PrimitiveRayTracingData.bUsesLightingChannels;
 						Context.bUsesLightingChannels |= bUsesLightingChannels;
 
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();

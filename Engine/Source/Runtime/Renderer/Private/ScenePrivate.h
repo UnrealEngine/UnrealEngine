@@ -2974,6 +2974,24 @@ public:
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
+	/** Packed array of primitive ray tracing data*/
+	struct FPrimitiveRayTracingData
+	{
+		bool bDrawInGame : 1;
+		bool bRayTracingFarField : 1;
+		bool bShouldRenderInMainPass : 1;
+		bool bCastHiddenShadow : 1;
+		bool bAffectIndirectLightingWhileHidden : 1;
+		bool bIsVisibleInSceneCaptures : 1;
+		bool bIsVisibleInSceneCapturesOnly : 1;
+		bool bIsRayTracingRelevant : 1;
+		bool bIsVisibleInRayTracing : 1;
+		bool bUsesLightingChannels : 1;
+		bool bCachedRaytracingDataDirty : 1 = true;
+		Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
+		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
+	};
+	TArray<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
 	/** Packed array of ray tracing primitive group id hash indices. */
 	TArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 	/** Aggregate bounds for all primitives which share a ray tracing group id. */
