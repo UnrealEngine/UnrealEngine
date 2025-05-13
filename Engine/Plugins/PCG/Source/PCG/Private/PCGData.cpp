@@ -63,7 +63,7 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 {
 #ifdef PCG_DATA_USAGE_LOGGING
 	const UEnum* PCGDataUsageEnum = StaticEnum<EPCGDataUsage>();
-	UE_LOG(LogPCG, Warning, TEXT("%s: Umarked usage flag %s, flags %d -> %d"),
+	UE_LOG(LogPCG, Warning, TEXT("%s: Unmarked usage flag %s, flags %d -> %d"),
 		*GetName(),
 		*PCGDataUsageEnum->GetNameStringByValue(static_cast<__underlying_type(EPCGDataUsage)>(InUsage)),
 		Usage.load(),

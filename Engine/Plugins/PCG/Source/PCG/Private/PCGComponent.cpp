@@ -1271,11 +1271,20 @@ void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FP
 
 	InData.MarkUsage(EPCGDataUsage::ComponentPerPinOutputData);
 
-	if (FPCGDataCollection* FoundData = PerPinGeneratedOutput.Find(InResourceKey))
-	{
-		FoundData->ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
+	FPCGDataCollection* FoundExistingData = PerPinGeneratedOutput.Find(InResourceKey);
 
-		*FoundData = InData;
+	// For all existing data items, clear their usage which may release transient resources if the data is not present in the new data collection.
+	if (FoundExistingData)
+	{
+		for (const FPCGTaggedData& ExistingData : FoundExistingData->TaggedData)
+		{
+			if (ExistingData.Data && !InData.TaggedData.FindByPredicate([&ExistingData](const FPCGTaggedData& NewData) { return ExistingData.Data == NewData.Data; }))
+			{
+				ExistingData.Data->ClearUsage(EPCGDataUsage::ComponentPerPinOutputData);
+			}
+		}
+
+		*FoundExistingData = InData;
 	}
 	else
 	{
