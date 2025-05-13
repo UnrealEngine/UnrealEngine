@@ -1,16 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Customizations/WidgetNavigationCustomization.h"
+#include "HAL/IConsoleManager.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SComboButton.h"
 
 #include "Blueprint/WidgetNavigation.h"
+#include "Input/NavigationMethod.h"
 
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
+#include "IPropertyUtilities.h"
+#include "SInstancedStructPicker.h"
+#include "StructViewerModule.h"
+#include "ISinglePropertyView.h"
+#include "IStructureDataProvider.h"
+#include "IStructureDetailsView.h"
+#include "Styling/SlateIconFinder.h"
+
+#include "ClassViewerFilter.h"
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
+#include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 #include "Details/SFunctionSelector.h"
 #include "Framework/Application/SlateApplication.h"
@@ -30,9 +44,9 @@ void FWidgetNavigationCustomization::CustomizeHeader(TSharedRef<IPropertyHandle>
 
 void FWidgetNavigationCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	TWeakPtr<IPropertyHandle> PropertyHandlePtr(PropertyHandle);
+	PropertyUtilities = CustomizationUtils.GetPropertyUtilities();
 
-	//IDetailCategoryBuilder& PropertyCategory = DetailLayout.EditCategory("Events", LOCTEXT("Events", "Events"), ECategoryPriority::Uncommon);
+	TWeakPtr<IPropertyHandle> PropertyHandlePtr(PropertyHandle);
 
 	MakeNavRow(PropertyHandlePtr, ChildBuilder, EUINavigation::Left, LOCTEXT("LeftNavigation", "Left"));
 	MakeNavRow(PropertyHandlePtr, ChildBuilder, EUINavigation::Right, LOCTEXT("RightNavigation", "Right"));
@@ -40,6 +54,40 @@ void FWidgetNavigationCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 	MakeNavRow(PropertyHandlePtr, ChildBuilder, EUINavigation::Down, LOCTEXT("DownNavigation", "Down"));
 	MakeNavRow(PropertyHandlePtr, ChildBuilder, EUINavigation::Next, LOCTEXT("NextNavigation", "Next"));
 	MakeNavRow(PropertyHandlePtr, ChildBuilder, EUINavigation::Previous, LOCTEXT("PreviousNavigation", "Previous"));
+
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.Navigation.Experimental"));
+	if (CVar && CVar->GetBool())
+	{
+		MakeNavigationMethodStructPicker(PropertyHandlePtr, ChildBuilder);
+
+		if (DoesWidgetSupportRoutingPolicy(PropertyHandlePtr))
+		{
+			ChildBuilder.AddCustomRow(LOCTEXT("RoutingPolicy", "Routing Policy"))
+				.NameContent()
+				[
+					SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(LOCTEXT("RoutingPolicy", "Routing Policy"))
+				]
+				.ValueContent()
+				.MaxDesiredWidth(300)
+				[
+					SNew(SComboButton)
+						.HAlign(HAlign_Center)
+						.ButtonContent()
+						[
+							SNew(STextBlock)
+								.Text(this, &FWidgetNavigationCustomization::GetRoutingPolicyText, PropertyHandlePtr)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+						]
+						.ContentPadding(FMargin(2.0f, 1.0f))
+						.MenuContent()
+						[
+							MakeRoutingPolicyMenu(PropertyHandle)
+						]
+				];
+		}
+	}
 }
 
 EUINavigationRule FWidgetNavigationCustomization::GetNavigationRule(TWeakPtr<IPropertyHandle> PropertyHandle, EUINavigation Nav) const
@@ -96,15 +144,29 @@ FText FWidgetNavigationCustomization::GetNavigationText(TWeakPtr<IPropertyHandle
 	return FText::GetEmpty();
 }
 
-FText FWidgetNavigationCustomization::GetExplictWidget(TWeakPtr<IPropertyHandle> PropertyHandle, EUINavigation Nav) const
+
+bool FWidgetNavigationCustomization::DoesWidgetSupportRoutingPolicy(TWeakPtr<IPropertyHandle> PropertyHandle) const
 {
-	TOptional<FName> OptionalName = GetUniformNavigationTargetOrFunction(PropertyHandle, Nav);
-	if (!OptionalName.IsSet())
+	TArray<UObject*> OuterObjects;
+	TSharedPtr<IPropertyHandle> PropertyHandlePtr = PropertyHandle.Pin();
+	PropertyHandlePtr->GetOuterObjects(OuterObjects);
+
+	if (OuterObjects.Num() == 0)
 	{
-		return LOCTEXT("NavigationMultipleValues", "Multiple Values");
+		return false;
 	}
 
-	return FText::FromName(OptionalName.GetValue());
+	// Only support routing for widgets that layout children
+	for (UObject* OuterObject : OuterObjects)
+	{
+		UWidget* Widget = Cast<UWidget>(OuterObject);
+		if (Widget == nullptr || !Widget->IsA<UPanelWidget>())
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 TOptional<FName> FWidgetNavigationCustomization::GetUniformNavigationTargetOrFunction(TWeakPtr<IPropertyHandle> PropertyHandle, EUINavigation Nav) const
@@ -404,6 +466,7 @@ void FWidgetNavigationCustomization::SetNav(UWidget* Widget, EUINavigation Nav, 
 
 	Widget->Modify();
 
+
 	UWidgetNavigation* WidgetNavigation = Widget->Navigation;
 	if (!Widget->Navigation)
 	{
@@ -415,6 +478,7 @@ void FWidgetNavigationCustomization::SetNav(UWidget* Widget, EUINavigation Nav, 
 			WidgetNavigation->SetFlags(TemplateFlags);
 		}
 	}
+
 
 	FWidgetNavigationData* DirectionNavigation = nullptr;
 
@@ -465,5 +529,316 @@ void FWidgetNavigationCustomization::SetNav(UWidget* Widget, EUINavigation Nav, 
 		Widget->Navigation = WidgetNavigation;
 	}
 }
+
+EWidgetNavigationRoutingPolicy FWidgetNavigationCustomization::GetRoutingPolicy(TWeakPtr<IPropertyHandle> PropertyHandle) const
+{
+	TArray<UObject*> OuterObjects;
+	TSharedPtr<IPropertyHandle> PropertyHandlePtr = PropertyHandle.Pin();
+	PropertyHandlePtr->GetOuterObjects(OuterObjects);
+
+	EWidgetNavigationRoutingPolicy Policy = EWidgetNavigationRoutingPolicy::Default;
+	for ( UObject* OuterObject : OuterObjects )
+	{
+		if ( UWidget* Widget = Cast<UWidget>(OuterObject) )
+		{
+			EWidgetNavigationRoutingPolicy CurrentPolicy = EWidgetNavigationRoutingPolicy::Default;
+			UWidgetNavigation* WidgetNavigation = Widget->Navigation;
+			if ( Widget->Navigation != nullptr )
+			{
+				CurrentPolicy = WidgetNavigation->RoutingPolicy;
+			}
+
+			if ( Policy != EWidgetNavigationRoutingPolicy::Default && CurrentPolicy != Policy )
+			{
+				return EWidgetNavigationRoutingPolicy::Default;
+			}
+			Policy = CurrentPolicy;
+		}
+	}
+
+	return Policy;
+}
+
+FText FWidgetNavigationCustomization::GetRoutingPolicyText(TWeakPtr<IPropertyHandle> PropertyHandle) const
+{
+	EWidgetNavigationRoutingPolicy Rule = GetRoutingPolicy(PropertyHandle);
+	if (UEnum* EnumPtr = StaticEnum<EWidgetNavigationRoutingPolicy>())
+	{
+		return EnumPtr->GetDisplayNameTextByValue(StaticCast<int32>(Rule));
+	}
+	return FText::GetEmpty();
+}
+
+FText FWidgetNavigationCustomization::GetExplictWidget(TWeakPtr<IPropertyHandle> PropertyHandle, EUINavigation Nav) const
+{
+	TOptional<FName> OptionalName = GetUniformNavigationTargetOrFunction(PropertyHandle, Nav);
+	if (!OptionalName.IsSet())
+	{
+		return LOCTEXT("NavigationMultipleValues", "Multiple Values");
+	}
+
+	return FText::FromName(OptionalName.GetValue());
+}
+
+TSharedRef<class SWidget> FWidgetNavigationCustomization::MakeRoutingPolicyMenu(TWeakPtr<IPropertyHandle> PropertyHandle)
+{
+	FMenuBuilder MenuBuilder(true, NULL);
+
+	if (UEnum* EnumPtr = StaticEnum<EWidgetNavigationRoutingPolicy>())
+	{
+		for (int32 Index = 0; Index < EnumPtr->NumEnums(); ++Index)
+		{			
+			if (!EnumPtr->HasMetaData(TEXT("Hidden"), Index))
+			{
+				const EWidgetNavigationRoutingPolicy Value = StaticCast<EWidgetNavigationRoutingPolicy>(EnumPtr->GetValueByIndex(Index));
+				const FText DisplayName = EnumPtr->GetDisplayNameTextByIndex(Index);
+				const FText Tooltip = EnumPtr->GetToolTipTextByIndex(Index);
+
+				FUIAction Action(FExecuteAction::CreateSP(this, &FWidgetNavigationCustomization::HandleRoutingPolicyMenuEntryClicked, PropertyHandle, Value));
+				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(), Action);
+			}
+		}
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FWidgetNavigationCustomization::HandleRoutingPolicyMenuEntryClicked(TWeakPtr<IPropertyHandle> PropertyHandle, EWidgetNavigationRoutingPolicy Policy)
+{
+	TArray<UObject*> OuterObjects;
+	TSharedPtr<IPropertyHandle> PropertyHandlePtr = PropertyHandle.Pin();
+	PropertyHandlePtr->GetOuterObjects(OuterObjects);
+
+	const FScopedTransaction Transaction(LOCTEXT("InitializeNavigation", "Edit Widget Navigation"));
+
+	for (UObject* OuterObject : OuterObjects)
+	{
+		if (UWidget* Widget = Cast<UWidget>(OuterObject))
+		{
+			const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = Editor.Pin();
+			if (Widget == WidgetBlueprintEditor->GetPreview())
+			{
+				SetRoutingPolicy(Widget, Policy);
+
+				UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+				if (WidgetBlueprint && WidgetBlueprint->GeneratedClass)
+				{
+					SetRoutingPolicy(WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>(), Policy);
+					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+				}
+			}
+			else
+			{
+				FWidgetReference WidgetReference = WidgetBlueprintEditor->GetReferenceFromPreview(Widget);
+
+				SetRoutingPolicy(WidgetReference.GetPreview(), Policy);
+				SetRoutingPolicy(WidgetReference.GetTemplate(), Policy);
+			}
+		}
+	}
+}
+
+void FWidgetNavigationCustomization::SetRoutingPolicy(UWidget* Widget, EWidgetNavigationRoutingPolicy Policy)
+{
+	if (!Widget)
+	{
+		return;
+	}
+
+	Widget->Modify();
+
+	UWidgetNavigation* WidgetNavigation = Widget->Navigation;
+	if (!Widget->Navigation)
+	{
+		WidgetNavigation = NewObject<UWidgetNavigation>(Widget);
+		WidgetNavigation->SetFlags(RF_Transactional);
+		if (Widget->IsTemplate())
+		{
+			EObjectFlags TemplateFlags = Widget->GetMaskedFlags(RF_PropagateToSubObjects) | RF_DefaultSubObject;
+			WidgetNavigation->SetFlags(TemplateFlags);
+		}
+	}
+
+	WidgetNavigation->RoutingPolicy = Policy;
+
+	if ( WidgetNavigation->IsDefaultNavigation() )
+	{
+		// If the navigation rules are all set to the defaults, remove the navigation
+		// information from the widget.
+		Widget->Navigation = nullptr;
+	}
+	else
+	{
+		Widget->Navigation = WidgetNavigation;
+	}
+}
+
+void FWidgetNavigationCustomization::OnNavigationMethodPrePropertyChange(TWeakPtr<IPropertyHandle> PropertyHandle)
+{
+	TArray<UObject*> OuterObjects;
+	TSharedPtr<IPropertyHandle> PropertyHandlePtr = PropertyHandle.Pin();
+	PropertyHandlePtr->GetOuterObjects(OuterObjects);
+
+	const UScriptStruct* Struct = nullptr;
+	for (UObject* OuterObject : OuterObjects)
+	{
+		if (UWidget* Widget = Cast<UWidget>(OuterObject))
+		{
+			Widget->Modify();
+		}
+	}
+}
+
+void FWidgetNavigationCustomization::MakeNavigationMethodStructPicker(TWeakPtr<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandlePinned = PropertyHandle.Pin();
+	TSharedPtr<IPropertyHandle> NavigationHandle = PropertyHandlePinned->GetChildHandle(GET_MEMBER_NAME_CHECKED(UWidgetNavigation, NavigationMethod));
+
+	if (NavigationHandle)
+	{
+		NavigationHandle->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateSP(this, &FWidgetNavigationCustomization::OnNavigationMethodPrePropertyChange, PropertyHandle));
+		ChildBuilder.AddProperty(NavigationHandle.ToSharedRef());
+		return;
+	}
+
+	// Widget Navigation is instanced. So child NavigationMethod property is not available. Create a mock drop-down that will reload with valid property handle on struct type selection
+
+	TSharedRef<FInstancedStructFilter> StructFilter = MakeShared<FInstancedStructFilter>();
+	StructFilter->BaseStruct = FNavigationMethod::StaticStruct();
+	StructFilter->bAllowUserDefinedStructs = false; // Only allow user defined structs when BaseStruct is not set.
+	StructFilter->bAllowBaseStruct = false;
+
+	FStructViewerInitializationOptions Options;
+	Options.bShowNoneOption = true;
+	Options.StructFilter = StructFilter;
+	Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
+	Options.DisplayMode = EStructViewerDisplayMode::ListView;
+	Options.bAllowViewOptions = true;
+
+	const FOnStructPicked OnPicked(FOnStructPicked::CreateSPLambda(this, [PropertyHandle, this](const UScriptStruct* SelectedStruct) {
+		HandleNavigationMethodStructPicked(PropertyHandle, SelectedStruct);
+	}));
+	
+	ChildBuilder.AddCustomRow(LOCTEXT("NavigationMethod", "Navigation Method"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(LOCTEXT("NavigationMethod", "Navigation Method"))
+		]
+		.ValueContent()
+		[
+			SNew(SComboButton)
+			.ContentPadding(0)
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SImage)
+						.Image(FSlateIconFinder::FindIconBrushForClass(FNavigationMethod::StaticStruct(), "ClassIcon.Object"))
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("NavigationMethodNoneText", "None"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+			]
+			.MenuContent()
+			[
+				SNew(SBox)
+				.WidthOverride(280)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.MaxHeight(500)
+					[
+						FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer").CreateStructViewer(Options, OnPicked)
+					]
+				]
+			]
+		];
+}
+
+void FWidgetNavigationCustomization::HandleNavigationMethodStructPicked(TWeakPtr<IPropertyHandle> PropertyHandle, const UScriptStruct* NavigationMethodStruct)
+{
+	TArray<UObject*> OuterObjects;
+	TSharedPtr<IPropertyHandle> PropertyHandlePinned = PropertyHandle.Pin();
+	PropertyHandlePinned->GetOuterObjects(OuterObjects);
+
+	const FScopedTransaction Transaction(LOCTEXT("InitializeNavigation", "Edit Widget Navigation"));
+
+	for (UObject* OuterObject : OuterObjects)
+	{
+		if (UWidget* Widget = Cast<UWidget>(OuterObject))
+		{
+			const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = Editor.Pin();
+			if (Widget == WidgetBlueprintEditor->GetPreview())
+			{
+				SetNavigationMethodStruct(Widget, NavigationMethodStruct);
+
+				UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+				if (WidgetBlueprint && WidgetBlueprint->GeneratedClass)
+				{
+					SetNavigationMethodStruct(WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>(), NavigationMethodStruct);
+					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+				}
+			}
+			else
+			{
+				FWidgetReference WidgetReference = WidgetBlueprintEditor->GetReferenceFromPreview(Widget);
+
+				SetNavigationMethodStruct(WidgetReference.GetPreview(), NavigationMethodStruct);
+				SetNavigationMethodStruct(WidgetReference.GetTemplate(), NavigationMethodStruct);
+			}
+		}
+	}
+}
+
+void FWidgetNavigationCustomization::SetNavigationMethodStruct(UWidget* Widget, const UScriptStruct* NavigationMethodStruct)
+{
+	if (!Widget)
+	{
+		return;
+	}
+
+	Widget->Modify();
+
+	UWidgetNavigation* WidgetNavigation = Widget->Navigation;
+	if (!Widget->Navigation)
+	{
+		WidgetNavigation = NewObject<UWidgetNavigation>(Widget);
+		WidgetNavigation->SetFlags(RF_Transactional);
+		if (Widget->IsTemplate())
+		{
+			EObjectFlags TemplateFlags = Widget->GetMaskedFlags(RF_PropagateToSubObjects) | RF_DefaultSubObject;
+			WidgetNavigation->SetFlags(TemplateFlags);
+		}
+	}
+
+	WidgetNavigation->NavigationMethod.InitializeAsScriptStruct(NavigationMethodStruct);
+
+	if ( WidgetNavigation->IsDefaultNavigation() )
+	{
+		// If the navigation rules are all set to the defaults, remove the navigation
+		// information from the widget.
+		Widget->Navigation = nullptr;
+	}
+	else
+	{
+		Widget->Navigation = WidgetNavigation;
+	}
+
+	// Force refresh the properties panel to get a handle on the NavigationMethod property
+	PropertyUtilities->RequestForceRefresh();
+}
+
+
 
 #undef LOCTEXT_NAMESPACE

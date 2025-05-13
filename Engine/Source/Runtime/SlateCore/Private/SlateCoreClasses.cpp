@@ -100,6 +100,12 @@ FAutoConsoleVariableRef CVarHitTestGridDebugging(
 	GSlateHitTestGridDebugging,
 	TEXT("Whether to show a visualization of everything in the hit teest grid"));
 
+bool GSlateNavigationDebugging = false;
+FAutoConsoleVariableRef CVarNavigationDebugging(
+	TEXT("Slate.NavigationDebugging"),
+	GSlateNavigationDebugging,
+	TEXT("Whether to show a visualization of navigation from current widget"));
+
 #endif
 
 FSlateWidgetStyle::FSlateWidgetStyle() = default;

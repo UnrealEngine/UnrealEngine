@@ -88,6 +88,7 @@ extern SLATECORE_API bool GSlateCheckUObjectShapedGlyphSequence;
 
 #if WITH_SLATE_DEBUGGING
 extern SLATECORE_API bool GSlateHitTestGridDebugging;
+extern SLATECORE_API bool GSlateNavigationDebugging;
 #endif
 /* Forward declarations
 *****************************************************************************/

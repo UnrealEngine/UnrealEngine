@@ -48,6 +48,8 @@ public class UMGEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"SlateRHIRenderer",
+				"StructViewer",
+				"StructUtilsEditor",
 				"StatusBar",
 				"MessageLog",
 				"MovieScene",

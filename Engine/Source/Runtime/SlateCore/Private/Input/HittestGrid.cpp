@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Input/HittestGrid.h"
+#include "Input/NavigationMethod.h"
+#include "Input/NavigationMethodOrthogonal.h"
+#include "Input/NavigationMethodProximity.h"
+#include "Input/NavigationRouting.h"
 #include "Rendering/RenderingCommon.h"
 #include "SlateGlobals.h"
+#include "StructUtils/InstancedStruct.h"
 #include "HAL/IConsoleManager.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Types/NavigationMetaData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHittestDebug, Display, All);
 
@@ -26,15 +32,15 @@ int32 HittestGrid_CollapsedHittestGridArraySizeMax = 0;
 int32 HittestGrid_CollapsedWidgetsArraySizeMax = 0;
 #endif
 
+static bool GEnableNavigationExperimental = false;
+static FAutoConsoleVariableRef CVarEnableNavigationExperimental(
+	TEXT("Slate.Navigation.Experimental"),
+	GEnableNavigationExperimental,
+	TEXT("If true, will use experimental navigation system"));
+
 #if WITH_SLATE_DEBUGGING
 FHittestGrid::FDebuggingFindNextFocusableWidget FHittestGrid::OnFindNextFocusableWidgetExecuted;
 #endif //WITH_SLATE_DEBUGGING
-
-constexpr bool IsCompatibleUserIndex(int32 RequestedUserIndex, int32 TestUserIndex)
-{
-	// INDEX_NONE means the user index is compatible with all
-	return RequestedUserIndex == INDEX_NONE || TestUserIndex == INDEX_NONE|| RequestedUserIndex == TestUserIndex;
-}
 
 //
 // Helper Functions
@@ -100,7 +106,7 @@ bool ContainsInteractableWidget(const TArray<FWidgetAndPointer>& PathToTest)
 }
 
 
-const FVector2f CellSize(128.0f, 128.0f);
+const FVector2f FHittestGrid::CellSize(128.0f, 128.0f);
 
 //
 // FHittestGrid::FWidgetIndex
@@ -165,6 +171,9 @@ FHittestGrid::FHittestGrid()
 	, GridOrigin(0, 0)
 	, GridSize(0, 0)
 	, CurrentUserIndex(INDEX_NONE)
+#if WITH_SLATE_DEBUGGING
+	, LastNavigationMethod()
+#endif
 {
 }
 
@@ -294,26 +303,18 @@ void FHittestGrid::ClearInternal(int32 TotalCells)
 	AppendedGridArray.Reset();
 }
 
-bool FHittestGrid::IsDescendantOf(const SWidget* ParentWidget, const FWidgetData& ChildData) const
+TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex)
 {
-	const TSharedPtr<SWidget> ChildWidgetPtr = ChildData.GetWidget();
-	const SWidget* CurWidget = ChildWidgetPtr.Get();
-	if (CurWidget == ParentWidget)
+	if (GEnableNavigationExperimental)
 	{
-		return false;
+		return FindNextFocusableWidgetExperimental(StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex);
 	}
-
-	while (CurWidget)
-	{
-		if (ParentWidget == CurWidget)
-		{
-			return true;
-		}
-		CurWidget = CurWidget->Advanced_GetPaintParentWidget().Get();
-	}
-
-	return false;
+	return FindNextFocusableWidgetDefault(StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex);
 }
+
+
+// TODO: NavigationMethodOrthogonal class deprecates the following and can be eventually removed. 
+//		UE::Slate::Private, FindFocusableWidget, FindNextFocusableWidgetDefault
 
 namespace UE::Slate::Private
 {
@@ -539,7 +540,7 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 
 #undef AddToNextFocusableWidgetCondidateDebugResults
 
-TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex)
+TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex)
 {
 	FGeometry StartingWidgetGeo = StartingWidget.Widget->GetPaintSpaceGeometry();
 	StartingWidgetGeo.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
@@ -622,6 +623,90 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidget(const FArrangedWidget&
 #endif
 
 	return Widget;
+}
+
+bool FHittestGrid::IsDescendantOf(const SWidget* ParentWidget, const FWidgetData& ChildData) const
+{
+	const TSharedPtr<SWidget> ChildWidgetPtr = ChildData.GetWidget();
+	const SWidget* CurWidget = ChildWidgetPtr.Get();
+	if (CurWidget == ParentWidget)
+	{
+		return false;
+	}
+
+	while (CurWidget)
+	{
+		if (ParentWidget == CurWidget)
+		{
+			return true;
+		}
+		CurWidget = CurWidget->Advanced_GetPaintParentWidget().Get();
+	}
+
+	return false;
+}
+
+TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex)
+{
+	// Ensure that the hit test grid is valid before proceeding
+	if (NumCells.X < 1 || NumCells.Y < 1)
+	{
+		return TSharedPtr<SWidget>();
+	}
+
+#if WITH_SLATE_DEBUGGING
+	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult> IntermediateResults;
+	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = OnFindNextFocusableWidgetExecuted.IsBound() ? &IntermediateResults : nullptr;
+#else
+	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = nullptr;
+#endif
+	
+	TSharedPtr<SWidget> NextFocusedWidget;
+	TInstancedStruct<FNavigationMethod> NavigationMethod = GetNavigationMethod(StartingWidget);
+	if (NavigationMethod.IsValid())
+	{
+		FNavigationMethod* NavigationMethodPtr = NavigationMethod.GetMutablePtr();
+
+		NavigationMethodPtr->Initialize(this, IntermediateResultsPtr);
+		NextFocusedWidget = NavigationMethodPtr->FindNextFocusableWidget(StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex);
+	}
+	else
+	{
+		// Fallback to existing behavior
+		NextFocusedWidget = FindNextFocusableWidgetDefault(StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex);
+	}
+
+	FNavigationRoutingParams RoutingParams(StartingWidget.Widget, NextFocusedWidget, this, NavigationReply, UserIndex);
+	NextFocusedWidget = FNavigationRouting::RouteNavigationFocus(RoutingParams);
+
+#if WITH_SLATE_DEBUGGING
+	if (IntermediateResultsPtr)
+	{
+		FDebuggingFindNextFocusableWidgetArgs Args {StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr)};
+		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
+	}
+	
+	NavigationMethod.Reset();
+
+	if (GSlateNavigationDebugging && NavigationMethod.IsValid())
+	{
+		// Duplicate, as this pointer may outlive the navigation method associated with raw instanced struct pointer
+		LastNavigationMethod = NavigationMethod;
+	}
+#endif
+
+	return NextFocusedWidget;
+}
+
+FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& Widget) const
+{
+	if (!Widget.IsValid())
+	{
+		return FSlateRect();
+	}
+	FGeometry WidgetGeo = Widget->GetPaintSpaceGeometry();
+	WidgetGeo.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
+	return WidgetGeo.GetRenderBoundingRect();
 }
 
 FIntPoint FHittestGrid::GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const
@@ -1018,6 +1103,23 @@ void FHittestGrid::RemoveStaleAppendedHittestGrid()
 	}
 }
 
+TInstancedStruct<FNavigationMethod> FHittestGrid::GetNavigationMethod(const FArrangedWidget& StartingWidget)
+{
+	TInstancedStruct<FNavigationMethod> NavigationMethodStruct;
+	TSharedPtr<SWidget> Parent = StartingWidget.Widget;
+	while (!NavigationMethodStruct.IsValid() && Parent != nullptr)
+	{
+		TSharedPtr<FNavigationMetaData> NavigationMetaData = Parent->GetMetaData<FNavigationMetaData>();
+		if (NavigationMetaData.IsValid())
+		{
+			NavigationMethodStruct = NavigationMetaData->GetNavigationMethodStruct();
+		}
+		Parent = Parent->GetParentWidget();
+	}
+
+	return NavigationMethodStruct;
+}
+
 #if WITH_SLATE_DEBUGGING
 void FHittestGrid::LogGrid() const
 {
@@ -1128,6 +1230,15 @@ void FHittestGrid::DisplayGrid(int32 InLayer, const FGeometry& AllottedGeometry,
 				TestHitTestGrids.Add(&*OtherGridPin);
 			}
 		}
+	}
+}
+
+void FHittestGrid::DisplayNavigation(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList)
+{
+	if (GSlateNavigationDebugging && LastNavigationMethod.IsValid())
+	{
+		FNavigationMethod* NavigationMethodPtr = LastNavigationMethod.GetMutablePtr();
+		NavigationMethodPtr->DrawDebug(InLayer, AllottedGeometry, WindowElementList);
 	}
 }
 

@@ -6,9 +6,11 @@
 #include "Layout/Visibility.h"
 #include "WidgetBlueprintEditor.h"
 #include "IPropertyTypeCustomization.h"
+#include "StructUtils/InstancedStruct.h"
 #include "PropertyHandle.h"
 
 class IDetailChildrenBuilder;
+class IPropertyUtilities;
 
 class FWidgetNavigationCustomization : public IPropertyTypeCustomization
 {
@@ -52,6 +54,19 @@ private:
 
 	void SetNav(UWidget* Widget, EUINavigation Nav, TOptional<EUINavigationRule> Rule, TOptional<FName> WidgetToFocus);
 
+	bool DoesWidgetSupportRoutingPolicy(TWeakPtr<IPropertyHandle> PropertyHandle) const;
+	EWidgetNavigationRoutingPolicy GetRoutingPolicy(TWeakPtr<IPropertyHandle> PropertyHandle) const;
+	FText GetRoutingPolicyText(TWeakPtr<IPropertyHandle> PropertyHandle) const;
+	TSharedRef<class SWidget> MakeRoutingPolicyMenu(TWeakPtr<IPropertyHandle> PropertyHandle);
+	void HandleRoutingPolicyMenuEntryClicked(TWeakPtr<IPropertyHandle> PropertyHandle, EWidgetNavigationRoutingPolicy Policy);
+	void SetRoutingPolicy(UWidget* Widget, EWidgetNavigationRoutingPolicy Policy);
+
+	void OnNavigationMethodPrePropertyChange(TWeakPtr<IPropertyHandle> PropertyHandle);
+	void MakeNavigationMethodStructPicker(TWeakPtr<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder);
+	void HandleNavigationMethodStructPicked(TWeakPtr<IPropertyHandle> PropertyHandle, const UScriptStruct* InStruct);
+	void SetNavigationMethodStruct(UWidget* Widget, const UScriptStruct* NavigationMethodStruct);
+
 private:
 	TWeakPtr<FWidgetBlueprintEditor> Editor;
+	TSharedPtr<IPropertyUtilities> PropertyUtilities;
 };

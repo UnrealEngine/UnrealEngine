@@ -8,9 +8,11 @@
 #include "Layout/ArrangedWidget.h"
 #include "Layout/Clipping.h"
 #include "Input/Events.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Widgets/SWidget.h"
 
 class FArrangedChildren;
+struct FNavigationMethod;
 
 class ICustomHitTestPath
 {
@@ -26,6 +28,10 @@ public:
 
 class FHittestGrid : public FNoncopyable
 {
+	friend struct FNavigationMethod;
+	friend struct FNavigationMethodOrthogonal;
+	friend struct FNavigationRouting;
+
 public:
 
 	SLATECORE_API FHittestGrid();
@@ -74,6 +80,15 @@ public:
 	UE::Slate::FDeprecateVector2DResult GetGridSize() const { return GridSize; }
 	UE::Slate::FDeprecateVector2DResult GetGridOrigin() const { return GridOrigin; }
 	UE::Slate::FDeprecateVector2DResult GetGridWindowOrigin() const { return GridWindowOrigin; }
+
+	/** Get the screen space rectangle that corresponds to the painted area of the widget **/
+	SLATECORE_API FSlateRect GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& Widget) const;
+
+	/** Returns true if the CellCoordinates are within the grid **/
+	SLATECORE_API bool IsValidCellCoord(const FIntPoint& CellCoord) const;
+	SLATECORE_API bool IsValidCellCoord(const int32 XCoord, const int32 YCoord) const;
+	
+	SLATECORE_API const FVector2f& GetCellSize() const { return CellSize; }
 
 	/** Clear the grid */
 	SLATECORE_API void Clear();
@@ -134,6 +149,8 @@ public:
 		UseFocusBrush = 1 << 2,
 	};
 	SLATECORE_API void DisplayGrid(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList, EDisplayGridFlags DisplayFlags = EDisplayGridFlags::UseFocusBrush) const;
+
+	SLATECORE_API void DisplayNavigation(int32 InLayer, const FGeometry& AllottedGeometry, FSlateWindowElementList& WindowElementList);
 
 	struct FWidgetSortData
 	{
@@ -237,8 +254,6 @@ private:
 	};
 
 	//~ Helper functions
-	SLATECORE_API bool IsValidCellCoord(const FIntPoint& CellCoord) const;
-	SLATECORE_API bool IsValidCellCoord(const int32 XCoord, const int32 YCoord) const;
 	SLATECORE_API void ClearInternal(int32 TotalCells);
 
 	/** Return the Index and distance to a hit given the testing params */
@@ -285,6 +300,16 @@ private:
 	/** Remove appended hittest grid that are not valid anymore. */
 	SLATECORE_API void RemoveStaleAppendedHittestGrid();
 
+	SLATECORE_API static constexpr bool IsCompatibleUserIndex(int32 RequestedUserIndex, int32 TestUserIndex)
+	{
+		// INDEX_NONE means the user index is compatible with all
+		return RequestedUserIndex == INDEX_NONE || TestUserIndex == INDEX_NONE|| RequestedUserIndex == TestUserIndex;
+	}
+
+	TInstancedStruct<FNavigationMethod> GetNavigationMethod(const FArrangedWidget& StartingWidget);
+	TSharedPtr<SWidget> FindNextFocusableWidgetDefault(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
+	TSharedPtr<SWidget> FindNextFocusableWidgetExperimental(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
+
 private:
 	/** Map of all the widgets currently in the hit test grid to their stable index. */
 	TMap<const SWidget*, int32> WidgetMap;
@@ -318,6 +343,14 @@ private:
 
 	/** The current slate user index that should be associated with any added widgets */
 	int32 CurrentUserIndex;
+
+	/** The size in pixels of a cell */
+	static const FVector2f CellSize;
+
+#if WITH_SLATE_DEBUGGING
+	/** Cache the state of the most recent FindNextFocusableWidget request*/
+	TInstancedStruct<FNavigationMethod> LastNavigationMethod;	
+#endif
 };
 
 #if WITH_SLATE_DEBUGGING

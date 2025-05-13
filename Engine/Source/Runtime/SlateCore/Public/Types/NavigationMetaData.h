@@ -3,9 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Types/SlateEnums.h"
 #include "Input/NavigationReply.h"
+#include "Input/NavigationRouting.h"
+#include "Input/NavigationMethod.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Types/ISlateMetaData.h"
+#include "Types/SlateEnums.h"
 
 class SWidget;
 
@@ -119,6 +122,27 @@ public:
 		Rules[(uint8)InNavigation].FocusDelegate = nullptr;
 		Rules[(uint8)InNavigation].FocusRecipient = nullptr;
 	}
+
+	void SetNavigationMethodStruct(const TInstancedStruct<FNavigationMethod>& InNavigationMethodStruct) 
+	{
+		NavigationMethodStruct = InNavigationMethodStruct;
+	}
+
+	const TInstancedStruct<FNavigationMethod>& GetNavigationMethodStruct() const
+	{
+		return NavigationMethodStruct;
+	}
+
+	void SetNavigationRoutingPolicy(EWidgetNavigationRoutingPolicy InNavigationRoutingPolicy) 
+	{
+		NavigationRoutingPolicy = InNavigationRoutingPolicy;
+	}
+
+	EWidgetNavigationRoutingPolicy GetNavigationRoutingPolicy() const
+	{
+		return NavigationRoutingPolicy;
+	}
+
 private:
 
 	struct SNavData
@@ -129,6 +153,8 @@ private:
 	};
 	SNavData Rules[(uint8)EUINavigation::Num];
 
+	EWidgetNavigationRoutingPolicy NavigationRoutingPolicy = EWidgetNavigationRoutingPolicy::Default;
+	TInstancedStruct<FNavigationMethod> NavigationMethodStruct;
 };
 
 #ifndef UE_WITH_SLATE_SIMULATEDNAVIGATIONMETADATA

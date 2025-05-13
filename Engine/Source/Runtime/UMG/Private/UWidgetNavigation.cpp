@@ -4,6 +4,7 @@
 #include "Types/SlateEnums.h"
 #include "Input/NavigationReply.h"
 #include "Types/NavigationMetaData.h"
+#include "Input/NavigationMethod.h"
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
 
@@ -119,6 +120,9 @@ void UWidgetNavigation::UpdateMetaData(TSharedRef<FNavigationMetaData> MetaData)
 	UpdateMetaDataEntry(MetaData, Right, EUINavigation::Right);
 	UpdateMetaDataEntry(MetaData, Next, EUINavigation::Next);
 	UpdateMetaDataEntry(MetaData, Previous, EUINavigation::Previous);
+
+	MetaData->SetNavigationMethodStruct(NavigationMethod);
+	MetaData->SetNavigationRoutingPolicy(RoutingPolicy);
 }
 
 bool UWidgetNavigation::IsDefaultNavigation() const
@@ -128,7 +132,9 @@ bool UWidgetNavigation::IsDefaultNavigation() const
 		Left.Rule == EUINavigationRule::Escape &&
 		Right.Rule == EUINavigationRule::Escape &&
 		Next.Rule == EUINavigationRule::Escape &&
-		Previous.Rule == EUINavigationRule::Escape;
+		Previous.Rule == EUINavigationRule::Escape &&
+		RoutingPolicy == EWidgetNavigationRoutingPolicy::Default &&
+		!NavigationMethod.IsValid();
 }
 
 void UWidgetNavigation::UpdateMetaDataEntry(TSharedRef<FNavigationMetaData> MetaData, const FWidgetNavigationData & NavData, EUINavigation Nav)

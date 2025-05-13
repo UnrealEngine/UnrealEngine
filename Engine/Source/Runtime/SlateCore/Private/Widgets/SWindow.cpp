@@ -2146,6 +2146,11 @@ int32 SWindow::PaintWindow( double CurrentTime, float DeltaTime, FSlateWindowEle
 		const FGeometry& WindowGeometry = GetWindowGeometryInWindow();
 		HittestGrid->DisplayGrid(INT_MAX, WindowGeometry, OutDrawElements);
 	}
+	if (GSlateNavigationDebugging)
+	{
+		const FGeometry& WindowGeometry = GetWindowGeometryInWindow();
+		HittestGrid->DisplayNavigation(INT_MAX, WindowGeometry, OutDrawElements);
+	}
 #endif
 
 	OutDrawElements.EndDeferredGroup();

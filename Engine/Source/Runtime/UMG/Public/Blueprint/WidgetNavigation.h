@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Types/NavigationMetaData.h"
+#include "Input/NavigationMethod.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Types/NavigationMetaData.h"
 
 #include "WidgetNavigation.generated.h"
 
@@ -75,6 +77,12 @@ public:
 	/** Happens when the user presses Shift+Tab. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation")
 	FWidgetNavigationData Previous;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation")
+	EWidgetNavigationRoutingPolicy RoutingPolicy = EWidgetNavigationRoutingPolicy::AcceptFocus;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Navigation", meta=(ExcludeBaseStruct))
+	TInstancedStruct<FNavigationMethod> NavigationMethod;
 
 public:
 
