@@ -56,7 +56,7 @@ FTransform UPhysicsObjectBlueprintLibrary::GetPhysicsObjectWorldTransform(UPrimi
 
 void UPhysicsObjectBlueprintLibrary::ApplyRadialImpulse(UPrimitiveComponent* Component, FVector Origin, float Radius, float Strength, enum ERadialImpulseFalloff Falloff, bool bApplyStrain, float Strain, bool bVelChange, float MinValue, float MaxValue)
 {
-	if (Component == nullptr)
+	if (Component == nullptr || Component->bIgnoreRadialImpulse)
 	{
 		return;
 	}
