@@ -233,9 +233,6 @@ void UIKRetargetBatchOperation::RetargetAssets(
 			Controller.OpenBracket(FText::FromString("Preparing for retargeted animation."), bShouldTransact);
 			Controller.RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Transform, bShouldTransact);
 
-			// clear bone tracks to prevent recompression
-			Controller.RemoveAllBoneTracks(bShouldTransact);
-
 			// reset all additive animation properties to ensure WYSIWYG playback of additive anims between retargeter and sequence
 			FAdditiveRetargetSettings SequenceSettings;
 			SequenceSettings.PrepareForRetarget(AnimSequenceToRetarget);
@@ -244,6 +241,8 @@ void UIKRetargetBatchOperation::RetargetAssets(
 			// set the retarget source to the target skeletal mesh
 			AnimSequenceToRetarget->RetargetSource = NAME_None;
 			AnimSequenceToRetarget->SetRetargetSourceAsset(Context.TargetMesh);
+
+			// removes all bone tracks not belonging to this skeleton, adds those that do
 			Controller.UpdateWithSkeleton(NewSkeleton, bShouldTransact);
 
 			// done editing sequence data, close bracket
@@ -332,7 +331,6 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	FScopedSlowTask& Progress)
 {
 	// initialize the retargeter
-	UObject* TransientOuter = Cast<UObject>(GetTransientPackage());
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);

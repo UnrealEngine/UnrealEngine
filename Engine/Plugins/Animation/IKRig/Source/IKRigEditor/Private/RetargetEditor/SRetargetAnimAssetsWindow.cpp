@@ -26,6 +26,7 @@
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "RetargetEditor/IKRetargetAnimInstance.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
+#include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
@@ -670,6 +671,16 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	RetargetController->SetIKRig(ERetargetSourceOrTarget::Source, SourceIKRig);
 	RetargetController->SetIKRig(ERetargetSourceOrTarget::Target, TargetIKRig);
 
+	// clear the op stack and add default ops
+	// NOTE: this must be done BEFORE generating the retarget pose since it relies on the first op chain mapping
+	RetargetController->RemoveAllOps();
+	RetargetController->AddDefaultOps();
+
+	// use only exact chain mapping in the auto-retarget (default is fuzzy which can map toes to fingers and other chaos)
+	FIKRetargetFKChainsOp* FKChainOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>();
+	constexpr bool bForceRemap = true;
+	FKChainOp->ChainMapping.AutoMapChains(EAutoMapChainType::Exact, bForceRemap);
+
 	// reset and regenerate the target retarget pose
 	const FName TargetRetargetPoseName = RetargetController->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target);
 	RetargetController->ResetRetargetPose(TargetRetargetPoseName, TArray<FName>() /* all bones if empty */, ERetargetSourceOrTarget::Target);
@@ -686,12 +697,6 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 			TargetCharacterizationResults.AutoRetargetDefinition.BonesToExcludeFromAutoPose,
 			ERetargetSourceOrTarget::Target);
 	}
-
-	// clear the op stack and regenerate it
-	RetargetController->RemoveAllOps();
-
-	// add all the default ops for retargeting
-	RetargetController->AddDefaultOps();
 
 	// disable IK pass because auto-IK is not yet robust enough, still useful for manual editing though
 	FIKRetargetRunIKRigOp* RunIKOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRunIKRigOp>();
