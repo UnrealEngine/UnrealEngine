@@ -9,6 +9,10 @@
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGGraphParameterExtension.h"
 
+#if WITH_EDITOR
+#include "Editor/PCGGraphComment.h"
+#endif // WITH_EDITOR
+
 #include "ComputeFramework/ComputeGraphInstance.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/ObjectPtr.h"
@@ -419,6 +423,10 @@ public:
 	const TArray<TObjectPtr<UObject>>& GetExtraEditorNodes() const { return ExtraEditorNodes; }
 	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
 
+	const TArray<FPCGGraphCommentNodeData>& GetCommentNodes() const { return CommentNodes; }
+	UE_API void SetCommentNodes(TArray<FPCGGraphCommentNodeData> InNodes) { CommentNodes = std::move(InNodes); }
+	UE_API void RemoveCommentNode(const FGuid& InNodeGUID);
+
 	bool IsInspecting() const { return bIsInspecting; }
 	void EnableInspection(const FPCGStack& InInspectedStack) { bIsInspecting = true; InspectedStack = InInspectedStack; }
 	void DisableInspection() { bIsInspecting = false; InspectedStack = FPCGStack(); }
@@ -482,9 +490,13 @@ protected:
 	TObjectPtr<UPCGNode> OutputNode;
 
 #if WITH_EDITORONLY_DATA
-	// Extra data to hold information that is useful only in editor (like comments)
+	// Extra data to hold information that is useful only in editor
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> ExtraEditorNodes;
+
+	// Extra data to hold information for comments
+	UPROPERTY()
+	TArray<FPCGGraphCommentNodeData> CommentNodes;
 
 	// Editor graph created from PCG Editor but owned by this, reference is collected using AddReferencedObjects
 	TObjectPtr<UPCGEditorGraph> PCGEditorGraph = nullptr;

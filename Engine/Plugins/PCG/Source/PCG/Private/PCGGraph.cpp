@@ -498,6 +498,13 @@ void UPCGGraph::PostLoad()
 		else
 		{
 			ExtraEditorNodes[i]->ConditionalPostLoad();
+
+			// And convert Comment nodes to comment node data.
+			if (const UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(ExtraEditorNodes[i]))
+			{
+				CommentNodes.Emplace_GetRef().InitializeFromCommentNode(*CommentNode);
+				ExtraEditorNodes.RemoveAtSwap(i);
+			}
 		}
 	}
 
@@ -1576,6 +1583,11 @@ void UPCGGraph::SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InN
 	}
 }
 
+void UPCGGraph::RemoveCommentNode(const FGuid& InNodeGUID)
+{
+	CommentNodes.RemoveAll([InNodeGUID](const FPCGGraphCommentNodeData& NodeData) { return InNodeGUID == NodeData.GUID; });
+}
+
 void UPCGGraph::RemoveExtraEditorNode(const UObject* InNode)
 {
 	ExtraEditorNodes.Remove(const_cast<UObject*>(InNode));
@@ -1655,6 +1667,8 @@ FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedActorKeysToSettings() const
 
 void UPCGGraph::GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutTagsToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::GetTrackedActorKeysToSettings);
+	
 	if (OutVisitedGraphs.Contains(this))
 	{
 		return;

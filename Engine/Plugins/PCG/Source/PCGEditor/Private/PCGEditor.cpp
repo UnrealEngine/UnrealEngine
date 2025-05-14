@@ -2409,10 +2409,10 @@ void FPCGEditor::DeleteSelectedNodes()
 				}
 			}
 
-			PCGEditorGraph->Modify();
-
 			if (bChanged)
 			{
+				// Need to modify the pcg graph so comments are also caught.
+				PCGGraph->Modify();
 				PCGGraph->RemoveNodes(NodesToRemove);
 			}
 		}
@@ -2572,6 +2572,8 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 		}
 	}
 
+	// Need to modify the pcg graph so comments are also caught.
+	PCGGraphBeingEdited->Modify();
 	PCGGraphBeingEdited->AddNodes(NodesToPaste);
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
@@ -2806,10 +2808,15 @@ void FPCGEditor::ReplicateExtraNodes() const
 		if (UPCGGraph* PCGGraph = PCGEditorGraph->GetPCGGraph())
 		{
 			TArray<TObjectPtr<const UObject>> ExtraNodes;
+			TArray<FPCGGraphCommentNodeData> CommentData;
 			for (const UEdGraphNode* GraphNode : PCGEditorGraph->Nodes)
 			{
 				check(GraphNode);
-				if (!GraphNode->IsA<UPCGEditorGraphNodeBase>())
+				if (const UEdGraphNode_Comment* CommentNode = Cast<const UEdGraphNode_Comment>(GraphNode))
+				{
+					CommentData.Emplace_GetRef().InitializeFromCommentNode(*CommentNode);
+				}
+				else if (!GraphNode->IsA<UPCGEditorGraphNodeBase>())
 				{
 					ExtraNodes.Add(GraphNode);
 				}
@@ -2817,6 +2824,7 @@ void FPCGEditor::ReplicateExtraNodes() const
 			}
 
 			PCGGraph->SetExtraEditorNodes(ExtraNodes);
+			PCGGraph->SetCommentNodes(std::move(CommentData));
 		}
 	}
 }

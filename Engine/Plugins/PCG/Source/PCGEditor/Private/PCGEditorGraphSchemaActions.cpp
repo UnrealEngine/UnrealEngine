@@ -7,6 +7,7 @@
 #include "PCGEditorGraphSchema.h"
 #include "PCGEditorModule.h"
 #include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeComment.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
 #include "PCGGraph.h"
@@ -20,7 +21,6 @@
 
 #include "UObject/UObjectGlobals.h"
 
-#include "EdGraphNode_Comment.h"
 #include "GraphEditor.h"
 #include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
@@ -639,7 +639,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewComment::PerformAction(class UEdGra
 		return nullptr;
 	}
 
-	UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>();
+	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
+	if (!PCGGraph)
+	{
+		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		return nullptr;
+	}
+
+	UPCGEditorGraphNodeComment* CommentTemplate = NewObject<UPCGEditorGraphNodeComment>();
 
 	TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(ParentGraph);
 
@@ -654,9 +661,10 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewComment::PerformAction(class UEdGra
 	
 	const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorGraphSchemaAction_NewComment", "PCG Editor: New Comment"), nullptr);
 	EditorGraph->Modify();
+	PCGGraph->Modify();
 	
-	UEdGraphNode_Comment* NewNode = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);
-
+	UPCGEditorGraphNodeComment* NewNode = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UPCGEditorGraphNodeComment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);
+	
 	return NewNode;
 }
 

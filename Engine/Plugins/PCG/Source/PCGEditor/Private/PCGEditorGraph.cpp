@@ -10,6 +10,7 @@
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
 #include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeComment.h"
 #include "Nodes/PCGEditorGraphNodeGetUserParameter.h"
 #include "Nodes/PCGEditorGraphNodeInput.h"
 #include "Nodes/PCGEditorGraphNodeOutput.h"
@@ -139,6 +140,13 @@ void UPCGEditorGraph::ReconstructGraph()
 			UEdGraphNode* NewNode = DuplicateObject(ExtraGraphNode, /*Outer=*/this);
 			AddNode(NewNode, /*bIsUserAction=*/false, bSelectNewNode);
 		}
+	}
+	
+	for (const FPCGGraphCommentNodeData& CommentData : PCGGraph->GetCommentNodes())
+	{
+		UPCGEditorGraphNodeComment* NewNode = NewObject<UPCGEditorGraphNodeComment>(this, NAME_None, RF_Transactional);
+		NewNode->InitializeFromNodeData(CommentData);
+		AddNode(NewNode, /*bIsUserAction=*/false, bSelectNewNode);
 	}
 
 	// Ensure graph structure visualization is nice and fresh upon opening.
