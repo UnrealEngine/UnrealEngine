@@ -4673,7 +4673,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			}
 		};
 
-	TArray< FPackageStreamEvent> PackageStream = PackageTracker->GetPackageStream();
+	TArray<FPackageStreamEvent> PackageStream = PackageTracker->GetPackageStream();
 	for (FPackageStreamEvent& PackageStreamEvent : PackageStream)
 	{
 		FName PackageName = PackageStreamEvent.PackageName;
@@ -5259,6 +5259,7 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 	}
 
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(PostLoadPackageFixup);
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_PostLoad);
 
 	// Perform special processing for UWorld
 	World->PersistentLevel->HandleLegacyMapBuildData();

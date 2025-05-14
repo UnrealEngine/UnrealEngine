@@ -25,6 +25,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuR/Model.h"
@@ -69,6 +71,8 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 	{
 		bFinished = false;
 	}
+	FName CurrentPackageName = CurrentObject ? CurrentObject->GetPackage()->GetFName() : NAME_None;
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(CurrentPackageName, PackageAccessTrackingOps::NAME_PostLoad);
 
 	if (LoadModelDataFromDDCEvent.IsValid())
 	{
@@ -269,6 +273,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	}
 
 	TRACE_BEGIN_REGION(UE_MUTABLE_COMPILE_REGION);
+	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Object, PackageAccessTrackingOps::NAME_PostLoad);
 
 	check(!CurrentRequest);
 

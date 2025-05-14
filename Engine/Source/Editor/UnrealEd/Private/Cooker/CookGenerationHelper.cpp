@@ -1589,6 +1589,10 @@ UPackage* FGenerationHelper::TryCreateGeneratedPackage(FCookGenerationInfo& Gene
 #if ENABLE_COOK_STATS
 		++DetailedCookStats::NumRequestedLoads;
 #endif
+		// Mark that we are the referencer of the package. This is not necessary for cook correctness, because we 
+		// early exit GeneratedPackages from ProcessUnsolicitedPackages, but it is useful for debug tools to have
+		// PackageTracker know the referencer of the package.
+		UE_TRACK_REFERENCING_PACKAGE_SCOPED(GetOwner().GetPackageName(), PackageAccessTrackingOps::NAME_PostLoad);
 		GeneratedPackage = CreatePackage(*GeneratedPackageName);
 	}
 	GeneratedPackage->SetSavedHash(GeneratedInfo.PackageHash);
