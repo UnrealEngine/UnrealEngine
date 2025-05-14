@@ -309,7 +309,8 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 
 	// Set the asset index, used during rendering to pick the correct sim mesh buffer
 	int32 AssetIndex = INDEX_NONE;
-	check(InSkelMesh->GetMeshClothingAssets().Find(this, AssetIndex));
+	const bool bMeshClothingAssetsWasFound = InSkelMesh->GetMeshClothingAssets().Find(this, AssetIndex);
+	check(bMeshClothingAssetsWasFound);
 	OriginalSection.CorrespondClothAssetIndex = AssetIndex;
 
 	// sim properties
