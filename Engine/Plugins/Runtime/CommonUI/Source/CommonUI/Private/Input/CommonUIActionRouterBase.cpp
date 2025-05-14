@@ -1931,7 +1931,7 @@ void UCommonUIActionRouterBase::HandleActivatableWidgetRebuilding(UCommonActivat
 {
 	if (RebuildingWidget.GetOwningLocalPlayer() == GetLocalPlayerChecked())
 	{
-		RebuiltWidgetsPendingNodeAssignment.Add(&RebuildingWidget);
+		RebuiltWidgetsPendingNodeAssignment.AddUnique(&RebuildingWidget);
 	}
 }
 
