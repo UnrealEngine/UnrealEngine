@@ -395,10 +395,6 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		GenerateInput(TimeStep, InputData);
 	}
 
-	// Cache the produced input on the simulation so that it can be written to the network data
-	// This happens before the async input is received
-	Simulation->InitNetInputData(InputData.InputCmd);
-
 	UMoverComponent& MoverComp = GetMoverComponent();
 
 	// Add default simulation input data

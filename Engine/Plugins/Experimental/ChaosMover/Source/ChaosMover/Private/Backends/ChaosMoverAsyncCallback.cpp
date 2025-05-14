@@ -11,6 +11,26 @@
 
 namespace UE::ChaosMover
 {
+	void FAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep)
+	{
+		const FAsyncCallbackInput* AsyncInput = GetConsumerInput_Internal();
+
+		if (!AsyncInput || AsyncInput->InputData.IsEmpty())
+		{
+			return;
+		}
+
+		auto LambdaParallelUpdate = [&AsyncInput, PhysicsStep](int32 Idx) {
+			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
+			{
+				Backend->GetSimulation()->ProcessInputs(PhysicsStep, AsyncInput->InputData[Idx]);
+			}
+			};
+
+		const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedPT;
+		Chaos::PhysicsParallelFor(AsyncInput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
+	}
+
 	void FAsyncCallback::OnPreSimulate_Internal()
 	{
 		const FAsyncCallbackInput* AsyncInput = GetConsumerInput_Internal();

@@ -69,12 +69,13 @@ public:
 
 	CHAOSMOVER_API void Init(const FInitParams& InitParams);
 	CHAOSMOVER_API void Deinit();
+
+	CHAOSMOVER_API void ProcessInputs(int32 PhysicsStep, const UE::ChaosMover::FSimulationInputData& InputData);
 	CHAOSMOVER_API void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
 
 	CHAOSMOVER_API void AddEvent(TSharedPtr<FMoverSimulationEventData> Event);
 
-	CHAOSMOVER_API void InitNetInputData(const FMoverInputCmdContext& InNetInputCmd);
 	CHAOSMOVER_API void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
 	CHAOSMOVER_API void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
 	CHAOSMOVER_API void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
@@ -153,7 +154,7 @@ protected:
 	UWorld* World = nullptr;
 
 private:
-	FMoverInputCmdContext InputCmd;
+	FMoverInputCmdContext NetInputCmd;
 	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 
 	bool bInputCmdOverridden = false;

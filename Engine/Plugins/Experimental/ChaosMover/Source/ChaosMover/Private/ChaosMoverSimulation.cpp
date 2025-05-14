@@ -67,20 +67,15 @@ const UBaseMovementMode* UChaosMoverSimulation::FindMovementModeByName(const FNa
 	return StateMachine.FindMovementMode(Name).Get();
 }
 
-void UChaosMoverSimulation::InitNetInputData(const FMoverInputCmdContext& InNetInputCmd)
-{
-	InputCmd = InNetInputCmd;
-}
-
 void UChaosMoverSimulation::ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd)
 {
-	InputCmd = InNetInputCmd;
+	NetInputCmd = InNetInputCmd;
 	bInputCmdOverridden = true;
 }
 
 void UChaosMoverSimulation::BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const
 {
-	OutNetInputCmd = InputCmd;
+	OutNetInputCmd = NetInputCmd;
 }
 
 void UChaosMoverSimulation::ApplyNetStateData(const FMoverSyncState& InNetSyncState)
@@ -162,6 +157,24 @@ void UChaosMoverSimulation::OnInit()
 void UChaosMoverSimulation::OnDeinit()
 {
 
+}
+
+void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const UE::ChaosMover::FSimulationInputData& InputData)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	// Ensure that we're using the correct inputs. On the server or during resim the inputs will
+	// be overridden by the network physics component, so use them instead of the generated inputs.
+	// On the client the input data is read out to be sent to the server so update the data that is read.
+	if (bInputCmdOverridden)
+	{
+		InputData.InputCmd = NetInputCmd;
+		bInputCmdOverridden = false;
+	}
+	else
+	{
+		NetInputCmd = InputData.InputCmd;
+	}
 }
 
 void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -254,11 +267,6 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
-	if (bInputCmdOverridden)
-	{
-		InputData.InputCmd = InputCmd;
-	}
-
 	if (TimeStep.bIsResimulating)
 	{
 		check(Solver);
