@@ -403,6 +403,17 @@ bool UNDIMediaCapture::PostInitializeCaptureRenderTarget(UTextureRenderTarget2D*
 	return bSuccess;
 }
 
+bool UNDIMediaCapture::PostInitializeCaptureRHIResource(const FRHICaptureResourceDescription& InResourceDescription)
+{
+	const bool bSuccess = StartNewCapture();
+	if (bSuccess)
+	{
+		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Render Target (%d x %d)."), 
+			InResourceDescription.ResourceSize.X, InResourceDescription.ResourceSize.Y);
+	}
+	return bSuccess;
+}
+
 bool UNDIMediaCapture::UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle)
 {
 	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
