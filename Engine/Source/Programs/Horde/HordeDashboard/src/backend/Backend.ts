@@ -660,6 +660,13 @@ export class Backend {
     }
 
     updateAgent(agentId: string, request: UpdateAgentRequest): Promise<boolean> {
+        if (request.enabled === false) {
+            let comment = request.comment ?? "";
+            const userName = dashboard.user?.name;
+            if (userName) {
+                request.comment = comment + " - "  + userName;
+            }
+        }
         return new Promise<boolean>((resolve, reject) => {
             this._fetch.put(`api/v1/agents/${agentId}`, request).then((value) => {
                 resolve(value.data as boolean);

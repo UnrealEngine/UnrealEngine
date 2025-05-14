@@ -623,7 +623,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
             cpuText = `${v.replace("CPU=", "")}`;
          }
 
-         if (v.startsWith("RAM=")) {            
+         if (v.startsWith("RAM=")) {
             ramText = `${v.replace("RAM=", "")} GB`;
          }
 
@@ -723,7 +723,7 @@ const TelemetryPanel: React.FC<{}> = observer(({ }) => {
       </Stack>
       <Stack verticalAlign="center" verticalFill>
          <Stack>
-            <Label>{cpuLabel} Utilization {cpuText ? `- ${cpuText}` : ""}</Label>            
+            <Label>{cpuLabel} Utilization {cpuText ? `- ${cpuText}` : ""}</Label>
          </Stack>
          <div onMouseLeave={() => state.setLeaseTooltip(undefined)} onMouseMove={(ev) => { relativeCoords(ev, "cpu") }} onClick={() => {
 
@@ -1339,10 +1339,10 @@ export const HistoryModal: React.FC<{ agentId: string | undefined, onDismiss: (.
                <Stack style={{ paddingBottom: 18, paddingLeft: 4 }}>
                   <Text>{currentAction.confirmText}</Text>
                </Stack>
-               {!!currentAction.textInput && <TextField componentRef={actionTextInputRef} label={currentAction.name === "Edit Comment" ? "New Comment" : "Disable Reason"} />}
+               {!!currentAction.textInput && <TextField componentRef={actionTextInputRef} label={currentAction.name === "Edit Comment" ? "New Comment" : "Disable Reason - Required"} onChange={(ev, value) => setActionState({ ...actionState, comment: value })} spellCheck={false} autoComplete="false"/>}
                {currentAction.name === "Request Restart" && <Checkbox componentRef={forceRestartCheckboxRef} label={"Force Restart"} />}
                <DialogFooter>
-                  <PrimaryButton disabled={actionState.confirmed} onClick={() => { setActionState({ ...actionState, confirmed: true, comment: actionTextInputRef.current?.value }) }} text={currentAction.name} />
+                  <PrimaryButton disabled={actionState.confirmed || (!!currentAction.textInput && currentAction.name !== "Edit Comment" && !actionState.comment?.length)} onClick={() => { setActionState({ ...actionState, confirmed: true, comment: actionTextInputRef.current?.value }) }} text={currentAction.name} />
                   <DefaultButton disabled={actionState.confirmed} onClick={() => { setActionState({}) }} text="Cancel" />
                </DialogFooter>
             </Dialog>

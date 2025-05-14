@@ -2507,8 +2507,9 @@ export const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searc
          isOpen={localState.disableAgentDialogIsOpen}
          confirmText={"Disable"}
          cancelText={"Cancel"}
-         textBoxLabel={"Enter Disable Reason"}
+         textBoxLabel={"Enter Disable Reason - Required"}
          isTextBoxSpawned={true}
+         isTextRequired={true}
          onConfirm={(textFieldText: string) => { localState.changeBuilderEnabled("disable", textFieldText) }}
          onCancel={() => { localState.setDisableBuilderDialogOpen(false) }}
       />

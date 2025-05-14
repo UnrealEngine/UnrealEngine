@@ -3,7 +3,7 @@
 import { Dialog, PrimaryButton, DialogFooter, DefaultButton, DialogType, TextField, Checkbox, ICheckbox } from '@fluentui/react';
 import React, { useState } from 'react';
 
-export const ConfirmationDialog: React.FC<{ isOpen: boolean; title: string; cancelText: string; confirmText: string; subText?: string; isTextBoxSpawned?: boolean; textBoxLabel?: string; checkBoxText?: string; onConfirm: (...args: any[]) => any; onCancel: (...args: any[]) => any }> = (({ isOpen, title, cancelText, confirmText, subText, isTextBoxSpawned, textBoxLabel, checkBoxText, onConfirm, onCancel }) => {
+export const ConfirmationDialog: React.FC<{ isOpen: boolean; title: string; cancelText: string; confirmText: string; subText?: string; isTextBoxSpawned?: boolean; textBoxLabel?: string; isTextRequired?: boolean, checkBoxText?: string; onConfirm: (...args: any[]) => any; onCancel: (...args: any[]) => any }> = (({ isOpen, title, cancelText, confirmText, subText, isTextBoxSpawned, textBoxLabel, isTextRequired, checkBoxText, onConfirm, onCancel }) => {
    const [textFieldText, setTextFieldText] = useState<string | undefined>(undefined);
    const checkboxRef = React.useRef<ICheckbox>(null);
 
@@ -24,7 +24,7 @@ export const ConfirmationDialog: React.FC<{ isOpen: boolean; title: string; canc
          {!!checkBoxText && <Checkbox componentRef={checkboxRef} label={checkBoxText} defaultChecked={false} />}
          {isTextBoxSpawned && <TextField label={textBoxLabel} value={textFieldText} onChange={(event, value) => setTextFieldText(value)}></TextField>}
          <DialogFooter>
-            <PrimaryButton onClick={() => { onConfirm(textFieldText,checkboxRef?.current?.checked ); setTextFieldText(undefined); }} text={confirmText} />
+            <PrimaryButton disabled={isTextBoxSpawned && isTextRequired && !textFieldText?.length} onClick={() => { onConfirm(textFieldText,checkboxRef?.current?.checked ); setTextFieldText(undefined); }} text={confirmText} />
             <DefaultButton onClick={() => { onCancel(textFieldText); setTextFieldText(undefined); }} text={cancelText} />
          </DialogFooter>
       </Dialog>
