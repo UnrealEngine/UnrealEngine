@@ -30,6 +30,12 @@
 //----------------------------------------------------------------------//
 // SMassEntitiesList
 //----------------------------------------------------------------------//
+
+namespace UE::MassDebugger::EntitiesList::Private
+{
+	const FLazyName ColumnHandle = TEXT("EntityHandle");
+}
+
 void SMassEntitiesList::Construct(const SMassEntitiesList::FArguments& InArgs, TSharedRef<FMassDebuggerModel> InDebuggerModel)
 {
 #if WITH_MASSENTITY_DEBUG
@@ -435,7 +441,6 @@ void SMassEntitiesList::Tick(const FGeometry& AllottedGeometry, const double InC
 void SMassEntitiesList::UpdateTreeColumns()
 {
 #if WITH_MASSENTITY_DEBUG
-	const FName HandleName = FName(TEXT("EntityHandle"));
 
 	const TIndirectArray<SHeaderRow::FColumn>& TreeColumns = TreeViewHeaderRow->GetColumns();
 	bool Changed = false;
@@ -444,16 +449,17 @@ void SMassEntitiesList::UpdateTreeColumns()
 	{
 		SHeaderRow::FColumn::FArguments ColumnArgs;
 		ColumnArgs
-		.ColumnId(HandleName)
+		.ColumnId(UE::MassDebugger::EntitiesList::Private::ColumnHandle.Resolve())
 		.DefaultLabel(LOCTEXT("MassEntityHandle", "Entity Handle"))
 		.ToolTipText(LOCTEXT("MassEntityHandle", "Entity Handle"))
 		.HAlignHeader(HAlign_Left)
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Fill)
 		.VAlignCell(VAlign_Fill)
-		.InitialSortMode(EColumnSortMode::Ascending)
-		.FillWidth(50.f)
-		.FillSized(60)
+		.SortMode(this, &SMassEntitiesList::GetColumnSortMode, UE::MassDebugger::EntitiesList::Private::ColumnHandle.Resolve())
+		.OnSort(this, &SMassEntitiesList::OnColumnSortModeChanged)
+		.FillWidth(100.f)
+		.FillSized(100.f)
 		.HeaderContent()
 		[
 			SNew(SBox)
@@ -522,6 +528,42 @@ void SMassEntitiesList::UpdateTreeColumns()
 		TreeView->RebuildList();
 	}
 #endif //WITH_MASSENTITY_DEBUG
+}
+
+EColumnSortMode::Type SMassEntitiesList::GetColumnSortMode(FName ColumnId) const
+{
+	if (ColumnId != UE::MassDebugger::EntitiesList::Private::ColumnHandle)
+	{
+		return EColumnSortMode::None;
+	}
+
+	return bSortAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+}
+
+void SMassEntitiesList::OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode)
+{
+	if (ColumnId != UE::MassDebugger::EntitiesList::Private::ColumnHandle)
+	{
+		return;
+	}
+
+	if (SortPriority == EColumnSortPriority::Primary)
+	{
+		bSortAscending = InSortMode == EColumnSortMode::Ascending;
+	}
+
+	auto SortHandle = [bAscending = bSortAscending](const TSharedPtr<FGridRow>& A, const TSharedPtr<FGridRow>& B)
+	{
+		const int32 Compare = B->Entity.Index - A->Entity.Index;
+		return bAscending ? Compare > 0 : Compare <= 0;
+	};
+	
+	GridRows.StableSort(SortHandle);
+
+	if (TreeView.IsValid())
+	{
+		TreeView->RequestListRefresh();
+	}
 }
 
 void SMassEntitiesList::TreeView_OnGetChildren(SMassEntitiesList::EntitiesTableRowPtr InParent,

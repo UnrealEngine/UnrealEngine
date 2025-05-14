@@ -82,6 +82,17 @@ public:
 		TSharedRef<SWidget> GenerateDataWidget(const FProperty* Property, FGridRow::FFragmentInfo& Info);
 	};
 
+	TSharedPtr<SBox> GetFragmentSelectBox()
+	{
+		return FragmentSelectBox;
+	}
+
+	void AutoUpdateEntityData(bool bEnable)
+	{
+		bAutoUpdateEntityData = bEnable;
+	}
+
+private:
 	TArray<EntitiesTableRowPtr> GridRows;
 	TArray<FMassEntitiesListColumn> Columns;
 	TMap<FName, int32> ColumnIndexByID;
@@ -105,6 +116,9 @@ public:
 	void CreateFragmentSelectDropdown();
 	TSharedPtr<FMassDebuggerModel> DebuggerModel;
 	void UpdateTreeColumns();
+	EColumnSortMode::Type GetColumnSortMode(FName ColumnId) const;
+	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+	bool bSortAscending = true;
 
 	void TreeView_OnGetChildren(SMassEntitiesList::EntitiesTableRowPtr InParent, TArray<SMassEntitiesList::EntitiesTableRowPtr>& OutChildren);
 	TSharedRef<ITableRow> TreeView_OnGenerateRow(EntitiesTableRowPtr RowPtr, const TSharedRef<STableViewBase>& OwnerTable);

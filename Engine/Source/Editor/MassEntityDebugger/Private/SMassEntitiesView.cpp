@@ -42,7 +42,7 @@ void SMassEntitiesView::Construct(const FArguments& InArgs, TSharedRef<FMassDebu
 			.Padding(5)
 			.AutoWidth()
 			[
-				EntitiesList->FragmentSelectBox.ToSharedRef()
+				EntitiesList->GetFragmentSelectBox().ToSharedRef()
 			]
 			+ SHorizontalBox::Slot()
 			.Padding(5)
@@ -107,7 +107,7 @@ void SMassEntitiesView::OnAutoUpdateChanged(ECheckBoxState NewState)
 {
 	if (EntitiesList.IsValid())
 	{
-		EntitiesList->bAutoUpdateEntityData = (NewState == ECheckBoxState::Checked);
+		EntitiesList->AutoUpdateEntityData(NewState == ECheckBoxState::Checked);
 	}
 }
 
