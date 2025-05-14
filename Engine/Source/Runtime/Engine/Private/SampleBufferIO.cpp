@@ -425,7 +425,7 @@ namespace Audio
 	{
 		CancelWrite();
 
-		if (CurrentSoundWave && !bWasPreviouslyAddedToRoot)
+		if (CurrentSoundWave && CurrentSoundWave->IsValidLowLevel() && !bWasPreviouslyAddedToRoot)
 		{
 			CurrentSoundWave->RemoveFromRoot();
 		}
