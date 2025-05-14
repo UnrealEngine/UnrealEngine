@@ -251,6 +251,46 @@ void UMovieSceneLiveLinkSection::PostEditChangeProperty(struct FPropertyChangedE
 	//Make sure the channel proxy is always in sync with subsections data. They are recreated whenever we undo / redo.
 	UpdateChannelProxy();
 }
+
+void UMovieSceneLiveLinkSection::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
+{
+	Super::ExportCustomProperties(Out, Indent);
+
+	if (StaticData)
+	{
+		FString Text;
+		StaticData->GetStruct()->ExportText(Text, StaticData->GetBaseData(), nullptr, nullptr, PPF_None, nullptr);
+		Out.Logf(TEXT("%sCustomProperties StaticDataStruct Path=%s StaticData=%s\r\n"), FCString::Spc(Indent), *StaticData->GetStruct()->GetPathName(), *Text);
+	}
+}
+
+void UMovieSceneLiveLinkSection::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
+{
+	if (FParse::Command(&SourceText, TEXT("StaticDataStruct")))
+	{
+		FString StructPath;
+		if (!FParse::Value(SourceText, TEXT("Path="), StructPath))
+		{
+			return;
+		}
+
+		FString StructValue;
+		if (FParse::Value(SourceText, TEXT("StaticData="), StructValue, false))
+		{
+			if (UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *StructPath))
+			{
+				TSharedPtr<FLiveLinkStaticDataStruct> StaticStruct = MakeShared<FLiveLinkStaticDataStruct>(Struct);
+
+				Struct->ImportText(*StructValue, StaticStruct->GetBaseData(), this, PPF_None, nullptr, Struct->GetName());
+				StaticData = MoveTemp(StaticStruct);
+			}
+		}
+	}
+	else
+	{
+		Super::ImportCustomProperties(SourceText, Warn);
+	}
+}
 #endif
 
 TArray<TSubclassOf<UMovieSceneLiveLinkSection>> UMovieSceneLiveLinkSection::GetMovieSectionForRole(const TSubclassOf<ULiveLinkRole>& InRoleToSupport)

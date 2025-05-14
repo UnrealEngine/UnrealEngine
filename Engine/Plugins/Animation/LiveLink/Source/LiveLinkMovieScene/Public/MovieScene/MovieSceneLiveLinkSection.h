@@ -66,6 +66,8 @@ public:
 #if WITH_EDITOR
 	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void ExportCustomProperties(FOutputDevice& Out, uint32 Indent) override;
+	UE_API virtual void ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn) override;
 #endif
 	//~ End UObject interface
 
