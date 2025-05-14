@@ -400,11 +400,11 @@ If you find multiple builds that match you will be given the option to pick one,
                 "--host=" + str(host) if host != None else "--override-host=" + str(override_host),
                 "--namespace=" + str(namespace),
                 "--bucket=" + bucket,
-                "--oidctoken-exe-path=" + self.get_oidc_token_path(),
+                "--oidctoken-exe-path=\"" + self.get_oidc_token_path() + "\"",
                 "--clean" if self.args.clean else "",
                 "--verbose" if self.args.verbose else "",
-                build_dest,
-                build_id
+                "--local-path=\"" + build_dest + "\"",
+                "--build-id=" + build_id
             )
 
             result = self.run_zen(args)
