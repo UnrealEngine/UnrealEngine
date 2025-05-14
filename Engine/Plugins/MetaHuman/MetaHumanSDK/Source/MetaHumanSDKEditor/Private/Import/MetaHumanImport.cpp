@@ -481,7 +481,6 @@ class FMetaHumanImportContext
 				ImportPaths.GetDestinationFile(SourceAssetInfo.Key),
 				ImportPaths.GetSourcePackage(SourceAssetInfo.Key),
 				ImportPaths.GetDestinationPackage(SourceAssetInfo.Key)
-
 			};
 			// If there is no existing asset, we add it
 			if (!IFileManager::Get().FileExists(*Paths.DestinationFile))
@@ -500,7 +499,7 @@ class FMetaHumanImportContext
 			// If the asset is part of the common assets, we only update it if the source asset has a greater version number
 			// If the file has no metadata then we assume it is old and will update it.
 			FString TargetVersion = TEXT("0.0");
-			if (const UObject* Asset = LoadObject<UObject>(nullptr, *(Paths.DestinationPackage / FImportPaths::FilenameToAssetName(SourceAssetInfo.Key))))
+			if (const UObject* Asset = LoadObject<UObject>(nullptr, *(FPaths::GetPath(Paths.DestinationPackage) / FImportPaths::FilenameToAssetName(SourceAssetInfo.Key))))
 			{
 				if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
 				{
