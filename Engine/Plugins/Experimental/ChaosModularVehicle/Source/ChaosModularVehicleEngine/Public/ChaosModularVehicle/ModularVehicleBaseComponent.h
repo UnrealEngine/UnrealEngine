@@ -228,10 +228,10 @@ public:
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	
 	UFUNCTION()
-	UE_API void OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex);
+	UE_API virtual void OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex);
 
 	UFUNCTION()
-	UE_API void OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex);
+	UE_API virtual void OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex);
 
 	// CONTROLS
 	// 

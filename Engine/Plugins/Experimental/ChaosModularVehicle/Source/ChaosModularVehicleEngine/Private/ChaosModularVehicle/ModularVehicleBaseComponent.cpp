@@ -171,8 +171,6 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 		ClusterUnionComponent->OnComponentAddedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::AddComponentToSimulation);
 		ClusterUnionComponent->OnComponentRemovedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::RemoveComponentFromSimulation);
 
-		OnModuleAddedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleInitialized);
-		OnModuleRemovedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleRemoved);
 
 		// #TODO: this doesn't appear to be working
 		if (bKeepVehicleAwake && ClusterUnionComponent->GetPhysicsProxy())
@@ -183,6 +181,9 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 			}
 		}
 	}
+
+	OnModuleAddedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleInitialized);
+	OnModuleRemovedNativeEvent.AddUObject(this, &UModularVehicleBaseComponent::OnModuleRemoved);
 
 	// convert the game thread side UVehicleSimBaseComponent(s) to physics thread simulation ISimulationModuleBase(s)
 	CreateVehicleSim();
@@ -1093,6 +1094,11 @@ const FTransform& UModularVehicleBaseComponent::GetComponentTransform() const
 
 void UModularVehicleBaseComponent::ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates)
 {
+	if (NextTreeUpdates == nullptr)
+	{
+		return;
+	}
+
 	if (IPhysicsProxyBase* Proxy = GetPhysicsProxy())
 	{
 		if (Chaos::FPBDRigidsSolver* Solver = Proxy->GetSolver<Chaos::FPBDRigidsSolver>())
