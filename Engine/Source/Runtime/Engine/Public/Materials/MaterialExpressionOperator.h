@@ -122,7 +122,6 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	static bool OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator);
 	virtual void AddInputPin();	
 	virtual bool CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const override;
 	virtual void DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) override;	

@@ -392,6 +392,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_Operator: LowerOperator(static_cast<MIR::FOperator*>(Instr)); break;
 			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
+			case MIR::VK_Scalar: LowerScalar(static_cast<MIR::FScalar*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
@@ -966,6 +967,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 			Printer << ComponentsStr[Subscript->Index];
 		}
+	}
+
+	void LowerScalar(const MIR::FScalar* Scalar)
+	{
+		Printer << LowerType(Scalar->Type) << "(" << LowerValue(Scalar->Arg) << ")";
 	}
 
 	void LowerTextureRead(const MIR::FTextureRead* TextureRead)

@@ -339,9 +339,15 @@ public:
 	// Casts the given value to the specified target type. Returns poison if the cast is invalid.
 	FValueRef Cast(FValueRef Value, const FType* TargetType);
 	
-	// Casts the given arithmetic value to a scalar. If this is a vector, it will convert to its first component.
-	// Returns if the cast is invalid.
+	// Casts the given primitive value to a scalar. If this is a vector, it will convert to its first component.
 	FValueRef CastToScalar(FValueRef Value);
+
+	// Casts the given primitive value to a given scalar kind, maintaining the same
+	// number of rows and columns.
+	FValueRef CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind);
+	FValueRef CastToBool(FValueRef Value);
+	FValueRef CastToInt(FValueRef Value);
+	FValueRef CastToFloat(FValueRef Value);
 
 	// These functions cast the given value to the a primitive scalar or column vector type of given rows.
 	// If the value is missing ore could not be cast to the relative primitive type, they repors an error and return poison.

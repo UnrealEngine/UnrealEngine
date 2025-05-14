@@ -13,6 +13,7 @@
 #include "Materials/MaterialIRInternal.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialEnumeration.h"
 #include "MaterialShared.h"
 #include "Engine/Texture.h"
 #include "UObject/Package.h"
@@ -116,6 +117,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	{
 		case EMaterialParameterType::Scalar: DefaultValue = ParameterMetadata.Value.AsScalar(); break;
 		case EMaterialParameterType::Vector: DefaultValue = ParameterMetadata.Value.AsLinearColor(); break;
+		case EMaterialParameterType::Enumeration: DefaultValue = Cast<IMaterialEnumerationProvider>(ParameterMetadata.Enumeration)->GetValueOrDefault(ParameterMetadata.Value.EnumEntry, 0); break;
 		default: UE_MIR_TODO();
 	}
 

@@ -23982,7 +23982,7 @@ UMaterialExpressionOperator::UMaterialExpressionOperator(const FObjectInitialize
 
 #if WITH_EDITOR
 
-bool UMaterialExpressionOperator::OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator)
+static bool OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator)
 {
 	auto begin = std::begin(VariableInputsExpressionOperators);
 	auto end = std::end(VariableInputsExpressionOperators);

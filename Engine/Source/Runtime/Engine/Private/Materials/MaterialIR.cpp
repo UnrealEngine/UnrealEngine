@@ -48,7 +48,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Operator: return TEXT("Operator");
 		case VK_Branch: return TEXT("Branch");
 		case VK_Subscript: return TEXT("Subscript");
-		case VK_Cast: return TEXT("Cast");
+		case VK_Scalar: return TEXT("Scalar");
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_InlineHLSL: return TEXT("InlineHLSL");
 		case VK_StageSwitch: return TEXT("StageSwitch");
@@ -106,7 +106,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Operator: return sizeof(FOperator);
 		case VK_Branch: return sizeof(FBranch);
 		case VK_Subscript: return sizeof(FSubscript);
-		case VK_Cast: return sizeof(FCast);
+		case VK_Scalar: return sizeof(FScalar);
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_InlineHLSL: return sizeof(FInlineHLSL);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
@@ -187,10 +187,10 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->Arg, FSubscript::NumStaticUses };
 		}
 
-		case VK_Cast:
+		case VK_Scalar:
 		{
-			auto This = static_cast<const FCast*>(this);
-			return { &This->Arg, FCast::NumStaticUses };
+			auto This = static_cast<const FScalar*>(this);
+			return { &This->Arg, FScalar::NumStaticUses };
 		}
 			
 		case VK_TextureRead:

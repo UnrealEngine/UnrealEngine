@@ -100,7 +100,7 @@ enum EValueKind
 	VK_Operator,
 	VK_Branch,
 	VK_Subscript,
-	VK_Cast,
+	VK_Scalar,
 	VK_TextureRead,
 	VK_InlineHLSL,
 	VK_StageSwitch,
@@ -722,12 +722,12 @@ struct FSubscript : TInstruction<VK_Subscript, 1>
 	int Index;
 };
 
-// A type cast instruction.
+// A scalar construction instruction.
 //
-// This instruction casts an argument value to a different type.
-struct FCast : TInstruction<VK_Cast, 1>
+// This instruction constructs a scalar from another (of possibly a different scalar kind).
+struct FScalar : TInstruction<VK_Scalar, 1>
 {
-	// The argument value to cast.
+	// The initializing argument value.
 	FValue* Arg;
 };
 

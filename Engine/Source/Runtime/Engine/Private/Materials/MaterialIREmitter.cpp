@@ -618,13 +618,18 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 	switch (Metadata.Value.Type)
 	{
 		case EMaterialParameterType::Scalar:
+		case EMaterialParameterType::Enumeration:
 		{
 			if (Metadata.PrimitiveDataIndex != INDEX_NONE)
 			{
 				return CustomPrimitiveData(Metadata.PrimitiveDataIndex);
 			}
 
-			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FPrimitiveType::GetFloat());
+			const FType* Type = Metadata.Value.Type == EMaterialParameterType::Enumeration
+				? FPrimitiveType::GetInt()
+				: FPrimitiveType::GetFloat();
+
+			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(Type);
 			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
 			return EmitPrototype(*this, Prototype);
 		}
@@ -2013,25 +2018,25 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	// Construct a scalar from another scalar.
 	if (TargetPrimitiveType->IsScalar())
 	{
-		// 
+		// Get the first component of value. We already know value's type is primitive, so this will return a scalar.
 		Value = Emitter.Subscript(Value, 0);
 		ValuePrimitiveType = Value->Type->AsPrimitive();
+		check(ValuePrimitiveType->IsScalar());
 		
-		//
+		// If types are identical, return the component value as is.
 		if (ValuePrimitiveType == TargetPrimitiveType)
 		{
 			return Value;
 		}
-
-		// Construct the scalar from a constant.
-		if (FConstant* ConstantInitializer = As<FConstant>(Value))
+		// If value is a constant, we can cast the constant now.
+		else if (FConstant* ConstantInitializer = As<FConstant>(Value)) 
 		{
 			return CastConstant(Emitter, ConstantInitializer, ValuePrimitiveType->ScalarKind, TargetPrimitiveType->ScalarKind);
 		}
 		else
 		{
-			// Emit the cast to the target type of the subscript value
-			FCast Prototype = MakePrototype<FCast>(TargetPrimitiveType);
+			// Otherwise emit a cast instruction of the subscript value to the target type.
+			FScalar Prototype = MakePrototype<FScalar>(TargetPrimitiveType);
 			Prototype.Arg = Value;
 			return EmitPrototype(Emitter, Prototype);
 		}
@@ -2097,36 +2102,25 @@ static FValue* CastValueToPrimitiveType(FEmitter& Emitter, FValueRef Value, cons
 	}
 	
 	// The two primitive types are identical matrices that differ only by their scalar type.
-	if (TargetPrimitiveType->NumRows 	 == ValuePrimitiveType->NumRows &&
+	if (TargetPrimitiveType->NumRows    == ValuePrimitiveType->NumRows &&
 		TargetPrimitiveType->NumColumns == ValuePrimitiveType->NumColumns)
 	{
 		check(TargetPrimitiveType->IsMatrix());
 
-		//  If initializer is a dimensional, we can subscript components of interest.
-		if (FDimensional* DimensionalInitializer = As<FDimensional>(Value))
-		{
-			// Create the result dimensional value.
-			FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
-			TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
+		// Create the result dimensional value.
+		FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 			
-			// Determine the result component type (scalar).
-			const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
+		// Determine the result component type (scalar).
+		const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
 
-			// Convert components from the initializer vector.
-			for (int32 Index = 0, Num = TargetPrimitiveType->GetNumComponents(); Index < Num; ++Index)
-			{
-				ResultComponents[Index] = Emitter.Cast(DimensionalInitializer->GetComponents()[Index], ResultComponentType);
-			}
-
-			return EmitNew(Emitter, Result);
-		}
-		else
+		// Convert components from the initializer vector.
+		for (int32 Index = 0, Num = TargetPrimitiveType->GetNumComponents(); Index < Num; ++Index)
 		{
-			// Initializer is an unknown value, construct target value casting initializer.
-			FCast Prototype = MakePrototype<FCast>(TargetPrimitiveType);
-			Prototype.Arg = Value;
-			return EmitPrototype(Emitter, Prototype);
+			ResultComponents[Index] = Emitter.Cast(Emitter.Subscript(Value, Index), ResultComponentType);
 		}
+
+		return EmitNew(Emitter, Result);
 	}
 
 	// Initializer value cannot be used to construct this primitive type.
@@ -2167,6 +2161,29 @@ FValueRef FEmitter::CastToScalar(FValueRef Value)
 	return Value.IsValid()
 		? Cast(Value, FPrimitiveType::GetScalar(Value->Type->AsPrimitive()->ScalarKind))
 		: Value;
+}
+
+FValueRef FEmitter::CastToScalarKind(FValueRef Value, EScalarKind ToScalarKind)
+{
+	Value = CheckIsPrimitive(Value);
+	return Value.IsValid()
+		? Cast(Value, Value->Type->AsPrimitive()->WithScalarKind(ToScalarKind))
+		: Value;
+}
+
+FValueRef FEmitter::CastToBool(FValueRef Value)
+{
+	return CastToScalarKind(Value, ScalarKind_Bool);
+}
+
+FValueRef FEmitter::CastToInt(FValueRef Value)
+{
+	return CastToScalarKind(Value, ScalarKind_Bool);
+}
+
+FValueRef FEmitter::CastToFloat(FValueRef Value)
+{
+	return CastToScalarKind(Value, ScalarKind_Float);
 }
 
 FValueRef FEmitter::CastToBool(FValueRef Value, int NumRows)
@@ -2665,9 +2682,9 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			return Subscript(AnalyticalPartialDerivative(AsSubscript->Arg, Axis), AsSubscript->Index);
 		}
 
-		case MIR::VK_Cast:
+		case MIR::VK_Scalar:
 		{
-			FCast* AsCast = Value->As<FCast>();
+			FScalar* AsCast = Value->As<FScalar>();
 			return Cast(AnalyticalPartialDerivative(AsCast->Arg, Axis), AsCast->Type);
 		}
 

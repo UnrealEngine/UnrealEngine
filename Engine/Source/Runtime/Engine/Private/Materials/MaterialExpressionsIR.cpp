@@ -73,6 +73,7 @@
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionDoubleVectorParameter.h"
+#include "Materials/MaterialExpressionEnumerationParameter.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionExponential.h"
 #include "Materials/MaterialExpressionExponential2.h"
@@ -234,6 +235,7 @@
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialInput.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -409,6 +411,22 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
 
 	Em.Output(0, Em.Input(bCondition ? &A : &B));
+}
+
+void UMaterialExpressionEnumerationParameter::Build(MIR::FEmitter& Em)
+{
+	if (!Enumeration)
+	{
+		return Em.Errorf(TEXT("Enumeration definition unspecified in enumeration parameter '%s'."), *ParameterName.ToString());
+	}
+
+	FMaterialParameterMetadata Metadata;
+	if (!GetParameterValue(Metadata))
+	{
+		return Em.Errorf(TEXT("Could fetch parameter metadata from enumeration parameter '%s'."), *ParameterName.ToString());
+	}
+
+	Em.Output(0, Em.Parameter(ParameterName, Metadata));
 }
 
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
@@ -1356,7 +1374,16 @@ void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 
 		Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
 	}
+}
 
+void UMaterialExpressionFloatToUInt::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.CastToInt(Em.Input(&Input)));
+}
+
+void UMaterialExpressionUIntToFloat::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.CastToFloat(Em.Input(&Input)));
 }
 
 #endif // WITH_EDITOR

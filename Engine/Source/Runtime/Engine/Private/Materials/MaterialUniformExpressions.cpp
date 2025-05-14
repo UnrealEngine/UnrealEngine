@@ -1015,11 +1015,9 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			UE::Shader::FValue ParameterShaderValue;
 
 			// First allow proxy the chance to override parameter
-			FMaterialParameterValue ParameterValue;
 			if (MaterialRenderContext.MaterialRenderProxy 
-				&& MaterialRenderContext.MaterialRenderProxy->GetParameterValue(Parameter.ParameterType, Parameter.ParameterInfo, ParameterValue, MaterialRenderContext))
+				&& MaterialRenderContext.MaterialRenderProxy->GetParameterShaderValue(Parameter.ParameterType, Parameter.ParameterInfo, ParameterShaderValue, MaterialRenderContext))
 			{
-				ParameterShaderValue = ParameterValue.AsShaderValue();
 				bFoundParameter = true;
 			}
 
