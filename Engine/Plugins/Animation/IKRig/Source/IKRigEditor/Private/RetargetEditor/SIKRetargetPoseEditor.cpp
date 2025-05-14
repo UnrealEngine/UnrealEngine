@@ -22,6 +22,8 @@ void SIKRetargetPoseEditor::Construct(
 
 	// the commands for the menus
 	TSharedPtr<FUICommandList> Commands = Controller->Editor.Pin()->GetToolkitCommands();
+
+	RefreshPoseNames();
 	
 	ChildSlot
 	[
@@ -47,8 +49,12 @@ void SIKRetargetPoseEditor::Construct(
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				SAssignNew(PoseListComboBox, SComboBox<TSharedPtr<FName>>)
+				SNew(SComboBox<TSharedPtr<FName>>)
 				.OptionsSource(&PoseNames)
+				.OnComboBoxOpening_Lambda([this]()
+				{
+					RefreshPoseNames();
+				})
 				.OnGenerateWidget_Lambda([](TSharedPtr<FName> InItem)
 				{
 					return SNew(STextBlock).Text(FText::FromName(*InItem.Get()));
@@ -89,7 +95,7 @@ void SIKRetargetPoseEditor::Construct(
 	];
 }
 
-void SIKRetargetPoseEditor::Refresh()
+void SIKRetargetPoseEditor::RefreshPoseNames()
 {
 	// get the retarget poses from the editor controller
 	const FIKRetargetEditorController* Controller = EditorController.Pin().Get();
@@ -101,8 +107,6 @@ void SIKRetargetPoseEditor::Refresh()
 	{
 		PoseNames.Add(MakeShareable(new FName(Pose.Key)));
 	}
-
-	PoseListComboBox->RefreshOptions();
 }
 
 TSharedRef<SWidget>  SIKRetargetPoseEditor::MakeToolbar(TSharedPtr<FUICommandList> Commands)

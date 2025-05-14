@@ -19,7 +19,7 @@ public:
 
 	void Construct(const FArguments& InArgs, TSharedRef<FIKRetargetEditorController> InEditorController);
 
-	void Refresh();
+	void RefreshPoseNames();
 	
 private:
 
@@ -33,5 +33,4 @@ private:
 	
 	TWeakPtr<FIKRetargetEditorController> EditorController;
 	TArray<TSharedPtr<FName>> PoseNames;
-	TSharedPtr<SComboBox<TSharedPtr<FName>>> PoseListComboBox;
 };

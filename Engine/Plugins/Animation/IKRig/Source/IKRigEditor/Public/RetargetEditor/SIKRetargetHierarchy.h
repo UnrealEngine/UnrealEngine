@@ -82,7 +82,7 @@ public:
 
 	void ShowItemAfterSelection(FName ItemKey);
 
-	void RefreshPoseList() const { EditPoseView.Get()->Refresh(); };
+	void RefreshPoseList() const { EditPoseView.Get()->RefreshPoseNames(); };
 
 private:
 	
