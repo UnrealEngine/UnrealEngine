@@ -148,8 +148,8 @@ FEOSSettings::FEOSSettings()
 	, bUseEAS(false)
 	, bUseEOSConnect(false)
 	, bUseEOSRTC(true)
-	, bUseEOSSessions(false)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, bUseEOSSessions(false)
 	, bMirrorStatsToEOS(false)
 	, bMirrorAchievementsToEOS(false)
 	, bMirrorPresenceToEAS(false)
@@ -199,8 +199,8 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEAS"), GCachedSettings->bUseEAS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSConnect"), GCachedSettings->bUseEOSConnect, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSRTC"), GCachedSettings->bUseEOSRTC, GEngineIni);
-		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSSessions"), GCachedSettings->bUseEOSSessions, GEngineIni);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSSessions"), GCachedSettings->bUseEOSSessions, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bMirrorStatsToEOS"), GCachedSettings->bMirrorStatsToEOS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bMirrorAchievementsToEOS"), GCachedSettings->bMirrorAchievementsToEOS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bMirrorPresenceToEAS"), GCachedSettings->bMirrorPresenceToEAS, GEngineIni);
@@ -235,8 +235,8 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.bUseEAS = bUseEAS;
 	Native.bUseEOSConnect = bUseEOSConnect;
 	Native.bUseEOSRTC = bUseEOSRTC;
-	Native.bUseEOSSessions = bUseEOSSessions;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Native.bUseEOSSessions = bUseEOSSessions;
 	Native.bMirrorStatsToEOS = bMirrorStatsToEOS;
 	Native.bMirrorAchievementsToEOS = bMirrorAchievementsToEOS;
 	Native.bMirrorPresenceToEAS = bMirrorPresenceToEAS;
@@ -516,8 +516,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			bMirrorAchievementsToEOS = false;
 			bMirrorStatsToEOS = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bUseEOSSessions = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -527,9 +527,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PropertyChangedEvent.Property->GetFName() == FName(TEXT("bUseEOSSessions")))
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (bMirrorAchievementsToEOS || bMirrorStatsToEOS
+		if (bMirrorAchievementsToEOS || bMirrorStatsToEOS || bUseEOSSessions)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			|| bUseEOSSessions)
 		{
 			bUseEOSConnect = true;
 		}

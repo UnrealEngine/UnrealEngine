@@ -90,6 +90,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bUseEAS;
 	bool bUseEOSConnect;
 	bool bUseEOSRTC;
+	UE_DEPRECATED(5.6, "EOSPlus is deprecated, and related settings will be removed soon.")
 	bool bUseEOSSessions;
 	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
 	bool bMirrorStatsToEOS;
@@ -185,6 +186,7 @@ public:
 	bool bMirrorAchievementsToEOS = false;
 
 	/** Set to true to use EOS for session registration with data mirrored to the default platform */
+	UE_DEPRECATED(5.6, "EOSPlus is deprecated, and related settings will be removed soon.")
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Crossplay Settings", DisplayName="Use Crossplay Sessions")
 	bool bUseEOSSessions = false;
 
