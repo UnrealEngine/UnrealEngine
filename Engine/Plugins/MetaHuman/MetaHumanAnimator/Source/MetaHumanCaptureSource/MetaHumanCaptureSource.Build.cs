@@ -70,7 +70,7 @@ public class MetaHumanCaptureSource : ModuleRules
 			});
 		}
 
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)
+		if ((Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
 			|| Target.Platform == UnrealTargetPlatform.Mac
 			|| Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
