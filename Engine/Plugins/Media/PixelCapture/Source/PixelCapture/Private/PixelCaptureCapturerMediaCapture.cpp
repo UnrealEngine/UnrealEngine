@@ -240,21 +240,6 @@ FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(FPixelCaptu
 		UE_LOGFMT(LogPixelCapture, Warning, "FPixelCaptureCapturerMediaCapture: Invalid pixel format. Expected either FORMAT_RHI or FORMAT_I420");
 		return;
 	}
-
-	MediaCapture = NewObject<UPixelCaptureMediaCapture>();
-	MediaCapture->AddToRoot(); // prevent GC on this
-
-	MediaOutput = NewObject<UPixelCaptureMediaOuput>();
-	// Note the number of texture buffers is how many textures we have in reserve to copy into while we wait for other captures to complete
-	// On slower hardware this number needs to be bigger. Testing on AWS T4 GPU's (which are sort of like min-spec for PS) we determined
-	// the default number (4) is too low and will cause media capture to regularly overrun (which results in either a skipped frame or a
-	// GPU flush depending on the EMediaCaptureOverrunAction option below). After testing, it was found that 8 textures (the max),
-	// reduced overruns to infrequent levels on the AWS T4 GPU.
-	MediaOutput->NumberOfTextureBuffers = 8;
-	MediaOutput->SetRequestedSize(Config.OutputResolution);
-	MediaCapture->SetMediaOutput(MediaOutput);
-	MediaCapture->SetFormat(Format);
-	MediaCapture->SetIsSRGB(Config.bIsSRGB);
 }
 
 FPixelCaptureCapturerMediaCapture::~FPixelCaptureCapturerMediaCapture()
@@ -269,6 +254,20 @@ FPixelCaptureCapturerMediaCapture::~FPixelCaptureCapturerMediaCapture()
 
 void FPixelCaptureCapturerMediaCapture::InitializeMediaCapture()
 {
+	MediaCapture = NewObject<UPixelCaptureMediaCapture>();
+	MediaCapture->AddToRoot(); // prevent GC on this
+
+	MediaOutput = NewObject<UPixelCaptureMediaOuput>();
+	// Note the number of texture buffers is how many textures we have in reserve to copy into while we wait for other captures to complete
+	// On slower hardware this number needs to be bigger. Testing on AWS T4 GPU's (which are sort of like min-spec for PS) we determined
+	// the default number (4) is too low and will cause media capture to regularly overrun (which results in either a skipped frame or a
+	// GPU flush depending on the EMediaCaptureOverrunAction option below). After testing, it was found that 8 textures (the max),
+	// reduced overruns to infrequent levels on the AWS T4 GPU.
+	MediaOutput->NumberOfTextureBuffers = 8;
+	MediaOutput->SetRequestedSize(Config.OutputResolution);
+	MediaCapture->SetMediaOutput(MediaOutput);
+	MediaCapture->SetFormat(Format);
+	MediaCapture->SetIsSRGB(Config.bIsSRGB);
 	MediaCapture->OnCaptureComplete.AddSP(AsShared(), &FPixelCaptureCapturerMediaCapture::EndProcess);
 
 	FMediaCaptureOptions CaptureOptions;
