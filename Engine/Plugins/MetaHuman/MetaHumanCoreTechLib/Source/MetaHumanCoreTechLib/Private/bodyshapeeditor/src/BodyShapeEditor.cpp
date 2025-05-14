@@ -1453,7 +1453,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             {
                 state->m->GuiControls.setZero(m->rigLogic->NumGUIControls());
             }
-            //state->m->GuiControlsPrior = state->m->GuiControls;
+            state->m->GuiControlsPrior = state->m->GuiControls;
 
             // Target Measurements
             if(Version > 3)
