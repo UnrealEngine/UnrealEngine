@@ -307,6 +307,11 @@ bool UGizmoElementBase::GetVisibleState() const
 	return (static_cast<uint8>(ElementState) & static_cast<uint8>(EGizmoElementState::Visible));
 }
 
+void UGizmoElementBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
+{
+	// Empty default implementation
+}
+
 void UGizmoElementBase::SetVisibleState(bool bVisible)
 {
 	ElementState = (bVisible ? ElementState | EGizmoElementState::Visible : ElementState & (~EGizmoElementState::Visible));
@@ -682,4 +687,3 @@ void UGizmoElementBase::ClearInteractVertexColor()
 {
 	MeshRenderAttributes.InteractVertexColor.Reset();
 }
-

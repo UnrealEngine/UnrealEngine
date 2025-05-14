@@ -36,6 +36,27 @@ void UGizmoElementGroupBase::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 	}
 }
 
+void UGizmoElementGroupBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
+{
+	FRenderTraversalState CurrentRenderState(RenderState);
+	bool bVisibleViewDependent = UpdateRenderState(RenderAPI, FVector::ZeroVector, CurrentRenderState);
+
+	if (bVisibleViewDependent)
+	{
+		ApplyUniformConstantScaleToTransform(CurrentRenderState.PixelToWorldScale, CurrentRenderState.LocalToWorldTransform);
+
+		// Continue render even if not visible so all transforms will be cached
+		// for subsequent line tracing.
+		for (UGizmoElementBase* Element : Elements)
+		{
+			if (Element)
+			{
+				Element->DrawHUD(Canvas, RenderAPI, CurrentRenderState);
+			}
+		}
+	}
+}
+
 FInputRayHit UGizmoElementGroupBase::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	FInputRayHit Hit;
