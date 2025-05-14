@@ -28,13 +28,13 @@ double FMusicClockDriverBase::GetWallClockTime() const
 	{
 		if (Obj->GetWorld())
 		{
-			return Obj->GetWorld()->GetTimeSeconds();
+			return Obj->GetWorld()->GetRealTimeSeconds();
 		}
 	}
 
 	if (GWorld)
 	{
-		return GWorld->GetTimeSeconds();
+		return GWorld->GetRealTimeSeconds();
 	}
 	
 	return 0.0;
