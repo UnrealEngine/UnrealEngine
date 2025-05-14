@@ -106,6 +106,7 @@ void FFastGeoComponentCluster::UpdateVisibility()
 	TArray<FFastGeoPrimitiveComponent*> HideComponents;
 	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowComponents, &HideComponents](FFastGeoPrimitiveComponent& Component)
 	{
+		FWriteScopeLock WriteLock(Component.Lock.Get());
 		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
 		Component.UpdateVisibility();
 		const bool bIsDrawnInGame = Component.IsDrawnInGame();
