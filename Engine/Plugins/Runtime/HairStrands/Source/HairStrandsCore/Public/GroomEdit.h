@@ -18,6 +18,10 @@ struct FEditableHairStrandControlPoint
 	FLinearColor BaseColor;
 	float Roughness;
 	float AO;
+
+	uint8 bHasColor : 1 = false;
+	uint8 bHasRoughness : 1 = false;
+	uint8 bHasAO : 1 = false;
 };
 
 struct FEditableHairStrand
@@ -31,6 +35,11 @@ struct FEditableHairStrand
 	// Pre-computed Simulation
 	uint32 GuideIDs[3];
 	float GuideWeights[3];
+
+	uint8 bHasStrandID : 1 = false;
+	uint8 bHasClumpID : 1 = false;
+	uint8 bHasClosestGuide : 1 = false;
+	uint8 bHasRootUV : 1 = false;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -47,6 +56,9 @@ struct FEditableHairGuide
 
 	uint32 GuideID;
 	FVector2f RootUV;
+
+	uint8 bHasGuideID : 1 = false;
+	uint8 bHasRootUV : 1 = false;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
