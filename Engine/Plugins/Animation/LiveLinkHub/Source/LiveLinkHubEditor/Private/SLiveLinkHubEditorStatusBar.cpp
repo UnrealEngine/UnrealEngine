@@ -150,10 +150,7 @@ FSlateColor SLiveLinkHubEditorStatusBar::GetIconColor() const
 
 void SLiveLinkHubEditorStatusBar::OnSourceRemoved(FGuid SourceId)
 {
-	if (HubSourceId == SourceId)
-	{
-		HubSourceId.Invalidate();
-	}
+	SourceIds.Remove(SourceId);
 
 	RefreshSubjects();
 }
@@ -175,22 +172,25 @@ void SLiveLinkHubEditorStatusBar::OnHubConnectionEstablished(FGuid SourceId)
 {
 	bHasConnectedOnce = true;
 
-	HubSourceId = SourceId;
+	SourceIds.Add(SourceId);
 	ConnectionState = EHubConnectionState::Valid;
 }
 
 void SLiveLinkHubEditorStatusBar::CheckHubConnection()
 {
-	if (!HubSourceId.IsValid())
+	if (SourceIds.IsEmpty())
 	{
 		ConnectionState = Invalid;
 		return;
 	}
 
-	if (LiveLinkClient && LiveLinkClient->IsSourceStillValid(HubSourceId))
+	for (FGuid SourceId : SourceIds)
 	{
-		ConnectionState = EHubConnectionState::Valid;
-		return;
+		if (LiveLinkClient && LiveLinkClient->IsSourceStillValid(SourceId))
+		{
+			ConnectionState = EHubConnectionState::Valid;
+			return;
+		}
 	}
 
 	ConnectionState = EHubConnectionState::Timeout;

@@ -62,8 +62,8 @@ private:
 	/** Whether the editor was able to connect to a hub, will always show the status bar icon after this. */
 	bool bHasConnectedOnce = false;
 
-	/** Id of the livelink source that represents the LLHub. */
-	FGuid HubSourceId;
+	/** Ids of the livelinkhub sources connected to this editor. */
+	TSet<FGuid> SourceIds;
 
 	/** Current connection state to the hub. */
 	EHubConnectionState ConnectionState = Invalid;
