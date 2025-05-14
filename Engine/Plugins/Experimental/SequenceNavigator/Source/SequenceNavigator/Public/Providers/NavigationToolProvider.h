@@ -41,7 +41,7 @@ public:
 	/** Ensure saved editor only data contains an entry for a specific view, creating it if necessary */
 	void EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId);
 
-	bool IsSequenceSupported(UMovieSceneSequence* const InSequence) const;
+	SEQUENCENAVIGATOR_API bool IsSequenceSupported(UMovieSceneSequence* const InSequence) const;
 
 private:
 	friend class FNavigationToolExtender;

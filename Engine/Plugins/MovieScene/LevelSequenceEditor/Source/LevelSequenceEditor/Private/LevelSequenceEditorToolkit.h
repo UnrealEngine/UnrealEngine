@@ -9,7 +9,6 @@ class FSpawnTabArgs;
 struct FFrameNumber;
 
 class AActor;
-class FLevelSequenceNavigationToolProvider;
 class FMenuBuilder;
 class FToolBarBuilder;
 class IAssetViewport;
@@ -147,9 +146,6 @@ private:
 
 	/** The sequencer used by this editor. */
 	TSharedPtr<ISequencer> Sequencer;
-
-	/** The provider that supplies data and extends the Navigation Tool */
-	TSharedPtr<FLevelSequenceNavigationToolProvider> NavigationToolProvider;
 
 	/** Pointer to the style set to use for toolkits. */
 	TSharedRef<ISlateStyle> Style;

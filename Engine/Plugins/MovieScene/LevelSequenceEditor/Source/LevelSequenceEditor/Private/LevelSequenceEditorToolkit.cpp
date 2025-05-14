@@ -44,8 +44,6 @@
 #include "ClassViewerModule.h"
 #include "SequencerUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
-#include "LevelSequenceNavigationToolProvider.h"
-#include "NavigationToolExtender.h"
 
 // @todo sequencer: hack: setting defaults for transform tracks
 
@@ -315,21 +313,6 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 
 			SelectionSection.AddEntry(Entry);
-		}
-	}
-
-	if (Sequencer.IsValid())
-	{
-		using namespace UE::SequenceNavigator;
-
-		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
-
-		const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId
-			, FLevelSequenceNavigationToolProvider::Identifier);
-		if (!FoundProvider.IsValid())
-		{
-			NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
-			FNavigationToolExtender::RegisterToolProvider(Sequencer.ToSharedRef(), NavigationToolProvider.ToSharedRef());
 		}
 	}
 }
@@ -997,16 +980,6 @@ void FLevelSequenceEditorToolkit::SaveAsset_Execute()
 
 void FLevelSequenceEditorToolkit::OnClose()
 {
-	if (Sequencer.IsValid() && NavigationToolProvider.IsValid())
-	{
-		using namespace UE::SequenceNavigator;
-
-		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
-		FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());
-
-		NavigationToolProvider.Reset();
-	}
-
 	// Remove the viewport toolbar extensions we added earlier.
 	UToolMenus::Get()->UnregisterOwnerByName(UE::MovieScene::Private::ViewportToolbarOwnerName);
 

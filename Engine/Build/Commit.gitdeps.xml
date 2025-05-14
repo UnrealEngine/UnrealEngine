@@ -73305,6 +73305,7 @@
     <File Name="Engine/Plugins/Experimental/LearningAgents/Content/Python/train_ppo.py" Hash="01a0177708ca433bcd4222911042a61474a11fb9" />
     <File Name="Engine/Plugins/Experimental/LearningAgents/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/LearningAgents/Source/Learning/MultiArray.natvis" Hash="c083bdc24dbc2d3b1ee6494d49e79b0d95ad65be" />
+    <File Name="Engine/Plugins/Experimental/LevelSequenceNavigatorBridge/Resources/Icon128.png" Hash="44341cf7bdd98970407646cf9857fcdb33b33c43" />
     <File Name="Engine/Plugins/Experimental/LiveLinkFaceImporter/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/bin/linux32/libopenvr_api.so" Hash="0b5d49b59ee23276720c5c48f3e15a8a3e1e1b67" />
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/bin/linux32/libopenvr_api.so.dbg" Hash="bc81b6b363b18e83d1e430f8be38339e2687e64c" />
@@ -130704,6 +130705,7 @@
     <Blob Hash="4431bc3fd7576f7c67f260a1ff32b75f5deeac85" Size="644" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1987823" />
     <Blob Hash="44330d924a87a415c29dcd511d129105b5bc8306" Size="29024" PackHash="b8b543dfe6bbc314ec72cfe78c8c5fbd5e1e2305" PackOffset="1938996" />
     <Blob Hash="4433f51a344801c0d7dc885afb2208ae257aab4b" Size="7342" PackHash="fe88a53ce1d03f5b6da72060785e7c4134ac6cd2" PackOffset="1318827" />
+    <Blob Hash="44341cf7bdd98970407646cf9857fcdb33b33c43" Size="6622" PackHash="d508fac6bc7da2334f006f2060699683ebf484d1" PackOffset="8" />
     <Blob Hash="4434c57592b4c43d650b018a74a44e87e9682e9d" Size="905" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="769609" />
     <Blob Hash="44354b40bc5d5542d8709e084ea60e5aeedf2841" Size="507" PackHash="4d949c48d23f1f7e7620e0179e1fd360f2efc6e9" PackOffset="1389486" />
     <Blob Hash="44357de450c61994ebb39423dc2ad67cfe87de85" Size="54667636" PackHash="030013370e6f05043fb2b4c23acd1dff53f57e0f" PackOffset="8" />
@@ -191159,6 +191161,7 @@
     <Pack Hash="d500be2c610b9babe02f0c8392edf7e601e455ad" Size="1289028" CompressedSize="433416" RemotePath="UnrealEngine-41035465" />
     <Pack Hash="d5028da5986b796873e13eb72acd140b94a3a1d7" Size="2001194" CompressedSize="1328136" RemotePath="UnrealEngine-41689410" />
     <Pack Hash="d5039d5e7c53e37f3741f7be4fda4f82db4cc79b" Size="10333506" CompressedSize="2185551" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="d508fac6bc7da2334f006f2060699683ebf484d1" Size="6630" CompressedSize="6640" RemotePath="UnrealEngine-42615341" />
     <Pack Hash="d509e6f05f7c527b70f38d078db94fdd45e730bd" Size="2097140" CompressedSize="754402" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="d516816b5714e58d9df2aea239fbdd86fbfd0566" Size="2093576" CompressedSize="784784" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="d51e37b7282e3723201659159efb67d219a16686" Size="58321" CompressedSize="15504" RemotePath="UnrealEngine-36830159" />

@@ -7,10 +7,11 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 
-struct FNavigationToolColumnView;
 class FUICommandList;
+class UMovieSceneSequence;
 struct FMovieSceneEditorData;
 struct FNavigationToolBuiltInFilterParams;
+struct FNavigationToolColumnView;
 struct FNavigationToolSaveState;
 
 namespace UE::SequenceNavigator

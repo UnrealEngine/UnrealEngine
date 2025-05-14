@@ -18,14 +18,14 @@
 #include "Columns/NavigationToolTakeColumn.h"
 #include "Columns/NavigationToolDeactiveStateColumn.h"
 #include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
-#include "Filters/Filters/NavigationToolFilterBase.h"
 #include "INavigationTool.h"
 #include "ISequencer.h"
 #include "ISourceControlModule.h"
 #include "Items/NavigationToolSequence.h"
 #include "LevelSequence.h"
-#include "NavigationToolSettings.h"
 #include "MovieScene.h"
+#include "MovieSceneSequence.h"
+#include "NavigationToolSettings.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceNavigationToolProvider"
 

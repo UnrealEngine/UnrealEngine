@@ -28,10 +28,6 @@
 		{
 			"Name": "SequencerScripting",
 			"Enabled": true
-		},
-		{
-			"Name": "SequenceNavigator",
-			"Enabled": true
 		}
 	]
 }
