@@ -12,8 +12,8 @@
  * Simple group object intended to be used as part of 3D Gizmos.
  * Contains multiple gizmo objects.
  */
-UCLASS(Transient, MinimalAPI)
-class UGizmoElementGroup : public UGizmoElementLineBase
+UCLASS(Transient, Abstract, MinimalAPI)
+class UGizmoElementGroupBase : public UGizmoElementLineBase
 {
 	GENERATED_BODY()
 
@@ -23,12 +23,6 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState) override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection) override;
 	//~ End UGizmoElementBase Interface.
-
-	// Add object to group.
-	INTERACTIVETOOLSFRAMEWORK_API virtual void Add(UGizmoElementBase* InElement);
-
-	// Remove object from group, if it exists
-	INTERACTIVETOOLSFRAMEWORK_API virtual void Remove(UGizmoElementBase* InElement);
 
 	// Update group and contained elements' visibility state for elements in specified gizmo parts, return true if part was found.
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool UpdatePartVisibleState(bool bVisible, uint32 InPartIdentifier);
@@ -58,6 +52,14 @@ public:
 
 protected:
 
+	// Add object to group.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void Add(UGizmoElementBase* InElement);
+
+	// Remove object from group, if it exists
+	INTERACTIVETOOLSFRAMEWORK_API virtual void Remove(UGizmoElementBase* InElement);
+
+protected:
+
 	// When true, maintains view-dependent constant scale for this gizmo object hierarchy
 	UPROPERTY()
 	bool bConstantScale = false;
@@ -73,4 +75,22 @@ protected:
 
 	// Updates input transform's scale component to have uniform scale and applies constant scale if bConstantScale is true
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ApplyUniformConstantScaleToTransform(double PixelToWorldScale, FTransform& InOutLocalToWorldTransform) const;
+};
+
+/**
+ * Simple group object intended to be used as part of 3D Gizmos.
+ * Contains multiple gizmo objects.
+ */
+UCLASS(Transient, MinimalAPI)
+class UGizmoElementGroup : public UGizmoElementGroupBase
+{
+	GENERATED_BODY()
+
+public:
+
+	// Add object to group.
+	using UGizmoElementGroupBase::Add;
+
+	// Remove object from group, if it exists
+	using UGizmoElementGroupBase::Remove;
 };
