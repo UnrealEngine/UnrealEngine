@@ -703,7 +703,9 @@ bool FPoseAssetDetails::IsUpdateSourceEnabled() const
 	const UAnimSequence* AnimSequenceSelected = Cast<UAnimSequence>(ObjectSet);
 	if (AnimSequenceSelected && PoseAsset.IsValid())
 	{
-		return (PoseAsset->SourceAnimation && PoseAsset->SourceAnimation->GetDataModel()->GenerateGuid() != PoseAsset->SourceAnimationRawDataGUID);		
+		IAnimationDataModel::FGuidGenerationSettings Settings;
+		Settings.bIncludeTimingData = false;
+		return (PoseAsset->SourceAnimation && PoseAsset->SourceAnimation->GetDataModel()->GenerateGuid(Settings) != PoseAsset->SourceAnimationRawDataGUID);
 	}
 
 	return false;
