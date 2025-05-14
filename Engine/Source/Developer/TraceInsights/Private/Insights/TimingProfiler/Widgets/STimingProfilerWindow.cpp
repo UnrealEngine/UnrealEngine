@@ -108,6 +108,8 @@ void STimingProfilerWindow::Reset()
 	{
 		LogView->Reset();
 	}
+
+	TimerColors.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -517,6 +519,73 @@ void STimingProfilerWindow::OnTimeSelectionChanged(Timing::ETimeChangedFlags InF
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool STimingProfilerWindow::GetTimerColor(uint32 TimerId, FLinearColor& OutColor)
+{
+	if (TimerColors.Contains(TimerId))
+	{
+		OutColor = *TimerColors.Find(TimerId);
+		return true;
+	}
+	
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::SetTimerColor(uint32 TimerId, FLinearColor Color)
+{
+	TimerColors.Add(TimerId, Color);
+	const FLinearColor BorderColor(Color.R + 0.4f, Color.G + 0.4f, Color.B + 0.4f, 1.0f);
+	
+	if (TimingView.IsValid())
+	{
+		for (const TSharedPtr<FGraphSeries>& Series : TimingView->GetMainTimingGraphTrack()->GetSeries())
+		{
+			if (Series->Is<FTimingGraphSeries>())
+			{
+				if (Series->As<FTimingGraphSeries>().TimerId == TimerId)
+				{
+					Series->SetColor(Color, BorderColor);
+				}
+			}
+		}
+	}
+
+	if (FrameTrack.IsValid())
+	{
+		for (const TSharedPtr<FFrameTrackSeries>& Series : FrameTrack->GetSeries())
+		{
+			if (Series->Type == EFrameTrackSeriesType::TimerFrameStats)
+			{
+				if (StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series)->TimerId == TimerId)
+				{
+					Series->Color = Color;
+				}
+			}
+		}
+	}
+
+	if (CallersTreeView.IsValid())
+	{
+		FTimerNodePtr TimerNode = CallersTreeView->GetTimerNode(TimerId);
+		if (TimerNode.IsValid())
+		{
+			TimerNode->SetColor(Color);
+		}
+	}
+
+	if (CalleesTreeView.IsValid())
+	{
+		FTimerNodePtr TimerNode = CalleesTreeView->GetTimerNode(TimerId);
+		if (TimerNode.IsValid())
+		{
+			TimerNode->SetColor(Color);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool STimingProfilerWindow::IsTimerAddedToGraphs(uint32 TimerId) const
 {
 	if (FrameTrack.IsValid() &&
@@ -543,6 +612,7 @@ bool STimingProfilerWindow::IsTimerAddedToGraphs(uint32 TimerId) const
 void STimingProfilerWindow::OnTimerAddedToGraphsChanged(uint32 TimerId)
 {
 	const bool bIsAddedToGraphs = IsTimerAddedToGraphs(TimerId);
+	FLinearColor ColorOverride;
 
 	if (TimersView.IsValid())
 	{
@@ -559,6 +629,10 @@ void STimingProfilerWindow::OnTimerAddedToGraphsChanged(uint32 TimerId)
 		if (TimerNode.IsValid())
 		{
 			TimerNode->SetAddedToGraphsFlag(bIsAddedToGraphs);
+			if (GetTimerColor(TimerId, ColorOverride))
+			{
+				TimerNode->SetColor(ColorOverride);
+			}
 		}
 	}
 
@@ -568,6 +642,10 @@ void STimingProfilerWindow::OnTimerAddedToGraphsChanged(uint32 TimerId)
 		if (TimerNode.IsValid())
 		{
 			TimerNode->SetAddedToGraphsFlag(bIsAddedToGraphs);
+			if (GetTimerColor(TimerId, ColorOverride))
+			{
+				TimerNode->SetColor(ColorOverride);
+			}
 		}
 	}
 }

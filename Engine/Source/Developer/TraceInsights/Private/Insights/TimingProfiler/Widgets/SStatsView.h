@@ -133,7 +133,8 @@ private:
 	bool ContextMenu_EditColor_CanExecute() const;
 	void ContextMenu_EditColor_Execute();
 
-	void SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor, bool bSetRandomColor) const;
+	void SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const;
+	void SetRandomColorToNode(FStatsNode& StatsNode) const;
 	FLinearColor GetEditableColor() const;
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
@@ -318,8 +319,6 @@ private:
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-
-	TSharedPtr<SStatsView> GetStatsView() const;
 
 private:
 	/** Table view model. */

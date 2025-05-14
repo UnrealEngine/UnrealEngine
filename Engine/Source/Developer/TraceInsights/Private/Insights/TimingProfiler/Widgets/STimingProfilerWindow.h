@@ -45,6 +45,11 @@ public:
 	TSharedPtr<SLogView> GetLogView() const { return LogView; }
 	TSharedPtr<SFrameTrack> GetFrameView() const { return FrameTrack; }
 
+	/** Gets the color of a given timer, returns true if successful, false if the timer was not found. */
+	bool GetTimerColor(uint32 TimerId, FLinearColor& OutColor);
+	/** Updates the TMap and propagates the color to any relevant graphs and nodes. */
+	void SetTimerColor(uint32 TimerId, FLinearColor Color);
+	
 	bool IsTimerAddedToGraphs(uint32 TimerId) const;
 	void OnTimerAddedToGraphsChanged(uint32 TimerId);
 
@@ -100,6 +105,10 @@ private:
 
 	/** The Log view widget */
 	TSharedPtr<SLogView> LogView;
+
+	/** Color-TimerId Mapping for easy pairing */
+	TMap<uint32, FLinearColor> TimerColors;
+	
 };
 
 } // namespace UE::Insights::TimingProfiler

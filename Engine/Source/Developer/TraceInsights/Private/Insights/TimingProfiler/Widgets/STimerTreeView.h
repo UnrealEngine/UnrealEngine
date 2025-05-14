@@ -65,7 +65,7 @@ public:
 
 	void SetTree(const TraceServices::FTimingProfilerButterflyNode& Root);
 
-	TArray<FTimerNodePtr> GetTreeNodes() const { return TreeNodes; };
+	TArray<FTimerNodePtr>& GetTreeNodes() { return TreeNodes; };
 
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
 

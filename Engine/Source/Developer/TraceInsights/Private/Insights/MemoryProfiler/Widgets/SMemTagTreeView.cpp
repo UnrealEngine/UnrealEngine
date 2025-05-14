@@ -1925,8 +1925,7 @@ void SMemTagTreeView::GenerateColorForSelectedMemTags() const
 			if (SelectedNode->Is<FMemTagNode>())
 			{
 				FMemTagNode& MemTagNode = SelectedNode->As<FMemTagNode>();
-				constexpr bool bSetRandomColor = true;
-				SetColorToNode(MemTagNode, FLinearColor(), bSetRandomColor);
+				SetRandomColorToNode(MemTagNode);
 			}
 		}
 	}
@@ -1934,7 +1933,7 @@ void SMemTagTreeView::GenerateColorForSelectedMemTags() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SMemTagTreeView::SetColorToNode(FMemTagNode& MemTagNode, FLinearColor Color, bool bSetRandomColor) const
+void SMemTagTreeView::SetColorToNode(FMemTagNode& MemTagNode, FLinearColor Color) const
 {
 	if (MemTagNode.IsGroup())
 	{
@@ -1944,7 +1943,63 @@ void SMemTagTreeView::SetColorToNode(FMemTagNode& MemTagNode, FLinearColor Color
 			if (Child->Is<FMemTagNode>())
 			{
 				FMemTagNode& ChildMemTagNode = Child->As<FMemTagNode>();
-				SetColorToNode(ChildMemTagNode, Color, bSetRandomColor);
+				SetColorToNode(ChildMemTagNode, Color);
+			}
+		}
+		return;
+	}
+
+	FMemoryTag* MemTag = MemTagNode.GetMemTag();
+	if (!MemTag)
+	{
+		return;
+	}
+	
+	MemTag->SetColor(Color);
+	const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
+
+	const FMemoryTrackerId MemTrackerId = MemTagNode.GetMemTrackerId();
+	const FMemoryTagSetId MemTagSetId = MemTagNode.GetMemTagSetId();
+	const FMemoryTagId MemTagId = MemTagNode.GetMemTagId();
+
+	TSharedPtr<FMemoryGraphTrack> MainGraphTrack;
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+		MainGraphTrack = SharedState.GetMainGraphTrack();
+	}
+
+	for (const TSharedPtr<FMemoryGraphTrack>& GraphTrack : MemTag->GetGraphTracks())
+	{
+		TSharedPtr<FMemTagGraphSeries> MemTagSeries = GraphTrack->GetMemTagSeries(MemTrackerId, MemTagSetId, MemTagId);
+		if (MemTagSeries)
+		{
+			if (GraphTrack == MainGraphTrack)
+			{
+				MemTagSeries->SetColor(Color, BorderColor, Color.CopyWithNewOpacity(0.1f));
+			}
+			else
+			{
+				MemTagSeries->SetColor(Color, BorderColor);
+			}
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::SetRandomColorToNode(FMemTagNode& MemTagNode) const
+{
+	if (MemTagNode.IsGroup())
+	{
+		const TArray<FBaseTreeNodePtr>& Children = MemTagNode.GetFilteredChildren();
+		for (const FBaseTreeNodePtr& Child : Children)
+		{
+			if (Child->Is<FMemTagNode>())
+			{
+				FMemTagNode& ChildMemTagNode = Child->As<FMemTagNode>();
+				SetRandomColorToNode(ChildMemTagNode);
 			}
 		}
 		return;
@@ -1956,15 +2011,8 @@ void SMemTagTreeView::SetColorToNode(FMemTagNode& MemTagNode, FLinearColor Color
 		return;
 	}
 
-	if (bSetRandomColor)
-	{
-		MemTag->SetRandomColor();
-		Color = MemTag->GetColor();
-	}
-	else
-	{
-		MemTag->SetColor(Color);
-	}
+	MemTag->SetRandomColor();
+	FLinearColor Color = MemTag->GetColor();
 
 	const FLinearColor BorderColor(FMath::Min(Color.R + 0.4f, 1.0f), FMath::Min(Color.G + 0.4f, 1.0f), FMath::Min(Color.B + 0.4f, 1.0f), 1.0f);
 
@@ -2021,7 +2069,7 @@ void SMemTagTreeView::EditColorForSelectedMemTags()
 			if (SelectedNode->Is<FMemTagNode>())
 			{
 				FMemTagNode& MemTagNode = SelectedNode->As<FMemTagNode>();
-				EditableColorValue = MemTagNode.GetColor();
+				EditableColorValue = MemTagNode.GetMemTag()->GetColor();
 				break;
 			}
 		}
@@ -2065,8 +2113,7 @@ void SMemTagTreeView::SetEditableColor(FLinearColor NewColor)
 		if (SelectedNode->Is<FMemTagNode>())
 		{
 			FMemTagNode& MemTagNode = SelectedNode->As<FMemTagNode>();
-			constexpr bool bSetRandomColor = false;
-			SetColorToNode(MemTagNode, EditableColorValue, bSetRandomColor);
+			SetColorToNode(MemTagNode, EditableColorValue);
 		}
 	}
 }

@@ -1529,50 +1529,14 @@ FTimerNodePtr STimerTreeView::CreateTimerNodeRec(const TraceServices::FTimingPro
 
 	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
 	const bool bIsTimerAddedToGraphs = ProfilerWindow.IsValid() ? ProfilerWindow->IsTimerAddedToGraphs(Node.Timer->Id) : false;
-
-	FLinearColor ColorOverride;
-	if (GetTimingView().IsValid())
-	{
-		TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
-
-		if (GraphTrack.IsValid())
-		{
-			for (const TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
-			{
-				if (Series->Is<FTimingGraphSeries>())
-				{
-					if (StaticCastSharedPtr<FTimingGraphSeries>(Series)->TimerId == Node.Timer->Id)
-					{
-						ColorOverride = Series->GetColor();
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	if (GetFrameTrack().IsValid())
-	{
-		TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
-
-		if (FrameTrack.IsValid())
-		{
-			for (const TSharedPtr<FFrameTrackSeries>& Series : GetFrameTrack()->GetSeries())
-			{
-				if(Series->Type == EFrameTrackSeriesType::TimerFrameStats)
-				{
-					if (StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series)->TimerId == Node.Timer->Id)
-					{
-						ColorOverride = Series->Color;
-						break;
-					}
-				}
-			}
-		}
-	}
-
 	FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Node.Timer->Id, Node.Timer->Name, Type, true);
-	TimerNodePtr->SetColor(ColorOverride);
+	FLinearColor ColorOverride;
+
+	if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Node.Timer->Id, ColorOverride))
+	{
+		TimerNodePtr->SetColor(ColorOverride);
+	}
+	
 	TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
 
 	TraceServices::FTimingProfilerAggregatedStats AggregatedStats;

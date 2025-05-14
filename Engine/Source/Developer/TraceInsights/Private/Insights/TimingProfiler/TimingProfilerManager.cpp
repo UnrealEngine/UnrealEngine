@@ -587,27 +587,27 @@ void FTimingProfilerManager::UpdateCallersAndCallees()
 	{
 		TimerButterflyAggregator->Cancel();
 		TimerButterflyAggregator->SetTimeInterval(SelectionStartTime, SelectionEndTime);
-	}
 
-	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
-	{
-		TSharedPtr<STimerTreeView> CallersTreeView = Wnd->GetCallersTreeView();
-		TSharedPtr<STimerTreeView> CalleesTreeView = Wnd->GetCalleesTreeView();
-
-		if (CallersTreeView)
+		TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
+		if (Wnd)
 		{
-			CallersTreeView->Reset();
-		}
+			TSharedPtr<STimerTreeView> CallersTreeView = Wnd->GetCallersTreeView();
+			TSharedPtr<STimerTreeView> CalleesTreeView = Wnd->GetCalleesTreeView();
 
-		if (CalleesTreeView)
-		{
-			CalleesTreeView->Reset();
-		}
+			if (CallersTreeView)
+			{
+				CallersTreeView->Reset();
+			}
 
-		if (CallersTreeView || CalleesTreeView)
-		{
-			TimerButterflyAggregator->Start();
+			if (CalleesTreeView)
+			{
+				CalleesTreeView->Reset();
+			}
+
+			if (CallersTreeView || CalleesTreeView)
+			{
+				TimerButterflyAggregator->Start();
+			}
 		}
 	}
 }

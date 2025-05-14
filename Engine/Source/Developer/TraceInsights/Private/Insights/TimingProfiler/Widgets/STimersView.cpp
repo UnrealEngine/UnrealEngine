@@ -2531,6 +2531,13 @@ void STimersView::RebuildTree(bool bResync)
 					(GraphTrack.IsValid() && GraphTrack->HasAnySeriesForTimer(Timer.Id));
 				TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
 
+				FLinearColor ColorOverride;
+				TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+				if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Timer.Id, ColorOverride))
+				{
+					TimerNodePtr->SetColor(ColorOverride);
+				}
+
 				TimerNodes.Add(TimerNodePtr);
 			}
 			ensure(TimerNodes.Num() == TimerCount);
@@ -2755,7 +2762,6 @@ void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphT
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
-		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -2814,7 +2820,6 @@ void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> Grap
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
-		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -2889,7 +2894,6 @@ void STimersView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameTyp
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
-		FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 	}
 }
 
@@ -3449,7 +3453,7 @@ void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 
 bool STimersView::ContextMenu_GenerateNewColor_CanExecute() const
 {
-	return AreSelectedTimerNodesValid() && GetTimingView().IsValid();
+	return AreSelectedTimerNodesValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3462,119 +3466,88 @@ void STimersView::ContextMenu_GenerateNewColor_Execute() const
 		if (SelectedNode->Is<FTimerNode>())
 		{
 			FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
-			constexpr bool bSetRandomColor = true;
-			SetColorToNode(TimerNode, FLinearColor(), bSetRandomColor);
+			SetRandomColorToNode(TimerNode);
 		}
 	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor, bool bSetRandomColor) const
+void STimersView::SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor) const
 {
-	if (bSetRandomColor)
+	TimerNode.SetColor(CustomColor);
+	if (FTimingProfilerManager::Get().IsValid())
 	{
-		uint64 Time = FPlatformTime::Cycles64();
-		uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
-		Hash = ((Hash << 5) + Hash) * 0xfb23618f;
-
-		const uint8 H = Hash & 0xFF;
-		const uint8 S = 128 + ((Hash >> 8) & 0x7F);
-		const uint8 V = 128 + ((Hash >> 16) & 0x7F);
-		CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
-		CustomColor.A = 1.0f;
-
-		TimerNode.SetColor(CustomColor);
-	}
-	else
-	{
-		TimerNode.SetColor(CustomColor);
-	}
-
-	const uint32 TimerId = TimerNode.GetTimerId();
-	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-
-	if (GetTimingView().IsValid())
-	{
-		TSharedPtr<FTimingGraphTrack> GraphTrack = GetTimingViewMainGraphTrack();
-
-		if (GraphTrack.IsValid())
+		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+		if (ProfilerWindow.IsValid())
 		{
-			for (const TSharedPtr<FGraphSeries>& Series : GraphTrack->GetSeries())
-			{
-				if (Series->Is<FTimingGraphSeries>())
-				{
-					if (StaticCastSharedPtr<FTimingGraphSeries>(Series)->TimerId == TimerId)
-					{
-						Series->SetColor(CustomColor, BorderColor);
-					}
-				}
-			}
+			ProfilerWindow->SetTimerColor(TimerNode.GetTimerId(), CustomColor);
 		}
 	}
+}
 
-	if (GetFrameTrack().IsValid())
+////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+void STimersView::SetRandomColorToNode(FTimerNode& TimerNode) const
+{
+	uint64 Time = FPlatformTime::Cycles64();
+	uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
+	Hash = ((Hash << 5) + Hash) * 0xfb23618f;
+
+	const uint8 H = Hash & 0xFF;
+	const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+	const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+	FLinearColor CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
+	CustomColor.A = 1.0f;
+
+	TimerNode.SetColor(CustomColor);
+	if (FTimingProfilerManager::Get().IsValid())
 	{
-		TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
-
-		if (FrameTrack.IsValid())
+		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+		if (ProfilerWindow.IsValid())
 		{
-			for (const TSharedPtr<FFrameTrackSeries>& Series : GetFrameTrack()->GetSeries())
-			{
-				if (Series->Type == EFrameTrackSeriesType::TimerFrameStats)
-				{
-					if (StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series)->TimerId == TimerId)
-					{
-						Series->Color = CustomColor;
-					}
-				}
-			}
+			ProfilerWindow->SetTimerColor(TimerNode.GetTimerId(), CustomColor);
 		}
 	}
-
-	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimersView::ContextMenu_EditColor_CanExecute() const
 {
-	return AreSelectedTimerNodesValid() && GetTimingView().IsValid();
-};
+	return AreSelectedTimerNodesValid();
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::ContextMenu_EditColor_Execute()
 {
-	if (GetTimingView().IsValid())
+	EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
 	{
-		EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
-		const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-		for (const FTimerNodePtr& SelectedNode : SelectedNodes)
+		if (SelectedNode->Is<FTimerNode>())
 		{
-			if (SelectedNode->Is<FTimerNode>())
-			{
-				FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
-				EditableColorValue = TimerNode.GetColor();
-				break;
-			}
+			FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
+			EditableColorValue = TimerNode.GetColor();
+			break;
 		}
-
-		FColorPickerArgs PickerArgs;
-		{
-			PickerArgs.bUseAlpha = true;
-			PickerArgs.bOnlyRefreshOnMouseUp = false;
-			PickerArgs.bOnlyRefreshOnOk = false;
-			PickerArgs.bExpandAdvancedSection = false;
-			PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &STimersView::SetEditableColor);
-			PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &STimersView::ColorPickerCancelled);
-			PickerArgs.InitialColor = EditableColorValue;
-			PickerArgs.ParentWidget = SharedThis(this);
-		}
-
-		OpenColorPicker(PickerArgs);
 	}
-};
+
+	FColorPickerArgs PickerArgs;
+	{
+		PickerArgs.bUseAlpha = true;
+		PickerArgs.bOnlyRefreshOnMouseUp = false;
+		PickerArgs.bOnlyRefreshOnOk = false;
+		PickerArgs.bExpandAdvancedSection = false;
+		PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &STimersView::SetEditableColor);
+		PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &STimersView::ColorPickerCancelled);
+		PickerArgs.InitialColor = EditableColorValue;
+		PickerArgs.ParentWidget = SharedThis(this);
+	}
+
+	OpenColorPicker(PickerArgs);
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -3595,8 +3568,7 @@ void STimersView::SetEditableColor(FLinearColor NewColor)
 		if (SelectedNode->Is<FTimerNode>())
 		{
 			FTimerNode& TimerNode = SelectedNode->As<FTimerNode>();
-			constexpr bool bSetRandomColor = false;
-			SetColorToNode(TimerNode, EditableColorValue, bSetRandomColor);
+			SetColorToNode(TimerNode, EditableColorValue);
 		}
 	}
 }
@@ -3843,6 +3815,7 @@ bool STimersView::AreSelectedTimerNodesValid() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
 } // namespace UE::Insights::TimingProfiler
 
 #undef LOCTEXT_NAMESPACE

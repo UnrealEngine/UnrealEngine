@@ -284,7 +284,8 @@ private:
 	bool CanEditColorForSelectedMemTags() const;
 	void EditColorForSelectedMemTags();
 
-	void SetColorToNode(FMemTagNode& MemTagNode, FLinearColor CustomColor, bool bSetRandomColor) const;
+	void SetColorToNode(FMemTagNode& MemTagNode, FLinearColor CustomColor) const;
+	void SetRandomColorToNode(FMemTagNode& MemTagNode) const;
 	FLinearColor GetEditableColor() const;
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);

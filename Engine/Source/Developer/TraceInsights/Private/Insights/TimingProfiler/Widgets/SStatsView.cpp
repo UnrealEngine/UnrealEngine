@@ -2251,7 +2251,7 @@ void SStatsView::ToggleTimingViewMainGraphEventSeries(FStatsNodePtr CounterNode)
 
 bool SStatsView::ContextMenu_GenerateNewColor_CanExecute() const
 {
-	return AreSelectedCounterNodesValid() && GetStatsView().IsValid();
+	return AreSelectedCounterNodesValid();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2264,45 +2264,50 @@ void SStatsView::ContextMenu_GenerateNewColor_Execute() const
 		if (SelectedNode->Is<FStatsNode>())
 		{
 			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-			constexpr bool bSetRandomColor = true;
-			SetColorToNode(StatsNode, FLinearColor(), bSetRandomColor);
+			SetRandomColorToNode(StatsNode);
 		}
 	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor, bool bSetRandomColor) const
+void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const
 {
-	if (bSetRandomColor)
-	{
-		uint64 Time = FPlatformTime::Cycles64();
-		uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
-		Hash = ((Hash << 5) + Hash) * 0xfb23618f;
-
-		const uint8 H = Hash & 0xFF;
-		const uint8 S = 128 + ((Hash >> 8) & 0x7F);
-		const uint8 V = 128 + ((Hash >> 16) & 0x7F);
-		CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
-		CustomColor.A = 1.0f;
-
-		StatsNode.SetColor(CustomColor);
-	}
-	else
-	{
-		StatsNode.SetColor(CustomColor);
-	}
+	StatsNode.SetColor(CustomColor);
 
 	const uint32 CounterId = StatsNode.GetCounterId();
 	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
-
-	if (GetStatsView().IsValid())
+	
+	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
+	if (CounterSeries.IsValid())
 	{
-		TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
-		if (CounterSeries.IsValid())
-		{
-			CounterSeries->SetColor(CustomColor, BorderColor);
-		}
+		CounterSeries->SetColor(CustomColor, BorderColor);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+void SStatsView::SetRandomColorToNode(FStatsNode& StatsNode) const
+{
+	uint64 Time = FPlatformTime::Cycles64();
+	uint32 Hash = (Time & 0xFFFFFFFF) ^ (Time >> 32);
+	Hash = ((Hash << 5) + Hash) * 0xfb23618f;
+
+	const uint8 H = Hash & 0xFF;
+	const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+	const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+	FLinearColor CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
+	CustomColor.A = 1.0f;
+
+	StatsNode.SetColor(CustomColor);
+
+	const uint32 CounterId = StatsNode.GetCounterId();
+	const FLinearColor BorderColor(CustomColor.R + 0.4f, CustomColor.G + 0.4f, CustomColor.B + 0.4f, 1.0f);
+	
+	TSharedPtr<FTimingGraphSeries> CounterSeries = GetTimingViewMainGraphTrack()->GetStatsCounterSeries(CounterId);
+	if (CounterSeries.IsValid())
+	{
+		CounterSeries->SetColor(CustomColor, BorderColor);
 	}
 }
 
@@ -2310,41 +2315,38 @@ void SStatsView::SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor,
 
 bool SStatsView::ContextMenu_EditColor_CanExecute() const
 {
-	return AreSelectedCounterNodesValid() && GetStatsView().IsValid();
+	return AreSelectedCounterNodesValid();
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SStatsView::ContextMenu_EditColor_Execute()
 {
-	if (GetStatsView().IsValid())
+	EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+	const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	for (const FStatsNodePtr& SelectedNode : SelectedNodes)
 	{
-		EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
-		const TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-		for (const FStatsNodePtr& SelectedNode : SelectedNodes)
+		if (SelectedNode->Is<FStatsNode>())
 		{
-			if (SelectedNode->Is<FStatsNode>())
-			{
-				FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-				EditableColorValue = StatsNode.GetColor();
-				break;
-			}
+			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
+			EditableColorValue = StatsNode.GetColor();
+			break;
 		}
-
-		FColorPickerArgs PickerArgs;
-		{
-			PickerArgs.bUseAlpha = true;
-			PickerArgs.bOnlyRefreshOnMouseUp = false;
-			PickerArgs.bOnlyRefreshOnOk = false;
-			PickerArgs.bExpandAdvancedSection = false;
-			PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SStatsView::SetEditableColor);
-			PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SStatsView::ColorPickerCancelled);
-			PickerArgs.InitialColor = EditableColorValue;
-			PickerArgs.ParentWidget = SharedThis(this);
-		}
-
-		OpenColorPicker(PickerArgs);
 	}
+
+	FColorPickerArgs PickerArgs;
+	{
+		PickerArgs.bUseAlpha = true;
+		PickerArgs.bOnlyRefreshOnMouseUp = false;
+		PickerArgs.bOnlyRefreshOnOk = false;
+		PickerArgs.bExpandAdvancedSection = false;
+		PickerArgs.OnColorCommitted = FOnLinearColorValueChanged::CreateSP(this, &SStatsView::SetEditableColor);
+		PickerArgs.OnColorPickerCancelled = FOnColorPickerCancelled::CreateSP(this, &SStatsView::ColorPickerCancelled);
+		PickerArgs.InitialColor = EditableColorValue;
+		PickerArgs.ParentWidget = SharedThis(this);
+	}
+
+	OpenColorPicker(PickerArgs);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2366,8 +2368,7 @@ void SStatsView::SetEditableColor(FLinearColor NewColor)
 		if (SelectedNode->Is<FStatsNode>())
 		{
 			FStatsNode& StatsNode = SelectedNode->As<FStatsNode>();
-			constexpr bool bSetRandomColor = false;
-			SetColorToNode(StatsNode, EditableColorValue, bSetRandomColor);
+			SetColorToNode(StatsNode, EditableColorValue);
 		}
 	}
 }
@@ -2786,14 +2787,6 @@ IFileHandle* SStatsView::OpenExportFile(const TCHAR* InFilename) const
 FReply SStatsView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedPtr<SStatsView> SStatsView::GetStatsView() const
-{
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
-	return ProfilerWindow.IsValid() ? ProfilerWindow->GetStatsView() : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

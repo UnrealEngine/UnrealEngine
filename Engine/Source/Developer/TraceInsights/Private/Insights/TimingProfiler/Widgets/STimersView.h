@@ -177,7 +177,9 @@ private:
 	bool ContextMenu_EditColor_CanExecute() const;
 	void ContextMenu_EditColor_Execute();
 
-	void SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor, bool bSetRandomColor) const;
+	void SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor) const;
+	void SetRandomColorToNode(FTimerNode& TimerNode) const;
+	
 	FLinearColor GetEditableColor() const;
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
