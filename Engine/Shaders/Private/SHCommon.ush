@@ -319,12 +319,12 @@ FThreeBandSHVector CalcDiffuseTransferSH3(half3 Normal,half Exponent)
  * Calculates Irradiance for a cone with the given SH lighting
  * Based on "Practical Real-Time Strategies for Accurate Indirect Occlusion"
  */
-float3 EvaluateSHIrradiance(float3 Direction, float CosThetaAO, FThreeBandSHVectorRGB SH)
+float3 EvaluateSHIrradiance(float3 Direction, float AO, FThreeBandSHVectorRGB SH)
 {
 	FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(Direction, /*Exponent*/ 1.0f);
 
 	// Cos/Sin of a visibility cone aperture angle
-	float CosA = sqrt(saturate(CosThetaAO));
+	float CosA = sqrt(saturate(1.0f - AO));
 	float SinA = sqrt(saturate(1.0f - CosA * CosA));
 
 	// Zonal harmonics expansion

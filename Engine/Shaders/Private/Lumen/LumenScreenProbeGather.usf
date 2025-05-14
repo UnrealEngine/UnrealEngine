@@ -952,13 +952,13 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData 
 			LightingSH = AddSH(LightingSH, GetScreenProbeSH(ScreenProbeSample.AtlasCoord[3], ScreenProbeSample.Weights.w));
 		#endif
 
-		float3 SHDiffuseLighting = EvaluateSHIrradiance(ProbeLightingNormal, 1 - AO, LightingSH);
+		float3 SHDiffuseLighting = EvaluateSHIrradiance(ProbeLightingNormal, AO, LightingSH);
 		DiffuseLighting += 4 * PI * SHDiffuseLighting;
 
 	#if ROUGH_SPECULAR_SAMPLING_MODE == 1
 		// We do not have any valid bent normal / AO for the reflection so assuming a fully open cone.
 		//@todo - replace with SH fit of GGX
-		const float3 SHRoughSpecularLighting = EvaluateSHIrradiance(RoughSpecularMainDirection, 1 - AO, LightingSH);
+		const float3 SHRoughSpecularLighting = EvaluateSHIrradiance(RoughSpecularMainDirection, AO, LightingSH);
 		RoughSpecularLighting += (4 * PI * SHRoughSpecularLighting) / PI;
 	#else
 		RoughSpecularLighting += 0; // Should not be used in this case.
@@ -967,7 +967,7 @@ float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData 
 #if SUPPORT_BACKFACE_DIFFUSE
 		if (bHasBackfaceDiffuse)
 		{
-			float3 BackfaceSHDiffuseLighting = EvaluateSHIrradiance(-Material.WorldNormal, 0.0f, LightingSH);
+			float3 BackfaceSHDiffuseLighting = EvaluateSHIrradiance(-Material.WorldNormal, 1.0f, LightingSH);
 			BackfaceDiffuseLighting += 4 * PI * PreintegratedTwoSidedBxDF * BackfaceSHDiffuseLighting;
 		}
 #endif
