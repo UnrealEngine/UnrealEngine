@@ -191,9 +191,11 @@ struct FScrubState
 
 	/**
 	 * Updates internal indices based on the new time.
+	 * @param NewScrubTime The new scrub time to use to update all internal indices
+	 * @param bForceRefresh Whether to force update of internal indices regardless if the current stored scrub time is the same as the provided one
 	 * @return true if values were updated; false otherwise (i.e. no changes)
 	 */
-	STATETREEMODULE_API bool SetScrubTime(double NewScrubTime);
+	STATETREEMODULE_API bool SetScrubTime(double NewScrubTime, bool bForceRefresh = false);
 
 	/**
 	 * Indicates if the current scrub state points to a valid frame.

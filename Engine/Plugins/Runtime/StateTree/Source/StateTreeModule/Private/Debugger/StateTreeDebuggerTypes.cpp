@@ -33,9 +33,10 @@ const FInstanceEventCollection FInstanceEventCollection::Invalid;
 //----------------------------------------------------------------//
 // FScrubState
 //----------------------------------------------------------------//
-bool FScrubState::SetScrubTime(const double NewScrubTime)
+bool FScrubState::SetScrubTime(const double NewScrubTime, const bool bForceRefresh)
 {
-	if (NewScrubTime == ScrubTime)
+	if (! bForceRefresh
+		&& NewScrubTime == ScrubTime)
 	{
 		return false;
 	}
@@ -87,10 +88,9 @@ void FScrubState::SetEventCollectionIndex(const int32 InEventCollectionIndex)
 {
 	EventCollectionIndex = InEventCollectionIndex;
 
-	// Force refresh of internal indices with current time applied on the new event collection. 
-	const double PrevScrubTime = ScrubTime;
-	ScrubTime = 0;
-	SetScrubTime(PrevScrubTime);
+	// Force refresh of internal indices with current time applied on the new event collection.
+	constexpr bool bForceRefresh = true;
+	SetScrubTime(ScrubTime, bForceRefresh);
 }
 
 void FScrubState::SetFrameSpanIndex(const int32 NewFrameSpanIndex)
