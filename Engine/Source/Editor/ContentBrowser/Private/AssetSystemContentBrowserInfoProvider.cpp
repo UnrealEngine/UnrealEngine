@@ -242,7 +242,7 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 							bAddedCollectionHeader = true;
 							FAssetDisplayInfo CollectionHeader = FAssetDisplayInfo();
 							CollectionHeader.StatusTitle = LOCTEXT("CollectionHeaderTitle", "Collection(s)");
-							CollectionHeader.StatusDescription = LOCTEXT("CollectionHeaderDescription", "");
+							CollectionHeader.StatusDescription = FText::GetEmpty();
 							OutAssetDisplayInfo.Add(CollectionHeader);
 						}
 
