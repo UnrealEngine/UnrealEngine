@@ -157,6 +157,13 @@ void UAlertWidgetFactory::RegisterWidgetConstructors(
 
 	DataStorageUi.RegisterWidgetFactory<FAlertWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
+
+	// We are also explicitly registering the widget for the outliner purpose, because the outliner can be registered before TEDS has a chance
+	// to resolve the Outliner.Cell -> General.Cell parenting info - which means the alert widget can sometimes not get created on startup depending
+	// on init order
+	DataStorageUi.RegisterWidgetFactory<FAlertWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
 	
 	DataStorageUi.RegisterWidgetFactory<FAlertHeaderWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID()),
