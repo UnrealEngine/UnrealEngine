@@ -3,7 +3,11 @@
 
 #include "TestDriver.h"
 #include "Online/OnlineServicesCommon.h"
+
+THIRD_PARTY_INCLUDES_START
 #include <catch2/catch_test_macros.hpp>
+THIRD_PARTY_INCLUDES_END
+
 /*
 * Class to protect unfilled promises made due to a test exiting early
 * on a failed assert during a callback. This will make sure the promise created
@@ -42,34 +46,45 @@ using FAsyncStepResult = TSharedPtr<TestSafePromiseDeleter>;
 class FAsyncTestStep : public FTestPipeline::FStep
 {
 public:
-	// main entry point function- OnlineSubsystem will be V2. The future bool in Result is whether or not to continue the test (essentually just a require)
+	// main entry point function- OnlineSubsystem will be V2. The future bool in Result is whether to continue the test (essentially just a requirement)
 	virtual void Run(FAsyncStepResult Result, const IOnlineServicesPtr& OnlineServices) = 0;
-
+	
+	virtual ~FAsyncTestStep() override
+	{
+		// make sure promise is fulfilled at this point
+		if (!bComplete && ResultPromise && FuturePtr && !FuturePtr->IsReady())
+		{
+			ResultPromise->SetValue(false);
+		}
+	}
+	
 	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineServices) override
 	{
 		if (!bInitialized)
 		{
 			bInitialized = true;
-			FAsyncStepResult Result = MakeShared<TestSafePromiseDeleter>();
-			Result->GetFuture().Next([this](bool Result)
+			ResultPromise = MakeShared<FAsyncStepResult::ElementType>();
+			FuturePtr = MakeShared<TFuture<bool>>(ResultPromise->GetFuture());
+			FuturePtr->Next([this](bool bResult)
 			{
-				REQUIRE(Result);
+				REQUIRE(bResult);
 				bComplete = true;
 			});
-			Run(Result, OnlineServices);
+
+			Run(ResultPromise, OnlineServices);
 		}
 
 		if (bComplete == true)
 		{
 			return EContinuance::Done;
 		}
-		else
-		{
-			return EContinuance::ContinueStepping;
-		}
+		
+		return EContinuance::ContinueStepping;
 	}
 
 protected:
 	bool bInitialized = false;
 	TAtomic<bool> bComplete = false;
+	FAsyncStepResult ResultPromise{};
+	TSharedPtr<TFuture<bool>> FuturePtr{};
 };

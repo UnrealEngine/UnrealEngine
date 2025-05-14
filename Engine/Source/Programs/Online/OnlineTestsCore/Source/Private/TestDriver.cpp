@@ -2,17 +2,15 @@
 
 #include "TestDriver.h"
 
+#include "TestHarness.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
 #include "Online/OnlineExecHandler.h"
-
-#include "TestDriver.h"
-#include "TestHarness.h"
-
-#include "Async/TaskGraphInterfaces.h"
+#include "Online/OnlineServicesRegistry.h"
 
 FString FTestPipeline::InfoString() const
 {
-	double CurrentTime = FPlatformTime::Seconds();
+	const double CurrentTime = FPlatformTime::Seconds();
 
 	TStringBuilder<128> Info;
 	Info.Append(TEXT("TestSteps:"));
@@ -21,7 +19,7 @@ FString FTestPipeline::InfoString() const
 	Info.Append(TEXT("CompletedSteps:"));
 	Info.Append(FString::FromInt(CompletedSteps.Num()));
 	Info.Append(TEXT(" "));
-	Info.Append(TEXT("TimedoutSteps:"));
+	Info.Append(TEXT("TimedOutSteps:"));
 	Info.Append(FString::FromInt(TimedoutSteps.Num()));
 	Info.Append(TEXT(" ")),
 	Info.Append(TEXT("DeletePostReleaseSteps:"));
@@ -30,11 +28,11 @@ FString FTestPipeline::InfoString() const
 	Info.Append(TEXT("PipelineTime:"));
 	Info.Append(FString::FromInt(FTimespan(CurrentTime - PipelineStartTime).GetTotalSeconds()));
 	Info.Append(TEXT("s "));
-	Info.Append(TEXT("SubsystemTickSum:"));
-	Info.Append(FString::FromInt(FTimespan(SubsystemTickSum).GetTotalMilliseconds()));
+	Info.Append(TEXT("ServiceTickSum:"));
+	Info.Append(FString::FromInt(FTimespan(ServiceTickSum).GetTotalMilliseconds()));
 	Info.Append(TEXT("ms "));
-	Info.Append(TEXT("SubsystemTickCount:"));
-	Info.Append(FString::FromInt(SubsystemTickCount));
+	Info.Append(TEXT("ServiceTickCount:"));
+	Info.Append(FString::FromInt(ServiceTickCount));
 
 	const FString InfoString = Info.ToString();
 
@@ -53,18 +51,18 @@ FString FTestDriver::TimeoutFailedTestInfo() const
 	return FailedInfoString;
 }
 
-void FTestPipeline::operator()(const IOnlineServicesPtr& Subsystem)
+void FTestPipeline::operator()(const IOnlineServicesPtr& Services)
 {
-	double CurrentTime = FPlatformTime::Seconds();
+	const double CurrentTime = FPlatformTime::Seconds();
 
 	if (TestSteps.IsEmpty())
 	{
-		Driver.MarkComplete(Subsystem);
+		Driver.MarkComplete(Services);
 		return;
 	}
 
 	FStepPtr& CurrentStep = TestSteps.HeapTop();
-	switch (CurrentStep->Tick(Subsystem))
+	switch (CurrentStep->Tick(Services))
 	{
 
 	case FStep::EContinuance::Done:
@@ -74,7 +72,6 @@ void FTestPipeline::operator()(const IOnlineServicesPtr& Subsystem)
 		break;
 
 	default:
-
 		if (FTimespan::FromSeconds(CurrentTime - PipelineStartTime).GetTicks() >= PipelineTimeout.GetTicks())
 		{
 			Driver.SetDriverTimedOut(true);
@@ -95,8 +92,7 @@ void FTestPipeline::operator()(const IOnlineServicesPtr& Subsystem)
 					TimedoutSteps.Emplace(MoveTemp(ExistingStep));
 					TestSteps.RemoveAt(0);
 				}
-				Driver.MarkComplete(Subsystem);
-				return;
+				Driver.MarkComplete(Services);
 			}
 		}
 		break;
@@ -105,7 +101,7 @@ void FTestPipeline::operator()(const IOnlineServicesPtr& Subsystem)
 
 void FTestPipeline::OnPreRelease()
 {
-	if(!TestSteps.IsEmpty() || !TimedoutSteps.IsEmpty())
+	if (!TestSteps.IsEmpty() || !TimedoutSteps.IsEmpty())
 	{
 		this->Driver.FailedStepNum = CompletedSteps.Num()+1;
 	}
@@ -114,7 +110,7 @@ void FTestPipeline::OnPreRelease()
 	{
 		while (!Steps.IsEmpty())
 		{
-			FTestPipeline::FStepPtr& ExistingStep = Steps.Top();
+			FStepPtr& ExistingStep = Steps.Top();
 			if (ExistingStep->RequiresDeletePostRelease())
 			{
 				ExistingStep->OnPreRelease();
@@ -131,31 +127,31 @@ void FTestPipeline::OnPreRelease()
 
 void FTestPipeline::EvaluatePlatformTickTime(double&& TickTime)
 {
-	SubsystemTickSum += FTimespan::FromSeconds(TickTime).GetTicks();
-	++SubsystemTickCount;
+	ServiceTickSum += FTimespan::FromSeconds(TickTime).GetTicks();
+	++ServiceTickCount;
 
 	if (EvaluateTickConfig.bEvaluateTickCheckActive)
 	{
-		if (SubsystemTickCount >= EvaluateTickConfig.MinimumTickCount)
+		if (ServiceTickCount >= EvaluateTickConfig.MinimumTickCount)
 		{
-			FTimespan AverageTick = SubsystemTickSum.GetTicks() / SubsystemTickCount;
+			FTimespan AverageTick = ServiceTickSum.GetTicks() / ServiceTickCount;
 			FTimespan ExpectedAverageTick = EvaluateTickConfig.ExpectedAverageTick.GetTicks();
-			//CHECK(AverageTick <= ExpectedAverageTick); // todo: what are these? they are spamming checks in my code
+			CHECK(AverageTick <= ExpectedAverageTick);
 		}
 
 		FTimespan Tick = FTimespan::FromSeconds(TickTime);
 		FTimespan AbsoluteMaximumTick = EvaluateTickConfig.AbsoluteMaximumTick.GetTicks();
-		//CHECK(Tick <= AbsoluteMaximumTick); // todo: what are these? they are spamming checks in my code
+		CHECK(Tick <= AbsoluteMaximumTick); 
 	}
 }
 
 FTestDriver::~FTestDriver()
 {
-	// Mark all remaining subsystems as complete.
-	ForeachSubsystemInstance([this](const IOnlineServicesPtr&  OnlineSubsystem, FTestPipeline&)
-		{
-			MarkComplete(OnlineSubsystem);
-		});
+	// Mark all remaining services as complete.
+	ForeachServicesInstance([this](const IOnlineServicesPtr&  OnlineService, FTestPipeline&)
+	{
+		MarkComplete(OnlineService);
+	});
 
 	FlushCompleted();
 }
@@ -167,11 +163,9 @@ bool FTestDriver::AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestConte
 	{
 		return false;
 	}
-	else
-	{
-		SubsystemInstances.Emplace(OnlineServices, MoveTemp(Pipeline));
-		return true;
-	}
+	
+	ServicesInstances.Emplace(OnlineServices, MoveTemp(Pipeline));
+	return true;
 }
 
 void FTestDriver::MarkComplete(IOnlineServicesPtr Key)
@@ -183,35 +177,34 @@ void FTestDriver::RunToCompletion()
 {
 	LastTickTime = FPlatformTime::Seconds();
 
-	ForeachSubsystemInstance([](const IOnlineServicesPtr&  Subsystem, FTestPipeline& Func)
-		{
-			Func.Start();
-		});
+	ForeachServicesInstance([](const IOnlineServicesPtr&, FTestPipeline& Func)
+	{
+		Func.Start();
+	});
 
-	while (!SubsystemInstances.IsEmpty())
+	while (!ServicesInstances.IsEmpty())
 	{
 		FPlatformProcess::Sleep(TICK_DURATION.GetTotalSeconds());
-		
-			ForeachSubsystemInstance([this](const IOnlineServicesPtr& Services, FTestPipeline& CurrentPipeline)
-				{
-					const double BeforeTick = FPlatformTime::Seconds();
-					{ // Scope for INFO
+		ForeachServicesInstance([this](const IOnlineServicesPtr& Services, FTestPipeline& CurrentPipeline)
+		{
+			const double BeforeTick = FPlatformTime::Seconds();
+			{ // Scope for INFO
 
-						double TickTime = BeforeTick - LastTickTime;
-						FTSTicker::GetCoreTicker().Tick(TickTime);
-						// need to process gamethread tasks at least once a tick
-						FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-						LastTickTime = BeforeTick;
-					}
+				double TickTime = BeforeTick - LastTickTime;
+				FTSTicker::GetCoreTicker().Tick(TickTime);
+				// need to process game thread tasks at least once a tick
+				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+				LastTickTime = BeforeTick;
+			}
 
-					const double AfterTick = FPlatformTime::Seconds();
-					CurrentPipeline.EvaluatePlatformTickTime(AfterTick - BeforeTick);
-				});
-		ForeachSubsystemInstance([](const IOnlineServicesPtr& Services, FTestPipeline& Func)
-			{
-				//UE_LOG(LogOSSTests, Log, TEXT("INFO %s"), *Func.InfoString());
-				Func(Services);
-			});
+			const double AfterTick = FPlatformTime::Seconds();
+			CurrentPipeline.EvaluatePlatformTickTime(AfterTick - BeforeTick);
+		});
+		ForeachServicesInstance([](const IOnlineServicesPtr& Services, FTestPipeline& Func)
+		{
+			UE_LOG(LogOnlineServices, Log, TEXT("INFO %s"), *Func.InfoString());
+			Func(Services);
+		});
 		FlushCompleted();
 	}
 
@@ -225,8 +218,8 @@ void FTestDriver::FlushCompleted()
 {
 	for (const IOnlineServicesPtr& Key : CompletedInstances)
 	{
-		SubsystemInstances.Find(Key)->OnPreRelease();
-		SubsystemInstances.Remove(Key);
+		ServicesInstances.Find(Key)->OnPreRelease();
+		ServicesInstances.Remove(Key);
 	}
 	CompletedInstances.Empty();
 }

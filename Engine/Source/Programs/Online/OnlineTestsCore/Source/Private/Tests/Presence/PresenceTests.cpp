@@ -101,7 +101,7 @@ PRESENCE_TEST_CASE("Ensure QueryPresence's bListenToChanges mod fires the event 
 	TSharedPtr<const FUserPresence> OutPresence;
 	bool bReceivedPresence = false;
 
-	auto Handle = GetSubsystem()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event) mutable
+	auto Handle = GetServices()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event) mutable
 	{
 		if (Event.UpdatedPresence->AccountId == AccountIdB)
 		{
@@ -134,7 +134,7 @@ PRESENCE_TEST_CASE("Ensure BatchQueryPresence's bListenToChanges mod fires the e
 
 	bool bReceivedPresence = false;
 
-	auto Handle = GetSubsystem()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event)
+	auto Handle = GetServices()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event)
 	{
 		if (Event.UpdatedPresence->AccountId == AccountIdB)
 		{

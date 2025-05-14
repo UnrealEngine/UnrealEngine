@@ -3,19 +3,16 @@
 #include "OnlineCatchHelper.h"
 
 #include "Algo/AllOf.h"
-#include "Algo/Sort.h"
 #include "Algo/ForEach.h"
+#include "Algo/Sort.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
-#include "IEOSSDKManager.h"
-#include "Modules/ModuleManager.h"
+#include "Helpers/Auth/AuthLogin.h"
+#include "Helpers/Auth/AuthLogout.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
-#include "Online/OnlineAsyncOp.h"
-#include "Online/OnlineErrorDefinitions.h"
-#include "Online/OnlineServicesCommon.h"
-#include "Helpers/Auth/AuthLogin.h"
-#include "Helpers/Auth/AuthLogout.h"
+#include "Modules/ModuleManager.h"
+#include "Online/OnlineServicesRegistry.h"
 
 // Make sure there are registered input devices for N users and fire
 // OnInputDeviceConnectionChange delegate for interested online service code.
@@ -52,7 +49,7 @@ void OnlineTestBase::ConstructInternal(FString ServiceName, UE::Online::EOnlineS
 }
 
 OnlineTestBase::OnlineTestBase()
-	: Driver()
+	: ServiceType(EOnlineServices::None)
 	, Pipeline(MakeShared<FTestPipeline>(Driver.MakePipeline()))
 {
 	// handle most cxn in ConstructInternal
@@ -73,7 +70,7 @@ EOnlineServices OnlineTestBase::GetServiceType() const
 	return ServiceType;
 }
 
-IOnlineServicesPtr OnlineTestBase::GetSubsystem() const
+IOnlineServicesPtr OnlineTestBase::GetServices() const
 {
 	return UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(ServiceType, NAME_None, NAME_None);
 }
@@ -189,7 +186,7 @@ FString OnlineTestBase::GetLoginCredentialCategory() const
 
 void OnlineTestBase::AssignLoginUsers(int32 LocalUserId, FAccountId& OutAccountId) const
 {
-	IOnlineServicesPtr OnlineServices = GetSubsystem();
+	IOnlineServicesPtr OnlineServices = GetServices();
 	UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByPlatformUserId> UserId = OnlineServices->GetAuthInterface()->GetLocalOnlineUserByPlatformUserId({ FPlatformMisc::GetPlatformUserForUserIndex(LocalUserId) });
 	REQUIRE(UserId.IsOk());
 	CHECK(UserId.TryGetOkValue() != nullptr);
@@ -294,7 +291,7 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 	}
 
 	FPipelineTestContext TestContext = FPipelineTestContext(FName(GetService()), GetServiceType());
-	REQUIRE(Driver.AddPipeline(MoveTemp(*Pipeline), TestContext)); // If this fails, we were unable to find the subsystem that is being passed by GetService
+	REQUIRE(Driver.AddPipeline(MoveTemp(*Pipeline), TestContext)); // If this fails, we were unable to find the service that is being passed by GetService
 	Pipeline = nullptr;
 	Driver.RunToCompletion();
 

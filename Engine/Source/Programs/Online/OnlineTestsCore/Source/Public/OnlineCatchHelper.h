@@ -73,7 +73,7 @@ protected:
 	/* Returns the name of the service we're currently testing */
 	FString GetService() const;
 	UE::Online::EOnlineServices GetServiceType() const;
-	IOnlineServicesPtr GetSubsystem() const;
+	IOnlineServicesPtr GetServices() const;
 
 // If you define a custom credentials path you must define these in your own Auth.cpp file
 #if ONLINETESTS_USEEXTERNAUTH

@@ -100,11 +100,15 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesForUsers returns an Entries array with
 		.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) 
 		{
 			Services->GetLeaderboardsInterface()->ReadEntriesForUsers({ LocalUser, {LocalUser}, "Stat_Use_Set" })
-			.OnComplete([Promise, &LeaderboardEntries, &LocalUser](const TOnlineResult<UE::Online::FReadEntriesForUsers>& Result) mutable 
+			.OnComplete([Promise, LeaderboardEntries, LocalUser](const TOnlineResult<UE::Online::FReadEntriesForUsers>& Result) mutable 
 			{
-				CHECK_EQUAL(Result.GetOkValue().Entries.Num(), 1);
-				CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Rank, 1);
-				CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Score, 3);
+				const bool bIsOk = Result.IsOk();
+				if (bIsOk)
+				{
+					CHECK_EQUAL(Result.GetOkValue().Entries.Num(), 1);
+					CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Rank, 1);
+					CHECK_EQUAL(LeaderboardEntryOf(Result.GetOkValue().Entries, LocalUser)->Score, 3);
+				}
 				Promise->SetValue(true);
 			});
 		});

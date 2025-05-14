@@ -344,14 +344,14 @@ ONLINE_TEST_CASE("Test new account ID support working", EH_ERROR_TAG)
 
 	const TCHAR* Cmd = TEXT("0");
 	FAccountId ParsedHandle;
-	UE::Online::Private::ParseOnlineExecParams(Cmd, ParsedHandle, &*GetSubsystem());
+	UE::Online::Private::ParseOnlineExecParams(Cmd, ParsedHandle, &*GetServices());
 	CHECK(ParsedHandle == Id);
 
 	FString LogStr = FString::Printf(TEXT("%s:%d"), LexToString(Id.GetOnlineServicesType()), Id.GetHandle());
 	FString Cmd2Str = FString::Printf(TEXT("%s"), *LogStr);
 	const TCHAR* Cmd2 = *Cmd2Str;
 	FAccountId ParsedHandle2;
-	UE::Online::Private::ParseOnlineExecParams(Cmd2, ParsedHandle2, &*GetSubsystem());
+	UE::Online::Private::ParseOnlineExecParams(Cmd2, ParsedHandle2, &*GetServices());
 	CHECK(ParsedHandle2 == Id);
 
 

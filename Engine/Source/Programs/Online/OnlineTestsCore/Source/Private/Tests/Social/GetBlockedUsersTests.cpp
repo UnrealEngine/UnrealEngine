@@ -15,8 +15,8 @@ SOCIAL_TEST_CASE("Verify that GetBlockedUsers returns a error if call with an in
 	GetBlockedUsersHelperParams.OpParams = &OpGetBlockedUsersParams;
 	GetBlockedUsersHelperParams.OpParams->LocalAccountId = FAccountId();
 
-	IOnlineServicesPtr OnlineSubsystem = GetSubsystem();
-	EOnlineServices ServicesProvider = OnlineSubsystem->GetServicesProvider();
+	IOnlineServicesPtr OnlineServices = GetServices();
+	EOnlineServices ServicesProvider = OnlineServices->GetServicesProvider();
 
 	if (ServicesProvider == EOnlineServices::Epic)
 	{
@@ -42,8 +42,8 @@ SOCIAL_TEST_CASE("Verify that GetBlockedUsers returns a fail message if there ar
 	FGetBlockedUsersHelper::FHelperParams GetBlockedUsersHelperParams;
 	GetBlockedUsersHelperParams.OpParams = &OpGetBlockedUsersParams;
 
-	IOnlineServicesPtr OnlineSubsystem = GetSubsystem();
-	EOnlineServices ServicesProvider = OnlineSubsystem->GetServicesProvider();
+	IOnlineServicesPtr OnlineServices = GetServices();
+	EOnlineServices ServicesProvider = OnlineServices->GetServicesProvider();
 
 	if (ServicesProvider == EOnlineServices::Epic)
 	{

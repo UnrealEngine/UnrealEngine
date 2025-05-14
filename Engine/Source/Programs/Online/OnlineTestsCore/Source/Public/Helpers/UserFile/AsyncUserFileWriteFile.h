@@ -32,15 +32,18 @@ public:
 		REQUIRE(UserFile != nullptr);
 		UE::Online::TOnlineAsyncOpHandle<OpType> Op = UserFile->WriteFile(MoveTemp(Params));
 
-		Op.OnComplete([this, Promise](const OnlineResultType Result) mutable
+		Op.OnComplete([this, Promise](const OnlineResultType& Result) mutable
 		{
 			REQUIRE(Result.IsOk() == ExpectedResult.IsOk());
 			if (Result.IsError())
 			{
 				REQUIRE(Result.GetErrorValue() == ExpectedResult.GetErrorValue());
 			}
-
-			Promise->SetValue(true);
+			
+			if (FuturePtr && !FuturePtr->IsReady())
+			{
+				Promise->SetValue(true);
+			}
 		});
 	}
 

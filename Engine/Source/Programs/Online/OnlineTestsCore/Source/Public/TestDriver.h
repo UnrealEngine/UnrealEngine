@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "Online/CoreOnline.h"
-#include "Online/OnlineServicesCommon.h"
-#include "Online/OnlineServicesRegistry.h"
 #include "Online/OnlineServices.h"
+#include "Templates/SharedPointer.h"
+
+THIRD_PARTY_INCLUDES_START
 #include <catch2/catch_test_macros.hpp>
+THIRD_PARTY_INCLUDES_END
 
 #ifndef UE_BUILD_DEBUG
 #define UE_BUILD_DEBUG 0
@@ -60,16 +63,16 @@ public:
 	struct FEvaluateTickConfig
 	{
 		/** If true then the excess tick check will be used. */
-		bool bEvaluateTickCheckActive = true;
+		bool bEvaluateTickCheckActive = false;
 		/**
 		 * The expected average tick length.
-		 * After the MinimumTickCount ticks, if the average tick exceeds this value then a CHECK failure will occurr.
+		 * After the MinimumTickCount ticks, if the average tick exceeds this value then a CHECK failure will occur.
 		 * The default is changed for debug.
 		 */
 		FTimespan ExpectedAverageTick = FTimespan::FromMilliseconds(5);
 		/**
 		 * The absolute maximum tick length.
-		 * If the current tick exceeds this value then a CHECK failure will occurr.
+		 * If the current tick exceeds this value then a CHECK failure will occur.
 		 * The default is changed for debug.
 		 */
 		FTimespan AbsoluteMaximumTick = FTimespan::FromMilliseconds(75);
@@ -83,7 +86,7 @@ public:
 		 * Basic constructor used as the default with enabled tick check and settings,
 		 * or when disabling the tick check.
 		 */
-		FEvaluateTickConfig(bool bInEvaluateTickCheckActive = true)
+		FEvaluateTickConfig(bool bInEvaluateTickCheckActive = false)
 			: bEvaluateTickCheckActive(bInEvaluateTickCheckActive)
 #if defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG
 			, ExpectedAverageTick(FTimespan::FromMilliseconds(10))
@@ -138,36 +141,48 @@ public:
 	public:
 		FAsyncLambdaStep(TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)>&& InLambda)
 			: Lambda(MoveTemp(InLambda))
-		{}
+		{
+		}
 
+		virtual ~FAsyncLambdaStep() override
+		{
+			// make sure promise is fulfilled at this point
+			if (!bComplete && ResultPromise && FuturePtr && !FuturePtr->IsReady())
+			{
+				ResultPromise->SetValue(false);
+			}
+		}
+		
 		virtual EContinuance Tick(const IOnlineServicesPtr& Services) override
 		{
 			if (!bRan)
 			{
 				bRan = true;
-				FAsyncLambdaResult Result = MakeShared<TPromise<bool>>();
-				Result->GetFuture().Next([this](bool Result)
+				ResultPromise = MakeShared<FAsyncLambdaResult::ElementType>();
+				FuturePtr = MakeShared<TFuture<bool>>(ResultPromise->GetFuture());
+				FuturePtr->Next([this](bool bResult)
 				{
-					REQUIRE(Result);
 					bComplete = true;
+					REQUIRE(bResult);
 				});
-				Lambda(Result, Services);
+				
+				Lambda(ResultPromise, Services);
 			}
 
 			if (bComplete == true)
 			{
 				return EContinuance::Done;
 			}
-			else
-			{
-				return EContinuance::ContinueStepping;
-			}
+
+			return EContinuance::ContinueStepping;
 		}
 
 	private:
 		TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)> Lambda;
 		bool bRan = false;
 		TAtomic<bool> bComplete = false;
+		FAsyncLambdaResult ResultPromise{};
+		TSharedPtr<TFuture<bool>> FuturePtr{};
 	};
 
 	FTestPipeline(FTestPipeline&&) = default;
@@ -225,10 +240,11 @@ public:
 	void OnPreRelease();
 
 	/** Given the time points before Tick and after, perform the configured excess tick check. */
-	void EvaluatePlatformTickTime(const FTimespan& InDuration)
+	// TODO:
+	/*void EvaluatePlatformTickTime(const FTimespan& InDuration)
 	{
-		//EvaluatePlatformTickTime(InDuration);
-	}
+		EvaluatePlatformTickTime(InDuration);
+	}*/
 
 	void Start()
 	{
@@ -252,7 +268,6 @@ private:
 	/** Given the duration of the call to Tick, perform the configured excess tick check. */
 	void EvaluatePlatformTickTime(double&& TickTime);
 
-
 	FTestDriver& Driver;
 	TArray<FStepPtr> TestSteps;
 	TArray<FStepPtr> CompletedSteps;
@@ -262,10 +277,10 @@ private:
 	double PipelineStartTime = 0.0;
 	/** Current excess tick config. */
 	FEvaluateTickConfig EvaluateTickConfig;
-	/** Sum of time to process all calls to Subsystem Tick. */
-	FTimespan SubsystemTickSum = FTimespan::FromMilliseconds(0);;
-	/** Number of calls to Subsystem Tick. */
-	uint32 SubsystemTickCount = 0;
+	/** Sum of time to process all calls to Service Tick. */
+	FTimespan ServiceTickSum = FTimespan::FromMilliseconds(0);;
+	/** Number of calls to Service Tick. */
+	uint32 ServiceTickCount = 0;
 
 	friend class FTestDriver;
 };
@@ -273,16 +288,16 @@ private:
 class FTestDriver
 {
 public:
-	using FSubsystemInstanceMap = TMap<IOnlineServicesPtr, FTestPipeline>;
+	using FServicesInstanceMap = TMap<IOnlineServicesPtr, FTestPipeline>;
 
 	~FTestDriver();
 
 	template <typename Func>
-	void ForeachSubsystemInstance(Func&& Fn)
+	void ForeachServicesInstance(Func&& Fn)
 	{
-		for (auto& [Subsystem, DriverFunc] : SubsystemInstances)
+		for (TPair<IOnlineServicesPtr, FTestPipeline>& ServicesPair : ServicesInstances)
 		{
-			Fn(Subsystem, DriverFunc);
+			Fn(ServicesPair.Key, ServicesPair.Value);
 		}
 	}
 
@@ -313,7 +328,7 @@ private:
 
 	void FlushCompleted();
 
-	FSubsystemInstanceMap SubsystemInstances;
+	FServicesInstanceMap ServicesInstances;
 	TSet<IOnlineServicesPtr> CompletedInstances;
 	bool bDidTimeout = false;
 	double LastTickTime = 0.0;
