@@ -40,7 +40,7 @@ def launch():
 
     # Global variables can be inited after QT has been started (they may show dialogues if there are errors)
     SETTINGS.init()
-    CONFIG.init(SETTINGS.CONFIG)
+    CONFIG.init_with_file_path(SETTINGS.CONFIG)
 
     # parse arguments
     args = parse_arguments()

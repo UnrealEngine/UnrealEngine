@@ -319,7 +319,7 @@ def sync(
     ugs_bin_dir: Optional[pathlib.Path] = None,
     user: Optional[str] = None,
     client: Optional[str] = None
-) -> Optional[int]:
+) -> int:
 
     sync_args = ['sync']
     if sync_cl:
@@ -509,24 +509,30 @@ class IniParser:
 def parse_depot_ugs_configs(
     engine_dir: Optional[Union[str, pathlib.Path]],
     project_dir: Optional[Union[str, pathlib.Path]],
-    p4user: Optional[str] = None,
-    p4client: Optional[str] = None,
+    *,
+    port: Optional[str] = None,
+    user: Optional[str] = None,
+    client: Optional[str] = None,
 ) -> IniParser:
     '''
     Given local or depot engine and/or project paths, search the Perforce depot
     for UnrealGameSync.ini configs at known locations, coalesce their contents,
     and return an `IniParser` populated with the results.
     '''
+    parser = IniParser()
 
-    p4opts = {'user': p4user, 'client': p4client}
-
-    logging.debug('Parsing UnrealGameSync configuration from depot')
+    p4kwargs = {'port': port, 'user': user, 'client': client}
 
     # Might append depot wildcards to host paths and end up with mixed syntax
     # here, but the fstat separates them into normalized depot/host paths.
     mixed_config_paths = get_depot_config_paths(engine_dir, project_dir)
+    if not mixed_config_paths:
+        logging.debug('No paths to check for UnrealGameSync configuration')
+        return parser
 
-    config_fstats = p4_utils.p4_fstat(mixed_config_paths, **p4opts)
+    logging.debug('Parsing UnrealGameSync configuration from depot')
+
+    config_fstats = p4_utils.p4_fstat(mixed_config_paths, **p4kwargs)
 
     config_contents_map: dict[str, Optional[str]] = {}
 
@@ -560,7 +566,7 @@ def parse_depot_ugs_configs(
     depot_print_paths = [k for k, v in config_contents_map.items()
                          if v is None]  # configs we didn't read locally
 
-    config_prints = p4_utils.p4_print(depot_print_paths, **p4opts)
+    config_prints = p4_utils.p4_print(depot_print_paths, **p4kwargs)
 
     for depot_path, record in zip(depot_print_paths, config_prints):
         if record.is_valid:
@@ -570,7 +576,6 @@ def parse_depot_ugs_configs(
         else:
             logging.warning(f'Invalid P4PrintResult for {depot_path}')
 
-    parser = IniParser()
     for path, contents in config_contents_map.items():
         if contents is None:
             logging.warning(f'No contents for {path}')

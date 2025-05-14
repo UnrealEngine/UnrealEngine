@@ -224,12 +224,14 @@ class DeviceLiveLinkHub(DeviceUnreal):
         *,
         program_name: str,
         returncode: int,
-        get_stdout_str: Callable[[], str]
+        get_stdout_str: Callable[[], str],
+        get_stderr_str: Callable[[], str],
     ):
         super().do_program_ended_update(
             program_name=program_name,
             returncode=returncode,
             get_stdout_str=get_stdout_str,
+            get_stderr_str=get_stderr_str
         )
 
         if program_name == self.LLH_PROG_NAME:

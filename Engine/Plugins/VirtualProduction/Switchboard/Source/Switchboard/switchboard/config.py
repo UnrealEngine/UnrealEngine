@@ -2423,8 +2423,8 @@ class Config(object):
         '''
         self.saving_allowed = self.saving_allowed_fifo.pop()
 
-    def init(self, file_path: Union[str, pathlib.Path]):
-        self.init_with_file_path(file_path)
+    def __init__(self):
+        self.file_path: pathlib.Path | None = None
 
     def init_with_file_path(self, file_path: Union[str, pathlib.Path]):
         if file_path:
@@ -2463,7 +2463,7 @@ class Config(object):
             + [setting for _, setting in self.source_control_settings.items()] \
             + [setting for _, setting in self.unreal_insight_settings.items()] \
             + [setting for _, setting in self.mu_settings.items()]
-            # TODO: multiuser
+
         for setting in all_settings:
             setting.signal_setting_changed.connect(lambda: self.save())
             setting.signal_setting_overridden.connect(

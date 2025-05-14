@@ -103,8 +103,8 @@ class Device(QtCore.QObject):
                 override = kwargs[setting.attr_name]
                 setting.override_value_from_config(self.name, override)
 
-        self._project_changelist: Optional[int] = None
-        self._engine_changelist: Optional[int] = None
+        self._project_changelist: Optional[int | str] = None
+        self._engine_changelist: Optional[int | str] = None
 
         self._status = DeviceStatus.DISCONNECTED
 
@@ -265,7 +265,7 @@ class Device(QtCore.QObject):
         return self._project_changelist
 
     @project_changelist.setter
-    def project_changelist(self, value: Optional[int]):
+    def project_changelist(self, value: Optional[int | str]):
         self._project_changelist = value
         self.device_qt_handler.signal_device_project_changelist_changed.emit(
             self)
@@ -275,7 +275,7 @@ class Device(QtCore.QObject):
         return self._engine_changelist
 
     @engine_changelist.setter
-    def engine_changelist(self, value: Optional[int]):
+    def engine_changelist(self, value: Optional[int | str]):
         self._engine_changelist = value
         self.device_qt_handler.signal_device_engine_changelist_changed.emit(
             self)

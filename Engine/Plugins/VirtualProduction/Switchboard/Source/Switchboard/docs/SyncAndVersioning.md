@@ -120,7 +120,11 @@ Because of this, some versioning concepts designed with UnrealGameSync in mind d
 Switchboard has per-device indicators of sync and build status, driven by various aspects of the device's workspace.
 
 ### Sync
-The indication of what changelists a device is synced to is based on invoking `p4 cstat` for the engine or project paths with the `#have` revision specifier. The changelist returned by the command is compared against the one selected from the corresponding Switchboard combo box. If there's a mismatch, the corresponding changelist indicator and the sync button will both be highlighted, indicating the device needs to be synced to the desired changelist.
+In older versions of Switchboard, the indication of what changelist(s) a device is currently synced to were based on invoking `p4 cstat`, passing engine or project directory, followed by a `...#have` wildcard + revision specifier. However, this approach left a number of edge cases unhandled, such as failing to reflect subsets of files synced to older revisions, changelists consisting entirely of file deletions, or changelists only affecting "external" paths referenced via `AdditionalPathsToSync`.
+
+As of UE 5.7, `sbl_helper.py` now implements a `syncstatus` command which is used instead. During each `sbl_helper.py sync` command, we write a file (`.sblsync.json`) to both the engine and project directories, containing a record of the corresponding changelist the user had selected for sync, as well as a timestamp. Then, during subsequent `syncstatus` commands, we can simply "preview" a sync to that changelist, and rely on Perforce to tell us whether it would have taken any action to update the workspace (i.e. whether it's "dirty" and actually needs to be synced). If the workspace is "dirty", this will be indicated by an asterisk next to the changelist indicators in Switchboard.
+
+The changelist returned by the command is compared against the one selected from the corresponding Switchboard combo box. If there's a mismatch, the corresponding changelist indicator and the sync button will both be highlighted, indicating the device needs to be synced to the desired changelist.
 
 ### Build
 Similarly, Switchboard will indicate if a device has not yet built the changelist it's currently synced to. For this, Switchboard relies on a few relevant facts:

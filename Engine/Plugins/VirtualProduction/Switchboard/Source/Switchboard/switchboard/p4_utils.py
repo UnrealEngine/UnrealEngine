@@ -168,16 +168,38 @@ def p4_from_localpath(localpath, workspaces, preferredClient):
 ##########
 
 
-def p4_variables() -> dict[str, str]:
+P4Env = dict[str, str]
+_cached_p4_envs: dict[pathlib.Path, P4Env] = {}
+
+def p4_get_env(path: pathlib.Path | None) -> P4Env:
+    global _cached_p4_envs
+
+    if path is None:
+        path = pathlib.Path.cwd()
+
+    env = _cached_p4_envs.get(path)
+    if env is None:
+        env = {}
+        logging.debug(f'Querying `p4 set` for path: {path}')
+        try:
+            output = subprocess.check_output(['p4', 'set', '-q'], cwd=path).decode()
+            for line in output.splitlines():
+                var_name, _, var_value = line.partition('=')
+                env[var_name] = var_value
+        except Exception as exc:
+            logging.exception(f'Querying `p4 set` failed with exception', exc_info=exc)
+
+        _cached_p4_envs[path] = env
+
+    return env
+
+def p4_get_var(var: str, path: pathlib.Path | None) -> str | None:
     '''
-    Returns Perforce variable (e.g. `P4CONFIG`, `p4 set`) key/value pairs.
+    Look up Perforce variable (e.g. `P4CONFIG`, `p4 set`) key/value pairs.
     '''
-    output = subprocess.check_output(['p4', 'set', '-q']).decode()
-    variables: dict[str, str] = {}
-    for line in output.splitlines():
-        var_name, _, var_value = line.partition('=')
-        variables[var_name] = var_value
-    return variables
+
+    env = p4_get_env(path)
+    return env.get(var)
 
 
 def p4(
@@ -185,6 +207,7 @@ def p4(
     cmd_opts: list[str],
     global_opts: Optional[list[str]] = None,
     *,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> subprocess.Popen:
@@ -192,9 +215,11 @@ def p4(
     args = ['p4', f'-zprog={meta_zprog}', f'-zversion={meta_zversion}',
             '-ztag', '-G', '-Qutf8']
 
-    if user is not None:
+    if port:
+        args.extend(['-p', port])
+    if user:
         args.extend(['-u', user])
-    if client is not None:
+    if client:
         args.extend(['-c', client])
 
     args.extend(global_opts or [])
@@ -216,11 +241,12 @@ def p4_get_records(
     include_info: bool = False,
     include_error: bool = False,
     log_unreturned: bool = True,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[dict]:
     results: list[dict] = []
-    proc = p4(cmd, opts, global_opts=global_opts, user=user, client=client)
+    proc = p4(cmd, opts, global_opts=global_opts, port=port, user=user, client=client)
     while True:
         try:
             record = marshal.load(proc.stdout)
@@ -234,7 +260,7 @@ def p4_get_records(
             continue
         elif (record[b'code'] == b'error') and not include_error:
             if log_unreturned:
-                logging.debug(f'p4_get_records: error: {record}')
+                logging.error(f'p4_get_records: error: {record}')
             continue
 
         results.append(record)
@@ -250,26 +276,44 @@ def p4_get_decoded_records(
     *,
     include_info: bool = False,
     include_error: bool = False,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[dict]:
     records = p4_get_records(
-        cmd, opts, global_opts, include_info=include_info,
-        include_error=include_error, user=user, client=client)
+        cmd, opts, global_opts, include_info=include_info, include_error=include_error,
+        port=port, user=user, client=client)
 
     return [{k.decode(): v.decode() if isinstance(v, bytes) else v
              for k, v in record.items()}
             for record in records]
 
 
+def p4_get_login(
+    *,
+    port: Optional[str] = None,
+    user: Optional[str] = None,
+    client: Optional[str] = None,
+) -> Optional[str]:
+    ''' Returns the logged in user, or None if there's no valid ticket. '''
+    records = p4_get_decoded_records('login', ['-s'],
+                                     port=port, user=user, client=client)
+
+    if records:
+        return records[0].get('User')
+    else:
+        return None
+
+
 def p4_get_client(
     get_client_name: str,
     *,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> Optional[dict]:
     records = p4_get_decoded_records('client', ['-o', get_client_name],
-                                     user=user, client=client)
+                                     port=port, user=user, client=client)
 
     if records:
         return records[0]
@@ -277,22 +321,44 @@ def p4_get_client(
         return None
 
 
+def p4_clients(
+    query_user: str,
+    *,
+    port: Optional[str] = None,
+    user: Optional[str] = None,
+    client: Optional[str] = None,
+):
+    records = p4_get_decoded_records('clients', ['-u', query_user],
+                                     port=port, user=user, client=client)
+
+    clients: dict[str, dict] = {}
+    for record in records:
+        if record_client := record.get('client'):
+            clients[record_client] = record
+        else:
+            logging.error(f'p4_clients: record missing "client" field: {record}')
+
+    return clients
+
+
 def p4_changes(
     pathspecs: list[str],
     *,
     limit: int = 10,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[dict]:
     limit = min(limit, 100)
     opts = ['-s', 'submitted', '-t', '-L', f'-m{limit}', *pathspecs]
-    return p4_get_records('changes', opts, user=user, client=client)
+    return p4_get_records('changes', opts, port=port, user=user, client=client)
 
 
 def p4_fstat(
     pathspecs: list[str],
     *,
     limit: int = 0,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[dict]:
@@ -304,17 +370,18 @@ def p4_fstat(
     opts.extend(pathspecs)
 
     return p4_get_records('fstat', opts, log_unreturned=False,
-                          user=user, client=client)
+                          port=port, user=user, client=client)
 
 
 def p4_have(
     pathspecs: list[str],
     *,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[dict]:
     records = p4_get_decoded_records('have', pathspecs, include_error=True,
-                                     user=user, client=client)
+                                     port=port, user=user, client=client)
 
     return records
 
@@ -343,6 +410,7 @@ class P4PrintResult:
 def p4_print(
     pathspecs: list[str],
     *,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> list[P4PrintResult]:
@@ -352,8 +420,8 @@ def p4_print(
     fileContents will be `None`.
     '''
     results: list[P4PrintResult] = []
-    records = p4_get_records('print', pathspecs, include_info=True,
-                             include_error=True, user=user, client=client)
+    records = p4_get_records('print', pathspecs, include_info=True, include_error=True,
+                             port=port, user=user, client=client)
 
     # For each file, a stat record is returned, then zero or more text records.
     # Cases where there's no text record include errors or deleted files.
@@ -383,6 +451,7 @@ def p4_latest_code_change(
     *,
     in_range: Optional[str] = None,
     exts: Optional[list[str]] = None,
+    port: Optional[str] = None,
     user: Optional[str] = None,
     client: Optional[str] = None,
 ) -> Optional[int]:
@@ -402,7 +471,7 @@ def p4_latest_code_change(
                                for ext in exts])
 
     code_changes = p4_changes(code_paths, limit=1,
-                              user=user, client=client)
+                              port=port, user=user, client=client)
 
     if len(code_changes) > 0:
         return max(int(x[b'change']) for x in code_changes)

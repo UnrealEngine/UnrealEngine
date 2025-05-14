@@ -55,9 +55,7 @@ class UnrealJobs(Enum):
     BuildPrefix = 'build_'
     BuildProject = 'build_project'
 
-    CstatPrefix = 'cstat'
-    CstatProject = 'cstat_project'
-    CstatEngine = 'cstat_engine'
+    SyncStatus = 'syncstatus'
 
     Sync = 'sync'
     BuildDDC = 'unreal_ddc'
@@ -842,33 +840,33 @@ class DeviceUnreal(Device):
 
     @classmethod
     def p4_refresh_ugs_config(cls):
-        if cls.ugs_config is None:
+        if DeviceUnreal.ugs_config is None:
             # One-time initialization
             def refresh():
-                cls.p4_refresh_ugs_config()
+                DeviceUnreal.p4_refresh_ugs_config()
 
             CONFIG.P4_ENABLED.signal_setting_changed.connect(refresh)
             CONFIG.P4_ENGINE_PATH.signal_setting_changed.connect(refresh)
             CONFIG.P4_PROJECT_PATH.signal_setting_changed.connect(refresh)
 
         if not CONFIG.P4_ENABLED.get_value():
-            cls.ugs_config = ugs_utils.IniParser()
+            DeviceUnreal.ugs_config = ugs_utils.IniParser()
             return
 
-        if cls._pending_ugs_config_refresh:
+        if DeviceUnreal._pending_ugs_config_refresh:
             return
-        elif cls._ugs_config_runnable:
-            cls._pending_ugs_config_refresh = True
+        elif DeviceUnreal._ugs_config_runnable:
+            DeviceUnreal._pending_ugs_config_refresh = True
             return
 
         engine_dir = CONFIG.P4_ENGINE_PATH.get_value() or None
         project_dir = CONFIG.P4_PROJECT_PATH.get_value() or None
-        cls._ugs_config_runnable = cls.UgsConfigRunnable(
+        DeviceUnreal._ugs_config_runnable = DeviceUnreal.UgsConfigRunnable(
             engine_dir, project_dir)
 
-        cls._ugs_config_runnable.signals.result.connect(
-            cls._on_updated_ugs_config)
-        QtCore.QThreadPool.globalInstance().start(cls._ugs_config_runnable)
+        DeviceUnreal._ugs_config_runnable.signals.result.connect(
+            DeviceUnreal._on_updated_ugs_config)
+        QtCore.QThreadPool.globalInstance().start(DeviceUnreal._ugs_config_runnable)
 
     @classmethod
     def _on_updated_ugs_config(cls, ugs_config: ugs_utils.IniParser):
@@ -1070,11 +1068,11 @@ class DeviceUnreal(Device):
 
         self.runtime_str = ""
 
-        # The CLs returned via p4 cstat query, or optimistically
+        # The CLs returned via syncstatus query, or optimistically
         # updated with the "inflight" values upon successful sync
         # (Defined in the base class, documented here for context)
-        #self._project_changelist: Optional[int] = None
-        #self._engine_changelist: Optional[int] = None
+        #self._project_changelist: Optional[int | str] = None
+        #self._engine_changelist: Optional[int | str] = None
 
         # The CLs for which outstanding p4 syncs have been queued
         self.inflight_project_cl = None
@@ -1170,7 +1168,7 @@ class DeviceUnreal(Device):
                 'rsync_port'].signal_setting_changed.connect(
                     launch_rsync_server)
 
-        if self.ugs_config is None:
+        if self.ugs_config is None and self._ugs_config_runnable is None:
             self.p4_refresh_ugs_config()
 
         app = QtCore.QCoreApplication.instance()
@@ -1476,7 +1474,7 @@ class DeviceUnreal(Device):
         if engine_sync_method == EngineSyncMethod.Build_Engine.value:
             self.widget.engine_changelist_label.show()
             if not self.is_disconnected:
-                self._request_engine_changelist_number()
+                self._request_syncstatus()
         else:
             self.widget.engine_changelist_label.hide()
             self.widget.update_build_info(self)
@@ -1550,93 +1548,44 @@ class DeviceUnreal(Device):
         _, msg = message_protocol.create_copy_file_from_listener_message(proj_target_path)
         self.unreal_client.send_message(msg)
 
-
-    def _request_project_changelist_number(self):
+    def _request_syncstatus(self):
         if not CONFIG.P4_ENABLED.get_value():
             return
 
-        client_name = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(self.name)
+        project_path = CONFIG.UPROJECT_PATH.get_value(self.name)
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        workspace = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(self.name)
         project_workspace = CONFIG.PROJECT_WORKSPACE.get_value(self.name)
 
+        syncstatus_args = [
+            f'"{self.sbl_helper_path}"',
+            # '--log-level=DEBUG',
+            'syncstatus',
+            f'--engine-dir="{engine_dir}"',
+            f'--project="{project_path}"',
+        ]
+
+        if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
+            syncstatus_args.append(f'--engine-dir="{engine_dir}"')
+
+        if workspace:
+            syncstatus_args.append(f'--p4client={workspace}')
+
         if project_workspace:
-            client_name = project_workspace
+            syncstatus_args.append(f'--p4client-project={project_workspace}')
 
-        if not client_name:
-            LOGGER.warning(
-                f"{self.name}: Missing workspace name to query the project "
-                "changelist")
-            return
+        program_name = UnrealJobs.SyncStatus.value
 
-        p4_path = CONFIG.P4_PROJECT_PATH.get_value()
-
-        if not p4_path:
-            LOGGER.warning(
-                f"{self.name}: Missing p4 path to query the project "
-                "changelist")
-            return
-
-        formatstring = "%change%"
-        args = f'-F "{formatstring}" -c {client_name} cstat {p4_path}/...#have'
-
-        program_name = UnrealJobs.CstatProject.value
-
-        working_dir = os.path.dirname(
-            CONFIG.UPROJECT_PATH.get_value(self.name))
+        working_dir = os.path.dirname(CONFIG.UPROJECT_PATH.get_value(self.name))
 
         puuid, msg = message_protocol.create_start_process_message(
-            prog_path="p4",
-            prog_args=args,
+            prog_path=self.python_path,
+            prog_args=' '.join(syncstatus_args),
             prog_name=program_name,
             caller=self.name,
             working_dir=working_dir,
             update_clients_with_stdout=False,
-            hide=True,
-        )
-
-        self.program_start_queue.add(
-            ProgramStartQueueItem(
-                name=program_name,
-                puuid_dependency=None,
-                puuid=puuid,
-                msg_to_unreal_client=msg,
-            ),
-            unreal_client=self.unreal_client,
-        )
-
-    def _request_engine_changelist_number(self):
-        if not CONFIG.P4_ENABLED.get_value():
-            return
-
-        client_name = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(self.name)
-
-        if not client_name:
-            LOGGER.warning(
-                f"{self.name}: Missing workspace name to query the engine "
-                "changelist")
-            return
-
-        p4_path = CONFIG.P4_ENGINE_PATH.get_value()
-
-        if not p4_path:
-            LOGGER.warning(
-                f'{self.name}: Missing p4 path to query the engine changelist')
-            return
-
-        formatstring = "%change%"
-        args = f'-F "{formatstring}" -c {client_name} cstat {p4_path}/...#have'
-
-        program_name = UnrealJobs.CstatEngine.value
-
-        working_dir = os.path.dirname(
-            CONFIG.UPROJECT_PATH.get_value(self.name))
-
-        puuid, msg = message_protocol.create_start_process_message(
-            prog_path="p4",
-            prog_args=args,
-            prog_name=program_name,
-            caller=self.name,
-            working_dir=working_dir,
-            update_clients_with_stdout=False,
+            combined_stdout_stderr=False,
             hide=True,
         )
 
@@ -1681,13 +1630,31 @@ class DeviceUnreal(Device):
         super().disconnect_listener()
         self.unreal_client.disconnect()
 
-    def sync(
-            self,
-            engine_cl: Optional[int],
-            project_cl: Optional[int],
-            puuid_dependency: Optional[uuid.UUID] = None
-            ) -> Optional[uuid.UUID]:
+    @property
+    def python_path(self) -> str:
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        if self.platform_binary_directory == 'Win64':
+            return os.path.normpath(os.path.join(
+                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
+                self.platform_binary_directory, 'python.exe'))
+        else:
+            return os.path.normpath(os.path.join(
+                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
+                self.platform_binary_directory, 'bin', 'python3'))
 
+    @property
+    def sbl_helper_path(self) -> str:
+        engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
+        return os.path.normpath(os.path.join(
+            engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
+            'Source', 'Switchboard', 'sbl_helper.py'))
+
+    def sync(
+        self,
+        engine_cl: Optional[int | str],
+        project_cl: Optional[int | str],
+        puuid_dependency: Optional[uuid.UUID] = None
+    ) -> Optional[uuid.UUID]:
         if not engine_cl and not project_cl:
             LOGGER.warning(
                 "Neither project nor engine changelist is selected. "
@@ -1735,23 +1702,8 @@ class DeviceUnreal(Device):
             f"{self.name}: Queuing sync for project {project_name} "
             f"(revisions: engine={engine_cl}, project={project_cl})")
 
-        if self.platform_binary_directory == 'Win64':
-            python_path = os.path.normpath(os.path.join(
-                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'python.exe'))
-        else:
-            python_path = os.path.normpath(os.path.join(
-                engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory, 'bin', 'python3'))
-
-        helper_path = os.path.normpath(os.path.join(
-            engine_dir, 'Plugins', 'VirtualProduction', 'Switchboard',
-            'Source', 'Switchboard', 'sbl_helper.py'))
-
-        sync_tool = python_path
-
         sync_args = [
-            f'"{helper_path}"',
+            f'"{self.sbl_helper_path}"',
             # '--log-level=DEBUG',
             'sync',
             f'--project="{project_path}"',
@@ -1829,7 +1781,7 @@ class DeviceUnreal(Device):
                 self.unreal_client.send_message(msg)
 
         puuid, msg = message_protocol.create_start_process_message(
-            prog_path=sync_tool,
+            prog_path=self.python_path,
             prog_args=sync_args,
             prog_name=program_name,
             caller=self.name,
@@ -1847,7 +1799,7 @@ class DeviceUnreal(Device):
                 msg_to_unreal_client=msg,
                 launch_fn=lambda: LOGGER.info(
                     f"{self.name}: Sending sync command: "
-                    f"{sync_tool} {sync_args}")
+                    f"{self.python_path} {sync_args}")
             ),
             unreal_client=self.unreal_client,
         )
@@ -2576,6 +2528,10 @@ class DeviceUnreal(Device):
             b64bytes = base64.b64decode(message['stdoutB64'])
             return b64bytes.decode()
 
+        def get_stderr_str() -> str:
+            b64bytes = base64.b64decode(message['stderrB64'])
+            return b64bytes.decode()
+
         LOGGER.info(
             f"{self.name}: Program with id {puuid} exited with "
             f"returncode {returncode}")
@@ -2592,6 +2548,7 @@ class DeviceUnreal(Device):
             program_name=program_name,
             returncode=returncode,
             get_stdout_str=get_stdout_str,
+            get_stderr_str=get_stderr_str,
         )
 
     def do_program_ended_update(
@@ -2599,7 +2556,8 @@ class DeviceUnreal(Device):
         *,
         program_name: str,
         returncode: int,
-        get_stdout_str: Callable[[], str]
+        get_stdout_str: Callable[[], str],
+        get_stderr_str: Callable[[], str],
     ):
         # Update the widget classes (e.g. open button icon) once the
         # program_start_queue has been updated, since the status of the
@@ -2697,48 +2655,44 @@ class DeviceUnreal(Device):
 
                 # Forces an update to the changelist field (to hide the
                 # Building state).
-                self._request_project_changelist_number()
+                self._request_syncstatus()
                 if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
-                    self._request_engine_changelist_number()
                     self._request_version_files()
 
-        elif UnrealJobs.CstatPrefix.value in program_name:
+        elif program_name == UnrealJobs.SyncStatus.value:
             output = get_stdout_str()
-            changelists = [line.strip() for line in output.split()]
 
             try:
-                current_changelist = str(int(changelists[-1]))
+                syncstatus: dict = json.loads(output)
+            except Exception:
+                stderr = ''
+                try:
+                    stderr = get_stderr_str()
+                except KeyError:
+                    pass
 
-                # when not connected to p4, you get a message similar to:
-                #  "Perforce client error: Connect to server failed;
-                #   check $P4PORT. TCP connect to perforce:1666 failed. No
-                #   such host is known."
-                if 'Perforce client error:' in output:
-                    raise ValueError
+                LOGGER.error(f'{self.name}: Error parsing syncstatus output: {output}')
 
-            except (ValueError, IndexError):
-                LOGGER.error(
-                    f"{self.name}: Could not retrieve changelists for "
-                    "project. Are the Source Control Settings correctly "
-                    "configured?")
+                if stderr:
+                    LOGGER.error(f'{self.name}: stderr: {stderr}')
+
+                LOGGER.error(f'{self.name}: Could not retrieve sync status. '
+                             'Are the source control settings correctly configured?')
+
+                for device in self.devices_sharing_workspace():
+                    if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
+                        device.engine_changelist = '(unknown)'
+                    device.project_changelist = '(unknown)'
+
                 return
 
-            if program_name.endswith("project"):
-                project_name = os.path.basename(
-                    os.path.dirname(CONFIG.UPROJECT_PATH.get_value(self.name)))
-                LOGGER.info(
-                    f"{self.name}: Project {project_name} "
-                    f"is on revision {current_changelist}")
-                for device in self.devices_sharing_workspace():
-                    device.project_changelist = current_changelist
-            elif program_name.endswith("engine"):
-                project_name = os.path.basename(
-                    os.path.dirname(CONFIG.UPROJECT_PATH.get_value(self.name)))
-                LOGGER.info(
-                    f"{self.name}: Engine used for project "
-                    f"{project_name} is on revision {current_changelist}")
-                for device in self.devices_sharing_workspace():
-                    device.engine_changelist = current_changelist
+            for device in self.devices_sharing_workspace():
+                dirty_str = '*' if syncstatus.get('dirty') else ''
+                if engine_cl := syncstatus.get('engine_cl'):
+                    device.engine_changelist = f'{engine_cl}{dirty_str}'
+                if project_cl := syncstatus.get('project_cl'):
+                    device.project_changelist = f'{project_cl}{dirty_str}'
+
         elif program_name == UnrealJobs.PackageGame.value:
             self.status = DeviceStatus.CLOSED
             percentstr = '100%'
@@ -3005,10 +2959,9 @@ class DeviceUnreal(Device):
 
         # request roles and changelists
         self._request_roles_file()
-        self._request_project_changelist_number()
+        self._request_syncstatus()
 
         if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
-            self._request_engine_changelist_number()
             self._request_version_files()
 
     def transport_paths(self, device_recording):

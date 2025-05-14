@@ -731,7 +731,8 @@ class DevicenDisplayTest(DevicenDisplay):
     def do_program_ended_update(self, *,
         program_name: str,
         returncode: int,
-        get_stdout_str: Callable[[], str]
+        get_stdout_str: Callable[[], str],
+        get_stderr_str: Callable[[], str],
     ):
         ''' [override] Handles test & transfer finish '''
 
@@ -743,12 +744,12 @@ class DevicenDisplayTest(DevicenDisplay):
         super().do_program_ended_update(
             program_name=program_name,
             returncode=returncode,
-            get_stdout_str=get_stdout_str)
+            get_stdout_str=get_stdout_str,
+            get_stderr_str=get_stderr_str)
 
         # Handle test finish
         if program_name == UnrealJobs.Unreal.value:
             self.start_retrieve_report(unreal_exit_code=returncode)
-            pass
 
     def start_retrieve_log(self, unreal_exit_code: int):
         ''' [override] Retrieve the log file if logging is enabled. '''
