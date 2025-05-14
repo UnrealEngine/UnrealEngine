@@ -127,6 +127,7 @@ void SOptimusShaderTextDocumentTextBox::Construct(const FArguments& InArgs)
 						{
 							InBuilder.PushCommandList(TextCommandList);
 							InBuilder.AddMenuEntry(Commands.ToggleComment);
+							InBuilder.PopCommandList();
 						}
 						
 					}))
