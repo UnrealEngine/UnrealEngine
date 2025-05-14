@@ -115,7 +115,8 @@ public:
 	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
 	virtual FPCGGraphExecutionInspection& GetInspection() override;
 
-	void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
+	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
+	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
 #endif // WITH_EDITOR
 
 private:
@@ -447,6 +448,9 @@ public:
 
 	/** To be called by an element to notify the component that this settings have a dynamic dependency. */
 	UE_API void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
+
+	/** To be called to notify the component that this list of keys have a dynamic dependency. */
+	UE_API void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings);
 
 	/** For duration of the current/next generation, any change triggers from this change origin will be discarded. */
 	UE_API void StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore);

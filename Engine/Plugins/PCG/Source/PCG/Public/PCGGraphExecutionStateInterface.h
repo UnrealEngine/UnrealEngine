@@ -76,6 +76,9 @@ public:
 	/** Register tracking dependencies, so ExecutionState can be updated when they change */
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) = 0;
 
+	/** Register multiple tracking dependencies, so ExecutionState can be updated when they change */
+	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) = 0;
+
 #endif
 };
 

@@ -718,8 +718,18 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (bIsDynamic && !Context->bScheduledSubgraph && Settings->SubgraphOverride)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubgraphElement::ExecuteInternal::DynamicTrackingAndOverrides);
+
 #if WITH_EDITOR
 		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->SubgraphOverride), /*bIsCulled=*/false);
+		// Also need to add statically tracked keys
+		if (InContext && InContext->ExecutionSource.IsValid())
+		{
+			if (const UPCGGraph* Graph = Settings->SubgraphOverride->GetGraph())
+			{
+				InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedActorKeysToSettings());
+			}
+		}
 #endif // WITH_EDITOR
 
 		Context->UpdateOverridesWithOverriddenGraph();

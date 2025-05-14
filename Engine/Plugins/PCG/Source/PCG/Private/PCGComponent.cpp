@@ -3535,6 +3535,23 @@ void UPCGComponent::RegisterDynamicTracking(const UPCGSettings* InSettings, cons
 	}
 }
 
+void UPCGComponent::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
+{
+	if (InKeysToSettings.IsEmpty())
+	{
+		return;
+	}
+
+	UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
+
+	CurrentExecutionDynamicTracking.Append(InKeysToSettings);
+
+	for (const auto& It : InKeysToSettings)
+	{
+		Algo::Transform(It.Value, CurrentExecutionDynamicTrackingSettings, [](const FPCGSettingsAndCulling& SettingsAndCulling) { return SettingsAndCulling.Key.Get();});
+	}
+}
+
 void UPCGComponent::UpdateDynamicTracking()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::UpdateDynamicTracking);
@@ -4235,6 +4252,11 @@ void FPCGComponentExecutionState::RegisterDynamicTracking(const UPCGSettings* In
 	Component->RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
 }
 
+void FPCGComponentExecutionState::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
+{
+	check(Component);
+	Component->RegisterDynamicTracking(InKeysToSettings);
+}
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
