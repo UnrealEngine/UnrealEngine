@@ -11,6 +11,9 @@
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
+#include "AutoRTFM.h"
+#include <atomic>
+
 #include "StateTreeTestTypes.generated.h"
 
 class UStateTree;
@@ -588,8 +591,15 @@ struct FStateTreeTestCondition : public FStateTreeConditionCommonBase
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
 	{
-		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		InstanceData.GlobalCounter.fetch_add(InstanceData.Count);
+		std::atomic<int32>& GlobalCounter = Context.GetInstanceData(*this).GlobalCounter;
+		UE_AUTORTFM_OPEN
+		{
+			++GlobalCounter;
+		};
+		UE_AUTORTFM_ONABORT(&GlobalCounter)
+		{
+			--GlobalCounter;
+		};
 		return bTestConditionResult;
 	}
 
