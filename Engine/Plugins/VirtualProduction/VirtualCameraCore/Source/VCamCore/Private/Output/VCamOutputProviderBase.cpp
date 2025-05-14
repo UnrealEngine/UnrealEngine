@@ -23,6 +23,8 @@
 #include "UObject/UObjectBaseUtility.h"
 #include "Util/BlueprintUtils.h"
 
+#include "EngineAnalytics.h"
+
 #if WITH_EDITOR
 #include "Editor.h"
 #include "EditorViewportClient.h"
@@ -36,6 +38,27 @@ DEFINE_LOG_CATEGORY(LogVCamOutputProvider);
 
 namespace UE::VCamCore
 {
+	static void CollectAnalyticsForOutputProviders(UVCamOutputProviderBase* BaseOutputProvider)
+	{
+		if (!BaseOutputProvider)
+		{
+			return;		
+		}
+		static TSet<FName> UsedOutputProviders;
+
+		const FName ProviderClassName = BaseOutputProvider->GetClass()->GetFName();
+		if (!UsedOutputProviders.Contains(ProviderClassName))
+		{
+			UsedOutputProviders.Add(ProviderClassName);
+			if (FEngineAnalytics::IsAvailable())
+			{				
+				TArray<FAnalyticsEventAttribute> EventAttributes;
+				EventAttributes.Add({TEXT("ProviderClassName"), ProviderClassName.ToString()});
+				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Usage.VCam.OutputProviderUsed"), EventAttributes);
+			}
+		}
+	}
+	
 	static bool ValidateOverlayClassAndLogErrors(const TSubclassOf<UUserWidget>& InUMGClass)
 	{
 		// Null IS allowed and means "do not create any class"
@@ -53,6 +76,11 @@ UVCamOutputProviderBase::UVCamOutputProviderBase()
 	});
 	
 	GameplayViewTargetPolicy = CreateDefaultSubobject<UFocusFirstPlayerViewTargetPolicy>(TEXT("FocusFirstPlayerViewTargetPolicy0"));
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE::VCamCore::CollectAnalyticsForOutputProviders(this);
+	}
 }
 
 void UVCamOutputProviderBase::BeginDestroy()

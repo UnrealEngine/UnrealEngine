@@ -35,11 +35,12 @@ namespace UE::VCamCore
 		const TWeakObjectPtr<AActor> CinematicActorLock = ViewportLocker.GetCinematicActorLock(TargetViewportID);
 
 		AActor* OwningActor = OutputProvider.GetTypedOuter<AActor>();
-		const bool bIsExternalLockInPlace = ViewportLocker.IsViewportLocked(TargetViewportID)
-			&& ((ActorLock != nullptr && ActorLock != OwningActor)
-				|| CinematicActorLock != nullptr);
+		const bool bIsExternalLockInPlace =
+			ViewportLocker.IsViewportLocked(TargetViewportID)
+			&& ((ActorLock != nullptr && ActorLock != OwningActor) || CinematicActorLock != nullptr);
+		UVCamComponent* Component = OutputProvider.GetVCamComponent(); 
 		const bool bWantsLock = HasViewportOwnershipDelegate.Execute(OutputProvider)
-			&& OutputProvider.GetVCamComponent()->GetViewportLockState().ShouldLock(TargetViewportID);
+			&& Component && Component->GetViewportLockState().ShouldLock(TargetViewportID);
 		return ensure(OwningActor) && !bIsExternalLockInPlace && bWantsLock;
 	}
 
