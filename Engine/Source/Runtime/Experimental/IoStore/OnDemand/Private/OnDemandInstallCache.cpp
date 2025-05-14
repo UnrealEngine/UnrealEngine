@@ -1455,7 +1455,8 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			const FCasJournal::FEntry::FChunkLocation& ChunkLocation = JournalEntry.ChunkLocation;
 			if (ChunkLocation.CasLocation.IsValid())
 			{
-				Cas.Lookup.FindOrAdd(ChunkLocation.CasAddr, ChunkLocation.CasLocation);
+				FCasLocation& Loc = Cas.Lookup.FindOrAdd(ChunkLocation.CasAddr);
+				Loc = ChunkLocation.CasLocation;
 			}
 			else
 			{
@@ -2547,12 +2548,29 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			{
 				FileHandle->Seek(ReffedChunk.BlockOffset);
 
-				FIoBuffer Buffer(ReffedChunk.EncodedSize);
+				const int64 ChunkDiskSize = Align(int64(ReffedChunk.EncodedSize), FAES::AESBlockSize);
+				FIoBuffer Buffer(ChunkDiskSize);
 				const bool bOk = FileHandle->Read(Buffer.GetData(), Buffer.GetSize());
 				if (!bOk)
 				{
 					FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode::ReadError, 0);
 					return EIoErrorCode::ReadError;
+				}
+
+				const FIoHash ChunkHash = FIoHash::HashBuffer(Buffer.GetView());
+				if (ChunkHash != ReffedChunk.Hash)
+				{
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Found chunk with invalid hash while defragging block, BlockId=%u, BlockOffset=%u"),
+						DefragBlock.BlockId.Id, ReffedChunk.BlockOffset);
+
+					if (FIoStatus Status = FlushPendingChunks(DefragPendingChunks); Status.IsOk() == false)
+					{
+						FOnDemandInstallCacheStats::OnDefrag(Status.GetErrorCode(), 0);
+						return Status;
+					}
+	
+					FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode::SignatureError, 0);
+					return EIoErrorCode::SignatureError;
 				}
 
 				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
