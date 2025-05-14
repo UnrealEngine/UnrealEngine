@@ -3,9 +3,8 @@
 #pragma once
 
 #include "UObject/Interface.h"
-#include "FrameBasedMusicMap.h"
 #include "GameplayTagContainer.h"
-
+#include "MusicTypes/MusicMapSource.h"
 #include "MusicalAsset.generated.h"
 
 #define UE_API MUSICENVIRONMENT_API

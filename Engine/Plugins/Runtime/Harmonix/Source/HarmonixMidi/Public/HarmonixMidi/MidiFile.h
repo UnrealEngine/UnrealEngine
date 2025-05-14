@@ -2,14 +2,13 @@
 
 #pragma once
 
-#include "FrameBasedMusicMap.h"
 #include "HarmonixMidi/TempoMap.h"
 #include "HarmonixMidi/MidiMsg.h"
 #include "HarmonixMidi/BarMap.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMidi/MidiTrack.h"
 #include "IAudioProxyInitializer.h"
-
+#include "MusicTypes/MusicMapSource.h"
 #include "MidiFile.generated.h"
 
 #define UE_API HARMONIXMIDI_API

@@ -9,6 +9,7 @@
 #include "HarmonixMidi/BarMap.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "HarmonixMidi/SongMapReceiver.h"
+#include "FrameBasedMusicMap.h"
 #include "Misc/Paths.h"
 #include "Algo/ForEach.h"
 #include "UObject/AssetRegistryTagsContext.h"
