@@ -74,15 +74,9 @@ public class FreeType2 : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			LibPath = Path.Combine(FreeType2LibPath,
-					"Win64",
-					"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
+			LibPath = Path.Combine(FreeType2LibPath, "Win64");
 
-			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
-			{
-				LibPath = Path.Combine(LibPath, Target.Architecture.WindowsLibDir);
-			}
-
+			LibPath = Path.Combine(LibPath, Target.Architecture.WindowsLibDir);
 			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
 				? Path.Combine(LibPath, "Debug", "freetyped.lib")
 				: Path.Combine(LibPath, "Release", "freetype.lib");
