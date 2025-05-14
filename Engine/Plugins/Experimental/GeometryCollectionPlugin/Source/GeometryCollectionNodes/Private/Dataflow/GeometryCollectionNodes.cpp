@@ -70,6 +70,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareIntDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCompareFloatDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBooleanOperationDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBranchMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBranchCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetSchemaDataflowNode);
@@ -643,6 +644,8 @@ namespace
 			return A > B;
 		case ECompareOperationEnum::Dataflow_Compare_GreaterOrEqual:
 			return A >= B;
+		case ECompareOperationEnum::Dataflow_Compare_NotEqual:
+			return A != B;
 		default:
 			ensureMsgf(false, TEXT("Invalid ECompareOperationEnum value: %u"), (uint8)Operation);
 		}
@@ -674,6 +677,31 @@ void FCompareFloatDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		const bool ResultValue = ApplyDataflowOperationComparison(AValue, BValue, Operation);
 
 		SetValue(Context, ResultValue, &Result);
+	}
+}
+
+
+void FBooleanOperationDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&bResult))
+	{
+		bool bResultValue = false;
+		switch (Operation)
+		{
+		case EBooleanOperationEnum::Dataflow_And:
+			bResultValue = GetValue(Context, &bBoolA) && GetValue(Context, &bBoolB);
+			break;
+		case EBooleanOperationEnum::Dataflow_Or:
+			bResultValue = GetValue(Context, &bBoolA) || GetValue(Context, &bBoolB);
+			break;
+		case EBooleanOperationEnum::Dataflow_Not:
+			bResultValue = !GetValue(Context, &bBoolA);
+			break;
+		default:
+			ensureMsgf(false, TEXT("Invalid EBooleanOperationEnum value: %u"), (uint8)Operation);
+		}
+
+		SetValue(Context, bResultValue, &bResult);
 	}
 }
 

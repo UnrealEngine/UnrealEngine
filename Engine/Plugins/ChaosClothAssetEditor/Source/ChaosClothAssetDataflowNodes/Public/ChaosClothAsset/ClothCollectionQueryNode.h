@@ -46,4 +46,12 @@ private:
 	/** Does this collection have proxy deformer data */
 	UPROPERTY(Meta = (DataflowOutput))
 	bool bHasClothProxyDeformer = false;
+
+	/** Name of boolean property to query */
+	UPROPERTY(EditAnywhere, Category = "Cloth Collection Query")
+	FString BooleanPropertyName = TEXT("PropertyName");
+
+	/** Result of querying BooleanPropertyName. Default value if property doesn't exist matches node value.*/
+	UPROPERTY(EditAnywhere, Category = "Cloth Collection Query", Meta =(DataflowOutput))
+	bool bBooleanPropertyValue = false;
 };

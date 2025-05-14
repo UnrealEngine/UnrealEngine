@@ -854,6 +854,7 @@ enum class ECompareOperationEnum : uint8
 	Dataflow_Compare_SmallerOrEqual UMETA(DisplayName = "<="),
 	Dataflow_Compare_Greater UMETA(DisplayName = ">"),
 	Dataflow_Compare_GreaterOrEqual UMETA(DisplayName = ">="),
+	Dataflow_Compare_NotEqual UMETA(DisplayName = "!="),
 	//~~~
 	//256th entry
 	Dataflow_Max                UMETA(Hidden)
@@ -909,7 +910,7 @@ USTRUCT()
 struct FCompareFloatDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-		DATAFLOW_NODE_DEFINE_INTERNAL(FCompareFloatDataflowNode, "CompareFloat", "Math|Compare", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCompareFloatDataflowNode, "CompareFloat", "Math|Compare", "")
 
 public:
 	/** Comparison operation */
@@ -941,7 +942,56 @@ public:
 };
 
 
+UENUM(BlueprintType)
+enum class EBooleanOperationEnum : uint8
+{
+	Dataflow_And UMETA(DisplayName = "&&"),
+	Dataflow_Or UMETA(DisplayName = "||"),
+	Dataflow_Not UMETA(DisplayName = "!"),
+	//~~~
+	//256th entry
+	Dataflow_Max                UMETA(Hidden)
+};
 
+/**
+ *
+ * Boolean operations
+ *
+ */
+USTRUCT()
+struct FBooleanOperationDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBooleanOperationDataflowNode, "BooleanOperation", "Math|Boolean", "")
+
+public:
+	/** Boolean operation */
+	UPROPERTY(EditAnywhere, Category = "Boolean");
+	EBooleanOperationEnum Operation = EBooleanOperationEnum::Dataflow_And;
+
+	/** Boolean input */
+	UPROPERTY(EditAnywhere, Category = "Boolean", Meta = (DataflowInput));
+	bool bBoolA = false;
+
+	/** Boolean input */
+	UPROPERTY(EditAnywhere, Category = "Boolean", Meta = (EditCondition = "Operation != EBooleanOperationEnum::Dataflow_Not", DataflowInput));
+	bool bBoolB = false;
+
+	/** Boolean result of the operator */
+	UPROPERTY(meta = (DataflowOutput));
+	bool bResult = false;
+
+	FBooleanOperationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&bBoolA);
+		RegisterInputConnection(&bBoolB);
+		RegisterOutputConnection(&bResult);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+};
 
 /**
  *

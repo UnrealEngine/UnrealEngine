@@ -3,6 +3,7 @@
 #include "ChaosClothAsset/ClothCollectionQueryNode.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
+#include "Chaos/CollectionPropertyFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothCollectionQueryNode)
 
@@ -17,6 +18,7 @@ FChaosClothAssetCollectionQueryNode::FChaosClothAssetCollectionQueryNode(const U
 	RegisterOutputConnection(&bHasClothSimMesh);
 	RegisterOutputConnection(&bHasClothRenderMesh);
 	RegisterOutputConnection(&bHasClothProxyDeformer);
+	RegisterOutputConnection(&bBooleanPropertyValue);
 }
 
 void FChaosClothAssetCollectionQueryNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -29,7 +31,8 @@ void FChaosClothAssetCollectionQueryNode::Evaluate(UE::Dataflow::FContext& Conte
 	else if (Out->IsA<bool>(&bIsClothCollection)
 		|| Out->IsA<bool>(&bHasClothSimMesh)
 		|| Out->IsA<bool>(&bHasClothRenderMesh)
-		|| Out->IsA<bool>(&bHasClothProxyDeformer))
+		|| Out->IsA<bool>(&bHasClothProxyDeformer)
+		|| Out->IsA<bool>(&bBooleanPropertyValue))
 	{
 		// Setting all of these outputs once since it involves making a temporary copy of the whole collection.
 		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
@@ -40,6 +43,14 @@ void FChaosClothAssetCollectionQueryNode::Evaluate(UE::Dataflow::FContext& Conte
 		SetValue(Context, FClothGeometryTools::HasSimMesh(ClothCollection), &bHasClothSimMesh);
 		SetValue(Context, FClothGeometryTools::HasRenderMesh(ClothCollection), &bHasClothRenderMesh);
 		SetValue(Context, ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer), &bHasClothProxyDeformer);
+
+		Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(ClothCollection);
+		bool bBooleanPropertyResult = bBooleanPropertyValue;
+		if (PropertyFacade.IsValid())
+		{
+			bBooleanPropertyResult = PropertyFacade.GetValue(BooleanPropertyName, bBooleanPropertyValue);
+		}
+		SetValue(Context, bBooleanPropertyResult, &bBooleanPropertyValue);
 	}
 }
 
