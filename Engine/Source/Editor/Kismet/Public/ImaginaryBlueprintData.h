@@ -317,6 +317,10 @@ public:
 		return CategoryName.BuildSourceString();
 	}
 
+	/** Recursively visits outer categories and constructs a path name: Outermost.Outer.ThisCategoryName. 
+	    Intended for debugging. Halts as soon as a non-category is visited. */
+	FString GetCategoryPath() const;
+
 protected:
 	/** FImaginaryFiBData Interface */
 	virtual FSearchResult CreateSearchResult_Internal(FSearchResult InTemplate) const override;
