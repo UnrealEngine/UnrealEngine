@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "SNiagaraStackRowPerfWidget"
 
-IConsoleVariable* SNiagaraStackRowPerfWidget::StatEnabledVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.DetailedVMScriptStats"));
+IConsoleVariable* SNiagaraStackRowPerfWidget::StatEnabledVar = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.Niagara.EditorPerformanceStatsEnabled"));
 
 void SNiagaraStackRowPerfWidget::Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry, ENiagaraPerformanceStateScopeMode InStatScopeMode)
 {
@@ -241,7 +241,7 @@ bool SNiagaraStackRowPerfWidget::HasPerformanceData() const
 		return false;
 	}
 
-	bool IsPerfCaptureEnabled = StatEnabledVar && StatEnabledVar->GetBool() && (StackEntry->GetSystemViewModel()->GetPerformanceStateScopeMode() >= StatScopeMode);
+	const bool IsPerfCaptureEnabled = StackEntry->GetSystemViewModel()->IsPerformanceStatsEnabled() && (StackEntry->GetSystemViewModel()->GetPerformanceStateScopeMode() >= StatScopeMode);
 	if (IsPerfCaptureEnabled && (IsSystemStack() || IsEmitterStack()))
 	{
 		return (IsGroupHeaderEntry() || IsModuleEntry()) && (StackEntry->GetExecutionSubcategoryName() != UNiagaraStackEntry::FExecutionSubcategoryNames::Settings);

@@ -72,8 +72,6 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - SystemToolkit - OnApply"), STAT_NiagaraEditor
 const FName FNiagaraSystemToolkit::DefaultModeName(TEXT("Default"));
 const FName FNiagaraSystemToolkit::ScalabilityModeName(TEXT("Scalability"));
 
-IConsoleVariable* FNiagaraSystemToolkit::VmStatEnabledVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.DetailedVMScriptStats"));
-
 static int32 GbLogNiagaraSystemChanges = 0;
 static FAutoConsoleVariableRef CVarLogNiagaraSystemChanges(
 	TEXT("fx.LogNiagaraSystemChanges"),
@@ -1042,15 +1040,12 @@ void FNiagaraSystemToolkit::ClearStatPerformance()
 void FNiagaraSystemToolkit::ToggleStatPerformance()
 {
 	const bool IsEnabled = IsStatPerformanceChecked();
-	if (VmStatEnabledVar)
+	if (SystemViewModel.IsValid())
 	{
-		VmStatEnabledVar->Set(!IsEnabled);
+		SystemViewModel->SetPerformanceStatsEnabled(!IsEnabled);
 
-		if (SystemViewModel.IsValid())
-		{
-			const bool bCompileForEdit = !IsEnabled ? bProfileInEditMode : true;
-			SystemViewModel->SetCompileForEdit(bCompileForEdit);
-		}
+		const bool bCompileForEdit = !IsEnabled ? bProfileInEditMode : true;
+		SystemViewModel->SetCompileForEdit(bCompileForEdit);
 	}
 	if (IsStatPerformanceGPUChecked() == IsEnabled)
 	{
@@ -1100,7 +1095,7 @@ bool FNiagaraSystemToolkit::IsStatPerformanceModeAbsolute()
 
 bool FNiagaraSystemToolkit::IsStatPerformanceChecked()
 {
-	return VmStatEnabledVar ? VmStatEnabledVar->GetBool() : false;
+	return SystemViewModel.IsValid() ? SystemViewModel->IsPerformanceStatsEnabled() : false;
 }
 
 void FNiagaraSystemToolkit::ToggleStatPerformanceGPU()
