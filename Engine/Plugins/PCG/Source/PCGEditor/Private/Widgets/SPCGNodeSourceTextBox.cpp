@@ -127,6 +127,7 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 							InBuilder.PushCommandList(TextCommandList);
 							InBuilder.AddMenuEntry(Commands.ApplyChanges);
 							InBuilder.AddMenuEntry(Commands.ToggleComment);
+							InBuilder.PopCommandList();
 						}
 						
 					}))
