@@ -657,7 +657,7 @@ FString UMassLookAtSubsystem::DebugGetRequestsString(const FMassEntityHandle InE
 	const int32* ViewerDataIndex = ViewerHandleToIndexMap.Find(InEntity);
 
 	TStringBuilder<256> Builder;
-	if (*ViewerDataIndex && *ViewerDataIndex != INDEX_NONE)
+	if (ViewerDataIndex && *ViewerDataIndex != INDEX_NONE)
 	{
 		for (const int32 RequestIndex : PerViewerRequests[*ViewerDataIndex].RequestIndices)
 		{
