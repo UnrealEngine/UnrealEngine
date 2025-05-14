@@ -403,11 +403,13 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarEncoderEnableSimu
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { VerifyCVarVideoSettings(nullptr); Delegates()->OnSimulcastEnabledChanged.Broadcast(Var); }),
 	ECVF_Default);
 
+FString UE::PixelStreaming2::GSelectedCodec = TEXT("H264");
+
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarEncoderCodec(
 	TEXT("PixelStreaming2.Encoder.Codec"),
-	"H264",
+	UE::PixelStreaming2::GSelectedCodec,
 	TEXT("PixelStreaming default encoder codec. Supported values are: `H264`, `VP8`, `VP9` or `AV1`"),
-	FConsoleVariableDelegate::CreateStatic(&VerifyCVarVideoSettings),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { UE::PixelStreaming2::GSelectedCodec = Var->GetString(); VerifyCVarVideoSettings(nullptr); }),
 	ECVF_Default);
 
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode(

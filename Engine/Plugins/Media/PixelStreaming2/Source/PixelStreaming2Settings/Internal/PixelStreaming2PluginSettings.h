@@ -19,11 +19,24 @@
 
 namespace UE::PixelStreaming2
 {
+	// This variable exists to back CVarEncoderCodec and should only be used by the FEpicRtcVideo(Encoder/Decoder)Initializer. When doing software fallback,
+	// the encoder initializer will set post an async task to set the CVarEncoderCodec. However, we cannot be certain that this task will execute before
+	// the decoder initializer reads the cvar again. By having both use this variable, we can be certain that there will be no race conditions between them. 
+	extern PIXELSTREAMING2SETTINGS_API FString GSelectedCodec;
+
 	template <typename TEnumType>
 	TEnumType GetEnumFromCVar(const TAutoConsoleVariable<FString>& CVar)
 	{
 		uint64 OutEnum = StaticEnum<TEnumType>()->GetIndexByNameString(CVar.GetValueOnAnyThread());
 		checkf(OutEnum != INDEX_NONE, TEXT("CVar was not containing valid enum string"));
+		return static_cast<TEnumType>(StaticEnum<TEnumType>()->GetValueByIndex(OutEnum));
+	}
+
+	template <typename TEnumType>
+	TEnumType GetEnumFromString(const FString& EnumString)
+	{
+		uint64 OutEnum = StaticEnum<TEnumType>()->GetIndexByNameString(EnumString);
+		checkf(OutEnum != INDEX_NONE, TEXT("EnumString was not containing valid enum string"));
 		return static_cast<TEnumType>(StaticEnum<TEnumType>()->GetValueByIndex(OutEnum));
 	}
 

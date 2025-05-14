@@ -97,7 +97,7 @@ namespace UE::PixelStreaming2
 		// static so we dont create the list every time this is called since the list will not change during runtime.
 		static const TMap<EVideoCodec, TArray<TRefCountPtr<EpicRtcVideoCodecInfoInterface>>> SupportedCodecMap = CreateSupportedEncoderMap();
 
-		EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
+		EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromString<EVideoCodec>(GSelectedCodec);
 		const bool	bNegotiateCodecs = UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs.GetValueOnAnyThread();
 
 		// This array of support codecs gets built up and returned in our preference order
@@ -136,6 +136,7 @@ namespace UE::PixelStreaming2
 					}
 				});
 				// Also update our local SelectedCodec to reflect what the state will be
+				GSelectedCodec = TEXT("VP8");
 				SelectedCodec = EVideoCodec::VP8;
 				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("No more HW encoders available. Falling back to software encoding"));
 				DenyListedCodecs.Add(EVideoCodec::H264);
