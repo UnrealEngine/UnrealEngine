@@ -108,6 +108,11 @@ namespace EpicGames.UHT.Parsers
 		WithTests = 1 << 11,
 
 		/// <summary>
+		/// This indicates we are in a "#if WITH_VERSE_BPVM" block
+		/// </summary>
+		WithVerseBPVM = 1 << 12,
+
+		/// <summary>
 		/// The following flags are always ignored when keywords test for allowed conditional blocks
 		/// </summary>
 		AllowedCheckIgnoredFlags = CPPBlock | NotCPPBlock | ZeroBlock | OneBlock | WithHotReload,
@@ -115,7 +120,7 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Default compiler directives to be allowed
 		/// </summary>
-		DefaultAllowedCheck = WithEditor | WithEditorOnlyData | WithVerseVM | WithTests,
+		DefaultAllowedCheck = WithEditor | WithEditorOnlyData | WithVerseVM | WithTests | WithVerseBPVM,
 
 		/// <summary>
 		/// All flags are allowed
@@ -181,6 +186,7 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.WithEngine: return UhtNames.WithEngine;
 				case UhtCompilerDirective.WithCoreUObject: return UhtNames.WithCoreUObject;
 				case UhtCompilerDirective.WithVerseVM: return UhtNames.WithVerseVM;
+				case UhtCompilerDirective.WithVerseBPVM: return UhtNames.WithVerseBPVM;
 				case UhtCompilerDirective.WithTests: return UhtNames.WithTests;
 				default: return "<unrecognized>";
 			}
@@ -986,6 +992,10 @@ namespace EpicGames.UHT.Parsers
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithVerseVM;
 					}
+					else if (define.IsValue(UhtNames.WithVerseBPVM))
+					{
+						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithVerseBPVM;
+					}
 					else if (define.IsValue(UhtNames.WithTests))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithTests;
@@ -1121,6 +1131,7 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.WithCoreUObject:
 				case UhtCompilerDirective.WithHotReload:
 				case UhtCompilerDirective.WithVerseVM:
+				case UhtCompilerDirective.WithVerseBPVM:
 				case UhtCompilerDirective.WithTests:
 					return true;
 
@@ -1146,6 +1157,7 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.WithCoreUObject:
 				case UhtCompilerDirective.WithHotReload:
 				case UhtCompilerDirective.WithVerseVM:
+				case UhtCompilerDirective.WithVerseBPVM:
 				case UhtCompilerDirective.WithTests:
 					return true;
 
@@ -1163,6 +1175,7 @@ namespace EpicGames.UHT.Parsers
 				compilerDirective == UhtCompilerDirective.WithEngine ||
 				compilerDirective == UhtCompilerDirective.WithCoreUObject ||
 				compilerDirective == UhtCompilerDirective.WithVerseVM ||
+				compilerDirective == UhtCompilerDirective.WithVerseBPVM ||
 				compilerDirective == UhtCompilerDirective.WithTests;
 		}
 

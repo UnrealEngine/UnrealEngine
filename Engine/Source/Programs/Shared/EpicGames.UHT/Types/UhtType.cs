@@ -573,9 +573,14 @@ namespace EpicGames.UHT.Types
 		Tests = 1 << 2,
 
 		/// <summary>
+		/// Exists inside of a WITH_VERSE_BPVM block
+		/// </summary>
+		VerseBPVM = 1 << 3,
+
+		/// <summary>
 		/// Number of unique scope combinations
 		/// </summary>
-		ScopeCount = 1 << 3,
+		ScopeCount = 1 << 4,
 	}
 
 	/// <summary>
@@ -633,6 +638,8 @@ namespace EpicGames.UHT.Types
 					return defineScopeNames == UhtDefineScopeNames.WithEditor ? UhtCompilerDirective.WithEditor : UhtCompilerDirective.WithEditorOnlyData;
 				case UhtDefineScope.VerseVM:
 					return UhtCompilerDirective.WithVerseVM;
+				case UhtDefineScope.VerseBPVM:
+					return UhtCompilerDirective.WithVerseBPVM;
 				case UhtDefineScope.Tests:
 					return UhtCompilerDirective.WithTests;
 				default:

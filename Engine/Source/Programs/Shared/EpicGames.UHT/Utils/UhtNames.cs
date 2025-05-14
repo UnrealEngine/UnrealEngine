@@ -77,6 +77,7 @@ namespace EpicGames.UHT.Utils
 		public const string WithEngine = "WITH_ENGINE";
 		public const string WithCoreUObject = "WITH_COREUOBJECT";
 		public const string WithVerseVM = "WITH_VERSE_VM";
+		public const string WithVerseBPVM = "WITH_VERSE_BPVM";
 		public const string WithTests = "WITH_TESTS";
 	}
 }

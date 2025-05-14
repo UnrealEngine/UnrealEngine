@@ -692,6 +692,10 @@ namespace EpicGames.UHT.Parsers
 				{
 					propertySettings.DefineScope |= UhtDefineScope.VerseVM;
 				}
+				if (compilerDirective.HasAnyFlags(UhtCompilerDirective.WithVerseBPVM))
+				{
+					propertySettings.DefineScope |= UhtDefineScope.VerseBPVM;
+				}
 				if (compilerDirective.HasAnyFlags(UhtCompilerDirective.WithTests))
 				{
 					propertySettings.DefineScope |= UhtDefineScope.Tests;
