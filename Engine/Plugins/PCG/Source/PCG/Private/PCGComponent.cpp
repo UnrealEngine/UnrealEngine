@@ -4168,6 +4168,12 @@ UWorld* FPCGComponentExecutionState::GetWorld() const
 	return Component->GetWorld();
 }
 
+bool FPCGComponentExecutionState::HasAuthority() const
+{
+	check(Component && Component->GetOwner());
+	return Component->GetOwner()->HasAuthority();
+}
+
 FBox FPCGComponentExecutionState::GetBounds() const
 {
 	check(Component);

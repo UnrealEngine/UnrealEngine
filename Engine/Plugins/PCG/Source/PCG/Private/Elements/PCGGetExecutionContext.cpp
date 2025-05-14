@@ -73,14 +73,14 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 	FPCGTaggedData& OutputData = Context->OutputData.TaggedData.Emplace_GetRef();
 	OutputData.Data = ParamData;
 
-	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(ExecutionSource);
+	const IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(ExecutionSource);
 
 	bool Value = false;
+	const UWorld* SupportingWorld = ExecutionSource ? ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 
 	if (Mode == EPCGGetExecutionContextMode::IsEditor || Mode == EPCGGetExecutionContextMode::IsRuntime)
 	{
-		UWorld* SupportingWorld = ExecutionSource ? ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 		const bool bContextIsRuntimeOrOnRuntimeGenerationMode = (SupportingWorld && SupportingWorld->IsGameWorld()) || PCGHelpers::IsRuntimeGeneration(ExecutionSource);
 		Value = (bContextIsRuntimeOrOnRuntimeGenerationMode == (Mode == EPCGGetExecutionContextMode::IsRuntime));
 	}
@@ -95,6 +95,14 @@ bool FPCGGetExecutionContextElement::ExecuteInternal(FPCGContext* Context) const
 	else if (Mode == EPCGGetExecutionContextMode::IsRuntimeGeneration)
 	{
 		Value = PCGHelpers::IsRuntimeGeneration(ExecutionSource);
+	}
+	else if (Mode == EPCGGetExecutionContextMode::IsDedicatedServer)
+	{
+		Value = SupportingWorld && SupportingWorld->IsNetMode(NM_DedicatedServer);
+	}
+	else if (Mode == EPCGGetExecutionContextMode::HasAuthority)
+	{
+		Value = ExecutionSource && ExecutionSource->GetExecutionState().HasAuthority();
 	}
 
 	FPCGMetadataAttribute<bool>* Attribute = ParamData->Metadata->CreateAttribute<bool>(PCGGetExecutionContextConstants::AttributeName, Value, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);

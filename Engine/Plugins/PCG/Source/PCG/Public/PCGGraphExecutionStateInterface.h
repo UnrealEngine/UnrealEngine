@@ -40,6 +40,9 @@ public:
 	/** Returns a World, can be null */
 	virtual UWorld* GetWorld() const = 0;
 
+	/** Returns true if the ExecutionState has network authority */
+	virtual bool HasAuthority() const = 0;
+
 	/** Returns a Transform if the ExecutionState is a spatial one. */
 	virtual FTransform GetTransform() const = 0;
 

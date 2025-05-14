@@ -101,6 +101,7 @@ public:
 	virtual FString GetDebugName() const override;
 	virtual FTransform GetTransform() const override;
 	virtual UWorld* GetWorld() const override;
+	virtual bool HasAuthority() const override;
 	virtual FBox GetBounds() const override;
 	virtual UPCGGraph* GetGraph() const override;
 	virtual UPCGGraphInstance* GetGraphInstance() const override;

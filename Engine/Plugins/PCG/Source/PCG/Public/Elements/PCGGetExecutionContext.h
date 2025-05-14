@@ -15,7 +15,9 @@ enum class EPCGGetExecutionContextMode : uint8
 	IsOriginal UMETA(Tooltip="Returns whether the executing context is the original context (e.g. not partitioned)."),
 	IsLocal UMETA(Tooltip="Returns whether the executing context is partitioned (in opposition to original)."),
 	IsPartitioned UMETA(Tooltip = "Returns whether the executing context is the original context and that it is partitioned."),
-	IsRuntimeGeneration UMETA(Tooltip="Returns whether the executing context is doing runtime gneration.")
+	IsRuntimeGeneration UMETA(Tooltip="Returns whether the executing context is doing runtime gneration."),
+	IsDedicatedServer UMETA(Tooltip="Returns whether the executing context is running on a dedicated server."),
+	HasAuthority UMETA(Tooltip="Returns whether the execution context is running with network authority.")
 };
 
 /** Returns some context-specific information in the form of an attribute set. */
