@@ -1080,7 +1080,7 @@ void UAnimationSequencerDataModel::ValidateSequencerData() const
 				}
 				else
 				{
-					IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidNumberOfTracks", "Invalid number of Sections found for Control Rig Track expected 1 but found {0}"), FText::AsNumber(NumberOfSections)), ELogVerbosity::Error);
+					IAnimationDataController::ReportMessage(this, FText::Format(LOCTEXT("InvalidNumberOfSections", "Invalid number of Sections found for Control Rig Track expected 1 but found {0}"), FText::AsNumber(NumberOfSections)), ELogVerbosity::Error);
 				}
 			}
 			else
