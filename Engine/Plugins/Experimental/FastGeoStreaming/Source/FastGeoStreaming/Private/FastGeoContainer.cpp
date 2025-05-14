@@ -242,7 +242,10 @@ void UFastGeoContainer::Unregister()
 
 			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([this](FFastGeoPrimitiveComponent& Component)
 			{
-				PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
+				if (Component.IsRenderStateCreated())
+				{
+					PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
+				}
 			});
 		});
 

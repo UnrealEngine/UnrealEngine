@@ -505,6 +505,11 @@ bool FFastGeoPrimitiveComponent::IsRenderStateDirty() const
 
 bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 {
+	if (!FApp::CanEverRender())
+	{
+		return false;
+	}
+
 	// If the detail mode setting allows it, add it to the scene.
 	const bool bDetailModeAllowsRendering = DetailMode <= GetCachedScalabilityCVars().DetailMode;
 	if (!bDetailModeAllowsRendering)
