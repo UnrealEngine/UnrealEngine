@@ -75,6 +75,13 @@ UInterchangeBaseNode* FMaterialXUsdPreviewSurfaceShader::Translate(MaterialX::No
 mx::InputPtr FMaterialXUsdPreviewSurfaceShader::GetInputNormal(mx::NodePtr UsdPreviewSurfaceNode, const char*& InputNormal) const
 {
 	InputNormal = mx::UsdPreviewSurface::Input::Normal;
-	return UsdPreviewSurfaceNode->getActiveInput(mx::UsdPreviewSurface::Input::Normal);
+	mx::InputPtr Input = UsdPreviewSurfaceNode->getActiveInput(InputNormal);
+	
+	if (!Input)
+	{
+		Input = UsdPreviewSurfaceNode->getNodeDef(mx::EMPTY_STRING, true)->getActiveInput(InputNormal);
+	}
+
+	return Input;
 }
 #endif

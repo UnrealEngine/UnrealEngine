@@ -96,7 +96,15 @@ UInterchangeBaseNode* FMaterialXOpenPBRSurfaceShader::Translate(MaterialX::NodeP
 mx::InputPtr FMaterialXOpenPBRSurfaceShader::GetInputNormal(mx::NodePtr OpenPbrSurfaceShaderNode, const char*& InputNormal) const
 {
 	InputNormal = mx::OpenPBRSurface::Input::GeometryNormal;
-	return OpenPbrSurfaceShaderNode->getActiveInput(mx::OpenPBRSurface::Input::GeometryNormal);
+	mx::InputPtr Input = OpenPbrSurfaceShaderNode->getActiveInput(InputNormal);
+
+	// if no input is connected take the one from the nodedef
+	if (!Input)
+	{
+		Input = OpenPbrSurfaceShaderNode->getNodeDef(mx::EMPTY_STRING, true)->getActiveInput(InputNormal);
+	}
+
+	return Input;
 }
 
 #endif //WITH_EDITOR

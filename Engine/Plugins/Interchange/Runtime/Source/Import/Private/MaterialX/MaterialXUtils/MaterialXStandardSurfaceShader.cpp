@@ -114,7 +114,15 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 mx::InputPtr FMaterialXStandardSurfaceShader::GetInputNormal(mx::NodePtr StandardSurfaceNode, const char*& InputNormal) const
 {
 	InputNormal = mx::StandardSurface::Input::Normal;
-	return StandardSurfaceNode->getActiveInput(mx::StandardSurface::Input::Normal);
+	
+	mx::InputPtr Input = StandardSurfaceNode->getActiveInput(InputNormal);
+		
+	if (!Input)
+	{
+		Input = StandardSurfaceNode->getNodeDef(mx::EMPTY_STRING, true)->getActiveInput(InputNormal);
+	}
+
+	return Input;
 }
 
 #endif
