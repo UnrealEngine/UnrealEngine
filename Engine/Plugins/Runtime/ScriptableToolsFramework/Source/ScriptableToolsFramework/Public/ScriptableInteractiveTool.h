@@ -822,6 +822,13 @@ public:
 	// Drawing API
 
 	/**
+	 * Return the actor that owns any line, point and triangle sets added to this tool.
+	 * @return A reference to the actor object that owns drawable geometry sets.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ScriptableTool|Drawing")
+	AActor* GetDrawableGeometryActor() const;
+
+	/**
 	 * Retrieve the default line set object for the tool, used for drawing persistent line objects in the scene.
 	 * @return A reference to the tool's default line set object
 	 */

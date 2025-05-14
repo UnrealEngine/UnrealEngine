@@ -1224,7 +1224,10 @@ TArray<UToolTarget*> UScriptableInteractiveTool::GetToolTargets() const
 }
 
 
-
+AActor* UScriptableInteractiveTool::GetDrawableGeometryActor() const
+{
+	return ToolDrawableGeometry ? ToolDrawableGeometry->GetActor() : nullptr;
+}
 
 UScriptableToolLineSet* UScriptableInteractiveTool::GetDefaultLineSet() const
 {
