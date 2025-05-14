@@ -1627,9 +1627,15 @@ namespace Chaos::Private
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	void FQueryInterface_Internal::SetIgnoreQueryHandlerThreadLocal(bool bIgnore)
+	FScopedIgnoreQueryHandler::FScopedIgnoreQueryHandler(bool bIgnore)
 	{
+		bOldState = bIgnoreQueryHandler;
 		bIgnoreQueryHandler = bIgnore;
+	}
+
+	FScopedIgnoreQueryHandler::~FScopedIgnoreQueryHandler()
+	{
+		bIgnoreQueryHandler = bOldState;
 	}
 #endif
 }

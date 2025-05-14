@@ -153,9 +153,17 @@ namespace Chaos::Private
 		static bool SweepTest(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, FHitResult& OutHits);
 		static bool SweepSingle(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, FHitResult& OutHits);
 		static bool SweepMulti(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, TArray<FHitResult>& OutHits);
+	};
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE_INTERNAL ENGINE_API static void SetIgnoreQueryHandlerThreadLocal(bool bIgnore);
-#endif
+	// Scoped object that allows the physics query handle to be ignored for the current thread.
+	struct FScopedIgnoreQueryHandler
+	{
+		FScopedIgnoreQueryHandler(bool bIgnore);
+		~FScopedIgnoreQueryHandler();
+
+	private:
+		bool bOldState;
 	};
+#endif
 }
