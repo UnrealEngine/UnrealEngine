@@ -627,10 +627,36 @@ namespace AutomationTool.Tasks
 						string destinationId;
 						if (destinationStorageType == SnapshotStorageType.Builds)
 						{
+							StringBuilder metadata = new StringBuilder();
+							metadata.AppendFormat("type=oplog;createdAt={0}", DateTime.UtcNow.ToString("O"));
+
+							// Add keys for the job that's executing
+							string? stepId = null;
+							string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+							if (!String.IsNullOrEmpty(jobId))
+							{
+								metadata.AppendFormat(";job={0}", jobId);
+
+								stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+								if (!String.IsNullOrEmpty(stepId))
+								{
+									metadata.AppendFormat(";step={0}", stepId);
+								}
+							}
+
+							string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+							// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
+							if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
+							{
+								metadata.Append($";buildurl={hordeUrl}job/{jobId}?step={stepId}");
+							}
+
 							if (!String.IsNullOrEmpty(_parameters.Metadata))
 							{
-								exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", _parameters.Metadata);
+								metadata.AppendFormat(";{0}", _parameters.Metadata);
 							}
+
+							exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", metadata.ToString());
 							CbObjectId objectId = CbObjectId.NewObjectId();
 							destinationId = objectId.ToString().ToLowerInvariant();
 						}
