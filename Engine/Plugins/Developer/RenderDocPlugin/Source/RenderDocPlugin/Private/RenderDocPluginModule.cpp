@@ -22,6 +22,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "LevelEditor.h"
@@ -326,14 +327,30 @@ void FRenderDocPluginModule::StartupModule()
 }
 
 void FRenderDocPluginModule::OnPostEngineInit()
-	{
+{
 #if WITH_EDITOR
 	if (FSlateApplication::IsInitialized() && !IsRunningCommandlet())
 	{
 		EditorExtension = MakeShared<FRenderDocPluginEditorExtension>(this);
+
+		// Cannot register in StartupModule because the RDoc plugin is initialized earlier than the main frame's
+		if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+		{
+			MainFrameModule->OnMainFrameCreationFinished().AddRaw(this, &FRenderDocPluginModule::OnMainFrameCreationFinished);
+		}
 	}
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+void FRenderDocPluginModule::OnMainFrameCreationFinished(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog)
+{
+	if (ParentWindow.IsValid())
+	{
+		MainWindowHandle = ParentWindow->GetNativeWindow()->GetOSWindowHandle();
+	}
+}
+#endif // WITH_EDITOR
 
 void FRenderDocPluginModule::BeginFrameCapture()
 {
@@ -647,6 +664,11 @@ void FRenderDocPluginModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(IRenderCaptureProvider::GetModularFeatureName(), (IRenderCaptureProvider*)this);
 
 #if WITH_EDITOR
+	if (IMainFrameModule* MainFrameModule = FModuleManager::GetModulePtr<IMainFrameModule>("MainFrame"))
+	{
+		MainFrameModule->OnMainFrameCreationFinished().RemoveAll(this);
+	}
+
 	EditorExtension.Reset();
 #endif // WITH_EDITOR
 
@@ -675,7 +697,7 @@ void FRenderDocPluginModule::BeginCapture_RenderThread(FRHICommandListImmediate*
 	InRHICommandList->SubmitCommandsAndFlushGPU();
 	InRHICommandList->EnqueueLambda([this, Device](FRHICommandListImmediate& RHICommandList)
 	{
-		RenderDocAPI->StartFrameCapture(Device, NULL);
+		RenderDocAPI->StartFrameCapture(Device, MainWindowHandle);
 	});
 }
 
@@ -685,7 +707,7 @@ void FRenderDocPluginModule::EndCapture_RenderThread(FRHICommandListImmediate* I
 	InRHICommandList->SubmitCommandsAndFlushGPU();
 	InRHICommandList->EnqueueLambda([this, Device, InFlags, DestFileName = InDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
-		uint32 Result = RenderDocAPI->EndFrameCapture(Device, NULL);
+		uint32 Result = RenderDocAPI->EndFrameCapture(Device, MainWindowHandle);
 		if (Result == 1)
 		{
 			FRenderDocFrameCapturer::SaveAndLaunch(this, InFlags, DestFileName);

@@ -8,6 +8,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(RenderDocPlugin, Log, All);
 
 class FRenderDocPluginEditorExtension;
+class SWindow;
 
 class FRenderDocPluginModule : public IRenderDocPlugin
 {
@@ -42,6 +43,7 @@ private:
 	void CaptureFrame();
 
 #if WITH_EDITOR
+	void OnMainFrameCreationFinished(TSharedPtr<SWindow> ParentWindow, bool bIsRunningStartupDialog);
 	void CapturePIE(const TArray<FString>& Args);
 #endif // WITH_EDITOR
 
@@ -63,7 +65,8 @@ private:
 private:
 	FRenderDocPluginLoader Loader;
 	FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI;
-	
+
+	void* MainWindowHandle = nullptr; // Keep a handle of the main window so that programmatic captures (i.e. BeginCapture_RenderThread / EndCapture_RenderThread) can still pass a valid window handle to RenderDoc
 	uint64 DelayedCaptureTick; // Tracks on which frame a delayed capture should trigger, if any (when bCaptureDelayInSeconds == false)
 	double DelayedCaptureSeconds; // Tracks at which time a delayed capture should trigger, if any (when bCaptureDelayInSeconds == true)
 	uint64 CaptureFrameCount; // Tracks how many frames should be captured
