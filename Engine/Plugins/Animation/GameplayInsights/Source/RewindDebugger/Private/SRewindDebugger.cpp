@@ -188,6 +188,7 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 	}
 	MenuBuilder.EndSection();
 
+	// Menu entry for each object with recorded data in the scene
 	MenuBuilder.BeginSection("From Recording Section", LOCTEXT("FromRecording", "From Recording:"));
 
 	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
@@ -197,11 +198,21 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
 
-			const FClassInfo* ActorClassInfo = GameplayProvider->FindClassInfo(*AActor::StaticClass()->GetPathName());
+			const FClassInfo* LevelClassInfo = GameplayProvider->FindClassInfo(*ULevel::StaticClass()->GetPathName());
+			const FClassInfo* WorldClassInfo = GameplayProvider->FindClassInfo(*UWorld::StaticClass()->GetPathName());
 
-			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, ActorClassInfo](const FObjectInfo& ObjectInfo)
+			// Accept any child of the World or Level
+			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, LevelClassInfo, WorldClassInfo](const FObjectInfo& ObjectInfo)
 				{
-					if (GameplayProvider->IsSubClassOf(ObjectInfo.ClassId, ActorClassInfo->Id))
+					const RewindDebugger::FObjectId& OuterIdentifier = ObjectInfo.GetOuterId();
+					if (!OuterIdentifier.IsSet())
+					{
+						return;
+					}
+	
+					const FObjectInfo& OuterInfo = GameplayProvider->GetObjectInfo(OuterIdentifier);
+					if (OuterInfo.ClassId == LevelClassInfo->Id
+						|| OuterInfo.ClassId == WorldClassInfo->Id)
 					{
 						const FString Name = ObjectInfo.Name;
 						const FText SelectedLabel = FText::FromString(Name);
@@ -384,24 +395,28 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 														+ SHorizontalBox::Slot().Padding(3)
 														[
 															SNew(STextBlock)
-																.Text_Lambda([this]() {
-																if (Tracks == nullptr || Tracks->Num() == 0)
-																{
-																	return LOCTEXT("Select Actor", "Debug Target Actor");
-																}
-
-																FText ReadableName = (*Tracks)[0]->GetDisplayName();
-#if OBJECT_TRACE_ENABLED
-																if (UObject* Object = FObjectTrace::GetObjectFromId((*Tracks)[0]->GetObjectId()))
-																{
-																	if (const AActor* Actor = Cast<AActor>(Object))
+																.Text_Lambda([this]()
 																	{
-																		ReadableName = FText::FromString(Actor->GetActorLabel());
-																	}
-																}
-#endif // OBJECT_TRACE_ENABLED
+																		if (Tracks == nullptr || Tracks->Num() == 0)
+																		{
+																			return LOCTEXT("Select Actor", "Debug Target Actor");
+																		}
 
-																return ReadableName;
+																		FText ReadableName = (*Tracks)[0]->GetDisplayName();
+#if OBJECT_TRACE_ENABLED
+																		const RewindDebugger::FObjectId ObjectId = (*Tracks)[0]->GetAssociatedObjectId();
+																		if (!ObjectId.IsChildElement())
+																		{
+																			if (UObject* Object = FObjectTrace::GetObjectFromId(ObjectId.GetMainId()))
+																			{
+																				if (const AActor* Actor = Cast<AActor>(Object))
+																				{
+																					ReadableName = FText::FromString(Actor->GetActorLabel());
+																				}
+																			}
+																		}
+#endif // OBJECT_TRACE_ENABLED
+																		return ReadableName;
 																	})
 														]
 												]

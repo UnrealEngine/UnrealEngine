@@ -962,9 +962,9 @@ void FAnimGraphSchematicTrackCreator::GetTrackTypesInternal(TArray<RewindDebugge
 	Types.Add({AnimGraphSchematicName, LOCTEXT("Anim Graph", "Anim Graph")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimGraphSchematicTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimGraphSchematicTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	return MakeShared<FAnimGraphSchematicTrack>(ObjectId);
+	return MakeShared<FAnimGraphSchematicTrack>(InObjectId.GetMainId());
 }
 
 FText FAnimGraphSchematicTrack::GetDisplayNameInternal() const
@@ -1017,7 +1017,7 @@ bool FAnimGraphSchematicTrack::UpdateInternal()
 	return false;
 }
 
-bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
@@ -1025,7 +1025,7 @@ bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(uint64 ObjectId) cons
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadAnimGraphTimeline(ObjectId, [&bHasData](const FAnimationProvider::AnimGraphTimeline& InGraphTimeline)
+		AnimationProvider->ReadAnimGraphTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::AnimGraphTimeline& InGraphTimeline)
 		{
 			bHasData = true;
 		});

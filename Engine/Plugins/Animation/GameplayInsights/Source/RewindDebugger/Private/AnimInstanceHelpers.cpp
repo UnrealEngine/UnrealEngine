@@ -73,7 +73,7 @@ bool FAnimInstanceDoubleClickHandler::HandleDoubleClick(IRewindDebugger* RewindD
 	TSharedPtr<FDebugObjectInfo> SelectedObject = RewindDebugger->GetSelectedObject();
 	if (SelectedObject.IsValid())
 	{
-		return OpenAnimBlueprintAndAttachDebugger(RewindDebugger->GetAnalysisSession(), SelectedObject->ObjectId);
+		return OpenAnimBlueprintAndAttachDebugger(RewindDebugger->GetAnalysisSession(), SelectedObject->GetUObjectId());
 	}
 	return false;
 }
@@ -98,7 +98,7 @@ void FAnimInstanceMenu::Register()
 						LOCTEXT("Open AnimBP", "Open/Debug AnimGraph"),
 							LOCTEXT("Open AnimBP ToolTip", "Open this Animation Blueprint and attach the debugger to this instance"),
 							FSlateIcon(),
-							FExecuteAction::CreateLambda([ObjectId = Context->SelectedObject->ObjectId]()
+							FExecuteAction::CreateLambda([ObjectId = Context->SelectedObject->GetUObjectId()]()
 							{
 								const IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 								const TSharedPtr<const TraceServices::IAnalysisSession> Session = UnrealInsightsModule.GetAnalysisSession();

@@ -115,8 +115,8 @@ private:
 	virtual FName GetTargetTypeNameInternal() const override { return "AnimInstance"; }
 	virtual FName GetNameInternal() const override { return "PoseSearchDebugger"; }
 	virtual void GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const override;
-	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(uint64 ObjectId) const override;
-	virtual bool HasDebugInfoInternal(uint64 ObjectId) const override;
+	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
+	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual int32 GetSortOrderPriorityInternal() const override { return 10; };
 };
 

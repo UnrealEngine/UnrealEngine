@@ -24,6 +24,7 @@
 
 FGameplaySharedData::FGameplaySharedData()
 	: AnalysisSession(nullptr)
+	, TimingViewSession(nullptr)
 	, bObjectTracksDirty(false)
 	, bObjectTracksEnabled(false)
 	, bObjectPropertyTracksEnabled(true)
@@ -49,22 +50,23 @@ TSharedRef<FObjectEventsTrack> FGameplaySharedData::GetObjectEventsTrackForId(UE
 	const FGameplayProvider* GameplayProvider = InAnalysisSession.ReadProvider<FGameplayProvider>(FGameplayProvider::ProviderName);
 	check(GameplayProvider);
 
-	TSharedPtr<FObjectEventsTrack> LeafObjectEventsTrack = ObjectTracks.FindRef(InObjectInfo.Id);
+	const uint64 ObjectId = InObjectInfo.GetUObjectId();
+	TSharedPtr<FObjectEventsTrack> LeafObjectEventsTrack = ObjectTracks.FindRef(ObjectId);
 	if(!LeafObjectEventsTrack.IsValid())
 	{
-		LeafObjectEventsTrack = MakeShared<FObjectEventsTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+		LeafObjectEventsTrack = MakeShared<FObjectEventsTrack>(*this, ObjectId, InObjectInfo.Name);
 		LeafObjectEventsTrack->SetVisibilityFlag(bObjectTracksEnabled);
-		ObjectTracks.Add(InObjectInfo.Id, LeafObjectEventsTrack);
+		ObjectTracks.Add(ObjectId, LeafObjectEventsTrack);
 
 		InTimingViewSession.AddScrollableTrack(LeafObjectEventsTrack);
 		InvalidateObjectTracksOrder();
 	}
 
 	// Fill the outer chain
-	if(InObjectInfo.OuterId != 0)
+	if(InObjectInfo.GetOuterId().IsSet())
 	{
 		TSharedPtr<FObjectEventsTrack> ObjectEventsTrack = LeafObjectEventsTrack;
-		uint64 OuterId = InObjectInfo.OuterId;
+		uint64 OuterId = InObjectInfo.GetOuterUObjectId();
 		while(const FObjectInfo* OuterInfo = GameplayProvider->FindObjectInfo(OuterId))
 		{
 			TSharedPtr<FObjectEventsTrack> OuterEventsTrack = ObjectTracks.FindRef(OuterId);
@@ -85,7 +87,7 @@ TSharedRef<FObjectEventsTrack> FGameplaySharedData::GetObjectEventsTrackForId(UE
 			}
 
 			ObjectEventsTrack = OuterEventsTrack;
-			OuterId = OuterInfo->OuterId;
+			OuterId = OuterInfo->GetOuterUObjectId();
 		}
 	}
 
@@ -161,7 +163,7 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 				{
 					TSharedPtr<FObjectEventsTrack> ObjectEventsTrack;
 
-					GameplayProvider->ReadObjectEventsTimeline(InObjectInfo.Id, [this, &InTimingViewSession, &InAnalysisSession, &InObjectInfo, &GameplayProvider, &ObjectEventsTrack](const IGameplayProvider::ObjectEventsTimeline& InTimeline)
+					GameplayProvider->ReadObjectEventsTimeline(InObjectInfo.GetId(), [this, &InTimingViewSession, &InAnalysisSession, &InObjectInfo, &GameplayProvider, &ObjectEventsTrack](const IGameplayProvider::ObjectEventsTimeline& InTimeline)
 					{
 						if(bObjectTracksEnabled)
 						{
@@ -169,7 +171,7 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 						}
 					});
 
-					GameplayProvider->ReadObjectPropertiesTimeline(InObjectInfo.Id, [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession, &GameplayProvider](const IGameplayProvider::ObjectPropertiesTimeline& InTimeline)
+					GameplayProvider->ReadObjectPropertiesTimeline(InObjectInfo.GetUObjectId(), [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession, &GameplayProvider](const IGameplayProvider::ObjectPropertiesTimeline& InTimeline)
 					{
 						if(!ObjectEventsTrack.IsValid())
 						{
@@ -181,10 +183,10 @@ void FGameplaySharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimin
 							return InTrack.Is<FObjectPropertiesTrack>();
 						};
 
-						TSharedPtr<FObjectPropertiesTrack> ExistingObjectPropertiesTrack = StaticCastSharedPtr<FObjectPropertiesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindObjectProperties));
+						TSharedPtr<FObjectPropertiesTrack> ExistingObjectPropertiesTrack = StaticCastSharedPtr<FObjectPropertiesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.GetUObjectId(), FindObjectProperties));
 						if(!ExistingObjectPropertiesTrack.IsValid())
 						{
-							TSharedPtr<FObjectPropertiesTrack> ObjectPropertiesTrack = MakeShared<FObjectPropertiesTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+							TSharedPtr<FObjectPropertiesTrack> ObjectPropertiesTrack = MakeShared<FObjectPropertiesTrack>(*this, InObjectInfo.GetUObjectId(), InObjectInfo.Name);
 							ObjectPropertiesTrack->SetVisibilityFlag(bObjectPropertyTracksEnabled);
 							ObjectPropertyTracks.Add(ObjectPropertiesTrack.ToSharedRef());
 

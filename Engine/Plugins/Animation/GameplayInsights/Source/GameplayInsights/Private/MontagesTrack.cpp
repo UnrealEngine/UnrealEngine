@@ -405,12 +405,12 @@ FName FMontagesTrack::GetNameInternal() const
 	return MontagesName;
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FMontagesTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FMontagesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
- 	return MakeShared<RewindDebugger::FMontagesTrack>(ObjectId);
+ 	return MakeShared<RewindDebugger::FMontagesTrack>(InObjectId.GetMainId());
 }
 
-bool FMontagesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FMontagesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMontagesTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -418,7 +418,7 @@ bool FMontagesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadMontageTimeline(ObjectId, [&bHasData](const FAnimationProvider::AnimMontageTimeline& InTimeline)
+		AnimationProvider->ReadMontageTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::AnimMontageTimeline& InTimeline)
 		{
 			bHasData = true;
 		});

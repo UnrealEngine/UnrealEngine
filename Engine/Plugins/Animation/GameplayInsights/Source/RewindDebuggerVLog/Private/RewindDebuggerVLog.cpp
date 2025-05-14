@@ -213,7 +213,7 @@ void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo
 {
 	for (const TSharedPtr<FDebugObjectInfo>& ComponentInfo : Components)
 	{
-		const uint64 ObjectId = ComponentInfo->ObjectId;
+		const uint64 ObjectId = ComponentInfo->GetUObjectId();
 		if (!ObjectsVisited.Contains(ObjectId))
 		{
 			ObjectsVisited.Add(ObjectId);

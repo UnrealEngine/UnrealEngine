@@ -266,12 +266,12 @@ void FInertializationsTrackCreator::GetTrackTypesInternal(TArray<FRewindDebugger
 	Types.Add({InertializationsName, LOCTEXT("Inertializations", "Inertializations")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FInertializationsTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FInertializationsTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
- 	return MakeShared<RewindDebugger::FInertializationsTrack>(ObjectId);
+ 	return MakeShared<RewindDebugger::FInertializationsTrack>(InObjectId.GetMainId());
 }
 
-bool FInertializationsTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FInertializationsTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInertializationsTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -279,7 +279,7 @@ bool FInertializationsTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		if (AnimationProvider->ReadInertializationTimeline(ObjectId, [](const IAnimationProvider::InertializationTimeline& InTimeline){}))
+		if (AnimationProvider->ReadInertializationTimeline(InObjectId.GetMainId(), [](const IAnimationProvider::InertializationTimeline& InTimeline){}))
 		{
 			return true;
 		}

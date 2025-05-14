@@ -58,9 +58,9 @@ void FAnimNextModuleTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::F
 	Types.Add({AnimNextModulesName, LOCTEXT("AnimNextModule", "AnimNextModules")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimNextModuleTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimNextModuleTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& ObjectId) const
 {
-	return MakeShared<FAnimNextModuleTrack>(ObjectId);
+	return MakeShared<FAnimNextModuleTrack>(ObjectId.GetMainId());
 }
 
 		
@@ -263,7 +263,7 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 }
 	
 	
-bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& ObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNextModuleTrack::HasDebugInfoInternal);
 
@@ -275,7 +275,7 @@ bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 		const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
     
 		uint64 ModuleId;
-		return AnimNextProvider->GetModuleId(ObjectId, ModuleId);
+		return AnimNextProvider->GetModuleId(ObjectId.GetChildElementId(), ModuleId);
 	}
 
 	return false;

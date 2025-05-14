@@ -37,9 +37,9 @@ void FEvaluationProgramTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger
 	Types.Add({AnimNextModulesName, LOCTEXT("AnimNextModule", "AnimNextModules")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FEvaluationProgramTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FEvaluationProgramTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	return MakeShared<FEvaluationProgramTrack>(ObjectId);
+	return MakeShared<FEvaluationProgramTrack>(InObjectId.GetMainId());
 }
 
 		
@@ -177,7 +177,7 @@ bool FEvaluationProgramTrack::UpdateInternal()
  	return bChanged;
 }
 
-bool FEvaluationProgramTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FEvaluationProgramTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	// TRACE_CPUPROFILER_EVENT_SCOPE(FEvaluationProgramTrack::HasDebugInfoInternal);
 

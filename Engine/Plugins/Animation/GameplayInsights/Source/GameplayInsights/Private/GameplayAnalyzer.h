@@ -38,6 +38,10 @@ private:
 		RouteId_PropertyValue2,
 		RouteId_PropertyValue3,
 		RouteId_RecordingInfo,
+		RouteId_ChildElement,
+		RouteId_ChildElementLifetimeBegin,
+		RouteId_ChildElementLifetimeEnd,
+		RouteId_ChildElementEvent,
 	};
 
 	TraceServices::IAnalysisSession& Session;

@@ -443,12 +443,12 @@ void FBlendWeightsTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrac
 	Types.Add({BlendWeightsName, LOCTEXT("Blend Weights", "Blend Weights")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FBlendWeightsTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FBlendWeightsTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
- 	return MakeShared<RewindDebugger::FBlendWeightsTrack>(ObjectId);
+ 	return MakeShared<RewindDebugger::FBlendWeightsTrack>(InObjectId.GetMainId());
 }
 
-bool FBlendWeightsTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FBlendWeightsTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBlendWeightsTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -456,7 +456,7 @@ bool FBlendWeightsTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadTickRecordTimeline(ObjectId, [&bHasData](const FAnimationProvider::TickRecordTimeline& InGraphTimeline)
+		AnimationProvider->ReadTickRecordTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::TickRecordTimeline& InGraphTimeline)
 		{
 			bHasData = true;
 		});

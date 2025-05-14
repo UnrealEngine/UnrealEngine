@@ -25,26 +25,26 @@ void FPropertyTraceMenu::Register()
 				LOCTEXT("Trace Object Properties", "Trace Object Properties"),
 				LOCTEXT("Trace Object Properties Tooltip", "Record this object's properties so they will show in the Rewind Debugger when scrubbing."),
 				FSlateIcon(), 
-				FUIAction(FExecuteAction::CreateLambda([SelectedObject=Context->SelectedObject]()
+				FUIAction(FExecuteAction::CreateLambda([SelectedObject = Context->SelectedObject]()
 					{
 						IGameplayInsightsModule& GameplayInsightsModule = FModuleManager::GetModuleChecked<IGameplayInsightsModule>("GameplayInsights");
 						if (SelectedObject.IsValid())
 						{
-							if (UObject* Object = FObjectTrace::GetObjectFromId(SelectedObject->ObjectId))
+							if (UObject* Object = FObjectTrace::GetObjectFromId(SelectedObject->GetUObjectId()))
 							{
 								GameplayInsightsModule.EnableObjectPropertyTrace(Object, !GameplayInsightsModule.IsObjectPropertyTraceEnabled(Object));
 							}
 						}
 					}),
 					FCanExecuteAction(),
-					FGetActionCheckState::CreateLambda([SelectedObject=Context->SelectedObject]()
+					FGetActionCheckState::CreateLambda([SelectedObject = Context->SelectedObject]()
 					{
 						IGameplayInsightsModule& GameplayInsightsModule = FModuleManager::GetModuleChecked<IGameplayInsightsModule>("GameplayInsights");
 						bool bEnabled = false;
 	 
 						if (SelectedObject.IsValid())
 						{
-							if (UObject* Object = FObjectTrace::GetObjectFromId(SelectedObject->ObjectId))
+							if (UObject* Object = FObjectTrace::GetObjectFromId(SelectedObject->GetUObjectId()))
 							{
 								bEnabled = GameplayInsightsModule.IsObjectPropertyTraceEnabled(Object);
 							}

@@ -567,12 +567,12 @@ void FDebuggerTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewind
 	Types.Add({ GetNameInternal(), LOCTEXT("Pose Search", "Pose Search") });
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FDebuggerTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FDebuggerTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	return MakeShared<FDebuggerTrack>(ObjectId);
+	return MakeShared<FDebuggerTrack>(InObjectId.GetMainId());
 }
 
-bool FDebuggerTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FDebuggerTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PoseSearchDebugger::HasDebugInfoInternal);
 	// Get provider and validate
@@ -589,7 +589,7 @@ bool FDebuggerTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 
 	bool bHasData = false;
 
-	PoseSearchProvider->EnumerateMotionMatchingStateTimelines(ObjectId, [&bHasData](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
+	PoseSearchProvider->EnumerateMotionMatchingStateTimelines(InObjectId.GetMainId(), [&bHasData](const FTraceProvider::FMotionMatchingStateTimeline& InTimeline)
 	{
 		bHasData = true;
 	});

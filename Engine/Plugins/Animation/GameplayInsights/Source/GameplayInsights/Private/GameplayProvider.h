@@ -10,7 +10,15 @@
 #include "Model/PointTimeline.h"
 #include "Templates/SharedPointer.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace RewindDebugger
+{
+struct FObjectId;
+}
+
+namespace TraceServices
+{
+class IAnalysisSession;
+}
 
 class FGameplayProvider : public IGameplayProvider
 {
@@ -20,28 +28,33 @@ public:
 	FGameplayProvider(TraceServices::IAnalysisSession& InSession);
 
 	/** IGameplayProvider interface */
-	virtual bool ReadObjectEventsTimeline(uint64 InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const override;
-	virtual bool ReadObjectEvent(uint64 InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const override;
+	virtual bool ReadObjectEventsTimeline(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const override;
+	virtual bool ReadObjectEvent(const RewindDebugger::FObjectId& InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const override;
 	virtual bool ReadObjectPropertiesTimeline(uint64 InObjectId, TFunctionRef<void(const ObjectPropertiesTimeline&)> Callback) const override;
 	virtual bool ReadObjectPropertiesStorage(uint64 InObjectId, const FObjectPropertiesMessage& InMessage, TFunctionRef<void(const TConstArrayView<FObjectPropertyValue>&)> Callback) const override;
 	virtual void EnumerateObjectPropertyValues(uint64 InObjectId, const FObjectPropertiesMessage& InMessage, TFunctionRef<void(const FObjectPropertyValue&)> Callback) const override;
 	virtual void EnumerateObjects(TFunctionRef<void(const FObjectInfo&)> Callback) const override;
 	virtual void EnumerateObjects(double StartTime, double EndTime, TFunctionRef<void(const FObjectInfo&)> Callback) const override;
 	virtual void EnumerateWorlds(TFunctionRef<void(const FWorldInfo&)> Callback) const override;
-	virtual void EnumerateSubobjects(uint64 ObjectId, TFunctionRef<void(uint64 SubobjectId)> Callback) const override;
+	virtual void EnumerateSubobjects(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const RewindDebugger::FObjectId& SubObjectId)> Callback) const override;
 	virtual const FObjectPropertyValue* FindPropertyValueFromStorageIndex(uint64 InObjectId, int64 InStorageIndex) const override;
 	virtual const FClassInfo* FindClassInfo(uint64 InClassId) const override;
 	virtual const UClass* FindClass(uint64 InClassId, bool bSearchBlueprints = true) const override;
 	virtual const FClassInfo* FindClassInfo(const TCHAR* InClassPath) const override;
 	virtual bool IsSubClassOf(uint64 InSubClassId, uint64 InParentClassId) const override;
-	virtual const FObjectInfo* FindObjectInfo(uint64 InObjectId) const override;
+	virtual const FObjectInfo* FindObjectInfo(const uint64 InObjectId) const override;
+	virtual const FObjectInfo* FindObjectInfo(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual const FWorldInfo* FindWorldInfo(uint64 InObjectId) const override;
 	virtual const FWorldInfo* FindWorldInfoFromObject(uint64 InObjectId) const override;
 	virtual bool IsWorld(uint64 InObjectId) const override;
 	virtual const FClassInfo& GetClassInfo(uint64 InClassId) const override;
 	virtual const FClassInfo& GetClassInfoFromObject(uint64 InObjectId) const override;
 	virtual const FObjectInfo& GetObjectInfo(uint64 InObjectId) const override;
-	virtual FOnObjectEndPlay& OnObjectEndPlay() override { return OnObjectEndPlayDelegate; }
+	virtual const FObjectInfo& GetObjectInfo(const RewindDebugger::FObjectId& InObjectId) const override;
+	virtual FOnObjectEndPlay& OnObjectEndPlay() override
+	{
+		return OnObjectEndPlayDelegate;
+	}
 	virtual const TCHAR* GetPropertyName(uint32 InPropertyStringId) const override;
 	virtual const RecordingInfoTimeline* GetRecordingInfo(uint32 RecordingId) const override; 
 	virtual void ReadViewTimeline(TFunctionRef<void(const ViewTimeline&)> Callback) const override;
@@ -52,19 +65,19 @@ public:
 	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName);
 
 	/** Add an object message */
-	void AppendObject(uint64 InObjectId, uint64 InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName);
+	void AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName);
 
 	/** Add an object transform */
 	void AppendObjectTransform(uint64 InObjectId, double InProfileTime, double InRecordingTime, const FTransform& Transform);
 
 	/** Add an object create message */
-	void AppendObjectLifetimeBegin(uint64 InObjectId, double InProfileTime, double InRecordingTime);
+	void AppendObjectLifetimeBegin(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime);
 
 	/** Add an object destroy message */
-	void AppendObjectLifetimeEnd(uint64 InObjectId, double InProfileTime, double InRecordingTime);	
+	void AppendObjectLifetimeEnd(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime);	
 
 	/** Add an object event message */
-	void AppendObjectEvent(uint64 InObjectId, double InTime, const TCHAR* InEvent);
+	void AppendObjectEvent(const RewindDebugger::FObjectId& InObjectId, double InTime, const TCHAR* InEvent);
 
 	/** Add a Controller Attach message */
 	void AppendPawnPossess(uint64 InControllerId, uint64 InPawnId, double InTime);
@@ -103,10 +116,10 @@ public:
 	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const override;
 
 	/** find the Trace time range for which an object existed */
-	virtual TRange<double> GetObjectTraceLifetime(uint64 ObjectId) const override;
+	virtual TRange<double> GetObjectTraceLifetime(const RewindDebugger::FObjectId& InObjectId) const override;
 
 	/** find the Recording time range for which an object existed */
-	virtual TRange<double> GetObjectRecordingLifetime(uint64 ObjectId) const override;
+	virtual TRange<double> GetObjectRecordingLifetime(const RewindDebugger::FObjectId& InObjectId) const override;
 
 private:
 	TraceServices::IAnalysisSession& Session;
@@ -124,13 +137,13 @@ private:
 	TMap<uint64, int32> ClassIdToIndexMap;
 
 	/** Objects that are in use. Map from Id to ObjectInfo index */
-	TMap<uint64, int32> ObjectIdToIndexMap;
+	TMap<RewindDebugger::FObjectId, int32> ObjectIdToIndexMap;
 
 	/** Worlds that are in use. Map from Id to WorldInfo index */
 	TMap<uint64, int32> WorldIdToIndexMap;
 
 	/** Map from object Ids to timeline index */
-	TMap<uint64, uint32> ObjectIdToEventTimelines;
+	TMap<RewindDebugger::FObjectId, uint32> ObjectIdToEventTimelines;
 	TMap<uint64, uint32> ObjectIdToTransformTimeline;
 	TMap<uint64, uint32> ObjectIdToPropertiesStorage;
 
@@ -149,7 +162,7 @@ private:
 
 	struct FObjectExistsMessage
 	{
-		uint64 ObjectId = 0;
+		RewindDebugger::FObjectId ObjectId;
 	};
 
 	struct FObjectPropertiesStorage
@@ -195,10 +208,10 @@ private:
 	TMap<uint64, uint64> ActivePawnPossession;
 
 	// map from object id to index in ObjectLifetimes, for lookup when objects are destroyed
-	TMap<uint64, uint64> ActiveObjectLifetimes;
+	TMap<RewindDebugger::FObjectId, uint64> ActiveObjectLifetimes;
 
 	// map from object id to index in ObjectRecordingLifetimes, for lookup
-	TMap<uint64, uint64> ActiveObjectRecordingLifetimes;
+	TMap<RewindDebugger::FObjectId, uint64> ActiveObjectRecordingLifetimes;
 
 	/** Whether we have any data */
 	bool bHasAnyData = false;
@@ -210,5 +223,5 @@ private:
 	bool bHasObjectProperties = false;
 
 	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
-	TMultiMap<uint64, uint64> ObjectHierarchy;
+	TMultiMap<RewindDebugger::FObjectId, RewindDebugger::FObjectId> ObjectHierarchy;
 };

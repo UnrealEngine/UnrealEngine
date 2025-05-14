@@ -258,9 +258,9 @@ void FPoseWatchesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrack
 	Types.Add({PoseWatchesName, LOCTEXT("Pose Watches", "Pose Watches")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FPoseWatchesTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FPoseWatchesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
-	return MakeShared<RewindDebugger::FPoseWatchesTrack>(ObjectId);
+	return MakeShared<RewindDebugger::FPoseWatchesTrack>(InObjectId.GetMainId());
 }
 
 		
@@ -349,7 +349,7 @@ void FPoseWatchesTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewi
 	}
 };
 
-bool FPoseWatchesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FPoseWatchesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPoseWatchesTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -358,7 +358,7 @@ bool FPoseWatchesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadPoseWatchTimeline(ObjectId, [&bHasData](const FAnimationProvider::PoseWatchTimeline& InTimeline)
+		AnimationProvider->ReadPoseWatchTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::PoseWatchTimeline& InTimeline)
 		{
 			bHasData = true;
 		});

@@ -37,9 +37,9 @@ void FSequenceInfoTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRe
 	Types.Add({FSequenceInfoTrack::TrackName, LOCTEXT("AnimNextSequenceInfo", "AnimNextSequenceInfo")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FSequenceInfoTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FSequenceInfoTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	return MakeShared<FSequenceInfoTrack>(ObjectId);
+	return MakeShared<FSequenceInfoTrack>(InObjectId.GetMainId());
 }
 
 
@@ -338,7 +338,7 @@ bool FSequenceInfoTrack::UpdateInternal()
 	return bChanged;
 }
 
-bool FSequenceInfoTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FSequenceInfoTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 	if (const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession())

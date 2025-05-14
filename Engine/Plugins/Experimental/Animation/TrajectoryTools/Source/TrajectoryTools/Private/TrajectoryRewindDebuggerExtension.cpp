@@ -351,9 +351,9 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 	InGameplayProvider->EnumerateObjects(InTraceStartTime, InTraceEndTime, [&OutObjectInfos,InGameplayProvider, SkelMeshCmpClassInfo, InRewindDebugger](const FObjectInfo& InObjectInfo)
 	{
 		// For all root objects find their skeletal mesh component's id, if any.
-		if (InObjectInfo.OuterId == 0)
+		if (!InObjectInfo.GetOuterId().IsSet())
 		{
-			InGameplayProvider->EnumerateSubobjects(InObjectInfo.Id, [&OutObjectInfos, InGameplayProvider, SkelMeshCmpClassInfo](uint64 InSubObjectId)
+			InGameplayProvider->EnumerateSubobjects(InObjectInfo.GetId(), [&OutObjectInfos, InGameplayProvider, SkelMeshCmpClassInfo](const RewindDebugger::FObjectId& InSubObjectId)
 			{
 				const FObjectInfo& SubObjectInfo = InGameplayProvider->GetObjectInfo(InSubObjectId);
 
@@ -369,7 +369,7 @@ void FRewindDebuggerTrajectory::BuildTrajectoryOwnersList(const IRewindDebugger*
 			const bool bIsObjectASkelMesh = InObjectInfo.ClassId == SkelMeshCmpClassInfo->Id || InGameplayProvider->IsSubClassOf(InObjectInfo.ClassId, SkelMeshCmpClassInfo->Id);
 			if (bIsObjectASkelMesh)
 			{
-				const bool bHasOwningActor = InRewindDebugger->FindOwningActorInfo(InGameplayProvider, InObjectInfo.Id) != nullptr;
+				const bool bHasOwningActor = InRewindDebugger->FindOwningActorInfo(InGameplayProvider, InObjectInfo.GetUObjectId()) != nullptr;
 				if (bHasOwningActor)
 				{
 					OutObjectInfos.Push(InObjectInfo);
@@ -388,7 +388,7 @@ void FRewindDebuggerTrajectory::BuildTrajectorySkeletalMeshInfoList(const IGamep
 	{
 		const FObjectInfo& SkeletalMeshComponentInfo = InSkeletalMeshComponentObjectInfos[SkelMeshCmpIndex];
 		
-		InAnimationProvider->ReadSkeletalMeshPoseTimeline(SkeletalMeshComponentInfo.Id, [InAnimationProvider, InGameplayProvider, InTraceStartTime, InTraceEndTime, SkelMeshCmpIndex, &SkeletalMeshComponentInfo, &OutSkeletalMeshInfos](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
+		InAnimationProvider->ReadSkeletalMeshPoseTimeline(SkeletalMeshComponentInfo.GetUObjectId(), [InAnimationProvider, InGameplayProvider, InTraceStartTime, InTraceEndTime, SkelMeshCmpIndex, &SkeletalMeshComponentInfo, &OutSkeletalMeshInfos](const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData, bool bHasCurves)
 		{
 			TimelineData.EnumerateEvents(InTraceStartTime, InTraceEndTime, [InAnimationProvider, InGameplayProvider, SkelMeshCmpIndex, &SkeletalMeshComponentInfo, &OutSkeletalMeshInfos](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InPoseMessage) -> TraceServices::EEventEnumerate
 			{
@@ -465,7 +465,7 @@ void FRewindDebuggerTrajectory::BuildTrajectories(const IGameplayProvider* InGam
 		// BoneCount split tracker.
 		int64 PrevSampleBoneCount = INDEX_NONE;
 		
-		InAnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectInfo.Id, [InGameplayProvider, InAnimationProvider, InTraceStartTime, InTraceEndTime, &OutTrajectories, &ObjectInfo, &PrevSampleBoneCount](const IAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
+		InAnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectInfo.GetUObjectId(), [InGameplayProvider, InAnimationProvider, InTraceStartTime, InTraceEndTime, &OutTrajectories, &ObjectInfo, &PrevSampleBoneCount](const IAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bHasCurves)
 		{
 			InTimeline.EnumerateEvents(InTraceStartTime, InTraceEndTime, [InGameplayProvider, InAnimationProvider, &OutTrajectories, &ObjectInfo, &PrevSampleBoneCount](double InStartTime, double InEndTime, uint32 InDepth, const FSkeletalMeshPoseMessage& InPoseMessage)
 			{
@@ -554,7 +554,7 @@ void FRewindDebuggerTrajectory::UpdateDebugInfos(const IGameplayProvider* InGame
 	{
 		const FExtensionState::FDebugInfo* MatchedDebugInfo = PrevDebugInfos.FindByPredicate([&ObjectInfo](const FExtensionState::FDebugInfo& Item)
 		{
-			return Item.OwnerId == ObjectInfo.Id;
+			return Item.OwnerId == ObjectInfo.GetUObjectId();
 		});
 
 		// Use cached version to keep track of stateful date (i.e. ShouldDraw checkbox)
@@ -564,7 +564,7 @@ void FRewindDebuggerTrajectory::UpdateDebugInfos(const IGameplayProvider* InGame
 		}
 		else
 		{
-			InOutDebugInfos.Push({ObjectInfo.Id, GetFullNameForDebugInfoOwner(InGameplayProvider, ObjectInfo.Id), false});
+			InOutDebugInfos.Push({ObjectInfo.GetUObjectId(), GetFullNameForDebugInfoOwner(InGameplayProvider, ObjectInfo.GetUObjectId()), false});
 		}
 	}
 }
@@ -603,7 +603,7 @@ FName FRewindDebuggerTrajectory::GetFullNameForDebugInfoOwner(const IGameplayPro
 		// We are a component, keep traversing up the tree.
 		else
 		{
-			if (ObjectInfo.OuterId != 0)
+			if (ObjectInfo.GetOuterId().IsSet())
 			{
 				if (ObjectId != InOwnerObjectId)
 				{
@@ -611,7 +611,7 @@ FName FRewindDebuggerTrajectory::GetFullNameForDebugInfoOwner(const IGameplayPro
 				}
 				Result.Prepend(ObjectInfo.Name);
 				
-				ObjectId = ObjectInfo.OuterId;
+				ObjectId = ObjectInfo.GetOuterUObjectId();
 			}
 			else
 			{

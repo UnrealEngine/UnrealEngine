@@ -169,9 +169,9 @@ void FNotifiesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrackTyp
 }
 
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FNotifiesTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FNotifiesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
-	return MakeShared<RewindDebugger::FNotifiesTrack>(ObjectId);
+	return MakeShared<RewindDebugger::FNotifiesTrack>(InObjectId.GetMainId());
 }
 
 		
@@ -264,7 +264,7 @@ void FNotifiesTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindD
 	}
 };
 
-bool FNotifiesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FNotifiesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNotifiesTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -273,7 +273,7 @@ bool FNotifiesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadNotifyTimeline(ObjectId, [&bHasData](const FAnimationProvider::AnimNotifyTimeline& InTimeline)
+		AnimationProvider->ReadNotifyTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::AnimNotifyTimeline& InTimeline)
 		{
 			bHasData = true;
 		});

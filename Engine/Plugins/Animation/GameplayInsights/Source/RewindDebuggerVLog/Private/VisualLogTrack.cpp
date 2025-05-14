@@ -214,9 +214,9 @@ void FVisualLogTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrackTy
 	Types.Add({ VisualLogName, LOCTEXT("Visual Logging", "Visual Logging") });
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FVisualLogTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FVisualLogTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
-	return MakeShared<RewindDebugger::FVisualLogTrack>(ObjectId);
+	return MakeShared<RewindDebugger::FVisualLogTrack>(InObjectId.GetMainId());
 }
 
 
@@ -299,7 +299,7 @@ void FVisualLogTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewind
 	}
 };
 
-bool FVisualLogTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FVisualLogTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVisualLogTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -308,7 +308,7 @@ bool FVisualLogTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FVisualLoggerProvider* VLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName))
 	{
-		VLogProvider->ReadVisualLogEntryTimeline(ObjectId, [&bHasData](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+		VLogProvider->ReadVisualLogEntryTimeline(InObjectId.GetMainId(), [&bHasData](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
 			{
 				bHasData = true;
 			});

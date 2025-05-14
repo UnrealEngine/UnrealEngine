@@ -50,7 +50,7 @@ bool FBlueprintDoubleClickHandler::HandleDoubleClick(IRewindDebugger* RewindDebu
 	const TSharedPtr<FDebugObjectInfo> SelectedObject = RewindDebugger->GetSelectedObject();
 	if (SelectedObject.IsValid())
 	{
-		return OpenBlueprintAndAttachDebugger(RewindDebugger->GetAnalysisSession(), SelectedObject->ObjectId);
+		return OpenBlueprintAndAttachDebugger(RewindDebugger->GetAnalysisSession(), SelectedObject->GetUObjectId());
 	}
 #endif
 	

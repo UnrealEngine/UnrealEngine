@@ -4,6 +4,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "RewindDebuggerTypes.h"
 #include "TraceServices/Model/Frames.h"
 #include "IRewindDebugger.generated.h"
 
@@ -21,15 +22,28 @@ struct FObjectInfo;
 struct FDebugObjectInfo
 {
 	FDebugObjectInfo() = default;
-	FDebugObjectInfo(const uint64 Id, const FString& Name): ObjectId(Id), ObjectName(Name), bExpanded(true)
+	FDebugObjectInfo(const RewindDebugger::FObjectId& Id, const FString& Name)
+		: Id(Id)
+		, ObjectName(Name)
+		, bExpanded(true)
 	{
 	}
 
-	uint64 ObjectId = 0;
+	/** @return Part of the Id representing the UObject */
+	uint64 GetUObjectId() const
+	{
+		return Id.GetMainId();
+	}
+
+	RewindDebugger::FObjectId Id;
 	FString ObjectName;
+	TArray<TSharedPtr<FDebugObjectInfo>> Children;
 	bool bExpanded = false;
 
-	TArray<TSharedPtr<FDebugObjectInfo>> Children;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "Use ObjectIdentifier instead")
+	uint64 ObjectId = 0;
+#endif
 };
 
 UCLASS()

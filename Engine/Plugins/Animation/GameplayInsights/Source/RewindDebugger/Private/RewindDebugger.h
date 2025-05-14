@@ -12,13 +12,15 @@
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+}
 class FMenuBuilder;
 class IGameplayProvider;
 class SDockTab;
 class SWidget;
 class USkeletalMeshComponent;
-struct FGameplayObjectIdentifier;
 struct FObjectInfo;
 
 /**
@@ -81,7 +83,7 @@ public:
 
 	void OnConnection();
 
-	void GetTargetObjectIds(TArray<uint64>& OutTargetObjectIds) const;
+	void GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const;
 
 	TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>& GetTracks()
 	{
@@ -270,7 +272,7 @@ private:
 	TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> DebugTracks;
 	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedTrack;
 
-	TArray<uint64> CandidateIds;
+	TArray<RewindDebugger::FObjectId> CandidateIds;
 
 	mutable class IUnrealInsightsModule* UnrealInsightsModule = nullptr;
 	FTSTicker::FDelegateHandle TickerHandle;

@@ -241,7 +241,7 @@ UAnimInstance* FRewindDebuggerAnimation::SpawnAnimInstance(uint64 ObjectId, cons
 			TSoftObjectPtr<UAnimBlueprintGeneratedClass> ClassPtr =	TSoftObjectPtr<UAnimBlueprintGeneratedClass>(FSoftObjectPath(FStringView(ClassInfo->PathName)));
 			if(ClassPtr.LoadSynchronous())
 			{
-				if (const FSpawnedMeshComponentInfo* MeshInfo = SpawnedMeshComponents.Find(ObjectInfo->OuterId))
+				if (const FSpawnedMeshComponentInfo* MeshInfo = SpawnedMeshComponents.Find(ObjectInfo->GetOuterUObjectId()))
 				{
 					AnimInstanceInfo->AnimInstance = NewObject<UAnimInstance>(MeshInfo->Component, ClassPtr.Get());
 					return AnimInstanceInfo->AnimInstance.Get();

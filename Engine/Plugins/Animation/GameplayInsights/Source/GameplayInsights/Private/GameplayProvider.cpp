@@ -117,7 +117,7 @@ FGameplayProvider::FGameplayProvider(TraceServices::IAnalysisSession& InSession)
 {
 }
 
-bool FGameplayProvider::ReadObjectEventsTimeline(uint64 InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const
+bool FGameplayProvider::ReadObjectEventsTimeline(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const ObjectEventsTimeline&)> Callback) const
 {
 	Session.ReadAccessCheck();
 
@@ -134,7 +134,7 @@ bool FGameplayProvider::ReadObjectEventsTimeline(uint64 InObjectId, TFunctionRef
 	return false;
 }
 
-bool FGameplayProvider::ReadObjectEvent(uint64 InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const
+bool FGameplayProvider::ReadObjectEvent(const RewindDebugger::FObjectId& InObjectId, uint64 InMessageId, TFunctionRef<void(const FObjectEventMessage&)> Callback) const
 {
 	Session.ReadAccessCheck();
 
@@ -257,12 +257,12 @@ const FObjectPropertyValue* FGameplayProvider::FindPropertyValueFromStorageIndex
 	return nullptr;
 }
 
-void FGameplayProvider::EnumerateSubobjects(uint64 ObjectId, TFunctionRef<void(uint64 SubobjectId)> Callback) const
+void FGameplayProvider::EnumerateSubobjects(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const RewindDebugger::FObjectId& SubObjectId)> Callback) const
 {
-	TArray<uint64, TInlineAllocator<32>> SubobjectIds;
-	ObjectHierarchy.MultiFind(ObjectId, SubobjectIds);
+	TArray<RewindDebugger::FObjectId, TInlineAllocator<32>> SubObjectIds;
+	ObjectHierarchy.MultiFind(InObjectId, SubObjectIds);
 
-	for (auto SubObjectId : SubobjectIds)
+	for (const RewindDebugger::FObjectId& SubObjectId : SubObjectIds)
 	{
 		Callback(SubObjectId);
 	}
@@ -336,6 +336,11 @@ bool FGameplayProvider::IsSubClassOf(uint64 InSubClassId, uint64 InParentClassId
 
 const FObjectInfo* FGameplayProvider::FindObjectInfo(uint64 InObjectId) const
 {
+	return FindObjectInfo(RewindDebugger::FObjectId{InObjectId});
+}
+
+const FObjectInfo* FGameplayProvider::FindObjectInfo(const RewindDebugger::FObjectId& InObjectId) const
+{
 	Session.ReadAccessCheck();
 
 	const int32* ObjectIndex = ObjectIdToIndexMap.Find(InObjectId);
@@ -370,10 +375,10 @@ const FWorldInfo* FGameplayProvider::FindWorldInfoFromObject(const uint64 InObje
 		{
 			if (ObjectInfo->ClassId == WorldClass->Id)
 			{
-				return FindWorldInfo(ObjectInfo->Id);
+				return FindWorldInfo(ObjectInfo->GetUObjectId());
 			}
 
-			ObjectInfo = FindObjectInfo(ObjectInfo->OuterId);
+			ObjectInfo = FindObjectInfo(ObjectInfo->GetOuterId());
 		}
 	}
 
@@ -420,13 +425,24 @@ const FClassInfo& FGameplayProvider::GetClassInfoFromObject(const uint64 InObjec
 
 const FObjectInfo& FGameplayProvider::GetObjectInfo(uint64 InObjectId) const
 {
+	return GetObjectInfo(RewindDebugger::FObjectId{InObjectId});
+}
+
+const FObjectInfo& FGameplayProvider::GetObjectInfo(const RewindDebugger::FObjectId& InObjectId) const
+{
 	if (const FObjectInfo* ObjectInfo = FindObjectInfo(InObjectId))
 	{
 		return *ObjectInfo;
 	}
 
 	static FText UnknownText(LOCTEXT("Unknown", "Unknown"));
-	static FObjectInfo DefaultObjectInfo = { 0, 0, 0, *UnknownText.ToString(), *UnknownText.ToString() };
+	static FObjectInfo DefaultObjectInfo = {
+		RewindDebugger::FObjectId()
+		, RewindDebugger::FObjectId()
+		, /*ClassId*/0
+		, *UnknownText.ToString()
+		, *UnknownText.ToString()
+	};
 	return DefaultObjectInfo;
 }
 
@@ -464,7 +480,7 @@ void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TC
 	}
 }
 
-void FGameplayProvider::AppendObject(uint64 InObjectId, uint64 InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName)
+void FGameplayProvider::AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName)
 {
 	Session.WriteAccessCheck();
 
@@ -475,17 +491,9 @@ void FGameplayProvider::AppendObject(uint64 InObjectId, uint64 InOuterId, uint64
 		const TCHAR* NewObjectName = Session.StoreString(InObjectName);
 		const TCHAR* NewObjectPathName = Session.StoreString(InObjectPathName);
 
-		FObjectInfo NewObjectInfo;
-		NewObjectInfo.Id = InObjectId;
-		NewObjectInfo.OuterId = InOuterId;
-		NewObjectInfo.ClassId = InClassId;
-		NewObjectInfo.Name = NewObjectName;
-		NewObjectInfo.PathName = NewObjectPathName;
+		ObjectIdToIndexMap.Add(InObjectId, ObjectInfos.Add({ InObjectId, InOuterId, InClassId, NewObjectName, NewObjectPathName }));
 
-		int32 NewObjectInfoIndex = ObjectInfos.Add(NewObjectInfo);
-		ObjectIdToIndexMap.Add(InObjectId, NewObjectInfoIndex);
-
-		ObjectHierarchy.AddUnique(NewObjectInfo.OuterId, NewObjectInfo.Id);
+		ObjectHierarchy.AddUnique(InOuterId, InObjectId);
 	}
 }
 
@@ -503,12 +511,12 @@ void FGameplayProvider::AppendObjectTransform(uint64 InObjectId, double InProfil
 	TransformTimeline.AppendEvent(InProfileTime, Message);
 }
 
-void FGameplayProvider::AppendObjectLifetimeBegin(uint64 InObjectId, double InProfileTime, double InRecordingTime)
+void FGameplayProvider::AppendObjectLifetimeBegin(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime)
 {
 	Session.WriteAccessCheck();
 	bHasAnyData = true;
 
-	if (InObjectId)
+	if (InObjectId.IsSet())
 	{
 		FObjectExistsMessage Message;
 		Message.ObjectId = InObjectId;
@@ -517,7 +525,7 @@ void FGameplayProvider::AppendObjectLifetimeBegin(uint64 InObjectId, double InPr
 	}
 }
 
-void FGameplayProvider::AppendObjectLifetimeEnd(uint64 InObjectId, double InProfileTime, double InRecordingTime)
+void FGameplayProvider::AppendObjectLifetimeEnd(const RewindDebugger::FObjectId& InObjectId, double InProfileTime, double InRecordingTime)
 {
 	Session.WriteAccessCheck();
 	bHasAnyData = true;
@@ -537,13 +545,17 @@ void FGameplayProvider::AppendObjectLifetimeEnd(uint64 InObjectId, double InProf
 		// do not remove from ActiveObjectRecordingLifetimes - lifetimes can be queried by Object Id in GetObjectRecordingLifetime
 	}
 
-	if (int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
+	// For now, we don't have a need to notify EndPlay on child element so let's avoid it
+	if (!InObjectId.IsChildElement())
 	{
-		OnObjectEndPlayDelegate.Broadcast(InObjectId, InProfileTime, ObjectInfos[*ObjectInfoIndex]);
+		if (const int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
+		{
+			OnObjectEndPlayDelegate.Broadcast(InObjectId.GetMainId(), InProfileTime, ObjectInfos[*ObjectInfoIndex]);
+		}
 	}
 }
 
-void FGameplayProvider::AppendObjectEvent(uint64 InObjectId, double InTime, const TCHAR* InEventName)
+void FGameplayProvider::AppendObjectEvent(const RewindDebugger::FObjectId& InObjectId, double InTime, const TCHAR* InEventName)
 {
 	Session.WriteAccessCheck();
 
@@ -569,14 +581,16 @@ void FGameplayProvider::AppendObjectEvent(uint64 InObjectId, double InTime, cons
 	}
 
 	FObjectEventMessage Message;
-	Message.Id = InObjectId;
+	Message.ObjectId = InObjectId;
 	Message.Name = Session.StoreString(InEventName);
 
-	if (Message.Name == EndPlayEvent)
+	// For now, we don't have a need to notify EndPlay on child element so let's avoid it
+	if (Message.Name == EndPlayEvent
+		&& !InObjectId.IsChildElement())
 	{
-		if (int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
+		if (const int32* ObjectInfoIndex = ObjectIdToIndexMap.Find(InObjectId))
 		{
-			OnObjectEndPlayDelegate.Broadcast(InObjectId, InTime, ObjectInfos[*ObjectInfoIndex]);
+			OnObjectEndPlayDelegate.Broadcast(InObjectId.GetMainId(), InTime, ObjectInfos[*ObjectInfoIndex]);
 		}
 	}
 
@@ -637,11 +651,11 @@ bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime
 	return bSuccess;
 }
 
-TRange<double> FGameplayProvider::GetObjectTraceLifetime(uint64 ObjectId) const
+TRange<double> FGameplayProvider::GetObjectTraceLifetime(const RewindDebugger::FObjectId& InObjectId) const
 {
 	Session.ReadAccessCheck();
 
-	if (const uint64* FoundIndex = ActiveObjectLifetimes.Find(ObjectId))
+	if (const uint64* FoundIndex = ActiveObjectLifetimes.Find(InObjectId))
 	{
 		return TRange<double>(ObjectLifetimes.GetEventStartTime(*FoundIndex), ObjectLifetimes.GetEventEndTime(*FoundIndex));
 	}
@@ -651,12 +665,12 @@ TRange<double> FGameplayProvider::GetObjectTraceLifetime(uint64 ObjectId) const
 	}
 }
 
-TRange<double> FGameplayProvider::GetObjectRecordingLifetime(uint64 ObjectId) const
+TRange<double> FGameplayProvider::GetObjectRecordingLifetime(const RewindDebugger::FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGameplayProvider::GetObjectRecordingLifetime);
 	Session.ReadAccessCheck();
 
-	if (const uint64* FoundIndex = ActiveObjectRecordingLifetimes.Find(ObjectId))
+	if (const uint64 *FoundIndex = ActiveObjectRecordingLifetimes.Find(InObjectId))
 	{
 		return TRange<double>(ObjectRecordingLifetimes.GetEventStartTime(*FoundIndex), ObjectRecordingLifetimes.GetEventEndTime(*FoundIndex));
 	}

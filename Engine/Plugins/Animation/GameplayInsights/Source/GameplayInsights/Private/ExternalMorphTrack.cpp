@@ -287,18 +287,18 @@ namespace RewindDebugger
     	Types.Add({ExternalMorphSetName, LOCTEXT("External Morph Sets", "External Morph Sets")});
     }
 
-	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FExternalMorphSetGroupTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FExternalMorphSetGroupTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 	{
-		return MakeShared<RewindDebugger::FExternalMorphSetGroupTrack>(ObjectId);
+		return MakeShared<RewindDebugger::FExternalMorphSetGroupTrack>(InObjectId.GetMainId());
 	}
 
-	bool FExternalMorphSetGroupTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+	bool FExternalMorphSetGroupTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 	{
 		const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 		if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 		{
-			return AnimationProvider->HasExternalMorphSets(ObjectId);
+			return AnimationProvider->HasExternalMorphSets(InObjectId.GetMainId());
 		}
 		return false;
 	}

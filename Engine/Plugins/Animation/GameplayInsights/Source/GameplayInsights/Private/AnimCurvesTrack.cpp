@@ -233,12 +233,12 @@ void FAnimationCurvesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerT
 	Types.Add({AnimationCurvesName, LOCTEXT("Curves", "Curves")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimationCurvesTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimationCurvesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
-	return MakeShared<RewindDebugger::FAnimCurvesTrack>(ObjectId);
+	return MakeShared<RewindDebugger::FAnimCurvesTrack>(InObjectId.GetMainId());
 }
 
-bool FAnimationCurvesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FAnimationCurvesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
 	
@@ -246,7 +246,7 @@ bool FAnimationCurvesTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FAnimationProvider* AnimationProvider = AnalysisSession->ReadProvider<FAnimationProvider>(FAnimationProvider::ProviderName))
 	{
-		AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [&bHasData](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
+		AnimationProvider->ReadSkeletalMeshPoseTimeline(InObjectId.GetMainId(), [&bHasData](const FAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 		{
 			bHasData = bInHasCurves;
 		});

@@ -95,6 +95,79 @@ UE_TRACE_EVENT_BEGIN(Object, View)
 	UE_TRACE_EVENT_FIELD(float, AspectRatio)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Object, ChildElement)
+	UE_TRACE_EVENT_FIELD(uint64, Id)
+	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
+	UE_TRACE_EVENT_FIELD(uint64, OuterId)
+	UE_TRACE_EVENT_FIELD(uint64, OuterChildElementId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Object, ChildElementLifetimeBegin)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_EVENT_FIELD(uint64, Id)
+	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Object, ChildElementLifetimeEnd)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_EVENT_FIELD(uint64, Id)
+	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Object, ChildElementEvent)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(uint64, Id)
+	UE_TRACE_EVENT_FIELD(uint64, ChildElementId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Event)
+UE_TRACE_EVENT_END()
+
+namespace UE::ObjectTrace
+{
+bool IsTracingDisabledForObject(const UObject* InObject)
+{
+	if (InObject == nullptr)
+	{
+		return true;
+	}
+
+	if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel))
+	{
+		return true;
+	}
+
+	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return true;
+	}
+
+	if (CANNOT_TRACE_OBJECT(InObject->GetWorld()))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+struct FObjectId
+{
+	static constexpr uint64 InvalidId = 0;
+
+	uint64 ObjectId = InvalidId;
+	uint64 ChildElementId = InvalidId;
+
+	bool operator==(const FObjectId& Other) const = default;
+
+	friend uint32 GetTypeHash(const FObjectId Identifier)
+	{
+		return HashCombine(GetTypeHash(Identifier.ObjectId), GetTypeHash(Identifier.ChildElementId));
+	}
+};
+
+}
+
 // Object annotations used for tracing
 struct FObjectIdAnnotation
 {
@@ -128,7 +201,7 @@ int32 GetTypeHash(const FObjectIdAnnotation& Annotation)
 // GObjectTracedSet must only be accessed in the open, and must be protected by the GObjectTracedSetLock.
 // Changing GObjectTracedSet in the closed is likely to cause a validation error.
 FRWLock GObjectTracedSetLock;
-TSet<uint64> GObjectTracedSet;
+TSet<UE::ObjectTrace::FObjectId> GObjectTracedSet;
 FUObjectAnnotationSparseSearchable<FObjectIdAnnotation, true> GObjectIdAnnotations;
 
 // Handle used to hook to world tick
@@ -159,7 +232,7 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 // Returns true if the object ID was added to the traced set.
 // Returns false if the object ID already existed in the set.
 // If the object ID was already in the set, we don't need to log it again.
-UE_AUTORTFM_ALWAYS_OPEN static bool AddObjectToTracedSet(uint64 ObjectId)
+UE_AUTORTFM_ALWAYS_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId& ObjectId)
 {
 	{
 		FRWScopeLock ScopeLock(GObjectTracedSetLock, SLT_ReadOnly);
@@ -335,7 +408,7 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 		return;
 	}
 	const uint64 ObjectId = GetObjectId(InClass);
-	if (!AddObjectToTracedSet(ObjectId))
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId}))
 	{
 		return;
 	}
@@ -355,13 +428,7 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 
 void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InPlayer == nullptr)
-	{
-		return;
-	}
-
-	if (CANNOT_TRACE_OBJECT(InPlayer->GetWorld()))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InPlayer))
 	{
 		return;
 	}
@@ -387,24 +454,13 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 
 void FObjectTrace::OutputObject(const UObject* InObject)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InObject == nullptr)
-	{
-		return;
-	}
-
-	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return;
-	}
-
-	if (CANNOT_TRACE_OBJECT(InObject->GetWorld()))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
 		return;
 	}
 
 	const uint64 ObjectId = GetObjectId(InObject);
-	if (!AddObjectToTracedSet(ObjectId))
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId{ObjectId}))
 	{
 		return;
 	}
@@ -433,18 +489,7 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InObject == nullptr)
-	{
-		return;
-	}
-
-	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return;
-	}
-
-	if (CANNOT_TRACE_OBJECT(InObject->GetWorld()))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
 		return;
 	}
@@ -461,18 +506,7 @@ void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransfo
 
 void FObjectTrace::OutputObjectEvent(const UObject* InObject, const TCHAR* InEvent)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InObject == nullptr)
-	{
-		return;
-	}
-
-	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return;
-	}
-
-	if (CANNOT_TRACE_OBJECT(InObject->GetWorld()))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
 		return;
 	}
@@ -492,18 +526,7 @@ void FObjectTrace::OutputObjectLifetimeBegin(const UObject* InObject)
 
 void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InObject == nullptr)
-	{
-		return;
-	}
-
-	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return;
-	}
-
-	if (CANNOT_TRACE_OBJECT(InObject->GetWorld()))
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
 		return;
 	}
@@ -518,8 +541,7 @@ void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
 
 void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject* InPawn)
 {
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
-	if (!bChannelEnabled || InController == nullptr)
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InController))
 	{
 		return;
 	}
@@ -564,6 +586,77 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 
 	// Trace object AFTER world info so we don't risk world info not being present in the trace
 	TRACE_OBJECT(InWorld);
+}
+
+void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InChildElementId, const UObject* InOuterObject, const uint64 InOuterChildElementId)
+{
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	{
+		return;
+	}
+
+	const uint64 ObjectId = GetObjectId(InObject);
+	if (!AddObjectToTracedSet(UE::ObjectTrace::FObjectId(ObjectId, InChildElementId)))
+	{
+		return;
+	}
+
+	if (InOuterChildElementId == INDEX_NONE)
+	{
+		OutputObject(InOuterObject);
+	}
+	else
+	{
+		OutputChildElement(InOuterObject, InOuterChildElementId);
+	}
+
+	FString ObjectName = InObject->GetName();
+	ObjectName += FString::Printf(TEXT(" : [0x%llX]"), InChildElementId);
+
+	UE_TRACE_LOG(Object, ChildElement, ObjectChannel)
+		<< ChildElement.Id(ObjectId)
+		<< ChildElement.ChildElementId(InChildElementId)
+		<< ChildElement.OuterId(GetObjectId(InOuterObject))
+		<< ChildElement.OuterChildElementId(InOuterChildElementId)
+		<< ChildElement.Name(*ObjectName, ObjectName.Len());
+
+	UE_TRACE_LOG(Object, ChildElementLifetimeBegin, ObjectChannel)
+		<< ChildElementLifetimeBegin.Cycle(FPlatformTime::Cycles64())
+		<< ChildElementLifetimeBegin.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
+		<< ChildElementLifetimeBegin.Id(ObjectId)
+		<< ChildElementLifetimeBegin.ChildElementId(InChildElementId);
+}
+
+void FObjectTrace::OutputChildElementLifetimeEnd(const UObject* InObject, const uint64 InChildElementId)
+{
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	{
+		return;
+	}
+
+	TRACE_CHILD_ELEMENT(InObject, InChildElementId);
+
+	UE_TRACE_LOG(Object, ChildElementLifetimeEnd, ObjectChannel)
+		<< ChildElementLifetimeEnd.Cycle(FPlatformTime::Cycles64())
+		<< ChildElementLifetimeEnd.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
+		<< ChildElementLifetimeEnd.Id(GetObjectId(InObject))
+		<< ChildElementLifetimeEnd.ChildElementId(InChildElementId);
+}
+
+void FObjectTrace::OutputChildElementEvent(const UObject* InObject, const uint64 InChildElementId, const TCHAR* InEvent)
+{
+	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
+	{
+		return;
+	}
+
+	TRACE_CHILD_ELEMENT(InObject, InChildElementId);
+
+	UE_TRACE_LOG(Object, ChildElementEvent, ObjectChannel)
+		<< ChildElementEvent.Cycle(FPlatformTime::Cycles64())
+		<< ChildElementEvent.Id(GetObjectId(InObject))
+		<< ChildElementEvent.ChildElementId(InChildElementId)
+		<< ChildElementEvent.Event(InEvent);
 }
 
 #endif

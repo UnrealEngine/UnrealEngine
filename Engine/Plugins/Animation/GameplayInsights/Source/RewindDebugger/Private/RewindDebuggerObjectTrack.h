@@ -20,7 +20,7 @@ class FRewindDebuggerObjectTrack : public FRewindDebuggerTrack
 {
 public:
 
-	FRewindDebuggerObjectTrack(uint64 InObjectId, const FString& InObjectName, bool bInAddController = false);
+	FRewindDebuggerObjectTrack(const FObjectId& InObjectId, const FString& InObjectName, bool bInAddController = false);
 
 	TSharedPtr<SEventTimelineView::FTimelineEventData> GetExistenceRange() const
 	{
@@ -46,7 +46,12 @@ private:
 
 	virtual uint64 GetObjectIdInternal() const override
 	{
-		return ObjectId;
+		return ObjectId.GetMainId();
+	}
+
+	virtual uint64 GetChildElementIdInternal() const override
+	{
+		return ObjectId.GetChildElementId();
 	}
 
 	virtual bool HasDebugDataInternal() const override
@@ -60,7 +65,7 @@ private:
 	FString ObjectName;
 	FSlateIcon Icon;
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
-	uint64 ObjectId;
+	FObjectId ObjectId;
 	TArray<FTrackCreatorAndTrack> TrackChildren;
 	TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
 

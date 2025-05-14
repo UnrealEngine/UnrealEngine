@@ -178,9 +178,9 @@ void FChoosersTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewind
 	Types.Add({ChoosersName, LOCTEXT("Chooser", "Choosers")});
 }
 
-TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FChoosersTrackCreator::CreateTrackInternal(uint64 ObjectId) const
+TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FChoosersTrackCreator::CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
-	return MakeShared<FChoosersTrack>(ObjectId);
+	return MakeShared<FChoosersTrack>(InObjectId.GetMainId());
 }
 
 		
@@ -253,7 +253,7 @@ void FChoosersTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindD
 	}
 };
 
-bool FChoosersTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
+bool FChoosersTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChoosersTrack::HasDebugInfoInternal);
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -262,7 +262,7 @@ bool FChoosersTrackCreator::HasDebugInfoInternal(uint64 ObjectId) const
 	bool bHasData = false;
 	if (const FChooserProvider* ChooserProvider = AnalysisSession->ReadProvider<FChooserProvider>(FChooserProvider::ProviderName))
 	{
-		ChooserProvider->ReadChooserEvaluationTimeline(ObjectId, [&bHasData](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
+		ChooserProvider->ReadChooserEvaluationTimeline(InObjectId.GetMainId(), [&bHasData](const FChooserProvider::ChooserEvaluationTimeline& InTimeline)
 	 	{
 	 		bHasData = true;
 	 	});

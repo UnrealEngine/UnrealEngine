@@ -23,11 +23,6 @@
 
 // TraceInsights
 #include "Insights/ITimingViewSession.h"
-#include "Insights/ViewModels/TimingEvent.h"
-
-#if WITH_ENGINE
-#include "Animation/AnimTypes.h"
-#endif 
 
 #if WITH_EDITOR
 #include "EditorViewportClient.h"
@@ -88,8 +83,8 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 			GameplayProvider->EnumerateObjects([this, &InTimingViewSession, &InAnalysisSession, &AnimationProvider, &GameplayProvider](const FObjectInfo& InObjectInfo)
 			{
 				TSharedPtr<FObjectEventsTrack> ObjectEventsTrack;
-
-				AnimationProvider->ReadSkeletalMeshPoseTimeline(InObjectInfo.Id, [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
+				const uint64 ObjectId = InObjectInfo.GetUObjectId();
+				AnimationProvider->ReadSkeletalMeshPoseTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::SkeletalMeshPoseTimeline& InTimeline, bool bInHasCurves)
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -101,10 +96,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 						return InTrack.Is<FSkeletalMeshPoseTrack>();
 					};
 
-					TSharedPtr<FSkeletalMeshPoseTrack> ExistingSkeletalMeshPoseTrack = StaticCastSharedPtr<FSkeletalMeshPoseTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindSkeletalMeshPoseTrack));
+					TSharedPtr<FSkeletalMeshPoseTrack> ExistingSkeletalMeshPoseTrack = StaticCastSharedPtr<FSkeletalMeshPoseTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindSkeletalMeshPoseTrack));
 					if(!ExistingSkeletalMeshPoseTrack.IsValid())
 					{
-						TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = MakeShared<FSkeletalMeshPoseTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+						TSharedPtr<FSkeletalMeshPoseTrack> SkeletalMeshPoseTrack = MakeShared<FSkeletalMeshPoseTrack>(*this, ObjectId, InObjectInfo.Name);
 						SkeletalMeshPoseTrack->SetVisibilityFlag(bSkeletalMeshPoseTracksEnabled);
 						SkeletalMeshPoseTracks.Add(SkeletalMeshPoseTrack.ToSharedRef());
 
@@ -123,10 +118,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 							return InTrack.Is<FSkeletalMeshCurvesTrack>();
 						};
 
-						TSharedPtr<FSkeletalMeshCurvesTrack> ExistingSkeletalMeshCurvesTrack = StaticCastSharedPtr<FSkeletalMeshCurvesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindSkeletalMeshCurvesTrack));
+						TSharedPtr<FSkeletalMeshCurvesTrack> ExistingSkeletalMeshCurvesTrack = StaticCastSharedPtr<FSkeletalMeshCurvesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindSkeletalMeshCurvesTrack));
 						if(!ExistingSkeletalMeshCurvesTrack.IsValid())
 						{
-							TSharedPtr<FSkeletalMeshCurvesTrack> SkeletalMeshCurvesTrack = MakeShared<FSkeletalMeshCurvesTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+							TSharedPtr<FSkeletalMeshCurvesTrack> SkeletalMeshCurvesTrack = MakeShared<FSkeletalMeshCurvesTrack>(*this, ObjectId, InObjectInfo.Name);
 							SkeletalMeshCurvesTrack->SetVisibilityFlag(bSkeletalMeshCurveTracksEnabled);
 							SkeletalMeshCurvesTracks.Add(SkeletalMeshCurvesTrack.ToSharedRef());
 
@@ -140,7 +135,7 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 					}
 				});
 
-				AnimationProvider->ReadTickRecordTimeline(InObjectInfo.Id, [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &GameplayProvider, &InAnalysisSession](const IAnimationProvider::TickRecordTimeline& InTimeline)
+				AnimationProvider->ReadTickRecordTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &GameplayProvider, &InAnalysisSession](const IAnimationProvider::TickRecordTimeline& InTimeline)
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -152,10 +147,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 						return InTrack.Is<FAnimationTickRecordsTrack>();
 					};
 
-					TSharedPtr<FAnimationTickRecordsTrack> ExistingAnimationTickRecordsTrack = StaticCastSharedPtr<FAnimationTickRecordsTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindTickRecordTrackWithAssetId));
+					TSharedPtr<FAnimationTickRecordsTrack> ExistingAnimationTickRecordsTrack = StaticCastSharedPtr<FAnimationTickRecordsTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindTickRecordTrackWithAssetId));
 					if(!ExistingAnimationTickRecordsTrack.IsValid())
 					{
-						TSharedPtr<FAnimationTickRecordsTrack> AnimationTickRecordsTrack = MakeShared<FAnimationTickRecordsTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+						TSharedPtr<FAnimationTickRecordsTrack> AnimationTickRecordsTrack = MakeShared<FAnimationTickRecordsTrack>(*this, ObjectId, InObjectInfo.Name);
 						AnimationTickRecordsTrack->SetVisibilityFlag(bTickRecordTracksEnabled);
 						AnimationTickRecordsTracks.Add(AnimationTickRecordsTrack.ToSharedRef());
 
@@ -168,7 +163,7 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 					}
 				});
 
-				AnimationProvider->ReadAnimGraphTimeline(InObjectInfo.Id, [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::AnimGraphTimeline& InTimeline)
+				AnimationProvider->ReadAnimGraphTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::AnimGraphTimeline& InTimeline)
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -180,10 +175,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 						return InTrack.Is<FAnimNodesTrack>();
 					};
 
-					TSharedPtr<FAnimNodesTrack> ExistingAnimNodesTrack = StaticCastSharedPtr<FAnimNodesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindAnimNodesTrack));
+					TSharedPtr<FAnimNodesTrack> ExistingAnimNodesTrack = StaticCastSharedPtr<FAnimNodesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindAnimNodesTrack));
 					if(!ExistingAnimNodesTrack.IsValid())
 					{
-						TSharedPtr<FAnimNodesTrack> AnimNodesTrack = MakeShared<FAnimNodesTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+						TSharedPtr<FAnimNodesTrack> AnimNodesTrack = MakeShared<FAnimNodesTrack>(*this, ObjectId, InObjectInfo.Name);
 						AnimNodesTrack->SetVisibilityFlag(bAnimNodeTracksEnabled);
 						AnimNodesTracks.Add(AnimNodesTrack.ToSharedRef());
 
@@ -196,7 +191,7 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 					}
 				});
 
-				auto ProcessNotifyTimeline = [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession]()
+				auto ProcessNotifyTimeline = [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession]()
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -208,10 +203,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 						return InTrack.Is<FAnimNotifiesTrack>();
 					};
 
-					TSharedPtr<FAnimNotifiesTrack> ExistingAnimNotifyTrack = StaticCastSharedPtr<FAnimNotifiesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindAnimNotifyTrack));
+					TSharedPtr<FAnimNotifiesTrack> ExistingAnimNotifyTrack = StaticCastSharedPtr<FAnimNotifiesTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindAnimNotifyTrack));
 					if(!ExistingAnimNotifyTrack.IsValid())
 					{
-						TSharedPtr<FAnimNotifiesTrack> AnimNotifyTrack = MakeShared<FAnimNotifiesTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+						TSharedPtr<FAnimNotifiesTrack> AnimNotifyTrack = MakeShared<FAnimNotifiesTrack>(*this, ObjectId, InObjectInfo.Name);
 						AnimNotifyTrack->SetVisibilityFlag(bAnimNotifyTracksEnabled);
 						AnimNotifyTracks.Add(AnimNotifyTrack.ToSharedRef());
 
@@ -224,17 +219,17 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 					}
 				};
 
-				AnimationProvider->ReadNotifyTimeline(InObjectInfo.Id, [&ProcessNotifyTimeline](const IAnimationProvider::AnimNotifyTimeline& InTimeline)
+				AnimationProvider->ReadNotifyTimeline(ObjectId, [&ProcessNotifyTimeline](const IAnimationProvider::AnimNotifyTimeline& InTimeline)
 				{
 					ProcessNotifyTimeline();
 				});
 
-				AnimationProvider->EnumerateNotifyStateTimelines(InObjectInfo.Id, [&ProcessNotifyTimeline](uint32 InNotifyNameId, const IAnimationProvider::AnimNotifyTimeline& InTimeline)
+				AnimationProvider->EnumerateNotifyStateTimelines(ObjectId, [&ProcessNotifyTimeline](uint32 InNotifyNameId, const IAnimationProvider::AnimNotifyTimeline& InTimeline)
 				{
 					ProcessNotifyTimeline();
 				});
 
-				AnimationProvider->ReadMontageTimeline(InObjectInfo.Id, [this, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::AnimMontageTimeline& InTimeline)
+				AnimationProvider->ReadMontageTimeline(ObjectId, [this, ObjectId, &InObjectInfo, &ObjectEventsTrack, &InTimingViewSession, &InAnalysisSession](const IAnimationProvider::AnimMontageTimeline& InTimeline)
 				{
 					if(!ObjectEventsTrack.IsValid())
 					{
@@ -246,10 +241,10 @@ void FAnimationSharedData::Tick(UE::Insights::Timing::ITimingViewSession& InTimi
 						return InTrack.Is<FMontageTrack>();
 					};
 
-					TSharedPtr<FMontageTrack> ExistingMontageTrack = StaticCastSharedPtr<FMontageTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(InObjectInfo.Id, FindMontageTrack));
+					TSharedPtr<FMontageTrack> ExistingMontageTrack = StaticCastSharedPtr<FMontageTrack>(ObjectEventsTrack->GetGameplayTrack().FindChildTrack(ObjectId, FindMontageTrack));
 					if(!ExistingMontageTrack.IsValid())
 					{
-						TSharedPtr<FMontageTrack> MontageTrack = MakeShared<FMontageTrack>(*this, InObjectInfo.Id, InObjectInfo.Name);
+						TSharedPtr<FMontageTrack> MontageTrack = MakeShared<FMontageTrack>(*this, ObjectId, InObjectInfo.Name);
 						MontageTrack->SetVisibilityFlag(bMontageTracksEnabled);
 						MontageTracks.Add(MontageTrack.ToSharedRef());
 

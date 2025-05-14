@@ -217,11 +217,11 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(SharedData.GetAnalysisSession());
 	
-		const FObjectInfo* ComponentObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetObjectId());
+		const FObjectInfo* ComponentObjectInfo = GameplayProvider->FindObjectInfo(GetGameplayTrack().GetAssociatedObjectId());
 		if(ComponentObjectInfo != nullptr)
 		{
 			// @FIXME: Outer does always equal owning actor, although does in nearly all cases with skeletal mesh components
-			const FObjectInfo* ActorObjectInfo = GameplayProvider->FindObjectInfo(ComponentObjectInfo->OuterId);
+			const FObjectInfo* ActorObjectInfo = GameplayProvider->FindObjectInfo(ComponentObjectInfo->GetOuterId());
 			if(ActorObjectInfo != nullptr)
 			{
 				MenuBuilder.BeginSection(TEXT("DrawingSection"), FText::Format(LOCTEXT("DrawingActor", "Drawing ({0})"), FText::FromString(ActorObjectInfo->Name)));
@@ -238,8 +238,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								bool bSetDrawPose = true;
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										bSetDrawPose &= InTrack->bDrawPose;
 									}
@@ -247,8 +247,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawPose](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										InTrack->bDrawPose = !bSetDrawPose;
 										InTrack->UpdateComponentVisibility();
@@ -265,8 +265,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								bool bDrawPoseSet = true;
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bDrawPoseSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										bDrawPoseSet &= InTrack->bDrawPose;
 									}
@@ -290,8 +290,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								bool bSetDrawSkeleton = true;
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										bSetDrawSkeleton &= InTrack->bDrawSkeleton;
 									}
@@ -299,8 +299,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bSetDrawSkeleton](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										InTrack->bDrawSkeleton = !bSetDrawSkeleton;
 										InTrack->UpdateComponentVisibility();
@@ -317,8 +317,8 @@ void FSkeletalMeshPoseTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 								bool bDrawSkeletonSet = true;
 								SharedData.EnumerateSkeletalMeshPoseTracks([GameplayProvider, ActorObjectInfo, &bDrawSkeletonSet](const TSharedRef<FSkeletalMeshPoseTrack>& InTrack)
 								{
-									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetObjectId());
-									if(OtherComponentObjectInfo->OuterId == ActorObjectInfo->Id)
+									const FObjectInfo* OtherComponentObjectInfo = GameplayProvider->FindObjectInfo(InTrack->GetGameplayTrack().GetAssociatedObjectId());
+									if(OtherComponentObjectInfo->GetOuterId() == ActorObjectInfo->GetId())
 									{
 										bDrawSkeletonSet &= InTrack->bDrawSkeleton;
 									}

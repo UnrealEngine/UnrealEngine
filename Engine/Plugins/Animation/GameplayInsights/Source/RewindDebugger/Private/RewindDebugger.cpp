@@ -114,9 +114,9 @@ FRewindDebugger::FRewindDebugger()
 			GetTargetObjectIds(CandidateIds);
 			// make sure all the SubObjects of the target actor have been traced
 #if OBJECT_TRACE_ENABLED
-			for (uint64 TargetObjectId : CandidateIds)
+			for (const RewindDebugger::FObjectId& TargetObjectId : CandidateIds)
 			{
-				if (const UObject* TargetObject = FObjectTrace::GetObjectFromId(TargetObjectId))
+				if (const UObject* TargetObject = FObjectTrace::GetObjectFromId(TargetObjectId.GetMainId()))
 				{
 					TraceSubobjects(TargetObject);
 				}
@@ -274,7 +274,7 @@ uint64 FRewindDebugger::GetTargetActorId() const
 				{
 					if (SelectedObjectName.Get() == InObjectInfo.Name)
 					{
-						TargetActorId = InObjectInfo.Id;
+						TargetActorId = InObjectInfo.GetUObjectId();
 					}
 				});
 		}
@@ -283,7 +283,7 @@ uint64 FRewindDebugger::GetTargetActorId() const
 	return TargetActorId;
 }
 
-void FRewindDebugger::GetTargetObjectIds(TArray<uint64>& OutTargetObjectIds) const
+void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const
 {
 	OutTargetObjectIds.Empty(2);
 
@@ -300,9 +300,10 @@ void FRewindDebugger::GetTargetObjectIds(TArray<uint64>& OutTargetObjectIds) con
 		{
 			GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
 				{
-					if (SelectedObjectName.Get() == InObjectInfo.Name)
+					// Skip children
+					if (!InObjectInfo.GetId().IsChildElement() && SelectedObjectName.Get() == InObjectInfo.Name)
 					{
-						OutTargetObjectIds.Add(InObjectInfo.Id);
+						OutTargetObjectIds.Add(InObjectInfo.GetId());
 					}
 				});
 		}
@@ -312,9 +313,9 @@ void FRewindDebugger::GetTargetObjectIds(TArray<uint64>& OutTargetObjectIds) con
 #if OBJECT_TRACE_ENABLED
 	if (IsRecording())
 	{
-		for (uint64 CandidateId : CandidateIds)
+		for (const RewindDebugger::FObjectId& CandidateId : CandidateIds)
 		{
-			if (const UObject* TargetObject = FObjectTrace::GetObjectFromId(CandidateId))
+			if (const UObject* TargetObject = FObjectTrace::GetObjectFromId(CandidateId.GetMainId()))
 			{
 				TraceSubobjects(TargetObject);
 			}
@@ -353,50 +354,47 @@ void FRewindDebugger::RefreshDebugTracks()
 			TrackListChangedDelegate.ExecuteIfBound();
 		}
 	}
-	else
+	else if (DebugTracks.Num() || CandidateIds.Num())
 	{
-		if (GetAnalysisSession())
+		bool bChanged = false;
+
+		// remove any existing tracks that don't match the current list of object ids
+		for (int TrackIndex = DebugTracks.Num() - 1; TrackIndex >= 0; TrackIndex--)
 		{
-			bool bChanged = false;
-
-			// remove any existing tracks that don't match the current list of object ids
-			for (int TrackIndex = DebugTracks.Num() - 1; TrackIndex >= 0; TrackIndex--)
+			if (!CandidateIds.Contains(DebugTracks[TrackIndex]->GetAssociatedObjectId()))
 			{
-				if (!CandidateIds.Contains(DebugTracks[TrackIndex]->GetObjectId()))
+				DebugTracks.RemoveAt(TrackIndex);
+			}
+		}
+
+		// add new tracks for current list of object identifiers if they don't already exist
+		for (const RewindDebugger::FObjectId& CandidateIdentifier : CandidateIds)
+		{
+			const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>* FoundTrack = DebugTracks.FindByPredicate(
+				[CandidateIdentifier](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track)
 				{
-					DebugTracks.RemoveAt(TrackIndex);
-				}
-			}
+					return Track->GetAssociatedObjectId() == CandidateIdentifier;
+				});
 
-			// add new tracks for current list of object identifiers if they don't already exist
-			for (uint64 CandidateIdentifier : CandidateIds)
+			if (!FoundTrack)
 			{
-				const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>* FoundTrack = DebugTracks.FindByPredicate(
-					[CandidateIdentifier](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track)
-					{
-						return Track->GetObjectId() == CandidateIdentifier;
-					});
-
-				if (!FoundTrack)
-				{
-					DebugTracks.Add(MakeShared<RewindDebugger::FRewindDebuggerObjectTrack>(CandidateIdentifier, SelectedObjectName.Get(), true));
-					bChanged = true;
-				}
+				DebugTracks.Add(MakeShared<RewindDebugger::FRewindDebuggerObjectTrack>(CandidateIdentifier, SelectedObjectName.Get(), true));
+				bChanged = true;
 			}
+		}
 
-			// update all tracks
-			for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugTrack : DebugTracks)
+		// update all tracks
+		for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugTrack : DebugTracks)
+		{
+			if (DebugTrack->Update())
 			{
-				if (DebugTrack->Update())
-				{
-					bChanged = true;
-				}
+				bChanged = true;
 			}
+		}
 
-			if (bChanged)
-			{
-				TrackListChangedDelegate.ExecuteIfBound();
-			}
+		if (bChanged)
+		{
+			TrackListChangedDelegate.ExecuteIfBound();
 		}
 	}
 }
@@ -985,12 +983,12 @@ const FObjectInfo* FRewindDebugger::FindOwningActorInfo(const IGameplayProvider*
 			return &ObjectInfo;
 		}
 
-		if (ObjectInfo.OuterId == 0)
+		if (!ObjectInfo.GetOuterId().IsSet())
 		{
 			return nullptr;
 		}
 
-		InObjectId = ObjectInfo.OuterId;
+		InObjectId = ObjectInfo.GetOuterUObjectId();
 	}
 }
 
@@ -1091,7 +1089,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 						if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, Frame))
 						{
 							bool bNewActor = false;
-							if (!CandidateIds.Contains(TargetActorIdForMesh))
+							if (!CandidateIds.Contains(RewindDebugger::FObjectId{TargetActorIdForMesh}))
 							{
 								AnimationProvider->EnumerateSkeletalMeshPoseTimelines([this, &bNewActor, GameplayProvider](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
 									{
@@ -1103,11 +1101,10 @@ void FRewindDebugger::Tick(float DeltaTime)
 											{
 												if (const FObjectInfo* ActorInfo = FindOwningActorInfo(GameplayProvider, ObjectId))
 												{
-													const uint64 ActorId = ActorInfo->Id;
-													if (CandidateIds.Contains(ActorId))
+													if (CandidateIds.Contains(ActorInfo->GetId()))
 													{
 														bNewActor = true;
-														TargetActorIdForMesh = ActorId;
+														TargetActorIdForMesh = ActorInfo->GetUObjectId();
 														TargetActorMeshId = ObjectId;
 													}
 												}
@@ -1632,7 +1629,7 @@ TSharedPtr<SWidget> FRewindDebugger::BuildTrackContextMenu() const
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
-			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(SelectedTrack->GetObjectId());
+			const FObjectInfo& ObjectInfo = GameplayProvider->GetObjectInfo(SelectedTrack->GetAssociatedObjectId());
 			uint64 ClassId = ObjectInfo.ClassId;
 			while (ClassId != 0)
 			{
@@ -1656,7 +1653,7 @@ TSharedPtr<FDebugObjectInfo> FRewindDebugger::GetSelectedObject() const
 			SelectedObject = MakeShared<FDebugObjectInfo>();
 		}
 
-		SelectedObject->ObjectId = SelectedTrack->GetObjectId();
+		SelectedObject->Id = SelectedTrack->GetAssociatedObjectId();
 		SelectedObject->ObjectName = SelectedTrack->GetDisplayName().ToString();
 		return SelectedObject;
 	}
@@ -1675,7 +1672,7 @@ void FRewindDebugger::RefreshDebuggedObjects(TArray<TSharedPtr<RewindDebugger::F
 	OutObjects.SetNum(0, EAllowShrinking::No);
 	for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track : InTracks)
 	{
-		const int Index = OutObjects.Add(MakeShared<FDebugObjectInfo>(Track->GetObjectId(), Track->GetDisplayName().ToString()));
+		const int Index = OutObjects.Add(MakeShared<FDebugObjectInfo>(Track->GetAssociatedObjectId(), Track->GetDisplayName().ToString()));
 		TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> TrackChildren;
 		Track->IterateSubTracks([&TrackChildren](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Child) { TrackChildren.Add(Child); });
 		RefreshDebuggedObjects(TrackChildren, OutObjects[Index]->Children);
@@ -1692,7 +1689,7 @@ bool FRewindDebugger::IsObjectCurrentlyDebugged(uint64 ObjectId) const
 {
 	for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track : DebugTracks)
 	{
-		if (Track->GetObjectId() == ObjectId)
+		if (Track->GetUObjectId() == ObjectId)
 		{
 			return true;
 		}
@@ -1700,7 +1697,7 @@ bool FRewindDebugger::IsObjectCurrentlyDebugged(uint64 ObjectId) const
 		bool Found = false;
 		Track->IterateSubTracks([ObjectId, &Found](const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Child)
 			{
-				if (Child->GetObjectId() == ObjectId)
+				if (Child->GetUObjectId() == ObjectId)
 				{
 					Found = true;
 					// @Todo STDBG: want to stop iteration here

@@ -72,7 +72,7 @@ FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingS
 					StringBuilder.Append(": ");
 
 					const FObjectInfo& SkeletalMeshComponentObjectInfo = GameplayProvider->GetObjectInfo(MotionMatchingState.SkeletalMeshComponentIds[RoleIndex]);
-					const FObjectInfo& SkeletalMeshComponentOuterObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshComponentObjectInfo.OuterId);
+					const FObjectInfo& SkeletalMeshComponentOuterObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshComponentObjectInfo.GetOuterId());
 
 					StringBuilder.Append(SkeletalMeshComponentOuterObjectInfo.Name);
 

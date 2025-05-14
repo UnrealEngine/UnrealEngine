@@ -12,8 +12,16 @@ namespace GameplayTrackConstants
 struct FVariantTreeNode;
 class FGameplaySharedData;
 struct FWorldInfo;
-namespace TraceServices { class IAnalysisSession; }
-namespace TraceServices { struct FFrame; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+	struct FFrame;
+}
+
+namespace RewindDebugger
+{
+	struct FObjectId;
+}
 
 // Provides parent/child hierarchy structure and the owning object Id
 // Designed as a compositional member of outer timing tracks
@@ -30,6 +38,8 @@ public:
 
 	// Get the object ID for this track
 	uint64 GetObjectId() const { return ObjectId; }
+
+	RewindDebugger::FObjectId GetAssociatedObjectId() const;
 
 	/** Get the parent track */
 	FGameplayTrack* GetParentTrack() { return Parent; }

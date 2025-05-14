@@ -26,6 +26,11 @@ INSIGHTS_IMPLEMENT_RTTI(FGameplayTimingEventsTrack);
 
 #define LOCTEXT_NAMESPACE "GameplayTrack"
 
+RewindDebugger::FObjectId FGameplayTrack::GetAssociatedObjectId() const
+{
+	return RewindDebugger::FObjectId{ ObjectId };
+}
+
 void FGameplayTrack::AddChildTrack(FGameplayTrack& InChildTrack)
 {
 	check(InChildTrack.Parent == nullptr);

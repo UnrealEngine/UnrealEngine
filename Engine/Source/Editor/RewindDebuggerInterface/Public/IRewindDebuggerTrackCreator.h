@@ -20,7 +20,7 @@ namespace RewindDebugger
 {
 
 class FRewindDebuggerTrack;
-
+struct FObjectId;
 struct FRewindDebuggerTrackType
 {
 	FName Name;
@@ -59,24 +59,46 @@ public:
 	 * Optional filter to prevent tracks from being listed if there is no data associated to the provided object identifier.
 	 * @return Whether the track should be created to represent data associated to the provided object identifier.
 	 */
-	bool HasDebugInfo(uint64 ObjectId) const
+	bool HasDebugInfo(const FObjectId& ObjectId) const
 	{
 		return HasDebugInfoInternal(ObjectId);
+	};
+
+	UE_DEPRECATED(5.7, "Use the version taking FObjectId instead")
+	bool HasDebugInfo(uint64 ObjectId) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return HasDebugInfoInternal(ObjectId);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/**
 	 * Creates a track which will be shown in the timeline view and tree view, as a child track of the Object
 	 * @return the created child track
 	 */
-	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrack(uint64 ObjectId) const
+	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrack(const FObjectId& ObjectId) const
 	{
 		return CreateTrackInternal(ObjectId);
+	}
+
+	UE_DEPRECATED(5.7, "Use the version taking FObjectId instead")
+	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrack(uint64 ObjectId) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CreateTrackInternal(ObjectId);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void GetTrackTypes(TArray<FRewindDebuggerTrackType>& Types) const
 	{
 		return GetTrackTypesInternal(Types);
 	};
+
+	/** @return Whether the track created can also represent non-UObject based children */
+	bool IsChildElementSupported() const
+	{
+		return IsChildElementSupportedInternal();
+	}
 
 private:
 
@@ -104,14 +126,31 @@ private:
 	};
 
 	/** Returns true if this creator's track should be shown for this Object, false if there is no data and they should be hidden. */
-	virtual bool HasDebugInfoInternal(uint64 InObjectId) const
+	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const
 	{
 		return true;
 	};
 
-	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(uint64 InObjectId) const
+	UE_DEPRECATED(5.7, "Use the version taking FObjectId instead")
+	virtual bool HasDebugInfoInternal(uint64 InObjectId) const final
+	{
+		return true;
+	};
+
+	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const
 	{
 		return TSharedPtr<FRewindDebuggerTrack>();
+	}
+
+	UE_DEPRECATED(5.7, "Use the version taking FObjectId instead")
+	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(uint64 InObjectId) const final
+	{
+		return TSharedPtr<FRewindDebuggerTrack>();
+	}
+
+	virtual bool IsChildElementSupportedInternal() const
+	{
+		return false;
 	}
 };
 
