@@ -259,17 +259,17 @@ FText SMetaHumanAssetReportView::GetTextForHeader() const
 
 TSharedPtr<SReportDataItem> CreateSection(FText Title, const TArray<FMetaHumanAssetReportItem>& Source, FSlateColor Color)
 {
-	TArray<TSharedPtr<SReportDataItem>> Errors;
+	TArray<TSharedPtr<SReportDataItem>> Items;
 	for (const FMetaHumanAssetReportItem& Item : Source)
 	{
-		Errors.Add(MakeShared<SReportDataItem>(
+		Items.Add(MakeShared<SReportDataItem>(
 			Item.Message,
 			TArray<TSharedPtr<SReportDataItem>>{},
 			FMetaHumanStyleSet::Get().GetBrush("ReportView.BulletIcon"),
 			Color,
 			Item.ProjectItem));
 	}
-	return MakeShared<SReportDataItem>(Title, Errors);
+	return MakeShared<SReportDataItem>(Title, Items);
 }
 
 void SMetaHumanAssetReportView::SetReport(UMetaHumanAssetReport* ReportToDisplay)
@@ -292,6 +292,11 @@ void SMetaHumanAssetReportView::SetReport(UMetaHumanAssetReport* ReportToDisplay
 		}
 	}
 	ReportItemsTreeView->RebuildList();
+
+	if (Report.IsValid() && Report->Errors.Num())
+	{
+		ReportItemsTreeView->SetItemExpansion(ReportItemsTreeView->GetRootItems()[0], true);
+	}
 }
 }
 

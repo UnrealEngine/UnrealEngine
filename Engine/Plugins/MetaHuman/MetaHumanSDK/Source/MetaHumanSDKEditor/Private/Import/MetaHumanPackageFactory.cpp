@@ -42,9 +42,9 @@ bool UMetaHumanPackageFactory::FactoryCanImport(const FString& Filename)
 	return FPaths::GetExtension(Filename) == TEXT("mhpkg");
 }
 
-using namespace UE::MetaHuman;
 UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& OutCanceled)
 {
+	using namespace UE::MetaHuman;
 	if (!IsValid(InOuter))
 	{
 		UE_LOGFMT(LogMetaHumanSDK, Error, "The import destination provided is not valid");
@@ -118,6 +118,20 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 							});
 		}
 		bIsFirst = false;
+
+		// Ensure required plugins are loaded
+		if (SourceDescription.AssetType == EMetaHumanAssetType::Character && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
+		{
+			Report->AddError({LOCTEXT("CharacterPluginsNotLoaded", "MetaHuman Characters can not be imported without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow the import of this asset.")});
+			UnProcessedFiles.Empty();
+			break;
+		}
+		else if (SourceDescription.AssetType == EMetaHumanAssetType::OutfitClothing && !FModuleManager::Get().IsModuleLoaded(TEXT("ChaosOutfitAssetEditor")))
+		{
+			Report->AddError({LOCTEXT("OutfitPluginsNotLoaded", "Outfit Assets can not be imported without the Chaos Outfit Asset plugin enabled. Open the Plugin Editor and enable the \"Chaos Outfit Asset\" plugin to allow the import of this asset.")});
+			UnProcessedFiles.Empty();
+			break;
+		}
 
 		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{
