@@ -109,7 +109,9 @@ extern RENDERCORE_API void AdvanceRenderingThreadStatsGT( bool bDiscardCallstack
  */
 extern RENDERCORE_API void FlushRenderingCommands();
 
+UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_GameThread is deprecated. Enqueue a render command that calls ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
 extern RENDERCORE_API void FlushPendingDeleteRHIResources_GameThread();
+UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_RenderThread is deprecated. Call ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
 extern RENDERCORE_API void FlushPendingDeleteRHIResources_RenderThread();
 
 extern RENDERCORE_API void TickRenderingTickables();

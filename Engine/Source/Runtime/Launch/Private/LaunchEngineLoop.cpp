@@ -4488,8 +4488,7 @@ void FEngineLoop::InitTime()
 //called via FCoreDelegates::StarvedGameLoop
 void GameLoopIsStarved()
 {
-	FlushPendingDeleteRHIResources_GameThread();
-	UE::Stats::FStats::AdvanceFrame( true, UE::Stats::FStats::FOnAdvanceRenderingThreadStats::CreateStatic( &AdvanceRenderingThreadStatsGT ) );
+	FlushRenderingCommands();
 }
 
 
@@ -5539,10 +5538,10 @@ void FEngineLoop::Tick()
 
 		// handle some per-frame tasks on the rendering thread
 		ENQUEUE_RENDER_COMMAND(ResetDeferredUpdates)(
-			[](FRHICommandList& RHICmdList)
+			[](FRHICommandListImmediate& RHICmdList)
 			{
 				FDeferredUpdateResource::ResetNeedsUpdate();
-				FlushPendingDeleteRHIResources_RenderThread();
+				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			});
 
 		// Don't pump messages if we're running embedded as the outer application
