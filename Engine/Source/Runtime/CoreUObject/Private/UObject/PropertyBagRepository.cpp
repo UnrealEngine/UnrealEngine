@@ -940,7 +940,7 @@ bool FPropertyBagRepository::IsPropertyBagPlaceholderObject(const UObject* Objec
 namespace Private
 {
 #if WITH_EDITOR
-	static bool bEnablePropertyBagPlaceholderObjectSupport = true;
+	static bool bEnablePropertyBagPlaceholderObjectSupport = false;
 	static FAutoConsoleVariableRef CVarEnablePropertyBagPlaceholderObjectSupport(
 		TEXT("IDO.Placeholder.Enable"),
 		bEnablePropertyBagPlaceholderObjectSupport,
