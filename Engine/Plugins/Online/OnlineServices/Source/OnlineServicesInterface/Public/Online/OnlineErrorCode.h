@@ -2,8 +2,10 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/StringFwd.h"
 
 class FString;
+template <typename OptionalType> struct TOptional;
 
 namespace UE::Online::Errors {
 using ErrorCodeType = uint64;
@@ -20,6 +22,7 @@ struct FOnlineErrorCode
 namespace ErrorCode
 {
 	ONLINESERVICESINTERFACE_API FString ToString(ErrorCodeType ErrorCode);
+	ONLINESERVICESINTERFACE_API TOptional<ErrorCodeType> FromString(FStringView ErrorCode);
 
 	constexpr ErrorCodeType Create(uint32 System, uint32 Category, uint32 Code)
 	{
