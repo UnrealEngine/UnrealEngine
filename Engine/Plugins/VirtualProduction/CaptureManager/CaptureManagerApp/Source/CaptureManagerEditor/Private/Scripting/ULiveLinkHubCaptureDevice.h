@@ -65,7 +65,7 @@ public:
 	UIngestCapability_ProcessResult* Stop();
 
 	UFUNCTION(BlueprintCallable, Category = Ingest)
-	UIngestCapability_ProcessResult* ImportTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const;
+	UIngestCapability_ProcessResult* IngestTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const;
 
 	UFUNCTION(BlueprintCallable, Category = Ingest)
 	UIngestCapability_ProcessResult* DownloadTake(const FLiveLinkHubTakeMetadata& InTake, const FString& InDownloadDirectory) const;

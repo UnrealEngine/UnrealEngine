@@ -37,7 +37,7 @@ struct ULiveLinkHubCaptureDevice::FImpl
 
 	FImpl();
 
-	TObjectPtr<UIngestCapability_ProcessResult> ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
+	TObjectPtr<UIngestCapability_ProcessResult> IngestTake(const FLiveLinkHubTakeMetadata& InTake, 
 														   const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const;
 	TObjectPtr<UIngestCapability_ProcessResult> DownloadTake(const FLiveLinkHubTakeMetadata& InTake,
 															 const TObjectPtr<const UIngestCapability_Options> InConversionSettings) const;
@@ -181,7 +181,7 @@ void ULiveLinkHubCaptureDevice::FImpl::RemoveDevice()
 	Subsystem->RemoveDevice(BackgroundDevice);
 }
 
-TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::ImportTake(const FLiveLinkHubTakeMetadata& InTake, 
+TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::IngestTake(const FLiveLinkHubTakeMetadata& InTake, 
 																						 TObjectPtr<const UIngestCapability_Options> InConversionSettings) const
 {
 	return RunProcessTake(InTake, MoveTemp(InConversionSettings), EIngestCapability_ProcessConfig::Ingest);
@@ -351,10 +351,10 @@ UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::Stop()
 	return ImplPtr->Stop();
 }
 
-UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::ImportTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const
+UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::IngestTake(const FLiveLinkHubTakeMetadata& InTake, const UIngestCapability_Options* InConversionSettings) const
 {
 	TObjectPtr<const UIngestCapability_Options> ConversionSettings = InConversionSettings;
-	return ImplPtr->ImportTake(InTake, MoveTemp(ConversionSettings));
+	return ImplPtr->IngestTake(InTake, MoveTemp(ConversionSettings));
 }
 
 UIngestCapability_ProcessResult* ULiveLinkHubCaptureDevice::DownloadTake(const FLiveLinkHubTakeMetadata& InTake, const FString& InDownloadDirectory) const

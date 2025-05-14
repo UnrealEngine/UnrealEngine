@@ -38,7 +38,7 @@ class UTakeArchiveIngestDevice final : public UBaseIngestLiveLinkDevice
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "FilesystemDeviceSettings")
+	UFUNCTION(BlueprintCallable, Category = "TakeArchiveIngestDeviceSettings")
 	const UTakeArchiveIngestDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
