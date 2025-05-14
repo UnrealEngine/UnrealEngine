@@ -1385,8 +1385,16 @@ namespace Vst
         /// Comments that are to be prefixed to the qualifiers of this identifier.
         NodeArray _QualifierPreComments;
 
-        Identifier(const CUTF8StringView& InName, const SLocus& Whence, const bool bCanBeQualified) : CAtom(InName, StaticType, Whence), _bCanBeQualified(bCanBeQualified) {}
-        Identifier(const CUTF8StringView& InName, const SLocus& Whence) : CAtom(InName, StaticType, Whence), _bCanBeQualified(true) {}
+        Identifier(const CUTF8StringView& InName, const SLocus& Whence, const bool bCanBeQualified)     
+            : CAtom(InName, StaticType, Whence)
+            , _QualifierPostComments()
+            , _QualifierPreComments()
+            , _bCanBeQualified(bCanBeQualified) {}
+        Identifier(const CUTF8StringView& InName, const SLocus& Whence) 
+            : CAtom(InName, StaticType, Whence)
+            , _QualifierPostComments()
+            , _QualifierPreComments()
+            , _bCanBeQualified(true) {}
 
         void SetCanBeQualified(const bool bCanBeQualified) { _bCanBeQualified = bCanBeQualified; }
         bool CanBeQualified() const { return _bCanBeQualified; }
