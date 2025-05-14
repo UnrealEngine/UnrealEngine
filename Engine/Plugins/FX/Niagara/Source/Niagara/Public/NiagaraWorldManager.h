@@ -135,11 +135,8 @@ public:
 	void MarkSimulationForPostActorWork(FNiagaraSystemSimulation* SystemSimulation);
 	void MarkSimulationsForEndOfFrameWait(FNiagaraSystemSimulation* SystemSimulation);
 
-	/** Called at the very beginning of world ticking, even when paused. */
+	/** Called at the very beginning of world ticking. */
 	void TickStart(float DeltaSeconds);
-	
-	/** Called at the very end of world ticking, even when paused. */
-	void TickEnd(float DeltaSeconds);
 
 	void Tick(ENiagaraWorldManagerTickPass TickPass, ETickingGroup TickGroup, float DeltaSeconds, const FGraphEventRef& MyCompletionGraphEvent);
 private:
@@ -338,11 +335,8 @@ private:
 
 	static void OnWorldPreActorTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
 
-	// Callback for when a world tick is begun.
+	// Callback for when a world is ticked.
 	static void TickWorldStart(UWorld* World, ELevelTick TickType, float DeltaSeconds);
-
-	// Callback for when a world tick is ended.
-	static void TickWorldEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 
 	// Callback for when a world is ticked.
 	static void TickWorld(UWorld* World, ELevelTick TickType, float DeltaSeconds);
@@ -385,7 +379,6 @@ private:
 	static FDelegateHandle OnPreWorldFinishDestroyHandle;
 	static FDelegateHandle OnWorldBeginTearDownHandle;
 	static FDelegateHandle TickWorldStartHandle;
-	static FDelegateHandle TickWorldEndHandle;
 	static FDelegateHandle TickWorldHandle;
 	static FDelegateHandle OnWorldPreActorTickHandle;
 	static FDelegateHandle OnWorldPreSendAllEndOfFrameUpdatesHandle;
