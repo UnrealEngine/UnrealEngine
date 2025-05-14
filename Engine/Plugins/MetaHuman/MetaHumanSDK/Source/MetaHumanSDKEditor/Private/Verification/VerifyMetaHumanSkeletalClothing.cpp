@@ -25,12 +25,24 @@ void VerifyWardrobeItem(const USkeletalMesh* SkeletalMeshAsset, UMetaHumanAssetR
 	TArray<FAssetData> TopLevelItems;
 	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
 
+	bool bWardrobeItemFound = false;
+
 	for (const FAssetData& Item : TopLevelItems)
 	{
 		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
 		{
-			UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifySkelMeshClothingWardrobeItem(Item.GetAsset(), SkeletalMeshAsset, Report);
+			bWardrobeItemFound = true;
+			FMetaHumanCharacterVerification::Get().VerifySkelMeshClothingWardrobeItem(Item.GetAsset(), SkeletalMeshAsset, Report);
 		}
+	}
+
+	// 2008 Check for MetaHuman Wardrobe Item per asset
+	if (!bWardrobeItemFound)
+	{
+		Report->AddWarning({
+			FText::Format(LOCTEXT("MissingWardrobeItem", "The UObject {0} does not contain Wardrobe Item. Certain features will not work or will be at default values"), FText::FromName(SkeletalMeshAsset->GetFName())),
+			SkeletalMeshAsset
+		});
 	}
 }
 }
@@ -91,12 +103,12 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 		{
 			Args.Add(TEXT("SkelMeshName"), FText::FromName(SkelMesh->GetFName()));
 
-			// 2000 Missing face culling map - blocked pending discussion with tech artists
+			// 2000 Missing face culling map - Defined in the wardrobe item and by naming convention  "T_assetname_bmask"
 
 			// 2001 LODS Incomplete:
 			if (SkelMesh->GetLODNum() < 3)
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingLods", "{SkelMeshName} does not have at least 4 levels of detail set up"), Args), SkelMesh});
+				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingLods", "{SkelMeshName} does not have at least 4 levels of detail"), Args), SkelMesh});
 			}
 
 			// 2002 Contains correct skeleton
@@ -110,19 +122,22 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			}
 			else
 			{
-				Report->AddError({FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly set up"), Args), SkelMesh});
+				if (!SkelMesh->GetName().EndsWith(TEXT("CombinedSkelMesh")))
+				{
+					Report->AddError({FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly assigned"), Args), SkelMesh});
+				}
 			}
 
-			// 2004-6 Contains appropriate vertex count
+			// 2003 Contains appropriate vertex count
 			if (SkelMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshVertexCountHigh", "{SkelMeshName} has more than 100000 vertices"), Args), SkelMesh});
 			}
 
-			// 2010 Has Materials
+			// 2005 Has Materials
 			if (!SkelMesh->GetMaterials().Num())
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials set up"), Args), SkelMesh});
+				Report->AddWarning({FText::Format(LOCTEXT("SkelMeshMissingMaterials", "{SkelMeshName} has not got any Materials assigned"), Args), SkelMesh});
 			}
 		}
 		else
@@ -136,24 +151,24 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			// 2001 LODS Incomplete:
 			if (StaticMesh->GetNumLODs() < 3)
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingLods", "{StaticMeshName} does not have at least 4 levels of detail set up"), Args), StaticMesh});
+				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingLods", "{StaticMeshName} does not have at least 4 levels of detail"), Args), StaticMesh});
 			}
 
-			// 2004-6 Contains appropriate vertex count
+			// 2003 Contains appropriate vertex count
 			if (StaticMesh->GetMeshDescription(0)->Vertices().Num() > 100000)
 			{
 				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshVertexCountHigh", "{StaticMeshName} has more than 100000 vertices"), Args), StaticMesh});
 			}
 
-			// 2010 Has Materials
+			// 2005 Has Materials
 			if (!StaticMesh->GetStaticMaterials().Num())
 			{
-				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials set up"), Args), StaticMesh});
+				Report->AddWarning({FText::Format(LOCTEXT("StaticMeshMissingMaterials", "{StaticMeshName} has not got any Materials assigned"), Args), StaticMesh});
 			}
 		}
 	}
 
-	// 2009 Texture map resolution too high
+	// 2004 Texture map resolution too high
 	AssetFilter.ClassPaths = {UTexture2D::StaticClass()->GetClassPathName()};
 	Assets.Reset();
 	AssetRegistry.GetAssets(AssetFilter, Assets);
@@ -169,7 +184,7 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			Args.Add(TEXT("MaxDim"), MaxDim);
 			Args.Add(TEXT("SizeX"), Texture->GetSizeX());
 			Args.Add(TEXT("SizeY"), Texture->GetSizeY());
-			Report->AddWarning({FText::Format(LOCTEXT("TextureSizeHigh", "{TextureName} has a dimension greater than {MaxDim} ({SizeX} x {SizeY})"), Args), Texture});
+			Report->AddWarning({FText::Format(LOCTEXT("TextureSizeHigh", "{TextureName} has a dimension greater than {MaxDim} ({SizeX} x {SizeY}). This may result in very large file sizes and poor performance"), Args), Texture});
 		}
 	}
 }

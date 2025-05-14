@@ -113,7 +113,7 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitAsset(TNotNull<const UObj
 		return;
 	}
 
-	// All sizes have corresponding bodies
+	// 2006 All sizes have corresponding bodies
 	TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> Result = OutfitAsset->GetDataflowInstance().GetVariables().GetArrayRef(TEXT("SizedOutfitSource"));
 
 	if (Result.HasValue())
@@ -131,10 +131,13 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitAsset(TNotNull<const UObj
 				}
 				else
 				{
+					// 2007 Using garment construction bodies
 					if (!OutfitSource.SourceBodyParts[0].GetName().EndsWith("CombinedSkelMesh"))
 					{
 						Report->AddWarning({FText::Format(LOCTEXT("OutfitAssetBodyPartsNotComplete", "Sized Outfit Source {SourceIndex} for {TargetName} may not be using a combined skel mesh (Body and Head)."), Args)});
 					}
+
+					// 2009 Source body is a full body metahuman (topo matches as well as skeleton)
 				}
 			}
 		}

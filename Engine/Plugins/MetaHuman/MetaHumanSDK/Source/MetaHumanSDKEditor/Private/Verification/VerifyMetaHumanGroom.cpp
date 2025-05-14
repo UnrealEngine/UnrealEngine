@@ -74,9 +74,8 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 
 	const FBoxSphereBounds& SourceMeshBounds = SourceGroomingMesh->GetBounds();
 	UGroomAsset* GroomAsset = GroomBindingAsset->GetGroom();
-	check(GroomAsset); // This should have already been checked for in the calling function
-	// Temporarily cast away const as GetHairDescriptionGroups is not marked const
-	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(const_cast<UGroomAsset*>(GroomAsset)->GetHairDescriptionGroups().Bounds);
+	check(GroomAsset);
+	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(GroomAsset->GetHairDescriptionGroups().Bounds);
 
 	if (!SourceMeshBounds.SphereRadius || !FBoxSphereBounds::BoxesIntersect(SourceMeshBounds, GroomBounds))
 	{
@@ -98,25 +97,15 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 		});
 	}
 
-	if (!SourceGroomingMesh->GetSkeleton())
-	{
-		// 3007 Source grooming mesh missing skeleton - check mesh has skeleton
-		Report->AddError({
-			FText::Format(LOCTEXT("SourceMeshSkeletonMissing", "{SourceSkelMesh} does not have a skeleton assigned."), Args),
-			SourceGroomingMesh
-		});
-	}
-
 	OutMeshBounds = SourceMeshBounds.GetBox();
 }
 
 void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	// 3001 groom_width attribute missing from alembic file
-	// TODO - is this the right place to check for it? Do we care *where* it is set? Would it not be better just to check that an effect width is set somewhere?
 	if (!GroomAsset->GetHairDescription().HasAttribute(EHairAttribute::Width))
 	{
-		Report->AddWarning({
+		Report->AddInfo({
 			FText::Format(LOCTEXT("MissingHairWidth", "The groom_width attribute was missing from the Alembic file used to generate Groom Asset {AssetName}"), Args),
 			GroomAsset
 		});
@@ -135,8 +124,6 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, const FBox& GroomMeshBounds)
 {
 	Args.Add(TEXT("GroupIndex"), GroupInfo.GroupIndex);
-
-	// 3006 UVs for follicles different than expected UV coords - map barycentric co-ordinates to UV on source mesh and then compare to UV on strand??
 
 	// 3008 Follicle verts not aligned with grooming mesh data
 	const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
@@ -165,7 +152,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	Args.Add(TEXT("MaxNumPoints"), HAIR_MAX_NUM_POINT_PER_GROUP);
 	if (GroupInfo.NumCurveVertices + GroupInfo.NumGuideVertices > HAIR_MAX_NUM_POINT_PER_GROUP)
 	{
-		Report->AddError({
+		Report->AddWarning({
 			FText::Format(LOCTEXT("TooManyVertices", "Strands for Group {GroupIndex} on Groom Asset {AssetName} have more than {MaxNumPoints} vertices"), Args),
 			GroomAsset
 		});
@@ -175,7 +162,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	Args.Add(TEXT("MaxNumCurves"), HAIR_MAX_NUM_CURVE_PER_GROUP);
 	if (GroupInfo.NumCurves + GroupInfo.NumGuides > HAIR_MAX_NUM_CURVE_PER_GROUP)
 	{
-		Report->AddError({
+		Report->AddWarning({
 			FText::Format(LOCTEXT("TooManyCurves", "Strands for Group {GroupIndex} on Groom Asset {AssetName} have more than {MaxNumCurves} curves"), Args),
 			GroomAsset
 		});
@@ -197,7 +184,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	}
 	Args.Add(TEXT("CardsMesh"), FText::FromName(Mesh->GetFName()));
 
-	// 3014 card mesh not alligned with strand data - get extents and check overlap is 70% of the smallest volume
+	// 3013 card mesh not alligned with strand data - get extents and check overlap is 70% of the smallest volume
 	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
 	const FBox& CardsBounds = PlatformData.Cards.GetBounds();
 	const double MeshesVolume = CardsBounds.GetVolume();
@@ -210,57 +197,13 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 			Mesh
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
-	// 3015 card root verts are not facing grooming mesh
 
-	// 3016 card mesh not matching strand mesh
-
-	// 3017 card mesh roots have less than 2 vertices*
-
-	// 3018 card mesh UVs missing
+	// 3015 card mesh UVs missing
 	if (!VerifyMeshUVs(Mesh))
 	{
 		Report->AddWarning({
 			FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have valid UVs."), Args),
 			Mesh
-		});
-	}
-
-	// 3020 Card mesh normals are inverted
-
-	// 3026 Texture atlas layout is incorrect
-	if (CardsDescription.Textures.Layout != EHairTextureLayout::Layout0 && CardsDescription.Textures.Layout != EHairTextureLayout::Layout2)
-	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("CardTexturesWrongLayout", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} do not have a valid texture atlas layout."), Args),
-			GroomAsset
-		});
-	}
-
-	// 3024 LODs incomplete,texture atlas missing
-	// For both valid texture layouts, the coverage texture is at index 1
-	TObjectPtr<UTexture2D> CoverageTexture;
-	if (CardsDescription.Textures.Textures.Num() > 1)
-	{
-		CoverageTexture = CardsDescription.Textures.Textures[1];
-	}
-	if (!CoverageTexture)
-	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingCardTextureAtlas", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} do not have a valid coverage texture."), Args),
-			GroomAsset
-		});
-	}
-
-	// 3025 Texture atlas incomplete
-	// ??? What does this mean?
-
-
-	// 3027 Texture atlas size incorrect
-	if (CoverageTexture->GetSizeX() != 4096 || CoverageTexture->GetSizeY() != 4096)
-	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("IncorrectTextureAtlasSize", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} use a texture that is not the recommended size of 4096x4096."), Args),
-			CoverageTexture
 		});
 	}
 }
@@ -281,7 +224,7 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	const TObjectPtr<class UStaticMesh>& HairMesh = MeshesDescription.ImportedMesh;
 	Args.Add(TEXT("MeshName"), FText::FromName(HairMesh.GetFName()));
 
-	// 3021 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
+	// 3016 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
 	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
 	const FBox& MeshesBounds = PlatformData.Meshes.GetBounds();
 	const double MeshesVolume = MeshesBounds.GetVolume();
@@ -295,7 +238,7 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
 
-	// 3023 helmet mesh missing UVs
+	// 3017 helmet mesh missing UVs
 	if (!VerifyMeshUVs(HairMesh))
 	{
 		Report->AddWarning({
@@ -305,19 +248,31 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	}
 }
 
-static void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanAssetReport* Report)
+void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanAssetReport* Report)
 {
 	FString RootFolder = FPaths::GetPath(GroomBindingAsset->GetPathName());
 
 	TArray<FAssetData> TopLevelItems;
 	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
 
+	bool bWardrobeItemFound = false;
+
 	for (const FAssetData& Item : TopLevelItems)
 	{
 		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
 		{
+			bWardrobeItemFound = true;
 			UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
 		}
+	}
+
+	// 3014 - Check for MetaHuman Wardrobe Item per asset (tbd)
+	if (!bWardrobeItemFound)
+	{
+		Report->AddWarning({
+			FText::Format(LOCTEXT("MissingWardrobeItem", "The UObject {0} does not contain Wardrobe Item. Certain features will not work or will be at default values"), FText::FromName(GroomBindingAsset->GetFName())),
+			GroomBindingAsset
+		});
 	}
 }
 } // namespace UE::MetaHuman::Private
@@ -426,6 +381,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 			GroomAsset
 		});
 	}
+
 	// 3019 LODs incomplete (UEFN specific)
 }
 

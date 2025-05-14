@@ -291,7 +291,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		return;
 	}
 
-	// 1000	Rig Logic Node present	No Rig logig Node detected
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
 
@@ -302,8 +301,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		Report->AddError({FText::Format(LOCTEXT("MissingBlueprint", "The Asset {AssetName} is not a MetaHuman Blueprint"), Args), ToVerify});
 		return;
 	}
-
-	// 1002	MH Actor Blueprint	Skeletal Components	No skeletal mesh components detected, you need at least a Body and Face component - redundant
 
 	USkeletalMeshComponent* BodyComponent = Cast<USkeletalMeshComponent>(MainBP->FindTemplateByName(TEXT("Body")));
 	if (USCS_Node* Node = MainBP->SimpleConstructionScript->FindSCSNode("Body"))
@@ -317,7 +314,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 			// 1007	Body Physics Asset	Physics Asset	No Body physics asset detected
 			Report->AddWarning({FText::Format(LOCTEXT("MissingBodyPhysics", "The Asset {AssetName} has no physics asset assigned for the Body component"), Args), ToVerify});
 		}
-		// 1006	Ragdoll Physics  Asset	Physics Asset	No Ragdoll physics asset detected ???
 
 		if (USkeletalMesh* BodySkelMesh = BodyComponent->GetSkeletalMeshAsset())
 		{
@@ -328,13 +324,13 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				if (BodySkeleton->GetName() != "metahuman_base_skel")
 				{
 					// 1009	Body Skeleton Compatible	Asset exists	Can't find skeletal asset "metahuman_base_skel"
-					Report->AddWarning({FText::Format(LOCTEXT("BadBodySkeletonName", "The Skeleton {SkeletonName} should be called \"metahuman_base_skel\""), Args), ToVerify});
+					Report->AddError({FText::Format(LOCTEXT("BadBodySkeletonName", "The Skeleton {SkeletonName} should be called \"metahuman_base_skel\""), Args), ToVerify});
 				}
 
 				// 1010	Body Skeleton Compatible	Bone Names	Bone names don't match original "metahuman_base_skel" skeleton
 				if (!UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(BodySkeleton))
 				{
-					Report->AddError({FText::Format(LOCTEXT("BadBodySkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Body skeleton"), Args), ToVerify});
+					Report->AddWarning({FText::Format(LOCTEXT("BadBodySkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Body skeleton"), Args), ToVerify});
 				}
 			}
 			else
@@ -382,15 +378,16 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				if (FaceSkeleton->GetName() != "Face_Archetype_skel")
 				{
 					// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_skel"
-					Report->AddWarning({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_skel\""), Args), FaceSkeleton});
+					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_skel\""), Args), FaceSkeleton});
 				}
 
 				// 1012	Face Skeleton Compatible	Bone Names	Bone names don't match original "Face_Archetype_skel" skeleton
 				if (!UMetaHumanAssetManager::IsMetaHumanFaceCompatibleSkeleton(FaceSkeleton))
 				{
-					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Face skeleton"), Args), FaceSkeleton});
+					Report->AddWarning({FText::Format(LOCTEXT("BadFaceSkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Face skeleton"), Args), FaceSkeleton});
 				}
 
+				// 1029 Face skeleton conforms to MetaHuman Facial Description Standard
 				TArray<FName> CurveNames;
 				FaceSkeleton->GetCurveMetaDataNames(CurveNames);
 				TSet<FName> MissingCurves = GetFdsCurves().Difference(TSet<FName>(CurveNames));
@@ -451,6 +448,7 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		Report->AddWarning({FText::Format(LOCTEXT("NoLeaderPoseConstruction", "The Asset {AssetName} does not have a construction script that calls SetLeaderPoseComponent. The Face and Body components may not move together when animated."), Args), ToVerify});
 	}
 
+	// 1000	Rig Logic Node present	No Rig logig Node detected
 	// 1013	Control Rig Face Board	Asset exists	No Face board detected, animation will have to be baked to face bones
 	// 1014	Head IK Control Rig
 	// 1015	Body Control RIg	Asset exists	No body control rig detected
@@ -459,12 +457,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 	// 1020	MH Component
 	// 1021	Live Link setup
 	// 1022	AR Kit Setup
-	// 1023	Rig Logic Node
-	// 1024	All parts/assets within correct folder
-	// 1025	Editable or Assembly	Is it an assembly or is it an editable MetaHuman
-	// 1026	Contains Clothing	Asset contains clothing- if so can we trigger clothing tests?
-	// 1027	Contains Groom	Asset contains groom- if so can we trigger groom tests?
-	// 1028	If Assembly:  Which Variants Contained	Does it contain Cinematic?  Optimized?  Both?
 }
 
 #undef LOCTEXT_NAMESPACE
