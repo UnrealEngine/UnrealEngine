@@ -95,9 +95,11 @@ private:
 	/** Check if the Mutable Thread is locked without using the lock. Does not update the region. */
 	bool IsMutableThreadLockedNoLock() const;
 
+public: 
 	/** Unlock the Mutable Thread. Releases all blocked tasks. */
-	void UnlockMutableThread();
-	
+	void UnlockMutableThread(); // TODO Make private once UE-281921
+
+private:
 	/** A Mutable Task Low Priority will only be launched if:
 	 * - No other low priority task is running.
 	 * - Is allowed to launch low priority tasks.

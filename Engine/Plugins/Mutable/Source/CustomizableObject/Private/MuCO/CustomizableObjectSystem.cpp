@@ -3887,13 +3887,18 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	return 0;
 #endif
 
-	if (IsEngineExitRequested())
+	if (!Private)
 	{
 		return 0;
 	}
 
-	if (!Private)
-	{
+	if (IsEngineExitRequested())
+	{	
+		// TODO BEGIN. Remove once UE-281921  
+		GetPrivate()->MutableTaskGraph.UnlockMutableThread();
+   		GetPrivate()->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+		// TODO END
+
 		return 0;
 	}
 
@@ -3906,7 +3911,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 			return 0;
 		}
 	}
-
+	
 	// \TODO: Review: We should never compile an object from this tick, so this could be removed
 #if WITH_EDITOR
 
