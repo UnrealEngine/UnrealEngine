@@ -89,10 +89,8 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			FAssetThumbnailConfig AssetThumbnailConfig;
-			AssetThumbnailConfig.ShowAssetChip = true;
-			AssetThumbnailConfig.SmallAssetChipBorder = true;
-			AssetThumbnailConfig.UseRoundAssetChip = false;
-			AssetThumbnailConfig.AssetChipBorderImageOverride = FAppStyle::GetBrush("ContentBrowser.ThumbnailDragDropBackground");
+			AssetThumbnailConfig.ShowAssetColor = true;
+			AssetThumbnailConfig.AssetBorderImageOverride = FAppStyle::GetBrush("ContentBrowser.ThumbnailDragDropBackground");
 			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
 		}
 		else

@@ -68,7 +68,7 @@ public:
 
 		FAssetThumbnailConfig ThumbnailConfig;
 		ThumbnailConfig.ColorStripOrientation = EThumbnailColorStripOrientation::VerticalRightEdge;
-		ThumbnailConfig.Padding = FMargin(2.0f); // Prevents overlap with rounded corners; this matches what the Content Browser tiles do
+		ThumbnailConfig.BorderPadding = FMargin(2.0f); // Prevents overlap with rounded corners; this matches what the Content Browser tiles do
 
 		ChildSlot
 		[

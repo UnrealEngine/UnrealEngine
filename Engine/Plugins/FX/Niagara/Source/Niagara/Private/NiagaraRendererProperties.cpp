@@ -792,10 +792,7 @@ void UNiagaraRendererProperties::CreateRendererWidgetsForAssets(TConstArrayView<
 
 		TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(Asset, ThumbnailSize, ThumbnailSize, InThumbnailPool));
 
-		FAssetThumbnailConfig ThumbnailConfig;
-		ThumbnailConfig.SmallAssetChipBorder = true;
-
-		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();
 		OutWidgets.Add(ThumbnailWidget);
 	}
 }

@@ -70,14 +70,15 @@ struct FAssetThumbnailConfig
 		, HighlightedText( FText::GetEmpty() )
 		, HintColorAndOpacity( FLinearColor( 0.0f, 0.0f, 0.0f, 0.0f ) )
 		, AssetTypeColorOverride()
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, Padding(0)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, BorderPadding(2.f)
 		, AssetSystemInfoProvider(nullptr)
 		, AdditionalTooltipInSmallView(SNullWidget::NullWidget)
 		, AllowAssetStatusThumbnailOverlay( false )
-		, ShowAssetChip(true)
-		, UseRoundAssetChip(true)
-		, SmallAssetChipBorder(false)
-		, AssetChipBorderImageOverride()
+		, ShowAssetColor(true)
+		, AssetBorderImageOverride()
 		, bCanDisplayEditModePrimitiveTools(false)
 		, IsEditModeVisible()
 		, AlwaysExpandTooltip(false)
@@ -106,7 +107,10 @@ struct FAssetThumbnailConfig
 	TAttribute< FText > HighlightedText;
 	TAttribute< FLinearColor > HintColorAndOpacity;
 	TOptional< FLinearColor > AssetTypeColorOverride;
+	UE_DEPRECATED(5.6, "Use the TAttribute version \"BorderPadding\" to have the padding dynamic")
 	FMargin Padding;
+	/** Border padding for the thumbnail should match the thickness of the OverrideBorder, the default border size and padding is 2px */
+	TAttribute<FMargin> BorderPadding;
 	TAttribute<int32> GenericThumbnailSize = 64;
 	EThumbnailColorStripOrientation ColorStripOrientation = EThumbnailColorStripOrientation::HorizontalBottomEdge;
 	TSharedPtr<IAssetSystemInfoProvider> AssetSystemInfoProvider;
@@ -114,14 +118,10 @@ struct FAssetThumbnailConfig
 	TAttribute<TSharedPtr<SWidget>> AdditionalTooltipInSmallView;
 	/** Whether to show the asset status or not */
 	TAttribute< bool > AllowAssetStatusThumbnailOverlay;
-	/** Whether to show the asset chip or not */
-	TAttribute< bool > ShowAssetChip;
-	/** Whether to use the Round asset chip version or the pointy one */
-	TAttribute< bool > UseRoundAssetChip;
-	/** Whether to use the small asset chip version, this includes the small border as well even if ShowAssetChip is set to false */
-	TAttribute< bool > SmallAssetChipBorder;
+	/** Whether to show the asset color or not */
+	TAttribute< bool > ShowAssetColor;
 	/** Border override brush needs to have an OutlineWidth of 2 if normal size or 1 if small size  */
-	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
+	TAttribute<const FSlateBrush*> AssetBorderImageOverride;
 	bool bCanDisplayEditModePrimitiveTools;
 	TAttribute<EVisibility> IsEditModeVisible;
 	TAttribute<bool> AlwaysExpandTooltip;

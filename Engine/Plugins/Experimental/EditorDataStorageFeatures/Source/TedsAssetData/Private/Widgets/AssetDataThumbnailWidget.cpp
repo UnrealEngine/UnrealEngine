@@ -340,7 +340,7 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 
 		if (DataStorage->HasColumns<FOnGetWidgetSlateBrushColumn_Experimental>(WidgetRow))
 		{
-			ThumbnailConfig.AssetChipBorderImageOverride = WidgetRowBinder.BindData(&FOnGetWidgetSlateBrushColumn_Experimental::OnGetWidgetSlateBrush, [] (FOnGetWidgetSlateBrush InOnGetWidgetSlateBrush)
+			ThumbnailConfig.AssetBorderImageOverride = WidgetRowBinder.BindData(&FOnGetWidgetSlateBrushColumn_Experimental::OnGetWidgetSlateBrush, [] (FOnGetWidgetSlateBrush InOnGetWidgetSlateBrush)
 			{
 				const FSlateBrush* ReturnBrush = InOnGetWidgetSlateBrush.IsBound() ? InOnGetWidgetSlateBrush.Execute() : FAppStyle::GetNoBrush();
 				return ReturnBrush;
@@ -367,7 +367,7 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		{
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = *bAllowAssetStatusThumbnailOverlayMeta.TryGetExact<bool>();
 		}
-		ThumbnailConfig.ShowAssetChip = true;
+		ThumbnailConfig.ShowAssetColor = true;
 		// TODO: If we are able to change the thumbnail in Teds view we would need to bind this to make it work
 		// ThumbnailConfig.bCanDisplayEditModePrimitiveTools = false;
 		ThumbnailConfig.IsEditModeVisible = ParentWidgetBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)

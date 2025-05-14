@@ -1277,22 +1277,6 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set( "AssetThumbnail.HintShadowColorAndOpacity", FLinearColor(0.f, 0.f, 0.f, 0.5f) );
 		Set( "AssetThumbnail.HintBackground", new BOX_BRUSH( "Common/TableViewHeader", FMargin(8.0f/32.0f) ) );
 
-		// Chip Normal Size
-		// Round
-		Set( "AssetThumbnail.AssetTileViewWhiteChipBorder", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipOuter_20", Icon20x20));
-		Set( "AssetThumbnail.AssetTileViewWhiteChip", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipInner_20", Icon20x20));
-		// Sharp
-		Set( "AssetThumbnail.AssetTileViewWhiteChipSharpBorder", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSharpOuter_20", Icon20x20));
-		Set( "AssetThumbnail.AssetTileViewWhiteChipSharp", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSharpInner_20", Icon20x20));
-
-		// Chip Small Size
-		// Round
-		Set( "AssetThumbnail.AssetTileViewWhiteChipBorderSmall", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSmallOuter_16", Icon16x16));
-		Set( "AssetThumbnail.AssetTileViewWhiteChipSmall", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSmallInner_16", Icon16x16));
-		// Sharp
-		Set( "AssetThumbnail.AssetTileViewWhiteChipSharpBorderSmall", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSharpSmallOuter_16", Icon16x16));
-		Set( "AssetThumbnail.AssetTileViewWhiteChipSharpSmall", new IMAGE_BRUSH_SVG("Starship/ContentBrowser/CornerChipSharpSmallInner_16", Icon16x16));
-
 		// AssetBorder
 		// Round
 		Set( "AssetThumbnail.AssetBorder", new FSlateRoundedBoxBrush(FStyleColors::Transparent, FVector4(4.0f, 4.0f, 4.0f, 4.0f), FStyleColors::Secondary, 2.f));

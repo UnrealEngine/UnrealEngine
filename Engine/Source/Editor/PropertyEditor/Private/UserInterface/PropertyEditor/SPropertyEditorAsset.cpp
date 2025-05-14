@@ -630,8 +630,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailPadding = 0.f;
-			AssetThumbnailConfig.SmallAssetChipBorder = true;
-			AssetThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
+			AssetThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
 		}
 		else
 		{

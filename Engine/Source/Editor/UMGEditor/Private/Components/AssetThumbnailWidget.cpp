@@ -25,7 +25,7 @@ FAssetThumbnailConfig FAssetThumbnailWidgetSettings::ToThumbnailConfig() const
 	});
 	Result.HintColorAndOpacity					= HintColorAndOpacity;
 	Result.AssetTypeColorOverride				= bOverrideAssetTypeColor ? AssetTypeColorOverride : TOptional<FLinearColor>();
-	Result.Padding								= Padding;
+	Result.BorderPadding						= Padding;
 	Result.GenericThumbnailSize					= GenericThumbnailSize;
 	Result.ColorStripOrientation				= static_cast<EThumbnailColorStripOrientation>(ColorStripOrientation);
 	return Result;

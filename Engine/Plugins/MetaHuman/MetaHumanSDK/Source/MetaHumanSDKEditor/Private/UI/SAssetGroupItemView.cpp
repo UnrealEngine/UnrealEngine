@@ -204,7 +204,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 
 		// Create the thumbnails for the asset preview pane
 		FAssetThumbnailConfig Config;
-		Config.ShowAssetChip = false;
+		Config.ShowAssetColor = false;
 		ThumbnailPool = MakeShared<FAssetThumbnailPool>(256, true);
 		AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), SmallThumbnailSize, SmallThumbnailSize, ThumbnailPool);
 		LargeAssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), LargeThumbnailSize, LargeThumbnailSize, ThumbnailPool);

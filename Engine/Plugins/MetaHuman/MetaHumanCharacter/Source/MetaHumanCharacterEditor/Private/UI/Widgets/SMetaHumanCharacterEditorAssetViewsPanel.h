@@ -153,7 +153,7 @@ private:
 	bool IsItemActive() const;
 
 	/** Gets the visibility of the thumbnail chip border image. */
-	EVisibility GetChipBorderImageVisibility() const;
+	EVisibility GetAssetColorVisibility() const;
 
 	/** Gets the visibility of the dirty state icon. */
 	EVisibility GetDirtyIconVisibility() const;

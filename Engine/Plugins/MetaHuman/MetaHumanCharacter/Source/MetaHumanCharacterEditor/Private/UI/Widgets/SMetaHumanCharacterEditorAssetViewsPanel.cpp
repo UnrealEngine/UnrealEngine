@@ -125,19 +125,6 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 		AssetColor = AssetTypeActions->GetTypeColor();
 	}
 
-	// The asset color chip
-	const TSharedRef<SImage> ChipBorderImage =
-		SNew(SImage)
-		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChipBorder")))
-		.ColorAndOpacity(FStyleColors::Secondary)
-		.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility);
-
-	const TSharedRef<SImage> ChipImage =
-		SNew(SImage)
-		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChip")))
-		.ColorAndOpacity(AssetColor)
-		.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility);
-
 	ChildSlot
 	.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsShadowPadding, AssetViewWidgetsShadowPadding))
 		[
@@ -175,28 +162,18 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 									Thumbnail.ToSharedRef()
 								]
 
-								// Color strip section
+								// Asset Color
 								+SOverlay::Slot()
-								.HAlign(HAlign_Right)
-								.VAlign(VAlign_Top)
+								.HAlign(HAlign_Fill)
+								.VAlign(VAlign_Bottom)
 								[
-									SNew(SBox)
-									.WidthOverride(16.f)
-									.HeightOverride(16.f)
-									[
-										ChipBorderImage
-									]
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+									.BorderBackgroundColor(AssetColor)
+									.Padding(FMargin(0.f, 2.f, 0.f, 0.f))
+									.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetAssetColorVisibility)
 								]
-
-								// Color strip section
-								+ SOverlay::Slot()
-								.HAlign(HAlign_Right)
-								.VAlign(VAlign_Top)
-								.Padding(0.f, -2.f, -2.f, 0.f)
-								[
-									ChipImage
-								]
-										
+	
 								// Extra state
 								+ SOverlay::Slot()
 								.VAlign(VAlign_Bottom)
@@ -399,10 +376,9 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 		ThumbnailConfig.bAllowFadeIn = true;
 		ThumbnailConfig.bAllowRealTimeOnHovered = false; // we use our own OnMouseEnter/Leave for logical asset item
 		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = true;
-		ThumbnailConfig.UseRoundAssetChip = true;
-		ThumbnailConfig.ShowAssetChip = true;
+		ThumbnailConfig.ShowAssetColor = true;
 		ThumbnailConfig.AllowAssetStatusThumbnailOverlay = true;
-		ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage);
+		ThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage);
 
 		ThumbnailWidget = 
 			SNew(SBorder)
@@ -602,7 +578,7 @@ bool SMetaHumanCharacterAssetViewItem::IsItemActive() const
 	return IsActive.IsBound() && IsActive.Execute(AssetItem);
 }
 
-EVisibility SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility() const
+EVisibility SMetaHumanCharacterAssetViewItem::GetAssetColorVisibility() const
 {
 	const bool bIsVisible =
 		OnOverrideThumbnailDelegate.IsBound() &&

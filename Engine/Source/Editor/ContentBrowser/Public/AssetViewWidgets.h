@@ -355,9 +355,6 @@ protected:
 	/** Widget for the source control state */
 	TSharedPtr<SLayeredImage> SCCStateWidget;
 
-	/** Thumbnail tooltip widget used for asset if no given custom widget is passed */
-	TSharedPtr<IToolTip> ThumbnailWidgetITooltip;
-
 	/** Whether the item has a valid scc state brush (not empty) */
 	bool bHasCCStateBrush = false;
 
@@ -485,11 +482,8 @@ protected:
 	/** Get if the AssetAction indicator should be visible */
 	bool ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const;
 
-	/** Get if the AssetChip should be visible */
-	bool ShouldUseAssetChip() const;
-
-	/** Get if the small AssetChip should be used instead of the standard size one */
-	bool ShouldUseSmallAssetChip() const;
+	/** Get if the Asset Color should be visible */
+	bool ShouldUseAssetColor() const;
 
 private:
 	/** New Style columns generation */
@@ -803,7 +797,6 @@ protected:
 
 	const FSlateBrush* GetNameAreaBackgroundImage() const;
 	const FSlateBrush* GetAssetAreaOverlayBackgroundImage() const;
-	FSlateColor GetChipBackgroundColor() const;
 	FSlateColor GetNameAreaTextColor() const;
 
 	FOptionalSize GetNameAreaMaxDesiredHeight() const;

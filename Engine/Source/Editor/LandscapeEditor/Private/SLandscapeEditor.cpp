@@ -44,7 +44,7 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 	OnAccessAsset = InArgs._OnAccessAsset;
 
 	FAssetThumbnailConfig AssetThumbnailConfig;
-	AssetThumbnailConfig.ShowAssetChip = false;
+	AssetThumbnailConfig.ShowAssetColor = false;
 
 	// If the asset is null, then we purposefully don't want this layer to have a thumbnail. Display a generic icon in that case :
 	if (Asset == nullptr)
