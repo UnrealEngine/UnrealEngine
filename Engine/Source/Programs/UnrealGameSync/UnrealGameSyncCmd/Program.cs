@@ -1514,22 +1514,19 @@ namespace UnrealGameSyncCmd
 					steps.Remove(uninstalledTool);
 				}
 
-				if (steps.Any())
+				WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(
+					state.Current.CurrentChangeNumber,
+					WorkspaceUpdateOptions.Build,
+					BuildConfig.Development,
+					null,
+					projectSettings.BuildSteps, steps);
+
+				WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
+				(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger, CancellationToken.None);
+
+				if (result != WorkspaceUpdateResult.Success)
 				{
-					WorkspaceUpdateContext updateContext = new WorkspaceUpdateContext(
-						state.Current.CurrentChangeNumber,
-						WorkspaceUpdateOptions.Build,
-						BuildConfig.Development,
-						null,
-						projectSettings.BuildSteps, steps);
-
-					WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
-					(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger, CancellationToken.None);
-
-					if (result != WorkspaceUpdateResult.Success)
-					{
-						throw new UserErrorException("{Message}", message);
-					}
+					throw new UserErrorException("{Message}", message);
 				}
 			}
 
