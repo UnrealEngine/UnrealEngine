@@ -73,6 +73,7 @@ namespace uba
 		bool Parse(u64& out) const;
 		bool Parse(u32& out, u64 offset = 0) const;
 		bool Parse(u16& out, u64 offset = 0) const;
+		bool Parse(bool& out) const;
 		bool Parse(float& out) const;
 		bool Parse(TString& out, u64 offset = 0) const;
 		bool Parse(StringBufferBase& out, u64 offset = 0) const;

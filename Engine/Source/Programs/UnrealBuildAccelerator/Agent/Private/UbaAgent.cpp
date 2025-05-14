@@ -120,6 +120,9 @@ namespace uba
 		logger.Info(TC("  -killtcphogs            If failing to bind listen socket UbaAgent will attempt to kill processes holding it and then retry"));
 		logger.Info(TC("  -populateCasFromXcodeVersion=<version>   Prepopulate cas database with files from local xcode installation that matches the version."));
 		logger.Info(TC("  -populateCasFromAllXcodes   Prepopulate cas database with files from local xcode installation that matches the version."));
+		#elif PLATFORM_WINDOWS
+		logger.Info(TC("  -useOverlappedSend      Enable/Disable overlapped send for tcp"));
+		logger.Info(TC("  -useIocp                Enable/Disable iocp for tcp"));
 		#endif
 		logger.Info(TC(""));
 		return false;
@@ -371,6 +374,8 @@ namespace uba
 		bool printSummary = false;
 		bool killRandom = false;
 		bool useCrawler = false;
+		bool useOverlappedSend = true;
+		bool useIocp = false;
 		bool downloadDetoursLib = true;
 		bool useExceptionHandler = true;
 		bool resendCas = false;
@@ -398,10 +403,10 @@ namespace uba
 			StringBuffer<> name;
 			StringBuffer<> value;
 
-			auto parseValue = [&](auto& out)
+			auto parseValue = [&](auto& out, bool allowEmpty = false)
 				{
 					if (value.IsEmpty())
-						return PrintHelp(StringBuffer().Appendf(TC("%s needs a value"), name.data).data);
+						return allowEmpty ? true : PrintHelp(StringBuffer().Appendf(TC("%s needs a value"), name.data).data);
 					if (!ExpandEnvironmentVariables(value, PrintHelp))
 						return false;
 					std::decay_t<decltype(out)> temp;
@@ -602,6 +607,18 @@ namespace uba
 			{
 				useCrawler = true;
 			}
+			#if PLATFORM_WINDOWS
+			else if (name.Equals(TCV("-useOverlappedSend")))
+			{
+				if (!parseValue(useOverlappedSend, true))
+					return false;
+			}
+			else if (name.Equals(TCV("-useIocp")))
+			{
+				if (!parseValue(useIocp, true))
+					return false;
+			}
+			#endif
 			else if (name.Equals(TCV("-memwait")))
 			{
 				if (!parseValue(memWaitLoadPercent))
@@ -1026,6 +1043,8 @@ namespace uba
 			#endif
 			{
 				NetworkBackendTcpCreateInfo info(logWriter);
+				info.useOverlappedSend = useOverlappedSend;
+				info.useIocp = useIocp;
 				//info.statusUpdateSeconds = 2;
 				networkBackend = new NetworkBackendTcp(info);
 			}

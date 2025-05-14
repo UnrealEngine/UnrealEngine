@@ -392,6 +392,21 @@ namespace uba
 		return true;
 	}
 
+	bool StringBufferBase::Parse(bool& out) const
+	{
+		if (Equals(TCV("true")) || Equals(TCV("1")))
+		{
+			out = true;
+			return true;
+		}
+		if (Equals(TCV("false")) || Equals(TCV("0")))
+		{
+			out = false;
+			return true;
+		}
+		return false;
+	}
+
 	bool StringBufferBase::Parse(float& out) const
 	{
 		if (!count)

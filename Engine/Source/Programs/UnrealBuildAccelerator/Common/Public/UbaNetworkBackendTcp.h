@@ -18,6 +18,8 @@ namespace uba
 		LogWriter& logWriter;
 		u32 statusUpdateSeconds = 0; // Zero means never
 		bool disableNagle = true;
+		bool useOverlappedSend = true;
+		bool useIocp = false;
 
 		void Apply(Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
@@ -61,7 +63,7 @@ namespace uba
 		bool PostIocpRead(Connection& connection, u8* data, u32 dataSize);
 
 		void ThreadStatus(u32 statusUpdateSeconds);
-		void PrintTcpStatistics(u32 statusUpdateSeconds, void* prevStats);
+		void PrintTcpStatistics(Logger& logger, u32 statusUpdateSeconds, void* prevStats);
 
 		LoggerWithWriter m_logger;
 		Futex m_listenEntriesLock;
@@ -74,6 +76,8 @@ namespace uba
 		Atomic<u64> m_totalRecv;
 
 		bool m_disableNagle;
+		bool m_useOverlappedSend;
+		bool m_useIocp;
 
 		#if PLATFORM_WINDOWS
 		bool m_wsaInitDone = false;
