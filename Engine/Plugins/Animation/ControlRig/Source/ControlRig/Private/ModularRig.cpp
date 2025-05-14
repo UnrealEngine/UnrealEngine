@@ -796,7 +796,8 @@ void UModularRig::UpdateCachedChildren()
 void UModularRig::UpdateSupportedEvents() const
 {
 	SupportedEvents.Reset();
-	ModularRigModel.ForEachModule([this](const FRigModuleReference* Module) -> bool
+	const FModularRigModel& Model = GetModularRigModel();
+	Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
 	{
 		if (Module->Class.IsValid())
 		{
