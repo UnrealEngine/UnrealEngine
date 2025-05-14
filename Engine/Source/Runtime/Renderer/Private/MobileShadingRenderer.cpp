@@ -1550,6 +1550,16 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 					PostProcessingInputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, EMobileSceneTextureSetupMode::All);
 
+					for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
+					{
+						for (int32 ViewIndex = 0; ViewIndex < ViewFamily.Views.Num(); ++ViewIndex)
+						{
+							FViewInfo& View = Views[ViewIndex];
+							RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+							ViewFamily.ViewExtensions[ViewExt]->PrePostProcessPassMobile_RenderThread(GraphBuilder, View, PostProcessingInputs);
+						}
+					}
+
 					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 					{
 						if (Views[ViewIndex].ShouldRenderView())

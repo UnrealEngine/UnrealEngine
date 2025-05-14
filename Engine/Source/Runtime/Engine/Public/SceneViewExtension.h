@@ -86,6 +86,7 @@ struct FMinimalViewInfo;
 struct FSceneViewProjectionData;
 class FRDGBuilder;
 struct FPostProcessingInputs;
+struct FMobilePostProcessingInputs;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 class FViewport;
@@ -187,6 +188,11 @@ public:
 	 * Called right before Post Processing rendering begins
 	 */
 	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs) {};
+
+	/**
+	 * Called right before Post Processing rendering begins for the mobile renderer
+	 */
+	virtual void PrePostProcessPassMobile_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FMobilePostProcessingInputs& Inputs) {};
 
 	/**
 	* This will be called at the beginning of post processing to make sure that each view extension gets a chance to subscribe to a post-processing pass event.

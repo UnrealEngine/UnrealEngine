@@ -220,13 +220,15 @@ bool FMobileSceneRenderer::ShouldRenderVelocities() const
 	}
 
 	bool bNeedsVelocity = false;
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num() && !bNeedsVelocity; ViewIndex++)
 	{
 		const FViewInfo& View = Views[ViewIndex];
 
-		bool bTemporalAA = IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && !View.bCameraCut;
+		const bool bTemporalAA = IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod);
+		const bool bIsUsingTemporalUpscaler = View.Family->GetTemporalUpscalerInterface() != nullptr;
+		const bool bVelocityRendering = (bIsUsingTemporalUpscaler || bTemporalAA) && !View.bCameraCut;
 
-		bNeedsVelocity |= bTemporalAA;
+		bNeedsVelocity |= bVelocityRendering;
 	}
 
 	return bNeedsVelocity;
