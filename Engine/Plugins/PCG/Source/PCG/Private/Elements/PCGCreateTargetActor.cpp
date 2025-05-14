@@ -513,6 +513,9 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				ManagedActors->SetCrc(ResourceCrc);
 			}
+#if WITH_EDITOR
+			ManagedActors->SetIsPreview(SpawnDefaultActorParams.bIsPreviewActor);
+#endif
 			ManagedActors->GetMutableGeneratedActors().AddUnique(GeneratedActor);
 			ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 

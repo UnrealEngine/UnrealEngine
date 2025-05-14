@@ -968,6 +968,9 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		// Create managed resource for actor tracking
 		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
+#if WITH_EDITOR
+		ManagedActors->SetIsPreview(SpawnDefaultActorParams.bIsPreviewActor);
+#endif
 		ManagedActors->SetCrc(InputDependenciesCrc);
 		ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
