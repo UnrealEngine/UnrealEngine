@@ -2350,7 +2350,7 @@ void UActorComponent::DestroyPhysicsState()
 		// Broadcast delegate
 		GlobalDestroyPhysicsDelegate.Broadcast(this);
 
-		ensureMsgf(bRegistered, TEXT("Component has physics state when not registered (%s)"), *GetFullName()); // should not have physics state unless we are registered
+		ensureMsgf(bRegistered || IsPreRegistered(), TEXT("Component has physics state when not registered (%s)"), *GetFullName()); // should not have physics state unless we are registered
 
 		// Call virtual
 		OnDestroyPhysicsState();
