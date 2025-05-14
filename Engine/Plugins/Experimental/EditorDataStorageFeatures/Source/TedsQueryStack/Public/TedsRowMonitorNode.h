@@ -20,6 +20,9 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FRowMonitorNode : public IRowNode
 	{
 	public:
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRowsChanged, FRowHandleArrayView /* InRows */);
+		
 		TEDSQUERYSTACK_API FRowMonitorNode(
 			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentRow, TSharedPtr<IQueryNode> QueryNode);
 		TEDSQUERYSTACK_API FRowMonitorNode(
@@ -41,6 +44,15 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray* GetMutableRows() override;
 
+		// NOTE: These events are not meant to be a wholesale solution for tracking changes to this node, it only fires when monitored rows are modified
+		// through observers. They are also deferred to Update() and not fired immediately.
+		// For full tracking the regular pattern of checking the node's revision and calling GetRows() should be used
+		
+		// Event that is called during Update() to allow systems to respond to monitored rows being added
+		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsAdded();
+
+		// Event that is called during Update() to allow systems to respond to monitored rows being removed
+		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsRemoved();
 	private:
 		const FRowHandleArray& ResolveRows() const;
 		FRowHandleArray& ResolveRows();
@@ -62,5 +74,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		RevisionId ParentRevision = 0;
 		RevisionId Revision = 0;
 		bool bFixedColumns = false;
+		
+		FOnRowsChanged RowsAddedEvent;
+		FOnRowsChanged RowsRemovedEvent;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

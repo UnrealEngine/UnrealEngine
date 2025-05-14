@@ -7,10 +7,11 @@
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
+#define LOCTEXT_NAMESPACE "TypedElementQueryUtils"
+
+
 namespace UE::Editor::DataStorage::Queries
 {
-	using namespace UE::Editor::DataStorage;
-
 	const UScriptStruct* Type(FTopLevelAssetPath Name)
 	{
 		const UScriptStruct* StructInfo = TypeOptional(Name);
@@ -551,4 +552,469 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		return FDependency{ &Query };
 	}
+	
+	/**
+	 * MergeQueries
+	 */
+
+	namespace Private
+	{
+		// Enum to get the result when two TEDS operators need to be tested against each other
+		enum EConflictResolution
+		{
+			First, // The first operator is stronger
+			Second, // The second operator is stronger
+			Conflict, // There is a conflict between the two operators
+			Unknown // An unknown operator was found
+		};
+
+		EConflictResolution Resolve(EQueryAccessType First, EQueryAccessType Second)
+		{
+			switch (First)
+			{
+			case EQueryAccessType::ReadWrite:
+
+				// ReadWrite is the strongest access type
+				return EConflictResolution::First;
+				
+			case EQueryAccessType::ReadOnly:
+
+				// ReadWrite is a stronger access type than ReadOnly
+				return Second == EQueryAccessType::ReadWrite ? EConflictResolution::Second : EConflictResolution::First;
+				
+			case EQueryAccessType::OptionalReadOnly:
+
+				// OptionalReadOnly is the weakest access type
+				return EConflictResolution::Second;
+				
+			default:
+				checkf(false, TEXT("Unknown EQueryAccessType value found when trying to resolve conditions."))
+				return EConflictResolution::Unknown;
+			}
+		}
+		
+		EConflictResolution Resolve(FQueryDescription::EOperatorType First, FQueryDescription::EOperatorType Second)
+		{
+			switch (First)
+			{
+			case FQueryDescription::EOperatorType::SimpleAll:
+
+				// All is the strongest operator, but it conflicts with None
+				return Second == FQueryDescription::EOperatorType::SimpleNone ? EConflictResolution::Conflict : EConflictResolution::First;
+				
+			case FQueryDescription::EOperatorType::SimpleAny:
+
+				// Any conflicts with None, and is weaker than All
+				if (Second == FQueryDescription::EOperatorType::SimpleNone)
+				{
+					return EConflictResolution::Conflict;
+				}
+				else if (Second == FQueryDescription::EOperatorType::SimpleAll)
+				{
+					return EConflictResolution::Second;
+				}
+
+				return EConflictResolution::First;
+				
+			case FQueryDescription::EOperatorType::SimpleNone:
+
+				// None conflicts with everything except itself
+				return Second != FQueryDescription::EOperatorType::SimpleNone ? EConflictResolution::Conflict : EConflictResolution::First;
+				
+			
+			case FQueryDescription::EOperatorType::SimpleOptional:
+				
+				// SimpleOptional is currently unused, so we'll treat it as the weakest
+				return EConflictResolution::Second;
+				
+			default:
+				checkf(false, TEXT("Unknown EOperatorType value found when trying to resolve conditions."))
+				return EConflictResolution::Unknown;
+			}
+		}
+		
+		EConflictResolution Resolve(EQueryAccessType First, FQueryDescription::EOperatorType Second)
+		{
+			switch (First)
+			{
+			case EQueryAccessType::ReadWrite:
+
+				// Selection takes precedence over conditions, but ReadWrite conflicts with SimpleNone
+				return Second == FQueryDescription::EOperatorType::SimpleNone ? EConflictResolution::Conflict : EConflictResolution::First;
+				
+			case EQueryAccessType::ReadOnly:
+
+				// Selection takes precedence over conditions, but ReadOnly conflicts with SimpleNone
+				return Second == FQueryDescription::EOperatorType::SimpleNone ? EConflictResolution::Conflict : EConflictResolution::First;
+				
+			case EQueryAccessType::OptionalReadOnly:
+
+				// OptionalReadOnly conflicts with a SimpleNone
+				if (Second == FQueryDescription::EOperatorType::SimpleNone)
+				{
+					return EConflictResolution::Conflict;
+				}
+
+				// OptionalReadOnly is weaker than SimpleAll or SimpleAny, but stronger than SimpleOptional because selection wins over conditions
+				// NOTE: SimpleOptional is currently unused
+				return Second == FQueryDescription::EOperatorType::SimpleOptional ?	EConflictResolution::First : EConflictResolution::Second;
+				
+			default:
+				checkf(false, TEXT("Unknown EQueryAccessType value found when trying to resolve conditions."))
+				return EConflictResolution::Unknown;
+			}
+		}
+
+		void RemoveSelection(FQueryDescription& Query, int32 SelectionIndex, bool bDynamic)
+		{
+			if (bDynamic)
+			{
+				Query.DynamicSelectionAccessTypes.RemoveAt(SelectionIndex);
+				Query.DynamicSelectionTypes.RemoveAt(SelectionIndex);
+				Query.DynamicSelectionMetaData.RemoveAt(SelectionIndex);
+			}
+			else
+			{
+				Query.SelectionAccessTypes.RemoveAt(SelectionIndex);
+				Query.SelectionTypes.RemoveAt(SelectionIndex);
+				Query.SelectionMetaData.RemoveAt(SelectionIndex);
+			}
+		};
+
+		void RemoveCondition(FQueryDescription& Query, int32 ConditionIndex, bool bDynamic)
+		{
+			if (bDynamic)
+			{
+				Query.DynamicConditionOperations.RemoveAt(ConditionIndex);
+				Query.DynamicConditionDescriptions.RemoveAt(ConditionIndex);
+			}
+			else
+			{
+				Query.ConditionOperators.RemoveAt(ConditionIndex);
+				Query.ConditionTypes.RemoveAt(ConditionIndex);
+			}
+		};
+		
+		// Util function to resolve duplicate columns/tags at a specific index inside the Select() part of a query
+		void ResolveSelectDuplicate(FQueryDescription& Query, int32 OriginalIndex, int32 DuplicateIndex, bool bDynamic)
+		{
+			EQueryAccessType OriginalAccessType = bDynamic ?
+				Query.DynamicSelectionAccessTypes[OriginalIndex] : Query.SelectionAccessTypes[OriginalIndex];
+			
+			EQueryAccessType DuplicateAccessType = bDynamic ? Query.DynamicSelectionAccessTypes[DuplicateIndex] : Query.SelectionAccessTypes[DuplicateIndex];
+
+			// Remove the weaker of the two operators to resolve the duplicate
+			switch (Resolve(OriginalAccessType, DuplicateAccessType))
+			{
+			case EConflictResolution::First:
+				RemoveSelection(Query, DuplicateIndex, bDynamic);
+				break;
+				
+			case EConflictResolution::Second:
+				RemoveSelection(Query, OriginalIndex, bDynamic);
+				break;
+
+			// Two Selects can never conflict with each other, something went wrong (i.e one of them was unknown)
+			case EConflictResolution::Conflict:
+				checkf(false, TEXT("Two Selects() cannot have a conflict as it only supports simple requirements, one of the queries is probably invalid."))
+				break;
+			case EConflictResolution::Unknown:
+			default:
+
+				checkf(false, TEXT("Unknown EQueryAccessType value found when trying to merge queries."))
+				break;
+			}
+		}
+		
+		// Util function to resolve duplicate columns/tags at a specific index inside the conditions of two queries
+		bool ResolveConditionDuplicate(FQueryDescription& Query, int32 OriginalIndex, int32 DuplicateIndex, bool bDynamic, FText* OutErrorMessage)
+		{
+			FQueryDescription::EOperatorType OriginalOperatorType = bDynamic ?
+				Query.DynamicConditionOperations[OriginalIndex] : Query.ConditionTypes[OriginalIndex];
+
+			FQueryDescription::EOperatorType DuplicateOperatorType = bDynamic ?
+				Query.DynamicConditionOperations[DuplicateIndex] : Query.ConditionTypes[DuplicateIndex];
+			
+			// Remove the weaker of the two conditions, or report an error if they conflict
+			switch (Resolve(OriginalOperatorType, DuplicateOperatorType))
+			{
+			case EConflictResolution::First:
+				RemoveCondition(Query, DuplicateIndex, bDynamic);
+				return true;
+				
+			case EConflictResolution::Second:
+				RemoveCondition(Query, OriginalIndex, bDynamic);
+				return true;
+
+			case EConflictResolution::Conflict:
+
+				if (OutErrorMessage)
+				{
+					*OutErrorMessage = LOCTEXT("CannotMerge_ConditionConflict",
+						"Cannot merge two queries if they contain the same requirement under conflicting conditions (None and All/Any)");
+				}
+
+				return false;
+			case EConflictResolution::Unknown:
+			default:
+
+				checkf(false, TEXT("Unknown EOperatorType value found when trying to merge queries."))
+				return false;
+			}
+		}
+
+		// Util function to resolve duplicates between a condition type and a selection type on a single query
+		bool ResolveConditionSelectionDuplicate(FQueryDescription& Query, int32 SelectionIndex, int32 ConditionIndex, bool bDynamic, FText* OutErrorMessage)
+		{
+			EQueryAccessType SelectionAccessType = bDynamic ? Query.DynamicSelectionAccessTypes[SelectionIndex] : Query.SelectionAccessTypes[SelectionIndex];
+
+			FQueryDescription::EOperatorType ConditionOperatorType = bDynamic ?
+				Query.DynamicConditionOperations[ConditionIndex] : Query.ConditionTypes[ConditionIndex];
+
+			// Remove the weaker of the two, or report any conflicts
+			switch (Resolve(SelectionAccessType, ConditionOperatorType))
+			{
+			case EConflictResolution::First:
+				RemoveCondition(Query, ConditionIndex, bDynamic);
+				return true;
+				
+			case EConflictResolution::Second:
+				RemoveSelection(Query, SelectionIndex, bDynamic);
+				return true;
+
+			case EConflictResolution::Conflict:
+
+				if (OutErrorMessage)
+				{
+					*OutErrorMessage = LOCTEXT("CannotMerge_SelectAndConditionConflict",
+						"Cannot merge two queries if they contain conflicting requirements in the Select() and Where() clauses");
+				}
+				return false;
+				
+			case EConflictResolution::Unknown:
+			default:
+
+				checkf(false, TEXT("Unknown EOperatorType value found when trying to merge queries."))
+				return false;
+			}
+		}
+
+		// Resolve any duplicates or conflicts that may have resulted from the merge
+		bool ResolveDuplicatesInQuery(FQueryDescription& Query, FText* OutErrorMessage)
+		{
+			// NOTE: We don't need to check the FConditions because they currently don't support NOT and cannot conflict, and the query matching logic
+			// for them is also overriden by TEDS so they can work with duplicates
+
+			// Check the selection types
+			for (int32 SelectionIndex = 0; SelectionIndex < Query.SelectionTypes.Num(); SelectionIndex++)
+			{
+				// Check if the same selection type is present twice in the query.
+				// Using FindLastByPredicate is fine because we can only have two copies of the same type
+				int32 DuplicateIndex = Query.SelectionTypes.FindLastByPredicate([&Query, SelectionIndex](const TWeakObjectPtr<const UScriptStruct>& SelectionType)
+				{
+					return SelectionType == Query.SelectionTypes[SelectionIndex];
+				});
+
+				if (DuplicateIndex != INDEX_NONE && DuplicateIndex != SelectionIndex)
+				{
+					ResolveSelectDuplicate(Query, SelectionIndex, DuplicateIndex, false);
+				}
+
+				// Check if the selection type is present in the conditions of the query
+				int32 ConditionDuplicateIndex = Query.ConditionOperators.IndexOfByPredicate([&Query, SelectionIndex](const FQueryDescription::FOperator& Operator)
+				{
+					return Operator.Type == Query.SelectionTypes[SelectionIndex];
+				});
+
+				if (ConditionDuplicateIndex != INDEX_NONE)
+				{
+					if (!ResolveConditionSelectionDuplicate(Query, SelectionIndex, ConditionDuplicateIndex, false, OutErrorMessage))
+					{
+						return false;
+					}
+				}
+			}
+
+			// Do the same for the dynamic selection types
+			for (int32 SelectionIndex = 0; SelectionIndex < Query.DynamicSelectionTypes.Num(); SelectionIndex++)
+			{
+				// Check if the same selection type is present twice in the query.
+				// Using FindLastByPredicate is fine because we can only have two copies of the same type
+				int32 DuplicateIndex = Query.DynamicSelectionTypes.FindLastByPredicate([&Query, SelectionIndex](const FDynamicColumnDescription& Description)
+				{
+					return Description == Query.DynamicSelectionTypes[SelectionIndex];
+				});
+
+				if (DuplicateIndex != INDEX_NONE && DuplicateIndex != SelectionIndex)
+				{
+					ResolveSelectDuplicate(Query, SelectionIndex, DuplicateIndex, true);
+				}
+
+				// Check if the selection type is present in the conditions of the query
+				int32 ConditionDuplicateIndex = Query.DynamicConditionDescriptions.IndexOfByPredicate([&Query, SelectionIndex](const FDynamicColumnDescription& Description)
+				{
+					return Description == Query.DynamicSelectionTypes[SelectionIndex];
+				});
+
+				if (ConditionDuplicateIndex != INDEX_NONE)
+				{
+					if (!ResolveConditionSelectionDuplicate(Query, SelectionIndex, ConditionDuplicateIndex, true, OutErrorMessage))
+					{
+						return false;
+					}
+				}
+			}
+
+			// Check if the same condition operator is present twice in the query.
+			for (int32 ConditionIndex = 0; ConditionIndex < Query.ConditionOperators.Num(); ConditionIndex++)
+			{
+				// NOTE: We don't need to test against selection again because the selection loops handle that
+
+				// Using FindLastByPredicate is fine because we can only have two copies of the same type
+				int32 ConditionDuplicateIndex = Query.ConditionOperators.FindLastByPredicate([&Query, ConditionIndex](const FQueryDescription::FOperator& Operator)
+				{
+					return Operator.Type == Query.ConditionOperators[ConditionIndex].Type;
+				});
+
+				if (ConditionDuplicateIndex != INDEX_NONE && ConditionDuplicateIndex != ConditionIndex)
+				{
+					if (!ResolveConditionDuplicate(Query, ConditionIndex, ConditionDuplicateIndex, false, OutErrorMessage))
+					{
+						return false;
+					}
+				}
+			}
+
+			// Check if the same dynamic condition operator is present twice in the query.
+			for (int32 ConditionIndex = 0; ConditionIndex < Query.DynamicConditionDescriptions.Num(); ConditionIndex++)
+			{
+				// NOTE: We don't need to test against selection again because the selection loops handle that
+
+				// Using FindLastByPredicate is fine because we can only have two copies of the same type
+				int32 ConditionDuplicateIndex = Query.DynamicConditionDescriptions.FindLastByPredicate([&Query, ConditionIndex](const FDynamicColumnDescription& Description)
+				{
+					return Description == Query.DynamicConditionDescriptions[ConditionIndex];
+				});
+
+				if (ConditionDuplicateIndex != INDEX_NONE && ConditionDuplicateIndex != ConditionIndex)
+				{
+					if (!ResolveConditionDuplicate(Query, ConditionIndex, ConditionDuplicateIndex, true, OutErrorMessage))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		// Util function for some upfront checks to see if the two queries can be merged
+		bool AreMergeablePrecheck(const FQueryDescription& Destination, const FQueryDescription& Source, FText* OutErrorMessage)
+		{
+			if (Destination.Callback.Function.IsSet() && Source.Callback.Function.IsSet())
+			{
+				if (OutErrorMessage)
+				{
+					*OutErrorMessage = LOCTEXT("CannotMerge_Callbacks", "Cannot merge two queries if both contain a callback");
+				}
+				return false;
+			}
+
+			if ((Destination.Conditions && !Source.Conditions) || (!Destination.Conditions && Source.Conditions))
+			{
+				if (OutErrorMessage)
+				{
+					*OutErrorMessage = LOCTEXT("CannotMerge_FConditions",
+						"Cannot merge two queries if one of them uses the FConditionsSyntax and the other uses the legacy .All/.Any/.None syntax");
+				}
+				return false;
+			}
+
+			if (!Destination.MetaData.IsEmpty() && !Source.MetaData.IsEmpty())
+			{
+				if (OutErrorMessage)
+				{
+					*OutErrorMessage = LOCTEXT("CannotMerge_Metadata",
+						"Cannot merge two queries if they both contain metadata, since FMetaData currently does not support merging");
+				}
+				return false;
+			}
+
+			return true;
+		}
+
+		// Merge the Select() section of the two queries
+		void MergeSelect(FQueryDescription& Destination, const FQueryDescription& Source)
+		{
+			Destination.SelectionTypes.Append(Source.SelectionTypes);
+			Destination.SelectionAccessTypes.Append(Source.SelectionAccessTypes);
+			Destination.SelectionMetaData.Append(Source.SelectionMetaData);
+			
+			Destination.DynamicSelectionTypes.Append(Source.DynamicSelectionTypes);
+			Destination.DynamicSelectionAccessTypes.Append(Source.DynamicSelectionAccessTypes);
+			Destination.DynamicSelectionMetaData.Append(Source.DynamicSelectionMetaData);
+		}
+
+		// Merge the Where() section of the two queries
+		void MergeConditions(FQueryDescription& Destination, const FQueryDescription& Source)
+		{
+			Destination.ConditionOperators.Append(Source.ConditionOperators);
+			Destination.ConditionTypes.Append(Source.ConditionTypes);
+			
+			Destination.DynamicConditionDescriptions.Append(Source.DynamicConditionDescriptions);
+			Destination.DynamicConditionOperations.Append(Source.DynamicConditionOperations);
+		}
+	}
+	
+	bool MergeQueries(FQueryDescription& Destination, const FQueryDescription& Source, FText* OutErrorMessage)
+	{
+		if (!Private::AreMergeablePrecheck(Destination, Source, OutErrorMessage))
+		{
+			return false;
+		}
+
+		// Keep a copy of the original destination in case we detect that the merge is not possible partway through the process (e.g conflicting conditions)
+		FQueryDescription OriginalDestination = Destination;
+
+		// If we are combining a select and a count query, the final query will be treated as a select
+		Destination.Action = Source.Action == FQueryDescription::EActionType::Select ? Source.Action : Destination.Action;
+
+		// If we are at this point we are guaranteed only one of the two queries has a callback
+		if (Source.Callback.Function.IsSet())
+		{
+			Destination.Callback.Function = Source.Callback.Function;
+			Destination.bShouldBatchModifications = Source.bShouldBatchModifications;
+		}
+
+		// Copy over the trivially copyable data
+		Destination.ValueTags.Append(Source.ValueTags);
+		Destination.DependencyTypes.Append(Source.DependencyTypes);
+		Destination.DependencyFlags.Append(Source.DependencyFlags);
+		Destination.CachedDependencies.Append(Source.CachedDependencies);
+		Destination.Subqueries.Append(Source.Subqueries);
+
+		// Merge the Select() portion of the queries
+		Private::MergeSelect(Destination, Source);
+
+		// Since the FConditions cannot co-exist with the ConditionOperators, we only need to merge one of the two
+		if (Destination.Conditions)
+		{
+			Destination.Conditions = Destination.Conditions.GetValue() && Source.Conditions.GetValue();
+		}
+		else
+		{
+			Private::MergeConditions(Destination, Source);
+		}
+
+		// Validate the merged query
+		if (!Private::ResolveDuplicatesInQuery(Destination, OutErrorMessage))
+		{
+			// Restore the destination back to the original value if the merge failed
+			Destination = OriginalDestination;
+			return false;
+		}
+		
+		return true;
+	}
 } // namespace UE::Editor::DataStorage::Queries
+
+#undef LOCTEXT_NAMESPACE

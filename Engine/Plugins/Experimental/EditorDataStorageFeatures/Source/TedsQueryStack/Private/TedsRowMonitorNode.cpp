@@ -118,6 +118,16 @@ namespace UE::Editor::DataStorage::QueryStack
 			TargetRows.SortedMerge(AddedRows);
 			TargetRows.Remove(RemovedRows.GetRows());
 
+			if (!AddedRows.IsEmpty())
+			{
+				RowsAddedEvent.Broadcast(AddedRows.GetRows());
+			}
+			
+			if (!RemovedRows.IsEmpty())
+			{
+				RowsRemovedEvent.Broadcast(RemovedRows.GetRows());
+			}
+			
 			Revision++;
 		}
 		AddedRows.Empty();
@@ -132,6 +142,16 @@ namespace UE::Editor::DataStorage::QueryStack
 	FRowHandleArray* FRowMonitorNode::GetMutableRows()
 	{
 		return &ResolveRows();
+	}
+
+	FRowMonitorNode::FOnRowsChanged& FRowMonitorNode::OnMonitoredRowsAdded()
+	{
+		return RowsAddedEvent;
+	}
+
+	FRowMonitorNode::FOnRowsChanged& FRowMonitorNode::OnMonitoredRowsRemoved()
+	{
+		return RowsRemovedEvent;
 	}
 
 	const FRowHandleArray& FRowMonitorNode::ResolveRows() const

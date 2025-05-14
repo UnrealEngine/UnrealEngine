@@ -42,6 +42,10 @@ namespace UE::Editor::DataStorage
 		MutableData.Shrink();
 	}
 
+	bool FMetaDataBase::IsEmpty() const
+	{
+		return ImmutableData.IsEmpty() && MutableData.IsEmpty();
+	}
 
 
 	//
@@ -77,6 +81,11 @@ namespace UE::Editor::DataStorage
 #endif
 
 		return Result;
+	}
+
+	bool FColumnMetaData::IsEmpty() const
+	{
+		return FMetaDataBase::IsEmpty() && ColumnType == nullptr;
 	}
 
 

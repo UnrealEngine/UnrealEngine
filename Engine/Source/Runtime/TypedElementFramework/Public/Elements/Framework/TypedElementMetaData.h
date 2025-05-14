@@ -63,6 +63,8 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API virtual FMetaDataEntryView Find(FName Name) const;
 
 		TYPEDELEMENTFRAMEWORK_API virtual void Shrink();
+		
+		TYPEDELEMENTFRAMEWORK_API virtual bool IsEmpty() const;
 
 	protected:
 		FMetaDataBase() = default;
@@ -93,6 +95,8 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API FColumnMetaData(const UScriptStruct* InColumnType, EFlags InFlags);
 
 		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView Find(FName Name) const override;
+		
+		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const override;
 
 	private:
 		/** If set, properties on the column will also be included if a value isn't found in the (im)mutable data map. */

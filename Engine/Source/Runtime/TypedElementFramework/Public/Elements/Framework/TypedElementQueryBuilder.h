@@ -456,6 +456,10 @@ namespace UE::Editor::DataStorage::Queries
 	template<typename Function>
 	SubqueryCallback CreateSubqueryCallbackBinding(Function&& Callback);
 
+	// Merge the two input queries by copying the source query into the destination query. If the merge is not possible the original data will be
+	// preserved and an optional error message can be requested
+	TYPEDELEMENTFRAMEWORK_API bool MergeQueries(FQueryDescription& Destination, const FQueryDescription& Source, FText* OutErrorMessage = nullptr);
+
 } // namespace UE::Editor::DataStorage::Queries
 
 #include "Elements/Framework/TypedElementQueryBuilder.inl"
