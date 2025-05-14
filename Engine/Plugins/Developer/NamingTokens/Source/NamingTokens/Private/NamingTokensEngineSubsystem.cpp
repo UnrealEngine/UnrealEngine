@@ -49,6 +49,11 @@ TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 	return DiscoveredNamespaces.Array();
 }
 
+UNamingTokensEngineSubsystem::UNamingTokensEngineSubsystem()
+	: bIsCacheEnabled(true)
+{
+}
+
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNamespace) const
 {
 	// Check cache.
@@ -378,6 +383,20 @@ void UNamingTokensEngineSubsystem::ClearCachedNamingTokens()
 	CachedNamingTokens.Empty();
 }
 
+bool UNamingTokensEngineSubsystem::IsCacheEnabled() const
+{
+	return bIsCacheEnabled;
+}
+
+void UNamingTokensEngineSubsystem::SetCacheEnabled(bool bEnabled)
+{
+	bIsCacheEnabled = bEnabled;
+	if (!bIsCacheEnabled)
+	{
+		ClearCachedNamingTokens();
+	}
+}
+
 UNamingTokens* UNamingTokensEngineSubsystem::LoadNamingToken(const TSoftClassPtr<UNamingTokens>& InTokensClass, const FString& InNamespace) const
 {
 	if (const UClass* Class = InTokensClass.LoadSynchronous())
@@ -388,7 +407,10 @@ UNamingTokens* UNamingTokensEngineSubsystem::LoadNamingToken(const TSoftClassPtr
 		if (ensure(NamingTokens->GetNamespace() == InNamespace))
 		{
 			FScopeLock Lock(&CachedNamingTokensMutex);
-			CachedNamingTokens.Add(InNamespace, NamingTokens);
+			if (IsCacheEnabled())
+			{
+				CachedNamingTokens.Add(InNamespace, NamingTokens);
+			}
 			return NamingTokens;
 		}
 	}
@@ -399,16 +421,19 @@ UNamingTokens* UNamingTokensEngineSubsystem::LoadNamingToken(const TSoftClassPtr
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokenFromCache(const FString& InNamespace, bool bNativeOnly) const
 {
 	FScopeLock Lock(&CachedNamingTokensMutex);
-	if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
+	if (IsCacheEnabled())
 	{
-		if (!bNativeOnly)
+		if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
 		{
-			return *Tokens;
-		}
+			if (!bNativeOnly)
+			{
+				return *Tokens;
+			}
 
-		if (bNativeOnly && (*Tokens)->GetClass()->IsNative())
-		{
-			return *Tokens;
+			if (bNativeOnly && (*Tokens)->GetClass()->IsNative())
+			{
+				return *Tokens;
+			}
 		}
 	}
 

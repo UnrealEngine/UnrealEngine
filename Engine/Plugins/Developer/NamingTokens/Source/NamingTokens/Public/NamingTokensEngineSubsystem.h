@@ -48,6 +48,8 @@ class UNamingTokensEngineSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
+	UE_API UNamingTokensEngineSubsystem();
+	
 	/**
 	 * Lookup naming tokens given a namespace. This will look first in cached naming tokens,
 	 * then native classes, then blueprint classes. Call ClearCachedNamingTokens to reset the cache
@@ -149,6 +151,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	UE_API void ClearCachedNamingTokens();
+
+	/** If the cache is currently enabled. */
+	UE_API bool IsCacheEnabled() const;
+
+	/** Configure whether the cache is enabled or not. */
+	UE_API void SetCacheEnabled(bool bEnabled);
 	
 private:
 	/** Naming tokens currently loaded from assets. */
@@ -164,6 +172,9 @@ private:
 
 	/** Filters that will execute just before evaluating a token string */
 	TMap<FName, FFilterNamespace> FilterNamespaceDelegates;
+
+	/** If the cache is currently enabled. */
+	bool bIsCacheEnabled;
 };
 
 #undef UE_API
