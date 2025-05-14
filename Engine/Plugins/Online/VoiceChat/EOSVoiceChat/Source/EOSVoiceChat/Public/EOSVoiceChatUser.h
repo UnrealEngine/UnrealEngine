@@ -76,9 +76,9 @@ public:
 	EOSVOICECHAT_API virtual TSet<FString> GetTransmitChannels() const override;
 	EOSVOICECHAT_API virtual FDelegateHandle StartRecording(const FOnVoiceChatRecordSamplesAvailableDelegate::FDelegate& Delegate) override;
 	EOSVOICECHAT_API virtual void StopRecording(FDelegateHandle Handle) override;
-	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate2::FDelegate& Delegate) override;
 	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatAfterCaptureAudioReadDelegate(FDelegateHandle Handle) override;
-	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate::FDelegate& Delegate) override;
+	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate& Delegate) override;
 	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeCaptureAudioSentDelegate(FDelegateHandle Handle) override;
 	EOSVOICECHAT_API virtual FDelegateHandle RegisterOnVoiceChatBeforeRecvAudioRenderedDelegate(const FOnVoiceChatBeforeRecvAudioRenderedDelegate::FDelegate& Delegate) override;
 	EOSVOICECHAT_API virtual void UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDelegateHandle Handle) override;
@@ -280,14 +280,18 @@ protected:
 	FOnVoiceChatPlayerRemovedDelegate OnVoiceChatPlayerRemovedDelegate;
 	FOnVoiceChatCallStatsUpdatedDelegate OnVoiceChatCallStatsUpdatedDelegate;
 
-	// IVoiceChatUser Recording Delegates
+	// Begin IVoiceChatUser Recording Delegates
 	FCriticalSection AudioRecordLock;
 	FOnVoiceChatRecordSamplesAvailableDelegate OnVoiceChatRecordSamplesAvailableDelegate;
-	FOnVoiceChatAfterCaptureAudioReadDelegate OnVoiceChatAfterCaptureAudioReadDelegate;
+
+	// Note BeforeCaptureAudioSentLock is used for CaptureAudioRead too as they fire together
 	FCriticalSection BeforeCaptureAudioSentLock;
-	FOnVoiceChatBeforeCaptureAudioSentDelegate OnVoiceChatBeforeCaptureAudioSentDelegate;
+	FOnVoiceChatAfterCaptureAudioReadDelegate2 OnVoiceChatAfterCaptureAudioReadDelegate;
+	FOnVoiceChatBeforeCaptureAudioSentDelegate2 OnVoiceChatBeforeCaptureAudioSentDelegate;
+
 	FCriticalSection BeforeRecvAudioRenderedLock;
 	FOnVoiceChatBeforeRecvAudioRenderedDelegate OnVoiceChatBeforeRecvAudioRenderedDelegate;
+	// End IVoiceChatUser Recording Delegates
 
 	FEOSVoiceChat& EOSVoiceChat;
 
