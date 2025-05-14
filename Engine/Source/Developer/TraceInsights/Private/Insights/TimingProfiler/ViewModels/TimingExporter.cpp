@@ -438,7 +438,7 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 			Timeline.EnumerateEvents(Params.UserParams.IntervalStartTime, Params.UserParams.IntervalEndTime,
 				[&Params, &TimingEventCount, &Timers, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
 				{
-					if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event))
+					if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event, TimerReader))
 					{
 						FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
 						bool bFirst = true;
@@ -1257,7 +1257,7 @@ FTimingExporter::FTimingEventFilterFunc FTimingExporter::MakeTimingEventFilterBy
 {
 	if (IncludedTimers.Num() == 0)
 	{
-		return [](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event) -> bool
+		return [](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, const TraceServices::ITimingProfilerTimerReader* TimerReader) -> bool
 		{
 			return false;
 		};
@@ -1266,15 +1266,25 @@ FTimingExporter::FTimingEventFilterFunc FTimingExporter::MakeTimingEventFilterBy
 	if (IncludedTimers.Num() == 1)
 	{
 		const uint32 IncludedTimerId = IncludedTimers[FSetElementId::FromInteger(0)];
-		return [IncludedTimerId](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event) -> bool
+		return [IncludedTimerId](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, const TraceServices::ITimingProfilerTimerReader* TimerReader) -> bool
 		{
-			return Event.TimerIndex == IncludedTimerId;
+			uint32 TimerIndex = Event.TimerIndex;
+			if ((int32)TimerIndex < 0)
+			{
+				TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+			}
+			return TimerIndex == IncludedTimerId;
 		};
 	}
 
-	return [&IncludedTimers](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event) -> bool
+	return [&IncludedTimers](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, const TraceServices::ITimingProfilerTimerReader* TimerReader) -> bool
 	{
-		return IncludedTimers.Contains(Event.TimerIndex);
+		uint32 TimerIndex = Event.TimerIndex;
+		if ((int32)TimerIndex < 0)
+		{
+			TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+		}
+		return IncludedTimers.Contains(TimerIndex);
 	};
 }
 
@@ -1290,15 +1300,25 @@ FTimingExporter::FTimingEventFilterFunc FTimingExporter::MakeTimingEventFilterBy
 	if (ExcludedTimers.Num() == 1)
 	{
 		const uint32 ExcludedTimerId = ExcludedTimers[FSetElementId::FromInteger(0)];
-		return [ExcludedTimerId](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event) -> bool
+		return [ExcludedTimerId](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, const TraceServices::ITimingProfilerTimerReader* TimerReader) -> bool
 		{
-			return Event.TimerIndex != ExcludedTimerId;
+			uint32 TimerIndex = Event.TimerIndex;
+			if ((int32)TimerIndex < 0)
+			{
+				TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+			}
+			return TimerIndex != ExcludedTimerId;
 		};
 	}
 
-	return [&ExcludedTimers](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event) -> bool
+	return [&ExcludedTimers](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event, const TraceServices::ITimingProfilerTimerReader* TimerReader) -> bool
 	{
-		return !ExcludedTimers.Contains(Event.TimerIndex);
+		uint32 TimerIndex = Event.TimerIndex;
+		if ((int32)TimerIndex < 0)
+		{
+			TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+		}
+		return !ExcludedTimers.Contains(TimerIndex);
 	};
 }
 

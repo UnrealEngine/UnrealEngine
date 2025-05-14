@@ -3141,6 +3141,20 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 		ExcludedThreads.Add(FGpuTimingTrack::Gpu1ThreadId);
 		ExcludedThreads.Add(FGpuTimingTrack::Gpu2ThreadId);
 
+		// Add Gpu Queues for the new Gpu Profiler
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(*Session.Get());
+			if (TimingProfilerProvider)
+			{
+				TimingProfilerProvider->EnumerateGpuQueues([&ExcludedThreads](const TraceServices::FGpuQueueInfo& QueueInfo)
+					{
+						ExcludedThreads.Add(QueueInfo.Id + (1 << 16));
+					});
+			}
+		}
+
 		// Add the Verse Sampling fake thread to the ExcludedThreads list.
 		ExcludedThreads.Add(FVerseTimingTrack::VerseThreadId);
 
@@ -3158,11 +3172,20 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 		// Move the threads corresponding to visible CPU/GPU tracks to the IncludedThreads list.
 		TimingView->EnumerateAllTracks([&IncludedThreads, &ExcludedThreads](TSharedPtr<FBaseTimingTrack>& Track) -> bool
 			{
-				if (Track->IsVisible() && Track->Is<FThreadTimingTrack>())
+				if (Track->IsVisible())
 				{
-					const uint32 ThreadId = Track->As<FThreadTimingTrack>().GetThreadId();
-					ExcludedThreads.Remove(ThreadId);
-					IncludedThreads.Add(ThreadId);
+					if (Track->Is<FGpuQueueTimingTrack>())
+					{
+						const uint32 ThreadId = Track->As<FGpuQueueTimingTrack>().GetQueueId() + (1 << 16);
+						ExcludedThreads.Remove(ThreadId);
+						IncludedThreads.Add(ThreadId);
+					}
+					else if (Track->Is<FThreadTimingTrack>())
+					{
+						const uint32 ThreadId = Track->As<FThreadTimingTrack>().GetThreadId();
+						ExcludedThreads.Remove(ThreadId);
+						IncludedThreads.Add(ThreadId);
+					}
 				}
 				return true;
 			});

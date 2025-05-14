@@ -20,6 +20,7 @@ class IFileHandle;
 namespace TraceServices
 {
 	class IAnalysisSession;
+	class ITimingProfilerTimerReader;
 	struct FTimingProfilerEvent;
 }
 
@@ -35,7 +36,11 @@ class FTimingExporter
 public:
 	typedef TFunction<bool(const FName /*ColumnId*/)> FColumnFilterFunc;
 	typedef TFunction<bool(uint32 /*ThreadId*/)> FThreadFilterFunc;
-	typedef TFunction<bool(double /*EventStartTime*/, double /*EventEndTime*/, uint32 /*EventDepth*/, const TraceServices::FTimingProfilerEvent& /*Event*/)> FTimingEventFilterFunc;
+
+	/**
+	* Use only under session read lock.
+	*/
+	typedef TFunction<bool(double /*EventStartTime*/, double /*EventEndTime*/, uint32 /*EventDepth*/, const TraceServices::FTimingProfilerEvent& /*Event*/, const TraceServices::ITimingProfilerTimerReader* /*TimerReader*/)> FTimingEventFilterFunc;
 
 	struct FExportThreadsParams
 	{
