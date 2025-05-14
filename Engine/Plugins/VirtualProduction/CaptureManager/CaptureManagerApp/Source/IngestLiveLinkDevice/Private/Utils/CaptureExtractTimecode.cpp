@@ -10,14 +10,18 @@
 #include "UObject/Package.h"
 #include "Settings/CaptureManagerSettings.h"
 #include "Logging/LogMacros.h"
+#include "IElectraPlayerPluginModule.h"
+#include "IMediaPlayer.h"
+#include "IMediaOptions.h"
+#include "IMediaEventSink.h"
 
 #define LOCTEXT_NAMESPACE "CaptureExtractTimecode"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCaptureExtractTimecode, Log, All);
 DEFINE_LOG_CATEGORY(LogCaptureExtractTimecode);
 
-FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath) :
-	FilePath(InFilePath)
+FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath)
+	: FilePath(InFilePath)
 {}
 
 UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract()
@@ -61,201 +65,120 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 {
 	using namespace UE::CaptureManager;
 
-	//Some media players require waiting a frame before metadata can be read
-	bGetTimecodeDelay = true;
+	using EventSinkResult = TValueOrError<void, FString>;
+	TPromise<EventSinkResult> EventSinkPromise;
 
-	FTimecodeAndRatePromise Promise;
-	TFuture<FTimecodeAndRateResult> Future = Promise.GetFuture();
-
-	AsyncTask(ENamedThreads::GameThread, [this, &Promise]
-		{
-			UDesiredPlayerMediaSource* MediaSource = NewObject<UDesiredPlayerMediaSource>();
-			MediaSource->SetFilePath(FilePath);
-
-			// Create media player.
-			TStrongObjectPtr<UMediaPlayer> MediaPlayer = TStrongObjectPtr<UMediaPlayer>(
-				NewObject<UMediaPlayer>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(),
-					UMediaPlayer::StaticClass())));
-
-			check(MediaPlayer);
-
-			// Open the media.
-			MediaPlayer->PlayOnOpen = false;
-			FMediaPlayerOptions PlayerOptions;
-			PlayerOptions.SetAllAsOptional();
-			PlayerOptions.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
-
-			if (!MediaPlayer->OpenSourceWithOptions(MediaSource, PlayerOptions))
-			{
-				Promise.SetValue(MakeError(ECaptureExtractTimecodeError::InternalError));
-				return;
-			}
-
-			Context = { MediaPlayer, Promise };
-
-			// Sometimes it is necessary to wait a couple of ticks for the MediaPlayer to be ready.
-			// Log start time so that we can timeout if initialization is taking too long.
-			MediaPlayerWaitStart = FDateTime::Now();
-
-			InitializeClockSink();
-		});
-
-	return Future.Get();
-}
-
-void FCaptureExtractVideoTimecode::TickOutput(FTimespan InDeltaTime, FTimespan InTimespan)
-{
-#if WITH_EDITOR
-	using namespace UE::CaptureManager;
-
-	if (Context.IsSet())
+	class FMediaEventSink : public IMediaEventSink
 	{
-		TStrongObjectPtr<UMediaPlayer>& MediaPlayer = Context.GetValue().MediaPlayer;
+	public:
 
-		check(MediaPlayer);
-
-		if (MediaPlayer->HasError())
+		FMediaEventSink(TPromise<EventSinkResult>& InPromise)
+			: Promise(InPromise)
 		{
-			FTimecodeAndRatePromise& Promise = Context.GetValue().ExtractedTimecodeAndRatePromise;
 
-			Context.Reset();
-			DeinitializeClockSink();
-
-			Promise.SetValue(MakeError(ECaptureExtractTimecodeError::InternalError));
-			return;
 		}
 
-		// Player is not ready if we can't get duration. Delay until duration is not zero.
-		if (bGetTimecodeDelay)
+		virtual void ReceiveMediaEvent(EMediaEvent Event) override
 		{
-			const FTimespan Duration = MediaPlayer->GetDuration();
-			if (Duration == 0)
+			if (Event == EMediaEvent::MediaOpened)
 			{
-				if ((FDateTime::Now() - MediaPlayerWaitStart).GetSeconds() > TimeoutPeriod)
+				Promise.SetValue(MakeValue());
+			}
+			else if (Event == EMediaEvent::MediaOpenFailed)
+			{
+				FString Message = TEXT("Failed to open the media file.");
+				Promise.SetValue(MakeError(MoveTemp(Message)));
+			}
+		}
+
+	private:
+
+		TPromise<EventSinkResult>& Promise;
+
+	} MediaEventSink(EventSinkPromise);
+
+	IElectraPlayerPluginModule& ElectraModule = FModuleManager::LoadModuleChecked<IElectraPlayerPluginModule>("ElectraPlayerPlugin");
+
+	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> MediaPlayer = ElectraModule.CreatePlayer(MediaEventSink);
+	if (!MediaPlayer)
+	{
+		return MakeError(ECaptureExtractTimecodeError::InternalError);
+	}
+
+	UDesiredPlayerMediaSource* MediaSource = NewObject<UDesiredPlayerMediaSource>();
+	MediaSource->SetFilePath(FilePath);
+
+	FString FileUrl = TEXT("file://") + FilePath;
+
+	FMediaPlayerOptions PlayerOptions;
+	PlayerOptions.SetAllAsOptional();
+	PlayerOptions.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
+
+	MediaPlayer->Open(FileUrl, MediaSource, &PlayerOptions);
+
+	FString TimecodeString;
+	FString TimecodeRateString;
+
+	FDateTime EventWaitStart = FDateTime::Now();
+
+	TFuture<EventSinkResult> EventSinkFuture = EventSinkPromise.GetFuture();
+	
+	while ((FDateTime::Now() - EventWaitStart).GetSeconds() < TimeoutPeriod)
+	{
+		MediaPlayer->TickInput(0, 0);
+
+		if (EventSinkFuture.WaitFor(FTimespan::FromMilliseconds(100.0f))) // Wait 100 milliseconds before invoking TickInput again
+		{
+			EventSinkResult Result = EventSinkFuture.Get();
+			if (Result.HasError())
+			{
+				return MakeError(ECaptureExtractTimecodeError::UnableToOpenMedia);
+			}
+
+			const FVariant Timecode = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
+			if (!Timecode.IsEmpty())
+			{
+				TimecodeString = Timecode.GetValue<FString>();
+
+				const FVariant TimecodeRate = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeFrameRate.Resolve());
+				if (!TimecodeRate.IsEmpty())
 				{
-					FTimecodeAndRatePromise& Promise = Context.GetValue().ExtractedTimecodeAndRatePromise;
-					MediaPlayer->Close();
-					Context.Reset();
-					DeinitializeClockSink();
-					Promise.SetValue(MakeValue(FTimecodeAndRate()));
-					return;
+					TimecodeRateString = TimecodeRate.GetValue<FString>();
 				}
 
-				// Keep delaying
-				return;
-			}
-
-			bGetTimecodeDelay = false;
-		}
-
-		TValueOrError<FTimecode, ECaptureExtractTimecodeError> TimecodeResult = GetTimecode(MediaPlayer);
-		TValueOrError<FFrameRate, ECaptureExtractTimecodeError> TimecodeRateResult = GetTimecodeRate(MediaPlayer);
-		MediaPlayer->Close();
-
-		FTimecodeAndRatePromise& Promise = Context.GetValue().ExtractedTimecodeAndRatePromise;
-
-		Context.Reset();
-		DeinitializeClockSink();
-
-		FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::TimecodeNotFound);
-		FTimecodeAndRate TimecodeAndRate;
-		if (TimecodeResult.IsValid())
-		{
-			TimecodeAndRate.Timecode = TimecodeResult.StealValue();
-
-			if (TimecodeRateResult.IsValid())
-			{
-				TimecodeAndRate.MaybeTimecodeRate = TimecodeRateResult.StealValue();
-			}
-
-			Result = MakeValue(MoveTemp(TimecodeAndRate));
-		}
-
-		Promise.SetValue(MoveTemp(Result));
-	}
-#endif // WITH_EDITOR
-}
-
-void FCaptureExtractVideoTimecode::InitializeClockSink()
-{
-	IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
-	if (MediaModule != nullptr)
-	{
-		MediaModule->GetClock().AddSink(this->AsShared());
-	}
-}
-
-void FCaptureExtractVideoTimecode::DeinitializeClockSink()
-{
-	IMediaModule* MediaModule = FModuleManager::GetModulePtr<IMediaModule>("Media");
-	if (MediaModule != nullptr)
-	{
-		MediaModule->GetClock().RemoveSink(this->AsShared());
-	}
-}
-
-TValueOrError<FTimecode, UE::CaptureManager::ECaptureExtractTimecodeError> FCaptureExtractVideoTimecode::GetTimecode(TStrongObjectPtr<UMediaPlayer>& MediaPlayer)
-{
-	using namespace UE::CaptureManager;
-
-	// Timecode from the source. Either player's meta data or media source.
-	const FVariant Value = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
-	FString TimecodeString;
-
-	if (!Value.IsEmpty())
-	{
-		TimecodeString = Value.GetValue<FString>();
-	}
-	else
-	{
-		if (UMediaPlaylist* Playlist = MediaPlayer->GetPlaylist())
-		{
-			if (const UMediaSource* MediaSource = Playlist->Get(MediaPlayer->GetPlaylistIndex()))
-			{
-				TimecodeString = MediaSource->GetMediaOption(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve(), FString());
+				break;
 			}
 		}
 	}
+
+	TOptional<FFrameRate> MaybeTimecodeRate;
 
 	if (TimecodeString.IsEmpty())
 	{
 		return MakeError(ECaptureExtractTimecodeError::TimecodeNotFound);
 	}
-	else
+	
+	const TOptional<FTimecode> Timecode = FTimecode::ParseTimecode(*TimecodeString);
+	if (!Timecode.IsSet())
 	{
-		const TOptional<FTimecode> Timecode = FTimecode::ParseTimecode(*TimecodeString);
-		if (!Timecode.IsSet())
-		{
-			return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecode);
-		}
-
-		return MakeValue(Timecode.GetValue());
+		return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecode);
 	}
+
+	if (!TimecodeRateString.IsEmpty())
+	{
+		TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> Result = ParseTimecodeRate(TimecodeRateString);
+		if (Result.IsValid())
+		{
+			MaybeTimecodeRate = Result.GetValue();
+		}
+	}
+
+	return MakeValue(Timecode.GetValue(), MoveTemp(MaybeTimecodeRate));
 }
 
-TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> FCaptureExtractVideoTimecode::GetTimecodeRate(TStrongObjectPtr<UMediaPlayer>& MediaPlayer)
+TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> FCaptureExtractVideoTimecode::ParseTimecodeRate(FString TimecodeRateString)
 {
 	using namespace UE::CaptureManager;
-
-	// Timecode from the source. Either player's meta data or media source.
-	const FVariant Value = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeFrameRate.Resolve());
-	FString TimecodeRateString;
-
-	if (!Value.IsEmpty())
-	{
-		TimecodeRateString = Value.GetValue<FString>();
-	}
-	else
-	{
-
-		if (UMediaPlaylist* Playlist = MediaPlayer->GetPlaylist())
-		{
-			if (const UMediaSource* MediaSource = Playlist->Get(MediaPlayer->GetPlaylistIndex()))
-			{
-				TimecodeRateString = MediaSource->GetMediaOption(UMediaPlayer::MediaInfoNameStartTimecodeFrameRate.Resolve(), FString());
-			}
-		}
-	}
 
 	if (TimecodeRateString.IsEmpty())
 	{
@@ -460,8 +383,8 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	return Result;
 }
 
-FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath) :
-	FilePath(InFilePath)
+FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath)
+	: FilePath(InFilePath)
 {}
 
 UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract()
