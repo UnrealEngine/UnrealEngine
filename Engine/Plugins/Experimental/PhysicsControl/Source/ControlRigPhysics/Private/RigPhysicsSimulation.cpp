@@ -1201,6 +1201,9 @@ void FRigPhysicsSimulation::CheckForResetsPrePhysics(
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_CheckForResetsPrePhysics);
+
+	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
 
 	double SpeedThresholdForResetSquared = SolverSettings.KinematicSpeedThresholdForReset > 0 ?
@@ -1208,6 +1211,12 @@ void FRigPhysicsSimulation::CheckForResetsPrePhysics(
 
 	double AccelerationThresholdForResetSquared = SolverSettings.KinematicAccelerationThresholdForReset > 0 ?
 		FMath::Square(SolverSettings.KinematicAccelerationThresholdForReset) : TNumericLimits<double>::Max();
+
+	if (SpeedThresholdForResetSquared == TNumericLimits<double>::Max() &&
+		AccelerationThresholdForResetSquared == TNumericLimits<double>::Max())
+	{
+		return;
+	}
 
 	double HighestSpeedSq = -1.0;
 	double HighestAccelerationSq = -1.0;
@@ -1219,17 +1228,23 @@ void FRigPhysicsSimulation::CheckForResetsPrePhysics(
 
 		if (Record.ActorHandle && Record.ActorHandle->GetIsKinematic())
 		{
-			const FVector Velocity = Record.SourceComponentSpaceVelocity;
-			const FVector Acceleration =
-				DeltaTime > SMALL_NUMBER && (UpdateCounter == PreviousUpdateCounter + 1)
-				? (Record.SourceComponentSpaceVelocity - Record.PrevSourceComponentSpaceVelocity) / DeltaTime
-				: FVector::ZeroVector;
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
+			{
+				if (PhysicsComponent->BodySolverSettings.bIncludeInChecksForReset)
+				{
+					const FVector Velocity = Record.SourceComponentSpaceVelocity;
+					const FVector Acceleration =
+						DeltaTime > SMALL_NUMBER && (UpdateCounter == PreviousUpdateCounter + 1)
+						? (Record.SourceComponentSpaceVelocity - Record.PrevSourceComponentSpaceVelocity) / DeltaTime
+						: FVector::ZeroVector;
 
-			HighestSpeedSq = FMath::Max(HighestSpeedSq, Velocity.SquaredLength());
-			HighestAccelerationSq = FMath::Max(HighestAccelerationSq, Acceleration.SquaredLength());
+					HighestSpeedSq = FMath::Max(HighestSpeedSq, Velocity.SquaredLength());
+					HighestAccelerationSq = FMath::Max(HighestAccelerationSq, Acceleration.SquaredLength());
+				}
+			}
 		}
 	}
-
 	if (HighestSpeedSq > SpeedThresholdForResetSquared || HighestAccelerationSq > AccelerationThresholdForResetSquared)
 	{
 		if (HighestSpeedSq > SpeedThresholdForResetSquared)
@@ -1682,7 +1697,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	}
 
 	// Always do a read-back, even for zero Dt
-	UpdatePostPhysics(SolverComponent, Alpha, PhysicsDeltaTime);
+	UpdatePostPhysics(SolverComponent, FMath::Clamp(Alpha, 0.0f, 1.0f), PhysicsDeltaTime);
 
 	if (SolverComponent->TrackInputCounter > 0)
 	{

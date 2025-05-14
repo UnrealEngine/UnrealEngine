@@ -209,6 +209,21 @@ FRigUnit_HierarchySetPhysicsBodyCollisionType_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+	{
+		Component->BodySolverSettings.bIncludeInChecksForReset = bInclude;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

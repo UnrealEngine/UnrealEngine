@@ -383,6 +383,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsBodySolverSettings& Data)
 	{
 		Ar << Data.bUseAutomaticSolver;
 	}
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigBodyIncludeInChecksForReset)
+	{
+		Ar << Data.bIncludeInChecksForReset;
+	}
 	return Ar;
 }
 

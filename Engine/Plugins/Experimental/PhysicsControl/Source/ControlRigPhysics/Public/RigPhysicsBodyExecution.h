@@ -314,6 +314,29 @@ struct FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBa
 	TEnumAsByte<ECollisionEnabled::Type> CollisionType = ECollisionEnabled::QueryAndPhysics;
 };
 
+
+// Sets whether this body should be included in checks for resetting physics on the whole rig
+USTRUCT(meta = (DisplayName = "Set Physics Body Include In Checks For Reset", Varying))
+struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	bool bInclude = true;
+};
+
 /**
  * Sets the multiplier on gravity that should be applied to the body.
  */

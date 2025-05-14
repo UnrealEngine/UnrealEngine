@@ -710,6 +710,11 @@ struct FRigPhysicsBodySolverSettings
 	UPROPERTY(EditAnywhere, Category = Solver)
 	FRigElementKey TargetBone;
 
+	// Whether to include this bone in checks for whether we should reset physics on the whole rig,
+	// using thresholds in the solver. Set to false for bodies you know may jump around safely when kinematic.
+	UPROPERTY(EditAnywhere, Category = Solver)
+	bool bIncludeInChecksForReset = true;
+
 	UE_API void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey);
 };
 

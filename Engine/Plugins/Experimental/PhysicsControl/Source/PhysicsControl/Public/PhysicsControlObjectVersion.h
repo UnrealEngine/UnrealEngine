@@ -56,6 +56,8 @@ struct FPhysicsControlObjectVersion
 
 		ControlRigDetectExternalVelocityTurbulence,
 
+		ControlRigBodyIncludeInChecksForReset,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
