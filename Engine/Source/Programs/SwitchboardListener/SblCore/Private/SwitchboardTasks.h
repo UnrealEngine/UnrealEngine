@@ -166,6 +166,7 @@ struct FSwitchboardStartTask : public FSwitchboardTask
 	FString Caller;
 	FString WorkingDir;
 	bool bUpdateClientsWithStdout = false;
+	bool bCombinedStdoutStderr = true;
 	bool bLockGpuClock = false;
 	int32 PriorityModifier = 0;
 	bool bHide = false;

@@ -272,6 +272,11 @@ FCreateTaskResult CreateTaskFromCommand(const FString& InCommand, const FIPv4End
 			UpdateClientsWithStdoutField->TryGetBool(Task->bUpdateClientsWithStdout);
 		}
 
+		if (TSharedPtr<FJsonValue> CombinedStdoutStderrField = JsonData->TryGetField(TEXT("bCombinedStdoutStderr")))
+		{
+			CombinedStdoutStderrField->TryGetBool(Task->bCombinedStdoutStderr);
+		}
+
 		if (TSharedPtr<FJsonValue> LockGpuClock = JsonData->TryGetField(TEXT("bLockGpuClock")))
 		{
 			LockGpuClock->TryGetBool(Task->bLockGpuClock);

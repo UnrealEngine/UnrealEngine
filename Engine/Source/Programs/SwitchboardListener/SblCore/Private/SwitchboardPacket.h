@@ -113,6 +113,9 @@ struct FSwitchboardProgramStdout : public FSwitchboardPacket
 
 	UPROPERTY()
 	FString PartialStdoutB64;
+
+	UPROPERTY()
+	FString PartialStderrB64;
 };
 
 USTRUCT()
@@ -134,6 +137,9 @@ struct FSwitchboardProgramEnded : public FSwitchboardPacket
 
 	UPROPERTY()
 	FString StdoutB64;
+
+	UPROPERTY()
+	FString StderrB64;
 };
 
 USTRUCT()

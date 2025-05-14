@@ -247,10 +247,13 @@ struct FRunningProcess
 
 	void* StdoutParentReadPipe = nullptr;
 	void* StdoutChildWritePipe = nullptr;
+	void* StderrParentReadPipe = nullptr;
+	void* StderrChildWritePipe = nullptr;
 	void* StdinChildReadPipe = nullptr;
 	void* StdinParentWritePipe = nullptr;
 
-	TArray<uint8> Output;
+	TArray<uint8> Stdout;
+	TArray<uint8> Stderr;
 
 	FIPv4Endpoint Recipient;
 	FString Path;
@@ -259,6 +262,7 @@ struct FRunningProcess
 
 	std::atomic<bool> bPendingKill = false;
 	bool bUpdateClientsWithStdout = false;
+	bool bCombinedStdoutStderr = true;
 	bool bLockGpuClock = false;
 
 	bool CreatePipes()
@@ -267,6 +271,15 @@ struct FRunningProcess
 		{
 			UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to read process output!"));
 			return false;
+		}
+
+		if (!bCombinedStdoutStderr)
+		{
+			if (!FPlatformProcess::CreatePipe(StderrParentReadPipe, StderrChildWritePipe))
+			{
+				UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to read process stderr!"));
+				return false;
+			}
 		}
 
 		if (!FPlatformProcess::CreatePipe(StdinChildReadPipe, StdinParentWritePipe, true))
@@ -281,6 +294,7 @@ struct FRunningProcess
 	void ClosePipes()
 	{
 		FPlatformProcess::ClosePipe(StdoutParentReadPipe, StdoutChildWritePipe);
+		FPlatformProcess::ClosePipe(StderrParentReadPipe, StderrChildWritePipe);
 		FPlatformProcess::ClosePipe(StdinChildReadPipe, StdinParentWritePipe);
 	}
 };
@@ -986,6 +1000,7 @@ bool FSwitchboardListener::Task_StartProcess(const FSwitchboardStartTask& InRunT
 	NewProcess->Name = InRunTask.Name;
 	NewProcess->Caller = InRunTask.Caller;
 	NewProcess->bUpdateClientsWithStdout = InRunTask.bUpdateClientsWithStdout;
+	NewProcess->bCombinedStdoutStderr = InRunTask.bCombinedStdoutStderr;
 	NewProcess->bLockGpuClock = InRunTask.bLockGpuClock;
 	NewProcess->UUID = InRunTask.TaskID; // Process ID is the same as the message ID.
 	NewProcess->PID = 0; // default value
@@ -1011,7 +1026,8 @@ bool FSwitchboardListener::Task_StartProcess(const FSwitchboardStartTask& InRunT
 		PriorityModifier, 
 		WorkingDirectory, 
 		NewProcess->StdoutChildWritePipe,
-		NewProcess->StdinChildReadPipe
+		NewProcess->StdinChildReadPipe,
+		InRunTask.bCombinedStdoutStderr ? NewProcess->StdoutChildWritePipe : NewProcess->StderrChildWritePipe
 	);
 
 	if (!NewProcess->Handle.IsValid())
@@ -1985,11 +2001,11 @@ static void FillOutFlipMode(FSyncStatus& SyncStatus, FRunningProcess* FlipModeMo
 	}
 
 	// Get stdout.
-	FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(FlipModeMonitor->Output.GetData()), FlipModeMonitor->Output.Num());
+	FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(FlipModeMonitor->Stdout.GetData()), FlipModeMonitor->Stdout.Num());
 	const FString StdOut(StdoutConv.Length(), StdoutConv.Get());
 
 	// Clear out the StdOut array.
-	FlipModeMonitor->Output.Empty();
+	FlipModeMonitor->Stdout.Empty();
 
 	// Split into lines
 
@@ -2426,14 +2442,22 @@ void FSwitchboardListener::HandleStdout(const TSharedPtr<FRunningProcess>& Proce
 {
 	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::HandleStdout);
 
-	TArray<uint8> Output;
-	if (FPlatformProcess::ReadPipeToArray(Process->StdoutParentReadPipe, Output))
+	TArray<uint8> Stdout, Stderr;
+	if (FPlatformProcess::ReadPipeToArray(Process->StdoutParentReadPipe, Stdout))
 	{
-		Process->Output.Append(Output);
+		Process->Stdout.Append(Stdout);
 	}
 
-	// If there was a new stdout, update the clients
-	if (Output.Num() && Process->bUpdateClientsWithStdout)
+	if (!Process->bCombinedStdoutStderr)
+	{
+		if (FPlatformProcess::ReadPipeToArray(Process->StderrParentReadPipe, Stderr))
+		{
+			Process->Stderr.Append(Stderr);
+		}
+	}
+
+	// If there was new output, update the clients
+	if (Process->bUpdateClientsWithStdout && (Stdout.Num() || Stderr.Num()))
 	{
 		FSwitchboardProgramStdout Packet;
 
@@ -2443,7 +2467,15 @@ void FSwitchboardListener::HandleStdout(const TSharedPtr<FRunningProcess>& Proce
 		Packet.Process.Caller = Process->Caller;
 		Packet.Process.Pid = Process->PID;
 
-		Packet.PartialStdoutB64 = FBase64::Encode(Output);
+		if (Stdout.Num())
+		{
+			Packet.PartialStdoutB64 = FBase64::Encode(Stdout);
+		}
+
+		if (Stderr.Num())
+		{
+			Packet.PartialStderrB64 = FBase64::Encode(Stderr);
+		}
 
 		UE::TUniqueLock<UE::FRecursiveMutex> ConnectionsScopeLock(ConnectionsLock);
 		for (const TPair<FIPv4Endpoint, FConnectionRef>& Connection : ConnectionsByEndpoint)
@@ -2484,10 +2516,19 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 				UE_LOG(LogSwitchboard, Display, TEXT("Process %d (%s) exited with returncode: %d"),
 					Process->PID, *Process->Name, ReturnCode);
 
-				if (ReturnCode != 0 && Process->Output.Num() > 0)
+				if (ReturnCode != 0)
 				{
-					FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(Process->Output.GetData()), Process->Output.Num());
-					UE_LOG(LogSwitchboard, Display, TEXT("Output:\n%.*s"), StdoutConv.Length(), StdoutConv.Get());
+					if (Process->Stdout.Num() > 0)
+					{
+						FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(Process->Stdout.GetData()), Process->Stdout.Num());
+						UE_LOG(LogSwitchboard, Display, TEXT("Stdout:\n%.*s"), StdoutConv.Length(), StdoutConv.Get());
+					}
+
+					if (Process->Stderr.Num() > 0)
+					{
+						FUTF8ToTCHAR StderrConv(reinterpret_cast<const ANSICHAR*>(Process->Stderr.GetData()), Process->Stderr.Num());
+						UE_LOG(LogSwitchboard, Display, TEXT("Stderr:\n%.*s"), StderrConv.Length(), StderrConv.Get());
+					}
 				}
 
 				// Let the clock manager know that the Pid ended.
@@ -2507,7 +2548,8 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 					Packet.Process.Caller = Process->Caller;
 					Packet.Process.Pid = Process->PID;
 					Packet.Returncode = ReturnCode;
-					Packet.StdoutB64 = FBase64::Encode(Process->Output);
+					Packet.StdoutB64 = FBase64::Encode(Process->Stdout);
+					Packet.StderrB64 = FBase64::Encode(Process->Stderr);
 
 					{
 						UE::TUniqueLock<UE::FRecursiveMutex> ConnectionsScopeLock(ConnectionsLock);
