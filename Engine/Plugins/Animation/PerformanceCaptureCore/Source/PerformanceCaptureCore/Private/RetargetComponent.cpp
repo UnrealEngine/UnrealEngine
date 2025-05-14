@@ -123,7 +123,7 @@ void URetargetComponent::DestroyComponent(bool bPromoteChildren)
 {
 	//When the component is removed, reset the state of the skelmeshes in the owner actor
 	TArray<USkeletalMeshComponent*> OwnerSkeletalMeshComponents;
-	GetOwner()->GetComponents(OwnerSkeletalMeshComponents);
+	GetOwner()->GetComponents<USkeletalMeshComponent>(OwnerSkeletalMeshComponents);
 	
 	for (USkeletalMeshComponent* OwnerSkeletalMeshComponent : OwnerSkeletalMeshComponents)
 	{
@@ -187,8 +187,12 @@ void URetargetComponent::SetForceOtherMeshesToFollowControlledMesh(bool bInBool)
 	const USkeletalMeshComponent* SourceMesh = Cast<USkeletalMeshComponent>(SourceSkeletalMeshComponent.GetComponent(GetOwner()));
 	
 	TArray<USkeletalMeshComponent*> OwnerSkeletalMeshComponents;
-	GetOwner()->GetComponents(OwnerSkeletalMeshComponents);
-
+	//Check the owner is valid because it can be Null if being reconstructed in the BP editor.
+	if(GetOwner()) 
+	{
+		GetOwner()->GetComponents<USkeletalMeshComponent>(OwnerSkeletalMeshComponents);
+	}
+	
 	if(IsValid(ControlledMesh) && IsValid(SourceMesh))
 	{
 		for (USkeletalMeshComponent* OwnerSkeletalMeshComponent : OwnerSkeletalMeshComponents)

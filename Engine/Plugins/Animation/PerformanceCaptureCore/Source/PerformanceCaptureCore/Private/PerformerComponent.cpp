@@ -18,7 +18,7 @@ void UPerformerComponent::DestroyComponent(bool bPromoteChildren)
 {
 	//Reset all the skeletal meshes in the owner actor 
 	TArray<USkeletalMeshComponent*> SkeletalMeshComponents;
-	GetOwner()->GetComponents(SkeletalMeshComponents);
+	GetOwner()->GetComponents<USkeletalMeshComponent>(SkeletalMeshComponents);
 	for (USkeletalMeshComponent* SkeletalMeshComponent : SkeletalMeshComponents)
 	{
 		SkeletalMeshComponent->SetUpdateAnimationInEditor(false/* NewUpdateState */);
@@ -152,7 +152,7 @@ void UPerformerComponent::SetForceMeshesFollowLeader(bool bInBool)
 void UPerformerComponent::InitiateAnimation()
 {
 	TArray<USkeletalMeshComponent*> OwnerSkeletalMeshComponents;
-	GetOwner()->GetComponents(OwnerSkeletalMeshComponents);
+	GetOwner()->GetComponents<USkeletalMeshComponent>(OwnerSkeletalMeshComponents);
 
 	//Set the mesh that will be controlled
 	USkeletalMeshComponent* ControlledMesh = Cast<USkeletalMeshComponent>(ControlledSkeletalMesh.GetComponent(GetOwner()));
