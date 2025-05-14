@@ -1065,7 +1065,7 @@ namespace uLang
             SLocus  UnquotedLocus = AsLocus(UnquotedSnippet);
 
             // Wrap in a InterpolatedString node so extra processing can be done on it
-            const TSRef<InterpolatedString> InterpolatedStringNode = TSRef<InterpolatedString>::New(UnquotedLocus);
+            const TSRef<InterpolatedString> InterpolatedStringNode = TSRef<InterpolatedString>::New(UnquotedLocus, AsStringView(UnquotedSnippet.Text));
             InterpolatedStringNode->AppendChildren(Splices);
 
             return InterpolatedStringNode;
@@ -1075,7 +1075,9 @@ namespace uLang
         // Interpolation expression within quoted string or markup
         result_t StringInterpolate(const snippet& Snippet, place Place, bool bBrace, const block_t& Block) const
         {
-            TSRef<Interpolant> InterpolantNode = TSRef<Interpolant>::New(AsLocus(Snippet));
+            snippet UnquotedSnippet = CropSnippet1(Snippet);
+
+            TSRef<Interpolant> InterpolantNode = TSRef<Interpolant>::New(AsLocus(Snippet), AsStringView(UnquotedSnippet.Text));
             InterpolantNode->AppendChild(MakeParameterClause(Block));
             return InterpolantNode;
         }

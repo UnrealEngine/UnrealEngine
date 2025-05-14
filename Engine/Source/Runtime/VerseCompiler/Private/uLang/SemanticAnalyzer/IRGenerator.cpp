@@ -2621,6 +2621,7 @@ private:
     {
         return NewIrNode<CExprMakeNamed>(
             AstNode.GetName(),
+            GenNode(*AstNode.GetNameIdentifier()),
             GenNode(*AstNode.GetValue()));
     }
 

@@ -11,6 +11,7 @@
 #include "uLang/Common/Misc/FloatingPointState.h"
 #include "uLang/VerseLocalizationGen.h"
 #include "uLang/Syntax/vsyntax_types.h" // HACK_VMSWITCH
+#include "uLang/Semantics/QualifierUtils.h"
 
 namespace uLang
 {
@@ -65,7 +66,7 @@ namespace Private_ToolchainImpl
         {
             TSRef<Node> TopLevelNode = Vst->GetChildren()[TopLevelChildIndex];
 
-			HackVerseVMFilterInternal(TopLevelNode, BuildContext);
+            HackVerseVMFilterInternal(TopLevelNode, BuildContext);
 
             if (TopLevelNode->IsA<Macro>())
             {
@@ -103,16 +104,16 @@ namespace Private_ToolchainImpl
                         }
                         else
                         {
-							TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
+                            TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-							auto ShouldInclude = [&]
-							{
-								if (BuildContext._Params._TargetVM == SBuildParams::EWhichVM::BPVM)
-								{
-									return !bBPExclude;
-								}
-								return !bVMExclude;
-							};
+                            auto ShouldInclude = [&]
+                                {
+                                    if (BuildContext._Params._TargetVM == SBuildParams::EWhichVM::BPVM)
+                                    {
+                                        return !bBPExclude;
+                                    }
+                                    return !bVMExclude;
+                                };
 
                             if (ShouldInclude())
                             {
@@ -169,9 +170,9 @@ bool CaselessLessThan(const CUTF8String& Lhs, const CUTF8String& Rhs)
     {
         UTF8Char UnitA = CUnicode::ToLower_ASCII(Lhs[Index]);
         UTF8Char UnitB = CUnicode::ToLower_ASCII(Rhs[Index]);
-        if (UnitA != UnitB) 
-        { 
-            return UnitA < UnitB; 
+        if (UnitA != UnitB)
+        {
+            return UnitA < UnitB;
         }
     }
     return Lhs.ByteLen() < Rhs.ByteLen();
@@ -332,11 +333,25 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
     if (!BuildResults.HasFailure())
     {
         BuildResults._CompilerResult |= CompileVst(VstProject, BuildContext, ProgramContext);
-        
+
         if (!IsAbortedCompile(BuildResults._CompilerResult) && !BuildContext._Params._bSemanticAnalysisOnly && BuildContext._Params._LinkType != SBuildParams::ELinkParam::Skip)
         {
             BuildResults._LinkerResult = Link(BuildContext, ProgramContext);
             BuildResults._Statistics = BuildContext._Diagnostics->GetStatistics();
+        }
+    }
+
+    // TODO: (rojemo) I inherited the code in this place, but should it be here?
+    if (BuildContext._Params._bQualifyIdentifiers)
+    {
+        for (TSRef<Verse::Vst::Node>& Child : VstProject->AccessChildren())
+        {
+            const TArray<TSRef<Verse::Vst::Node>> FailedIdentification = QualifyAllAnalyzedIdentifiers(BuildContext._Params._bVerbose, ProgramContext._Program, Child);
+            if (FailedIdentification.Num() != 0)
+            {
+                // TODO: (yiliang.siew) Indicate a failure in the build?
+                // Ignore while qualify identifiers is work in progress.
+            }
         }
     }
 
@@ -374,7 +389,7 @@ ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>
                 VstFilter->Filter(OutVst, BuildContext);
             }
         }
-        
+
         // If either the parser or an Vst filter produced errors, return that there was a syntax error.
         if (BuildContext._Diagnostics->HasErrors())
         {
@@ -449,7 +464,7 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
         {
             for (const TSRef<IPostSemanticAnalysisFilter>& PostSemanticAnalysisFilter : _Params.PostSemanticAnalysisFilters)
             {
-                PostSemanticAnalysisFilter->FilterAst(*OutProgram, BuildContext, ProgramContext);
+                PostSemanticAnalysisFilter->FilterAst(*OutProgram, Vst, BuildContext, ProgramContext);
             }
         }
         else
@@ -469,19 +484,19 @@ ECompilerResult CToolchain::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>
 ECompilerResult CToolchain::ExtractLocalization(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
     FVerseLocalizationGen Gen;
-    Gen(*Program, *BuildContext._Diagnostics, _LocalizationInfo, _StringInfo );
+    Gen(*Program, *BuildContext._Diagnostics, _LocalizationInfo, _StringInfo);
     return ECompilerResult::Compile_RanLocalizationPass;
 }
 
- TArray<FSolLocalizationInfo> CToolchain::TakeLocalizationInfo()
+TArray<FSolLocalizationInfo> CToolchain::TakeLocalizationInfo()
 {
     return Move(_LocalizationInfo);
 }
 
- TArray<FSolLocalizationInfo> CToolchain::TakeStringInfo()
- {
-     return Move(_StringInfo);
- }
+TArray<FSolLocalizationInfo> CToolchain::TakeStringInfo()
+{
+    return Move(_StringInfo);
+}
 
 ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext, const SProgramContext& ProgramContext)
 {
@@ -492,7 +507,7 @@ ECompilerResult CToolchain::IrGenerateProgram(const TSRef<CSemanticProgram>& Pro
     IrGenerator->Initialize(BuildContext, ProgramContext);
     IrGenerator->ProcessAst(); // Updates Program
     IrGenerator->CleanUp();
- 
+
     ECompilerResult Result = ECompilerResult::Compile_RanIrPass;
     if (!BuildContext._Diagnostics->HasErrors())
     {

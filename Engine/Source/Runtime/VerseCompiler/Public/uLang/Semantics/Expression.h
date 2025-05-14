@@ -25,6 +25,7 @@ class CAstNode;
 class CAstCompilationUnit;
 class CExpressionBase;
 class CExprCodeBlock;
+class CExprIdentifierBase;
 class CSemanticProgram;
 class CSnippet;
 class CModule;
@@ -296,6 +297,7 @@ public:
     virtual const CExpressionBase* AsExpression() const { return nullptr; }
     virtual CExpressionBase* AsExpression() { return nullptr; }
     virtual bool MayHaveAttributes() const { return true; }
+    virtual const CExprIdentifierBase* AsIdentifierBase() const { return nullptr; }
 
     /**
      * Iterates over this AST node's immediate fields, calling Visitor.VisitImmediate for each immediate field.
@@ -797,6 +799,15 @@ public:
         Visitor.Visit("Context", _Context);
     }
 
+    /// This is specifically named as such to avoid shadowing other virtual methods (such as on `CNominalType`).
+    virtual const CDefinition* IdentifierDefinition() const
+    {
+        return nullptr;
+    }
+
+    /// This node contains an identifier
+    virtual const CExprIdentifierBase* AsIdentifierBase() const override { return this; }
+
 private:
     TSPtr<CExpressionBase> _Context;
     TSPtr<CExpressionBase> _Qualifier;
@@ -822,6 +833,7 @@ public:
     UE_API virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual bool operator==(const CExpressionBase& Other) const override { return CExprIdentifierBase::operator==(Other) && _Enumerator == static_cast<const CExprEnumLiteral&>(Other)._Enumerator; }
     UE_API virtual void VisitImmediates(SAstVisitor& Visitor) const override;
+    virtual const CDefinition* IdentifierDefinition() const override;
 };
 
 /**
@@ -903,6 +915,11 @@ public:
 
     virtual EAstNodeType GetNodeType() const override   { return EAstNodeType::Identifier_Self; }
     virtual CUTF8String  GetErrorDesc() const override  { return "'Self'"; }
+    virtual const CDefinition* IdentifierDefinition() const override
+    {
+        // TODO: (yiliang.siew) Implement this.
+        return nullptr;
+    }
 };
 
 /// Represents the `(local:) qualifier`.
@@ -3244,18 +3261,21 @@ class CExprVar : public CExprUnaryOp
 class CExprMakeNamed : public CExpressionBase
 {
 public:
-    explicit CExprMakeNamed(CSymbol Name)
+    explicit CExprMakeNamed(const CSymbol Name)
         : _Name(Name)
     {
     }
 
-    CExprMakeNamed(CSymbol Name, TSPtr<CExpressionBase>&& Argument)
+    CExprMakeNamed(const CSymbol Name, TSPtr<CExpressionBase>&& NameIdentifier, TSPtr<CExpressionBase>&& Argument)
         : _Name(Name)
+        , _NameIdentifier(Move(NameIdentifier))
         , _Value(Move(Argument))
     {
     }
 
     const CSymbol& GetName() const                     { return _Name; }
+    const TSPtr<CExpressionBase>& GetNameIdentifier() const      { return _NameIdentifier; }
+    void SetNameIdentifier(TSPtr<CExpressionBase> NameIdentifier) { _NameIdentifier = Move(NameIdentifier); }
     const TSPtr<CExpressionBase>& GetValue() const     { return _Value; }
     void SetValue(TSPtr<CExpressionBase> Value)        { _Value = Move(Value); }
     virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Invoke_MakeNamed; }
@@ -3270,6 +3290,7 @@ public:
         const CExprMakeNamed& RightNamedArgument = static_cast<const CExprMakeNamed&>(Right);
         return
             _Name == RightNamedArgument._Name &&
+            _NameIdentifier == RightNamedArgument._NameIdentifier &&
             IsSubExprEqual(_Value, RightNamedArgument._Value);
     }
 
@@ -3297,7 +3318,12 @@ public:
 
 private:
     CSymbol _Name;
-    TSPtr<CExpressionBase> _Value;
+
+    /// Optional pointer to the original identifier for the name. This can be used to preserve the AST
+    /// information about the original source text from where the identifier came from and provide context.
+    /// (i.e. for qualifying purposes).
+    TSPtr<CExpressionBase> _NameIdentifier;
+    TSPtr<CExpressionBase> _Value;	
 };
 
 /**
@@ -3553,6 +3579,14 @@ typename Traits::TResult AsNullable(TIn Expr)
     VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
 #undef VISIT_AST_NODE_TYPE
     return nullptr;
+}
+
+inline const char* AsStringLiteral(EAstNodeType Node)
+{
+#define VISIT_AST_NODE_TYPE(Name, Class) if (Node == EAstNodeType::Name) { return #Name; }
+    VERSE_VISIT_AST_NODE_TYPES(VISIT_AST_NODE_TYPE)
+#undef VISIT_AST_NODE_TYPE
+        ULANG_UNREACHABLE();
 }
 
 }  // namespace uLang

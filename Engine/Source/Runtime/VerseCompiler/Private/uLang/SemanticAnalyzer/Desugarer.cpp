@@ -448,7 +448,9 @@ private:
                 Move(ArgTuple));
         MakeMessageInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-        TSRef<CExpressionBase> MessageKeyIdentifier = AddMapping(MessageKeyVst, TSRef<CExprIdentifierUnresolved>::New(MessageKeySymbol));
+        // We explicitly desugar the identifier because the localizable definition may have an explicit qualifer.
+        // i.e. `(super_class:)MyMessage<localizes><override>:message="B"`
+        TSRef<CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
 
         if (MessageKeyVst.HasAttributes())
         {
@@ -950,7 +952,7 @@ private:
         if (!Name.IsNull() && !ValueDomain)
         {
             // Looks like a named argument - matched `_Parameter` will be set later in semantic analysis
-            return AddMapping(DefinitionVst, TSRef<CExprMakeNamed>::New(Name, Move(Value)));
+            return AddMapping(DefinitionVst, TSRef<CExprMakeNamed>::New(Name, Move(Element), Move(Value)));
         }
         TSRef<CExprDefinition> DefinitionAst = TSRef<CExprDefinition>::New(Move(Element), Move(ValueDomain), Move(Value));
         if (!Name.IsNull())
@@ -1188,8 +1190,9 @@ private:
         if ((VstNode.GetElementType() == Vst::NodeType::PrePostCall) && (VstNode.GetChildCount() >= 2))
         {
             TSRef<Vst::Node> VarChild0 = VstNode.GetChildren()[0];
-            Vst::Node*       VarChild1 = VstNode.GetChildren()[1];
+            Vst::Node* VarChild1 = VstNode.GetChildren()[1];
 
+            // No qualified named parameters yet
             if ((VarChild0->GetTag<Vst::PrePostCall::Op>() == Vst::PrePostCall::Op::Option)
                 && (VarChild0->GetElementType() == Vst::NodeType::Clause)
                 && (VarChild1->GetTag<Vst::PrePostCall::Op>() == Vst::PrePostCall::Op::Expression)
@@ -1214,7 +1217,6 @@ private:
                 return NamedExpr;
             }
         }
-
         return DesugarExpressionVst(VstNode);
     }
 

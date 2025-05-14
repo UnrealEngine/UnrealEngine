@@ -88,6 +88,11 @@ struct SBuildParams
 #else
     EWhichVM _TargetVM = EWhichVM::VerseVM;
 #endif
+
+    /// Whether to qualify all unidentified qualifiers in-place in the VST.
+    bool _bQualifyIdentifiers = false;
+    /// Get more information
+    bool _bVerbose = false;
 };
 
 /** Settings pertaining to individual runs through the toolchain (build flags, etc.) */

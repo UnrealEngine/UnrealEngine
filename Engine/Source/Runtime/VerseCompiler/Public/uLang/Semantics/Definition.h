@@ -162,13 +162,14 @@ public:
         }
 
         // Mark this definition and the definitions overridden by it as visited.
-        for (const CDefinition* OverriddenDefinition = this;
+        for (const CDefinition* OverriddenDefinition = _PrototypeDefinition;
             OverriddenDefinition;
             OverriddenDefinition = OverriddenDefinition->GetOverriddenDefinition())
         {
             OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
         }
 
+        // TODO? Should this one also use _PrototypeDefinition-> instead of this-> as above?
         if (_ConstrainedDefinition)
         {
             _ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
@@ -300,6 +301,12 @@ public:
     // Find a definition that corresponds to the nearest enclosing scope with a corresponding definition.
     // If there is none, returns nullptr.
     UE_API const CDefinition* GetEnclosingDefinition() const;
+
+    /// If the definition is explicitly qualified with the `(local:)` identifier.
+    bool IsExplicitlyLocallyQualified() const;
+
+    /// If the definition is implicitly local by virtue of being a definition within a function body/explicitly qualified as `(local:)`.
+    bool IsLocallyQualified() const;
 
     /// Determines the qualifier for this definition, even if not explicitly specified (from the original source).
     UE_API SQualifier GetImplicitQualifier() const;

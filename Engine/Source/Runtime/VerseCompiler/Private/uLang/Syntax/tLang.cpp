@@ -2272,6 +2272,31 @@ namespace Verse
             return TSPtr<Clause>();
         }
 
+        bool Identifier::AddQualifier(const uLang::CUTF8StringView& InQualifier)
+        {
+            if (IsQualified())
+            {
+                return false;
+            }
+
+            // TODO: (yiliang.siew) This is a brittle assumption we're making here about the format of a Verse path literal,
+            // but there doesn't seem to be a better way to ascertain this, nor can we somehow change this during semantic
+            // analysis later on.
+            // TODO: (yiliang.siew) Need to figure out how to re-calculate the locus properly now, since all nodes
+            // in the VST following this change are now affected.
+            if (InQualifier.FirstByte() == '/')
+            {
+                TSRef<PathLiteral> NewPathLiteral = TSRef<PathLiteral>::New(InQualifier, NullWhence());
+                AppendChild(NewPathLiteral);
+            }
+            else
+            {
+                TSRef<Identifier> NewQualifier = TSRef<Identifier>::New(InQualifier, NullWhence());
+                AppendChild(NewQualifier);
+            }
+
+            return true;
+        }
     } // namespace Vst
 
     int32_t GetSignedDistanceBetweenPositionAndLocus(const SLocus& A, const SPosition& B, const CUTF8StringView& SourceText)

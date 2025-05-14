@@ -189,6 +189,11 @@ void CExprEnumLiteral::VisitImmediates(SAstVisitor& Visitor) const
     Visitor.VisitImmediate("Enumerator", _Enumerator->AsCode());
 }
 
+const CDefinition* CExprEnumLiteral::IdentifierDefinition() const
+{
+    return _Enumerator->_EnclosingScope.ScopeAsDefinition();
+}
+
 //=======================================================================================
 // CExprDefinition Methods
 //=======================================================================================

@@ -130,6 +130,23 @@ const CDefinition* CDefinition::GetEnclosingDefinition() const
     return nullptr;
 }
 
+bool CDefinition::IsExplicitlyLocallyQualified() const
+{
+    return _Qualifier._Type == SQualifier::EType::Local;
+}
+
+bool CDefinition::IsLocallyQualified() const
+{
+    // If it's explicitly `(local:)`-qualified, it's still local.
+    if (IsExplicitlyLocallyQualified())
+    {
+        return true;
+    }
+    // Anything within a function local-scope and which isn't explicitly-qualified
+    // is implicitly `(local:)`.
+    return _Qualifier._Type == SQualifier::EType::Unknown && _EnclosingScope.GetScopeOfKind(CScope::EKind::Function) != nullptr;
+}
+
 SQualifier CDefinition::GetImplicitQualifier() const
 {
     const CDefinition& BaseDefinition = GetBaseOverriddenDefinition();

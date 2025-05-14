@@ -524,7 +524,10 @@ private:
         Verse::Vst::ClauseArray NewClauses;
         for (const CScope* Scope : ScopedAccessLevel._Scopes)
         {
-            CUTF8String PathString = Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            const bool bEnclosingScopeIsProgram = Scope->ScopeAsDefinition()->_EnclosingScope.ScopeAsDefinition() == _Program.ScopeAsDefinition();
+
+            CUTF8String PathString = bEnclosingScopeIsProgram ? Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator)
+                                                              : static_cast<CUTF8String>(GetDependencyName(*Scope->ScopeAsDefinition()));
 			
             TSRef<PathLiteral> NewPathLiteral = TSRef<PathLiteral>::New(Move(PathString), NullWhence());
             // The syntax should be something like `scoped {/Verse.org`}, we don't want any newlines after the
@@ -2030,7 +2033,8 @@ private:
             const CDefinition* EnclosingDefinition = Definition._EnclosingScope.ScopeAsDefinition();
             if (EnclosingDefinition && EnclosingDefinition->IsA<CInterface>())
             {
-                const SResolvedDefinitionArray OtherDefinitions = Definition._EnclosingScope.ResolveDefinition(Definition.GetName(), Definition._Qualifier);
+                const SQualifier Qualifier{Definition._Qualifier};
+                const SResolvedDefinitionArray OtherDefinitions = Definition._EnclosingScope.ResolveDefinition(Definition.GetName(), Qualifier);
                 // The other definitions being looked up would include the original one within the current enclosing scope in the first place.
                 for (const SResolvedDefinition& ResolvedDefn : OtherDefinitions)
                 {
@@ -2090,6 +2094,36 @@ private:
             // If the definition is an abstract method that is being overriden by something that is public,
             // the abstract method itself must be visible in the digest too regardless of its access level.
             || IsOrHasPubliclyOverriddenAbstractMethod(Definition, IsOrHasPubliclyOverriddenAbstractMethod);
+    }
+
+    CUTF8StringView GetDependencyName(const CDefinition& Definition) const
+    {
+        const CModule* UsingModule = Definition._EnclosingScope.GetModule();
+
+        ULANG_ASSERTF(UsingModule != nullptr, "Definition._EnclosingScope does not have a module.");
+
+        if (!_CurrentModule->IsSameOrChildOf(UsingModule)
+            && UsingModule != _Program._VerseModule)
+        {
+            CUTF8String UsingVersePath = UsingModule->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+            if (_Usings.Find(UsingVersePath) == IndexNone)
+            {
+                const CAstPackage* UsingPackage = Definition._EnclosingScope.GetPackage();
+                if (!_bIncludeEpicInternalDefinitions && UsingPackage->_VerseScope == EVerseScope::InternalAPI)
+                {
+                    _Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrDigest_DisallowedUsing, uLang::CUTF8String("Package `%s` is publicly visible but its public interface depends on `%s` from package `%s` which is not publicly visible.",
+                            *_Package._Name, *GetQualifiedNameString(Definition), *UsingPackage->_Name)),
+                        _CurrentGlitchAst);
+                }
+                else
+                {
+                    _Usings.Add(UsingVersePath);
+                }
+            }
+        }
+
+        return Definition.AsNameStringView();
     }
 
     void DeclareDependencyOnScope(const CScope& Scope) const

@@ -799,7 +799,7 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
     {
         if (Definition->GetName() == Name)
         {
-            if (Qualifier.IsUnspecified() || Qualifier == Definition->GetImplicitQualifier())
+            if (Qualifier.IsUnspecified() || Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
             {
                 if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
                 {

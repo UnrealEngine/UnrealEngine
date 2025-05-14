@@ -1707,9 +1707,9 @@ namespace {
             }
             Visited.Insert(Interface1);
             if (Interface1->_GeneralizedInterface == Interface2._GeneralizedInterface)
-        {
-                if (!uLang::Invoke(F, Interface1, &Interface2))
             {
+                if (!uLang::Invoke(F, Interface1, &Interface2))
+                {
                     // Bail out on failure.  If this is from a `Constrain`
                     // invocation, flow types may have been mutated.
                     return false;
@@ -1720,7 +1720,7 @@ namespace {
                 Matched = true;
             }
             else if (!MatchAncestorInterfaces(Interface1->_SuperInterfaces, Interface2, F, Matched, Visited))
-                {
+            {
                 // Recursive call's use of `F` failed.  Bail out.
                 return false;
             }
@@ -1755,8 +1755,9 @@ namespace {
         }
         int32_t NumDefinitions = Interface1.GetDefinitions().Num();
         ULANG_ASSERTF(
-            NumDefinitions == Interface2.GetDefinitions().Num(),
-            "Interfaces with same definition should have the same number of members");
+            NumDefinitions == Interface2.GetDefinitions().Num(), 
+            "Interfaces with same definition should have the same number of members: %s %d <> %d",
+            Interface1.AsNameCString(), NumDefinitions, Interface2.GetDefinitions().Num());
         for (int32_t DefinitionIndex = 0; DefinitionIndex != NumDefinitions; ++DefinitionIndex)
         {
             const CDefinition* Definition1 = Interface1.GetDefinitions()[DefinitionIndex];
@@ -1764,7 +1765,16 @@ namespace {
             const CDefinition::EKind DefinitionKind = Definition1->GetKind();
             ULANG_ASSERTF(DefinitionKind == Definition2->GetKind(), "Expected instantiated class members to have the same kind.");
             // The definition types may be `nullptr` if there was an earlier error.
-            if (DefinitionKind == CDefinition::EKind::Function)
+            if (DefinitionKind == CDefinition::EKind::Data)
+            {
+                const CDataDefinition& DataMember1 = Definition1->AsChecked<CDataDefinition>();
+                const CDataDefinition& DataMember2 = Definition2->AsChecked<CDataDefinition>();
+                if (!MatchDataDefinition(DataMember1, DataMember2, F))
+                {
+                    return false;
+                }
+            }
+            else if (DefinitionKind == CDefinition::EKind::Function)
             {
                 const CFunction& Function1 = Definition1->AsChecked<CFunction>();
                 const CFunction& Function2 = Definition2->AsChecked<CFunction>();
@@ -1775,7 +1785,7 @@ namespace {
             }
             else
             {
-                ULANG_ERRORF("Did not expect interface to contain definitions other than methods, but found %s '%s'.",
+                ULANG_ERRORF("Did not expect interface to contain definitions other than methods/fields, but found %s '%s'.",
                     DefinitionKindAsCString(Definition1->GetKind()),
                     Definition1->AsNameCString());
                 return false;

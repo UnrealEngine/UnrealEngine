@@ -31,6 +31,7 @@ struct Node;
 namespace uLang
 {
 class CAstNode;
+class CExpressionBase;
 
 /// This is used as a helper struct for storing the result of a signed distance check.
 struct LocusDistanceResult
@@ -553,7 +554,7 @@ namespace Vst
             _Children.Reset();
         }
 
-        const Snippet* FindSnippet()
+        const Snippet* FindSnippet() const
         {
             return GetParentOfType<Snippet>();
         }
@@ -1384,10 +1385,25 @@ namespace Vst
         /// Comments that are to be prefixed to the qualifiers of this identifier.
         NodeArray _QualifierPreComments;
 
-        Identifier(const CUTF8StringView& InName, const SLocus& Whence) : CAtom(InName, StaticType, Whence) {}
+        Identifier(const CUTF8StringView& InName, const SLocus& Whence, const bool bCanBeQualified) : CAtom(InName, StaticType, Whence), _bCanBeQualified(bCanBeQualified) {}
+        Identifier(const CUTF8StringView& InName, const SLocus& Whence) : CAtom(InName, StaticType, Whence), _bCanBeQualified(true) {}
 
+        void SetCanBeQualified(const bool bCanBeQualified) { _bCanBeQualified = bCanBeQualified; }
+        bool CanBeQualified() const { return _bCanBeQualified; }
         bool IsQualified() const { return _Children.Num() > 0; }
         const TSRef<Node>& GetQualification() const { return _Children[0]; }
+
+        /**
+         * Adds a qualifier if un-qualified.
+         *
+         * @param InQualifier 	The text of the qualification to add.
+         *
+         * @return 			`true` if the qualification succeeded, or `false` if a qualifier was already present.
+         */
+        bool AddQualifier(const uLang::CUTF8StringView& InQualifier);
+
+    private:
+        bool _bCanBeQualified;
     };
     
     struct Operator : public CAtom
@@ -1603,21 +1619,21 @@ namespace Vst
         PathLiteral(const CUTF8StringView& InPath, const SLocus& Whence) : CAtom(InPath, StaticType, Whence) {}
     };
 
-    struct Interpolant : public Node
+    struct Interpolant : public CAtom
     {
         static const Vst::NodeType StaticType = NodeType::Interpolant;
 
-        Interpolant(const SLocus& Whence)
-            : Node(StaticType, Whence)
+        Interpolant(const SLocus& Whence, const CUTF8StringView& SyntaxSource)
+            : CAtom(SyntaxSource, StaticType, Whence)
         {}
     };
 
-    struct InterpolatedString : public Node
+    struct InterpolatedString : public CAtom
     {
         static const Vst::NodeType StaticType = NodeType::InterpolatedString;
 
-        InterpolatedString(const SLocus& Whence)
-            : Node(StaticType, Whence)
+        InterpolatedString(const SLocus& Whence, const CUTF8StringView& SyntaxSource)
+            : CAtom(SyntaxSource, StaticType, Whence)
         {}
     };
 

@@ -1086,11 +1086,12 @@ public:
         }
 
         // if the function has a qualifier attached, then the qualifier determines if it should have override or not.
-        if (Function._Qualifier._Type == SQualifier::EType::NominalType)
+        SQualifier SimplifiedQualifier = SimplifyQualifier(*Function.GetAstNode(), Function._Qualifier);
+        if (SimplifiedQualifier._Type == SQualifier::EType::NominalType)
         {
             // If qualifier is the same as scope then this is a new function, no override
-            if (ULANG_ENSUREF(Function._Qualifier.GetNominalType(), "The qualifier was not set correctly during semantic analysis!")
-                && Function._Qualifier.GetNominalType() == Function._EnclosingScope.ScopeAsType())
+            if (ULANG_ENSUREF(SimplifiedQualifier.GetNominalType(), "The qualifier was not set correctly during semantic analysis!")
+                && SimplifiedQualifier.GetNominalType() == Function._EnclosingScope.ScopeAsType())
             {
                 if (bHasOverride)
                 {
@@ -1488,7 +1489,7 @@ public:
             return;
         }
 
-        SmallDefinitionArray OverriddenDefinitions = ContextType->FindInstanceMember(Function->GetName(), EMemberOrigin::Inherited, Function->_Qualifier, Function->GetPackage());
+        SmallDefinitionArray OverriddenDefinitions = ContextType->FindInstanceMember(Function->GetName(), EMemberOrigin::Inherited, SimplifiedQualifier, Function->GetPackage());
 
         // If there are multiple inherited definitions with the same name, verify that this function
         // either overrides exactly one of them, or has a distinct domain from the existing overloads.
@@ -5669,11 +5670,26 @@ private:
         
             if (CurrentScopes.IsEmpty())
             {
+                CUTF8StringBuilder MessageBuilder;
+                for (CDefinition* Definition : ParentScope->GetDefinitions())
+                {
+                    if (Definition->GetKind() == Cases<CDefinition::EKind::Class, CDefinition::EKind::Interface, CDefinition::EKind::Module>)
+                    {
+                        if (!MessageBuilder.IsEmpty())
+                        {
+                            MessageBuilder.Append(", ");
+                        }
+                        MessageBuilder.Append(Definition->AsNameCString());
+                    }
+                }
+                CUTF8String Extra = MessageBuilder.IsEmpty() ? "" : CUTF8String(" Possible segments are %s", MessageBuilder.AsCString());
                 AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
-                    CUTF8String("The identifier '%s' in %s does not refer to a logical scope.",
+                    CUTF8String("The identifier '%s' in %s does not refer to a logical scope.%s",
                         CUTF8String(Segment).AsCString(),
-                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString())
-                    );
+                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                        Extra.AsCString())
+                );
+
                 return nullptr;
             } 
             else if (CurrentScopes.Num() > 1)
@@ -5697,7 +5713,7 @@ private:
             }
             ParentScope = CurrentScopes[0];
         }
-        return CurrentScopes[0];
+        return ParentScope;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -6295,7 +6311,9 @@ private:
             else if (ModuleRefExpr->GetNodeType() == EAstNodeType::Identifier_Unresolved)
             {
                 // Probably just a module reference, so do a generic semantic analysis and see if what comes back is a module
-                TSPtr<CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ExprCtx.WithResultIsDotted());
+                SExprArgs ExprArgs;
+                ExprArgs.AnalysisContext = EAnalysisContext::IsInUsingExpression;  // scoped and using are both done early 
+                TSPtr<CExpressionBase> AnalyzedPath = AnalyzeExpressionAst(ModuleRefExpr, ExprCtx.WithResultIsDotted(), ExprArgs);
 
                 if (AnalyzedPath.IsValid())
                 {
@@ -11484,6 +11502,16 @@ private:
             {
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
+            if (Qualifier._Type == SQualifier::EType::Local)
+            {
+                // This is a copy from VerifyQualificationIsOk that needs a CDefinition we don't have here
+                if (!_Context._Scope->GetScopeOfKind(CScope::EKind::Function) && !_Context._Scope->GetScopeOfKind(CScope::EKind::ControlScope))
+                {
+                    AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
+                    return ReplaceMapping(Identifier, TSRef<CExprError>::New());
+                }
+            }
+
         }
 
         auto AnalyzeInnateMacroCalledAsMacro = [&]
@@ -11514,7 +11542,7 @@ private:
             TSPtr<CExpressionBase> Context = Identifier.TakeContext();
             if (ExprArgs.AnalysisContext != EAnalysisContext::ContextAlreadyAnalyzed)
             {
-                if (TSPtr<CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ExprCtx.WithResultIsDotted()))
+                if (TSPtr<CExpressionBase> NewContext = AnalyzeExpressionAst(Context.AsRef(), ExprCtx.WithResultIsDotted(), ExprArgs))
                 {
                     Context = Move(NewContext);
                 }
@@ -11535,6 +11563,7 @@ private:
             }
             ContextNormalValueType = &SemanticTypeUtils::RemoveVariableAndCastable(*ContextNormalValueType);
 
+            SQualifier SimplifiedQualifier = SimplifyQualifier(VstNode, Qualifier);
             if (bIsExplicitlySuperQualified)
             {
                 AppendGlitch(
@@ -11542,12 +11571,12 @@ private:
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Qualifier (%s:) cannot be used when an identifier already has a context.", _SuperName.AsCString()));
             }
-            else if (!Qualifier.IsUnspecified() && !IsSubtype(ContextNormalValueType, Qualifier.GetNominalType()))
+            else if (!SimplifiedQualifier.IsUnspecified() && !IsOkQualifier(SimplifiedQualifier.GetNominalType(), ContextNormalValueType))
             {
                 AppendGlitch(
                     VstNode,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
-                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), Qualifier.GetNominalType()->AsCode().AsCString()));
+                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), SimplifiedQualifier.GetNominalType()->AsCode().AsCString()));
             }
             else
             {
@@ -11588,7 +11617,7 @@ private:
                 }
                 else
                 {
-                    CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(Identifier._Symbol, EMemberOrigin::InheritedOrOriginal, Qualifier, _Context._Package));
+                    CScope::ResolvedDefnsAppend(&Definitions, ContextNormalValueType->FindInstanceMember(Identifier._Symbol, EMemberOrigin::InheritedOrOriginal, SimplifiedQualifier, _Context._Package));
                     for (const SResolvedDefinition& ResolvedDefn : Definitions)
                     {
                         const CTypeBase* PositiveScopeType = ResolvedDefn._Definition->_EnclosingScope.ScopeAsType();
@@ -11620,13 +11649,13 @@ private:
                     if (ExprCtx.ResultContext == ResultIsCalled)
                     {
                         const CSymbol ExtensionName = VerifyAddSymbol(Identifier, _Program->_IntrinsicSymbols.MakeExtensionFieldOpName(Identifier._Symbol));
-                        SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
+                        SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
                         Definitions += ExtensionDefinitions;
                         FilterByPackageVisibility(Definitions);
 
                         if (Definitions.IsEmpty())
                         {
-                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &Qualifier](const CLogicalScope& LogicalScope)
+                            _Program->IterateRecurseLogicalScopes([this, &OutOfScopeDefinitions, &ExtensionName, &SimplifiedQualifier](const CLogicalScope& LogicalScope)
                                 {
                                     if (LogicalScope.GetKind() != CScope::EKind::Module)
                                     {
@@ -11634,7 +11663,7 @@ private:
                                     }
                                     else
                                     {
-                                        OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
+                                        OutOfScopeDefinitions = LogicalScope.ResolveDefinition(ExtensionName, SimplifiedQualifier, _Context._Package);
                                         return OutOfScopeDefinitions.Num() ? EVisitResult::Stop : EVisitResult::Continue;
                                     }
                                 });
@@ -11851,9 +11880,14 @@ private:
                  && _Context._Package->_EffectiveVerseVersion >= Verse::Version::LocalQualifiers)
         {
             MaybeAppendAttributesNotAllowedError(Identifier);
-            if (!_Context._Function)
+            // This is a depressing test, need better condition for when (local:) is legal.
+            if (!_Context._Function 
+                && !_Context._ClassBlockClause 
+                // Needed for ValueWithCode<public>:int={(local:)Value:=1; (local:)Value+1}
+                && _Context._EnclosingDefinitions.Num()>0 && _Context._EnclosingDefinitions[_Context._EnclosingDefinitions.Num()-1]->GetKind() != CDefinition::EKind::Data
+                )
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_UnexpectedIdentifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             if (ExprCtx.ResultContext != EResultContext::ResultIsUsedAsQualifier)
@@ -16254,6 +16288,57 @@ private:
         }
         return nullptr;
     }
+
+    //-------------------------------------------------------------------------------------------------
+    bool IsQualifierValidForInterface(const CNominalType* Qualifier, const CInterface* Interface)
+    {
+        if (Interface == Qualifier)
+        {
+            return true;
+        }
+        for (const CInterface* I : Interface->_SuperInterfaces)
+        {
+            if (IsQualifierValidForInterface(Qualifier, I->_GeneralizedInterface))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    //-------------------------------------------------------------------------------------------------
+    bool IsQualifierValidForClass(const CNominalType* Qualifier, const CClass* Class)
+    {
+        if (Class == Qualifier)
+        {
+            return true;
+        }
+        for (const CInterface* Interface : Class->_SuperInterfaces)
+        {
+            if (IsQualifierValidForInterface(Qualifier, Interface->_GeneralizedInterface))
+            {
+                return true;
+            }
+        }
+        return Class->_Superclass && IsQualifierValidForClass(Qualifier, Class->_Superclass->_GeneralizedClass);
+    }
+    //-------------------------------------------------------------------------------------------------
+    bool IsOkQualifier(const CNominalType* QualifiedType, const CTypeBase* EnclosingType)
+    {
+        // Parametric complicates things!
+        if (EnclosingType->GetNormalType().GetKind() == ETypeKind::Class)
+        {
+            return IsQualifierValidForClass(QualifiedType, static_cast<const CClass*>(&EnclosingType->GetNormalType())->_GeneralizedClass);
+        }
+        else if (EnclosingType->GetNormalType().GetKind() == ETypeKind::Interface)
+        {
+            return IsQualifierValidForInterface(QualifiedType, static_cast<const CInterface*>(&EnclosingType->GetNormalType())->_GeneralizedInterface);
+        }
+        else
+        {
+            return IsSubtype(EnclosingType, QualifiedType);
+        }
+    }
+
     //-------------------------------------------------------------------------------------------------
     void VerifyQualificationIsOk(const SQualifier QualifierType, CDefinition& Definition, CExpressionBase& DefinitionAst, const SExprCtx& ExprCtx)
     {
@@ -16282,15 +16367,20 @@ private:
                     {
                         if (QualifiedType != ParentScope->GetModule()->ScopeAsType())
                         {
-                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition in module must be the module itself."));
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier on definition '%s' in module '%s' must be the module itself, not '%s'.",
+                                Definition.AsNameCString(),
+                                ParentScope->GetModule()->Definition()->AsNameCString(),
+                                QualifiedType->Definition()->AsNameCString()
+                            ).AsCString());
                         }
                     }
-                    else if (const CTypeBase* EnclosingType = ParentScope->ScopeAsType(); EnclosingType && !IsSubtype(EnclosingType, QualifiedType))
+                    else if (const CTypeBase* EnclosingType = ParentScope->ScopeAsType(); EnclosingType && !IsOkQualifier(QualifiedType, EnclosingType))
                     {
                         AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
                             CUTF8String("Qualifier on definition is invalid, `%s` doesn't inherit from or implement `%s`", EnclosingType->AsCode().AsCString(), QualifiedType->AsCode().AsCString()));
                     }
                     // NOTE: (yiliang.siew) For qualifiers that refer to a class, we check if that class actually has a definition that matches.
+                    // Add same test for interfaces?
                     else if (QualifiedType->IsA<CClassDefinition>())
                     {
                         const CClassDefinition& ClassDefinition = QualifiedType->AsChecked<CClassDefinition>();
@@ -16499,7 +16589,7 @@ private:
                         AppendGlitch(
                             *DataDefAst,
                             EDiagnostic::ErrSemantic_Unimplemented,
-                            CUTF8String("Only %i persistent `var`s allowed.", _BuildParams._MaxNumPersistentVars));
+                            CUTF8String("Only %d persistent `var`s allowed (used %d).", _BuildParams._MaxNumPersistentVars, Package->_NumPersistentVars));
                     }
                 });
                 DataDefinition->MarkPersistenceCompatConstraint();
@@ -17426,7 +17516,8 @@ private:
                 && MacroNameId._Symbol != _InnateMacros._enum
                 && MacroNameId._Symbol != _InnateMacros._class
                 && MacroNameId._Symbol != _InnateMacros._struct
-                && MacroNameId._Symbol != _InnateMacros._interface)
+                && MacroNameId._Symbol != _InnateMacros._interface
+                && MacroNameId._Symbol != _InnateMacros._scoped)
             {
                 RequireUnqualifiedIdentifier(Identifier);
             }
