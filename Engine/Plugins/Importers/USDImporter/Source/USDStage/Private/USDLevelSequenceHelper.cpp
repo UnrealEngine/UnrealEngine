@@ -483,6 +483,9 @@ namespace UE::USDLevelSequenceHelper::Private
 cleanup:
 		if (bCreatedTempSequence && AnimSequence)
 		{
+			// Animation compression happens asynchonously so here we make sure it's completed before marking it as garbage
+			const bool bWantResults = false;
+			AnimSequence->WaitOnExistingCompression(bWantResults);
 			AnimSequence->MarkAsGarbage();
 		}
 
