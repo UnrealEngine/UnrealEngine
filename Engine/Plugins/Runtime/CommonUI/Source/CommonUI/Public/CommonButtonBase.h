@@ -703,6 +703,9 @@ protected:
 	COMMONUI_API void OnCurrentTextStyleChanged();
 	COMMONUI_API virtual void NativeOnCurrentTextStyleChanged();
 
+	UFUNCTION(BlueprintImplementableEvent, Category = CommonButton, meta = (DisplayName = "On Requires Hold Changed"))
+	COMMONUI_API void BP_OnRequiresHoldChanged();
+
 	/** Internal method to allow the selected state to be set regardless of selectability or toggleability */
 	UFUNCTION(BlueprintCallable, meta=(BlueprintProtected="true"), Category = "Common Button")
 	COMMONUI_API void SetSelectedInternal(bool bInSelected, bool bAllowSound = true, bool bBroadcast = true);

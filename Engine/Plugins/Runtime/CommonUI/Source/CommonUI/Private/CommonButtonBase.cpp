@@ -2137,10 +2137,16 @@ void UCommonButtonBase::DisableButton()
 
 void UCommonButtonBase::SetRequiresHold(bool bInRequiresHold)
 {
+	const bool bPrevRequiresHold = bRequiresHold;
 	bRequiresHold = bInRequiresHold;
 	if (const UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem())
 	{
 		UpdateHoldData(CommonInputSubsystem->GetCurrentInputType());
+	}
+
+	if (bPrevRequiresHold != bRequiresHold)
+	{
+		BP_OnRequiresHoldChanged();
 	}
 }
 
