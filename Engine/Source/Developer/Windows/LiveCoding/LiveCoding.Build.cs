@@ -35,7 +35,11 @@ public class LiveCoding : ModuleRules
             PrivateDefinitions.Add("USE_DEBUG_LIVE_CODING_CONSOLE=0");
         }
 
-		if (UseLiveCoding2)
+		if (!Target.Architecture.bIsX64)
+		{
+			PrivateDefinitions.Add("LC_VERSION=0");
+		}
+		else if (UseLiveCoding2)
 		{
 			PrivateDefinitions.Add("LC_VERSION=2");
 			PrivateIncludePaths.Add("ThirdParty/LivePlusPlus");
