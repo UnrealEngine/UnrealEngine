@@ -145,9 +145,8 @@ private:
 	void RecordSettingChange(const FConcertClientRecordSetting& RecordSetting);
 	void AddRemoteClient(const FConcertSessionClientInfo& ClientInfo);
 
-	void SetLastLevelSequence(ULevelSequence* InLastSequence);
 	bool CanReviewLastRecordedSequence() const;
-
+	
 	/** Weak pointer to the client session with which to send events. May be null or stale. */
 	TWeakPtr<IConcertClientSession> WeakSession;
 
@@ -161,8 +160,10 @@ private:
 	} TakeRecorderState;
 
 	TObjectPtr<UTakePreset> Preset = nullptr;
-	TObjectPtr<ULevelSequence> LastLevelSequence = nullptr;
 
+	mutable TObjectPtr<ULevelSequence> LastLevelSequence = nullptr;
+	mutable FString LastLevelSequencePath;
+	
 	TSharedPtr<FConcertTakeRecorderClientSessionCustomization> Customization;
 
 	/** Delegate for any changes in client state. */

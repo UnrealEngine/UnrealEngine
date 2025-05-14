@@ -658,7 +658,7 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 	FAssetRegistryModule::AssetCreated(SequenceAsset);
 
 	bool bSuccess = true;
-	if (bOpenSequencer)
+	if (bOpenSequencer && GIsEditor)
 	{
 		WeakSequencer = TakesUtils::OpenSequencer(SequenceAsset, OutError);
 		bSuccess = WeakSequencer.IsValid();

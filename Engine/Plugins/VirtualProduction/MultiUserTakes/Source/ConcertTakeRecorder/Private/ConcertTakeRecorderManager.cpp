@@ -31,6 +31,7 @@
 #include "LevelSequence.h"
 
 #include "PackageTools.h"
+#include "Misc/PackageName.h"
 
 #include "UObject/Package.h"
 #include "Widgets/Images/SImage.h"
@@ -592,14 +593,16 @@ void FConcertTakeRecorderManager::OnTakeInitializedEvent(const FConcertSessionCo
 
 			LastLevelSequence = nullptr;
 
-			UE_LOG(LogConcertTakeRecorder, Display, TEXT("Take initialized for recording by multi-user event."));
-			bIsRecording = true;
-			NewRecorder->Initialize(
-				LevelSequence,
-				Sources,
-				TakeMetadata,
-				DefaultParams
-			);
+			bIsRecording = NewRecorder->Initialize(LevelSequence, Sources, TakeMetadata, DefaultParams);
+			if (bIsRecording)
+			{
+				UE_LOG(LogConcertTakeRecorder, Display, TEXT("Take initialized for recording by multi-user event."));
+			}
+			else
+			{
+				UE_LOG(LogConcertTakeRecorder, Error, TEXT("Failed to initialize for recording by multi-user event."));
+			}
+
 		}
 	}
 }
@@ -1068,25 +1071,35 @@ FTakeRecorderParameters FConcertTakeRecorderManager::SetupTakeParametersForMulti
 
 void FConcertTakeRecorderManager::OnNamedLevelSequenceEvent(const FConcertSessionContext&, const FConcertRecordingNamedLevelSequenceEvent& InEvent)
 {
-	SetLastLevelSequence(LoadObject<ULevelSequence>(nullptr, *InEvent.LevelSequencePath));
+	LastLevelSequencePath = InEvent.LevelSequencePath;
 }
 
 bool FConcertTakeRecorderManager::CanReviewLastRecordedSequence() const
 {
 	if (WeakSession.IsValid())
 	{
+		// Due to when packages arrive in Multi-user, we may have received the name event message before the package is actually saved locally. To
+		// prevent loading issues, we need to check to see if that package has arrived and then load it to be able to review the last recording. This
+		// method is called by the panel to refresh the button used to review the last take but it requires a const call so LastLevelSequencePath and
+		// LastLevelSequence are mutable to allow changing in the const method.
+		if (!LastLevelSequencePath.IsEmpty())
+		{
+			FString PackageName;
+			FString AssetName;
+			LastLevelSequencePath.Split(TEXT("."), &PackageName, &AssetName);
+			if (FPackageName::DoesPackageExist(PackageName, nullptr))
+			{
+				LastLevelSequence = LoadObject<ULevelSequence>(nullptr, *LastLevelSequencePath);
+				
+				ITakeRecorderModule& Module = FTakeRecorderRecorderManagerGetModule();
+				Module.GetLastLevelSequenceProvider().ExecuteIfBound(LastLevelSequence);
+
+				LastLevelSequencePath.Reset();
+			}
+		}
 		return LastLevelSequence != nullptr;
 	}
 	return true;
-}
-
-
-void FConcertTakeRecorderManager::SetLastLevelSequence(ULevelSequence* InLastSequence)
-{
-	ITakeRecorderModule& Module = FTakeRecorderRecorderManagerGetModule();
-
-	LastLevelSequence = InLastSequence;
-	Module.GetLastLevelSequenceProvider().ExecuteIfBound(LastLevelSequence);
 }
 
 #undef LOCTEXT_NAMESPACE /*ConcertTakeRecorder*/

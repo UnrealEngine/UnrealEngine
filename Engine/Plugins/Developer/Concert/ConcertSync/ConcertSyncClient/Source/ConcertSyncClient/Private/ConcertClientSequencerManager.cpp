@@ -905,7 +905,7 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 		bDidOpen = true;
 	}
 
-	if (bDidOpen && UE::Private::ConcertClientSequencerManager::IsPendingTakePath(SequenceObjectPath))
+	if (GIsEditor && bDidOpen && UE::Private::ConcertClientSequencerManager::IsPendingTakePath(SequenceObjectPath))
 	{
 		ULevelSequence* PendingLevelSequence = FindObject<ULevelSequence>(nullptr, *UE::Private::ConcertClientSequencerManager::PendingTakePath);
 
@@ -932,7 +932,6 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 		}
 
 		#if WITH_EDITOR
-		if (GIsEditor)
 		{
 			// We must specify the pending level sequence and not the pending take.  If we specify the pending take after we serialized into the existing
 			// asset the open asset will cause take recorder tab to assume that we want to edit the pending take where we really just want to view
