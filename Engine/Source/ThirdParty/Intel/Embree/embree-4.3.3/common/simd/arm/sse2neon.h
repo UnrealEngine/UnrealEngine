@@ -118,6 +118,12 @@
 #endif
 #endif
 
+// @EPIC Begin - DWORD missing but used below
+#if defined(_MSC_VER) && defined(_M_ARM64)
+typedef unsigned long DWORD;
+#endif
+// @EPIC End
+
 /* Compiler barrier */
 #define SSE2NEON_BARRIER()                     \
     do {                                       \
@@ -9063,7 +9069,8 @@ FORCE_INLINE int _sse2neon_ctzll(unsigned long long x)
 {
 #if _MSC_VER
     unsigned long cnt;
-#ifdef defined(SSE2NEON_HAS_BITSCAN64)
+ /* @EPIC : compile fix #ifdef defined(...) -> #if defined(...) && \ */
+#if defined(SSE2NEON_HAS_BITSCAN64) && \
     (defined(_M_AMD64) || defined(__x86_64__))
         if((_BitScanForward64(&cnt, x))
             return (int)(cnt);

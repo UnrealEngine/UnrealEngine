@@ -38,6 +38,18 @@ set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERS
 set INSTALL_INCLUDE_LOCATION=%INSTALL_LOCATION%\%INSTALL_INCLUDEDIR%
 set INSTALL_WIN_ARCH_LOCATION=%INSTALL_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%
 
+rem Specify architecture-specific parameters
+rem  ...Clang is required to build the sse2neon.h emulation code. Can revist this if newer versions of Embree support neon/arm64 natively
+set CMAKE_ARCH_PARAMS=
+if /I "%ARCH_NAME%"=="arm64" (
+    set CMAKE_ARCH_PARAMS=%CMAKE_ARCH_PARAMS%^
+    -DEMBREE_ARM=ON^
+    -DCMAKE_C_COMPILER_ID="clang"^
+    -DCMAKE_CXX_COMPILER_ID="clang++"^
+    -DCMAKE_CXX_STANDARD_LIBRARIES="advapi32.lib kernel32.lib"^
+    -T ClangCL	
+)
+
 if exist %BUILD_LOCATION% (
     rmdir %BUILD_LOCATION% /S /Q)
 if exist %INSTALL_INCLUDE_LOCATION% (
@@ -61,7 +73,8 @@ cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
     -DCMAKE_DEBUG_POSTFIX=_d^
     -DBUILD_TESTING=OFF^
     -DEMBREE_ZIP_MODE=OFF^
-    -DEMBREE_TUTORIALS=OFF
+    -DEMBREE_TUTORIALS=OFF^
+    %CMAKE_ARCH_PARAMS%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
 echo Building %LIBRARY_NAME% for Debug...
