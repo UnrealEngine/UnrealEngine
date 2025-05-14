@@ -58,9 +58,7 @@ const FRigModuleInstance* FModuleInstanceHandle::Get() const
 UModularRig::UModularRig(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UModularRig::OnObjectsReplaced);
-#endif
+
 }
 
 void UModularRig::BeginDestroy()
@@ -258,6 +256,29 @@ void UModularRig::PostInitProperties()
 	ModularRigModel.UpdateCachedChildren();
 	ModularRigModel.Connections.UpdateFromConnectionList();
 	UpdateSupportedEvents();
+}
+
+void UModularRig::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+
+	ModularRigModel.ForEachModule([&OutDeps](const FRigModuleReference* Module) -> bool
+	{
+		OutDeps.AddUnique(Module->Class.Get());
+		return true;
+	});
+}
+
+void UModularRig::PostInitInstance(URigVMHost* InCDO)
+{
+	Super::PostInitInstance(InCDO);
+
+#if WITH_EDITOR
+	if (IsInGameThread())
+	{
+		FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UModularRig::OnObjectsReplaced);
+	}
+#endif
 }
 
 void UModularRig::Serialize(FArchive& Ar)
@@ -900,7 +921,8 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 	NewModule.SetRig(NewModuleRig);
 
 	UpdateCachedChildren();
-	for (const FName& EventName : NewModule.GetRig()->GetSupportedEvents())
+	const TArray<FName> NewModuleSupportedEvents = NewModule.GetRig()->GetSupportedEvents();
+	for (const FName& EventName : NewModuleSupportedEvents)
 	{
 		SupportedEvents.AddUnique(EventName);
 	}

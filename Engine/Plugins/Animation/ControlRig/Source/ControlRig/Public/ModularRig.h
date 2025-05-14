@@ -142,8 +142,10 @@ class UModularRig : public UControlRig
 public:
 
 	UE_API virtual void PostInitProperties() override;
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 
 	// BEGIN ControlRig
+	UE_API virtual void PostInitInstance(URigVMHost* InCDO) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void InitializeVMs(bool bRequestInit = true) override;
