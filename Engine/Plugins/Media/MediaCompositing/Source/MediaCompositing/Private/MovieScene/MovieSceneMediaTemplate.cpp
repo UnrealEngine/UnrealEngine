@@ -743,6 +743,15 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 			Params.MediaTexture->SetMediaPlayer(nullptr);
 		}
 	}
+	else
+	{
+		// Make sure to discard the sample queue used for pre-roll if it isn't transferred to a media texture
+		// otherwise it will block the player by not consuming the samples.
+		if (IsEvaluating)
+		{
+			SectionData->TransferSampleQueue();
+		}
+	}
 
 	if (MediaPlayer->IsLooping() != Params.bLooping)
 	{
