@@ -77,7 +77,7 @@ public:
 	 */
 	void SetAsGMalloc();
 
-	bool IsActive() const;
+	static bool IsActive();
 
 	// FMalloc interface.
 	virtual void* Malloc( SIZE_T Size, uint32 Alignment ) override;
@@ -179,7 +179,7 @@ struct FGenericStackBasedMallocCrash : public FMalloc
 
 	void SetAsGMalloc();
 
-	bool IsActive() const;
+	static bool IsActive();
 
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 

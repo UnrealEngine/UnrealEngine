@@ -10,6 +10,9 @@
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "Algo/BinarySearch.h"
 
+// Keep a separate value to avoid TLS initialization order issues from calling Get() too early
+static bool GIsMallocCrashActive = false;
+
 // Suspending other threads on the first allocator call following a crash may help with debugging by freezing
 // the program state and avoiding further manipulation of a bad program state. However, crash handling on some
 // platforms requires threads to be able to tear down TLS, which in many cases involves deallocating memory.
@@ -314,11 +317,12 @@ void FGenericPlatformMallocCrash::SetAsGMalloc()
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
 	}
 	CrashedThreadId = FPlatformTLS::GetCurrentThreadId();
+	GIsMallocCrashActive = true;
 }
 
-bool FGenericPlatformMallocCrash::IsActive() const
+bool FGenericPlatformMallocCrash::IsActive()
 {
-	return UE::Private::GMalloc == this;
+	return GIsMallocCrashActive;
 }
 
 void* FGenericPlatformMallocCrash::Malloc( SIZE_T Size, uint32 Alignment )
@@ -696,11 +700,12 @@ void FGenericStackBasedMallocCrash::SetAsGMalloc()
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
 	}
 	UE::Private::GMalloc = this;
+	GIsMallocCrashActive = true;
 }
 
-bool FGenericStackBasedMallocCrash::IsActive() const
+bool FGenericStackBasedMallocCrash::IsActive()
 {
-	return UE::Private::GMalloc == this;
+	return GIsMallocCrashActive;
 }
 
 void* FGenericStackBasedMallocCrash::Malloc(SIZE_T Size, uint32 Alignment)

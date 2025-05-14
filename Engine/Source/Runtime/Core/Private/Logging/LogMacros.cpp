@@ -99,7 +99,7 @@ void FMsg::LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Catego
 
 #if CSV_PROFILER_STATS
 		// Only update the CSV stat if we're not crashing, otherwise things can get messy
-		if (LIKELY(!FPlatformMallocCrash::Get().IsActive()))
+		if (LIKELY(!FPlatformMallocCrash::IsActive()))
 		{
 			CSV_CUSTOM_STAT(FMsgLogf, FMsgLogfCount, 1, ECsvCustomStatOp::Accumulate);
 		}
