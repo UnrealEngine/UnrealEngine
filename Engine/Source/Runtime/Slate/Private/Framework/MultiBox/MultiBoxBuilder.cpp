@@ -614,7 +614,7 @@ void FToolBarBuilder::SetAllowWrapButton(const TOptional<bool>& bInAllowWrapButt
 	MultiBox->bAllowWrapButton = bInAllowWrapButton;
 }
 
-void FToolBarBuilder::AddToolBarButton(
+TSharedPtr<FToolBarButtonBlock> FToolBarBuilder::AddToolBarButton(
 	const TSharedPtr<const FUICommandInfo> InCommand,
 	FName InExtensionHook,
 	const TAttribute<FText>& InLabelOverride,
@@ -653,6 +653,8 @@ void FToolBarBuilder::AddToolBarButton(
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
 	ApplyHook(InExtensionHook, EExtensionHook::After);
+	
+	return NewToolBarButtonBlock;
 }
 
 void FToolBarBuilder::AddToolBarButton(const FButtonArgs& Args)
@@ -701,7 +703,7 @@ void FToolBarBuilder::AddToolBarButton(const FButtonArgs& Args)
 	ApplyHook(Args.ExtensionHook, EExtensionHook::After);
 }
 
-void FToolBarBuilder::AddToolBarButton(
+TSharedPtr<FToolBarButtonBlock> FToolBarBuilder::AddToolBarButton(
 	const FUIAction& InAction,
 	FName InExtensionHook,
 	const TAttribute<FText>& InLabelOverride,
@@ -739,6 +741,8 @@ void FToolBarBuilder::AddToolBarButton(
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
 	ApplyHook(InExtensionHook, EExtensionHook::After);
+	
+	return NewToolBarButtonBlock;
 }
 
 void FToolBarBuilder::AddComboButton(

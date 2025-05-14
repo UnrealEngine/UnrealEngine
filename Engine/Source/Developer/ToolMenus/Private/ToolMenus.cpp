@@ -9,6 +9,7 @@
 #include "Framework/MultiBox/MultiBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "Internationalization/Internationalization.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -1954,7 +1955,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 					*Block.Name.ToString(), *MenuData->MenuName.ToString());
 			}
 
-			ToolBarBuilder.AddToolBarButton(
+			TSharedPtr<FToolBarButtonBlock> ButtonBlock = ToolBarBuilder.AddToolBarButton(
 				Block.Command,
 				Block.Name,
 				Block.Label,
@@ -1966,6 +1967,15 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				ToolbarLabelOverride,
 				ActualResizeParams
 			);
+			
+			if (Block.MakeCustomWidget.IsBound())
+			{
+				FToolMenuCustomWidgetContext EntryWidgetContext;
+				TSharedRef<FMultiBox> MultiBox = ToolBarBuilder.GetMultiBox();
+				EntryWidgetContext.StyleSet = MultiBox->GetStyleSet();
+				EntryWidgetContext.StyleName = MultiBox->GetStyleName();
+				ButtonBlock->SetCustomWidget(Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext));
+			}
 
 			if (bPopCommandList)
 			{
@@ -1992,7 +2002,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		}
 		else
 		{
-			ToolBarBuilder.AddToolBarButton(
+			TSharedPtr<FToolBarButtonBlock> ButtonBlock = ToolBarBuilder.AddToolBarButton(
 				UIAction,
 				Block.Name,
 				Block.Label,
@@ -2004,6 +2014,15 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				ToolbarLabelOverride,
 				ActualResizeParams
 			);
+			
+			if (Block.MakeCustomWidget.IsBound())
+			{
+				FToolMenuCustomWidgetContext EntryWidgetContext;
+				TSharedRef<FMultiBox> MultiBox = ToolBarBuilder.GetMultiBox();
+				EntryWidgetContext.StyleSet = MultiBox->GetStyleSet();
+				EntryWidgetContext.StyleName = MultiBox->GetStyleName();
+				ButtonBlock->SetCustomWidget(Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext));
+			}
 		}
 
 		if (Block.ToolBarData.OptionsDropdownData.IsValid())

@@ -75,6 +75,11 @@ void FToolBarButtonBlock::SetCustomMenuDelegate(const FNewMenuDelegate& InCustom
 	CustomMenuDelegate = InCustomMenuDelegate;
 }
 
+void FToolBarButtonBlock::SetCustomWidget(const TSharedPtr<SWidget>& InCustomWidget)
+{
+	CustomWidget = InCustomWidget;
+}
+
 void FToolBarButtonBlock::SetOnGetMenuContent(const FOnGetContent& InOnGetMenuContent)
 {
 	OnGetMenuContent = InOnGetMenuContent;
@@ -274,7 +279,12 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 
 	// Create the content for our button
 	TSharedRef<SWidget> ButtonContent = SNullWidget::NullWidget;
-	if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar 
+	
+	if (ToolBarButtonBlock->CustomWidget)
+	{
+		ButtonContent = ToolBarButtonBlock->CustomWidget.ToSharedRef();
+	}
+	else if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar 
 		|| bIsSlimHorizontalUniformToolBar
 		|| bIsSlimWrappingToolBar)
 	{

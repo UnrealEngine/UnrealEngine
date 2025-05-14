@@ -112,6 +112,8 @@ public:
 
 	/** Set optional delegate to customize when a menu appears instead of the widget, such as in toolbars */
 	SLATE_API void SetCustomMenuDelegate(const FNewMenuDelegate& InOnFillMenuDelegate);
+	
+	SLATE_API void SetCustomWidget(const TSharedPtr<SWidget>& InCustomWidget);
 
 	SLATE_API void SetOnGetMenuContent(const FOnGetContent& OnGetMenuContent);
 
@@ -152,6 +154,8 @@ private:
 	TAttribute<FSlateIcon> IconOverride;
 
 	TOptional< EVisibility > LabelVisibility;
+	
+	TSharedPtr<SWidget> CustomWidget;
 	
 	/** In the case where a command is not bound, the user interface action type to use.  If a command is bound, we
 		simply use the action type associated with that command. */

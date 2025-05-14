@@ -594,7 +594,7 @@ public:
 	 * @param	InToolbarLabelOverride	Optional label override for when this block appears in a toolbar. If omitted, then the action's label will be used instead.
 	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
-	SLATE_API void AddToolBarButton(
+	SLATE_API TSharedPtr<FToolBarButtonBlock> AddToolBarButton(
 		const TSharedPtr<const FUICommandInfo> InCommand,
 		FName InExtensionHook = NAME_None,
 		const TAttribute<FText>& InLabelOverride = TAttribute<FText>(),
@@ -621,7 +621,7 @@ public:
 	 * @param	InToolbarLabelOverride	Optional label override for when this block appears in a toolbar. If omitted, then the action's label will be used instead.
 	 * @param	InResizeParams			Optional resize parameters to control how this entry behaves during toolbar resizing.
 	 */
-	SLATE_API void AddToolBarButton(
+	SLATE_API TSharedPtr<FToolBarButtonBlock> AddToolBarButton(
 		const FUIAction& InAction,
 		FName InExtensionHook = NAME_None,
 		const TAttribute<FText>& InLabelOverride = TAttribute<FText>(),
