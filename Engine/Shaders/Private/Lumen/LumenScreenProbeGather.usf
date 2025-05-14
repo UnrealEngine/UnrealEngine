@@ -925,6 +925,11 @@ float InterpolateScreenProbeExtraAO(FScreenProbeSample ScreenProbeSample, float3
 	return AO;
 }
 
+uint ApplyMaterialAO;
+float MaxAOMultibounceAlbedo;
+float LumenFoliageOcclusionStrength;
+uint LumenReflectionInputIsSSR;
+
 float3 EvaluateDiffuse(FScreenProbeSample ScreenProbeSample, FLumenMaterialData Material, float3 RoughSpecularMainDirection, bool bHasBackfaceDiffuse, float3 UnitBentNormal, float AO, inout float3 BackfaceDiffuseLighting, inout float3 RoughSpecularLighting)
 {
 	float3 DiffuseLighting = 0.0f;
@@ -1045,11 +1050,6 @@ float3 InverseTonemapLighting(float3 TonemappedLighting)
 }
 
 #define TILE_CLASSIFICATION_DISABLED TILE_CLASSIFICATION_NUM
-
-uint ApplyMaterialAO;
-float MaxAOMultibounceAlbedo;
-float LumenFoliageOcclusionStrength;
-uint LumenReflectionInputIsSSR;
 
 StructuredBuffer<uint> IntegrateTileData;
 
