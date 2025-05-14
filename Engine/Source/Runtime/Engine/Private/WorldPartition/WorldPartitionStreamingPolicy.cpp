@@ -34,6 +34,14 @@ static FAutoConsoleVariableRef CVarBlockOnSlowStreaming(
 	GBlockOnSlowStreaming,
 	TEXT("Set if streaming needs to block when to slow to catchup."));
 
+#if !UE_BUILD_SHIPPING
+bool GDisplayStreamingPerformanceForNonBlockingStreaming = false;
+static FAutoConsoleVariableRef CVarDisplayStreamingPerformanceForNonBlockingStreaming(
+	TEXT("wp.Runtime.DisplayStreamingPerformanceForNonBlockingStreaming"),
+	GDisplayStreamingPerformanceForNonBlockingStreaming,
+	TEXT("Display streaming performance updates for non blocking streaming"));
+#endif
+
 static FString GServerDisallowStreamingOutDataLayersString;
 static FAutoConsoleVariableRef CVarServerDisallowStreamingOutDataLayers(
 	TEXT("wp.Runtime.ServerDisallowStreamingOutDataLayers"),
@@ -840,10 +848,13 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionS
 #if !UE_BUILD_SHIPPING
 	if (CurrentStreamingPerformance != EWorldPartitionStreamingPerformance::Good)
 	{
-		// performance still bad keep message alive
-		OnScreenMessageStartTime = FPlatformTime::Seconds();
-		OnScreenMessageStreamingPerformance = CurrentStreamingPerformance;
-		bOnScreenMessageShouldBlock = bBlockOnSlowStreaming;
+		if (bOnScreenMessageShouldBlock || GDisplayStreamingPerformanceForNonBlockingStreaming)
+		{
+			// performance still bad keep message alive
+			OnScreenMessageStartTime = FPlatformTime::Seconds();
+			OnScreenMessageStreamingPerformance = CurrentStreamingPerformance;
+			bOnScreenMessageShouldBlock = bBlockOnSlowStreaming;
+		}
 	}
 #endif
 	
