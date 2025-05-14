@@ -2402,6 +2402,11 @@ float UObjectReplicationBridge::GetPollFrequencyOfRootObject(UE::Net::Private::F
 	FNetRefHandle RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
 	
 	FNetObjectFactoryId FactoryId = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectIndex).NetFactoryId;
+	if (FactoryId == UE::Net::InvalidNetObjectFactoryId)
+	{
+		// TODO: Investigate how scopeable objects are Invalid
+		return 100.f;
+	}
 	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
 
 	float PollFrequency = Factory->GetPollFrequency(RootObjectHandle, RootObjectInstance);
