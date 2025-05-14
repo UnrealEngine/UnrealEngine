@@ -1984,6 +1984,11 @@ void UMovieGraphConfig::VisitUpstreamNodes_Recursive(UMovieGraphNode* FromNode,	
 	{
 		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
 		{
+			if (!ConnectedPin)
+			{
+				continue;
+			}
+
 			// Branches are followed during traversal, but we also want to traverse reroute nodes as well since they're passthrough
 			if (ConnectedPin->Properties.bIsBranch || (Pin->Node && Pin->Node->IsA<UMovieGraphRerouteNode>()))
 			{
@@ -2021,6 +2026,11 @@ void UMovieGraphConfig::VisitDownstreamNodes_Recursive(UMovieGraphNode* FromNode
 	{
 		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
 		{
+			if (!ConnectedPin)
+			{
+				continue;
+			}
+
 			// Branches are followed during traversal, but we also want to traverse reroute nodes as well since they're passthrough
 			if (ConnectedPin->Properties.bIsBranch || (Pin->Node && Pin->Node->IsA<UMovieGraphRerouteNode>()))
 			{
@@ -2079,6 +2089,14 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 			// Follow the branch connected to this pin
 			for (UMovieGraphEdge* Edge : InputPin->Edges)
 			{
+				if (!IsValid(Edge))
+				{
+					const FText InvalidNodeError = FText::Format(LOCTEXT("TraversalError_InvalidNode", "Found an invalid node in branch [{0}]. Aborting graph evaluation."), { FText::FromName(BranchName) });
+					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeError.ToString());
+					OutError = InvalidNodeError.ToString();
+					return nullptr;
+				}
+				
 				UMovieGraphPin* OtherPin = Edge->GetOtherPin(InputPin);
 				if (OtherPin)
 				{
@@ -2103,6 +2121,11 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				GlobalStackContext.UserContext = InContext;
 				for (UMovieGraphEdge* Edge : GlobalsPin->Edges)
 				{
+					if (!IsValid(Edge))
+					{
+						continue;
+					}
+					
 					UMovieGraphPin* OtherPin = Edge->GetOtherPin(GlobalsPin);
 					if (OtherPin)
 					{

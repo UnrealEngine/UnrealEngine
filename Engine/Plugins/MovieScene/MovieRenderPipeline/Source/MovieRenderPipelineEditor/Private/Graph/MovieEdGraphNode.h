@@ -80,6 +80,13 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMovieGraphNode> RuntimeNode;
 
+	/**
+	 * Cached friendly name of the plugin that this node originated from. In the event that the origin plugin is unloaded, we can provide the name of
+	 * the plugin as a hint. The runtime node will be null in this scenario, so specifying the name of the plugin could be very helpful.
+	 */
+	UPROPERTY()
+	FString OriginPluginName;
+
 	/** Should we early out in ReconstructNode(), skipping restoring the connections to other nodes. Set during Copy/Paste. */
 	bool bDisableReconstructNode = false;
 

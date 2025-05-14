@@ -7,6 +7,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "MovieEdGraph.h"
 #include "MovieGraphSchema.h"
@@ -260,7 +261,9 @@ FText UMoviePipelineEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) co
 	}
 
 	// We don't know 100% that the null node is from an unknown plugin, but it's the only known reason why this could happen.
-	return LOCTEXT("UnknownNodeTitle", "Node from Unknown Plugin\nSaving the graph will result in data loss for this node!");
+	const FText PluginName = OriginPluginName.IsEmpty() ? LOCTEXT("UnknownPluginName", "Unknown") : FText::FromString(OriginPluginName);
+	const FText UnknownPluginNodeTitle = FText::Format(LOCTEXT("NodeTitle_UnknownPlugin", "Node from Unknown Plugin [{0}]\nSaving the graph will result in data loss for this node!\nCan be disconnected, but not deleted."), { PluginName });
+	return UnknownPluginNodeTitle;
 }
 
 FText UMoviePipelineEdGraphNode::GetTooltipText() const
@@ -655,8 +658,19 @@ void UMoviePipelineEdGraphNodeBase::PostLoad()
 	// This might be a node that came from a plugin that's not loaded; if that's the case, skip PostLoad().
 	if (!IsValid(RuntimeNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded."));
+		// This should really be a warning, but currently you cannot delete an invalid node. So even if a user bypasses/disconnects an invalid node,
+		// they'll see this warning every time they render, which isn't ideal. There will be plenty of other warnings/errors that show up if they
+		// do not bypass the node.
+		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded."));
 		return;
+	}
+
+	// If the plugin this node came from can be determined, cache it. If the plugin is unloaded at some point, we can display this cached plugin name
+	// in the UI as a hint.
+	const FString NodePackageName = FPackageName::GetShortName(RuntimeNode->GetClass()->GetPackage());
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().GetModuleOwnerPlugin(FName(NodePackageName)))
+	{
+		OriginPluginName = Plugin->GetFriendlyName();
 	}
 
 	// Some older nodes did not have the pin type properly set on the editor pin (specifically the value type object).
@@ -682,6 +696,12 @@ void UMoviePipelineEdGraphNodeBase::ReconstructNode()
 	// then the editor graph reconstructs connections to previous nodes that were
 	// not included in the copy/paste. This does not affect connections within the copy/pasted nodes.
 	if (bDisableReconstructNode)
+	{
+		return;
+	}
+
+	// Also don't reconstruct if the runtime node is nullptr. This is most likely because the node is from an unloaded plugin.
+	if (!GetRuntimeNode())
 	{
 		return;
 	}
@@ -831,11 +851,20 @@ void UMoviePipelineEdGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, U
 
 	{
 		FToolMenuSection& Section = Menu->AddSection("EdGraphSchemaNodeActions", LOCTEXT("NodeActionsHeader", "Node Actions"));
-		Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
-		Section.AddMenuEntry(FGenericCommands::Get().Delete);
-		Section.AddMenuEntry(FGenericCommands::Get().Cut);
-		Section.AddMenuEntry(FGenericCommands::Get().Copy);
-		Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+
+		// The runtime node must be valid in order to be manipulated. If it's nullptr (likely from an unloaded plugin) then it cannot be changed.
+		if (const UMoviePipelineEdGraphNodeBase* GraphNode = Cast<const UMoviePipelineEdGraphNodeBase>(Context->Node))
+		{
+			if (GraphNode->GetRuntimeNode())
+			{
+				Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
+				Section.AddMenuEntry(FGenericCommands::Get().Delete);
+				Section.AddMenuEntry(FGenericCommands::Get().Cut);
+				Section.AddMenuEntry(FGenericCommands::Get().Copy);
+				Section.AddMenuEntry(FGenericCommands::Get().Duplicate);
+			}
+		}
+
 		Section.AddMenuEntry(FGraphEditorCommands::Get().EnableNodes);
 		Section.AddMenuEntry(FGraphEditorCommands::Get().DisableNodes);
 	}

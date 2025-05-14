@@ -170,7 +170,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 
 			for (const UMovieGraphEdge* Edge : Pin->Edges)
 			{
-				if (!Edge->IsValid())
+				if (!Edge || !Edge->IsValid())
 				{
 					UE_LOG(LogMovieRenderPipeline, Error, TEXT("Invalid edge for Pin: %s"), *Pin->Properties.Label.ToString());
 					continue;

@@ -75,6 +75,7 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"OpenColorIOEditor",
 				"Imath",		// This and UEOpenExr are only required for use of UMovieGraphImageSequenceOutputNode. Ideally these are refactored
 				"UEOpenExr",	// out of the ImageSequenceOutputNode header at some point so these dependencies can be removed.
+				"Projects",		// For IPluginManager
 			}
         );
 

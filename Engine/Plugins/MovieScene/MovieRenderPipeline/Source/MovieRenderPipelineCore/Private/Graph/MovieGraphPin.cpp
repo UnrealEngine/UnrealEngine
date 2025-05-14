@@ -99,6 +99,11 @@ bool UMovieGraphPin::BreakAllEdges()
 
 	for (UMovieGraphEdge* Edge : Edges)
 	{
+		if (!Edge)
+		{
+			continue;
+		}
+
 		if (UMovieGraphPin* OtherPin = Edge->GetOtherPin(this))
 		{
 			OtherPin->Modify();
@@ -198,16 +203,8 @@ bool UMovieGraphPin::IsOutputPin() const
 
 int32 UMovieGraphPin::EdgeCount() const
 {
-	int32 EdgeCount = 0;
-	for (UMovieGraphEdge* Edge : Edges)
-	{
-		if (Edge->IsValid())
-		{
-			EdgeCount++;
-		}
-	}
-
-	return EdgeCount;
+	// Includes invalid edges, if any
+	return Edges.Num();
 }
 
 bool UMovieGraphPin::AllowsMultipleConnections() const

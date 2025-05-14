@@ -68,8 +68,13 @@ void UMovieGraphSequenceDataSource::OverrideSequencePlaybackRangeFromGlobalOutpu
 	FMovieGraphTraversalContext TraversalContext;
 	UMoviePipelineExecutorJob* CurrentJob = GetOwningGraph()->GetCurrentJob();
 	TraversalContext.Job = CurrentJob;
+
 	FString OutErrorMessage;
 	UMovieGraphEvaluatedConfig* EvaluatedGraph = CurrentJob->GetGraphPreset()->CreateFlattenedGraph(TraversalContext, OutErrorMessage);
+	if (!EvaluatedGraph)
+	{
+		return;
+	}
 
 	constexpr bool bIncludeCDOs = true;
 	constexpr bool bExactMatch = false;

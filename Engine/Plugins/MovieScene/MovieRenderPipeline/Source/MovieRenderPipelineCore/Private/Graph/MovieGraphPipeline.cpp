@@ -77,7 +77,6 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 		return;
 	}
 
-
 	// Register any additional engine callbacks needed.
 	{
 		// Called before the Custom Timestep is updated. This gives us a chance to calculate
@@ -87,6 +86,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 		// Called at the end of the frame after everything has been ticked and rendered for the frame.
 		FCoreDelegates::OnEndFrame.AddUObject(this, &UMovieGraphPipeline::OnEngineTickEndFrame);
 	}
+
 	CurrentJob = InJob;
 	CurrentShotIndex = 0;
 	GraphInitializationTime = FDateTime::UtcNow();
@@ -96,11 +96,12 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	DuplicateJobAndConfiguration();
 	ExecutePreJobScripts();
 
-	// Lay groundwork for Unreal Insights
 	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
 	FString OutError;
+	UMovieGraphEvaluatedConfig* FlattenedConfig = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(Context, OutError);
 
-	if (UMovieGraphEvaluatedConfig* FlattenedConfig = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(Context, OutError))
+	// Lay groundwork for Unreal Insights
+	if (FlattenedConfig)
 	{
 		constexpr bool bIncludeCDOs = false;
 		constexpr bool bExactMatch = true;
@@ -111,12 +112,16 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 			StartUnrealInsightsCapture(FlattenedConfig);
 		}
 	}
+	else
+	{
+		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
+		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error was encountered: %s"), *OutError);
+	}
 
 	// Create instances of our different classes from the InitConfig
 	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
 	GraphDataSourceInstance = NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
 	GraphAudioRendererInstance = NewObject<UMovieGraphAudioRendererBase>(this, InitConfig.AudioRendererClass);
-
 
 	// Now that we've created our various systems, we will start using them. First thing we do is cache data about
 	// the world, job, player viewport, etc, before we make any modifications. These will be restored at the end
@@ -127,7 +132,6 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	LoadPreviewWidget();
 
 	GraphAudioRendererInstance->SetupAudioRendering();
-
 
 	// Update our list of shots from our data source, and then
 	// create our list of active shots, so we don't try to render
@@ -149,13 +153,17 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	// ToDo: Print some information, Job Name, Level Sequence, etc.
 	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished initializing MovieGraph Render"));
 
+	const bool bNoShotsToRender = ActiveShotList.Num() == 0;
+	if (bNoShotsToRender)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down."));
+	}
 
-	// If the shot mask entirely disabled everything we'll transition directly to finish as there is no work to do.
-	if (ActiveShotList.Num() == 0)
+	// If shutting down immediately, we'll transition directly to finish as there is no work to do.
+	// If the flattened config isn't valid at this point, evaluation failed, and a shutdown is required.
+	if (bNoShotsToRender || !FlattenedConfig)
 	{
 		// We have to transition twice as Uninitialized -> n state is a no-op, so the second tick will take us to Finished which shuts down.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("MovieGraph No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down."));
-	
 		TransitionToState(EMovieRenderPipelineState::Export);
 		TransitionToState(EMovieRenderPipelineState::Finished);
 	}

@@ -129,6 +129,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool IsOutputPin() const;
 
+	/** Gets the number of edges connected to this pin. May include invalid edges (which can happen if connected to an invalid node). */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	int32 EdgeCount() const;
 

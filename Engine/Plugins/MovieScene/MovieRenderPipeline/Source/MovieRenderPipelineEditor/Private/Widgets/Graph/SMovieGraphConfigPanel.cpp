@@ -269,8 +269,14 @@ bool SMoviePipelineGraphPanel::CanDeleteSelectedNodes() const
 
 	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
 	{
-		UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Object);
-		if (GraphNode && !GraphNode->CanUserDeleteNode())
+		const UMoviePipelineEdGraphNodeBase* GraphNode = Cast<UMoviePipelineEdGraphNodeBase>(Object);
+		if (!GraphNode || !GraphNode->CanUserDeleteNode())
+		{
+			return false;
+		}
+
+		// Additionally, if the associated runtime node is not valid (likely from an unloaded plugin), then the node cannot be deleted.
+		if (!GraphNode->GetRuntimeNode())
 		{
 			return false;
 		}
@@ -371,8 +377,14 @@ bool SMoviePipelineGraphPanel::CanCopySelectedNodes() const
 	{
 		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
 		{
-			if (UEdGraphNode* GraphNode = CastChecked<UEdGraphNode>(Object))
+			if (const UMoviePipelineEdGraphNodeBase* GraphNode = CastChecked<UMoviePipelineEdGraphNodeBase>(Object))
 			{
+				// Invalid runtime nodes (likely from an unloaded plugin) cannot be copied.
+				if (!GraphNode->GetRuntimeNode())
+				{
+					return false;
+				}
+				
 				if (GraphNode->CanDuplicateNode())
 				{
 					bAtLeastOneCopyableNode = true;
