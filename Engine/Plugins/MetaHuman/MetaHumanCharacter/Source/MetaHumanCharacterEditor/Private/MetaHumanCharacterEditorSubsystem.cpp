@@ -283,21 +283,11 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		{
 			return UMetaHumanCharacter::GetThumbnailPathInPackage(ObjectPath, Position);
 		});
-	ThumbnailTools::ConditionallyLoadThumbnailsForObjects(ObjectNames, ThumbnailMap);
 
 	for (int32 i = 0; i < ThumbnailPositionsToUpdate.Num(); ++i)
 	{
-		// Empty thumbnail
-		FObjectThumbnail EmptyThumbnail;
-
-		// Thumbnail to update
-		FObjectThumbnail* ThumbnailObj = &EmptyThumbnail;
-
-		// Check if we have thumbnail for that position
-		if (FObjectThumbnail* FoundThumbnailObj = ThumbnailMap.Find(ObjectNames[i]))
-		{
-			ThumbnailObj = FoundThumbnailObj;
-		}
+		// Empty thumbnail object to write to
+		FObjectThumbnail ThumbnailObject;
 
 		ThumbnailRenderer->CameraPosition = ThumbnailPositionsToUpdate[i];
 
@@ -307,13 +297,13 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 			ThumbnailTools::DefaultThumbnailSize,
 			ThumbnailTools::EThumbnailTextureFlushMode::NeverFlush,
 			nullptr,
-			ThumbnailObj
+			&ThumbnailObject
 		);
 
 		// Save thumbnail to the package
 		ThumbnailTools::CacheThumbnail(
 			ObjectNames[i].ToString(),
-			ThumbnailObj,
+			&ThumbnailObject,
 			CharacterPackage);
 	}
 
