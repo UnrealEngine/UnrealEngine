@@ -1643,13 +1643,13 @@ void FUnrealEdMisc::SelectActorFromMessageToken(AActor* InActor)
 
 UNREALED_API void FUnrealEdMisc::OnMultiSelectActorFromMessageTokenBegin()
 {
-	check(bActorMultiSelect == false);
+	ensure(bActorMultiSelect == false);
 	bActorMultiSelect = true;
 }
 
 UNREALED_API void FUnrealEdMisc::OnMultiSelectActorFromMessageTokenEnd()
 {
-	check(bActorMultiSelect == true);
+	ensure(bActorMultiSelect == true);
 	bActorMultiSelect = false;
 
 	// Clear selection
