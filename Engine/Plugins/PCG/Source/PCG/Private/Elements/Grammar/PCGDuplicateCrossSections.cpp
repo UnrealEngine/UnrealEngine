@@ -90,13 +90,14 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 		{
 			const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(InputSplineData);
 			const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputSplineData, Selector);
-			if (!Accessor)
+			const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InputSplineData, Selector);
+			if (!Accessor || !Keys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 				return false;
 			}
 
-			if (!Accessor->Get(OutValue, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			if (!Accessor->Get(OutValue, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError<T>(Selector, Accessor.Get(), InContext);
 				return false;
@@ -122,13 +123,14 @@ bool FPCGDuplicateCrossSectionsElement::ExecuteInternal(FPCGContext* InContext) 
 		{
 			const FPCGAttributePropertyInputSelector Selector = Settings->SeedAttribute.CopyAndFixLast(InputSplineData);
 			TUniquePtr<const IPCGAttributeAccessor> SeedAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputSplineData, Selector);
+			TUniquePtr<const IPCGAttributeAccessorKeys> SeedAccessorKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputSplineData, Selector);
 
-			if (!SeedAccessor)
+			if (!SeedAccessor || !SeedAccessorKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 			}
 			// Otherwise, get the value, if it fails, the attribute wasn't compatible
-			else if (!SeedAccessor->Get(AdditionalSeed, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			else if (!SeedAccessor->Get(AdditionalSeed, *SeedAccessorKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError<int32>(Selector, SeedAccessor.Get(), InContext);
 			}

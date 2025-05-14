@@ -126,13 +126,14 @@ PCGGrammar::FTokenizedGrammar FPCGSubdivisionBaseElement::GetTokenizedGrammar(FP
 	{
 		const FPCGAttributePropertyInputSelector Selector = InSettings->GrammarSelection.GrammarAttribute.CopyAndFixLast(InputData);
 		const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, Selector);
-		if (!Accessor)
+		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, Selector);
+		if (!Accessor || !Keys)
 		{
 			PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 			return {};
 		}
 
-		if (!Accessor->Get(Grammar, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+		if (!Accessor->Get(Grammar, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 		{
 			PCGLog::Metadata::LogFailToGetAttributeError<FString>(Selector, Accessor.Get(), InContext);
 			return {};

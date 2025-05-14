@@ -355,14 +355,15 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			check(InputPolyLineData->Metadata);
 			const FPCGAttributePropertyInputSelector Selector = Settings->ModuleHeightAttribute.CopyAndFixLast(InputPolyLineData);
 			TUniquePtr<const IPCGAttributeAccessor> HeightAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
+			TUniquePtr<const IPCGAttributeAccessorKeys> HeightAccessorKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPolyLineData, Selector);
 
-			if (!HeightAccessor)
+			if (!HeightAccessor || !HeightAccessorKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 				continue;
 			}
 
-			if (!HeightAccessor->Get<double>(ModuleHeight, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			if (!HeightAccessor->Get<double>(ModuleHeight, *HeightAccessorKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError(Selector, InContext);
 				continue;
@@ -410,14 +411,15 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 		if (Settings->bUseSeedAttribute)
 		{
 			const FPCGAttributePropertyInputSelector Selector = Settings->SeedAttribute.CopyAndFixLast(InputPolyLineData);
-			TUniquePtr<const IPCGAttributeAccessor> SeedAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
+			const TUniquePtr<const IPCGAttributeAccessor> SeedAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
+			const TUniquePtr<const IPCGAttributeAccessorKeys> SeedAccessorKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPolyLineData, Selector);
 
-			if (!SeedAccessor)
+			if (!SeedAccessor || !SeedAccessorKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 			}
 			// Otherwise, get the value, if it fails, the attribute wasn't compatible
-			else if (!SeedAccessor->Get(Parameters.AdditionalSeed, FPCGAttributeAccessorKeysEntries(PCGFirstEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			else if (!SeedAccessor->Get(Parameters.AdditionalSeed, *SeedAccessorKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
 				PCGLog::Metadata::LogFailToGetAttributeError<int32>(Selector, SeedAccessor.Get(), InContext);
 			}
@@ -427,19 +429,23 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			const FPCGAttributePropertyInputSelector Selector = Settings->GrammarSelection.GrammarAttribute.CopyAndFixLast(InputPolyLineData);
 			const TUniquePtr<const IPCGAttributeAccessor> GrammarAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
-			const FPCGAttributeAccessorKeysEntries Keys(PCGFirstEntryKey);
-			if (!GrammarAccessor)
+			const TUniquePtr<const IPCGAttributeAccessorKeys> GrammarAccessorKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPolyLineData, Selector);
+			if (!GrammarAccessor || !GrammarAccessorKeys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
 				continue;
 			}
-
-			auto Process = [&Parameters](const FString& InGrammar, int32 Index) -> void
+			
+			// Otherwise, get the value, if it fails, the attribute wasn't compatible
+			FString Grammar;
+			if (GrammarAccessor->Get(Grammar, *GrammarAccessorKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 			{
-				PCGSubdivideSplineHelpers::Process(Parameters, InGrammar);
-			};
-
-			PCGMetadataElementCommon::ApplyOnAccessor<FString>(Keys, *GrammarAccessor, Process);
+				PCGSubdivideSplineHelpers::Process(Parameters, Grammar);
+			}
+			else
+			{
+				PCGLog::Metadata::LogFailToGetAttributeError<int32>(Selector, GrammarAccessor.Get(), InContext);
+			}
 		}
 		else
 		{
