@@ -4522,7 +4522,7 @@ int32 FEngineLoop::Init()
 		EngineClass = StaticLoadClass( UGameEngine::StaticClass(), nullptr, *GameEngineClassName);
 		if (EngineClass == nullptr)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to load UnrealEd Engine class '%s'."), *GameEngineClassName);
+			UE_LOG(LogInit, Fatal, TEXT("Failed to load Game Engine class '%s'."), *GameEngineClassName);
 		}
 		GEngine = NewObject<UEngine>(GetTransientPackage(), EngineClass);
 	}
