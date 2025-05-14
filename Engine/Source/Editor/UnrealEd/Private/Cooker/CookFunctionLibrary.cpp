@@ -250,6 +250,8 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		// persist cook dependencies along side the loose files we wrote above..
 		const FString DepsFilename = UE::Private::GetDepsFilename(Object, DestinationSubfolder + "_" + ForPlatform);
 		UE::Private::SaveDepsToFile(Deps, DepsFilename);
+
+		UPackage::WaitForAsyncFileWrites();
 	}
 
 	if (bWasFilterEditorOnly)
