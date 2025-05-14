@@ -110,19 +110,25 @@ void FDirectoryPlaceholderModule::RegisterDirectoryWatchers()
 	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::GetModuleChecked<FDirectoryWatcherModule>("DirectoryWatcher");
 	if (IDirectoryWatcher* DirectoryWatcher = DirectoryWatcherModule.Get())
 	{
-		DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
-			FPaths::ProjectContentDir(),
-			IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDirectoryPlaceholderModule::OnDirectoryChanged),
-			EngineDirectoryWatcherHandle,
-			IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges
-		);
+		if (FPaths::DirectoryExists(FPaths::ProjectContentDir()))
+		{
+			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
+				FPaths::ProjectContentDir(),
+				IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDirectoryPlaceholderModule::OnDirectoryChanged),
+				EngineDirectoryWatcherHandle,
+				IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges
+			);
+		}
 
-		DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
-			FPaths::ProjectPluginsDir(),
-			IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDirectoryPlaceholderModule::OnDirectoryChanged),
-			EngineDirectoryWatcherHandle,
-			IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges
-		);
+		if (FPaths::DirectoryExists(FPaths::ProjectPluginsDir()))
+		{
+			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
+				FPaths::ProjectPluginsDir(),
+				IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FDirectoryPlaceholderModule::OnDirectoryChanged),
+				EngineDirectoryWatcherHandle,
+				IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges
+			);
+		}
 	}
 }
 
