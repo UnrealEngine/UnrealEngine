@@ -1150,7 +1150,14 @@ void FThreadTimingTrackImpl::OnClipboardCopyEvent(const ITimingEvent& InSelected
 				}
 				if (Metadata.Num() > 0)
 				{
-					AppendMetadataToString(EventName, MetadataSpec, Metadata);
+					if (MetadataSpec)
+					{
+						AppendMetadataToString(EventName, MetadataSpec, Metadata);
+					}
+					else
+					{
+						AppendMetadataToString(EventName, Metadata);
+					}
 				}
 			}
 
