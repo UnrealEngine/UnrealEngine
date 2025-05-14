@@ -2479,6 +2479,10 @@ void USkinnedMeshComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAss
 		//Handle destroying and recreating the renderstate
 		FRenderStateRecreator RenderStateRecreator(this);
 
+		// Ensure we clear all skin weight profiles and requests, since any that might be in flight could 
+		// get applied to this new mesh on a LOD switch.
+		ClearAllSkinWeightProfiles();
+
 		SetSkinnedAsset(InSkinnedAsset);
 		SetPredictedLODLevel(0);
 
