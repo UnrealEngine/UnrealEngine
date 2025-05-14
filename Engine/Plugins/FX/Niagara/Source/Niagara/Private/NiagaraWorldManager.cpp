@@ -251,6 +251,7 @@ FDelegateHandle FNiagaraWorldManager::OnPostWorldCleanupHandle;
 FDelegateHandle FNiagaraWorldManager::OnPreWorldFinishDestroyHandle;
 FDelegateHandle FNiagaraWorldManager::OnWorldBeginTearDownHandle;
 FDelegateHandle FNiagaraWorldManager::TickWorldStartHandle;
+FDelegateHandle FNiagaraWorldManager::TickWorldEndHandle;
 FDelegateHandle FNiagaraWorldManager::TickWorldHandle;
 FDelegateHandle FNiagaraWorldManager::OnWorldPreActorTickHandle;
 FDelegateHandle FNiagaraWorldManager::OnWorldPreSendAllEndOfFrameUpdatesHandle;
@@ -463,6 +464,7 @@ void FNiagaraWorldManager::OnStartup()
 	OnPreWorldFinishDestroyHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddStatic(&FNiagaraWorldManager::OnPreWorldFinishDestroy);
 	OnWorldBeginTearDownHandle = FWorldDelegates::OnWorldBeginTearDown.AddStatic(&FNiagaraWorldManager::OnWorldBeginTearDown);
 	TickWorldStartHandle = FWorldDelegates::OnWorldTickStart.AddStatic(&FNiagaraWorldManager::TickWorldStart);
+	TickWorldEndHandle = FWorldDelegates::OnWorldTickEnd.AddStatic(&FNiagaraWorldManager::TickWorldEnd);
 	TickWorldHandle = FWorldDelegates::OnWorldPostActorTick.AddStatic(&FNiagaraWorldManager::TickWorld);
 	OnWorldPreActorTickHandle = FWorldDelegates::OnWorldPreActorTick.AddStatic(&FNiagaraWorldManager::OnWorldPreActorTick);
 	OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddLambda(
@@ -1049,6 +1051,11 @@ void FNiagaraWorldManager::TickWorldStart(UWorld* World, ELevelTick TickType, fl
 	Get(World)->TickStart(DeltaSeconds);
 }
 
+void FNiagaraWorldManager::TickWorldEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	Get(World)->TickEnd(DeltaSeconds);
+}
+
 void FNiagaraWorldManager::TickWorld(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
 	Get(World)->PostActorTick(DeltaSeconds);
@@ -1115,6 +1122,41 @@ void FNiagaraWorldManager::TickStart(float DeltaSeconds)
 		ComponentLeakDetector->Tick(World);
 	}
 #endif
+}
+
+void FNiagaraWorldManager::TickEnd(float DeltaSeconds)
+{
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
+	LLM_SCOPE(ELLMTag::Niagara);
+	SCOPE_CYCLE_COUNTER(STAT_NiagaraWorldManTick);
+
+	//Do any end of tick bookkeeping that must occur even when paused.	
+	FNiagaraSharedObject::FlushDeletionList();
+	NiagaraWorldManagerInternal::ExecuteGlobalDeferredCallbacks();
+
+	// Delete any instances that were pending deletion
+	//-TODO: This could be done after each system sim has run
+	DeferredDeletionQueue.Empty();
+
+#if WITH_NIAGARA_DEBUGGER
+	// Tick debug HUD for the world
+	if (NiagaraDebugHud != nullptr)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NiagaraDebugHUD);
+		CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_NiagaraDebugHUD);
+		NiagaraDebugHud->GatherSystemInfo();
+	}
+#endif
+
+	if (DebugPlaybackMode == ENiagaraDebugPlaybackMode::Step)
+	{
+		RequestedDebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
+		DebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
+	}
+
+	HandleCSVStats(DeltaSeconds);
+
+	DataChannelManager->EndFrame(DeltaSeconds);
 }
 
 void FNiagaraWorldManager::PreActorTick(ELevelTick InLevelTick, float InDeltaSeconds)
@@ -1195,26 +1237,6 @@ void FNiagaraWorldManager::PostActorTick(float DeltaSeconds)
 	// Clear cached player view location list, it should never be used outside of the world tick
 	CachedViewInfo.Reset();
 
-	// Delete any instances that were pending deletion
-	//-TODO: This could be done after each system sim has run
-	DeferredDeletionQueue.Empty();
-
-#if WITH_NIAGARA_DEBUGGER
-	// Tick debug HUD for the world
-	if (NiagaraDebugHud != nullptr)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_NiagaraDebugHUD);
-		CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_NiagaraDebugHUD);
-		NiagaraDebugHud->GatherSystemInfo();
-	}
-#endif
-
-	if ( DebugPlaybackMode == ENiagaraDebugPlaybackMode::Step )
-	{
-		RequestedDebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
-		DebugPlaybackMode = ENiagaraDebugPlaybackMode::Paused;
-	}
-
 	for (auto it = CullProxyMap.CreateIterator(); it; ++it)
 	{
 		UNiagaraSystem* System = it->Key;
@@ -1232,10 +1254,6 @@ void FNiagaraWorldManager::PostActorTick(float DeltaSeconds)
 			it.RemoveCurrent();
 		}
 	}
-
-	HandleCSVStats(DeltaSeconds);
-
-	DataChannelManager->EndFrame(DeltaSeconds);
 }
 
 void FNiagaraWorldManager::HandleCSVStats(float DeltaSeconds)
@@ -1458,8 +1476,6 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 			PrimePoolForAllSystems();
 			bPoolIsPrimed = true;
 		}
-
-		FNiagaraSharedObject::FlushDeletionList();
 
 #if WITH_EDITOR //PLATFORM_DESKTOP
 		{
