@@ -271,8 +271,21 @@ private:
 		*/
 		TArray<FStreamingRenderAsset> AsyncUnsafeStreamingRenderAssets;
 
-		/** All the textures/meshes referenced in StreamingRenderAssets. Used to handled deleted textures/meshes.  */
-		TSet<TObjectPtr<UStreamableRenderAsset>> ReferencedRenderAssets;
+		/** 
+		 * KeyFunc to ensure lookups in the TSet below can be done with raw pointers.
+		 * Under certain circumstances, lookups can be performed on ReferencedRenderAssets with invalid pointers (freed resources).
+		 * Constructing a TObjectPtr<UStreamableRenderAsset>() from an invalid pointer is unsupported.
+		 */
+		struct FPointerKeyFunc : BaseKeyFuncs<UStreamableRenderAsset*, const UStreamableRenderAsset*, false>
+		{
+			static KeyInitType	GetSetKey(ElementInitType& Element) { return Element; }
+			static KeyInitType	GetSetKey(const TObjectPtr<UStreamableRenderAsset>& Element) { return Element.Get(); }			
+			static bool			Matches(KeyInitType A, KeyInitType B) { return A == B; }
+			static uint32		GetKeyHash(KeyInitType Key) { return GetTypeHash(Key); }
+		};
+
+		/** All the textures/meshes referenced in StreamingRenderAssets. Used to handle deleted textures/meshes. */
+		TSet<TObjectPtr<UStreamableRenderAsset>, FPointerKeyFunc> ReferencedRenderAssets;
 
 		/** All the currently installed optional bulkdata files */
 		TSet<FString> OptionalBulkDataFiles;
