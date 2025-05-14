@@ -329,7 +329,7 @@ void FPCGAttributePropertySelector::ImportFromOtherSelector(const FPCGAttributeP
 
 bool FPCGAttributePropertySelector::IsValid() const
 {
-	const FName ThisAttributeName = GetAttributeName();
+	const FName ThisAttributeName = GetName();
 	static const FName EmptyName = TEXT("");
 
 	if (!ExtraNames.IsEmpty() && ThisAttributeName == EmptyName)
