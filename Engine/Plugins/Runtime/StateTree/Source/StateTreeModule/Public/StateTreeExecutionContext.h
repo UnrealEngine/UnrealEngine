@@ -906,21 +906,39 @@ protected:
 	/** Handles transition triggering part of the tick. */
 	UE_API void TickTriggerTransitionsInternal();
 
+private:
+	template<bool bOnActiveInstances>
+	bool TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum);
+
+protected:
 	/**
-	 * Checks all conditions at given range
+	 * Checks all conditions at given range.
+	 * Should be used only on active instances, assumes valid handles and does not consider temporary instances.
 	 * @return True if all conditions pass.
 	 */
+	UE_API bool TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum);
+
+	/**
+	 * Checks all conditions at given range.
+	 * This version validates the data handles and looks up temporary instances.
+	 * @return True if all conditions pass.
+	 */
+	UE_API bool TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum);
+
+	UE_DEPRECATED(5.7, "Use TestAllConditionsWithValidation or TestAllConditionsOnActiveInstances. TestAllConditionsWithValidation can get the data from a temporary frame in state selection.")
 	UE_API bool TestAllConditions(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConditionsOffset, const int32 ConditionsNum);
 
 	/**
-	 * Calculate the final score of all considerations at given range
+	 * Calculate the final score of all considerations at given range.
 	 * @return the final score
 	 */
+	UE_API float EvaluateUtilityWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle StateHandle, const int32 ConsiderationsBegin, const int32 ConsiderationsNum, const float StateWeight);
+
+	UE_DEPRECATED(5.7, "Use EvaluateUtilityWithValidation. It can get the data from a temporary frame in state selection.")
 	UE_API float EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight);
 
 	/* Evaluate all function at given range. Should be used only on active instances, assumes valid handles and does not consider temporary instances. */
 	UE_API void EvaluatePropertyFunctionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
-
 
 	/* Evaluate all function at given range. This version validates the data handles and looks up temporary instances. */
 	UE_API void EvaluatePropertyFunctionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
@@ -1067,8 +1085,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Collects external data for all StateTrees in active frames.
-	 * @returns true if all external data are set successfully. */
+	 * @returns true if all external data are set successfully.
+	 */
 	UE_API bool CollectActiveExternalData();
+	
+	/**
+	 * Collects external data for all StateTrees in active frames.
+	 * @returns true if all external data are set successfully.
+	 */
+	UE_API bool CollectActiveExternalData(const TArrayView<FStateTreeExecutionFrame> Frames);
 
 	/**
 	 * Collects external data for specific State Tree asset. If the data is already collected, cached index is returned.
@@ -1152,6 +1177,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	struct FCurrentlyProcessedFrameScope
 	{
 		FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
+		FCurrentlyProcessedFrameScope(const FCurrentlyProcessedFrameScope&) = delete;
+		FCurrentlyProcessedFrameScope& operator=(const FCurrentlyProcessedFrameScope&) = delete;
 		~FCurrentlyProcessedFrameScope();
 
 	private:
@@ -1177,7 +1204,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			SavedState = Context.CurrentlyProcessedState;
 			Context.CurrentlyProcessedState = State;
 		}
-
+		FCurrentlyProcessedStateScope(const FCurrentlyProcessedStateScope&) = delete;
+		FCurrentlyProcessedStateScope& operator=(const FCurrentlyProcessedStateScope&) = delete;
 		~FCurrentlyProcessedStateScope()
 		{
 			Context.CurrentlyProcessedState = SavedState;
@@ -1186,6 +1214,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	private:
 		FStateTreeExecutionContext& Context;
 		FStateTreeStateHandle SavedState = FStateTreeStateHandle::Invalid;
+		bool bChanged = false;
 	};
 
 	/** Current event we're processing in transition, or invalid if not applicable. */

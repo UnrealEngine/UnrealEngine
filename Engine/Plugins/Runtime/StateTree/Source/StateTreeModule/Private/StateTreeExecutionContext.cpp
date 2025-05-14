@@ -2305,7 +2305,6 @@ FStateTreeDataView FStateTreeExecutionContext::GetTemporaryDataView(const FState
 	default:
 		return UE::StateTree::InstanceData::Internal::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
 	}
-
 }
 
 FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData)
@@ -2364,8 +2363,12 @@ bool FStateTreeExecutionContext::CopyBatchWithValidation(const FStateTreeExecuti
 	return bSucceed;
 }
 
-
 bool FStateTreeExecutionContext::CollectActiveExternalData()
+{
+	return CollectActiveExternalData(GetExecState().ActiveFrames);
+}
+
+bool FStateTreeExecutionContext::CollectActiveExternalData(const TArrayView<FStateTreeExecutionFrame> Frames)
 {
 	if (bActiveExternalDataCollected)
 	{
@@ -2373,10 +2376,9 @@ bool FStateTreeExecutionContext::CollectActiveExternalData()
 	}
 
 	bool bAllExternalDataValid = true;
-	FStateTreeExecutionState& Exec = GetExecState();
 	const FStateTreeExecutionFrame* PrevFrame = nullptr;
 	
-	for (FStateTreeExecutionFrame& Frame : Exec.ActiveFrames)
+	for (FStateTreeExecutionFrame& Frame : Frames)
 	{
 		if (PrevFrame && PrevFrame->StateTree == Frame.StateTree)
 		{
@@ -3117,9 +3119,8 @@ void FStateTreeExecutionContext::StateCompleted()
 				const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
 
 				FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
-				
-				STATETREE_LOG(Verbose, TEXT("%*sState '%s'"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
 				UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnStateCompleted);
+				STATETREE_LOG(Verbose, TEXT("%*sState '%s'"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
 
 				// Notify Tasks
 				for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
@@ -3934,7 +3935,24 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 	return FTickTaskResult{bShouldTickTasks};
 }
 
+// Deprecated
 bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConditionsOffset, const int32 ConditionsNum)
+{
+	return TestAllConditionsInternal<false>(CurrentParentFrame, CurrentFrame, FStateTreeStateHandle(), ConditionsOffset, ConditionsNum);
+}
+
+bool FStateTreeExecutionContext::TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum)
+{
+	return TestAllConditionsInternal<true>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, ConditionsOffset, ConditionsNum);
+}
+
+bool FStateTreeExecutionContext::TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum)
+{
+	return TestAllConditionsInternal<false>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, ConditionsOffset, ConditionsNum);
+}
+
+template<bool bOnActiveInstances>
+bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_TestConditions);
 
@@ -3942,6 +3960,9 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 	{
 		return true;
 	}
+
+	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
+	FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
 
 	TStaticArray<EStateTreeExpressionOperand, UE::StateTree::MaxExpressionIndent + 1> Operands(InPlace, EStateTreeExpressionOperand::Copy);
 	TStaticArray<bool, UE::StateTree::MaxExpressionIndent + 1> Values(InPlace, false);
@@ -3952,6 +3973,7 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 	{
 		const int32 ConditionIndex = ConditionsOffset + Index;
 		const FStateTreeConditionBase& Cond = CurrentFrame.StateTree->Nodes[ConditionIndex].Get<const FStateTreeConditionBase>();
+		checkf(Cond.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData, TEXT("Condition only support SharedInstanceData"));
 		const FStateTreeDataView ConditionInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Cond.InstanceDataHandle);
 		FNodeInstanceDataScope DataScope(*this, &Cond, ConditionIndex, Cond.InstanceDataHandle, ConditionInstanceView);
 
@@ -3961,8 +3983,10 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 			// Copy bound properties.
 			if (Cond.BindingsBatch.IsValid())
 			{
-				// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state). 
-				if (!CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch))
+				const bool bBatchCopied = bOnActiveInstances
+					? CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch)
+					: CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
+				if (!bBatchCopied)
 				{
 					// If the source data cannot be accessed, the whole expression evaluates to false.
 					UE_STATETREE_DEBUG_CONDITION_EVENT(this, ConditionIndex, ConditionInstanceView, EStateTreeTraceEventType::InternalForcedFailure);
@@ -3971,7 +3995,7 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 					break;
 				}
 			}
-			
+
 			UE_STATETREE_DEBUG_CONDITION_TEST_CONDITION(this, CurrentFrame.StateTree, Index);
 
 			bValue = Cond.TestCondition(*this);
@@ -3994,7 +4018,6 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 		const int32 ClosedParens = FMath::Max(0, -DeltaIndent) + 1;
 
 		// Store the operand to apply when merging higher level down when returning to this level.
-		// @todo: remove this conditions in 5.1, needs resaving existing StateTrees.
 		const EStateTreeExpressionOperand Operand = Index == 0 ? EStateTreeExpressionOperand::Copy : Cond.Operand;
 		Operands[Level] = Operand;
 
@@ -4028,7 +4051,14 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 	return Values[0];
 }
 
-float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight)
+//Deprecated
+float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsBegin, const int32 ConsiderationsNum, const float StateWeight)
+{
+	const FStateTreeStateHandle StateHandle = FStateTreeStateHandle::Invalid;
+	return EvaluateUtilityWithValidation(CurrentParentFrame, CurrentFrame, StateHandle, ConsiderationsBegin, ConsiderationsNum, StateWeight);
+}
+
+float FStateTreeExecutionContext::EvaluateUtilityWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConsiderationsBegin, const int32 ConsiderationsNum, const float StateWeight)
 {
 	// @todo: Tracing support
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_EvaluateUtility);
@@ -4038,6 +4068,9 @@ float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame
 		return .0f;
 	}
 
+	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
+	FCurrentlyProcessedStateScope NextStateScope(*this, CurrentStateHandle);
+
 	TStaticArray<EStateTreeExpressionOperand, UE::StateTree::MaxExpressionIndent + 1> Operands(InPlace, EStateTreeExpressionOperand::Copy);
 	TStaticArray<float, UE::StateTree::MaxExpressionIndent + 1> Values(InPlace, false);
 
@@ -4045,8 +4078,9 @@ float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame
 	float Value = .0f;
 	for (int32 Index = 0; Index < ConsiderationsNum; Index++)
 	{
-		const int32 ConsiderationIndex = ConsiderationsOffset + Index;
+		const int32 ConsiderationIndex = ConsiderationsBegin + Index;
 		const FStateTreeConsiderationBase& Consideration = CurrentFrame.StateTree->Nodes[ConsiderationIndex].Get<const FStateTreeConsiderationBase>();
+		checkf(Consideration.InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData, TEXT("Consideration only support SharedInstanceData"));
 		const FStateTreeDataView ConsiderationInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Consideration.InstanceDataHandle);
 		FNodeInstanceDataScope DataScope(*this, &Consideration, ConsiderationIndex, Consideration.InstanceDataHandle, ConsiderationInstanceView);
 
@@ -4057,7 +4091,7 @@ float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame
 			if (!CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, ConsiderationInstanceView, Consideration.BindingsBatch))
 			{
 				// If the source data cannot be accessed, the whole expression evaluates to zero.
-				Values[0] = .0f;
+				Values[0] = 0.0f;
 				break;
 			}
 		}
@@ -4634,7 +4668,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 						FCurrentlyProcessedTransitionEventScope TransitionEventScope(*this, TransitionEvent ? TransitionEvent->Get() : nullptr);
 						UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnEvaluating);
 						UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::TransitionConditions);
-						bPassed = TestAllConditions(CurrentParentFrame, CurrentFrame, Transition.ConditionsBegin, Transition.ConditionsNum);
+						bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, Handler.StateHandle, Transition.ConditionsBegin, Transition.ConditionsNum);
 					}
 
 					if (bPassed)
@@ -4833,7 +4867,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								continue;
 							}
 
-
 							const bool bTransitionAccepted = !bIsCurrentStatusStopped 
 								? EnumHasAnyFlags(Transition.Trigger, CompletionTrigger)
 								: Transition.Trigger == EStateTreeTransitionTrigger::OnStateCompleted;
@@ -4843,7 +4876,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								{
 									UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnEvaluating);
 									UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::TransitionConditions);
-									bPassed = TestAllConditions(CurrentParentFrame, CurrentFrame, Transition.ConditionsBegin, Transition.ConditionsNum);
+									bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, StateHandle, Transition.ConditionsBegin, Transition.ConditionsNum);
 								}
 
 								if (bPassed)
@@ -5262,7 +5295,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	{
 		// Trying to select non-existing state.
 		STATETREE_LOG(Error, TEXT("%hs: Trying to select invalid state from '%s'.  '%s' using StateTree '%s'."),
-            __FUNCTION__, *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
+			__FUNCTION__, *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
 		return false;
 	}
 
@@ -5427,7 +5460,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		{
 			// Check that the state can be entered
 			UE_STATETREE_DEBUG_ENTER_PHASE(this, EStateTreeUpdatePhase::EnterConditions);
-			const bool bEnterConditionsPassed = TestAllConditions(CurrentParentFrame, CurrentFrame, NextState.EnterConditionsBegin, NextState.EnterConditionsNum);
+			const bool bEnterConditionsPassed = TestAllConditionsWithValidation(CurrentParentFrame, CurrentFrame, NextStateHandle, NextState.EnterConditionsBegin, NextState.EnterConditionsNum);
 			UE_STATETREE_DEBUG_EXIT_PHASE(this, EStateTreeUpdatePhase::EnterConditions);
 
 			if (!bEnterConditionsPassed)
@@ -5735,7 +5768,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 						UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::TransitionConditions);
 
-						bTransitionConditionsPassed = TestAllConditions(CurrentParentFrame, CurrentFrame, Transition.ConditionsBegin, Transition.ConditionsNum);
+						bTransitionConditionsPassed = TestAllConditionsWithValidation(CurrentParentFrame, CurrentFrame, NextStateHandle, Transition.ConditionsBegin, Transition.ConditionsNum);
 					}
 
 					if (bTransitionConditionsPassed)
@@ -5853,7 +5886,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 					{
 						const uint16 CurrentStateIndex = NextLevelChildStates[Index];
 						const FCompactStateTreeState& CurrentState = CurrentStateTree->States[CurrentStateIndex];
-						const float Score = EvaluateUtility(CurrentParentFrame, CurrentFrame, CurrentState.UtilityConsiderationsBegin, CurrentState.UtilityConsiderationsNum, CurrentState.Weight);
+						const FStateTreeStateHandle CurrentStateHandle = FStateTreeStateHandle(CurrentStateIndex);
+						const float Score = EvaluateUtilityWithValidation(CurrentParentFrame, CurrentFrame, CurrentStateHandle, CurrentState.UtilityConsiderationsBegin, CurrentState.UtilityConsiderationsNum, CurrentState.Weight);
 						if (Score > HighestScore)
 						{
 							HighestScore = Score;
@@ -5903,7 +5937,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				for (uint16 CurrentStateIndex = NextState.ChildrenBegin; CurrentStateIndex < NextState.ChildrenEnd; CurrentStateIndex = CurrentStateTree->States[CurrentStateIndex].GetNextSibling())
 				{
 					const FCompactStateTreeState& CurrentState = CurrentStateTree->States[CurrentStateIndex];
-					const float CurrentStateScore = EvaluateUtility(CurrentParentFrame, CurrentFrame, CurrentState.UtilityConsiderationsBegin, CurrentState.UtilityConsiderationsNum, CurrentState.Weight);
+					const FStateTreeStateHandle CurrentStateHandle = FStateTreeStateHandle(CurrentStateIndex);
+					const float CurrentStateScore = EvaluateUtilityWithValidation(CurrentParentFrame, CurrentFrame, CurrentStateHandle, CurrentState.UtilityConsiderationsBegin, CurrentState.UtilityConsiderationsNum, CurrentState.Weight);
 					NextLevelChildStates.Emplace(CurrentStateIndex, CurrentStateScore);
 					TotalScore += CurrentStateScore;
 				}
