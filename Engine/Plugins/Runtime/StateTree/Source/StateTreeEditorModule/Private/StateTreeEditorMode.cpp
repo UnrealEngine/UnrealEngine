@@ -81,7 +81,7 @@ void UStateTreeEditorMode::Enter()
 	UE::StateTree::Delegates::OnParametersChanged.AddUObject(this, &UStateTreeEditorMode::OnRefreshDetailsView);
 	UE::StateTree::Delegates::OnGlobalDataChanged.AddUObject(this, &UStateTreeEditorMode::OnRefreshDetailsView);
 	UE::StateTree::Delegates::OnStateParametersChanged.AddUObject(this, &UStateTreeEditorMode::OnStateParametersChanged);
-
+	UE::StateTree::PropertyBinding::OnStateTreePropertyBindingChanged.AddUObject(this, &UStateTreeEditorMode::OnPropertyBindingChanged);
 	OnStateTreeChanged();
 }
 
@@ -229,7 +229,7 @@ void UStateTreeEditorMode::Exit()
 	UE::StateTree::Delegates::OnParametersChanged.RemoveAll(this);
 	UE::StateTree::Delegates::OnGlobalDataChanged.RemoveAll(this);
 	UE::StateTree::Delegates::OnStateParametersChanged.RemoveAll(this);
-	
+	UE::StateTree::PropertyBinding::OnStateTreePropertyBindingChanged.RemoveAll(this);
 	Super::Exit();
 }
 
@@ -370,6 +370,11 @@ void UStateTreeEditorMode::BindToolkitCommands(const TSharedRef<FUICommandList>&
 		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic(&UE::StateTree::Editor::Internal::IsLogCompilationResult)
 	);
+}
+
+void UStateTreeEditorMode::OnPropertyBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath)
+{
+	UpdateAsset();
 }
 
 void UStateTreeEditorMode::BindCommands()

@@ -367,7 +367,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Global Tasks")
 	EStateTreeTaskCompletionType GlobalTasksCompletion = EStateTreeTaskCompletionType::Any;
 
-	UPROPERTY(meta = (ExcludeFromHash))
+	UPROPERTY()
 	FStateTreeEditorPropertyBindings EditorBindings;
 
 	/** Color Options to assign to a State */

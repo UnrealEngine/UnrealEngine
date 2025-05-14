@@ -31,6 +31,7 @@ protected:
 	void OnStateTreeChanged();
 	void BindToolkitCommands(const TSharedRef<FUICommandList>& ToolkitCommands);
 
+	void OnPropertyBindingChanged(const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath);
 	void OnIdentifierChanged(const UStateTree& InStateTree);
 	void OnSchemaChanged(const UStateTree& InStateTree);
 	void ForceRefreshDetailsView() const;
