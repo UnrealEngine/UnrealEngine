@@ -42,6 +42,10 @@ bool FIKRetargetOpBaseSettingsCustomization::LoadAndValidateStructToCustomize(
 	}
 	
 	StructViewer = Cast<UIKRigStructViewer>(SelectedObjects[0].Get());
+	if (StructViewer == nullptr)
+	{
+		return false;
+	}
 	RetargetAsset = CastChecked<UIKRetargeter>(StructViewer->GetStructOwner());
 	AssetController = UIKRetargeterController::GetController(RetargetAsset);
 
