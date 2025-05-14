@@ -100,8 +100,9 @@ public:
 	 *
 	 * @param  bInWasSuccessful   Whether or not the Rpc completed successfully
 	 * @param  InValue  Optional result description string that will be returned with the success bool
+	 * @param  bInFatal  Whether or not the response should be considered fatal and not worth retrying.
 	 */
-	UE_API TUniquePtr<FHttpServerResponse> CreateSimpleResponse(bool bInWasSuccessful, FString InValue = "");
+	UE_API TUniquePtr<FHttpServerResponse> CreateSimpleResponse(bool bInWasSuccessful, FString InValue = "", bool bInFatal = false);
 
 
 };

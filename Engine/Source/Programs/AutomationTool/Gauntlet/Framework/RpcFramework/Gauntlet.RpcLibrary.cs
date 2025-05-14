@@ -22,6 +22,7 @@ namespace Gauntlet
 		{
 			public bool Succeeded;
 			public string Value;
+			public bool Fatal;
 		}
 
 		public static bool ValidateTarget(RpcTarget InTarget)

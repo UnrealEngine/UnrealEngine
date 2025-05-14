@@ -81,13 +81,14 @@ void UExternalRpcRegistrationComponent::BroadcastRpcListChanged()
 	HttpSendMessageToListener(TEXT("RpcRegistry"), TEXT("RpcListUpdated"));
 #endif
 }
-TUniquePtr<FHttpServerResponse> UExternalRpcRegistrationComponent::CreateSimpleResponse(bool bInWasSuccessful, FString InValue /*= ""*/)
+TUniquePtr<FHttpServerResponse> UExternalRpcRegistrationComponent::CreateSimpleResponse(bool bInWasSuccessful, FString InValue /*= ""*/, bool bInFatal /* = false*/)
 {
 	FString ResponseStr;
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ResponseStr);
 	JsonWriter->WriteObjectStart();
 	JsonWriter->WriteValue(TEXT("succeeded"), bInWasSuccessful);
 	JsonWriter->WriteValue(TEXT("value"), InValue);
+	JsonWriter->WriteValue(TEXT("fatal"), bInFatal);
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->Close();
 	return FHttpServerResponse::Create(ResponseStr, TEXT("application/json"));
