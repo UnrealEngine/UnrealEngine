@@ -65,29 +65,28 @@ namespace mu
     }																 \
 		
 
-#define MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(Type)                        \
-    template<class Alloc>                                                      \
-	void DLLEXPORT operator<<(FOutputArchive& Arch, const TArray<Type, Alloc>& V)         \
-	{                                                                          \
-		uint32 Num = uint32(V.Num());                                          \
-		Arch << Num;                                                           \
-		if (Num)                                                               \
-		{                                                                      \
-			Arch.Stream->Write(V.GetData(), Num * sizeof(Type));			   \
-		}                                                                      \
-	}                                                                          \
-                                                                               \
-    template<class Alloc>                                                      \
-	void DLLEXPORT operator>>(FInputArchive& Arch, TArray<Type, Alloc>& V)     \
-	{                                                                          \
-		uint32 Num;                                                            \
-		Arch >> Num;                                                           \
-		V.SetNum(Num);                                                         \
-		if (Num)                                                               \
-		{                                                                      \
-			Arch.Stream->Read(V.GetData(), Num * sizeof(Type));					   \
-		}                                                                      \
-	}                                                                          \
+#define MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(Type)                           \
+	template<class Alloc>                                                         \
+	void operator<<(FOutputArchive& Arch, const TArray<Type, Alloc>& V)           \
+	{                                                                             \
+		uint32 Num = uint32(V.Num());                                             \
+		Arch << Num;                                                              \
+		if (Num)                                                                  \
+		{                                                                         \
+			Arch.Stream->Write(V.GetData(), Num * sizeof(Type));                  \
+		}                                                                         \
+	}                                                                             \
+	template<class Alloc>                                                         \
+	void operator>>(FInputArchive& Arch, TArray<Type, Alloc>& V)                  \
+	{                                                                             \
+		uint32 Num;                                                               \
+		Arch >> Num;                                                              \
+		V.SetNum(Num);                                                            \
+		if (Num)                                                                  \
+		{                                                                         \
+			Arch.Stream->Read(V.GetData(), Num * sizeof(Type));                   \
+		}                                                                         \
+	}                                                                             \
 
 	/** TVariant custom serialize. Based on the default serialization. */
 	template <typename... Ts>
