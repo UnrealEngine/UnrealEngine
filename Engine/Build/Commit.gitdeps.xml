@@ -90126,14 +90126,11 @@
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16.png" Hash="d36b7e761ff914c6eae922c1d024a22919814cdb" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16@2x.png" Hash="624090a45731ce018ad32920109c80eabaf10bc4" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" Hash="787eaa6d929b42a1ed2368d6d974412997dd2a6d" />
-    <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256@2.png" Hash="6dd97a3a7d61e2abb07a20d05ee419644632e8f6" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png" Hash="cb89edda1cd2d19b3d0a7b71c7fbebe9b0d86c87" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32.png" Hash="1d4ff6e3c375453628189f45db06638d464a0a53" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32@2x.png" Hash="b6a9bf876d79ab93503d2b9415b2315fd3bab48e" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" Hash="f02ecf372feeb48149a96c6b854c70f8065ba45a" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png" Hash="0aa23d124de0d1e2d41c46e7206a3b8a80258582" />
-    <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_64x64.png" Hash="7dce1d2bd4240194a163b71db1993a0305a80011" />
-    <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_64x64@2x.png" Hash="7dce1d2bd4240194a163b71db1993a0305a80011" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Mac/Info.plist" Hash="440ada5ec6bf27f168644e81143f8e139bfcf18d" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Windows/ZenDashboard.ico" Hash="b59ad0a83060252cde75ac9e7ccdc173eea792e4" />
     <File Name="Engine/Source/Programs/ZenDashboard/Resources/Windows/ZenDashboard/icon_128x128.png" Hash="b157c9245c03d6042ea1945f73c3b2e76507a40e" />
@@ -142277,7 +142274,6 @@
     <Blob Hash="6dd8c044b255914b79ab51e3b301a3177c741850" Size="12411" PackHash="48a039462b74ba49f7decc919e9c9bc7e4932e99" PackOffset="109295" />
     <Blob Hash="6dd8fc2d478f9be64cdeaa03a109f15b88159039" Size="100168" PackHash="84e58f76a33c019c7a277d65bdfa55d0567b220f" PackOffset="232396" />
     <Blob Hash="6dd93e6494574047a89f05b679d1f9da656bdb5f" Size="563328" PackHash="c11e786e08ee42c2849ec7f209bca67cfecb8b59" PackOffset="591830" />
-    <Blob Hash="6dd97a3a7d61e2abb07a20d05ee419644632e8f6" Size="56692" PackHash="c65552d37f8158e3fc32cb67624fd6f268b02521" PackOffset="34554" />
     <Blob Hash="6dda04abeadd112e31441a286484145804f84393" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="736288" />
     <Blob Hash="6ddb4e864d884b8fc103822447cddccc8bacdc7d" Size="3141" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="1579614" />
     <Blob Hash="6ddc26034d2a605fa67c4fcb0b154634088e64e7" Size="1387" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="365275" />
