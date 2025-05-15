@@ -58,6 +58,8 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 
 void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
+	Super::AllocateDefaultPins(RemapPins);
+
 	// Mesh Component Pins
 	const FString PinFriendlyName = TEXT("Overlay Material");
 	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
@@ -75,31 +77,12 @@ void UCustomizableObjectNodeComponentMesh::AllocateDefaultPins(UCustomizableObje
 		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, FName(*LODName), true);
 		LODPins.Add(Pin);
 	}
-
-	Super::AllocateDefaultPins(RemapPins);
 }
 
 
 FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FText NodeTitle;
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
-
-	if (TitleType == ENodeTitleType::ListView || (GetComponentNamePin() && GetComponentNamePin()->LinkedTo.Num()))
-	{
-		NodeTitle = LOCTEXT("Component_Mesh", "Mesh Component");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		NodeTitle = LOCTEXT("ComponentMesh_Edit", "{ComponentName}");
-	}
-	else
-	{
-		NodeTitle = LOCTEXT("ComponentMesh_Title", "{ComponentName}\nMesh Component");
-	}
-
-	return FText::Format(NodeTitle, Args);
+	return LOCTEXT("Component_Mesh", "Skeletal Mesh Component");
 }
 
 

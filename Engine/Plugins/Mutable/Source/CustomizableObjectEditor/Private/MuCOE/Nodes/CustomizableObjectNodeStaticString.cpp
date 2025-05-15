@@ -26,12 +26,6 @@ FLinearColor UCustomizableObjectNodeStaticString::GetNodeTitleColor() const
 }
 
 
-bool UCustomizableObjectNodeStaticString::GetCanRenameNode() const
-{
-	return false;
-}
-
-
 void UCustomizableObjectNodeStaticString::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();

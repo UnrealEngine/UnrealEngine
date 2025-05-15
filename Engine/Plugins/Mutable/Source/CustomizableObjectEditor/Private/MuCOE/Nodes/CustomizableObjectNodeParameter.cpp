@@ -44,26 +44,10 @@ void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 Customizab
 
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FText NodeTitle;
-	const UEdGraphPin* ParamNamePin = NamePin.Get();
 	FFormatNamedArguments Args;
-	Args.Add(TEXT("ParameterName"), FText::FromString(ParameterName));
 	Args.Add(TEXT("Type"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
 
-	if (TitleType == ENodeTitleType::ListView || (ParamNamePin && ParamNamePin->LinkedTo.Num()))
-	{
-		NodeTitle = LOCTEXT("ParameterTitle_ListView", "{Type} Parameter");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		NodeTitle = LOCTEXT("ParameterTitle_EditableTitle", "{ParameterName}");
-	}
-	else
-	{
-		NodeTitle = LOCTEXT("ParameterTitle_Title", "{ParameterName}\n{Type} Parameter");
-	}
-
-	return FText::Format(NodeTitle, Args);
+	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{Type} Parameter"), Args);
 }
 
 
@@ -88,22 +72,9 @@ void UCustomizableObjectNodeParameter::OnRenameNode(const FString& NewName)
 }
 
 
-bool UCustomizableObjectNodeParameter::GetCanRenameNode() const
-{
-	const UEdGraphPin* ParamNamePin = NamePin.Get();
-
-	if (ParamNamePin && ParamNamePin->LinkedTo.Num())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-
 void UCustomizableObjectNodeParameter::PinConnectionListChanged(UEdGraphPin* Pin)
 {
-	if (Pin == NamePin)
+	if (Pin == NamePin.Get())
 	{
 		GetGraph()->NotifyGraphChanged();
 	}

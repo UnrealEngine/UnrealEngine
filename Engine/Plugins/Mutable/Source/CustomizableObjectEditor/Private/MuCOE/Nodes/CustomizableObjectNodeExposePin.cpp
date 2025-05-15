@@ -44,25 +44,10 @@ bool UCustomizableObjectNodeExposePin::IsNodeSupportedInMacros() const
 
 FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FText NodeTitle;
 	FFormatNamedArguments Args;
-	Args.Add(TEXT("NodeName"), FText::FromString(Name));
 	Args.Add(TEXT("PinType"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType));
 
-	if (TitleType == ENodeTitleType::ListView)
-	{
-		NodeTitle = LOCTEXT("Expose_Pin_Title_ListView", "Export {PinType} Pin");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		NodeTitle = LOCTEXT("Expose_Pin_Title_Edit", "{NodeName}");
-	}
-	else
-	{
-		NodeTitle = LOCTEXT("Expose_Pin_Title", "{NodeName}\nExport {PinType} Pin");
-	}
-
-	return FText::Format(NodeTitle, Args);
+	return FText::Format(LOCTEXT("Expose_Pin_Title_ListView", "Export {PinType} Pin"), Args);
 }
 
 

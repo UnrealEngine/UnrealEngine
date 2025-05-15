@@ -107,13 +107,17 @@ TArray<FString> UCustomizableObjectNodeMeshMorphStackApplication::GetMorphList()
 	{
 		USkeletalMesh* SkeletalMesh = nullptr;
 
-		if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast< UCustomizableObjectNodeSkeletalMesh >(MeshNodePin->GetOwningNode()))
+		if (const UCustomizableObjectNodeMesh* MeshNode = Cast< UCustomizableObjectNodeMesh >(MeshNodePin->GetOwningNode()))
 		{
-			SkeletalMesh = MutablePrivate::LoadObject(SkeletalMeshNode->SkeletalMesh);
+			SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(MeshNode->GetMesh()));
 		}
 		else if (const UCustomizableObjectNodeTable* TableNode = Cast< UCustomizableObjectNodeTable >(MeshNodePin->GetOwningNode()))
 		{
 			SkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(MeshNodePin);
+		}
+		else
+		{
+			unimplemented();
 		}
 
 		if (SkeletalMesh)

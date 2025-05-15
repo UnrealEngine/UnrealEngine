@@ -77,25 +77,7 @@ void UCustomizableObjectNodeComponentMeshAddTo::BackwardsCompatibleFixup(int32 C
 
 FText UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const UEdGraphPin* ParentNamePin = GetParentComponentNamePin();
-	FText NodeTitle;
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("ComponentName"), FText::FromName(ParentComponentName));
-
-	if (TitleType == ENodeTitleType::ListView || (ParentNamePin && ParentNamePin->LinkedTo.Num()))
-	{
-		NodeTitle = LOCTEXT("ComponentMeshAdd", "Add To Mesh Component");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		NodeTitle = LOCTEXT("ComponentMeshAdd_Edit", "{ComponentName}");
-	}
-	else
-	{
-		NodeTitle = LOCTEXT("ComponentMeshAdd_Title", "{ComponentName}\nAdd To Mesh Component");
-	}
-
-	return FText::Format(NodeTitle, Args);
+	return LOCTEXT("ComponentMeshAdd", "Add To Skeletal Mesh Component");
 }
 
 

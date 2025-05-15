@@ -13,7 +13,7 @@ class UTexture2D;
 
 
 UCLASS(abstract)
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMesh : public UCustomizableObjectNode
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMesh : public UCustomizableObjectNode // TODO Convert this to an UInterface (UE-282488)
 {
 public:
 	GENERATED_BODY()

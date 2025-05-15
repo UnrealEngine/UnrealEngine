@@ -42,19 +42,6 @@ void UCustomizableObjectNodeComponent::BackwardsCompatibleFixup(int32 Customizab
 }
 
 
-bool UCustomizableObjectNodeComponent::GetCanRenameNode() const
-{
-	const UEdGraphPin* NamePin = GetComponentNamePin();
-
-	if (NamePin && NamePin->LinkedTo.Num())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-
 void UCustomizableObjectNodeComponent::OnRenameNode(const FString& NewName)
 {
 	if (!NewName.IsEmpty())

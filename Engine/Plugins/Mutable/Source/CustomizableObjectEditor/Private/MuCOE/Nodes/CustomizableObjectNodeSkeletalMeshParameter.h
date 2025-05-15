@@ -51,6 +51,9 @@ public:
 	TSoftObjectPtr<USkeletalMesh> DefaultValue;
 
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
+	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
+	
+	UPROPERTY()
 	FString ParameterName = "Mesh Param";
 
 	UPROPERTY(EditAnywhere, Category = UI, meta = (DisplayName = "Parameter UI Metadata"))
@@ -69,7 +72,6 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	virtual void OnRenameNode(const FString& NewName) override;
-	virtual bool GetCanRenameNode() const override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface

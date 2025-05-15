@@ -147,30 +147,36 @@ public:
 
 	UPROPERTY()
 	TArray<FComponentSettings> ComponentSettings_DEPRECATED;
-		
+
+private:
+	UPROPERTY()
+	FEdGraphPinReference NamePin;
+
+public:
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// EdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	FLinearColor GetNodeTitleColor() const override;
-	FText GetTooltipText() const override;
-	void PrepareForCopying() override;
-	void PostPasteNode() override;
-	void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual FText GetTooltipText() const override;
+	virtual void PrepareForCopying() override;
+	virtual void PostPasteNode() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual bool GetCanRenameNode() const override { return true; }
 	virtual void OnRenameNode(const FString& NewName) override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsNodeSupportedInMacros() const override;
-
+	
 	// Own Interface
 	void SetParentObject(UCustomizableObject* CustomizableParentObject);
-	virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 	void SetObjectName(const FString& Name);
+	virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 
 	// Own interface
 	UPROPERTY()

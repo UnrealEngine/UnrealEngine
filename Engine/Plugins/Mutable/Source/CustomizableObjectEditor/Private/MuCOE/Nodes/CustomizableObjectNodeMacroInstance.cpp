@@ -85,12 +85,6 @@ FLinearColor UCustomizableObjectNodeMacroInstance::GetNodeTitleColor() const
 }
 
 
-bool UCustomizableObjectNodeMacroInstance::GetCanRenameNode() const
-{
-	return false;
-}
-
-
 bool UCustomizableObjectNodeMacroInstance::CanUserDeleteNode() const
 {
 	return true;

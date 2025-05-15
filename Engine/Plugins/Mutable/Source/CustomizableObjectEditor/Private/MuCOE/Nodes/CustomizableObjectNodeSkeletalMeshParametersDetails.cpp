@@ -36,7 +36,7 @@ void FCustomizableObjectNodeSkeletalMeshParameterDetails::CustomizeDetails(IDeta
 
     IDetailCategoryBuilder& CustomizableObject = DetailBuilder.EditCategory("CustomizableObject");
 
-	TSharedRef<IPropertyHandle> DefaultValueProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeSkeletalMeshParameter, DefaultValue));
+	TSharedRef<IPropertyHandle> DefaultValueProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeSkeletalMeshParameter, ReferenceValue));
 
 	TArray<FLayoutEditorMeshSection> MeshSectionsAndLayouts;
 	GenerateMeshSectionOptions(MeshSectionsAndLayouts);

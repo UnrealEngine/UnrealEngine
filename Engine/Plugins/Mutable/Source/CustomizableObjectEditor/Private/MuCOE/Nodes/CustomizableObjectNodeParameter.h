@@ -36,7 +36,6 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 	virtual void OnRenameNode(const FString& NewName) override;
-	virtual bool GetCanRenameNode() const override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface

@@ -15,7 +15,7 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeSkeletalMeshParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	USkeletalMesh* SkeletalMesh = DefaultValue.LoadSynchronous();
+	USkeletalMesh* SkeletalMesh = ReferenceValue.LoadSynchronous();
 
 	if (!SkeletalMesh)
 	{
@@ -69,7 +69,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::PostEditChangeProperty(FPrope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
-	if (PropertyThatChanged && PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeSkeletalMeshParameter, DefaultValue))
+	if (PropertyThatChanged && PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeSkeletalMeshParameter, ReferenceValue))
 	{
 		ReconstructNode();
 	}
@@ -98,20 +98,7 @@ void UCustomizableObjectNodeSkeletalMeshParameter::BackwardsCompatibleFixup(int3
 
 FText UCustomizableObjectNodeSkeletalMeshParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const UEdGraphPin* ParamNamePin = NamePin.Get();
-
-	if (TitleType == ENodeTitleType::ListView || (ParamNamePin && ParamNamePin->LinkedTo.Num()))
-	{
-		return LOCTEXT("Skeletal_Mesh_Parameter", "Skeletal Mesh Parameter");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		return FText::Format(LOCTEXT("Skeletal_Mesh_Parameter_EditableTitle", "{0}"), FText::FromString(ParameterName));
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("Skeletal_Mesh_Parameter_Title", "{0}\nSkeletal Mesh Parameter"), FText::FromString(ParameterName));
-	}
+	return LOCTEXT("Skeletal_Mesh_Parameter", "Skeletal Mesh Parameter");
 }
 
 
@@ -137,22 +124,9 @@ void UCustomizableObjectNodeSkeletalMeshParameter::OnRenameNode(const FString& N
 }
 
 
-bool UCustomizableObjectNodeSkeletalMeshParameter::GetCanRenameNode() const
-{
-	const UEdGraphPin* ParamNamePin = NamePin.Get();
-
-	if (ParamNamePin && ParamNamePin->LinkedTo.Num())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-
 void UCustomizableObjectNodeSkeletalMeshParameter::PinConnectionListChanged(UEdGraphPin* Pin)
 {
-	if (Pin == NamePin)
+	if (Pin == NamePin.Get())
 	{
 		GetGraph()->NotifyGraphChanged();
 	}
@@ -174,7 +148,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeSkeletalMeshParameter:
 
 TSoftObjectPtr<UObject> UCustomizableObjectNodeSkeletalMeshParameter::GetMesh() const
 {
-	return DefaultValue;
+	return ReferenceValue;
 }
 
 
@@ -234,7 +208,7 @@ UMaterialInterface* UCustomizableObjectNodeSkeletalMeshParameter::GetMaterialInt
 
 FSkeletalMaterial* UCustomizableObjectNodeSkeletalMeshParameter::GetSkeletalMaterialFor(const int32 SectionIndex) const
 {
-	USkeletalMesh* SkeletalMesh = DefaultValue.LoadSynchronous();
+	USkeletalMesh* SkeletalMesh = ReferenceValue.LoadSynchronous();
 
 	if (!SkeletalMesh)
 	{
@@ -252,7 +226,7 @@ FSkeletalMaterial* UCustomizableObjectNodeSkeletalMeshParameter::GetSkeletalMate
 
 int32 UCustomizableObjectNodeSkeletalMeshParameter::GetSkeletalMaterialIndexFor(const int32 SectionIndex) const
 {
-	USkeletalMesh* SkeletalMesh = DefaultValue.LoadSynchronous();
+	USkeletalMesh* SkeletalMesh = ReferenceValue.LoadSynchronous();
 
 	if (!SkeletalMesh)
 	{

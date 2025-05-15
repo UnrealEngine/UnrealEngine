@@ -72,12 +72,6 @@ FLinearColor UCustomizableObjectNodeTunnel::GetNodeTitleColor() const
 }
 
 
-bool UCustomizableObjectNodeTunnel::GetCanRenameNode() const
-{
-	return false;
-}
-
-
 bool UCustomizableObjectNodeTunnel::CanUserDeleteNode() const
 {
 	return false;

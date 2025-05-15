@@ -145,24 +145,7 @@ bool UCustomizableObjectNodeComponentPassthroughMesh::IsExperimental() const
 
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	FText NodeTitle;
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
-
-	if (TitleType == ENodeTitleType::ListView || (GetComponentNamePin() && GetComponentNamePin()->LinkedTo.Num()))
-	{
-		NodeTitle = LOCTEXT("ComponentPassthroughMesh", "Passthrough Mesh Component");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		NodeTitle = LOCTEXT("ComponentPassthrough_Edit", "{ComponentName}");
-	}
-	else
-	{
-		NodeTitle = LOCTEXT("ComponentPassthroughMesh_Title", "{ComponentName}\n Passthrough Mesh Component");
-	}
-
-	return FText::Format(NodeTitle, Args);
+	return LOCTEXT("ComponentPassthroughMesh", "Passthrough Skeletal Mesh Component");
 }
 
 

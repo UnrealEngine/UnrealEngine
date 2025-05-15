@@ -57,9 +57,9 @@ FText SCustomizableObjectNodeStaticStringPin::GetNodeStringValue() const
 	{
 		return FText::FromString(MeshParamNode->ParameterName);
 	}
-	else if (const UCustomizableObjectNodeObjectChild* ChildObjectNode = Cast<UCustomizableObjectNodeObjectChild>(Node))
+	else if (const UCustomizableObjectNodeObject* ObjectNode = Cast<UCustomizableObjectNodeObject>(Node))
 	{
-		return FText::FromString(ChildObjectNode->GetObjectName());
+		return FText::FromString(ObjectNode->GetObjectName());
 	}
 	else if (const UCustomizableObjectNodeObjectGroup* GroupNode = Cast<UCustomizableObjectNodeObjectGroup>(Node))
 	{
@@ -79,7 +79,11 @@ FText SCustomizableObjectNodeStaticStringPin::GetNodeStringValue() const
 			}
 		}
 	}
-
+	else
+	{
+		unimplemented();
+	}
+	
 	return FText();
 }
 
@@ -104,9 +108,9 @@ void SCustomizableObjectNodeStaticStringPin::OnTextCommited(const FText& InValue
 	{
 		MeshParamNode->ParameterName = InValue.ToString();
 	}
-	else if (UCustomizableObjectNodeObjectChild* ChildObjectNode = Cast<UCustomizableObjectNodeObjectChild>(Node))
+	else if (UCustomizableObjectNodeObject* ObjectNode = Cast<UCustomizableObjectNodeObject>(Node))
 	{
-		ChildObjectNode->SetObjectName(InValue.ToString());
+		ObjectNode->SetObjectName(InValue.ToString());
 	}
 	else if (UCustomizableObjectNodeObjectGroup* GroupNode = Cast<UCustomizableObjectNodeObjectGroup>(Node))
 	{
@@ -127,6 +131,10 @@ void SCustomizableObjectNodeStaticStringPin::OnTextCommited(const FText& InValue
 				break;
 			}
 		}
+	}
+	else
+	{
+		unimplemented();
 	}
 }
 

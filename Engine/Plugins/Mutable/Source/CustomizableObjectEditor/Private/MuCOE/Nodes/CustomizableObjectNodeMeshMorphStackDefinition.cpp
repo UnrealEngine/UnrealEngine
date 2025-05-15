@@ -91,20 +91,24 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::UpdateMorphList()
 	{
 		return;
 	}
-
+	
 	const UEdGraphPin* MeshNodePin = FindMeshBaseSource(*OutputMeshPin, false);
 
 	if (MeshNodePin && MeshNodePin->GetOwningNode())
 	{
 		USkeletalMesh* SkeletalMesh = nullptr;
 
-		if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast< UCustomizableObjectNodeSkeletalMesh >(MeshNodePin->GetOwningNode()))
+		if (const UCustomizableObjectNodeMesh* MeshNode = Cast<UCustomizableObjectNodeMesh>(MeshNodePin->GetOwningNode()))
 		{
-			SkeletalMesh = MutablePrivate::LoadObject(SkeletalMeshNode->SkeletalMesh);
+			SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(MeshNode->GetMesh()));
 		}
-		else if (const UCustomizableObjectNodeTable* TableNode = Cast< UCustomizableObjectNodeTable >(MeshNodePin->GetOwningNode()))
+		else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(MeshNodePin->GetOwningNode()))
 		{
 			SkeletalMesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(MeshNodePin);
+		}
+		else
+		{
+			unimplemented();
 		}
 
 		if (SkeletalMesh)

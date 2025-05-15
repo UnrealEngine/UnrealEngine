@@ -338,6 +338,12 @@ TSharedPtr<SGraphNode> UCustomizableObjectNode::CreateVisualWidget()
 }
 
 
+bool UCustomizableObjectNode::GetCanRenameNode() const
+{
+	return false;
+}
+
+
 void UCustomizableObjectNode::AutowireNewNode(UEdGraphPin* FromPin)
 {
 	if (!FromPin)

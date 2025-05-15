@@ -104,6 +104,7 @@
 #include "Nodes/CustomizableObjectNodeComponentMeshDetails.h"
 #include "Nodes/CustomizableObjectNodeModifierTransformInMeshDetails.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
+#include "Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
 
@@ -1002,6 +1003,13 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		else if (UCustomizableObjectNodeSkeletalMeshParameter* MeshParamNode = Cast<UCustomizableObjectNodeSkeletalMeshParameter>(&Node))
 		{
 			AddObjectSoft(MeshParamNode->DefaultValue.ToSoftObjectPath());
+			AddObjectSoft(MeshParamNode->ReferenceValue.ToSoftObjectPath());
+		}
+
+		else if (UCustomizableObjectNodeTextureParameter* TextureParameterNode = Cast<UCustomizableObjectNodeTextureParameter>(&Node))
+		{
+			AddObjectSoft(TextureParameterNode->DefaultValue);
+			AddObjectSoft(TextureParameterNode->ReferenceValue);
 		}
 
 		else if (UCustomizableObjectNodeMaterial* MatNode = Cast<UCustomizableObjectNodeMaterial>(&Node))
