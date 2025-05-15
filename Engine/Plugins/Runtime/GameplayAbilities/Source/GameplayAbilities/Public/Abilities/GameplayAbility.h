@@ -513,6 +513,7 @@ public:
 	UE_API virtual int32 GetFunctionCallspace(UFunction* Function, FFrame* Stack) override;
 	UE_API virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	UE_API virtual bool IsSupportedForNetworking() const override;
+	UE_API virtual void PreDestroyFromReplication() override;
 
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

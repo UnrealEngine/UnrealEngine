@@ -242,6 +242,15 @@ bool UGameplayAbility::IsSupportedForNetworking() const
 	return Supported;
 }
 
+void UGameplayAbility::PreDestroyFromReplication()
+{
+	// We're being destroyed, just cancel locally.
+	if (IsActive())
+	{
+		CancelAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, false);
+	}
+}
+
 #if WITH_EDITOR
 EDataValidationResult UGameplayAbility::IsDataValid(FDataValidationContext& Context) const
 {
