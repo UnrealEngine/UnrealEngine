@@ -24,6 +24,7 @@ UMovieGraphPathTracerRenderPassNode::UMovieGraphPathTracerRenderPassNode()
 	, bWriteAllSamples(false)
 	, bDisableToneCurve(false)
 	, bAllowOCIO(true)
+	, TileCount(1)
 {
 	ShowFlags->ApplyDefaultShowFlagValue(VMI_PathTracing, true);
 	// TODO: Showflag for SetMotionBlur()?
@@ -242,6 +243,31 @@ FEngineShowFlags UMovieGraphPathTracerRenderPassNode::GetShowFlags() const
 	OutShowFlags.SetMotionBlur(!bEnableReferenceMotionBlur);
 
 	return OutShowFlags;
+}
+
+bool UMovieGraphPathTracerRenderPassNode::GetEnableHighResolutionTiling() const
+{
+	return bEnableHighResolutionTiling;
+}
+
+FIntPoint UMovieGraphPathTracerRenderPassNode::GetTileCount() const
+{
+	return bEnableHighResolutionTiling ? FIntPoint(TileCount, TileCount) : FIntPoint(1, 1);
+}
+
+float UMovieGraphPathTracerRenderPassNode::GetTileOverlapPercentage() const
+{
+	return bEnableHighResolutionTiling ? OverlapPercentage : 0;
+}
+
+bool UMovieGraphPathTracerRenderPassNode::GetEnablePageToSystemMemory() const
+{
+	return bPageToSystemMemory;
+}
+
+bool UMovieGraphPathTracerRenderPassNode::GetEnableHistoryPerTile() const
+{
+	return bAllocateHistoryPerTile;
 }
 
 void UMovieGraphPathTracerRenderPassNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
