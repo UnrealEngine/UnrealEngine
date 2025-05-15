@@ -168,7 +168,7 @@ private:
 	}
 #endif
 
-	int64 PendingIoRequests = 0;
+	TSAN_ATOMIC(int64) PendingIoRequests = 0;
 #if COUNTERSTRACE_ENABLED
 	FCountersTrace::FCounterInt PendingIoRequestsCounter;
 #endif
