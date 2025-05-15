@@ -128,7 +128,8 @@ struct FAssetIdentifier
 
 	friend inline bool operator==(const FAssetIdentifier& A, const FAssetIdentifier& B)
 	{
-		return A.PackageName == B.PackageName && A.ObjectName == B.ObjectName && A.ValueName == B.ValueName;
+		return A.PackageName == B.PackageName && A.PrimaryAssetType == B.PrimaryAssetType
+			&& A.ObjectName == B.ObjectName && A.ValueName == B.ValueName;
 	}
 
 	friend inline uint32 GetTypeHash(const FAssetIdentifier& Key)
