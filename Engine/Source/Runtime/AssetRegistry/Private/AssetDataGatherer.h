@@ -190,7 +190,10 @@ public:
 	 * This function can be used to check whether there is any work to be done on the gatherer.
 	 */
 	bool IsComplete() const;
-
+	/** Returns true if the asset registry has written out the discovery cache after discovery has completed. 
+	* This function will return false if discovery is not yet complete, discovery caching isn't supported by the current platform 
+	* or cache writing has been disabled such as when using -NoAssetRegistryCacheWrite. */
+	bool HasSerializedDiscoveryCache() const;
 
 	// Reading/writing/triggering depot-wide properties and events (possibly while tick is running)
 

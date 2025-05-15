@@ -132,8 +132,8 @@ class FAssetDataDiscoveryCache
 public:
 	FString GetCacheFileName() const;
 
-	bool IsInitialized() { return bInitialized; }
-	EFeatureEnabled IsWriteEnabled() { return WriteEnabled; }
+	bool IsInitialized() const { return bInitialized; }
+	EFeatureEnabled IsWriteEnabled() const { return WriteEnabled; }
 	void Shutdown();
 
 	void LoadAndUpdateCache();

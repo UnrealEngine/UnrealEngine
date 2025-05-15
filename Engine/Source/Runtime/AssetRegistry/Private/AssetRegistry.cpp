@@ -4632,6 +4632,11 @@ bool UAssetRegistryImpl::IsGathering() const
 	return GuardedData.IsGathering();
 }
 
+bool UAssetRegistryImpl::HasSerializedDiscoveryCache() const
+{
+	return GuardedData.HasSerializedDiscoveryCache();
+}
+
 namespace UE::AssetRegistry
 {
 
@@ -4645,6 +4650,10 @@ bool FAssetRegistryImpl::IsGathering() const
 	return !IsInitialSearchCompleted() || IsAdditionalMountSearchInProgress();
 }
 
+bool FAssetRegistryImpl::HasSerializedDiscoveryCache() const
+{
+	return GlobalGatherer->HasSerializedDiscoveryCache();
+}
 }
 
 UE::AssetRegistry::Impl::EGatherStatus UAssetRegistryImpl::TickOnBackgroundThread()

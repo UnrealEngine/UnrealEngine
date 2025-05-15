@@ -1033,6 +1033,11 @@ public:
 	*/
 	virtual bool IsGathering() const = 0;
 
+	/** Returns true if the asset registry has written out the discovery cache after discovery has completed. 
+	* This function will return false if discovery is not yet complete, discovery caching isn't supported by the current platform 
+	* or cache writing has been disabled such as when using -NoAssetRegistryCacheWrite. */
+	virtual bool HasSerializedDiscoveryCache() const = 0;
+
 	/** If true, the AssetRegistry updates its on-disk information for an Asset whenever that Asset loads. */
 	virtual bool ShouldUpdateDiskCacheAfterLoad() const = 0;
 

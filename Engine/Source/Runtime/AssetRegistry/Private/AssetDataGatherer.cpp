@@ -190,12 +190,6 @@ void FGatherSettings::Initialize()
 #endif
 	bool bNoAssetRegistryCache = FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryCache"));
 	bool bNoAssetRegistryDiscoveryCache = bNoAssetRegistryCache || FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryDiscoveryCache"));
-	if (GIsBuildMachine)
-	{
-		// Force discovery cache usage off until UE-274858 is investigated
-		bNoAssetRegistryDiscoveryCache = true;
-	}
-	
 	bool bNoAssetRegistryCacheRead = FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryCacheRead"));
 	uint32 MultiprocessId = UE::GetMultiprocessId();
 	bool bMultiprocess = MultiprocessId > 0 || FParse::Param(FCommandLine::Get(), TEXT("multiprocess"));
@@ -243,7 +237,7 @@ void FGatherSettings::Initialize()
 	{
 		DiscoverySetting = (DiscoverySetting & ~EFeatureEnabledReadWrite::WriteMask) | EFeatureEnabledReadWrite::NeverWrite;
 	}
-	if (bSkipInvalidate || MultiprocessId != 0)
+	if (bSkipInvalidate)
 	{
 		if ((DiscoverySetting & EFeatureEnabledReadWrite::WriteMask) == EFeatureEnabledReadWrite::DefaultWrite)
 		{
@@ -2855,6 +2849,12 @@ bool FAssetDataDiscovery::IsMonitored(FStringView LocalAbsPath) const
 	return MountDir && MountDir->IsMonitored(LocalAbsPath);
 }
 
+bool FAssetDataDiscovery::IsCacheWriteEnabled() const
+{
+	// Upon initialization, WriteEnabled will be forced to Never if not supported by the platform
+	return Cache.IsInitialized() && Cache.IsWriteEnabled() != EFeatureEnabled::Never;
+}
+
 template <typename ContainerType>
 SIZE_T GetArrayRecursiveAllocatedSize(const ContainerType& Container)
 {
@@ -4998,6 +4998,13 @@ bool FAssetDataGatherer::IsComplete() const
 {
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
 	return bIsComplete;
+}
+
+bool FAssetDataGatherer::HasSerializedDiscoveryCache() const
+{
+	using namespace UE::AssetDataGather::Private;
+	FGathererScopeLock ResultsScopeLock(&ResultsLock);
+	return bDiscoveryIsComplete && Discovery->IsCacheWriteEnabled();
 }
 
 void FAssetDataGatherer::SetInitialPluginsLoaded()

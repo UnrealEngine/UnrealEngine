@@ -619,6 +619,8 @@ public:
 	bool IsOnDenyList(FStringView LocalAbsPath) const;
 	/** Return whether the path should or has been scanned because it is on the AllowList and not on the DenyList. */
 	bool IsMonitored(FStringView LocalAbsPath) const;
+	/** Return whether the discovery cache can be written. */
+	bool IsCacheWriteEnabled() const;
 	/** Return the memory used by *this. sizeof(*this) is not included. */
 	SIZE_T GetAllocatedSize() const;
 

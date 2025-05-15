@@ -1581,6 +1581,7 @@ FString FCookDirector::GetWorkerCommandLine(FWorkerId WorkerId, int32 ProfileId)
 	// does handle them
 	FString Token;
 	TArray<FString> Tokens;
+	bool bAssetRegistryCacheWritingDisabled = false;
 	while (FParse::Token(CommandLine, Token, false /* bUseEscape */))
 	{
 		if (Token.IsEmpty())
@@ -1625,6 +1626,7 @@ FString FCookDirector::GetWorkerCommandLine(FWorkerId WorkerId, int32 ProfileId)
 			// If cache writing has been disabled, we must also disable reading of the discovery cache on workers.
 			// Otherwise workers could be looking at old discovery results that no longer match what's on disk.
 			Tokens.Add(TEXT("-NoAssetRegistryDiscoveryCache"));
+			bAssetRegistryCacheWritingDisabled = true;
 		}
 		Tokens.Add(MoveTemp(Token));
 	}
@@ -1647,6 +1649,18 @@ FString FCookDirector::GetWorkerCommandLine(FWorkerId WorkerId, int32 ProfileId)
 	Tokens.Add(FString::Printf(TEXT("-CookDirectorHost=%s"), *WorkerConnectAuthority));
 	Tokens.Add(TEXT("-unattended"));
 	Tokens.Add(FString::Printf(TEXT("-abslog=%s"), *GetWorkerLogFileName(ProfileId)));
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.HasSerializedDiscoveryCache())
+	{
+		UE_CLOG(bAssetRegistryCacheWritingDisabled, LogCook, Warning, TEXT("Invalid configuration: The Cook Director has written an AssetRegistry discovery cache when explicitly told not to via -NoAssetRegistryCacheWrite"));
+		if (!bAssetRegistryCacheWritingDisabled)
+		{
+			// If the director was successful in writing a discovery cache, let workers re-use the director's cache
+			Tokens.Add(TEXT("-AssetRegistryCacheSkipInvalidate"));
+		}
+	}
+
 	if (CoreLimit > 0)
 	{
 		Tokens.Add(FString::Printf(TEXT("-PhysicalCoreLimit=%d"), CoreLimit));
