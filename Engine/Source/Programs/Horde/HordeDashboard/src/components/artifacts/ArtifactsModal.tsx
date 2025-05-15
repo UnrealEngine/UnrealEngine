@@ -700,7 +700,7 @@ export const JobArtifactsModal: React.FC<{ jobId: string; stepId: string, artifa
    const { hordeClasses } = getHordeStyling();
 
    return <Stack>
-      <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 1180, height: 820, hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onClose()} className={hordeClasses.modal}>
+      <Modal isOpen={true} topOffsetFixed={true} styles={{ main: { padding: 8, width: 1180, height: 820, hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onClose()} className={hordeClasses.modal}>
          <Stack className="horde-no-darktheme" styles={{ root: { paddingTop: 10, paddingRight: 12 } }}>
             <Stack style={{ paddingLeft: 24, paddingRight: 24 }}>
                <Stack tokens={{ childrenGap: 12 }} style={{ height: 800 }}>
