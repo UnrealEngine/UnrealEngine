@@ -769,17 +769,14 @@ void FEditorViewportClient::SetInitialViewTransform(ELevelViewportType InViewpor
 	const bool bUsingLUFCoordinateSysem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 
 	FViewportCameraTransform& ViewTransform = (InViewportType == LVT_Perspective) ? ViewTransformPerspective : ViewTransformOrthographic;
-	// If using the LUF coord system, invert Y position and rotate yaw by -90* so the gizmo is centered since the Left axis draw is inverse to the Y
-	FVector LocalViewLocation = FVector(ViewLocation.X, (bUsingLUFCoordinateSysem ? -ViewLocation.Y : ViewLocation.Y), ViewLocation.Z);
-	FRotator LocalViewRotation = ViewRotation + (bUsingLUFCoordinateSysem ? FRotator(0, -90, 0) : FRotator(0, 0, 0));
-	ViewTransform.SetLocation(LocalViewLocation);
-	ViewTransform.SetRotation(LocalViewRotation);
+	ViewTransform.SetLocation(ViewLocation);
+	ViewTransform.SetRotation(ViewRotation);
 
 	// Make a look at location in front of the camera
-	const FQuat CameraOrientation = FQuat::MakeFromEuler(LocalViewRotation.Euler());
+	const FQuat CameraOrientation = FQuat::MakeFromEuler(ViewRotation.Euler());
 	FVector Direction = CameraOrientation.RotateVector( FVector(1,0,0) );
 
-	ViewTransform.SetLookAt(LocalViewLocation + Direction * OrbitConstants::IntialLookAtDistance);
+	ViewTransform.SetLookAt(ViewLocation + Direction * OrbitConstants::IntialLookAtDistance);
 	ViewTransform.SetOrthoZoom(InOrthoZoom);
 }
 

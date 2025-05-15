@@ -26,6 +26,7 @@
 #include "AssetViewerSettings.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "IEditableSkeleton.h"
+#include "EditorAxisDisplayInfo.h"
 #include "EditorViewportCommands.h"
 #include "TabSpawners.h"
 #include "ShowFlagMenuCommands.h"
@@ -177,6 +178,8 @@ void SAnimationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ove
 
 TSharedRef<FEditorViewportClient> SAnimationEditorViewport::MakeEditorViewportClient()
 {
+	using namespace EditorViewportDefs;
+
 	// Create an animation viewport client
 	LevelViewportClient = MakeShareable(new FAnimationViewportClient(PreviewScenePtr.Pin().ToSharedRef(), SharedThis(this), AssetEditorToolkitPtr.Pin().ToSharedRef(), ViewportIndex, bShowStats));
 
@@ -185,7 +188,14 @@ TSharedRef<FEditorViewportClient> SAnimationEditorViewport::MakeEditorViewportCl
 
 	LevelViewportClient->ViewportType = LVT_Perspective;
 	LevelViewportClient->bSetListenerPosition = false;
-	LevelViewportClient->SetInitialViewTransform(LVT_Perspective, EditorViewportDefs::DefaultPerspectiveViewLocation, EditorViewportDefs::DefaultPerspectiveViewRotation, DEFAULT_ORTHOZOOM);
+
+	const bool bUsingLUFCoordinateSysem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+
+	FVector LocalViewLocation = FVector(DefaultPerspectiveViewLocation.X, 
+								(bUsingLUFCoordinateSysem ? -DefaultPerspectiveViewLocation.Y : DefaultPerspectiveViewLocation.Y), 
+								DefaultPerspectiveViewLocation.Z);
+	FRotator LocalViewRotation = DefaultPerspectiveViewRotation + (bUsingLUFCoordinateSysem ? FRotator(0, -90, 0) : FRotator(0, 0, 0));
+	LevelViewportClient->SetInitialViewTransform(LVT_Perspective, LocalViewLocation, LocalViewRotation, DEFAULT_ORTHOZOOM);
 
 	return LevelViewportClient.ToSharedRef();
 }
