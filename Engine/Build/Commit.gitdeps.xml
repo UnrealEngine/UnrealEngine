@@ -111896,6 +111896,8 @@
     <File Name="Templates/TemplateResources/Standard/Variant_Strategy/Content/M_DitherStrategy.uasset" Hash="593f3af3e36ec13ea8b0413fab24c951c7505816" />
     <File Name="Templates/TemplateResources/Standard/Variant_Strategy/Content/Maps/TopDownStrategyMap_NoWP.umap" Hash="a88a89a44c8b08be97dc3a9b1dc3d15cb7a0376b" />
     <File Name="Templates/TemplateResources/Standard/Variant_Strategy/Content/Maps/TopDownStrategyMap_WP.umap" Hash="476d71462169ebb76c5c6cdac37141af893e9338" />
+    <File Name="Templates/TemplateResources/Standard/Variant_Strategy/Media/Variant_Strategy.png" Hash="875cab42537c5ff52a3b8327a707bcd29f4c375c" />
+    <File Name="Templates/TemplateResources/Standard/Variant_Strategy/Media/Variant_Strategy_Preview.png" Hash="d99695a6ae40f5825a3be9076633b7a46a735653" />
     <File Name="Templates/TemplateResources/Standard/Variant_Timetrial/Content/Blueprint/BP_GM_Timetrial.uasset" Hash="822a264693e797797b4fcab4b00a787a4f352db0" />
     <File Name="Templates/TemplateResources/Standard/Variant_Timetrial/Content/Blueprint/BP_PC_Timetrial.uasset" Hash="d197353af40a017bfdbf9b0aec71a45b61aa15a9" />
     <File Name="Templates/TemplateResources/Standard/Variant_Timetrial/Content/Blueprint/BP_TrackGate.uasset" Hash="2c164bec2eed408f0db2bc843ac090e2495b423c" />
@@ -111939,6 +111941,8 @@
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/Content/Meshes/GC/GC_SM_TargetBaseMesh_Destruction.uasset" Hash="220310c5405ead6db8610f3ac297478e66ad8ac2" />
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/Content/Meshes/SM_TargetBaseMesh.uasset" Hash="608096988b717e34146d2f49ad1aadb071c53050" />
     <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/Content/UI/WBP_TopDownUI_Action.uasset" Hash="35dc01c93ea2f70b03c35d71cd4ccbb8c01d7928" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/Media/Variant_TwinStick.png" Hash="875cab42537c5ff52a3b8327a707bcd29f4c375c" />
+    <File Name="Templates/TemplateResources/Standard/Variant_TwinStick/Media/Variant_TwinStick_Preview.png" Hash="d99695a6ae40f5825a3be9076633b7a46a735653" />
     <File Name="Templates/TemplateResources/Standard/VehicleAdv/Media/VehicleAdv.png" Hash="a9ac899f39dfb7ff3de04f04afb0fffe8d7cfde7" />
     <File Name="Templates/TemplateResources/Standard/VehicleAdv/Media/VehicleAdv_Preview.png" Hash="7dd6b794d09d77320efa8f9ba1f4c6c1a7e5529f" />
     <File Name="Templates/TemplateResources/Standard/Vehicles/Content/OffroadCar/Materials/MI_OffroadCar_Lights.uasset" Hash="a3208b5b496321fce7b8c9338e417d78ded841b6" />
