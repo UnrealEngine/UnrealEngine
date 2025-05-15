@@ -130,7 +130,8 @@ private:
 		};
 
 		FStatus Status = FStatus::StreamedOut;
-		bool bEvicted = false;
+		bool bEvicted : 1 = false;
+		bool bAlwaysResident : 1 = false;
 	};
 
 	struct FStreamingRequest
@@ -180,6 +181,8 @@ private:
 	// Helper function to evict geometry + necessary streaming management
 	// Must call this instead of FRayTracingGeometry::Evict() directly
 	void EvictGeometry(FRHICommandListBase& RHICmdList, FRegisteredGeometry& RegisteredGeometry);
+
+	static bool IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group);
 
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
 
