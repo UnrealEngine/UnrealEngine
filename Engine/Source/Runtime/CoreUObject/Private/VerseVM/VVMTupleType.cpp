@@ -21,7 +21,7 @@ void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
 	Visitor.Visit(GetElementTypes(), NumElements, TEXT("ElementTypes"));
 
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
 }
@@ -37,7 +37,7 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 	// Create the UE struct
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(GetUEMangledName().AsStringView()), RF_Public /* | RF_Transient*/);
 	{
-		UE::FExternalMutex ExternalMutex(Mutex);
+		UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 		UE::TUniqueLock Lock(ExternalMutex);
 		AssociatedUStructs.Add({Context, Scope}, {Context, UeStruct});
 	}

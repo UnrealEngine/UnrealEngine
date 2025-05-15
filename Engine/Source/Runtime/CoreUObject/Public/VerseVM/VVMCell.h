@@ -24,6 +24,15 @@ struct FStrongCellRegistry;
 struct VEmergentType;
 struct FOpResult;
 
+namespace Private
+{
+struct VCellMutexParams
+{
+	static constexpr uint8 IsLockedFlag = 1;
+	static constexpr uint8 MayHaveWaitingLockFlag = 2;
+};
+}
+
 /// An object managed by the Verse GC. Represents both Verse VM-internal data structures and user-facing values.
 struct VCell
 {
@@ -37,7 +46,7 @@ struct VCell
 	// (one reserved for GC)
 	uint32 EmergentTypeOffset;
 	std::atomic<uint8> GCData{0};
-	// The first two bits of this are used by FExternalMutexes in VCell subclasses.
+	// The first two bits of this are used by TExternalMutexes in VCell subclasses.
 	std::atomic<uint8> Mutex{0};
 	// The first bit of Misc2 being set indicates this cell is deeply mutable.
 	static constexpr uint8 DeeplyMutableTag = 1;

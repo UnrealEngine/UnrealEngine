@@ -17,7 +17,7 @@ TGlobalTrivialEmergentTypePtr<&VWeakCellMap::StaticCppClassInfo> VWeakCellMap::G
 VCell* VWeakCellMap::Find(FAccessContext Context, VCell* Key)
 {
 	V_DIE_UNLESS(Key);
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	VCell** Result = Map.Find(Key);
 	if (Result)
@@ -34,7 +34,7 @@ void VWeakCellMap::Add(FAccessContext Context, VCell* Key, VCell* Value)
 {
 	V_DIE_UNLESS(Key);
 	V_DIE_UNLESS(Value);
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	TNativeAllocationGuard NativeAllocationGuard(this);
 	Context.RunWriteBarrierNonNull(Value);
@@ -45,7 +45,7 @@ void VWeakCellMap::Add(FAccessContext Context, VCell* Key, VCell* Value)
 void VWeakCellMap::Remove(VCell* Key)
 {
 	V_DIE_UNLESS(Key);
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	TNativeAllocationGuard NativeAllocationGuard(this);
 	Key->RemoveWeakMapping(this);
@@ -55,7 +55,7 @@ void VWeakCellMap::Remove(VCell* Key)
 template <typename TVisitor>
 void VWeakCellMap::VisitReferencesImpl(TVisitor& Visitor)
 {
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	for (auto It = Map.CreateIterator(); It; ++It)
 	{
@@ -69,7 +69,7 @@ void VWeakCellMap::VisitReferencesImpl(TVisitor& Visitor)
 
 void VWeakCellMap::ConductCensusImpl()
 {
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	TNativeAllocationGuard NativeAllocationGuard(this);
 	V_DIE_UNLESS(FHeap::IsMarked(this));

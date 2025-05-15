@@ -2,84 +2,72 @@
 
 #pragma once
 
-#include "Async/LockTags.h"
+#include "Async/IntrusiveMutex.h"
 #include "CoreTypes.h"
-#include <atomic>
 
-#define UE_API CORE_API
+#include <atomic>
 
 namespace UE
 {
 
 /**
- * A mutex which takes it state from an external source and uses only its 2 LSBs.
- * The external source must ensure that the state is valid for the lifetime of the mutex.
- * 
- * Note: Changes to this class should also be ported to FMutex.
- *		 These classes could be merged via templatization but we would want 
- *		 to make sure this doesn't cause any undesired code-bloat / side effects.
+ * A 2-bit mutex, with its state stored externally, that is not fair and does not support recursive locking.
+ *
+ * The 2 bits referenced by IsLockedFlag and MayHaveWaitingLockFlag must be initialized to 0 by the owner of
+ * the state prior to using it as an external mutex.
+ *
+ * It is valid to construct more than one TExternalMutex for a given state and to use them concurrently.
+ * It is valid to use TExternalMutex exclusively as a temporary, e.g., TExternalMutex(State).Lock();
  */
-class FExternalMutex final
+template <CIntrusiveMutexParams ParamsType>
+class TExternalMutex final
 {
+	using StateType = TIntrusiveMutexStateType_T<ParamsType>;
+
 public:
-	inline constexpr explicit FExternalMutex(std::atomic<uint8>& InState)
+	TExternalMutex(const TExternalMutex&) = delete;
+	TExternalMutex& operator=(const TExternalMutex&) = delete;
+
+	inline constexpr explicit TExternalMutex(std::atomic<StateType>& InState)
 		: State(InState)
 	{
 	}
-
-	/** Construct in a locked state. Avoids an expensive compare-and-swap at creation time. */
-	inline explicit FExternalMutex(std::atomic<uint8>& InState, FAcquireLock)
-		: State(InState)
-	{
-		State.fetch_or(IsLockedFlag, std::memory_order_acquire);
-	}
-
-	FExternalMutex(const FExternalMutex&) = delete;
-	FExternalMutex& operator=(const FExternalMutex&) = delete;
 
 	inline bool IsLocked() const
 	{
-		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
+		return TIntrusiveMutex<ParamsType>::IsLocked(State);
 	}
 
 	inline bool TryLock()
 	{
-		uint8 Expected = State.load(std::memory_order_relaxed);
-		return !(Expected & IsLockedFlag) &&
-			State.compare_exchange_strong(Expected, Expected | IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed);
+		return TIntrusiveMutex<ParamsType>::TryLock(State);
 	}
 
 	inline void Lock()
 	{
-		uint8 Expected = State.load(std::memory_order_relaxed) & ~IsLockedFlag & ~MayHaveWaitingLockFlag;
-		if (LIKELY(State.compare_exchange_weak(Expected, Expected | IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed)))
-		{
-			return;
-		}
-		LockSlow();
+		TIntrusiveMutex<ParamsType>::Lock(State);
 	}
 
 	inline void Unlock()
 	{
-		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
-		const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
-		if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
-		{
-			return;
-		}
-		WakeWaitingThread();
+		TIntrusiveMutex<ParamsType>::Unlock(State);
 	}
 
 private:
-	UE_API void LockSlow();
-	UE_API void WakeWaitingThread();
-
-	static constexpr uint8 IsLockedFlag = 1 << 0;
-	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;
-
-	std::atomic<uint8>& State;
+	std::atomic<StateType>& State;
 };
 
-} // UE
+namespace Core::Private
+{
 
-#undef UE_API
+struct FExternalMutexParams
+{
+	inline constexpr static uint8 IsLockedFlag = 1 << 0;
+	inline constexpr static uint8 MayHaveWaitingLockFlag = 1 << 1;
+};
+
+} // Core::Private
+
+using FExternalMutex UE_DEPRECATED(5.7, "Use TExternalMutex or TIntrusiveMutex.") = TExternalMutex<Core::Private::FExternalMutexParams>;
+
+} // UE

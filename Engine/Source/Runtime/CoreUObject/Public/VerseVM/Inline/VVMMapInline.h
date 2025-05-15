@@ -18,7 +18,7 @@ namespace Verse
 inline void VMapBase::Add(FAllocationContext Context, VValue Key, VValue Value)
 {
 	check(Capacity > 0);
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
 	uint32 KeyHash = GetTypeHash(Key);
@@ -28,7 +28,7 @@ inline void VMapBase::Add(FAllocationContext Context, VValue Key, VValue Value)
 inline void VMapBase::AddTransactionally(FAllocationContext Context, VValue Key, VValue Value)
 {
 	check(Capacity > 0);
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
 	uint32 KeyHash = GetTypeHash(Key);

@@ -184,7 +184,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	Visitor.Visit(EmergentTypesCache, TEXT("EmergentTypesCache"));
 }
@@ -486,7 +486,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, NewShape, this, CppClassInfo);
 	V_DIE_IF(NewEmergentType == nullptr);
 
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
 	// This new type will then be kept alive in the cache to re-vend if ever the exact same set of fields are used for
@@ -519,7 +519,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
 
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
 	// Keep alive in cache for future requests

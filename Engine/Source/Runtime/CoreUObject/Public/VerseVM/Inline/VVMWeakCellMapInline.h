@@ -14,7 +14,7 @@ namespace Verse
 template <typename FunctorType>
 void VWeakCellMap::ForEach(FunctorType&& F)
 {
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 
 	for (const TPair<VCell*, VCell*>& Pair : Map)

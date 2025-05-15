@@ -12,11 +12,17 @@
 namespace UE
 {
 
+struct FExternalMutexTestParams
+{
+	constexpr static uint8 IsLockedFlag = 1;
+	constexpr static uint8 MayHaveWaitingLockFlag = 2;
+};
+
 TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 {
 	constexpr static int32 TaskCount = 5;
 
-	SECTION("FExternalMutex IsLocked() and TryLock()")
+	SECTION("TExternalMutex IsLocked() and TryLock()")
 	{
 		FThread Threads[TaskCount];
 		std::atomic<uint32> TasksComplete = 0;
@@ -24,7 +30,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 		// Only the 2 LSBs of this should change.
 		std::atomic<uint8> ExternalState = ThirdBit;
 
-		FExternalMutex MainMutex(ExternalState);
+		TExternalMutex<FExternalMutexTestParams> MainMutex(ExternalState);
 		MainMutex.Lock();
 
 		// Launch tasks that wait on the locked Mutex.
@@ -33,7 +39,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 			// Using FThread for now because UE::Tasks::Launch does not always wake a worker thread.
 			Threads[Index] = FThread(TEXT("ExternalMutexTest"), [&TasksComplete, &ExternalState, Index]
 			{
-				FExternalMutex Mutex(ExternalState);
+				TExternalMutex<FExternalMutexTestParams> Mutex(ExternalState);
 				while (!Mutex.TryLock()) // spin on attempting to acquire the lock
 				{
 					FPlatformProcess::YieldThread();
@@ -62,7 +68,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 		CHECK(ExternalState.load() == ThirdBit);
 	}
 
-	SECTION("FExternalMutex with TUniqueLock which uses SlowLock() and SlowUnlock()")
+	SECTION("TExternalMutex with TUniqueLock which uses SlowLock() and SlowUnlock()")
 	{
 		FThread Threads[TaskCount];
 		std::atomic<uint32> TasksComplete = 0;
@@ -70,7 +76,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 		// Only the 2 LSBs of this should change.
 		std::atomic<uint8> ExternalState = ThirdBit;
 
-		FExternalMutex MainMutex(ExternalState);
+		TExternalMutex<FExternalMutexTestParams> MainMutex(ExternalState);
 		MainMutex.Lock();
 
 		// Launch tasks that wait on the locked Mutex.
@@ -79,7 +85,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 			// Using FThread for now because UE::Tasks::Launch does not always wake a worker thread.
 			Threads[Index] = FThread(TEXT("ExternalMutexTest"), [&TasksComplete, &ExternalState, Index]
 			{
-				FExternalMutex Mutex(ExternalState);
+				TExternalMutex<FExternalMutexTestParams> Mutex(ExternalState);
 				TUniqueLock Lock(Mutex);
 				CHECK(Mutex.IsLocked());
 				CHECK(ExternalState.load() & ThirdBit);
