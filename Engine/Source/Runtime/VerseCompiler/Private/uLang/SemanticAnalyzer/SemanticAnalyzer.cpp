@@ -11900,7 +11900,7 @@ private:
                 AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier.GetNominalType()->AsCode().AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
-            return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(*_Context._Function));
+            return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(_Context._Function ? *static_cast<const CScope*>(_Context._Function) : *_Context._Scope));
         }
         else
         {
