@@ -6,10 +6,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleRadius.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleRadius : public UMaterialExpression
+class UMaterialExpressionParticleRadius : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 
