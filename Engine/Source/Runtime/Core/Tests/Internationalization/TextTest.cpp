@@ -24,7 +24,7 @@
 
 #define LOCTEXT_NAMESPACE "Core.Tests.TextFormatTest"
 
-class  FTextTestClass {
+class FTextTestClass {
 public:
 		FText FormatWithoutArguments(const FText& Pattern)
 		{
@@ -855,7 +855,6 @@ TEST_CASE_NAMED(FTextRoundingTest, "System::Core::Misc::TextRounding", "[.][Edit
 	I18N.RestoreCultureState(OriginalCultureState);
 }
 
-
 TEST_CASE_NAMED(FTextPaddingTest, "System::Core::Misc::TextPadding", "[.][EditorContext][ClientContext][EngineFilter]")
 {
 	FInternationalization& I18N = FInternationalization::Get();
@@ -1156,13 +1155,13 @@ public:
 	}
 };
 
-TEST_CASE_NAMED(FTextNumericParsingTest, "System::Core::Misc::TextNumericParsing", "[.][EditorContext][ClientContext][EngineFilter]")
+TEST_CASE_NAMED(FTextNumericParsingTest, "System::Core::Misc::TextNumericParsing", "[.][EditorContext][ClientContext][EngineFilter][ServerContext][CommandletContext][SupportsAutoRTFM]")
 {
 	FTextNumericParsingTestClass Instance;
 	Instance.TextNumericParsingTest();
 }
 
-static void RunTestCasesForSystem_Core_Misc_TextStringification()
+TEST_CASE_NAMED(FTextStringificationTest, "System::Core::Misc::TextStringification", "[.][EditorContext][ClientContext][EngineFilter][ServerContext][CommandletContext][SupportsAutoRTFM]")
 {
 	FInternationalization& I18N = FInternationalization::Get();
 
@@ -1280,12 +1279,7 @@ static void RunTestCasesForSystem_Core_Misc_TextStringification()
 	I18N.RestoreCultureState(OriginalCultureState);
 }
 
-TEST_CASE_NAMED(FTextStringificationTest, "System::Core::Misc::TextStringification", "[.][EditorContext][ClientContext][EngineFilter]")
-{
-	RunTestCasesForSystem_Core_Misc_TextStringification();
-}
-
-static void RunTestCasesForSystem_Core_Misc_TextFormatArgModifiers()
+TEST_CASE_NAMED(FTextFormatArgModifierTest, "System::Core::Misc::TextFormatArgModifiers", "[.][EditorContext][ClientContext][EngineFilter][ServerContext][CommandletContext][SupportsAutoRTFM]")
 {
 	auto EnsureValidResult = [&](const FString& InResult, const FString& InExpected, const FString& InName, const FString& InDescription)
 	{
@@ -1404,11 +1398,6 @@ static void RunTestCasesForSystem_Core_Misc_TextFormatArgModifiers()
 
 	// Restore original culture
 	I18N.RestoreCultureState(OriginalCultureState);
-}
-
-TEST_CASE_NAMED(FTextFormatArgModifierTest, "System::Core::Misc::TextFormatArgModifiers", "[.][EditorContext][ClientContext][EngineFilter]")
-{
-	RunTestCasesForSystem_Core_Misc_TextFormatArgModifiers();
 }
 
 #if UE_ENABLE_ICU
@@ -1573,61 +1562,6 @@ TEST_CASE_NAMED(FICUTextTest, "System::Core::Misc::ICUText", "[.][EditorContext]
 }
 
 #endif // #if UE_ENABLE_ICU
-
-#if WITH_DEV_AUTOMATION_TESTS
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMTextTests, "AutoRTFM + FText", \
-								 EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ClientContext | \
-								 EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext)
-
-bool FAutoRTFMTextTests::RunTest(const FString& Parameters)
-{
-	if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("SKIPPED 'FAutoRTFMTextTests' test. AutoRTFM disabled.")));
-		return true;
-	}
-
-	// Verify that FText works properly when used in an AutoRTFM transaction, both committing and aborting.
-	AutoRTFM::Commit([]
-	{
-		FTextNumericParsingTestClass Instance;
-		Instance.TextNumericParsingTest();
-	});
-
-	AutoRTFM::Transact([]
-	{
-		FTextNumericParsingTestClass Instance;
-		Instance.TextNumericParsingTest();
-		AutoRTFM::AbortTransaction();
-	});
-
-	AutoRTFM::Commit([]
-	{
-		RunTestCasesForSystem_Core_Misc_TextFormatArgModifiers();
-	});
-
-	AutoRTFM::Transact([]
-	{
-		RunTestCasesForSystem_Core_Misc_TextFormatArgModifiers();
-		AutoRTFM::AbortTransaction();
-	});
-
-	AutoRTFM::Commit([]
-	{
-		RunTestCasesForSystem_Core_Misc_TextStringification();
-	});
-
-	AutoRTFM::Transact([]
-	{
-		RunTestCasesForSystem_Core_Misc_TextStringification();
-		AutoRTFM::AbortTransaction();
-	});
-
-	return true;
-}
-
-#endif // #if WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE 
 

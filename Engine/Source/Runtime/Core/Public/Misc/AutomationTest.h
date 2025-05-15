@@ -105,9 +105,13 @@ enum class EAutomationTestFlags
 	// Test requires a user instigated session
 	RequiresUser = 0x00000200,
 
-	//~ One-off flag to allow for fast disabling of tests without commenting code out
-	// Temp disabled and never returns for a filter
+	//~ One-off flags
+	// Fast disable: turns off a test without commenting code out. Never returns for a filter.
 	Disabled = 0x00010000,
+
+	// When AutoRTFM is enabled, the test will be executed within a transaction that commits, 
+	// and within another transaction that aborts. (The test will also execute non-transactionally.)
+	SupportsAutoRTFM = 0x00020000,
 
 	//~ Priority of the test
 	// The highest priority possible. Showstopper/blocker.

@@ -184,6 +184,7 @@ CORE_API const TMap<FString, EAutomationTestFlags>& EAutomationTestFlags_GetTest
 		{ TEXT("ServerContext"),          EAutomationTestFlags::ServerContext},
 		{ TEXT("CommandletContext"),      EAutomationTestFlags::CommandletContext},
 		{ TEXT("ProgramContext"),         EAutomationTestFlags::ProgramContext},
+		{ TEXT("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
 		{ TEXT("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
 		{ TEXT("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
 		{ TEXT("RequiresUser"),           EAutomationTestFlags::RequiresUser},
@@ -1079,6 +1080,52 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 			// Run the test!
 			bTestSuccessful = CurrentTest->RunTest(Parameters);
 		}
+
+#if UE_AUTORTFM
+		const bool bTestWithAutoRTFM = !!(CurrentTest->GetTestFlags() & EAutomationTestFlags::SupportsAutoRTFM);
+		if (bTestSuccessful && bTestWithAutoRTFM && AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AutomationTest %s - AutoRTFM Commit"), *CurrentTest->GetBeautifiedTestName()));
+				AutoRTFM::ETransactionResult Outcome = AutoRTFM::Transact([&]
+				{
+					if (!CurrentTest->RunTest(Parameters))
+					{
+						bTestSuccessful = false;
+					}
+				});
+				if (Outcome != AutoRTFM::ETransactionResult::Committed)
+				{
+					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while committing an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					bTestSuccessful = false;
+				}
+			}
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("AutomationTest %s - AutoRTFM Abort"), *CurrentTest->GetBeautifiedTestName()));
+				AutoRTFM::ETransactionResult Outcome = AutoRTFM::Transact([&]
+				{
+					if (!CurrentTest->RunTest(Parameters))
+					{
+						UE_AUTORTFM_ONABORT(this)
+						{
+							bTestSuccessful = false;
+						};
+					}
+					AutoRTFM::AbortTransaction();
+				});
+				if (Outcome != AutoRTFM::ETransactionResult::AbortedByRequest)
+				{
+					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while aborting an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					bTestSuccessful = false;
+				}
+			}
+			if (!bTestSuccessful)
+			{
+				UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test passes normally, but fails under AutoRTFM!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+			}
+		}
+#endif
+
 	}
 }
 

@@ -44,7 +44,7 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 		const FAutomationTestInfo& TestInfo = TestInfos[TestIt];
 		const FString& TestFullPath = TestInfo.GetFullTestPath();
 
-		if (!TestFullPath.Contains("AutoRTFM"))
+		if (!(TestInfo.GetTestFlags() & EAutomationTestFlags::SupportsAutoRTFM) && !TestFullPath.Contains("AutoRTFM"))
 		{
 			continue;
 		}
