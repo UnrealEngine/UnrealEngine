@@ -380,10 +380,11 @@ public:
 	/**
 	 * Scrubs all tracks to the correct frame to be in sync with the provided track
 	 * @param FromTrack Track that every other track needs to sync to
-	 * @param TrackSyncMode Sync mode determining how the sync is calculated (Timestamp, Network tick, etx)
+	 * @param InstigatorID ID of the system that is instigating the playback action
+	 * @param TrackSyncMode Sync mode determining how the sync is calculated (Timestamp, Network tick, etc)
 	 */
-	void SyncTracks(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, EChaosVDSyncTimelinesMode TrackSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp);
-	void SyncTracks_AssumesLocked(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, EChaosVDSyncTimelinesMode TrackSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp);
+	void SyncTracks(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, FGuid InstigatorID, EChaosVDSyncTimelinesMode TrackSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp);
+	void SyncTracks_AssumesLocked(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, FGuid InstigatorID, EChaosVDSyncTimelinesMode TrackSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp);
 
 	/**
 	 * Toggles the sync functionality on the provided track
