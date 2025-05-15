@@ -423,7 +423,7 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const
 	return true;
 }
 
-void SaveCreatedAssets(const FString& InAssetPath)
+void SaveDepthProcessCreatedAssets(const FString& InAssetPath)
 {
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -598,7 +598,7 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (InOptions->bAutoSaveAssets)
 	{
-		SaveCreatedAssets(PackagePath);
+		SaveDepthProcessCreatedAssets(PackagePath);
 	}
 
 	return true;

@@ -150,7 +150,7 @@ TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
 	return ImageData;
 }
 
-void SaveCreatedAssets(const FString& InAssetPath)
+void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 {
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -203,7 +203,7 @@ void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibra
 
 		if (Options->bAutoSaveAssets)
 		{
-			SaveCreatedAssets(Options->PackagePath.Path);
+			SaveCalibrationProcessCreatedAssets(Options->PackagePath.Path);
 		}
 	});
 }
