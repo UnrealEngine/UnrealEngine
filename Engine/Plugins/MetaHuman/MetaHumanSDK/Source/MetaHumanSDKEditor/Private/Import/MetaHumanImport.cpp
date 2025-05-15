@@ -264,6 +264,7 @@ public:
 			{
 				AssetLoadProgress.EnterProgressFrame();
 				CopySingleFile(AssetToAdd.SourceFile, AssetToAdd.DestinationFile);
+				PackagesToReload.Add(FindPackage(nullptr, *AssetToAdd.DestinationPackage));
 			}
 
 			TArray<FAssetOperationPath> UpdateOperations = AssetOperations.Update;
@@ -296,10 +297,10 @@ public:
 						{
 							BPsToReload.Add(ItemObject->GetPackage());
 						}
-						PackagesToReload.Add(ItemObject->GetPackage());
 					}
 				}
 				CopySingleFile(AssetToUpdate.SourceFile, AssetToUpdate.DestinationFile);
+				PackagesToReload.Add(FindPackage(nullptr, *AssetToUpdate.DestinationPackage));
 			}
 		}
 
