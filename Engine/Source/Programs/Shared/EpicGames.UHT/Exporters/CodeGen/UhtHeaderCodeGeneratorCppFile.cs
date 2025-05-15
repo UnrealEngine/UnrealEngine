@@ -925,131 +925,126 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;
 
-			// Note: This is fairly aggressive 
-			using (UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, function.DefineScope))
+			// Collect the properties
+			PropertyMemberContextImpl context = new(CodeGenerator, function, eventParameters, staticsName);
+			UhtUsedDefineScopes<UhtProperty> properties = new(function.Properties);
+
+			// Statics declaration
 			{
+				builder.Append("struct ").Append(staticsName).Append("\r\n");
+				builder.Append("{\r\n");
 
-				// Collect the properties
-				PropertyMemberContextImpl context = new(CodeGenerator, function, eventParameters, staticsName);
-				UhtUsedDefineScopes<UhtProperty> properties = new(function.Properties);
-
-				// Statics declaration
+				if (paramsInStatic)
 				{
-					builder.Append("struct ").Append(staticsName).Append("\r\n");
-					builder.Append("{\r\n");
+					List<UhtScriptStruct> noExportStructs = FindNoExportStructs(function);
+					foreach (UhtScriptStruct noExportStruct in noExportStructs)
+					{
+						AppendMirrorsForNoexportStruct(builder, noExportStruct, 1);
+					}
+					AppendEventParameter(builder, function, strippedFunctionName, UhtPropertyTextType.EventParameterFunctionMember, false, 1, "\r\n");
+				}
+
+				builder.AppendMetaDataDecl(function, context, properties, MetaDataParamsName, 1);
+
+				AppendPropertiesDecl(builder, context, properties, 1);
+
+				builder.Append("\tstatic const UECodeGen_Private::").AppendFunctionParamsType(function).Append(" FuncParams;\r\n");
+
+				builder.Append("};\r\n");
+			}
+
+			// Statics definition
+			{
+				AppendPropertiesDefs(builder, context, properties, 0);
+
+				string functionEngineName = isVerseNativeCallable ? function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default) : function.EngineName;
+				builder
+					.Append("const UECodeGen_Private::").AppendFunctionParamsType(function).Append(' ')
+					.Append(staticsName).Append("::FuncParams = { { ")
+					.Append("(UObject*(*)())").Append(GetFunctionOuterFunc(function)).Append(", ")
+					.Append(GetSingletonName(function.SuperFunction, true)).Append(", ")
+					.AppendUTF8LiteralString(functionEngineName).Append(", ");
+
+				builder.AppendArrayPtrLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
+				builder.AppendArrayCountLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
+
+				string sizeOfStatic = "";
+				if (function.Children.Count > 0)
+				{
+					UhtFunction tempFunction = function;
+					while (tempFunction.SuperFunction != null)
+					{
+						tempFunction = tempFunction.SuperFunction;
+					}
 
 					if (paramsInStatic)
 					{
-						List<UhtScriptStruct> noExportStructs = FindNoExportStructs(function);
-						foreach (UhtScriptStruct noExportStruct in noExportStructs)
-						{
-							AppendMirrorsForNoexportStruct(builder, noExportStruct, 1);
-						}
-						AppendEventParameter(builder, function, strippedFunctionName, UhtPropertyTextType.EventParameterFunctionMember, false, 1, "\r\n");
-					}
-
-					builder.AppendMetaDataDecl(function, context, properties, MetaDataParamsName, 1);
-
-					AppendPropertiesDecl(builder, context, properties, 1);
-
-					builder.Append("\tstatic const UECodeGen_Private::").AppendFunctionParamsType(function).Append(" FuncParams;\r\n");
-
-					builder.Append("};\r\n");
-				}
-
-				// Statics definition
-				{
-					AppendPropertiesDefs(builder, context, properties, 0);
-
-					string functionEngineName = isVerseNativeCallable ? function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default) : function.EngineName;
-					builder
-						.Append("const UECodeGen_Private::").AppendFunctionParamsType(function).Append(' ')
-						.Append(staticsName).Append("::FuncParams = { { ")
-						.Append("(UObject*(*)())").Append(GetFunctionOuterFunc(function)).Append(", ")
-						.Append(GetSingletonName(function.SuperFunction, true)).Append(", ")
-						.AppendUTF8LiteralString(functionEngineName).Append(", ");
-
-					builder.AppendArrayPtrLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
-					builder.AppendArrayCountLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
-
-					string sizeOfStatic = "";
-					if (function.Children.Count > 0)
-					{
-						UhtFunction tempFunction = function;
-						while (tempFunction.SuperFunction != null)
-						{
-							tempFunction = tempFunction.SuperFunction;
-						}
-
-						if (paramsInStatic)
-						{
-							sizeOfStatic = "sizeof(" + staticsName + "::" + GetEventStructParametersName(tempFunction.Outer, tempFunction.StrippedFunctionName) + ")";
-						}
-						else
-						{
-							sizeOfStatic = "sizeof(" + GetEventStructParametersName(tempFunction.Outer, tempFunction.StrippedFunctionName) + ")";
-						}
-
-						builder.Append(sizeOfStatic);
+						sizeOfStatic = "sizeof(" + staticsName + "::" + GetEventStructParametersName(tempFunction.Outer, tempFunction.StrippedFunctionName) + ")";
 					}
 					else
 					{
-						builder.Append('0');
-					}
-					builder.Append(", ");
-
-					builder
-						.Append("RF_Public|RF_Transient|RF_MarkAsNative, ")
-						.Append($"(EFunctionFlags)0x{(uint)function.FunctionFlags:X8}, ")
-						.Append(isNet ? function.RPCId : 0).Append(", ")
-						.Append(isNet ? function.RPCResponseId : 0).Append(", ")
-						.AppendMetaDataParams(function, staticsName, MetaDataParamsName)
-						.Append("}, ");
-
-					switch (function.FunctionType)
-					{
-						case UhtFunctionType.Function:
-							if (function.IsVerseField)
-							{
-								builder.Append("\r\n");
-								builder.Append("#if WITH_VERSE_VM\r\n");
-								builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
-								builder.Append("#else\r\n");
-								builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
-								builder.Append("#endif\r\n");
-							}
-							break;
-
-						case UhtFunctionType.Delegate:
-							break;
-
-						case UhtFunctionType.SparseDelegate:
-							builder
-								.AppendUTF8LiteralString(function.SparseOwningClassName).Append(", ")
-								.AppendUTF8LiteralString(function.SparseDelegateName).Append(", ");
-							break;
+						sizeOfStatic = "sizeof(" + GetEventStructParametersName(tempFunction.Outer, tempFunction.StrippedFunctionName) + ")";
 					}
 
-					builder.Append(" };\r\n");
-
-					if (!String.IsNullOrEmpty(sizeOfStatic))
-					{
-						builder.Append("static_assert(").Append(sizeOfStatic).Append(" < MAX_uint16);\r\n");
-					}
+					builder.Append(sizeOfStatic);
 				}
-
-				// Registration function
+				else
 				{
-					builder.Append("UFunction* ").Append(singletonName).Append("()\r\n");
-					builder.Append("{\r\n");
-					builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
-					builder.Append("\tif (!ReturnFunction)\r\n");
-					builder.Append("\t{\r\n");
-					builder.Append("\t\t").AppendFunctionConstructorName(function).Append("(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
-					builder.Append("\t}\r\n");
-					builder.Append("\treturn ReturnFunction;\r\n");
-					builder.Append("}\r\n");
+					builder.Append('0');
 				}
+				builder.Append(", ");
+
+				builder
+					.Append("RF_Public|RF_Transient|RF_MarkAsNative, ")
+					.Append($"(EFunctionFlags)0x{(uint)function.FunctionFlags:X8}, ")
+					.Append(isNet ? function.RPCId : 0).Append(", ")
+					.Append(isNet ? function.RPCResponseId : 0).Append(", ")
+					.AppendMetaDataParams(function, staticsName, MetaDataParamsName)
+					.Append("}, ");
+
+				switch (function.FunctionType)
+				{
+					case UhtFunctionType.Function:
+						if (function.IsVerseField)
+						{
+							builder.Append("\r\n");
+							builder.Append("#if WITH_VERSE_VM\r\n");
+							builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
+							builder.Append("#else\r\n");
+							builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
+							builder.Append("#endif\r\n");
+						}
+						break;
+
+					case UhtFunctionType.Delegate:
+						break;
+
+					case UhtFunctionType.SparseDelegate:
+						builder
+							.AppendUTF8LiteralString(function.SparseOwningClassName).Append(", ")
+							.AppendUTF8LiteralString(function.SparseDelegateName).Append(", ");
+						break;
+				}
+
+				builder.Append(" };\r\n");
+
+				if (!String.IsNullOrEmpty(sizeOfStatic))
+				{
+					builder.Append("static_assert(").Append(sizeOfStatic).Append(" < MAX_uint16);\r\n");
+				}
+			}
+
+			// Registration function
+			{
+				builder.Append("UFunction* ").Append(singletonName).Append("()\r\n");
+				builder.Append("{\r\n");
+				builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
+				builder.Append("\tif (!ReturnFunction)\r\n");
+				builder.Append("\t{\r\n");
+				builder.Append("\t\t").AppendFunctionConstructorName(function).Append("(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
+				builder.Append("\t}\r\n");
+				builder.Append("\treturn ReturnFunction;\r\n");
+				builder.Append("}\r\n");
 			}
 
 			using (UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart))
@@ -1146,9 +1141,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isCallback = IsCallbackFunction(function);
 			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
 			bool isVerseCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
+
 			if (isNotDelegate || isRpc || isCallback)
 			{
-				using UhtCodeBlockComment blockCommand = new(builder, classObj, function);
+				using UhtCodeBlockComment blockComment = new(builder, classObj, function);
+				using UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, function.DefineScope);
 				if (isCallback)
 				{
 					AppendEventParameter(builder, function, function.StrippedFunctionName, UhtPropertyTextType.EventParameterMember, true, 0, "\r\n");
@@ -1177,7 +1174,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (isRpc)
 				{
-					using UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, function.DefineScope);
 					builder.Append("DEFINE_FUNCTION(").AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.UnMarshalAndCallName).Append(")\r\n");
 					builder.Append("{\r\n");
 					AppendFunctionThunk(builder, function);

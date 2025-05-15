@@ -193,6 +193,29 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <summary>
+		/// Return a define scope based on the given compiler directives
+		/// </summary>
+		/// <param name="compilerDirectives">Directives in question</param>
+		/// <returns>Matching define scope</returns>
+		public static UhtDefineScope GetDefaultDefineScopes(this UhtCompilerDirective compilerDirectives)
+		{
+			UhtDefineScope defineScope = UhtDefineScope.None;
+			if (compilerDirectives.HasAnyFlags(UhtCompilerDirective.WithTests))
+			{
+				defineScope |= UhtDefineScope.Tests;
+			}
+			if (compilerDirectives.HasAnyFlags(UhtCompilerDirective.WithVerseBPVM))
+			{
+				defineScope |= UhtDefineScope.VerseBPVM;
+			}
+			if (compilerDirectives.HasAnyFlags(UhtCompilerDirective.WithVerseVM))
+			{
+				defineScope |= UhtDefineScope.VerseVM;
+			}
+			return defineScope;
+		}
+
+		/// <summary>
 		/// Return a string list of the given compiler directives
 		/// </summary>
 		/// <param name="inFlags"></param>

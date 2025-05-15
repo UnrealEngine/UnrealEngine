@@ -1544,7 +1544,7 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Apppend the name of a function thunk paramter
+		/// Append the name of a function thunk paramter
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <returns>Output builder</returns>

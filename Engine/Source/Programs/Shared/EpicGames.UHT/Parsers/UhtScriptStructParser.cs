@@ -142,10 +142,7 @@ namespace EpicGames.UHT.Parsers
 					}
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
-					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
-					{
-						scriptStruct.DefineScope |= UhtDefineScope.Tests;
-					}
+					scriptStruct.DefineScope |= compilerDirective.GetDefaultDefineScopes();
 
 					scriptStruct.Outer?.AddChild(scriptStruct);
 
