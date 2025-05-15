@@ -444,6 +444,21 @@ void FOutputLogModule::FocusOutputLog()
 	}
 }
 
+void FOutputLogModule::FocusOutputLogAndScrollToEnd()
+{
+	FocusOutputLog();
+
+	if (TSharedPtr<SOutputLog> Log = OutputLog.Pin())
+	{
+		Log->OnConsoleCommandExecuted();
+	}
+
+	if (TSharedPtr<SOutputLog> Log = OutputLogDrawer.Pin())
+	{
+		Log->OnConsoleCommandExecuted();
+	}
+}
+
 void FOutputLogModule::UpdateOutputLogFilter(const TArray<FName>& CategoriesToShow, TOptional<bool> bShowErrors, TOptional<bool> bShowWarnings, TOptional<bool> bShowLogs)
 {
 	FOutputFilterParams Params;

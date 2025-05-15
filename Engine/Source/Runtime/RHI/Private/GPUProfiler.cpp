@@ -722,6 +722,8 @@ bool FGPUTiming::GAreGlobalsInitialized = false;
 
 namespace UE::RHI::GPUProfiler
 {
+	RHI_API FRHIOnProfileGPU OnProfileGPU;
+
 	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
 
 	static TArray<FEventSink*>& GetSinks()
@@ -2471,6 +2473,11 @@ namespace UE::RHI::GPUProfiler
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			GGPUProfilerSink_StatSystem.bTriggerProfile = true;
+
+			if (OnProfileGPU.IsBound())
+			{
+				OnProfileGPU.Broadcast();
+			}
 		}));
 #endif // WITH_PROFILEGPU
 }

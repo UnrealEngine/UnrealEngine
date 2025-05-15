@@ -414,9 +414,11 @@ protected:
 	 */
 	void OnUserScrolled(float ScrollOffset);
 
+public:
 	/** Called when a console command is entered for this output log */
 	void OnConsoleCommandExecuted();
 
+protected:
 	/** Request we immediately force scroll to the bottom of the log */
 	void RequestForceScroll(bool bIfUserHasNotScrolledUp = false);
 

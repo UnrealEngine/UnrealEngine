@@ -356,4 +356,7 @@ private:
 	bool bActorMultiSelect = false;
 	TArray<AActor*> ActorsSelected;
 	TArray<FGuid> UnloadedActorsSelected;
+
+	/** Handle used to register the "OnProfileGPU" delegate in the RHI. */
+	FDelegateHandle OnProfileGPUHandle;
 };

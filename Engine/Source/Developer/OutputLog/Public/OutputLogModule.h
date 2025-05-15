@@ -81,6 +81,9 @@ public:
 	/** Opens and focuses on the Output Log Drawer if the status bar exists, otherwise opens and focuses on the Output Log Tab. */
 	void OUTPUTLOG_API FocusOutputLog();
 
+	/** Same as FocusOutputLog(), but also scrolls the output log window to the end. */
+	virtual void FocusOutputLogAndScrollToEnd();
+
 	const TSharedPtr<SDockTab> GetOutputLogTab() const { return OutputLogTab.Pin(); }
 
 	struct FOutputFilterParams
