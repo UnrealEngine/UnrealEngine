@@ -10,6 +10,7 @@
 
 struct FChaosOutfitPiece;
 struct FSkeletalMaterial;
+namespace UE::Dataflow { struct IContextAssetStoreInterface; }
 
 /**
  * Outfit asset for character clothing and simulation.
@@ -23,7 +24,7 @@ public:
 	UE_API UChaosOutfitAsset(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
 	UE_API virtual ~UChaosOutfitAsset() override;
 
-	UE_API void Build(const TObjectPtr<const UChaosOutfit> InOutfit);
+	UE_API void Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE::Dataflow::IContextAssetStoreInterface* ContextAssetStore = nullptr);
 
 	//~ Begin UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

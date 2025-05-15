@@ -112,6 +112,16 @@ public:
 		return Pieces;
 	}
 
+	const TArray<FSkeletalMaterial>& GetMaterials() const
+	{
+		return Materials;
+	}
+
+	TArray<FSkeletalMaterial>& GetMaterials()
+	{
+		return Materials;
+	}
+
 	const FManagedArrayCollection& GetOutfitCollection() const
 	{
 		return OutfitCollection;

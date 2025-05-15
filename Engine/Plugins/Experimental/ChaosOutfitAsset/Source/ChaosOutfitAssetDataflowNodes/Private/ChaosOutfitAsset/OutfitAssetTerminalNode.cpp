@@ -105,7 +105,7 @@ void FChaosOutfitAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE:
 		const TObjectPtr<const UChaosOutfit>& InOutfit = GetValue(Context, &Outfit);
 
 		// Build the asset
-		OutfitAsset->Build(InOutfit);
+		OutfitAsset->Build(InOutfit, &Context);
 
 		// Asset must be resaved
 		OutfitAsset->MarkPackageDirty();

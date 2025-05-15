@@ -2,8 +2,10 @@
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
+#include "Dataflow/DataflowContextAssetStore.h"
 #include "Engine/SkeletalMesh.h"
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
@@ -46,7 +48,7 @@ bool UChaosOutfitAsset::HasValidClothSimulationModels() const
 	return false;
 }
 
-void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit)
+void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE::Dataflow::IContextAssetStoreInterface* ContextAssetStore)
 {
 	using namespace UE::Chaos::OutfitAsset;
 
@@ -73,6 +75,81 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit)
 			Outfit = DuplicateObject<UChaosOutfit>(InOutfit, this, UniqueOutfitName);
 		}
 #endif
+		if (ContextAssetStore)
+		{
+			// Fix up resized material paths
+			TMap<FString, FString> MaterialPathsToFixUp;
+			MaterialPathsToFixUp.Reserve(Materials.Num());
+
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+			{
+				FSkeletalMaterial& Material = Materials[MaterialIndex];
+				if (Material.MaterialInterface->GetOuter() == GetTransientPackage())
+				{
+					const FString TransientPathName = Material.MaterialInterface->GetPathName();
+					Material.MaterialInterface = Cast<UMaterialInterface>(ContextAssetStore->CommitAsset(TransientPathName));
+#if WITH_EDITORONLY_DATA
+					if (Outfit)
+					{
+						Outfit->GetMaterials()[MaterialIndex].MaterialInterface = Material.MaterialInterface;
+					}
+#endif
+					MaterialPathsToFixUp.Emplace(TransientPathName, Material.MaterialInterface ? Material.MaterialInterface->GetPathName() : FString());
+				}
+			}
+
+			// Fix up cloth collections
+			if (MaterialPathsToFixUp.Num())
+			{
+				auto FixUpPiecesMaterials = [&MaterialPathsToFixUp](TArrayView<FChaosOutfitPiece> Pieces)
+					{
+						using namespace UE::Chaos::ClothAsset;
+						for (FChaosOutfitPiece& Piece : Pieces)
+						{
+							for (TSharedRef<const FManagedArrayCollection>& Collection : Piece.Collections)
+							{
+								TOptional<TSharedRef<FManagedArrayCollection>> FixedUpCollection;
+								TOptional<FCollectionClothFacade> FixedUpClothFacade;
+
+								FCollectionClothConstFacade ClothFacade(Collection);
+								const TConstArrayView<FString> RenderMaterialPathNames = ClothFacade.GetRenderMaterialPathName();
+								for (int32 PathIndex = 0; PathIndex < RenderMaterialPathNames.Num(); ++PathIndex)
+								{
+									const FString& RenderMaterialPathName = RenderMaterialPathNames[PathIndex];
+									if (const FString* MaterialPathToFixUp = MaterialPathsToFixUp.Find(RenderMaterialPathName))
+									{
+										if (!FixedUpCollection.IsSet())
+										{
+											FixedUpCollection.Emplace(MakeShared<FManagedArrayCollection>(*Collection));
+											FixedUpClothFacade.Emplace(FixedUpCollection.GetValue());
+										}
+										TArrayView<FString> FixedUpRenderMaterialPathNames = FixedUpClothFacade->GetRenderMaterialPathName();
+										check(FixedUpRenderMaterialPathNames[PathIndex] == RenderMaterialPathName);
+							
+										FixedUpRenderMaterialPathNames[PathIndex] = *MaterialPathToFixUp;
+									}
+								}
+
+								if (FixedUpCollection.IsSet())
+								{
+									Collection = MoveTemp(FixedUpCollection.GetValue());
+								}
+							}
+						}
+					};
+
+				// Fix up this outfit's pieces
+				FixUpPiecesMaterials(Pieces);
+
+#if WITH_EDITORONLY_DATA
+				// Fix up this outfit construction's pieces
+				if (Outfit)
+				{
+					FixUpPiecesMaterials(Outfit->GetPieces());
+				}
+#endif
+			}
+		}
 	}
 	else
 	{

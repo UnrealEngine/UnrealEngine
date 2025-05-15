@@ -2,8 +2,10 @@
 
 #include "Dataflow/DataflowContextAssetStore.h"
 
-#include "UObject/Package.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 
 namespace UE::Dataflow
 {
@@ -58,13 +60,15 @@ namespace UE::Dataflow
 			{
 				UniqueAssetPath = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(UniqueAssetPath)).ToString();
 			}
-			// create the corresponding package
+			// create and save the corresponding package
 			if (UPackage* const NewAssetPackage = CreatePackage(*UniqueAssetPath))
 			{
 				const FString AssetName = FPaths::GetBaseFilename(UniqueAssetPath);
-				if (UObject* ObjectToCommit = DuplicateObject_Internal(InAssetData.TransientAsset->GetClass(), InAssetData.TransientAsset, NewAssetPackage, FName(AssetName)))
+				if (UObject* const ObjectToCommit = DuplicateObject_Internal(InAssetData.TransientAsset->GetClass(), InAssetData.TransientAsset, NewAssetPackage, FName(AssetName)))
 				{
+					ObjectToCommit->SetFlags(RF_Standalone);
 					ObjectToCommit->MarkPackageDirty();
+					FAssetRegistryModule::AssetCreated(ObjectToCommit);
 					return ObjectToCommit;
 				}
 			}
