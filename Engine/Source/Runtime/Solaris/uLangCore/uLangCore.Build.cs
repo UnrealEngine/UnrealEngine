@@ -75,7 +75,7 @@ public class uLangCore : ModuleRules
 		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
-			PublicRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Binaries", Target.Platform.ToString()));
+			PublicRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Binaries", Target.Platform.ToString(), "NotForLicensees"));
 		}
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
