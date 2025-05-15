@@ -61,5 +61,8 @@ public class ChaosVisualDebuggerTarget : TargetRules
 		// this will allow shader compiling to work based on whether or not the shaders directory is present
 		// to determine if we should allow shader compilation
 		GlobalDefinitions.Add("UE_ALLOW_SHADER_COMPILING_BASED_ON_SHADER_DIRECTORY_EXISTENCE=1");
+		
+		GlobalDefinitions.Add("UE_TRACE_SERVER_LAUNCH_ENABLED=1");
+		GlobalDefinitions.Add("UE_TRACE_SERVER_CONTROLS_ENABLED=1");
 	}
 }
