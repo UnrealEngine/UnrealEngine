@@ -176,7 +176,8 @@ static void DrawJoint(
 	FRigVMDrawInterface*                    DI,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
 	const FTransform&                       SpaceTransform,
-	const ImmediatePhysics::FJointHandle&   JointHandle)
+	const ImmediatePhysics::FJointHandle&   JointHandle,
+	const bool                              bDrawAsAxes)
 {
 	const Chaos::FPBDJointConstraintHandle* ConstraintHandle = JointHandle.GetConstraint();
 	if (!ConstraintHandle)
@@ -201,10 +202,11 @@ static void DrawJoint(
 	FTransform DialFrame = JointSettings.ConnectorTransforms[0] * ChildActorTM;
 	FTransform LimitFrame = JointSettings.ConnectorTransforms[1] * ParentActorTM;
 
-	static bool bDrawAsAxes = false;
 	if (bDrawAsAxes)
 	{
-		DI->DrawAxes(LimitFrame, FTransform(), Size, VisualizationSettings.LineThickness * 2);
+		DI->DrawAxes(
+			FTransform(JointSettings.AngularDrivePositionTarget, JointSettings.LinearDrivePositionTarget) * LimitFrame, 
+			FTransform(), Size, VisualizationSettings.LineThickness * 2);
 		DI->DrawAxes(DialFrame, FTransform(), Size, VisualizationSettings.LineThickness);
 	}
 
@@ -329,6 +331,35 @@ static void DrawJoint(
 }
 
 //======================================================================================================================
+static bool IsConstraintDriveActive(const Chaos::FPBDJointConstraintHandle* Constraint)
+{
+	const Chaos::FPBDJointSettings& Settings = Constraint->GetSettings();
+	if (Settings.bAngularSLerpPositionDriveEnabled || Settings.bAngularSwingPositionDriveEnabled || Settings.bAngularTwistPositionDriveEnabled)
+	{
+		if (Settings.AngularDriveStiffness.SizeSquared() > 0.0)
+		{
+			return true;
+		}
+	}
+	if (Settings.bAngularSLerpVelocityDriveEnabled || Settings.bAngularSwingVelocityDriveEnabled || Settings.bAngularTwistVelocityDriveEnabled)
+	{
+		if (Settings.AngularDriveDamping.SizeSquared() > 0.0)
+		{
+			return true;
+		}
+	}
+	if (Settings.bLinearPositionDriveEnabled.Max() && Settings.LinearDriveStiffness.SizeSquared() > 0.0)
+	{
+		return true;
+	}
+	if (Settings.bLinearVelocityDriveEnabled.Max() && Settings.LinearDriveDamping.SizeSquared() > 0.0)
+	{
+		return true;
+	}
+	return false;
+}
+
+//======================================================================================================================
 void FRigPhysicsSimulation::Draw(
 	FRigVMDrawInterface*                    DI,
 	const FRigPhysicsSolverSettings&        SolverSettings,
@@ -357,25 +388,50 @@ void FRigPhysicsSimulation::Draw(
 	// component space.
 	const FTransform SpaceTransform = ConvertSimSpaceTransformToComponentSpace(SolverSettings, FTransform());
 
-	if (CollisionActorHandle)
+	if (VisualizationSettings.bShowBodies)
 	{
-		DrawActor(DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
-	}
-
-	for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
-	{
-		const FRigBodyRecord& Record = BodyRecordPair.Value;
-		if (const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle)
+		if (CollisionActorHandle)
 		{
-			DrawActor(DI, VisualizationSettings, SpaceTransform, *ActorHandle);
+			DrawActor(DI, VisualizationSettings, SpaceTransform, *CollisionActorHandle);
+		}
+
+		for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+		{
+			const FRigBodyRecord& Record = BodyRecordPair.Value;
+			if (const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle)
+			{
+				DrawActor(DI, VisualizationSettings, SpaceTransform, *ActorHandle);
+			}
 		}
 	}
-	for (const TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
+
+	if (VisualizationSettings.bShowJoints)
 	{
-		const FRigJointRecord& Record = JointRecordPair.Value;
-		if (const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle)
+		for (const TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 		{
-			DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle);
+			const FRigJointRecord& Record = JointRecordPair.Value;
+			if (const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle)
+			{
+				DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle, false);
+			}
+		}
+	}
+
+	if (VisualizationSettings.bShowControls)
+	{
+		for (const TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
+		{
+			const FRigControlRecord& Record = ControlRecordPair.Value;
+			if (const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle)
+			{
+				if (const Chaos::FPBDJointConstraintHandle* Constraint = JointHandle->GetConstraint())
+				{
+					if (IsConstraintDriveActive(Constraint))
+					{
+						DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle, true);
+					}
+				}
+			}
 		}
 	}
 

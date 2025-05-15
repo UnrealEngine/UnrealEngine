@@ -42,6 +42,15 @@ struct FRigPhysicsVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	int32 ShapeDetail = 16;
 
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowBodies = true;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowJoints = true;
+
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowControls = false;
+
 	// If visualization is enabled, show active contacts. Note that this can be overridden using
 	// CVar ControlRig.Physics.DrawActiveContactsOveride
 	UPROPERTY(EditAnywhere, Category = Visualization)
