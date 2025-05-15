@@ -65,7 +65,7 @@ FString UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(const FName& InC
 {
 	if (InWorld->IsGameWorld())
 	{
-		if (InWorld->WorldType == EWorldType::PIE)
+		if (InWorld->IsPlayInEditor() || InWorld->IsPlayInPreview())
 		{
 			// Set as memory package to avoid wasting time in FPackageName::DoesPackageExist
 			return FString::Printf(TEXT("/Memory/%s_%s"), *FPackageName::GetShortName(InWorld->GetPackage()), *InCellName.ToString());
