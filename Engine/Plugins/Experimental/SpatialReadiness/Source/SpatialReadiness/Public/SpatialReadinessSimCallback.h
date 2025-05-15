@@ -9,32 +9,33 @@
 #include "SpatialReadinessVolume.h"
 #include "PhysicsSolver.h"
 
-using namespace Chaos;
-
 class FPhysScene_Chaos;
 namespace Chaos
 {
 	class FSingleParticlePhysicsProxy;
+	enum class EObjectStateType: int8;
 }
 
 struct FUnreadyVolumeData_GT
 {
-	FUnreadyVolumeData_GT(FSingleParticlePhysicsProxy* InProxy, const FString& InDescription)
+	FUnreadyVolumeData_GT(Chaos::FSingleParticlePhysicsProxy* InProxy, const FBox& InBounds, const FString& InDescription)
 		: Proxy(InProxy)
+		, Bounds(InBounds)
 #if WITH_SPATIAL_READINESS_DESCRIPTIONS
 		, Description(InDescription)
 #endif
 	{ }
-	FSingleParticlePhysicsProxy* Proxy;
+	Chaos::FSingleParticlePhysicsProxy* Proxy;
+	FBox Bounds;
 #if WITH_SPATIAL_READINESS_DESCRIPTIONS
 	FString Description;
 #endif
 };
 
-struct FSpatialReadinessSimCallbackInput : public FSimCallbackInput
+struct FSpatialReadinessSimCallbackInput : public Chaos::FSimCallbackInput
 {
-	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumesToAdd;
-	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumesToRemove;
+	TSet<Chaos::FSingleParticlePhysicsProxy*> UnreadyVolumesToAdd;
+	TSet<Chaos::FSingleParticlePhysicsProxy*> UnreadyVolumesToRemove;
 
 	void Reset()
 	{
@@ -44,14 +45,14 @@ struct FSpatialReadinessSimCallbackInput : public FSimCallbackInput
 };
 
 struct FSpatialReadinessSimCallback
-	: public TSimCallbackObject<
+	: public Chaos::TSimCallbackObject<
 		FSpatialReadinessSimCallbackInput,
-		FSimCallbackNoOutput,
-		ESimCallbackOptions::Presimulate |
-		ESimCallbackOptions::ParticleRegister |
-		ESimCallbackOptions::MidPhaseModification |
-		ESimCallbackOptions::PreIntegrate |
-		ESimCallbackOptions::PostIntegrate>
+		Chaos::FSimCallbackNoOutput,
+		Chaos::ESimCallbackOptions::Presimulate |
+		Chaos::ESimCallbackOptions::ParticleRegister |
+		Chaos::ESimCallbackOptions::MidPhaseModification |
+		Chaos::ESimCallbackOptions::PreIntegrate |
+		Chaos::ESimCallbackOptions::PostIntegrate>
 {
 	using This = FSpatialReadinessSimCallback;
 
@@ -78,19 +79,19 @@ public:
 	void ForEachVolumeData_GT(const TFunction<void(const FUnreadyVolumeData_GT&)>& Func);
 
 	// Get the number of unready volumes
-	int32 NumUnreadyVolumes_GT() const;
+	int32 GetNumUnreadyVolumes_GT() const;
 
 	/* begin: TSimCallbackObject */
 protected:
 	virtual void OnPreSimulate_Internal() override;
-	virtual void OnParticlesRegistered_Internal(TArray<FSingleParticlePhysicsProxy*>& RegisteredProxies) override;
-	virtual void OnMidPhaseModification_Internal(FMidPhaseModifierAccessor& Accessor) override;
+	virtual void OnParticlesRegistered_Internal(TArray<Chaos::FSingleParticlePhysicsProxy*>& RegisteredProxies) override;
+	virtual void OnMidPhaseModification_Internal(Chaos::FMidPhaseModifierAccessor& Accessor) override;
 	virtual void OnPreIntegrate_Internal() override;
 	virtual void OnPostIntegrate_Internal() override;
 	/* end: TSimCallbackObject */
 
 	// Helpers
-	FPBDRigidsEvolution* GetEvolution();
+	Chaos::FPBDRigidsEvolution* GetEvolution();
 
 	// Functions for freezing and unfreezing all particles in the
 	// UnreadyRigidParticles_PT set.
@@ -99,7 +100,7 @@ protected:
 
 	// Physics thread function for querying for unready volumes
 	// TODO: Make const
-	bool QueryReadiness_PT(const FAABB3& Bounds, TArray<const FSingleParticlePhysicsProxy*>& OutVolumeProxies);
+	bool QueryReadiness_PT(const Chaos::FAABB3& Bounds, TArray<const Chaos::FSingleParticlePhysicsProxy*>& OutVolumeProxies);
 
 	// Keep a ref to the phys scene so we can add and remove particles
 	FPhysScene_Chaos& PhysicsScene;
@@ -112,16 +113,16 @@ protected:
 		static uint32 GetIDHash(const int32 Idx) { return MurmurFinalize32(Idx); }
 		static uint32 GetElementID(const FUnreadyVolumeData_GT& Element);
 	};
-	Private::THashMappedArray<int32, FUnreadyVolumeData_GT, FHashMapTraits> UnreadyVolumeData_GT;
+	Chaos::Private::THashMappedArray<int32, FUnreadyVolumeData_GT, FHashMapTraits> UnreadyVolumeData_GT;
 
 	// List of particle handles which represent unready volumes
-	TSet<FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
+	TSet<Chaos::FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
 
 	// List of particle handles which represent particles that interacted with unready volumes
-	TSet<FPBDRigidParticleHandle*> UnreadyRigidParticles_PT;
+	TSet<Chaos::FPBDRigidParticleHandle*> UnreadyRigidParticles_PT;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration
 	// are stored and mapped back to particle id's in this hash-mapped array.
-	TArray<TPair<FGeometryParticleHandle*, EObjectStateType>> ParticleDataCache_PT;
+	TArray<TPair<Chaos::FGeometryParticleHandle*, Chaos::EObjectStateType>> ParticleDataCache_PT;
 };

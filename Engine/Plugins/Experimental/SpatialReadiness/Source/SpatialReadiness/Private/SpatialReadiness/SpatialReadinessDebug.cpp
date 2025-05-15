@@ -8,6 +8,10 @@
 #include "Chaos/ParticleHandle.h"
 #include "Engine/World.h"
 
+using Chaos::FSingleParticlePhysicsProxy;
+using Chaos::FGeometryParticleHandle;
+using Chaos::FAABB3;
+
 TAutoConsoleVariable<bool> CVarSpatialReadinessDebugDraw(
 	TEXT("p.SpatialReadiness.DebugDraw"),
 	0,
@@ -43,7 +47,7 @@ static FAutoConsoleCommandWithWorld CmdSpatialReadinessPrint(
 
 		int32 VolumeNum = 0;
 		TStringBuilder<(1<<14)> Builder;
-		Builder << TEXT("Unready Volumes (" << SimCallback->NumUnreadyVolumes_GT() << "):\n");
+		Builder << TEXT("Unready Volumes (" << SimCallback->GetNumUnreadyVolumes_GT() << "):\n");
 		SimCallback->ForEachVolumeData_GT([&Builder, &VolumeNum](const FUnreadyVolumeData_GT& Data)
 		{
 			FSingleParticlePhysicsProxy* Proxy = Data.Proxy;

@@ -5,7 +5,10 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "SpatialReadinessAPI.h"
 #include "SpatialReadinessSimCallback.h"
+#include "DrawDebugHelpers.h"
 #include "SpatialReadinessSubsystem.generated.h"
+
+class APlayerController;
 
 UCLASS(MinimalAPI)
 class USpatialReadiness : public UWorldSubsystem
@@ -20,7 +23,7 @@ public:
 	// Add a volume which can be marked read/unready
 	SPATIALREADINESS_API FSpatialReadinessVolume AddReadinessVolume(const FBox& Bounds, const FString& Description);
 
-	// Check to see if a volume is ready
+	// Check to see if a volume is ready - returns true if ready.
 	//
 	// If bAllDescriptions = false, OutDescriptions will contain only the description of the
 	// first unready volume that we hit. If true, it will contain descriptions from all
@@ -29,6 +32,12 @@ public:
 
 #if !UE_BUILD_SHIPPING
 	SPATIALREADINESS_API FSpatialReadinessSimCallback* GetSimCallback() { return SimCallback; }
+	SPATIALREADINESS_API const FSpatialReadinessSimCallback* GetSimCallback() const { return SimCallback; }
+#endif
+
+#if ENABLE_DRAW_DEBUG
+	FDelegateHandle OnDebugDrawDelegateHandle;
+	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 #endif
 
 	/* begin: UWorldSubsystem */

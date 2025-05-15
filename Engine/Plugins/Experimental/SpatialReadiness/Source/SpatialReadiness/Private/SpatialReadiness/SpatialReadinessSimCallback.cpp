@@ -128,11 +128,12 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	// back to volume index - we'll already have direct access to the index.
 	const int32 ParticleIndex = ParticleHandle.UniqueIdx().Idx;
 	const int32 VolumeIndex = ParticleIndex;
-	ensureMsgf(UnreadyVolumeData_GT.TryAdd(VolumeIndex,
+	const bool bAdded = UnreadyVolumeData_GT.TryAdd(VolumeIndex,
 		FUnreadyVolumeData_GT(
 			ParticleProxy,
-			Description
-		)), TEXT("Failed to add volume data to map - VolumeIndex already exists!"));
+			Bounds,
+			Description));
+	ensureMsgf(bAdded, TEXT("Failed to add volume data to map - VolumeIndex already exists!"));
 
 	// Queue up the particle proxy for processing on PT
 	SimInput.UnreadyVolumesToAdd.Add(ParticleProxy);
@@ -140,6 +141,15 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 
 	// Log the event
 	UE_LOG(LogSpatialReadiness, Log, TEXT("Unready volume created.with index [%d]: %s"), VolumeIndex, *Description);
+
+#if !UE_BUILD_SHIPPING
+	{
+		// Draw a box in CVD representing the unready volume
+		const FName Tag = *FString::Printf(TEXT("Created: %s"), *Description);
+		const FLinearColor Color = FLinearColor::Green;
+		CVD_TRACE_DEBUG_DRAW_BOX(FBox(Bounds.Min, Bounds.Max), Tag, Color.ToFColorSRGB(), FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
+	}
+#endif
 
 	return VolumeIndex;
 }
@@ -153,6 +163,18 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 	{
 		return;
 	}
+
+#if !UE_BUILD_SHIPPING
+	{
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+		const FName Tag = *FString::Printf(TEXT("Destroyed: %s"), *VolumeData->Description);
+#else
+		const FName Tag = TEXT("Destroyed: Unready Volume");
+#endif
+		const FLinearColor Color = FLinearColor::Red;
+		CVD_TRACE_DEBUG_DRAW_BOX(VolumeData->Bounds, Tag, Color.ToFColorSRGB(), FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
+	}
+#endif
 
 	// Get the proxy associated with this index
 	FSingleParticlePhysicsProxy* ParticleProxy = VolumeData->Proxy;
@@ -268,7 +290,7 @@ void FSpatialReadinessSimCallback::ForEachVolumeData_GT(const TFunction<void(con
 	}
 }
 
-int32 FSpatialReadinessSimCallback::NumUnreadyVolumes_GT() const
+int32 FSpatialReadinessSimCallback::GetNumUnreadyVolumes_GT() const
 {
 	return UnreadyVolumeData_GT.Num();
 }
@@ -380,6 +402,24 @@ void FSpatialReadinessSimCallback::FreezeParticles_PT()
 
 		// Set the object state to static
 		Evolution->SetParticleObjectState(RigidParticle, EObjectStateType::Static);
+
+#if ENABLE_DRAW_DEBUG
+		if (CVarSpatialReadinessDebugDraw.GetValueOnAnyThread())
+		{
+			// Draw debug box around the frozen object
+			const FAABB3 Bounds = RigidParticle->WorldSpaceInflatedBounds();
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Yellow, false, -1.f, -1, 0.f);
+		}
+#endif
+
+#if !UE_BUILD_SHIPPING
+		{
+			// Draw a box in CVD representing the frozen object
+			const FName Tag = *RigidParticle->GetDebugName();
+			const FAABB3 Bounds = RigidParticle->WorldSpaceInflatedBounds();
+			CVD_TRACE_DEBUG_DRAW_BOX(FBox(Bounds.Min(), Bounds.Max()), Tag, FColor::Yellow, FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
+		}
+#endif
 	}
 }
 
@@ -496,7 +536,7 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 		{
 			// Draw a box in CVD representing the unready volume
 			const FName Tag = *UnreadyVolume->GetDebugName();
-			const FLinearColor Color = FLinearColor::Red;
+			const FLinearColor Color = FLinearColor(1.f, .25f, .5f);
 			const FAABB3 Bounds = UnreadyVolume->WorldSpaceInflatedBounds();
 			CVD_TRACE_DEBUG_DRAW_BOX(FBox(Bounds.Min(), Bounds.Max()), Tag, Color.ToFColorSRGB(), FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
 		}
