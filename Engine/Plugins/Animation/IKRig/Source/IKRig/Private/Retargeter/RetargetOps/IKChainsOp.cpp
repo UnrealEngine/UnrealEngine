@@ -119,9 +119,6 @@ void FIKChainRetargeter::DecodePose(
 	const FQuat DeltaRotation = Source.CurrentEndRotation * Source.InitialEndRotation.Inverse();
 	FQuat GoalRotation = DeltaRotation * Target.InitialEndRotation;
 
-	// apply static rotation offset in the local space of the foot
-	GoalRotation = GoalRotation * Settings->StaticRotationOffset.Quaternion();
-
 	// blend to source rotation
 	const double BlendToSourceRotation = Settings->BlendToSource * Settings->BlendToSourceRotation;
 	if (BlendToSourceRotation > UE_KINDA_SMALL_NUMBER)
@@ -129,6 +126,9 @@ void FIKChainRetargeter::DecodePose(
 		GoalRotation = FQuat::FastLerp(GoalRotation, Source.CurrentEndRotation, BlendToSourceRotation);
 		GoalRotation.Normalize();
 	}
+
+	// apply static rotation offset in the local space of the foot
+	GoalRotation = GoalRotation * Settings->StaticRotationOffset.Quaternion();
 
 	//
 	// calculate POSITION of IK goal ...
