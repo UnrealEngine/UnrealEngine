@@ -38,7 +38,7 @@ private:
 	 * The name of the body size to use to filter.
 	 * If the input Size Name is empty, the output will be set to a name set from the Target Body's measurements.
 	 */
-	UPROPERTY(EditAnywhere, Category = "FilterSizedOutfit", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "SizeName", EditCondition = "TargetBody == nullptr"))
+	UPROPERTY(EditAnywhere, Category = "FilterSizedOutfit", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "SizeName"))
 	FString SizeName;
 
 	/**
