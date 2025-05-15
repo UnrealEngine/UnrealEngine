@@ -184,7 +184,7 @@ private:
 		return (NumBits + (NumWordBits-1)) / NumWordBits;
 	}
 
-	TStack<WordType, NumWordsFor(InlineCapacity)> Words;
+	TStack<WordType, NumWordsFor(InlineCapacity), Validation> Words;
 	size_t Count = 0; // In bits
 };
 
