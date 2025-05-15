@@ -206,6 +206,7 @@ protected:
 private:
 	/** Render thread resource container. */
 	class FRuntimeVirtualTextureRenderResource* Resource;
+	int32 ResourceRefCount = 0;
 
 	/** Material uniform parameters to support transform from world to UV coordinates. */
 	FVector4 WorldToUVTransformParameters[3];

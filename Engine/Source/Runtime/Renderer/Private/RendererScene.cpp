@@ -3192,6 +3192,8 @@ void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component
 		// This is a component update.
 		// Delete old proxy and add new one on the render thread.
 		FRuntimeVirtualTextureSceneProxy* SceneProxyToRemove = Component->SceneProxy;
+		SceneProxyToRemove->Release();
+
 		Component->SceneProxy = new FRuntimeVirtualTextureSceneProxy(Component);
 
 		FScene* Scene = this;
