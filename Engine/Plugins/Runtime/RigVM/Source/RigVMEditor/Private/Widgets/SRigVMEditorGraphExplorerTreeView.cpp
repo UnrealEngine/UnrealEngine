@@ -308,13 +308,21 @@ FText SRigVMEditorGraphExplorerItem::GetItemTooltip() const
 	switch (Element->Key.Type)
 	{
 		case ERigVMExplorerElementType::Graph:
-			{
-				return Delegates.GetGraphTooltip(Element->Key.Name);
-			}
+		{
+			return Delegates.GetGraphTooltip(Element->Key.Name);
+		}
+		case ERigVMExplorerElementType::Function:
+		{
+			return Delegates.GetFunctionTooltip(Element->Key.Name);
+		}
+		case ERigVMExplorerElementType::Variable:
+		{
+			return Delegates.GetVariableTooltip(Element->Key.Name);
+		}
 		case ERigVMExplorerElementType::Event:
-			{
-				return Delegates.GetEventDisplayName(Element->Key.Name);
-			}
+		{
+			return Delegates.GetEventDisplayName(Element->Key.Name);
+		}
 	}
 	
 	return Tooltip;

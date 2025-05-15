@@ -127,6 +127,8 @@ private:
 	void OnFunctionDoubleClicked(const FString& InFunctionPath);
 	bool OnSetFunctionCategory(const FString& InFunctionPath, const FString& InCategory);
 	FString OnGetFunctionCategory(const FString& InPath) const;
+	FText OnGetFunctionTooltip(const FString& InFunctionPath) const;
+	FText OnGetVariableTooltip(const FString& InVariable) const;
 	bool OnSetVariableCategory(const FString& InVariable, const FString& InCategory);
 	FString OnGetVariableCategory(const FString& InVariable) const;
 	FEdGraphPinType OnGetVariablePinType(const FRigVMExplorerElementKey& InVariable);

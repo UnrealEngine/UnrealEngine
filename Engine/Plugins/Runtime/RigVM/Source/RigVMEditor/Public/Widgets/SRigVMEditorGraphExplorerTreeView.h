@@ -83,6 +83,8 @@ DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameFunctio
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameVariable, const FRigVMExplorerElementKey&, const FString&, FText&);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetFunctionCategory, const FString&, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(FString, FRigVMGraphExplorer_OnGetFunctionCategory, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetFunctionTooltip, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetVariableTooltip, const FString&);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetVariableCategory, const FString&, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(FString, FRigVMGraphExplorer_OnGetVariableCategory, const FString&);
 DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FRigVMGraphExplorer_OnRequestContextMenu);
@@ -127,6 +129,8 @@ public:
 	FRigVMGraphExplorer_OnCanRenameVariable OnCanRenameVariable;
 	FRigVMGraphExplorer_OnSetFunctionCategory OnSetFunctionCategory;
 	FRigVMGraphExplorer_OnGetFunctionCategory OnGetFunctionCategory;
+	FRigVMGraphExplorer_OnGetFunctionTooltip OnGetFunctionTooltip;
+	FRigVMGraphExplorer_OnGetVariableTooltip OnGetVariableTooltip;
 	FRigVMGraphExplorer_OnSetVariableCategory OnSetVariableCategory;
 	FRigVMGraphExplorer_OnGetVariableCategory OnGetVariableCategory;
 	FRigVMGraphExplorer_OnGetVariablePinType OnGetVariablePinType;
@@ -396,6 +400,24 @@ public:
 			return OnGetFunctionCategory.Execute(InPath);
 		}
 		return FString(); 
+	}
+
+	FText GetFunctionTooltip(const FString& InPath) const
+	{
+		if (OnGetFunctionTooltip.IsBound())
+		{
+			return OnGetFunctionTooltip.Execute(InPath);
+		}
+		return FText();
+	}
+
+	FText GetVariableTooltip(const FString& InPath) const
+	{
+		if (OnGetVariableTooltip.IsBound())
+		{
+			return OnGetVariableTooltip.Execute(InPath);
+		}
+		return FText();
 	}
 
 	void SetVariableCategory(const FString& InPath, const FString& InCategory) const
