@@ -97,7 +97,7 @@ struct FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	TArray<FPinBoneData> BonesToPin;
 
 	/** Which skeleton to copy animation from. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup, meta=(ReinitializeOnEdit))
 	ERetargetSourceOrTarget SkeletonToCopyFrom = ERetargetSourceOrTarget::Target;
 
 	/** Copy the translation of the bone. */
