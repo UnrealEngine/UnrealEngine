@@ -6650,6 +6650,8 @@ int32 FHLSLMaterialTranslator::WorldPosition(EWorldPositionIncludedOffsets World
 	}
 	
 	bUsesVertexPosition = true;
+	// In PP material WorldPosition is reconstructed from SceneDepth
+	bUsesSceneDepth |= (ShaderFrequency == SF_Pixel && Material->GetMaterialDomain() == MD_PostProcess);
 
 	TArray<FStringFormatArg> FormatArgs =
 	{
