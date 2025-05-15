@@ -28,9 +28,7 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "ReplicationFragmentInternal.h"
 
-DEFINE_LOG_CATEGORY(LogIrisBridge)
-
-#define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIrisBridge, Category, TEXT("ReplicationBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
+#define UE_LOG_REPLICATIONBRIDGE(Category, Format, ...)  UE_LOG(LogIris, Category, TEXT("RepBridge(%u)::") Format, ReplicationSystem->GetId(), ##__VA_ARGS__)
 
 static bool bEnableFlushReliableRPCOnDestroy = true;
 static FAutoConsoleVariableRef CVarEnableFlushReliableRPCOnDestroy(
@@ -171,7 +169,7 @@ void UReplicationBridge::DetachSubObjectInstancesFromRemote(FNetRefHandle OwnerH
 				}
 				else
 				{
-					UE_LOG(LogIrisBridge, Warning, TEXT("Detaching Subobject %s with reason DoNotDestroy even though it is dynamic"), *SubObjectHandle.ToString());
+					UE_LOG(LogIris, Warning, TEXT("Detaching Subobject %s with reason DoNotDestroy even though it is dynamic"), *SubObjectHandle.ToString());
 				}
 			}
 
@@ -265,7 +263,7 @@ bool UReplicationBridge::CallWriteNetRefHandleDestructionInfo(FReplicationBridge
 	const FDestructionInfo* Info = StaticObjectsPendingDestroy.Find(Handle);
 	if (ensure(Info))
 	{
-		UE_LOG(LogIrisBridge, VeryVerbose, TEXT("CallWriteNetRefHandleDestructionInfo on %s | %s | NetFactoryId: %u"), *PrintObjectFromNetRefHandle(Handle), *Info->StaticRef.ToString(), Info->NetFactoryId);
+		UE_LOG(LogIris, VeryVerbose, TEXT("CallWriteNetRefHandleDestructionInfo on %s | %s | NetFactoryId: %u"), *PrintObjectFromNetRefHandle(Handle), *Info->StaticRef.ToString(), Info->NetFactoryId);
 		// Write destruction info
 		WriteFullNetObjectReference(Context.SerializationContext, Info->StaticRef);
 		Context.SerializationContext.GetBitStreamWriter()->WriteBits(Info->NetFactoryId, FNetObjectFactoryRegistry::GetMaxBits());
@@ -324,7 +322,7 @@ void UReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicationBri
 			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
 		}
 
-		UE_LOG(LogIrisBridge, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
+		UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
 
 		constexpr EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
 		const EReplicationBridgeDestroyInstanceFlags DestroyFlags = IsAllowedToDestroyInstance(Instance) ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None;
@@ -632,7 +630,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 	// This allows us the apply any received updates before we cut off this object
 	if (IsInReceiveUpdate())
 	{
-		UE_LOG(LogIrisBridge, Verbose, TEXT("Delayed request to StopReplicating %s (flags: %s) because it was called while inside ReceiveUpdate"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+		UE_LOG(LogIris, Verbose, TEXT("Delayed request to StopReplicating %s (flags: %s) because it was called while inside ReceiveUpdate"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
 		
 		// Detect if we have diverging EndReplicationFlags for the same netobject
 #if DO_ENSURE
@@ -1017,7 +1015,7 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 	if (!FNetObjectFactoryRegistry::IsValidFactoryId(Parameters.NetFactoryId))
 	{
 		ensureMsgf(false, TEXT("StoreDestructionInfo received invalid NetFactoryId: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
-		UE_LOG(LogIrisBridge, Error, TEXT("StoreDestructionInfo received invalid NetFactoryID: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
+		UE_LOG(LogIris, Error, TEXT("StoreDestructionInfo received invalid NetFactoryID: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
 
 		return FNetRefHandle::GetInvalid();
 	}

@@ -284,7 +284,7 @@ void LogRootObjectList(FLogContext& LogContext, bool bLogSubObjects)
 
 	for (const FRootObjectData& RootObject : LogContext.RootObjectArray)
 	{
-		UE_LOG(LogIrisBridge, Display, TEXT("%s %s"), *PrintNetObject(NetRefHandleManager, RootObject.ObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(RootObject.ObjectIndex) : TEXT(""));
+		UE_LOG(LogIris, Display, TEXT("%s %s"), *PrintNetObject(NetRefHandleManager, RootObject.ObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(RootObject.ObjectIndex) : TEXT(""));
 
 		LogContext.NumRootObjects++;
 
@@ -293,7 +293,7 @@ void LogRootObjectList(FLogContext& LogContext, bool bLogSubObjects)
 			TArrayView<const FInternalNetRefIndex> SubObjects = NetRefHandleManager->GetSubObjects(RootObject.ObjectIndex);
 			for (FInternalNetRefIndex SubObjectIndex : SubObjects)
 			{
-				UE_LOG(LogIrisBridge, Display, TEXT("\t%s %s"), *PrintNetObject(NetRefHandleManager, SubObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(SubObjectIndex) : TEXT(""));
+				UE_LOG(LogIris, Display, TEXT("\t%s %s"), *PrintNetObject(NetRefHandleManager, SubObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(SubObjectIndex) : TEXT(""));
 
 				LogContext.NumSubObjects++;
 			}
@@ -368,14 +368,14 @@ FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfig(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = CastChecked<UObjectReplicationBridge>(RepSystem->GetReplicationBridge());
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
 		return;
 	}
 
@@ -393,14 +393,14 @@ FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfigIssues(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = CastChecked<UObjectReplicationBridge>(RepSystem->GetReplicationBridge());
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
 		return;
 	}
 
@@ -637,8 +637,8 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 	using namespace UE::Net::Private;
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing ALL Replicated Objects ################"));
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing ALL Replicated Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	uint32 TotalRootObjects = 0;
 	uint32 TotalSubObjects = 0;
@@ -665,9 +665,9 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 	FLogContext LogContext = {.NetRefHandleManager = NetRefHandleManager, .RootObjectArray = RootObjectArray, .OptionalObjectPrint = PrintClassOrProtocol};
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing ALL Replicated Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing ALL Replicated Objects ################"));
 }
 
 //-----------------------------------------------
@@ -694,8 +694,8 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 	using namespace UE::Net::Private;
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing Relevant Objects ################"));
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing Relevant Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	FNetBitArray RootObjects;
 	RootObjects.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -711,9 +711,9 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 	FLogContext LogContext = {.NetRefHandleManager = NetRefHandleManager, .RootObjectArray = RootObjectArray };
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing Relevant Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Relevant Objects ################"));
 }
 
 //-----------------------------------------------
@@ -742,8 +742,8 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing Always Relevant Objects ################"));
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing Always Relevant Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	FNetBitArray AlwaysRelevantList;
 	AlwaysRelevantList.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -779,9 +779,9 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 	FLogContext LogContext = {.NetRefHandleManager=NetRefHandleManager, .RootObjectArray=AlwaysRelevantObjects };
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("Printed %u root objects and %u subobjects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing Always Relevant Objects ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u subobjects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Always Relevant Objects ################"));
 }
 
 //-----------------------------------------------
@@ -842,8 +842,8 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 		}
 	}
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	const bool bWithFilterInfo = nullptr != Args.FindByPredicate([](const FString& Str) { return Str.Contains(TEXT("WithFilter")); });
 
@@ -858,9 +858,9 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 			ViewLocs += FString::Printf(TEXT("%s "), *UserView.Pos.ToCompactString());
 		}
 
-		UE_LOG(LogIrisBridge, Display, TEXT(""));
-		UE_LOG(LogIrisBridge, Display, TEXT("###### Begin Relevant list of Connection:%u ViewPos:%s Named: %s ######"), ConnectionId, *ViewLocs, *PrintConnectionInfo(ConnectionId));
-		UE_LOG(LogIrisBridge, Display, TEXT(""));
+		UE_LOG(LogIris, Display, TEXT(""));
+		UE_LOG(LogIris, Display, TEXT("###### Begin Relevant list of Connection:%u ViewPos:%s Named: %s ######"), ConnectionId, *ViewLocs, *PrintConnectionInfo(ConnectionId));
+		UE_LOG(LogIris, Display, TEXT(""));
 
 		FNetBitArray RootObjects;
 		RootObjects.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -881,13 +881,13 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 		FLogContext LogContext = {.NetRefHandleManager=NetRefHandleManager, .RootObjectArray=RelevantObjects, .OptionalObjectPrint=AddFilterInfo};
 		LogViaTrait(LogContext, ArgTraits, EPrintTraits::Default);
 
-		UE_LOG(LogIrisBridge, Display, TEXT(""));
-		UE_LOG(LogIrisBridge, Display, TEXT("###### Stop Relevant list of Connection:%u | Total: %u root objects relevant ######"), ConnectionId, LogContext.NumRootObjects);
-		UE_LOG(LogIrisBridge, Display, TEXT(""));
+		UE_LOG(LogIris, Display, TEXT(""));
+		UE_LOG(LogIris, Display, TEXT("###### Stop Relevant list of Connection:%u | Total: %u root objects relevant ######"), ConnectionId, LogContext.NumRootObjects);
+		UE_LOG(LogIris, Display, TEXT(""));
 	});
 
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
 }
 
 //-----------------------------------------------
@@ -1035,8 +1035,8 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		});
 	}
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing NetCullDistance Values ################"));
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing NetCullDistance Values ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	int32 NumClassesPrinted = 0;
 	for (auto ClassIt = ClassCullDistanceMap.CreateIterator(); ClassIt; ++ClassIt)
@@ -1044,12 +1044,12 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		FCullDistanceInfo& Info = ClassIt.Value();
 		UClass* Class = Info.Class;
 
-		UE_LOG(LogIrisBridge, Display, TEXT("MostCommon NetCullDistance: %f | Class: %s | Instances: %u | Overrides: %u"), Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal, Info.NumOverrides);
+		UE_LOG(LogIris, Display, TEXT("MostCommon NetCullDistance: %f | Class: %s | Instances: %u | Overrides: %u"), Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal, Info.NumOverrides);
 
 		Info.UniqueCullDistances.KeySort([](const float& lhs, const float& rhs){ return lhs >= rhs; });
 		for (auto DivergentIt = Info.UniqueCullDistances.CreateConstIterator(); DivergentIt; ++DivergentIt)
 		{
-			UE_LOG(LogIrisBridge, Display, TEXT("\tNetCullDistance: %f | UseCount: %d/%d (%.2f%%)"), DivergentIt.Key(), DivergentIt.Value(), Info.NumTotal,((float)DivergentIt.Value()/(float)Info.NumTotal)*100.f);
+			UE_LOG(LogIris, Display, TEXT("\tNetCullDistance: %f | UseCount: %d/%d (%.2f%%)"), DivergentIt.Key(), DivergentIt.Value(), Info.NumTotal,((float)DivergentIt.Value()/(float)Info.NumTotal)*100.f);
 		}
 
 		if (++NumClassesPrinted == NumClassesToPrint)
@@ -1058,8 +1058,8 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		}
 	}
 	
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing NetCullDistance Values ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing NetCullDistance Values ################"));
 }
 
 //-----------------------------------------------
@@ -1074,14 +1074,14 @@ FAutoConsoleCommand ObjectBridgePrintPushBasedStatuses(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
 		return;
 	}
 
@@ -1096,7 +1096,7 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
 	if (!ProtocolManager)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ReplicationProtocolManager."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationProtocolManager."));
 		return;
 	}
 
@@ -1141,15 +1141,15 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 		return A.Class->GetName() < B.Class->GetName();
 	});
 
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing Push-Based Statuses ################"));
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Start Printing Push-Based Statuses ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
 
 	for (const FPushBasedInfo& Info : PushBasedInfos)
 	{
-		UE_LOG(LogIrisBridge, Display, TEXT("%s (RefCount: %d) (PushBased: %d)"), ToCStr(Info.Class->GetName()), Info.RefCount, (int32)Info.bIsFullyPushBased);
+		UE_LOG(LogIris, Display, TEXT("%s (RefCount: %d) (PushBased: %d)"), ToCStr(Info.Class->GetName()), Info.RefCount, (int32)Info.bIsFullyPushBased);
 		if (!Info.bIsFullyPushBased)
 		{
-			UE_LOG(LogIrisBridge, Display, TEXT("\tPrinting properties that aren't push-based:"));
+			UE_LOG(LogIris, Display, TEXT("\tPrinting properties that aren't push-based:"));
 
 			TArray<FLifetimeProperty> LifetimeProps;
 			LifetimeProps.Reserve(Info.Class->ClassReps.Num());
@@ -1160,14 +1160,14 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 				{
 					const FRepRecord& RepRecord = Info.Class->ClassReps[LifetimeProp.RepIndex];
 					const FProperty* Prop = RepRecord.Property;
-					UE_LOG(LogIrisBridge, Display, TEXT("\t\t%s"), ToCStr(Prop->GetPathName()));
+					UE_LOG(LogIris, Display, TEXT("\t\t%s"), ToCStr(Prop->GetPathName()));
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogIrisBridge, Display, TEXT(""));
-	UE_LOG(LogIrisBridge, Display, TEXT("################ Stop Printing Push-Based Statuses ################"));
+	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Push-Based Statuses ################"));
 }
 
 //-----------------------------------------------
@@ -1183,14 +1183,14 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIrisBridge, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
 		return;
 	}
 
