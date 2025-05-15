@@ -60,6 +60,11 @@
 
 #include "Misc/OptionalFwd.h"
 
+namespace UE::Core::Private
+{
+	struct FOptional;
+}
+
 struct FIntrusiveUnsetOptionalState
 {
 	// Defined in the global namespace for convenience and consistency
@@ -67,6 +72,8 @@ struct FIntrusiveUnsetOptionalState
 
 	template <typename>
 	friend struct TOptional;
+
+	friend struct UE::Core::Private::FOptional;
 
 private:
 	explicit FIntrusiveUnsetOptionalState() = default;
