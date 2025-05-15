@@ -1327,7 +1327,11 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 				
 				if(FAnimNode_LinkedInputPose* InputNode = PostProcessAnimInstance->GetLinkedInputPoseNode())
 				{
-					InputNode->CachedInputPose.SetBoneContainer(&PostProcessAnimInstance->GetRequiredBones());
+					const FBoneContainer& BoneContainer = PostProcessAnimInstance->GetRequiredBones();
+					if (BoneContainer.IsValid())
+					{
+						InputNode->CachedInputPose.SetBoneContainer(&BoneContainer);
+					}
 
 					// SetBoneContainer allocates space for bone data but leaves it uninitalized.
 					InputNode->bIsCachedInputPoseInitialized = false;
