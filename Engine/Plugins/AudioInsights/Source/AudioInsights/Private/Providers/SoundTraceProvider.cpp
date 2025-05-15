@@ -65,6 +65,17 @@ namespace UE::Audio::Insights
 			return true;
 		}
 
+		FDataPoint PeekLastValue(const ::Audio::TCircularAudioBuffer<FDataPoint>& ParameterBuffer, const float DefaultReturn = 0.0f)
+		{
+			if (ParameterBuffer.Num() == 0)
+			{
+				return { 0.0, DefaultReturn };
+			}
+
+			const ::Audio::DisjointedArrayView<const FDataPoint> DataPointsDisjointedArrayView = ParameterBuffer.PeekInPlace(ParameterBuffer.Num());
+			return DataPointsDisjointedArrayView.FirstBuffer.Last();
+		}
+
 		void UpdateParameterEntry(const FMixerSourceParameterMessage& Msg, const float DataPoint, ::Audio::TCircularAudioBuffer<FDataPoint>& OutDataPoints, TArray<int32, TInlineAllocator<64>>& OutEntriesWithPoppedDataPoints)
 		{
 			if (!OutEntriesWithPoppedDataPoints.Contains(Msg.PlayOrder))
@@ -520,6 +531,8 @@ namespace UE::Audio::Insights
 			}
 		});
 
+		UpdateAggregateActiveSoundData();
+
 		return true;
 	}
 
@@ -674,6 +687,107 @@ namespace UE::Audio::Insights
 		}
 
 		ActiveSoundToEntryKeysMap.Remove(ActiveSoundPlayOrder);
+	}
+
+	void FSoundTraceProvider::UpdateAggregateActiveSoundData()
+	{
+		using namespace FSoundTraceProviderPrivate;
+
+		for (const auto& [AudioDeviceID, DeviceData] : DeviceDataMap)
+		{
+			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
+			{
+				if (!SoundDashboardEntry.IsValid() || !EntryTypeHasSoundWaveEntries(EntryType))
+				{
+					continue;
+				}
+
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ActiveSoundEntry : SoundDashboardEntry->Children)
+				{
+					if (ActiveSoundEntry.IsValid())
+					{
+						CollectAggregateData(CastEntry(*ActiveSoundEntry));
+					}
+				}
+			}
+		}
+	}
+
+	void FSoundTraceProvider::CollectAggregateData(FSoundDashboardEntry& ActiveSoundEntry)
+	{
+		using namespace FSoundTraceProviderPrivate;
+
+		const int32 NumWaveInstances = ActiveSoundEntry.Children.Num();
+		if (NumWaveInstances <= 0)
+		{
+			return;
+		}
+
+		auto GetMaxDatapoint = [](const FDataPoint& First, const FDataPoint& Second)
+		{
+			return First.Value >= Second.Value ? First : Second;
+		};
+
+		auto GetMinDatapoint = [](const FDataPoint& First, const FDataPoint& Second)
+		{
+			return First.Value < Second.Value ? First : Second;
+		};
+
+		auto AccumulateDataPoints = [](const FDataPoint& AccumulativeValue, const FDataPoint& AdditionalValue) -> FDataPoint
+		{
+			return { FMath::Max(AccumulativeValue.Key, AdditionalValue.Key), AccumulativeValue.Value + AdditionalValue.Value };
+		};
+
+		auto AverageDataPoints = [](const FDataPoint& DataPointsTotal, const int32 NumDataPoints) -> FDataPoint
+		{
+			if (NumDataPoints == 0)
+			{
+				return { 0.0, 0.0f };
+			}
+
+			return { DataPointsTotal.Key,  DataPointsTotal.Value / static_cast<float>(NumDataPoints) };
+		};
+
+		auto AddSingleValueToBuffer = [](::Audio::TCircularAudioBuffer<FDataPoint>& To, const FDataPoint& Value)
+		{
+			if (To.Num() > 0)
+			{
+				To.Pop(1);
+			}
+
+			To.Push(Value);
+		};
+
+		FDataPoint MaxVolume { 0.0, 0.0f };
+		FDataPoint MinDistance { 0.0, TNumericLimits<float>::Max() };
+		FDataPoint MaxPriority { 0.0, 0.0f };
+
+		FDataPoint AveragePeakAmp { 0.0, 0.0f };
+		FDataPoint CumulativePeakAmplitude { 0.0, 0.0f };
+
+		FDataPoint AveragePitch { 0.0, 0.0f };
+		FDataPoint CumulativePitch { 0.0, 0.0f };
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& WaveInstanceEntry : ActiveSoundEntry.Children)
+		{
+			const FSoundDashboardEntry& WaveSoundEntry = CastEntry(*WaveInstanceEntry);
+
+			MaxVolume = GetMaxDatapoint(MaxVolume, PeekLastValue(WaveSoundEntry.VolumeDataPoints, MaxVolume.Value));
+			MinDistance = GetMinDatapoint(MinDistance, PeekLastValue(WaveSoundEntry.DistanceDataPoints, MinDistance.Value));
+			MaxPriority = GetMaxDatapoint(MaxPriority, PeekLastValue(WaveSoundEntry.PriorityDataPoints, MaxPriority.Value));
+
+			CumulativePeakAmplitude = AccumulateDataPoints(CumulativePeakAmplitude, PeekLastValue(WaveSoundEntry.AmplitudeDataPoints));
+			CumulativePitch = AccumulateDataPoints(CumulativePitch, PeekLastValue(WaveSoundEntry.PitchDataPoints));
+		}
+
+		AveragePeakAmp = AverageDataPoints(CumulativePeakAmplitude, NumWaveInstances);
+		AveragePitch = AverageDataPoints(CumulativePitch, NumWaveInstances);
+
+		AddSingleValueToBuffer(ActiveSoundEntry.VolumeDataPoints, MaxVolume);
+		AddSingleValueToBuffer(ActiveSoundEntry.DistanceDataPoints, MinDistance);
+		AddSingleValueToBuffer(ActiveSoundEntry.PriorityDataPoints, MaxPriority);
+		AddSingleValueToBuffer(ActiveSoundEntry.AmplitudeDataPoints, AveragePeakAmp);
+		AddSingleValueToBuffer(ActiveSoundEntry.PitchDataPoints, AveragePitch);
 	}
 
 #if !WITH_EDITOR

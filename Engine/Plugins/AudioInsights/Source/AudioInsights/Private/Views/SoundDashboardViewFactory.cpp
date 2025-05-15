@@ -1409,7 +1409,7 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
 							return FText();
 						}
@@ -1443,7 +1443,7 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
 							return FText();
 						}
@@ -1465,7 +1465,7 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
 							return FText();
 						}
@@ -1487,7 +1487,7 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
 							return FText();
 						}
@@ -1509,7 +1509,7 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
-						if (SoundDashboardEntry.Children.Num() > 0)
+						if (SoundDashboardEntry.bIsCategory)
 						{
 							return FText();
 						}
@@ -1609,7 +1609,7 @@ namespace UE::Audio::Insights
 
 		if (SortByColumn == "Name")
 		{
-			SortByPredicate(SortByName, false/* bSortByChildren*/);
+			SortByPredicate(SortByName);
 		}
 		else if (SortByColumn == "Priority")
 		{
@@ -1666,7 +1666,7 @@ namespace UE::Audio::Insights
 		return bDataReset;
 	}
 
-	void FSoundDashboardViewFactory::RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren)
+	void FSoundDashboardViewFactory::RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
@@ -1674,7 +1674,7 @@ namespace UE::Audio::Insights
 		{
 			if (Entry->Children.Num() > 0)
 			{
-				RecursiveSort(Entry->Children, Predicate, bSortByChildren);
+				RecursiveSort(Entry->Children, Predicate);
 			}
 		}
 
@@ -1687,15 +1687,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		auto SortDashboardEntries = [this, bSortByChildren](const TSharedPtr<IDashboardDataTreeViewEntry>& First, const TSharedPtr<IDashboardDataTreeViewEntry>& Second, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
+		auto SortDashboardEntries = [this](const TSharedPtr<IDashboardDataTreeViewEntry>& First, const TSharedPtr<IDashboardDataTreeViewEntry>& Second, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 		{
-			const TSharedPtr<IDashboardDataTreeViewEntry>& FirstEntryToSortBy = bSortByChildren && (First->Children.Num() > 0) ? First->Children[0] : First;
-			const TSharedPtr<IDashboardDataTreeViewEntry>& SecondtEntryToSortBy = bSortByChildren && (Second->Children.Num() > 0) ? Second->Children[0] : Second;
-
-			const FSoundDashboardEntry& FirstData = CastEntry(*FirstEntryToSortBy);
-			const FSoundDashboardEntry& SecondData = CastEntry(*SecondtEntryToSortBy);
-
-			return Predicate(FirstData, SecondData);
+			return Predicate(CastEntry(*First), CastEntry(*Second));
 		};
 
 		if (SortMode == EColumnSortMode::Ascending)
@@ -1714,14 +1708,14 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSoundDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren /*= true*/)
+	void FSoundDashboardViewFactory::SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate)
 	{
 		if (PinnedItemEntries.IsValid())
 		{
-			RecursiveSort(PinnedItemEntries->GetPinnedSectionEntry()->Children, Predicate, bSortByChildren);
+			RecursiveSort(PinnedItemEntries->GetPinnedSectionEntry()->Children, Predicate);
 		}
 
-		RecursiveSort(DataViewEntries, Predicate, bSortByChildren);
+		RecursiveSort(DataViewEntries, Predicate);
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowRecentlyStoppedSoundsWidget()

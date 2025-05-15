@@ -40,6 +40,9 @@ namespace UE::Audio::Insights
 		void GetActiveSoundEntryFromIDs(const uint32 PlayOrderID, const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry>& OutSoundEntry);
 		void RemoveActiveSoundEntry(const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry> OutEntry);
 
+		void UpdateAggregateActiveSoundData();
+		void CollectAggregateData(FSoundDashboardEntry& ActiveSoundEntry);
+
 #if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
