@@ -98,9 +98,17 @@ void FNiagaraDataChannelManager::EndFrame(float DeltaSeconds)
 		CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_NiagaraDataChannelManager);
 
 		//Tick all DataChannel channel handlers.
-		for (auto& ChannelPair : Channels)
+		for (auto It = Channels.CreateIterator(); It; ++It)
 		{
-			ChannelPair.Value->EndFrame(DeltaSeconds, WorldMan);
+			if (const UNiagaraDataChannel* Channel = It.Key().Get())
+			{
+				It.Value()->EndFrame(DeltaSeconds, WorldMan);
+			}
+			else
+			{
+				It.Value()->Cleanup();
+				It.RemoveCurrent();
+			}
 		}
 	}
 }
