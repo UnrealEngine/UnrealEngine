@@ -242,6 +242,38 @@ namespace EpicGames.UHT.Parsers
 				type.LogError($"Unrecognized units '{value}' specified for '{type.FullName}'");
 			}
 		}
+
+  
+		/// <summary>
+		/// Validator for metadata on various types which must be a long path name to another type/function/etc.
+		/// </summary>
+		[UhtSpecifierValidator(Name = "MustImplement", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "ObjectMustImplement", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "AllowedClasses", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "DisallowedClasses", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "MetaClass", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "MetaStruct", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "BaseClass", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "BaseStruct", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "BitmaskEnum", Extends = UhtTableNames.PropertyMember)]
+		[UhtSpecifierValidator(Name = "HasNativeBreak", Extends = UhtTableNames.ScriptStruct)]
+		[UhtSpecifierValidator(Name = "HasNativeMake", Extends = UhtTableNames.ScriptStruct)]
+		[UhtSpecifierValidator(Name = "ActorClassToPoll", Extends = UhtTableNames.Function)]
+		[UhtSpecifierValidator(Name = "ComponentClass", Extends = UhtTableNames.Function)]
+		private static void LongPathNameMetaDataSpecifierValidator(UhtType type, UhtMetaData metaData, UhtMetaDataKey key, StringView value)
+		{
+			foreach (string element in value.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				if (!UhtUtilities.IsValidLongPathName(element))
+				{
+					UhtType? found = type.FindType(UhtFindOptions.TypesMask | UhtFindOptions.EngineName | UhtFindOptions.NoSelf, element);
+					string message = found is not null 
+						? $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Did you mean '{found.PathName}' ?"
+						: $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Replace it with a full path name specifying the package containing the type.";
+					type.LogError(message);
+				}
+			}
+		}
 		#endregion
 	}
 }

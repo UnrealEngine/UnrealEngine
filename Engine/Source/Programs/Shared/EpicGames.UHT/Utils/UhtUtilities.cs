@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
@@ -196,6 +197,57 @@ namespace EpicGames.UHT.Utils
 					// If it's not a class or struct prefix, it's invalid
 					return new UhtEngineNameParts { Prefix = new StringView(String.Empty), EngineName = new StringView(sourceName), IsDeprecated = false };
 			}
+		}
+	
+		private static readonly SearchValues<char> s_pathNameDelimiters = SearchValues.Create(['.', ':']);
+
+	 	/// <summary>
+		/// Returns whether the given string is a valid long path name for an object.
+		/// See FSoftObjectPath::SetPath for reference.
+		/// e.g. MyClass is a short name, but /Script/MyModule.MyClass is a full path name.
+		/// </summary>
+		/// <param name="name"></param>
+		/// <returns></returns>
+		public static bool IsValidLongPathName(StringView name)
+		{
+			if (name.Span.Length < 1 || name.Span[0] != '/')
+			{
+				return false;
+			}
+			if (!name.Span.ContainsAny(s_pathNameDelimiters))
+			{
+				return false;
+			}
+
+			// Reject paths that contain two consecutive delimiters in any position 
+			for (ReadOnlySpan<char> spanIt = name.Span; !spanIt.IsEmpty; )
+			{
+				int index = spanIt.IndexOfAny(s_pathNameDelimiters);
+				if (index < 0)
+				{
+					break;
+				}
+				// Note that we don't reject a trailing delimiter, like FSoftObjectPath
+				if (index + 1 < spanIt.Length && s_pathNameDelimiters.Contains(spanIt[index+1]))
+				{
+					return false;
+				}
+				spanIt = spanIt[(index + 1)..];
+			}
+			// Code in FSoftObjectPath continues to parse after this point but will no longer reject any strings
+			return true;
+		}
+
+	 	/// <summary>
+		/// Returns whether the given string is a valid long path name for an object.
+		/// See FSoftObjectPath::SetPath for reference.
+		/// e.g. MyClass is a short name, but /Script/MyModule.MyClass is a full path name.
+		/// </summary>
+		/// <param name="name"></param>
+		/// <returns></returns>
+		public static bool IsValidLongPathName(string name)
+		{
+			return IsValidLongPathName(new StringView(name));
 		}
 	}
 
