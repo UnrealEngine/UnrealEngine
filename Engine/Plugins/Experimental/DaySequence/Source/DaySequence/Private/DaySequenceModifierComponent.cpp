@@ -275,6 +275,14 @@ void UDaySequenceModifierComponent::DaySequenceUpdate()
 	CSV_SCOPED_TIMING_STAT(DaySequence, SequencePlayerUpdated);
 
 	bool bWantsOverride = false;
+
+	if (!OverrideUpdateIntervalHandle && TargetActor)
+	{
+		if (IDaySequencePlayer* Player = TargetActor->GetSequencePlayer())
+		{
+			OverrideUpdateIntervalHandle = Player->GetOverrideUpdateIntervalHandle();
+		}
+	}
 	
 	if (bIsComponentEnabled)
 	{

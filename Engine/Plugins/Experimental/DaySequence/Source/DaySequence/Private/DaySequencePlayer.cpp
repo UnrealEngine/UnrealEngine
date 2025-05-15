@@ -2107,14 +2107,14 @@ void UDaySequencePlayer::Tick(float DeltaSeconds)
 		{
 			// Begin a queued evaluation
 			SCOPE_CYCLE_COUNTER(DaySequenceEval_BeginEvaluation);
-			Runner->Flush(DesiredBudgetMs);
+			Runner->Flush(FMath::IsNearlyZero(EffectiveUpdateInterval) ? 0.f : DesiredBudgetMs);
 		}
 	}
 	else if (bLinkerIsOutstanding)
 	{
 		// Flush if we are in the middle of a budgeted evaluation
 		SCOPE_CYCLE_COUNTER(DaySequenceEval_ContinueEvaluation);
-		Runner->Flush(DesiredBudgetMs);
+		Runner->Flush(FMath::IsNearlyZero(EffectiveUpdateInterval) ? 0.f : DesiredBudgetMs);
 	}
 }
 
