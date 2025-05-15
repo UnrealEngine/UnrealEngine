@@ -2331,6 +2331,27 @@ FIoStatus FOnDemandInstallCache::Reinitialize()
 
 FIoStatus FOnDemandInstallCache::InitialVerify()
 {
+	// Verify the blocks on disk with the current state of the CAS
+	{
+		TArray<FCasAddr> RemovedChunks;
+		if (FIoStatus Verify = Cas.Verify(RemovedChunks); Verify.IsOk() == false)
+		{
+			FOnDemandInstallCacheStats::OnCasVerificationError(RemovedChunks.Num());
+
+			// Remove all entries that doesn't have a valid cache block 
+			FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
+			for (const FCasAddr& Addr : RemovedChunks)
+			{
+				Transaction.ChunkLocation(FCasLocation::Invalid, Addr);
+			}
+
+			if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); Status.IsOk() == false)
+			{
+				return Status;
+			}
+		}
+	}
+
 	// Check if the cache is over budget
 	{
 		FCasBlockInfoMap	BlockInfo;
@@ -2355,27 +2376,6 @@ FIoStatus FOnDemandInstallCache::InitialVerify()
 					ToMiB(TotalBytesToPurge), ToMiB(TotalPurgedBytes));
 
 				return FIoStatusBuilder(EIoErrorCode::WriteError) << FString::Printf(TEXT("Failed to purge overbudget cache (%s)"), *PurgeStatus.ToString());
-			}
-		}
-	}
-
-	// Verify the blocks on disk with the current state of the CAS
-	{
-		TArray<FCasAddr> RemovedChunks;
-		if (FIoStatus Verify = Cas.Verify(RemovedChunks); Verify.IsOk() == false)
-		{
-			FOnDemandInstallCacheStats::OnCasVerificationError(RemovedChunks.Num());
-
-			// Remove all entries that doesn't have a valid cache block 
-			FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
-			for (const FCasAddr& Addr : RemovedChunks)
-			{
-				Transaction.ChunkLocation(FCasLocation::Invalid, Addr);
-			}
-
-			if (FIoStatus Status = FCasJournal::Commit(MoveTemp(Transaction)); Status.IsOk() == false)
-			{
-				return Status;
 			}
 		}
 	}
