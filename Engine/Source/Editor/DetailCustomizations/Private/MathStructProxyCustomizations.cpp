@@ -185,15 +185,15 @@ void FMatrixStructCustomization<T>::CustomizeLocation(TSharedRef<class IProperty
 	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationX, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward), false, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationX, AxisDisplayInfo::GetAxisToolTip(EAxisList::Forward), false, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationY, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left), false, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationY, AxisDisplayInfo::GetAxisToolTip(EAxisList::Left), false, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationZ, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up), false, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationZ, AxisDisplayInfo::GetAxisToolTip(EAxisList::Up), false, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
 		}
 	};
 	const TStaticArray<FMargin, NumComponents> Paddings =
@@ -250,15 +250,15 @@ void FMatrixStructCustomization<T>::CustomizeRotation(TSharedRef<class IProperty
 	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationRoll, AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Forward), true, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationRoll, AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Forward), true, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationPitch, AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Left), true, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationPitch, AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Left), true, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationYaw, AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Up), true, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationYaw, AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Up), true, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
 		}
 	};
 	const TStaticArray<FMargin, NumComponents> Paddings =
@@ -315,15 +315,15 @@ void FMatrixStructCustomization<T>::CustomizeScale(TSharedRef<class IPropertyHan
 	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleX, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward), false, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleX, AxisDisplayInfo::GetAxisToolTip(EAxisList::Forward), false, AxisDisplayInfo::GetAxisColor(EAxisList::Forward));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleY, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left), false, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleY, AxisDisplayInfo::GetAxisToolTip(EAxisList::Left), false, AxisDisplayInfo::GetAxisColor(EAxisList::Left));
 		},
 		[this, &StructPropertyHandle]()->TSharedRef<SWidget>
 		{
-			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleZ, AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up), false, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleZ, AxisDisplayInfo::GetAxisToolTip(EAxisList::Up), false, AxisDisplayInfo::GetAxisColor(EAxisList::Up));
 		}
 	};
 	const TStaticArray<FMargin, NumComponents> Paddings =

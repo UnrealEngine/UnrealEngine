@@ -42,6 +42,8 @@ namespace AxisDisplayInfo
 	 */
 	CORE_API FText GetAxisDisplayNameShort(EAxisList::Type Axis);
 
+	CORE_API FText GetAxisToolTip(EAxisList::Type Axis);
+
 	/**
 	 * Gets the color to use for the given axis.
 	 * 
@@ -63,6 +65,7 @@ namespace AxisDisplayInfo
 	
 	CORE_API FText GetRotationAxisName(EAxisList::Type Axis);
 	CORE_API FText GetRotationAxisNameShort(EAxisList::Type Axis);
+	CORE_API FText GetRotationAxisToolTip(EAxisList::Type Axis);
 	
 
 	/**

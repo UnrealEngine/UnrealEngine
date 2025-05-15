@@ -83,6 +83,16 @@ FText AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 	return LOCTEXT("UnsupportedGetAxisDisplayNameShort", "?");
 }
 
+FText AxisDisplayInfo::GetAxisToolTip(EAxisList::Type Axis)
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
+	{
+		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
+		return DisplayInfo.GetAxisToolTip(Axis);
+	}
+	return LOCTEXT("UnsupportedDisplayName", "Unsupported");
+}
+
 FLinearColor AxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
 {
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
@@ -156,6 +166,16 @@ FText AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
 
 	return LOCTEXT("UnsupportedRotationAxisNameShort", "?");
+}
+
+FText AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Type Axis)
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
+	{
+		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
+		return DisplayInfo.GetRotationAxisNameShort(Axis);
+	}
+	return LOCTEXT("UnsupportedRotationAxisToolTip", "");
 }
 
 FIntVector4 AxisDisplayInfo::GetTransformAxisSwizzle()
