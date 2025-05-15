@@ -22,7 +22,6 @@
 #include "ISequencer.h"
 #include "ISourceControlModule.h"
 #include "Items/NavigationToolSequence.h"
-#include "LevelSequence.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "NavigationToolSettings.h"
@@ -45,7 +44,7 @@ FName FLevelSequenceNavigationToolProvider::GetIdentifier() const
 
 TSet<TSubclassOf<UMovieSceneSequence>> FLevelSequenceNavigationToolProvider::GetSupportedSequenceClasses() const
 {
-	return { ULevelSequence::StaticClass() };
+	return { UMovieSceneSequence::StaticClass() };
 }
 
 FText FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
