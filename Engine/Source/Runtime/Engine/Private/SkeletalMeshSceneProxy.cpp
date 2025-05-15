@@ -38,6 +38,11 @@ static TAutoConsoleVariable<int32> CVarRayTracingSkeletalMeshes(
 	1,
 	TEXT("Include skeletal meshes in ray tracing effects (default = 1 (skeletal meshes enabled in ray tracing))"));
 
+static TAutoConsoleVariable<int32> CVarRayTracingInstancedSkeletalMeshes(
+	TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"),
+	1,
+	TEXT("Include instanced skeletal meshes in ray tracing effects (default = 1 (instanced skeletal meshes enabled in ray tracing))"));
+
 static TAutoConsoleVariable<int32> CVarRayTracingSupportSkeletalMeshes(
 	TEXT("r.RayTracing.Geometry.SupportSkeletalMeshes"),
 	1,

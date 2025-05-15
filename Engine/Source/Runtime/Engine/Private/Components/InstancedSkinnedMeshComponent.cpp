@@ -183,6 +183,18 @@ public:
 		return AnimBankIds;
 	}
 
+	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
+	{
+		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
+
+		if (RayTracingInstancedSkeletalMeshesCVar && RayTracingInstancedSkeletalMeshesCVar->GetValueOnRenderThread() <= 0)
+		{
+			return ERayTracingPrimitiveFlags::Exclude;
+		}
+
+		return Nanite::FSkinnedSceneProxy::GetCachedRayTracingInstance(RayTracingInstance);
+	}
+
 	virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override
 	{
 		if (InstanceEndCullDistance > 0)
