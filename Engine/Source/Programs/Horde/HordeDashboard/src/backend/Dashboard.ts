@@ -149,6 +149,16 @@ export class Dashboard {
 
     }
 
+    get hordeUser(): string | undefined {
+        const claims = this.claims;
+        const user = claims.filter(c => c.type.endsWith("/horde/user"));
+        if (!user.length) {
+            return undefined;
+        }
+
+        return user[0].value?.length ? user[0].value : undefined;
+    }
+
     get preview(): boolean {
 
         try {
@@ -206,7 +216,7 @@ export class Dashboard {
         return this.config?.artifactTypes ?? [];
     }
 
-    getArtifactTypeInfo(type:string): GetDashboardArtifactTypeResponse | undefined {
+    getArtifactTypeInfo(type: string): GetDashboardArtifactTypeResponse | undefined {
         return this.config?.artifactTypeInfo?.find(a => a.type === type);
     }
 

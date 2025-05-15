@@ -953,10 +953,17 @@ export const HistoryModal: React.FC<{ agentId: string | undefined, onDismiss: (.
          const request: UpdateAgentRequest = {};
          currentAction.update(request, actionState.comment);
          backend.updateAgent(agentId, request).then(() => {
-            agentStore.update(agentStore.pools?.length ? true : false).then(() => {
-               state.setSelectedAgent(agentStore.agents.find(agent => agent.id === agentId));
-               setActionState({});
-            });
+            if (!agentStore.pools?.length) {
+               agentStore.update(false).then(() => {
+                  state.setSelectedAgent(agentStore.agents.find(agent => agent.id === agentId));
+                  setActionState({});
+               });
+            } else {
+               agentStore.updateAgent(agentId).then(() => {
+                  state.setSelectedAgent(agentStore.agents.find(agent => agent.id === agentId));
+                  setActionState({});
+               });
+            }
          }).catch((reason) => {
             console.error(reason);
          });
@@ -1339,7 +1346,7 @@ export const HistoryModal: React.FC<{ agentId: string | undefined, onDismiss: (.
                <Stack style={{ paddingBottom: 18, paddingLeft: 4 }}>
                   <Text>{currentAction.confirmText}</Text>
                </Stack>
-               {!!currentAction.textInput && <TextField componentRef={actionTextInputRef} label={currentAction.name === "Edit Comment" ? "New Comment" : "Disable Reason - Required"} onChange={(ev, value) => setActionState({ ...actionState, comment: value })} spellCheck={false} autoComplete="false"/>}
+               {!!currentAction.textInput && <TextField componentRef={actionTextInputRef} label={currentAction.name === "Edit Comment" ? "New Comment" : "Disable Reason - Required"} onChange={(ev, value) => setActionState({ ...actionState, comment: value })} spellCheck={false} autoComplete="false" />}
                {currentAction.name === "Request Restart" && <Checkbox componentRef={forceRestartCheckboxRef} label={"Force Restart"} />}
                <DialogFooter>
                   <PrimaryButton disabled={actionState.confirmed || (!!currentAction.textInput && currentAction.name !== "Edit Comment" && !actionState.comment?.length)} onClick={() => { setActionState({ ...actionState, confirmed: true, comment: actionTextInputRef.current?.value }) }} text={currentAction.name} />
