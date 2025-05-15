@@ -6,10 +6,18 @@
 #include "ISceneOutlinerHierarchy.h"
 #include "ISceneOutlinerMode.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 namespace UE::Editor::DataStorage
 {
+	namespace QueryStack
+	{
+		class IQueryNode;
+		class FRowMonitorNode;
+		class IRowNode;
+	}
+
 	class IUiProvider;
 	class ICompatibilityProvider;
 } // namespace UE::Editor::DataStorage
@@ -85,7 +93,7 @@ struct FTedsOutlinerParams
 	SSceneOutliner* SceneOutliner;
 
 	// The query description that will be used to populate rows in the TEDS-Outliner
-	TAttribute<DataStorage::FQueryDescription> QueryDescription;
+	DataStorage::FQueryDescription QueryDescription;
 	
 	// TEDS queries that will be used to create filters in this Outliner
 	// TEDS-Outliner TODO: Can we consolidate this with the SceneOutliner API to create filters? Currently has to be separate because FTEDSOutlinerFilter
@@ -143,6 +151,8 @@ public:
 	virtual ~FTedsOutlinerImpl();
 
 	void Init();
+	void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
+	void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
 
 	// TEDS construct getters
 	DataStorage::ICoreProvider* GetStorage() const;
@@ -177,11 +187,7 @@ public:
 
 	// Append all external queries into the given query
 	void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
-
-	// TEDS-Outliner TODO: This should live in TEDS long term
-	// Funtion to combine 2 queries (adds to second query to the first)
-	static void AppendQuery(DataStorage::FQueryDescription& Query1, const DataStorage::FQueryDescription& Query2);
-
+	
 	// Outliner specific functionality
 	void CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const;
 	void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const;
@@ -199,8 +205,6 @@ public:
 
 protected:
 	
-	void OnItemAdded(DataStorage::RowHandle ItemRowHandle);
-	void OnItemRemoved(DataStorage::RowHandle ItemRowHandle);
 	void ClearSelection() const;
 	void Tick();
 
@@ -224,18 +228,19 @@ protected:
 	DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose;
 	
 	// Initial query provided by user
-	TAttribute<DataStorage::FQueryDescription> InitialQueryDescription;
+	DataStorage::FQueryDescription InitialQueryDescription;
 
 	// External queries that are currently active (e.g Filters)
-	TMap<FName, DataStorage::FQueryDescription> ExternalQueries;
+	TMap<FName, TSharedPtr<DataStorage::QueryStack::IQueryNode>> ExternalQueries;
 
 	// Optional Hierarchy Data
 	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
 
-	// Querys to track row handle collection, addition and removal
-	DataStorage::QueryHandle RowHandleQuery = DataStorage::InvalidQueryHandle;
-	DataStorage::QueryHandle RowAdditionQuery = DataStorage::InvalidQueryHandle;
-	DataStorage::QueryHandle RowRemovalQuery = DataStorage::InvalidQueryHandle;
+	// The query stack node responsible for collecting all rows that match the composite query on FullRefresh()
+	TSharedPtr<DataStorage::QueryStack::IRowNode> RowCollectorNode;
+
+	// The query stack node responsible for tracking and row addition/removals that happen in between refreshes
+	TSharedPtr<DataStorage::QueryStack::FRowMonitorNode> RowMonitorNode;
 
 	// Query to get all child rows
 	DataStorage::QueryHandle ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
@@ -277,7 +282,6 @@ protected:
 
 	// Addition and Label Updates are deferred because they access data storage implicitly
 	// Deletion is currently not deferred to work nicely with object lifecycles in some cases - but can be once everything goes through the query stack
-	TSet<DataStorage::RowHandle> RowsPendingAddition;
 	TSet<DataStorage::RowHandle> RowsPendingLabelUpdate;
 };
 } // namsepace UE::Editor::Outliner

@@ -16,11 +16,17 @@
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "TedsOutlinerFilter.h"
 #include "TedsOutlinerItem.h"
+#include "TedsQueryMergeNode.h"
+#include "TedsQueryNode.h"
+#include "TedsRowMergeNode.h"
+#include "TedsRowMonitorNode.h"
+#include "TedsRowQueryResultsNode.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Filters/FilterBase.h"
 #include "Widgets/SWidget.h"
 
@@ -198,7 +204,7 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	StorageUi = GetMutableDataStorageFeature<DataStorage::IUiProvider>(UiFeatureName);
 	StorageCompatibility = GetMutableDataStorageFeature<DataStorage::ICompatibilityProvider>(CompatibilityFeatureName);
 
-	bUsingQueryConditionsSyntax = InitialQueryDescription.Get().Conditions && !InitialQueryDescription.Get().Conditions->IsEmpty();
+	bUsingQueryConditionsSyntax = InitialQueryDescription.Conditions && !InitialQueryDescription.Conditions->IsEmpty();
 }
 
 void FTedsOutlinerImpl::CreateFilterQueries()
@@ -264,9 +270,32 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 void FTedsOutlinerImpl::Init()
 {
 	CreateFilterQueries();
+	RecompileQueries();
 
 	// Tick post TEDS update to make sure all processors have run and the data is correct
 	Storage->OnUpdateCompleted().AddRaw(this, &FTedsOutlinerImpl::Tick);
+}
+
+void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
+{
+	for (DataStorage::RowHandle Row : InRows)
+	{
+		FSceneOutlinerHierarchyChangedData EventData;
+		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
+		EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(Row, AsShared())));
+		HierarchyChangedEvent.Broadcast(EventData);
+	}
+}
+
+void FTedsOutlinerImpl::OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows)
+{
+	for (DataStorage::RowHandle Row : InRows)
+	{
+		FSceneOutlinerHierarchyChangedData EventData;
+		EventData.Type = FSceneOutlinerHierarchyChangedData::Removed;
+		EventData.ItemIDs.Add(Row);
+		HierarchyChangedEvent.Broadcast(EventData);
+	}
 }
 
 FTedsOutlinerImpl::~FTedsOutlinerImpl()
@@ -333,46 +362,9 @@ TSharedRef<SWidget>FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::RowH
 	return CreateLabelWidget(*Storage, *StorageUi, LabelWidgetPurpose, TargetRow, TreeItem, RowItem, bIsInteractable);
 }
 
-void FTedsOutlinerImpl::AppendQuery(DataStorage::FQueryDescription& Query1, const DataStorage::FQueryDescription& Query2)
-{
-	// TEDS-Outliner TODO: We simply discard duplicate types for now but we probably want a more robust system to detect duplicates and conflicting conditions
-	for(int32 i = 0; i < Query2.ConditionOperators.Num(); ++i)
-	{
-		// Make sure we don't add duplicate conditions
-		DataStorage::FQueryDescription::FOperator* FoundCondition = Query1.ConditionOperators.FindByPredicate([&Query2, i](const DataStorage::FQueryDescription::FOperator& Op)
-		{
-			return Op.Type == Query2.ConditionOperators[i].Type;
-		});
-
-		// We also can't have a duplicate selection type and condition
-		TWeakObjectPtr<const UScriptStruct>* FoundSelection = Query1.SelectionTypes.FindByPredicate([&Query2, i](const TWeakObjectPtr<const UScriptStruct>& Selection)
-		{
-			return Selection == Query2.ConditionOperators[i].Type;
-		});
-
-		if (!FoundCondition && !FoundSelection)
-		{
-			Query1.ConditionOperators.Add(Query2.ConditionOperators[i]);
-			Query1.ConditionTypes.Add(Query2.ConditionTypes[i]);
-		}
-	}
-
-	if (Query2.Conditions)
-	{
-		if (Query1.Conditions)
-		{
-			Query1.Conditions = Query1.Conditions.GetValue() && Query2.Conditions.GetValue();
-		}
-		else
-		{
-			Query1.Conditions = Query2.Conditions;
-		}
-	}
-}
-
 void FTedsOutlinerImpl::AddExternalQuery(FName QueryName, const DataStorage::FQueryDescription& InQueryDescription)
 {
-	ExternalQueries.Emplace(QueryName, InQueryDescription);
+	ExternalQueries.Emplace(QueryName, MakeShared<DataStorage::QueryStack::FQueryNode>(*Storage, InQueryDescription));
 
 	RecompileQueries();
 }
@@ -382,14 +374,15 @@ void FTedsOutlinerImpl::RemoveExternalQuery(FName QueryName)
 	ExternalQueries.Remove(QueryName);
 }
 
+
+
 void FTedsOutlinerImpl::AppendExternalQueries(DataStorage::FQueryDescription& OutQuery)
 {
-	for(const TPair<FName, DataStorage::FQueryDescription>& ExternalQuery : ExternalQueries)
+	for(const TPair<FName, TSharedPtr<DataStorage::QueryStack::IQueryNode>>& ExternalQuery : ExternalQueries)
 	{
-		AppendQuery(OutQuery, ExternalQuery.Value);
+		DataStorage::Queries::MergeQueries(OutQuery, Storage->GetQueryDescription(ExternalQuery.Value->GetQuery()));
 	}
 }
-
 
 bool FTedsOutlinerImpl::CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const
 {
@@ -416,19 +409,13 @@ bool FTedsOutlinerImpl::CanDisplayRow(DataStorage::RowHandle ItemRowHandle) cons
 void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& OutItems, ISceneOutlinerMode* InMode) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	
-	TArray<RowHandle> Rows;
-	
-	DirectQueryCallback RowCollector = CreateDirectQueryCallbackBinding(
-		[&Rows](IDirectQueryContext& Context, const RowHandle*)
-		{
-			TConstArrayView<RowHandle> ContextRows = Context.GetRowHandles();
-			Rows.Append(ContextRows);
-		});
 
-	Storage->RunQuery(RowHandleQuery, RowCollector);
+	// We only update the row collector node on demand, since this function is only called on a FullRefresh()
+	// Addition/Removal in between refreshes is handled by the row monitor node
+	RowCollectorNode->Update();
+	FRowHandleArrayView Rows = RowCollectorNode->GetRows();
 	
-	for (const RowHandle& Row : Rows)
+	for (RowHandle Row : Rows)
 	{
 		if (!CanDisplayRow(Row))
 		{
@@ -576,78 +563,41 @@ bool FTedsOutlinerImpl::ShouldForceShowParentRows()
 	return bForceShowParents;
 }
 
-void FTedsOutlinerImpl::OnItemAdded(DataStorage::RowHandle ItemRowHandle)
-{
-	if (!CanDisplayRow(ItemRowHandle))
-	{
-		return;
-	}
-	
-	RowsPendingAddition.Add(ItemRowHandle);
-}
-
-void FTedsOutlinerImpl::OnItemRemoved(DataStorage::RowHandle ItemRowHandle)
-{
-	FSceneOutlinerHierarchyChangedData EventData;
-	EventData.Type = FSceneOutlinerHierarchyChangedData::Removed;
-	EventData.ItemIDs.Add(ItemRowHandle);
-	HierarchyChangedEvent.Broadcast(EventData);
-}
-
 void FTedsOutlinerImpl::RecompileQueries()
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::QueryStack;
 
 	UnregisterQueries();
 
-	if (!InitialQueryDescription.IsSet())
+	// Get a list of all the query nodes (initial query + filters) to combine them into one composite query
+	TArray<TSharedPtr<IQueryNode>> QueryNodes;
+	QueryNodes.Add(MakeShared<FQueryNode>(*Storage, InitialQueryDescription));
+
+	for (const TPair<FName, TSharedPtr<IQueryNode>>& ExternalQuery : ExternalQueries)
 	{
-		return;
+		QueryNodes.Add(ExternalQuery.Value);
 	}
 
-	// Since InitialQueryDescription is an attribute we have to check this every time it changes 
-	bUsingQueryConditionsSyntax = InitialQueryDescription.Get().Conditions && !InitialQueryDescription.Get().Conditions->IsEmpty();
+	TSharedPtr<IQueryNode> CombinedQueryNode = MakeShared<FQueryMergeNode>(*Storage, QueryNodes);
+
+	// Node to collect all rows matching the composite query
+	RowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, FRowQueryResultsNode::ESyncFlags::None);
+
+	// Node to monitor row addition/removal
+	if (CreationParams.bUseDefaultObservers)
+	{
+		RowMonitorNode = MakeShared<FRowMonitorNode>(*Storage, RowCollectorNode, CombinedQueryNode);
+		RowMonitorNode->OnMonitoredRowsAdded().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsAdded);
+		RowMonitorNode->OnMonitoredRowsRemoved().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsRemoved);
+	}
 
 	// Our final query to collect rows to populate the Outliner - currently the same as the initial query the user provided
-	FQueryDescription FinalQueryDescription(InitialQueryDescription.Get());
+	FQueryDescription FinalQueryDescription(InitialQueryDescription);
 
 	// Add the filters the user has active to the query
 	AppendExternalQueries(FinalQueryDescription);
 
-	if (CreationParams.bUseDefaultObservers)
-	{
-		// Row to track addition of rows to the Outliner
-		FQueryDescription RowAdditionQueryDescription =
-			Select(
-				TEXT("Add Row to Outliner"),
-				FObserver::OnAdd<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
-				[this](IQueryContext& Context, DataStorage::RowHandle Row)
-				{
-					OnItemAdded(Row);
-				})
-			.Compile();
-
-		// Add the conditions from FinalQueryDescription to ensure we are tracking addition of the rows the user requested
-		AppendQuery(RowAdditionQueryDescription, FinalQueryDescription);
-	
-		// Row to track removal of rows from the Outliner
-		FQueryDescription RowRemovalQueryDescription =
-			Select(
-					TEXT("Remove Row from Outliner"),
-					FObserver::OnRemove<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
-					[this](IQueryContext& Context, DataStorage::RowHandle Row)
-					{
-						OnItemRemoved(Row);
-					})
-				.Compile();
-
-		// Add the conditions from FinalQueryDescription to ensure we are tracking removal of the rows the user requested
-		AppendQuery(RowRemovalQueryDescription, FinalQueryDescription);
-		
-		RowAdditionQuery = Storage->RegisterQuery(MoveTemp(RowAdditionQueryDescription));
-		RowRemovalQuery = Storage->RegisterQuery(MoveTemp(RowRemovalQueryDescription));
-	}
-	
 	// Queries to track parent info, only required if we have hierarchy data
 	if (HierarchyData.IsSet())
 	{
@@ -672,7 +622,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 		}
 		
 		// Add the conditions from FinalQueryDescription to ensure we are tracking removal of the rows the user requested
-		AppendQuery(ChildHandleQueryDescription, FinalQueryDescription);
+		MergeQueries(ChildHandleQueryDescription, FinalQueryDescription);
 
 		FQueryDescription UpdateParentQueryDescription =
 			Select(
@@ -721,8 +671,8 @@ void FTedsOutlinerImpl::RecompileQueries()
 		}
 		
 		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
-		AppendQuery(UpdateParentQueryDescription, FinalQueryDescription);
-
+		MergeQueries(UpdateParentQueryDescription, FinalQueryDescription);
+		
 		ChildRowHandleQuery = Storage->RegisterQuery(MoveTemp(ChildHandleQueryDescription));
 		UpdateParentQuery = Storage->RegisterQuery(MoveTemp(UpdateParentQueryDescription));
 	}
@@ -759,7 +709,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 							.Compile();
 
 		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
-		AppendQuery(SelectionAddedQueryDescription, FinalQueryDescription);
+		MergeQueries(SelectionAddedQueryDescription, FinalQueryDescription);
 
 		// Query to track when a row gets deselected
 		FQueryDescription SelectionRemovedQueryDescription =
@@ -773,7 +723,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 							.Compile();
 
 		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
-		AppendQuery(SelectionRemovedQueryDescription, FinalQueryDescription);
+		MergeQueries(SelectionRemovedQueryDescription, FinalQueryDescription);
 
 		SelectedRowsQuery = Storage->RegisterQuery(MoveTemp(SelectedRowsQueryDescription));
 		SelectionAddedQuery = Storage->RegisterQuery(MoveTemp(SelectionAddedQueryDescription));
@@ -808,20 +758,15 @@ void FTedsOutlinerImpl::RecompileQueries()
 	}
 		
 	// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
-	AppendQuery(LabelUpdateQueryDescription, FinalQueryDescription);
+	MergeQueries(LabelUpdateQueryDescription, FinalQueryDescription);
 
 	LabelUpdateQuery = Storage->RegisterQuery(MoveTemp(LabelUpdateQueryDescription));
-	
-	RowHandleQuery = Storage->RegisterQuery(MoveTemp(FinalQueryDescription));
 }
 
 void FTedsOutlinerImpl::UnregisterQueries()
 {
 	if (Storage)
 	{
-		Storage->UnregisterQuery(RowHandleQuery);
-		Storage->UnregisterQuery(RowAdditionQuery);
-		Storage->UnregisterQuery(RowRemovalQuery);
 		Storage->UnregisterQuery(ChildRowHandleQuery);
 		Storage->UnregisterQuery(UpdateParentQuery);
 		Storage->UnregisterQuery(SelectedRowsQuery);
@@ -829,9 +774,6 @@ void FTedsOutlinerImpl::UnregisterQueries()
 		Storage->UnregisterQuery(SelectionRemovedQuery);
 		Storage->UnregisterQuery(LabelUpdateQuery);
 		
-		RowHandleQuery = DataStorage::InvalidQueryHandle;
-		RowAdditionQuery = DataStorage::InvalidQueryHandle;
-		RowRemovalQuery = DataStorage::InvalidQueryHandle;
 		ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
 		UpdateParentQuery = DataStorage::InvalidQueryHandle;
 		SelectedRowsQuery = DataStorage::InvalidQueryHandle;
@@ -887,16 +829,11 @@ void FTedsOutlinerImpl::Tick()
 		bSelectionDirty = false;
 	}
 
-	// Process any new rows that need to be added
-	for (DataStorage::RowHandle Row : RowsPendingAddition)
+	if (RowMonitorNode)
 	{
-		FSceneOutlinerHierarchyChangedData EventData;
-		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
-		EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(Row, AsShared())));
-		HierarchyChangedEvent.Broadcast(EventData);
+		RowMonitorNode->Update();
 	}
-	RowsPendingAddition.Empty();
-
+	
 	// Update the label for any rows that might need it
 	for (DataStorage::RowHandle Row : RowsPendingLabelUpdate)
 	{
