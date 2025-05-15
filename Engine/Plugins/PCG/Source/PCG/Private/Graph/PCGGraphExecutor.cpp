@@ -798,6 +798,13 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 void FPCGGraphExecutor::MarkInputResults(TArrayView<const FPCGTaskId> InInputResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::MarkInputResults);
+#if WITH_EDITOR
+	if (bDebugKeepIntermediateResults)
+	{
+		return;
+	}
+#endif
+
 	if (InInputResults.Num() > 0)
 	{
 		PCGGraphExecutor::TScopeLock ScopeLock(TaskOutputsLock);
@@ -2687,6 +2694,8 @@ void FPCGGraphExecutor::LogTaskStateNoLock() const
 
 FPCGTaskId FPCGGraphExecutor::ScheduleDebugWithTaskCallback(UPCGComponent* InComponent, TFunction<void(FPCGTaskId/* TaskId*/, const UPCGNode*/* Node*/, const FPCGDataCollection&/* TaskOutput*/)> TaskCompleteCallback)
 {
+	ensure(bDebugKeepIntermediateResults); // If this triggers, call SetKeepIntermediateResults first, as otherwise there are no guarantees the results will be kept, and this might trigger other ensures.
+
 	check(InComponent);
 	FPCGTaskId FinalTaskID = Schedule(InComponent, {});
 	InComponent->CurrentGenerationTask = FinalTaskID;

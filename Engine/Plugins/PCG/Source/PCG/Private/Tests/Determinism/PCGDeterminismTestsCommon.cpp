@@ -110,6 +110,7 @@ namespace PCGDeterminismTests
 		}
 
 		TSharedPtr<FPCGGraphExecutor> Executor = MakeShared<FPCGGraphExecutor>();
+		Executor->SetKeepIntermediateResults(true);
 
 		ON_SCOPE_EXIT
 		{

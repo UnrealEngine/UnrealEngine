@@ -123,7 +123,11 @@ public:
 	const FPCGGraphCompiler* GetCompiler() const { return &GraphCompiler; }
 
 #if WITH_EDITOR
+	/** Experimental & Internal - Visits all intermediate results for all tasks. Requires SetKeepIntermediateResults to be called before hand. */
 	FPCGTaskId ScheduleDebugWithTaskCallback(UPCGComponent* InComponent, TFunction<void(FPCGTaskId, const UPCGNode*, const FPCGDataCollection&)> TaskCompleteCallback);
+
+	/** Notifies the executor to keep all intermediate results. Is needed prior to the ScheduleDebugWithTaskCallback call. @todo_pcg: Replace this & SetDisableClearResults with an enum. */
+	void SetKeepIntermediateResults(bool bInKeepIntermediateResults) { bDebugKeepIntermediateResults = bInKeepIntermediateResults; }
 
 	/** Notify compiler that graph has changed so it'll be removed from the cache */
 	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
@@ -374,6 +378,7 @@ private:
 	/** Set true when a non-runtime-gen component is scheduled and reset to false when all tasks are done executing. */
 	std::atomic<bool> bAnyNonRuntimeGenComponentScheduled = false;
 
+	bool bDebugKeepIntermediateResults = false;
 	bool bDisableClearResults = false;
 #endif
 

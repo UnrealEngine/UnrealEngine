@@ -1123,7 +1123,7 @@ bool FPCGEditor::CanRunDeterminismNodeTest() const
 	return false;
 }
 
-void FPCGEditor::OnDeterminismNodeTest()
+void FPCGEditor::OnDeterminismNodeTest() const
 {
 	check(GraphEditorWidget.IsValid());
 
@@ -1228,7 +1228,7 @@ bool FPCGEditor::CanRunDeterminismGraphTest() const
 	return PCGEditorGraph && PCGComponentBeingInspected.IsValid();
 }
 
-void FPCGEditor::OnDeterminismGraphTest()
+void FPCGEditor::OnDeterminismGraphTest() const
 {
 	check(GraphEditorWidget.IsValid());
 

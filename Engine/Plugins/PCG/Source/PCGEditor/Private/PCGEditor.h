@@ -158,6 +158,11 @@ public:
 
 	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
 
+	/** Can determinism be tested on the current graph */
+	bool CanRunDeterminismGraphTest() const;
+	/** Run the determinism test on the current graph */
+	void OnDeterminismGraphTest() const;
+
 protected:
 	// ~Begin FAssetEditorToolkit interface
 	/** Called when "Save" is clicked for this asset */
@@ -238,12 +243,7 @@ private:
 	/** Can determinism be tested on the selected node(s) */
 	bool CanRunDeterminismNodeTest() const;
 	/** Run the determinism test on the selected node(s) */
-	void OnDeterminismNodeTest();
-
-	/** Can determinism be tested on the current graph */
-	bool CanRunDeterminismGraphTest() const;
-	/** Run the determinism test on the current graph */
-	void OnDeterminismGraphTest();
+	void OnDeterminismNodeTest() const;
 
 	/** Open details view for the PCG object being edited */
 	void OnEditGraphSettings();
