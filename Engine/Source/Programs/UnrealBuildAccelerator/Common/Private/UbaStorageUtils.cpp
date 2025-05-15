@@ -198,14 +198,14 @@ namespace uba
 			}
 		}
 
-		u32 timeOutTimeMs = 5*60*1000;
+		u32 timeOutTimeMs = 20*60*1000;
 
 		for (u32 i=0; i!=inFlightCount; ++i)
 		{
 			Entry& entry = entries[i];
 			if (!entry.done.IsSet(timeOutTimeMs))
 			{
-				logger.Error(TC("SendBatchMessages timed out after 5 minutes getting async message response (%u/%u). Received %llu bytes so far. FetchId: %u (%s)"), i, inFlightCount, responseSize, fetchId, hint);
+				logger.Error(TC("SendBatchMessages timed out after 20 minutes getting async message response (%u/%u) This timeout will cause a crash. Received %llu bytes so far. FetchId: %u (%s)"), i, inFlightCount, responseSize, fetchId, hint);
 				timeOutTimeMs = 10;
 			}
 			if (!entry.message.ProcessAsyncResults(entry.reader))

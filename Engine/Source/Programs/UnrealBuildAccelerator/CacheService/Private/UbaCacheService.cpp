@@ -65,6 +65,8 @@ namespace uba
 		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
 #if PLATFORM_LINUX
 		logger.Info(TC("  -fork                   Will handle segfaults and restart"));
+#elif PLATFORM_WINDOWS
+		logger.Info(TC("  -useIocp[=workerCount]  Enable/Disable iocp for tcp. Defaults to 4 workers is not set"));
 #endif
 		logger.Info(TC(" Example of how to register crypto key to cache server (when -http=80 is provided)"));
 		logger.Info(TC("   curl http://localhost/addcrypto?3f58aa57466db9999213456789123445"));
@@ -126,6 +128,7 @@ namespace uba
 		u32 maxWorkerCount = DefaultWorkerCount;
 		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
 		TString configFile;
+		u32 iocpWorkerCount = 0;
 
 		#if PLATFORM_LINUX
 		bool forkProcess = false;
@@ -199,6 +202,13 @@ namespace uba
 			else if (name.Equals(TCV("-fork")))
 			{
 				forkProcess = true;
+			}
+			#elif PLATFORM_WINDOWS
+			else if (name.Equals(TCV("-useIocp")))
+			{
+				iocpWorkerCount = 4;
+				if (!value.IsEmpty() && !value.Parse(iocpWorkerCount))
+					return false;
 			}
 			#endif
 			else if (name.Equals(TCV("-maxworkers")))
@@ -433,6 +443,7 @@ namespace uba
 		#endif
 
 		NetworkBackendTcpCreateInfo nbtci(logWriter);
+		nbtci.iocpWorkerCount = iocpWorkerCount;
 		nbtci.Apply(config);
 		NetworkBackendTcp networkBackend(nbtci);
 

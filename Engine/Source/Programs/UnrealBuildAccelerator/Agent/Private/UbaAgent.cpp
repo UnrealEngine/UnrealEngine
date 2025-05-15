@@ -122,7 +122,7 @@ namespace uba
 		logger.Info(TC("  -populateCasFromAllXcodes   Prepopulate cas database with files from local xcode installation that matches the version."));
 		#elif PLATFORM_WINDOWS
 		logger.Info(TC("  -useOverlappedSend      Enable/Disable overlapped send for tcp"));
-		logger.Info(TC("  -useIocp                Enable/Disable iocp for tcp"));
+		logger.Info(TC("  -useIocp[=workerCount]  Enable/Disable iocp for tcp. Defaults to 4 workers is not set"));
 		#endif
 		logger.Info(TC(""));
 		return false;
@@ -375,7 +375,7 @@ namespace uba
 		bool killRandom = false;
 		bool useCrawler = false;
 		bool useOverlappedSend = true;
-		bool useIocp = false;
+		u32 iocpWorkerCount = 0;
 		bool downloadDetoursLib = true;
 		bool useExceptionHandler = true;
 		bool resendCas = false;
@@ -615,7 +615,8 @@ namespace uba
 			}
 			else if (name.Equals(TCV("-useIocp")))
 			{
-				if (!parseValue(useIocp, true))
+				iocpWorkerCount = 4;
+				if (!parseValue(iocpWorkerCount, true))
 					return false;
 			}
 			#endif
@@ -1044,7 +1045,7 @@ namespace uba
 			{
 				NetworkBackendTcpCreateInfo info(logWriter);
 				info.useOverlappedSend = useOverlappedSend;
-				info.useIocp = useIocp;
+				info.iocpWorkerCount = iocpWorkerCount;
 				//info.statusUpdateSeconds = 2;
 				networkBackend = new NetworkBackendTcp(info);
 			}
@@ -1314,7 +1315,7 @@ namespace uba
 						logLines[logLinesIndexPrev].clear();
 					}
 					return 0;
-				});
+				}, TC("UbaLogging"));
 
 			g_sessionClient = sessionClient;
 

@@ -19,7 +19,7 @@ namespace uba
 		u32 statusUpdateSeconds = 0; // Zero means never
 		bool disableNagle = true;
 		bool useOverlappedSend = true;
-		bool useIocp = false;
+		u32 iocpWorkerCount = 4;
 
 		void Apply(Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
@@ -76,16 +76,15 @@ namespace uba
 		Atomic<u64> m_totalRecv;
 
 		bool m_disableNagle;
-		bool m_useOverlappedSend;
-		bool m_useIocp;
 
 		#if PLATFORM_WINDOWS
 		bool m_wsaInitDone = false;
+		bool m_useOverlappedSend;
+		u16 m_iocpWorkerCount;
 		#endif
 
-		Thread m_iocpThreads[4];
+		List<Thread> m_iocpThreads;
 		void* m_iocpHandle = nullptr;
-		bool m_iocpLoop = true;
 
 		Event m_tcpStatusLoop;
 		Thread m_tcpStatusThread;

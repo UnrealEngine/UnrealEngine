@@ -78,15 +78,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_USE_OVERLAPPED_SEND || UBA_USE_IOCP
-	struct Overlapped : OVERLAPPED
-	{
-		bool isSend = false;
-	};
-	#endif
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	struct NetworkBackendTcp::Connection
 	{
 		Connection(Logger& l, SOCKET s) : logger(l), socket(s), ready(true) { CreateGuid(uid); }
@@ -126,15 +117,13 @@ namespace uba
 
 		// Temporary state for iocp
 		#if UBA_USE_IOCP
-		Overlapped overlapped;
+		OVERLAPPED overlapped;
 		WSABUF wsaBuf = {};
 		u8 header[MaxHeaderSize];
 		u8* bodyData = nullptr;
 		u32 bodySize = 0;
-		u32 left = 0;
 		void* bodyContext = nullptr;
 		bool receivingHeader = true;
-		Event exited;
 		#endif
 
 		Connection(const Connection&) = delete;
@@ -159,8 +148,11 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsBool(disableNagle, TC("DisableNagle"));
 		table.GetValueAsU32(statusUpdateSeconds, TC("StatusUpdateSeconds"));
+
+		#if PLATFORM_WINDOWS
 		table.GetValueAsBool(useOverlappedSend, TC("UseOverlappedSend"));
-		table.GetValueAsBool(useIocp, TC("UseIocp"));
+		table.GetValueAsU32(iocpWorkerCount, TC("IocpWorkerCount"));
+		#endif
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -175,13 +167,12 @@ namespace uba
 				return logger.Error(TC("WSAStartup failed (%d)"), res);
 
 			#if UBA_USE_IOCP
-			if (m_useIocp && !IsRunningWine())
+			if (m_iocpWorkerCount)
 			{
 				m_iocpHandle = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0);
 
-				//for (Thread& t : m_iocpThreads)
-				//	t.Start([this]() { ThreadIocp(); return 0; });
-				m_iocpThreads[0].Start([this]() { ThreadIocp(); return 0; });
+				for (u32 i=0; i!=m_iocpWorkerCount; ++i)
+					m_iocpThreads.emplace_back().Start([this]() { ThreadIocp(); return 0; }, TC("UbaIocp"));
 			}
 			#endif
 
@@ -204,13 +195,16 @@ namespace uba
 		: m_logger(info.logWriter, prefix)
 	{
 		m_disableNagle = info.disableNagle;
+
+		#if PLATFORM_WINDOWS
 		m_useOverlappedSend = info.useOverlappedSend;
-		m_useIocp = info.useIocp;
+		m_iocpWorkerCount = u16(info.iocpWorkerCount);
+		#endif
 
 		if (info.statusUpdateSeconds)
 		{
 			m_tcpStatusLoop.Create(true);
-			m_tcpStatusThread.Start([this, sus = info.statusUpdateSeconds]() { ThreadStatus(sus); return 0; });
+			m_tcpStatusThread.Start([this, sus = info.statusUpdateSeconds]() { ThreadStatus(sus); return 0; }, TC("UbaTcpStat"));
 		}
 	}
 
@@ -234,9 +228,14 @@ namespace uba
 		m_connections.clear();
 
 		#if UBA_USE_IOCP
-		m_iocpLoop = false;
-		for (Thread& t : m_iocpThreads)
-			t.Wait();
+		if (m_iocpHandle)
+		{
+			for (u64 i=0; i!=m_iocpThreads.size(); ++i)
+				PostQueuedCompletionStatus(m_iocpHandle, 0, 1, NULL);
+			for (Thread& t : m_iocpThreads)
+				t.Wait();
+			CloseHandle(m_iocpHandle);
+		}
 		#endif
 
 		m_tcpStatusLoop.Set();
@@ -297,11 +296,7 @@ namespace uba
 
 		#if UBA_USE_IOCP
 		if (m_iocpHandle && !conn.wsaBuf.buf)
-		{
-			conn.exited.Create(true);
-			conn.left = headerSize;
 			PostIocpRead(conn, conn.header, headerSize);
-		}
 		#endif
 	}
 
@@ -821,12 +816,6 @@ namespace uba
 			Connection& c = *it;
 			if (&c != connection)
 				continue;
-			
-			#if UBA_USE_IOCP
-			if (m_iocpHandle)
-				c.exited.IsSet();
-			#endif
-				
 			it = m_connections.erase(it);
 			break;
 		}
@@ -879,8 +868,7 @@ namespace uba
 			u64 left = bufferLen;
 			while (left)
 			{
-				Overlapped overlapped {};
-				overlapped.isSend = true;
+				OVERLAPPED overlapped {};
 				overlapped.hEvent = ev.GetHandle();
 				WSABUF buf { u32(left), buffer };
 
@@ -1158,57 +1146,71 @@ namespace uba
 	{
 		ElevateCurrentThreadPriority();
 
-		while (m_iocpLoop)
+		while (true)
 		{
-			DWORD bytesTransferred;
-			ULONG_PTR completionKey;
-			Overlapped* overlapped;
-			u32 timeoutMs = 1000;
-			BOOL result = GetQueuedCompletionStatus(m_iocpHandle, &bytesTransferred, &completionKey, (OVERLAPPED**)&overlapped, timeoutMs);
+			DWORD bytesTransferred = 0;
+			ULONG_PTR completionKey = 0;
+			OVERLAPPED* overlapped = nullptr;
+			BOOL result = GetQueuedCompletionStatus(m_iocpHandle, &bytesTransferred, &completionKey, (OVERLAPPED**)&overlapped, INFINITE);
 
-			if (!result || !overlapped)
-				continue;
+			if (!result && !overlapped)
+			{
+				m_logger.Info(TC("GetQueuedCompletionStatus error (%s)"), LastErrorToText(WSAGetLastError()).data);
+				break;
+			}
+			if (completionKey == 1)
+				break;
 
 			auto& connection = *(Connection*)completionKey;
 			auto& logger = connection.logger;
 
-			if (bytesTransferred == 0)
+			if (bytesTransferred == 0 || !result)
 			{
+				SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
+				SOCKET s = connection.socket;
+				CancelIoEx((HANDLE)s, overlapped);
+
 				{
-					SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
-					SOCKET s = connection.socket;
-					CancelIoEx((HANDLE)s, &connection.overlapped);
-
-					{
-						SCOPED_FUTEX(connection.sendLock, lock);
-						connection.socket = INVALID_SOCKET;
-					}
-					if (auto cb = connection.disconnectCallback)
-					{
-						auto context = connection.disconnectContext;
-						connection.disconnectCallback = nullptr;
-						connection.disconnectContext = nullptr;
-						cb(context, connection.uid, &connection);
-					}
-
-					if (s != INVALID_SOCKET)
-					{
-						ShutdownSocket(logger, s, TC("ThreadRecv"));
-						CloseSocket(logger, s, TC("ThreadRecv"));
-					}
+					SCOPED_FUTEX(connection.sendLock, lock);
+					connection.socket = INVALID_SOCKET;
 				}
-				connection.exited.Set();
+
+				// We need to marshal shutdown and callback handling out of iocp thread since callback can call things that requires iocp to loop
+				connection.recvThread.Start([this, s, connPtr = &connection]
+					{
+						Connection& connection = *connPtr;
+						auto& logger = connection.logger;
+
+						SCOPED_CRITICAL_SECTION(connection.shutdownLock, lock2);
+						if (auto cb = connection.disconnectCallback)
+						{
+							auto context = connection.disconnectContext;
+							connection.disconnectCallback = nullptr;
+							connection.disconnectContext = nullptr;
+							cb(context, connection.uid, &connection);
+						}
+
+						if (s != INVALID_SOCKET)
+						{
+							ShutdownSocket(logger, s, TC("ThreadRecv"));
+							CloseSocket(logger, s, TC("ThreadRecv"));
+						}
+						return 0;
+
+					}, TC("UbaTcpSdwn"));
 				continue;
 			}
 
-			if (overlapped->isSend)
+			bool isSend = overlapped != &connection.overlapped;
+			if (isSend)
 				continue;
 
-			connection.left -= bytesTransferred;
-			if (connection.left)
+			UBA_ASSERT(bytesTransferred <= connection.wsaBuf.len);
+			connection.wsaBuf.len -= bytesTransferred;
+			if (connection.wsaBuf.len)
 			{
 				u8* newPos = (u8*)connection.wsaBuf.buf + bytesTransferred;
-				PostIocpRead(connection, newPos, connection.left);
+				PostIocpRead(connection, newPos, connection.wsaBuf.len);
 				continue;
 			}
 
@@ -1235,12 +1237,10 @@ namespace uba
 
 				if (!bodySize)
 				{
-					connection.left = connection.headerSize;
-					PostIocpRead(connection, connection.header, connection.left);
+					PostIocpRead(connection, connection.header, connection.headerSize);
 					continue;
 				}
 
-				connection.left = bodySize;
 				connection.receivingHeader = false;
 				PostIocpRead(connection, bodyData, bodySize);
 			}
@@ -1265,7 +1265,6 @@ namespace uba
 					continue;
 
 				connection.receivingHeader = true;
-				connection.left = connection.headerSize;
 				PostIocpRead(connection, connection.header, connection.headerSize);
 			}
 		}
@@ -1274,19 +1273,19 @@ namespace uba
 	bool NetworkBackendTcp::PostIocpRead(Connection& connection, u8* data, u32 dataSize)
 	{
 		UBA_ASSERT(data);
+		UBA_ASSERT(dataSize < 1*1024*1024); // Sanity
 		ZeroMemory(&connection.overlapped, sizeof(OVERLAPPED));
 		connection.wsaBuf.buf = (char*)data;
 		connection.wsaBuf.len = dataSize;
 
 		SOCKET socket = connection.socket;
 
-		DWORD flags = 0, bytesRecv = 0;
-		int ret = WSARecv(socket, &connection.wsaBuf, 1, &bytesRecv, &flags, &connection.overlapped, NULL);
+		DWORD flags = 0;
+		int ret = WSARecv(socket, &connection.wsaBuf, 1, NULL, &flags, &connection.overlapped, NULL);
 		if (ret == SOCKET_ERROR && WSAGetLastError() != WSA_IO_PENDING)
 		{
 			connection.logger.Info(TC("WSARecv failed for socket %i trying to receive %u bytes (%s)"), socket, dataSize, LastErrorToText(WSAGetLastError()).data);
-			//closesocket(clientSocket);
-			//delete context;
+			PostQueuedCompletionStatus(m_iocpHandle, 0, (ULONG_PTR)&connection, &connection.overlapped );
 			return false;
 		}
 		return true;
