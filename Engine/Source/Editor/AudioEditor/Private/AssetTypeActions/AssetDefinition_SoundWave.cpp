@@ -48,8 +48,9 @@ EAssetCommandResult UAssetDefinition_SoundWave::OpenAssets(const FAssetOpenArgs&
 {
 	IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>( "AudioEditor" );
 
-	// Use a custom editor for soundwaves if one is registered
-	if (AudioEditorModule.SoundWaveEditorOpen.IsBound())
+	// Use a custom editor for soundwaves if one is registered except in restricted mode
+	// which currently does not support custom soundwave editors
+	if (AudioEditorModule.SoundWaveEditorOpen.IsBound() && !AudioEditorModule.IsRestrictedMode())
 	{
 		AudioEditorModule.SoundWaveEditorOpen.Execute(OpenArgs.LoadObjects<USoundWave>());
 	}
