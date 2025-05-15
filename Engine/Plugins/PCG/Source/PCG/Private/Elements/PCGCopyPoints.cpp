@@ -318,6 +318,7 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 				}
 			};
 
+			PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
 			PropertiesToAllocate |= GetPropertyToAllocate(SeedInheritance, EPCGPointNativeProperties::Seed);
 			PropertiesToAllocate |= GetPropertyToAllocate(ColorInheritance, EPCGPointNativeProperties::Color);
 
