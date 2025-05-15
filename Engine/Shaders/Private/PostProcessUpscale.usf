@@ -35,6 +35,7 @@ SamplerState PointSceneColorSampler;
 Texture2DArray PointSceneColorTextureArray;
 
 uint2 GridDimensions;
+uint bInvertAlpha;
 
 // Do a smoothstep(x) = 3 x^2 - 2 x^3
 float2 GetSmoothstepUV(float2 LinearUV, float2 TextureSize, float2 TextureInvSize)
@@ -287,10 +288,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput Ster
 		OutColor.a = 0.0;
 	}
 
-#if SHADING_PATH_MOBILE
-	// TODO: Remove inversion & replace with more robust solution for HMI: pass dependent & can potentially conflict with OpenXR backbuffer alpha inversion.
-	OutColor.a = 1.0f - OutColor.a;
-#endif
+	OutColor.a = select(bInvertAlpha > 0, 1.0f - OutColor.a, OutColor.a);
 	
 #else
 	OutColor.a = 0; // Skip all computations related to alpha

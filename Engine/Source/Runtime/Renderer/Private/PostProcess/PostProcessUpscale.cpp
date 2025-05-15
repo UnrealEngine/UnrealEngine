@@ -39,6 +39,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
 	SHADER_PARAMETER(FIntPoint, GridDimensions)
+	SHADER_PARAMETER(uint32, bInvertAlpha)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PointSceneColorTexture)
@@ -152,6 +153,7 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 	PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
 	PassParameters->DistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->GridDimensions = LensDistortionLUT.DistortionGridDimensions;
+	PassParameters->bInvertAlpha = View.Family->EngineShowFlags.AlphaInvert;
 	PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
 	PassParameters->SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
 	PassParameters->PointSceneColorTexture = Inputs.SceneColor.Texture;
