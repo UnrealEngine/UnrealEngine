@@ -43,7 +43,7 @@ void SLevelSnapshotsEditor::Construct(const FArguments& InArgs, ULevelSnapshotsE
 	RegisterTabSpawners(TabManager.ToSharedRef(), AppMenuGroup);
 
 	// Create our content
-	const TSharedRef<FTabManager::FLayout> Layout =
+	TSharedRef<FTabManager::FLayout> Layout =
 		FTabManager::NewLayout("Levelsnapshots_Layout_2")
 		->AddArea
 		(
@@ -61,14 +61,14 @@ void SLevelSnapshotsEditor::Construct(const FArguments& InArgs, ULevelSnapshotsE
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)
+					->SetSizeCoefficient(0.25f)
 					->AddTab(InputTabID, ETabState::OpenedTab)
 					->SetHideTabWell(true)
 					)
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.45f)
+					->SetSizeCoefficient(0.25f)
 					->AddTab(FilterTabID, ETabState::OpenedTab)
 					->SetHideTabWell(true)
 					)
@@ -82,10 +82,25 @@ void SLevelSnapshotsEditor::Construct(const FArguments& InArgs, ULevelSnapshotsE
 				)
 			);
 
+	Layout = FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Layout);
+
 	ChildSlot
 	[
 		TabManager->RestoreFrom(Layout, ConstructUnderWindow).ToSharedRef()
 	];
+
+	// on persist layout will handle saving layout if the editor is shut down:
+	TabManager->SetOnPersistLayout(
+		FTabManager::FOnPersistLayout::CreateLambda(
+			[](const TSharedRef<FTabManager::FLayout>& InLayout)
+			{
+				if (InLayout->GetPrimaryArea().Pin().IsValid())
+				{
+					FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
+				}
+			}
+		)
+	);
 }
 
 void SLevelSnapshotsEditor::OpenLevelSnapshotsDialogWithAssetSelected(const FAssetData& InAssetData) const
@@ -115,6 +130,7 @@ void SLevelSnapshotsEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& I
 TSharedRef<SDockTab> SLevelSnapshotsEditor::SpawnTab_CustomToolbar(const FSpawnTabArgs& Args)
 {
 	return SNew(SDockTab)
+		.CanEverClose(false)
         .Label(LOCTEXT("Levelsnapshots.Toolkit.ToolbarTitle", "Toolbar"))
 		.ShouldAutosize(true)
         [
@@ -193,6 +209,7 @@ TSharedRef<SDockTab> SLevelSnapshotsEditor::SpawnTab_Input(const FSpawnTabArgs& 
 	check(EditorData.IsValid());
 	
 	InputTab = SNew(SDockTab)
+		.CanEverClose(false)
 		.Label(LOCTEXT("Levelsnapshots.Toolkit.InputTitle", "Input"))
 		[
 			SAssignNew(EditorInputWidget, SLevelSnapshotsEditorInput, EditorData.Get())
@@ -206,6 +223,7 @@ TSharedRef<SDockTab> SLevelSnapshotsEditor::SpawnTab_Filter(const FSpawnTabArgs&
 	check(EditorData.IsValid());
 	
 	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
+		.CanEverClose(false)
 		.Label(LOCTEXT("Levelsnapshots.Toolkit.FilterTitle", "Filter"))
 		[
 			SNew(SLevelSnapshotsEditorFilters, EditorData.Get())
@@ -218,13 +236,14 @@ TSharedRef<SDockTab> SLevelSnapshotsEditor::SpawnTab_Results(const FSpawnTabArgs
 {
 	check(EditorData.IsValid());
 	
-	TSharedPtr<SDockTab> DetailsTab = SNew(SDockTab)
+	TSharedPtr<SDockTab> ResultsTab = SNew(SDockTab)
+		.CanEverClose(false)
 		.Label(LOCTEXT("Levelsnapshots.Toolkit.ResultTitle", "Result"))
 		[
 			SNew(SLevelSnapshotsEditorResults, EditorData.Get())
 		];
 
-	return DetailsTab.ToSharedRef();
+	return ResultsTab.ToSharedRef();
 }
 
 FReply SLevelSnapshotsEditor::OnClickTakeSnapshot()

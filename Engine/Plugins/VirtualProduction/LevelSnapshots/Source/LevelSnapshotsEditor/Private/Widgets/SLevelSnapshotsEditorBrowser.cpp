@@ -54,7 +54,7 @@ void SLevelSnapshotsEditorBrowser::Construct(const FArguments& InArgs, ULevelSna
 	AssetPickerConfig.bShowPathInColumnView = true;
 	AssetPickerConfig.bShowTypeInColumnView = false;
 	AssetPickerConfig.bSortByPathInColumnView = false;
-	AssetPickerConfig.SaveSettingsName = TEXT("GlobalAssetPicker");
+	AssetPickerConfig.SaveSettingsName = TEXT("LevelSnapshotPicker");
 	AssetPickerConfig.ThumbnailScale = 0.8f;
 	AssetPickerConfig.Filter = ARFilter;
 	AssetPickerConfig.SelectionMode = ESelectionMode::Single;

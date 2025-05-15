@@ -96,11 +96,14 @@ void FLevelSnapshotsEditorModule::RegisterTabSpawner()
 			.SetTooltipText(NSLOCTEXT("LevelSnapshots", "LevelSnapshotsTooltipText", "Open the Level Snapshots tab"))
 			.SetIcon(FSlateIcon(FLevelSnapshotsEditorStyle::GetStyleSetName(), "LevelSnapshots.ToolbarButton", "LevelSnapshots.ToolbarButton.Small")
 			);
+	FGlobalTabmanager::Get()->RegisterDefaultTabWindowSize(LevelSnapshotsEditor::LevelSnapshotsTabName, FVector2D(1240, 600));
+	
 	TabSpawnerEntry.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorVirtualProductionCategory());
 }
 
 void FLevelSnapshotsEditorModule::UnregisterTabSpawner()
 {
+	FGlobalTabmanager::Get()->UnregisterDefaultTabWindowSize(LevelSnapshotsEditor::LevelSnapshotsTabName);
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(LevelSnapshotsEditor::LevelSnapshotsTabName);
 }
 
