@@ -15,6 +15,12 @@ struct FPurchaseQueryReceiptsStep : public FTestPipeline::FStep
 		, bRestoreReceipts(bInRestoreReceipts)
 		, ReceiptId(InReceiptId)
 	{}
+
+	FPurchaseQueryReceiptsStep(FUniqueNetIdPtr* InUserId, const bool& bInRestoreReceipts)
+		: UserId(InUserId)
+		, bRestoreReceipts(bInRestoreReceipts)
+	{
+	}
 	
 	virtual ~FPurchaseQueryReceiptsStep() = default;
 	
@@ -43,7 +49,7 @@ struct FPurchaseQueryReceiptsStep : public FTestPipeline::FStep
 			case EState::QueryReceiptsCall:
 			{
 				OnlinePurchasePtr->QueryReceipts(*UserId->Get(), bRestoreReceipts, QueryReceipts);
-				
+
 				State = EState::QueryReceiptsCalled;
 				break;
 			}
@@ -54,7 +60,7 @@ struct FPurchaseQueryReceiptsStep : public FTestPipeline::FStep
 			case EState::FinalizePurchaseCall:
 			{
 				OnlinePurchasePtr->FinalizePurchase(*UserId->Get(), ReceiptId);
-
+				
 				State = EState::FinalizePurchaseCalled;
 				break;
 			}

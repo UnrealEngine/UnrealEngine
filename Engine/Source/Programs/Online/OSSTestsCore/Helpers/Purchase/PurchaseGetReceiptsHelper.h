@@ -10,12 +10,20 @@
 
 struct FPurchaseGetReceiptsStep : public FTestPipeline::FStep
 {
-	FPurchaseGetReceiptsStep(FUniqueNetIdPtr* InUserId, const FString& InUniqueId, const FString& InItemName)
+	FPurchaseGetReceiptsStep(FUniqueNetIdPtr* InUserId, TFunction<void(TArray<FPurchaseReceipt>*)>&& InStateSaver, const FString& InUniqueId = FString(""))
 		: UserId(InUserId)
+		, StateSaver(MoveTemp(InStateSaver))
 		, UniqueId(InUniqueId)
-		, ItemName(InItemName)
 	{}
-	
+
+
+	FPurchaseGetReceiptsStep(FUniqueNetIdPtr* InUserId)
+		: UserId(InUserId)
+		, StateSaver([](TArray<FPurchaseReceipt>*) {})
+	{
+
+	}
+
 	virtual ~FPurchaseGetReceiptsStep() = default;
 	
 	enum class EState { Init, GetReceiptsCall, GetReceiptsCalled, FinalizePurchaseCall, FinalizePurchaseCalled, Done } State = EState::Init;
@@ -36,9 +44,8 @@ struct FPurchaseGetReceiptsStep : public FTestPipeline::FStep
 		{
 			OnlinePurchasePtr->GetReceipts(*UserId->Get(), OutReceipt);
 		
-			CHECK(OutReceipt.GetData()->ReceiptOffers[0].LineItems[0].UniqueId == UniqueId);
-			CHECK(OutReceipt.GetData()->ReceiptOffers[0].LineItems[0].ItemName == ItemName);
-		
+			StateSaver(&OutReceipt);
+
 			State = EState::GetReceiptsCalled;
 			break;
 		}
@@ -50,7 +57,7 @@ struct FPurchaseGetReceiptsStep : public FTestPipeline::FStep
 		case EState::FinalizePurchaseCall:
 		{
 			OnlinePurchasePtr->FinalizePurchase(*UserId->Get(), UniqueId);
-
+			
 			State = EState::FinalizePurchaseCalled;
 			break;
 		}
@@ -72,6 +79,6 @@ protected:
 	FUniqueNetIdPtr* UserId = nullptr;
 	TArray<FPurchaseReceipt> OutReceipt = {};
 	IOnlinePurchasePtr OnlinePurchasePtr = nullptr;
+	TFunction<void(TArray<FPurchaseReceipt>*)> StateSaver;
 	FString UniqueId;
-	FString ItemName;
 };

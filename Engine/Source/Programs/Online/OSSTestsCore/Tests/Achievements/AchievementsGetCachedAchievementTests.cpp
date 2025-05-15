@@ -21,6 +21,7 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievement with va
 	FOnlineAchievement* Achievenment = nullptr;
 	FString AchievementId = TEXT("");
 	int32 NumUsersToImplicitLogin = 1;
+	bool bLogout = true;
 	bool bWaitBeforeLogout = true;
 
 	if (GetSubsystem() == "EOS")
@@ -37,5 +38,5 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievement with va
 		.EmplaceStep<FAchievementsQueryAchievementsStep>(&LocalUserId)
 		.EmplaceStep<FAchievementsGetCachedAchievementStep>(&LocalUserId, AchievementId, [&Achievenment](FOnlineAchievement* InOnlineAchievement) {Achievenment = InOnlineAchievement; });
 	
-	RunToCompletion(bWaitBeforeLogout);
+	RunToCompletion(bLogout, bWaitBeforeLogout);
 }

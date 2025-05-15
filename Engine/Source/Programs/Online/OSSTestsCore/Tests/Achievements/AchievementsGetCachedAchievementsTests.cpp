@@ -20,6 +20,7 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievements with v
 	FUniqueNetIdPtr LocalUserId = nullptr;
 	TArray<FOnlineAchievement>* Achievenments = nullptr;
 	int32 NumUsersToImplicitLogin = 1;
+	bool bLogout = true;
 	bool bWaitBeforeLogout = true;
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
@@ -27,5 +28,5 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievements with v
 		.EmplaceStep<FAchievementsQueryAchievementsStep>(&LocalUserId)
 		.EmplaceStep<FAchievementsGetCachedAchievementsStep>(&LocalUserId, [&Achievenments](TArray<FOnlineAchievement>* InOnlineAchievements) {Achievenments = InOnlineAchievements; });
 	
-	RunToCompletion(bWaitBeforeLogout);
+	RunToCompletion(bLogout, bWaitBeforeLogout);
 }

@@ -24,6 +24,7 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievementDescript
 	FUniqueNetIdPtr LocalUserId = nullptr;
 	FString AchievementId = TEXT("");
 	int32 NumUsersToImplicitLogin = 1;
+	bool bLogout = true;
 	bool bWaitBeforeLogout = true;
 
 	if (GetSubsystem() == "EOS")
@@ -41,5 +42,5 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements GetCachedAchievementDescript
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
 		.EmplaceStep<FAchievementsGetCachedAchievementDescriptionStep>(AchievementId);
 		
-	RunToCompletion(bWaitBeforeLogout);
+	RunToCompletion(bLogout, bWaitBeforeLogout);
 }

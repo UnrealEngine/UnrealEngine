@@ -9,7 +9,6 @@
 #include "Helpers/Identity/IdentityAutoLoginHelper.h"
 #include "Helpers/Identity/IdentityLoginHelper.h"
 #include "Helpers/Identity/IdentityLogoutHelper.h"
-
 #include "Helpers/TickForTime.h"
 
 #include "OnlineSubsystemNames.h"
@@ -25,16 +24,18 @@ void EnsureLocalUserCount(uint32 NumUsers)
 	TArray<FPlatformUserId> Users;
 	IPlatformInputDeviceMapper::Get().GetAllActiveUsers(Users);
 
-	const uint32 PreviousUserCount = Users.Num();
-	const uint32 NewUserCount = NumUsers > PreviousUserCount ? NumUsers - PreviousUserCount : 0;
+	const uint32 ActiveUserCount = Users.Num();
 
-	for (uint32 Index = 0; Index < NewUserCount; ++Index)
+	for (uint32 Index = ActiveUserCount; Index < NumUsers; ++Index)
 	{
-		const uint32 NewUserIndex = PreviousUserCount + Index;
-		IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(
-			FInputDeviceId::CreateFromInternalId(NewUserIndex),
-			FPlatformMisc::GetPlatformUserForUserIndex(NewUserIndex),
-			EInputDeviceConnectionState::Connected);
+		int32 Result = Users.Find(FPlatformMisc::GetPlatformUserForUserIndex(Index));
+		if (Result < 0)
+		{
+			IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(
+				FInputDeviceId::CreateFromInternalId(Index),
+				FPlatformMisc::GetPlatformUserForUserIndex(Index),
+				EInputDeviceConnectionState::Connected);
+		}
 	}
 }
 
@@ -111,6 +112,12 @@ FString FOnlineSubsystemTestBaseFixture::GetSubsystem() const
 	return Subsystem;
 }
 
+IOnlineSubsystem* FOnlineSubsystemTestBaseFixture::GetSubsystemPtr() const
+{
+	return IOnlineSubsystem::Get(FName(Subsystem));
+	//return UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(ServiceType, NAME_None, NAME_None);
+}
+
 TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredentials(int32 TestAccountIndex) const
 {
 	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
@@ -149,6 +156,15 @@ TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetCredential
 FString FOnlineSubsystemTestBaseFixture::GetLoginCredentialCategory() const
 {
 	return FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
+}
+
+void FOnlineSubsystemTestBaseFixture::AssignLoginUsers(int32 LocalUserNum, FUniqueNetIdPtr& OutAccountId) const
+{
+	IOnlineSubsystem* OnlineSubsystem = GetSubsystemPtr();
+	IOnlineIdentityPtr OnlineIdentityPtr = OnlineSubsystem->GetIdentityInterface();
+	FUniqueNetIdPtr UserId = OnlineIdentityPtr->GetUniquePlayerId(LocalUserNum);
+	CHECK(UserId != nullptr);
+	OutAccountId = UserId;
 }
 
 FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 NumUsersToLogin, bool MultiLogin) const
@@ -191,12 +207,72 @@ FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 NumUsers
 	return Pipeline;
 }
 
+FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 TestAccountIndex, std::initializer_list<std::reference_wrapper<FUniqueNetIdPtr>> AccountIds) const
+{
+	REQUIRE(NumLocalUsers == -1); // Don't call GetLoginPipeline more than once per test
+	
+	NumLocalUsers = AccountIds.size();
+
+	bool bUseAutoLogin = false;
+	bool bUseImplicitLogin = false;
+	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
+	GConfig->GetBool(*LoginCredentialCategory, TEXT("UseAutoLogin"), bUseAutoLogin, GEngineIni);
+	GConfig->GetBool(*LoginCredentialCategory, TEXT("UseImplicitLogin"), bUseImplicitLogin, GEngineIni);
+
+	// Make sure input delegates are fired for adding the required user count.
+	EnsureLocalUserCount(NumLocalUsers);
+
+	if (bUseImplicitLogin)
+	{
+		// Users are expected to already be valid.
+		int32 Index = 0;
+		for (FUniqueNetIdPtr& AccountId : AccountIds)
+		{
+			AssignLoginUsers(Index, AccountId);
+			++Index;
+		}
+	}
+	else if (bUseAutoLogin)
+	{
+		NumLocalUsers = 1;
+		Pipeline.EmplaceStep<FIdentityAutoLoginStep>(0);
+	}
+	else if (NumLocalUsers > 0)
+	{
+		TArray<FOnlineAccountCredentials> AuthLoginParams = GetCredentials(TestAccountIndex, NumLocalUsers);
+
+		int32 Index = 0;
+		for (FOnlineAccountCredentials AuthLoginParam : AuthLoginParams)
+		{
+			Pipeline.EmplaceStep<FIdentityLoginStep>(Index, AuthLoginParams[Index]);
+			++Index;
+		}
+
+		// Perform login so we can bulk assign users in the next step.
+		RunToCompletion(false);
+
+		Index = 0;
+		for (FUniqueNetIdPtr& AccountId : AccountIds)
+		{
+			AssignLoginUsers(Index, AccountId);
+			++Index;
+		}
+	}
+
+	return Pipeline;
+}
+
+FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(std::initializer_list<std::reference_wrapper<FUniqueNetIdPtr>> AccountIds) const
+{
+	return GetLoginPipeline(0, AccountIds);
+}
+
 FTestPipeline& FOnlineSubsystemTestBaseFixture::GetPipeline() const
 {
 	return GetLoginPipeline(0);
 }
 
-void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, const FTimespan TimeToWaitMilliseconds, const FString SubsystemInstanceName) const
+void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bLogout, bool bWaitBeforeLogout, const FTimespan TimeToWaitMilliseconds, const FString SubsystemInstanceName) const
 {
 	bool bUseAutoLogin = false;
 	bool bUseImplicitLogin = false;
@@ -204,28 +280,32 @@ void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, co
 	GConfig->GetBool(*LoginCredentialCategory, TEXT("UseAutoLogin"), bUseAutoLogin, GEngineIni);
 	GConfig->GetBool(*LoginCredentialCategory, TEXT("UseImplicitLogin"), bUseImplicitLogin, GEngineIni);
 
-	if (bUseImplicitLogin)
+	if (bLogout)
 	{
-		// Users are expected to already be valid.
-	}
-	else if (bUseAutoLogin)
-	{
-		NumLocalUsers = 1;
-		Pipeline.EmplaceStep<FIdentityAutoLoginStep>(0);
-	}
-	else
-	{
-		for (uint32 i = 0; i < NumLocalUsers; i++)
+		if (bUseImplicitLogin)
 		{
-			if (bWaitBeforeLogout)
+			// Users are expected to already be valid.
+		}
+		else if (bUseAutoLogin)
+		{
+			NumLocalUsers = 1;
+			Pipeline.EmplaceStep<FIdentityAutoLoginStep>(0);
+		}
+		else if (NumLocalUsers > 0)
+		{
+			for (uint32 i = 0; i < NumLocalUsers; i++)
 			{
-				Pipeline
-					.EmplaceStep<FTickForTime>(TimeToWaitMilliseconds);
-			}
+				if (bWaitBeforeLogout)
+				{
+					Pipeline
+						.EmplaceStep<FTickForTime>(TimeToWaitMilliseconds);
+				}
 
-			Pipeline.EmplaceStep<FIdentityLogoutStep>(i);
+				Pipeline.EmplaceStep<FIdentityLogoutStep>(i);
+			}
 		}
 	}
+	
 	
 	FName SubsystemName = FName(GetSubsystem());
 	FPipelineTestContext TestContext = FPipelineTestContext(Subsystem, SubsystemInstanceName);

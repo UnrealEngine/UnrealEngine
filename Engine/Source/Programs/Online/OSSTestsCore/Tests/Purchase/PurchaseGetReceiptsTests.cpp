@@ -2,6 +2,7 @@
 
 #include "TestDriver.h"
 #include "TestUtilities.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include "OnlineSubsystemCatchHelper.h"
 
@@ -17,21 +18,54 @@
 
 PURCHASE_TEST_CASE("Verify calling GetReceipts with valid inputs returns the expected result(Success Case)", EG_PURCHASE_GETRECEIPTS_TAG)
 {
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnline, ELogVerbosity::Verbose);
+
+	const int32 Quantity = 1;
+	FString ItemName;
 	int32 LocalUserNum = 0;
 	FUniqueNetIdPtr LocalUserId = nullptr;
-	int32 LocalQuantity = 1;
-	bool bLocalIsConsumable = true;
-	const FOfferNamespace LocalOfferNamespace = TEXT("");
-	const FUniqueOfferId& LocalOfferId = TEXT("Item1_Id");
-	const FString LocalItemName = TEXT("Cool Item1");
-	FPurchaseCheckoutRequest PurchCheckRequest = {};
-	PurchCheckRequest.AddPurchaseOffer(LocalOfferNamespace, LocalOfferId, LocalQuantity, bLocalIsConsumable);
-	int32 NumUsersToImplicitLogin = 1;
+	bool bRestoreReceipts = false;
+	bool bIsShouldBeEmpty = false;
 
-	GetLoginPipeline(NumUsersToImplicitLogin)
-		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
-		.EmplaceStep<FPurchaseCheckoutStep>(&LocalUserId, &PurchCheckRequest, LocalOfferId, LocalItemName)
-		.EmplaceStep<FPurchaseGetReceiptsStep>(&LocalUserId, LocalOfferId, LocalItemName);
-	
+	QueryOwnership
+	int32 NumUsersToImplicitLogin = 1;
+	TArray<FPurchaseReceipt>* PurchaseReceipts = nullptr;
+
+	FPurchaseCheckoutRequest PurchCheckRequest = {};
+
+	FTestPipeline& LoginPipeline = GetLoginPipeline({ LocalUserId });
+
+	LoginPipeline
+		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; });
+
+	if (GetSubsystem() == "EOS")
+	{
+		ItemName = TEXT("SessionMatchmaking-TestSearchable");
+		LoginPipeline
+			.EmplaceStep<FPurchaseQueryReceiptsStep>(&LocalUserId, bRestoreReceipts);
+	}
+	else if (GetSubsystem() == "NULL")
+	{
+		const FOfferNamespace OfferNamespace = TEXT("");
+		const FUniqueOfferId& OfferId = TEXT("Item1_Id");
+		ItemName = TEXT("Cool Item1");
+		bool bIsConsumable = true;
+		PurchCheckRequest.AddPurchaseOffer(OfferNamespace, OfferId, Quantity, bIsConsumable);
+
+		LoginPipeline
+			.EmplaceStep<FPurchaseCheckoutStep>(&LocalUserId, &PurchCheckRequest, OfferId, ItemName);
+	}
+
+	LoginPipeline
+		.EmplaceStep<FPurchaseGetReceiptsStep>(&LocalUserId, [&PurchaseReceipts](TArray<FPurchaseReceipt>* InPurchaseReceipts) {PurchaseReceipts = InPurchaseReceipts; })
+		.EmplaceLambda([&PurchaseReceipts, bIsShouldBeEmpty, ItemName, Quantity](IOnlineSubsystem* OnlineSubsystem)
+			{
+				CHECK(PurchaseReceipts->IsEmpty() == bIsShouldBeEmpty);
+				CHECK(PurchaseReceipts->GetData()->ReceiptOffers.Num() == Quantity);
+				CHECK(PurchaseReceipts->GetData()->ReceiptOffers[0].LineItems[0].ItemName == ItemName);
+			});
+
 	RunToCompletion();
 }
+
+

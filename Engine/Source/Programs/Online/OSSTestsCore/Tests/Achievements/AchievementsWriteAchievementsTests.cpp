@@ -27,6 +27,7 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements WriteAchievements with valid
 	AchievementWriter->Properties.Emplace("test_unlockachievements", 1);
 
 	int32 NumUsersToImplicitLogin = 1;
+	bool bLogout = true;
 	bool bWaitBeforeLogout = true;
 
 	GetLoginPipeline(NumUsersToImplicitLogin)
@@ -34,5 +35,5 @@ ACHIEVEMENTS_TEST_CASE("Verify calling Achievements WriteAchievements with valid
 		.EmplaceStep<FAchievementsQueryAchievementsStep>(&LocalUserId)
 		.EmplaceStep<FAchievementsWriteAchievementsStep>(&LocalUserId, AchievementWriter);
 
-	RunToCompletion(bWaitBeforeLogout);
+	RunToCompletion(bLogout, bWaitBeforeLogout);
 }

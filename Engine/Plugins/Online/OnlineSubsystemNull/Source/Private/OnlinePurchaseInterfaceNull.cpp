@@ -237,7 +237,7 @@ void FOnlinePurchaseNull::FinalizePurchase(const FUniqueNetId& UserId, const FSt
 		}
 	}
 
-	UE_LOG_ONLINE(Error, TEXT("Didn't find receipt with id %s"), *ReceiptId);
+	UE_LOG_ONLINE(Verbose, TEXT("Didn't find receipt with id %s"), *ReceiptId);
 }
 
 void FOnlinePurchaseNull::RedeemCode(const FUniqueNetId& UserId, const FRedeemCodeRequest& RedeemCodeRequest, const FOnPurchaseRedeemCodeComplete& Delegate)

@@ -139,6 +139,8 @@ protected:
 	
 	FString GetSubsystem() const;
 
+	IOnlineSubsystem* GetSubsystemPtr() const;
+
 	virtual void DestroyCurrentOnlineSubsystemModule() const;
 
 #if OSSTESTS_USEEXTERNAUTH
@@ -149,13 +151,18 @@ protected:
 
 	TArray<FOnlineAccountCredentials> GetCredentials(int32 TestAccountIndex, int32 NumUsers) const;
 
+	/* Attempts to assign OutAccountId to what LocalUserId is logged in as. */
+	void AssignLoginUsers(int32 LocalUserNum, FUniqueNetIdPtr& OutAccountId) const;
+
 	FTestPipeline& GetLoginPipeline(uint32 NumUsersToLogin = 1, bool MultiLogin = false) const;
+	FTestPipeline& GetLoginPipeline(uint32 TestAccountIndex, std::initializer_list<std::reference_wrapper<FUniqueNetIdPtr>> AccountIds) const;
+	FTestPipeline& GetLoginPipeline(std::initializer_list<std::reference_wrapper<FUniqueNetIdPtr>> AccountIds) const;
 	FTestPipeline& GetPipeline() const;
 
 	/* Returns the ini login category name for the configured service */
 	FString GetLoginCredentialCategory() const;
 
-	void RunToCompletion(bool bWaitBeforeLogout = false, const FTimespan TimeToWaitMilliseconds = FTimespan::FromMilliseconds(1000), const FString SubsystemInstanceName = TEXT("")) const;
+	void RunToCompletion(bool bLogout = true, bool bWaitBeforeLogout = false, const FTimespan TimeToWaitMilliseconds = FTimespan::FromMilliseconds(1000), const FString SubsystemInstanceName = TEXT("")) const;
 
 	/* ITestInvoker */
 	virtual void invoke() const override = 0;
