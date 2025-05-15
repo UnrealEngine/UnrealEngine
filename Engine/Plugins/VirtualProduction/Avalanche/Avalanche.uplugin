@@ -312,6 +312,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SequenceNavigator",
+			"Enabled": true
+		},
+		{
 			"Name": "SerializationUtils",
 			"Enabled": true
 		},
