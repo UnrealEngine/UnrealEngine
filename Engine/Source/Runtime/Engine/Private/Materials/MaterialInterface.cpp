@@ -121,7 +121,7 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 		EditorOnlyWithIncorrectName->MarkAsGarbage();
 	}
 
-	if (EditorOnlyCurrent->GetName() != EditorOnlyDataName)
+	if (EditorOnlyCurrent && EditorOnlyCurrent->GetName() != EditorOnlyDataName)
 	{
 		if (bLogMessageIfRenamed)
 		{
