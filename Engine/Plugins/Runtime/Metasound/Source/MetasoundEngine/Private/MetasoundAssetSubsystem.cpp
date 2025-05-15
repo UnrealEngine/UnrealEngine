@@ -1537,6 +1537,79 @@ bool UMetaSoundAssetSubsystem::FindAssetClassInfo(const FTopLevelAssetPath& InPa
 
 	return false;
 }
+
+bool UMetaSoundAssetSubsystem::FindReferencingAssetClassInfo(TScriptInterface<IMetaSoundDocumentInterface> MetaSound, TArray<FTopLevelAssetPath>& OutPaths, TArray<FMetaSoundDocumentInfo>& OutDocInfo, TArray<FMetaSoundClassInterfaceInfo>& OutInterfaceInfo, bool bOnlyPresets, bool bForceLoad) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
+
+	IMetasoundUObjectRegistry& ObjectRegistry = IMetasoundUObjectRegistry::Get();
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	const FTopLevelAssetPath MetaSoundPath(MetaSound.GetObject());
+	TArray<FName> OnDiskReferencers;
+	AssetRegistry.GetReferencers(MetaSoundPath.GetPackageName(), OnDiskReferencers);
+
+	bool bSuccess = true;
+
+	OutDocInfo.Empty();
+	OutInterfaceInfo.Empty();
+	OutPaths.Empty();
+
+	for (const FName& OnDiskReferencer : OnDiskReferencers)
+	{
+		FAssetData RefAssetData;
+
+		FString AssetName = *OnDiskReferencer.ToString();
+		{
+			int32 Index = INDEX_NONE;
+			if (AssetName.FindLastChar('/', Index))
+			{
+				AssetName.RightChopInline(Index + 1);
+			}
+		}
+		const FTopLevelAssetPath RefAssetPath(FName(*OnDiskReferencer.ToString()), FName(*AssetName));
+		UE::AssetRegistry::EExists RefExists = AssetRegistry.TryGetAssetByObjectPath(FSoftObjectPath(RefAssetPath), RefAssetData);
+		if (RefExists != UE::AssetRegistry::EExists::Exists)
+		{
+			bSuccess = false;
+			continue;
+		}
+
+		const UClass* AssetClass = RefAssetData.GetClass();
+		if (!AssetClass)
+		{
+			bSuccess = false;
+			continue;
+		}
+		 
+		if (!ObjectRegistry.IsRegisteredClass(*AssetClass))
+		{
+			// Could be non-MetaSound references (Blueprint, redirect, etc.), so isn't
+			// a failure to succeed if referencing class isn't strictly MetaSound.
+			continue;
+		}
+
+		FMetaSoundDocumentInfo DocInfo;
+		FMetaSoundClassInterfaceInfo InterfaceInfo;
+
+		const bool bRefFound = FindAssetClassInfo(RefAssetPath, DocInfo, InterfaceInfo, bForceLoad);
+		bSuccess &= bRefFound;
+		if (bRefFound)
+		{
+			if (!bOnlyPresets || (bOnlyPresets && DocInfo.bIsPreset != 0))
+			{
+				OutPaths.Add(RefAssetPath);
+				OutDocInfo.Add(MoveTemp(DocInfo));
+				OutInterfaceInfo.Add(MoveTemp(InterfaceInfo));
+			}
+		}
+	}
+
+	return bSuccess;
+}
 #endif // WITH_EDITOR
 
 FMetasoundAssetBase* UMetaSoundAssetSubsystem::GetAsAsset(UObject& InObject) const
