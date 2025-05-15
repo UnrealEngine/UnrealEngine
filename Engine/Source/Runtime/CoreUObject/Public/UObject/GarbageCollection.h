@@ -111,7 +111,6 @@ COREUOBJECT_API void MarkNativeStructAsReachable(::Verse::VNativeStruct* NativeS
 /** Prevent GC from running in the current scope */
 class FGCScopeGuard
 {
-	bool bNeedUnlock;
 public:
 	COREUOBJECT_API FGCScopeGuard();
 	COREUOBJECT_API ~FGCScopeGuard();

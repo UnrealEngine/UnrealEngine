@@ -7,14 +7,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/ThreadSafeCounter.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/ScopeLock.h"
-#include "Async/ManualResetEvent.h"
+#include "HAL/ThreadSafeBool.h"
 #include "Async/SharedMutex.h"
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
+#include "HAL/Event.h"
 
-#include <atomic>
 
 /**
 * Garbage Collection synchronization objects
@@ -23,18 +24,23 @@
 */
 class FGCCSyncObject
 {
+	/** Non zero if any of the non-game threads is blocking GC */
+	FThreadSafeCounter AsyncCounter;
+	/** Non zero if GC is running */
+	FThreadSafeCounter GCCounter;
+	/** Non zero if GC wants to run but is blocked by some other thread \
+	    This flag is not automatically enforced on the async threads, instead
+			threads have to manually implement support for it. */
+	TAtomic<int32> GCWantsToRunCounter {0};
 	/** Shared mutex for thread safe operations */
 	UE::FSharedMutex SharedMutex;
 	/** Event used to block non-game threads when GC is running */
-	UE::FManualResetEvent GCUnlockedEvent;
-	/** True if GC wants to run but is blocked by some other thread \
-	    This flag is not automatically enforced on the async threads, instead
-			threads have to manually implement support for it. */
-	std::atomic<bool> GCWantsToRunCounter = false;
-
+	FEvent* GCUnlockedEvent;
 
 public:
-	FGCCSyncObject() = default;
+
+	FGCCSyncObject();
+	~FGCCSyncObject();
 
 	/** Creates the singleton object */
 	static void Create();
@@ -42,45 +48,53 @@ public:
 	/** Gets the singleton object */
 	static FGCCSyncObject& Get();
 
-	/** Lock on non-game thread. Will block if GC is running.
-	    Returns true if a matching call to UnlockAsyncUnconditional is be required.
-	*/
-	bool LockAsync()
+	/** Lock on non-game thread. Will block if GC is running. */
+	void LockAsync()
 	{
 		if (!IsInGameThread())
 		{
 			// Wait until GC is done if it was running when entering this function
-			while (true)
+			bool bLocked = false;
+			do
 			{
-				if (SharedMutex.IsLocked())
+				if (GCCounter.GetValue() > 0)
 				{
-					// Using an event instead of just doing LockShared() because we want oversubscription
-					GCUnlockedEvent.Wait();
+					GCUnlockedEvent->Wait();
 				}
-				if (SharedMutex.TryLockShared())
 				{
-					return true;
+					// We only need a read lock here since AsyncCounter is already thread-safe
+					// with other threads that want to lock but we need to guard against
+					// the GC trying to take the write lock.
+					UE::TSharedLock SharedLock(SharedMutex);
+					if (GCCounter.GetValue() == 0)
+					{
+						AsyncCounter.Increment();
+						bLocked = true;
+					}
 				}
-			}
+			} while (!bLocked);
 		}
-
-		return false;
 	}
 
 	/** Attempt async Lock **/
 	bool TryLockAsync()
 	{
+		bool bLocked = true;
 		if (!IsInGameThread())
 		{
-			if (SharedMutex.TryLockShared())
+			bLocked = false;
+			if (GCCounter.GetValue() == 0)
 			{
-				return true;
+				UE::TSharedLock SharedLock(SharedMutex);
+				if (GCCounter.GetValue() == 0)
+				{
+					AsyncCounter.Increment();
+					bLocked = true;
+				}
 			}
-
-			return false;
 		}
 
-		return true;
+		return bLocked;
 	}
 
 	/** Release lock from non-game thread */
@@ -88,72 +102,91 @@ public:
 	{
 		if (!IsInGameThread())
 		{
-			SharedMutex.UnlockShared();
+			AsyncCounter.Decrement();
 		}
 	}
-
-	/** Release lock unconditionally when you know you already have a lock */
-	void UnlockAsyncUnconditional()
-	{
-		SharedMutex.UnlockShared();
-	}
-
 	/** Lock for GC. Will block if any other thread has locked. */
 	void GCLock()
 	{
 		// Signal other threads that GC wants to run
 		SetGCIsWaiting();
 
-		SharedMutex.Lock();
-		GCUnlockedEvent.Reset();
-		// At this point GC can run so remove the signal that it's waiting
-		FPlatformMisc::MemoryBarrier();
-		ResetGCIsWaiting();
+		// Wait until all other threads are done if they're currently holding the lock
+		bool bLocked = false;
+		do
+		{
+			FPlatformProcess::ConditionalSleep([&]()
+			{
+				return AsyncCounter.GetValue() == 0;
+			});
+			{
+				// Guard against any reader locks owned by other threads.
+				UE::TUniqueLock ExclusiveLock(SharedMutex);
+				if (AsyncCounter.GetValue() == 0)
+				{
+					GCUnlockedEvent->Reset();
+					int32 GCCounterValue = GCCounter.Increment();
+					check(GCCounterValue == 1); // GCLock doesn't support recursive locks
+					// At this point GC can run so remove the signal that it's waiting
+					FPlatformMisc::MemoryBarrier();
+					ResetGCIsWaiting();
+					bLocked = true;
+				}
+			}
+		} while (!bLocked);
 	}
 	/** Checks if any async thread has a lock */
 	bool IsAsyncLocked() const
 	{
-		return SharedMutex.IsLockShared();
+		return AsyncCounter.GetValue() != 0;
 	}
 	/** Checks if GC has a lock */
 	bool IsGCLocked() const
 	{
-		return SharedMutex.IsLocked();
+		return GCCounter.GetValue() != 0;
 	}
 	/** Lock for GC. Will not block and return false if any other thread has already locked. */
 	bool TryGCLock()
 	{
-		if (SharedMutex.TryLock())
+		bool bSuccess = false;
+		if (AsyncCounter.GetValue() != 0)
 		{
-			GCUnlockedEvent.Reset();
-			return true;
+			return bSuccess;
 		}
-
-		return false;
+		// Guard against any reader locks owned by other threads.
+		UE::TUniqueLock ExclusiveLock(SharedMutex);
+		// If any other thread is currently locking we just exit
+		if (AsyncCounter.GetValue() == 0)
+		{
+			GCUnlockedEvent->Reset();
+			int32 GCCounterValue = GCCounter.Increment();
+			check(GCCounterValue == 1); // GCLock doesn't support recursive locks
+			bSuccess = true;
+		}
+		return bSuccess;
 	}
-
 	/** Unlock GC */
 	void GCUnlock()
 	{
-		SharedMutex.Unlock();
-		GCUnlockedEvent.Notify();
+		GCUnlockedEvent->Trigger();
+		GCCounter.Decrement();
 	}
 
 	/** Manually mark GC state as 'waiting to run' */
 	void SetGCIsWaiting()
 	{
-		GCWantsToRunCounter.store(true, std::memory_order_relaxed);
+		GCWantsToRunCounter++;
 	}
 
 	/** Manually reset GC 'waiting to run' state*/
 	void ResetGCIsWaiting()
 	{
-		GCWantsToRunCounter.store(false, std::memory_order_relaxed);
+		GCWantsToRunCounter.Store(0);
 	}
 
 	/** True if GC wants to run on the game thread but is maybe blocked by some other thread */
 	FORCEINLINE bool IsGCWaiting() const
 	{
-		return GCWantsToRunCounter.load(std::memory_order_relaxed);
+		return !!GCWantsToRunCounter.Load(EMemoryOrder::Relaxed);
 	}
 };
