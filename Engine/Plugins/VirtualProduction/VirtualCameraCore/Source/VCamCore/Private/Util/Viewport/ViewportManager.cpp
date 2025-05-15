@@ -2,6 +2,7 @@
 
 #include "ViewportManager.h"
 
+#include "LogVCamCore.h"
 #include "VCamComponent.h"
 #include "Output/VCamOutputProviderBase.h"
 
@@ -70,6 +71,10 @@ namespace UE::VCamCore
 		{
 			return;
 		}
+		UE_LOG(LogVCamCore, Log,
+			TEXT("Refreshing viewport locks: bHasRequestedLockRefresh=%d, bHasRequestedResolutionRefresh=%d"),
+			bHasRequestedLockRefresh, bHasRequestedResolutionRefresh
+			);
 		
 		if (bHasRequestedLockRefresh)
 		{
@@ -111,13 +116,15 @@ namespace UE::VCamCore
 		const auto HasViewportChanged = [this](int32 Index)
 		{
 			EVCamTargetViewportID ViewportId = static_cast<EVCamTargetViewportID>(Index);
-			const bool bViewport = ViewportLocker.IsViewportLocked(ViewportId);
+			const bool bIsLocked = ViewportLocker.IsViewportLocked(ViewportId);
 
 			const TWeakObjectPtr<const UVCamOutputProviderBase>* PossibleOwner = ViewportOwnership.GetOwner(ViewportId);
 			const UVCamOutputProviderBase* Owner = PossibleOwner ? PossibleOwner->Get() : nullptr;
-			const bool bViewportLockMismatch = Owner && bViewport != LockManager.WantsToLockViewportTo(*Owner);
+			const bool bIsViewportReadyForVCam = Owner && !bIsLocked && LockManager.WantsToLockViewportTo(*Owner);
+			const bool bHasPilotStateChanged = bIsLocked != ViewportShouldPilotStates[Index];
 			
-			return bViewport != ViewportShouldPilotStates[Index] || bViewportLockMismatch;
+			const bool bHasChanged = bHasPilotStateChanged || bIsViewportReadyForVCam;
+			return bHasChanged;
 		};
 		const bool bHasChanged = HasViewportChanged(0) || HasViewportChanged(1) || HasViewportChanged(2) || HasViewportChanged(3);
 		if (bAllowRefresh && bHasChanged)

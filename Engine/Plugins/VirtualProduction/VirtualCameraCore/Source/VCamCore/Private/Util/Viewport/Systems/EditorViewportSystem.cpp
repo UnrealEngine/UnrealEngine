@@ -38,7 +38,10 @@ namespace UE::VCamCore
 	{
 		const TSharedPtr<SLevelViewport> Viewport = GetLevelViewport(ViewportID);
 		FLevelEditorViewportClient* ViewportClient = Viewport ? &Viewport->GetLevelViewportClient() : nullptr;
-		return ViewportClient && ViewportClient->IsAnyActorLocked() && ViewportClient->bLockedCameraView;
+		const bool bIsLocked = ViewportClient && ViewportClient->bLockedCameraView
+			// Need to check both FActorLockStack::ActorLock(IsAnyActorLocked) and FActorLockStack::CinematicActorLock(IsLockedToCinematic).
+			&& (ViewportClient->IsAnyActorLocked() || ViewportClient->IsLockedToCinematic());
+		return bIsLocked;
 	}
 
 	void FEditorViewportSystem::SetActorLock(EVCamTargetViewportID ViewportID, const FActorLockContext& LockInfo)
