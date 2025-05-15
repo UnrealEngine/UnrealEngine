@@ -87,6 +87,12 @@ INSTALL_LIB_LOCATION="$INSTALL_UNIX_ARCH_LOCATION/lib"
 rm -rf $INSTALL_INCLUDE_LOCATION
 rm -rf $INSTALL_UNIX_ARCH_LOCATION
 
+# Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to ensure
+# that the toolchain is setup and verify that this name matches.
+TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
+
+UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+
 # Set the following variable to 1 if you have already downloaded and extracted
 # the Boost sources and you need to play around with the build configuration.
 ALREADY_HAVE_SOURCES=0
@@ -147,8 +153,8 @@ else
     # configuration.
     BOOST_USER_CONFIG="$BUILD_SCRIPT_DIR/user-config.$ARCH_NAME.jam"
 
-    CXX_FLAGS="-target $ARCH_NAME -fPIC -nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-    LINKER_FLAGS="-target $ARCH_NAME -nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+    CXX_FLAGS="-target $ARCH_NAME -fPIC -nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+    LINKER_FLAGS="-target $ARCH_NAME -fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
     # Bootstrap before build.
     echo [`date +"%r"`] Bootstrapping $LIBRARY_NAME $LIBRARY_VERSION build...

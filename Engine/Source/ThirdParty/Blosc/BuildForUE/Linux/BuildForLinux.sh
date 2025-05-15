@@ -5,6 +5,9 @@ set -e
 LIBRARY_NAME="Blosc"
 REPOSITORY_NAME="c-blosc"
 
+# Informational, for the usage message.
+CURRENT_LIBRARY_VERSION=1.21.0
+
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
@@ -18,11 +21,11 @@ UsageAndExit()
     echo
     echo "Usage examples:"
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.21.0 x86_64-unknown-linux-gnu"
-    echo "      -- Installs $LIBRARY_NAME version 1.21.0 for x86_64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for x86_64 architecture."
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.21.0 aarch64-unknown-linux-gnueabi"
-    echo "      -- Installs $LIBRARY_NAME version 1.21.0 for arm64 architecture."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION aarch64-unknown-linux-gnueabi"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for arm64 architecture."
     echo
     exit 1
 }
@@ -41,10 +44,10 @@ then
 fi
 
 UE_MODULE_LOCATION=`cd $BUILD_SCRIPT_DIR/../..; pwd`
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
 
-ZLIB_LOCATION="$UE_THIRD_PARTY_LOCATION/zlib/v1.2.8"
+ZLIB_LOCATION="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/v1.2.8"
 ZLIB_INCLUDE_LOCATION="$ZLIB_LOCATION/include/Unix/$ARCH_NAME"
 ZLIB_LIB_LOCATION="$ZLIB_LOCATION/lib/Unix/$ARCH_NAME/libz.a"
 
@@ -86,7 +89,8 @@ TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS="-DLZ4_PREFIX=BLOSC_ -fvisibility=hidden"
-LINKER_FLAGS="-nodefaultlibs -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -117,11 +121,15 @@ fi
     set(CMAKE_C_COMPILER_TARGET ${ARCH_NAME})
     set(CMAKE_C_FLAGS "-target ${ARCH_NAME} ${C_FLAGS}")
 
+    set(CMAKE_CXX_COMPILER \${CMAKE_SYSROOT}/bin/clang++)
+    set(CMAKE_CXX_COMPILER_TARGET ${ARCH_NAME})
+    set(CMAKE_CXX_FLAGS "-target ${ARCH_NAME} ${CXX_FLAGS}")
+
     set(CMAKE_EXE_LINKER_FLAGS "${LINKER_FLAGS}")
     set(CMAKE_MODULE_LINKER_FLAGS "${LINKER_FLAGS}")
     set(CMAKE_SHARED_LINKER_FLAGS "${LINKER_FLAGS}")
 
-    set(CMAKE_FIND_ROOT_PATH ${UE_TOOLCHAIN_LOCATION})
+    set(CMAKE_FIND_ROOT_PATH "${UE_TOOLCHAIN_LOCATION}")
     set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
     set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

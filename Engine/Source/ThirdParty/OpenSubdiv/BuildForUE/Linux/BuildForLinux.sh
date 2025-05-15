@@ -44,8 +44,8 @@ then
 fi
 
 UE_MODULE_LOCATION=`cd $BUILD_SCRIPT_DIR/../..; pwd`
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
@@ -75,8 +75,8 @@ TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS=""
-CXX_FLAGS="-I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -115,7 +115,7 @@ fi
     set(CMAKE_MODULE_LINKER_FLAGS "${LINKER_FLAGS}")
     set(CMAKE_SHARED_LINKER_FLAGS "${LINKER_FLAGS}")
 
-    set(CMAKE_FIND_ROOT_PATH ${UE_TOOLCHAIN_LOCATION})
+    set(CMAKE_FIND_ROOT_PATH "${UE_TOOLCHAIN_LOCATION}")
     set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
     set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

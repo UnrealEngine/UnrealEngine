@@ -71,8 +71,8 @@ UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux
 C_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang"
 CXX_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang++"
 
-CXX_FLAGS="-fPIC -nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -I$PYTHON_INCLUDE_LOCATION"
-CXX_LINKER="-stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi $PYTHON_LIBRARY_LOCATION -lm -lc -lgcc_s -lgcc -lutil -lpthread -ldl"
+CXX_FLAGS="-fPIC -nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1 -I$PYTHON_INCLUDE_LOCATION"
+CXX_LINKER="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi $PYTHON_LIBRARY_LOCATION -lm -lc -lgcc_s -lgcc -lutil -lpthread -ldl"
 
 CMAKE_ARGS=(
     -DCMAKE_INSTALL_PREFIX="$INSTALL_LOCATION"

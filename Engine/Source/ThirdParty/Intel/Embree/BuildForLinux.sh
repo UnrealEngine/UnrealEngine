@@ -8,11 +8,6 @@ REPOSITORY_NAME="embree"
 # Informational, for the usage message.
 CURRENT_LIBRARY_VERSION=4.3.3
 
-# If building Embree version 4.3.3, be sure to apply this patch to disable
-# warnings/errors about undefined symbols. They are erroneously raised for
-# symbols in libc++.
-#     patch --directory=embree-4.3.3/ --strip=1 < embree_v4.3.3_disable_undef_symbol_warnings.patch
-
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
@@ -81,8 +76,8 @@ TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS=""
-CXX_FLAGS="-nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -139,6 +134,7 @@ CMAKE_ARGS=(
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON
     -DCMAKE_DEBUG_POSTFIX=_d
     -DBUILD_TESTING=OFF
+    -DEMBREE_IGNORE_CMAKE_CXX_FLAGS=OFF
     -DEMBREE_ZIP_MODE=OFF
     -DEMBREE_TUTORIALS=OFF
 )

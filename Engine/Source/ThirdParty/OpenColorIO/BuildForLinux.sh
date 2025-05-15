@@ -5,12 +5,12 @@ OCIO_LIB_NAME="OpenColorIO-$OCIO_VERSION"
 
 UE_MODULE_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
 UE_ENGINE_DIR=`cd $UE_MODULE_LOCATION/../../..; pwd`
-UE_THIRD_PARTY_DIR="$UE_ENGINE_DIR/Source/ThirdParty"
+UE_SOURCE_THIRD_PARTY_LOCATION="$UE_ENGINE_DIR/Source/ThirdParty"
 
-IMATH_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/include"
-IMATH_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/Unix/$ARCH_NAME/lib/libImath-3_1.a"
-ZLIB_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/zlib/1.3/include"
-ZLIB_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/zlib/1.3/lib/Unix/$ARCH_NAME/Release/libz.a"
+IMATH_INCLUDE_DIR="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9/include"
+IMATH_LIBRARY_PATH="$UE_SOURCE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9/Unix/$ARCH_NAME/lib/libImath-3_1.a"
+ZLIB_INCLUDE_DIR="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/1.3/include"
+ZLIB_LIBRARY_PATH="$UE_SOURCE_THIRD_PARTY_LOCATION/zlib/1.3/lib/Unix/$ARCH_NAME/Release/libz.a"
 
 ARCH_NAME=$1
 if [ -z "$ARCH_NAME" ]
@@ -40,8 +40,8 @@ cd $OCIO_LIB_NAME
 
 TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_DIR/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
-CXX_FLAGS="-fvisibility=hidden -nostdinc++ -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include  -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_DIR/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-fvisibility=hidden -nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+LINKER_FLAGS="-fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -74,7 +74,7 @@ fi
     set(CMAKE_MODULE_LINKER_FLAGS "${LINKER_FLAGS}")
     set(CMAKE_SHARED_LINKER_FLAGS "${LINKER_FLAGS}")
 
-    set(CMAKE_FIND_ROOT_PATH ${UE_TOOLCHAIN_LOCATION})
+    set(CMAKE_FIND_ROOT_PATH "${UE_TOOLCHAIN_LOCATION}")
     set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
     set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
     set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
