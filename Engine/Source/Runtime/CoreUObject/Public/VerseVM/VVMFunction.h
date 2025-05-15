@@ -44,9 +44,9 @@ struct VFunction : VHeapValue
 	COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr);
 	COREUOBJECT_API static FOpResult Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr);
 
-	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self)
+	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self, VScope* ParentScope = nullptr)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, nullptr);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, ParentScope);
 	}
 
 	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a

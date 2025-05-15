@@ -19,7 +19,7 @@ template <typename TVisitor>
 void VNativeConstructorWrapper::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(NativeObject, TEXT("NativeObject"));
-	Visitor.Visit(FieldsInitialized, TEXT("FieldsInitialized"));
+	Visitor.Visit(FieldsCreated, TEXT("FieldsCreated"));
 }
 
 void VNativeConstructorWrapper::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
@@ -63,7 +63,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 {
 	if (VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get())
 	{
-		FieldsInitialized.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*Shape)));
+		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*Shape)));
 	}
 }
 
@@ -73,7 +73,7 @@ VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context,
 {
 	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
 	{
-		FieldsInitialized.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*VerseClass->Shape)));
+		FieldsCreated.Set(Context, &VMapBase::New<VMutableMap>(Context, GetNumProperties(*VerseClass->Shape)));
 	}
 }
 } // namespace Verse

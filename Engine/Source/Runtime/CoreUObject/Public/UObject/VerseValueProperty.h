@@ -26,12 +26,6 @@ inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VValue
 	return TEXT("Verse::TWriteBarrier<Verse::VValue>");
 }
 
-template <typename T>
-struct TIsZeroConstructType<Verse::TWriteBarrier<T>>
-{
-	enum { Value = true };
-};
-
 template <>
 inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 {
@@ -41,20 +35,14 @@ inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 template <>
 inline Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
 {
-	return Verse::VRestValue(Verse::EDefaultConstructVRestValue::UnsafeDoNotUse);
+	return Verse::VRestValue(0);
 }
 
 template <>
 inline Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
 {
-	return new (A) Verse::VRestValue(Verse::EDefaultConstructVRestValue::UnsafeDoNotUse);
+	return new (A) Verse::VRestValue(0);
 }
-
-template <>
-struct TIsZeroConstructType<Verse::VRestValue>
-{
-	enum { Value = true };
-};
 
 // Template base class for the verse property types
 template <typename InTCppType>
@@ -176,6 +164,9 @@ private:
 	COREUOBJECT_API virtual void LinkInternal(FArchive& Ar) override;
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #endif
+
+	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;
+	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) override;
 };
 
 COREUOBJECT_API inline bool IsVerseProperty(const FProperty* Property)

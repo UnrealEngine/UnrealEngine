@@ -393,11 +393,7 @@ void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* Insta
 
 	if (NeedsInit(InObj))
 	{
-		// #jira SOL-6303: What should we do with a failing transaction?
-		AutoRTFM::Transact([this, InObj, InstanceGraph] {
-			CallInitInstanceFunctions(InObj, InstanceGraph);
-		});
-
+		CallInitInstanceFunctions(InObj, InstanceGraph);
 		AddSessionVars(InObj);
 	}
 
@@ -416,12 +412,8 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	// For VerseVM: The loaded object should already contain everything it needs
 	// and additionally calling the constructor should not be necessary
 #if WITH_VERSE_BPVM
-	// #jira SOL-6303: What should we do with a failing transaction?
-	AutoRTFM::Transact([this, InObj] {
-		CallInitInstanceFunctions(InObj, nullptr);
-	});
+	CallInitInstanceFunctions(InObj, nullptr);
 #endif
-
 	AddSessionVars(InObj);
 }
 
@@ -626,10 +618,9 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	InObj->SetFlags(RF_Transactional);
 #endif
 
-	if (InObj->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_BeingRegenerated))
+	if (InObj->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
 		// The construction of the CDO should not invoke class blocks.
-		// RF_BeingRegenerated being set means that this object is constructed via the interpreter loop which will take care of initialization itself.
 		return;
 	}
 	if (InstanceGraph && InObj == InstanceGraph->GetDestinationRoot())
@@ -653,29 +644,42 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 
 		// DANGER ZONE: We're allowing VM code to potentially run during post load so fingers crossed it has no side effects
 		TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, false);
-		InObj->ProcessEvent(InitInstanceFunction, nullptr);
+		if (AutoRTFM::IsClosed())
+		{
+			InObj->ProcessEvent(InitInstanceFunction, nullptr);
+		}
+		else
+		{
+			// Ideally we would assert !AutoRTFM::IsTransactional() here, but some systems (predicts, persistence/session tests)
+			// create UObjects in the open during transactions. Starting a new transaction for those particular cases works.
+
+			// #jira SOL-6303: What should we do with a failing transaction?
+			UE_AUTORTFM_TRANSACT
+			{
+				InObj->ProcessEvent(InitInstanceFunction, nullptr);
+			};
+		}
 	}
 
 	CallPropertyInitInstanceFunctions(InObj, InstanceGraph);
-#else
-	// DANGER ZONE: We're allowing VM code to potentially run during post load so fingers crossed it has no side effects
-	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
-	if (Class)
-	{
-		AutoRTFM::Open([&] {
-			Context.EnterVM([&] {
-				Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
-				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {/*SkipSupers = */ {}, /*SkipBlocks = */ {}});
-			});
+	AutoRTFM::Open([&] {
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Context.EnterVM([&] {
+			Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
+			for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+			{
+				if (It->Value.IsProperty())
+				{
+					WrappedObject.MarkFieldAsCreated(Context, *It->Key);
+				}
+			}
+			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {/*SkipSupers = */ {}, /*SkipBlocks = */ {}});
 		});
-		ensure(OpResult.IsReturn());
-	}
-	else
-	{
-		// Only instances of UClasses are allowed to not have a VClass
-		ensure(InObj->IsA<UClass>());
-	}
+	});
+	ensure(OpResult.IsReturn());
 #endif
 }
 
@@ -690,7 +694,21 @@ void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInsta
 			UVerseStruct* SolarisStruct = Cast<UVerseStruct>(StructProperty->Struct);
 			if (SolarisStruct && SolarisStruct->InitFunction && SolarisStruct->ModuleClass && (!InstanceGraph || !InstanceGraph->IsPropertyInSubobjectExclusionList(Property)))
 			{
-				SolarisStruct->ModuleClass->GetDefaultObject()->ProcessEvent(SolarisStruct->InitFunction, StructProperty->ContainerPtrToValuePtr<void>(InObj));
+				UObject* ModuleCDO = SolarisStruct->ModuleClass->GetDefaultObject();
+				void* Data = StructProperty->ContainerPtrToValuePtr<void>(InObj);
+				if (AutoRTFM::IsClosed())
+				{
+					ModuleCDO->ProcessEvent(SolarisStruct->InitFunction, Data);
+				}
+				else
+				{
+					// #jira SOL-6303: What should we do with a failing transaction?
+					check(!AutoRTFM::IsTransactional());
+					UE_AUTORTFM_TRANSACT
+					{
+						ModuleCDO->ProcessEvent(SolarisStruct->InitFunction, Data);
+					};
+				}
 			}
 		}
 	}

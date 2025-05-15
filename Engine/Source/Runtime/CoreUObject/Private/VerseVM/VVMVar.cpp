@@ -7,6 +7,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -24,6 +25,19 @@ void VVar::VisitReferencesImpl(TVisitor& Visitor)
 void VVar::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	Get(Context).AppendToString(Builder, Context, Format, RecursionDepth + 1);
+}
+
+void VVar::SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &VVar::New(Context);
+	}
+}
+
+void VVar::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(Value, TEXT("Value"));
 }
 
 } // namespace Verse

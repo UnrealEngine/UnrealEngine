@@ -4072,7 +4072,6 @@ FObjectInitializer::FObjectInitializer(UObject* InObj, UObject* InObjectArchetyp
 	  // if the SubobjectRoot NULL, then we want to copy the transients from the template, otherwise we are doing a duplicate and we want to copy the transients from the class defaults
 	, bCopyTransientsFromClassDefaults(!!(InOptions & EObjectInitializerOptions::CopyTransientsFromClassDefaults))
 	, bShouldInitializePropsFromArchetype(!!(InOptions & EObjectInitializerOptions::InitializeProperties))
-	, bShouldSkipPostConstructInit(!!(InOptions & EObjectInitializerOptions::SkipPostConstructInit))
 	, InstanceGraph(InInstanceGraph)
 	, PropertyInitCallback([](){})
 {
@@ -4206,9 +4205,8 @@ FObjectInitializer::~FObjectInitializer()
 		check(ObjectArchetype == nullptr);
 	}
 
-	bool bIsPostConstructInitDeferred = bShouldSkipPostConstructInit;
-
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
+	bool bIsPostConstructInitDeferred = false;
 	if (!FBlueprintSupport::IsDeferredCDOInitializationDisabled())
 	{
 		if (FObjectInitializer* DeferredCopy = FDeferredObjInitializationHelper::DeferObjectInitializerIfNeeded(*this))
@@ -4222,9 +4220,8 @@ FObjectInitializer::~FObjectInitializer()
 			bIsPostConstructInitDeferred = true;
 		}
 	}
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
 	if (!bIsPostConstructInitDeferred)
+#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	{
 		PostConstructInit();
 	}

@@ -209,11 +209,6 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			V_RETURN(GlobalFalse());
 		}
 	}
-	else if (FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(Property))
-	{
-		VRestValue* NativeValue = RestValueProperty->ContainerPtrToValuePtr<VRestValue>(Container);
-		V_RETURN(NativeValue->Get(Context));
-	}
 	else
 	{
 		VERSE_UNREACHABLE();

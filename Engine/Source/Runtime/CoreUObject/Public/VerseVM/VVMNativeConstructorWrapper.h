@@ -41,9 +41,15 @@ struct VNativeConstructorWrapper : VCell
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VNativeStruct& ObjectToWrap);
 	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, UObject& ObjectToWrap);
 
-	void MarkFieldAsInitialized(FAllocationContext Context, VUniqueString& FieldName);
-
 	bool CreateField(FAllocationContext Context, VUniqueString& FieldName);
+
+	/// Record that the field has already been initialized, bypassing CreateField.
+	void MarkFieldAsCreated(FAllocationContext Context, VUniqueString& FieldName);
+
+	bool IsFieldCreated(FAllocationContext Context, VUniqueString& FieldName)
+	{
+		return !FieldsCreated->Find(Context, FieldName).IsUninitialized();
+	}
 
 	VValue WrappedObject() const;
 
@@ -53,6 +59,8 @@ private:
 
 	static uint32 GetNumProperties(VShape& Shape);
 
+	void InitializeField(FAllocationContext Context, VUniqueString& FieldName);
+
 	/// This should either be a `VNativeStruct`/`UObject` wrapped in a `VValue`.
 	TWriteBarrier<VValue> NativeObject;
 
@@ -60,7 +68,7 @@ private:
 	/// value is associated with the entry.
 	// TODO: For now, this is a set of the fields that are already initialized. Eventually this should just be a bitmap that is
 	// key-ed off the fields' offset indices in the object.
-	TWriteBarrier<VMapBase> FieldsInitialized;
+	TWriteBarrier<VMapBase> FieldsCreated;
 
 	friend class FInterpreter;
 };

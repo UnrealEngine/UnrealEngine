@@ -308,12 +308,6 @@ VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArche
 		NewObject.SetIsStruct();
 	}
 
-	// TODO(SOL-7928): Remove this check. It is a hack for BPVM compatibility.
-	if (EnumHasAllFlags(FInstantiationScope::Context.Flags, RF_ArchetypeObject))
-	{
-		NewObject.Misc2 |= VCell::ArchetypeTag;
-	}
-
 	return NewObject;
 }
 
@@ -327,11 +321,11 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 	return VNativeConstructorWrapper::New(Context, NewObject);
 }
 
-VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
+VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
 {
 	V_DIE_IF(IsStruct());
 
-	UClass* ObjectUClass = GetOrCreateUEType<UClass>(Context);
+	UClass* Class = GetOrCreateUEType<UClass>(Context);
 
 	UObject* Outer = FInstantiationScope::Context.Outer;
 	// TODO: Should this use FContentScope's GetInstantiationOuter before falling back to the transient package?
@@ -340,29 +334,37 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 		Outer = GetTransientPackage();
 	}
 
-	// TODO: Set instancing graph properly
+	UObject* Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
 
-	// We are using RF_BeingRegenerated to signal to UVerseClass::PostInitInstance that we don't want the root constructor to run on this object
-	// It is safe to repurpose this flag since it is otherwise just used for UClasses, and this object is guaranteed to not be a UClass
-	checkSlow(!ObjectUClass->IsChildOf(UClass::StaticClass()));
-	EObjectFlags SetFlags = FInstantiationScope::Context.Flags | RF_BeingRegenerated;
-
-	// Do not initialize object properties as StaticConstuctObject_Internal would. The caller (typically the Verse program) will do this.
-	//
-	// Verse class CDO properties are only initialized in the first place for compatibility with BPVM packages.
-	// Ideally we could go back to uninitialized CDO properties and calling StaticConstructObject_Internal here.
-	//
-	// TODO: Either way, this also affects non-Verse base classes. When/how should their properties be initialized?
-	// First, via StaticConstructObject_Internal? Or last, via the Verse constructor?
+	// Do not initialize properties, instance subobjects (which shouldn't exist), or run blocks.
+	// The caller (typically the Verse program itself) will do this work.
+	// TODO: When/how should the properties of non-Verse base classes be initialized?
 	EObjectInitializerOptions Options = EObjectInitializerOptions::None;
+	FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::DisableInstancing);
 
-	UObject* NewObject = StaticAllocateObject(ObjectUClass, Outer, NAME_None, SetFlags);
-	(*ObjectUClass->ClassConstructor)(FObjectInitializer(NewObject, /*InObjectArchetype*/ nullptr, Options));
+	// However, do initialize CDO subobjects. This is for BPVM compatibility.
+	if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
+	{
+		Options |= EObjectInitializerOptions::InitializeProperties;
+		InstanceGraph.EnableSubobjectInstancing(true);
 
-	// No longer needed once the object has been created
-	NewObject->ClearFlags(RF_BeingRegenerated);
+		// TODO: Do this for imported UClasses?
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+		{
+			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+			{
+				VShape::VEntry& Field = VerseClass->Shape->Fields[InArchetype.Entries[Index].Name];
+				if (Field.IsProperty())
+				{
+					InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
+				}
+			}
+		}
+	}
 
-	return VNativeConstructorWrapper::New(Context, *NewObject);
+	(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
+
+	return VNativeConstructorWrapper::New(Context, *Object);
 }
 
 void VClass::WalkArchetypeFields(
@@ -1073,6 +1075,17 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(RunningContext, *CDO);
 				FOpResult InitResult = GetConstructor().InvokeWithSelf(RunningContext, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
 				V_DIE_UNLESS(InitResult.IsReturn());
+
+#if WITH_EDITORONLY_DATA
+				for (auto It = UeClass->Shape->CreateFieldsIterator(); It; ++It)
+				{
+					if (It->Value.IsProperty() && Wrapper.IsFieldCreated(RunningContext, *It->Key))
+					{
+						UeClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
+					}
+				}
+				UeClass->TrackDefaultInitializedProperties(CDO);
+#endif
 
 				FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
 

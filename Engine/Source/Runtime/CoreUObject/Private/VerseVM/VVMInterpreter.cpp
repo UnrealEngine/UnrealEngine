@@ -34,6 +34,7 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalHeapPtr.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMap.h"
@@ -2045,6 +2046,11 @@ class FInterpreter
 
 		// UObject/VNativeStruct or VObject?
 		bool bNativeRepresentation = ObjectClass.IsNativeRepresentation();
+		if (!ObjectClass.IsStruct() && EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
+		{
+			// CDO subobjects use traditional UE object construction, which requires they be UObjects.
+			bNativeRepresentation = true;
+		}
 		if (!bNativeRepresentation && !ObjectClass.IsStruct())
 		{
 			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
@@ -2066,7 +2072,7 @@ class FInterpreter
 					return {FOpResult::Error};
 				}
 
-				NewObject = ObjectClass.NewUObject(Context); // `NewUObject` wraps the newly-allocated `UObject` in a `VNativeConstructorWrapper` internally and returns it.
+				NewObject = ObjectClass.NewUObject(Context, Archetype);
 			}
 			else
 			{
@@ -2979,17 +2985,10 @@ class FInterpreter
 					{
 						if (UObject* NativeObject = Wrapper->WrappedObject().ExtractUObject())
 						{
-							if (NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+							if (NativeObject->HasAnyFlags(RF_DefaultSubObject))
 							{
 								NextPC = Op.JumpOffset.GetLabeledPC();
 							}
-						}
-					}
-					else if (VValueObject* VerseObject = Object.DynamicCast<VValueObject>())
-					{
-						if (VerseObject->Misc2 & VCell::ArchetypeTag)
-						{
-							NextPC = Op.JumpOffset.GetLabeledPC();
 						}
 					}
 				}

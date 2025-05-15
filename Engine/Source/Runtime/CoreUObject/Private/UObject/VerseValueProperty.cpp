@@ -4,6 +4,7 @@
 #include "UObject/GarbageCollectionSchema.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMIntType.h"
@@ -156,6 +157,252 @@ void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
 }
 
 #endif // WITH_VERSE_CONVERT_ON_LOAD
+
+void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 Count) const
+{
+	AutoRTFM::Open([&] {
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		for (int32 Index = 0; Index < Count; Index++)
+		{
+			Verse::VRestValue& DestSlot = TTypeFundamentals::GetPropertyValuePtr(Dest)[Index];
+			Verse::VRestValue& SrcSlot = TTypeFundamentals::GetPropertyValuePtr(const_cast<void*>(Src))[Index];
+
+			// For now, we only support copying VRestValues from archetypes during object construction.
+			V_DIE_UNLESS(DestSlot.CanDefQuickly());
+			if (SrcSlot.CanDefQuickly())
+			{
+				continue;
+			}
+
+			Verse::VValue SrcValue = SrcSlot.Get(Context);
+			if (Verse::VVar* SrcVar = SrcValue.DynamicCast<Verse::VVar>())
+			{
+				Verse::FOpResult Result = Verse::VValue::Freeze(Context, SrcVar->Get(Context));
+				V_DIE_UNLESS(Result.IsReturn());
+				SrcValue = Verse::VValue::Melt(Context, Result.Value);
+
+				Verse::VVar& DestVar = Verse::VVar::New(Context);
+				DestVar.SetNonTransactionally(Context, SrcValue);
+				SrcValue = DestVar;
+			}
+
+			if (AutoRTFM::IsTransactional())
+			{
+				DestSlot.SetTransactionally(Context, SrcValue);
+			}
+			else
+			{
+				DestSlot.Set(Context, SrcValue);
+			}
+		}
+	});
+}
+
+void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
+{
+	AutoRTFM::Open([&] {
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		for (int32 Index = 0; Index < ArrayDim; Index++)
+		{
+			Verse::VRestValue& Slot = TTypeFundamentals::GetPropertyValuePtr(Data)[Index];
+			Verse::VRestValue* DefaultSlot = DefaultData ? &TTypeFundamentals::GetPropertyValuePtr(const_cast<void*>(DefaultData))[Index] : nullptr;
+
+			if (Slot.CanDefQuickly())
+			{
+				continue;
+			}
+			V_DIE_IF(DefaultSlot && DefaultSlot->CanDefQuickly());
+
+			auto InstanceValue = [Owner, InstanceGraph, Context](auto& InstanceValue, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue) -> Verse::VValue {
+				if (UObject* NativeObject = Value.ExtractUObject())
+				{
+					return InstanceGraph->InstancePropertyValue(DefaultValue.ExtractUObject(), NativeObject, Owner);
+				}
+				else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
+				{
+					Verse::VNativeStruct* DefaultStruct = DefaultValue.DynamicCast<Verse::VNativeStruct>();
+
+					auto InstanceStruct = [Owner, InstanceGraph, DefaultStruct](Verse::VNativeStruct* Struct) {
+						UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*Struct->GetEmergentType());
+						ScriptStruct->InstanceSubobjectTemplates(Struct->GetStruct(), DefaultStruct ? DefaultStruct->GetStruct() : nullptr, ScriptStruct, Owner, InstanceGraph);
+					};
+					if (bMutable)
+					{
+						InstanceStruct(NativeStruct);
+						return *NativeStruct;
+					}
+					else
+					{
+						Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *NativeStruct);
+						InstanceStruct(&MeltedStruct.StaticCast<Verse::VNativeStruct>());
+						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct);
+						V_DIE_UNLESS(Result.IsReturn());
+						return Result.Value;
+					}
+				}
+				else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>())
+				{
+					V_DIE_UNLESS(Struct->IsStruct());
+
+					Verse::VValueObject* DefaultStruct = DefaultValue.DynamicCast<Verse::VValueObject>();
+
+					auto InstanceStruct = [Context, &InstanceValue, bMutable, DefaultStruct](Verse::VValueObject* Struct) {
+						Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
+						for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
+						{
+							Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
+							V_DIE_UNLESS(LoadResult.IsReturn());
+
+							Verse::VValue DefaultField;
+							if (DefaultStruct)
+							{
+								Verse::FOpResult DefaultResult = DefaultStruct->LoadField(Context, *It->Key);
+								V_DIE_UNLESS(DefaultResult.IsReturn());
+								DefaultField = DefaultResult.Value;
+							}
+
+							Verse::VValue Field = InstanceValue(InstanceValue, bMutable, LoadResult.Value, DefaultField);
+
+							Verse::FOpResult StoreResult = Struct->SetField(Context, *It->Key, Field);
+							V_DIE_UNLESS(StoreResult.IsReturn());
+						}
+					};
+					if (bMutable)
+					{
+						InstanceStruct(Struct);
+						return *Struct;
+					}
+					else
+					{
+						Verse::VValue MeltedStruct = Verse::VValue::Melt(Context, *Struct);
+						InstanceStruct(&MeltedStruct.StaticCast<Verse::VValueObject>());
+						Verse::FOpResult Result = Verse::VValue::Freeze(Context, MeltedStruct);
+						V_DIE_UNLESS(Result.IsReturn());
+						return Result.Value;
+					}
+				}
+				else if (Verse::VObject* Object = Value.DynamicCast<Verse::VObject>())
+				{
+					V_DIE("Cannot instance VObject");
+				}
+				else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
+				{
+					Verse::VArrayBase* DefaultArray = DefaultValue.DynamicCast<Verse::VArrayBase>();
+
+					// TODO: Mutate in-place if bMutable?
+					auto InstanceElement = [bMutable, Array, DefaultArray, &InstanceValue](uint32 Index) {
+						return InstanceValue(InstanceValue, bMutable, Array->GetValue(Index), DefaultArray ? DefaultArray->GetValue(Index) : Verse::VValue());
+					};
+					if (bMutable)
+					{
+						return Verse::VMutableArray::New(Context, Array->Num(), InstanceElement);
+					}
+					else
+					{
+						return Verse::VArray::New(Context, Array->Num(), InstanceElement);
+					}
+				}
+				else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
+				{
+					Verse::VMapBase* DefaultMap = DefaultValue.DynamicCast<Verse::VMapBase>();
+
+					// TODO: Mutate in-place if bMutable? Can we mutate keys in place like FMapProperty does for TMap?
+					TArray<TPair<Verse::VValue, Verse::VValue>> Pairs;
+					Pairs.Reserve(Map->Num());
+					for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
+					{
+						Verse::VMapBase::PairType* DefaultPair = nullptr;
+						if (DefaultMap)
+						{
+							Verse::VMapBase::SequenceType Slot;
+							if (DefaultMap->FindWithSlot(Context, Pair.Key, &Slot))
+							{
+								DefaultPair = &DefaultMap->GetPairTable()[Slot];
+							}
+						}
+
+						Verse::VValue InstancedKey = InstanceValue(InstanceValue, bMutable, Pair.Key, DefaultPair ? DefaultPair->Key.Get() : Verse::VValue());
+						Verse::VValue InstancedValue = InstanceValue(InstanceValue, bMutable, Pair.Value, DefaultPair ? DefaultPair->Value.Get() : Verse::VValue());
+						Pairs.Push({InstancedKey, InstancedValue});
+					}
+
+					if (bMutable)
+					{
+						return Verse::VMapBase::New<Verse::VMutableMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; });
+					}
+					else
+					{
+						return Verse::VMapBase::New<Verse::VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; });
+					}
+				}
+				else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
+				{
+					Verse::VOption* DefaultOption = DefaultValue.DynamicCast<Verse::VOption>();
+					Verse::VValue OptionValue = InstanceValue(InstanceValue, bMutable, Option->GetValue(), DefaultOption ? DefaultOption->GetValue() : Verse::VValue());
+					if (OptionValue == Option->GetValue())
+					{
+						return *Option;
+					}
+					return Verse::VOption::New(Context, OptionValue);
+				}
+				else if (Verse::VFunction* Function = Value.DynamicCast<Verse::VFunction>())
+				{
+					Verse::VFunction* DefaultFunction = DefaultValue.DynamicCast<Verse::VFunction>();
+					Verse::VValue Self = InstanceValue(InstanceValue, bMutable, Function->Self.Get(), DefaultFunction ? DefaultFunction->Self.Get() : Verse::VValue());
+					if (Self == Function->Self.Get())
+					{
+						return *Function;
+					}
+					return Verse::VFunction::New(Context, *Function->Procedure, Self, Function->ParentScope.Get());
+				}
+				else if (Verse::VNativeFunction* NativeFunction = Value.DynamicCast<Verse::VNativeFunction>())
+				{
+					Verse::VNativeFunction* DefaultFunction = DefaultValue.DynamicCast<Verse::VNativeFunction>();
+					Verse::VValue Self = InstanceValue(InstanceValue, bMutable, NativeFunction->Self.Get(), DefaultFunction ? DefaultFunction->Self.Get() : Verse::VValue());
+					if (Self == Function->Self.Get())
+					{
+						return *NativeFunction;
+					}
+					return Verse::VNativeFunction::New(Context, NativeFunction->NumPositionalParameters, NativeFunction->Thunk, *NativeFunction->Name, Self);
+				}
+				else
+				{
+					return Value;
+				}
+			};
+
+			Verse::VValue Value = Slot.Get(Context);
+			Verse::VValue DefaultValue = DefaultSlot ? DefaultSlot->Get(Context) : Verse::VValue();
+			if (Verse::VVar* Var = Value.DynamicCast<Verse::VVar>())
+			{
+				Verse::VVar* DefaultVar = DefaultValue.DynamicCast<Verse::VVar>();
+				Value = InstanceValue(InstanceValue, true, Var->Get(Context), DefaultVar ? DefaultVar->Get(Context) : Verse::VValue());
+
+				if (AutoRTFM::IsTransactional())
+				{
+					Var->Set(Context, Verse::VValue::Melt(Context, Value));
+				}
+				else
+				{
+					Var->SetNonTransactionally(Context, Verse::VValue::Melt(Context, Value));
+				}
+			}
+			else
+			{
+				Value = InstanceValue(InstanceValue, false, Value, DefaultValue);
+
+				if (AutoRTFM::IsTransactional())
+				{
+					Slot.SetTransactionally(Context, Value);
+				}
+				else
+				{
+					Slot.Set(Context, Value);
+				}
+			}
+		}
+	});
+}
 
 template <typename T>
 FString TFVersePropertyBase<T>::GetCPPMacroType(FString& ExtendedTypeText) const

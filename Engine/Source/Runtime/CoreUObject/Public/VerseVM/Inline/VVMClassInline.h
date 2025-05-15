@@ -134,6 +134,17 @@ inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContex
 	};
 }
 
+inline VArchetype::VEntry VArchetype::VEntry::ObjectField(FAllocationContext Context, VUniqueString& InQualifiedField)
+{
+	checkSlow(InQualifiedField.AsStringView().Len() > 0);
+	return {
+		.Name = {Context, InQualifiedField},
+		.Type = {},
+		.Value = {},
+		.Flags = EArchetypeEntryFlags::None,
+	};
+}
+
 inline bool VArchetype::VEntry::IsConstant() const
 {
 	return !Value.Get().IsUninitialized();

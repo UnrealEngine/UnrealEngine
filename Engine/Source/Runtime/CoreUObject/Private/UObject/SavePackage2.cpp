@@ -1351,7 +1351,10 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 		{
 			if (Export->GetCppClassInfo()->SerializeIdentity)
 			{
-				VersePackages.Add(Context.PackageForCell(Export));
+				if (Verse::VPackage* VersePackage = Context.PackageForCell(Export))
+				{
+					VersePackages.Add(VersePackage);
+				}
 			}
 		}
 

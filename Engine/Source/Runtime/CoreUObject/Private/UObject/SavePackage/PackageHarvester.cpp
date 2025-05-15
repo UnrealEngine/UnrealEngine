@@ -1049,7 +1049,7 @@ FArchive& FPackageHarvester::operator<<(Verse::VCell*& Cell)
 
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Verse::VPackage* VersePackage = Context.PackageForCell(Cell);
-		if (!Cell->GetCppClassInfo()->SerializeIdentity || VersePackage->GetUPackage() == SaveContext.GetPackage())
+		if (!Cell->GetCppClassInfo()->SerializeIdentity || VersePackage == nullptr || VersePackage->GetUPackage() == SaveContext.GetPackage())
 		{
 			HarvestCellExport(Cell);
 		}

@@ -6457,7 +6457,10 @@ void UObjectBase::ReleaseRef() const
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UObject::VerseMarkAsReachable() const
 {
-	::MarkAsReachable<true>(this);
+	UE_AUTORTFM_OPEN
+	{
+		::MarkAsReachable<true>(this);
+	};
 }
 #endif
 

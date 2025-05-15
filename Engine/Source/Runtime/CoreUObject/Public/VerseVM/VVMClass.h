@@ -69,6 +69,8 @@ struct VArchetype : VCell
 		static VEntry Field(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
 		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
 
+		static VEntry ObjectField(FAllocationContext Context, VUniqueString& InQualifiedField);
+
 		bool IsConstant() const;
 		bool IsNative() const;
 		bool UseCRCName() const;
@@ -176,7 +178,7 @@ struct VClass : VNamedType
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
 	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
-	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context);
+	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
