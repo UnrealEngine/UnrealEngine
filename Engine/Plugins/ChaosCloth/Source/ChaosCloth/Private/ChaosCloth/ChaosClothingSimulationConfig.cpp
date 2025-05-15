@@ -249,13 +249,19 @@ namespace Chaos
 
 	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections)
 	{
-		PropertyCollections.Reset(InPropertyCollections.Num());
-		Properties.Reset(InPropertyCollections.Num());
+		PropertyCollections.SetNum(InPropertyCollections.Num());
+		Properties.SetNum(InPropertyCollections.Num());
 
-		for (const TSharedPtr<const FManagedArrayCollection>& InPropertyCollection : InPropertyCollections)
+		for (int32 Index = 0; Index < InPropertyCollections.Num(); ++Index)
 		{
-			TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Add_GetRef(MakeShared<FManagedArrayCollection>());
-			TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties.Add_GetRef(MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection));
+			const TSharedPtr<const FManagedArrayCollection>& InPropertyCollection = InPropertyCollections[Index];
+			TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections[Index];
+			TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties[Index];
+			if (!PropertyCollection || !Property)
+			{
+				PropertyCollection = MakeShared<FManagedArrayCollection>();
+				Property = MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection);
+			}
 			Property->Copy(*InPropertyCollection);
 		}
 	}
