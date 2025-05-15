@@ -19491,6 +19491,13 @@ URigVMController::FPinState URigVMController::GetPinState(URigVMPin* InPin, bool
 		// no longer exists during ApplyPinState.
 		for(URigVMInjectionInfo* InjectionInfo : State.InjectionInfos)
 		{
+#if WITH_EDITOR
+			// Copy over the old unit node if the content is from prior to that property being deprecated.
+			if (!InjectionInfo->Node)
+			{
+				InjectionInfo->Node = InjectionInfo->UnitNode_DEPRECATED;
+			}
+#endif
 			RenameObject(InjectionInfo, nullptr, InPin->GetGraph());
 		}
 	}

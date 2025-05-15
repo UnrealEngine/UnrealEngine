@@ -49,6 +49,12 @@ URigVMInjectionInfo::FWeakInfo URigVMInjectionInfo::GetWeakInfo() const
 	FWeakInfo Info;
 	Info.bInjectedAsInput = bInjectedAsInput;
 	Info.Node = Node;
+#if WITH_EDITOR
+	if (!Node)
+	{
+		Info.Node = UnitNode_DEPRECATED;
+	}
+#endif
 	Info.InputPinName = InputPin != nullptr ? InputPin->GetFName() : NAME_None;
 	Info.OutputPinName = OutputPin != nullptr ? OutputPin->GetFName() : NAME_None;
 	return Info;
