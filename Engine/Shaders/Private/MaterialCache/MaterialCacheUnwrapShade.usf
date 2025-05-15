@@ -87,7 +87,7 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	const uint2 PhysicalPixelPos  = BinData.PhysicalCoordinate + PagePixelPos;
 	
 	// Always uniform addressing
-	RWTexture2D<float4> PhysicalTarget = GetResourceFromHeap(RWTexture2D<float4>, BinData.PhysicalBindlessHandle);
+	RWTexture2D<float4> PhysicalTarget = GetUAVFromHeap(RWTexture2D<float4>, BinData.PhysicalBindlessHandle);
 
 	// Shader against the current layer
 	float4 ShadedAttribute = ShadeAttributes(BinData, PagePixelPos);

@@ -1395,7 +1395,8 @@ struct FD3DShaderParameterParserPlatformConfiguration : public FShaderParameterP
 
 	virtual FString GenerateBindlessAccess(EBindlessConversionType BindlessType, FStringView FullTypeString, FStringView ArrayNameOverride, FStringView IndexString) const final
 	{
-		// GetResourceFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+		// GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+		// GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
 		// GetSamplerFromHeap(Type, Index)  SamplerDescriptorHeap[Index]
 
 		const TCHAR* HeapString = BindlessType == EBindlessConversionType::Sampler ? TEXT("SamplerDescriptorHeap") : TEXT("ResourceDescriptorHeap");

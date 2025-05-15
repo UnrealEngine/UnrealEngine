@@ -144,14 +144,14 @@ void UEReportAssertWithPayload(uint AssertID, uint4 Payload)
 #endif
 
 #if PLATFORM_SUPPORTS_BINDLESS
-	// SM6.6 path
-#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
-	// Bindless index can be divergent in hit, miss and callable shaders
-	#define GetResourceFromHeap(Type, Index) ResourceDescriptorHeap[NonUniformResourceIndex(Index)]
-	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[NonUniformResourceIndex(Index)]
-#else	
-	#define GetResourceFromHeap(Type, Index) ResourceDescriptorHeap[Index]
-	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[Index]
-#endif
-	
+	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
+		// Bindless index can be divergent in hit, miss and callable shaders
+		#define UE_BINDLESS_INDEX(Index) NonUniformResourceIndex(Index)
+	#else
+		#define UE_BINDLESS_INDEX(Index) Index
+	#endif
+
+	#define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[UE_BINDLESS_INDEX(Index)]
+	#define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[UE_BINDLESS_INDEX(Index)]
+	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[UE_BINDLESS_INDEX(Index)]
 #endif	

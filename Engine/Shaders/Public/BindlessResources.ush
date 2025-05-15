@@ -4,32 +4,40 @@
 
 #include "Platform.ush"
 
-#if defined(UB_RESOURCE_MEMBER_SRV) || defined(UB_RESOURCE_MEMBER_UAV)
-	// Using platform defined bindless macros
+#if UE_BINDLESS_ENABLED
+	#if !defined(UE_BINDLESS_SRV_HEAP_DECL)
+		#define UE_BINDLESS_SRV_HEAP_DECL(Type)
+	#endif
 
-#elif UE_BINDLESS_ENABLED
+	#if !defined(UE_BINDLESS_UAV_HEAP_DECL)
+		#define UE_BINDLESS_UAV_HEAP_DECL(Type)
+	#endif
+
+	#if !defined(UE_BINDLESS_SAMPLER_HEAP_DECL)
+		#define UE_BINDLESS_SAMPLER_HEAP_DECL(Type)
+	#endif
+
+	// Using platform defined bindless macros
 	#define UB_RESOURCE_MEMBER_SRV(Type, UBName, Name) \
 		typedef Type SafeType##UBName##_##Name; \
-		SafeType##UBName##_##Name GetBindlessResource##UBName##_##Name() { return GetResourceFromHeap(SafeType##UBName##_##Name, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessSRV_, Name)); } \
+		UE_BINDLESS_SRV_HEAP_DECL(SafeType##UBName##_##Name); \
+		SafeType##UBName##_##Name GetBindlessResource##UBName##_##Name() { return GetSRVFromHeap(SafeType##UBName##_##Name, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessSRV_, Name)); } \
 		static const SafeType##UBName##_##Name UBName##_##Name = GetBindlessResource##UBName##_##Name();
 
 	#define UB_RESOURCE_MEMBER_UAV(Type, UBName, Name) \
 		typedef Type SafeType##UBName##_##Name; \
-		SafeType##UBName##_##Name GetBindlessResource##UBName##_##Name() { return GetResourceFromHeap(SafeType##UBName##_##Name, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessUAV_, Name)); } \
+		UE_BINDLESS_UAV_HEAP_DECL(SafeType##UBName##_##Name); \
+		SafeType##UBName##_##Name GetBindlessResource##UBName##_##Name() { return GetUAVFromHeap(SafeType##UBName##_##Name, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessUAV_, Name)); } \
 		static const SafeType##UBName##_##Name UBName##_##Name = GetBindlessResource##UBName##_##Name();
+
+	#define UB_RESOURCE_MEMBER_SAMPLER(Type, UBName, Name) \
+		typedef Type SafeType##UBName##_##Name; \
+		UE_BINDLESS_SAMPLER_HEAP_DECL(SafeType##UBName##_##Name); \
+		SafeType##UBName##_##Name GetBindlessSampler##UBName##_##Name() { return GetSamplerFromHeap(SafeType##UBName##_##Name, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessSampler_, Name)); } \
+		static const SafeType##UBName##_##Name UBName##_##Name = GetBindlessSampler##UBName##_##Name();
 #else
 	#define UB_RESOURCE_MEMBER_SRV(Type, UBName, Name) Type UBName##_##Name
 	#define UB_RESOURCE_MEMBER_UAV(Type, UBName, Name) Type UBName##_##Name
-#endif
-
-#if defined(UB_RESOURCE_MEMBER_SAMPLER)
-	// Using platform defined bindless macros
-
-#elif UE_BINDLESS_ENABLED
-	#define UB_RESOURCE_MEMBER_SAMPLER(Type, UBName, Name) \
-		Type GetBindlessSampler##UBName##_##Name() { return GetSamplerFromHeap(Type, UB_CB_PREFIXED_MEMBER_ACCESS(UBName, BindlessSampler_, Name)); } \
-		static const Type UBName##_##Name = GetBindlessSampler##UBName##_##Name();
-#else
 	#define UB_RESOURCE_MEMBER_SAMPLER(Type, UBName, Name) Type UBName##_##Name
 #endif
 
@@ -66,7 +74,7 @@ uint GetResourceIndexFromResourceCollection(FResourceCollection ResourceCollecti
 		TType TextureFromCollection_##TType(FResourceCollection ResourceCollection, uint CollectionIndex) \
 		{ \
 			uint ResourceIndex = GetResourceIndexFromResourceCollection(ResourceCollection, CollectionIndex); \
-			return GetResourceFromHeap(TType, ResourceIndex); \
+			return GetSRVFromHeap(TType, ResourceIndex); \
 		}
 #endif
 

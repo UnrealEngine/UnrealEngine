@@ -44,7 +44,7 @@ void WorkGraphMainCS(
 
 #if UE_BINDLESS_ENABLED
 		const uint RecordArgBufferHandle = InputRecord.Get().PlatformData.z;
-		ByteAddressBuffer BindlessRecordArgBuffer = GetResourceFromHeap(ByteAddressBuffer, RecordArgBufferHandle);
+		ByteAddressBuffer BindlessRecordArgBuffer = GetSRVFromHeap(ByteAddressBuffer, RecordArgBufferHandle);
 		DispatchGridSize = BindlessRecordArgBuffer.Load(ArgOffset);
 #else
 		DispatchGridSize = RecordArgBuffer.Load(ArgOffset);

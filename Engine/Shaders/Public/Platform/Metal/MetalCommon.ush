@@ -113,7 +113,8 @@
     #endif
     
     #if PLATFORM_SUPPORTS_BINDLESS
-        #define GetResourceFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+        #define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+        #define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
         #define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[Index]
     #endif
 #endif

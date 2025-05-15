@@ -235,6 +235,10 @@ struct FVulkanShaderParameterParserPlatformConfiguration : public FShaderParamet
 	}
 	virtual FString GenerateBindlessAccess(EBindlessConversionType BindlessType, FStringView FullTypeString, FStringView ArrayNameOverride, FStringView IndexString) const final
 	{
+		// GetSRVFromHeap(Type, Index) VULKAN_SRV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
+		// GetUAVFromHeap(Type, Index) VULKAN_UAV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
+		// GetSamplerFromHeap(Type, Index) VULKAN_SAMPLER_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
+
 		if (bIsRayTracingShader)
 		{
 			if (BindlessType == EBindlessConversionType::SRV)
@@ -249,7 +253,7 @@ struct FVulkanShaderParameterParserPlatformConfiguration : public FShaderParamet
 					IndexString = TEXTVIEW("VulkanHitGroupSystemParameters.BindlessHitGroupSystemVertexBuffer");
 				}
 			}
-						
+
 			// Raytracing shaders need NonUniformResourceIndex because bindless index can be divergent in hit/miss/callable shaders
 			return FString::Printf(TEXT("%.*s[NonUniformResourceIndex(%.*s)]"),
 				ArrayNameOverride.Len(), ArrayNameOverride.GetData(),
