@@ -440,15 +440,6 @@ static FShaderGlobalDefines FetchShaderGlobalDefines(EShaderPlatform TargetPlatf
 
 	Ret.bSupportsDualBlending = RHISupportsDualSourceBlending(TargetPlatform);
 
-	{
-		Ret.bNeedVelocityDepth = NeedsVelocityDepth(TargetPlatform);
-	}
-
-	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GBufferFormat"));
-		Ret.LegacyGBufferFormat = CVar->GetInt();
-	}
-
 	return Ret;
 }
 

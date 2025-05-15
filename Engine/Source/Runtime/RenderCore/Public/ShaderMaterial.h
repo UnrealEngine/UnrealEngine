@@ -50,8 +50,20 @@ struct FShaderGlobalDefines
 	// COMPILE_SHADERS_FOR_DEVELOPMENT = COMPILE_SHADERS_FOR_DEVELOPMENT_ALLOWED && bAllowDevelopmentShaderCompile;
 	bool COMPILE_SHADERS_FOR_DEVELOPMENT_ALLOWED;
 	bool bSupportsDualBlending;
+	UE_DEPRECATED(5.7, "LegacyGBufferFormat is no longer used in the engine")
 	int LegacyGBufferFormat;
+	UE_DEPRECATED(5.7, "bNeedVelocityDepth is no longer used in the engine")
 	bool bNeedVelocityDepth;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation of
+	// LegacyGBufferFormat/bNeedVelocityDepth fields. These can be removed along with the fields in 5.9
+	FShaderGlobalDefines() = default;
+	FShaderGlobalDefines(FShaderGlobalDefines&&) = default;
+	FShaderGlobalDefines(const FShaderGlobalDefines&) = default;
+	FShaderGlobalDefines& operator=(FShaderGlobalDefines&&) = default;
+	FShaderGlobalDefines& operator=(const FShaderGlobalDefines&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 
