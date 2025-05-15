@@ -403,23 +403,23 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 	TransitionToInitState(EInitState::NotInitialized);
 	TransitionToRunState(ERunState::NotInitialized);
 
-	for (FModuleEventTickFunction& TickFunction : TickFunctions)
+#if WITH_EDITOR
+	if(!bIsRecreatingOnCompile)
+#endif
 	{
-		// We should have released all external dependencies by now via RemoveAllTickDependencies
-		check(TickFunction.ExternalSubsequents.Num() == 0);
-		TickFunction.UnRegisterTickFunction();
+		for (FModuleEventTickFunction& TickFunction : TickFunctions)
+		{
+			// We should have released all external dependencies by now via RemoveAllTickDependencies
+			check(TickFunction.ExternalSubsequents.Num() == 0);
+			TickFunction.UnRegisterTickFunction();
+		}
+		
+		Variables.Reset();
 	}
 
 	TickFunctions.Reset();
 
 	ExtendedExecuteContext.Reset();
-
-#if WITH_EDITOR
-	if(!bIsRecreatingOnCompile)
-#endif
-	{
-		Variables.Reset();
-	}
 }
 
 void FAnimNextModuleInstance::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
