@@ -37,6 +37,7 @@ THIRD_PARTY_INCLUDES_START
 __pragma(warning(push))
 __pragma(warning(disable: 4005)) // 'TEXT': macro redefinition
 __pragma(warning(disable: 5040)) // Support\Modules\GSRoot\vaarray.hpp: dynamic exception specifications are valid only in C++14 and earlier
+__pragma(warning(disable: 5055)) // operator '>=': deprecated between enumerations and floating-point
 
 #else
 

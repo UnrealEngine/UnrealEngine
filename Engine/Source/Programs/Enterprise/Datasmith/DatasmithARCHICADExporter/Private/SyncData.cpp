@@ -1388,7 +1388,7 @@ FSyncData::FLight::FLightGDLParameters::FLightGDLParameters(const API_Guid&		InL
 			double TmpAreaShape;
 			if (GetParameter(AutoMemo.Memo.params, "iC4dDetAreaShape", &TmpAreaShape))
 			{
-				if (TmpAreaShape >= kDisc && TmpAreaShape <= kPerpendicularCylinder)
+				if (TmpAreaShape >= static_cast<double>(kDisc) && TmpAreaShape <= static_cast<double>(kPerpendicularCylinder))
 				{
 					AreaShape = (EC4dDetAreaShape) int(TmpAreaShape + 0.5);
 				}
