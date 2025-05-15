@@ -204,8 +204,6 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		Evolution->AddGroupArray(&PreSimulationTransforms);
 		Evolution->AddGroupArray(&FictitiousAngularVelocities);
 		Evolution->AddGroupArray(&ReferenceSpaceLocations);
-		Evolution->AddGroupArray(&AppliedReferenceSpaceVelocities);
-		Evolution->AddGroupArray(&AppliedReferenceSpaceAngularVelocities);
 
 		Evolution->AddParticleArray(&Normals);
 		Evolution->AddParticleArray(&OldAnimationPositions);
@@ -297,8 +295,6 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		PBDEvolution->AddArray(&PreSimulationTransforms);
 		PBDEvolution->AddArray(&FictitiousAngularVelocities);
 		PBDEvolution->AddArray(&ReferenceSpaceLocations);
-		PBDEvolution->AddArray(&AppliedReferenceSpaceVelocities);
-		PBDEvolution->AddArray(&AppliedReferenceSpaceAngularVelocities);
 
 		PBDEvolution->Particles().AddArray(&Normals);
 		PBDEvolution->Particles().AddArray(&OldAnimationPositions);
@@ -1312,8 +1308,6 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 		* AppliedFictitiousAngularScale;
 	FictitiousAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? Softs::FSolverVec3(FictitiousAngularDisplacement) / DeltaTime : Softs::FSolverVec3(0.f);
 	ReferenceSpaceLocations[GroupId] = LocalSpaceScaleInv * (ReferenceSpaceTransform.GetLocation() - LocalSpaceLocation);
-	AppliedReferenceSpaceVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
-	AppliedReferenceSpaceAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
 }
 
 Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(Softs::FSolverParticlesRange& Particles, const FTriangleMesh& Mesh)
@@ -1431,9 +1425,9 @@ void FClothingSimulationSolver::SetProperties(int32 ParticleRangeId, const Softs
 {
 	if (Evolution)
 	{
-		const uint32 GroupId = Evolution->GetSoftBodyGroupId(ParticleRangeId);
-		Evolution->SetSoftBodyProperties(ParticleRangeId, InPropertyCollection, WeightMaps, ReferenceSpaceLocations[GroupId], AppliedReferenceSpaceVelocities[GroupId], AppliedReferenceSpaceAngularVelocities[GroupId]);
+		Evolution->SetSoftBodyProperties(ParticleRangeId, InPropertyCollection, WeightMaps);
 
+		const uint32 GroupId = Evolution->GetSoftBodyGroupId(ParticleRangeId);
 		// Set properties to constraints that come from the solver (e.g., solver-level gravity, wind)
 		GetClothConstraints(ParticleRangeId).UpdateFromSolver(
 			Gravity, bIsClothGravityOverrideEnabled,

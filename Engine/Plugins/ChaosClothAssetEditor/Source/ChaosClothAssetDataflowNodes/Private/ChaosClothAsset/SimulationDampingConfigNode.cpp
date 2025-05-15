@@ -17,9 +17,7 @@ FChaosClothAssetSimulationDampingConfigNode::FChaosClothAssetSimulationDampingCo
 void FChaosClothAssetSimulationDampingConfigNode::AddProperties(FPropertyHelper& PropertyHelper) const
 {
 	PropertyHelper.SetPropertyWeighted(TEXT("DampingCoefficient"), DampingCoefficientWeighted);
-	PropertyHelper.SetPropertyEnum(this, &LocalDampingSpace);
-	PropertyHelper.SetProperty(this, &LocalDampingLinearCoefficient);
-	PropertyHelper.SetProperty(this, &LocalDampingAngularCoefficient);
+	PropertyHelper.SetProperty(this, &LocalDampingCoefficient);
 }
 
 void FChaosClothAssetSimulationDampingConfigNode::Serialize(FArchive& Ar)
@@ -29,10 +27,5 @@ void FChaosClothAssetSimulationDampingConfigNode::Serialize(FArchive& Ar)
 	{
 		DampingCoefficientWeighted.Low = DampingCoefficientWeighted.High = DampingCoefficient_DEPRECATED;
 		DampingCoefficient_DEPRECATED = DeprecatedDampingCoefficientValue;
-	}
-	if (LocalDampingCoefficient_DEPRECATED != DeprecatedDampingCoefficientValue)
-	{
-		LocalDampingLinearCoefficient = LocalDampingAngularCoefficient = LocalDampingCoefficient_DEPRECATED;
-		LocalDampingCoefficient_DEPRECATED = DeprecatedDampingCoefficientValue;
 	}
 }

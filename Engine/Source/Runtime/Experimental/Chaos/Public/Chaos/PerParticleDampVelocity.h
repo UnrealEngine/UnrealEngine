@@ -2,8 +2,6 @@
 #pragma once
 
 #include "Chaos/PBDSoftsEvolutionFwd.h"
-#include "Chaos/CollectionPropertyFacade.h"
-#include "Chaos/SoftsSimulationSpace.h"
 #include "Chaos/Vector.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
 
@@ -13,17 +11,10 @@ namespace Chaos::Softs
 class FPerParticleDampVelocity final
 {
 public:
-
 	FPerParticleDampVelocity(const FSolverReal InCoefficient = (FSolverReal)0.01)
-		: LinearCoefficient(InCoefficient)
-		, AngularCoefficient(InCoefficient)
-		, LocalDampingCoefficientIndex(ForceInit)
-		, LocalDampingLinearCoefficientIndex(ForceInit)
-		, LocalDampingAngularCoefficientIndex(ForceInit)
-		, LocalDampingSpaceIndex(ForceInit)
+		: Coefficient(InCoefficient)
 	{
 	}
-
 	~FPerParticleDampVelocity() {}
 
 	void UpdatePositionBasedState(const FSolverParticles& Particles, const int32 Offset, const int32 Range);
@@ -38,37 +29,13 @@ public:
 	void Apply(const FSolverVec3& X, FSolverVec3& V) const
 	{
 		const FSolverVec3 R = X - Xcm;
-		const FSolverVec3 Dv = LinearCoefficient * (Vcm - V) + AngularCoefficient * FSolverVec3::CrossProduct(R, Omega);
-		V += Dv;
+		const FSolverVec3 Dv = Vcm - V + FSolverVec3::CrossProduct(R, Omega);
+		V += Coefficient * Dv;
 	}
-
-	bool IsEnabled() const
-	{
-		return LinearCoefficient > 0.f || AngularCoefficient > 0.f;
-	}
-
-	bool RequiresUpdatePositionBasedState() const
-	{
-		return LocalDampingSpace == EChaosSoftsLocalDampingSpace::CenterOfMass;
-	}
-
-	void SetProperties(
-		const FCollectionPropertyConstFacade& PropertyCollection,
-		const FSolverVec3& ReferenceLocation,
-		const FSolverVec3& ReferenceVelocity,
-		const FSolverVec3& ReferenceAngularVelocity);
 
 private:
-	EChaosSoftsLocalDampingSpace LocalDampingSpace = EChaosSoftsLocalDampingSpace::CenterOfMass;
-	bool bPropertyIndicesInitialized = false;
-	FSolverReal LinearCoefficient;
-	FSolverReal AngularCoefficient;
+	FSolverReal Coefficient;
 	FSolverVec3 Xcm, Vcm, Omega;
-
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(LocalDampingCoefficient, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(LocalDampingLinearCoefficient, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(LocalDampingAngularCoefficient, float);
-	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(LocalDampingSpace, int32);
 };
 
 }  // End namespace Chaos::Softs

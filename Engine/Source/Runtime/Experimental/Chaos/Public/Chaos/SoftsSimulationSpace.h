@@ -16,14 +16,3 @@ enum struct EChaosSoftsSimulationSpace : uint8
 	// Top level bone for each cloth.
 	ReferenceBoneSpace,
 };
-
-UENUM()
-enum struct EChaosSoftsLocalDampingSpace : uint8
-{
-	// Calculated CoM (expensive)
-	CenterOfMass = 0,
-
-	// Top level bone for each cloth.
-	ReferenceBoneSpace,
-
-};
