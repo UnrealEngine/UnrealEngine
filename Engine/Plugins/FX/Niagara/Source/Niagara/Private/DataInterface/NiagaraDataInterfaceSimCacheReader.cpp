@@ -33,6 +33,7 @@ namespace NDISimCacheReaderLocal
 	static const FName GetInstanceColor("GetInstanceColor");
 	static const FName GetInstanceQuat("GetInstanceQuat");
 	static const FName GetInstancePosition("GetInstancePosition");
+	static const FName GetInstanceID("GetInstanceID");
 
 	static const FName NAME_Attribute("Attribute");
 
@@ -78,14 +79,15 @@ namespace NDISimCacheReaderLocal
 	{
 		static const FGetFunctionInfo Infos[] =
 		{
-			FGetFunctionInfo(GetInstanceInt,		FNiagaraTypeDefinition::GetIntDef(),		TEXT("int"),	TEXT("GetInstanceInt")),
-			FGetFunctionInfo(GetInstanceFloat,		FNiagaraTypeDefinition::GetFloatDef(),		TEXT("float"),	TEXT("GetInstanceFloat")),
-			FGetFunctionInfo(GetInstanceVector2,	FNiagaraTypeDefinition::GetVec2Def(),		TEXT("float2"),	TEXT("GetInstanceFloat2")),
-			FGetFunctionInfo(GetInstanceVector3,	FNiagaraTypeDefinition::GetVec3Def(),		TEXT("float3"),	TEXT("GetInstanceFloat3")),
-			FGetFunctionInfo(GetInstanceVector4,	FNiagaraTypeDefinition::GetVec4Def(),		TEXT("float4"),	TEXT("GetInstanceFloat4")),
-			FGetFunctionInfo(GetInstanceColor,		FNiagaraTypeDefinition::GetColorDef(),		TEXT("float4"),	TEXT("GetInstanceFloat4")),
-			FGetFunctionInfo(GetInstanceQuat,		FNiagaraTypeDefinition::GetQuatDef(),		TEXT("float4"),	TEXT("GetInstanceFloat4")),
-			FGetFunctionInfo(GetInstancePosition,	FNiagaraTypeDefinition::GetPositionDef(),	TEXT("float3"),	TEXT("GetInstanceFloat3")),
+			FGetFunctionInfo(GetInstanceInt,		FNiagaraTypeDefinition::GetIntDef(),		TEXT("int"),		TEXT("GetInstanceInt")),
+			FGetFunctionInfo(GetInstanceFloat,		FNiagaraTypeDefinition::GetFloatDef(),		TEXT("float"),		TEXT("GetInstanceFloat")),
+			FGetFunctionInfo(GetInstanceVector2,	FNiagaraTypeDefinition::GetVec2Def(),		TEXT("float2"),		TEXT("GetInstanceFloat2")),
+			FGetFunctionInfo(GetInstanceVector3,	FNiagaraTypeDefinition::GetVec3Def(),		TEXT("float3"),		TEXT("GetInstanceFloat3")),
+			FGetFunctionInfo(GetInstanceVector4,	FNiagaraTypeDefinition::GetVec4Def(),		TEXT("float4"),		TEXT("GetInstanceFloat4")),
+			FGetFunctionInfo(GetInstanceColor,		FNiagaraTypeDefinition::GetColorDef(),		TEXT("float4"),		TEXT("GetInstanceFloat4")),
+			FGetFunctionInfo(GetInstanceQuat,		FNiagaraTypeDefinition::GetQuatDef(),		TEXT("float4"),		TEXT("GetInstanceFloat4")),
+			FGetFunctionInfo(GetInstancePosition,	FNiagaraTypeDefinition::GetPositionDef(),	TEXT("float3"),		TEXT("GetInstanceFloat3")),
+			FGetFunctionInfo(GetInstanceID,			FNiagaraTypeDefinition::GetIDDef(),			TEXT("NiagaraID"),	TEXT("GetInstanceID")),
 		};
 		return MakeArrayView(Infos);
 	}
@@ -115,7 +117,7 @@ namespace NDISimCacheReaderLocal
 		const FNiagaraVariableBase Variable(FunctionNameToTypeDef(FunctionName), AttributeName);
 		if ( const FNiagaraSimCacheVariable* CacheVariable = FNiagaraSimCacheAttributeReaderHelper::FindVariable(SimCache, Variable, EmitterIndex) )
 		{
-			if (Variable.GetType() == FNiagaraTypeDefinition::GetIntDef())
+			if (Variable.GetType() == FNiagaraTypeDefinition::GetIntDef() || Variable.GetType() == FNiagaraTypeDefinition::GetIDDef())
 			{
 				return CacheVariable->Int32Offset;
 			}
@@ -456,6 +458,11 @@ void UNiagaraDataInterfaceSimCacheReader::GetVMExternalFunction(const FVMExterna
 		const int32 AttributeIndex = AttributeIndexFromVariable(InstanceSimCache, BindingInfo.Name, BindingInfo.FunctionSpecifiers[0].Value, InstanceData->EmitterIndex);
 		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetInstancePosition, AttributeIndex, false);
 	}
+	else if (BindingInfo.Name == GetInstanceID)
+	{
+		const int32 AttributeIndex = AttributeIndexFromVariable(InstanceSimCache, BindingInfo.Name, BindingInfo.FunctionSpecifiers[0].Value, InstanceData->EmitterIndex);
+		OutFunc = FVMExternalFunction::CreateUObject(this, &UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID, AttributeIndex, false);
+	}
 }
 
 #if WITH_EDITORONLY_DATA
@@ -667,6 +674,12 @@ void UNiagaraDataInterfaceSimCacheReader::VMGetInstancePosition(FVectorVMExterna
 {
 	using namespace NDISimCacheReaderLocal;
 	VMInstanceGetFunction<FVector3f>(Context, FVector3f::ZeroVector, AttributeIndex, [](FNiagaraSimCacheAttributeReaderHelper& AttributeReader, int32 InstanceIndex) { return AttributeReader.ReadFloat3f(InstanceIndex); });
+}
+
+void UNiagaraDataInterfaceSimCacheReader::VMGetInstanceID(FVectorVMExternalFunctionContext& Context, int AttributeIndex, bool bRebase)
+{
+	using namespace NDISimCacheReaderLocal;
+	VMInstanceGetFunction<FNiagaraID>(Context, FNiagaraID(), AttributeIndex, [](FNiagaraSimCacheAttributeReaderHelper& AttributeReader, int32 InstanceIndex) { return AttributeReader.ReadID(InstanceIndex); });
 }
 
 #undef LOCTEXT_NAMESPACE

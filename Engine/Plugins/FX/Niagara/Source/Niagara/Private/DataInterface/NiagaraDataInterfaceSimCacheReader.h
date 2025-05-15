@@ -83,4 +83,5 @@ private:
 	void VMGetInstanceColor(FVectorVMExternalFunctionContext& Context, int AttributeIndex);
 	void VMGetInstanceQuat(FVectorVMExternalFunctionContext& Context, int AttributeIndex, bool bRebase);
 	void VMGetInstancePosition(FVectorVMExternalFunctionContext& Context, int AttributeIndex, bool bRebase);
+	void VMGetInstanceID(FVectorVMExternalFunctionContext& Context, int AttributeIndex, bool bRebase);
 };
