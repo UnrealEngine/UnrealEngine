@@ -114,6 +114,7 @@ namespace Audio
 		static ENGINE_API bool IsVirtualLoopVisualizeEnabled();
 
 		ENGINE_API void ClearMutesAndSolos();
+		ENGINE_API bool IsMuteOrSoloActive() const;
 		ENGINE_API void DumpActiveSounds() const;
 
 		ENGINE_API bool IsVisualizeDebug3dEnabled() const;

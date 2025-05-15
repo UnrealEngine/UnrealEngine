@@ -48,8 +48,12 @@ public:
 	static ECheckBoxState IsActionCheckedSolo(const FToolMenuContext& InContext);
 	static void ExecuteMuteSound(const FToolMenuContext& InContext);
 	static void ExecuteSoloSound(const FToolMenuContext& InContext);
+	static void ExecuteClearMutesAndSolos(const FToolMenuContext& InContext);
 	static bool CanExecuteMuteCommand(const FToolMenuContext& InContext);
 	static bool CanExecuteSoloCommand(const FToolMenuContext& InContext);
+	static bool CanExecuteClearMutesAndSolos(const FToolMenuContext& InContext);
+	static bool IsPlayingContextAsset(const FToolMenuContext& InContext, bool bMustMatchContext);
+	static const USoundBase* GetPlayingSound();
 
 	// Asset definition static utilities
 	static TSharedPtr<SWidget> GetSoundBaseThumbnailOverlay(const FAssetData& InAssetData, TFunction<FReply()>&& OnClicked);

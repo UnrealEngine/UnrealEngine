@@ -2282,10 +2282,10 @@ namespace Audio
 		
 		Stats.RequestedStats.Append(StatsToSet);
 	}
-		
 
 
-		
+
+
 
 	bool FAudioDebugger::PostStatModulatorHelp(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream)
 	{
@@ -2472,6 +2472,16 @@ namespace Audio
 		DebugNames.SoloSoundClass.Empty();
 		DebugNames.SoloSoundCue.Empty();
 		DebugNames.SoloSoundWave.Empty();
+	}
+
+	bool FAudioDebugger::IsMuteOrSoloActive() const
+	{
+		return !DebugNames.MuteSoundClass.IsEmpty()
+			|| !DebugNames.MuteSoundCue.IsEmpty()
+			|| !DebugNames.MuteSoundWave.IsEmpty()
+			|| !DebugNames.SoloSoundClass.IsEmpty()
+			|| !DebugNames.SoloSoundCue.IsEmpty()
+			|| !DebugNames.SoloSoundWave.IsEmpty();
 	}
 
 	void FAudioDebugger::LogSubtitle(const TCHAR* InCmd, USoundWave& InSoundWave)

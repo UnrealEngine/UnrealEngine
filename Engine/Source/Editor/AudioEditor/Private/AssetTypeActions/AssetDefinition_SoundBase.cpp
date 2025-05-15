@@ -361,6 +361,36 @@ bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InA
 #endif
 	}
 
+	bool UAssetDefinition_SoundBase::CanExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
+	{
+#if ENABLE_AUDIO_DEBUG
+		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+		{
+			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+			{
+				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+				return Debugger.IsMuteOrSoloActive();
+			}
+		}
+#endif // ENABLE_AUDIO_DEBUG
+
+		return false;
+	}
+
+	void UAssetDefinition_SoundBase::ExecuteClearMutesAndSolos(const FToolMenuContext& InContext)
+	{
+#if ENABLE_AUDIO_DEBUG
+		if (FAudioDeviceManager* ADM = GEditor->GetAudioDeviceManager())
+		{
+			if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+			{
+				Audio::FAudioDebugger& Debugger = ADM->GetDebugger();
+				Debugger.ClearMutesAndSolos();
+			}
+		}
+#endif // ENABLE_AUDIO_DEBUG
+	}
+
 	void UAssetDefinition_SoundBase::ExecuteSoloSound(const FToolMenuContext& InContext)
 	{
 #if ENABLE_AUDIO_DEBUG
@@ -440,7 +470,7 @@ bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InA
 						return false;
 					}
 				}
-            
+
 				for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 				{
 					if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
@@ -455,6 +485,51 @@ bool UAssetDefinition_SoundBase::GetThumbnailActionOverlay(const FAssetData& InA
 		}
 #endif
 		return false;
+	}
+
+	bool UAssetDefinition_SoundBase::IsPlayingContextAsset(const FToolMenuContext& InContext, bool bMustMatchContext)
+	{
+		const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
+		if (!PreviewComponent || !PreviewComponent->IsPlaying())
+		{
+			return false;
+		}
+
+		if (!bMustMatchContext)
+		{
+			return true;
+		}
+
+		if (const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		{
+			if (CBContext->SelectedAssets.Num() == 1)
+			{
+				if (const USoundBase* PreviewSound = PreviewComponent->Sound)
+				{
+					const FAssetData AssetData = CBContext->SelectedAssets.Last();
+					if (AssetData.IsAssetLoaded())
+					{
+						if (UObject* ContextObject = AssetData.GetAsset())
+						{
+							return PreviewSound->GetUniqueID() == ContextObject->GetUniqueID();
+						}
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	const USoundBase* UAssetDefinition_SoundBase::GetPlayingSound()
+	{
+		const UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
+		if (!PreviewComponent || !PreviewComponent->IsPlaying())
+		{
+			return nullptr;
+		}
+
+		return PreviewComponent->Sound.Get();
 	}
 
 	void UAssetDefinition_SoundBase::GetSoundBaseAssetActionButtonExtensions(const FAssetData& InAssetData, TArray<FAssetButtonActionExtension>& OutExtensions)
@@ -504,61 +579,110 @@ namespace MenuExtension_SoundBase
 	{
 		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(InClass);
 
-		FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+		FToolMenuSection& Section = Menu->FindOrAddSection("AudioPlaybackActions", LOCTEXT("PlaybackActions_Label", "Playback"), FToolMenuInsert(FName{ }, EToolMenuInsertType::Last));
 		Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
 			{
-				if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection))
+				if (Context->SelectedAssets.Num() > 0)
 				{
-					if (Context->SelectedAssets.Num() > 0)
+					const FAssetData& AssetData = Context->SelectedAssets[0];
+					if (AssetData.AssetClassPath == USoundWave::StaticClass()->GetClassPathName() || AssetData.AssetClassPath == USoundCue::StaticClass()->GetClassPathName())
 					{
-						const FAssetData& AssetData = Context->SelectedAssets[0];
-						if (AssetData.AssetClassPath == USoundWave::StaticClass()->GetClassPathName() || AssetData.AssetClassPath == USoundCue::StaticClass()->GetClassPathName())
+						auto IsPlayingThis = [](const FToolMenuContext& InContext) { return UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, true /* bMustMatchContext */); };
+						auto IsNotPlayingThis = [](const FToolMenuContext& InContext) { return !UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, true /* bMustMatchContext */); };
+						auto IsNotPlayingAny = [](const FToolMenuContext& InContext) { return !UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, false /* bMustMatchContext */); };
+						auto IsPlayingAny = [](const FToolMenuContext& InContext) { return UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, false /* bMustMatchContext */); };
+						auto IsPlayingOther = [](const FToolMenuContext& InContext) { return UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, false /* bMustMatchContext */) && !UAssetDefinition_SoundBase::IsPlayingContextAsset(InContext, true /* bMustMatchContext */); };
+
 						{
-							{
-								const TAttribute<FText> Label = LOCTEXT("Sound_PlaySound", "Play");
-								const TAttribute<FText> ToolTip = LOCTEXT("Sound_PlaySoundTooltip", "Plays the selected sound.");
-								const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Play.Small");
+							const TAttribute<FText> Label = LOCTEXT("Sound_PlaySound", "Play");
+							const TAttribute<FText> ToolTip = LOCTEXT("Sound_PlaySoundTooltip", "Plays the selected sound.");
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Play.Small");
 
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecutePlaySound);
-								UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecutePlayCommand);
-								InSection.AddMenuEntry("Sound_PlaySound", Label, ToolTip, Icon, UIAction);
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecutePlaySound);
+							UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecutePlayCommand);
+							UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda(IsNotPlayingThis);
+							InSection.AddMenuEntry("Sound_PlaySound", Label, ToolTip, Icon, UIAction);
+						}
+						{
+							const TAttribute<FText> Label = LOCTEXT("Sound_RestartSound", "Restart");
+							const TAttribute<FText> ToolTip = LOCTEXT("Sound_RestartSoundTooltip", "Restarts the selected sound.");
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Cascade.RestartInLevel.Small");
+
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecutePlaySound);
+							UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecutePlayCommand);
+							UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda(IsPlayingThis);
+							InSection.AddMenuEntry("Sound_RestartSound", Label, ToolTip, Icon, UIAction);
+						}
+						{ // Stop
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Stop.Small");
+							{ // Selected
+								const TAttribute<FText> StopSelectedToolTip = LOCTEXT("Sound_StopSoundTooltip", "Stops the selected sound.");
+								{
+									const TAttribute<FText> Label = LOCTEXT("Sound_StopSoundDisabled", "Stop");
+
+									FToolUIAction UIAction;
+									UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(IsPlayingThis);
+									UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteStopSound);
+									UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda([IsNotPlayingAny, IsPlayingThis](const FToolMenuContext& Context) { return IsNotPlayingAny(Context) || IsPlayingThis(Context); });
+									InSection.AddMenuEntry("Sound_StopSound", Label, StopSelectedToolTip, Icon, UIAction);
+								}
 							}
-							{
-								const TAttribute<FText> Label = LOCTEXT("Sound_StopSound", "Stop");
-								const TAttribute<FText> ToolTip = LOCTEXT("Sound_StopSoundTooltip", "Stops the selected sounds.");
-								const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Stop.Small");
-
+							{ // Other
+								const TAttribute<FText> Label = TAttribute<FText>::CreateLambda([]()
+								{
+									if (const USoundBase* OtherSound = UAssetDefinition_SoundBase::GetPlayingSound())
+									{
+										return FText::Format(LOCTEXT("Sound_StopSoundOtherFormat", "Stop ({0})"), FText::FromName(OtherSound->GetFName()));
+									}
+									return LOCTEXT("Sound_StopSoundOther", "Stop (Other)");
+								});
+								const TAttribute<FText> ToolTip = LOCTEXT("Sound_StopOtherSoundTooltip", "Stops the currently previewing (other) sound.");
 								FToolUIAction UIAction;
 								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteStopSound);
-								InSection.AddMenuEntry("Sound_StopSound", Label, ToolTip, Icon, UIAction);
+								UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda(IsPlayingOther);
+								InSection.AddMenuEntry("Sound_StopOtherSound", Label, ToolTip, Icon, UIAction);
 							}
-							{
-								const TAttribute<FText> Label = LOCTEXT("Sound_MuteSound", "Mute");
-								const TAttribute<FText> ToolTip = LOCTEXT("Sound_MuteSoundTooltip", "Mutes the selected sounds.");
-								const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Mute.Small");
+						}
+						{
+							const TAttribute<FText> Label = LOCTEXT("Sound_MuteSound", "Mute");
+							const TAttribute<FText> ToolTip = LOCTEXT("Sound_MuteSoundTooltip", "Mutes the selected sounds.");
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Mute.Small");
 
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteMuteSound);
-								UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecuteMuteCommand);
-								UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&UAssetDefinition_SoundBase::IsActionCheckedMute);
-								InSection.AddMenuEntry("Sound_SoundMute", Label, ToolTip, Icon, UIAction, EUserInterfaceActionType::ToggleButton);
-							}
-							{
-								const TAttribute<FText> Label = LOCTEXT("Sound_SoloSound", "Solo");
-								const TAttribute<FText> ToolTip = LOCTEXT("Sound_SoloSoundTooltip", "Solos the selected sounds.");
-								const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Solo.Small");
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteMuteSound);
+							UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecuteMuteCommand);
+							UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&UAssetDefinition_SoundBase::IsActionCheckedMute);
+							InSection.AddMenuEntry("Sound_SoundMute", Label, ToolTip, Icon, UIAction, EUserInterfaceActionType::ToggleButton);
+						}
+						{
+							const TAttribute<FText> Label = LOCTEXT("Sound_SoloSound", "Solo");
+							const TAttribute<FText> ToolTip = LOCTEXT("Sound_SoloSoundTooltip", "Solos the selected sounds.");
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "MediaAsset.AssetActions.Solo.Small");
 
-								FToolUIAction UIAction;
-								UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteSoloSound);
-								UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecuteSoloCommand);
-								UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&UAssetDefinition_SoundBase::IsActionCheckedSolo);
-								InSection.AddMenuEntry("Sound_StopSolo", Label, ToolTip, Icon, UIAction, EUserInterfaceActionType::ToggleButton);
-							}
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteSoloSound);
+							UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecuteSoloCommand);
+							UIAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateStatic(&UAssetDefinition_SoundBase::IsActionCheckedSolo);
+							InSection.AddMenuEntry("Sound_StopSolo", Label, ToolTip, Icon, UIAction, EUserInterfaceActionType::ToggleButton);
+						}
+						{
+							const TAttribute<FText> Label = LOCTEXT("Sound_ClearMutedSoloed", "Clear Muted/Soloed");
+							const TAttribute<FText> ToolTip = LOCTEXT("Sound_ClearMutedSoloedTooltip", "Clear all flags to mute/solo specific assets.");
+							const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.DiffersFromDefault");
+
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::ExecuteClearMutesAndSolos);
+							UIAction.IsActionVisibleDelegate = FToolMenuCanExecuteAction::CreateStatic(&UAssetDefinition_SoundBase::CanExecuteClearMutesAndSolos);
+							InSection.AddMenuEntry("Sound_ClearMuteSoloSettings", Label, ToolTip, Icon, UIAction);
 						}
 					}
 				}
-			}));
+			}
+		}));
 	}
 
 	

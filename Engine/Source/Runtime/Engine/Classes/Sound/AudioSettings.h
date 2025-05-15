@@ -260,6 +260,12 @@ class UAudioSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category="Mix")
 	TArray<FDefaultAudioBusSettings> DefaultAudioBuses;
 
+	/** Whether or not project supports the creation of legacy audio asset types. Currently includes:
+	  * - Simple Sounds
+	  */
+	UPROPERTY(config, EditAnywhere, Category="Audio", AdvancedDisplay)
+	bool bEnableLegacyAssetTypes = false;
+
 #if WITH_EDITOR
 	FAudioSettingsChanged AudioSettingsChanged;
 #endif // WITH_EDITOR
