@@ -73,11 +73,13 @@ pushd $BUILD_LOCATION > /dev/null
 TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
+UE_TOOLCHAIN_ARCH_LIB_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64"
 
 # -Wl,--undefined-version is needed to prevent some irrelevant errors when lld is used for linking
 C_FLAGS=""
-CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
-LINKER_FLAGS="-Wl,--undefined-version -fuse-ld=lld -nodefaultlibs -stdlib=libc++ -L$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64 -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION"
+LINKER_FLAGS="-Wl,--undefined-version -fuse-ld=lld -nodefaultlibs -stdlib=libc++ $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++.a $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++abi.a -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
