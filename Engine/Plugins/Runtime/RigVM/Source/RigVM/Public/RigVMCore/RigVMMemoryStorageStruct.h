@@ -374,6 +374,9 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 		return GetPropertyBagStruct();
 	}
 
+	// Helper function to generate a property bag desc from a FRigVMPropertyDescription
+	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
+
 protected:
 	ERigVMMemoryType MemoryType = ERigVMMemoryType::Invalid;
 
@@ -396,7 +399,6 @@ protected:
 
 	UE_API void SetDefaultValues(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions);
 
-	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
 	static UE_API bool GetPropertyTypeDataFromVMDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, EPropertyBagPropertyType& OutBagPropertyType, FPropertyBagContainerTypes& OutBagContainerTypes);
 };
 

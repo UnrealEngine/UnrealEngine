@@ -137,3 +137,27 @@ URigVMPin* URigVMVariableNode::GetValuePin() const
 	return FindPin(ValueName);
 }
 
+FString URigVMVariableNode::GetNodeSubTitle() const
+{
+	FString SubTitle;
+	
+	if(IsLocalVariable())
+	{
+		static const FString LocalVariableString = TEXT("Local Variable");
+		const FString DefaultValue = GetVariableDescription().DefaultValue;
+		if(DefaultValue.IsEmpty())
+		{
+			SubTitle = LocalVariableString;
+		}
+		else
+		{
+			SubTitle = FString::Printf(TEXT("%s\nDefault %s"), *LocalVariableString, *DefaultValue);
+		}
+	}
+	else if (IsInputArgument())
+	{
+		SubTitle = TEXT("Input parameter");
+	}
+
+	return SubTitle;
+}

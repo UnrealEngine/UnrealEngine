@@ -113,24 +113,9 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 			else if(URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
 			{
-				if(VariableNode->IsLocalVariable())
-				{
-					static const FString LocalVariableString = TEXT("Local Variable");
-					const FString DefaultValue = VariableNode->GetVariableDescription().DefaultValue;
-					if(DefaultValue.IsEmpty())
-					{
-						SubTitle = LocalVariableString;
-					}
-					else
-					{
-						SubTitle = FString::Printf(TEXT("%s\nDefault %s"), *LocalVariableString, *DefaultValue);
-					}
-				}
-				else if (VariableNode->IsInputArgument())
-				{
-					SubTitle = TEXT("Input parameter");
-				}
-				else
+				SubTitle = VariableNode->GetNodeSubTitle();
+
+				if (SubTitle.Len() == 0)
 				{
 					if(UBlueprint* Blueprint = GetBlueprint())
 					{

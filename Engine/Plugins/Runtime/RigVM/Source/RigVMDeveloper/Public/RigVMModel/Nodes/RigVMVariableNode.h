@@ -72,6 +72,9 @@ public:
 	// Get the value pin
 	URigVMPin* GetValuePin() const;
 
+	// Get the subtitle of the node
+	virtual FString GetNodeSubTitle() const;
+
 private:
 
 	static const inline TCHAR* VariableName = TEXT("Variable");
