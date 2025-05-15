@@ -805,7 +805,8 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 
 	// Also log Windows memory stats.
 	FPlatformMemory::DumpStats(*GLog);
-	
+	FPlatformMemory::bIsOOM = true;
+
 	UE_LOG(LogD3D12RHI, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
 	if (!bGPUCrashOOM)
 	{
