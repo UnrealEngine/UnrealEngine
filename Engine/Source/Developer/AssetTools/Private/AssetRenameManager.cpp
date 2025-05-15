@@ -639,7 +639,7 @@ struct FSoftObjectPathRenameSerializer : public FArchiveUObject
 
 			ThreadContext.GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName, CollectType, SerializeType, this);
 
-			if (CollectType == ESoftObjectPathCollectType::NeverCollect || CollectType == ESoftObjectPathCollectType::NonPackage)
+			if (!UE::SoftObjectPath::IsCollectable(CollectType))
 			{
 				return *this;
 			}

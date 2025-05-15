@@ -571,8 +571,16 @@ private:
 /** Options for how to set soft object path collection */
 enum class ESoftObjectPathCollectType : uint8
 {
-	/** The SoftObjectPath being loaded is not in a package, so we do not need to record it in inclusion or exclusion lists*/
+	/**
+	 * The SoftObjectPath being loaded is not in a package, so we do not need to record it in inclusion or exclusion lists,
+	 * or translate redirects for it.
+	 */
 	NonPackage,
+	/**
+	 * The SoftObjectPath being loaded is in a package header, not in an Object, so we do not need to record it in
+	 * inclusion or exclusion lists, but we do need to translate redirects for it.
+	 */
+	PackageHeader,
 	/** References is not tracked in any situation, transient reference */
 	NeverCollect,
 	/** Editor only reference, this is tracked for redirector fixup but not for cooking */
@@ -580,6 +588,38 @@ enum class ESoftObjectPathCollectType : uint8
 	/** Game reference, this is gathered for both redirector fixup and cooking */
 	AlwaysCollect,
 };
+
+namespace UE::SoftObjectPath
+{
+
+/**
+ * Whether the CollectType indicates that this SoftObjectPath is from a package, either in its header or in an object
+ * within the package.
+ */
+inline bool IsPackageType(ESoftObjectPathCollectType CollectType)
+{
+	return CollectType != ESoftObjectPathCollectType::NonPackage;
+}
+
+/** Whether the CollectType indicates that this SoftObjectPath is in a UObject in a package. */
+inline bool IsObjectType(ESoftObjectPathCollectType CollectType)
+{
+	return (CollectType != ESoftObjectPathCollectType::NonPackage)
+		& (CollectType != ESoftObjectPathCollectType::PackageHeader);
+}
+
+/**
+ * Whether the CollectType is one of the ones that should always or sometimes be collected. This means only ObjectType
+ * CollectTypes that are not NeverCollect.
+ */
+inline bool IsCollectable(ESoftObjectPathCollectType CollectType)
+{
+	return (CollectType != ESoftObjectPathCollectType::NonPackage)
+		& (CollectType != ESoftObjectPathCollectType::PackageHeader)
+		& (CollectType != ESoftObjectPathCollectType::NeverCollect);
+}
+
+}
 
 /** Rules for actually serializing the internals of soft object paths */
 enum class ESoftObjectPathSerializeType : uint8

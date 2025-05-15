@@ -2,6 +2,7 @@
 
 #include "AssetRegistry.h"
 
+#include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
@@ -1995,6 +1996,9 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 		InitialSearchStartTime = FPlatformTime::Seconds();
 		bInitialSearchStarted = true;
 		bInitialSearchCompleted.store(false, std::memory_order_relaxed);
+#if WITH_EDITOR
+		bGatherNeedsApplyObjectRedirects = true;
+#endif
 		UpdateMaxSecondsPerFrame(); // MaxSecondsPerFrame only depends on initial search
 	}
 	else if (!IsGathering())
@@ -2003,6 +2007,9 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 		AdditionalMountSearchStartTime = FPlatformTime::Seconds();
 		bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
 		GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
+#if WITH_EDITOR
+		bGatherNeedsApplyObjectRedirects = true;
+#endif
 	}
 
 	FAssetDataGatherer& Gatherer = *GlobalGatherer;
@@ -5204,6 +5211,15 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 			return TickContext.UpdateIntermediateStatus();
 		}
 	}
+
+	if (bGatherNeedsApplyObjectRedirects)
+	{
+		ApplyObjectRedirectsToGatheredAssetDatas();
+		if (InOutInterruptionContext.ShouldExitEarly())
+		{
+			return TickContext.UpdateIntermediateStatus();
+		}
+	}
 #endif
 
 	// Finishing the gather is only possible on the game thread (and only for callsites of TickGather that opt into it)
@@ -5437,6 +5453,102 @@ void FTickContext::RunDependencyDataGathered(TMultiMap<FName, FPackageDependency
 };
 
 } // namespace Impl within UE::AssetRegistry
+
+#if WITH_EDITOR
+void FAssetRegistryImpl::ApplyObjectRedirectsToGatheredAssetDatas()
+{
+	bGatherNeedsApplyObjectRedirects = false;
+
+	State.EnumerateAllMutableAssets([](FAssetData& AssetData)
+		{
+			if (!AssetData.TaggedAssetBundles)
+			{
+				return;
+			}
+
+			TArray<FAssetBundleEntry>& Bundles = AssetData.TaggedAssetBundles->Bundles;
+			int32 NumBundles = Bundles.Num();
+			int32 FirstChangedBundle = -1;
+			int32 FirstChangedAssetPath = -1;
+			FSoftObjectPath FirstChangedAssetPathValue;
+			for (FirstChangedBundle = 0; FirstChangedBundle < NumBundles; ++FirstChangedBundle)
+			{
+				FAssetBundleEntry& Bundle = Bundles[FirstChangedBundle];
+				int32 NumAssetPaths = Bundle.AssetPaths.Num();
+				for (FirstChangedAssetPath = 0; FirstChangedAssetPath < NumAssetPaths; ++FirstChangedAssetPath)
+				{
+					FSoftObjectPath Original(Bundle.AssetPaths[FirstChangedAssetPath]);
+					FSoftObjectPath Redirected = GRedirectCollector.GetAssetPathRedirection(Original);
+					if (Redirected.IsValid())
+					{
+						FirstChangedAssetPathValue = Redirected;
+						break;
+					}
+				}
+				if (FirstChangedAssetPath < NumAssetPaths)
+				{
+					break;
+				}
+				FirstChangedAssetPath = -1;
+			}
+
+			if (FirstChangedBundle == NumBundles)
+			{
+				return;
+			}
+
+			FAssetBundleData NewData;
+			NewData.Bundles.Reserve(NumBundles);
+			int32 BundleIndex;
+			for (BundleIndex = 0; BundleIndex < FirstChangedBundle; ++BundleIndex)
+			{
+				NewData.Bundles.Add(Bundles[BundleIndex]);
+			}
+			for (; BundleIndex < NumBundles; ++BundleIndex)
+			{
+				FAssetBundleEntry& NewBundle = NewData.Bundles.Emplace_GetRef(Bundles[BundleIndex]);
+				TArray<FTopLevelAssetPath>& NewAssetPaths = NewBundle.AssetPaths;
+
+				int32 NumAssetPaths = NewAssetPaths.Num();
+				int32 AssetPathIndex = FirstChangedAssetPath != -1 ? FirstChangedAssetPath : 0;
+				for (; AssetPathIndex < NumAssetPaths; ++AssetPathIndex)
+				{
+					FSoftObjectPath Redirected;
+					FSoftObjectPath Original(NewAssetPaths[AssetPathIndex]);
+					if (FirstChangedAssetPath == -1)
+					{
+						Redirected = GRedirectCollector.GetAssetPathRedirection(Original);
+					}
+					else
+					{
+						check(AssetPathIndex == FirstChangedAssetPath);
+						Redirected = FirstChangedAssetPathValue;
+						FirstChangedAssetPathValue = FSoftObjectPath();
+						FirstChangedAssetPath = -1;
+					}
+
+					if (Redirected.IsNull())
+					{
+						continue;
+					}
+					if (!Redirected.GetSubPathUtf8String().IsEmpty())
+					{
+						UE_LOG(LogAssetRegistry, Warning,
+							TEXT("AssetBundleEntry Name %s.%s[%d] was redirected from %s -> %s, but the redirected target is not a TopLevelAssetPath, and AssetBundleEntry Names must be TopLevelAssetPaths. Ignoring the redirector."),
+							*AssetData.ToSoftObjectPath().ToString(), *NewBundle.BundleName.ToString(), AssetPathIndex, *Original.ToString(), *Redirected.ToString());
+						continue;
+					}
+					NewAssetPaths[AssetPathIndex] = Redirected.GetAssetPath();
+				}
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				NewBundle.BundleAssets.Reset();
+				Algo::Transform(NewBundle.AssetPaths, NewBundle.BundleAssets, [](FTopLevelAssetPath Path) { return FSoftObjectPath(Path, {}); });
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			AssetData.TaggedAssetBundles = MakeShared<FAssetBundleData, ESPMode::ThreadSafe>(MoveTemp(NewData));
+		});
+}
+#endif
 
 void FAssetRegistryImpl::Shrink()
 {
@@ -8507,6 +8619,9 @@ void FAssetRegistryImpl::OnContentPathMounted(Impl::FEventContext& EventContext,
 				AdditionalMountSearchStartTime = FPlatformTime::Seconds();
 				bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
 				GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
+#if WITH_EDITOR
+				bGatherNeedsApplyObjectRedirects = true;
+#endif
 			}
 
 			GlobalGatherer->AddMountPoint(FileSystemPath, InAssetPath);

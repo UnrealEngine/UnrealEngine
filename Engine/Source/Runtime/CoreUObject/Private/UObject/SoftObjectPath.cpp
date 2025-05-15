@@ -418,11 +418,21 @@ void FSoftObjectPath::SerializePath(FArchive& Ar)
 		{
 			PostLoadPath(&Ar);
 
-			// If we think it's going to work, we try to do the pre-save fixup now. This is important because it helps with blueprint CDO save determinism with redirectors
-			// It's important that the entire CDO hierarchy gets fixed up before an instance in a map gets saved otherwise the delta serialization will save too much
-			// If the asset registry hasn't fully loaded this won't necessarily work, but it won't do any harm
-			// This will never work in -game builds or on initial load so don't try
-			if (GIsEditor && !GIsInitialLoad)
+			// If we think it's going to work, we try to do the pre-save fixup now. This is important because it helps
+			// with blueprint CDO save determinism with redirectors. It's important that the entire CDO hierarchy gets
+			// fixed up before an instance in a map gets saved otherwise the delta serialization will save too much.
+			// 
+			// We need to not do this for SoftObjectPaths loaded in AssetBundle tags, because those are loaded before
+			// the AssetRegistry finishes gathering all of the redirectors, so the results would be indeterministic.
+			// We process those paths for redirectors instead at the end of the AssetRegistry.
+			// We detect whether the SoftObjectPaths came from the AssetRegistry by checking for IsPackageType(CollectType)
+			// Other non-package sources will also be skipped, but that's okay; we only need to do the PreSavePath for
+			// SoftObjectPaths that are in Blueprints.
+			//
+			// For paths in blueprints, the handling of redirects is only needed for editor (game does not save blueprints),
+			// and also even in editor we know the information is not yet ready during engine startup, so skip the PreSave
+			// for !GIsEditor || GIsInitialLoad.
+			if (GIsEditor && !GIsInitialLoad && UE::SoftObjectPath::IsPackageType(CollectType))
 			{
 				PreSavePath(nullptr);
 			}

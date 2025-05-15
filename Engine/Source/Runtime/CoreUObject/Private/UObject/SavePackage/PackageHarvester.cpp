@@ -1135,7 +1135,7 @@ FArchive& FPackageHarvester::operator<<(FSoftObjectPath& Value)
 
 		// Don't track as a soft reference to a package if this is a NeverCollect SoftObjectPath
 		ThreadContext.GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName, CollectType, SerializeType, this);
-		if (CollectType != ESoftObjectPathCollectType::NeverCollect && CollectType != ESoftObjectPathCollectType::NonPackage)
+		if (UE::SoftObjectPath::IsCollectable(CollectType))
 		{
 #if WITH_EDITORONLY_DATA
 			// Don't track as a used-in-game soft reference to a package if this is an EditorOnly SoftObjectPath

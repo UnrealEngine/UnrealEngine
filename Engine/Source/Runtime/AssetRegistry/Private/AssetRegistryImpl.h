@@ -476,6 +476,8 @@ public:
 
 	/** Called when new gatherer is registered. Requires subsequent call to RebuildAssetDependencyGathererMapIfNeeded */
 	void OnAssetDependencyGathererRegistered() { bRegisteredDependencyGathererClassesDirty = true; }
+
+	void ApplyObjectRedirectsToGatheredAssetDatas();
 #endif
 
 	/** Adds an asset to the empty package list which contains packages that have no assets left in them */
@@ -822,6 +824,8 @@ private:
 	TMultiMap<FTopLevelAssetPath, UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer*> RegisteredDependencyGathererClasses;
 	mutable FRWLock RegisteredDependencyGathererClassesLock;
 	bool bRegisteredDependencyGathererClassesDirty;
+
+	bool bGatherNeedsApplyObjectRedirects = false;
 #endif
 #if WITH_ENGINE && WITH_EDITOR
 	/** Class names that return true for IsAsset but which should not be treated as assets in uncooked packages */

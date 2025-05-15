@@ -109,7 +109,7 @@ FArchive& FImportExportCollector::operator<<(FSoftObjectPath& Value)
 	FSoftObjectPathThreadContext& ThreadContext = FSoftObjectPathThreadContext::Get();
 	ThreadContext.GetSerializationOptions(CurrentPackage, PropertyName, CollectType, SerializeType, this);
 
-	if (CollectType != ESoftObjectPathCollectType::NeverCollect && CollectType != ESoftObjectPathCollectType::NonPackage)
+	if (UE::SoftObjectPath::IsCollectable(CollectType))
 	{
 		FName PackageName = Value.GetLongPackageFName();
 		if (PackageName != RootPackageName && !PackageName.IsNone())

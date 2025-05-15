@@ -75,9 +75,11 @@ void FRedirectCollector::OnSoftObjectPathLoaded(const FSoftObjectPath& ObjectPat
 
 	ThreadContext.GetSerializationOptions(PackageName, PropertyName, CollectType, SerializeType, InArchive);
 
-	if (CollectType == ESoftObjectPathCollectType::NonPackage)
+	// We don't need to keep records for NonPackage Or PackageHeader CollectTypes, but we do need to keep records
+	// for all SoftObjectPaths in UObjects, even for the ones marked NeverCollect, so early exit for !IsObjectType
+	// CollectTypes but not necessarily for !IsCollectable CollectTypes.
+	if (!UE::SoftObjectPath::IsObjectType(CollectType))
 	{
-		// Do not track
 		return;
 	}
 
@@ -85,7 +87,7 @@ void FRedirectCollector::OnSoftObjectPathLoaded(const FSoftObjectPath& ObjectPat
 	FTopLevelAssetPath AssetPath = ObjectPath.GetAssetPath();
 
 	FScopeLock ScopeLock(&CriticalSection);
-	if (CollectType != ESoftObjectPathCollectType::NeverCollect)
+	if (UE::SoftObjectPath::IsCollectable(CollectType))
 	{
 		// Add this reference to the soft object inclusion list for the cook's iterative traversal of the soft dependency graph
 		FSoftObjectPathProperty SoftObjectPathProperty(FSoftObjectPath(AssetPath, {}), PropertyName, bReferencedByEditorOnlyProperty);
