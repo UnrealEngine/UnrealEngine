@@ -88,7 +88,7 @@ class FMultiRigData
 {
 
 public:
-	enum EMultiRigDataType
+	enum EMultiRigDataType : uint8
 	{
 		EMultiRigDataType_ControlRig,
 		EMultiRigDataType_Element,
@@ -96,7 +96,8 @@ public:
 		EMultiRigDataType_Component,
 		EMultiRigDataType_Actor,
 
-		EMultiRigDataType_MAX
+		EMultiRigDataType_MAX,
+		EMultiRigDataType_Invalid = EMultiRigDataType_MAX,
 	};
 	
 	FMultiRigData() { Type = EMultiRigDataType_ControlRig; };
@@ -108,6 +109,7 @@ public:
 	FText GetToolTipText(const FRigTreeDisplaySettings& Settings) const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
+	void Reset() { Type = EMultiRigDataType_Invalid; }
 	URigHierarchy* GetHierarchy() const;
 	bool IsModularRig() const;
 	FRigModuleInstance* GetModuleInstance() const;
@@ -258,12 +260,12 @@ public:
 	TArray<URigHierarchy*> GetHierarchy() const;
 	void SetControlRigs(const TArrayView<TWeakObjectPtr<UControlRig>>& InControlRigs);
 
-	/** Requests a tree view refresh. The actual refresh will be done lazily.
-	 * Note that the refresh function will be set to RefreshTreeView if no function is passed. 
-	 * InRefreshFunction can capture what's necessary if anything has to be done once the tree rebuilt. */
-	void RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction = nullptr);
+	/** Requests a tree view refresh. The actual refresh will be done lazily. */
+	void RequestTreeViewRefresh();
 
 	TSharedPtr<FMultiRigTreeElement> GetParentElement(TSharedPtr<FMultiRigTreeElement> InElement) const;
+
+	void ScrollToElement(const FMultiRigData& InElement);
 	
 private:
 
@@ -287,6 +289,8 @@ private:
 
 	/** Pending function to refresh the tree view. */
 	TWeakPtr<FActiveTimerHandle> PendingTreeViewRefreshHandle;
+	bool bRefreshPending = false;
+	FMultiRigData ScrollToElementAfterRefresh;
 	void UnregisterPendingRefresh();
 	void RefreshTreeView();
 };

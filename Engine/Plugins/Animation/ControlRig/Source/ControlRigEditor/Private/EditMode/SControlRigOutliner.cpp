@@ -170,6 +170,11 @@ bool FMultiRigData::operator== (const FMultiRigData & Other) const
 
 bool FMultiRigData::IsValid() const
 {
+	if (Type >= EMultiRigDataType_Invalid)
+	{
+		return false;
+	}
+	
 	if (WeakControlRig.IsValid())
 	{
 		if (Key.IsSet())
@@ -1147,30 +1152,47 @@ TSharedPtr<FMultiRigTreeElement> SMultiRigHierarchyTreeView::GetParentElement(TS
 	return nullptr;
 }
 
-void SMultiRigHierarchyTreeView::RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction)
+void SMultiRigHierarchyTreeView::ScrollToElement(const FMultiRigData& InElement)
 {
-	UnregisterPendingRefresh();
-
-	if (InRefreshFunction)
+	if (bRefreshPending)
 	{
-		PendingTreeViewRefreshHandle = RegisterActiveTimer( 0.f,
-			FWidgetActiveTimerDelegate::CreateLambda([this, RefreshFunction = MoveTemp(InRefreshFunction)](double, float)
-			{
-				RefreshFunction();
-				return EActiveTimerReturnType::Stop;
-			})
-		);		
+		ScrollToElementAfterRefresh = InElement;
 	}
 	else
 	{
-		PendingTreeViewRefreshHandle = RegisterActiveTimer( 0.f,
-			FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+		if (TSharedPtr<FMultiRigTreeElement>* Element = ElementMap.Find(InElement))
+		{
+			// Expand parents
+			TSharedPtr<FMultiRigTreeElement> Parent = GetParentElement(*Element);
+			while (Parent)
 			{
-				RefreshTreeView();
-				return EActiveTimerReturnType::Stop;
-			})
-		);
+				SetItemExpansion(Parent, true);
+				Parent = GetParentElement(Parent);
+			}
+			
+			RequestScrollIntoView(*Element);
+		}
 	}
+}
+
+void SMultiRigHierarchyTreeView::RequestTreeViewRefresh()
+{
+	if (bRefreshPending)
+	{
+		return;
+	}
+	
+	UnregisterPendingRefresh();
+
+	bRefreshPending = true;
+	
+	PendingTreeViewRefreshHandle = RegisterActiveTimer( 0.f,
+		FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+		{
+			RefreshTreeView();
+			return EActiveTimerReturnType::Stop;
+		})
+	);
 }
 
 void SMultiRigHierarchyTreeView::UnregisterPendingRefresh()
@@ -1187,6 +1209,8 @@ void SMultiRigHierarchyTreeView::UnregisterPendingRefresh()
 
 void SMultiRigHierarchyTreeView::RefreshTreeView()
 {
+	bRefreshPending = false;
+	
 	// store expansion state
 	TMap<FMultiRigData, bool> ExpansionState;
 	for (TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
@@ -1535,6 +1559,12 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 				}
 			}
 		}
+	}
+
+	if (ScrollToElementAfterRefresh.IsValid())
+	{
+		ScrollToElement(ScrollToElementAfterRefresh);
+		ScrollToElementAfterRefresh.Reset();
 	}
 }
 
@@ -2094,6 +2124,12 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 {
 	FControlRigBaseDockableView::HandleControlSelected(Subject, ControlElement, bSelected);
 
+	if (ControlElement->IsAnimationChannel())
+	{
+		// This control is not present in the outliner, so no need to handle
+		return;
+	}
+
 	if (bIsChangingRigHierarchy)
 	{
 		// This action was initiated by the outliner
@@ -2136,35 +2172,23 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 	FMultiRigData Data(Subject, Key);
 
 	bool bScrollToElement = UControlRigEditorSettings::Get()->bFocusOnSelection;
-	for (int32 RootIndex = 0; RootIndex < HierarchyTreeView->GetTreeView()->GetRootElements().Num(); ++RootIndex)
+	
+	TSharedPtr<FMultiRigTreeElement> Found = HierarchyTreeView->GetTreeView()->FindElement(Data);
+	if (Found.IsValid())
 	{
-		TSharedPtr<FMultiRigTreeElement> Found = HierarchyTreeView->GetTreeView()->FindElement(Data, HierarchyTreeView->GetTreeView()->GetRootElements()[RootIndex]);
-		if (Found.IsValid())
+		TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
+
+		if (!FSlateApplication::Get().GetModifierKeys().IsShiftDown() && !FSlateApplication::Get().GetModifierKeys().IsControlDown())
 		{
-			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
-
-			if (!FSlateApplication::Get().GetModifierKeys().IsShiftDown() && !FSlateApplication::Get().GetModifierKeys().IsControlDown())
-			{
-				HierarchyTreeView->GetTreeView()->ClearSelection();
-			}
-
-			HierarchyTreeView->GetTreeView()->SetItemSelection(Found, bSelected, ESelectInfo::Direct);
-
-			if (bSelected && bScrollToElement)
-			{
-				TArray<TSharedPtr<FMultiRigTreeElement>> SelectedItems = HierarchyTreeView->GetTreeView()->GetSelectedItems();
-				if (SelectedItems.Num() > 0)
-				{
-					TSharedPtr<FMultiRigTreeElement> Parent = HierarchyTreeView->GetTreeView()->GetParentElement(Found);
-					while (Parent)
-					{
-						HierarchyTreeView->GetTreeView()->SetItemExpansion(Parent, true);
-						Parent = HierarchyTreeView->GetTreeView()->GetParentElement(Parent);
-					}
-					HierarchyTreeView->GetTreeView()->RequestScrollIntoView(SelectedItems.Last());
-				}
-			}
+			HierarchyTreeView->GetTreeView()->ClearSelection();
 		}
+
+		HierarchyTreeView->GetTreeView()->SetItemSelection(Found, bSelected, ESelectInfo::Direct);
+	}
+	
+	if (bSelected && bScrollToElement)
+	{
+		HierarchyTreeView->GetTreeView()->ScrollToElement(Data);
 	}
 }
 
