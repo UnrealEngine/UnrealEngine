@@ -101,10 +101,10 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 			// Fix up cloth collections
 			if (MaterialPathsToFixUp.Num())
 			{
-				auto FixUpPiecesMaterials = [&MaterialPathsToFixUp](TArrayView<FChaosOutfitPiece> Pieces)
+				auto FixUpPiecesMaterials = [&MaterialPathsToFixUp](TArrayView<FChaosOutfitPiece> PiecesToFixUp)
 					{
 						using namespace UE::Chaos::ClothAsset;
-						for (FChaosOutfitPiece& Piece : Pieces)
+						for (FChaosOutfitPiece& Piece : PiecesToFixUp)
 						{
 							for (TSharedRef<const FManagedArrayCollection>& Collection : Piece.Collections)
 							{
