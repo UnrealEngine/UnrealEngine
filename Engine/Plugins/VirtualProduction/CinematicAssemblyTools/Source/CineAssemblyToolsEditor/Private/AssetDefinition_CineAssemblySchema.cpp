@@ -4,6 +4,7 @@
 
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsEditorModule.h"
+#include "CineAssemblyToolsStyle.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
@@ -33,10 +34,13 @@ const FSlateBrush* UAssetDefinition_CineAssemblySchema::GetThumbnailBrush(const 
 {
 	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(InAssetData.GetAsset()))
 	{
-		return CineAssemblySchema->GetThumbnailBrush();
+		if (CineAssemblySchema->ThumbnailImage)
+		{
+			return CineAssemblySchema->GetThumbnailBrush();
+		}
 	}
 
-	return nullptr;
+	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssemblySchema");
 }
 
 FAssetSupportResponse UAssetDefinition_CineAssemblySchema::CanRename(const FAssetData& InAsset) const

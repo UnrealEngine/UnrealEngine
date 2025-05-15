@@ -25,6 +25,7 @@ public class NamingTokensUncookedOnly : ModuleRules
                 "Engine",
                 "EngineAssetDefinitions",
                 "InputCore",
+				"Projects",
                 "Slate",
                 "SlateCore",
                 "UnrealEd",

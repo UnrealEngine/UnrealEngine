@@ -2,6 +2,7 @@
 
 #include "AssetDefinition_CineAssembly.h"
 #include "CineAssembly.h"
+#include "CineAssemblyToolsStyle.h"
 
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -62,11 +63,14 @@ const FSlateBrush* UAssetDefinition_CineAssembly::GetThumbnailBrush(const FAsset
 	{
 		if (const UCineAssemblySchema* Schema = CineAssembly->GetSchema())
 		{
-			return Schema->GetThumbnailBrush();
+			if (Schema->ThumbnailImage)
+			{
+				return Schema->GetThumbnailBrush();
+			}
 		}
 	}
 
-	return nullptr;
+	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssembly");
 }
 
 EAssetCommandResult UAssetDefinition_CineAssembly::OpenAssets(const FAssetOpenArgs& OpenArgs) const

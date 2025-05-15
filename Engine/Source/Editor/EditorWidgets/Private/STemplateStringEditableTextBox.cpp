@@ -12,6 +12,7 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 #include "TemplateStringSyntaxHighlighterMarshaller.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SPopUpErrorText.h"
 #include "Widgets/SBoxPanel.h"
@@ -61,9 +62,8 @@ void STemplateStringEditableTextBox::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(4, 0)
 			[
-				SNew(STextBlock)
-				.Text(FText::FromString(TEXT("{ }")))
-				.ColorAndOpacity(FSlateColor(FStyleColors::AccentPurple))
+				SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.TokenTextBox"))
 			]
 
 			+ SHorizontalBox::Slot()

@@ -28,15 +28,20 @@ FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 	SetContentRoot(ContentDir);
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
+	Set("ClassIcon.CineAssembly", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssembly_16.svg")), Icon16x16));
+	Set("ClassThumbnail.CineAssembly", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssembly_64.svg")), Icon64x64));
+	Set("ClassIcon.CineAssemblySchema", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_16.svg")), Icon16x16));
+	Set("ClassThumbnail.CineAssemblySchema", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_64.svg")), Icon64x64));
+
 	Set("Thumbnails.Schema", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/LevelSequenceActor_64.svg")), Icon64x64));
 
-	Set("Icons.Assembly", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Assembly.svg")), Icon16x16));
-	Set("Icons.Schema", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Schema.svg")), Icon16x16));
+	Set("Icons.Assembly", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssembly_16.svg")), Icon16x16));
+	Set("Icons.Schema", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMAssemblySchema_16.svg")), Icon16x16));
 
 	Set("Icons.RevisionControl", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/RevisionControl.svg")), Icon16x16));
 	Set("Icons.Productions", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Camera.svg")), Icon16x16));
 	Set("Icons.Sequencer", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Sequencer_16.svg")), Icon16x16));
-	Set("Icons.NamingTokens", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/NamedSlot.svg")), Icon16x16));
+	Set("Icons.NamingTokens", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/SMToken_16.svg")), Icon16x16));
 	Set("Icons.AssetNaming", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Rename.svg")), Icon16x16));
 	Set("Icons.Folder", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/folder-closed.svg")), Icon16x16));
 	Set("Icons.Export", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/ExportAll.svg")), Icon16x16));

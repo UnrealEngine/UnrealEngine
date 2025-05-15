@@ -5,6 +5,7 @@
 #include "Customization/NamingTokensCustomization.h"
 #include "NamingTokenData.h"
 #include "NamingTokens.h"
+#include "NamingTokensStyle.h"
 
 #include "PropertyEditorModule.h"
 
@@ -19,6 +20,8 @@ void FNamingTokensUncookedOnlyModule::StartupModule()
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(FNamingTokenData::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNamingTokensDataCustomization::MakeInstance));
+
+	FNamingTokensStyle::Get();
 }
 
 void FNamingTokensUncookedOnlyModule::ShutdownModule()
