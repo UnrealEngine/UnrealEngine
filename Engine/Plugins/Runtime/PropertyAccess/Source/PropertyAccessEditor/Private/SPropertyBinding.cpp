@@ -900,10 +900,10 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 	// Property Bindings
 
 	// Only show bindable subobjects and variables if we're generating pure bindings.
-	if ( Args.bGeneratePureBindings && Args.bAllowPropertyBindings )
+	if (Args.bGeneratePureBindings && Args.bAllowPropertyBindings)
 	{
 		FProperty* BindingProperty = nullptr;
-		if(Args.BindableSignature != nullptr)
+		if (Args.BindableSignature != nullptr)
 		{
 			BindingProperty = Args.BindableSignature->GetReturnProperty();
 		}
@@ -930,90 +930,88 @@ void SPropertyBinding::FillPropertyMenu(FMenuBuilder& MenuBuilder, UStruct* InOw
 
 			MenuBuilder.BeginSection("Properties", LOCTEXT("Properties", "Properties"));
 			{
-				ForEachBindableProperty(InOwnerStruct, InBindingChain, [this, &InBindingChain, BindingStruct, &MenuBuilder, &MakeArrayElementPropertyWidget, &MakePropertyWidget, &MakePropertyEntry, &MakeArrayElementEntry] (FProperty* Property)
-				{
-					TArray<TSharedPtr<FBindingChainElement>> NewBindingChain(InBindingChain);
-					NewBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
-
-					if(CanBindProperty(Property, NewBindingChain))
+				ForEachBindableProperty(InOwnerStruct, InBindingChain, [this, &InBindingChain, BindingStruct, &MenuBuilder, &MakeArrayElementPropertyWidget, &MakePropertyWidget, &MakePropertyEntry, &MakeArrayElementEntry](FProperty* Property)
 					{
-						MakePropertyEntry(Property, NewBindingChain);
-					}
+						TArray<TSharedPtr<FBindingChainElement>> NewBindingChain(InBindingChain);
+						TArray<TSharedPtr<FBindingChainElement>> NewArrayElementBindingChain;
+						NewBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
 
-					FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-
-					if(Args.bAllowArrayElementBindings && ArrayProperty != nullptr)
-					{
-						TArray<TSharedPtr<FBindingChainElement>> NewArrayElementBindingChain(InBindingChain);
-						NewArrayElementBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
-						NewArrayElementBindingChain.Last()->ArrayIndex = 0;
-						if(CanBindProperty(ArrayProperty->Inner, NewArrayElementBindingChain))
+						if (CanBindProperty(Property, NewBindingChain))
 						{
-							MakeArrayElementEntry(ArrayProperty->Inner, NewArrayElementBindingChain);
-						}
-					}
-
-					FProperty* InnerProperty = Property;
-					if(Args.bAllowArrayElementBindings && ArrayProperty != nullptr)
-					{
-						InnerProperty = ArrayProperty->Inner;
-					}
-
-					FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(InnerProperty);
-					FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
-
-					UStruct* Struct = nullptr;
-					UClass* Class = nullptr;
-
-					if ( ObjectProperty )
-					{
-						Struct = Class = ObjectProperty->PropertyClass;
-					}
-					else if ( StructProperty )
-					{
-						Struct = StructProperty->Struct;
-					}
-
-					// Recurse into a struct if it has some properties we can bind to.
-					if (Struct)
-					{
-						if (UStruct* ResolvedStruct = ResolveIndirection(NewBindingChain))
-						{
-							Struct = ResolvedStruct;
+							MakePropertyEntry(Property, NewBindingChain);
 						}
 
-						if (Class)
+						FProperty* InnerProperty = Property;
+						FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+
+						const bool bUseArrayProperty = Args.bAllowArrayElementBindings && ArrayProperty != nullptr;
+						if (bUseArrayProperty)
 						{
-							// Ignore any subobject properties that are not bindable.
-							// Also ignore any class that is explicitly on the deny list.
-							if ( IsClassDenied(Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
+							NewArrayElementBindingChain = InBindingChain;
+							NewArrayElementBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
+							NewArrayElementBindingChain.Last()->ArrayIndex = 0;
+							if (CanBindProperty(ArrayProperty->Inner, NewArrayElementBindingChain))
 							{
-								return;
+								MakeArrayElementEntry(ArrayProperty->Inner, NewArrayElementBindingChain);
 							}
+
+							InnerProperty = ArrayProperty->Inner;
 						}
 
-						if (HasBindableProperties(Struct, NewBindingChain))
-						{
-							if (Args.bAllowArrayElementBindings && ArrayProperty != nullptr)
-							{
-								TArray<TSharedPtr<FBindingChainElement>> NewArrayElementBindingChain(NewBindingChain);
-								NewArrayElementBindingChain.Emplace(MakeShared<FBindingChainElement>(Property));
-								NewArrayElementBindingChain.Last()->ArrayIndex = 0;
+						FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(InnerProperty);
+						FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
 
-								MenuBuilder.AddSubMenu(
-									MakeArrayElementPropertyWidget(ArrayProperty->Inner, NewArrayElementBindingChain),
-									FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewArrayElementBindingChain)
+						UStruct* Struct = nullptr;
+						UClass* Class = nullptr;
+
+						if (ObjectProperty)
+						{
+							Struct = Class = ObjectProperty->PropertyClass;
+						}
+						else if (StructProperty)
+						{
+							Struct = StructProperty->Struct;
+						}
+
+						// Recurse into a struct if it has some properties we can bind to.
+						if (Struct)
+						{
+							if (UStruct* ResolvedStruct = ResolveIndirection(NewBindingChain))
+							{
+								Struct = ResolvedStruct;
+							}
+
+							if (Class)
+							{
+								// Ignore any subobject properties that are not bindable.
+								// Also ignore any class that is explicitly on the deny list.
+								if (IsClassDenied(Class) || (Args.OnCanBindToSubObjectClass.IsBound() && Args.OnCanBindToSubObjectClass.Execute(Class)))
+								{
+									return;
+								}
+							}
+
+							TArray<TSharedPtr<FBindingChainElement>>& BindablePropertyBindingChain = bUseArrayProperty
+								? NewArrayElementBindingChain
+								: NewBindingChain;
+							if (HasBindableProperties(Struct, BindablePropertyBindingChain))
+							{
+								if (bUseArrayProperty)
+								{
+									MenuBuilder.AddSubMenu(
+										MakeArrayElementPropertyWidget(ArrayProperty->Inner, NewArrayElementBindingChain),
+										FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewArrayElementBindingChain)
 									);
-							}
-							else if (Args.bAllowStructMemberBindings)
-							{
-								MenuBuilder.AddSubMenu(
-									MakePropertyWidget(Property),
-									FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewBindingChain));
+								}
+								else if (Args.bAllowStructMemberBindings)
+								{
+									MenuBuilder.AddSubMenu(
+										MakePropertyWidget(Property),
+										FNewMenuDelegate::CreateSP(this, &SPropertyBinding::FillPropertyMenu, Struct, NewBindingChain));
+								}
 							}
 						}
-					}
-				});
+					});
 			}
 			MenuBuilder.EndSection(); //Properties
 		}

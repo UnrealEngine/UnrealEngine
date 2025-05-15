@@ -1326,7 +1326,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 
 	Args.BindButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly");
 	Args.bAllowNewBindings = false;
-	Args.bAllowArrayElementBindings = false;
+	Args.bAllowArrayElementBindings = CanBindToArrayElements();
 	Args.bAllowUObjectFunctions = false;
 
 	if (CanPromoteToParameter(InPropertyHandle))
@@ -1438,7 +1438,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 				}),
 			false);
 	}
-	
+
 	InWidgetRow.ExtensionContent()
 	[
 		PropertyAccessEditor.MakePropertyBindingWidget(BindingContextStructs, Args)
