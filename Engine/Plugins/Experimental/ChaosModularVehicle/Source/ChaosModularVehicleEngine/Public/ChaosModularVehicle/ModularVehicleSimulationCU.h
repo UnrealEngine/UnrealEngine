@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
+#include "Delegates/Delegate.h"
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/SimModulesInclude.h"
 #include "ModularVehicleBuilder.h"
@@ -36,6 +37,8 @@ namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
 	class FSingleParticlePhysicsProxy;
+	DECLARE_MULTICAST_DELEGATE_FiveParams(FModularVehicleSimulationCallback, float, FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
+	
 }
 
 
@@ -128,6 +131,7 @@ public:
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
 
+	Chaos::FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 
 #undef UE_API

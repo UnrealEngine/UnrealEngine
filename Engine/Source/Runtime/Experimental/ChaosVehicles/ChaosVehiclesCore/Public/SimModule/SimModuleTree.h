@@ -82,10 +82,13 @@ namespace Chaos
 	struct FVehicleState
 	{
 		float ForwardSpeedKmh;
+		FVector Position;
+		FQuat Rotation;
 		FVector ForwardDir;
 		FVector RightDir;
 		FVector UpDir;
 		FVector AngularVelocityRad;
+		FVector LinearVelocity;
 	};
 
 	class FSimModuleTree
@@ -139,6 +142,7 @@ namespace Chaos
 		int NumActiveNodes() const { return SimulationModuleTree.Num() - FreeList.Num(); }
 		UE_API void GetRootNodes(TArray<int>& RootNodesOut);
 		int GetNumNodes() const { return SimulationModuleTree.Num(); }
+		ESimTreeProcessingOrder GetSimTreeProcessingOrder() const { return SimTreeProcessingOrder; }
 
 		UE_API int AddRoot(ISimulationModuleBase* SimModule);
 
@@ -214,8 +218,8 @@ namespace Chaos
 			return SimBlackboard.Get();
 		}
 
-	protected:
 		UE_API void SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
+	protected:
 
 		UE_API void OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy);
 

@@ -1582,14 +1582,18 @@ void UModularVehicleBaseComponent::AddSimulationComponentsFromOwnedActor()
 	}
 }
 
-void UModularVehicleBaseComponent::SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass)
+void UModularVehicleBaseComponent::SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass, bool bForceNewInstance)
 {
 	InputProducerClass = InInputProducerClass;
-	if (!InputProducer)
+
+	if (bForceNewInstance)
 	{
-		InputProducer = NewObject<UVehicleInputProducerBase>(this, InputProducerClass);
+		InputProducer = nullptr;
 	}
+	
+	SetupInputConfiguration();
 }
+
 
 void UModularVehicleBaseComponent::SetInputBool(const FName Name, const bool Value, EModuleInputBufferActionType BufferAction)
 {

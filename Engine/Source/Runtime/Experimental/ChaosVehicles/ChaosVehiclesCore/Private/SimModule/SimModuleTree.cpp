@@ -241,7 +241,7 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxy
 		{
 			SimulateNodeBFS(DeltaTime, Inputs, RootNodes, PhysicsProxy, RootParticle);
 		}
-		else
+		else if(SimTreeProcessingOrder != ESimTreeProcessingOrder::ManualOverride)
 		{
 			for (int RootIndex : RootNodes)
 			{
@@ -514,11 +514,14 @@ void FSimModuleTree::UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootPart
 	{
 		const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
 
+		VehicleState.Position =  RootParticle->GetX();
+		VehicleState.Rotation = RootParticle->GetR();
 		VehicleState.ForwardDir = BodyTransform.GetUnitAxis(EAxis::X);
 		VehicleState.UpDir = BodyTransform.GetUnitAxis(EAxis::Z);
 		VehicleState.RightDir = BodyTransform.GetUnitAxis(EAxis::Y);
 		VehicleState.ForwardSpeedKmh = Chaos::CmSToKmH(FVector::DotProduct(RootParticle->GetV(), VehicleState.ForwardDir));
 		VehicleState.AngularVelocityRad = RootParticle->GetW();
+		VehicleState.LinearVelocity = RootParticle->GetV();
 	}
 
 }

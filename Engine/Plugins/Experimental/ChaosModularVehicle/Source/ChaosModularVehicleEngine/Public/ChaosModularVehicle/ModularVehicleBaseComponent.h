@@ -250,9 +250,11 @@ public:
 	UE_API void SetState(const FName& Name, const FVector2D& Value);
 	UE_API void SetState(const FName& Name, const FVector& Value);
 
-	// Sets the input producer class and creates an input producer if one doesn't exist.
+	UE_API void SetupInputConfiguration();
+
+	// Sets the input producer class and creates an input producer if one doesn't exist, or if forced to create an instance with the new class.
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass);
+	UE_API void SetInputProducerClass(TSubclassOf<UVehicleInputProducerBase> InInputProducerClass, bool bForceNewInstance = false);
 
 	TObjectPtr<UVehicleInputProducerBase> GetInputProducer() { return InputProducer; }
 
@@ -440,8 +442,6 @@ public:
 	TUniquePtr<FModularVehicleSimulation> VehicleSimulationPT;	/* simulation code running on the physics thread async callback */
 
 private:
-
-	void SetupInputConfiguration();
 
 	int NextTransformIndex = 0; // is there a better way, getting from size of map/array?
 	UPrimitiveComponent* MyComponent = nullptr;

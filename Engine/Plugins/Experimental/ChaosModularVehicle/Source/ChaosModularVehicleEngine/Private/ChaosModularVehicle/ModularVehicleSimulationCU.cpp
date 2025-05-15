@@ -128,6 +128,10 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 
 		// run the dynamics simulation, engine, suspension, wheels, aerofoils etc.
 		SimModuleTree->Simulate(DeltaSeconds, SimInputData, Proxy, RootParticle);
+		if(SimModuleTree->GetSimTreeProcessingOrder() == ESimTreeProcessingOrder::ManualOverride)
+		{
+			VehicleSimulationCallback.Broadcast(DeltaSeconds, SimInputData, Proxy, RootParticle, SimModuleTree.Get());
+		}
 	}
 
 }
