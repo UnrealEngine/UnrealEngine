@@ -1035,7 +1035,7 @@ namespace mu
 			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
 
 			TSharedPtr<const FMesh> Source;
-			Program.GetConstant(Args.Value, Args.Skeleton, Args.PhysicsBody, Source, MeshContentFlags, 
+			Program.GetConstant(Args.Value, Args.Skeleton, Source, MeshContentFlags, 
 					[this](int32 BudgetReserve){ return CreateMesh(BudgetReserve); });
 			
 			if (!Source)

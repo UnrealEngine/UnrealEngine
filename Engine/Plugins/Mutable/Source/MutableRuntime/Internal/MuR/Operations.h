@@ -413,10 +413,6 @@ namespace mu
             // If not negative, index of the skeleton to set to the mesh from the skeleton
             // constant array.
             int32 Skeleton;
-
-            // If not negative, index of the physics body to set to the mesh from the physics body
-            // constant array.
-			int32 PhysicsBody;
         };
 
 		struct ParameterArgs

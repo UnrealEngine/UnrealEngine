@@ -403,7 +403,6 @@ namespace mu
 			Arch << ConstantShapes;
             Arch << ConstantCurves;
             Arch << ConstantSkeletons;
-			Arch << ConstantPhysicsBodies;
             Arch << Parameters;
             Arch << Ranges;
             Arch << ParameterLists;
@@ -433,7 +432,6 @@ namespace mu
 			Arch >> ConstantShapes;
             Arch >> ConstantCurves;
             Arch >> ConstantSkeletons;
-			Arch >> ConstantPhysicsBodies;
             Arch >> Parameters;
             Arch >> Ranges;
             Arch >> ParameterLists;
@@ -800,7 +798,6 @@ namespace mu
         void GetConstant(
 				uint32 MeshConstantIndex, 
 				int32 SkeletonConstantIndex, 
-				int32 PhysicsConstantIndex, 
 				TSharedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				CreateMeshFunc&& CreateMesh) const
@@ -938,6 +935,8 @@ namespace mu
 				}
 				else
 				{
+					Result->PhysicsBody = PhysicsMesh->PhysicsBody;
+
 					for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : PhysicsMesh->AdditionalBuffers)
 					{
 						const bool bIsPhysicsBufferType = 
@@ -988,12 +987,6 @@ namespace mu
 			if (ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
 			{
 				Result->Skeleton = ConstantSkeletons[SkeletonConstantIndex];
-			}
-
-			check(ConstantPhysicsBodies.Num() > PhysicsConstantIndex);
-			if (ConstantPhysicsBodies.IsValidIndex(PhysicsConstantIndex))
-			{
-				Result->PhysicsBody = ConstantPhysicsBodies[PhysicsConstantIndex];
 			}
 
 			OutMesh = Result;

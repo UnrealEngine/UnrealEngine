@@ -447,7 +447,7 @@ namespace mu
 		TArray<uint32> SkeletonIDs;
 
 		/** 
-		 * This skeleton and physics body are not owned and may be used by other meshes, so it cannot be modified
+		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
 		 * once the mesh has been fully created.
 		 */
 		TSharedPtr<const FSkeleton> Skeleton;
@@ -516,6 +516,17 @@ namespace mu
 				if (Skeleton && Other.Skeleton)
 				{
 					bEqual = (*Skeleton == *Other.Skeleton);
+				}
+				else
+				{
+					bEqual = false;
+				}
+			}
+			if (bEqual && PhysicsBody != Other.PhysicsBody)
+			{
+				if (PhysicsBody && Other.PhysicsBody)
+				{
+					bEqual = (*PhysicsBody == *Other.PhysicsBody);
 				}
 				else
 				{

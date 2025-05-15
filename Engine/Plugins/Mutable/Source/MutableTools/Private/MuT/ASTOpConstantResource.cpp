@@ -364,7 +364,8 @@ namespace mu
 			// PhysicsMeshData
 			{
 				const EMeshCopyFlags PhysicsDataCopyFlags = 
-						EMeshCopyFlags::WithAdditionalPhysics;
+						EMeshCopyFlags::WithAdditionalPhysics |
+						EMeshCopyFlags::WithPhysicsBody;
 
 				TSharedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
 			
@@ -597,13 +598,6 @@ namespace mu
 				{
 					Args.Skeleton = Program.AddConstant(MeshSkeleton);
 					MeshValue->SetSkeleton(nullptr);
-				}
-
-				Args.PhysicsBody = -1;
-				if (TSharedPtr<const FPhysicsBody> MeshPhysicsBody = MeshValue->GetPhysicsBody())
-				{
-					Args.PhysicsBody = Program.AddConstant(MeshPhysicsBody);
-					MeshValue->SetPhysicsBody(nullptr);
 				}
 
 				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
