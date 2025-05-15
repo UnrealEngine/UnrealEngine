@@ -48,7 +48,7 @@ void UInstancedActorsComponent::InitializeComponent()
 
 	// @todo Add support for non-replay NM_Standalone where we should call OnInstancedActorComponentInitialize
 	UWorld* World = GetWorld();
-	if (World && World->GetNetMode() == NM_DedicatedServer)
+	if (World && World->GetNetMode() != NM_Client)
 	{
 		UServerInstancedActorsSpawnerSubsystem* ServerInstancedActorSpawnerSubystem = UE::InstancedActors::Utils::GetServerInstancedActorsSpawnerSubsystem(*World);
 		if (IsValid(ServerInstancedActorSpawnerSubystem))
@@ -61,7 +61,7 @@ void UInstancedActorsComponent::InitializeComponent()
 void UInstancedActorsComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Deregister Actor from entity on clients
-	if (!IsNetMode(NM_DedicatedServer) && InstanceHandle.IsValid())
+	if (GetNetMode() == NM_Client && InstanceHandle.IsValid())
 	{
 		AActor* Owner = GetOwner();
 		if (ensure(Owner))

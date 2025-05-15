@@ -68,6 +68,11 @@ ESpawnRequestStatus UServerInstancedActorsSpawnerSubsystem::SpawnActor(FConstStr
 	};
 
 	InOutSpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// we’re going to call FinishSpawning only if the input parameters don’t indicate that the caller wants to handle it themselves.
+	const bool bCallFinishSpawning = (InOutSpawnParameters.bDeferConstruction == false);
+	// we always defer construction to have a chance to configure the UInstancedActorsComponent instances
+	// before their InitializeComponent gets called. From the callers point of view nothing changes.
+	InOutSpawnParameters.bDeferConstruction = true;
 
 	OutSpawnedActor = World->SpawnActor<AActor>(SpawnRequest.Template, SpawnRequest.Transform, InOutSpawnParameters);
 	if (ensureMsgf(OutSpawnedActor, TEXT("Failed to spawn actor of class %s"), *GetNameSafe(SpawnRequest.Template.Get())))
@@ -99,6 +104,11 @@ ESpawnRequestStatus UServerInstancedActorsSpawnerSubsystem::SpawnActor(FConstStr
 			}
 			InstancedActorComponent->SetIsReplicated(true);
 			InstancedActorComponent->RegisterComponent();
+		}
+
+		if (bCallFinishSpawning)
+		{
+			OutSpawnedActor->FinishSpawning(SpawnRequest.Transform);
 		}
 	}
 	
