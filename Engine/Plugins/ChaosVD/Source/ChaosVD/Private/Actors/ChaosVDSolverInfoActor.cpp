@@ -35,8 +35,41 @@ void AChaosVDSolverInfoActor::SetSolverName(const FName& InSolverName)
 	SetActorLabel(TEXT("Solver Data Container | ") + InSolverName.ToString());
 }
 
+void AChaosVDSolverInfoActor::FindAndUpdateFromCorrectGameFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
+{
+	// Note: This is needed because the original implementation of game thread data playback don't support different sync modes
+	// therefore until that is re-implemented in a future version (UE-277464), we work around it by re-routing update game frame data callbacks from
+	// each solver data actor, using solver timing data as a starting point
+
+	TSharedPtr<FChaosVDScene> CVDScene = SceneWeakPtr.Pin();
+	TSharedPtr<FChaosVDRecording> Recording = CVDScene ? CVDScene->GetLoadedRecording() : nullptr;
+
+	const FChaosVDGameFrameData* GameFrameData = Recording ? Recording->GetGameFrameData_AssumesLocked(Recording->GetLowestGameFrameNumberAtCycle_AssumesLocked(InSolverFrameData.FrameCycle)) : nullptr;
+	if (!GameFrameData)
+	{
+		return;
+	}
+
+	{
+		FScopedGameFrameDataReRouting ScopedGTDataReRoute(this);
+		UpdateFromNewGameFrameData(*GameFrameData);
+	}
+}
+
+void AChaosVDSolverInfoActor::UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData)
+{
+	if (!ensure(bInternallyReRoutingGameFrameData))
+	{
+		return;
+	}
+
+	Super::UpdateFromNewGameFrameData(InGameFrameData);
+}
+
 void AChaosVDSolverInfoActor::UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData)
 {
+	FindAndUpdateFromCorrectGameFrameData(InSolverFrameData);
+
 	SetSimulationTransform(InSolverFrameData.SimulationTransform);
 	Super::UpdateFromNewSolverFrameData(InSolverFrameData);
 }

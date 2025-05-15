@@ -21,9 +21,10 @@ void UChaosVDAdditionalGTDataRouterComponent::UpdateFromSolverFrameData(const FC
 			{
 				for (const TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : CVDScene->GetDataContainerActorsView())
 				{
+					AChaosVDDataContainerBaseActor::FScopedGameFrameDataReRouting ScopedGTDataUpdate(DataContainerActor.Get());
 					DataContainerActor->UpdateFromNewGameFrameData(*GTFrameDataWrapper->FrameData);
 				}
-			}			
+			}
 		}
 	}
 }

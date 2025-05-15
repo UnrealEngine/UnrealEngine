@@ -46,6 +46,9 @@ public:
 		return bIsServer;
 	}
 
+
+	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData) override;
+
 	virtual void UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData) override;
 
 	virtual void SetScene(TWeakPtr<FChaosVDScene> InScene) override;
@@ -90,6 +93,11 @@ public:
 #endif
 
 protected:
+	/**
+	 * Finds the correct game frame data and executes the update flow for it based on the provided solver frame timing data.
+	 * @param InSolverFrameData Solver frame data where to get the timing data from
+	 */
+	void FindAndUpdateFromCorrectGameFrameData(const FChaosVDSolverFrameData& InSolverFrameData);
 
 	UPROPERTY(VisibleAnywhere, Category="Solver Data")
 	FTransform SimulationTransform;

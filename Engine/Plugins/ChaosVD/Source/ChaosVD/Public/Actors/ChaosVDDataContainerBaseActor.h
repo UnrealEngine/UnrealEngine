@@ -62,6 +62,30 @@ public:
 	{
 		return SceneWeakPtr;
 	}
+
+	/**
+	 * Flags a CVD Data container actor for game frame data re-routing.
+	 * Used by some data container actors to know when the GT data they are processing comes from
+	 * a re-routing execution path.
+	 */
+	struct FScopedGameFrameDataReRouting
+	{
+		explicit FScopedGameFrameDataReRouting(AChaosVDDataContainerBaseActor* InDataContainerBaseActor)
+		{
+			check(InDataContainerBaseActor);
+			DataContainerBaseActor = InDataContainerBaseActor;
+			
+			DataContainerBaseActor->bInternallyReRoutingGameFrameData = true;
+		}
+
+		~FScopedGameFrameDataReRouting()
+		{
+			DataContainerBaseActor->bInternallyReRoutingGameFrameData = false;
+		}
+
+	private:
+		AChaosVDDataContainerBaseActor* DataContainerBaseActor = nullptr;
+	};
 	
 #if WITH_EDITOR
 	CHAOSVD_API void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
@@ -74,4 +98,6 @@ protected:
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 
 	int32 SolverDataID = INDEX_NONE;
+
+	bool bInternallyReRoutingGameFrameData = false;
 };

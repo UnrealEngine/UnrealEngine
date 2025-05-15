@@ -267,9 +267,10 @@ void FChaosVDScene::HandleEnterNewGameFrame(int32 FrameNumber, const TArray<int3
 	{
 		AvailableSolversSet.Add(SolverID);
 
-		if (AChaosVDSolverInfoActor* SolverInfoActor = GetOrCreateSolverInfoActor(SolverID))
+		AChaosVDSolverInfoActor* SolverInfoActor = GetOrCreateSolverInfoActor(SolverID);
+		if (!ensure(SolverInfoActor))
 		{
-			SolverInfoActor->UpdateFromNewGameFrameData(InNewGameFrameData);
+			UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to create solver data actor for id [%d]"), __func__, SolverID);
 		}
 	}
 
