@@ -523,7 +523,7 @@ namespace uba
 						bool isHit = false;
 						for (auto& cacheClient : m_cacheClients)
 						{
-							if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) && cacheResult.hit)
+							if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) || !cacheResult.hit)
 								continue;
 
 							isHit = true;
