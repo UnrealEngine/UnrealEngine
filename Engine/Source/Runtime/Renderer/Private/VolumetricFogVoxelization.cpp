@@ -701,6 +701,8 @@ void FSceneRenderer::VoxelizeFogVolumePrimitives(
 {
 	if (View.VolumetricMeshBatches.Num() > 0 && DoesPlatformSupportVolumetricFogVoxelization(View.GetShaderPlatform()))
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::VoxelizePrimitives");
+
 		const FVector2D Jitter(
 			IntegrationData.FrameJitterOffsetValues[0].X / VolumetricFogViewGridSize.X,
 			IntegrationData.FrameJitterOffsetValues[0].Y / VolumetricFogViewGridSize.Y);

@@ -523,6 +523,8 @@ static void RenderRaytracedDirectionalShadowVolume(
 
 	if (DirectionalLightSceneInfo)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::RaytraceDirLightShadow");
+
 		int32 VolumetricFogGridPixelSize;
 		const FIntVector VolumetricFogResourceGridSize = GetVolumetricFogResourceGridSize(View, VolumetricFogGridPixelSize);
 		FRDGTextureDesc RaytracedShadowsVolumeDesc(FRDGTextureDesc::Create3D(
@@ -769,6 +771,8 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 	TConstArrayView<const FLightSceneInfo*> RayTracedLightsToInject,
 	FRDGTexture*& OutLocalShadowedLightScattering)
 {
+	RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::LocalLights");
+
 	// Setup the light function atlas
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::VolumetricFog);
 	TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> LightFunctionAtlasGlobalParameters = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
@@ -1518,6 +1522,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		// To use a depth target format, and depth tests, we will have to render depth from a PS depth output. Keeping it simple for now with all the tests happening in shader.
 		if (GVolumetricFogConservativeDepth > 0)
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::ConservativeDepth");
 			FIntPoint ConservativeDepthTextureSize = FIntPoint(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y);
 			ConservativeDepthTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(ConservativeDepthTextureSize, PF_R16F,
 				FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV), TEXT("VolumetricFog.ConservativeDepthTexture"));
@@ -1562,15 +1567,16 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		
 		if (LightsToInject.DirectionalLightFunction)
 		{
-		RenderLightFunctionForVolumetricFog(
-			GraphBuilder,
-			View,
-			SceneTextures,
-			VolumetricFogViewGridSize,
-			FogInfo.VolumetricFogDistance,
-				LightsToInject.DirectionalLightFunction,
-			DirectionalLightFunctionTranslatedWorldToShadow,
-				DirectionalLightFunctionTexture);
+			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::DirLightFunction");
+			RenderLightFunctionForVolumetricFog(
+				GraphBuilder,
+				View,
+				SceneTextures,
+				VolumetricFogViewGridSize,
+				FogInfo.VolumetricFogDistance,
+					LightsToInject.DirectionalLightFunction,
+				DirectionalLightFunctionTranslatedWorldToShadow,
+					DirectionalLightFunctionTexture);
 		}
 			
 		View.VolumetricFogResources.IntegratedLightScatteringTexture = nullptr;
@@ -1601,6 +1607,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 #endif
 
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::InitialiseVolume");
+
 			FVolumetricFogMaterialSetupCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogMaterialSetupCS::FParameters>();
 			PassParameters->GlobalAlbedo = FogInfo.VolumetricFogAlbedo;
 			PassParameters->GlobalEmissive = FogInfo.VolumetricFogEmissive;
@@ -1650,6 +1658,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		IntegrationData.LightScatteringUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(IntegrationData.LightScattering));
 
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::LightScattering");
+
 			FVolumetricFogLightScatteringCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogLightScatteringCS::FParameters>();
 
 			PassParameters->View = View.ViewUniformBuffer;
@@ -1849,6 +1859,8 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		FRDGTextureUAV* IntegratedLightScatteringUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(IntegratedLightScattering));
 
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "VolumetricFog::FinalIntegration");
+
 			FVolumetricFogFinalIntegrationCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumetricFogFinalIntegrationCS::FParameters>();
 			PassParameters->LightScattering = IntegrationData.LightScattering;
 			PassParameters->RWIntegratedLightScattering = IntegratedLightScatteringUAV;
