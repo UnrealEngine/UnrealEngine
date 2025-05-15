@@ -34,6 +34,21 @@ struct FPropertyBindingBindingCollection
 		Continue
 	};
 
+	/** Get the associated bindings owner. */
+	IPropertyBindingBindingCollectionOwner* GetBindingsOwner() const
+	{
+		return BindingsOwner.GetInterface();
+	}
+
+	/** Sets associated bindings owner, used to validate added property paths. */
+	void SetBindingsOwner(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
+	{
+		BindingsOwner = InBindingsOwner;
+#if WITH_EDITOR
+		OnBindingsOwnerSet(BindingsOwner);
+#endif
+	}
+
 #if WITH_EDITOR
 	/** Enum describing what is required for a binding path to be considered a match for a binding */
 	enum class ESearchMode : uint8
@@ -44,22 +59,9 @@ struct FPropertyBindingBindingCollection
 		Includes,
 	};
 
-	/** Sets associated bindings owner, used to validate added property paths. */
-	void SetBindingsOwner(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
-	{
-		BindingsOwner = InBindingsOwner;
-		OnBindingsOwnerSet(BindingsOwner);
-	}
-
 	/** Can be overridden by derived classed to track newly assigned bindings owner interface. */
 	virtual void OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
 	{
-	}
-
-	/** Get the associated bindings owner. */
-	IPropertyBindingBindingCollectionOwner* GetBindingsOwner() const
-	{
-		return BindingsOwner.GetInterface();
 	}
 
 	/**
@@ -306,6 +308,7 @@ protected:
 #endif
 
 	[[nodiscard]] PROPERTYBINDINGUTILS_API bool ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FPropertyBindingPropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
+	[[nodiscard]] PROPERTYBINDINGUTILS_API bool ResolvePath(const FPropertyBindingDataView DataView, const FPropertyBindingPath& Path, FPropertyBindingPropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
 
 	PROPERTYBINDINGUTILS_API bool PerformCopy(const FPropertyBindingCopyInfo& Copy, uint8* SourceAddress, uint8* TargetAddress) const;
 	PROPERTYBINDINGUTILS_API void PerformResetObjects(const FPropertyBindingCopyInfo& Copy, uint8* TargetAddress) const;

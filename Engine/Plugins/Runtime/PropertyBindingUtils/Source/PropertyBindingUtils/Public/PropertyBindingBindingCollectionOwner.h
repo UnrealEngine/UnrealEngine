@@ -9,10 +9,11 @@ namespace UE::PropertyBinding
 {
 struct FPropertyCreationDescriptor;
 }
-struct FPropertyBindingPath;
-struct FPropertyBindingBindingCollection;
 struct FPropertyBindingBindableStructDescriptor;
+struct FPropertyBindingBinding;
+struct FPropertyBindingBindingCollection;
 struct FPropertyBindingDataView;
+struct FPropertyBindingPath;
 template<typename BaseStructT> struct TInstancedStruct;
 
 
@@ -31,8 +32,27 @@ class IPropertyBindingBindingCollectionOwner
 {
 	GENERATED_BODY()
 
-#if WITH_EDITOR
 public:
+
+	enum class EBindingSide : uint8
+	{
+		Source,
+		Target
+	};
+
+	/**
+	 * Returns a data view for a given existing binding side.
+	 * @param InBinding Binding to get a data view for
+	 * @param InSide Side of the binding to get the data view for (source or target)
+	 * @param OutDataView Result data view
+	 * @return True if data view is found.
+	 */
+	virtual bool GetBindingDataView(const FPropertyBindingBinding& InBinding, EBindingSide InSide, FPropertyBindingDataView& OutDataView)
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
 	
 	/**
 	 * Returns structs within the owner that are visible for target struct.

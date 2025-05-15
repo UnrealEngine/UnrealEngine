@@ -2,12 +2,12 @@
 
 #include "PropertyBindingBindingCollection.h"
 #include "PropertyBindingBinding.h"
+#include "PropertyBindingBindingCollectionOwner.h"
 #include "PropertyBindingDataView.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
-#include "PropertyBindingBindingCollectionOwner.h"
 #include "PropertyBindingPath.h"
 #endif // WITH_EDITOR
 
@@ -306,15 +306,33 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 
 			// Resolve paths and validate the copy. Stops on first failure.
 			bool bSuccess = true;
+			FPropertyBindingDataView SourceDataView(SourceStruct, nullptr);
+			FPropertyBindingDataView TargetDataView(TargetStruct, nullptr);
+
+			if (IPropertyBindingBindingCollectionOwner* BindingsOwnerInterface = GetBindingsOwner())
+			{
+				if (!BindingsOwnerInterface->GetBindingDataView(Binding, IPropertyBindingBindingCollectionOwner::EBindingSide::Source, SourceDataView))
+				{
+					PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not retrieve source data view for '%s'."), *Binding.ToString());
+					bSuccess = false;
+				}
+				if (!BindingsOwnerInterface->GetBindingDataView(Binding, IPropertyBindingBindingCollectionOwner::EBindingSide::Target, TargetDataView))
+				{
+					PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not retrieve target data view for '%s'."), *Binding.ToString());
+					bSuccess = false;
+				}
+			}
+
 			FPropertyBindingPathIndirection SourceLeafIndirection;
 			FPropertyBindingPathIndirection TargetLeafIndirection;
-			if (!ResolvePath(SourceStruct, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection))
+
+			if (!ResolvePath(SourceDataView, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection))
 			{
 				PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not resolve source path '%s'."), *Binding.GetSourcePath().ToString());
 				bSuccess = false;
 			}
 
-			if (!ResolvePath(TargetStruct, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection))
+			if (!ResolvePath(TargetDataView, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection))
 			{
 				PROPERTY_BINDINGS_LOG(LogOwner, Error, TEXT("ResolvePaths failed: Could not resolve target path '%s'."), *Binding.GetTargetPath().ToString());
 				bSuccess = false;
@@ -347,17 +365,24 @@ bool FPropertyBindingBindingCollection::ResolvePaths()
 	return bResult;
 }
 
-bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FPropertyBindingPropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
+bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path,
+	FPropertyBindingPropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
 {
-	if (!Struct)
+	return ResolvePath(FPropertyBindingDataView{Struct, nullptr}, Path, OutFirstIndirection, OutLeafIndirection);
+}
+
+bool FPropertyBindingBindingCollection::ResolvePath(const FPropertyBindingDataView DataView, const FPropertyBindingPath& Path, FPropertyBindingPropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
+{
+	// To preserve legacy behavior we only validate struct and not the whole view using DataView.IsValid() (which also requires valid memory) 
+	if (DataView.GetStruct() == nullptr)
  	{
-		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: '%s' Invalid source struct."), __FUNCTION__, *Path.ToString());
+		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: '%s' Invalid source data view."), __FUNCTION__, *Path.ToString());
 		return false;
 	}
 
 	FString Error;
 	TArray<FPropertyBindingPathIndirection> PathIndirections;
-	if (!Path.ResolveIndirections(Struct, PathIndirections, &Error))
+	if (!Path.ResolveIndirectionsWithValue(DataView, PathIndirections, &Error))
 	{
 		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
 		return false;
@@ -492,7 +517,7 @@ bool FPropertyBindingBindingCollection::ResolvePath(const UStruct* Struct, const
 		OutFirstIndirection.Offset = 0;
 		OutFirstIndirection.Type = EPropertyBindingPropertyAccessType::Offset;
 
-		OutLeafIndirection = FPropertyBindingPathIndirection(Struct);
+		OutLeafIndirection = FPropertyBindingPathIndirection(DataView.GetStruct());
 	}
 
 	return true;

@@ -292,7 +292,7 @@ struct FPropertyBindingPath
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
 	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	
+
 	/**
 	 * Resolves the property path against base value. The path is assumed to be relative to the BaseValueView.
 	 * @param BaseValueView Base value the path is relative to.

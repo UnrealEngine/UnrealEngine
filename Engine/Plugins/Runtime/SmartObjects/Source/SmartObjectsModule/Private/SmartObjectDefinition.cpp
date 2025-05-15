@@ -61,18 +61,16 @@ USmartObjectDefinition::USmartObjectDefinition(const FObjectInitializer& ObjectI
 	ActivityTagsMergingPolicy = GetDefault<USmartObjectSettings>()->DefaultActivityTagsMergingPolicy;
 	WorldConditionSchemaClass = GetDefault<USmartObjectSettings>()->DefaultWorldConditionSchemaClass;
 
-#if WITH_EDITOR
 	BindingCollection.SetBindingsOwner(this);
-#endif // WITH_EDITOR
 }
 
-#if WITH_EDITOR
 void USmartObjectDefinition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	BindingCollection.SetBindingsOwner(this);
 	Super::PostDuplicate(DuplicateMode);
 }
 
+#if WITH_EDITOR
 EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	const EDataValidationResult Result = Super::IsDataValid(Context);
@@ -1226,6 +1224,20 @@ void USmartObjectDefinition::CreateParametersForStruct(const FGuid InStructID, c
 }
 
 #endif // WITH_EDITOR
+
+bool USmartObjectDefinition::GetBindingDataView(const FPropertyBindingBinding& InBinding, const EBindingSide InSide, FPropertyBindingDataView& OutDataView)
+{
+	const FSmartObjectDefinitionPropertyBinding& SmartObjectBinding = reinterpret_cast<const FSmartObjectDefinitionPropertyBinding&>(InBinding);
+	switch (InSide)
+	{
+	case EBindingSide::Source:
+		return GetDataView(SmartObjectBinding.SourceDataHandle, OutDataView);
+	case EBindingSide::Target:
+		return GetDataView(SmartObjectBinding.TargetDataHandle, OutDataView);
+	}
+
+	return false;
+}
 
 bool USmartObjectDefinition::GetDataView(const FSmartObjectDefinitionDataHandle DataHandle, FPropertyBindingDataView& OutDataView)
 {

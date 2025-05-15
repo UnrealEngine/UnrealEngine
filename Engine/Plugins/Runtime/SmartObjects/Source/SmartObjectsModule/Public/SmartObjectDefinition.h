@@ -316,9 +316,10 @@ public:
 	 * @return true if ID matches data in the definition. */
 	UE_API bool FindSlotAndDefinitionDataIndexByID(const FGuid ID, int32& OutSlotIndex, int32& OutDefinitionDataIndex) const;
 
-	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif // WITH_EDITOR
+
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
 	/** Return bounds encapsulating all slots */
 	UFUNCTION(BlueprintCallable, Category="SmartObject")
@@ -500,7 +501,7 @@ public:
 	 * The variations are cached, and if a variation with same parameters is already in use, the existing asset is returned.
 	 * @return Pointer to an asset variation.
 	 */
-	UE_API USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters, UWorld* World);
+	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters, UWorld* World);
 
 	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
 	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag&)
@@ -519,8 +520,10 @@ public:
 
 protected:
 
-#if WITH_EDITOR
 	//~ Begin IPropertyBindingBindingCollectionOwner interface
+	UE_API virtual bool GetBindingDataView(const FPropertyBindingBinding& InBinding, EBindingSide InSide, FPropertyBindingDataView& OutDataView) override;
+
+#if WITH_EDITOR
 	UE_API virtual bool GetBindingDataViewByID(const FGuid InStructID, FPropertyBindingDataView& OutDataView) const override;
 	UE_API virtual bool GetBindableStructByID(const FGuid InStructID, TInstancedStruct<FPropertyBindingBindableStructDescriptor>& OutDesc) const override;
 	UE_API virtual void GetBindableStructs(const FGuid InTargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
@@ -559,14 +562,14 @@ private:
 	friend FSmartObjectBindingCollection;
 
 	/** Finds first behavior definition of a given class in the provided list of definitions. */
-	static UE_API const USmartObjectBehaviorDefinition* GetBehaviorDefinitionByType(const TArray<USmartObjectBehaviorDefinition*>& BehaviorDefinitions, const TSubclassOf<USmartObjectBehaviorDefinition>& DefinitionClass);
+	static const USmartObjectBehaviorDefinition* GetBehaviorDefinitionByType(const TArray<USmartObjectBehaviorDefinition*>& BehaviorDefinitions, const TSubclassOf<USmartObjectBehaviorDefinition>& DefinitionClass);
 
-	UE_API void ApplyParameters();
-	UE_API bool GetDataView(const FSmartObjectDefinitionDataHandle DataHandle, FPropertyBindingDataView& OutDataView);
+	void ApplyParameters();
+	bool GetDataView(const FSmartObjectDefinitionDataHandle DataHandle, FPropertyBindingDataView& OutDataView);
 
 #if WITH_EDITOR
-	UE_API void EnsureValidGuids();
-	UE_API void UpdatePropertyBindings();
+	void EnsureValidGuids();
+	void UpdatePropertyBindings();
 #endif // WITH_EDITOR
 
 	/** Used internally by USmartObjectDefinition to store a variation of a definition asset. */
