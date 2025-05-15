@@ -1918,7 +1918,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 			ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetListItem::GetGenericThumbnailSize);
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetStatusOverlay, ThumbnailConfig.bForceGenericThumbnail);
-			ThumbnailConfig.ShowAssetColor = MakeAttributeSP(this, &SAssetListItem::ShouldUseAssetColor);
+			ThumbnailConfig.ShowAssetColor = true;
 			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetListItem::ShouldExpandTooltip);
 		}
 
@@ -2207,11 +2207,6 @@ bool SAssetListItem::ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) 
 bool SAssetListItem::ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const
 {
 	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Small;
-}
-
-bool SAssetListItem::ShouldUseAssetColor() const
-{
-	return CurrentThumbnailSize.Get() >= EThumbnailSize::Medium;
 }
 
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected)

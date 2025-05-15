@@ -485,9 +485,6 @@ protected:
 	/** Get if the AssetAction indicator should be visible */
 	bool ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const;
 
-	/** Get if the Asset Color should be visible */
-	bool ShouldUseAssetColor() const;
-
 private:
 	/** New Style columns generation */
 	TSharedRef<SWidget> GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected);
