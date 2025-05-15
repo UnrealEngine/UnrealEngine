@@ -1691,7 +1691,9 @@ void* FVulkanDynamicRHI::RHIGetNativeGraphicsQueue()
 
 void* FVulkanDynamicRHI::RHIGetNativeComputeQueue()
 {
-	return (void*)Device->GetComputeQueue()->GetHandle();
+	return Device->HasAsyncComputeQueue() ? 
+		(void*)Device->GetComputeQueue()->GetHandle() :
+		(void*)Device->GetGraphicsQueue()->GetHandle();
 }
 
 void* FVulkanDynamicRHI::RHIGetNativeInstance()

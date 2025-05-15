@@ -280,7 +280,17 @@ public:
 
 	bool HasAsyncComputeQueue() const
 	{
-		return bAsyncComputeQueue;
+		return Queues[(int32)EVulkanQueueType::AsyncCompute] != nullptr;
+	}
+
+	bool HasTransferQueue() const
+	{
+		return Queues[(int32)EVulkanQueueType::Transfer] != nullptr;
+	}
+
+	bool HasMultipleQueues() const
+	{
+		return HasAsyncComputeQueue() || HasTransferQueue();
 	}
 
 	bool CanPresentOnComputeQueue() const
@@ -390,11 +400,6 @@ public:
 	}
 
 	bool SupportsBindless() const;
-
-	uint64 GetTimestampValidBitsMask() const
-	{
-		return TimestampValidBitsMask;
-	}
 
 	const VkComponentMapping& GetFormatComponentMapping(EPixelFormat UEFormat) const;
 
@@ -646,11 +651,8 @@ private:
 	FCriticalSection BarrierEventLock;
 	TArray<VkEvent> BarrierEvents;
 
-	uint64 TimestampValidBitsMask = 0;
-
 	TStaticArray<FVulkanQueue*, (int32)EVulkanQueueType::Count> Queues;
 	FVulkanQueue* PresentQueue = nullptr;  // points to an existing queue
-	bool bAsyncComputeQueue = false;
 	bool bPresentOnComputeQueue = false;
 	TArray<uint32> ActiveQueueFamilies;
 

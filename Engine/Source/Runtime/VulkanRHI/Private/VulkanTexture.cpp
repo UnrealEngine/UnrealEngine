@@ -502,7 +502,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 		}
 	}
 
-	if (InDevice.HasAsyncComputeQueue() && (GVulkanAllowConcurrentImage != 0))
+	if (InDevice.HasMultipleQueues() && (GVulkanAllowConcurrentImage != 0))
 	{
 		ImageCreateInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
 		ImageCreateInfo.queueFamilyIndexCount = InDevice.GetActiveQueueFamilies().Num();

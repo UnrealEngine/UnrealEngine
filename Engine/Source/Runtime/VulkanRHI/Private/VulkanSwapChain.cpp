@@ -895,27 +895,23 @@ void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 			return (bSupportsPresent == VK_TRUE);
 		};
 
-		bool bGfx = SupportsPresent(Gpu, GetGraphicsQueue());
+		const bool bGfx = SupportsPresent(Gpu, GetGraphicsQueue());
 		if (!bGfx)
 		{
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Cannot find a compatible Vulkan device that supports surface presentation.\n\n"), TEXT("Vulkan device not available"));
 			FPlatformMisc::RequestExitWithStatus(true, 1);
 		}
+		PresentQueue = GetGraphicsQueue();
 
-		bool bCompute = SupportsPresent(Gpu, GetComputeQueue());
-		if (GetTransferQueue()->GetFamilyIndex() != GetGraphicsQueue()->GetFamilyIndex() && GetTransferQueue()->GetFamilyIndex() != GetComputeQueue()->GetFamilyIndex())
+		if (HasAsyncComputeQueue())
 		{
-			SupportsPresent(Gpu, GetTransferQueue());
-		}
-		if (GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0 && GetComputeQueue()->GetFamilyIndex() != GetGraphicsQueue()->GetFamilyIndex() && bCompute)
-		{
-			//#todo-rco: Do other IHVs have a fast path here?
-			bPresentOnComputeQueue = (VendorId == EGpuVendorId::Amd);
-			PresentQueue = GetComputeQueue();
-		}
-		else
-		{
-			PresentQueue = GetGraphicsQueue();
+			const bool bCompute = SupportsPresent(Gpu, GetComputeQueue());
+			if (bCompute && (GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0))
+			{
+				//#todo-rco: Do other IHVs have a fast path here?
+				bPresentOnComputeQueue = (VendorId == EGpuVendorId::Amd);
+				PresentQueue = GetComputeQueue();
+			}
 		}
 	}
 }
