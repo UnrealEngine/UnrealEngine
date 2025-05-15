@@ -610,8 +610,9 @@ FRDGBuilder::FRDGBuilder(FRHICommandListImmediate& InRHICmdList, FRDGEventName I
 #if RDG_ENABLE_PARALLEL_TASKS
 	ParallelSetup.TaskPriorityBias = GRDGParallelSetupTaskPriorityBias;
 #endif
+	AsyncSetupQueue.bEnabled = ParallelSetup.bEnabled && GRDGAsyncSetupQueue != 0;
 
-	bParallelCompileEnabled  = ::IsParallelSetupEnabled(ShaderPlatform) && EnumHasAnyFlags(InFlags, ERDGBuilderFlags::ParallelCompile);
+	bParallelCompileEnabled  = GRDGParallelCompile && ::IsParallelSetupEnabled(ShaderPlatform) && EnumHasAnyFlags(InFlags, ERDGBuilderFlags::ParallelCompile);
 
 	if (TransientResourceAllocator)
 	{
@@ -970,14 +971,14 @@ void FRDGBuilder::FlushAccessModeQueue()
 	ERHIPipeline ParameterPipelines = ERHIPipeline::None;
 
 	TArray<FRDGPass::FExternalAccessOp, FRDGArrayAllocator> Ops;
-	Ops.Reserve(ParallelSetup.bEnabled ? AccessModeQueue.Num() : 0);
+	Ops.Reserve(AsyncSetupQueue.bEnabled ? AccessModeQueue.Num() : 0);
 
 	for (FRDGViewableResource* Resource : AccessModeQueue)
 	{
 		const auto& AccessModeState = Resource->AccessModeState;
 		Resource->AccessModeState.bQueued = false;
 
-		if (ParallelSetup.bEnabled)
+		if (AsyncSetupQueue.bEnabled)
 		{
 			Ops.Emplace(Resource, AccessModeState.Mode);
 		}
@@ -1329,7 +1330,7 @@ void FRDGBuilder::Compile()
 	{
 		SCOPED_NAMED_EVENT(PassDependencies, FColor::Emerald);
 
-		if (!ParallelSetup.bEnabled)
+		if (!AsyncSetupQueue.bEnabled)
 		{
 			for (FRDGPassHandle PassHandle = ProloguePassHandle + 1; PassHandle < EpiloguePassHandle; ++PassHandle)
 			{
@@ -1337,7 +1338,7 @@ void FRDGBuilder::Compile()
 			}
 		}
 	}
-	else if (!ParallelSetup.bEnabled)
+	else if (!AsyncSetupQueue.bEnabled)
 	{
 		for (FRDGPassHandle PassHandle = ProloguePassHandle + 1; PassHandle < EpiloguePassHandle; ++PassHandle)
 		{
@@ -1717,7 +1718,7 @@ void FRDGBuilder::ProcessAsyncSetupQueue()
 
 void FRDGBuilder::FlushSetupQueue()
 {
-	if (ParallelSetup.bEnabled)
+	if (AsyncSetupQueue.bEnabled)
 	{
 		LaunchAsyncSetupQueueTask();
 	}
@@ -1775,6 +1776,8 @@ void FRDGBuilder::Execute()
 	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = true);
 
 	FCollectResourceContext CollectResourceContext;
+
+	bCompiling = true;
 
 	if (!IsImmediateMode())
 	{
@@ -1867,7 +1870,7 @@ void FRDGBuilder::Execute()
 		{
 			SubmitBufferUploads(RHICmdListTask, &AllocateUploadBuffersTask);
 
-		}, BufferNumElementsCallbacksTask, TaskPriority, bParallelCompileEnabled && !UploadedBuffers.IsEmpty());
+		}, BufferNumElementsCallbacksTask, TaskPriority, !UploadedBuffers.IsEmpty());
 
 		Compile();
 
@@ -2008,6 +2011,8 @@ void FRDGBuilder::Execute()
 
 	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = ParallelExecute.IsEnabled());
 	IF_RDG_ENABLE_TRACE(Trace.OutputGraphBegin());
+
+	bCompiling = false;
 
 	ERHIPipeline OriginalPipeline = RHICmdList.GetPipeline();
 	if (!IsImmediateMode())
@@ -2422,7 +2427,7 @@ void FRDGBuilder::SetupPassResources(FRDGPass* Pass)
 			bRenderPassOnlyWrites &= EnumHasAnyFlags(AccessFlags, ERDGTextureAccessFlags::RenderTarget);
 
 			// When running in parallel this is set via MarkResourcesAsProduced. We also can't touch this as its a bitfield and not atomic.
-			if (!ParallelSetup.bEnabled)
+			if (!AsyncSetupQueue.bEnabled)
 			{
 				Texture->bProduced = true;
 			}
@@ -2472,7 +2477,7 @@ void FRDGBuilder::SetupPassResources(FRDGPass* Pass)
 			bRenderPassOnlyWrites = false;
 
 			// When running in parallel this is set via MarkResourcesAsProduced. We also can't touch this as its a bitfield and not atomic.
-			if (!ParallelSetup.bEnabled)
+			if (!AsyncSetupQueue.bEnabled)
 			{
 				Buffer->bProduced = true;
 			}
@@ -2489,7 +2494,7 @@ void FRDGBuilder::SetupPassResources(FRDGPass* Pass)
 		Pass->UniformBuffers.Emplace(UniformBuffer.GetUniformBuffer()->Handle);
 	});
 
-	if (ParallelSetup.bEnabled)
+	if (AsyncSetupQueue.bEnabled)
 	{
 		SetupPassDependencies(Pass);
 
@@ -2609,7 +2614,7 @@ FRDGPass* FRDGBuilder::SetupParameterPass(FRDGPass* Pass)
 
 	SetupPassInternals(Pass);
 
-	if (ParallelSetup.bEnabled)
+	if (AsyncSetupQueue.bEnabled)
 	{
 		MarkResourcesAsProduced(Pass);
 		AsyncSetupQueue.Push(FAsyncSetupOp::SetupPassResources(Pass));

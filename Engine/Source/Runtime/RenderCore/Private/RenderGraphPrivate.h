@@ -95,20 +95,24 @@ extern int32 GRDGTransientIndirectArgBuffers;
 
 extern int32 GRDGParallelDestruction;
 extern int32 GRDGParallelSetup;
+extern int32 GRDGParallelCompile;
 extern int32 GRDGParallelSetupTaskPriorityBias;
 extern int32 GRDGParallelExecute;
 extern int32 GRDGParallelExecutePassMin;
 extern int32 GRDGParallelExecutePassMax;
 extern int32 GRDGParallelExecutePassTaskModeThreshold;
+extern int32 GRDGAsyncSetupQueue;
 
 #else
 
 const int32 GRDGParallelDestruction = 0;
 const int32 GRDGParallelSetup = 0;
+const int32 GRDGParallelCompile = 0;
 const int32 GRDGParallelExecute = 0;
 const int32 GRDGParallelExecutePassMin = 0;
 const int32 GRDGParallelExecutePassMax = 0;
 const int32 GRDGParallelExecutePassTaskModeThreshold = 0;
+const int32 GRDGAsyncSetupQueue = 0;
 
 #endif
 

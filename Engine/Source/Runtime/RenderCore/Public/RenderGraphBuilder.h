@@ -946,6 +946,7 @@ private:
 		UE::FMutex Mutex;
 		TArray<FAsyncSetupOp, FRDGArrayAllocator> Ops;
 		UE::Tasks::FPipe Pipe{ TEXT("FRDGBuilder::AsyncSetupQueue") };
+		bool bEnabled = false;
 
 	} AsyncSetupQueue;
 
@@ -1010,6 +1011,7 @@ private:
 	/////////////////////////////////////////////////////////////////////////////
 	// Parallel Execution
 
+	bool bCompiling = false;
 	bool bParallelCompileEnabled = false;
 
 	struct FParallelExecute

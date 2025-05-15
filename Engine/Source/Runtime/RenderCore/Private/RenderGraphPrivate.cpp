@@ -297,6 +297,22 @@ FAutoConsoleVariableRef CVarRDGParallelDestruction(
 int32 GRDGParallelSetup = 1;
 FAutoConsoleVariableRef CVarRDGParallelSetup(
 	TEXT("r.RDG.ParallelSetup"), GRDGParallelSetup,
+	TEXT("RDG will launch setup tasks from AddSetupTask.")
+	TEXT(" 0: setup tasks are executed inline;")
+	TEXT(" 1: setup tasks are launched (default);"),
+	ECVF_RenderThreadSafe);
+
+int32 GRDGParallelCompile = 1;
+FAutoConsoleVariableRef CVarRDGParallelCompile(
+	TEXT("r.RDG.ParallelCompile"), GRDGParallelCompile,
+	TEXT("RDG will launch tasks to compile the RDG graph.")
+	TEXT(" 0: compile tasks are executed inline;")
+	TEXT(" 1: compile tasks are launched (default);"),
+	ECVF_RenderThreadSafe);
+
+int32 GRDGAsyncSetupQueue = 1;
+FAutoConsoleVariableRef CVarRDGAsyncSetupQueue(
+	TEXT("r.RDG.AsyncSetupQueue"), GRDGAsyncSetupQueue,
 	TEXT("RDG will setup passes in parallel when prompted by calls to FRDGBuilder::FlushSetupQueue.")
 	TEXT(" 0: pass setup is done synchronously in AddPass;")
 	TEXT(" 1: pass setup is done asynchronously (default);"),

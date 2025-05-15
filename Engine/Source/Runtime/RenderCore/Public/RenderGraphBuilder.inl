@@ -427,7 +427,7 @@ inline void FRDGBuilder::QueueBufferUpload(FRDGBufferRef Buffer, FRDGBufferIniti
 inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, uint64 CommitSizeInBytes)
 {
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCommitBuffer(Buffer, CommitSizeInBytes));
-	if (!ParallelSetup.bEnabled)
+	if (!AsyncSetupQueue.bEnabled)
 	{
 		Buffer->PendingCommitSize = CommitSizeInBytes;
 	}
@@ -605,7 +605,9 @@ UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 
 	const UE::Tasks::EExtendedTaskPriority ExtendedTaskPriority = ParallelSetup.bEnabled ? UE::Tasks::EExtendedTaskPriority::None : UE::Tasks::EExtendedTaskPriority::Inline;
 
-	if (!bCondition || (!ParallelSetup.bEnabled && UE::RDG::IsCompleted(Prerequisites)))
+	const bool bParallelEnabled = bCompiling ? bParallelCompileEnabled : ParallelSetup.bEnabled;
+
+	if (!bCondition || (!bParallelEnabled && UE::RDG::IsCompleted(Prerequisites)))
 	{
 		OuterLambda();
 	}
@@ -676,8 +678,10 @@ UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 		UE::RDG::Wait(Prerequisites);
 	}
 
+	const bool bParallelEnabled = bCompiling ? bParallelCompileEnabled : ParallelSetup.bEnabled;
+
 	// Need a separate command list with inline tasks when prerequisites are not complete yet.
-	const bool bAllocateCommandListForTask = bCondition && (ParallelSetup.bEnabled || !UE::RDG::IsCompleted(Prerequisites));
+	const bool bAllocateCommandListForTask = bCondition && (bParallelEnabled || !UE::RDG::IsCompleted(Prerequisites));
 
 	FRHICommandList* RHICmdListTask = &RHICmdList;
 
