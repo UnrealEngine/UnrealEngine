@@ -518,6 +518,9 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		BeginOcclusionQueryBatch(InInfo.NumOcclusionQueries);
 	}
 
+	// Acquire a descriptor pool set on a first render pass
+	AcquirePoolSetContainer();
+
 	const bool bNeedsAllPlanes = Device.NeedsAllPlanes();
 
 	FRHITexture* DSTexture = InInfo.DepthStencilRenderTarget.DepthStencilTarget;

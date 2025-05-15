@@ -63,8 +63,6 @@ void FVulkanContextCommon::EndPayload()
 // payloads to the given array. Resets the context so new commands can be recorded.
 void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
-	FlushProfilerStats();
-
 	FlushPendingSyncPoints();
 
 	if (ContextSyncPoint.IsValid())
@@ -312,6 +310,56 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 
 	delete CurrentParallelRenderPassInfo;
 	CurrentParallelRenderPassInfo = nullptr;
+}
+
+void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
+{
+	FlushProfilerStats();
+
+	if (CurrentDescriptorPoolSetContainer)
+	{
+		GetPayload(EPhase::Signal).DescriptorPoolSetContainers.Add(CurrentDescriptorPoolSetContainer);
+		CurrentDescriptorPoolSetContainer = nullptr;
+		TypedDescriptorPoolSets.Reset();
+	}
+	else
+	{
+		check(TypedDescriptorPoolSets.Num() == 0);
+	}
+
+	FVulkanContextCommon::Finalize(OutPayloads);
+}
+
+
+
+void FVulkanCommandListContext::AcquirePoolSetContainer()
+{
+	if (!CurrentDescriptorPoolSetContainer)
+	{
+		CurrentDescriptorPoolSetContainer = &Device.GetDescriptorPoolsManager().AcquirePoolSetContainer();
+		ensure(TypedDescriptorPoolSets.Num() == 0);
+	}
+}
+
+bool FVulkanCommandListContext::AcquirePoolSetAndDescriptorsIfNeeded(const FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors)
+{
+	AcquirePoolSetContainer();
+
+	const uint32 Hash = VULKAN_HASH_POOLS_WITH_TYPES_USAGE_ID ? Layout.GetTypesUsageID() : GetTypeHash(Layout);
+	FVulkanTypedDescriptorPoolSet*& FoundTypedSet = TypedDescriptorPoolSets.FindOrAdd(Hash);
+
+	if (!FoundTypedSet)
+	{
+		FoundTypedSet = CurrentDescriptorPoolSetContainer->AcquireTypedPoolSet(Layout);
+		bNeedDescriptors = true;
+	}
+
+	if (bNeedDescriptors)
+	{
+		return FoundTypedSet->AllocateDescriptorSets(Layout, OutDescriptors);
+	}
+
+	return false;
 }
 
 TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;

@@ -116,11 +116,6 @@ public:
 	void BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 	void EndSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
 
-	//#todo-rco: Hide this
-	FVulkanDescriptorPoolSetContainer* CurrentDescriptorPoolSetContainer = nullptr;
-
-	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
-
 #if RHI_NEW_GPU_PROFILER
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceProfilerEvent(TArgs&&... Args)
@@ -171,8 +166,6 @@ private:
 
 	TArray<VkEvent> EndedBarrierEvents;
 
-	void AcquirePoolSetContainer();
-
 	void AllocMemory();
 	void FreeMemory();
 
@@ -183,10 +176,6 @@ private:
 	uint64 StartTimestamp = 0;
 	uint64 EndTimestamp = 0;
 #endif
-
-public:
-	//#todo-rco: Hide this
-	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
 
 	friend class FVulkanDynamicRHI;
 	friend FVulkanContextCommon;

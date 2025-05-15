@@ -16,6 +16,7 @@ class FVulkanPendingComputeState;
 class FVulkanQueue;
 class FVulkanSwapChain;
 class FVulkanTiming;
+class FVulkanDescriptorPoolSetContainer;
 
 // NOTE: typedef to FGraphEvent for now, but eventually move all syncs inside a FVulkanSyncPoint class
 using FVulkanSyncPoint = FGraphEvent;
@@ -65,6 +66,9 @@ protected:
 
 	// Queries used in the command lists of this payload
 	TStaticArray<TArray<FVulkanQueryPool*>, (int32)EVulkanQueryPoolType::Count> QueryPools;
+
+	// Used DescriptorPoolSetContainers that can be cleaned up on completion
+	TArray<FVulkanDescriptorPoolSetContainer*> DescriptorPoolSetContainers;
 
 	// Used by RHIRunOnQueue
 	TFunction<void(VkQueue)> PreExecuteCallback;

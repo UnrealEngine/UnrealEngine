@@ -196,9 +196,8 @@ public:
 		return nullptr;
 	}
 
-	virtual void FlushProfilerStats() { /* do nothing */ }
-
 private:
+
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
 	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
 	void NewPayload();
@@ -304,7 +303,7 @@ public:
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
 #if RHI_NEW_GPU_PROFILER
-	virtual void FlushProfilerStats() override
+	void FlushProfilerStats()
 	{
 		// Flush accumulated draw stats (if breadcrumbs are available to attach them to)
 		if (StatEvent && bSupportsBreadcrumbs)
@@ -316,6 +315,8 @@ public:
 #else
 	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) final override;
 #endif
+
+	virtual void Finalize(TArray<FVulkanPayload*>& OutPayloads) override;
 
 	virtual void RHIBeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) final override;
 	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) final override;
@@ -399,6 +400,8 @@ public:
 		CurrentParallelRenderPassInfo = ParallelRenderPassInfo;
 	}
 
+	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
+
 protected:
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
@@ -426,6 +429,10 @@ protected:
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies] = {};
 
 	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
+
+	FVulkanDescriptorPoolSetContainer* CurrentDescriptorPoolSetContainer = nullptr;
+	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
+	void AcquirePoolSetContainer();
 
 public:
 	bool IsSwapchainImage(FRHITexture* InTexture) const;

@@ -108,12 +108,6 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& Beg
 	}
 
 	State = EState::IsInsideRenderPass;
-
-	// Acquire a descriptor pool set on a first render pass
-	if (CurrentDescriptorPoolSetContainer == nullptr)
-	{
-		AcquirePoolSetContainer();
-	}
 }
 
 void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
@@ -179,8 +173,6 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool, VkRenderPass Rende
 
 	VERIFYVULKANRESULT(VulkanRHI::vkBeginCommandBuffer(CommandBufferHandle, &BeginInfo));
 
-	check(!CurrentDescriptorPoolSetContainer);
-
 	if (Device.SupportsBindless())
 	{
 		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
@@ -208,38 +200,6 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool, VkRenderPass Rende
 #endif
 }
 
-void FVulkanCommandBuffer::AcquirePoolSetContainer()
-{
-	check(!CurrentDescriptorPoolSetContainer);
-	CurrentDescriptorPoolSetContainer = &Device.GetDescriptorPoolsManager().AcquirePoolSetContainer();
-	ensure(TypedDescriptorPoolSets.Num() == 0);
-}
-
-bool FVulkanCommandBuffer::AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors)
-{
-	//#todo-rco: This only happens when we call draws outside a render pass...
-	if (!CurrentDescriptorPoolSetContainer)
-	{
-		AcquirePoolSetContainer();
-	}
-
-	const uint32 Hash = VULKAN_HASH_POOLS_WITH_TYPES_USAGE_ID ? Layout.GetTypesUsageID() : GetTypeHash(Layout);
-	FVulkanTypedDescriptorPoolSet*& FoundTypedSet = TypedDescriptorPoolSets.FindOrAdd(Hash);
-
-	if (!FoundTypedSet)
-	{
-		FoundTypedSet = CurrentDescriptorPoolSetContainer->AcquireTypedPoolSet(Layout);
-		bNeedDescriptors = true;
-	}
-
-	if (bNeedDescriptors)
-	{
-		return FoundTypedSet->AllocateDescriptorSets(Layout, OutDescriptors);
-	}
-
-	return false;
-}
-
 void FVulkanCommandBuffer::Reset()
 {
 	// Reset the secondary command buffers we executed from this one
@@ -261,18 +221,6 @@ void FVulkanCommandBuffer::Reset()
 		CurrentViewports.Empty();
 		CurrentScissors.Empty();
 		CurrentStencilRef = 0;
-
-		if (CurrentDescriptorPoolSetContainer)
-		{
-			//#todo-rco: Reset here?
-			TypedDescriptorPoolSets.Reset();
-			Device.GetDescriptorPoolsManager().ReleasePoolSet(*CurrentDescriptorPoolSetContainer);
-			CurrentDescriptorPoolSetContainer = nullptr;
-		}
-		else
-		{
-			check(TypedDescriptorPoolSets.Num() == 0);
-		}
 
 		for (VkEvent BarrierEvent : EndedBarrierEvents)
 		{

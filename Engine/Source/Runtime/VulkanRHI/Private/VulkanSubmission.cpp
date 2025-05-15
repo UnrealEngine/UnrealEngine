@@ -10,6 +10,7 @@
 #include "VulkanDevice.h"
 #include "VulkanSubmission.h"
 #include "VulkanQueue.h"
+#include "VulkanDescriptorSets.h"
 
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -566,6 +567,11 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
 	{
 		CommandBuffer->Reset();
+	}
+
+	for (FVulkanDescriptorPoolSetContainer* DescriptorPoolSetContainer : Payload->DescriptorPoolSetContainers)
+	{
+		Device->GetDescriptorPoolsManager().ReleasePoolSet(*DescriptorPoolSetContainer);
 	}
 
 	struct FQueryResult
