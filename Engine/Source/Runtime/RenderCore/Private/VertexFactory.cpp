@@ -19,7 +19,7 @@
 IMPLEMENT_TYPE_LAYOUT(FVertexFactoryShaderParameters);
 
 uint32 FVertexFactoryType::NumVertexFactories = 0;
-bool FVertexFactoryType::bInitializedSerializationHistory = false;
+bool FVertexFactoryType::bVertexFactoriesInitialized = false;
 
 static TLinkedList<FVertexFactoryType*>* GVFTypeList = nullptr;
 
@@ -96,7 +96,7 @@ void FVertexFactoryType::Initialize(const TMap<FString, TArray<const TCHAR*> >& 
 	}
 #endif // WITH_EDITOR
 
-	bInitializedSerializationHistory = true;
+	bVertexFactoriesInitialized = true;
 }
 
 FVertexFactoryType::FVertexFactoryType(
@@ -144,7 +144,7 @@ FVertexFactoryType::FVertexFactoryType(
 
 	// This will trigger if an IMPLEMENT_VERTEX_FACTORY_TYPE was in a module not loaded before InitializeShaderTypes
 	// Vertex factory types need to be implemented in modules that are loaded before that
-	checkf(!bInitializedSerializationHistory, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(!bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
 
 	// Add this vertex factory type to the global list.
 	GlobalListLink.LinkHead(GetTypeList()); 

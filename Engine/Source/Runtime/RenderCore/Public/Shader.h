@@ -1548,9 +1548,6 @@ private:
 
 	friend void RENDERCORE_API DumpShaderStats( EShaderPlatform Platform, EShaderFrequency Frequency );
 
-	/** Tracks whether serialization history for all shader types has been initialized. */
-	static bool bInitializedSerializationHistory;
-
 #if WITH_EDITOR
 protected:
 	/**
@@ -1588,6 +1585,7 @@ public:
 	FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
 		: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
 	{
+		checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
 		GetInstances().Add(this);
 	}
 
@@ -1595,8 +1593,10 @@ public:
 
 	// Actually register all the types and clear the array
 	static RENDERCORE_API void CommitAll();
+	static RENDERCORE_API bool AreShaderTypesInitialized();
 
 private:
+	static bool bShaderTypesInitialized;
 	TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor;
 };
 

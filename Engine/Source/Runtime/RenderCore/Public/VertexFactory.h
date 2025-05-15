@@ -500,8 +500,8 @@ public:
 private:
 	static RENDERCORE_API uint32 NumVertexFactories;
 
-	/** Tracks whether serialization history for all shader types has been initialized. */
-	static bool bInitializedSerializationHistory;
+	/** Tracks whether engine vertex factory initialization has occurred */
+	static bool bVertexFactoriesInitialized;
 
 	const TCHAR* Name;
 	const TCHAR* ShaderFilename;

@@ -211,7 +211,6 @@ void FShaderParameterMap::UpdateHash(FSHA1& HashState) const
 	}
 }
 
-bool FShaderType::bInitializedSerializationHistory = false;
 
 static TArray<FShaderType*>& GetSortedShaderTypes(FShaderType::EShaderTypeForDynamicCast Type)
 {
@@ -288,10 +287,6 @@ FShaderType::FShaderType(
 {
 	FTypeLayoutDesc::Register(InTypeLayout);
 
-	// This will trigger if an IMPLEMENT_SHADER_TYPE was in a module not loaded before InitializeShaderTypes
-	// Shader types need to be implemented in modules that are loaded before that
-	checkf(!bInitializedSerializationHistory, TEXT("Shader type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
-
 	//make sure the name is shorter than the maximum serializable length
 	check(FCString::Strlen(InName) < NAME_SIZE);
 
@@ -318,6 +313,7 @@ FShaderType::~FShaderType()
 	SortedTypes.RemoveAt(SortedIndex);
 }
 
+bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
 TArray<const FShaderTypeRegistration*>& FShaderTypeRegistration::GetInstances()
 {
@@ -335,6 +331,12 @@ void FShaderTypeRegistration::CommitAll()
 		FShaderType& ShaderType = Instance->LazyShaderTypeAccessor(); // constructs and registers type
 	}
 	GetInstances().Empty();
+	bShaderTypesInitialized = true;
+}
+
+bool FShaderTypeRegistration::AreShaderTypesInitialized()
+{
+	return bShaderTypesInitialized;
 }
 
 TLinkedList<FShaderType*>*& FShaderType::GetTypeList()
@@ -626,8 +628,6 @@ void FShaderType::Initialize(const TMap<FString, TArray<const TCHAR*> >& ShaderF
 #endif
 	}
 #endif // WITH_EDITOR
-
-	bInitializedSerializationHistory = true;
 }
 
 int32 FShaderMapPointerTable::AddIndexedPointer(const FTypeLayoutDesc& TypeDesc, void* Ptr)
