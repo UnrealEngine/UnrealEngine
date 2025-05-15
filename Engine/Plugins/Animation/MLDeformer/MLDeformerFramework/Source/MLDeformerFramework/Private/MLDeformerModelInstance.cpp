@@ -8,7 +8,6 @@
 #include "MLDeformerComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimInstance.h"
 #include "RenderingThread.h"
 #include "RenderGraphBuilder.h"
 #include "DrawDebugHelpers.h"
@@ -439,22 +438,12 @@ int64 UMLDeformerModelInstance::SetCurveValues(float* OutputBuffer, int64 Output
 	checkf((Index + AssetNumCurves) <= OutputBufferSize, TEXT("Writing curves past the end of the input buffer"));
 
 	// Write the curve weights to the output buffer.
-	UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance();
-	if (AnimInstance)
+	for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
 	{
-		for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
-		{
-			const FName CurveName = InputInfo->GetCurveName(CurveIndex);
-			const float CurveValue = AnimInstance->GetCurveValue(CurveName);	// Outputs 0.0 when not found.
-			OutputBuffer[Index++] = CurveValue;
-		}
-	}
-	else
-	{
-		for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
-		{
-			OutputBuffer[Index++] = 0.0f;
-		}
+		const FName CurveName = InputInfo->GetCurveName(CurveIndex);
+		float CurveValue;
+		SkeletalMeshComponent->GetCurveValue(CurveName, 0.0f, CurveValue);
+		OutputBuffer[Index++] = CurveValue;
 	}
 
 	return Index;

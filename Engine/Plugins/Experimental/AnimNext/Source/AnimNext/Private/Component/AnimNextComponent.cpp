@@ -940,7 +940,10 @@ void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTic
 
 void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
 {
-	AddPrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	if (InComponent)
+	{
+		AddPrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	}
 }
 
 void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
@@ -953,7 +956,10 @@ void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickF
 
 void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FName InEventName)
 {
-	AddSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	if (InComponent)
+	{
+		AddSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	}
 }
 
 void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
@@ -966,7 +972,10 @@ void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& In
 
 void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
 {
-	RemovePrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	if (InComponent)
+	{
+		RemovePrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	}
 }
 
 void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
@@ -979,7 +988,10 @@ void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTi
 
 void UAnimNextComponent::RemoveComponentSubsequent(UActorComponent* InComponent, FName InEventName)
 {
-	RemoveSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	if (InComponent)
+	{
+		RemoveSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
+	}
 }
 
 void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)

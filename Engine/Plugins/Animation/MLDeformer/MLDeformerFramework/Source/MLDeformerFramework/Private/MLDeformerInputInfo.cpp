@@ -6,7 +6,6 @@
 #include "MLDeformerObjectVersion.h"
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/Skeleton.h"
-#include "Animation/AnimInstance.h"
 #include "ReferenceSkeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -245,7 +244,6 @@ void UMLDeformerInputInfo::ExtractCurveValues(USkeletalMeshComponent* SkelMeshCo
 
 void UMLDeformerInputInfo::ExtractCurveValues(USkeletalMeshComponent* SkelMeshComponent, TArray<float>& OutValues, int32 NumFloatsPerCurve) const
 {
-	UAnimInstance* AnimInstance = SkelMeshComponent->GetAnimInstance();
 	const int32 NumCurves = CurveNames.Num();
 	const int32 NumCurveFloats = NumCurves * NumFloatsPerCurve;
 	OutValues.Reset(NumCurveFloats);
@@ -253,7 +251,9 @@ void UMLDeformerInputInfo::ExtractCurveValues(USkeletalMeshComponent* SkelMeshCo
 	for (int32 Index = 0; Index < NumCurves; ++Index)
 	{
 		const FName CurveName = CurveNames[Index];
-		OutValues[Index * NumFloatsPerCurve] = AnimInstance->GetCurveValue(CurveName);
+		float CurveValue;
+		SkelMeshComponent->GetCurveValue(CurveName, 0.0f, CurveValue);
+		OutValues[Index * NumFloatsPerCurve] = CurveValue;
 	}
 }
 

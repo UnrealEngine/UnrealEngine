@@ -6,7 +6,6 @@
 #include "NeuralMorphInputInfo.h"
 #include "MLDeformerComponent.h"
 #include "MLDeformerAsset.h"
-#include "Animation/AnimInstance.h"
 #include "Components/ExternalMorphSet.h"
 #include "Components/SkeletalMeshComponent.h"
 
@@ -140,37 +139,23 @@ int64 UNeuralMorphModelInstance::SetCurveValues(float* OutputBuffer, int64 Outpu
 		}
 
 		// Write the actual curve values.
-		UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance();
-		if (AnimInstance)
+		for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
 		{
-			for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
-			{
-				const FName CurveName = InputInfo->GetCurveName(CurveIndex);
-				const float CurveValue = AnimInstance->GetCurveValue(CurveName);	// Outputs 0.0 when not found.
-				OutputBuffer[StartIndex + CurveIndex * NumFloatsPerCurve] = CurveValue;
-			}
+			const FName CurveName = InputInfo->GetCurveName(CurveIndex);
+			float CurveValue;
+			SkeletalMeshComponent->GetCurveValue(CurveName, 0.0f, CurveValue);
+			OutputBuffer[StartIndex + CurveIndex * NumFloatsPerCurve] = CurveValue;
 		}
 	}
 	else
 	{
 		checkSlow(NumFloatsPerCurve == 1);
-		UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance();
-		if (AnimInstance)
+		for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
 		{
-			for (int32 CurveIndex = 0; CurveIndex < AssetNumCurves; ++CurveIndex)
-			{
-				const FName CurveName = InputInfo->GetCurveName(CurveIndex);
-				const float CurveValue = AnimInstance->GetCurveValue(CurveName);	// Outputs 0.0 when not found.
-				OutputBuffer[Index++] = CurveValue;
-			}
-		}
-		else
-		{
-			// Just write zeros.
-			for (int32 CurveIndex = 0; CurveIndex < NumCurveFloats; ++CurveIndex)
-			{
-				OutputBuffer[Index++] = 0.0f;
-			}
+			const FName CurveName = InputInfo->GetCurveName(CurveIndex);
+			float CurveValue;
+			SkeletalMeshComponent->GetCurveValue(CurveName, 0.0f, CurveValue);
+			OutputBuffer[Index++] = CurveValue;
 		}
 	}
 
