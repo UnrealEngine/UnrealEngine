@@ -263,12 +263,15 @@ namespace Turnkey
 
 			// now look for the My Documents location
 			DirectoryReference PersonalProjects = new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Unreal Projects"));
-			foreach (DirectoryReference PersonalProjectDir in DirectoryReference.EnumerateDirectories(PersonalProjects))
+			if (DirectoryReference.Exists(PersonalProjects))
 			{
-				FileReference PersonalProjectFile = DirectoryReference.EnumerateFiles(PersonalProjectDir, "*.uproject").FirstOrDefault();
-				if (PersonalProjectFile != null)
+				foreach (DirectoryReference PersonalProjectDir in DirectoryReference.EnumerateDirectories(PersonalProjects))
 				{
-					ProjectsByType[ProjectMode.Personal].Add(PersonalProjectFile);
+					FileReference PersonalProjectFile = DirectoryReference.EnumerateFiles(PersonalProjectDir, "*.uproject").FirstOrDefault();
+					if (PersonalProjectFile != null)
+					{
+						ProjectsByType[ProjectMode.Personal].Add(PersonalProjectFile);
+					}
 				}
 			}
 

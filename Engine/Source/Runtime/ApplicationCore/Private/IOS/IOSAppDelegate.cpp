@@ -1063,6 +1063,8 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
         [self.Window addSubview: self.viewController.view];
         GShowSplashScreen = true;
     }
+#else
+	GShowSplashScreen = false;
 #endif
 
     timer = [NSTimer scheduledTimerWithTimeInterval: 0.05f target:self selector:@selector(timerForSplashScreen) userInfo:nil repeats:YES];
