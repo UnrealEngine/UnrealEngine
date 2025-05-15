@@ -395,6 +395,7 @@ void FSceneOutlinerTedsQueryBinder::SetupDefaultColumnMapping()
 	// Map the type column from the TEDS to the default Outliner type column, so we can show type info for objects not in TEDS
 	TEDSToOutlinerDefaultColumnMapping.Add(FTypedElementClassTypeInfoColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::ActorInfo());
 	TEDSToOutlinerDefaultColumnMapping.Add(FVisibleInEditorColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Gutter());
+	TEDSToOutlinerDefaultColumnMapping.Add(FNameColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::IDName());
 }
 
 FName FSceneOutlinerTedsQueryBinder::FindOutlinerColumnFromTEDSColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns) const

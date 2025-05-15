@@ -92,7 +92,6 @@ TSharedRef<ISceneOutliner> FTedsOutlinerModule::CreateTedsOutliner(const FSceneO
 	}
 	
 	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
-
 	
 	TSharedRef<ISceneOutliner> TedsOutlinerShared = SNew(SSceneOutliner, InitOptions);
 	
@@ -125,13 +124,21 @@ DataStorage::QueryHandle FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQu
 
 	static DataStorage::QueryHandle ColumnQuery = Storage->RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn, FAlertColumn, FChildAlertColumn, FVisibleInEditorColumn>()
+			.ReadOnly<FTypedElementClassTypeInfoColumn,
+					  FAlertColumn, 
+					  FChildAlertColumn,
+					  FNameColumn,
+					  FVisibleInEditorColumn>()
 		.Compile());
 
 	// Query to also include revision control info
 	static DataStorage::QueryHandle RevisionControlQuery = Storage->RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn, FTypedElementPackageReference, FAlertColumn, FVisibleInEditorColumn>()
+			.ReadOnly<FTypedElementClassTypeInfoColumn,  
+					  FTypedElementPackageReference, 
+					  FAlertColumn, 
+					  FNameColumn,
+					  FVisibleInEditorColumn>()
 		.Compile());
 
 	return Private::bUseNewRevisionControlWidgets ? RevisionControlQuery : ColumnQuery;

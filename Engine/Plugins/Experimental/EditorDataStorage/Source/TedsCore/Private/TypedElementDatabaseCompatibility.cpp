@@ -353,7 +353,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 	using namespace UE::Editor::DataStorage;
 	StandardActorTable = Storage->RegisterTable(TTypedElementColumnTypeList<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
-			FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTypedElementActorTag,
+			FTypedElementLabelColumn, FTypedElementLabelHashColumn, FNameColumn, FTypedElementActorTag,
 			FTypedElementSyncFromWorldTag>(), 
 		FName("Editor_StandardActorTable"));
 
@@ -363,7 +363,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 
 	StandardUObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
-			FTypedElementSyncFromWorldTag>(), 
+			FNameColumn, FTypedElementSyncFromWorldTag>(), 
 		FName("Editor_StandardUObjectTable"));
 
 	StandardExternalObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
