@@ -23,6 +23,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectAnnotation.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseAsset)
@@ -34,6 +35,11 @@
 // FPoseDataContainer
 //
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+#if WITH_EDITOR
+namespace UE { namespace Anim { FUObjectAnnotationSparseBool GRegeneratedPoseAssets; } }
+#endif // WITH_EDITOR
 
 bool FPoseDataContainer::Serialize(FArchive& Ar)
 {
@@ -944,9 +950,7 @@ void UPoseAsset::PostLoad()
 			}
 			SourceAnimation->ConditionalPostLoad();
 
-			IAnimationDataModel::FGuidGenerationSettings Settings;
-			Settings.bIncludeTimingData = false;
-			FGuid DataModelGuid = SourceAnimation->GetDataModel()->GenerateGuid(Settings);
+			const FGuid DataModelGuid = GetSourceAnimationGuid();
 			if (SourceAnimationRawDataGUID.IsValid() && SourceAnimationRawDataGUID != DataModelGuid)
 			{
 				FFormatNamedArguments Args;
@@ -1553,9 +1557,10 @@ void UPoseAsset::CreatePoseFromAnimation(class UAnimSequence* AnimSequence, cons
 				PostProcessData();
 			}
 
-			IAnimationDataModel::FGuidGenerationSettings Settings;
-			Settings.bIncludeTimingData = false;
-			SourceAnimationRawDataGUID = AnimSequence->GetDataModel()->GenerateGuid(Settings);
+			// Mark PoseAsset as (re-)generated
+			UE::Anim::GRegeneratedPoseAssets.Set(this);
+			
+			SourceAnimationRawDataGUID = GetSourceAnimationGuid();
 		}
 	}
 }
@@ -1933,6 +1938,28 @@ FName UPoseAsset::GetUniquePoseName(UPoseAsset* PoseAsset)
 	while(PoseAsset->ContainsPose(NewName));
 	
 	return NewName;
+}
+
+FGuid UPoseAsset::GetSourceAnimationGuid() const
+{	
+	if (SourceAnimation)
+	{
+		IAnimationDataModel::FGuidGenerationSettings Settings;
+		if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::AnimModelGuidGenerationSettings)
+		{
+			Settings.bIncludeTimingData = false;
+		}		
+
+		// If pose asset was re-generated during editor runtime, use the new GUID format
+		if(UE::Anim::GRegeneratedPoseAssets.Get(this))
+		{
+			Settings.bIncludeTimingData = true;	
+		}
+		
+		return SourceAnimation->GetDataModel()->GenerateGuid(Settings);
+	}
+
+	return FGuid();
 }
 
 void UPoseAsset::RemapTracksToNewSkeleton(USkeleton* NewSkeleton, bool bConvertSpaces)

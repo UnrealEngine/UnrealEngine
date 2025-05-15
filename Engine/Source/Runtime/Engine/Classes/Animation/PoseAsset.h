@@ -12,6 +12,7 @@
 #include "Animation/SmartName.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimCurveTypes.h"
+#include "AnimData/IAnimationDataModel.h"
 #include "PoseAsset.generated.h"
 
 class UAnimSequence;
@@ -398,6 +399,7 @@ public:
 	ENGINE_API static FSmartName GetUniquePoseSmartName(USkeleton* Skeleton);
 	
 	ENGINE_API static FName GetUniquePoseName(UPoseAsset* PoseAsset);
+	ENGINE_API FGuid GetSourceAnimationGuid() const;
 
 protected:
 	virtual void RemapTracksToNewSkeleton(USkeleton* NewSkeleton, bool bConvertSpaces) override;

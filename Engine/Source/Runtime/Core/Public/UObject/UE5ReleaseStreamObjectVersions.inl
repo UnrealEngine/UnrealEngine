@@ -168,5 +168,8 @@ UE5_RELEASE_VERSION(AnimLayeredBoneBlendMasksFix, 52)
 // Separated lens flare from bloom intensity
 UE5_RELEASE_VERSION(BloomIndependentLensFlare, 53)
 
+// Add settings to IAnimationDataModel GUID generation
+UE5_RELEASE_VERSION(AnimModelGuidGenerationSettings, 54)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

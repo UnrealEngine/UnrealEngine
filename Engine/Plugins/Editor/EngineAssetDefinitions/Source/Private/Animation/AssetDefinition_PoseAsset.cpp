@@ -27,9 +27,7 @@ namespace MenuExtension_PoseAsset
 			{
 				if (IAnimationDataModel* SourceAnimationDataModel = SourceAnimation->GetDataModel())
 				{
-					IAnimationDataModel::FGuidGenerationSettings Settings;
-					Settings.bIncludeTimingData = false;
-					if (!PoseAsset->SourceAnimationRawDataGUID.IsValid() || PoseAsset->SourceAnimationRawDataGUID != SourceAnimationDataModel->GenerateGuid(Settings))
+					if (!PoseAsset->SourceAnimationRawDataGUID.IsValid() || PoseAsset->SourceAnimationRawDataGUID != PoseAsset->GetSourceAnimationGuid())
 					{
 						if (PoseAsset->GetSkeleton()->IsCompatibleForEditor(SourceAnimation->GetSkeleton()))
 						{
