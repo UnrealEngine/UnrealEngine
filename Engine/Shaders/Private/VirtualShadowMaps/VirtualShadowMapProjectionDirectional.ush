@@ -35,11 +35,11 @@ float ComputeOptimalSlopeBiasDirectional(
 	return 2.0f * max(0.0f, dot(DepthSlopeUV, OffsetUV));
 }
 
-FVirtualShadowMapHandle GetMappedClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 RayOriginTranslatedWorld)
+FVirtualShadowMapHandle GetMappedClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 RayOriginTranslatedWorld, float SceneDepth)
 {
 	// This is the (unbiased) most detailed clipmap level that we are guaranteed to have a page table entry for
 	const FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);		
-	float ClipmapLevelFloat = CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, RayOriginTranslatedWorld);
+	float ClipmapLevelFloat = CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, RayOriginTranslatedWorld, SceneDepth);
 	int ClipmapIndex = max(0, int(floor(ClipmapLevelFloat)) - BaseProjectionData.ClipmapLevel);
 
 	if (ClipmapIndex >= BaseProjectionData.ClipmapLevelCountRemaining)
@@ -192,7 +192,7 @@ FVirtualShadowMapSampleResult TraceDirectional(
 	Result.ShadowFactor = 1.0f;
 
 	// Find the best resolution mapped clipmap at the ray origin location
-	const FVirtualShadowMapHandle ClipmapHandle = GetMappedClipmap(VirtualShadowMapHandle, TranslatedWorldPosition);
+	const FVirtualShadowMapHandle ClipmapHandle = GetMappedClipmap(VirtualShadowMapHandle, TranslatedWorldPosition, SceneDepth);
 	if (!ClipmapHandle.IsValid())
 	{
 		// TODO: False for valid probably? But make sure that doesn't do anything weird as we have no fallback here

@@ -132,7 +132,7 @@ struct FVirtualShadowMapProjectionShaderData
 
 	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId, const FPersistentViewId& PersistentViewId);
 };
-static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == (16*18), "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
+static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == VSM_PSD_STRIDE, "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapPerViewParameters, )
 	// Light grid with only the lights that have VSMs present

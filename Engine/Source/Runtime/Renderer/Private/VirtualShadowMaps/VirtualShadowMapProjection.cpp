@@ -28,6 +28,7 @@
 #include "BasePassRendering.h"
 #include "BlueNoise.h"
 #include "ShaderPermutationUtils.h"
+#include "PostProcess/DiaphragmDOF.h"
 
 #define MAX_TEST_PERMUTATION 0
 
@@ -55,6 +56,7 @@ static TAutoConsoleVariable<int32> CVarSubsurfaceShadowMinSourceAngle(
 	ECVF_RenderThreadSafe
 );
 
+extern TAutoConsoleVariable<float> CVarMaxDOFResolutionBias;
 
 #if MAX_TEST_PERMUTATION > 0
 static TAutoConsoleVariable<int32> CVarTestPermutation(
@@ -155,6 +157,9 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, TileListData)
 		RDG_BUFFER_ACCESS(IndirectDispatchArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
+		// DoF
+		SHADER_PARAMETER(float, DOFBiasStrength)
+		SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
@@ -175,6 +180,8 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		}
 
 		OutEnvironment.SetDefine(TEXT("WORK_TILE_SIZE"), VSMProjectionWorkTileSize);
+
+		OutEnvironment.SetDefine(TEXT("VSM_WITH_DOF_BIAS"), 1);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -283,6 +290,11 @@ static void RenderVirtualShadowMapProjectionCommon(
 		PassParameters->LightUniformVirtualShadowMapId = VirtualShadowMapId;
 		PassParameters->OutShadowFactor = GraphBuilder.CreateUAV( OutputTexture );
 	}
+
+	DiaphragmDOF::FPhysicalCocModel CocModel;
+	CocModel.Compile(View);
+	DiaphragmDOF::SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, View.ViewRect.Size().X);
+	PassParameters->DOFBiasStrength = FMath::Max(0.0f, DiaphragmDOF::IsEnabled(View) ? CVarMaxDOFResolutionBias.GetValueOnRenderThread() : 0.0f);
  	
 	bool bDebugOutput = false;
 #if !UE_BUILD_SHIPPING

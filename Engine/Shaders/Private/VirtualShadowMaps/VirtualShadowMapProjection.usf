@@ -285,7 +285,8 @@ FVirtualShadowMapSampleResult ProjectLight(
 				VirtualShadowMapId,
 				TranslatedWorldPosition,
 				SMRTRayOffset,
-				WorldNormal);
+				WorldNormal,
+				SceneDepth);
 		}
 #if FIRST_PERSON_SHADOW
 		// If there is an extra FP shadow map, it represents the shadow cast from the 3rd person mesh of the player onto the world only, thus it should only be sampled if
@@ -315,7 +316,8 @@ FVirtualShadowMapSampleResult ProjectLight(
 					FirstPersonVirtualShadowMapId,
 					TranslatedWorldPosition,
 					SMRTRayOffset,
-					WorldNormal);
+					WorldNormal,
+					SceneDepth);
 			}
 			if (FPResult.bValid)
 			{

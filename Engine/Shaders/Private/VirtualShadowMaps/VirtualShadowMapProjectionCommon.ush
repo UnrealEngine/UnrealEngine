@@ -12,6 +12,28 @@ VirtualShadowMapProjectionCommon.ush:
 
 #define VIRTUAL_SHADOW_MAP_MIN_OCCLUDER_DISTANCE 1e-6f
 
+#if VSM_WITH_DOF_BIAS
+#include "../DiaphragmDOF/DOFCommon.ush"
+
+float DOFBiasStrength;
+
+// Areas that are out of focus get a lower VSM resolution, as the resulting image will get blurred anyway
+float CalculateResolutionBiasFromDepthOfField(float SceneDepth)
+{
+	bool bApplyBiasFromDOFCoCRadius = DOFBiasStrength != 0.0f;
+	if (bApplyBiasFromDOFCoCRadius)
+	{
+		float AbsCocRadius = abs(SceneDepthToCocRadius(SceneDepth));
+		const float BiasRampUpDistance = 8.0f;
+		return min(DOFBiasStrength, lerp(0.0f, DOFBiasStrength, AbsCocRadius / BiasRampUpDistance));
+	}
+	else
+	{
+		return 0.0f;
+	}
+}
+#endif
+
 float CalcAbsoluteClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
 {
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(BaseProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
@@ -21,11 +43,33 @@ float CalcAbsoluteClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProject
 }
 
 // Optionally apply the resolution bias (rather than greedy sampling highest res data) depending on the global setting
-float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
+float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition, float SceneDepth)
 {
 	float AbsoluteLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition);
-	AbsoluteLevel += BaseProjectionData.ResolutionLodBias;
-	return AbsoluteLevel;
+
+	float BiasedLevel = AbsoluteLevel; //todo: what about other bias sources, like VirtualShadowMap.GlobalResolutionLodBias
+
+	if (SceneDepth >= 0)
+	{
+#if VSM_WITH_DOF_BIAS
+		float DOFResolutionBias = CalculateResolutionBiasFromDepthOfField(SceneDepth);
+		BiasedLevel += DOFResolutionBias;
+#endif
+	}
+
+	int ClipmapIndex = max(0, BiasedLevel - BaseProjectionData.ClipmapLevel);
+	if (ClipmapIndex < BaseProjectionData.ClipmapLevelCountRemaining)
+	{
+		const FVirtualShadowMapHandle VSMHandle = BaseProjectionData.VirtualShadowMapHandle.MakeOffset(ClipmapIndex);
+		float PerVSMBias = GetVirtualShadowMapProjectionData(VSMHandle).ResolutionLodBias;
+		BiasedLevel += PerVSMBias;
+	}
+	else
+	{
+		BiasedLevel += BaseProjectionData.ResolutionLodBias;
+	}
+
+	return BiasedLevel;
 }
 
 // Calculate the projected pixel footprint onto a local light, scaled in shadow map texels
@@ -371,23 +415,25 @@ FVirtualShadowMapSampleResult InitVirtualShadowMapSampleResult()
 *   - Should be zero or positive
 *   - This offset is useful in that it does *not* affect the selection of clipmap level, unlike offsetting the WorldPosition itself
 *   - OccluderDistance will still be relative to the original sample position
-* * EstimatedGeoWorldNormal is ideally the geometric (flat) normal of the sample point in world space
+* EstimatedGeoWorldNormal is ideally the geometric (flat) normal of the sample point in world space
 *   - If bUseOptimalBias is true, this is used to compute a receiver-plane-based bias for the sample point
 *   - The shading normal can be used if the geometric normal is not available, but divergence from the geometric normal can cause biasing issues.
+* SceneDepth is the distance from the sample point to the main view, or -1 if not available.
 */
 FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 TranslatedWorldPosition,
 	float RayStartDistance,
 	float3 EstimatedGeoWorldNormal,
-	bool bUseOptimalBias = true)
+	bool bUseOptimalBias = true,
+	float SceneDepth = -1.0f)
 {
 	RayStartDistance = max(RayStartDistance, 0.0f);
 
 	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	checkSlow(BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
 	
-	const int ClipmapLevel = int(floor(CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, TranslatedWorldPosition)));
+	const int ClipmapLevel = int(floor(CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, TranslatedWorldPosition, SceneDepth)));
 	int ClipmapIndex = max(0, ClipmapLevel - BaseProjectionData.ClipmapLevel);
 
 	// Check if sample is within the clipmap range (from camera)
@@ -446,14 +492,16 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 	float3 TranslatedWorldPosition,
 	float RayStartDistance,
 	float3 EstimatedGeoWorldNormal,
-	bool bUseOptimalBias = true)
+	bool bUseOptimalBias = true,
+	float SceneDepth = -1.0f)
 {
 	return SampleVirtualShadowMapDirectional(
 		FVirtualShadowMapHandle::MakeFromIdDirectional(VirtualShadowMapId),
 		TranslatedWorldPosition,
 		RayStartDistance,
 		EstimatedGeoWorldNormal,
-		bUseOptimalBias);
+		bUseOptimalBias,
+		SceneDepth);
 }
 
 /**
@@ -558,21 +606,21 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 // Some common variants/convenience functions
 
 // Sample in PrimaryView translated world space with no optimal bias
-FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f, float SceneDepth = -1.0f)
 {
-	return SampleVirtualShadowMapDirectional(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+	return SampleVirtualShadowMapDirectional(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false, SceneDepth);
 }
-FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f, float SceneDepth = -1.0f)
 {
-	return SampleVirtualShadowMapDirectional(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+	return SampleVirtualShadowMapDirectional(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false, SceneDepth);
 }
-FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f, float SceneDepth = -1.0f)
 {
-	return SampleVirtualShadowMapLocal(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+	return SampleVirtualShadowMapLocal(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false, SceneDepth);
 }
-FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f, float SceneDepth = -1.0f)
 {
-	return SampleVirtualShadowMapLocal(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+	return SampleVirtualShadowMapLocal(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false, SceneDepth);
 }
 
 

@@ -2,7 +2,9 @@
 
 #include "../Common.ush"
 #include "VirtualShadowMapHandle.ush"
+#include "VirtualShadowMapProjectionStructs.ush"
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
+#include "/Engine/Shared/LightDefinitions.h"
 
 StructuredBuffer<uint> PrevThrottleBuffer;
 StructuredBuffer<uint> PrevNanitePerformanceFeedback;
@@ -13,9 +15,14 @@ uint NextVirtualShadowMapDataCount;
 uint NumThrottleBufferEntries;
 RWStructuredBuffer<uint> OutThrottleBuffer;
 
+RWByteAddressBuffer InOutProjectionData;
+
 float DynResThrottleStrength;
 float ThrottleLoadBudget;
 float ThrottleEMAHistoryWeight;
+
+float ThrottleMaxBiasDirectional;
+float ThrottleMaxBiasLocal;
 
 [numthreads(64, 1, 1)]
 void ProcessPrevFramePerfDataCS(uint DispatchThreadId : SV_DispatchThreadID)
@@ -56,6 +63,27 @@ float CalculateCostHeuristic(const float NaniteClustersHW, const float NaniteClu
 {
 	// todo: can significantly improve the fit of this heuristic with page count data (requested, cached, invalidated)
 	return 0.00012176f * NaniteClustersHW + 0.00002700f * NaniteClustersSW;
+}
+
+void ApplyResolutionLODBias(RWByteAddressBuffer ProjectionData, FVirtualShadowMapHandle VirtualShadowMapHandle, float ExtraBias)
+{
+	FVirtualShadowMapProjectionShaderData Data;
+	
+	// Load
+	uint Offset = VirtualShadowMapHandle.GetDataIndex() * VSM_PSD_STRIDE + VSM_PSD_OFFSET_RESOLUTION_LOD_BIAS;
+	Data.ResolutionLodBias = asfloat(ProjectionData.Load(Offset));
+
+	// Modify
+	Data.ResolutionLodBias += ExtraBias;
+
+	// Store
+	ProjectionData.Store(Offset, asuint(Data.ResolutionLodBias));
+}
+
+uint GetLightType(RWByteAddressBuffer ProjectionData, FVirtualShadowMapHandle VirtualShadowMapHandle)
+{
+	uint Offset = VirtualShadowMapHandle.GetDataIndex() * VSM_PSD_STRIDE + VSM_PSD_OFFSET_LIGHT_TYPE;
+	return ProjectionData.Load(Offset);
 }
 
 [numthreads(64, 1, 1)]
@@ -121,6 +149,12 @@ void UpdateThrottleParametersCS(uint DispatchThreadId : SV_DispatchThreadID)
 			ThrottleIntensity = saturate(CostContibutionHeuristic * GlobalThrottleIntensity);
 			ThrottleIntensity = ThrottleIntensity * (1.0 - ThrottleEMAHistoryWeight) + PrevThrottleIntensity * ThrottleEMAHistoryWeight;
 		}
+
+		uint LightType = GetLightType(InOutProjectionData, VSMHandle);
+		float MaxBias = (LightType == LIGHT_TYPE_DIRECTIONAL) ? ThrottleMaxBiasDirectional : ThrottleMaxBiasLocal;
+		float ExtraBias = ThrottleIntensity * MaxBias;
+		
+		ApplyResolutionLODBias(InOutProjectionData, VSMHandle, ExtraBias);
 
 		OutThrottleBuffer[ThrottleBufferOffset + VSM_TB_ENTRY_THROTTLE] = asuint(ThrottleIntensity);
 	}

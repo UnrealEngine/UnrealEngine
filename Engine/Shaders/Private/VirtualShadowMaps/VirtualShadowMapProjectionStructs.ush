@@ -7,6 +7,9 @@
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
 #include "VirtualShadowMapHandle.ush"
 
+#define VSM_PSD_OFFSET_RESOLUTION_LOD_BIAS 236 // todo: should use structuredbuffer or improvised offsetof instead
+#define VSM_PSD_OFFSET_LIGHT_TYPE 204
+
 // Rougly the same structure as in VirtualShadowMapArray.h, with some logic around LWC values
 struct FVirtualShadowMapProjectionShaderData
 {
@@ -50,9 +53,8 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 	FVirtualShadowMapProjectionShaderData Result;
 	Result.VirtualShadowMapHandle = VirtualShadowMapHandle;
 
-	// Seems the FMatrix forces 16-byte alignment, so ensure padding matches the C++ structure size
-	const uint Stride = 16 * 18;
-	uint CurrentLoadOffset = VirtualShadowMapHandle.GetDataIndex() * Stride;
+	const uint VSMOffset = VirtualShadowMapHandle.GetDataIndex() * VSM_PSD_STRIDE;
+	uint CurrentLoadOffset = VSMOffset;
 	LoadAndIncrementOffset(Result.ShadowViewToClipMatrix, ProjectionData, CurrentLoadOffset);
 	LoadAndIncrementOffset(Result.TranslatedWorldToShadowUVMatrix, ProjectionData, CurrentLoadOffset);
 	LoadAndIncrementOffset(Result.TranslatedWorldToShadowUVNormalMatrix, ProjectionData, CurrentLoadOffset);
@@ -61,6 +63,7 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 	// of the data in the calling code and we want to ensure the compiler has simple DCE options.
 	LoadAndIncrementOffset(Result.LightDirection, ProjectionData, CurrentLoadOffset);
 	LoadAndIncrementOffset(Result.LightType, ProjectionData, CurrentLoadOffset);
+	checkSlow(VSM_PSD_OFFSET_LIGHT_TYPE == (CurrentLoadOffset - VSMOffset));
 		 
 	float3 PreViewTranslationHigh;
 	LoadAndIncrementOffset(PreViewTranslationHigh, ProjectionData, CurrentLoadOffset);
@@ -68,6 +71,7 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 
 	float3 PreViewTranslationLow;
 	LoadAndIncrementOffset(PreViewTranslationLow, ProjectionData, CurrentLoadOffset);
+	checkSlow(VSM_PSD_OFFSET_RESOLUTION_LOD_BIAS == (CurrentLoadOffset - VSMOffset));
 	LoadAndIncrementOffset(Result.ResolutionLodBias, ProjectionData, CurrentLoadOffset);
 
 	float3 NegativeClipmapWorldOriginOffset;

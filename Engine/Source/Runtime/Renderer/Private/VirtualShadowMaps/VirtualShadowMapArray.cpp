@@ -140,7 +140,7 @@ static TAutoConsoleVariable<int32> CVarFirstPersonPixelRequestLevelClamp(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMaxDOFResolutionBias(
+TAutoConsoleVariable<float> CVarMaxDOFResolutionBias(
 	TEXT("r.Shadow.Virtual.MaxDOFResolutionBias"),
 	1.0f,
 	TEXT("Determine which pixels are out of focus, and request a lower VSM resolution in those areas.\n")
@@ -997,6 +997,7 @@ public:
 
 		SHADER_PARAMETER(uint32, NumThrottleBufferEntries)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutThrottleBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InOutProjectionData)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FUpdateThrottleParametersCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapThrottle.usf", "UpdateThrottleParametersCS", SF_Compute);
@@ -1023,8 +1024,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER(uint32, FirstPersonPixelRequestLevelClamp)	
 	SHADER_PARAMETER(float, DOFBiasStrength)
 	SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FThrottlingParameters, ThrottlingParameters)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ThrottleBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 class FGeneratePageFlagsFromPixelsCS : public FVirtualShadowMapPageManagementShader
@@ -2236,6 +2235,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		PassParameters->NumThrottleBufferEntries = GetNumShadowMapSlots();
 		PassParameters->OutThrottleBuffer = GraphBuilder.CreateUAV(ThrottleBufferRDG);
 
+		PassParameters->InOutProjectionData = GraphBuilder.CreateUAV(ProjectionDataRDG);
+
 		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateThrottleParametersCS>();
 		ClearUnusedGraphResources(ComputeShader, PassParameters);
 
@@ -2377,8 +2378,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
-				BaseParameters.ThrottleBuffer = GraphBuilder.CreateSRV(ThrottleBufferRDG);
-				BaseParameters.ThrottlingParameters = ThrottlingParameters;
 
 				DiaphragmDOF::FPhysicalCocModel CocModel;
 				CocModel.Compile(View);

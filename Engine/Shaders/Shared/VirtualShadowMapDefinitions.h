@@ -97,6 +97,9 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STATUS_MSG_PAGE_MANAGEMENT					0
 #define VSM_STATUS_MSG_OVERFLOW							1
 
+// Projection Shader Data
+#define VSM_PSD_STRIDE (16 * 18)
+
 // Nanite Performance Feedback
 #define VSM_NPF_HEADER_TOTAL_HW_CLUSTERS				0
 #define VSM_NPF_HEADER_TOTAL_SW_CLUSTERS				1
