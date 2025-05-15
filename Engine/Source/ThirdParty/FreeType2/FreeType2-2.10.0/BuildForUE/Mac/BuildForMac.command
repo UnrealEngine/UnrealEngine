@@ -1,96 +1,42 @@
-#!/bin/sh
+#!/bin/zsh -eux
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-## 
-## Most of the following script is intended to be consistent for building all Mac 
-## third-party source. The sequence of steps are -
-## 1) Set up constants, create temp dir, checkout files, save file info
-## 2) lib-specific build steps
-## 3) Check files were updated
+ENGINE_ROOT=${0:a:h:h:h:h:h:h:h}
+THIRD_PARTY_DIRECTORY=${ENGINE_ROOT}/Source/ThirdParty
 
-##
-## Lib specific constants
+ZLIB_VERSION=1.3
+PATH_TO_ZLIB=${THIRD_PARTY_DIRECTORY}/zlib/${ZLIB_VERSION}
+PATH_TO_ZLIB_SRC=${PATH_TO_ZLIB}/include
+# This is just a stub in path so cmake is able to find something and not fail 
+PATH_TO_ZLIB_LIB=${PATH_TO_ZLIB}/lib
 
-# Name of lib
-LIB_NAME="FreeType"
-# Drops from the location of this script to where libfiles are relative to
-#  e.g.
-#  {DROP_TO_LIBROOT}/README
-#  {DROP_TO_LIBROOT}/include)
-#  ${DROP_TO_LIBROOT}/$LIBFILES[0])
-DROP_TO_LIBROOT=../..
-# Drops from the location of LIBROOT to Engine/Source/ThirdParrty
-DROP_TO_THIRDPARTY=../..
+LIBPNG_VERSION=libPNG-1.6.44
+PATH_TO_LIBPNG=${THIRD_PARTY_DIRECTORY}/libPNG/${LIBPNG_VERSION}
+PATH_TO_PNG_SRC=${PATH_TO_LIBPNG}
+# This is just a stub in path so that cmake is able to find a libpng library file to satisfy find_package etc 
+# This is not used for actual linking etc 
+PATH_TO_PNG_LIB=${PATH_TO_LIBPNG}/lib/IOS/Device/libpng.a
 
-# Path to libs from libroot
-LIB_PATH=lib/Mac
+TOOLCHAIN_FILE=${ENGINE_ROOT}/Source/ThirdParty/CMake/PlatformScripts/Mac/Mac.cmake
+FREETYPE_MAC_VERSION=FreeType2-2.10.0
+PATH_TO_FREETYPE=${THIRD_PARTY_DIRECTORY}/FreeType2/${FREETYPE_MAC_VERSION}
 
-# files we build
-LIBFILES=( 
-    "${LIB_PATH}/libfreetype.a"
-    "${LIB_PATH}/libfreetyped.a"
-)
+CMAKE_ADDITIONAL_ARGUMENTS=-DFT_WITH_ZLIB=ON
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DFT_WITH_PNG=ON"
+# We do not want to use HB 
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DFT_WITH_HARFBUZZ=OFF"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_DISABLE_FIND_PACKAGE_HarfBuzz=TRUE"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_DISABLE_FIND_PACKAGE_BZip2=TRUE"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"
+# Uncomment this to output debug messages while building the library 
+#CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_FIND_DEBUG_MODE=ON"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DZLIB_INCLUDE_DIR=${PATH_TO_ZLIB_SRC}"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DZLIB_LIBRARY=${PATH_TO_ZLIB_LIB}"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DPNG_PNG_INCLUDE_DIR=${PATH_TO_PNG_SRC}"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DPNG_LIBRARY=${PATH_TO_PNG_LIB}"
+CMAKE_ADDITIONAL_ARGUMENTS+=" -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}"
 
-##
-## Common setup steps
+MAKE_TARGET=freetype
 
-# Build script will be in <lib>/Build/Mac so get that path and drop two folders to leave us
-# in the actual lib folder
-pushd . > /dev/null
-SCRIPT_DIR="`dirname "${BASH_SOURCE[0]}"`"
-cd ${SCRIPT_DIR}/${DROP_TO_LIBROOT}
-LIB_ROOT_DIR=${PWD}
-echo Changed to ${LIB_ROOT_DIR}
-
-# We should be in ThirdParty/LibName and we want to pull in some common things from
-# ThirdParty/BuildScripts/Mac/Common
-source ${DROP_TO_THIRDPARTY}/BuildScripts/Mac/Common/Common.sh
-
-echo Rebuilding ${LIB_NAME}
-
-# create a tempdir and save it (note the tmpdir variable is used by the functions that 
-# check file state)
-TMPDIR="/tmp/${LIB_NAME}-$$"
-mkdir -p ${TMPDIR} > /dev/null 2>&1
-
-# checkout the library list and save their state
-checkoutFiles ${LIBFILES[@]}
-saveFileStates ${LIBFILES[@]}
-
-# Set this for other arch if not on x86_64
-TEMP_DIR_RELEASE="${TMPDIR}/release"
-TEMP_DIR_DEBUG="${TMPDIR}/release"
-
-ARCHFLAGS="x86_64"
-
-if [ "$BUILD_UNIVERSAL" = true ] ; then
-    ARCHFLAGS="${ARCHFLAGS};arm64"
-fi
-
-LIB_ARCH_PATH="lib/Mac"
-LIB_PNG_PATH="${DROP_TO_THIRDPARTY}/libPNG/libPNG-1.5.2/$LIB_ARCH_PATH;${DROP_TO_THIRDPARTY}/libPNG/libPNG-1.5.2"
-ZLIB_PATH="${DROP_TO_THIRDPARTY}}/zlib/v1.2.8/$LIB_ARCH_PATH"
-
-# Make release
-mkdir -p $TEMP_DIR_RELEASE && cd $TEMP_DIR_RELEASE
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$LIB_PNG_PATH;$ZLIB_PATH" -DCMAKE_C_COMPILER=clang -DCMAKE_DISABLE_FIND_PACKAGE_HarfBuzz=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_BZip2=TRUE -DCMAKE_OSX_ARCHITECTURES="$ARCHFLAGS" "${LIB_ROOT_DIR}"
-make clean && make -j$(get_core_count)
-cp -v libfreetype.a "${LIB_ROOT_DIR}/${LIB_PATH}/libfreetype.a"
-
-# Make debug
-mkdir -p $TEMP_DIR_DEBUG && cd $TEMP_DIR_DEBUG
-cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG="-gdwarf-2" -DCMAKE_CXX_FLAGS_DEBUG="-gdwarf-2" -DCMAKE_PREFIX_PATH="$LIB_PNG_PATH;$ZLIB_PATH" -DCMAKE_C_COMPILER=clang -DCMAKE_OSX_DEPLOYMENT_TARGET="$OSX_VERSION" -DCMAKE_DISABLE_FIND_PACKAGE_HarfBuzz=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_BZip2=TRUE -DCMAKE_OSX_ARCHITECTURES="$ARCHFLAGS" "${LIB_ROOT_DIR}"
-make clean && make -j$(get_core_count)
-cp -v libfreetyped.a "${LIB_ROOT_DIR}/${LIB_PATH}/libfreetyped.a"
-
-# back to where our libs are relative to
-cd ${LIB_ROOT_DIR}
-
-# check the files were all touched
-checkFilesWereUpdated ${LIBFILES[@]}
-
-checkFilesAreFatBinaries ${LIBFILES[@]}
-
-echo The following files were rebuilt: ${LIBFILES[@]}
-
-popd > /dev/null
+"${ENGINE_ROOT}/Source/ThirdParty/CMake/PlatformScripts/Mac/BuildLibForMac.command" FreeType2 ${FREETYPE_MAC_VERSION} --cmake-args="${CMAKE_ADDITIONAL_ARGUMENTS}" --make-target=${MAKE_TARGET}
+#rm "${ENGINE_ROOT}/Source/ThirdParty/FreeType2/${FREETYPE_MAC_VERSION}/lib/Mac"/{Debug/libfreetyped.a,Release/libfreetype.a}

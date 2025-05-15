@@ -14,12 +14,9 @@ public class FreeType2 : ModuleRules
 			{
 				return "FreeType2-2.10.4";
 			}
-			else if (Target.Platform == UnrealTargetPlatform.TVOS)
-			{
-				return "FreeType2-2.4.12";
-			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) ||
 				Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.Platform == UnrealTargetPlatform.TVOS ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)
 			)
@@ -87,27 +84,21 @@ public class FreeType2 : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
-				? "libfreetyped.a"
-				: "libfreetype.a";
+				? Path.Combine("Debug", "libfreetyped.a")
+				: Path.Combine("Release", "libfreetype.a");
 
 			PublicAdditionalLibraries.Add(Path.Combine(FreeType2LibPath, "Mac", LibPath));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
 		{
-			string LibName = Target.Platform == UnrealTargetPlatform.TVOS ? "libfreetype2412.a" : "libfreetype.a";
-			string LibDir = Target.Platform == UnrealTargetPlatform.TVOS ? "Device" : "Release";
+			bool bUseDebug = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
+			string LibName = bUseDebug ? "libfreetyped.a" : "libfreetype.a";
+			string LibDir = bUseDebug ? "Debug" : "Release";
 			if (Target.Architecture == UnrealArch.IOSSimulator || Target.Architecture == UnrealArch.TVOSSimulator)
 			{
-				LibDir = "Simulator";
+				LibDir = Path.Combine("Simulator", LibDir);
 			}
-			else if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
-			{
-				if (Target.Platform != UnrealTargetPlatform.TVOS)
-				{
-					LibDir = "Debug";
-					LibName = "libfreetyped.a";
-				}
-			}
+
 			LibPath = Path.Combine(LibDir, LibName);
 
 			PublicAdditionalLibraries.Add(Path.Combine(FreeType2LibPath, PlatformSubdirectoryName, LibPath));
