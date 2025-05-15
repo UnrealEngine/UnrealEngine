@@ -282,6 +282,15 @@ public:
 	ENGINE_API virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies) override;
 #endif
 
+	inline bool IsVisibleInNanite() const
+	{
+#if !WITH_EDITOR
+		return IsDrawnInGame() || CastsHiddenShadow() || IsVisibleInLumenScene();
+#else
+		return true;
+#endif
+	}
+
 	virtual bool IsUsingDistanceCullFade() const override
 	{
 		// Disable distance cull fading, as this is not supported anyways (and it has CPU overhead)

@@ -52,15 +52,6 @@ public:
 	TArray<FMatrix44f> ReferenceToLocal;
 	TArray<FMatrix44f> ReferenceToLocalForRayTracing;
 
-	// Previous reference pose to local space transforms
-	TArray<FMatrix44f> PrevReferenceToLocal;
-	TArray<FMatrix44f> PrevReferenceToLocalForRayTracing;
-
-	TConstArrayView<FMatrix44f> GetPrevReferenceToLocal() const
-	{
-		return RayTracingLODIndex != LODIndex ? PrevReferenceToLocalForRayTracing : PrevReferenceToLocal;
-	}
-
 	TConstArrayView<FMatrix44f> GetReferenceToLocal() const
 	{
 		return RayTracingLODIndex != LODIndex ? ReferenceToLocalForRayTracing : ReferenceToLocal;
@@ -127,7 +118,6 @@ public:
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
 	virtual const TArray<FMatrix44f>& GetReferenceToLocalMatrices() const override;
-	virtual const TArray<FMatrix44f>& GetPrevReferenceToLocalMatrices() const override;
 	virtual const TArray<FMatrix3x4>* GetCurrentBoneTransforms() const override;
 	virtual const TArray<FMatrix3x4>* GetPreviousBoneTransforms() const override;
 
@@ -179,6 +169,7 @@ public:
 private:
 	FDynamicSkelMeshObjectDataNanite* DynamicData = nullptr;
 
+	void SetDynamicData(FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache);
 	void UpdateBoneData(FRHICommandList& RHICmdList);
 

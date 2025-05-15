@@ -122,17 +122,17 @@ struct FSkinnedMeshSceneProxyDynamicData
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
 	const FName& GetFName() const { return Name; }
-	
+
 	const IClothSimulationDataProvider* GetClothSimulationDataProvider() const { return ClothSimulDataProvider; }
 	const TArrayView<const FTransform>& GetComponentSpaceTransforms() const { return ComponentSpaceTransforms; }
 	const TArrayView<const FTransform>& GetPreviousComponentTransformsArray() const { return PreviousComponentSpaceTransforms; }
 	const TArrayView<const uint8>& GetBoneVisibilityStates() const { return BoneVisibilityStates; }
 	const TArrayView<const uint8>& GetPreviousBoneVisibilityStates() const { return PreviousBoneVisibilityStates; }
-	
+
 	FTransform GetComponentTransform() const { return ComponentWorldTransform; }
 	const TSharedPtr<FSkelMeshRefPoseOverride>& GetRefPoseOverride() const { return RefPoseOverride; }
 	const TArrayView<const int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
-	
+
 	uint32 GetBoneTransformRevisionNumber() const { return CurrentBoneTransformRevisionNumber; }
 	uint32 GetPreviousBoneTransformRevisionNumber() const { return PreviousBoneTransformRevisionNumber; }
 	uint32 GetCurrentBoneTransformFrame() const { return CurrentBoneTransformFrame; }
@@ -163,4 +163,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	uint8 bHasLeaderPoseComponent : 1 = false;
 	uint8 bHasMeshDeformerInstance : 1 = false;
 	uint8 bRenderStateRecreating : 1 = false;
+	uint8 bDrawInGame : 1 = true;
+	uint8 bCastsHiddenShadow : 1 = false;
+	uint8 bAffectIndirectLightingWhileHidden : 1 = false;
 };

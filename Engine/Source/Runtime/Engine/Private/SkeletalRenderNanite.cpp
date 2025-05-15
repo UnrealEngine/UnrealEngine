@@ -46,6 +46,17 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 	RayTracingLODIndex = FMath::Clamp(FMath::Max(LODIndex, InMeshObject->RayTracingMinLOD), LODIndex, InRenderData->LODRenderData.Num() - 1);
 #endif
 
+#if !WITH_EDITOR
+	// Skip storing previous Nanite bone transforms if we aren't in a Nanite raster pass that uses motion vectors.
+	const bool bNeedsPreviousTransforms = InDynamicData.bDrawInGame;
+
+	// Skip storing current Nanite bone transforms for if not visible in any Nanite raster pass.
+	const bool bNeedsCurrentTransforms  = bNeedsPreviousTransforms || InDynamicData.bCastsHiddenShadow || InDynamicData.bAffectIndirectLightingWhileHidden;
+#else
+	const bool bNeedsCurrentTransforms  = true;
+	const bool bNeedsPreviousTransforms = true;
+#endif
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	ComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
 
@@ -63,59 +74,39 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 	}
 #endif
 
-	UpdateBonesRemovedByLOD(ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
+	if (bNeedsCurrentTransforms)
+	{
+		UpdateBonesRemovedByLOD(ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
 
-	CurrentBoneTransforms.SetNumUninitialized(ReferenceToLocal.Num());
+		CurrentBoneTransforms.SetNumUninitialized(ReferenceToLocal.Num());
 
-	const int64 ReferenceToLocalCount = int64(ReferenceToLocal.Num());
-	const FMatrix44f* ReferenceToLocalPtr = ReferenceToLocal.GetData();
-	FMatrix3x4* CurrentBoneTransformsPtr = CurrentBoneTransforms.GetData();
+		const int64 ReferenceToLocalCount = int64(ReferenceToLocal.Num());
+		const FMatrix44f* ReferenceToLocalPtr = ReferenceToLocal.GetData();
+		FMatrix3x4* CurrentBoneTransformsPtr = CurrentBoneTransforms.GetData();
 
-	TransposeTransforms(CurrentBoneTransformsPtr, ReferenceToLocalPtr, ReferenceToLocalCount);
+		TransposeTransforms(CurrentBoneTransformsPtr, ReferenceToLocalPtr, ReferenceToLocalCount);
+	}
 
 	bool bUpdatePrevious = false;
+	TArray<FMatrix44f> PrevReferenceToLocal;
 
-	switch (InPreviousBoneTransformUpdateMode)
+	if (bNeedsPreviousTransforms)
 	{
-	case EPreviousBoneTransformUpdateMode::None:
-		// Use previously uploaded buffer
-		// TODO: Nanite-Skinning, optimize scene extension upload to keep cached GPU representation using PreviousBoneTransformRevisionNumber
-		// For now we'll just redundantly update and upload previous transforms
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
-#if RHI_RAYTRACING
-		if (RayTracingLODIndex != LODIndex)
+		switch (InPreviousBoneTransformUpdateMode)
 		{
-			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex);
-		}
-#endif
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
-		bUpdatePrevious = true;
-		break;
+		case EPreviousBoneTransformUpdateMode::None:
+			break;
 
-	case EPreviousBoneTransformUpdateMode::UpdatePrevious:
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
-#if RHI_RAYTRACING
-		if (RayTracingLODIndex != LODIndex)
-		{
-			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex);
-		}
-#endif
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
-		bUpdatePrevious = true;
-		break;
+		case EPreviousBoneTransformUpdateMode::UpdatePrevious:
+			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
+			UpdateBonesRemovedByLOD(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+			bUpdatePrevious = true;
+			break;
 
-	case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
-		// TODO: Nanite-Skinning likely possible we can just return ReferenceToLocal here rather than cloning it into previous
-		// Need to make sure it's safe when next update mode = None
-		PrevReferenceToLocal = ReferenceToLocal;
-#if RHI_RAYTRACING
-		if (RayTracingLODIndex != LODIndex)
-		{
-			PrevReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
+		case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
+			PreviousBoneTransforms = CurrentBoneTransforms;
+			break;
 		}
-#endif
-		PreviousBoneTransforms = CurrentBoneTransforms;
-		break;
 	}
 
 	BoneTransformFrameNumber = GFrameCounter;
@@ -260,8 +251,7 @@ void FSkeletalMeshUpdatePacketNanite::UpdateImmediate(FRHICommandList& RHICmdLis
 
 void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
 {
-	delete MeshObject->DynamicData;
-	MeshObject->DynamicData = DynamicData;
+	MeshObject->SetDynamicData(DynamicData);
 
 #if RHI_RAYTRACING
 	if (IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
@@ -365,6 +355,20 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProx
 FSkeletalMeshObjectNanite::~FSkeletalMeshObjectNanite()
 {
 	delete DynamicData;
+}
+
+void FSkeletalMeshObjectNanite::SetDynamicData(FDynamicSkelMeshObjectDataNanite* InDynamicData)
+{
+	// Pull previous bone transforms from previous dynamic data if available.
+	if (InDynamicData->PreviousBoneTransforms.IsEmpty() && DynamicData != nullptr)
+	{
+		InDynamicData->PreviousBoneTransforms = DynamicData->CurrentBoneTransforms;
+		InDynamicData->PreviousRevisionNumber = DynamicData->RevisionNumber;
+	}
+
+	delete DynamicData;
+	DynamicData = InDynamicData;
+	check(DynamicData);
 }
 
 void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
@@ -525,9 +529,7 @@ void FSkeletalMeshObjectNanite::UpdateBoneData(FRHICommandList& RHICmdList)
 
 void FSkeletalMeshObjectNanite::UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataNanite* InDynamicData)
 {
-	delete DynamicData;
-	DynamicData = InDynamicData;
-	check(DynamicData);
+	SetDynamicData(InDynamicData);
 
 #if RHI_RAYTRACING
 	const bool bGPUSkinCacheEnabled = FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && GPUSkinCache && GEnableGPUSkinCache && IsRayTracingEnabled();
@@ -585,11 +587,6 @@ const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetReferenceToLocalMatrices
 	return DynamicData->ReferenceToLocal;
 }
 
-const TArray<FMatrix44f>& FSkeletalMeshObjectNanite::GetPrevReferenceToLocalMatrices() const
-{
-	return DynamicData->PrevReferenceToLocal;
-}
-
 const TArray<FMatrix3x4>* FSkeletalMeshObjectNanite::GetCurrentBoneTransforms() const
 {
 	return &DynamicData->CurrentBoneTransforms;
@@ -597,21 +594,21 @@ const TArray<FMatrix3x4>* FSkeletalMeshObjectNanite::GetCurrentBoneTransforms() 
 
 const TArray<FMatrix3x4>* FSkeletalMeshObjectNanite::GetPreviousBoneTransforms() const
 {
-	return &DynamicData->PreviousBoneTransforms;
+	// Too many revisions between previous / current to be useful. Fall back to current.
+	if (DynamicData->RevisionNumber - DynamicData->PreviousRevisionNumber > 1)
+	{
+		return &DynamicData->CurrentBoneTransforms;
+	}
+	else
+	{
+		return &DynamicData->PreviousBoneTransforms;
+	}
 }
 
 int32 FSkeletalMeshObjectNanite::GetLOD() const
 {
 	// WorkingMinDesiredLODLevel can be a LOD that's not loaded, so need to clamp it to the first loaded LOD
 	return FMath::Max<int32>(WorkingMinDesiredLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
-	/*if (DynamicData)
-	{
-		return DynamicData->LODIndex;
-	}
-	else
-	{
-		return 0;
-	}*/
 }
 
 bool FSkeletalMeshObjectNanite::HaveValidDynamicData() const

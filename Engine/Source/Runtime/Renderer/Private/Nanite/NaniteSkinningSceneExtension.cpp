@@ -560,6 +560,8 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
 		[this, RemovedList = ChangeSet.RemovedPrimitiveIds]
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::FreeBufferSpace);
+
 			// Remove and free transform data for removed primitives
 			// NOTE: Using the ID list instead of the primitive list since we're in an async task
 			for (const auto& PersistentIndex : RemovedList)
@@ -621,7 +623,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
 			[this]
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate::AddPrimitives);
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::InitHeaderData);
 
 				// Skip any non-Nanite primitives, or rigid Nanite primitives
 				for (auto PrimitiveSceneInfo : AddedList)
@@ -632,7 +634,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					}
 
 					auto* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
-					if (!NaniteProxy->IsSkinnedMesh())
+					if (!NaniteProxy->IsSkinnedMesh() || !NaniteProxy->IsVisibleInNanite())
 					{
 						continue;
 					}
@@ -766,6 +768,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->TaskHandles[AllocBufferSpaceTask] = GraphBuilder.AddSetupTask(
 			[this, AllocSpaceForPrimitive]
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::AllocBufferSpace);
+
 				if (bDefragging)
 				{
 					for (auto& Data : SceneData->HeaderData)
@@ -820,6 +824,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->TaskHandles[UploadHeaderDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadHeaderData]
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadHeaderData);
+
 				if (bForceFullUpload)
 				{
 					for (auto& Data : SceneData->HeaderData)
@@ -931,6 +937,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->TaskHandles[UploadHierarchyDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadHierarchyData]
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadHierarchyData);
+
 				if (bForceFullUpload)
 				{
 					for (auto& Data : SceneData->HeaderData)
@@ -962,6 +970,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->TaskHandles[UploadTransformDataTask] = GraphBuilder.AddSetupTask(
 			[this, UploadTransformData]
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(NaniteSkinning::UploadTransformData);
+
 				const bool bProvidersEnabled = CVarSkinningTransformProviders.GetValueOnRenderThread();
 
 				if (bForceFullUpload)
@@ -1277,7 +1287,6 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	}
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-	FCompressedBoneTransform* Transforms = reinterpret_cast<FCompressedBoneTransform*>(GraphBuilder.Alloc(sizeof(FCompressedBoneTransform) * GlobalTransformCount));
 
 	struct FCopyCommand
 	{
@@ -1289,9 +1298,14 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	auto& CopyCommands = *GraphBuilder.AllocObject<TArray<FCopyCommand, SceneRenderingAllocator>>();
 	CopyCommands.Reserve(Context.Indirections.Num());
 
-	GraphBuilder.AddSetupTask([&CopyCommands, Transforms, Indirections = Context.Indirections, Primitives = Context.Primitives]
+	FRDGBufferRef SrcTransformBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateUploadDesc(sizeof(FCompressedBoneTransform), GlobalTransformCount), TEXT("Skinning.AnimTransforms"));
+	FRHIBuffer* SrcTransformBufferRHI = GraphBuilder.ConvertToExternalBuffer(SrcTransformBuffer)->GetRHI();
+
+	GraphBuilder.AddCommandListSetupTask([&CopyCommands, Indirections = Context.Indirections, Primitives = Context.Primitives, SrcTransformBufferRHI, GlobalTransformCount] (FRHICommandList& RHICmdList)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransformsTask);
+
+		FCompressedBoneTransform* Transforms = reinterpret_cast<FCompressedBoneTransform*>(RHICmdList.LockBuffer(SrcTransformBufferRHI, 0, sizeof(FCompressedBoneTransform) * GlobalTransformCount, RLM_WriteOnly));
 
 		uint32 TransformWrite = 0;
 
@@ -1302,20 +1316,28 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 			const uint32 TransformCount = SkinnedProxy->GetMaxBoneTransformCount();
 			const uint32 AnimationCount = SkinnedProxy->GetUniqueAnimationCount();
-			const uint32 TotalTransformCount = (TransformCount * AnimationCount) * 2; // Current and Previous
+			const uint32 FrameTransformCount = (TransformCount * AnimationCount);
+			const uint32 TotalTransformCount = FrameTransformCount * 2; // Current and Previous
 
 			// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
-			const TArray<FMatrix3x4>* SrcCurrentTransforms = SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
-			const TArray<FMatrix3x4>* SrcPreviousTransforms = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
+			const TArray<FMatrix3x4>* SrcCurrentTransformsArray= SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
+			const TArray<FMatrix3x4>* SrcPreviousTransformsArray = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
+
+			const bool bHasValidCurrentTransforms  = SrcCurrentTransformsArray  != nullptr && SrcCurrentTransformsArray->Num()  == FrameTransformCount;
+			const bool bHasValidPreviousTransforms = SrcPreviousTransformsArray != nullptr && SrcPreviousTransformsArray->Num() == FrameTransformCount;
 
 			FCompressedBoneTransform* DstCurrentTransforms	= Transforms + TransformWrite;
 			FCompressedBoneTransform* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
 
-			if (SrcCurrentTransforms != nullptr && SrcPreviousTransforms != nullptr &&
-				(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount))
+			FCopyCommand& Command = CopyCommands.Emplace_GetRef();
+			Command.SrcOffset = TransformWrite * sizeof(FCompressedBoneTransform);
+			Command.DstOffset = Indirection.Y;
+			Command.NumBytes  = TotalTransformCount * sizeof(FCompressedBoneTransform);
+
+			if (bHasValidCurrentTransforms)
 			{
-				const FMatrix3x4* SrcCurrentTransformsPtr  = SrcCurrentTransforms->GetData();
-				const FMatrix3x4* SrcPreviousTransformsPtr = SrcPreviousTransforms->GetData();
+				const FMatrix3x4* SrcCurrentTransforms  = SrcCurrentTransformsArray->GetData();
+				const FMatrix3x4* SrcPreviousTransforms = bHasValidPreviousTransforms ? SrcPreviousTransformsArray->GetData() : nullptr;
 
 				const uint32 StridedPtrStep = TransformCount * 2u;
 
@@ -1324,19 +1346,30 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 				#if USE_COMPRESSED_BONE_TRANSFORM
 					for (uint32 i = 0; i < TransformCount; i++)
 					{
-						StoreCompressedBoneTransform(DstCurrentTransforms[i], SrcCurrentTransformsPtr[i]);
-						StoreCompressedBoneTransform(DstPreviousTransforms[i], SrcPreviousTransformsPtr[i]);
+						StoreCompressedBoneTransform(DstCurrentTransforms[i], SrcCurrentTransforms[i]);
+
+						if (bHasValidPreviousTransforms)
+						{
+							StoreCompressedBoneTransform(DstPreviousTransforms[i], SrcPreviousTransforms[i]);
+						}
 					}
-				#else			
-					FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FCompressedBoneTransform) * TransformCount);
-					FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FCompressedBoneTransform) * TransformCount);
+				#else
+					FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransforms,  sizeof(FCompressedBoneTransform) * TransformCount);
+
+					if (bHasValidPreviousTransforms)
+					{
+						FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransforms, sizeof(FCompressedBoneTransform) * TransformCount);
+					}
 				#endif
 
 					DstCurrentTransforms  += StridedPtrStep;
 					DstPreviousTransforms += StridedPtrStep;
+				}
 
-					SrcCurrentTransforms  += TransformCount;
-					SrcPreviousTransforms += TransformCount;
+				// For the single animations without previous transforms we can avoid writing the previous transform part of the data since it's on the end.
+				if (AnimationCount == 1 && !bHasValidPreviousTransforms)
+				{
+					Command.NumBytes = FrameTransformCount * sizeof(FCompressedBoneTransform);
 				}
 			}
 			else
@@ -1349,26 +1382,12 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 				}
 			}
 
-			FCopyCommand& Command = CopyCommands.Emplace_GetRef();
-			Command.SrcOffset = TransformWrite * sizeof(FCompressedBoneTransform);
-			Command.DstOffset = Indirection.Y;
-			Command.NumBytes  = TotalTransformCount * sizeof(FCompressedBoneTransform);
-
 			TransformWrite += TotalTransformCount;
 		}
 
-	}, UE::Tasks::ETaskPriority::High);
+		RHICmdList.UnlockBuffer(SrcTransformBufferRHI);
 
-	FRDGBufferRef SrcTransformBuffer = CreateUploadBuffer(
-		GraphBuilder,
-		TEXT("Skinning.AnimTransforms"),
-		sizeof(FCompressedBoneTransform),
-		GlobalTransformCount,
-		Transforms,
-		sizeof(FCompressedBoneTransform) * GlobalTransformCount,
-		// The buffer data is allocated above on the RDG timeline
-		ERDGInitialDataFlags::NoCopy
-	);
+	}, UE::Tasks::ETaskPriority::High);
 
 	FCopyBufferParameters* PassParameters = GraphBuilder.AllocParameters<FCopyBufferParameters>();
 	PassParameters->SrcBuffer = SrcTransformBuffer;

@@ -450,6 +450,9 @@ FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkin
 	, bHasLeaderPoseComponent(InLeaderPoseComponent != nullptr)
 	, bHasMeshDeformerInstance(InSkinnedMeshComponent->GetMeshDeformerInstance() != nullptr)
 	, bRenderStateRecreating(InSkinnedMeshComponent->IsRenderStateRecreating())
+	, bDrawInGame(InSkinnedMeshComponent->IsVisible())
+	, bCastsHiddenShadow(InSkinnedMeshComponent->CastShadow && InSkinnedMeshComponent->bCastHiddenShadow)
+	, bAffectIndirectLightingWhileHidden(InSkinnedMeshComponent->bAffectIndirectLightingWhileHidden)
 {
 	ensureMsgf(InLeaderPoseComponent == nullptr || InSkinnedMeshComponent->GetLeaderBoneMap().Num() == InSkinnedMeshComponent->GetSkinnedAsset()->GetRefSkeleton().GetNum(),
 		TEXT("Leader pose component skeleton doesn't match follower. LeaderPoseComponent: %s SkinnedMeshComponent: %s"),
