@@ -355,6 +355,9 @@ protected:
 	/** Widget for the source control state */
 	TSharedPtr<SLayeredImage> SCCStateWidget;
 
+	/** Thumbnail tooltip widget used for asset if no given custom widget is passed */
+	TSharedPtr<IToolTip> ThumbnailWidgetITooltip;
+
 	/** Whether the item has a valid scc state brush (not empty) */
 	bool bHasCCStateBrush = false;
 
