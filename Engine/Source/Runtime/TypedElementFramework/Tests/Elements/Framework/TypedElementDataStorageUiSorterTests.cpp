@@ -761,7 +761,7 @@ namespace UE::Editor::DataStorage::Tests
 		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			TArray<FName> Names{ "a", "bba", "Aba", "cba", "ABac", "LongName" };
-			FSingleValueTestSorter<TSortNameView<FSortByName>> Sorter;
+			FSingleValueTestSorter<TSortNameView<TSortByName<>>> Sorter;
 			Sorter.Values.Append(Names);
 			Sorter.SortByPrefix(*DataStorage, 0);
 			CHECK(Sorter.Verify(*DataStorage));

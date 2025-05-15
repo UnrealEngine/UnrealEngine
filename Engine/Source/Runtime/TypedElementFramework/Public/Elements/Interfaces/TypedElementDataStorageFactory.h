@@ -46,6 +46,13 @@ public:
 	virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const {}
 
+	/** 
+	 * Used to register sorters for a specific property type to be used in the default generated property sorter. The widget constructor
+	 * can used to provide a custom sorter if more complex sorting logic is needed. Implementations of this function should mostly be
+	 * calling `RegisterSorterGeneratorForProperty` on the UI provider.
+	 */
+	virtual void RegisterPropertySorters(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const {}
+
 	/**
 	 * Called in reverse order before the DataStorage object is shut down
 	 */

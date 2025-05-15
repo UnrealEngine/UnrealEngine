@@ -22,20 +22,12 @@ namespace UE::Editor::DataStorage
 	
 	int32 FNameWidgetSorter_NoSlash::Compare(const FNameColumn& Left, const FNameColumn& Right) const
 	{
-		FString LeftString = Left.Name.ToString();
-		LeftString.RemoveFromStart(TEXT("/"));
-		
-		FString RightString = Right.Name.ToString();
-		RightString.RemoveFromStart(TEXT("/"));
-		
-		return LeftString.Compare(RightString, ESearchCase::IgnoreCase);
+		return TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Left.Name).Compare(Right.Name);
 	}
 
 	FPrefixInfo FNameWidgetSorter_NoSlash::CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const
 	{
-		FString String = Column.Name.ToString();
-		String.RemoveFromStart(TEXT("/"));
-		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, String));
+		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<ESortByNameFlags::RemoveLeadingSlash>{}, Column.Name));
 	}
 
 
@@ -52,12 +44,12 @@ namespace UE::Editor::DataStorage
 	
 	int32 FNameWidgetSorter_WithSlash::Compare(const FNameColumn& Left, const FNameColumn& Right) const
 	{
-		return Left.Name.Compare(Right.Name);
+		return TSortNameView(TSortByName<>{}, Left.Name).Compare(Right.Name);
 	}
 
 	FPrefixInfo FNameWidgetSorter_WithSlash::CalculatePrefix(const FNameColumn& Column, uint32 ByteIndex) const
 	{
-		return CreateSortPrefix(ByteIndex, TSortNameView(FSortByName{}, Column.Name));
+		return CreateSortPrefix(ByteIndex, TSortNameView(TSortByName<>{}, Column.Name));
 	}
 } // namespace UE::Editor::DataStorage
 
@@ -88,6 +80,7 @@ TSharedPtr<SWidget> FNameWidgetConstructor::CreateWidget(UE::Editor::DataStorage
 
 TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FNameWidgetConstructor::ConstructColumnSorters(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;

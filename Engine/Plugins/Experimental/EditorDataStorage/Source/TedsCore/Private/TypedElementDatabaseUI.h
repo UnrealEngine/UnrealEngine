@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <type_traits>
 #include "Containers/Map.h"
 #include "Elements/Common/TypedElementQueryConditions.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -81,6 +82,14 @@ public:
 	
 	/** Get the table where TEDS UI widgets are stored */
 	virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const override;
+
+	virtual void GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const override;
+
+	virtual void RegisterSorterGeneratorForProperty(const FFieldClass* PropertyType, 
+		PropertySorterConstructorCallback PropertySorterConstructor) override;
+
+	virtual void UnregisterSorterGeneratorForProperty(const FFieldClass* PropertyType) override;
 	
 	/** Get the ID of the default TEDS UI widget purpose used to register default widgets for different types of data (e.g FText -> STextBlock) */
 	virtual FPurposeID GetDefaultWidgetPurposeID() const;
@@ -94,7 +103,7 @@ public:
 private:
 	void CreateStandardArchetypes();
 	void RegisterQueries();
-
+	
 	bool CreateSingleWidgetConstructor(
 		UE::Editor::DataStorage::RowHandle FactoryRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments,
@@ -136,8 +145,10 @@ private:
 	// Get all factories for the provided purpose
 	void GetFactories(UE::Editor::DataStorage::RowHandle PurposeRowHandle, TArray<UE::Editor::DataStorage::RowHandle>& OutFactories) const;
 
-	// The the query conditions for the provided factory
-	const UE::Editor::DataStorage::Queries::FConditions& GetFactoryConditions(UE::Editor::DataStorage::RowHandle FactoryRow) const ;
+	// The query conditions for the provided factory
+	const UE::Editor::DataStorage::Queries::FConditions& GetFactoryConditions(UE::Editor::DataStorage::RowHandle FactoryRow) const;
+
+	TMap<const FFieldClass*, PropertySorterConstructorCallback> PropertySorterConstructors;
 
 	UE::Editor::DataStorage::TableHandle WidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetPurposeTable{ UE::Editor::DataStorage::InvalidTableHandle };

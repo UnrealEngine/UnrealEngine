@@ -50,6 +50,8 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowSortNode::SetColumnSorter(TSharedPtr<const FColumnSorterInterface> InColumnSorter)
 	{
+		// Always set this even if it can cause some redundant extra work. It can be that child nodes, such as the node that reverses order
+		// or a secondary sort, was called and a new pass is needed to sort everything back in the correct order.
 		ColumnSorter = MoveTemp(InColumnSorter);
 
 		// Restart sort on next update.
@@ -192,16 +194,27 @@ namespace UE::Editor::DataStorage::QueryStack
 		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
 		{
 			FRowHandleArrayView Rows = Parent->GetRows();
-			SortContext->PrefixArray.AddUninitialized(Rows.Num());
-			SortContext->Tasks.CollectPrefixes(
-				SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
-			SortContext->Tasks.AddBarrier();
+			
+			if (Rows.Num() >= Private::FSortContext::SortBatchSize)
+			{
+				SortContext->PrefixArray.AddUninitialized(Rows.Num());
+				SortContext->Tasks.CollectPrefixes(
+					SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+				SortContext->Tasks.AddBarrier();
 
-			SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
-			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
-			SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray, 
-				SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize, 
-				Private::FSortContext::SortBatchSize);
+				SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
+				FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+				SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray,
+					SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize,
+					Private::FSortContext::SortBatchSize);
+			}
+			else
+			{
+				// If there are less than the sort batch size of entries then there's no need for a prefix pass as it'll add extra work to sort since each
+				// bucket is going to be smaller than the batch size and instantly go to comparative sort.
+				FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+				SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows->GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
+			}
 		}
 		else
 		{

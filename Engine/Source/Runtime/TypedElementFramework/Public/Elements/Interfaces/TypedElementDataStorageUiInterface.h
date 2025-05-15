@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Elements/Common/TypedElementQueryConditions.h"
@@ -13,6 +15,7 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Interface.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "TypedElementDataStorageUiInterface.generated.h"
 
@@ -102,6 +105,7 @@ public:
 	 */
 	TYPEDELEMENTFRAMEWORK_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments);
 
 	/** Initializes a new constructor based on the provided arguments.. */
@@ -333,6 +337,16 @@ namespace UE::Editor::DataStorage
 		using WidgetCreatedCallback = TFunctionRef<void(const TSharedRef<SWidget>& NewWidget, UE::Editor::DataStorage::RowHandle Row)>;
 		using WidgetConstructorCallback = TFunctionRef<bool(TUniquePtr<FTypedElementWidgetConstructor>, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)>;
 		using WidgetPurposeCallback = TFunctionRef<void(FName, EPurposeType, const FText&)>;
+		using PropertySorterConstructorCallback = 
+			TFunction<TSharedPtr<const FColumnSorterInterface>(TWeakObjectPtr<const UScriptStruct> ColumnType, const FProperty& Property)>;
+
+		/**
+		 * @section Widget purposes
+		 * Widget purposes indicates how widgets can be used and categorizes/organizes the available widget factories. Purposes as used to 
+		 * match columns to widget constructors and provide contextual information on how the widgets get setup. In practice this allows 
+		 * tools to provide what purposes they support and TEDS UI will find the closest matching widget constructors that are compatible
+		 * with the purpose.
+		 */
 
 		/**
 		 * Register a widget purpose. Widget purposes indicates how widgets can be used and categorizes/organizes the available 
@@ -351,7 +365,27 @@ namespace UE::Editor::DataStorage
 		 * @param InPurposeInfo Struct with init params for the purpose
 		 */
 		virtual RowHandle RegisterWidgetPurpose(const FPurposeID& PurposeID, const FPurposeInfo& InPurposeInfo) = 0;
+
+		/** Find the row handle for a purpose by looking it up using the purpose ID */
+		virtual RowHandle FindPurpose(const FPurposeID& PurposeID) const = 0;
+
+		/** Calls the provided callback for all known registered widget purposes. */
+		virtual void ListWidgetPurposes(const WidgetPurposeCallback& Callback) const = 0;
+
+
+		/** Get the name of the default TEDS UI widget purpose used to register default widgets for different types of data (e.g FText -> STextBlock) */
+		virtual FPurposeID GetDefaultWidgetPurposeID() const = 0;
+
+		/** Get the name of the general TEDS UI purpose used to register general purpose widgets for columns */
+		virtual FPurposeID GetGeneralWidgetPurposeID() const = 0;
 	
+		/**
+		 * @section Widget constructors.
+		 * Widget constructors are the glue between TEDS data and Slate. They are associated with specific columns and provide ways
+		 * to generate Slate widgets for those columns. They also facilitate communication back-and-forth between TEDS and Slate.
+		 * Widget purposes can be used to specify what widget constructor to use when, allowing multiple widget constructors to
+		 * work on the same columns. Through the meta data object individual widgets can be further specialized on an individual baseis.
+		 */
 	
 		/** 
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -454,29 +488,55 @@ namespace UE::Editor::DataStorage
 		virtual TSharedPtr<SWidget> ConstructWidget(RowHandle Row, FTypedElementWidgetConstructor& Constructor,
 			const FMetaDataView& Arguments) = 0;
 
-		/** Calls the provided callback for all known registered widget purposes. */
-		virtual void ListWidgetPurposes(const WidgetPurposeCallback& Callback) const = 0;
-
-		/** Check if a custom extension is supported. This can be used to check for in-development features, custom extensions, etc. */
-		virtual bool SupportsExtension(FName Extension) const = 0;
-		/** Provides a list of all extensions that are enabled. */
-		virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
-
 		/** Create the container widget that every TEDS UI widget is stored in */
 		virtual TSharedPtr<ITedsWidget> CreateContainerTedsWidget(RowHandle UiRowHandle) const = 0;
 
 		/** Get the table where TEDS UI widgets are stored */
 		virtual TableHandle GetWidgetTable() const = 0;
 
-		/** Find the row handle for a purpose by looking it up using the purpose ID */
-		virtual RowHandle FindPurpose(const FPurposeID& PurposeID) const = 0;
-	
-		/** Get the name of the default TEDS UI widget purpose used to register default widgets for different types of data (e.g FText -> STextBlock) */
-		virtual FPurposeID GetDefaultWidgetPurposeID() const = 0;
-	
-		/** Get the name of the general TEDS UI purpose used to register general purpose widgets for columns */
-		virtual FPurposeID GetGeneralWidgetPurposeID() const = 0;
-	
+		/**
+		 * @section Sorter generation
+		 * Widget constructors can provide a custom sorter object that will allows Slate columns to sort by the data that the sorter
+		 * supports. If none is provided however, TEDS UI will generate one based on the properties in a column that are marked with
+		 * the meta data "Sortable". Out of the box TEDS UI supports a variety of property types, but additional properties can be 
+		 * registered with the functions below as well. Note that this is mechanic is exclusively for properties that are used in
+		 * the dynamic generation of sorters. For complex sorting that involves data specific knowledge or combines multiple values
+		 * it's highly recommended to create a custom sorter and attach it to the appropriate widget constructor.
+		 */
+
+		/** Build sorters for the provided list of columns */
+		virtual void GeneratePropertySorters(TArray<TSharedPtr<const FColumnSorterInterface>>& Results,
+			TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const = 0;
+
+		/** Register a function to handle converting a property into a sorter. */
+		virtual void RegisterSorterGeneratorForProperty(const FFieldClass* PropertyType, 
+			PropertySorterConstructorCallback PropertySorterConstructor) = 0;
+
+		/** Register a function to handle converting a property into a sorter. */
+		template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
+			void RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor);
+
+		/** Unregister a function to handle converting a property into a sorter. */
+		virtual void UnregisterSorterGeneratorForProperty(const FFieldClass* PropertyType) = 0;
+
+		/** Unregister a function to handle converting a property into a sorter. */
+		template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
+			void UnregisterSorterGeneratorForProperty();
+
+		/**
+		 * @section Miscellaneous
+		 */
+
+		/** Check if a custom extension is supported. This can be used to check for in-development features, custom extensions, etc. */
+		virtual bool SupportsExtension(FName Extension) const = 0;
+		/** Provides a list of all extensions that are enabled. */
+		virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
+
+		/**
+		 * @section Deprecated
+		 * Please replace use of the functions below with the recommended replacements.
+		 */
+		
 		UE_DEPRECATED(5.6, "Use the version that takes in an FPurposeInfo struct instead")
 		virtual void RegisterWidgetPurpose(FName Purpose, EPurposeType Type, FText Description) = 0;
 	
@@ -546,5 +606,17 @@ namespace UE::Editor::DataStorage
 	bool IUiProvider::RegisterWidgetFactory(RowHandle PurposeRow, Queries::FConditions Columns)
 	{
 		return this->RegisterWidgetFactory(PurposeRow, ConstructorType::StaticStruct(), Columns);
+	}
+
+	template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
+		void IUiProvider::RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor)
+	{
+		RegisterSorterGeneratorForProperty(PropertyClassType::StaticClass(), PropertySorterConstructor);
+	}
+
+	template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
+		void IUiProvider::UnregisterSorterGeneratorForProperty()
+	{
+		UnregisterSorterGeneratorForProperty(PropertyClassType::StaticClass());
 	}
 }

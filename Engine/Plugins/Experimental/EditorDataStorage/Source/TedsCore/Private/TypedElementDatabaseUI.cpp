@@ -693,6 +693,49 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorageUi::GetWidgetTable() cons
 	return WidgetTable;
 }
 
+void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
+	TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
+	{
+		if (const UScriptStruct* ColumnType = ColumnTypePointer.Get())
+		{
+			for (TFieldIterator<FProperty> PropIt(ColumnType); PropIt; ++PropIt)
+			{
+				FProperty* Property = *PropIt;
+				if (Property->HasMetaData(TEXT("Sortable")))
+				{
+					if (const PropertySorterConstructorCallback* Callback = PropertySorterConstructors.Find(Property->GetClass()))
+					{
+						Results.Add((*Callback)(ColumnTypePointer, *Property));
+					}
+					else
+					{
+						UE_LOG(LogEditorDataStorageUI, Warning, 
+							TEXT("Property '%s' in class '%s' is marked as sortable, but no property sorter for type '%s' was registered."),
+							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
+					}
+				}
+			}
+		}
+	}
+}
+
+void UEditorDataStorageUi::RegisterSorterGeneratorForProperty(const FFieldClass* PropertyType, 
+	PropertySorterConstructorCallback PropertySorterConstructor)
+{
+	checkf(!PropertySorterConstructors.Contains(PropertyType), 
+		TEXT("Double registration of property sorter for type '%s'."), *PropertyType->GetName());
+	PropertySorterConstructors.Add(PropertyType, MoveTemp(PropertySorterConstructor));
+}
+
+void UEditorDataStorageUi::UnregisterSorterGeneratorForProperty(const FFieldClass* PropertyType)
+{
+	PropertySorterConstructors.Remove(PropertyType);
+}
+
 UE::Editor::DataStorage::IUiProvider::FPurposeID UEditorDataStorageUi::GetDefaultWidgetPurposeID() const
 {
 	return Internal::DefaultWidgetPurposeID;	

@@ -41,8 +41,11 @@ namespace UE::Editor::DataStorage
 		{
 			if (const FVirtualPathColumn_Experimental* VirtualPathColumn = Storage.GetColumn<FVirtualPathColumn_Experimental>(Row))
 			{
-				Result = VirtualPathColumn->VirtualPath.ToString();
-				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+				if (!VirtualPathColumn->VirtualPath.IsNone())
+				{
+					Result = VirtualPathColumn->VirtualPath.ToString();
+					Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+				}
 				return true;
 			}
 		}
@@ -50,9 +53,12 @@ namespace UE::Editor::DataStorage
 		{
 			if (const FAssetPathColumn_Experimental* AssetPathColumn = Storage.GetColumn<FAssetPathColumn_Experimental>(Row))
 			{
-				Result = AssetPathColumn->Path.ToString();
-				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
-				Result = TedsAssetDataHelper::RemoveAllFromLastSlash(Result);
+				if (!AssetPathColumn->Path.IsNone())
+				{
+					Result = AssetPathColumn->Path.ToString();
+					Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+					Result = TedsAssetDataHelper::RemoveAllFromLastSlash(Result);
+				}
 				return true;
 			}
 		}
@@ -123,6 +129,7 @@ TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(UE::Edi
 
 TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FAssetDataVirtualPathWidgetConstructor::ConstructColumnSorters(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;

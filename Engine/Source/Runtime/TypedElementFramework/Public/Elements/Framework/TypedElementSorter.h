@@ -7,6 +7,7 @@
 #include "Elements/Common/TypedElementHandles.h"
 #include "Internationalization/Text.h"
 #include "Math/NumericLimits.h"
+#include "Misc/EnumClassFlags.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -233,10 +234,27 @@ namespace UE::Editor::DataStorage
 
 	enum class ENameSortBy : bool { Id, String };
 
+	enum class ESortByNameFlags
+	{
+		Default = 0,
+		WithNone = 1 << 0, /** If an empty name is found, use the string "None" to represent it. */
+		RemoveLeadingSlash = 1 << 1, /** Ignore any leading slashes, if they exist. */
+	};
+	ENUM_CLASS_FLAGS(ESortByNameFlags)
+
+	/** Sort FNames by their name. If an empty name is provided it will be treated as an empty string. */
+	template<ESortByNameFlags InFlags = ESortByNameFlags::Default>
+	struct TSortByName { static const ESortByNameFlags Flags = InFlags; };
+	/** Sort FNames by their id. */
 	struct FSortById {};
-	struct FSortByName {};
+	
+	template<typename>
+	struct IsSortByName : std::false_type {};
+	template<ESortByNameFlags Flags>
+	struct IsSortByName<TSortByName<Flags>> : std::true_type {};
+
 	template<typename T>
-	concept SortBy = std::is_same_v<T, FSortById> || std::is_same_v<T, FSortByName>;
+	concept SortBy = std::is_same_v<T, FSortById> || IsSortByName<T>::value;
 
 	template<SortBy By>
 	struct TSortNameView
@@ -246,7 +264,7 @@ namespace UE::Editor::DataStorage
 		constexpr static bool bIsFixedSize = bIsById;
 
 		TSortNameView() = default;
-		TSortNameView(const FName& Name) : View(&Name) {}
+		explicit TSortNameView(const FName& Name) : View(&Name) {}
 		TSortNameView& operator=(const FName& Name);
 
 		template<SortBy TargetBy>
@@ -256,6 +274,7 @@ namespace UE::Editor::DataStorage
 		constexpr static uint32 GetElementSize();
 		FPrefixInfo CalculatePrefix(int32 CurrentIndex, int32 ByteIndex) const;
 
+		int32 Compare(const FName& Rhs) const;
 		int32 Compare(const TSortNameView& Rhs) const;
 		bool operator==(const TSortNameView& Rhs) const;
 		bool operator!=(const TSortNameView& Rhs) const;
@@ -269,6 +288,7 @@ namespace UE::Editor::DataStorage
 		mutable bool bIsCached = false;
 
 	private:
+		int32 Compare(const FName& Lhs, const FName& Rhs) const;
 		void CacheCompareType() const;
 	};
 

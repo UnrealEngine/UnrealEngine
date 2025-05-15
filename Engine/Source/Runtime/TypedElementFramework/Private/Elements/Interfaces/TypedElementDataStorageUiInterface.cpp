@@ -219,9 +219,20 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::Construct(
 
 TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypedElementWidgetConstructor::ConstructColumnSorters(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	return TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>();
+	using namespace UE::Editor::DataStorage;
+
+	TArray<TSharedPtr<const FColumnSorterInterface>> Results;
+
+	DataStorageUi->GeneratePropertySorters(Results, MatchedColumnTypes);
+	
+	TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<32>> DynamicKeys;
+	MatchedDynamicTemplates.GetKeys(DynamicKeys);
+	DataStorageUi->GeneratePropertySorters(Results, DynamicKeys);
+
+	return Results;
 }
 
 TSharedPtr<SWidget> FTypedElementWidgetConstructor::CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments)

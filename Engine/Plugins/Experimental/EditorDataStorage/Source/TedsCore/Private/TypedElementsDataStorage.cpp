@@ -118,10 +118,14 @@ void FEditorDataStorageModule::StartupModule()
 					
 					Factory->RegisterTables(*DataStorage);
 					Factory->RegisterTables(*DataStorage, *DataStorageCompatibility);
+					
 					Factory->RegisterTickGroups(*DataStorage);
+					
 					Factory->RegisterRegistrationFilters(*DataStorageCompatibility);
 					Factory->RegisterDealiaser(*DataStorageCompatibility);
+					
 					Factory->RegisterWidgetPurposes(*DataStorageUi);
+					Factory->RegisterPropertySorters(*DataStorageUi);
 				}
 
 				// Second pass to call all registration that would benefit or need the registration in the previous pass.

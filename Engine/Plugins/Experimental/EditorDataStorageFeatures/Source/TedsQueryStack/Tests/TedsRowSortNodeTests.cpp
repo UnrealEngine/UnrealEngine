@@ -8,6 +8,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Math/UnrealMathUtility.h"
 #include "Sorting/SortTasks.h"
+#include "TedsRowArrayNode.h"
+#include "TedsRowSortNode.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Templates/SharedPointer.h"
 
@@ -78,10 +80,35 @@ namespace UE::Editor::DataStorage::Testing
 		{
 			return Strings[static_cast<int32>(Left)].Compare(Strings[static_cast<int32>(Right)]);
 		}
+
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		{
+			return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Strings[static_cast<int32>(Row)]));
+		}
+	};
+
+	template<typename SortByType>
+	class FNameCompareColumnSorter : public FSimpleColumnSorter
+	{
+	public:
+		TArray<FName> Names;
+
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override
+		{
+			return TSortNameView(SortByType{}, Names[static_cast<int32>(Left)]).Compare(Names[static_cast<int32>(Right)]);
+		}
+
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override
+		{
+			return CreateSortPrefix(ByteIndex, TSortNameView(SortByType{}, Names[static_cast<int32>(Row)]));
+		}
 	};
 
 	void RunTasks(UE::Editor::DataStorage::QueryStack::Sorting::FSortTasks& Tasks, bool bIterative)
 	{
+		// Normally this function should return in milliseconds, but if there are bugs it could lead to tasks with infinite
+		// regression. To prevent users and/or the build machine from being stuck forever or until some large time out, this
+		// test fails if it hasn't been completed in 30 seconds.
 		if (bIterative)
 		{
 			uint64 StartTime = FPlatformTime::Cycles64();
@@ -101,7 +128,19 @@ namespace UE::Editor::DataStorage::Testing
 			Tasks.PrintRemainingTaskList(Message);
 			CHECK_MESSAGE(*Message, false);
 		}
+		CHECK_MESSAGE(TEXT("Not all tasks completed in time"), !Tasks.HasRemainingTasks());
 	}
+
+	void UpdateNode(const TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowSortNode>& Node)
+	{
+		uint64 StartTime = FPlatformTime::Cycles64();
+		do
+		{
+			Node->Update();
+		} while (FTimespan(FPlatformTime::Cycles64() - StartTime) < FTimespan::FromSeconds(5) && Node->IsSorting());
+		CHECK_MESSAGE(TEXT("Sorting didn't complete in time"), !Node->IsSorting());
+	}
+
 
 	bool CompareRows(TConstArrayView<RowHandle> Source, TConstArrayView<RowHandle> Compare)
 	{
@@ -167,6 +206,106 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 			RunTasks(Tasks, false);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), CompareRows(Array, { 0, 1, 5, 4, 2, 3 }));
+		}
+
+		SECTION("Comparative sort with empty strings")
+		{
+			TSharedPtr<FStringCompareColumnSorter> StringSorter = MakeShared<FStringCompareColumnSorter>();
+
+			/* 00 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 01 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 02 */ StringSorter->Strings.Emplace(TEXT("Toolbar"));
+			/* 03 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 04 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 05 */ StringSorter->Strings.Emplace(TEXT("Text"));
+			/* 06 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 07 */ StringSorter->Strings.Emplace(TEXT("Icon"));
+			/* 08 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 09 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 10 */ StringSorter->Strings.Emplace(TEXT("RowHandle"));
+			/* 11 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 12 */ StringSorter->Strings.Emplace(TEXT("Large"));
+			/* 13 */ StringSorter->Strings.Emplace(TEXT("Default"));
+			/* 14 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 15 */ StringSorter->Strings.Emplace(TEXT("Large"));
+			/* 16 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 17 */ StringSorter->Strings.Emplace(TEXT(""));
+
+			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+
+			FSortTasks Tasks;
+			Tasks.ComparativeSortRowHandleRanges(Array, *Storage, StringSorter, 2500);
+			RunTasks(Tasks, false);
+
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."), 
+				CompareRows(Array, { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+		}
+
+		SECTION("Comparative sort with empty names")
+		{
+			TSharedPtr<FNameCompareColumnSorter<TSortByName<>>> NameSorter = MakeShared<FNameCompareColumnSorter<TSortByName<>>>();
+
+			/* 00 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 01 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 02 */ NameSorter->Names.Emplace(TEXT("Toolbar"));
+			/* 03 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 04 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 05 */ NameSorter->Names.Emplace(TEXT("Text"));
+			/* 06 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 07 */ NameSorter->Names.Emplace(TEXT("Icon"));
+			/* 08 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 09 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 10 */ NameSorter->Names.Emplace(TEXT("RowHandle"));
+			/* 11 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 12 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 13 */ NameSorter->Names.Emplace(TEXT("Default"));
+			/* 14 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 15 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
+
+			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+
+			FSortTasks Tasks;
+			Tasks.ComparativeSortRowHandleRanges(Array, *Storage, NameSorter, 2500);
+			RunTasks(Tasks, false);
+
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
+				CompareRows(Array, { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+		}
+
+		SECTION("Comparative sort with empty names with none")
+		{
+			TSharedPtr<FNameCompareColumnSorter<TSortByName<ESortByNameFlags::WithNone>>> NameSorter =
+				MakeShared<FNameCompareColumnSorter<TSortByName<ESortByNameFlags::WithNone>>>();
+
+			/* 00 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 01 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 02 */ NameSorter->Names.Emplace(TEXT("Toolbar"));
+			/* 03 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 04 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 05 */ NameSorter->Names.Emplace(TEXT("Text"));
+			/* 06 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 07 */ NameSorter->Names.Emplace(TEXT("Icon"));
+			/* 08 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 09 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 10 */ NameSorter->Names.Emplace(TEXT("RowHandle"));
+			/* 11 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 12 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 13 */ NameSorter->Names.Emplace(TEXT("Default"));
+			/* 14 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 15 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
+
+			TArray<RowHandle> Array = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+
+			FSortTasks Tasks;
+			Tasks.ComparativeSortRowHandleRanges(Array, *Storage, NameSorter, 2500);
+			RunTasks(Tasks, false);
+
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
+				CompareRows(Array, { 13, 7, 12, 15, 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 10, 5, 2 }));
 		}
 
 		SECTION("Merge sort - Equal range")
@@ -356,6 +495,126 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortTasks_Tests, "Editor::DataStorag
 		SECTION("Bucketize Range - Large number, with comparisons")
 		{
 			BucketizeRangeLargeNumber(true);
+		}
+	}
+}
+
+TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor::DataStorage::QueryStack::FRowSortNode::Integration", "[ApplicationContextMask][EngineFilter]")
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Testing;
+	using namespace UE::Editor::DataStorage::QueryStack;
+	using namespace UE::Editor::DataStorage::QueryStack::Sorting;
+
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		SECTION("Full sort single strings")
+		{
+			TSharedPtr<FStringCompareColumnSorter> StringSorter = MakeShared<FStringCompareColumnSorter>();
+
+			/* 00 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 01 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 02 */ StringSorter->Strings.Emplace(TEXT("Toolbar"));
+			/* 03 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 04 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 05 */ StringSorter->Strings.Emplace(TEXT("Text"));
+			/* 06 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 07 */ StringSorter->Strings.Emplace(TEXT("Icon"));
+			/* 08 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 09 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 10 */ StringSorter->Strings.Emplace(TEXT("RowHandle"));
+			/* 11 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 12 */ StringSorter->Strings.Emplace(TEXT("Large"));
+			/* 13 */ StringSorter->Strings.Emplace(TEXT("Default"));
+			/* 14 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 15 */ StringSorter->Strings.Emplace(TEXT("Large"));
+			/* 16 */ StringSorter->Strings.Emplace(TEXT(""));
+			/* 17 */ StringSorter->Strings.Emplace(TEXT(""));
+
+			FRowHandleArray Array(FRowHandleArrayView(
+				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				FRowHandleArrayView::EFlags::IsUnique));
+			
+			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
+			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, StringSorter);
+
+			UpdateNode(SortNode);
+			
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
+				CompareRows(SortNode->GetRows(), {0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2}));
+		}
+
+		SECTION("Full sort single names")
+		{
+			TSharedPtr<FNameCompareColumnSorter<TSortByName<>>> NameSorter = MakeShared<FNameCompareColumnSorter<TSortByName<>>>();
+
+			/* 00 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 01 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 02 */ NameSorter->Names.Emplace(TEXT("Toolbar"));
+			/* 03 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 04 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 05 */ NameSorter->Names.Emplace(TEXT("Text"));
+			/* 06 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 07 */ NameSorter->Names.Emplace(TEXT("Icon"));
+			/* 08 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 09 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 10 */ NameSorter->Names.Emplace(TEXT("RowHandle"));
+			/* 11 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 12 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 13 */ NameSorter->Names.Emplace(TEXT("Default"));
+			/* 14 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 15 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
+
+			FRowHandleArray Array(FRowHandleArrayView(
+				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				FRowHandleArrayView::EFlags::IsUnique));
+
+			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
+			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, NameSorter);
+
+			UpdateNode(SortNode);
+			
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
+				CompareRows(SortNode->GetRows(), { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
+		}
+
+		SECTION("Full sort single names with none")
+		{
+			TSharedPtr<FNameCompareColumnSorter<TSortByName<ESortByNameFlags::WithNone>>> NameSorter =
+				MakeShared<FNameCompareColumnSorter<TSortByName<ESortByNameFlags::WithNone>>>();
+
+			/* 00 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 01 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 02 */ NameSorter->Names.Emplace(TEXT("Toolbar"));
+			/* 03 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 04 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 05 */ NameSorter->Names.Emplace(TEXT("Text"));
+			/* 06 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 07 */ NameSorter->Names.Emplace(TEXT("Icon"));
+			/* 08 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 09 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 10 */ NameSorter->Names.Emplace(TEXT("RowHandle"));
+			/* 11 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 12 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 13 */ NameSorter->Names.Emplace(TEXT("Default"));
+			/* 14 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 15 */ NameSorter->Names.Emplace(TEXT("Large"));
+			/* 16 */ NameSorter->Names.Emplace(TEXT(""));
+			/* 17 */ NameSorter->Names.Emplace(TEXT(""));
+
+			FRowHandleArray Array(FRowHandleArrayView(
+				{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 },
+				FRowHandleArrayView::EFlags::IsUnique));
+
+			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
+			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, NameSorter);
+
+			UpdateNode(SortNode);
+
+			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
+				CompareRows(SortNode->GetRows(), { 13, 7, 12, 15, 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 10, 5, 2 }));
 		}
 	}
 }

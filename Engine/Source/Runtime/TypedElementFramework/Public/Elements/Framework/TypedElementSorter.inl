@@ -293,26 +293,59 @@ namespace UE::Editor::DataStorage
 			return TSortTypeInfo<SortStringView>::CalculatePrefix(CurrentIndex, ByteIndex, StringView(Cache));
 		}
 	}
+	
+	template<SortBy By>
+	int32 TSortNameView<By>::Compare(const FName& Lhs, const FName& Rhs) const
+	{
+		if constexpr (bIsById)
+		{
+			return View->CompareIndexes(Rhs);
+		}
+		else
+		{
+			auto Compare = [this](const FName& To)
+				{
+					if constexpr (EnumHasAllFlags(By::Flags, ESortByNameFlags::RemoveLeadingSlash))
+					{
+						CacheCompareType();
+						FString ToString = To.ToString();
+						ToString.RemoveFromStart(TEXT("/"));
+						return Cache.Compare(ToString, ESearchCase::IgnoreCase);
+					}
+					else
+					{
+						return View->Compare(To);
+					}
+				};
+
+			if constexpr (EnumHasAllFlags(By::Flags, ESortByNameFlags::WithNone))
+			{
+				return Compare(Rhs);
+			}
+			else
+			{
+				bool LeftIsAssigned = !View->IsNone();
+				bool RightIsAssigned = !Rhs.IsNone();
+				return (LeftIsAssigned && RightIsAssigned)
+					? Compare(Rhs)
+					// Note that this is in reversed order then elsewhere because in this case the empty value should be at the top, not the bottom.
+					: static_cast<int32>(LeftIsAssigned) - static_cast<int32>(RightIsAssigned);
+			}
+		}
+	}
+
+	template<SortBy By>
+	int32 TSortNameView<By>::Compare(const FName& Rhs) const
+	{
+		return View ? Compare(*View, Rhs) : 1;
+	}
 
 	template<SortBy By>
 	int32 TSortNameView<By>::Compare(const TSortNameView& Rhs) const
 	{
-		if (View && Rhs.View)
-		{
-			if constexpr (bIsById)
-			{
-				return View->CompareIndexes(*Rhs.View);
-			}
-			else
-			{
-				return View->Compare(*Rhs.View);
-			}
-		}
-		else
-		{
-			int32 ViewIsNull = View == nullptr ? 1 : -1;
-			return View == Rhs.View ? 0 : ViewIsNull;
-		}
+		return (View && Rhs.View)
+			? Compare(*View, *Rhs.View)
+			: static_cast<int32>(View == nullptr) - static_cast<int32>(Rhs.View == nullptr);
 	}
 
 	template<SortBy By>
@@ -362,8 +395,25 @@ namespace UE::Editor::DataStorage
 			}
 			else
 			{
-				Cache = View->ToString();
+				Cache.Reset();
+				if constexpr (EnumHasAllFlags(By::Flags, ESortByNameFlags::WithNone))
+				{
+					View->ToString(Cache);
+				}
+				else
+				{
+					if (!View->IsNone())
+					{
+						View->ToString(Cache);
+					}
+				}
+
+				if constexpr (EnumHasAllFlags(By::Flags, ESortByNameFlags::RemoveLeadingSlash))
+				{
+					Cache.RemoveFromStart(TEXT("/"));
+				}
 			}
+			bIsCached = true;
 		}
 	}
 

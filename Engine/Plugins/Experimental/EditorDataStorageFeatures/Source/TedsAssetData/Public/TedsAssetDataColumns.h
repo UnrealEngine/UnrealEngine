@@ -89,7 +89,7 @@ struct FDiskSizeColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 	// Size on disk (in bytes)
-	UPROPERTY()
+	UPROPERTY(meta = (Sortable))
 	int64 DiskSize = 0;
 };
 
