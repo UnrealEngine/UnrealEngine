@@ -4,6 +4,7 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "FastGeoWeakElement.h"
+#include "FastGeoAsyncRenderStateJobQueue.h"
 #include "FastGeoWorldSubsystem.generated.h"
 
 class FFastGeoPrimitiveComponent;
@@ -38,6 +39,36 @@ public:
 	void AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
 	void RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
 	void ProcessPendingRecreate();
+
+	/**
+	 * Start a job that will create render state asynchronously for a specified FastGeo container.
+	 * @param FastGeo: FastGeo container.
+	 */
+	void PushAsyncCreateRenderStateJob(UFastGeoContainer* FastGeo);
+
+	/**
+	 * Start a job that will destroy render state asynchronously for a specified FastGeo container.
+	 * @param FastGeo: FastGeo container.
+	 */
+	void PushAsyncDestroyRenderStateJob(UFastGeoContainer* FastGeo);
+
+	/**
+	 * Update progress of asynchronous render state creation and destruction.
+	 * @param bWaitForCompletion : Whether to wait for pending asynchronous tasks to complete.
+	 */
+	void ProcessAsyncRenderStateJobs(bool bWaitForCompletion = false);
+
+	/**
+	 * Start a job that will create physics state asynchronously for a specified FastGeo container.
+	 * @param FastGeo: FastGeo container.
+	 */
+	void PushAsyncCreatePhysicsStateJobs(UFastGeoContainer* FastGeo);
+
+	/**
+	 * Start a job that will destroy physics state asynchronously for a specified FastGeo container.
+	 * @param FastGeo: FastGeo container.
+	 */
+	void PushAsyncDestroyPhysicsStateJobs(UFastGeoContainer* FastGeo);
 
 	static bool IsEnableDebugView();
 
@@ -76,6 +107,8 @@ private:
 	float UsedAsyncRenderStateTasksTimeBudgetMS = 0;
 	int32 UsedNumComponentsToProcessBudget = 0;
 	bool bWaitingForCompletion = false;
+
+	TUniquePtr<FFastGeoAsyncRenderStateJobQueue> AsyncRenderStateJobQueue;
 
 	friend class UFastGeoContainer;
 };

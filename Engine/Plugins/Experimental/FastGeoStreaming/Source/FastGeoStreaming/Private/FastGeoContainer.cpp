@@ -4,7 +4,6 @@
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
-#include "FastGeoStreamingManager.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoLog.h"
 #include "AI/Navigation/NavigationElement.h"
@@ -199,12 +198,13 @@ void UFastGeoContainer::Register()
 			});
 		});
 
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
 		if (!PendingCreate.RenderState.ComponentsToProcess.IsEmpty())
 		{
-			FFastGeoStreamingManager::PushAsyncCreateRenderStateJob(this);
+			WorldSubsystem->PushAsyncCreateRenderStateJob(this);
 		}
 
-		FFastGeoStreamingManager::PushAsyncCreatePhysicsStateJobs(this);
+		WorldSubsystem->PushAsyncCreatePhysicsStateJobs(this);
 		RegisterToNavigationSystem();
 
 		bIsRegistered = true;
@@ -251,12 +251,13 @@ void UFastGeoContainer::Unregister()
 
 		UnregisterFromNavigationSystem();
 		
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
 		if (!PendingDestroy.RenderState.ComponentsToProcess.IsEmpty())
 		{
-			FFastGeoStreamingManager::PushAsyncDestroyRenderStateJob(this);
+			WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
 		}
 
-		FFastGeoStreamingManager::PushAsyncDestroyPhysicsStateJobs(this);
+		WorldSubsystem->PushAsyncDestroyPhysicsStateJobs(this);
 		bIsRegistered = false;
 	}
 
@@ -268,14 +269,17 @@ void UFastGeoContainer::Unregister()
 
 void UFastGeoContainer::Tick(bool bWaitForCompletion)
 {
+	UWorld* World = GetWorld();
+	check(World);
+	UFastGeoWorldSubsystem* WorldSubsystem = World->GetSubsystem<UFastGeoWorldSubsystem>();
+
 	do
 	{
-		FFastGeoStreamingManager::ProcessAsyncRenderStateJobs(bWaitForCompletion);
-		UWorld* World = GetWorld();
-		check(World);
+		WorldSubsystem->ProcessAsyncRenderStateJobs(bWaitForCompletion);
+
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
-			PhysScene->ProcessAsyncPhysicsStateJobs();
+			PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
 		}
 	} while (bWaitForCompletion && HasAnyPendingTasks());
 }
@@ -486,7 +490,8 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 
 	if (PendingCreate.RenderState.TotalNumProcessed < PendingCreate.RenderState.ComponentsToProcess.Num())
 	{
-		FFastGeoStreamingManager::PushAsyncCreateRenderStateJob(this);
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncCreateRenderStateJob(this);
 	}
 }
 
@@ -502,7 +507,8 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 
 	if (PendingDestroy.RenderState.TotalNumProcessed < PendingDestroy.RenderState.ComponentsToProcess.Num())
 	{
-		FFastGeoStreamingManager::PushAsyncDestroyRenderStateJob(this);
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystem<UFastGeoWorldSubsystem>();
+		WorldSubsystem->PushAsyncDestroyRenderStateJob(this);
 	}
 }
 

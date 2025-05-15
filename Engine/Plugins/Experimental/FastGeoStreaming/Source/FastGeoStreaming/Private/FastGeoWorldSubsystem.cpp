@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoWorldSubsystem.h"
-#include "FastGeoStreamingManager.h"
 #include "FastGeoContainer.h"
 #include "FastGeoPrimitiveComponent.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -306,7 +305,7 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
 
 		const bool bWaitForCompletion = true;
-		FFastGeoStreamingManager::ProcessAsyncRenderStateJobs(bWaitForCompletion);
+		ProcessAsyncRenderStateJobs(bWaitForCompletion);
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
 			PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
@@ -473,6 +472,51 @@ void UFastGeoWorldSubsystem::CommitAsyncRenderStateTasksBudget_Concurrent(float 
 			UsedNumComponentsToProcessBudget += InUsedComponentsBudget;
 		}
 	}
+}
+
+void UFastGeoWorldSubsystem::PushAsyncCreateRenderStateJob(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	if (!AsyncRenderStateJobQueue.IsValid())
+	{
+		AsyncRenderStateJobQueue = MakeUnique<FFastGeoAsyncRenderStateJobQueue>(FastGeo->GetWorld()->Scene);
+	}
+	AsyncRenderStateJobQueue->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::CreateRenderState });
+}
+
+void UFastGeoWorldSubsystem::PushAsyncDestroyRenderStateJob(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	if (!AsyncRenderStateJobQueue.IsValid())
+	{
+		AsyncRenderStateJobQueue = MakeUnique<FFastGeoAsyncRenderStateJobQueue>(FastGeo->GetWorld()->Scene);
+	}
+	AsyncRenderStateJobQueue->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::DestroyRenderState });
+}
+
+void UFastGeoWorldSubsystem::ProcessAsyncRenderStateJobs(bool bWaitForCompletion)
+{
+	check(IsInGameThread());
+	if (AsyncRenderStateJobQueue.IsValid())
+	{
+		AsyncRenderStateJobQueue->Tick(bWaitForCompletion);
+		if (AsyncRenderStateJobQueue->IsCompleted())
+		{
+			AsyncRenderStateJobQueue.Reset();
+		}
+	}
+}
+
+void UFastGeoWorldSubsystem::PushAsyncCreatePhysicsStateJobs(UFastGeoContainer* FastGeo)
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+	FastGeo->OnCreatePhysicsStateBegin_GameThread();
+}
+
+void UFastGeoWorldSubsystem::PushAsyncDestroyPhysicsStateJobs(UFastGeoContainer* FastGeo)
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
+	FastGeo->OnDestroyPhysicsStateBegin_GameThread();
 }
 
 #undef LOCTEXT_NAMESPACE
