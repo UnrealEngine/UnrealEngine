@@ -131,7 +131,7 @@ void FChaosClothAssetSkinningBlendNode::Evaluate(UE::Dataflow::FContext& Context
 		{
 			FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
 			// Check for the optional render deformer schema
-			if (!ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+			if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 			{
 				FClothDataflowTools::LogAndToastWarning(*this,
 					LOCTEXT("NoProxyDefromerHeadline", "No Proxy Deformer data."),

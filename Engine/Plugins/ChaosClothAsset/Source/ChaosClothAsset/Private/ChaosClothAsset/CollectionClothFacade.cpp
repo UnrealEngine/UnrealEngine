@@ -19,9 +19,9 @@ namespace UE::Chaos::ClothAsset
 	{
 	}
 
-	bool FCollectionClothConstFacade::IsValid(EClothCollectionOptionalSchemas OptionalSchemas) const
+	bool FCollectionClothConstFacade::IsValid(EClothCollectionExtendedSchemas OptionalSchemas) const
 	{
-		return ClothCollection->IsValid(OptionalSchemas) && (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly) || ClothCollection->GetNumElements(ClothCollectionGroup::Lods) == 1);
+		return ClothCollection->IsValid(OptionalSchemas) && (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::CookedOnly) || ClothCollection->GetNumElements(ClothCollectionGroup::Lods) == 1);
 	}
 
 	bool FCollectionClothConstFacade::HasValidSimulationData() const
@@ -638,7 +638,7 @@ namespace UE::Chaos::ClothAsset
 	{
 	}
 
-	void FCollectionClothFacade::DefineSchema(EClothCollectionOptionalSchemas OptionalSchemas)
+	void FCollectionClothFacade::DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas)
 	{
 		GetClothCollection()->DefineSchema(OptionalSchemas);
 		SetDefaults();
@@ -667,7 +667,7 @@ namespace UE::Chaos::ClothAsset
 		Reset();
 		
 		// Solvers Group
-		if (Other.IsValid(EClothCollectionOptionalSchemas::Solvers) && Other.HasSolverElement())
+		if (Other.IsValid(EClothCollectionExtendedSchemas::Solvers) && Other.HasSolverElement())
 		{
 			SetSolverGravity(Other.GetSolverGravity());
 			SetSolverAirDamping(Other.GetSolverAirDamping());
@@ -699,10 +699,10 @@ namespace UE::Chaos::ClothAsset
 			SetSkeletalMeshPathName(Other.GetSkeletalMeshPathName());
 		}
 
-		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionOptionalSchemas::Resizing);
+		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionExtendedSchemas::Resizing);
 		if (bOtherHasResizingData)
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Resizing);
+			DefineSchema(EClothCollectionExtendedSchemas::Resizing);
 		}
 
 		// Very important order of operations to ensure indices don't get messed up:
@@ -871,36 +871,36 @@ namespace UE::Chaos::ClothAsset
 	
 	void FCollectionClothFacade::SetSolverGravity(const FVector3f& SolverGravity)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::Solvers))
+		if (!IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Solvers);
+			DefineSchema(EClothCollectionExtendedSchemas::Solvers);
 		}
 		(*GetClothCollection()->GetSolverGravity())[0] = SolverGravity;
 	}
 	
 	void FCollectionClothFacade::SetSolverAirDamping(const float SolverAirDamping)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::Solvers))
+		if (!IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Solvers);
+			DefineSchema(EClothCollectionExtendedSchemas::Solvers);
 		}
 		(*GetClothCollection()->GetSolverAirDamping())[0] = SolverAirDamping;
 	}
 	
 	void FCollectionClothFacade::SetSolverTimeStep(const float SolverTimeStep)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::Solvers))
+		if (!IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Solvers);
+			DefineSchema(EClothCollectionExtendedSchemas::Solvers);
 		}
 		(*GetClothCollection()->GetSolverTimeStep())[0] = SolverTimeStep;
 	}
 	
 	void FCollectionClothFacade::SetSolverSubSteps(const int32 SolverSubSteps)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::Solvers))
+		if (!IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Solvers);
+			DefineSchema(EClothCollectionExtendedSchemas::Solvers);
 		}
 		(*GetClothCollection()->GetSolverSubSteps())[0] = SolverSubSteps;
 	}
@@ -1057,7 +1057,7 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollectionClothFacade::SetNumSimMorphTargets(int32 InNumMorphTargets, bool bCookedOnly)
 	{
-		const EClothCollectionOptionalSchemas OptionalSchemas = bCookedOnly ? EClothCollectionOptionalSchemas::CookedOnly : EClothCollectionOptionalSchemas::SimMorphTargets;
+		const EClothCollectionExtendedSchemas OptionalSchemas = bCookedOnly ? EClothCollectionExtendedSchemas::CookedOnly : EClothCollectionExtendedSchemas::SimMorphTargets;
 		if (!IsValid(OptionalSchemas))
 		{
 			DefineSchema(OptionalSchemas);
@@ -1342,9 +1342,9 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollectionClothFacade::SetNumCustomResizingRegions(int32 InNumGroups)
 	{
-		if (!IsValid(EClothCollectionOptionalSchemas::Resizing))
+		if (!IsValid(EClothCollectionExtendedSchemas::Resizing))
 		{
-			DefineSchema(EClothCollectionOptionalSchemas::Resizing);
+			DefineSchema(EClothCollectionExtendedSchemas::Resizing);
 		}
 
 		const int32 NumGroups = GetNumCustomResizingRegions();
@@ -1415,7 +1415,7 @@ namespace UE::Chaos::ClothAsset
 	{
 		GetClothCollection()->SetNumElements(1, ClothCollectionGroup::Lods);
 
-		if (IsValid(EClothCollectionOptionalSchemas::Solvers))
+		if (IsValid(EClothCollectionExtendedSchemas::Solvers))
 		{
 			GetClothCollection()->SetNumElements(1, ClothCollectionGroup::Solvers);
 			

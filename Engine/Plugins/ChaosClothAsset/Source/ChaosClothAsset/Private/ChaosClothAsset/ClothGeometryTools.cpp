@@ -474,7 +474,7 @@ namespace UE::Chaos::ClothAsset
 	{
 		static void ApplyGroupResizing(FCollectionClothFacade& ClothFacade, const FMeshDescription& TargetMeshDescription, const FMeshResizingRBFInterpolationData& InterpolationData, const TArray<FMeshResizingCustomRegion>& ResizingGroupData, TArrayView<FVector3f> Positions, TConstArrayView<float> ResizingBlend)
 		{
-			if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::Resizing))
+			if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::Resizing))
 			{
 				TConstArrayView<int32> ClothSetTypes = ClothFacade.GetCustomResizingRegionType();
 				check(ClothSetTypes.Num() == ResizingGroupData.Num());
@@ -1757,7 +1757,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FClothGeometryTools::ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
-		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			return ApplyProxyDeformer(ClothFacade, bIgnoreSkinningBlend, ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal());
 		}
@@ -1765,7 +1765,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FClothGeometryTools::ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals)
 	{
-		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			// This follows GpuSkinVertexFactor.ush
 			for (int32 SectionIndex = 0; SectionIndex < ClothFacade.GetNumRenderPatterns(); ++SectionIndex)
@@ -1885,7 +1885,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(SetNames.Num() == SetTypes.Num());
 		FCollectionClothFacade ClothFacade(ClothCollection);
 
-		ClothFacade.DefineSchema(EClothCollectionOptionalSchemas::Resizing);
+		ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::Resizing);
 
 		// Clear the sim and render blends
 		TArrayView<float> SimBlend = ClothFacade.GetSimCustomResizingBlend();
@@ -1950,7 +1950,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FClothGeometryTools::GenerateSimMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMeshDescription, TArray<FMeshResizingCustomRegion>& OutResizingGroupData)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
-		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::Resizing))
+		if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::Resizing))
 		{
 			UE::Geometry::FDynamicMesh3 SourceMesh;
 			FMeshDescriptionToDynamicMesh Converter;
@@ -1973,7 +1973,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FClothGeometryTools::GenerateRenderMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMeshDescription, TArray<FMeshResizingCustomRegion>& OutResizingGroupData)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
-		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::Resizing))
+		if (ClothFacade.IsValid(EClothCollectionExtendedSchemas::Resizing))
 		{
 			UE::Geometry::FDynamicMesh3 SourceMesh;
 			FMeshDescriptionToDynamicMesh Converter;

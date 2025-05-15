@@ -35,7 +35,7 @@ namespace UE::Chaos::ClothAsset
 		/** Return the total number of vertices for this morph target. */
 		UE_API int32 GetNumSimMorphTargetVertices() const;
 		/** Return the morph target vertices offset for this morph target in the morph target vertices for the collection. */
-		UE_API int32 GetimMorphTargetVerticesOffset() const;
+		UE_API int32 GetSimMorphTargetVerticesOffset() const;
 		UE_API TConstArrayView<FVector3f> GetSimMorphTargetPositionDelta() const;
 		UE_API TConstArrayView<FVector3f> GetSimMorphTargetTangentZDelta() const;
 		UE_API TConstArrayView<int32> GetSimMorphTargetSimVertex3DIndex() const;
@@ -43,7 +43,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API bool IsEmpty() const;
 
 		/** Return the Morph Target index this facade has been created with. */
-		int32 GetMorphTargetIndex() const { return MorphTargetIndex; }
+		int32 GetSimMorphTargetIndex() const { return MorphTargetIndex; }
 
 	protected:
 		friend class FCollectionClothSimMorphTargetFacade;  // For other instances access

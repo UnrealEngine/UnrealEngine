@@ -1782,7 +1782,7 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 		// Copy collection to output
 		TSharedRef<FManagedArrayCollection> OutputClothCollection = MakeShared<FManagedArrayCollection>();
 
-		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			FClothDataflowTools::LogAndToastWarning(*this,
 				LOCTEXT("InputHasDeformerDataHeadline", "Proxy Deformer Data Found"),
@@ -1884,7 +1884,7 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 		// Copy collection to output
 		TSharedPtr<FManagedArrayCollection> OutputClothCollection = MakeShared<FManagedArrayCollection>();
 
-		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			FClothDataflowTools::LogAndToastWarning(*this, 
 				LOCTEXT("InputHasDeformerDataHeadline", "Proxy Deformer Data Found"),

@@ -166,10 +166,10 @@ namespace UE::Chaos::ClothAsset::Private
 
 				// Morph targets
 				const UE::Chaos::ClothAsset::FCollectionClothConstFacade InClothFacade(ClothCollection);
-				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionOptionalSchemas::CookedOnly))
+				if (InClothFacade.IsValid(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly))
 				{
 					UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(PropertyCollection);
-					ClothFacade.DefineSchema(UE::Chaos::ClothAsset::EClothCollectionOptionalSchemas::CookedOnly);
+					ClothFacade.DefineSchema(UE::Chaos::ClothAsset::EClothCollectionExtendedSchemas::CookedOnly);
 					ClothFacade.InitializeCookedOnly(InClothFacade);
 				}
 

@@ -42,7 +42,7 @@ void FChaosClothAssetCollectionQueryNode::Evaluate(UE::Dataflow::FContext& Conte
 		SetValue(Context, ClothFacade.IsValid(), &bIsClothCollection);
 		SetValue(Context, FClothGeometryTools::HasSimMesh(ClothCollection), &bHasClothSimMesh);
 		SetValue(Context, FClothGeometryTools::HasRenderMesh(ClothCollection), &bHasClothRenderMesh);
-		SetValue(Context, ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer), &bHasClothProxyDeformer);
+		SetValue(Context, ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer), &bHasClothProxyDeformer);
 
 		Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(ClothCollection);
 		bool bBooleanPropertyResult = bBooleanPropertyValue;

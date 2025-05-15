@@ -94,9 +94,9 @@ namespace UE::Chaos::ClothAsset
 		check((ElementIndex >= 0) && (ElementIndex < ClothCollection->GetNumElements(ClothCollectionGroup::Fabrics)));
 		
 		const TSharedRef<class FClothCollection> ClothCol = GetClothCollection();
-		if (!ClothCol->IsValid(EClothCollectionOptionalSchemas::Fabrics))
+		if (!ClothCol->IsValid(EClothCollectionExtendedSchemas::Fabrics))
 		{
-			ClothCol->DefineSchema(EClothCollectionOptionalSchemas::Fabrics);
+			ClothCol->DefineSchema(EClothCollectionExtendedSchemas::Fabrics);
 		}
 		
 		ClothCol->GetElements(ClothCol->GetFabricBendingStiffness())[ElementIndex] = BendingStiffness.GetVectorDatas();

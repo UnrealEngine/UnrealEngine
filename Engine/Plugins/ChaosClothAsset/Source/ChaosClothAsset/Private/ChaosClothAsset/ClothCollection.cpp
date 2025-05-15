@@ -287,9 +287,9 @@ namespace UE::Chaos::ClothAsset
 		CustomResizingRegionType = ManagedArrayCollection->FindAttribute<int32>(ClothCollectionAttribute::CustomResizingRegionType, ClothCollectionGroup::CustomResizingRegions);
 	}
 
-	bool FClothCollection::IsValid(EClothCollectionOptionalSchemas OptionalSchemas) const
+	bool FClothCollection::IsValid(EClothCollectionExtendedSchemas OptionalSchemas) const
 	{
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::CookedOnly))
 		{
 			// Sim Morph Targets Group
 			return
@@ -309,7 +309,7 @@ namespace UE::Chaos::ClothAsset
 			SkeletalMeshPathName &&
 
 			// Solvers Group
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Solvers) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers) ||
 				(SolverGravity &&
 					SolverAirDamping &&
 					SolverSubSteps &&
@@ -337,7 +337,7 @@ namespace UE::Chaos::ClothAsset
 			RenderFacesStart &&
 			RenderFacesEnd &&
 			RenderMaterialPathName &&
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::RenderDeformer) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::RenderDeformer) ||
 				RenderDeformerNumInfluences) &&
 
 			// Sim Faces Group
@@ -345,7 +345,7 @@ namespace UE::Chaos::ClothAsset
 			SimIndices3D &&
 
 			// Fabrics Group
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Fabrics) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Fabrics) ||
 				(FabricBendingStiffness &&
 					FabricBucklingStiffness &&
 					FabricStretchStiffness &&
@@ -370,17 +370,17 @@ namespace UE::Chaos::ClothAsset
 			TetherReferenceLength &&
 			SimVertex2DLookup &&
 			SeamStitchLookup &&
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Resizing) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing) ||
 				SimCustomResizingBlend) &&
 
 			// Sim Morph Targets Group
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimMorphTargets) ||
 				(SimMorphTargetName &&
 					SimMorphTargetVerticesStart &&
 					SimMorphTargetVerticesEnd)) &&
 
 			// Sim Morph Target Vertices Group
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimMorphTargets) ||
 				(SimMorphTargetPositionDelta &&
 					SimMorphTargetTangentZDelta &&
 					SimMorphTargetSimVertex3DIndex)) &&
@@ -397,23 +397,23 @@ namespace UE::Chaos::ClothAsset
 			RenderColor &&
 			RenderBoneIndices &&
 			RenderBoneWeights &&
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::RenderDeformer) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::RenderDeformer) ||
 				(RenderDeformerPositionBaryCoordsAndDist &&
 				RenderDeformerNormalBaryCoordsAndDist &&
 				RenderDeformerTangentBaryCoordsAndDist &&
 				RenderDeformerSimIndices3D &&
 				RenderDeformerWeight &&
 				RenderDeformerSkinningBlend)) &&
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Resizing) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing) ||
 				RenderCustomResizingBlend) &&
 				
 			// Group Resizing Group
-			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Resizing) ||
+			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing) ||
 				(CustomResizingRegionSet &&
 					CustomResizingRegionType));
 	}
 
-	void FClothCollection::DefineSchema(EClothCollectionOptionalSchemas OptionalSchemas)
+	void FClothCollection::DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas)
 	{
 		using namespace UE::Chaos::ClothAsset::Private;
 
@@ -429,7 +429,7 @@ namespace UE::Chaos::ClothAsset
 		FManagedArrayCollection::FConstructionParameters SimVertices3DDependency(ClothCollectionGroup::SimVertices3D, bSaved, bAllowCircularDependency);  // Any attribute with this dependency must handle welding and splitting in FCollectionClothSeamFacade
 		FManagedArrayCollection::FConstructionParameters SimMorphTargetVerticesDependency(ClothCollectionGroup::SimMorphTargetVertices, bSaved, bAllowCircularDependency);
 
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::CookedOnly))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::CookedOnly))
 		{
 			// Special case: only define cooked schema.
 
@@ -451,7 +451,7 @@ namespace UE::Chaos::ClothAsset
 		SkeletalMeshPathName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::SkeletalMeshPathName, ClothCollectionGroup::Lods);
 
 		// Solvers Group
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Solvers))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Solvers))
 		{
 			SolverGravity = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SolverGravity, ClothCollectionGroup::Solvers);
 			SolverAirDamping = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::SolverAirDamping, ClothCollectionGroup::Solvers);
@@ -482,7 +482,7 @@ namespace UE::Chaos::ClothAsset
 		RenderMaterialPathName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::RenderMaterialPathName, ClothCollectionGroup::RenderPatterns);
 
 		//~ Fabric Group
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Fabrics))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Fabrics))
 		{
 			FabricBendingStiffness = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::FabricBendingStiffness, ClothCollectionGroup::Fabrics);
 			FabricBucklingStiffness = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::FabricBucklingStiffness, ClothCollectionGroup::Fabrics);
@@ -514,7 +514,7 @@ namespace UE::Chaos::ClothAsset
 		SimVertex2DLookup = &ManagedArrayCollection->AddAttribute<TArray<int32>>(ClothCollectionAttribute::SimVertex2DLookup, ClothCollectionGroup::SimVertices3D, SimVertices2DDependency);
 		SeamStitchLookup = &ManagedArrayCollection->AddAttribute<TArray<int32>>(ClothCollectionAttribute::SeamStitchLookup, ClothCollectionGroup::SimVertices3D, SeamStitchesDependency);
 
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::SimMorphTargets))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimMorphTargets))
 		{
 			// Sim Morph Targets Group
 			SimMorphTargetName = &ManagedArrayCollection->AddAttribute<FString>(ClothCollectionAttribute::SimMorphTargetName, ClothCollectionGroup::SimMorphTargets);
@@ -540,7 +540,7 @@ namespace UE::Chaos::ClothAsset
 		RenderBoneIndices = &ManagedArrayCollection->AddAttribute<TArray<int32>>(ClothCollectionAttribute::RenderBoneIndices, ClothCollectionGroup::RenderVertices);
 		RenderBoneWeights = &ManagedArrayCollection->AddAttribute<TArray<float>>(ClothCollectionAttribute::RenderBoneWeights, ClothCollectionGroup::RenderVertices);
 
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::RenderDeformer))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			// Render Patterns Group
 			RenderDeformerNumInfluences = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::RenderDeformerNumInfluences, ClothCollectionGroup::RenderPatterns);
@@ -554,7 +554,7 @@ namespace UE::Chaos::ClothAsset
 			RenderDeformerSkinningBlend = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::RenderDeformerSkinningBlend, ClothCollectionGroup::RenderVertices);
 		}
 		
-		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionOptionalSchemas::Resizing))
+		if (EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing))
 		{
 			// Sim Vertices 3D Group
 			SimCustomResizingBlend = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::SimCustomResizingBlend, ClothCollectionGroup::SimVertices3D);

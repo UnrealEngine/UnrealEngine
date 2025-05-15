@@ -3,7 +3,10 @@
 #pragma once
 
 #include "GeometryCollection/ManagedArray.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "ChaosClothAsset/ClothCollectionOptionalSchemas.h"
+#endif
+#include "ChaosClothAsset/ClothCollectionExtendedSchemas.h"
 #include "ChaosClothAsset/IsUserAttributeType.h"
 
 struct FManagedArrayCollection;
@@ -28,10 +31,10 @@ namespace UE::Chaos::ClothAsset
 		FClothCollection& operator=(FClothCollection&&) = delete;
 
 		/** Return whether the underlying collection is a valid cloth collection. */
-		bool IsValid(EClothCollectionOptionalSchemas OptionalSchemas = EClothCollectionOptionalSchemas::None) const;
+		bool IsValid(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None) const;
 
 		/** Make the underlying collection a cloth collection. */
-		void DefineSchema(EClothCollectionOptionalSchemas OptionalSchemas = EClothCollectionOptionalSchemas::None);
+		void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
 
 		/** Get the number of elements of a group. */
 		int32 GetNumElements(const FName& GroupName) const;

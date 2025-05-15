@@ -235,7 +235,7 @@ namespace UE::Chaos::ClothAsset
 		FClothCollection::CopyArrayViewData(GetRenderBoneIndices(), Other.GetRenderBoneIndices());
 		FClothCollection::CopyArrayViewData(GetRenderBoneWeights(), Other.GetRenderBoneWeights());
 
-		if (GetClothCollection()->IsValid(EClothCollectionOptionalSchemas::RenderDeformer) && Other.ClothCollection->IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if (GetClothCollection()->IsValid(EClothCollectionExtendedSchemas::RenderDeformer) && Other.ClothCollection->IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			FClothCollection::CopyArrayViewData(GetRenderDeformerPositionBaryCoordsAndDist(), Other.GetRenderDeformerPositionBaryCoordsAndDist());
 			FClothCollection::CopyArrayViewData(GetRenderDeformerNormalBaryCoordsAndDist(), Other.GetRenderDeformerNormalBaryCoordsAndDist());
@@ -245,7 +245,7 @@ namespace UE::Chaos::ClothAsset
 			FClothCollection::CopyArrayViewData(GetRenderDeformerSkinningBlend(), Other.GetRenderDeformerSkinningBlend());
 		}
 
-		if (GetClothCollection()->IsValid(EClothCollectionOptionalSchemas::Resizing) && Other.ClothCollection->IsValid(EClothCollectionOptionalSchemas::Resizing))
+		if (GetClothCollection()->IsValid(EClothCollectionExtendedSchemas::Resizing) && Other.ClothCollection->IsValid(EClothCollectionExtendedSchemas::Resizing))
 		{
 			FClothCollection::CopyArrayViewData(GetRenderCustomResizingBlend(), Other.GetRenderCustomResizingBlend());
 		}
@@ -259,13 +259,13 @@ namespace UE::Chaos::ClothAsset
 	void FCollectionClothRenderPatternFacade::SetRenderDeformerNumInfluences(int32 NumInfluences)
 	{
 		check(NumInfluences >= 0);
-		if (!GetClothCollection()->IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		if (!GetClothCollection()->IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
 			if (NumInfluences == 0)
 			{
 				return;  // Not having the schema is the same as having zero influences
 			}
-			GetClothCollection()->DefineSchema(EClothCollectionOptionalSchemas::RenderDeformer);
+			GetClothCollection()->DefineSchema(EClothCollectionExtendedSchemas::RenderDeformer);
 		}
 		(*GetClothCollection()->GetRenderDeformerNumInfluences())[GetElementIndex()] = NumInfluences;
 	}

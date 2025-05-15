@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Math/Vector.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "ChaosClothAsset/ClothCollectionOptionalSchemas.h"
+#endif
+#include "ChaosClothAsset/ClothCollectionExtendedSchemas.h"
 #include "ChaosClothAsset/CollectionClothFabricFacade.h"
 #include "ChaosClothAsset/CollectionClothRenderPatternFacade.h"
 #include "ChaosClothAsset/CollectionClothSeamFacade.h"
@@ -48,7 +51,7 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothConstFacade() = default;
 
 		/** Return whether the facade is defined on the collection. */
-		UE_API bool IsValid(EClothCollectionOptionalSchemas OptionalSchemas = EClothCollectionOptionalSchemas::None) const;
+		UE_API bool IsValid(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None) const;
 
 		/** Return whether the facade has a non-empty simulation mesh data. */
 		UE_API bool HasValidSimulationData() const;
@@ -244,7 +247,7 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothFacade() override = default;
 
 		/** Create this facade's groups and attributes. */
-		UE_API void DefineSchema(EClothCollectionOptionalSchemas OptionalSchemas = EClothCollectionOptionalSchemas::None);
+		UE_API void DefineSchema(EClothCollectionExtendedSchemas OptionalSchemas = EClothCollectionExtendedSchemas::None);
 
 		/** Remove all LODs from this cloth. */
 		UE_API void Reset();

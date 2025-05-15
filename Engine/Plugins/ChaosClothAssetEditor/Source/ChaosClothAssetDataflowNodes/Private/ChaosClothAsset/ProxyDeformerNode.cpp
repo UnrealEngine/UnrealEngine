@@ -266,9 +266,9 @@ void FChaosClothAssetProxyDeformerNode_v2::Evaluate(UE::Dataflow::FContext& Cont
 			FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
 
 			// Add the optional render deformer schema
-			if (!ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+			if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 			{
-				ClothFacade.DefineSchema(EClothCollectionOptionalSchemas::RenderDeformer);
+				ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::RenderDeformer);
 			}
 
 			// Create the render weight map for storing the skinning blend weights
@@ -474,9 +474,9 @@ void FChaosClothAssetProxyDeformerNode::Evaluate(UE::Dataflow::FContext& Context
 			}
 
 			// Add the optional render deformer schema
-			if (!ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+			if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 			{
-				ClothFacade.DefineSchema(EClothCollectionOptionalSchemas::RenderDeformer);
+				ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::RenderDeformer);
 			}
 
 			// Create the render weight map for storing the skinning blend weights

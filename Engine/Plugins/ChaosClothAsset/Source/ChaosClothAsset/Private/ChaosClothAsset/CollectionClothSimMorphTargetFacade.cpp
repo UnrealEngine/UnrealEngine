@@ -21,7 +21,7 @@ namespace UE::Chaos::ClothAsset
 			GetElementIndex());
 	}
 
-	int32 FCollectionClothSimMorphTargetConstFacade::GetimMorphTargetVerticesOffset() const
+	int32 FCollectionClothSimMorphTargetConstFacade::GetSimMorphTargetVerticesOffset() const
 	{
 		return ClothCollection->GetElementsOffset(
 			ClothCollection->GetSimMorphTargetVerticesStart(),
@@ -65,7 +65,7 @@ namespace UE::Chaos::ClothAsset
 		: ClothCollection(ClothCollection)
 		, MorphTargetIndex(InMorphTargetIndex)
 	{
-		check(ClothCollection->IsValid(EClothCollectionOptionalSchemas::CookedOnly | EClothCollectionOptionalSchemas::SimMorphTargets));
+		check(ClothCollection->IsValid(EClothCollectionExtendedSchemas::CookedOnly | EClothCollectionExtendedSchemas::SimMorphTargets));
 		check(MorphTargetIndex >= 0 && MorphTargetIndex < ClothCollection->GetNumElements(ClothCollectionGroup::SimMorphTargets));
 	}
 
@@ -123,7 +123,7 @@ namespace UE::Chaos::ClothAsset
 	void FCollectionClothSimMorphTargetFacade::RemoveSimMorphTargetVertices(const TArray<int32>& SortedDeletionList)
 	{
 		TArray<int32> GlobalIndexSortedDeletionList;
-		const int32 Offset = GetimMorphTargetVerticesOffset();
+		const int32 Offset = GetSimMorphTargetVerticesOffset();
 		GlobalIndexSortedDeletionList.SetNumUninitialized(SortedDeletionList.Num());
 		for (int32 Idx = 0; Idx < SortedDeletionList.Num(); ++Idx)
 		{
