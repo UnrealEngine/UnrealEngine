@@ -78,7 +78,7 @@ private:
 	float LayerDepthOffset = 1.f;
 
 	/** Will reduce the size of nearer quads to account for view distance with respect to the layer separation distance. 0 to disable. */
-	UPROPERTY(EditInstanceOnly, Setter, Category = "PSD")
+	UPROPERTY()
 	float AdjustForViewDistance = 0.f;
 
 	/** When assigning sort priority, use this as the first layer's priority. 0 to disable setting sort priority. */
