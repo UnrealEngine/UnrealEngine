@@ -698,7 +698,7 @@ void UWorldPartitionRuntimeLevelStreamingCell::SetStreamingPriority(int32 InStre
 {
 	if (LevelStreaming)
 	{
-		LevelStreaming->SetPriority(InStreamingPriority);
+		LevelStreaming->SetPriorityOverride(InStreamingPriority);
 	}
 }
 

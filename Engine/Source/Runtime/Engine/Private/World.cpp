@@ -3430,10 +3430,17 @@ void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibi
 	switch (InState)
 	{
 	case ELevelPendingVisibilityState::None:
-		MakingVisibleLevels.Remove(InLevel);
-		MakingInvisibleLevels.Remove(InLevel);
-		check(!MakingVisibleLevels.Contains(InLevel));
-		check(!MakingInvisibleLevels.Contains(InLevel));
+	    {
+		    MakingVisibleLevels.Remove(InLevel);
+		    MakingInvisibleLevels.Remove(InLevel);
+		    check(!MakingVisibleLevels.Contains(InLevel));
+		    check(!MakingInvisibleLevels.Contains(InLevel));
+		    // Reset streaming level's priority so that it is no longer prioritized in the list
+		    if (ULevelStreaming* StreamingLevel = FLevelUtils::FindStreamingLevel(InLevel))
+		    {
+			    StreamingLevel->ResetPriorityOverride();
+		    }
+	    }
 		break;
 	case ELevelPendingVisibilityState::MakingVisible:
 		check(!MakingInvisibleLevels.Contains(InLevel));
@@ -4863,7 +4870,7 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 			if (ULevelStreaming* StreamingLevel = ULevelStreaming::FindStreamingLevel(NextLevel))
 			{
 				check(StreamingLevelsToConsider.GetStreamingLevels().Contains(StreamingLevel));
-				StreamingLevel->SetPriority(Priority--);
+				StreamingLevel->SetPriorityOverride(Priority--);
 			}
 
 			if (bAlternatePriority)

@@ -2194,6 +2194,25 @@ void ULevelStreaming::SetPriority(const int32 NewPriority)
 	}
 }
 
+void ULevelStreaming::SetPriorityOverride(const int32 PriorityOverride)
+{
+	if (!StreamingPriorityOverrideBackup.IsSet())
+	{
+		StreamingPriorityOverrideBackup = StreamingPriority;
+	}
+
+	SetPriority(PriorityOverride);
+}
+
+void ULevelStreaming::ResetPriorityOverride()
+{
+	if (StreamingPriorityOverrideBackup.IsSet())
+	{
+		SetPriority(StreamingPriorityOverrideBackup.GetValue());
+		StreamingPriorityOverrideBackup.Reset();
+	}
+}
+
 void ULevelStreaming::SetLevelLODIndex(const int32 LODIndex)
 {
 	if (LODIndex != LevelLODIndex)

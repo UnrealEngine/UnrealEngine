@@ -205,6 +205,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = LevelStreaming, BlueprintSetter = SetPriority)
 	int32 StreamingPriority;
 
+private:
+	TOptional<int32> StreamingPriorityOverrideBackup;
+
 public:
 
 	/** If this isn't Name_None, then we load from this package on disk to the new package named PackageName					*/
@@ -452,6 +455,12 @@ public:
 	/** Sets the relative priority of considering the streaming level. Changing the priority will not interrupt the currently considered level, but will affect the next time a level is being selected for evaluation. */
 	UFUNCTION(BlueprintSetter)
 	ENGINE_API void SetPriority(int32 NewPriority);
+
+	/** Provide a temporary priority override for the streaming level. Only one override can be specified at a time. Original priority must be restored with ResetPriorityOverride(). */
+	ENGINE_API void SetPriorityOverride(int32 PriorityOverride);
+
+	/** Restore the original streaming level priority after a call to SetPriorityOverride(). */
+	ENGINE_API void ResetPriorityOverride();
 
 	/** Returns whether the streaming level is in the loading state. */
 	bool HasLoadRequestPending() const { return CurrentState == ELevelStreamingState::Loading; }
