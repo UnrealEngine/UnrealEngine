@@ -7,6 +7,7 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeInstanceDataHelpers.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeReference.h"
 #include "AutoRTFM.h"
@@ -2254,7 +2255,7 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	}
 
 	default:
-		return UE::StateTree::InstanceData::Internal::IsHandleSourceValid(Storage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::Private::IsHandleSourceValid(Storage, ParentFrame, CurrentFrame, Handle);
 	}
 
 	return false;
@@ -2303,7 +2304,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetTemporaryDataView(const FState
 		return {};
 
 	default:
-		return UE::StateTree::InstanceData::Internal::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::Private::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
 	}
 }
 
