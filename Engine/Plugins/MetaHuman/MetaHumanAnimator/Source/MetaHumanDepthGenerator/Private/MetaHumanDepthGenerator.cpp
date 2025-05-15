@@ -13,6 +13,7 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Features/IModularFeatures.h"
+#include "FileHelpers.h"
 
 #include "Models/SphericalLensModel.h"
 
@@ -422,6 +423,32 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const
 	return true;
 }
 
+void SaveCreatedAssets(const FString& InAssetPath)
+{
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+	TArray<FAssetData> AssetsData;
+	AssetRegistry.GetAssetsByPath(FName{ *InAssetPath }, AssetsData, true, false);
+
+	if (AssetsData.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<UPackage*> Packages;
+	for (const FAssetData& AssetData : AssetsData)
+	{
+		UPackage* Package = AssetData.GetAsset()->GetPackage();
+		if (!Packages.Contains(Package))
+		{
+			Packages.Add(Package);
+		}
+	}
+
+	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+}
+
 }
 
 bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData)
@@ -566,6 +593,13 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	InFootageCaptureData->CameraCalibrations.Empty();
 	InFootageCaptureData->CameraCalibrations.Add(DuplicatedCameraCalibration);
+
+	InFootageCaptureData->MarkPackageDirty();
+
+	if (InOptions->bAutoSaveAssets)
+	{
+		SaveCreatedAssets(PackagePath);
+	}
 
 	return true;
 }

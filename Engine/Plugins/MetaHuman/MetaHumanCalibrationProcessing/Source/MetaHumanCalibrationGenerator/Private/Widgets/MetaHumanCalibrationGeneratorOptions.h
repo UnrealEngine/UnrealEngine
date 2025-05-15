@@ -23,6 +23,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (ContentDir))
 	FDirectoryPath PackagePath;
 
+	/** Automatically save created assets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	bool bAutoSaveAssets = true;
+
 	/** Rate at which the camera calibration process will sample frames.
 	* 
 	* Example: 30 will use every 30th frame.

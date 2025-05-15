@@ -21,6 +21,7 @@
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "FileHelpers.h"
 
 #include "Async/Async.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -149,8 +150,34 @@ TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
 	return ImageData;
 }
 
+void SaveCreatedAssets(const FString& InAssetPath)
+{
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+	TArray<FAssetData> AssetsData;
+	AssetRegistry.GetAssetsByPath(FName{ *InAssetPath }, AssetsData, true, false);
+
+	if (AssetsData.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<UPackage*> Packages;
+	for (const FAssetData& AssetData : AssetsData)
+	{
+		UPackage* Package = AssetData.GetAsset()->GetPackage();
+		if (!Packages.Contains(Package))
+		{
+			Packages.Add(Package);
+		}
+	}
+
+	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+}
+
 void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-										const FString& InPackagePath,
+										TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
 										TArray<FCameraCalibration> InCameraCalibrations,
 										TSharedPtr<FCalibrationNotificationManager> InNotificationManager,
 										TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
@@ -158,19 +185,26 @@ void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibra
 	// UMetaHumanCalibrationGenerated, UFootageCaptureData and FCalibrationNotificationManager are captured here to protect their lifecycle. 
 	ExecuteOnGameThread(TEXT("CalibrationAssetCreation"), 
 					[Owner = MoveTemp(InOwner),
-					PackagePath = InPackagePath,
+					Options = MoveTemp(InOptions),
 					CaptureData = MoveTemp(OutCaptureData),
 					CameraCalibrations = MoveTemp(InCameraCalibrations),
 					NotificationManager = MoveTemp(InNotificationManager)]()
 	{
 		const FString CalibrationName = TEXT("Calibration");
 		TObjectPtr<UCameraCalibration> CalibrationAsset = 
-			UE::MetaHuman::Private::GetOrCreateAsset<UCameraCalibration>(PackagePath, CalibrationName);
+			UE::MetaHuman::Private::GetOrCreateAsset<UCameraCalibration>(Options->PackagePath.Path, CalibrationName);
 		CalibrationAsset->CameraCalibrations.Reset();
 		CalibrationAsset->StereoPairs.Reset();
 		CalibrationAsset->ConvertFromTrackerNodeCameraModels(CameraCalibrations, false);
 
 		CaptureData->CameraCalibrations.Add(MoveTemp(CalibrationAsset));
+
+		CaptureData->MarkPackageDirty();
+
+		if (Options->bAutoSaveAssets)
+		{
+			SaveCreatedAssets(Options->PackagePath.Path);
+		}
 	});
 }
 
@@ -289,7 +323,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Successfully calibrated with reprojection error of %lf"), OutReprojectionError);
 
 	CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator>(this),
-									   InOptions->PackagePath.Path,
+									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions>(InOptions),
 									   MoveTemp(CameraCalibrations),
 									   MoveTemp(NotificationManager), 
 									   TStrongObjectPtr<UFootageCaptureData>(InCaptureData));

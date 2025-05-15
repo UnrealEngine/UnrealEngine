@@ -29,6 +29,9 @@ public:
 	FDirectoryPath ImageSequenceRootPath;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	bool bAutoSaveAssets = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	bool bShouldExcludeDepthFilesFromImport = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
