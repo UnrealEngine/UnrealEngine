@@ -130,7 +130,12 @@ static void RefreshRayTracingInstancesSinkFunction()
 		ENQUEUE_RENDER_COMMAND(RefreshRayTracingInstancesCmd)(
 			[](FRHICommandListImmediate&)
 			{
-				bRefreshRayTracingInstances = true;
+				// When these cvars are disabled we skip caching ray tracing mesh commands
+				// so when they're toggled we need to invalidate the all the ray tracing data for the primitives
+				// not just the cached ray tracing instance data.
+				// TODO: implement more fine grained invalidation
+				//bRefreshRayTracingInstances = true;
+				bUpdateCachedRayTracingState = true;
 			}
 		);
 

@@ -1018,6 +1018,8 @@ void FScene::RefreshRayTracingInstances()
 
 		ParallelFor(TEXT("FPrimitiveSceneInfo_UpdateCachedRayTracingInstances"), Primitives.Num(), GRayTracingRefreshInstancesMultithreadedMinBatchSize, [this](int32 PrimitiveSceneInfoIndex)
 			{
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
 				FPrimitiveSceneInfo* SceneInfo = Primitives[PrimitiveSceneInfoIndex];
 
 				const int32 PrimitiveIndex = SceneInfo->GetIndex();
