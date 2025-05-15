@@ -95,13 +95,14 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Returns whether or not this project is a netcore project (as opposed to full .net sdk) project
+		/// Returns whether or not this project is a modern dotnet project
 		/// </summary>
 		/// <returns>True if this is a netcore project</returns>
 		private bool IsNetCoreProject()
 		{
 			string? framework;
-			return Properties.TryGetValue("TargetFramework", out framework) && framework.StartsWith("netcoreapp", StringComparison.Ordinal);
+			return Properties.TryGetValue("TargetFramework", out framework)
+				&& (framework.StartsWith("netcoreapp", StringComparison.Ordinal) || Regex.Match(framework, @"net\d+\.0").Success);
 		}
 
 		/// <summary>
@@ -119,7 +120,9 @@ namespace EpicGames.Core
 			else if (IsNetCoreProject())
 			{
 				string configuration = Properties.TryGetValue("Configuration", out string? value) ? value : "Development";
-				return DirectoryReference.Combine(baseDirectory, "bin", configuration, Properties["TargetFramework"]);
+				return !Properties.TryGetValue("AppendTargetFrameworkToOutputPath", out string? appendFrameworkStr) || appendFrameworkStr.Equals("true", StringComparison.OrdinalIgnoreCase)
+					? DirectoryReference.Combine(baseDirectory, "bin", configuration, Properties["TargetFramework"])
+					: DirectoryReference.Combine(baseDirectory, "bin", configuration);
 			}
 			else
 			{

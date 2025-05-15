@@ -542,7 +542,6 @@ namespace UnrealBuildTool
 					{
 						CsProjectInfo? Info = VCSharpProject.GetProjectInfo(Config)!;
 
-						if (Info.Properties.ContainsKey("OutputPath"))
 						{
 							ProjectData.EOutputType OutputType;
 							string? OutputTypeName;
@@ -560,9 +559,10 @@ namespace UnrealBuildTool
 								OutputType = ProjectData.EOutputType.Exe;
 							}
 
+							DirectoryReference OutputPath = Info.GetOutputDir(VCSharpProject.ProjectFilePath.Directory);
 							FileReference? OutputFile = null;
 							HashSet<FileReference> ProjectBuildProducts = new HashSet<FileReference>();
-							Info.FindCompiledBuildProducts(DirectoryReference.Combine(VCSharpProject.ProjectFilePath.Directory, Info.Properties["OutputPath"]), ProjectBuildProducts);
+							Info.FindCompiledBuildProducts(OutputPath, ProjectBuildProducts);
 							foreach (FileReference ProjectBuildProduct in ProjectBuildProducts)
 							{
 								if ((OutputType == ProjectData.EOutputType.Exe && ProjectBuildProduct.GetExtension() == FrameworkExecutableExtension) ||
