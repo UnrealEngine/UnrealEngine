@@ -167,8 +167,8 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 		OutTargetPose.LocalTransformsView.Rotations.RangeCheck(TargetBoneIndex);
 
 		VectorRegister4Double Rotation = VectorLoadAligned(SrcRotationPtr + SourceBoneIndex * 4);
-		VectorRegister4Double Translation = VectorLoadAligned(SrcTranslationPtr + SourceBoneIndex * 3);
-		VectorRegister4Double Scale = VectorLoadAligned(SrcTranslationPtr + SourceBoneIndex * 3 + SrcScaleOffset);
+		VectorRegister4Double Translation = VectorLoad(SrcTranslationPtr + SourceBoneIndex * 3);
+		VectorRegister4Double Scale = VectorLoad(SrcTranslationPtr + SourceBoneIndex * 3 + SrcScaleOffset);
 
 		VectorStoreAligned(Rotation, DstRotationPtr + TargetBoneIndex * 4);
 		VectorStoreFloat3(Translation, DstTranslationPtr + TargetBoneIndex * 3);

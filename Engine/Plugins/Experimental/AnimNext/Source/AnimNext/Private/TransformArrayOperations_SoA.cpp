@@ -105,12 +105,12 @@ namespace UE::AnimNext
 		while (SrcRotationPtr < SrcRotationLastPtr)
 		{
 			VectorRegister4Double Rotation = VectorLoadAligned(SrcRotationPtr);
-			VectorRegister4Double Translation = VectorLoadAligned(SrcTranslationPtr);
-			VectorRegister4Double Scale = VectorLoadAligned(SrcTranslationPtr + SrcScaleOffset);
+			VectorRegister4Double Translation = VectorLoad(SrcTranslationPtr);
+			VectorRegister4Double Scale = VectorLoad(SrcTranslationPtr + SrcScaleOffset);
 
 			VectorStoreAligned(Rotation, DstRotationPtr);
-			VectorStoreAligned(Translation, DstTranslationPtr);
-			VectorStoreAligned(Scale, DstTranslationPtr + DstScaleOffset);
+			VectorStore(Translation, DstTranslationPtr);
+			VectorStore(Scale, DstTranslationPtr + DstScaleOffset);
 
 			SrcRotationPtr += 4;
 			SrcTranslationPtr += 3;
@@ -122,8 +122,8 @@ namespace UE::AnimNext
 		if (SrcRotationPtr < SrcRotationEndPtr)
 		{
 			VectorRegister4Double Rotation = VectorLoadAligned(SrcRotationPtr);
-			VectorRegister4Double Translation = VectorLoadAligned(SrcTranslationPtr);
-			VectorRegister4Double Scale = VectorLoadAligned(SrcTranslationPtr + SrcScaleOffset);
+			VectorRegister4Double Translation = VectorLoad(SrcTranslationPtr);
+			VectorRegister4Double Scale = VectorLoad(SrcTranslationPtr + SrcScaleOffset);
 
 			VectorStoreAligned(Rotation, DstRotationPtr);
 			VectorStoreFloat3(Translation, DstTranslationPtr);

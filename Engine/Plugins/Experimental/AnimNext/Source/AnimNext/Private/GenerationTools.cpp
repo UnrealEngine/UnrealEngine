@@ -683,8 +683,8 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 	while (RotationPtr < RotationEndPtr)
 	{
 		VectorRegister4Double Rotation = VectorLoadAligned(RotationPtr);
-		VectorRegister4Double Translation = VectorSet_W0(VectorLoadAligned(TranslationPtr));
-		VectorRegister4Double Scale = VectorSet_W0(VectorLoadAligned(TranslationPtr + ScaleOffset));
+		VectorRegister4Double Translation = VectorSet_W0(VectorLoad(TranslationPtr));
+		VectorRegister4Double Scale = VectorSet_W0(VectorLoad(TranslationPtr + ScaleOffset));
 
 		const int32 DestTransformIndex = *LODBoneIndexPtr;
 		TargetTransforms[DestTransformIndex] = FTransform(Rotation, Translation, Scale);
