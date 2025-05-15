@@ -33,10 +33,7 @@ UMaterialFunctionInterface* UAvaMaskSettings::GetMaterialFunction()
 
 UMaterialFunctionInterface* UAvaMaskSettings::GetDefaultMaterialFunction()
 {
-	// /Script/Engine.MaterialFunction'/GeometryMask/GeometryMask/MF_ApplyGeometryMask.MF_ApplyGeometryMask'
-	// const FString AssetPath = FString(TEXT("/GeometryMask")) / TEXT("GeometryMask") / TEXT("MF_ApplyGeometryMask");
-	// const FString AssetPath = TEXT("/Script/Engine.MaterialFunction'/GeometryMask/GeometryMask/MF_ApplyGeometryMask.MF_ApplyGeometryMask'");
-	const FString AssetPath = TEXT("/Script/Engine.MaterialFunction'/Avalanche/MaskResources/MF_ApplyMask2D_Single.MF_ApplyMask2D_Single'");
+	const FString AssetPath = TEXT("/Script/Engine.MaterialFunction'/GeometryMask/GeometryMask/MF_ApplyMask2D_Single.MF_ApplyMask2D_Single'");
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
 		!AssetData.IsValid())

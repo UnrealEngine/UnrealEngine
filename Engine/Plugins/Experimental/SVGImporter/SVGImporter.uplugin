@@ -30,6 +30,10 @@
 		{
 			"Name": "GeometryScripting",
 			"Enabled":  true
+		},
+		{
+			"Name": "GeometryMask",
+			"Enabled": true
 		}
 	]
 }

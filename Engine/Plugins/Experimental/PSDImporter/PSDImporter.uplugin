@@ -35,5 +35,11 @@
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [ "Win64" ]
 		}
+	],
+	"Plugins": [
+		{
+			"Name": "GeometryMask",
+			"Enabled": true
+		}
 	]
 }

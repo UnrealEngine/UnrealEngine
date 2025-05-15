@@ -30,6 +30,10 @@
       "Name": "GeometryProcessing",
       "Enabled": true,
 	  "TargetDenyList": [ "Server" ]
+    },
+    {
+      "Name": "GeometryMask",
+      "Enabled": true
     }
   ]
 }
