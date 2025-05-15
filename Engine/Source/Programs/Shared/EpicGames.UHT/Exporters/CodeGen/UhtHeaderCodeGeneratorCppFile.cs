@@ -2214,6 +2214,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (classObj.IsVerseField)
 				{
 					builder.Append("\t},\r\n");
+					if (classObj.ClassType == UhtClassType.Class)
+					{
+						builder.Append("\t\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\",\r\n");
+					}
+					else
+					{
+						builder.Append("\t\"\",\r\n");
+					}
 					builder.Append("\t\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"\r\n");
 				}
 				builder.Append("};\r\n");

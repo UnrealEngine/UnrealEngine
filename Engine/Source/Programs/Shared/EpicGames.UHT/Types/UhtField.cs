@@ -83,6 +83,11 @@ namespace EpicGames.UHT.Types
 		/// Fully qualified mode
 		/// </summary>
 		Qualified,
+
+		/// <summary>
+		/// Used to generate the name but not including the package.  Unlike the default. '/' is used instead of '_' 
+		/// </summary>
+		PackageRelative,
 	}
 
 	/// <summary>
@@ -182,9 +187,26 @@ namespace EpicGames.UHT.Types
 		/// <param name="mode">Controls how the name is generated</param>
 		public virtual void AppendVerseScopeAndName(StringBuilder builder, UhtVerseNameMode mode)
 		{
-			builder.Append('(');
-			AppendVerseScope(builder, mode);
-			builder.Append(":)");
+			switch (mode)
+			{
+				case UhtVerseNameMode.Default:
+				case UhtVerseNameMode.Qualified:
+					builder.Append('(');
+					AppendVerseScope(builder, mode);
+					builder.Append(":)");
+					break;
+
+				case UhtVerseNameMode.PackageRelative:
+					{
+						int length = builder.Length;
+						AppendVerseScope(builder, mode);
+						if (builder.Length != length)
+						{
+							builder.Append('/');
+						}
+					}
+					break;
+			}
 			AppendVerseName(builder, mode);
 		}
 
@@ -217,10 +239,17 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.Append(Module.Module.VersePath);
+				if (mode != UhtVerseNameMode.PackageRelative)
+				{
+					builder.Append(Module.Module.VersePath);
+				}
 				if (!String.IsNullOrEmpty(VerseModule))
 				{
-					builder.Append('/').Append(VerseModule);
+					if (mode != UhtVerseNameMode.PackageRelative)
+					{
+						builder.Append('/');
+					}
+					builder.Append(VerseModule);
 				}
 			}
 			AppendVerseMyScope(builder, mode, isTopLevel);

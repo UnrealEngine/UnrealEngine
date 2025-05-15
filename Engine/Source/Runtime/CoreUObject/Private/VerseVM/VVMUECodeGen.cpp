@@ -100,10 +100,7 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 			}
 		}
 
-		if (!EnumHasAnyFlags(VerseClass->ClassFlags, CLASS_Interface))
-		{
-			VerseClass->PackageRelativeVersePath = VerseClass->GetFName().ToString();
-		}
+		VerseClass->PackageRelativeVersePath = UTF8_TO_TCHAR(Params.PackageRelativeVersePath);
 		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
 	});
 }

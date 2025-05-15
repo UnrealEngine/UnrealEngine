@@ -4103,6 +4103,7 @@ namespace UECodeGen_Private
 
 	struct FVerseClassParams : FClassParams
 	{
+		const char*									PackageRelativeVersePath;
 		const char*									MangledPackageVersePath;
 	};
 
