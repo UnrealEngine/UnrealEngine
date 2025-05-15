@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "TraitCore/NodeTemplateRegistryHandle.h"
+#include "Containers/PagedArray.h"
 
 #define UE_API ANIMNEXTANIMGRAPH_API
 
@@ -46,9 +47,9 @@ namespace UE::AnimNext
 	private:
 		FNodeTemplateRegistry() = default;
 		FNodeTemplateRegistry(const FNodeTemplateRegistry&) = delete;
-		FNodeTemplateRegistry(FNodeTemplateRegistry&&) = default;
+		FNodeTemplateRegistry(FNodeTemplateRegistry&&) = delete;
 		FNodeTemplateRegistry& operator=(const FNodeTemplateRegistry&) = delete;
-		FNodeTemplateRegistry& operator=(FNodeTemplateRegistry&&) = default;
+		FNodeTemplateRegistry& operator=(FNodeTemplateRegistry&&) = delete;
 
 		// Finds and returns a node template based on its handle or nullptr if the handle is invalid
 		UE_API FNodeTemplate* FindMutable(FNodeTemplateRegistryHandle TemplateHandle);
@@ -64,8 +65,9 @@ namespace UE::AnimNext
 		// from this buffer when there are holes and coalesce everything.
 		// To do so, we would have to fix-up any outstanding handles within
 		// the shared data of loaded anim graphs.
-		TArray<uint8>								TemplateBuffer;
+		TPagedArray<uint8>							TemplateBuffer;
 		TMap<uint32, FNodeTemplateRegistryHandle>	TemplateUIDToHandleMap;
+		mutable FRWLock								TemplateLock;
 
 		friend class UE::AnimNext::AnimGraph::FAnimNextAnimGraphModule;
 		friend class FTraitWriter;

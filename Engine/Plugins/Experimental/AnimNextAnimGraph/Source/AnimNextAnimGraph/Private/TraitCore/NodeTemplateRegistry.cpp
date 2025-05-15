@@ -4,6 +4,7 @@
 
 #include "TraitCore/TraitTemplate.h"
 #include "TraitCore/NodeTemplate.h"
+#include "Misc/ScopeRWLock.h"
 
 namespace UE::AnimNext
 {
@@ -37,6 +38,7 @@ namespace UE::AnimNext
 
 	FNodeTemplateRegistryHandle FNodeTemplateRegistry::Find(uint32 NodeTemplateUID) const
 	{
+		FReadScopeLock Lock(TemplateLock);
 		const FNodeTemplateRegistryHandle* TemplateHandle = TemplateUIDToHandleMap.Find(NodeTemplateUID);
 		return TemplateHandle != nullptr ? *TemplateHandle : FNodeTemplateRegistryHandle();
 	}
@@ -50,24 +52,38 @@ namespace UE::AnimNext
 
 		const uint32 TemplateUID = NodeTemplate->GetUID();
 
-		if (FNodeTemplateRegistryHandle* TemplateHandle = TemplateUIDToHandleMap.Find(TemplateUID))
 		{
-			// We have already seen this template before, return its handle
-			return *TemplateHandle;
+			FReadScopeLock Lock(TemplateLock);
+			if (FNodeTemplateRegistryHandle* TemplateHandle = TemplateUIDToHandleMap.Find(TemplateUID))
+			{
+				// We have already seen this template before, return its handle
+				return *TemplateHandle;
+			}
 		}
 
-		// This is a new template
-		const uint32 TemplateSize = NodeTemplate->GetNodeTemplateSize();
+		{
+			FWriteScopeLock Lock(TemplateLock);
 
-		// Allocate and copy the template in our global buffer
-		const uint32 TemplateOffset = TemplateBuffer.AddUninitialized(TemplateSize);
-		FMemory::Memcpy(&TemplateBuffer[TemplateOffset], NodeTemplate, TemplateSize);
+			// Re-check the map in case we added during lock upgrade
+			if (FNodeTemplateRegistryHandle* TemplateHandle = TemplateUIDToHandleMap.Find(TemplateUID))
+			{
+				// We have already seen this template before, return its handle
+				return *TemplateHandle;
+			}
 
-		// Update our mapping
-		FNodeTemplateRegistryHandle TemplateHandle = FNodeTemplateRegistryHandle::MakeHandle(TemplateOffset);
-		TemplateUIDToHandleMap.Add(TemplateUID, TemplateHandle);
+			// This is a new template
+			const uint32 TemplateSize = NodeTemplate->GetNodeTemplateSize();
 
-		return TemplateHandle;
+			// Copy the template into our global buffer
+			TemplateBuffer.Append((uint8*)NodeTemplate, TemplateSize);
+			const uint32 TemplateOffset = TemplateBuffer.Num() - TemplateSize;
+
+			// Update our mapping
+			FNodeTemplateRegistryHandle TemplateHandle = FNodeTemplateRegistryHandle::MakeHandle(TemplateOffset);
+			TemplateUIDToHandleMap.Add(TemplateUID, TemplateHandle);
+
+			return TemplateHandle;
+		}
 	}
 
 	void FNodeTemplateRegistry::Unregister(const FNodeTemplate* NodeTemplate)
@@ -78,6 +94,8 @@ namespace UE::AnimNext
 		}
 
 		const uint32 TemplateUID = NodeTemplate->GetUID();
+
+		FWriteScopeLock Lock(TemplateLock);
 		TemplateUIDToHandleMap.Remove(TemplateUID);
 	}
 
@@ -88,6 +106,7 @@ namespace UE::AnimNext
 			return nullptr;
 		}
 
+		FReadScopeLock Lock(TemplateLock);
 		return reinterpret_cast<FNodeTemplate*>(&TemplateBuffer[TemplateHandle.GetTemplateOffset()]);
 	}
 
@@ -98,11 +117,13 @@ namespace UE::AnimNext
 			return nullptr;
 		}
 
+		FReadScopeLock Lock(TemplateLock);
 		return reinterpret_cast<const FNodeTemplate*>(&TemplateBuffer[TemplateHandle.GetTemplateOffset()]);
 	}
 
 	uint32 FNodeTemplateRegistry::GetNum() const
 	{
+		FReadScopeLock Lock(TemplateLock);
 		return TemplateUIDToHandleMap.Num();
 	}
 }
