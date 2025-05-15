@@ -706,31 +706,69 @@ void FGenerationTools::RemapAttributes(
 	const UE::Anim::FHeapAttributeContainer& InAttributes,
 	UE::Anim::FMeshAttributeContainer& OutAttributes)
 {
-	const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMap = LODPose.GetLODBoneIndexToMeshBoneIndexMap();
+	/** LODPose index to MeshBone index */
+	TMap<FCompactPoseBoneIndex, FMeshPoseBoneIndex> LODToMeshBoneIndexMapping;
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
 
-	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : InAttributes.GetUniqueTypes())
+	const TArrayView<const FBoneIndexType> LODToMeshBoneMapping = LODPose.RefPose->GetLODBoneIndexToMeshBoneIndexMap(LODPose.LODLevel);
+	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
 	{
-		const UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
-		const int32 TypeIndex = InAttributes.FindTypeIndex(ScriptStruct);
-		if (TypeIndex != INDEX_NONE)
+		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+
+		for (const int32& BoneIndex : BoneIndices)
 		{
-			const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& SourceValues = InAttributes.GetValues(TypeIndex);
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIds = InAttributes.GetKeys(TypeIndex);
+			const FBoneIndexType RemappedIndex = LODToMeshBoneMapping[BoneIndex];
+			LODToMeshBoneIndexMapping.Add(FCompactPoseBoneIndex(BoneIndex), FMeshPoseBoneIndex(RemappedIndex));
+		}
+	}
 
-			// Try and remap all the source attributes to their respective new bone indices
-			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)
+	OutAttributes.CopyFrom(InAttributes, LODToMeshBoneIndexMapping);
+}
+
+void FGenerationTools::RemapAttributes(const FLODPose& LODPose, const UE::Anim::FStackAttributeContainer& InAttributes, UE::Anim::FMeshAttributeContainer& OutAttributes)
+{
+	/** LODPose index to MeshBone index */
+	TMap<FCompactPoseBoneIndex, FMeshPoseBoneIndex> LODToMeshBoneIndexMapping;
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
+
+	const TArrayView<const FBoneIndexType> LODToMeshBoneMapping = LODPose.RefPose->GetLODBoneIndexToMeshBoneIndexMap(LODPose.LODLevel);
+	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
+	{
+		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+
+		for (const int32& BoneIndex : BoneIndices)
+		{
+			const FBoneIndexType RemappedIndex = LODToMeshBoneMapping[BoneIndex];
+			LODToMeshBoneIndexMapping.Add(FCompactPoseBoneIndex(BoneIndex), FMeshPoseBoneIndex(RemappedIndex));
+		}
+	}
+
+	OutAttributes.CopyFrom(InAttributes, LODToMeshBoneIndexMapping);
+}
+
+void FGenerationTools::RemapAttributes(const FLODPose& LODPose, const UE::Anim::FMeshAttributeContainer& InAttributes, UE::Anim::FStackAttributeContainer& OutAttributes)
+{
+	/** MeshBone to LODPose index */
+	TMap<FMeshPoseBoneIndex, FCompactPoseBoneIndex> MeshBoneToLODIndexMapping;
+	const uint32 NumberOfTypes = InAttributes.GetUniqueTypes().Num();
+
+	const int32 NumLODBones = LODPose.RefPose->GetNumBonesForLOD(LODPose.LODLevel);
+	const TArrayView<const FBoneIndexType> MeshBoneToLODMapping = LODPose.RefPose->GetMeshBoneIndexToLODBoneIndexMap();
+	for (uint32 TypeIndex = 0; TypeIndex < NumberOfTypes; ++TypeIndex)
+	{
+		const TArray<int32>& BoneIndices = InAttributes.GetUniqueTypedBoneIndices(TypeIndex);
+
+		for (const int32& BoneIndex : BoneIndices)
+		{
+			const FBoneIndexType RemappedIndex = MeshBoneToLODMapping[BoneIndex];
+			if (RemappedIndex < NumLODBones)
 			{
-				const UE::Anim::FAttributeId& AttributeId = AttributeIds[EntryIndex];
-
-				const int32 LODBoneIndex = AttributeId.GetIndex();
-				const int32 MeshBoneIndex = LODBoneIndexToMeshBoneIndexMap[LODBoneIndex];
-
-				const UE::Anim::FAttributeId NewInfo(AttributeId.GetName(), MeshBoneIndex, AttributeId.GetNamespace());
-				uint8* NewAttribute = OutAttributes.FindOrAdd(ScriptStruct, NewInfo);
-				ScriptStruct->CopyScriptStruct(NewAttribute, SourceValues[EntryIndex].GetPtr<void>());
+				MeshBoneToLODIndexMapping.Add(FMeshPoseBoneIndex(BoneIndex), FCompactPoseBoneIndex(RemappedIndex));
 			}
 		}
 	}
+
+	OutAttributes.CopyFrom(InAttributes, MeshBoneToLODIndexMapping);
 }
 
 template<typename BoneIndexType, typename InAllocator>

@@ -55,7 +55,7 @@ bool FControlRigAnimInstanceProxy::Evaluate(FPoseContext& Output)
 	UE::Anim::FCurveUtils::BuildUnsorted(Curve, StoredCurves);
 	Output.Curve.Combine(Curve);
 
-	Output.CustomAttributes.CopyFrom(StoredAttributes);
+	Output.CustomAttributes.CopyFrom(StoredAttributes, Output.Pose.GetBoneContainer());
 
 	return true;
 }

@@ -775,7 +775,7 @@ void UControlRig::InitializeFromCDO()
 }
 
 UControlRig::FAnimAttributeContainerPtrScope::FAnimAttributeContainerPtrScope(UControlRig* InControlRig,
-	UE::Anim::FStackAttributeContainer& InExternalContainer)
+	UE::Anim::FMeshAttributeContainer& InExternalContainer)
 {
 	ControlRig = InControlRig;
 	ControlRig->ExternalAnimAttributeContainer = &InExternalContainer;

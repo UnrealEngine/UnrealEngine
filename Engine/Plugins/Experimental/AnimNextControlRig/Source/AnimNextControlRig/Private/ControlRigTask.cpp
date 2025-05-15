@@ -72,9 +72,13 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 		const UE::AnimNext::FLODPoseStack& Pose = KeyFrameState.Pose;
 		const UE::AnimNext::FReferencePose& RefPose = Pose.GetRefPose();
 
+		// remap LOD pose attributes to mesh bone pose indices
+		UE::Anim::FMeshAttributeContainer MeshAttributeContainer;
+		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, KeyFrameState.Attributes, MeshAttributeContainer);
+
 		// temporarily give control rig access to the stack allocated attribute container
 		// control rig may have rig units that can add/get attributes to/from this container
-		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, KeyFrameState.Attributes);
+		UControlRig::FAnimAttributeContainerPtrScope AttributeScope(ControlRig, MeshAttributeContainer);
 
 		const int32 CurrentLOD = VM.GetCurrentLOD();
 		const bool bIsLODChange = InstanceData->LastLOD != CurrentLOD;
@@ -180,6 +184,9 @@ void FAnimNextControlRigTask::ExecuteControlRig(UE::AnimNext::FEvaluationVM& VM,
 
 		// now update output
 		UpdateOutput(VM, KeyFrameState, ControlRig, KeyFrameState);
+		
+		// remap mesh bone index attributes back to stack container (LOD/compact bone indices)
+		UE::AnimNext::FGenerationTools::RemapAttributes(Pose, MeshAttributeContainer, KeyFrameState.Attributes);
 	}
 }
 

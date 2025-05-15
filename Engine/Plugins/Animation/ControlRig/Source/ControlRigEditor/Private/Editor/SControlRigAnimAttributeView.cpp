@@ -95,10 +95,10 @@ void SControlRigAnimAttributeView::HandleControlRigPostForwardSolve(
 		{
 			if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InControlRig->OuterSceneComponent.Get()))
 			{
-				const UE::Anim::FHeapAttributeContainer& InputSnapshot = InControlRig->InputAnimAttributeSnapshot;
-				const UE::Anim::FHeapAttributeContainer& OutputSnapshot = InControlRig->OutputAnimAttributeSnapshot;
+				const UE::Anim::FMeshAttributeContainer& InputSnapshot = InControlRig->InputAnimAttributeSnapshot;
+				const UE::Anim::FMeshAttributeContainer& OutputSnapshot = InControlRig->OutputAnimAttributeSnapshot;
 
-				const TArray<TTuple<FName, const UE::Anim::FHeapAttributeContainer&>> Snapshots =
+				const TArray<TTuple<FName, const UE::Anim::FMeshAttributeContainer&>> Snapshots =
 				{
 					{TEXT("Input") , InputSnapshot  },
 					{TEXT("Output"), OutputSnapshot }

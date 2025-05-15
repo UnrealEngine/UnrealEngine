@@ -510,7 +510,7 @@ public:
 	class FAnimAttributeContainerPtrScope
 	{
 	public:
-		CONTROLRIG_API FAnimAttributeContainerPtrScope(UControlRig* InControlRig, UE::Anim::FStackAttributeContainer& InExternalContainer);
+		CONTROLRIG_API FAnimAttributeContainerPtrScope(UControlRig* InControlRig, UE::Anim::FMeshAttributeContainer& InExternalContainer);
 		CONTROLRIG_API ~FAnimAttributeContainerPtrScope();
 
 		UControlRig* ControlRig;
@@ -520,7 +520,7 @@ private:
 	UPROPERTY(Transient)
 	FRigVMExtendedExecuteContext RigVMExtendedExecuteContext;
 
-	UE::Anim::FStackAttributeContainer* ExternalAnimAttributeContainer;
+	UE::Anim::FMeshAttributeContainer* ExternalAnimAttributeContainer;
 
 #if WITH_EDITOR
 	void SetEnableAnimAttributeTrace(bool bInEnable)
@@ -530,8 +530,8 @@ private:
 	
 	bool bEnableAnimAttributeTrace;
 	
-	UE::Anim::FHeapAttributeContainer InputAnimAttributeSnapshot;
-	UE::Anim::FHeapAttributeContainer OutputAnimAttributeSnapshot;
+	UE::Anim::FMeshAttributeContainer InputAnimAttributeSnapshot;
+	UE::Anim::FMeshAttributeContainer OutputAnimAttributeSnapshot;
 #endif
 	
 	/** The registry to access data source */

@@ -115,6 +115,16 @@ public:
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
 		UE::Anim::FMeshAttributeContainer& OutAttributes);
 
+	static UE_API void RemapAttributes(
+		const FLODPose& LODPose,
+		const UE::Anim::FStackAttributeContainer& InAttributes,
+		UE::Anim::FMeshAttributeContainer& OutAttributes);
+
+	static UE_API void RemapAttributes(
+		const FLODPose& LODPose,
+		const UE::Anim::FMeshAttributeContainer& InAttributes,
+		UE::Anim::FStackAttributeContainer& OutAttributes);
+
 	// Converts AnimNext attributes to AnimBP attributes
 	static UE_API void RemapAttributes(
 		const FLODPose& LODPose,

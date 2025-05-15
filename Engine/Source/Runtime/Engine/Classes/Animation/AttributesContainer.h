@@ -53,8 +53,9 @@ namespace UE
 			template<>
 			inline FMeshPoseBoneIndex MakeIndex(FCompactPoseBoneIndex BoneIndex, const FBoneContainer& BoneContainer)
 			{
-				
-				return BoneContainer.MakeMeshPoseIndex(BoneIndex);
+				// Guard against invalid compact-pose indexing
+				const bool bValidBoneIndex = BoneContainer.GetBoneIndicesArray().IsValidIndex(BoneIndex.GetInt());
+				return bValidBoneIndex ? BoneContainer.MakeMeshPoseIndex(BoneIndex) : FMeshPoseBoneIndex(INDEX_NONE);
 			}
 			
 			template<>
@@ -92,6 +93,45 @@ namespace UE
 			}
 					
 		public:
+			template<class OtherBoneIndexType, typename OtherAllocator>
+			void CopyFrom(const TAttributeContainer<OtherBoneIndexType, OtherAllocator>& Other, const TMap<OtherBoneIndexType, BoneIndexType>& IndexMapping)
+			{
+				UniqueTypes = Other.UniqueTypes;
+				AttributeIdentifiers.Empty(Other.AttributeIdentifiers.Num());
+				UniqueTypedBoneIndices.Empty(Other.UniqueTypedBoneIndices.Num());
+				Values.Empty(Other.Values.Num());
+				
+				const int32 NumTypes = Other.UniqueTypedBoneIndices.Num();
+				for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
+				{					
+					const TWeakObjectPtr<const UScriptStruct>& WeakScriptStruct = UniqueTypes[TypeIndex];
+					const TArray<FAttributeId>& OtherTypeAttributeIdentifiers = Other.AttributeIdentifiers[TypeIndex];
+					const TArray<TWrappedAttribute<OtherAllocator>>& OtherValuesArray = Other.Values[TypeIndex];					
+
+					// Populate an array entry for the type
+					TArray<FAttributeId>& TypeAttributeIdentifiers = AttributeIdentifiers.AddDefaulted_GetRef();
+					TArray<TWrappedAttribute<InAllocator>>& ValuesArray = Values.AddDefaulted_GetRef();
+					TArray<int32>& TypeBoneIndices = UniqueTypedBoneIndices.AddDefaulted_GetRef();
+
+					const int32 NumOtherAttributes = OtherTypeAttributeIdentifiers.Num();
+					for (int32 AttributeIndex = 0; AttributeIndex < NumOtherAttributes; ++AttributeIndex)
+					{
+						const FAttributeId& Id = OtherTypeAttributeIdentifiers[AttributeIndex];
+						const TWrappedAttribute<OtherAllocator>& Value = OtherValuesArray[AttributeIndex];
+
+						// If the bone index was mapped successfully - add the remapped attribute
+						if (const BoneIndexType* MyIndexPtr = IndexMapping.Find(OtherBoneIndexType(Id.GetIndex())))
+						{
+							FAttributeId MappedId(Id.GetName(), MyIndexPtr->GetInt(), Id.GetNamespace());
+							TypeAttributeIdentifiers.Add(MappedId);
+							TWrappedAttribute<InAllocator>& StructData = ValuesArray.Add_GetRef(WeakScriptStruct.Get());							
+							WeakScriptStruct->CopyScriptStruct(StructData.template GetPtr<void>(), Value.template GetPtr<void>());
+							
+							TypeBoneIndices.AddUnique(MyIndexPtr->GetInt());
+						}
+					}	
+				}
+			}
 
 			template<class OtherBoneIndexType, typename OtherAllocator>
 			void CopyFrom(const TAttributeContainer<OtherBoneIndexType, OtherAllocator>& Other, const FBoneContainer& BoneContainer)
