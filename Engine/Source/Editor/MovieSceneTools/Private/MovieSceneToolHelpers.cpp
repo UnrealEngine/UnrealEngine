@@ -4165,6 +4165,7 @@ static void TickFrame(const FFrameNumber& FrameNumber,float DeltaTime, UMovieSce
 	// Update space bases so new animation position has an effect.
 	for (USkeletalMeshComponent* SkelMeshComp : SkelMeshComps)
 	{
+		SkelMeshComp->SetForcedLOD(1); //we need to do this every tick since a restore state may happen while evaluating and bummp us out ot a different LOD
 		SkelMeshComp->TickAnimation(DeltaTime, false);
 
 		SkelMeshComp->RefreshBoneTransforms();
