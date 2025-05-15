@@ -111,7 +111,7 @@ namespace UE::MediaSectionBaseMediaUtils
 		}
 
 		// Otherwise, check if we have a sample available for the desired time, either in the sample queue or already processed.
-		return IsVideoSampleAvailableForTime(MediaPlayerFacade, InTime);
+		return !IsVideoSampleAvailableForTime(MediaPlayerFacade, InTime);
 	}
 
 	/**
@@ -470,7 +470,7 @@ struct FMediaSectionExecutionToken
 			if (!MediaPlayer->IsPlaying())
 			{
 				// If the player has pre-rolled, it is ready and doesn't need to seek.
-				if (!UE::MediaSectionBaseMediaUtils::ShouldSeekForTime(MediaPlayer, MediaTime))
+				if (ShouldSeekForTime(MediaPlayer, MediaTime))
 				{
 					SeekPlayer(Context, MediaPlayer, MediaTime);
 				}
@@ -489,7 +489,7 @@ struct FMediaSectionExecutionToken
 			else
 			{
 				// Avoid seek on jump (loop) if the player already has cached samples.
-				if (Context.HasJumped() && (!CVarAvoidSeekOnJump.GetValueOnGameThread() || !ShouldSeekForTime(MediaPlayer, MediaTime)))
+				if ((Context.HasJumped() || !SectionData.bHasBeenExecuted) && (!CVarAvoidSeekOnJump.GetValueOnGameThread() || ShouldSeekForTime(MediaPlayer, MediaTime)))
 				{
 					SeekPlayer(Context, MediaPlayer, MediaTime);
 				}
@@ -539,6 +539,9 @@ struct FMediaSectionExecutionToken
 			// (we always use the full current time for this, any adjustments to player timestamps are done internally)
 			SetPlayerBlockOnTimeRange(MediaPlayer, CurrentTime, GetPlaybackParams());
 		}
+		
+		// Mark the section data as having been evaluated.
+		SectionData.bHasBeenExecuted = true;
 	}
 
 private:
@@ -615,13 +618,14 @@ void FMovieSceneMediaSectionTemplate::Evaluate(const FMovieSceneEvaluationOperan
 		const float ProxyTextureBlend = MediaSection->EvaluateEasing(Context.GetTime());
 
 		#if MOVIESCENEMEDIATEMPLATE_TRACE_EVALUATION
-			GLog->Logf(ELogVerbosity::Log, TEXT("Evaluating frame %i+%f, FrameRate %i/%i, FrameTicks %d, FrameDurationTicks %d"),
+			GLog->Logf(ELogVerbosity::Log, TEXT("Evaluating (%s) frame %i+%f, FrameRate %i/%i, FrameTicks %lld, FrameDurationTicks %lld"),
+				*StaticEnum<EMovieScenePlayerStatus::Type>()->GetNameStringByValue(Context.GetStatus()),
 				Context.GetTime().GetFrame().Value,
 				Context.GetTime().GetSubFrame(),
 				FrameRate.Numerator,
 				FrameRate.Denominator,
-				FrameTicks,
-				FrameDurationTicks
+				FrameTime.GetTicks(),
+				UE::MediaSectionBaseMediaUtils::GetFrameDuration(Context).GetTicks()
 			);
 		#endif
 

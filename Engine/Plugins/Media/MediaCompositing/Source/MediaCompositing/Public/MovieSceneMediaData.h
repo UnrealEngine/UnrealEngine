@@ -103,6 +103,12 @@ public:
 	 */
 	bool bIsAspectRatioSet;
 
+	/**
+	 * Indicate if the section template has been executed already or not.
+	 * This is used to detect when a evaluation template was rebuilt and has potentially changed.
+	 */
+	bool bHasBeenExecuted = false;
+	
 private:
 	/**
 	 * Does the work needed so we can use our proxy media texture.
