@@ -2319,6 +2319,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 						, Pin.GetId()
 					);
 					bIsPreCompileStepValid = false;
+					continue;
 				}
 
 				TSharedPtr<FGeneratedReadFieldPathContext> Found = AlreadyExist(CreateSourceResult.GetValue().SkeletalGeneratedFields);
