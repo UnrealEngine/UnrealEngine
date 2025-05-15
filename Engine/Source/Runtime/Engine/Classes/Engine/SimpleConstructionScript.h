@@ -115,6 +115,9 @@ class USimpleConstructionScript : public UObject
 #if WITH_EDITOR
 	/** Returns Valid if this object has data validation rules set up for it and the data for this object is valid. Returns Invalid if it does not pass the rules. Returns NotValidated if no rules are set for this object. */
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+
+	/** Internal function, intentionally not exported. Removes components that are editor only */
+	void RemoveEditorOnlyComponents();
 #endif // WITH_EDITOR
 
 	FStaticMeshComponentBulkReregisterContext* GetReregisterContext() const { return ReregisterContext; }
