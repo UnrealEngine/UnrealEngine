@@ -111,6 +111,16 @@ void UMoviePipelineGameOverrideSetting::ApplyCVarSettings(const bool bOverrideVa
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT(PreviousViewDistanceScale, TEXT("r.ViewDistanceScale"), ViewDistanceScale, bOverrideValues);
 	}
 
+	if (bOverrideGrassCullDistanceScale)
+	{
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT(PreviousGrassCullDistanceScale, TEXT("grass.CullDistanceScale"), GrassCullDistanceScale, bOverrideValues);
+	}
+
+	if (bOverrideGrassDensityScale)
+	{
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT(PreviousGrassDensityScale, TEXT("grass.densityScale"), GrassDensityScale, bOverrideValues);
+	}
+
 	if (bDisableGPUTimeout)
 	{
 		// This CVAR only exists if the D3D12RHI module is loaded
@@ -241,6 +251,16 @@ void UMoviePipelineGameOverrideSetting::BuildNewProcessCommandLineArgsImpl(TArra
 	if (bOverrideViewDistanceScale)
 	{
 		InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("r.ViewDistanceScale=%d"), ViewDistanceScale));
+	}
+
+	if (bOverrideGrassCullDistanceScale)
+	{
+		InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("grass.CullDistanceScale=%f"), GrassCullDistanceScale));
+	}
+
+	if (bOverrideGrassDensityScale)
+	{
+		InOutDeviceProfileCvars.AddUnique(FString::Printf(TEXT("grass.densityScale=%f"), GrassDensityScale));
 	}
 
 	if (bDisableGPUTimeout)

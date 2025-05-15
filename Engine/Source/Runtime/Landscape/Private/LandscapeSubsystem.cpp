@@ -41,6 +41,7 @@
 #include "Misc/App.h"
 #include "Misc/DateTime.h"
 #include "AssetCompilingManager.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeSubsystem)
 
@@ -66,6 +67,11 @@ static FAutoConsoleVariableRef CVarUseStreamingManagerForCameras(
 	TEXT("grass.UseStreamingManagerForCameras"),
 	GUseStreamingManagerForCameras,
 	TEXT("1: Use Streaming Manager; 0: Use ViewLocationsRenderedLastFrame"));
+
+static TAutoConsoleVariable<bool> CVarGrassVisualLogCameraLocations(
+	TEXT("grass.VisualLog.CameraLocations"),
+	false,
+	TEXT("Allows to visualize the cameras used for landscape grass in the visual logger "));
 
 static FAutoConsoleVariable CVarMaxAsyncNaniteProxiesPerSecond(
 	TEXT("landscape.Nanite.MaxAsyncProxyBuildsPerSecond"),
@@ -654,14 +660,25 @@ void ULandscapeSubsystem::RegenerateGrass(bool bInFlushGrass, bool bInForceSync,
 			}
 		}
 
+		UE_IFVLOG(
+			{
+				if (CVarGrassVisualLogCameraLocations.GetValueOnGameThread())
+				{
+					for (const FVector& CameraLocation : CameraLocations)
+					{
+						UE_VLOG_LOCATION(this, LogLandscape, Log, CameraLocation, 10.0f, FColor::Green, TEXT("Grass Camera Location"));
+					}
+				}
+			});
+
 		// Update the grass near the specified location(s) : 
 		for (TObjectPtr<ALandscapeProxy> ProxyPtr : Proxies)
-			{
+		{
 			ALandscapeProxy* Proxy = ProxyPtr.Get();
-				Proxy->UpdateGrass(CameraLocations, bInForceSync);
-			}
+			Proxy->UpdateGrass(CameraLocations, bInForceSync);
 		}
 	}
+}
 
 ETickableTickType ULandscapeSubsystem::GetTickableTickType() const
 {
