@@ -120,11 +120,7 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 
-	FRotator TargetOrient = StartingSyncState->GetOrientation_WorldSpace();
-	if (!UMovementUtils::IsAngularVelocityZero(ProposedMove.AngularVelocity))
-	{
-		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
-	}
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
 
 	// The physics simulation applies Z-only gravity acceleration via physics volumes, so we need to account for it here 
 	FVector TargetVel = ProposedMove.LinearVelocity - DefaultSimInputs->PhysicsObjectGravity * FVector::UpVector * DeltaSeconds;

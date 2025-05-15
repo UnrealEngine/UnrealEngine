@@ -66,12 +66,7 @@ void UPhysicsDrivenFlyingMode::SimulationTick_Implementation(const FSimulationTi
 	}
 
 	// In air steering
-
-	FRotator TargetOrient = StartingSyncState->GetOrientation_WorldSpace();
-	if (!UMovementUtils::IsAngularVelocityZero(ProposedMove.AngularVelocity))
-	{
-		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
-	}
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
 
 	FVector TargetVel = ProposedMove.LinearVelocity;
 	if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())

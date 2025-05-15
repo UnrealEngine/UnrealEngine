@@ -172,13 +172,8 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
 
 	// Use the orientation intent directly. If no intent is provided, use last frame's orientation. Note that we are assuming rotation changes can't fail. 
-	FRotator TargetOrient = StartingSyncState->GetOrientation_WorldSpace();
-
-	// Apply orientation changes (if any)
-	if (!UMovementUtils::IsAngularVelocityZero(ProposedMove.AngularVelocity))
-	{
-		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
-	}
+	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
 	
 	const FVector StartingFallingVelocity = StartingSyncState->GetVelocity_WorldSpace();
 

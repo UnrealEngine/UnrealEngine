@@ -291,6 +291,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API bool IsAngularVelocityZero(const FRotator& AngularVelocity);
 
+	/** Applies a desired angular velocity to a starting rotator over time. Returns the new orientation rotator. */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static UE_API FRotator ApplyAngularVelocity(const FRotator& StartingOrient, const FRotator& AngularVelocity, float DeltaSeconds);
+
 	/**
 	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to TestLocation. Expects TestLocation to be a valid location inside the level.
 	 * Returns true if a location without blocking collision is found, in which case TestLocation is overwritten with the new clear location.

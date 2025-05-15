@@ -627,6 +627,19 @@ bool UMovementUtils::IsAngularVelocityZero(const FRotator& AngularVelocity)
 }
 
 
+FRotator UMovementUtils::ApplyAngularVelocity(const FRotator& StartingOrient, const FRotator& AngularVelocity, float DeltaSeconds)
+{
+	if (!UMovementUtils::IsAngularVelocityZero(AngularVelocity))
+	{
+		const FQuat ProposedMoveQuat(AngularVelocity * DeltaSeconds);
+		const FQuat TargetOrientQuat = FQuat(StartingOrient) * ProposedMoveQuat;
+		return TargetOrientQuat.Rotator();
+	}
+
+	return StartingOrient;
+}
+
+
 bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector& TestLocation, FRotator TestRotation)
 {
 	if (!MoverComp || !MoverComp->GetUpdatedComponent())
