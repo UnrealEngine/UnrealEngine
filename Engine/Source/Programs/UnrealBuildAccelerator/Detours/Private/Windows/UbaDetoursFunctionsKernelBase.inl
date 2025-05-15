@@ -1029,10 +1029,10 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile
 }
 
-BOOL Shared_GetFileAttributesExW(const tchar* caller, LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
+BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
 {
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, lpFileName);
+	const wchar_t* realName = Shared_GetFileAttributes(attr, fileName);
 
 	if (!attr.useCache)
 	{
@@ -1070,7 +1070,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 		return FALSE;
 	}
 
-	return Shared_GetFileAttributesExW(TC("GetFileAttributesExW"), fixedName.data, fInfoLevelId, lpFileInformation, lpFileName);
+	return Shared_GetFileAttributesExW(TC("GetFileAttributesExW"), fixedName, fInfoLevelId, lpFileInformation, lpFileName);
 }
 
 DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
@@ -1090,7 +1090,7 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	DevirtualizePath(fixedPath);
 
 	WIN32_FILE_ATTRIBUTE_DATA data;
-	if (!Shared_GetFileAttributesExW(TC("GetFileAttributesW"), fixedPath.data, GetFileExInfoStandard, &data, lpFileName))
+	if (!Shared_GetFileAttributesExW(TC("GetFileAttributesW"), fixedPath, GetFileExInfoStandard, &data, lpFileName))
 		return INVALID_FILE_ATTRIBUTES;
 
 	return data.dwFileAttributes;
@@ -1137,7 +1137,7 @@ DWORD Detoured_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWOR
 			StringBuffer<> realName(fixedName);
 			DevirtualizePath(realName);
 			WIN32_FILE_ATTRIBUTE_DATA data;
-			success = Shared_GetFileAttributesExW(TC("GetLongPathNameW"), realName.data, GetFileExInfoStandard, &data, path);
+			success = Shared_GetFileAttributesExW(TC("GetLongPathNameW"), realName, GetFileExInfoStandard, &data, path);
 		}
 
 		DWORD res = 0;
@@ -2226,7 +2226,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			FixPath(fixedName, fi.originalName);
 
 			FileAttributes attr;
-			Shared_GetFileAttributes(attr, fixedName.data);
+			Shared_GetFileAttributes(attr, fixedName);
 
 			if (attr.useCache)
 			{
@@ -2814,7 +2814,7 @@ HMODULE GetModuleHandleNoSyscall(const tchar* moduleName)
 
 HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, bool& mightExist)
 {
-	if (!g_runningRemote && !g_trackInputsMem)
+	if (!g_runningRemote && !g_trackInputsMem || t_disallowDetour)
 		return NULL;
 
 	StringBuffer<> path;

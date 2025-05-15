@@ -690,7 +690,7 @@ namespace uba
 		return false;
 #else
 
-		UBA_ASSERTF(false, TC("CopyFileW not implemented"));
+		UBA_ASSERTF(false, TC("CopyFileW not implemented (From %s to %s)"), existingFileName, newFileName);
 		return false;
 #endif
 	}
@@ -838,7 +838,11 @@ namespace uba
 		if (errno == EPERM) // Because of System Integrity Protection we might not be allowed to link this file, fallback to copy
 			return false;
 		#endif
-
+		if (errno == EEXIST)
+		{
+			SetLastError(ERROR_ALREADY_EXISTS);
+			return false;
+		}
 		UBA_ASSERTF(false, TC("CreateHardLinkW %s to %s error handling not implemented (%s)"), existingFileName, newFileName, strerror(errno));
 		return false;
 #endif

@@ -165,7 +165,7 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	DevirtualizePath(fixedPath);
 
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, path);
+	const wchar_t* realName = Shared_GetFileAttributes(attr, fixedPath);
 
 	if (!attr.useCache)
 	{

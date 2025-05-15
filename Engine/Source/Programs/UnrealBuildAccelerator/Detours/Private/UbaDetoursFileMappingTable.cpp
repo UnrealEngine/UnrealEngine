@@ -246,11 +246,11 @@ namespace uba
 		UpdateWrittenFiles(reader);
 	}
 
-	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, const tchar* entryName, u64 entryNameLen, bool checkIfDir)
+	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
 	{
 		u32 dirTableOffset = ~u32(0);
 		StringBuffer<MaxPath> entryNameForKey;
-		entryNameForKey.Append(entryName, entryNameLen);
+		entryNameForKey.Append(entryName);
 		if (CaseInsensitiveFs)
 			entryNameForKey.MakeLower();
 		else if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
@@ -261,21 +261,21 @@ namespace uba
 		if (exists != DirectoryTable::Exists_Maybe)
 			return dirTableOffset;
 
-		const tchar* lastPathSeparator = TStrrchr(entryName, PathSeparator);
+		const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator);
 		if (!lastPathSeparator)
 		{
-			UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), TStrlen(entryName) > 0 ? entryName : TC("(NULL)"));
+			UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
 			return ~u32(0);
 		}
 
 		#if PLATFORM_WINDOWS
-		UBA_ASSERT(wcsncmp(entryName, g_systemTemp.data, g_systemTemp.count) != 0);
+		UBA_ASSERT(wcsncmp(entryName.data, g_systemTemp.data, g_systemTemp.count) != 0);
 		#endif
 
-		u32 dirNameLen = u32(lastPathSeparator - entryName);
+		u32 dirNameLen = u32(lastPathSeparator - entryName.data);
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
-		if (Rpc_UpdateDirectory(hash.key, entryName, dirNameLen) == ~u32(0))
+		if (Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen) == ~u32(0))
 			return ~u32(0);
 
 		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);

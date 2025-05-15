@@ -362,7 +362,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	{
 		if (!isWrite) // We need to skip SystemTemp.. lots of stuff going on there.
 		{
-			dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName.data, fileName.count, false);
+			dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, false);
 			bool allowEarlyOut = true;
 			if (dirTableOffset == ~u32(0))
 			{
@@ -626,7 +626,7 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 	}
 
 	FileAttributes fileAttr = {};
-	const char* realName = Shared_GetFileAttributes(fileAttr, fi.originalName);
+	const char* realName = Shared_GetFileAttributes(fileAttr, ToView(fi.originalName));
 
 	if (!fileAttr.useCache)
 	{
@@ -693,7 +693,7 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 	DevirtualizePath(fixedFile);
 
 	FileAttributes fileAttr;
-	const char* realName = Shared_GetFileAttributes(fileAttr, fixedFile.data);
+	const char* realName = Shared_GetFileAttributes(fileAttr, fixedFile);
 
 	if (!fileAttr.useCache)
 	{
@@ -993,7 +993,7 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 	DevirtualizePath(devirtualizedPath);
 
 	FileAttributes fileAttr;
-	const char* realName = Shared_GetFileAttributes(fileAttr, devirtualizedPath.data);(void)realName;
+	Shared_GetFileAttributes(fileAttr, devirtualizedPath);
 	if (!fileAttr.useCache)
 	{
 		auto res = TRUE_WRAPPER(realpath)(path, resolved_path);
@@ -1529,7 +1529,7 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 	}
 
 	FileAttributes attr;
-	const char* realName = Shared_GetFileAttributes(attr, fixedPath.data, checkIfDir);
+	const char* realName = Shared_GetFileAttributes(attr, fixedPath, checkIfDir);
 
 	if (!attr.useCache)
 	{

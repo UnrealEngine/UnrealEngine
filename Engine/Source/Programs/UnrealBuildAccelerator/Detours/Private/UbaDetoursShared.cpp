@@ -402,11 +402,10 @@ namespace uba
 	#endif
 
 
-	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, const tchar* fileName, bool checkIfDir)
+	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool checkIfDir)
 	{
 		StringBuffer<MaxPath> fileNameForKey;
 		fileNameForKey.Append(fileName);
-		StringView fileNameView(fileName, fileNameForKey.count);
 		if (CaseInsensitiveFs)
 			fileNameForKey.MakeLower();
 
@@ -416,17 +415,18 @@ namespace uba
 
 		memset(&outAttr.data, 0, sizeof(outAttr.data));
 
-		bool keepInMemory = KeepInMemory(fileNameView, false);
+		bool isInsideSystemTemp = fileName.StartsWith(g_systemTemp.data);
+		bool keepInMemory = KeepInMemory(fileName, false);
 		if (keepInMemory)
 		{
 			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
 			auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
 			if (it == g_mappedFileTable.m_lookup.end() || it->second.deleted)
 			{
-				if (StartsWith(fileName, g_systemTemp.data))
+				if (isInsideSystemTemp)
 				{
 					outAttr.useCache = false;
-					return fileName;
+					return fileName.data;
 				}
 				outAttr.useCache = true;
 				outAttr.exists = false;
@@ -469,13 +469,12 @@ namespace uba
 #endif
 		else if (g_allowDirectoryCache)
 		{
-			bool isInsideSystemTemp = StartsWith(fileName, g_systemTemp.data);
 			// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 			// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 			// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
 			if (!isInsideSystemTemp) // We need to skip SystemTemp.. lots of stuff going on there.
 			{
-				u32 dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, fileNameForKey.count, checkIfDir);
+				u32 dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, checkIfDir);
 
 				if (dirTableOffset == ~u32(0))
 				{
@@ -522,7 +521,7 @@ namespace uba
 						u64 fileSize = info.size;
 
 						// Could be compressed and then directory table size is wrong
-						if (CouldBeCompressedFile(fileNameView))
+						if (CouldBeCompressedFile(fileName))
 						{
 							SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
 							auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
@@ -530,11 +529,11 @@ namespace uba
 							{
 								// If file is output file we accept wrong size because size is not supposed to be used anyway.
 								// We don't want to trigger unnecessary download/decompress of file
-								if (!g_rules->IsOutputFile(fileNameView))
+								if (!g_rules->IsOutputFile(fileName))
 								{
 									StringBuffer<> temp;
 									u32 closeId;
-									Rpc_CreateFileW(fileNameView, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
+									Rpc_CreateFileW(fileName, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
 								}
 							}
 							else
@@ -580,13 +579,13 @@ namespace uba
 			else
 			{
 				outAttr.useCache = false;
-				return fileName;
+				return fileName.data;
 			}
 		}
 		else
 		{
 			outAttr.useCache = false;
-			return fileName;
+			return fileName.data;
 		}
 
 #if 0//UBA_DEBUG_VALIDATE
@@ -598,20 +597,20 @@ namespace uba
 			BOOL res = True_GetFileAttributesExW(fileName, GetFileExInfoStandard, &validate); (void)res;
 			if (outAttr.exists)
 			{
-				UBA_ASSERTF(res != 0, L"File %ls exists even though uba claims it is not..", fileName);
+				UBA_ASSERTF(res != 0, L"File %ls exists even though uba claims it is not..", fileName.data);
 				if (validate.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-					UBA_ASSERTF((outAttr.data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY), L"File attributes are wrong for %ls", fileName);
+					UBA_ASSERTF((outAttr.data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY), L"File attributes are wrong for %ls", fileName.data);
 				else
 				{
 					validate.ftCreationTime = outAttr.data.ftCreationTime; // Creation time is not really important
 					validate.ftLastAccessTime = outAttr.data.ftLastAccessTime; // Access time is not really important
 					validate.ftLastWriteTime = outAttr.data.ftLastWriteTime; // Write time is important, revisit this
-					UBA_ASSERTF(memcmp(&validate, &outAttr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA)) == 0, L"File %ls is not up-to-date in cache", fileName);
+					UBA_ASSERTF(memcmp(&validate, &outAttr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA)) == 0, L"File %ls is not up-to-date in cache", fileName.data);
 				}
 			}
 			else
 			{
-				UBA_ASSERTF(res == 0, L"Can't find file %ls but validation checked that it is there", fileName); // This means most likely that Uba did not update attribute table for added files.
+				UBA_ASSERTF(res == 0, L"Can't find file %ls but validation checked that it is there", fileName.data); // This means most likely that Uba did not update attribute table for added files.
 				DWORD lastError2 = GetLastError();
 				if (lastError2 == ERROR_PATH_NOT_FOUND || lastError2 == ERROR_INVALID_NAME)
 					lastError2 = ERROR_FILE_NOT_FOUND;
@@ -619,6 +618,6 @@ namespace uba
 			}
 		}
 #endif
-		return fileName;
+		return fileName.data;
 	}
 }
