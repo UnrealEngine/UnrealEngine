@@ -19,7 +19,7 @@ namespace uba
 		u32 statusUpdateSeconds = 0; // Zero means never
 		bool disableNagle = true;
 		bool useOverlappedSend = true;
-		u32 iocpWorkerCount = 4;
+		u32 iocpWorkerCount = 0; // Iocp is turned off by default
 
 		void Apply(Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
