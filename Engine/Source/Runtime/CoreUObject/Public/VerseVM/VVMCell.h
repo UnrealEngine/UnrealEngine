@@ -31,7 +31,7 @@ struct VCellMutexParams
 	static constexpr uint8 IsLockedFlag = 1;
 	static constexpr uint8 MayHaveWaitingLockFlag = 2;
 };
-}
+} // namespace Private
 
 /// An object managed by the Verse GC. Represents both Verse VM-internal data structures and user-facing values.
 struct VCell
