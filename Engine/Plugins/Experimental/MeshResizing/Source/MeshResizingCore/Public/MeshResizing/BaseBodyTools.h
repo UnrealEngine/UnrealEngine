@@ -4,27 +4,30 @@
 #include "UObject/NameTypes.h"
 #include "Containers/Array.h"
 
+#define UE_API MESHRESIZINGCORE_API
+
 namespace UE::Geometry
 {
 	class FDynamicMesh3;
 }
 namespace UE::MeshResizing
 {
-	struct MESHRESIZINGCORE_API FBaseBodyTools
+	struct FBaseBodyTools
 	{
-		static const FName ImportedVertexVIDsAttrName;
-		static const FName RawPointIndicesVIDsAttrName;
+		static UE_API const FName ImportedVertexVIDsAttrName;
+		static UE_API const FName RawPointIndicesVIDsAttrName;
 
 		/** @return success */
-		static bool AttachVertexMappingData(const FName& AttrName, const TArray<int32>& Data, UE::Geometry::FDynamicMesh3& Mesh);
+		static UE_API bool AttachVertexMappingData(const FName& AttrName, const TArray<int32>& Data, UE::Geometry::FDynamicMesh3& Mesh);
 
 		/** @return success */
-		static bool GenerateResizableProxyFromVertexMappingData(const UE::Geometry::FDynamicMesh3& SourceMesh, const FName& SourceMappingName, const UE::Geometry::FDynamicMesh3& TargetMesh, const FName& TargetMappingName, UE::Geometry::FDynamicMesh3& ProxyMesh);
+		static UE_API bool GenerateResizableProxyFromVertexMappingData(const UE::Geometry::FDynamicMesh3& SourceMesh, const FName& SourceMappingName, const UE::Geometry::FDynamicMesh3& TargetMesh, const FName& TargetMappingName, UE::Geometry::FDynamicMesh3& ProxyMesh);
 
 		/** @return success */
-		static bool InterpolateResizableProxy(const UE::Geometry::FDynamicMesh3& SourceMesh, const UE::Geometry::FDynamicMesh3& TargetMesh, float BlendAlpha, UE::Geometry::FDynamicMesh3& ProxyMesh);
+		static UE_API bool InterpolateResizableProxy(const UE::Geometry::FDynamicMesh3& SourceMesh, const UE::Geometry::FDynamicMesh3& TargetMesh, float BlendAlpha, UE::Geometry::FDynamicMesh3& ProxyMesh);
 
 
 	};
 }
 
+#undef UE_API

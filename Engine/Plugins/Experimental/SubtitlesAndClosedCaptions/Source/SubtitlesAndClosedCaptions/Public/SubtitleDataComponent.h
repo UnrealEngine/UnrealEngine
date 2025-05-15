@@ -12,7 +12,7 @@ class UMovieSceneSubtitleSection;
 
 /** Component data for subtitles tracks */
 USTRUCT()
-struct SUBTITLESANDCLOSEDCAPTIONS_API FSubtitleDataComponent
+struct FSubtitleDataComponent
 {
 	GENERATED_BODY()
 

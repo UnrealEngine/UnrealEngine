@@ -12,6 +12,8 @@
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "SubtitlesSubsystem.generated.h"
 
+#define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
+
 class FCanvas;
 class UAssetUserData;
 class UFont;
@@ -33,8 +35,8 @@ namespace SubtitlesAndClosedCaptions::Test
 *
 *	Game configuration for font customization per game
 */
-UCLASS(config = Game, defaultConfig)
-class SUBTITLESANDCLOSEDCAPTIONS_API USubtitlesSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI, config = Game, defaultConfig)
+class USubtitlesSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 public:
@@ -45,21 +47,21 @@ public:
 	// Adds a subtitle to the queue: Params contains the subtitle asset and an optional duration. The highest-priority subtitle in the queue will be displayed.
 	// If Timing is ExternallyTimed, the queued subtitle will remain in the queue until manually removed.
 	// If the subtitle asset has a non-zero StartOffset, it will sit in a delayed-start queue instead of being queued for display.
-	virtual void QueueSubtitle(const FQueueSubtitleParameters& Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
+	UE_API virtual void QueueSubtitle(const FQueueSubtitleParameters& Params, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
 	// Returns true if the given subtitle asset is being displayed.
-	virtual bool IsSubtitleActive(const UAssetUserData& Data) const;
+	UE_API virtual bool IsSubtitleActive(const UAssetUserData& Data) const;
 
 	// Stops the given subtitle asset being displayed.  This includes subtitles not yet being displayed due to their StartOffset
-	virtual void StopSubtitle(const UAssetUserData& Data);
+	UE_API virtual void StopSubtitle(const UAssetUserData& Data);
 
 	// Stops all queued subtitles from being displayed.  This includes subtitles not yet being displayed due to their StartOffset.
-	virtual void StopAllSubtitles();
+	UE_API virtual void StopAllSubtitles();
 
 protected:
 
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void BindDelegates();
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void BindDelegates();
 
 	UPROPERTY()
 	TMap<ESubtitleType, FSlateFontInfo> SubtitleFontInfo;
@@ -73,9 +75,9 @@ protected:
 	TArray<FActiveSubtitle> DelayedSubtitles;
 
 protected:
-	virtual void AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration);
-	virtual void MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle);
-	virtual void RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle);
+	UE_API virtual void AddActiveSubtitle(const USubtitleAssetUserData& Subtitle, float Duration);
+	UE_API virtual void MakeDelayedSubtitleActive(TObjectPtr<const USubtitleAssetUserData> Subtitle);
+	UE_API virtual void RemoveActiveSubtitle(TObjectPtr<const USubtitleAssetUserData> Subtitle);
 
 #if WITH_DEV_AUTOMATION_TESTS
 #if 0 // Temporarily disabling these tests as they have a dangling reference that trips up the static analysis on certain build configurations.
@@ -110,6 +112,8 @@ private:
 	TObjectPtr<USubtitleTextBlock> SubtitleWidget = nullptr;
 
 	bool bInitializedWidget = false;
-	bool TryCreateUMGWidget();
-	void UpdateWidgetData();
+	UE_API bool TryCreateUMGWidget();
+	UE_API void UpdateWidgetData();
 };
+
+#undef UE_API

@@ -7,8 +7,8 @@
 
 #include "ZenStreamingSettings.generated.h"
 
-UCLASS(config=Game, defaultconfig, meta=(DisplayName="Zen Streaming"))
-class STORAGESERVERCLIENT_API UZenStreamingSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(DisplayName="Zen Streaming"))
+class UZenStreamingSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

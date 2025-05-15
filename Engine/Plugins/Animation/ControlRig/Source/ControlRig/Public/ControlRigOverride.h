@@ -25,7 +25,7 @@ public:
 
 	typedef  TFunction<void(const TCHAR*, ELogVerbosity::Type)> TReportFunction;
 
-	UE_API FControlRigOverrideValueErrorPipe( ELogVerbosity::Type InMaxVerbosity = ELogVerbosity::Warning, TReportFunction InReportFunction = nullptr )
+	FControlRigOverrideValueErrorPipe( ELogVerbosity::Type InMaxVerbosity = ELogVerbosity::Warning, TReportFunction InReportFunction = nullptr )
 		: FOutputDevice()
 		, NumErrors(0)
 		, MaxVerbosity(InMaxVerbosity)
@@ -33,7 +33,7 @@ public:
 	{
 	}
 
-	UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
 		if(Verbosity <= MaxVerbosity)
 		{
@@ -45,8 +45,8 @@ public:
 		}
 	}
 
-	UE_API ELogVerbosity::Type GetMaxVerbosity() const { return MaxVerbosity; }
-	UE_API int32 GetNumErrors() const { return NumErrors; }
+	ELogVerbosity::Type GetMaxVerbosity() const { return MaxVerbosity; }
+	int32 GetNumErrors() const { return NumErrors; }
 
 private:
 	int32 NumErrors;

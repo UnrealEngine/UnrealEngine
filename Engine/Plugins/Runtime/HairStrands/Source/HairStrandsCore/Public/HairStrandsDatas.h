@@ -608,7 +608,7 @@ struct FHairStrandsCommonDatas
 
 	UE_API uint32 GetAttributes() const;
 	UE_API uint32 GetAttributeFlags() const;
-	UE_API bool HasFlags(EHairStrandsFlags In) const { return !!(Flags & uint32(In)); }
+	bool HasFlags(EHairStrandsFlags In) const { return !!(Flags & uint32(In)); }
 
 	UE_API void Reset();
 

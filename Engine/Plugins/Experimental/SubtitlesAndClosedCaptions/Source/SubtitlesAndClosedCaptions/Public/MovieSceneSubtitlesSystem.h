@@ -17,7 +17,7 @@
 
 #include "MovieSceneSubtitlesSystem.generated.h"
 
-struct SUBTITLESANDCLOSEDCAPTIONS_API FEvaluateSubtitles
+struct FEvaluateSubtitles
 {
 
 	FEvaluateSubtitles(const UE::MovieScene::FInstanceRegistry& InInstanceRegistry)

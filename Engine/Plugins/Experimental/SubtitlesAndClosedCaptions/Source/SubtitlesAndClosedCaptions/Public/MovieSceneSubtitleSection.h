@@ -22,12 +22,12 @@ class UMovieSceneSubtitleSection
 
 public:
 
-	SUBTITLESANDCLOSEDCAPTIONS_API TObjectPtr<const USubtitleAssetUserData> GetSubtitle() const
+	TObjectPtr<const USubtitleAssetUserData> GetSubtitle() const
 	{
 		return Subtitle;
 	}
 
-	SUBTITLESANDCLOSEDCAPTIONS_API void SetSubtitle(const USubtitleAssetUserData& InSubtitle)
+	void SetSubtitle(const USubtitleAssetUserData& InSubtitle)
 	{
 		Subtitle = &InSubtitle;
 	}

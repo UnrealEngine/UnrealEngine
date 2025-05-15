@@ -195,7 +195,7 @@ struct FMetasoundCommentNodeIntVector : public FIntVector2
 {
 	GENERATED_BODY()
 
-	UE_API FMetasoundCommentNodeIntVector() = default;
+	FMetasoundCommentNodeIntVector() = default;
 	UE_API FMetasoundCommentNodeIntVector(const FIntVector2& InValue);
 	UE_API FMetasoundCommentNodeIntVector(const FVector2f& InValue);
 	UE_API FMetasoundCommentNodeIntVector(const FVector2d& InValue);

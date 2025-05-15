@@ -77,7 +77,7 @@ namespace UE::Dataflow
 
 		//~ Begin FGCObject interface
 		DATAFLOWCORE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		DATAFLOWCORE_API virtual FString GetReferencerName() const override { return TEXT("FContextAssetStore"); }
+		virtual FString GetReferencerName() const override { return TEXT("FContextAssetStore"); }
 		//~ End FGCObject interface
 
 	private:

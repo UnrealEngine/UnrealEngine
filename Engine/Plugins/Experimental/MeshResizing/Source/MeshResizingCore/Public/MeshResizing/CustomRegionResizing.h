@@ -8,6 +8,8 @@
 
 #include "CustomRegionResizing.generated.h"
 
+#define UE_API MESHRESIZINGCORE_API
+
 namespace UE::Geometry
 {
 	class FDynamicMesh3;
@@ -26,7 +28,7 @@ enum struct EMeshResizingCustomRegionType : uint8
 };
 
 USTRUCT()
-struct MESHRESIZINGCORE_API FMeshResizingCustomRegion
+struct FMeshResizingCustomRegion
 {
 	GENERATED_BODY()
 
@@ -72,11 +74,12 @@ struct MESHRESIZINGCORE_API FMeshResizingCustomRegion
 
 namespace UE::MeshResizing
 {
-	struct MESHRESIZINGCORE_API FCustomRegionResizing
+	struct FCustomRegionResizing
 	{
-		static void GenerateCustomRegion(const TConstArrayView<FVector3f>& BoundPositions, const UE::Geometry::FDynamicMesh3& SourceMesh, const TSet<int32>& BoundVertices, FMeshResizingCustomRegion& OutData);
-		static bool CalculateFrameForCustomRegion(const UE::Geometry::FDynamicMesh3& SourceMesh, const FMeshResizingCustomRegion& BindingGroup, FVector3d& OutOrigin, FVector3f& OutTangentU, FVector3f& OutTangentV, FVector3f& OutNormal);
-		static void InterpolateCustomRegionPoints(const FMeshResizingCustomRegion& BindingGroup, const TConstArrayView<FVector3d>& BoundsCorners, TArrayView<FVector3f> BoundPositions);
+		static UE_API void GenerateCustomRegion(const TConstArrayView<FVector3f>& BoundPositions, const UE::Geometry::FDynamicMesh3& SourceMesh, const TSet<int32>& BoundVertices, FMeshResizingCustomRegion& OutData);
+		static UE_API bool CalculateFrameForCustomRegion(const UE::Geometry::FDynamicMesh3& SourceMesh, const FMeshResizingCustomRegion& BindingGroup, FVector3d& OutOrigin, FVector3f& OutTangentU, FVector3f& OutTangentV, FVector3f& OutNormal);
+		static UE_API void InterpolateCustomRegionPoints(const FMeshResizingCustomRegion& BindingGroup, const TConstArrayView<FVector3d>& BoundsCorners, TArrayView<FVector3f> BoundPositions);
 	};
 }
 
+#undef UE_API

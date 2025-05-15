@@ -70,7 +70,7 @@ class UNiagaraValidationRule : public UObject
 	GENERATED_BODY()
 
 public:
-	NIAGARA_API bool IsEnabled() const { return bIsConfigDisabled == false; }
+	bool IsEnabled() const { return bIsConfigDisabled == false; }
 #if WITH_EDITOR
 	NIAGARA_API virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const;
 #endif

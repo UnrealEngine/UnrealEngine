@@ -55,7 +55,7 @@ public:
 	 * Removes node from Nodes map with the given NodeUniqueID.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
-	INTERCHANGECORE_API void RemoveNode(const FString& NodeUniqueID)
+	void RemoveNode(const FString& NodeUniqueID)
 	{
 		Nodes.Remove(NodeUniqueID);
 	}
