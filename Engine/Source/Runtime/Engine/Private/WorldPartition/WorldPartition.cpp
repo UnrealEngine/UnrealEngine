@@ -385,7 +385,7 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 	bAllowShowingHLODsInEditor = true;
 	WorldPartitionStreamingPolicyClass = UWorldPartitionLevelStreamingPolicy::StaticClass();
 
-	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject))
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet())
 	{
 		FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(
 			GetClass(),
@@ -396,9 +396,9 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 						return World->IsPartitionedWorld();
 					},
 				.MakeInstance =
-					[]() -> FWorldCookPackageSplitter::FSubSplitter*
+					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::FSubSplitter*
         			{
-						return new FWorldPartitionCookPackageSplitter;
+						return new FWorldPartitionCookPackageSplitter(World);
 					}
 			});
 	}
@@ -1744,7 +1744,7 @@ void UWorldPartition::BeginDestroy()
 	check(InitState == EWorldPartitionInitState::Uninitialized);
 
 #if WITH_EDITOR
-	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject))
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet())
 	{
 		FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(GetClass());
 	}

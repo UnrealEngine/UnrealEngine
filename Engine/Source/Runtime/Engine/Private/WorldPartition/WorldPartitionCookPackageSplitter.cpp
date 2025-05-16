@@ -10,42 +10,15 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
-#include "Editor.h"
 
-FWorldPartitionCookPackageSplitter::~FWorldPartitionCookPackageSplitter()
+TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage)
 {
-	check(!ReferencedWorld);
-}
+	UWorld* ReferencedWorld = const_cast<UWorld*>(NotNullGet(World));
 
-void FWorldPartitionCookPackageSplitter::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
-{
-	checkf(InWorld != ReferencedWorld, TEXT("[Cook] %s is being cleaned up while still referenced by a package splitter."), *GetFullNameSafe(InWorld));
-}
-
-void FWorldPartitionCookPackageSplitter::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(ReferencedWorld);
-}
-
-FString FWorldPartitionCookPackageSplitter::GetReferencerName() const
-{
-	return TEXT("FWorldPartitionCookPackageSplitter");
-}
-
-TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage, TNotNull<const UWorld*> World)
-{
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathering packages to cook from generators for owner object %s."), *GetFullNameSafe(NotNullGet(World)));
-
-	// Store the World pointer to declare it to GarbageCollection; we do not want to allow the World to be Garbage Collected
-	// until we have finished all of our PreSaveGeneratedPackage calls, because we store information on the World 
-	// that is necessary for populate 
-	ReferencedWorld = const_cast<UWorld*>(NotNullGet(World));
-
-	check(!bInitializedPhysicsSceneForSave && !bForceInitializedWorld);
-	bInitializedPhysicsSceneForSave = GEditor->InitializePhysicsSceneForSaveIfNecessary(ReferencedWorld, bForceInitializedWorld);
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathering packages to cook from generators for owner object %s."), *GetFullNameSafe(ReferencedWorld));
 
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
-	UWorldPartition* WorldPartition = ReferencedWorld->PersistentLevel->GetWorldPartition();
+	UWorldPartition* WorldPartition = World->PersistentLevel->GetWorldPartition();
 	check(WorldPartition);
 
 	// We expect the WorldPartition has not yet been initialized
@@ -54,7 +27,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	WorldPartition->BeginCook(CookContext);
 
 	bool bIsSuccess = CookContext.GatherPackagesToCook();
-	UE_CLOG(!bIsSuccess, LogWorldPartition, Warning, TEXT("[Cook] Errors while gathering packages to took from generators for owner object %s."), *GetFullNameSafe(NotNullGet(World)));
+	UE_CLOG(!bIsSuccess, LogWorldPartition, Warning, TEXT("[Cook] Errors while gathering packages to took from generators for owner object %s."), *GetFullNameSafe(ReferencedWorld));
 
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathered %u packages to generate from %u Generators."), CookContext.NumPackageToGenerate(), CookContext.NumGenerators());
 
@@ -62,9 +35,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	BuildPackagesToGenerateList(PackagesToGenerate);
 
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Sending %u packages to be generated."), PackagesToGenerate.Num());
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(GetGenerateList) : OwnerWorld=%s bForceInitializedWorld=%d bInitializedPhysicsSceneForSave=%d"), *GetFullNameSafe(NotNullGet(World)), bForceInitializedWorld ? 1 : 0, bInitializedPhysicsSceneForSave ? 1 : 0);
-
-	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldPartitionCookPackageSplitter::OnWorldCleanup);
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(GetGenerateList) : OwnerWorld=%s"), *GetFullNameSafe(NotNullGet(World)));
 
 	return PackagesToGenerate;
 }
@@ -127,37 +98,19 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 	return bIsSuccess;
 }
 
-void FWorldPartitionCookPackageSplitter::OnOwnerReloaded(UPackage* OwnerPackage, TNotNull<const UWorld*> World)
-{
-	// It should not be possible for the owner to reload due to garbage collection while we are active and keeping it referenced
-	check(!ReferencedWorld);
-}
-
 void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 {
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s bForceInitializedWorld=%d bInitializedPhysicsSceneForSave=%d"), *GetFullNameSafe(ReferencedWorld),  bForceInitializedWorld ? 1 : 0, bInitializedPhysicsSceneForSave ? 1 : 0);
+	UWorld* ReferencedWorld = const_cast<UWorld*>(NotNullGet(World));
 
-	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s"), *GetFullNameSafe(ReferencedWorld));
 
-	if (ReferencedWorld)
-	{
-		// We were destructed without GetGenerateList being called; nothing to teardown
-		// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
-		UWorldPartition* WorldPartition = ReferencedWorld->PersistentLevel->GetWorldPartition();
-		check(WorldPartition);
+	// We were destructed without GetGenerateList being called; nothing to teardown
+	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
+	UWorldPartition* WorldPartition = ReferencedWorld->PersistentLevel->GetWorldPartition();
+	check(WorldPartition);
 
-		WorldPartition->EndCook(CookContext);
-		WorldPartition->Uninitialize();
-
-		if (bInitializedPhysicsSceneForSave)
-		{
-			GEditor->CleanupPhysicsSceneThatWasInitializedForSave(ReferencedWorld, bForceInitializedWorld);
-			bInitializedPhysicsSceneForSave = false;
-			bForceInitializedWorld = false;
-		}
-
-		ReferencedWorld = nullptr;
-	}
+	WorldPartition->EndCook(CookContext);
+	WorldPartition->Uninitialize();
 }
 
 void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICookPackageSplitter::FGeneratedPackage>& PackagesToGenerate) const

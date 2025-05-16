@@ -4,10 +4,16 @@
 
 #if WITH_EDITOR
 #include "Engine/World.h"
+#include "Editor.h"
 
 REGISTER_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
 
 TMap<UClass*, FWorldCookPackageSplitter::FSubSplitterFactory> FWorldCookPackageSplitter::RegisteredCookPackageSubSplitterFactories;
+
+FWorldCookPackageSplitter::~FWorldCookPackageSplitter()
+{
+	check(!ReferencedWorld);
+}
 
 void FWorldCookPackageSplitter::RegisterCookPackageSubSplitterFactory(UClass* Class, FWorldCookPackageSplitter::FSubSplitterFactory Factory)
 {
@@ -19,6 +25,21 @@ void FWorldCookPackageSplitter::UnregisterCookPackageSubSplitterFactory(UClass* 
 {
 	check(RegisteredCookPackageSubSplitterFactories.Contains(Class));
 	RegisteredCookPackageSubSplitterFactories.Remove(Class);
+}
+
+void FWorldCookPackageSplitter::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+{
+	checkf(InWorld != ReferencedWorld, TEXT("[Cook] %s is being cleaned up while still referenced by a package splitter."), *GetFullNameSafe(InWorld));
+}
+
+void FWorldCookPackageSplitter::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(ReferencedWorld);
+}
+
+FString FWorldCookPackageSplitter::GetReferencerName() const
+{
+	return TEXT("FWorldCookPackageSplitter");
 }
 
 bool FWorldCookPackageSplitter::ShouldSplit(UObject* SplitData)
@@ -34,15 +55,6 @@ bool FWorldCookPackageSplitter::ShouldSplit(UObject* SplitData)
 			});
 	}
 	return bResult;
-}
-
-void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
-{
-	ForEachCookPackageSubSplitters(
-		[Status](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
-		{
-			WorldCookPackageSplitter->Teardown(Status);
-		});
 }
 
 bool FWorldCookPackageSplitter::UseInternalReferenceToAvoidGarbageCollect()
@@ -62,7 +74,12 @@ bool FWorldCookPackageSplitter::RequiresGeneratorPackageDestructBeforeResplit()
 
 TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject)
 {
-	const UWorld* OwnerWorld = CastChecked<const UWorld>(OwnerObject);
+	TNotNull<const UWorld*> OwnerWorld = CastChecked<const UWorld>(OwnerObject);
+
+	ReferencedWorld = const_cast<UWorld*>(NotNullGet(OwnerWorld));
+
+	check(!bInitializedPhysicsSceneForSave && !bForceInitializedWorld);
+	bInitializedPhysicsSceneForSave = GEditor->InitializePhysicsSceneForSaveIfNecessary(ReferencedWorld, bForceInitializedWorld);
 
 	check(!CookPackageSubSplitters.Num());
 	ForEachRegisteredCookPackageSubSplitterFactories(
@@ -70,7 +87,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 		{
 			if (WorldCookPackageSplitterFactory.ShouldSplit(OwnerWorld))
 			{
-				CookPackageSubSplitters.Emplace(WorldCookPackageSplitterFactory.MakeInstance());
+				CookPackageSubSplitters.Emplace(WorldCookPackageSplitterFactory.MakeInstance(OwnerWorld));
 			}
 		});
 	check(CookPackageSubSplitters.Num());
@@ -79,8 +96,11 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 	ForEachCookPackageSubSplitters(
 		[&PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
 		{
-			PackagesToGenerate.Append(WorldCookPackageSplitter->GetGenerateList(OwnerPackage, OwnerWorld));
+			PackagesToGenerate.Append(WorldCookPackageSplitter->GetGenerateList(OwnerPackage));
 		});
+
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
+
 	return PackagesToGenerate;
 }
 
@@ -110,12 +130,27 @@ bool FWorldCookPackageSplitter::PopulateGeneratorPackage(FPopulateContext& Popul
 
 void FWorldCookPackageSplitter::OnOwnerReloaded(UPackage* OwnerPackage, UObject* OwnerObject)
 {
-	const UWorld* OwnerWorld = CastChecked<const UWorld>(OwnerObject);
+	check(!ReferencedWorld);
+}
+
+void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
+{
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 	ForEachCookPackageSubSplitters(
-		[OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
+		[Status](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
 		{
-			WorldCookPackageSplitter->OnOwnerReloaded(OwnerPackage, OwnerWorld);
+			WorldCookPackageSplitter->Teardown(Status);
 		});
+
+	if (bInitializedPhysicsSceneForSave)
+	{
+		GEditor->CleanupPhysicsSceneThatWasInitializedForSave(ReferencedWorld, bForceInitializedWorld);
+		bInitializedPhysicsSceneForSave = false;
+		bForceInitializedWorld = false;
+	}
+
+	ReferencedWorld = nullptr;
 }
 
 #endif // WITH_EDITOR

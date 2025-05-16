@@ -12,25 +12,36 @@
 #define UE_API ENGINE_API
 
 #if WITH_EDITOR
-class FWorldCookPackageSplitter : public ICookPackageSplitter
+class FWorldCookPackageSplitter : public FGCObject, ICookPackageSplitter
 {
 	DEFINE_COOKPACKAGE_SPLITTER(FWorldCookPackageSplitter, UWorld);
 
 public:
+	~FWorldCookPackageSplitter();
+
 	struct FSubSplitter
 	{
-		virtual ~FSubSplitter() {}
-		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, TNotNull<const UWorld*> World) = 0;
+		FSubSplitter(TNotNull<const UWorld*> InWorld)
+			: World(InWorld)
+		{}
+
+		virtual ~FSubSplitter()
+		{}
+
+		//~Begin FSubSplitter interface
+		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
-		virtual void OnOwnerReloaded(UPackage* OwnerPackage, TNotNull<const UWorld*> World) = 0;
 		virtual void Teardown(ICookPackageSplitter::ETeardown Status) = 0;
+		//~End FSubSplitter interface
+
+		TNotNull<const UWorld*> World;
 	};
 
 	struct FSubSplitterFactory
 	{
 		TFunction<bool(TNotNull<const UWorld*>)> ShouldSplit;
-		TFunction<FSubSplitter*()> MakeInstance;
+		TFunction<FSubSplitter*(TNotNull<const UWorld*>)> MakeInstance;
 	};
 
 	static UE_API void RegisterCookPackageSubSplitterFactory(UClass* Class, FSubSplitterFactory Factory);
@@ -53,11 +64,15 @@ protected:
 		return true;
 	}
 
+	//~Begin FGCObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+	//~End FGCObject interface
+
 	//~ Begin of ICookPackageSplitter
 	static bool ShouldSplit(UObject* SplitData);
 	static FString GetSplitterDebugName() { return TEXT("FWorldCookPackageSplitter"); }
 
-	virtual void Teardown(ETeardown Status) override;
 	virtual bool UseInternalReferenceToAvoidGarbageCollect() override;
 	virtual EGeneratedRequiresGenerator DoesGeneratedRequireGenerator() override;
 	virtual bool RequiresGeneratorPackageDestructBeforeResplit() override;
@@ -65,6 +80,7 @@ protected:
 	virtual bool PopulateGeneratedPackage(FPopulateContext& PopulateContext) override;
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext) override;
 	virtual void OnOwnerReloaded(UPackage* OwnerPackage, UObject* OwnerObject) override;
+	virtual void Teardown(ETeardown Status) override;
 	//~ End of ICookPackageSplitter
 
 	TArray<TUniquePtr<FSubSplitter>> CookPackageSubSplitters;
@@ -82,6 +98,12 @@ protected:
 		}
 		return true;
 	}
+
+	void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
+
+	TObjectPtr<UWorld> ReferencedWorld = nullptr;
+	bool bForceInitializedWorld = false;
+	bool bInitializedPhysicsSceneForSave = false;
 };
 #endif // WITH_EDITOR
 
