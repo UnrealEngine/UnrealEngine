@@ -334,9 +334,10 @@ public:
 	 * @param SequencePath Path to the image sequence.
 	 * @param FrameRateOverride The frame rate to use (0/0 = do not override).
 	 * @param Loop Whether the cache should loop around.
+	 * @param bIsSequencerEnvironment Whether image sequence playback comes from sequencer, to decide on warmup behavior.
 	 * @see IsInitialized
 	 */
-	void Initialize(const FString& SequencePath, const FFrameRate& FrameRateOverride, bool Loop);
+	void Initialize(const FString& SequencePath, const FFrameRate& FrameRateOverride, bool Loop, bool bIsSequencerEnvironment);
 
 	/**
 	 * Whether this loader has been initialized yet.
@@ -440,8 +441,9 @@ protected:
 	 *
 	 * @param InFirstFrameInfo Sequence information based on its first frame.
 	 * @param Loop Whether the cache should loop around.
+	 * @param bIsSequencerEnvironment Whether image sequence playback comes from sequencer.
 	 */
-	void WarmupSequence(const FImgMediaFrameInfo& InFirstFrameInfo, bool Loop);
+	void WarmupSequence(const FImgMediaFrameInfo& InFirstFrameInfo, bool Loop, bool bIsSequencerEnvironment);
 
 	/**
 	 * Finds all the files in a directory and gets their path.

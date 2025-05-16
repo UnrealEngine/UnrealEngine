@@ -241,6 +241,11 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		const FVariant* Var = InPlayerOptions ? InPlayerOptions->InternalCustomOptions.Find(InOptionName) : nullptr;
 		return Var && Var->GetType() == EVariantTypes::String ? Var->GetValue<FString>() : FString();
 	};
+	auto GetNameOption = [](const FMediaPlayerOptions* InPlayerOptions, const FName& InOptionName) -> FName
+		{
+			const FVariant* Var = InPlayerOptions ? InPlayerOptions->InternalCustomOptions.Find(InOptionName) : nullptr;
+			return Var && Var->GetType() == EVariantTypes::Name ? Var->GetValue<FName>() : FName();
+		};
 
 	// get frame rate override, if any
 	FFrameRate FrameRateOverride(0, 0);
@@ -248,6 +253,7 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 	bool bFillGapsInSequence = true;
 	bool bIsSmartCacheEnabled = GetBoolOption(PlayerOptions, MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), false);
+	bool bIsSequencerEnvironment = GetNameOption(PlayerOptions, MediaPlayerOptionValues::Environment()).IsEqual(MediaPlayerOptionValues::Environment_Sequencer());
 	double SmartCacheTimeToLookAhead = GetDoubleOption(PlayerOptions, MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), 0.0);
 
 	UMediaTexture* ViewTexture = nullptr;
@@ -316,7 +322,7 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 
 	const FString SequencePath = Url.RightChop(6);
 
-	Async(EAsyncExecution::ThreadPool, [FrameRateOverride, LoaderPtr = TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe>(Loader), Proxy, SequencePath, Loop = ShouldLoop]()
+	Async(EAsyncExecution::ThreadPool, [FrameRateOverride, LoaderPtr = TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe>(Loader), Proxy, SequencePath, Loop = ShouldLoop, bIsSequencerEnvironment]()
 	{
 		TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> PinnedLoader = LoaderPtr.Pin();
 
@@ -329,7 +335,7 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 				ProxyPath = SequencePath; // fall back to root folder
 			}
 
-			PinnedLoader->Initialize(ProxyPath, FrameRateOverride, Loop);
+			PinnedLoader->Initialize(ProxyPath, FrameRateOverride, Loop, bIsSequencerEnvironment);
 		}
 	});
 

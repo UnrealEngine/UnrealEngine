@@ -733,7 +733,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 
 void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& FrameRateOverride,
-	bool Loop)
+	bool Loop, bool bIsSequencerEnvironment)
 {
 	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Initializing with %s (FrameRateOverride = %s, Loop = %i)"),
 		this,
@@ -748,7 +748,7 @@ void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& 
 
 	if (LoadSequence(SequencePath, FrameRateOverride, Loop, FirstFrameInfo))
 	{
-		WarmupSequence(FirstFrameInfo, Loop);
+		WarmupSequence(FirstFrameInfo, Loop, bIsSequencerEnvironment);
 	}
 
 	FPlatformMisc::MemoryBarrier();
@@ -989,12 +989,21 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	return true;
 }
 
-void FImgMediaLoader::WarmupSequence(const FImgMediaFrameInfo& InFirstFrameInfo, bool Loop)
+void FImgMediaLoader::WarmupSequence(const FImgMediaFrameInfo& InFirstFrameInfo, bool Loop, bool bIsSequencerEnvironment)
 {
-	// Giving our reader a chance to handle RAM allocation.
-	// Not all readers use this, only those that need to handle large files
-	// or need to be as efficient as possible.
-	Reader->PreAllocateMemoryPool(NumFramesToLoad, InFirstFrameInfo);
+	/**
+	* With sequencer, the warmup pre-allocations had negative consequences outweighting any potential benefits:
+	* - Prevented asynchronous work in pre-roll section due to spike in render thread.
+	* - In cases where only a few mips or tiles are visible, the allocations were overly greedy.
+	* - Increased risk of blocking playback disabling if warmup allocations exceed timeout.
+	*/
+	if (!bIsSequencerEnvironment)
+	{
+		// Giving our reader a chance to handle RAM allocation.
+		// Not all readers use this, only those that need to handle large files
+		// or need to be as efficient as possible.
+		Reader->PreAllocateMemoryPool(NumFramesToLoad, InFirstFrameInfo);
+	}
 
 	FScopeLock Lock(&CriticalSection);
 
