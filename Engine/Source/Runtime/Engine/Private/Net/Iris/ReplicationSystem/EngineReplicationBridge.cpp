@@ -435,7 +435,6 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 
 	if (!ReplicatedComponentHandle.IsValid())
 	{
-		ensureMsgf(false, TEXT("Failed to create or find NetRefHandle for ActorComponent Named %s"), ToCStr(SubObject->GetName()));
 		return FNetRefHandle::GetInvalid();
 	}
 

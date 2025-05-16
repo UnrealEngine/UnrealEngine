@@ -1629,6 +1629,43 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestImmediateTear
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
 }
 
+// Test creating a subobject after the root is already torn off
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreatingSubobjectAfterRootObjectTearOff)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisBridge, ELogVerbosity::Verbose);
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object with subobject on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	UTestReplicatedIrisObject* ServerSubObject0 = Server->CreateSubObject(ServerObject->NetRefHandle);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// TearOff the object
+	Server->ReplicationSystem->TearOffNextUpdate(ServerObject->NetRefHandle);
+
+	// Send and deliver packet
+	Server->NetUpdate();
+	Server->PostSendUpdate();
+
+	{
+		FTestEnsureScope EnsureScope;
+
+		// Add a new subobject. This shouldn't become a replicated subobject of the already torn off root object.
+		UTestReplicatedIrisObject* ServerSubObject1 = Server->CreateSubObject(ServerObject->NetRefHandle);
+		UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+		// The subobject should not start replicating.
+		UE_NET_ASSERT_FALSE(ServerSubObject1->NetRefHandle.IsValid());
+
+		// Send and deliver packet
+		Server->UpdateAndSend({ Client });
+		UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+	}
+}
+
 // Test dropped creation of subobject dirties owner
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDroppedCreationForSubobjectDirtiesOwner)
 {
