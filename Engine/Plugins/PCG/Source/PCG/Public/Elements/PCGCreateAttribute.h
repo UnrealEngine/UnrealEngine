@@ -104,7 +104,7 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool GroupPreconfiguredSettings() const override { return true; }
-	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
+	virtual bool OnlyExposePreconfiguredSettings() const override { return false; }
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;

@@ -269,7 +269,7 @@ FText UPCGCreateAttributeSetSettings::GetNodeTooltipText() const
 TArray<FPCGPreConfiguredSettingsInfo> UPCGCreateAttributeSetSettings::GetPreconfiguredInfo() const
 {
 	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTypes>(
-		/*InValuesToSkip=*/{EPCGMetadataTypes::Count, EPCGMetadataTypes::Float, EPCGMetadataTypes::Unknown},
+		/*InValuesToSkip=*/{EPCGMetadataTypes::Count, EPCGMetadataTypes::Unknown},
 		/*InOptionalFormat=*/FTextFormat(LOCTEXT("PreconfigureFormat", "New {0} Constant")));
 }
 #endif // WITH_EDITOR
