@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 					"NamingTokens",
 					"Projects",
 					"PropertyEditor",
+					"SharedSettingsWidgets",
 					"Slate",
 					"SlateCore",
 					"SourceControl",

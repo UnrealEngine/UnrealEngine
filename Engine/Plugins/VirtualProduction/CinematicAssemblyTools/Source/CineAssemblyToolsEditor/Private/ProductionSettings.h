@@ -223,6 +223,9 @@ private:
 	/** Returns a pointer to the active production (if it exists) */
 	const FCinematicProduction* GetActiveProductionPtr() const;
 
+	/** Try to update the default config file (will attempt to make the file writable if needed) */
+	void UpdateConfig();
+
 private:
 	/** Name of the active production */
 	UPROPERTY(VisibleAnywhere, Category = "Default", meta = (DisplayName = "Active Production"))
