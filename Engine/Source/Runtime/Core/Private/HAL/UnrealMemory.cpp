@@ -518,7 +518,7 @@ void FMemory::FreeExternal(void* Original)
 	if (Original)
 	{
 		UE::Private::GMalloc->Free(Original);
-}
+	}
 }
 
 SIZE_T FMemory::GetAllocSizeExternal(void* Original)
