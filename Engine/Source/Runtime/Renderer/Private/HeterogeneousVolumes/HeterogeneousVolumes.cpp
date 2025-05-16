@@ -654,7 +654,7 @@ namespace HeterogeneousVolumes
 			return 2;
 		}
 
-		int32 Value = FMath::Clamp(CVarHeterogeneousVolumesLightingCache.GetValueOnRenderThread(), 0, 2);
+		int32 Value = FMath::Clamp(CVarHeterogeneousVolumesLightingCache.GetValueOnAnyThread(), 0, 2);
 		return Value;
 	}
 

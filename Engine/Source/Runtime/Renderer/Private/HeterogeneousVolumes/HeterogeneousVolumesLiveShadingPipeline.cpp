@@ -126,7 +126,7 @@ namespace HeterogeneousVolumes
 {
 	EScalabilityMode GetScalabilityMode()
 	{
-		int32 ScalabilityValue = FMath::Clamp(CVarHeterogeneousVolumesScalability.GetValueOnRenderThread(), 0, 3);
+		int32 ScalabilityValue = FMath::Clamp(CVarHeterogeneousVolumesScalability.GetValueOnAnyThread(), 0, 3);
 		return static_cast<EScalabilityMode>(ScalabilityValue);
 	}
 
