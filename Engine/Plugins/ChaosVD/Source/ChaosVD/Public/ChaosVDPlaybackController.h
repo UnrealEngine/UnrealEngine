@@ -184,6 +184,7 @@ public:
 	 * @return Number of available frames
 	 */
 	int32 GetTrackFramesNumber(EChaosVDTrackType TrackType, int32 InTrackID) const;
+	int32 GetTrackFramesNumber_AssumesLocked(EChaosVDTrackType TrackType, int32 InTrackID) const;
 	
 	/**
 	 * Gets the current frame number at which the specified track is at

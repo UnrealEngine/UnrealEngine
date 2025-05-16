@@ -187,13 +187,15 @@ void FChaosVDScene::SetLoadedRecording(const TSharedPtr<FChaosVDRecording>& NewR
 	{
 		if (LoadedRecording)
 		{
-			NewRecordingInstance->OnGeometryDataLoaded().RemoveAll(GeometryGenerator.Get());
+			FWriteScopeLock RecordingWriteLock(LoadedRecording->GetRecordingDataLock());
+			LoadedRecording->OnGeometryDataLoaded().RemoveAll(GeometryGenerator.Get());
 		}
 
 		LoadedRecording = NewRecordingInstance;
 
 		if (GeometryGenerator)
 		{
+			FWriteScopeLock RecordingWriteLock(LoadedRecording->GetRecordingDataLock());
 			LoadedRecording->OnGeometryDataLoaded().AddSP(GeometryGenerator.ToSharedRef(), &FChaosVDGeometryBuilder::HandleNewGeometryData);
 		}
 	}
