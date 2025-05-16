@@ -375,13 +375,13 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 			if (USkeleton* FaceSkeleton = FaceSkelMesh->GetSkeleton())
 			{
 				Args.Add(TEXT("SkeletonName"), FText::FromString(FaceSkeleton->GetName()));
-				if (FaceSkeleton->GetName() != "Face_Archetype_skel")
+				if (FaceSkeleton->GetName() != "Face_Archetype_Skeleton")
 				{
-					// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_skel"
-					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_skel\""), Args), FaceSkeleton});
+					// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_Skeleton"
+					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeletonName", "The Skeleton {SkeletonName} should be called \"Face_Archetype_Skeleton\""), Args), FaceSkeleton});
 				}
 
-				// 1012	Face Skeleton Compatible	Bone Names	Bone names don't match original "Face_Archetype_skel" skeleton
+				// 1012	Face Skeleton Compatible	Bone Names	Bone names don't match original "Face_Archetype_Skeleton" skeleton
 				if (!UMetaHumanAssetManager::IsMetaHumanFaceCompatibleSkeleton(FaceSkeleton))
 				{
 					Report->AddWarning({FText::Format(LOCTEXT("BadFaceSkeleton", "The Skeleton {SkeletonName} is not compatible with the MetaHuman Face skeleton"), Args), FaceSkeleton});
@@ -401,7 +401,7 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 			}
 			else
 			{
-				// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_skel"
+				// 1011	Face Skeleton Compatible	Asset exists	Can't find skeletal asset "Face_Archetype_Skeleton"
 				Report->AddError({FText::Format(LOCTEXT("MissingFaceSkeleton", "The SkelMesh {FaceSkelMeshName} does not have a skeleton assigned"), Args), FaceSkelMesh});
 			}
 
