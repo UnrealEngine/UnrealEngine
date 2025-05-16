@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// todo_pcg: Runtime diagnostic errors would be useful if texture resource types don't match expectations below.
+
 // Mirror of ETextureDimension
 #define PCG_TextureDimension_Texture2D          0
 #define PCG_TextureDimension_Texture2DArray     1
@@ -156,7 +158,12 @@ float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, float3(InTextureUV, SliceIndex), 0); \
 			} \
 		} \
-	}
+		else \
+		{ \
+			return (float4)0; \
+		} \
+	} \
+    else
 
 float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 {
@@ -175,6 +182,10 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(5)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(6)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(7)
+	// else - from macro
+	{
+		return (float4)0;
+	}
 #else
 	if (TextureDimension == PCG_TextureDimension_Texture2D)
 	{
@@ -198,10 +209,11 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Point, float3(InTextureUV, SliceIndex), 0);
 		}
 	}
+	else
+	{
+		return (float4)0;
+	}
 #endif
-
-	// TODO: Runtime diagnostic error.
-	return (float4)0;
 }
 
 #undef PCG_CONDITIONAL_TEXTURE_SAMPLE
@@ -232,7 +244,12 @@ float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, float3(TextureUV, SliceIndex), 0); \
 			} \
 		} \
-	}
+		else \
+		{ \
+			return (float4)0; \
+		} \
+	} \
+	else
 
 float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 {
@@ -251,6 +268,10 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(5)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(6)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(7)
+	// else - from macro
+	{
+		return (float4)0;
+	}
 #else
 	const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[0].xy, {DataInterfaceName}_TextureBounds[0].zw);
 
@@ -276,10 +297,11 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Point, float3(TextureUV, SliceIndex), 0);
 		}
 	}
+	else
+	{
+		return (float4)0;
+	}
 #endif
-
-	// TODO: Runtime diagnostic error.
-	return (float4)0;
 }
 
 #undef PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS
@@ -295,7 +317,12 @@ float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 		{ \
 			return {DataInterfaceName}_TextureArray_##Index[uint3(InElementIndex, SliceIndex)]; \
 		} \
-	}
+		else \
+		{ \
+			return (float4)0; \
+		} \
+	} \
+	else
 
 float4 Load_{DataInterfaceName}(uint InDataIndex, uint2 InElementIndex)
 {
@@ -314,6 +341,10 @@ float4 Load_{DataInterfaceName}(uint InDataIndex, uint2 InElementIndex)
 	PCG_CONDITIONAL_TEXTURE_LOAD(5)
 	PCG_CONDITIONAL_TEXTURE_LOAD(6)
 	PCG_CONDITIONAL_TEXTURE_LOAD(7)
+	// else - from macro
+	{
+		return (float4)0;
+	}
 #else
 	if (TextureDimension == PCG_TextureDimension_Texture2D)
 	{
@@ -323,10 +354,11 @@ float4 Load_{DataInterfaceName}(uint InDataIndex, uint2 InElementIndex)
 	{
 		return {DataInterfaceName}_TextureArray_0[uint3(InElementIndex, SliceIndex)];
 	}
+	else
+	{
+		return (float4)0;
+	}
 #endif
-
-	// TODO: Runtime diagnostic error.
-	return (float4)0;
 }
 
 #undef PCG_CONDITIONAL_TEXTURE_LOAD
@@ -350,14 +382,11 @@ void Store_{DataInterfaceName}(uint InDataIndex, uint2 InElementIndex, float4 In
 
 	if (TextureDimension != PCG_TextureDimension_Texture2D)
 	{
-		// TODO: Runtime diagnostic error.
 		//return;
 	}
 
 #if ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_STORE(0)
-
-	// TODO: Runtime diagnostic error.
 #else
 	{DataInterfaceName}_TextureUAV_0[InElementIndex] = InValue;
 #endif

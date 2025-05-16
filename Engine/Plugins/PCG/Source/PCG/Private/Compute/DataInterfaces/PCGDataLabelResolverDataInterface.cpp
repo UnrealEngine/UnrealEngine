@@ -29,10 +29,8 @@ void UPCGDataLabelResolverDataInterface::GetSupportedInputs(TArray<FShaderFuncti
 
 void UPCGDataLabelResolverDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetDataIndexFromIdInternal"))
-		.AddReturnType(EShaderFundamentalType::Uint) // Index of data in input data collection
-		.AddParam(EShaderFundamentalType::Uint); // InDataId
+	// Usage symmetrical across kernel inputs and kernel outputs.
+	GetSupportedInputs(OutFunctions);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataLabelResolverDataInterfaceParameters, )
@@ -56,9 +54,9 @@ void UPCGDataLabelResolverDataInterface::GetHLSL(FString& OutHLSL, FString const
 		"uint {DataInterfaceName}_InNumData;\n"
 		"StructuredBuffer<int> {DataInterfaceName}_InDataIdToDataIndexMap;\n"
 		"\n"
-		"uint GetDataIndexFromIdInternal_{DataInterfaceName}(int InDataId)\n"
+		"uint GetDataIndexFromIdInternal_{DataInterfaceName}(uint InDataId)\n"
 		"{\n"
-		"	if (InDataId < 0 || InDataId >= {DataInterfaceName}_InNumData)\n"
+		"	if (InDataId >= {DataInterfaceName}_InNumData)\n"
 		"	{\n"
 		"		return 0;\n"
 		"	}\n"

@@ -125,8 +125,26 @@ float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 		const float2 UV = GetCollisionHeightTextureUV_{DataInterfaceName}(InWorldPos);
 		return {DataInterfaceName}_CollisionHeightTexture.SampleLevel({DataInterfaceName}_CollisionHeightTextureSampler, UV, 0).x;
 	}
+	else
+	{
+		return InWorldPos.z;
+	}
+}
 
-	return InWorldPos.z;
+float3 CalculateNormalFromHeights_{DataInterfaceName}(float3 InWorldPos)
+{
+	float3 Pos1 = InWorldPos;
+	float3 Pos2 = InWorldPos + float3(0.0f, {DataInterfaceName}_LandscapeGridSize.y, 0.0f);
+	float3 Pos3 = InWorldPos + float3({DataInterfaceName}_LandscapeGridSize.x, 0.0f, 0.0f);
+
+	Pos1.z = GetHeight_{DataInterfaceName}(Pos1);
+	Pos2.z = GetHeight_{DataInterfaceName}(Pos2);
+	Pos3.z = GetHeight_{DataInterfaceName}(Pos3);
+
+	const float3 DeltaX = Pos2 - Pos1;
+	const float3 DeltaY = Pos3 - Pos1;
+
+	return normalize(cross(DeltaY, DeltaX));
 }
 
 float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
@@ -192,21 +210,15 @@ float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 		{
 			return VirtualTextureUnpackNormalBGR565(PackedValue1);
 		}
+		else
+		{
+			return CalculateNormalFromHeights_{DataInterfaceName}(InWorldPos);
+		}
 	}
-
-	float3 Pos1 = InWorldPos;
-	float3 Pos2 = InWorldPos + float3(0.0f, {DataInterfaceName}_LandscapeGridSize.y, 0.0f);
-	float3 Pos3 = InWorldPos + float3({DataInterfaceName}_LandscapeGridSize.x, 0.0f, 0.0f);
-
-	Pos1.z = GetHeight_{DataInterfaceName}(Pos1);
-	Pos2.z = GetHeight_{DataInterfaceName}(Pos2);
-	Pos3.z = GetHeight_{DataInterfaceName}(Pos3);
-
-	const float3 DeltaX = Pos2 - Pos1;
-	const float3 DeltaY = Pos3 - Pos1;
-
-	return normalize(cross(DeltaY, DeltaX));
-
+	else
+	{
+		return CalculateNormalFromHeights_{DataInterfaceName}(InWorldPos);
+	}
 }
 
 float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
@@ -266,8 +278,10 @@ float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
 			return PackedValue.rgb;
 		}
 	}
-
-	return (float3)0.0f;
+	else
+	{
+		return (float3)0.0f;
+	}
 }
 
 #undef VIRTUAL_TEXTURE_UNPACK_NORMAL_NONE

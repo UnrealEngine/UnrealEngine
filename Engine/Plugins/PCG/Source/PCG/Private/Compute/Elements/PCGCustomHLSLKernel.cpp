@@ -1497,7 +1497,7 @@ FString UPCGCustomHLSLKernel::ProcessShaderSource(FPCGGPUCompilationContext& InO
 		for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
 		{
 			const FString& DataLabel = DataLabels[DataId];
-			const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
+			const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1}u)"),
 			{
 				PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
 				FString::FromInt(DataId)
