@@ -124,8 +124,8 @@ public class FreeType2 : ModuleRules
 			}
 
 			LibPath = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT
-				? "libfreetyped_fPIC.a"
-				: "libfreetype_fPIC.a";
+				? Path.Combine("Debug", "libfreetyped.a")
+				: Path.Combine("Release", "libfreetype.a");
 
 			PublicAdditionalLibraries.Add(Path.Combine(FreeType2LibPath, "Unix", Target.Architecture.LinuxName, LibPath));
 		}
