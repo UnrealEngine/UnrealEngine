@@ -84,6 +84,11 @@ void SPCGEditorGraphUserParametersView::Construct(const FArguments& InArgs, cons
 
 	// Note: Single Property View Header notes that it doesn't work with arrays or structs, so using filters for now.
 	const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	// Important: since this is using the graph object and that has details customization, we want to ensure we use the default layout instead.
+	// Otherwise we'll get buttons and more.
+	DetailsView->RegisterInstancedCustomPropertyLayout(UPCGGraph::StaticClass(), DetailsView->GetGenericLayoutDetailsDelegate());
+
 	DetailsView->SetObject(PCGGraph);
 
 	ChildSlot
