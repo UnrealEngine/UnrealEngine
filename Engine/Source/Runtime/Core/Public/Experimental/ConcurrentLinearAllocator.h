@@ -324,9 +324,10 @@ class TLinearAllocatorBase
 			{
 				ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 			}
+
+			static thread_local FTLSCleanup Cleanup;
+			new (&Cleanup) FTLSCleanup{ Header };
 		}
-		static thread_local FTLSCleanup Cleanup;
-		new (&Cleanup) FTLSCleanup { Header };
 	}
 
 public:
@@ -369,8 +370,14 @@ public:
 				{
 					ASAN_POISON_MEMORY_REGION( Header + 1, BlockAllocationTag::BlockSize - sizeof(FBlockHeader) );
 				}
+
+				static thread_local FTLSCleanup Cleanup;
+				new (&Cleanup) FTLSCleanup{ Header };
 			}
-			AllocateBlock(Header);
+			else
+			{
+				AllocateBlock(Header);
+			}
 		}
 
 	AllocateNewItem:
