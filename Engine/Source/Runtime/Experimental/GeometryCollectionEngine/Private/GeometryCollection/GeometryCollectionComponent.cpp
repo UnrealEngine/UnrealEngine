@@ -3661,7 +3661,7 @@ void UGeometryCollectionComponent::ResetDynamicCollection()
 #endif
 	if (bCreateDynamicCollection && RestCollection && RestCollection->GetGeometryCollection())
 	{
-		DynamicCollection = MakeUnique<FGeometryDynamicCollection>(RestCollection->GetGeometryCollection());
+		DynamicCollection = MakeShared<FGeometryDynamicCollection>(RestCollection->GetGeometryCollection());
 
 		if (bStoreVelocities || bNotifyTrailing)
 		{
@@ -3822,6 +3822,8 @@ static FORCEINLINE_DEBUGGABLE int32 ComputeParticleLevel(Chaos::FPBDRigidCluster
 
 void UGeometryCollectionComponent::RegisterAndInitializePhysicsProxy()
 {
+	check(DynamicCollection != nullptr);
+
 	// CVar defined in BodyInstance but pertinent here as we will need to copy simplicials in the case that this is set.
 	// Original CVar is read-only so taking a static ptr here is fine as the value cannot be changed
 	static IConsoleVariable* AnalyticDisableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.IgnoreAnalyticCollisionsOverride"));
@@ -3940,7 +3942,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FRuntimeDataCollector::GetInstance().RemoveCollector(CollectorGuid);
 	}
 #endif
-	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, *DynamicCollection, SimulationParameters, InitialSimFilter, InitialQueryFilter, CollectorGuid);
+	PhysicsProxy = new FGeometryCollectionPhysicsProxy(this, DynamicCollection.ToSharedRef(), SimulationParameters, InitialSimFilter, InitialQueryFilter, CollectorGuid);
 
 	PhysicsProxy->SetPostPhysicsSyncCallback(
 		[WeakThis = MakeWeakObjectPtr(this)]()

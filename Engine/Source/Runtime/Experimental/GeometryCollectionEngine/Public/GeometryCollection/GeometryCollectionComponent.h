@@ -1739,7 +1739,7 @@ private:
 	TArray<bool> EventsPlayed;
 
 	FGeometryCollectionPhysicsProxy* PhysicsProxy = nullptr;
-	TUniquePtr<FGeometryDynamicCollection> DynamicCollection;
+	TSharedPtr<FGeometryDynamicCollection> DynamicCollection;
 
 	// Temporary storage for body setup in order to initialise a dummy body instance
 	UPROPERTY(Transient)
