@@ -6,13 +6,18 @@
 #include "TedsOutlinerModule.h"
 #include "TedsTableViewerColumn.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Common/TypedElementDataStorageLog.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Modules/ModuleManager.h"
 #include "QueryEditor/TedsQueryEditorModel.h"
+#include "TedsRowMonitorNode.h"
+#include "TedsRowQueryResultsNode.h"
 #include "TedsRowViewNode.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "TedsQueryNode.h"
+#include "TedsRowSortNode.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/SRowDetails.h"
 #include "Widgets/Text/STextBlock.h"
@@ -28,19 +33,23 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	void SResultsView::Construct(const FArguments& InArgs, FTedsQueryEditorModel& InModel)
 	{
+		using namespace UE::Editor::DataStorage::QueryStack;
+		
 		Model = &InModel;
 		ModelChangedDelegateHandle = Model->GetModelChangedDelegate().AddRaw(this, &SResultsView::OnModelChanged);
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
 
-		// RowQueryHandle = InvalidQueryHandle;
-
+		
 		// Create a custom column for the table viewer to display row handles
 		CreateRowHandleColumn();
 	
-		RowQueryStack = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(TableViewerRows.GetData(), TableViewerRows.Num(),
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
 
+		RowQueryStack = MakeShared<FRowQueryResultsNode>(Model->GetTedsInterface(), QueryNode,
+			FRowQueryResultsNode::ESyncFlags::RefreshOnQueryChange | FRowQueryResultsNode::ESyncFlags::IncrementWhenDifferent);
+		RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
+		
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -66,7 +75,6 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 									{
 										RowDetailsWidget->ClearRow();
 									}
-							
 								}
 							}))
 				]
@@ -145,46 +153,18 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					TableViewer->AddCustomColumn(RowHandleColumn.ToSharedRef());
 				}
 		
-				if (TableViewerQueryHandle != InvalidQueryHandle)
-				{
-					TedsInterface.UnregisterQuery(TableViewerQueryHandle);
-					TableViewerQueryHandle = InvalidQueryHandle;
-				}
-
 				// Mass doesn't like empty queries, so we only set it if there are actual conditions
 				if(TableViewerQueryDescription.ConditionTypes.Num() || TableViewerQueryDescription.SelectionTypes.Num())
 				{
-					TableViewerQueryHandle = TedsInterface.RegisterQuery(MoveTemp(TableViewerQueryDescription));
+					QueryNode->SetQuery(MoveTemp(TableViewerQueryDescription));
+				}
+				else
+				{
+					QueryNode->ClearQuery();
 				}
 			}
 	
 			bModelDirty = false;
-		}
-
-		TSet<RowHandle> NewTableViewerRows_Set;
-	
-		// Every frame we re-run the query to update the rows the table viewer is showing
-		if(TableViewerQueryHandle != InvalidQueryHandle)
-		{
-			NewTableViewerRows_Set.Reserve(TableViewerRows_Set.Num());
-
-			FQueryResult QueryResult = Model->GetTedsInterface().RunQuery(TableViewerQueryHandle,
-				CreateDirectQueryCallbackBinding([&NewTableViewerRows_Set](const IDirectQueryContext& Context, const RowHandle*)
-				{
-					NewTableViewerRows_Set.Append(Context.GetRowHandles());
-				}));
-		}
-	
-		// Check if the two sets are equal, i.e not changes and no need to update the table viewer
-		const bool bSetsEqual = (TableViewerRows_Set.Num() == NewTableViewerRows_Set.Num()) && TableViewerRows_Set.Includes(NewTableViewerRows_Set);
-
-		if(!bSetsEqual)
-		{
-			Swap(TableViewerRows_Set, NewTableViewerRows_Set);
-			TableViewerRows = TableViewerRows_Set.Array();
-
-			RowQueryStack->ResetView(FRowHandleArrayView(TableViewerRows.GetData(), TableViewerRows.Num(),
-				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
 		}
 	}
 

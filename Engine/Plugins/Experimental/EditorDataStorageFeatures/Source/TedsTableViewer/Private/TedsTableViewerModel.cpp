@@ -5,8 +5,9 @@
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "TedsRowOrderInversionNode.h"
+#include "TedsRowSortNode.h"
 #include "TedsTableViewerColumn.h"
 #include "TedsTableViewerUtils.h"
 
@@ -17,16 +18,21 @@ namespace UE::Editor::DataStorage
 	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const IUiProvider::FPurposeID& InCellWidgetPurpose,
 		const IUiProvider::FPurposeID& InHeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate)
-		: RowQueryStack(InRowQueryStack)
-		, RequestedTedsColumns(InRequestedColumns)
+		: RequestedTedsColumns(InRequestedColumns)
 		, CellWidgetPurpose(InCellWidgetPurpose)
 		, HeaderWidgetPurpose(InHeaderWidgetPurpose)
 		, IsItemVisible(InIsItemVisibleDelegate)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-		StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 		
+		checkf(InRowQueryStack, TEXT("The TEDS Table Viewer requires a valid query stack to provide it rows to process."));
+		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, InRowQueryStack);
+		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, false);
+		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode);
+		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, false);
+		RowQueryStack = RowPrimaryInversionNode;
+
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
 		GenerateColumns();
@@ -80,6 +86,8 @@ namespace UE::Editor::DataStorage
 
 	bool FTedsTableViewerModel::Tick(float DeltaTime)
 	{
+		RowQueryStack->Update();
+
 		// If the revision ID has changed, refresh to update our rows
 		if(RowQueryStack->GetRevision() != CachedRowQueryStackRevision)
 		{
@@ -159,6 +167,11 @@ namespace UE::Editor::DataStorage
 		// Table Viewer TODO: We should allow users to specify sort order using a TEDS column on the UI row, but for now we put any custom
 		// columns on the front
 		ColumnsView.Insert(InColumn, 0);
+		InColumn->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
+			{
+				.OnSortHandler = FTedsTableViewerColumn::FOnSort::CreateRaw(this, &FTedsTableViewerModel::OnSort),
+				.IsSortingHandler = FTedsTableViewerColumn::FIsSorting::CreateRaw(this, &FTedsTableViewerModel::IsSorting)
+			});
 	}
 
 	ICoreProvider* FTedsTableViewerModel::GetDataStorageInterface() const
@@ -204,6 +217,11 @@ namespace UE::Editor::DataStorage
 				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor);
 			
 				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
+				Column->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
+					{
+						.OnSortHandler = FTedsTableViewerColumn::FOnSort::CreateRaw(this, &FTedsTableViewerModel::OnSort),
+						.IsSortingHandler = FTedsTableViewerColumn::FIsSorting::CreateRaw(this, &FTedsTableViewerModel::IsSorting)
+					});
 
 				for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : MatchedColumns)
 				{
@@ -250,5 +268,68 @@ namespace UE::Editor::DataStorage
 		}
 
 		return true;
+	}
+
+	void FTedsTableViewerModel::OnSort(FName ColumnName, TSharedPtr<const FColumnSorterInterface> ColumnSorter, EColumnSortMode::Type Direction, 
+		EColumnSortPriority::Type Priority)
+	{
+		if (RowPrimarySortingNode && RowSecondarySortingNode && RowPrimaryInversionNode && RowSecondaryInversionNode)
+		{
+			if (Priority == EColumnSortPriority::Secondary)
+			{
+				if (Direction == EColumnSortMode::Type::Ascending)
+				{
+					RowSecondarySortingNode->SetColumnSorter(ColumnSorter);
+					RowSecondaryInversionNode->Enable(false);
+				}
+				else
+				{
+					// Since sorting always happens in ascending first and then descending, use this knowledge to avoid resorting the current
+					// list to get the exact same result and just invert the current list instead.
+					RowSecondaryInversionNode->Enable(true);
+				}
+				SecondarySortColumnName = ColumnName;
+			}
+			else
+			{
+				if (Direction == EColumnSortMode::Type::Ascending)
+				{
+					RowPrimarySortingNode->SetColumnSorter(ColumnSorter);
+					RowPrimaryInversionNode->Enable(false);
+				}
+				else
+				{
+					RowPrimaryInversionNode->Enable(true);
+				}
+				PrimarySortColumnName = ColumnName;
+				
+				// Reset the secondary sorter.
+				SecondarySortColumnName = NAME_None;
+				RowSecondarySortingNode->SetColumnSorter(nullptr);
+				RowSecondaryInversionNode->Enable(false);
+			}
+		}
+		else
+		{
+			// Reset so all columns get cleared.
+			PrimarySortColumnName = NAME_None;
+			SecondarySortColumnName = NAME_None;
+		}
+
+		for (const TSharedRef<FTedsTableViewerColumn>& Column : ColumnsView)
+		{
+			FName LocalColumnName = Column->GetColumnName();
+			if (LocalColumnName != PrimarySortColumnName && LocalColumnName != SecondarySortColumnName)
+			{
+				Column->ClearSort();
+			}
+		}
+	}
+
+	bool FTedsTableViewerModel::IsSorting() const
+	{
+		return (RowPrimarySortingNode && RowSecondarySortingNode) 
+			? (RowPrimarySortingNode->IsSorting() || RowSecondarySortingNode->IsSorting())
+			: false;
 	}
 } // namespace UE::Editor::DataStorage

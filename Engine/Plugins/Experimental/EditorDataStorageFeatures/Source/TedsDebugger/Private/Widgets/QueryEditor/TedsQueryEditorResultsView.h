@@ -19,7 +19,8 @@ namespace UE::Editor::DataStorage
 
 	namespace QueryStack
 	{
-		class FRowViewNode;
+		class FQueryNode;
+		class IRowNode;
 	}
 
 	namespace Debug::QueryEditor
@@ -47,14 +48,12 @@ namespace UE::Editor::DataStorage
 
 
 			QueryHandle CountQueryHandle = InvalidQueryHandle;
-			QueryHandle TableViewerQueryHandle = InvalidQueryHandle;
-
+			
 			TArray<RowHandle> TableViewerRows;
-			// We have to keep a TSet copy to have a sorted order for the rows for now
-			TSet<RowHandle> TableViewerRows_Set;
 			TSharedPtr<STedsTableViewer> TableViewer;
-			TSharedPtr<QueryStack::FRowViewNode> RowQueryStack;
-
+			TSharedPtr<QueryStack::FQueryNode> QueryNode;
+			TSharedPtr<QueryStack::IRowNode> RowQueryStack;
+			
 			// Custom column for the table viewer to display row handles
 			TSharedPtr<FTedsTableViewerColumn> RowHandleColumn;
 

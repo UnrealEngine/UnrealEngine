@@ -4,6 +4,7 @@
 #include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -23,8 +24,10 @@ namespace UE::Editor::DataStorage
 	 */
 	class FTedsTableViewerColumn
 	{
-	public:
+		// Done so only the view model has access to setting up the sorting callbacks.
+		friend class FTedsTableViewerModel;
 
+	public:
 		// Delegate to check if a row is currently visible in the owning table viewer's UI
 		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsRowVisible, const RowHandle);
 
@@ -40,12 +43,14 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API	TSharedPtr<SWidget> ConstructRowWidget(RowHandle InRowHandle, 
 			TFunction<void(ICoreProvider&, const RowHandle&)> WidgetRowSetupDelegate = nullptr) const;
 		
-		TEDSTABLEVIEWER_API SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() const;
-		
+		TEDSTABLEVIEWER_API SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn();
+
 		TEDSTABLEVIEWER_API void Tick();
 		
-		TEDSTABLEVIEWER_API void SetIsRowVisibleDelegate(const FIsRowVisible& InIsRowVisibleDelegate);
+		TEDSTABLEVIEWER_API void SetIsRowVisibleDelegate(FIsRowVisible InIsRowVisibleDelegate);
 		
+		TEDSTABLEVIEWER_API void ClearSort();
+
 		TEDSTABLEVIEWER_API FName GetColumnName() const;
 
 		TEDSTABLEVIEWER_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetMatchedColumns() const;
@@ -59,6 +64,26 @@ namespace UE::Editor::DataStorage
 		void UpdateWidgets();
 		
 	private:
+		// Delegate triggered when a column is sorted.
+		DECLARE_DELEGATE_FourParams(FOnSort, FName ColumnName, TSharedPtr<const FColumnSorterInterface> ColumnSorter,
+			EColumnSortMode::Type Direction, EColumnSortPriority::Type Priority);
+		// Delegate triggered used to determine is sorting is in progress.
+		DECLARE_DELEGATE_RetVal(bool, FIsSorting);
+
+		struct FSortHandler
+		{
+			FOnSort OnSortHandler;
+			FIsSorting IsSortingHandler;
+		};
+
+		void SetSortDelegates(FSortHandler InSortDelegates);
+		EColumnSortMode::Type GetSortMode() const;
+		EColumnSortPriority::Type GetSortPriority() const;
+		bool IsSorting() const;
+		EVisibility GetSortTextVisibility() const;
+		FText GetSortText() const;
+		void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
+
 		// The ID of the column
 		FName ColumnName;
 
@@ -85,6 +110,14 @@ namespace UE::Editor::DataStorage
 		QueryHandle WidgetQuery;
 		TMap<RowHandle, bool> RowsToUpdate;
 
+		// Sorting information
+		TArray<TSharedPtr<const FColumnSorterInterface>> ColumnSorters;
+		FSortHandler SortDelegates;
+		FText SorterShortName;
+		uint32 ColumnSorterIndex = 0;
+		EColumnSortPriority::Type SortPriority = EColumnSortPriority::None;
+		bool bIsSorted = false;
+		
 		// Delegate to check if a row is visible in the owning table viewer
 		FIsRowVisible IsRowVisibleDelegate;
 	};

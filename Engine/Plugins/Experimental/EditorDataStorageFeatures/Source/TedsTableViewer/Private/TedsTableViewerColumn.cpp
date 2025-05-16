@@ -33,15 +33,26 @@ namespace UE::Editor::DataStorage
 		StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 		// Store the matched columns as a query condition that requires all of them (i.e AND's them)
-		for(const TWeakObjectPtr<const UScriptStruct>& Column : MatchedColumns)
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : MatchedColumns)
 		{
 			MatchedColumnConditions = MatchedColumnConditions && Queries::TColumn(Column);
 		}
 		MatchedColumnConditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
 
+		// Retrieve sort functors to allow the content of the column to be used for sorting
+		if (HeaderWidgetConstructor)
+		{
+			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, InWidgetMetaData);
+		}
+		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
+		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
+		{
+			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, InWidgetMetaData);
+		}
+
 		RegisterQueries();
 	}
-	
+
 	FTedsTableViewerColumn::~FTedsTableViewerColumn()
 	{
 		UnRegisterQueries();
@@ -50,23 +61,23 @@ namespace UE::Editor::DataStorage
 	TSharedPtr<SWidget> FTedsTableViewerColumn::ConstructRowWidget(RowHandle InRowHandle, TFunction<void(ICoreProvider&, const RowHandle&)> WidgetRowSetupDelegate/* = nullptr*/) const
 	{
 		TSharedPtr<SWidget> RowWidget;
-		
-		if(Storage->IsRowAssigned(InRowHandle))
+
+		if (Storage->IsRowAssigned(InRowHandle))
 		{
 			const RowHandle UiRowHandle = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetWidgetTableName()));
 
 			const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
 			if (ColumnTypes.Num() == 1)
 			{
-				Storage->AddColumn<FTypedElementScriptStructTypeInfoColumn>(UiRowHandle, FTypedElementScriptStructTypeInfoColumn{.TypeInfo = *ColumnTypes.begin()});
+				Storage->AddColumn<FTypedElementScriptStructTypeInfoColumn>(UiRowHandle, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = *ColumnTypes.begin() });
 			}
-			
+
 			if (FTypedElementRowReferenceColumn* RowReference = Storage->GetColumn<FTypedElementRowReferenceColumn>(UiRowHandle))
 			{
 				RowReference->Row = InRowHandle;
 			}
 
-			if(FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
+			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
 				WidgetReferenceColumn->WidgetConstructor = CellWidgetConstructor;
 			}
@@ -82,10 +93,10 @@ namespace UE::Editor::DataStorage
 		return RowWidget;
 	}
 
-	SHeaderRow::FColumn::FArguments FTedsTableViewerColumn::ConstructHeaderRowColumn() const
+	SHeaderRow::FColumn::FArguments FTedsTableViewerColumn::ConstructHeaderRowColumn()
 	{
 		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
-		
+
 		FString TooltipText = TEXT("Data Storage columns:");
 		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
 		{
@@ -105,12 +116,12 @@ namespace UE::Editor::DataStorage
 			// TEDS UI TODO: We can't do this from the Widget Constructor because it is a UStruct and does not have access to AsShared(), so we would
 			// be forced to store a raw pointer instead of a weak pointer which is unsafe. Once the widget construction pipleline is improved this can
 			// probably be moved to a better place
-			if(FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
+			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
 				WidgetReferenceColumn->WidgetConstructor = HeaderWidgetConstructor;
 			}
-			
-			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor, 
+
+			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor,
 				WidgetMetaData);
 		}
 		if (!Widget.IsValid())
@@ -121,35 +132,51 @@ namespace UE::Editor::DataStorage
 			{
 				DefaultHeaderText = FText::FromString(ColumnName.ToString());
 			}
-			
+
 			Widget = SNew(STextBlock)
 				.Text(DefaultHeaderText);
 		}
-		
+
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
 			.FillWidth(1)
 			.HeaderComboVisibility(EHeaderComboVisibility::OnHover)
 			.DefaultTooltip(FText::FromString(MoveTemp(TooltipText)))
 			.DefaultLabel(FText::FromName(ColumnName))
+			.SortMode_Raw(this, &FTedsTableViewerColumn::GetSortMode)
+			.SortPriority_Raw(this, &FTedsTableViewerColumn::GetSortPriority)
+			.IsSorting_Raw(this, &FTedsTableViewerColumn::IsSorting)
+			.OnSort_Raw(this, &FTedsTableViewerColumn::OnSortCallback)
 			.HeaderContent()
 			[
-				SNew(SBox)
-					.MinDesiredHeight(20.0f)
-					.VAlign(VAlign_Center)
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+					.FillWidth(1.0f)
 					[
-						Widget.ToSharedRef()
+						SNew(SBox)
+							.MinDesiredHeight(20.0f)
+							.VAlign(VAlign_Center)
+							[
+								Widget.ToSharedRef()
+							]
+					]
+				+SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+							.Text_Raw(this, &FTedsTableViewerColumn::GetSortText)
+							.Visibility_Raw(this, &FTedsTableViewerColumn::GetSortTextVisibility)
 					]
 			];
-		
+
 		if (const FHeaderWidgetSizeColumn* HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(UiRowHandle))
 		{
 			float Width = HeaderProperties->Width;
 			switch (HeaderProperties->ColumnSizeMode)
 			{
-				case EColumnSizeMode::Fill: Column.FillWidth(Width); break;
-				case EColumnSizeMode::Fixed: Column.FixedWidth(Width); break;
-				case EColumnSizeMode::Manual: Column.ManualWidth(Width); break;
-				case EColumnSizeMode::FillSized: Column.FillSized(Width); break;
+			case EColumnSizeMode::Fill: Column.FillWidth(Width); break;
+			case EColumnSizeMode::Fixed: Column.FixedWidth(Width); break;
+			case EColumnSizeMode::Manual: Column.ManualWidth(Width); break;
+			case EColumnSizeMode::FillSized: Column.FillSized(Width); break;
 			}
 		}
 		return Column;
@@ -158,16 +185,29 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerColumn::Tick()
 	{
 		// Update any rows that could need widget updates
-		if(!RowsToUpdate.IsEmpty())
+		if (!RowsToUpdate.IsEmpty())
 		{
 			UpdateWidgets();
 			RowsToUpdate.Empty();
 		}
 	}
 
-	void FTedsTableViewerColumn::SetIsRowVisibleDelegate(const FIsRowVisible& InIsRowVisibleDelegate)
+	void FTedsTableViewerColumn::SetIsRowVisibleDelegate(FIsRowVisible InIsRowVisibleDelegate)
 	{
-		IsRowVisibleDelegate = InIsRowVisibleDelegate;
+		IsRowVisibleDelegate = MoveTemp(InIsRowVisibleDelegate);
+	}
+
+	void FTedsTableViewerColumn::SetSortDelegates(FSortHandler InSortDelegates)
+	{
+		SortDelegates = MoveTemp(InSortDelegates);
+	}
+
+	void FTedsTableViewerColumn::ClearSort()
+	{
+		SorterShortName = FText::GetEmpty();
+		ColumnSorterIndex = 0;
+		bIsSorted = false;
+		SortPriority = EColumnSortPriority::None;
 	}
 
 	void FTedsTableViewerColumn::RegisterQueries()
@@ -177,9 +217,9 @@ namespace UE::Editor::DataStorage
 		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes = GetMatchedColumns();
 		
 		// For each TEDS column this column is matched with, we'll add observers to track addition/removal to update any widgets
-		for(const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
+		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnTypes)
 		{
-			const FName ColumnAddObserverName = *(FString::Printf(TEXT("Column Add Monitor for %s Table Viewer Column Column, %s TEDS Column"), *ColumnName.ToString(), *ColumnType->GetName()));
+			const FName ColumnAddObserverName = *(FString::Printf(TEXT("Column Add Monitor for %s Table Viewer Column, %s TEDS Column"), *ColumnName.ToString(), *ColumnType->GetName()));
 			FObserver AddObserver(FObserver::EEvent::Add, ColumnType.Get());
 			AddObserver.SetExecutionMode(EExecutionMode::GameThread);
 
@@ -190,16 +230,16 @@ namespace UE::Editor::DataStorage
 					ColumnAddObserverName,
 					AddObserver,
 					[this](IQueryContext& Context, RowHandle Row)
-						{
-							RowsToUpdate.Add(TPair<RowHandle, bool>(Row, true));
-						})
+					{
+						RowsToUpdate.Add(TPair<RowHandle, bool>(Row, true));
+					})
 				.Where()
-					.All(ColumnType.Get())
+				.All(ColumnType.Get())
 				.Compile());
-			
+
 			InternalObserverQueries.Add(AddQueryHandle);
 
-			const FName ColumnRemoveObserverName = *(FString::Printf(TEXT("Column Remove Monitor for %s Table Viewer Column Column, %s TEDS Column"), *ColumnName.ToString(), *ColumnType->GetName()));
+			const FName ColumnRemoveObserverName = *(FString::Printf(TEXT("Column Remove Monitor for %s Table Viewer Column, %s TEDS Column"), *ColumnName.ToString(), *ColumnType->GetName()));
 			FObserver RemoveObserver(FObserver::EEvent::Remove, ColumnType.Get());
 			RemoveObserver.SetExecutionMode(EExecutionMode::GameThread);
 
@@ -210,18 +250,18 @@ namespace UE::Editor::DataStorage
 					ColumnRemoveObserverName,
 					RemoveObserver,
 					[this](IQueryContext& Context, RowHandle Row)
-						{
-							RowsToUpdate.Add(TPair<RowHandle, bool>(Row, false));
-						})
+					{
+						RowsToUpdate.Add(TPair<RowHandle, bool>(Row, false));
+					})
 				.Where()
-					.All(ColumnType.Get())
+				.All(ColumnType.Get())
 				.Compile());
-			
+
 			InternalObserverQueries.Add(RemoveQueryHandle);
 		}
 
 		// We are looking for widgets that have a row reference
-		TArray<const UScriptStruct*> SelectionColumns({FTypedElementSlateWidgetReferenceColumn::StaticStruct(), FTypedElementRowReferenceColumn::StaticStruct()});
+		TArray<const UScriptStruct*> SelectionColumns({ FTypedElementSlateWidgetReferenceColumn::StaticStruct(), FTypedElementRowReferenceColumn::StaticStruct() });
 
 		// Query to get all widgets that were created by this column
 		WidgetQuery = Storage->RegisterQuery(
@@ -360,6 +400,59 @@ namespace UE::Editor::DataStorage
 	ICoreProvider* FTedsTableViewerColumn::GetStorage() const
 	{
 		return Storage;
+	}
+
+	EColumnSortMode::Type FTedsTableViewerColumn::GetSortMode() const
+	{
+		return bIsSorted 
+			? ((ColumnSorterIndex & 1) == 0 ? EColumnSortMode::Type::Descending : EColumnSortMode::Type::Ascending)
+			: EColumnSortMode::Type::None;
+	}
+
+	EColumnSortPriority::Type FTedsTableViewerColumn::GetSortPriority() const
+	{
+		return SortPriority;
+	}
+
+	bool FTedsTableViewerColumn::IsSorting() const
+	{
+		return (bIsSorted && SortDelegates.IsSortingHandler.IsBound()) ? SortDelegates.IsSortingHandler.Execute() : false;
+	}
+
+	EVisibility FTedsTableViewerColumn::GetSortTextVisibility() const
+	{
+		return (bIsSorted && !SorterShortName.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	FText FTedsTableViewerColumn::GetSortText() const
+	{
+		return SorterShortName;
+	}
+
+	void FTedsTableViewerColumn::OnSortCallback(
+		EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection)
+	{
+		if (!ColumnSorters.IsEmpty() && InColumnId == ColumnName)
+		{
+			bIsSorted = true;
+
+			SortPriority = (InSortPriority == EColumnSortPriority::Secondary) ? EColumnSortPriority::Secondary : EColumnSortPriority::Primary;
+
+			TSharedPtr<const FColumnSorterInterface> Sorter = ColumnSorters[ColumnSorterIndex >> 1];
+			
+			if (ColumnSorters.Num() > 1)
+			{
+				FText ShortName = Sorter->GetShortName();
+				SorterShortName = ShortName.IsEmpty()
+					? FText::GetEmpty()
+					: FText::Format(NSLOCTEXT("TedsTableViewColumn", "SorterName", " - {0}"), ShortName);
+			}
+			
+			SortDelegates.OnSortHandler.ExecuteIfBound(ColumnName, Sorter, InSortDirection, SortPriority);
+
+			// Each column sorter is used twice, once for ascending and once for descending sorts.
+			ColumnSorterIndex = (ColumnSorterIndex + 1) % (ColumnSorters.Num() * 2);
+		}
 	}
 }
 
