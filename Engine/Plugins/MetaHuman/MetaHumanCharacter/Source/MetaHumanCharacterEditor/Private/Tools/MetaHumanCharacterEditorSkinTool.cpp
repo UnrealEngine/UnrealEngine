@@ -324,7 +324,8 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 					{
 						bIsSkinModified = true;
 						// The Skin Texture property is handled differently since we need to update both texture and face state
-						if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex))
+						if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex) ||
+							PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, BodyTextureIndex))
 						{
 							bIsTextureModified = true;
 						}

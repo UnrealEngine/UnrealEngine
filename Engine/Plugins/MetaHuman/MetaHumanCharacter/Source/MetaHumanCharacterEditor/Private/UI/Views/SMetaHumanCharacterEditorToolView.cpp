@@ -68,6 +68,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnPreEditChangeProperty, InProperty, InLabelOverride)
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged, /* bIsInteractive */ false, InProperty, PropertyContainerPtr)
 					.OnValueChanged(this, &SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged, /* bIsDragging */ true, InProperty, PropertyContainerPtr)
+					.OnValueCommitted(this, &SMetaHumanCharacterEditorToolView::OnIntPropertyValueCommitted, InProperty, PropertyContainerPtr)
 					.Visibility(this, &SMetaHumanCharacterEditorToolView::GetPropertyVisibility, InProperty, PropertyContainerPtr)
 					.IsEnabled(this, &SMetaHumanCharacterEditorToolView::IsPropertyEnabled, InProperty, PropertyContainerPtr)
 					.PreventThrottling(true)
@@ -667,6 +668,12 @@ void SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged(const float 
 
 		OnPostEditChangeProperty(Property, bIsInteractive);
 	}
+}
+
+void SMetaHumanCharacterEditorToolView::OnIntPropertyValueCommitted(int32 Value, ETextCommit::Type Type, FProperty* Property, void* PropertyContainerPtr)
+{
+	const bool bIsInteractive = false;
+	OnIntPropertyValueChanged(Value, bIsInteractive, Property, PropertyContainerPtr);
 }
 
 void SMetaHumanCharacterEditorToolView::OnFloatPropertyNormalizedValueChanged(float Value, float InMinValue, float InMaxValue, bool bIsInteractive, FProperty* InProperty, void* InPropertyContainerPtr)
