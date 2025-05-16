@@ -128,7 +128,10 @@ private:
 	/** Custom render work. */
 	TOptional<UE::CompositeCore::FPostRenderWork> PostRenderWork_RenderThread;
 
-	/** Built-in composite render pass options. .*/
+	/** Built-in composite render pass options.*/
 	TOptional<UE::CompositeCore::FBuiltInRenderPassOptions> BuiltInRenderPassOptions;
+
+	/** Used to keep the SVE active if any custom render work is present.*/
+	bool bHasCustomRenderWork = false;
 };
 

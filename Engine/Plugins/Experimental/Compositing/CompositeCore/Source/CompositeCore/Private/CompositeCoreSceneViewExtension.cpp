@@ -119,6 +119,8 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 
 void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork)
 {
+	bHasCustomRenderWork = !InWork.FramePasses.IsEmpty();
+
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[InWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
 		{
@@ -152,6 +154,8 @@ void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::Composit
 
 void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
 {
+	bHasCustomRenderWork = false;
+
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
 		{
@@ -184,7 +188,7 @@ void FCompositeCoreSceneViewExtension::CollectCustomRenderTarget(uint32 InViewId
 bool FCompositeCoreSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
 	bool bIsActive = FWorldSceneViewExtension::IsActiveThisFrame_Internal(Context);
-	bIsActive &= !CompositePrimitives.IsEmpty();
+	bIsActive &= bHasCustomRenderWork || !CompositePrimitives.IsEmpty();
 	bIsActive &= !IsHDREnabled();
 
 	return bIsActive;
