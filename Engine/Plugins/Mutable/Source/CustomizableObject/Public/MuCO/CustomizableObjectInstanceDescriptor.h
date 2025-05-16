@@ -327,6 +327,8 @@ struct FCustomizableObjectInstanceDescriptor
 	/** If this is set to true, when updating the instance an additional step will be performed to calculate the list of instance parameters that are relevant for the current parameter values. */
 	bool bBuildParameterRelevancy = false;
 
+	bool bStreamingEnabled = false;
+
 	/** These are the LODs Mutable can generate based on user input and quality settings, they MUST NOT be used in an update (Mutable thread). */
 	TMap<FName, uint8> MinLOD;
 

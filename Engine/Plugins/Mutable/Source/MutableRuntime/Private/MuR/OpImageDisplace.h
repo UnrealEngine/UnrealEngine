@@ -7,6 +7,7 @@
 #include "MuR/Platform.h"
 #include "MuR/ConvertData.h"
 #include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 namespace mu
 {
@@ -66,7 +67,7 @@ namespace mu
 			}
 
 			// TODO: Replace with a single parallel for.
-			const auto ProcessMip = [MaskImage, NextMask, ResultImage](int32 MipIndex)
+			ParallelExecutionUtils::InvokeBatchParallelFor(MipCount, [MaskImage, NextMask, ResultImage](int32 MipIndex)
 				{
 					uint8* ResultData = ResultImage->GetMipData(MipIndex);
 					const uint8* MaskData = MaskImage->GetMipData(MipIndex);
@@ -77,7 +78,7 @@ namespace mu
 					const int32 NumRowsPerBatch = FMath::Min(FMath::DivideAndRoundUp((1 << 14), MipSize.X), MipSize.Y);
 					const int32 NumBatches = FMath::DivideAndRoundUp<int32>(MipSize.Y, NumRowsPerBatch);
 
-					const auto ProcessBatch = [
+					ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, [
 						MaskData, NextMaskData, MipSize, ResultData, NumBatches, NumRowsPerBatch
 					] (int32 BatchIndex)
 						{
@@ -134,26 +135,8 @@ namespace mu
 								}
 							}
 
-						};
-
-						if (NumBatches == 1)
-						{
-							ProcessBatch(0);
-						}
-						else
-						{
-							ParallelFor(NumBatches, ProcessBatch);
-						}
-				};
-
-			if (MipCount == 1)
-			{
-				ProcessMip(0);
-			}
-			else
-			{
-				ParallelFor(MipCount, ProcessMip);
-			}
+						});
+				});
 		}
 	}
 

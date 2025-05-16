@@ -57,6 +57,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.State));
 	Hash = HashCombine(Hash, GetTypeHash(Descriptor.GetBuildParameterRelevancy()));
 	
+	bStreamingEnabled = Descriptor.bStreamingEnabled;
 	MinLODs = Descriptor.MinLOD;
 	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
 	FirstRequestedLOD = Descriptor.FirstRequestedLOD;
@@ -68,6 +69,11 @@ bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 	if (Hash != Other.Hash)
 	{
 		return false;
+	}
+
+	if (bStreamingEnabled && Other.bStreamingEnabled)
+	{
+		return true;
 	}
 
 	for (const TTuple<FName, uint8>& Pair : MinLODs)

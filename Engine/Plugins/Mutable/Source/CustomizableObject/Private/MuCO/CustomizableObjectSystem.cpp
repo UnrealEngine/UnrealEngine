@@ -112,7 +112,7 @@ TAutoConsoleVariable<bool> CVarEnableMeshCache(
 
 TAutoConsoleVariable<bool> CVarEnableUpdateOptimization(
 	TEXT("mutable.EnableUpdateOptimization"),
-	false,
+	true,
 	TEXT("Enable or disable update optimization when no changes are made to the parent component."));
 
 TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets(
@@ -313,6 +313,7 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	Object = InObject;
 
 	CapturedDescriptor = Descriptor;
+	CapturedDescriptor.bStreamingEnabled = IsStreamingEnabled(*InObject);
 	InObject->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
 
 	CapturedDescriptorHash = FDescriptorHash(Descriptor);
@@ -1135,6 +1136,7 @@ static FAutoConsoleVariable CVarDescriptorDebugPrint(
 
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal);
 	check(IsInGameThread())
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
@@ -1194,26 +1196,49 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	if (UCustomizableObjectSystem::IsUpdateResultValid(Context->UpdateResult))
 	{
+		MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal_Callbacks);
+
 		// Call CustomizableObjectInstanceUsages updated callbacks.
-		for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It) // Since iterating objects is expensive, for now CustomizableObjectInstanceUsage does not have a FinishUpdate function.
+		if (Context->bOptimizedUpdate)
 		{
-			UCustomizableObjectInstanceUsage* InstanceUsage = *It;
-			if (!IsValid(InstanceUsage))
+			for (TWeakObjectPtr<UCustomizableObjectInstanceUsage>& WeakUsage : Context->AttachedParentUpdated)
 			{
-				continue;
-			}
+				TStrongObjectPtr<UCustomizableObjectInstanceUsage> InstanceUsage = WeakUsage.Pin();
+				if (!IsValid(InstanceUsage.Get()))
+				{
+					return;
+				}
 
 #if WITH_EDITOR
-			if (It->GetPrivate()->IsNetMode(NM_DedicatedServer))
-			{
-				continue;
+				if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+				{
+					continue;
+				}
+#endif
+				InstanceUsage->GetPrivate()->Callbacks();
 			}
+		}
+		else
+		{
+			for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It) // Since iterating objects is expensive, for now CustomizableObjectInstanceUsage does not have a FinishUpdate function.
+			{
+				UCustomizableObjectInstanceUsage* InstanceUsage = *It;
+				if (!IsValid(InstanceUsage))
+				{
+					continue;
+				}
+
+#if WITH_EDITOR
+				if (It->GetPrivate()->IsNetMode(NM_DedicatedServer))
+				{
+					continue;
+				}
 #endif
 
-			if (InstanceUsage->GetCustomizableObjectInstance() == Instance &&
-				(!Context->bOptimizedUpdate || Context->AttachedParentUpdated.Find(InstanceUsage)))
-			{
-				InstanceUsage->GetPrivate()->Callbacks();
+				if (InstanceUsage->GetCustomizableObjectInstance() == Instance)
+				{
+					InstanceUsage->GetPrivate()->Callbacks();
+				}
 			}
 		}
 	}
@@ -1402,9 +1427,14 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			bAttachedParentUpdated = true;
 		}
 
+		// Skip further checks since the instance did not change and the component has the correct SkeletalMesh.
+		if (!bAttachedParentUpdated && Context->bOptimizedUpdate)
+		{
+			continue;
+		}
 
 		TArray<TObjectPtr<UMaterialInterface>> NewOverridenMaterials;
-		
+
 		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
 		const bool bIsUsingMeshCache = CustomizableObject->bEnableMeshCache && UCustomizableObjectSystem::IsMeshCacheEnabled();
 		const bool bUseOverrideMaterials = !bIsTransientMesh || bIsUsingMeshCache;
@@ -1415,7 +1445,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 				NewOverridenMaterials = ComponentData->OverrideMaterials;
 			}
 		}
-		
+
 		if (Parent->OverrideMaterials != NewOverridenMaterials)
 		{
 			// Before setting the new override materials clear the old ones set in the Skeletal Mesh Component
@@ -1431,7 +1461,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 			UE_LOG(LogMutable, Log, TEXT("Skeletal Mesh Component override materials have been updated."));
 			bAttachedParentUpdated = true;
 		}
-		
+
 
 		UMaterialInterface* OverlayMaterial = nullptr;
 		if (bUseOverrideMaterials)

@@ -25,6 +25,9 @@ private:
 	uint32 Hash = 0;
 
 public:
+
+	bool bStreamingEnabled = false;
+
 	// MinLOD based on user input and quality settings. First LOD to generate.
 	TMap<FName, uint8> MinLODs;
 
