@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerUnrealEndpointManager.h"
+#include "CaptureManagerUnrealEndpointLog.h"
 
 #include "DiscoveryRequester.h"
 
@@ -101,10 +102,19 @@ void FUnrealEndpointManager::FImpl::Start()
 		return;
 	}
 
+	TUniquePtr<FDiscoveryRequester> NewRequester = FDiscoveryRequester::Create();
+
 	std::lock_guard<std::mutex> LockGuard(Mutex);
 
+	DiscoveryRequester = MoveTemp(NewRequester);
+
+	if (!DiscoveryRequester)
+	{
+		UE_LOG(LogCaptureManagerUnrealEndpoint, Warning, TEXT("Endpoint manager failed to start (Discovery is disabled)"));
+		return;
+	}
+
 	bIsRunning = true;
-	DiscoveryRequester = MakeUnique<FDiscoveryRequester>();
 
 	EndpointFoundDelegateHandle = DiscoveryRequester->ClientFound().AddLambda(
 		[this](const FDiscoveredClient& InDiscoveredClient)

@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureManagerUnrealEndpoint.h"
+#include "CaptureManagerUnrealEndpointLog.h"
 
 #include "CaptureCommunicationManager.h"
 
 #include <condition_variable>
-
-DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerUnrealEndpoint, Log, All);
 
 namespace UE::CaptureManager
 {

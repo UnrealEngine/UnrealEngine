@@ -12,11 +12,7 @@
 #include "CaptureUtilsModule.h"
 #include "Network/NetworkMisc.h"
 
-#include "Misc/CoreDelegates.h"
-
-#include "HAL/PlatformTime.h"
-
-DEFINE_LOG_CATEGORY(LogLiveLinkHubDiscovery)
+DEFINE_LOG_CATEGORY(LogLiveLinkHubDiscovery);
 
 namespace UE::CaptureManager
 {
@@ -101,7 +97,7 @@ struct FDiscoveryRequester::FImpl
 {
 	static TSharedRef<FCaptureTimerManager> GetTimerManager();
 
-	FImpl();
+	static TUniquePtr<FImpl> Create(FString InLocalHostName);
 	~FImpl();
 
 	void OnTick();
@@ -113,11 +109,9 @@ struct FDiscoveryRequester::FImpl
 	void StartDiscoveryRequester();
 	TArray<FDiscoveredClient> GetDiscoveredClients() const;
 
-	FString LocalHostIPAddress;
 	FString HostName;
 
 	static constexpr float DiscoveryRequestPeriod = 3.0f;
-	float TimeSinceLastDiscoveryRequest = 0.0f;
 
 	FCaptureTimerManager::FTimerHandle TickerHandle;
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
@@ -125,9 +119,9 @@ struct FDiscoveryRequester::FImpl
 	FClientFound ClientFoundDelegate;
 	FClientLost ClientLostDelegate;
 
-	std::atomic_bool bStarted = false;
-
 private:
+	explicit FImpl(FString InLocalHostName);
+
 	void RemoveStaleClients();
 	mutable FCriticalSection Mutex;
 	TArray<FDiscoveredClient> KnownClients;
@@ -142,32 +136,37 @@ TSharedRef<FCaptureTimerManager> FDiscoveryRequester::FImpl::GetTimerManager()
 	return CaptureUtils.GetTimerManager();
 }
 
-FDiscoveryRequester::FImpl::FImpl()
-	: bStarted(false)
-	, TimerManager(GetTimerManager())
+TUniquePtr<FDiscoveryRequester::FImpl> FDiscoveryRequester::FImpl::Create(FString InLocalHostName)
 {
-	TOptional<FString> IPAddress = GetLocalIpAddress();
-	TOptional<FString> HostNameOpt = GetLocalHostName();
+	TUniquePtr<FImpl> Impl = TUniquePtr<FImpl>(new FImpl(MoveTemp(InLocalHostName)));
 
-	if (IPAddress.IsSet() && HostNameOpt.IsSet())
-	{
-		LocalHostIPAddress = MoveTemp(IPAddress.GetValue());
-		HostName = MoveTemp(HostNameOpt.GetValue());
+	// Message endpoint must be created on the game thread
+	check(IsInGameThread());
 
-		MessageEndpoint = FMessageEndpoint::Builder("DiscoveryRequester")
-			.Handling<FDiscoveryResponse>(this, &FImpl::HandleDiscoveryResponse)
-			.ReceivingOnAnyThread()
-			;
-	}
-	else
+	TSharedPtr<FMessageEndpoint> MessageEndpoint = FMessageEndpoint::Builder("DiscoveryRequester")
+		.Handling<FDiscoveryResponse>(Impl.Get(), &FImpl::HandleDiscoveryResponse)
+		.ReceivingOnAnyThread()
+		;
+
+	if (!MessageEndpoint)
 	{
 		UE_LOG(
 			LogLiveLinkHubDiscovery,
 			Warning,
-			TEXT("Failed to determine the IP address or Host Name for the discovery requester, capture source discovery has been disabled")
+			TEXT("Failed to create message endpoint, discovery will be disabled")
 		);
+
+		return nullptr;
 	}
 
+	Impl->MessageEndpoint = MoveTemp(MessageEndpoint);
+	return Impl;
+}
+
+FDiscoveryRequester::FImpl::FImpl(FString InLocalHostName) :
+	HostName(MoveTemp(InLocalHostName)),
+	TimerManager(GetTimerManager())
+{
 }
 
 FDiscoveryRequester::FImpl::~FImpl()
@@ -219,33 +218,29 @@ void FDiscoveryRequester::FImpl::RemoveStaleClients()
 
 TArray<FDiscoveredClient> FDiscoveryRequester::GetDiscoveredClients() const
 {
-	return ImplPtr->GetDiscoveredClients();
+	return Impl->GetDiscoveredClients();
 }
 
 FDiscoveryRequester::FClientFound& FDiscoveryRequester::ClientFound()
 {
-	return ImplPtr->ClientFoundDelegate;
+	return Impl->ClientFoundDelegate;
 }
 
 FDiscoveryRequester::FClientLost& FDiscoveryRequester::ClientLost()
 {
-	return ImplPtr->ClientLostDelegate;
+	return Impl->ClientLostDelegate;
 }
 
 void FDiscoveryRequester::FImpl::OnTick()
 {
 	check(!IsInGameThread());
 
-	if (!bStarted)
-	{
-		return;
-	}
-
 	RemoveStaleClients();
 
 	FDiscoveryRequest* Message = FMessageEndpoint::MakeMessage<FDiscoveryRequest>();
 	Message->HostName = HostName;
 
+	check(MessageEndpoint);
 	MessageEndpoint->Publish(Message);
 }
 
@@ -291,13 +286,46 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 
 void FDiscoveryRequester::FImpl::StartDiscoveryRequester()
 {
-	bStarted = true;
-
 	TickerHandle = TimerManager->AddTimer(FTimerDelegate::CreateRaw(this, &FImpl::OnTick), DiscoveryRequestPeriod, true);
 }
 
-FDiscoveryRequester::FDiscoveryRequester()
-	: ImplPtr(MakeUnique<FImpl>())
+TUniquePtr<FDiscoveryRequester> FDiscoveryRequester::Create()
+{
+	TOptional<FString> LocalHostName = GetLocalHostName();
+
+	if (!LocalHostName.IsSet())
+	{
+		UE_LOG(
+			LogLiveLinkHubDiscovery,
+			Warning,
+			TEXT("Failed to determine local host name, discovery will be disabled")
+		);
+		return nullptr;
+	}
+
+	if (LocalHostName.GetValue().IsEmpty())
+	{
+		UE_LOG(
+			LogLiveLinkHubDiscovery,
+			Warning,
+			TEXT("The local host name was invalid (empty), discovery will be disabled")
+		);
+		return nullptr;
+	}
+
+	// We construct the Impl in this way to avoid constructing the requester into an invalid state if the message endpoint build fails.
+	TUniquePtr<FImpl> Impl = FImpl::Create(MoveTemp(*LocalHostName));
+
+	if (!Impl)
+	{
+		return nullptr;
+	}
+
+	return TUniquePtr<FDiscoveryRequester>(new FDiscoveryRequester(MoveTemp(Impl)));
+}
+
+FDiscoveryRequester::FDiscoveryRequester(TUniquePtr<FImpl> InImpl)
+	: Impl(MoveTemp(InImpl))
 {
 }
 
@@ -305,7 +333,7 @@ FDiscoveryRequester::~FDiscoveryRequester() = default;
 
 void FDiscoveryRequester::Start()
 {
-	ImplPtr->StartDiscoveryRequester();
+	Impl->StartDiscoveryRequester();
 }
 
 } // namespace UE::CaptureManager

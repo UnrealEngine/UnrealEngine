@@ -4,7 +4,7 @@
 
 #include "MessageEndpoint.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkHubDiscovery, Log, All)
+DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkHubDiscovery, Log, All);
 
 namespace UE::CaptureManager
 {
@@ -54,7 +54,7 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FClientFound, const FDiscoveredClient& InClient);
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FClientLost, const FGuid& InClientId);
 
-	FDiscoveryRequester();
+	static TUniquePtr<FDiscoveryRequester> Create();
 	~FDiscoveryRequester();
 
 	void Start();
@@ -65,7 +65,10 @@ public:
 
 private:
 	struct FImpl;
-	TUniquePtr<FImpl> ImplPtr;
+
+	explicit FDiscoveryRequester(TUniquePtr<FImpl> InImpl);
+
+	TUniquePtr<FImpl> Impl;
 };
 
 } // namespace UE::CaptureManager
