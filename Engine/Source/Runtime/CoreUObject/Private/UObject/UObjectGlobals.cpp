@@ -179,8 +179,8 @@ namespace LoadPackageStats
 
 /** CoreUObject delegates */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FCoreUObjectDelegates::FRegisterClassForHotReloadReinstancingDelegate FCoreUObjectDelegates::RegisterClassForHotReloadReinstancingDelegate;
-FCoreUObjectDelegates::FReinstanceHotReloadedClassesDelegate FCoreUObjectDelegates::ReinstanceHotReloadedClassesDelegate;
+TMulticastDelegate<void(UClass* OldClass, UClass* NewClass, EHotReloadedClassFlags Flags)> FCoreUObjectDelegates::RegisterClassForHotReloadReinstancingDelegate;
+TMulticastDelegate<void()> FCoreUObjectDelegates::ReinstanceHotReloadedClassesDelegate;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FCoreUObjectDelegates::FReloadReinstancingCompleteDelegate FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate;
 FCoreUObjectDelegates::FReloadCompleteDelegate FCoreUObjectDelegates::ReloadCompleteDelegate;
