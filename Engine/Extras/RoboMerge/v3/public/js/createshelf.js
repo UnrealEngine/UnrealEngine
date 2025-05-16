@@ -43,7 +43,7 @@ function shelfVerify() {
 
         // Determine if we have any relevant workspaces
         let foundWorkspaces = false
-        getUserWorkspaces(function(wsdata) {
+        getUserWorkspaces(requestedEdgeData.serverID, function(wsdata) {
             // Ensure we have data
             if (!wsdata || !wsdata.data) {
                 shelfFailure('Workspaces could not be found for user.')
@@ -57,7 +57,7 @@ function shelfVerify() {
             }
 
             let userWorkspaces = wsdata.data
-            if (!userWorkspaces || userWorkspaces === []) {
+            if (!userWorkspaces || userWorkspaces.length == 0) {
                 shelfFailure("Found no user workspaces.")
                 return
             }

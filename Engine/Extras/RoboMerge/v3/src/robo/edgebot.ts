@@ -1098,6 +1098,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		status.rootPath = this.targetBranch.rootPath
 
 		status.last_cl = this.lastCl
+		status.serverID = this.p4.serverID
 		status.swarmURL = this.p4.swarmURL
 		
 		status.is_active = this.isActive

@@ -303,10 +303,10 @@ function getBranch(botname, branchname, callback) {
 	});
 }
 
-function getUserWorkspaces(callback) {
+function getUserWorkspaces(serverID, callback) {
 	clearErrorText();
 	$.ajax({
-		url: `/api/user/workspaces`,
+		url: `/api/user/${serverID}/workspaces`,
 		type: 'get',
 		dataType: 'json',
 		success: callback,

@@ -55,7 +55,7 @@ export class IPC {
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
 			case 'setVerbosity': return this.setVerbosity(msg.args![0] as string)
 			case 'getp4tasks': return { ...OPERATION_SUCCESS, data: getRunningPerforceCommands() } 
-			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string)
+			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string)
 			case 'getPersistence': return this.getPersistence(msg.args![0] as string)
 			case 'traceRoute': return this.traceRoute(msg.args![0] as Query, msg.args![1])
 			case 'trackChange': return this.trackChange(msg.args![0], msg.args![1])
@@ -146,8 +146,8 @@ export class IPC {
 		}
 	}
 
-	private async getWorkspaces(username: string): Promise<OperationReturnType> {
-		const workspaces = await p4util.getWorkspacesForUser(PerforceContext.getServerContext(this.robo.roboMergeLogger), username)
+	private async getWorkspaces(username: string, serverID: string): Promise<OperationReturnType> {
+		const workspaces = await p4util.getWorkspacesForUser(PerforceContext.getServerContext(this.robo.roboMergeLogger, serverID), username)
 		
 		if (!workspaces) {
 			return {

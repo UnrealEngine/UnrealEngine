@@ -454,13 +454,13 @@ class RoboWebApp implements AppInterface {
 		return await this.sendMessage('setVerbosity', [level.toLowerCase()])
 	}
 
-	@SecureHandler('GET', '/api/user/workspaces')
-	async getWorkspaces(): Promise<OperationReturnType> {
+	@SecureHandler('GET', '/api/user/*/workspaces')
+	async getWorkspaces(serverID: string): Promise<OperationReturnType> {
 		if (!this.authData) {
 			throw new Error('Secure call but no auth data?')
 		}
 
-		return await this.sendMessage('getWorkspaces', [this.authData.user])
+		return await this.sendMessage('getWorkspaces', [this.authData.user, serverID])
 	}
 
 	@SecureHandler('GET', '/api/branches')

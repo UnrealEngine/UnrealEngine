@@ -121,6 +121,8 @@ export type EdgeStatusFields = BotStatusFields & {
 	lastGoodCLDate?: Date
 	waitingForCISLink?: string
 
+	serverID: string
+
 	num_changes_remaining: number
 }
 
