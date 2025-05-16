@@ -432,6 +432,40 @@ float EvalAmbientOcclusion(float3 WorldPosition)
 	return 1.0;
 }
 
+// Cinematic feature options
+bool UseInscatteringVolume()
+{
+	return true;
+}
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+	return INDIRECT_LIGHTING_MODE_OFF;
+}
+
+bool ShouldWriteVelocity()
+{
+	return false;
+}
+
+bool IsOfflineRender()
+{
+	return false;
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+	return FOG_INSCATTERING_MODE_LINEAR_APPROX;
+}
+
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 
 RWTexture3D<float3> RWLightingCacheTexture;
@@ -652,18 +686,19 @@ void RenderSingleScatteringWithPreshadingCS(
 		float Opacity = Luminance(1.0 - Transmittance);
 		LightingTexture.a = Luminance(Transmittance);
 
-#if DIM_WRITE_VELOCITY
-		bool bWriteVelocity =
-			(WorldHitTMin < WorldRayLength) &&
-			(PrevOpacity < 0.5) &&
-			(Opacity > 0.5);
-
-		if (bWriteVelocity)
+		if (ShouldWriteVelocity())
 		{
-			float3 Velocity = Calculate3DVelocityAtWorldPos(WorldRayOrigin, WorldRayDirection, WorldHitTMin);
-			RWVelocityTexture[PixelCoord] = EncodeVelocityToTexture(Velocity);
+			bool bWriteVelocity =
+				(WorldHitTMin < WorldRayLength) &&
+				(PrevOpacity < 0.5) &&
+				(Opacity > 0.5);
+
+			if (bWriteVelocity)
+			{
+				float3 Velocity = Calculate3DVelocityAtWorldPos(WorldRayOrigin, WorldRayDirection, WorldHitTMin);
+				RWVelocityTexture[PixelCoord] = EncodeVelocityToTexture(Velocity);
+			}
 		}
-#endif // DIM_WRITE_VELOCITY
 
 #if DIM_DEBUG
 		//if (!all(DispatchThreadId))

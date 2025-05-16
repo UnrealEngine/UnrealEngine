@@ -28,9 +28,10 @@
 #define DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP (AVSM_SAMPLE_MODE != 0)
 #endif //
 
-#ifndef USE_EXISTENCE_MASK
-#define USE_EXISTENCE_MASK 0
+#ifndef USE_ANALYTIC_DERIVATIVES
+#define USE_ANALYTIC_DERIVATIVES 0
 #endif //
+
 #define USE_CAMERA_AVSM (DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP && (SUPPORT_OVERLAPPING_VOLUMES != 0))
 
 #if SUPPORT_OVERLAPPING_VOLUMES
@@ -106,6 +107,17 @@ int StochasticFilteringMode;
 // Dispatch data
 int3 GroupCount;
 int DownsampleFactor;
+
+// Optional cinematic features
+int bUseLightingCacheForInscattering;
+int IndirectLightingMode;
+int bWriteVelocity;
+int AVSMSampleMode;
+int bSupportsOverlappingVolumes;
+int bIsOfflineRender;
+int FogInscatteringMode;
+int bUseAnalyticDerivatives;
+int bUseReferenceFastPath;
 
 // Output
 RWTexture2D<float4> RWLightingTexture;
@@ -334,10 +346,85 @@ float EvalAmbientOcclusion(float3 WorldPosition)
 		MipLevel).r;
 }
 
+#define HV_SCALABILITY_MODE_LOW 0
+#define HV_SCALABILITY_MODE_HIGH 1
+#define HV_SCALABILITY_MODE_EPIC 2
+#define HV_SCALABILITY_MODE_CINEMATIC 3
+
+#ifndef HV_SCALABILITY_MODE
+#define HV_SCALABILITY_MODE HV_SCALABILITY_MODE_EPIC
+#endif
+
+// Cinematic feature options
+bool UseInscatteringVolume()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return bUseLightingCacheForInscattering;
+#else
+	return true;
+#endif
+}
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return IndirectLightingMode;
+#elif HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_EPIC
+	return INDIRECT_LIGHTING_MODE_LIGHTING_CACHE;
+#else
+	return INDIRECT_LIGHTING_MODE_OFF;
+#endif
+}
+
+bool ShouldWriteVelocity()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return bWriteVelocity;
+#else
+	return false;
+#endif
+}
+
+bool IsOfflineRender()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return bIsOfflineRender;
+#else
+	return false;
+#endif
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return FogInscatteringMode;
+#else
+	return FOG_INSCATTERING_MODE_LINEAR_APPROX;
+#endif
+}
+
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 
+uint bUseExistenceMask;
 Texture3D ExistenceMaskTexture;
 RWTexture3D<float3> RWLightingCacheTexture;
+
+bool UseExistenceMask()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return bUseExistenceMask;
+#else
+	return false;
+#endif
+}
 
 [numthreads(THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D, THREADGROUP_SIZE_3D)]
 void RenderLightingCacheWithLiveShadingCS(
@@ -360,31 +447,35 @@ void RenderLightingCacheWithLiveShadingCS(
 
 	// Existence culling
 	float MipLevel = 0.0f;
-#if USE_EXISTENCE_MASK
-	float Existence = ExistenceMaskTexture.SampleLevel(View.SharedBilinearClampedSampler, UVW, MipLevel).r;
-	if (Existence <= 0.0)
+	if (UseExistenceMask())
 	{
+		float Existence = ExistenceMaskTexture.SampleLevel(View.SharedBilinearClampedSampler, UVW, MipLevel).r;
+		if (Existence <= 0.0)
+		{
 #if DIM_LIGHTING_CACHE_MODE == LIGHTING_CACHE_TRANSMITTANCE
-		RWLightingCacheTexture[VoxelIndex] = 1.0f;
-
+			RWLightingCacheTexture[VoxelIndex] = 1.0f;
 #elif DIM_LIGHTING_CACHE_MODE == LIGHTING_CACHE_INSCATTERING
-		RWLightingCacheTexture[VoxelIndex] = 0.0f;
+			RWLightingCacheTexture[VoxelIndex] = 0.0f;
 #endif // DIM_LIGHTING_CACHE_MODE
-		return;
+			return;
+		}
 	}
-#endif
 
-#if IS_OFFLINE_RENDER
-	float3 FilterWidth = 1.0;
-	RandomSequence RandSequence;
-	int LinearIndex = VoxelIndex.x * (GetLightingCacheResolution().y * GetLightingCacheResolution().z) + VoxelIndex.y * GetLightingCacheResolution().z + VoxelIndex.z;
-	RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
-	float Rand = RandomSequence_GenerateSample1D(RandSequence);
-	int StochasticFilteringMode = GetStochasticFilteringMode();
-	FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalRayOrigin, WorldRayOrigin, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
-#else
-	FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalRayOrigin, WorldRayOrigin, MipLevel);
-#endif // IS_OFFLINE_RENDER
+	FVolumeSampleContext SampleContext;
+	if (IsOfflineRender())
+	{
+		float3 FilterWidth = 1.0;
+		RandomSequence RandSequence;
+		int LinearIndex = VoxelIndex.x * (GetLightingCacheResolution().y * GetLightingCacheResolution().z) + VoxelIndex.y * GetLightingCacheResolution().z + VoxelIndex.z;
+		RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
+		float Rand = RandomSequence_GenerateSample1D(RandSequence);
+		int StochasticFilteringMode = GetStochasticFilteringMode();
+		SampleContext = CreateVolumeSampleContext(LocalRayOrigin, WorldRayOrigin, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
+	}
+	else
+	{
+		SampleContext = CreateVolumeSampleContext(LocalRayOrigin, WorldRayOrigin, MipLevel);
+	}
 
 	float3 Extinction = SampleExtinction(SampleContext);
 	float Epsilon = 1.0e-7;
@@ -663,7 +754,7 @@ void RenderSingleScatteringWithLiveShading(
 	DeviceZ = ConvertToDeviceZ(SceneDepth);
 
 	float Jitter = bJitter ? BlueNoiseScalar(ViewPixelCoord, View.StateFrameIndexMod8) : 0.0;
-	float2 ScreenJitter = IS_OFFLINE_RENDER ? BlueNoiseVec2(ViewPixelCoord, View.StateFrameIndex) : View.TemporalAAJitter.xy;
+	float2 ScreenJitter = IsOfflineRender() ? BlueNoiseVec2(ViewPixelCoord, View.StateFrameIndex) : View.TemporalAAJitter.xy;
 
 	// Intersect ray with bounding volume
 	// TODO: LWC integration..
@@ -829,19 +920,20 @@ void RenderSingleScatteringWithLiveShading(
 			}
 #endif
 
-#if DIM_WRITE_VELOCITY
-			bool bWriteVelocity =
-				(ScatterHitT < HitT.y) &&
-				(PrevOpacity < 0.5) &&
-				(Opacity > 0.5);
-
-			if (bWriteVelocity)
+			if (ShouldWriteVelocity())
 			{
-				float WorldScatterHitT = ScatterHitT * RayMarchingContext.LocalToWorldScale;
-				float3 Velocity = Calculate3DVelocityAtWorldPos(WorldRayOrigin, WorldRayDirection, WorldScatterHitT);
-				RWVelocityTexture[PixelCoord] = EncodeVelocityToTexture(Velocity);
+				bool bWriteVelocityLocal =
+					(ScatterHitT < HitT.y) &&
+					(PrevOpacity < 0.5) &&
+					(Opacity > 0.5);
+
+				if (bWriteVelocityLocal)
+				{
+					float WorldScatterHitT = ScatterHitT * RayMarchingContext.LocalToWorldScale;
+					float3 Velocity = Calculate3DVelocityAtWorldPos(WorldRayOrigin, WorldRayDirection, WorldScatterHitT);
+					RWVelocityTexture[PixelCoord] = EncodeVelocityToTexture(Velocity);
+				}
 			}
-#endif // DIM_WRITE_VELOCITY
 		}
 
 		// TODO: Conditionalize around CameraAVSM
@@ -897,3 +989,4 @@ void RenderSingleScatteringWithLiveShadingIndirectCS(
 
 	RenderSingleScatteringWithLiveShading(DispatchThreadId);
 }
+

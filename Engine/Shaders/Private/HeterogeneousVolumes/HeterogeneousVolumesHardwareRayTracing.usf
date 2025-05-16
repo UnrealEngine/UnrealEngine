@@ -411,6 +411,35 @@ float EvalAmbientOcclusion(float3 WorldPosition)
 	return 1.0;
 }
 
+// Cinematic feature options
+bool UseInscatteringVolume()
+{
+	return true;
+}
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+	return INDIRECT_LIGHTING_MODE_OFF;
+}
+
+bool IsOfflineRender()
+{
+	return false;
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+	return FOG_INSCATTERING_MODE_LINEAR_APPROX;
+}
+
 #define HARDWARE_RAY_TRACING 1
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 

@@ -54,6 +54,9 @@ int StochasticFilteringMode;
 
 Texture3D ExistenceMaskTexture;
 
+// Optional cinematic features
+int bIsOfflineRender;
+
 // AO data
 int2 NumRays;
 
@@ -221,6 +224,45 @@ float3 SampleAlbedo(inout FVolumeSampleContext Context)
 	return Albedo;
 }
 
+// Cinematic feature options
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+	return INDIRECT_LIGHTING_MODE_OFF;
+}
+
+bool IsOfflineRender()
+{
+#if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
+	return bIsOfflineRender;
+#else
+	return false;
+#endif
+}
+
+int ShouldApplyHeightFog()
+{
+	return false;
+}
+
+int ShouldApplyVolumetricFog()
+{
+	return false;
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+	return FOG_INSCATTERING_MODE_OFF;
+}
+
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 
 // Output
@@ -351,17 +393,23 @@ void RenderExistenceMaskWithLiveShadingCS(
 	float3 WorldPosition = mul(float4(LocalPosition, 1.0), GetLocalToWorld()).xyz;
 
 	int MipLevel = 0;
-#if IS_OFFLINE_RENDER
-	float3 FilterWidth = 1.0;
-	RandomSequence RandSequence;
-	int LinearIndex = VoxelIndex.x * (VoxelResolution.y * VoxelResolution.z) + VoxelIndex.y * VoxelResolution.z + VoxelIndex.z;
-	RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
-	float Rand = RandomSequence_GenerateSample1D(RandSequence);
-	int StochasticFilteringMode = GetStochasticFilteringMode();
-	FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
-#else
-	FVolumeSampleContext SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, MipLevel);
-#endif // IS_OFFLINE_RENDER
+
+	FVolumeSampleContext SampleContext;
+	if (IsOfflineRender())
+	{
+		float3 FilterWidth = 1.0;
+		RandomSequence RandSequence;
+		int LinearIndex = VoxelIndex.x * (VoxelResolution.y * VoxelResolution.z) + VoxelIndex.y * VoxelResolution.z + VoxelIndex.z;
+		RandomSequence_Initialize(RandSequence, LinearIndex, View.StateFrameIndex);
+		float Rand = RandomSequence_GenerateSample1D(RandSequence);
+		int StochasticFilteringMode = GetStochasticFilteringMode();
+		SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, FilterWidth, MipLevel, Rand, StochasticFilteringMode);
+	}
+	else
+	{
+		SampleContext = CreateVolumeSampleContext(LocalPosition, WorldPosition, MipLevel);
+	}
+
 	float3 Extinction = SampleExtinction(SampleContext);
 	RWExistenceMaskTexture[VoxelIndex] = any(Extinction > 0.0) ? 1.0 : 0.0;
 }

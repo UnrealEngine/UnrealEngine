@@ -76,6 +76,16 @@ namespace HeterogeneousVolumes
 	float GetShadingRateForFrustumGrid();
 	float GetShadingRateForOrthoGrid();
 
+	enum class EScalabilityMode
+	{
+		Low,
+		High,
+		Epic,
+		Cinematic
+	};
+
+	EScalabilityMode GetScalabilityMode();
+
 	// Shadow generation
 	enum class EShadowMode
 	{
@@ -558,6 +568,7 @@ void RenderWithLiveShading(
 	FRDGTextureRef LightingCacheTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
+	FRDGTextureRef& HeterogeneousVolumeVelocity,
 	FRDGTextureRef& HeterogeneousVolumeHoldout,
 	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 );

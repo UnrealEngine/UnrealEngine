@@ -164,11 +164,15 @@ class FRenderExistenceMaskWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER(float, StepFactor)
 		SHADER_PARAMETER(int, MaxStepCount)
 		SHADER_PARAMETER(int, bJitter)
+		SHADER_PARAMETER(int, StochasticFilteringMode)
 
 		// Volume data
 		SHADER_PARAMETER(FIntVector, VoxelResolution)
 		SHADER_PARAMETER(FIntVector, VoxelMin)
 		SHADER_PARAMETER(FIntVector, VoxelMax)
+
+		// Optional cinematic features
+		SHADER_PARAMETER(int, bIsOfflineRender)
 
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWExistenceMaskTexture)
@@ -281,6 +285,7 @@ void RenderExistenceMaskWithLiveShading(
 		PassParameters->StepFactor = HeterogeneousVolumeInterface->GetStepFactor();
 		PassParameters->MaxStepCount = HeterogeneousVolumes::GetAmbientOcclusionMaxStepCount();
 		PassParameters->bJitter = 0;
+		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
 		FMatrix LocalToInstance = InstanceToLocal.Inverse();
 		FBoxSphereBounds InstanceBoxSphereBounds = LocalBoxSphereBounds.TransformBy(LocalToInstance);
@@ -292,6 +297,9 @@ void RenderExistenceMaskWithLiveShading(
 		PassParameters->VoxelResolution = ExistenceTextureResolution;
 		PassParameters->VoxelMin = FIntVector::ZeroValue;
 		PassParameters->VoxelMax = ExistenceTextureResolution - FIntVector(1);
+
+		// Optional cinematic features
+		PassParameters->bIsOfflineRender = View.bIsOfflineRender;
 
 		// Output
 		PassParameters->RWExistenceMaskTexture = GraphBuilder.CreateUAV(ExistenceMaskTexture);
@@ -462,6 +470,9 @@ class FRenderAmbientOcclusionWithLiveShadingCS : public FMeshMaterialShader
 		// Processing Mask
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D, ExistenceMaskTexture)
 
+		// Optional cinematic features
+		SHADER_PARAMETER(int, bIsOfflineRender)
+
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWAmbientOcclusionUIntTexture)
 	END_SHADER_PARAMETER_STRUCT()
@@ -595,6 +606,9 @@ void RenderAmbientOcclusionWithLiveShadingAsFixedPoint(
 		// Ambient occlusion data
 		PassParameters->NumRays = RayCount;
 		PassParameters->ExistenceMaskTexture = GraphBuilder.CreateSRV(ExistenceMaskTexture);
+
+		// Optional cinematic features
+		PassParameters->bIsOfflineRender = View.bIsOfflineRender;
 
 		// Output
 		PassParameters->RWAmbientOcclusionUIntTexture = GraphBuilder.CreateUAV(AmbientOcclusionUIntTexture);

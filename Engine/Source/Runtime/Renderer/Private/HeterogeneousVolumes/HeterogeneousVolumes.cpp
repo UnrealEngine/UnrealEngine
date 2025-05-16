@@ -648,7 +648,14 @@ namespace HeterogeneousVolumes
 
 	int32 GetLightingCacheMode()
 	{
-		return CVarHeterogeneousVolumesLightingCache.GetValueOnRenderThread();
+		// Force in-scattering lighting cache for all but cinematic scalability
+		if (GetScalabilityMode() != EScalabilityMode::Cinematic)
+		{
+			return 2;
+		}
+
+		int32 Value = FMath::Clamp(CVarHeterogeneousVolumesLightingCache.GetValueOnRenderThread(), 0, 2);
+		return Value;
 	}
 
 	bool UseAdaptiveVolumetricShadowMapForSelfShadowing(const FPrimitiveSceneProxy* PrimitiveSceneProxy)
@@ -660,12 +667,12 @@ namespace HeterogeneousVolumes
 
 	bool UseLightingCacheForInscattering()
 	{
-		return CVarHeterogeneousVolumesLightingCache.GetValueOnAnyThread() == 2;
+		return GetLightingCacheMode() == 2;
 	}
 
 	bool UseLightingCacheForTransmittance()
 	{
-		return CVarHeterogeneousVolumesLightingCache.GetValueOnAnyThread() == 1;
+		return GetLightingCacheMode() == 1;
 	}
 
 	bool ShouldJitter()
@@ -1054,6 +1061,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 	FRDGTextureRef HeterogeneousVolumeRadiance = GSystemTextures.GetBlackDummy(GraphBuilder);
 	FRDGTextureRef HeterogeneousVolumeHoldout = GSystemTextures.GetBlackDummy(GraphBuilder);
 	FRDGTextureRef HeterogeneousVolumeBeerShadowMap = GSystemTextures.GetBlackDummy(GraphBuilder);
+	FRDGTextureRef HeterogeneousVolumeVelocity = SceneTextures.Velocity;
 	if (ShouldRenderHeterogeneousVolumesForAnyView(Views))
 	{
 		FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
@@ -1077,6 +1085,15 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 			Desc.Format = PF_FloatRGBA;
 			HeterogeneousVolumeBeerShadowMap = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolume.BeerShadowMap"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeBeerShadowMap), FVector4d(HeterogeneousVolumes::GetMaxTraceDistance(), 0.0, 1.0, 1.0));
+		}
+
+		// Create velocity texture if it doesn't already exist
+		if (!HasBeenProduced(HeterogeneousVolumeVelocity))
+		{
+			bool bRequireMultiView = false; // ViewFamily required
+			FRDGTextureDesc VelocityDesc = FVelocityRendering::GetRenderTargetDesc(Scene->GetShaderPlatform(), SceneTextures.Color.Target->Desc.Extent, bRequireMultiView);
+			HeterogeneousVolumeVelocity = GraphBuilder.CreateTexture(VelocityDesc, TEXT("HeterogeneousVolume.Velocity"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeVelocity), FLinearColor::Black);
 		}
 	}
 
@@ -1234,6 +1251,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 							LightingCacheTexture,
 							// Output
 							HeterogeneousVolumeRadiance,
+							HeterogeneousVolumeVelocity,
 							HeterogeneousVolumeHoldout,
 							HeterogeneousVolumeBeerShadowMap
 						);

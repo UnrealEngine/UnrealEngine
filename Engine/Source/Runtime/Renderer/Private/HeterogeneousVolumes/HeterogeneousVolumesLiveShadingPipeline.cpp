@@ -18,6 +18,17 @@
 #include "VolumetricFog.h"
 #include "BlueNoise.h"
 
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesScalability(
+	TEXT("r.HeterogeneousVolumes.Scalability"),
+	3,
+	TEXT("Determines the scalability setting for Heterogeneous Volumes (Default = 3)\n")
+	TEXT("0: Low\n")
+	TEXT("1: High\n")
+	TEXT("2: Epic\n")
+	TEXT("3: Cinematic"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarHeterogeneousLightTypeDirectional(
 	TEXT("r.HeterogeneousVolumes.LightType.Directional"),
 	1,
@@ -113,6 +124,12 @@ static TAutoConsoleVariable<bool> CVarHeterogeneousVolumesReferenceFastPath(
 
 namespace HeterogeneousVolumes
 {
+	EScalabilityMode GetScalabilityMode()
+	{
+		int32 ScalabilityValue = FMath::Clamp(CVarHeterogeneousVolumesScalability.GetValueOnRenderThread(), 0, 3);
+		return static_cast<EScalabilityMode>(ScalabilityValue);
+	}
+
 	bool SupportsLightType(uint32 LightType)
 	{
 		switch (LightType)
@@ -272,12 +289,10 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 {
 	DECLARE_SHADER_TYPE(FRenderLightingCacheWithLiveShadingCS, MeshMaterial);
 
+	class FScalabilityMode : SHADER_PERMUTATION_INT("HV_SCALABILITY_MODE", 4);
 	class FLightingCacheMode : SHADER_PERMUTATION_INT("DIM_LIGHTING_CACHE_MODE", 2);
 	class FAVSMSampleMode : SHADER_PERMUTATION_INT("AVSM_SAMPLE_MODE", 3);
-	class FUseExistenceMask : SHADER_PERMUTATION_INT("USE_EXISTENCE_MASK", 2);
-	class FIsOfflineRender : SHADER_PERMUTATION_INT("IS_OFFLINE_RENDER", 2);
-	class FIndirectLightingMode : SHADER_PERMUTATION_INT("INDIRECT_LIGHTING_MODE", 3);
-	using FPermutationDomain = TShaderPermutationDomain<FLightingCacheMode, FAVSMSampleMode, FUseExistenceMask, FIsOfflineRender, FIndirectLightingMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FScalabilityMode, FLightingCacheMode, FAVSMSampleMode>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
@@ -331,6 +346,13 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER(FIntVector, VoxelMax)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture3D<float>, ExistenceMaskTexture)
 
+		// Optional cinematic features
+		SHADER_PARAMETER(int, AVSMSampleMode)
+		SHADER_PARAMETER(int, bUseLightingCacheForInscattering)
+		SHADER_PARAMETER(int, bUseExistenceMask)
+		SHADER_PARAMETER(int, bIsOfflineRender)
+		SHADER_PARAMETER(int, IndirectLightingMode)
+
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, RWLightingCacheTexture)
 	END_SHADER_PARAMETER_STRUCT()
@@ -369,9 +391,16 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.Get<FIndirectLightingMode>() != static_cast<int32>(HeterogeneousVolumes::EIndirectLightingMode::LightingCachePass))
+		// All scalability modes store in-scattering, except for Cinematic which can store transmittance or in-scattering
+		if (PermutationVector.template Get<FScalabilityMode>() != static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Cinematic))
 		{
-			PermutationVector.Set<FIndirectLightingMode>(static_cast<int32>(HeterogeneousVolumes::EIndirectLightingMode::Disabled));
+			PermutationVector.template Set<FLightingCacheMode>(1);
+		}
+
+		// Remap all other scalability settings to Epic
+		if (PermutationVector.template Get<FScalabilityMode>() != static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Cinematic))
+		{
+			PermutationVector.template Set<FScalabilityMode>(static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Epic));
 		}
 
 		return PermutationVector;
@@ -431,32 +460,11 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 {
 	DECLARE_SHADER_TYPE(FRenderSingleScatteringWithLiveShadingCS, MeshMaterial);
 
-	//class FUseTransmittanceVolume : SHADER_PERMUTATION_BOOL("DIM_USE_TRANSMITTANCE_VOLUME");
+	class FScalabilityMode : SHADER_PERMUTATION_INT("HV_SCALABILITY_MODE", 4);
 	class FUseInscatteringVolume : SHADER_PERMUTATION_BOOL("DIM_USE_INSCATTERING_VOLUME");
-	class FIndirectLightingMode : SHADER_PERMUTATION_INT("INDIRECT_LIGHTING_MODE", 3);
-	class FWriteVelocity : SHADER_PERMUTATION_BOOL("DIM_WRITE_VELOCITY");
 	class FAVSMSampleMode : SHADER_PERMUTATION_INT("AVSM_SAMPLE_MODE", 3);
 	class FSupportOverlappingVolumes : SHADER_PERMUTATION_BOOL("SUPPORT_OVERLAPPING_VOLUMES");
-	//class FAdaptiveMarch : SHADER_PERMUTATION_INT("ADAPTIVE_MARCH", 2);
-	//class FBilinearInterpolation : SHADER_PERMUTATION_INT("AVSM_BILINEAR_INTERPOLATION", 2);
-	class FIsOfflineRender : SHADER_PERMUTATION_INT("IS_OFFLINE_RENDER", 2);
-	class FFogInscatteringMode : SHADER_PERMUTATION_INT("FOG_INSCATTERING_MODE", 3);
-	class FUseAnalyticDerivatives : SHADER_PERMUTATION_BOOL("USE_ANALYTIC_DERIVATIVES");
-	class FReferenceFastPath : SHADER_PERMUTATION_BOOL("REFERENCE_FAST_PATH");
-	using FPermutationDomain = TShaderPermutationDomain<
-		//FUseTransmittanceVolume, 
-		FUseInscatteringVolume, 
-		FIndirectLightingMode,
-		FWriteVelocity, 
-		FFogInscatteringMode,
-		FAVSMSampleMode, 
-		FSupportOverlappingVolumes,
-		FIsOfflineRender,
-		FUseAnalyticDerivatives,
-		FReferenceFastPath
-		//FBilinearInterpolation,
-		//FAdaptiveMarch
-	>;
+	using FPermutationDomain = TShaderPermutationDomain<FScalabilityMode, FUseInscatteringVolume, FAVSMSampleMode, FSupportOverlappingVolumes>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Scene data
@@ -526,6 +534,17 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<HeterogeneousVolumes::FScreenTile>, ScreenTileBuffer)
 
+		// Optional cinematic features
+		SHADER_PARAMETER(int, bUseLightingCacheForInscattering)
+		SHADER_PARAMETER(int, IndirectLightingMode)
+		SHADER_PARAMETER(int, bWriteVelocity)
+		SHADER_PARAMETER(int, AVSMSampleMode)
+		SHADER_PARAMETER(int, bSupportsOverlappingVolumes)
+		SHADER_PARAMETER(int, bIsOfflineRender)
+		SHADER_PARAMETER(int, FogInscatteringMode)
+		SHADER_PARAMETER(int, bUseAnalyticDerivatives)
+		SHADER_PARAMETER(int, bUseReferenceFastPath)
+
 		// Output
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWHoldoutTexture)
@@ -568,9 +587,16 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.template Get<FIndirectLightingMode>() != static_cast<int32>(HeterogeneousVolumes::EIndirectLightingMode::SingleScatteringPass))
+		// All scalability modes store in-scattering, except for Cinematic which can store transmittance or in-scattering
+		if (PermutationVector.template Get<FScalabilityMode>() != static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Cinematic))
 		{
-			PermutationVector.template Set<FIndirectLightingMode>(static_cast<int32>(HeterogeneousVolumes::EIndirectLightingMode::Disabled));
+			PermutationVector.template Set<FUseInscatteringVolume>(1);
+		}
+
+		// Remap all other scalability settings to Epic
+		if (PermutationVector.template Get<FScalabilityMode>() != static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Cinematic))
+		{
+			PermutationVector.template Set<FScalabilityMode>(static_cast<int32>(HeterogeneousVolumes::EScalabilityMode::Epic));
 		}
 
 		return PermutationVector;
@@ -832,6 +858,21 @@ static void RenderLightingCacheWithLiveShading(
 		PassParameters->AmbientOcclusionResolution = HeterogeneousVolumes::GetAmbientOcclusionResolution(HeterogeneousVolumeInterface, LODValue);
 		PassParameters->IndirectInscatteringFactor = HeterogeneousVolumes::GetIndirectLightingFactor();
 
+		// Optional cinematic features
+		bool bUseAVSM = HeterogeneousVolumes::UseAdaptiveVolumetricShadowMapForSelfShadowing(HeterogeneousVolumeInterface->GetPrimitiveSceneProxy());
+		int32 IndirectLightingMode = 0;
+		if ((View.GetLumenTranslucencyGIVolume().Texture0 != nullptr) &&
+			(LightType == LightType_Directional))
+		{
+			IndirectLightingMode = static_cast<int32>(HeterogeneousVolumes::GetIndirectLightingMode());
+		}
+
+		PassParameters->AVSMSampleMode = static_cast<int32>(HeterogeneousVolumes::GetAVSMSampleMode(bUseAVSM));
+		PassParameters->bUseLightingCacheForInscattering = HeterogeneousVolumes::UseLightingCacheForInscattering();
+		PassParameters->bUseExistenceMask = HeterogeneousVolumes::UseExistenceMask();
+		PassParameters->bIsOfflineRender = View.bIsOfflineRender;
+		PassParameters->IndirectLightingMode = IndirectLightingMode;
+
 		// Output
 		PassParameters->RWLightingCacheTexture = GraphBuilder.CreateUAV(LightingCacheTexture);
 	}
@@ -917,10 +958,8 @@ static void RenderLightingCacheWithLiveShading(
 
 		FRenderLightingCacheWithLiveShadingCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FLightingCacheMode>(HeterogeneousVolumes::GetLightingCacheMode() - 1);
+		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FScalabilityMode>(static_cast<int32>(HeterogeneousVolumes::GetScalabilityMode()));
 		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FAVSMSampleMode>(static_cast<int32>(HeterogeneousVolumes::GetAVSMSampleMode(bUseAVSM)));
-		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FUseExistenceMask>(HeterogeneousVolumes::UseExistenceMask());
-		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FIsOfflineRender>(View.bIsOfflineRender);
-		PermutationVector.Set<FRenderLightingCacheWithLiveShadingCS::FIndirectLightingMode>(IndirectLightingMode);
 		PermutationVector = FRenderLightingCacheWithLiveShadingCS::RemapPermutation(PermutationVector);
 		TShaderRef<FRenderLightingCacheWithLiveShadingCS> ComputeShader = Material.GetShader<FRenderLightingCacheWithLiveShadingCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
 		if (!ComputeShader.IsNull())
@@ -1138,6 +1177,7 @@ void RenderSingleScatteringWithLiveShading(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadianceTexture,
+	FRDGTextureRef& HeterogeneousVolumeVelocityTexture,
 	FRDGTextureRef& HeterogeneousVolumeHoldoutTexture,
 	FRDGTextureRef& HeterogeneousVolumeBeerShadowMapTexture
 )
@@ -1176,6 +1216,7 @@ void RenderSingleScatteringWithLiveShading(
 
 	bool bUseAVSM = HeterogeneousVolumes::UseAdaptiveVolumetricShadowMapForSelfShadowing(HeterogeneousVolumeInterface->GetPrimitiveSceneProxy());
 	bool bWriteVelocity = HeterogeneousVolumes::ShouldWriteVelocity() && HasBeenProduced(SceneTextures.Velocity);
+
 	typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FParameters>();
 	{
 		// Scene data
@@ -1309,16 +1350,29 @@ void RenderSingleScatteringWithLiveShading(
 			PassParameters->ScreenTileBuffer = GraphBuilder.CreateSRV(ScreenTileBuffer);
 		}
 
+		// Optional cinematic features
+		// Indirect lighting accumulation is coupled with directional light, because it doesn't cull voxels. It is assumed to exist and shadow.
+		int32 IndirectLightingMode = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr ? static_cast<int32>(HeterogeneousVolumes::GetIndirectLightingMode()) : 0;
+
+		PassParameters->bUseLightingCacheForInscattering = HeterogeneousVolumes::UseLightingCacheForInscattering();
+		PassParameters->IndirectLightingMode = IndirectLightingMode;
+		PassParameters->bWriteVelocity = bWriteVelocity;
+		PassParameters->AVSMSampleMode = static_cast<int32>(HeterogeneousVolumes::GetAVSMSampleMode(bUseAVSM));
+		PassParameters->bSupportsOverlappingVolumes = HeterogeneousVolumes::SupportsOverlappingVolumes();
+		PassParameters->bIsOfflineRender = View.bIsOfflineRender;
+		PassParameters->FogInscatteringMode = static_cast<int32>(HeterogeneousVolumes::GetFogInscatteringMode());
+		PassParameters->bUseAnalyticDerivatives = HeterogeneousVolumes::UseAnalyticDerivatives();
+		PassParameters->bUseReferenceFastPath = HeterogeneousVolumes::UseReferenceFastPath();
+
 		// Output
 		PassParameters->RWLightingTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeRadianceTexture);
 		if (IsPrimitiveAlphaHoldoutEnabled(View))
 		{
 			PassParameters->RWHoldoutTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeHoldoutTexture);
 		}
-		if (bWriteVelocity)
-		{
-			PassParameters->RWVelocityTexture = GraphBuilder.CreateUAV(SceneTextures.Velocity);
-		}
+
+		PassParameters->RWVelocityTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeVelocityTexture);
+
 		//if (bCreateBeerShadowMap)
 		{
 			PassParameters->RWBeerShadowMapTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeBeerShadowMapTexture);
@@ -1338,22 +1392,13 @@ void RenderSingleScatteringWithLiveShading(
 		PassName = FString::Printf(TEXT("RenderSingleScatteringWithLiveShadingCS (Light = %s)"), *LightName);
 	}
 #endif // WANTS_DRAW_MESH_EVENTS
-	// Indirect lighting accumulation is coupled with directional light, because it doesn't cull voxels. It is assumed to exist and shadow.
-	int32 IndirectLightingMode = View.GetLumenTranslucencyGIVolume().Texture0 != nullptr ? static_cast<int32>(HeterogeneousVolumes::GetIndirectLightingMode()) : 0;
+	
 
 	typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FPermutationDomain PermutationVector;
-	//PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FUseTransmittanceVolume>(HeterogeneousVolumes::UseLightingCacheForTransmittance() && PassParameters->bApplyShadowTransmittance);
+	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FScalabilityMode>(static_cast<int32>(HeterogeneousVolumes::GetScalabilityMode()));
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FUseInscatteringVolume>(HeterogeneousVolumes::UseLightingCacheForInscattering());
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FIndirectLightingMode>(IndirectLightingMode);
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FWriteVelocity>(bWriteVelocity);
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FAVSMSampleMode>(static_cast<int32>(HeterogeneousVolumes::GetAVSMSampleMode(bUseAVSM)));
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FSupportOverlappingVolumes>(HeterogeneousVolumes::SupportsOverlappingVolumes());
-	//PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FBilinearInterpolation>(static_cast<int32>(HeterogeneousVolumes::UseBilinearInterpolation()));
-	//PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FAdaptiveMarch>(static_cast<int32>(HeterogeneousVolumes::ShouldAdaptiveMarch()));
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FIsOfflineRender>(View.bIsOfflineRender);
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FFogInscatteringMode>(static_cast<int32>(HeterogeneousVolumes::GetFogInscatteringMode()));
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FUseAnalyticDerivatives>(HeterogeneousVolumes::UseAnalyticDerivatives());
-	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FReferenceFastPath>(HeterogeneousVolumes::UseReferenceFastPath());
 	PermutationVector = FRenderSingleScatteringWithLiveShadingDispatchTypeCS::RemapPermutation(PermutationVector);
 	TShaderRef<FRenderSingleScatteringWithLiveShadingDispatchTypeCS> ComputeShader = Material.GetShader<FRenderSingleScatteringWithLiveShadingDispatchTypeCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
 	if (!ComputeShader.IsNull())
@@ -1380,6 +1425,7 @@ static void RenderWithTransmittanceVolumePipeline(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
+	FRDGTextureRef& HeterogeneousVolumeVelocity,
 	FRDGTextureRef& HeterogeneousVolumeHoldout,
 	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
@@ -1478,6 +1524,7 @@ static void RenderWithTransmittanceVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
+				HeterogeneousVolumeVelocity,
 				HeterogeneousVolumeHoldout,
 				HeterogeneousVolumeBeerShadowMap
 			);
@@ -1510,6 +1557,7 @@ static void RenderWithTransmittanceVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
+				HeterogeneousVolumeVelocity,
 				HeterogeneousVolumeHoldout,
 				HeterogeneousVolumeBeerShadowMap
 			);
@@ -1535,6 +1583,7 @@ static void RenderWithInscatteringVolumePipeline(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
+	FRDGTextureRef& HeterogeneousVolumeVelocity ,
 	FRDGTextureRef& HeterogeneousVolumeHoldout,
 	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
@@ -1650,6 +1699,7 @@ static void RenderWithInscatteringVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
+				HeterogeneousVolumeVelocity,
 				HeterogeneousVolumeHoldout,
 				HeterogeneousVolumeBeerShadowMap
 			);
@@ -1682,6 +1732,7 @@ static void RenderWithInscatteringVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
+				HeterogeneousVolumeVelocity,
 				HeterogeneousVolumeHoldout,
 				HeterogeneousVolumeBeerShadowMap
 			);
@@ -1706,6 +1757,7 @@ void RenderWithLiveShading(
 	FRDGTextureRef LightingCacheTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
+	FRDGTextureRef& HeterogeneousVolumeVelocity,
 	FRDGTextureRef& HeterogeneousVolumeHoldout,
 	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
@@ -1746,6 +1798,7 @@ void RenderWithLiveShading(
 			AmbientOcclusionTexture,
 			// Output
 			HeterogeneousVolumeRadiance,
+			HeterogeneousVolumeVelocity,
 			HeterogeneousVolumeHoldout,
 			HeterogeneousVolumeBeerShadowMap
 		);
@@ -1770,6 +1823,7 @@ void RenderWithLiveShading(
 			AmbientOcclusionTexture,
 			// Output
 			HeterogeneousVolumeRadiance,
+			HeterogeneousVolumeVelocity,
 			HeterogeneousVolumeHoldout,
 			HeterogeneousVolumeBeerShadowMap
 		);

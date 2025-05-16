@@ -248,6 +248,45 @@ uint GetLinearIndex(uint Face, uint2 PixelCoord)
 	return LinearIndex;
 }
 
+// Cinematic feature options
+bool UseInscatteringVolume()
+{
+	return true;
+}
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+	return INDIRECT_LIGHTING_MODE_OFF;
+}
+
+bool IsOfflineRender()
+{
+	return false;
+}
+
+int ShouldApplyHeightFog()
+{
+	return false;
+}
+
+int ShouldApplyVolumetricFog()
+{
+	return false;
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+	return FOG_INSCATTERING_MODE_OFF;
+}
+
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 
 int FindSampleIndexWithLowestError(
@@ -379,7 +418,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 	int PixelIndex = LinearIndex * MaxSampleCount;
 
 	// Generate a light ray
-	float2 ScreenJitter = IS_OFFLINE_RENDER ? BlueNoiseVec2(PixelCoord, View.StateFrameIndex) : View.TemporalAAJitter.xy;
+	float2 ScreenJitter = IsOfflineRender() ? BlueNoiseVec2(PixelCoord, View.StateFrameIndex) : View.TemporalAAJitter.xy;
 	//float2 ShadowUV = float2(PixelCoord + 0.5f) / float2(ShadowResolution);
 	float2 ShadowUV = float2(PixelCoord + ScreenJitter) / float2(ShadowResolution);
 

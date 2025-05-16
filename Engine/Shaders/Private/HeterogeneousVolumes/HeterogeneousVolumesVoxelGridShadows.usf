@@ -249,6 +249,45 @@ float3 SampleAlbedo(inout FVolumeSampleContext Context)
 #define SHADOW_QUALITY 2
 #define NO_TRANSLUCENCY_AVAILABLE
 
+// Cinematic feature options
+bool UseInscatteringVolume()
+{
+	return true;
+}
+
+#define INDIRECT_LIGHTING_MODE_OFF 0
+#define INDIRECT_LIGHTING_MODE_LIGHTING_CACHE 1
+#define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
+
+int GetIndirectLightingMode()
+{
+	return INDIRECT_LIGHTING_MODE_OFF;
+}
+
+bool IsOfflineRender()
+{
+	return false;
+}
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+int GetFogInscatteringMode()
+{
+	return FOG_INSCATTERING_MODE_LINEAR_APPROX;
+}
+
+int ShouldApplyHeightFog()
+{
+	return false;
+}
+
+int ShouldApplyVolumetricFog()
+{
+	return false;
+}
+
 #include "HeterogeneousVolumesLightingUtils.ush"
 #include "HeterogeneousVolumesRayMarchingUtils.ush"
 #include "HeterogeneousVolumesAdaptiveVolumetricShadowMapUtils.ush"
