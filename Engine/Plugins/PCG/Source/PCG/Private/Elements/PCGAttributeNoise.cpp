@@ -287,7 +287,7 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				if (Settings->bHasCustomSeedSource)
 				{
-					Context->CustomSeedSource = Settings->InputSource.CopyAndFixLast(InputData);
+					Context->CustomSeedSource = Settings->CustomSeedSource.CopyAndFixLast(InputData);
 				}
 				else
 				{
