@@ -74,6 +74,7 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	FPCGTaggedData* TargetTaggedData = nullptr;
 
 	int32 TotalPointCount = 0;
+	TArray<const UPCGBasePointData*> SourcePointDatas;
 
 	// Prepare data & metadata
 	// Done in two passes for futureproofing - expecting changes in the metadata attribute creation vs. usage in points
@@ -92,6 +93,7 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
+		SourcePointDatas.Add(SourcePointData);
 		TotalPointCount += SourcePointData->GetNumPoints();
 
 		// First data that's valid - will be the original output so we don't do a copy unless we actually need it
@@ -132,17 +134,15 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	TargetPointData->SetNumPoints(TotalPointCount);
+	TargetPointData->AllocateProperties(UPCGBasePointData::GetPropertiesToAllocateFromPointData(SourcePointDatas));
+
 	int32 PointOffset = 0;
 
-	for(int32 SourceDataIndex = 0; SourceDataIndex < Sources.Num(); ++SourceDataIndex)
+	for(int32 SourceDataIndex = 0; SourceDataIndex < SourcePointDatas.Num(); ++SourceDataIndex)
 	{
-		const UPCGBasePointData* SourcePointData = Cast<const UPCGBasePointData>(Sources[SourceDataIndex].Data);
-		const int32 NumSourcePoints = SourcePointData ? SourcePointData->GetNumPoints() : 0;
-
-		if (NumSourcePoints == 0)
-		{
-			continue;
-		}
+		const UPCGBasePointData* SourcePointData = SourcePointDatas[SourceDataIndex];
+		const int32 NumSourcePoints = SourcePointData->GetNumPoints();
+		ensure(NumSourcePoints > 0);
 
 		SourcePointData->CopyPointsTo(TargetPointData, 0, PointOffset, NumSourcePoints);
 

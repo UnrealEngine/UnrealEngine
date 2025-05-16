@@ -39,85 +39,6 @@ namespace PCGUnionDataMaths
 	}
 }
 
-
-namespace PCGUnionHelper
-{
-	template<class T>
-	bool NeedToAllocateSingleValueProperty(EPCGPointNativeProperties InProperty, const TArray<const UPCGBasePointData*>& PointInputDatas)
-	{	
-		// Here we are comparing single values (non-allocated properties) to see if we have single values that differ between inputs.
-		// If they do differ, we need to allocate those properties because the output will have multiple values.
-		TOptional<const T> DefaultValue;
-		for (int32 i = 0; i < PointInputDatas.Num(); ++i)
-		{
-			const TConstPCGValueRange<T> ValueRange = PointInputDatas[i]->GetConstValueRange<T>(InProperty);
-			TOptional<const T> SingleValue = ValueRange.GetSingleValue();
-			if (!DefaultValue.IsSet())
-			{
-				DefaultValue = SingleValue;
-			}
-			else if (DefaultValue.IsSet() && SingleValue.IsSet() && !PCG::Private::MetadataTraits<T>::Equal(DefaultValue.GetValue(), SingleValue.GetValue()))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	EPCGPointNativeProperties GetPropertiesToAllocateFromInputs(const TArray<const UPCGBasePointData*>& PointInputDatas)
-	{
-		// Start by doing a union of all input allocated properties
-		EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::None;
-		for (const UPCGBasePointData* PointInputData : PointInputDatas)
-		{
-			PropertiesToAllocate |= PointInputData->GetAllocatedProperties();
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Transform) && NeedToAllocateSingleValueProperty<FTransform>(EPCGPointNativeProperties::Transform, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Density) && NeedToAllocateSingleValueProperty<float>(EPCGPointNativeProperties::Density, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::Density;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::BoundsMin) && NeedToAllocateSingleValueProperty<FVector>(EPCGPointNativeProperties::BoundsMin, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMin;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::BoundsMax) && NeedToAllocateSingleValueProperty<FVector>(EPCGPointNativeProperties::BoundsMax, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMax;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Color) && NeedToAllocateSingleValueProperty<FVector4>(EPCGPointNativeProperties::Color, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::Color;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Steepness) && NeedToAllocateSingleValueProperty<float>(EPCGPointNativeProperties::Steepness, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::Steepness;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Seed) && NeedToAllocateSingleValueProperty<int32>(EPCGPointNativeProperties::Seed, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::Seed;
-		}
-
-		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::MetadataEntry) && NeedToAllocateSingleValueProperty<int64>(EPCGPointNativeProperties::MetadataEntry, PointInputDatas))
-		{
-			PropertiesToAllocate |= EPCGPointNativeProperties::MetadataEntry;
-		}
-
-		return PropertiesToAllocate;
-	}
-}
-
 void UPCGUnionData::Initialize(const UPCGSpatialData* InA, const UPCGSpatialData* InB)
 {
 	check(InA && InB);
@@ -385,7 +306,7 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 				PointInputCount += PointInputDatas[Index]->GetNumPoints();
 			}
 
-			const EPCGPointNativeProperties PropertiesToAllocate = PCGUnionHelper::GetPropertiesToAllocateFromInputs(PointInputDatas);
+			const EPCGPointNativeProperties PropertiesToAllocate = UPCGBasePointData::GetPropertiesToAllocateFromPointData(PointInputDatas);
 
 			if (PointInputCount > 0)
 			{
@@ -491,7 +412,7 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 	
 	OutPointData->SetNumPoints(PointInputCount, /*bInitializeValues=*/false);
 
-	const EPCGPointNativeProperties PropertiesToAllocate = PCGUnionHelper::GetPropertiesToAllocateFromInputs(PointInputDatas);
+	const EPCGPointNativeProperties PropertiesToAllocate = UPCGBasePointData::GetPropertiesToAllocateFromPointData(PointInputDatas);
 	OutPointData->AllocateProperties(PropertiesToAllocate | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::Density);
 	const bool bSetColor = EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Color);
 

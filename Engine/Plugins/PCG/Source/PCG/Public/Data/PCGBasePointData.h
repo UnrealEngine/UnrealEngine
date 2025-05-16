@@ -157,6 +157,58 @@ public:
 
 	static UE_API void SetPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArrayView<const int32>& InDataIndices, bool bCopyAll);
 
+	static EPCGPointNativeProperties GetPropertiesToAllocateFromPointData(const TArray<const UPCGBasePointData*>& PointDatas)
+	{
+		// Start by doing a union of all input allocated properties
+		EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::None;
+		for (const UPCGBasePointData* PointInputData : PointDatas)
+		{
+			PropertiesToAllocate |= PointInputData->GetAllocatedProperties();
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Transform) && NeedToAllocateSingleValueProperty<FTransform>(EPCGPointNativeProperties::Transform, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Density) && NeedToAllocateSingleValueProperty<float>(EPCGPointNativeProperties::Density, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Density;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::BoundsMin) && NeedToAllocateSingleValueProperty<FVector>(EPCGPointNativeProperties::BoundsMin, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMin;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::BoundsMax) && NeedToAllocateSingleValueProperty<FVector>(EPCGPointNativeProperties::BoundsMax, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMax;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Color) && NeedToAllocateSingleValueProperty<FVector4>(EPCGPointNativeProperties::Color, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Color;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Steepness) && NeedToAllocateSingleValueProperty<float>(EPCGPointNativeProperties::Steepness, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Steepness;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::Seed) && NeedToAllocateSingleValueProperty<int32>(EPCGPointNativeProperties::Seed, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Seed;
+		}
+
+		if (!EnumHasAnyFlags(PropertiesToAllocate, EPCGPointNativeProperties::MetadataEntry) && NeedToAllocateSingleValueProperty<int64>(EPCGPointNativeProperties::MetadataEntry, PointDatas))
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::MetadataEntry;
+		}
+
+		return PropertiesToAllocate;
+	}
+
 protected:
 
 	void RebuildOctreeIfNeeded() const
@@ -184,6 +236,33 @@ protected:
 		bOctreeIsDirty = true;
 		bBoundsAreDirty = true;
 	}
+
+private:
+
+	template<class T>
+	static bool NeedToAllocateSingleValueProperty(EPCGPointNativeProperties InProperty, const TArray<const UPCGBasePointData*>& PointDatas)
+	{
+		// Here we are comparing single values (non-allocated properties) to see if we have single values that differ between inputs.
+		// If they do differ, we need to allocate those properties because the output will have multiple values.
+		TOptional<const T> DefaultValue;
+		for (int32 i = 0; i < PointDatas.Num(); ++i)
+		{
+			const TConstPCGValueRange<T> ValueRange = PointDatas[i]->GetConstValueRange<T>(InProperty);
+			TOptional<const T> SingleValue = ValueRange.GetSingleValue();
+			if (!DefaultValue.IsSet())
+			{
+				DefaultValue = SingleValue;
+			}
+			else if (DefaultValue.IsSet() && SingleValue.IsSet() && !PCG::Private::MetadataTraits<T>::Equal(DefaultValue.GetValue(), SingleValue.GetValue()))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+protected:
 
 	mutable FCriticalSection CachedDataLock;
 	mutable PCGPointOctree::FPointOctree PCGPointOctree;
