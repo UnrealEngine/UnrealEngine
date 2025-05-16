@@ -470,6 +470,9 @@ FEditorBulkData::~FEditorBulkData()
 		AttachedAr = nullptr;
 	}
 
+	// If we have registered with the BulkData registry, keep our ownership of our guid registered,
+	// and possibly loadable from our on-disk location, but let the BulkDataRegistry know that we
+	// no longer have an in-memory copy of the data.
 	OnExitMemory();
 }
 
@@ -672,7 +675,6 @@ void FEditorBulkData::OnExitMemory()
 	{
 		check(!EnumHasAnyFlags(Flags, EFlags::IsTornOff));
 		IBulkDataRegistry::Get().OnExitMemory(*this);
-		EnumRemoveFlags(Flags, EFlags::HasRegistered);
 	}
 #endif
 }
@@ -1785,7 +1787,7 @@ void FEditorBulkData::DetachFromDisk(FArchive* Ar, bool bEnsurePayloadIsLoaded)
 			else
 			{
 				// The package is unloading; we should instruct the bulkdataregistry to keep our old packagepath information,
-				// but will drop our is-registered flag
+				// but let it know that we no longer have an in-memory copy of the data.
 				OnExitMemory();
 			}
 		}
