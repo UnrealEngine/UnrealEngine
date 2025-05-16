@@ -131,7 +131,7 @@ TSharedPtr<FMediaTextureSampleQueue> FMovieSceneMediaData::TransferSampleQueue()
 	return OutSampleQueue;
 }
 
-void FMovieSceneMediaData::StartUsingProxyMediaTexture()
+UMediaTexture* FMovieSceneMediaData::GetProxyMediaTexture()
 {
 	if (PlayerProxy != nullptr)
 	{
@@ -143,10 +143,15 @@ void FMovieSceneMediaData::StartUsingProxyMediaTexture()
 				ProxyMediaTexture = PlayerProxyInterface->ProxyGetMediaTexture(ProxyLayerIndex, ProxyTextureIndex);
 			}
 		}
-		if (ProxyMediaTexture != nullptr)
-		{
-			ProxyMediaTexture->SetMediaPlayer(MediaPlayer, TransferSampleQueue());
-		}
+	}
+	return ProxyMediaTexture.Get();
+}
+
+void FMovieSceneMediaData::StartUsingProxyMediaTexture()
+{
+	if (UMediaTexture* MediaTexture = GetProxyMediaTexture())
+	{
+		MediaTexture->SetMediaPlayer(MediaPlayer, TransferSampleQueue());
 	}
 }
 

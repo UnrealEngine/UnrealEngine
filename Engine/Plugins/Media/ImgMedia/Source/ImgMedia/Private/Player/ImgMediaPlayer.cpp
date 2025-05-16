@@ -236,6 +236,11 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		const FVariant* Var = InPlayerOptions ? InPlayerOptions->InternalCustomOptions.Find(InOptionName) : nullptr;
 		return Var && Var->GetType() == EVariantTypes::Float ? (double)Var->GetValue<float>() : Var && Var->GetType() == EVariantTypes::Double ? Var->GetValue<double>() : InDefaultValue;
 	};
+	auto GetStringOption = [](const FMediaPlayerOptions* InPlayerOptions, const FName& InOptionName) -> FString
+	{
+		const FVariant* Var = InPlayerOptions ? InPlayerOptions->InternalCustomOptions.Find(InOptionName) : nullptr;
+		return Var && Var->GetType() == EVariantTypes::String ? Var->GetValue<FString>() : FString();
+	};
 
 	// get frame rate override, if any
 	FFrameRate FrameRateOverride(0, 0);
@@ -244,6 +249,13 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 	bool bFillGapsInSequence = true;
 	bool bIsSmartCacheEnabled = GetBoolOption(PlayerOptions, MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), false);
 	double SmartCacheTimeToLookAhead = GetDoubleOption(PlayerOptions, MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), 0.0);
+
+	UMediaTexture* ViewTexture = nullptr;
+	{
+		FSoftObjectPath ViewTexturePath = GetStringOption(PlayerOptions, MediaPlayerOptionValues::ViewMediaTexture());
+		ViewTexture =  Cast<UMediaTexture>(ViewTexturePath.ResolveObject());
+	}
+	
 	if (Options != nullptr)
 	{
 		FrameRateOverride.Denominator = Options->GetMediaOption(ImgMedia::FrameRateOverrideDenonimatorOption, 0LL);
@@ -256,24 +268,31 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 			MipMapInfo = StaticCastSharedPtr<FImgMediaMipMapInfo, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
 			if (MipMapInfo.IsValid())
 			{
-				// Look through all the media textures we know about to find the one tied to this player
-				for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
+				if (ViewTexture)
 				{
-					UMediaTexture* Texture = TexturePtr.Get();
-					if (Texture != nullptr)
+					MediaTextureWeakPtr = ViewTexture;
+					MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
+				}
+				else
+				{
+					// Look through all the media textures we know about to find the one tied to this player
+					for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
 					{
-						// Does this match the player?
-						UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
-						if (MediaPlayer != nullptr)
+						UMediaTexture* Texture = TexturePtr.Get();
+						if (Texture != nullptr)
 						{
-							TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
-							if (Player.IsValid())
+							// Does this match the player?
+							UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
+							if (MediaPlayer != nullptr)
 							{
-								if (Player.Get() == this)
+								TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+								if (Player.IsValid())
 								{
-									MediaTextureWeakPtr = TexturePtr;
-
-									MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
+									if (Player.Get() == this)
+									{
+										MediaTextureWeakPtr = TexturePtr;
+										MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
+									}
 								}
 							}
 						}

@@ -203,6 +203,13 @@ namespace MediaPlayerOptionValues
 	{ static FName OptName(TEXT("ImgMediaSmartCacheTimeToLookAhead")); return OptName; }
 
 	/**
+	 * Option to specify a view media texture (as a soft object path string)
+	 * to allow players supporting mips and tiles to preload only the required set for the given texture.
+	 */
+	inline const FName& ViewMediaTexture()
+	{ static FName OptName(TEXT("ViewMediaTexture")); return OptName; }
+
+	/**
 	 * Requests parsing timecode meta data if available.
 	 */
 	inline const FName& ParseTimecodeInfo()

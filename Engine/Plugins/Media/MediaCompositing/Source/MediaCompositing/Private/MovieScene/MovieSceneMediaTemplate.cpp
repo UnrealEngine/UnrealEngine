@@ -268,6 +268,32 @@ struct FMediaSectionBaseExecutionToken
 	/** Get the section's playback parameters. */
 	const FMovieSceneMediaPlaybackParams& GetPlaybackParams() const { return PlaybackParams; }
 
+	/**
+	 * Utility function to prepare the media player options for opening the media source.
+	 */
+	FMediaPlayerOptions MakeMediaPlayerOptions(const IMediaPlayerProxyInterface* InPlayerProxyInterface, FMovieSceneMediaData& InSectionData) const
+	{
+		FMediaPlayerOptions Options;
+		Options.SetAllAsOptional();
+		Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Sequencer());
+
+		if (InPlayerProxyInterface != nullptr)
+		{
+			// Set cache settings.
+			const FMediaSourceCacheSettings& CacheSettings = InPlayerProxyInterface->GetCacheSettings();
+			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(CacheSettings.bOverride));
+			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(CacheSettings.TimeToLookAhead));
+
+			// Set the view texture for proper mips and tiles loading during pre-roll.
+			// This is only done if we have a PlayerProxyInterface because it is the only case with associated visibility geometry (ex MediaPlate).
+			if (UMediaTexture* ViewTexture = InSectionData.GetProxyMediaTexture())
+			{
+				Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ViewMediaTexture(), FVariant(FSoftObjectPath(ViewTexture).ToString()));
+			}
+		}
+		return Options;
+	}
+
 private:
 	UMediaSource* BaseMediaSource;
 	FMovieSceneObjectBindingID MediaSourceProxy;
@@ -303,17 +329,7 @@ struct FMediaSectionPreRollExecutionToken
 		{
 			SectionData.SeekOnOpen(StartTime);
 
-			FMediaPlayerOptions Options;
-			Options.SetAllAsOptional();
-			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Sequencer());
-			if (PlayerProxyInterface != nullptr)
-			{
-				// Set cache settings.
-				const FMediaSourceCacheSettings& CacheSettings = PlayerProxyInterface->GetCacheSettings();
-				Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(CacheSettings.bOverride));
-				Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(CacheSettings.TimeToLookAhead));
-			}
-
+			FMediaPlayerOptions Options = MakeMediaPlayerOptions(PlayerProxyInterface, SectionData);
 			MediaPlayer->OpenSourceWithOptions(MediaSource, Options);
 			return;
 		}
@@ -420,15 +436,7 @@ struct FMediaSectionExecutionToken
 		{
 			SectionData.SeekOnOpen(CurrentTime);
 
-			FMediaPlayerOptions Options;
-			Options.SetAllAsOptional();
-			Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Sequencer());
-			if (PlayerProxyInterface != nullptr)
-			{
-				const FMediaSourceCacheSettings& CacheSettings = PlayerProxyInterface->GetCacheSettings();
-				Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(CacheSettings.bOverride));
-				Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(CacheSettings.TimeToLookAhead));
-			}
+			FMediaPlayerOptions Options = MakeMediaPlayerOptions(PlayerProxyInterface, SectionData);
 
 			// Setup an initial blocking range - MediaFramework will block (even through the opening process) in its next tick...
 			SetPlayerBlockOnTimeRange(MediaPlayer, CurrentTime, GetPlaybackParams());

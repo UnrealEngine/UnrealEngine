@@ -97,6 +97,9 @@ public:
 
 	/** Retrieve the sample queue and release the ownership. */
 	UE_API TSharedPtr<FMediaTextureSampleQueue> TransferSampleQueue();
+
+	/** Get the proxy media texture. */
+	UE_API UMediaTexture* GetProxyMediaTexture();
 	
 	/**
 	 * Stores if the aspect ratio has been set yet.
