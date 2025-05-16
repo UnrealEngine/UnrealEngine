@@ -74,7 +74,8 @@ private:
 	bool Forward_IsEnabled() const;
 	FReply Forward_OnClicked();
 
-	EVisibility AddTrack_GetVisibility() const;
+	bool AddTrack_GetEnabled() const;
+	FText AddTrack_GetToolTip() const;
 	FReply AddTrack_OnClicked();
 };
 

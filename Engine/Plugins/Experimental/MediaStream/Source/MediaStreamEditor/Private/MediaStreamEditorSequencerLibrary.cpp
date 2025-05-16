@@ -2,6 +2,7 @@
 
 #include "MediaStreamEditorSequencerLibrary.h"
 
+#include "ILevelSequenceEditorToolkit.h"
 #include "IMediaStreamPlayer.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -10,6 +11,10 @@
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneMediaSection.h"
 #include "MovieSceneMediaTrack.h"
+#include "SequencerUtilities.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MediaStreamEditorSequencerLibrary"
 
@@ -122,6 +127,11 @@ bool FMediaStreamEditorSequencerLibrary::CanAddTrack(UMediaStream* InMediaStream
 		return false;
 	}
 
+	if (InMediaStream->GetWorld() != World)
+	{
+		return false;
+	}
+
 	TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(World, LevelSequence);
 	const FGuid MediaStreamId = LevelSequence->FindBindingFromObject(InMediaStream, SharedPlaybackState);
 
@@ -133,46 +143,51 @@ bool FMediaStreamEditorSequencerLibrary::CanAddTrack(UMediaStream* InMediaStream
 	return LevelSequence->CanPossessObject(*InMediaStream, World);
 }
 
-void FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
+bool FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
 {
 	if (!InMediaStream || !CanAddTrack(InMediaStream))
 	{
-		return;
+		return false;
 	}
 
 	IMediaStreamPlayer* MediaStreamPlayerIntf = InMediaStream->GetPlayer().GetInterface();
 
 	if (!MediaStreamPlayerIntf || MediaStreamPlayerIntf->IsReadOnly())
 	{
-		return;
+		return false;
 	}
 
 	UMediaPlayer* MediaPlayer = MediaStreamPlayerIntf->GetPlayer();
 
 	if (!MediaPlayer)
 	{
-		return;
+		return false;
 	}
 
 	ULevelSequence* LevelSequence = GetLevelSequence();
 
 	if (!LevelSequence)
 	{
-		return;
+		return false;
 	}
 
 	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 
 	if (!MovieScene)
 	{
-		return;
+		return false;
 	}
 
 	UWorld* World = LevelSequence->GetWorld();
 
 	if (!World)
 	{
-		return;
+		return false;
+	}
+
+	if (InMediaStream->GetWorld() != World)
+	{
+		return false;
 	}
 
 	TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(World, LevelSequence);
@@ -182,29 +197,34 @@ void FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
 
 	if (!MediaStreamId.IsValid())
 	{
-		const FString DefaultBindingName = TEXT("MediaStream");
-		const FMovieScenePossessable Possessable(DefaultBindingName, UMediaStream::StaticClass());
-		const FMovieSceneBinding Binding(Possessable.GetGuid(), DefaultBindingName);
-		MovieScene->AddPossessable(Possessable, Binding);
-		MediaStreamId = Possessable.GetGuid();
-		LevelSequence->BindPossessableObject(MediaStreamId, *InMediaStream, World);
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSequence, /* Focus */ false);
+		ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
+		TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
+
+		if (!Sequencer.IsValid())
+		{
+			return false;
+		}
+
+		MediaStreamId = FSequencerUtilities::CreateBinding(Sequencer.ToSharedRef(), *InMediaStream);
 
 		if (!MediaStreamId.IsValid())
 		{
-			return;
+			return false;
 		}
 	}
 
-	if (MovieScene->FindTrack<UMovieSceneMediaTrack>(MediaStreamId))
+ 	if (MovieScene->FindTrack<UMovieSceneMediaTrack>(MediaStreamId))
 	{
-		return;
+		return false;
 	}
 
 	UMovieSceneMediaTrack* MediaTrack = MovieScene->AddTrack<UMovieSceneMediaTrack>(MediaStreamId);
 
 	if (!MediaTrack)
 	{
-		return;
+		return false;
 	}
 
 	TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
@@ -229,6 +249,8 @@ void FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
 	MediaTrack->SetDisplayName(LOCTEXT("MediaTrack", "Media Track"));
 
 	MediaTrack->AddSection(*MediaSection);
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -11,5 +11,6 @@ public:
 	virtual UObject* GetParentObject(UObject* InObject) const override;
 	virtual UE::Sequencer::FObjectSchemaRelevancy GetRelevancy(const UObject* InObject) const override;
 	virtual TSharedPtr<FExtender> ExtendObjectBindingMenu(TSharedRef<FUICommandList> InCommandList, TWeakPtr<ISequencer> InSequencerWeak, TConstArrayView<UObject*> InContextSensitiveObjects) const override;
+	virtual FText GetPrettyName(const UObject* InObject) const;
 	//~ End IObjectSchema
 };

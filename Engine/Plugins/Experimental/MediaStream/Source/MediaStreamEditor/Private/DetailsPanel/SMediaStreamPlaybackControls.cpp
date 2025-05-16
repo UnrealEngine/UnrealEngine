@@ -169,11 +169,12 @@ void SMediaStreamPlaybackControls::Construct(const FArguments& InArgs, const TAr
 		.VAlign(VAlign_Center)
 		[
 			SNew(SButton)
-			.ContentPadding(FMargin(0.f, 4.f, 0.f, 3.f))
+			.ContentPadding(FMargin(4.f, 4.f, 4.f, 3.f))
 			.VAlign(VAlign_Center)
-			.Visibility(this, &SMediaStreamPlaybackControls::AddTrack_GetVisibility)
+			.IsEnabled(this, &SMediaStreamPlaybackControls::AddTrack_GetEnabled)
 			.OnClicked(this, &SMediaStreamPlaybackControls::AddTrack_OnClicked)
 			.ButtonStyle(FMediaStreamEditorStyle::Get(), "MediaButtons")
+			.ToolTipText(this, &SMediaStreamPlaybackControls::AddTrack_GetToolTip)
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -608,17 +609,69 @@ FReply SMediaStreamPlaybackControls::Forward_OnClicked()
 	return FReply::Handled();
 }
 
-EVisibility SMediaStreamPlaybackControls::AddTrack_GetVisibility() const
+bool SMediaStreamPlaybackControls::AddTrack_GetEnabled() const
 {
 	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
-		if (FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream) && !FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream) && FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream))
 		{
-			return EVisibility::Visible;
+			return true;
 		}
 	}
 
-	return EVisibility::Collapsed;
+	return false;
+}
+
+FText SMediaStreamPlaybackControls::AddTrack_GetToolTip() const
+{
+	bool bCanAddTrack = false;
+	bool bHasTrack = false;
+	bool bHasAsset = false;
+
+	for (UMediaStream* MediaStream : GetMediaStreams())
+	{
+		if (!bCanAddTrack && FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream))
+		{
+			bCanAddTrack = true;
+		}
+
+		if (!bHasTrack && FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			bHasTrack = true;
+		}
+
+		if (!bHasAsset && !MediaStream->GetWorld() && !MediaStream->IsIn(GetTransientPackage()))
+		{
+			bHasAsset = true;
+		}
+	}
+
+	TArray<FText> ToolTips;
+
+	if (!bCanAddTrack)
+	{
+		ToolTips.Add(LOCTEXT("CannotAddTrackToolTip", "Note: A track cannot be added."));
+	}
+
+	if (bHasTrack)
+	{
+		ToolTips.Add(LOCTEXT("HasTrackToolTip", "Note: A track has already been added."));
+	}
+
+	if (bHasAsset)
+	{
+		ToolTips.Add(LOCTEXT("HasAssetToolTip", "Note: You cannot bind assets from the Content Browser to the Level Sequence. Consider creating a Material Designer Instance."));
+	}
+
+	if (ToolTips.IsEmpty())
+	{
+		return LOCTEXT("AddTrackToolTip", "Add Track to Level Sequence");
+	}
+
+	return FText::Format(
+		LOCTEXT("AddTrackWithNotesToolTip", "Add Track to Level Sequence\n\n{0}"),
+		FText::Join(INVTEXT("\n"), ToolTips)
+	);
 }
 
 FReply SMediaStreamPlaybackControls::AddTrack_OnClicked()

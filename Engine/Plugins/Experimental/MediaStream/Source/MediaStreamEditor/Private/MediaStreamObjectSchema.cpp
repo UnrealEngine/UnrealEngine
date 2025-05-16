@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "MediaStream.h"
 
+#define LOCTEXT_NAMESPACE "MediaStreamObjectSchema"
+
 UObject* FMediaStreamObjectSchema::GetParentObject(UObject* InObject) const
 {
 	if (InObject)
@@ -30,3 +32,10 @@ TSharedPtr<FExtender> FMediaStreamObjectSchema::ExtendObjectBindingMenu(TSharedR
 {
 	return nullptr;
 }
+
+FText FMediaStreamObjectSchema::GetPrettyName(const UObject* InObject) const
+{
+	return LOCTEXT("Media", "Media");
+}
+
+#undef LOCTEXT_NAMESPACE

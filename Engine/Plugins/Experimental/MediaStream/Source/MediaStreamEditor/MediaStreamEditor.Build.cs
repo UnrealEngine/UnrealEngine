@@ -35,6 +35,7 @@ public class MediaStreamEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"UnrealEd",
 			}
 		);
 	}
