@@ -45,6 +45,8 @@ private:
 	/** Log all the platform's currently available FHardwareDeviceIdentifier  */
 	void ListAllKnownHardwareDeviceIdentifier(const TArray<FString>& Args, UWorld* World);
 
+	void LogAllConnectedDevices(const TArray<FString>& Args, UWorld* World);
+
 	/** Console commands registered by this device debugger */
 	TArray<IConsoleCommand*> ConsoleCommands;
 };
