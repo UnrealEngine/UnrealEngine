@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InterchangeFactoryBase.h"
+#include "Templates/PimplPtr.h"
 
 #include "InterchangeGeometryCacheFactory.generated.h"
 
@@ -36,6 +37,7 @@ public:
 
 private:
 	TArray<TObjectPtr<UGeometryCacheTrack>> Tracks;
+	TPimplPtr<class FGeometryCacheComponentResetAsset> ResetAssetOnReimport;
 };
 
 #undef UE_API
