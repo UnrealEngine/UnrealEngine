@@ -135,6 +135,8 @@ namespace Audio
 	private:
 		void UpdateSubmixSendLevels(const FSoundSubmixSendInfoBase& InSendInfo, EMixerSourceSubmixSendStage InSendStage, TSet<FMixerSubmixWeakPtr>& OutTouchedSubmixes);
 
+		bool Is3D(const FSoundBuffer* SoundBuffer) const;
+		
 		FMixerDevice* MixerDevice;
 		FMixerBuffer* MixerBuffer;
 		TSharedPtr<FMixerSourceBuffer, ESPMode::ThreadSafe> MixerSourceBuffer;
