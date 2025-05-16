@@ -9,8 +9,8 @@
 UENUM()
 enum class EPCGControlPointFuseMode
 {
-	KeepFirst UMETA(Tooltip = "Keep the first of two control points."),
-	KeepSecond UMETA(Tooltip = "Keep the second of two control points."),
+	KeepFirst UMETA(Tooltip = "If index 0 and 1 are colocated, keep 0."),
+	KeepSecond UMETA(Tooltip = "If index 0 and 1 are colocated, keep 1."),
 	Merge UMETA(Tooltip = "Fuse the two control points into a new control point, located halfway between the original two."),
 	Auto UMETA(Tooltip = "Will generally keep the second of both control points, except keep the first when it would otherwise alter the length of the spline--ie. final control point.")
 };
