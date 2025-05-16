@@ -195,9 +195,30 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 
 	// Check all dependencies are allowed
 	TQueue<FName> ToProcess;
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	ToProcess.Enqueue(ThisPackage);
 	TSet<FName> Seen = {ThisPackage};
-	do
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	// Add in optional WardrobeItem files as dependency roots
+	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::OutfitClothing) || UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::SkeletalClothing) || UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::Groom))
+	{
+		FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(ThisPackage);
+		if (!WardrobeItemPackage.IsNone())
+		{
+			UObject* WardrobeItemObject = GetMainObjectFromPackageName(WardrobeItemPackage);
+			if (WardrobeItemObject && UE::MetaHuman::FMetaHumanCharacterVerification::Get().IsWardrobeItem(WardrobeItemObject))
+			{
+				ToProcess.Enqueue(WardrobeItemPackage);
+				Seen.Add(WardrobeItemPackage);
+			}
+			else
+			{
+				Report->AddError({FText::Format(LOCTEXT("NotAWardrobeItem", "The File {AdditionalFileName} is not a valid wardrobe item."), Args), ToVerify});
+			}
+		}
+	}
+
+	while (ToProcess.Dequeue(ThisPackage))
 	{
 		TArray<FName> Dependencies;
 		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
@@ -235,7 +256,6 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 			}
 		}
 	}
-	while (ToProcess.Dequeue(ThisPackage));
 
 	// Check all files in the folder are included in the package
 	FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
@@ -245,29 +265,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	for (const FString& File : PackageFiles)
 	{
 		Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
-		// Extra bundles files
-		if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
-		{
-			if (bSeenWardrobeItem)
-			{
-				Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
-			}
-			bSeenWardrobeItem = true;
-			// Check that this is a valid wardrobe Item
-			FString WardrobeItemPackageName;
-			if (FPackageName::TryConvertFilenameToLongPackageName(File, WardrobeItemPackageName))
-			{
-				if (UObject* WardrobeItem = GetMainObjectFromPackageName(FName(WardrobeItemPackageName)))
-				{
-					if (UE::MetaHuman::FMetaHumanCharacterVerification::Get().IsWardrobeItem(WardrobeItem))
-					{
-						continue;
-					}
-				}
-			}
-			Report->AddError({FText::Format(LOCTEXT("NotAWardrobeItem", "The File {AdditionalFileName} is not a valid wardrobe item."), Args), ToVerify});
-			continue;
-		}
+		// Extra bundled files
 		if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
 		{
 			// Embedded DNA files
@@ -281,6 +279,10 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		FName PackageName(FPackageName::FilenameToLongPackageName(File));
 		if (!Seen.Contains(PackageName))
 		{
+			if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
+			{
+				Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
+			}
 			Report->AddWarning({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The File {AdditionalFileName} is in the packaging folder but is not referenced by the main asset {AssetName} and so will not be included in the package."), Args), ToVerify});
 		}
 	}

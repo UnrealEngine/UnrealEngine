@@ -45,21 +45,6 @@ enum class EMetaHumanAssetType : uint8
 	Groom
 };
 
-/**
- * Description of a sub-asset
- */
-USTRUCT(BlueprintType)
-struct FMetaHumanAssetDetailsEntry
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDetails")
-	FText Name;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDetails")
-	int32 Size = 0;
-};
-
 
 /**
  * Details about the assets contained in a MetaHuman Package
@@ -331,43 +316,38 @@ public:
 	 *
 	 * @param RootPackage The Root Package of the asset to be tested
 	 * @param AssetType The type of asset to be tested against
-	 * @return Whether the asset is a packagable asset of the given type
+	 * @return Whether the asset is a packageable asset of the given type
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
 	static bool IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType);
 
 
+	/**
+	 * Tests whether the joint names and hierarchy in a skeleton match with those in the standard MetaHuman body skeleton
+	 *
+	 * @param ToTest The Skeleton to test
+	 * @return whether ToTest is MetaHuman compatible
+	 */
 	static bool IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest);
 
+	/**
+	 * Tests whether the joint names and hierarchy in a skeleton match with those in the standard MetaHuman face skeleton
+	 *
+	 * @param ToTest The Skeleton to test
+	 * @return whether ToTest is MetaHuman compatible
+	 */
 	static bool IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest);
 
 	/**
 	 * Packages up the described MetaHuman Asset (including dependencies) into a zip file
 	 *
-	 * @param Asset The MetaHuman Asset to be packaged
+	 * @param Assets The MetaHuman Assets to be packaged
 	 * @param ArchivePath The file to package up to
 	 * @return Whether the archive was successfully created
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
 	static bool CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath);
 
-	/**
-	 * Opens a MetaHuman archive file and reads a description of the contents
-	 *
-	 * @param ArchiveFilePath The file to open
-	 * @return A description of the contens of the archive
-	 */
-	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanAssetDescription InspectArchive(const FString& ArchiveFilePath);
-
-	/**
-	 * Describes all the packages (files) that make up a MetaHuman Asset
-	 *
-	 * @param Asset The MetaHuman Asset to describe
-	 * @return Details of the dependent packages that make up the MetaHuman Asset
-	 */
-	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static TArray<FMetaHumanAssetDetailsEntry> GetAssetDetails(const FMetaHumanAssetDescription& Asset);
 
 	/**
 	 * Updates the stored package dependencies for a MetaHuman Asset
@@ -409,4 +389,12 @@ public:
 	 * @return The UCLass corresponding to the main asset for an AssetGroup of this type
 	 */
 	static FTopLevelAssetPath GetMainAssetClassPathForAssetType(const EMetaHumanAssetType AssetType);
+
+	/**
+	 * Given a main asset from an Asset Group, find the package containing the relevant Wardrobe Item if it exists
+	 *
+	 * @param MainAssetPackage The main asset to use to look for a wardrobe item
+	 * @return The package containing the wardrobe Item or FName::None
+	 */
+	static FName GetWardrobeItemPackage(FName MainAssetPackage);
 };

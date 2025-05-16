@@ -163,16 +163,6 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 				Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
 			}
 		}
-		// Add in optional WardrobeItem files
-		if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
-		{
-			TArray<FString> WardrobeItemFiles;
-			IFileManager::Get().FindFiles(WardrobeItemFiles, *RootPackageFolder, TEXT("WI_*.*"));
-			for (const FString& WardrobeItem : WardrobeItemFiles)
-			{
-				Contents.Files.Add(WriteToArchive(RootPackageFolder / WardrobeItem, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
-			}
-		}
 		AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
 		AddJsonToArchive(Contents, ArchiveSubFolder / TEXT("FileList.json"), ArchiveWriter);
 		if (bMultiAssetArchive && bFirstAsset)
@@ -198,28 +188,29 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 	return true;
 }
 
-TArray<FMetaHumanAssetDetailsEntry> UMetaHumanAssetManager::GetAssetDetails(const FMetaHumanAssetDescription& Asset)
-{
-	TArray<FMetaHumanAssetDetailsEntry> Details;
-	for (const FName& Package : Asset.DependentPackages)
-	{
-		FMetaHumanAssetDetailsEntry Detail;
-		Detail.Name = FText::FromName(Package);
-		FString Filename = GetFilename(Package.ToString());
-		Detail.Size = IFileManager::Get().FileSize(*Filename);
-	}
-	return Details;
-}
-
 FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
 {
 	// Find all dependent packages
 	Asset.DependentPackages.Reset();
 
-	TQueue<FName> ToProcess;
 	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
-	ToProcess.Enqueue(Asset.AssetData.PackageName);
-	TSet<FName> Seen = {Asset.AssetData.PackageName};
+
+	// Add in optional WardrobeItem files as dependency roots
+	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
+	{
+		FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
+		if (!WardrobeItem.IsNone())
+		{
+			Asset.DependentPackages.Add(WardrobeItem);
+		}
+	}
+
+	TSet<FName> Seen(Asset.DependentPackages);
+	TQueue<FName> ToProcess;
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		ToProcess.Enqueue(Package);
+	}
 
 	FString RootPath = Asset.AssetData.PackagePath.ToString();
 	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
@@ -491,6 +482,23 @@ FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(con
 	return UBlueprint::StaticClass()->GetClassPathName();
 }
 
+FName UMetaHumanAssetManager::GetWardrobeItemPackage(FName MainAssetPackage)
+{
+	FString RootPackageFolder = FPaths::GetPath(GetFilename(MainAssetPackage.ToString()));
+	TArray<FString> WardrobeItemFiles;
+	IFileManager::Get().FindFiles(WardrobeItemFiles, *RootPackageFolder, TEXT("WI_*.*"));
+	if (WardrobeItemFiles.Num())
+	{
+		FString WardrobeItemPackageName;
+		// Take the first "WI_" file if present.
+		if (FPackageName::TryConvertFilenameToLongPackageName(RootPackageFolder / WardrobeItemFiles[0], WardrobeItemPackageName))
+		{
+			return FName(WardrobeItemPackageName);
+		}
+	}
+	return FName();
+}
+
 TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)
 {
 	TArray<FMetaHumanAssetDescription> FoundAssets;
@@ -648,19 +656,6 @@ TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, 
 	ImportResultPromise.SetValue(false);
 
 	return ImportResultFuture;
-}
-FMetaHumanAssetDescription UMetaHumanAssetManager::InspectArchive(const FString& ArchiveFilePath)
-{
-	// Read the manifest from the archive
-	TUniquePtr<IFileHandle> ArchiveFile(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ArchiveFilePath));
-	FZipArchiveReader ZipReader(ArchiveFile.Release());
-	TArray<uint8> FileContents;
-	ZipReader.TryReadFile(TEXT("Manifest.json"), FileContents);
-	FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
-
-	FMetaHumanAssetDescription SourceDescription;
-	FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
-	return SourceDescription;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -96,7 +96,7 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistry.GetAssets(AssetFilter, Assets);
 
-	for (const auto& AssetData : Assets)
+	for (const FAssetData& AssetData : Assets)
 	{
 		UObject* Asset = AssetData.GetSoftObjectPath().TryLoad();
 		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
@@ -172,7 +172,7 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 	AssetFilter.ClassPaths = {UTexture2D::StaticClass()->GetClassPathName()};
 	Assets.Reset();
 	AssetRegistry.GetAssets(AssetFilter, Assets);
-	for (const auto& AssetData : Assets)
+	for (const FAssetData& AssetData : Assets)
 	{
 		static const int32 MaxDim = 4096;
 		UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad());
