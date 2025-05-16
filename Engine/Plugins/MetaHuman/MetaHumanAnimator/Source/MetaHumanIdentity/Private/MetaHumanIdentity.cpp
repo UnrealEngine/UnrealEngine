@@ -453,10 +453,10 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 {
 #if WITH_EDITOR
 	UE::MetaHuman::FTargetSolveParameters Params;
+	// Note no teeth mesh available
 	if (IdentityIsReadyForAutoRig(Params.ConformedFaceVertices, 
 		Params.ConformedLeftEyeVertices, 
 		Params.ConformedRightEyeVertices, 
-		Params.ConformedTeethVertices,
 		bInLogOnly))
 	{
 		bIsAutorigging = true;
@@ -609,7 +609,6 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 bool UMetaHumanIdentity::IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
 												   TArray<FVector>& OutConformedLeftEyeVertices, 
 												   TArray<FVector>& OutConformedRightEyeVertices, 
-												   TArray<FVector>& OutConformedTeethVertices, 
 												   bool bInLogOnly)
 {
 	EAutoRigIdentityValidationError ErrorCode = EAutoRigIdentityValidationError::None;
@@ -618,7 +617,7 @@ bool UMetaHumanIdentity::IdentityIsReadyForAutoRig(TArray<FVector>& OutConformed
 	{
 		if (Face->bIsConformed)
 		{
-			Face->GetConformalVerticesForAutoRigging(OutConformedFaceVertices, OutConformedLeftEyeVertices, OutConformedRightEyeVertices, OutConformedTeethVertices);
+			Face->GetConformalVerticesForAutoRigging(OutConformedFaceVertices, OutConformedLeftEyeVertices, OutConformedRightEyeVertices);
 
 			if (OutConformedFaceVertices.IsEmpty())
 			{

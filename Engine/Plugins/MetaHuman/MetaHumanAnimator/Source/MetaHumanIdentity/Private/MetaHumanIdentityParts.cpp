@@ -2099,15 +2099,13 @@ void UMetaHumanIdentityFace::ResetTemplateMeshTransform()
 
 void UMetaHumanIdentityFace::GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
 																TArray<FVector>& OutConformedLeftEyeVertices, 
-																TArray<FVector>& OutConformedRightEyeVertices, 
-																TArray<FVector>& OutConformedTeethVertices) const
+																TArray<FVector>& OutConformedRightEyeVertices) const
 {
 	if (TemplateMeshComponent != nullptr)
 	{
 		// Transform applied to vertices before submitting to autorigging
 		const FTransform Transform = FTransform::Identity;
 		TemplateMeshComponent->GetPoseHeadMeshVertices(EIdentityPoseType::Neutral, Transform, ETemplateVertexConversion::UEToConformer, OutConformedFaceVertices);
-		TemplateMeshComponent->GetTeethMeshVertices(Transform, ETemplateVertexConversion::UEToConformer, OutConformedTeethVertices);
 
 		if (bHasFittedEyes)
 		{
@@ -2630,8 +2628,8 @@ void UMetaHumanIdentityFace::WriteConformalVerticesToFile(const FString& InNameS
 	Data.Add("mtllib mean.mtl");
 	Data.Add("g default");
 
-	TArray<FVector> ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices, ConformedTeethVertices;
-	GetConformalVerticesForAutoRigging(ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices, ConformedTeethVertices);
+	TArray<FVector> ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices;
+	GetConformalVerticesForAutoRigging(ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices);
 
 	for (FVector Vertex : ConformedFaceVertices)
 	{

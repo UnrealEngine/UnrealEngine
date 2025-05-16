@@ -211,7 +211,6 @@ private:
 	bool IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
 								   TArray<FVector>& OutConformedLeftEyeVertices,
 								   TArray<FVector>& OutConformedRightEyeVertices, 
-								   TArray<FVector>& OutConformedTeethVertices, 
 								   bool bInLogOnly);
 	
 	/** Pipeline for tracking Promoted Frames */

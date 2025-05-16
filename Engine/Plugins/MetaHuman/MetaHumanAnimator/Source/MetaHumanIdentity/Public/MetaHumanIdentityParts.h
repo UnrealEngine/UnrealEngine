@@ -258,11 +258,11 @@ public:
 	/** Reset the transform the template mesh to its default value */
 	void ResetTemplateMeshTransform();
 
-	/** Return the vertices of the conformed mesh transformed to the space required by the autorigging backend, for face mesh, left eye mesh and right eye mesh if eyes have been fitted */
+	/** Return the vertices of the conformed mesh transformed to the space required by the autorigging backend, for face mesh, left eye mesh and right eye mesh 
+	if eyes have been fitted. Note that teeth are not available at this stage as we have the neutral pose only and the teeth have not been fitted yet. */
 	void GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
 											TArray<FVector>& OutConformedLeftEyeVertices, 
-											TArray<FVector>& OutConformedRightEyeVertices,
-											TArray<FVector>& OutConformedTeethVertices) const;
+											TArray<FVector>& OutConformedRightEyeVertices) const;
 
 	/** Return world position of conformal face mesh vertices */
 	TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesWorldPos(EIdentityPoseType InPoseType) const;
