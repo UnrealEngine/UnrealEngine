@@ -2726,7 +2726,7 @@ static constexpr std::string_view TrivialOptionalName = "TrivialOptional";
 template<uint32 ItemSize>
 struct TTrivialOptionalBinding : IItemRangeBinding
 {
-	TTrivialOptionalBinding() : IItemRangeBinding(GUE.Names.IndexRangeBindName(Concat<TrivialOptionalName, HexString<ItemSize>>.data())) {}
+	TTrivialOptionalBinding() : IItemRangeBinding(GUE.Names.IndexRangeBindName(ToAnsiView(Concat<TrivialOptionalName, HexString<ItemSize>>))) {}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override { ReadBoolOptionalItem(Ctx, ItemSize); }
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override { MakeBoolOptionalItem(Ctx, ItemSize); }

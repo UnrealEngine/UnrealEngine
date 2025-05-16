@@ -56,13 +56,13 @@ void FIdIndexerBase::InitParameterNames()
 	{
 		for (uint32 W = 0; W < 4; ++W)
 		{
-			Leaves[T][W] = InitParameterName(GLiterals.Leaves[T][W].GetData());
+			Leaves[T][W] = InitParameterName(GLiterals.Leaves[T][W]);
 		}
 	}
 
 	for (uint32 S = 0; S < 9; ++S)
 	{
-		Ranges[S] = InitParameterName(GLiterals.Ranges[S].GetData());
+		Ranges[S] = InitParameterName(GLiterals.Ranges[S]);
 	}
 }
 

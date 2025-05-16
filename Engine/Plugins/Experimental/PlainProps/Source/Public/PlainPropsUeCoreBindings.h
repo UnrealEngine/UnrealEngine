@@ -47,6 +47,7 @@ public:
 	using IntType = uint64;
 #endif
 	inline explicit FSensitiveName(FName Name);
+	inline explicit FSensitiveName(FAnsiStringView Name) : FSensitiveName(FName(Name)) {}
 	inline FName ToName() const { return FName(GetComparisonId(), GetDisplayId(), GetNumber()); }
 	inline void AppendString(FUtf8StringBuilderBase& Out) const { ToName().AppendString(Out); }
 	inline IntType ToUnstableInt() const;
