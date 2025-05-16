@@ -114,6 +114,9 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction( SubmitContent, FExecuteAction::CreateLambda([]() { FSourceControlWindows::ChoosePackagesToCheckIn(); }), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanSubmitContent ) );
 
+	UI_COMMAND( SyncContent, "Sync Content", "Saves all unsaved levels and assets to disk and then downloads the latest versions from revision control.", EUserInterfaceActionType::Button, FInputChord() );
+	ActionList->MapAction( SyncContent, FExecuteAction::CreateLambda([]() {  FSourceControlWindows::SyncLatest(); }), FCanExecuteAction::CreateStatic(&FMainFrameActionCallbacks::CanSyncContent) );
+
 	UI_COMMAND( CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	ActionList->MapAction( CheckOutModifiedFiles, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CheckOutModifiedFiles ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanCheckOutModifiedFiles ) );
 
@@ -378,6 +381,11 @@ bool FMainFrameActionCallbacks::CanSubmitContent()
 	// Piggy back on the 'CanAutoSave' functionality to determine if now is a good time to trigger a 'Submit Content' SCC operation.
 
 	return GLevelEditorModeTools().CanAutoSave() && FSourceControlWindows::CanChoosePackagesToCheckIn();
+}
+
+bool FMainFrameActionCallbacks::CanSyncContent()
+{
+	return GLevelEditorModeTools().CanAutoSave() && FSourceControlWindows::CanSyncLatest();
 }
 
 TArray<FRecentProjectFile> FMainFrameActionCallbacks::RecentProjects;

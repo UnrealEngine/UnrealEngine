@@ -29,6 +29,7 @@ public:
 	TSharedPtr< FUICommandInfo > ViewChangelists;
 	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
 	TSharedPtr< FUICommandInfo > SubmitContent;
+	TSharedPtr< FUICommandInfo > SyncContent;
 	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > ConnectToSourceControl;
 	TSharedPtr< FUICommandInfo > ChangeSourceControlSettings;
@@ -113,6 +114,9 @@ public:
 
 	/** Determine whether we are allowed to submit content at this moment */
 	static bool CanSubmitContent();
+
+	/** Determine whether we are allocated to sync content at this moment */
+	static bool CanSyncContent();
 
 	/** Opens a dialog to choose packages to save */
 	static void ChoosePackagesToSave();
