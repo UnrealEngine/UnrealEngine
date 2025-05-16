@@ -19,6 +19,7 @@
 #include "RuntimeGen/PCGGenSourceManager.h"
 
 #include "DrawDebugHelpers.h"
+#include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 #include "Async/ParallelFor.h"
 #include "Engine/LevelStreaming.h"
 #include "Components/RuntimeVirtualTextureComponent.h"

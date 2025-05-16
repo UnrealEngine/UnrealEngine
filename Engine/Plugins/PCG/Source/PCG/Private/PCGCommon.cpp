@@ -5,6 +5,8 @@
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
 
+#include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
+
 namespace PCGLog
 {
 	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel, FString InDefaultName)

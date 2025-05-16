@@ -19,6 +19,7 @@
 #endif
 
 #include "DrawDebugHelpers.h"
+#include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 #include "HAL/IConsoleManager.h"
 #include "Utils/PCGExtraCapture.h"
 

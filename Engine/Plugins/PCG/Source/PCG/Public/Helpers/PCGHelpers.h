@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGPoint.h"
 
+#include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 #include "Containers/Ticker.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Math/Box.h"

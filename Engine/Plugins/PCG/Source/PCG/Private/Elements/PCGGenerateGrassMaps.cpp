@@ -13,6 +13,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "DrawDebugHelpers.h"
+#include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 #include "Landscape.h"
 #include "LandscapeComponent.h"
 #include "LandscapeGrassType.h"
