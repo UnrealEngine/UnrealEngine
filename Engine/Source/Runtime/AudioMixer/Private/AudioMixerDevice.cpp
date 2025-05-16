@@ -614,10 +614,6 @@ namespace Audio
 				FSourceManagerInitParams SourceManagerInitParams;
 				SourceManagerInitParams.NumSources = GetMaxSources();
 
-				// TODO: Migrate this to project settings properly
-				SourceManagerInitParams.NumSourceWorkers = 4;
-
-
 				AudioClock = 0.0;
 				AudioClockDelta = (double)OpenStreamParams.NumFrames / OpenStreamParams.SampleRate;
 				AudioClockTimingData.UpdateTime = 0.0;

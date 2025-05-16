@@ -173,9 +173,6 @@ namespace Audio
 	{
 		// Total number of sources to use in the source manager
 		int32 NumSources = 0;
-
-		// Number of worker threads to use for the source manager.
-		int32 NumSourceWorkers = 0;
 	};
 
 	class FMixerSourceManager
@@ -329,8 +326,8 @@ namespace Audio
 		void GenerateSourceAudio(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
 
 		void ComputeSourceBuffer(const bool bGenerateBuses, const int32 SourceId);
-		void ComputePostSourceEffectBufferForIdRange(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
-		void ComputeOutputBuffersForIdRange(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
+		void ComputePostSourceEffectBuffer(const bool bGenerateBuses, const int32 SourceId);
+		void ComputeOutputBuffers(const bool bGenerateBuses, const int32 SourceId);
 
 		void ConnectBusPatches();
 		void ComputeBuses();
@@ -366,41 +363,6 @@ namespace Audio
 		};
 
 		void AudioMixerThreadCommand(TFunction<void()>&& InFunction, const char* InDebugString = nullptr, bool bInDeferExecution = false);
-
-		static const int32 NUM_BYTES_PER_SAMPLE = 2;
-
-		// Private class which perform source buffer processing in a worker task
-		class FAudioMixerSourceWorker : public FNonAbandonableTask
-		{
-			FMixerSourceManager* SourceManager;
-			int32 StartSourceId;
-			int32 EndSourceId;
-			bool bGenerateBuses;
-
-		public:
-			FAudioMixerSourceWorker(FMixerSourceManager* InSourceManager, const int32 InStartSourceId, const int32 InEndSourceId)
-				: SourceManager(InSourceManager)
-				, StartSourceId(InStartSourceId)
-				, EndSourceId(InEndSourceId)
-				, bGenerateBuses(false)
-			{
-			}
-
-			void SetGenerateBuses(bool bInGenerateBuses)
-			{
-				bGenerateBuses = bInGenerateBuses;
-			}
-
-			void DoWork()
-			{
-				SourceManager->GenerateSourceAudio(bGenerateBuses, StartSourceId, EndSourceId);
-			}
-
-			FORCEINLINE TStatId GetStatId() const
-			{
-				RETURN_QUICK_DECLARE_CYCLE_STAT(FAudioMixerSourceWorker, STATGROUP_ThreadPoolAsyncTasks);
-			}
-		};
 
 		// Critical section to ensure mutating effect chains is thread-safe
 		FCriticalSection EffectChainMutationCriticalSection;
@@ -642,9 +604,6 @@ namespace Audio
 		TMap<FAudioBusKey, TSharedPtr<FMixerAudioBus>> AudioBuses; 
 		TArray<FAudioBusKey> AudioBusKeys_AudioThread;
 
-		// Async task workers for processing sources in parallel
-		TArray<FAsyncTask<FAudioMixerSourceWorker>*> SourceWorkers;
-
 		// Array of task data waiting to finished. Processed on audio render thread.
 		TArray<TSharedPtr<FMixerSourceBuffer, ESPMode::ThreadSafe>> PendingSourceBuffers;
 
@@ -667,7 +626,6 @@ namespace Audio
 		int32 NumTotalSources;
 		int32 NumOutputFrames;
 		int32 NumOutputSamples;
-		int32 NumSourceWorkers;
 
 		// Commands queued up to execute
 		FThreadSafeCounter NumCommands;
