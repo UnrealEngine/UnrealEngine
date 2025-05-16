@@ -140,6 +140,8 @@ private:
 		FBulkDataBatchRequest Request;
 
 		FGeometryHandle GeometryHandle = INDEX_NONE;
+		uint32 GeometrySize = 0;
+
 		bool bBuffersOnly = false;
 
 		bool bCancelled = false;
@@ -207,6 +209,10 @@ private:
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;
 	int32 NextStreamingRequestIndex = 0;
+
+	// Total size of the BLASes currently being streamed.
+	// Used to keep track of how much TotalResidentSize will increase when the requests complete.
+	uint64 TotalStreamingSize = 0;
 
 	// Feedback
 	TSet<int32> VisibleGeometryHandles;

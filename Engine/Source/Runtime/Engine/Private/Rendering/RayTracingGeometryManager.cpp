@@ -23,6 +23,8 @@
 
 #if RHI_RAYTRACING
 
+DECLARE_LOG_CATEGORY_CLASS(LogRayTracingGeometryManager, Log, All);
+
 static bool bHasRayTracingEnableChanged = false;
 static TAutoConsoleVariable<int32> CVarRayTracingEnable(
 	TEXT("r.RayTracing.Enable"),
@@ -788,7 +790,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 		// Step 3
 		// - if making requested geometries resident will put us over budget -> evict some geometry not referenced by TLAS
-		if (TotalResidentSize + RequestedButEvictedSize > ResidentGeometryMemoryPoolSize)
+		if (TotalResidentSize + TotalStreamingSize + RequestedButEvictedSize > ResidentGeometryMemoryPoolSize)
 		{
 			TArray<FGeometryHandle> NotReferencedResidentGeometriesArray = NotReferencedResidentGeometries.Array();
 
@@ -817,7 +819,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			// Step 3.2
 			// - evict geometries until we are in budget
 			int32 Index = 0;
-			while (TotalResidentSize + RequestedButEvictedSize > ResidentGeometryMemoryPoolSize && Index < NotReferencedResidentGeometriesArray.Num())
+			while (TotalResidentSize + TotalStreamingSize + RequestedButEvictedSize > ResidentGeometryMemoryPoolSize && Index < NotReferencedResidentGeometriesArray.Num())
 			{
 				FGeometryHandle GeometryHandle = NotReferencedResidentGeometriesArray[Index];
 				FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[GeometryHandle];
@@ -832,7 +834,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 		// Step 4
 		// - make referenced geometries resident until we go over budget
-		if (TotalResidentSize < ResidentGeometryMemoryPoolSize)
+		if (TotalResidentSize + TotalStreamingSize < ResidentGeometryMemoryPoolSize)
 		{
 			// Step 4.1
 			//	- sort by size to prioritize smaller geometries
@@ -844,13 +846,11 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 					return LHS.Size < RHS.Size;
 				});
 
-			// Step 3.2
+			// Step 4.2
 			// - make geometries resident until we go over budget
 			int32 Index = 0;
-			while (TotalResidentSize < ResidentGeometryMemoryPoolSize && Index < ReferencedGeometries.Num())
+			while (TotalResidentSize + TotalStreamingSize < ResidentGeometryMemoryPoolSize && Index < ReferencedGeometries.Num())
 			{
-				// if referenced this frame, mark for eviction and add to pending list
-
 				FGeometryHandle GeometryHandle = ReferencedGeometries[Index];
 				FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[GeometryHandle];
 
@@ -1029,13 +1029,16 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 			StreamableDataSize += RegisteredGeometry.StreamableBVHSize;
 		}
 
-		StreamingRequest.GeometryHandle = Geometry->RayTracingGeometryHandle;
+		StreamingRequest.GeometryHandle = GeometryHandle;
+		StreamingRequest.GeometrySize = RegisteredGeometry.Size;
 		StreamingRequest.bBuffersOnly = !bStreamBVH;
 		StreamingRequest.RequestBuffer = FIoBuffer(StreamableDataSize); // TODO: Use FIoBuffer::Wrap with preallocated memory
 
 		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer, StreamingRequest.bBuffersOnly);
 
 		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::Streaming;
+
+		TotalStreamingSize += StreamingRequest.GeometrySize;
 	}
 
 	if (RegisteredGeometry.Status == FRegisteredGeometry::FStatus::StreamedIn)
@@ -1081,6 +1084,9 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 		{
 			++NumCompletedRequests;
 
+			TotalStreamingSize -= PendingRequest.GeometrySize;
+			check(TotalStreamingSize >= 0);
+
 			if (PendingRequest.bCancelled)
 			{
 				PendingRequest.Reset();
@@ -1099,11 +1105,9 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 			}
 			else if (!PendingRequest.Request.IsOk())
 			{
-				// Retry if IO request failed for some reason
-				RegisteredGeometry.StreamableAsset->IssueRequest(PendingRequest.Request, PendingRequest.RequestBuffer, PendingRequest.bBuffersOnly);
-						
-				// TODO: Could other requests already be completed?
-				break;
+				UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry IO Request failed (%s)"), *RegisteredGeometry.Geometry->Initializer.DebugName.ToString());
+
+				// Manager will retry again if still necessary on the next frame
 			}
 			else
 			{
