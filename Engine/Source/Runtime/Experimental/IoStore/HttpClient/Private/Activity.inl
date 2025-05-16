@@ -7,6 +7,76 @@ namespace UE::IoStore::HTTP
 
 // {{{1 activity ...............................................................
 
+////////////////////////////////////////////////////////////////////////////////
+class FRequestCloak
+	: public FBuffer
+{
+public:
+	using FBuffer::FBuffer;
+
+	void			Begin(FAnsiStringView Method, FAnsiStringView Path);
+	void			AddHeader(FAnsiStringView Key, FAnsiStringView Value);
+	void			End();
+	FAnsiStringView	GetMethod() const;
+	void			EnumerateHeaders(FResponse::FHeaderSink Sink) const;
+
+private:
+	FRequestCloak&	operator << (FAnsiStringView Value);
+	uint16			HeaderLeft;
+	int16			HeaderRight = -1;
+	int8			MethodLength = -1;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FAnsiStringView FRequestCloak::GetMethod() const
+{
+	check(MethodLength > 0);
+	return FAnsiStringView(GetData(), MethodLength);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRequestCloak::EnumerateHeaders(FResponse::FHeaderSink Sink) const
+{
+	check(HeaderRight >= 2);
+	int32 HeaderLength = HeaderRight - HeaderLeft;
+	FAnsiStringView Headers(GetData() + HeaderLeft, HeaderLength);
+	UE::IoStore::HTTP::EnumerateHeaders(Headers, Sink);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRequestCloak::Begin(FAnsiStringView Method, FAnsiStringView Path)
+{
+	check(MethodLength < 0);
+	*this << Method << " " << Path << " HTTP/1.1" "\r\n";
+	MethodLength = int8(Method.Len());
+	HeaderLeft = uint16(GetSize());
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRequestCloak::AddHeader(FAnsiStringView Key, FAnsiStringView Value)
+{
+	*this << Key << ":" << Value << "\r\n";
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FRequestCloak::End()
+{
+	*this << "\r\n";
+	HeaderRight = int16(GetSize());
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FRequestCloak& FRequestCloak::operator << (FAnsiStringView Value)
+{
+	uint32 Length = uint32(Value.Len());
+	FBuffer::FMutableSection Section = GetMutableFree(Length);
+	::memcpy(Section.Data, Value.GetData(), Length);
+	AdvanceUsed(Length);
+	return *this;
+}
+
+
+
 #if IAS_HTTP_WITH_PERF
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -104,7 +174,7 @@ struct alignas(16) FActivity
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
 	FResponseInternal	Response;
-	FBuffer				Buffer;
+	FRequestCloak		Buffer;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -172,7 +242,7 @@ static FActivity* Activity_Alloc(uint32 BufferSize)
 
 	auto* Scratch = (char*)(Activity + 1);
 	uint32 ScratchSize = BufferSize;
-	Activity->Buffer = FBuffer(Scratch, ScratchSize);
+	Activity->Buffer = decltype(Activity->Buffer)(Scratch, ScratchSize);
 
 	return Activity;
 }

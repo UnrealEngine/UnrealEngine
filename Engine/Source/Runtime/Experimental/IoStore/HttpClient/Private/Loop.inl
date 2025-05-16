@@ -1250,15 +1250,14 @@ FRequest FEventLoop::FImpl::Request(
 
 	Activity->NoContent = (Method == "HEAD");
 
-	FMessageBuilder Builder(Activity->Buffer);
-
-	Builder << Method << " " << Path << " HTTP/1.1" "\r\n"
-		"Host: " << Activity->Host->GetHostName() << "\r\n";
+	auto& Buffer = Activity->Buffer;
+	Buffer.Begin(Method, Path);
+	Buffer.AddHeader("Host", Activity->Host->GetHostName());
 
 	// HTTP/1.1 is persistent by default thus "Connection" header isn't required
 	if (!Activity->IsKeepAlive)
 	{
-		Builder << "Connection: close\r\n";
+		Buffer.AddHeader("Connection", "close");
 	}
 
 	FRequest Ret;
@@ -1271,7 +1270,7 @@ FTicket FEventLoop::FImpl::Send(FActivity* Activity)
 {
 	Trace(Activity, ETrace::RequestBegin);
 
-	FMessageBuilder(Activity->Buffer) << "\r\n";
+	Activity->Buffer.End();
 	Activity_ChangeState(Activity, FActivity::EState::Send);
 
 	uint64 Slot;
@@ -1617,16 +1616,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 	const auto& Activity = (FActivity&)Response; // todo: yuk
 
 	// Original method should remain unchanged
-	const char* Data = Activity.Buffer.GetData();
-	FAnsiStringView Method;
-	for (uint32 i = 0; i < 5; ++i)
-	{
-		if (Data[i] <= ' ')
-		{
-			Method = FAnsiStringView(Data, i);
-			break;
-		}
-	}
+	FAnsiStringView Method = Activity.Buffer.GetMethod();
 	check(!Method.IsEmpty());
 
 	FRequest ForwardRequest;
@@ -1658,21 +1648,7 @@ bool FEventLoop::Redirect(const FTicketStatus& Status, FTicketSink& OuterSink)
 
 	// Transfer original request headers
 	check(Activity.State == FActivity::EState::RecvMessage);
-	uint32 Length = 0;
-	for (const char* End = Data + Activity.StateParam; Data + Length < End; ++Length)
-	{
-		if (Data[Length] != '\n')
-		{
-			continue;
-		}
-
-		Data = Data + Length + 1;
-		Length = uint32(ptrdiff_t(End - Data));
-		break;
-	}
-
-	FAnsiStringView OriginalHeaders(Data, Length);
-	EnumerateHeaders(OriginalHeaders, [&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
+	Activity.Buffer.EnumerateHeaders([&ForwardRequest] (FAnsiStringView Name, FAnsiStringView Value)
 	{
 		if (Name != "Host" && Name != "Connection")
 		{
