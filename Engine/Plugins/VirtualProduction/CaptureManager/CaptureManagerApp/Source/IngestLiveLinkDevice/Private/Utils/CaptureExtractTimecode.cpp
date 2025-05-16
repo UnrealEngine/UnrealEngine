@@ -75,7 +75,6 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 		FMediaEventSink(TPromise<EventSinkResult>& InPromise)
 			: Promise(InPromise)
 		{
-
 		}
 
 		virtual void ReceiveMediaEvent(EMediaEvent Event) override
@@ -145,13 +144,11 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 				{
 					TimecodeRateString = TimecodeRate.GetValue<FString>();
 				}
-
-				break;
 			}
+
+			break;
 		}
 	}
-
-	TOptional<FFrameRate> MaybeTimecodeRate;
 
 	if (TimecodeString.IsEmpty())
 	{
@@ -163,6 +160,8 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	{
 		return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecode);
 	}
+
+	TOptional<FFrameRate> MaybeTimecodeRate;
 
 	if (!TimecodeRateString.IsEmpty())
 	{
