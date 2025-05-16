@@ -15,6 +15,8 @@
 #include "FramePro/FrameProProfiler.h"
 #include "CoreGlobals.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogApplePlatformMisc, Log, All);
+
 #if !UE_BUILD_SHIPPING
 
 bool FApplePlatformMisc::IsDebuggerPresent()
@@ -352,6 +354,22 @@ bool FApplePlatformMisc::IsOSAtLeastVersion(const uint32 MacOSVersion[3], const 
 		}
 	}
 	return true;
+}
+
+void FApplePlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
+{
+	UE_LOG(LogApplePlatformMisc, Log,  TEXT("FApplePlatformMisc::RequestExit(%i, %s)"), Force,
+		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
+	if( Force )
+	{
+		// effectivelly exits the application
+		_Exit(0);
+	}
+	else
+	{
+		// Tell the platform specific code we want to exit cleanly from the main loop.
+		RequestEngineExit(TEXT("ApplePlatform RequestExit"));
+	}
 }
 
 #if APPLE_PROFILING_ENABLED

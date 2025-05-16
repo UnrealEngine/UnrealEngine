@@ -90,6 +90,8 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 
 	static bool IsOSAtLeastVersion(const uint32 MacOSVersion[3], const uint32 IOSVersion[3], const uint32 TVOSVersion[3]);
 
+	static void RequestExit( bool Force, const TCHAR* CallSite = nullptr);
+
 #if APPLE_PROFILING_ENABLED
 	/** Override to add Apple features when AppleProfiling is on, otherwise use version on FGenericPlatformMisc. */
 	static void BeginNamedEvent(const struct FColor& Color, const TCHAR* Text);

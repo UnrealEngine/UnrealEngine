@@ -87,7 +87,8 @@ struct FAndroidPlatformProperties
 
 	static constexpr FORCEINLINE bool SupportsQuit()
 	{
-		return true;
+		// android does not support quitting to the OS like PC does
+		return false;
 	}
 
 	static constexpr FORCEINLINE bool HasFixedResolution()
