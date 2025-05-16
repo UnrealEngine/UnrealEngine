@@ -35,8 +35,8 @@ public:
 	DeclareEasyBlendFunc(EasyBlendSDK_SetEyepoint);
 	DeclareEasyBlendFunc(EasyBlendSDK_GetHeadingPitchRoll);
 
-	DeclareEasyBlendFunc(EasyBlendSDK_InitializeDX12_CommandQueue);
-	DeclareEasyBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandQueue);
+	DeclareEasyBlendFunc(EasyBlendSDK_InitializeDX12_Device);
+	DeclareEasyBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandList);
 
 private:
 	/** Imprort all functionf from EasyBlend DLL. Return true on success. */

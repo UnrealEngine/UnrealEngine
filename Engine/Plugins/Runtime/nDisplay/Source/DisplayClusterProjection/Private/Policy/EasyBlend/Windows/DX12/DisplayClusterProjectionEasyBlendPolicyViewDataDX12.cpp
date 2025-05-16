@@ -159,11 +159,16 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::ApplyWarpBlend_Render
 		FScopeLock DataScopeLock(&ViewData->EasyBlendMeshDataAccessCS);
 		TSharedRef<FDisplayClusterProjectionEasyBlendLibraryDX12, ESPMode::ThreadSafe>& EasyBlendAPI = FDisplayClusterProjectionEasyBlendLibraryDX12::Get();
 
-		// Always use device 0 for EasyBlend
-		const uint32 DevIndex = 0;
 		ID3D12DynamicRHI* D3D12DynamicRHI = GetID3D12DynamicRHI();
-		ID3D12CommandQueue* D3D12CommandQueue = D3D12DynamicRHI ? D3D12DynamicRHI->RHIGetCommandQueue() : nullptr;
-		if (!D3D12CommandQueue)
+		if (!D3D12DynamicRHI)
+		{
+			return;
+		}
+
+		// Ensure EasyBlend uses the same GPU device as the source texture to support multi-GPU configurations
+		const uint32 DevIndex = D3D12DynamicRHI->RHIGetResourceDeviceIndex(InputTexture);
+		ID3D12Device* D3D12Device = D3D12DynamicRHI->RHIGetDevice(DevIndex);
+		if (!D3D12Device)
 		{
 			return;
 		}
@@ -174,7 +179,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::ApplyWarpBlend_Render
 		// Initialize EasyBlend internals
 		if (!ViewData->bIsRenderResourcesInitialized)
 		{
-			const EasyBlendSDKError Result = EasyBlendAPI->EasyBlendSDK_InitializeDX12_CommandQueue(ViewData->EasyBlendMeshData.Get(), D3D12CommandQueue);
+			const EasyBlendSDKError Result = EasyBlendAPI->EasyBlendSDK_InitializeDX12_Device(ViewData->EasyBlendMeshData.Get(), D3D12Device);
 			if (!EasyBlendSDK_SUCCEEDED(Result))
 			{
 				ViewData->bIsRenderResourcesInitialized = false;
@@ -188,11 +193,12 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::ApplyWarpBlend_Render
 		ID3D12Resource* SrcTexture = D3D12DynamicRHI->RHIGetResource(InputTexture);
 		ID3D12Resource* DestTexture = D3D12DynamicRHI->RHIGetResource(OutputTexture);
 		const D3D12_CPU_DESCRIPTOR_HANDLE RTVHandle = D3D12DynamicRHI->RHIGetRenderTargetView(OutputTexture);
+		ID3D12GraphicsCommandList* D3D12GraphicsCommandList = D3D12DynamicRHI->RHIGetGraphicsCommandList(ExecutingCmdList, DevIndex);
 
-		if (SrcTexture && DestTexture && D3D12CommandQueue)
+		if (SrcTexture && DestTexture && D3D12GraphicsCommandList)
 		{
 			// Render EasyBlend on proxy
-			const EasyBlendSDKError Result2 = EasyBlendAPI->EasyBlendSDK_TransformInputToOutputDX12_CommandQueue(ViewData->EasyBlendMeshData.Get(), SrcTexture, DestTexture, RTVHandle);
+			const EasyBlendSDKError Result2 = EasyBlendAPI->EasyBlendSDK_TransformInputToOutputDX12_CommandList(ViewData->EasyBlendMeshData.Get(), SrcTexture, DestTexture, RTVHandle, D3D12GraphicsCommandList);
 		}
 	});
 	RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::RTV, ERHIAccess::Present));

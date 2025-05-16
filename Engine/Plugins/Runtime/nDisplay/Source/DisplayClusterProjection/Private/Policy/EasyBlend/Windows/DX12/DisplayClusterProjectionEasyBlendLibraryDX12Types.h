@@ -42,9 +42,9 @@ typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_UninitializeProc)(EasyBlendSDK
 * Initialize the DX12 renderer
 * 
 * @param msm           - EasyBlend SDK mesh initialized using EasyBlendSDK_SDKMODE_DX12
-* @param pCommandQueue - cmd queue
+* @param pDevice       - D3D12 device object pointer
 */
-typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_InitializeDX12_CommandQueueProc)(EasyBlendSDK_Mesh* msm, ID3D12CommandQueue* pCommandQueue);
+typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_InitializeDX12_DeviceProc)(EasyBlendSDK_Mesh* msm, ID3D12Device* pDevice);
 
 /**
 * Fill a given command list with commands that will warp the image on the back buffer and 
@@ -57,7 +57,7 @@ typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_InitializeDX12_CommandQueuePro
 * @param msm       - EasyBlend SDK mesh initialized using EasyBlendSDK_SDKMODE_DX12
 * @param pCmdQueue - D3D12 command list that is ready to accept commands
 */
-typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_TransformInputToOutputDX12_CommandQueueProc)(EasyBlendSDK_Mesh* msm, ID3D12Resource* InputTexture, ID3D12Resource* OutputTexture, D3D12_CPU_DESCRIPTOR_HANDLE OutputRTV);
+typedef EasyBlendSDKError(__stdcall* EasyBlendSDK_TransformInputToOutputDX12_CommandListProc)(EasyBlendSDK_Mesh* msm, ID3D12Resource* InputTexture, ID3D12Resource* OutputTexture, D3D12_CPU_DESCRIPTOR_HANDLE OutputRTV, ID3D12GraphicsCommandList* pCommandList);
 
 /**
 * This command returns the view angles for the instance of the SDK.

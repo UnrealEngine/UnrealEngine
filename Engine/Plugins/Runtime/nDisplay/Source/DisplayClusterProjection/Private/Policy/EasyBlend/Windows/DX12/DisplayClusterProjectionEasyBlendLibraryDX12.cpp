@@ -36,8 +36,8 @@ bool FDisplayClusterProjectionEasyBlendLibraryDX12::InitializeDLL()
 		ImportWarpBlendFunc(EasyBlendSDK_SetEyepoint);
 		ImportWarpBlendFunc(EasyBlendSDK_GetHeadingPitchRoll);
 
-		ImportWarpBlendFunc(EasyBlendSDK_InitializeDX12_CommandQueue);
-		ImportWarpBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandQueue);
+		ImportWarpBlendFunc(EasyBlendSDK_InitializeDX12_Device);
+		ImportWarpBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandList);
 	}
 
 	// All EasyBlend  DLL functions are initialized successfully
@@ -56,8 +56,8 @@ void FDisplayClusterProjectionEasyBlendLibraryDX12::ReleaseDLL()
 	ReleaseWarpBlendFunc(EasyBlendSDK_SetEyepoint);
 	ReleaseWarpBlendFunc(EasyBlendSDK_GetHeadingPitchRoll);
 
-	ReleaseWarpBlendFunc(EasyBlendSDK_InitializeDX12_CommandQueue);
-	ReleaseWarpBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandQueue);
+	ReleaseWarpBlendFunc(EasyBlendSDK_InitializeDX12_Device);
+	ReleaseWarpBlendFunc(EasyBlendSDK_TransformInputToOutputDX12_CommandList);
 
 	if (EasyBlend_DLL_Handler)
 	{
