@@ -132,20 +132,28 @@ FWaveformEditor::~FWaveformEditor()
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	}
 
-	if (TransformationChainConfig.bIsPreviewingLoopRegion)
-	{
-		// Note: if the user doesn't save the soundwave asset, bLooping will not be reset.
-		check(SoundWave);
-		SoundWave->Modify();
-		SoundWave->bLooping = TransformationChainConfig.bCachedSoundWaveLoopState;
-		SoundWave->PostEditChange();
-	}
-
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
 
-	if (MarkerTransformation != nullptr && bCueChangeRegisteredByWaveformEditor)
+	if (MarkerTransformation != nullptr)
 	{
-		MarkerTransformation->Markers->CueChanged.Unbind();
+		if (bCueChangeRegisteredByWaveformEditor)
+		{
+			check(MarkerTransformation->Markers);
+			MarkerTransformation->Markers->CueChanged.Unbind();
+		}
+
+		if (TransformationChainConfig.bIsPreviewingLoopRegion)
+		{
+			// Note: if the user doesn't save the soundwave asset, bLooping will not be reset.
+			check(SoundWave);
+			SoundWave->Modify();
+			SoundWave->bLooping = TransformationChainConfig.bCachedSoundWaveLoopState;
+
+			MarkerTransformation->ResetLoopPreviewing();
+			SoundWave->UpdateTransformations();
+
+			SoundWave->PostEditChange();
+		}
 	}
 }
 
@@ -427,6 +435,7 @@ void FWaveformEditor::DeleteMarker()
 
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
 	check(MarkerTransformation);
+	check(MarkerTransformation->Markers);
 
 	int32 CueToDelete = MarkerTransformation->Markers->SelectedCue;
 
@@ -442,8 +451,14 @@ void FWaveformEditor::DeleteMarker()
 	{
 		if (CueToDelete == MarkerTransformation->Markers->CuesAndLoops[i].CuePointID)
 		{
+			if (MarkerTransformation->Markers->CuesAndLoops[i].IsLoopRegion())
+			{
+				MarkerTransformation->ResetLoopPreviewing();
+			}
+
 			MarkerTransformation->Markers->CuesAndLoops.RemoveAt(i);
 			MarkerTransformation->Markers->SelectedCue = INDEX_NONE;
+
 			break;
 		}
 	}

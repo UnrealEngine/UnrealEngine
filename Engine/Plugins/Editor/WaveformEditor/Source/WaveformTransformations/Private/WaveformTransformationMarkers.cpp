@@ -97,9 +97,15 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))
 	{
 		check(Markers);
+		bool bIsSelectedCuePresent = false;
 		
 		for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
 		{
+			if (!bIsSelectedCuePresent && Markers->SelectedCue == CuePoint.CuePointID)
+			{
+				bIsSelectedCuePresent = true;
+			}
+
 			if(CuePoint.IsLoopRegion())
 			{
 				// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
@@ -127,6 +133,16 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 					CuePoint.FrameLength = FMath::Max(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
 				}
 			}
+		}
+
+		if (!bIsSelectedCuePresent && Markers->SelectedCue != INDEX_NONE)
+		{
+			Markers->SelectedCue = INDEX_NONE;
+		}
+
+		if (Markers->SelectedCue == INDEX_NONE && (bIsPreviewingLoopRegion || StartLoopTime != 0.0 || EndLoopTime != -1.0))
+		{
+			ResetLoopPreviewing();
 		}
 	}
 }
@@ -186,6 +202,13 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 {
 	check(Markers != nullptr);
 	Markers->CycleMarkerLoop.ExecuteIfBound(Modification);
+}
+
+void UWaveformTransformationMarkers::ResetLoopPreviewing()
+{
+	bIsPreviewingLoopRegion = false;
+	StartLoopTime = 0.0;
+	EndLoopTime = -1.0;
 }
 
 #if WITH_EDITOR

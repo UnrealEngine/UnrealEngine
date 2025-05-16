@@ -105,6 +105,8 @@ public:
 	void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
 	void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
 
+	void ResetLoopPreviewing();
+
 #if WITH_EDITOR
 	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
 	void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
