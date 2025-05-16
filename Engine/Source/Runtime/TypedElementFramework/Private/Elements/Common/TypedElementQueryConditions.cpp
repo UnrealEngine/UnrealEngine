@@ -619,6 +619,15 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator&&(const FConditions& Lhs, const FConditions& Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return Rhs;
+		}
+		else if (Rhs.IsEmpty())
+		{
+			return Lhs;
+		}
+		
 		FConditions Result;
 		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
 		FConditions::AppendQuery(Result, Lhs);
@@ -645,10 +654,15 @@ namespace UE::Editor::DataStorage::Queries
 	FConditions operator&&(FColumnBase Lhs, const FConditions& Rhs)
 	{
 		FConditions Result(Lhs);
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::And;
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
-		FConditions::AppendQuery(Result, Rhs);
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeClose;
+
+		if (!Rhs.IsEmpty())
+		{
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::And;
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
+			FConditions::AppendQuery(Result, Rhs);
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeClose;
+		}
+		
 		return Result;
 	}
 
@@ -663,6 +677,15 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator||(const FConditions& Lhs, const FConditions& Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return Rhs;
+		}
+		else if (Rhs.IsEmpty())
+		{
+			return Lhs;
+		}
+		
 		FConditions Result;
 		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
 		FConditions::AppendQuery(Result, Lhs);
@@ -689,10 +712,15 @@ namespace UE::Editor::DataStorage::Queries
 	FConditions operator||(FColumnBase Lhs, const FConditions& Rhs)
 	{
 		FConditions Result(Lhs);
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::Or;
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
-		FConditions::AppendQuery(Result, Rhs);
-		Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeClose;
+		
+		if (!Rhs.IsEmpty())
+		{
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::Or;
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeOpen;
+			FConditions::AppendQuery(Result, Rhs);
+			Result.Tokens[Result.TokenCount++] = FConditions::Token::ScopeClose;
+
+		}
 		return Result;
 	}
 
