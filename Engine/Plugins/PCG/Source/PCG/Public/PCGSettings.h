@@ -308,6 +308,10 @@ public:
 
 	/** Perform post-operations when an editor node is copied */
 	UE_API virtual void PostPaste();
+
+	/** Returns whether the execution dependency pin can be configured to be used for culling. */
+	UFUNCTION()
+	bool CanUseExecutionDependencyPinForCulling() const;
 #endif // WITH_EDITOR
 
 	/** Derived classes can implement this to expose additional information or context, such as an asset in use by the node. */
@@ -362,6 +366,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(EditCondition="UseSeed()", EditConditionHides, PCG_Overridable))
 	int Seed = 0xC35A9631; // Default seed is a random prime number, but will be overriden for new settings based on the class type name hash, making each settings class have a different default seed.
+
+	/** If enabled, the execution dependency pin will require to be connected for execution (as any other required pin) and will be used for culling. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta=(EditCondition="CanUseExecutionDependencyPinForCulling()", EditConditionHides))
+	bool bExecutionDependencyRequired = false;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

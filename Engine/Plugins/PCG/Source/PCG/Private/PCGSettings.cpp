@@ -431,7 +431,7 @@ void UPCGSettings::AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins)
 		DepPin.Tooltip = PCGPinConstants::Tooltips::ExecutionDependencyTooltip;
 #endif // WITH_EDITOR
 		DepPin.Usage = EPCGPinUsage::DependencyOnly;
-		DepPin.PinStatus = EPCGPinStatus::Advanced;
+		DepPin.PinStatus = bExecutionDependencyRequired ? EPCGPinStatus::Required : EPCGPinStatus::Advanced;
 	}
 }
 
@@ -652,7 +652,8 @@ EPCGChangeType UPCGSettings::GetChangeTypeForProperty(const FName& InPropertyNam
 {
 	EPCGChangeType ChangeType = EPCGChangeType::Settings;
 
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGSettings, bExecuteOnGPU))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGSettings, bExecuteOnGPU) ||
+		InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGSettings, bExecutionDependencyRequired))
 	{
 		ChangeType |= EPCGChangeType::Structural;
 	}
@@ -731,6 +732,11 @@ void UPCGSettings::PostPaste()
 	// Params are not properly built when importing from pasted text (because param
 	// Properties are transient/unserialized), so we should reinitialize in post
 	InitializeCachedOverridableParams(/*bReset=*/true);
+}
+
+bool UPCGSettings::CanUseExecutionDependencyPinForCulling() const
+{
+	return HasExecutionDependencyPin();
 }
 
 void UPCGSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
