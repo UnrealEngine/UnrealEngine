@@ -28,6 +28,23 @@ namespace PCGBlueprintHelper
 }
 #endif // WITH_EDITOR
 
+/**
+ * Helper class which can be used before calling a Blueprint function with a FPCGContext& parameter.
+ * 
+ * Since BP calls will copy the incoming FPCGContext reference we need to clear out a couple of fields before the BP copy is made to prevent issues when the copy is destroyed.
+ */
+class FPCGContextBlueprintScope
+{
+public:
+	UE_API explicit FPCGContextBlueprintScope(FPCGContext* InContext);
+	UE_API ~FPCGContextBlueprintScope();
+
+private:
+	FPCGContext* Context = nullptr;
+	TSharedPtr<FPCGContextHandle> ContextHandle = nullptr;
+	TWeakPtr<FPCGGraphExecutor> GraphExecutor = nullptr;
+};
+
 UCLASS(MinimalAPI, Abstract, BlueprintType, Blueprintable, hidecategories = (Object))
 class UPCGBlueprintElement : public UObject
 {

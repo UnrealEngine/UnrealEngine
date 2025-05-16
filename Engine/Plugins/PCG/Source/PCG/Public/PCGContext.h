@@ -79,7 +79,7 @@ struct FPCGContext
 {
 	GENERATED_BODY()
 
-	friend class FPCGExecuteBlueprintElement;
+	friend class FPCGContextBlueprintScope;
 	friend class FPCGGraphExecutor;
 	friend struct FPCGGraphActiveTask;
 	friend struct FPCGGraphTask;

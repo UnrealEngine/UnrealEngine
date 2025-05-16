@@ -31,6 +31,30 @@ namespace PCGBlueprintConstants
 	constexpr int32 RunawayResetFrequency = 1024;
 }
 
+FPCGContextBlueprintScope::FPCGContextBlueprintScope(FPCGContext* InContext)
+	: Context(InContext)
+{
+	if (Context)
+	{
+		// Make sure handle is not copied when calling ExecuteWithContext which creates a FPCGContext copy on the stack
+		ContextHandle = Context->Handle;
+		Context->Handle = nullptr;
+
+		// Similarly we don't want to register to GC-protection on release.
+		GraphExecutor = Context->GraphExecutor;
+		Context->GraphExecutor = nullptr;
+	}
+}
+
+FPCGContextBlueprintScope::~FPCGContextBlueprintScope()
+{
+	if (Context)
+	{
+		Context->Handle = ContextHandle;
+		Context->GraphExecutor = GraphExecutor;
+	}
+}
+
 #if WITH_EDITOR
 namespace PCGBlueprintHelper
 {
@@ -811,29 +835,22 @@ bool FPCGExecuteBlueprintElement::ExecuteInternal(FPCGContext* InContext) const
 		/** Finally, execute the actual blueprint */
 		Context->BlueprintElementInstance->SetCurrentContext(Context);
 		
-		// Make sure handle is not copied when calling ExecuteWithContext which creates a FPCGContext copy on the stack
-		TSharedPtr<FPCGContextHandle> Handle = Context->Handle;
-		Context->Handle = nullptr;
-
-		// Similarly we don't want to register to GC-protection on release.
-		TWeakPtr<FPCGGraphExecutor> Executor = Context->GraphExecutor;
-		Context->GraphExecutor = nullptr;
-
-		// When running outside of main thread make sure GC can't run (BP Nodes might create objects which can't happen while GC runs)
-		if(!IsInGameThread())
 		{
-			ensure(!Context->AsyncState.bIsRunningOnMainThread);
-			FGCScopeGuard Scope;
-			Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
-		}
-		else
-		{
-			Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+			FPCGContextBlueprintScope BlueprintScope(Context);
+
+			// When running outside of main thread make sure GC can't run (BP Nodes might create objects which can't happen while GC runs)
+			if (!IsInGameThread())
+			{
+				ensure(!Context->AsyncState.bIsRunningOnMainThread);
+				FGCScopeGuard Scope;
+				Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+			}
+			else
+			{
+				Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
+			}
 		}
 
-		// Restore handle & executor
-		Context->GraphExecutor = Executor;
-		Context->Handle = Handle;
 		Context->BlueprintElementInstance->SetCurrentContext(nullptr);
 	}
 	else
