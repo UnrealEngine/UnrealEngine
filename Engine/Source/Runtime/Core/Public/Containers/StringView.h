@@ -34,9 +34,16 @@ namespace UE::Core::Private
 		int32 Count = 0;
 		if (InString)
 		{
-			while (*InString++)
+			UE_IF_CONSTEVAL
 			{
-				++Count;
+				while (*InString++)
+				{
+					++Count;
+				}
+			}
+			else
+			{
+				Count = TCString<CharType>::Strlen(InString);
 			}
 		}
 		return Count;
