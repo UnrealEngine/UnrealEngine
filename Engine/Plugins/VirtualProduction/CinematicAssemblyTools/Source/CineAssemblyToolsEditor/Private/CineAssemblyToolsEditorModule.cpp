@@ -8,6 +8,7 @@
 #include "CineAssembly.h"
 #include "CineAssemblyCustomization.h"
 #include "CineAssemblyMetadataCustomization.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaCustomization.h"
 #include "CineAssemblyToolsStyle.h"
@@ -97,7 +98,10 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 		{
 			if (UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
 			{
-				FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(NameToSanitize);
+				FNamingTokenFilterArgs FilterArgs;
+				FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+				FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(NameToSanitize, FilterArgs);
 				NameToSanitize = Result.EvaluatedText.ToString();
 			}
 		}));
@@ -133,6 +137,8 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	AssetRegistryModule.Get().OnInMemoryAssetDeleted().AddRaw(this, &FCineAssemblyToolsEditorModule::OnAssetDeleted);
+
+	RegisterTokens();
 }
 
 void FCineAssemblyToolsEditorModule::ShutdownModule()
@@ -163,6 +169,34 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);
 	SaveOpenTabs(ManagedAssemblyTabs);
 	SaveOpenTabs(ManagedSchemaTabs);
+}
+
+void FCineAssemblyToolsEditorModule::RegisterTokens()
+{
+	if (UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
+	{
+		UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+
+		FGuid ExternalTokensGuid = FGuid::NewGuid();
+		TArray<FNamingTokenData>& ExternalTokens = CineAssemblyNamingTokens->RegisterExternalTokens(ExternalTokensGuid);
+
+		// Register the {activeProduction} token with the cine assembly tokens object
+		FNamingTokenData ActiveProductionToken;
+		ActiveProductionToken.TokenKey = TEXT("activeProduction");
+		ActiveProductionToken.DisplayName = LOCTEXT("ActiveProductionTokenName", "Active Production");
+		ActiveProductionToken.TokenProcessorNative.BindLambda([]()
+			{
+				const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+				TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+				if (ActiveProduction.IsSet())
+				{
+					return FText::FromString(ActiveProduction.GetValue().ProductionName);
+				}
+				return FText::GetEmpty();
+			});
+
+		ExternalTokens.Add(ActiveProductionToken);
+	}
 }
 
 TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)

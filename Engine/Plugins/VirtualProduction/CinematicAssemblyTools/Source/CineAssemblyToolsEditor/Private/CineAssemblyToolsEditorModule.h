@@ -45,6 +45,9 @@ private:
 	/** Add context menu actions */
 	void RegisterMenus();
 
+	/** Register additional tokens with the cine assembly tokens */
+	void RegisterTokens();
+
 	/** Called whenever a job has its sequence set. */
 	void OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
 

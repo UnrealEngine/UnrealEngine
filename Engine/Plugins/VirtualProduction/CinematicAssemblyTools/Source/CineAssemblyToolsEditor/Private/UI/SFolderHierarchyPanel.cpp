@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsAnalytics.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserDataSubsystem.h"
@@ -738,7 +739,11 @@ void SFolderHierarchyPanel::CreateFolderFromTemplateRecursive(TSharedPtr<FTempla
 
 		// Evaluate any tokens found in the template path
 		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(PathToCreate);	
+
+		FNamingTokenFilterArgs FilterArgs;
+		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(PathToCreate, FilterArgs);
 		const FString ResolvedPath = Result.EvaluatedText.ToString();
 
 		// Sanitize the name, in case any tokens were not able to be resolved
@@ -906,7 +911,11 @@ bool SFolderHierarchyPanel::DoesPathExist(const FString& Path) const
 {
 	// Evaluate any tokens found in the template path before checking if the folder already exists
 	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	const FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(Path);
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+	const FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(Path, FilterArgs);
 	const FString ResolvedPath = Result.EvaluatedText.ToString();
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
