@@ -67,6 +67,7 @@ namespace UnrealBuildTool
 						if (PrerequisiteActions.Count > 0)
 						{
 							Logger.LogInformation("Executing actions that produce source files...");
+							ActionGraph.CreateDirectoriesForProducedItems(PrerequisiteActions);
 							await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PrerequisiteActions, new List<TargetDescriptor> { TargetDescriptor }, Logger);
 						}
 					}
