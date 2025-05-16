@@ -87,7 +87,7 @@ bool UNiagaraStackPropertyRow::GetShouldShowInStack() const
 		return bIsHiddenCategory == false;
 	}
 
-	if(DetailTreeNode->GetNodeType() == EDetailNodeType::Category)
+	if(DetailTreeNode->GetNodeType() == EDetailNodeType::Category || DetailTreeNode->GetNodeType() == EDetailNodeType::Advanced)
 	{
 		if(bIsHiddenCategory)
 		{
@@ -406,6 +406,17 @@ bool UNiagaraStackPropertyRow::FilterOnlyModified(const UNiagaraStackEntry& Chil
 	}
 
 	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow->GetDetailTreeNode()->CreatePropertyHandle();
+	EDetailNodeType DetailNodeType = PropertyRow->GetDetailTreeNode()->GetNodeType();
+	
+	// We filter out categories that themselves have no property rows to show
+	// If this is an item but the property handle is nullptr, this is a sub-category (thanks Property Editor..)
+	if((DetailNodeType == EDetailNodeType::Item && PropertyHandle == nullptr) || DetailNodeType == EDetailNodeType::Category || DetailNodeType == EDetailNodeType::Advanced)
+	{
+		TArray<UNiagaraStackPropertyRow*> FilteredChildrenOfChild;
+		PropertyRow->GetFilteredChildrenOfType(FilteredChildrenOfChild);
+		return FilteredChildrenOfChild.Num() > 0;
+	}
+	
 	if(PropertyHandle == nullptr)
 	{
 		return true;

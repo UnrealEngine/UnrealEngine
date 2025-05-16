@@ -437,6 +437,15 @@ bool UNiagaraStackObject::FilterOnlyModified(const UNiagaraStackEntry& Child) co
 		return true;
 	}
 
+	// We filter out categories that themselves have no property rows to show.
+	// We don't need to account for sub-categories (that are of type Item) as we only have top level categories here
+	if(PropertyRow->GetDetailTreeNode()->GetNodeType() == EDetailNodeType::Category || PropertyRow->GetDetailTreeNode()->GetNodeType() == EDetailNodeType::Advanced)
+	{
+		TArray<UNiagaraStackPropertyRow*> FilteredChildrenOfChild;
+		PropertyRow->GetFilteredChildrenOfType(FilteredChildrenOfChild);
+		return FilteredChildrenOfChild.Num() > 0;
+	}
+	
 	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow->GetDetailTreeNode()->CreatePropertyHandle();
 	if(PropertyHandle == nullptr)
 	{
