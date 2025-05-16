@@ -4513,8 +4513,9 @@ static void storeWallSegment(const dtNavMesh* nav, const dtMeshTile* tile, const
 
 	const int vertIndexA = poly->verts[edge] * 3;
 	const int vertIndexB = poly->verts[tempEdgeIndexB] * 3;
-	
-	if (!ensureMsgf(vertIndexA < tile->header->vertCount && vertIndexB < tile->header->vertCount,
+
+	const int tileVertArraySize = tile->header->vertCount * 3;
+	if (!ensureMsgf(vertIndexA < tileVertArraySize && vertIndexB < tileVertArraySize,
 		TEXT("Invalid vert index (vertIndexA=%i, vertIndexB=%i, vertCount=%i)"), vertIndexA, vertIndexB, tile->header->vertCount))
 	{
 		return;
