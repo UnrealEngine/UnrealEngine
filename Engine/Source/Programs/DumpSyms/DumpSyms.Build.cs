@@ -22,9 +22,10 @@ public class DumpSyms : ModuleRules
 
 			string DiaSdkDir = Target.WindowsPlatform.DiaSdkDir;
 			string DiaArch = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "amd64";
+			string RuntimeArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
 			PrivateIncludePaths.Add(Path.Combine(DiaSdkDir, "include"));
 			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", DiaArch, "diaguids.lib"));
-			RuntimeDependencies.Add("$(TargetOutputDir)/msdia140.dll", Path.Combine(DiaSdkDir, "bin", DiaArch, "msdia140.dll"));
+			RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", RuntimeArchDir, "msdia140.dll"), Path.Combine(DiaSdkDir, "bin", DiaArch, "msdia140.dll"));
 
 			string WindowsSdkDir = Target.WindowsPlatform.WindowsSdkDir;
 			PublicAdditionalLibraries.Add(Path.Combine(WindowsSdkDir, "Lib", Target.WindowsPlatform.WindowsSdkVersion, "um", "x64", "imagehlp.lib"));

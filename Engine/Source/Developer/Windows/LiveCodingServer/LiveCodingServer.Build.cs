@@ -28,10 +28,11 @@ public class LiveCodingServer : ModuleRules
 			}
 
 			string Arch = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "amd64";
+			string RuntimeArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
 			ExtraRootPath = ("DiaSdkDir", DiaSdkDir);
 			PrivateIncludePaths.Add(Path.Combine(DiaSdkDir, "include"));
 			PublicAdditionalLibraries.Add(Path.Combine(DiaSdkDir, "lib", Arch, "diaguids.lib"));
-			RuntimeDependencies.Add("$(TargetOutputDir)/msdia140.dll", Path.Combine(DiaSdkDir, "bin", Arch, "msdia140.dll"));
+			RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", RuntimeArchDir, "msdia140.dll"), Path.Combine(DiaSdkDir, "bin", Arch, "msdia140.dll"));
 		}
 
 		if (Target.Configuration == UnrealTargetConfiguration.Debug)
