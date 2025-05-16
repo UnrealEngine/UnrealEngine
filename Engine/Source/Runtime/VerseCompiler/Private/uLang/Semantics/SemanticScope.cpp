@@ -295,7 +295,7 @@ CClassDefinition& CScope::CreateClass(const CSymbol& ClassName, CClass* Supercla
     return Class;
 }
 
-TSRef<CScopedAccessLevelDefinition> CScope::CreateAccessLevelDefinition(TOptional<CSymbol> ClassName)
+TSRef<CScopedAccessLevelDefinition> CScope::CreateScopedAccessLevelDefinition(TOptional<CSymbol> ClassName)
 {
     TSRef<CScopedAccessLevelDefinition> NewClass = TSRef<CScopedAccessLevelDefinition>::New(ClassName, *this);
     if (!NewClass->_IsAnonymous)

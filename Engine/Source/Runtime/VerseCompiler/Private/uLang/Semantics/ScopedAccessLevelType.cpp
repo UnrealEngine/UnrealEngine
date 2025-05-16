@@ -49,7 +49,7 @@ namespace uLang
             Builder.AppendFormat("%s%s", Seperator, Scope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString());
             Seperator = ", ";
         }
-        Builder.Append("}");
+        Builder.Append('}');
 
         return Builder.MoveToString();
     }

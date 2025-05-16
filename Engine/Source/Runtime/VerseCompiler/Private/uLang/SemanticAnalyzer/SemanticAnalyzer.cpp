@@ -582,6 +582,8 @@ public:
         Deferred_Import,           // Process import statements
         Deferred_ModuleReferences, // Process references to modules
 
+        Deferred_AccessSpecifiers, // Apply built-in access-specifier attributes earlier than other attributes because we need to disambiguate symbols
+
         Deferred_Type,                          // Process the internals of types
         Deferred_ValidateCycles,                // Make sure we don't have any cycles in classes or interfaces.
         Deferred_ClosedFunctionBodyExpressions, // Analyze closed-world function body expressions
@@ -1117,18 +1119,18 @@ public:
         return true;
     }
 
-    void GetScopedModulesFromAttribute(const CExpressionBase* scopedAttribute, TArray<const CScope*>& outScopedModules)
+    void GetScopedModulesFromAttribute(const CExpressionBase* scopedAttribute, TArray<const CScope*>& OutScopedModules)
     {
         if (const CTypeBase* ResultType = scopedAttribute->GetResultType(*_Program))
         {
-            if (const CTypeType* typeType = ResultType->GetNormalType().AsNullable<CTypeType>())
+            if (const CTypeType* TypeType = ResultType->GetNormalType().AsNullable<CTypeType>())
             {
-                if (const CClass* classType = typeType->PositiveType()->GetNormalType().AsNullable<CClass>())
+                if (const CClass* ClassType = TypeType->PositiveType()->GetNormalType().AsNullable<CClass>())
                 {
-                    if (classType->IsSubclassOf(*_Program->_scopedClass))
+                    if (ClassType->IsSubclassOf(*_Program->_scopedClass))
                     {
-                        const CScopedAccessLevelDefinition& accessLevelDefinition = classType->AsChecked<const CScopedAccessLevelDefinition>();
-                        outScopedModules = accessLevelDefinition._Scopes;
+                        const CScopedAccessLevelDefinition& accessLevelDefinition = ClassType->AsChecked<const CScopedAccessLevelDefinition>();
+                        OutScopedModules = accessLevelDefinition._Scopes;
                     }
                 }
             }
@@ -4029,34 +4031,69 @@ private:
         }
 
         // Queue up jobs that process the attributes
-        TArray<SAttribute> NameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+        TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
         TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+
+        // Gather attributes
+        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> NameAttributes;
+        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
 
         if (!bOtherExplicitDefinitionExists)
         {
-            // Gather attributes
-            EnqueueDeferredTask(Deferred_Attributes, [this, Module, Part, NameAttributes, DefAttributes, DefinitionAst]()
-                {
-                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Part->GetParentScope());
-                    Module->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Module);
-                    Module->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), *Module));
-                    ValidateExperimentalAttribute(*Module);
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
+                [this, Module](TArray<SAttribute>& Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                    Module->_Attributes += Move(Attributes);
                 });
+
+            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Module, DefinitionAst]()
+                {
+                    Module->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), *Module));
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, Part->GetParentScope(), NameAttributes,
+                [this, Module](TArray<SAttribute>& Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                    Module->_Attributes += Move(Attributes);
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, Part->GetParentScope(), DefAttributes,
+                [this, Module](TArray<SAttribute>& Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
+                    Module->_Attributes += Move(Attributes);
+                });
+
+            DeferredValidateExperimentalAttribute(Deferred_Attributes, *Module);
         }
         else
         {
             // Validate attributes (access level only)
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Module, Part, NameAttributes, DefAttributes, DefinitionAst]()
-                {
-                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Part->GetParentScope());
-                    CAttributable Attributes{ AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Module) };
-                    TOptional<SAccessLevel> AccessLevel = GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), Attributes);
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Part->GetParentScope(), AccessAttributes,
+                [this, Module, Part, DefinitionAst](TArray<SAttribute> Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                    CAttributable TempAttributable{ Attributes };
+                    TOptional<SAccessLevel> AccessLevel = GetAccessLevelFromAttributes(*DefinitionAst->GetMappedVstNode(), TempAttributable);
                     if (Module->SelfAccessLevel() != AccessLevel)
                     {
                         // Generate a glitch per conflicting definition
                         AppendGlitch(*Module->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
                         AppendGlitch(*Part->GetAstNode(), EDiagnostic::ErrSemantic_MismatchedPartialAttributes);
                     }
+                });
+
+            // Process these attributes to ensure they're valid, but then drop them on the floor because 
+            // this module part is not the first one with this name.
+            DeferredAnalyzeAttributes(Deferred_ValidateAttributes, Part->GetParentScope(), NameAttributes,
+                [this, Module, Part](TArray<SAttribute> Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                    // Drop these processed attributes on the floor
+                });
+            
+            DeferredAnalyzeAttributes(Deferred_ValidateAttributes, Part->GetParentScope(), DefAttributes,
+                [this, Module, Part](TArray<SAttribute> Attributes) {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
+                    // Drop these processed attributes on the floor
                 });
         }
 
@@ -4069,6 +4106,16 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+
+    const CAttributable::EAttributableScope GetAttributableClassScope(const CClass* Class)
+    {
+        return  Class->IsClass(*_Program->_attributeClass)
+            ? CAttributable::EAttributableScope::AttributeClass
+                : Class->_StructOrClass == EStructOrClass::Class
+                    ? CAttributable::EAttributableScope::Class
+                    : CAttributable::EAttributableScope::Struct;
+    };
+
     TSRef<CExpressionBase> AnalyzeMacroCall_Class(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs, EStructOrClass StructOrClass)
     {
         if (!ValidateMacroForm<ESimpleMacroForm::m1m2>(MacroCallAst))
@@ -4096,8 +4143,9 @@ private:
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(Class);
 
-        TArray<SAttribute> NameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+        TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
         TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
+        TSPtr<CExpressionBase> QualExpression = ExprArgs.MacroCallDefinitionContext->_Qualifier;
 
         // Determine the class's effects.
         Class->_ConstructorEffects = GetEffectsFromAttributes(*MacroCallAst.Name(), EffectSets::ClassAndInterfaceDefault);
@@ -4124,98 +4172,129 @@ private:
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up jobs that process any class attributes
         Class->_Definition->_EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
-        const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
-        EnqueueDeferredTask(Deferred_AttributeClassAttributes, [this, Class, StructOrClass, NameAttributes, DefAttributes, &MacroCallAst, bIsParametric]
-        {
-            // Not inside the function yet
-            const bool bIsAttributeClass = Class->IsClass(*_Program->_attributeClass);
 
-            const CAttributable::EAttributableScope AttributedExprScope =
-                bIsAttributeClass
-                ? CAttributable::EAttributableScope::AttributeClass
-                : StructOrClass == EStructOrClass::Class
-                ? CAttributable::EAttributableScope::Class
-                : CAttributable::EAttributableScope::Struct;
+        // Analyze the class definition.
+        AnalyzeClass(Class, DefinitionAst, ExprCtx);
 
-            auto ProcessAttributes = [this, Class, StructOrClass, AttributedExprScope, NameAttributes, DefAttributes, bIsParametric]()
+        ProcessQualifier(Class->GetParentScope(), Class->_Definition, QualExpression, DefinitionAst, ExprCtx);
+
+        // Require that the class doesn't shadow any other definitions.
+        RequireUnambiguousDefinition(*Class, "class");
+
+        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, 
+            [this, Class, DefinitionAst, ExprCtx]
             {
+                SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
+            });
+
+        const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
+
+        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> NameAttributes;
+        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+
+
+
+        EnqueueDeferredTask(Deferred_AccessSpecifiers,
+            [this, Class, bIsParametric, Attributes = Move(AccessAttributes)]() mutable
+            {
+                if (!Attributes.IsEmpty())
+                {
+                    AnalyzeAttributes(Attributes);
+
+                    EnqueueDeferredTask(Deferred_Type,
+                        [this, Class, Attributes]()
+                        {
+                            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
+
+                            DeferredValidateAndPropagateAttributes(Attributes, GetAttributableClassScope(Class), EAttributeSource::Name);
+                        });
+
+                    Class->_Attributes += Move(Attributes);
+                }
+            });
+
+        EnqueueDeferredTask(Deferred_AccessSpecifiers,
+            [this, bIsParametric, Class]() {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
-                Class->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, AttributedExprScope);
-                AnalyzeAttributes(
-                    Class->_Definition->_EffectAttributable._Attributes,
-                    AttributedExprScope,
-                    StructOrClass == EStructOrClass::Class ? EAttributeSource::ClassEffect : EAttributeSource::StructEffect);
                 if (bIsParametric)
                 {
                     // Set parametric classes as public, which will be combined with the access
                     // level of the outer function.
-                    ULANG_ASSERTF(!Class->_Attributes.Num(), "Expected parametric classes to be missing attributes");
+                    ULANG_ASSERTF(Class->_Attributes.IsEmpty(), "Expected parametric classes to be missing attributes");
                     Class->SetAccessLevel(TOptional<SAccessLevel>{SAccessLevel::EKind::Public}); // This could possibly be done through a different default accessibility on the scope?
                 }
                 else
                 {
                     Class->SetAccessLevel(GetAccessLevelFromAttributes(*Class->GetAstNode()->GetMappedVstNode(), *Class));
                 }
-                ValidateExperimentalAttribute(*Class);
-                Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Class->GetAstNode()->GetMappedVstNode(), Class->_EffectAttributable);
-                if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Private)
-                {
-                    AppendGlitch(
-                        *Class->GetAstNode(),
-                        EDiagnostic::ErrSemantic_InvalidAccessLevel,
-                        CUTF8String("`private` access level not allowed on `class` or `struct` (would make it impossible to create)."));
-                } 
-                if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Protected)
-                {
-                    AppendGlitch(
-                        *Class->GetAstNode(),
-                        EDiagnostic::ErrSemantic_InvalidAccessLevel,
-                        CUTF8String(
-                            AttributedExprScope == CAttributable::EAttributableScope::Struct
-                            ? "`protected` access level not allowed on `struct`."
-                            : "`protected` access level not allowed on `class` (use `abstract` instead)."));
-                }
-            };
-        
-            if (bIsAttributeClass)
+            });
+
+        DeferredAnalyzeAttributes(Deferred_AttributeClassAttributes, Class->GetParentScope(), NameAttributes,
+            [this, Class](TArray<SAttribute>& Attributes)
             {
-                // Process attributes on attribute classes right away, before processing other attributes.
-                ProcessAttributes();
-                        
-                if (Class->HasAttributeClass(_Program->_attributeScopeName, *_Program)
-                    && Class->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
-                {
-                    AppendGlitch(
-                        MacroCallAst,
-                        EDiagnostic::ErrSemantic_ConflictingAttributeScope,
-                        CUTF8String("`attribscope_name` can't be mixed with `attribscope_effect`."));
-                }
-            }
-            else
+                DeferredValidateAndPropagateAttributes(Attributes, GetAttributableClassScope(Class), EAttributeSource::Name);
+                Class->_Attributes += Move(Attributes);
+            });
+
+        EnqueueDeferredTask(Deferred_Type,
+            [this, Class, DefAttributes, DefinitionAst, &MacroCallAst, ExprCtx, ExprArgs]() mutable
             {
-                // Defer processing of attributes on non-attribute classes
-                EnqueueDeferredTask(Deferred_Attributes, ProcessAttributes);
-            }
-        
-        
-            // The class attributes are further validated based on any superclass - see Deferred_ValidateAttributes below.
-            // If further class attribute validation is needed regardless of whether a class has a superclass then move
-            // the Deferred_ValidateAttributes task above to this location.
-        });
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
 
-        // Analyze the class definition.
-        AnalyzeClass(Class, DefinitionAst, ExprCtx, StructOrClass);
+                const CAttributable::EAttributableScope AttributedExprScope = GetAttributableClassScope(Class);
+                const EDeferredPri DeferredAttributePri = Class->IsClass(*_Program->_attributeClass) 
+                    ? Deferred_AttributeClassAttributes 
+                    : Deferred_Attributes;
 
-        ProcessQualifier(Class->GetParentScope(), Class->_Definition, ExprArgs.MacroCallDefinitionContext->_Qualifier, DefinitionAst, ExprCtx);
+                DeferredAnalyzeAttributes(DeferredAttributePri, Class->GetParentScope(), DefAttributes,
+                    [this, Class, AttributedExprScope](TArray<SAttribute> Attributes) {
+                        DeferredValidateAndPropagateAttributes(Attributes, AttributedExprScope, EAttributeSource::Definition);
+                        Class->_Attributes += Move(Attributes);
+                    });
 
-        // Require that the class doesn't shadow any other definitions.
-        RequireUnambiguousDefinition(*Class, "class");
+                // We need to make a copy here because Class->_Definition->_EffectAttributable must stay intact during analysis 
+                DeferredAnalyzeAttributes(DeferredAttributePri, Class->GetParentScope(), Class->_Definition->_EffectAttributable._Attributes,
+                    [this, Class, AttributedExprScope](TArray<SAttribute>& Attributes)
+                    {
+                        DeferredValidateAndPropagateAttributes(Attributes, AttributedExprScope,
+                            Class->_StructOrClass == EStructOrClass::Class ? EAttributeSource::ClassEffect : EAttributeSource::StructEffect);
+                        Class->_Definition->_EffectAttributable._Attributes = Move(Attributes); // Replace
+                    });
 
-        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, Class, DefinitionAst, ExprCtx]
-        {
-            SynthesizePredictsInitCode(Class, DefinitionAst, ExprCtx);
-        });
+                EnqueueDeferredTask(DeferredAttributePri, 
+                    [this, Class, AttributedExprScope, &MacroCallAst]()
+                    {
+                        if (Class->HasAttributeClass(_Program->_attributeScopeName, *_Program)
+                            && Class->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
+                        {
+                            AppendGlitch(
+                                MacroCallAst,
+                                EDiagnostic::ErrSemantic_ConflictingAttributeScope,
+                                CUTF8String("`attribscope_name` can't be mixed with `attribscope_effect`."));
+                        }
 
+                        Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Class->GetAstNode()->GetMappedVstNode(), Class->_EffectAttributable);
+                        if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Private)
+                        {
+                            AppendGlitch(
+                                *Class->GetAstNode(),
+                                EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                                CUTF8String("`private` access level not allowed on `class` or `struct` (would make it impossible to create)."));
+                        }
+                        if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Protected)
+                        {
+                            AppendGlitch(
+                                *Class->GetAstNode(),
+                                EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                                CUTF8String(
+                                    AttributedExprScope == CAttributable::EAttributableScope::Struct
+                                    ? "`protected` access level not allowed on `struct`."
+                                    : "`protected` access level not allowed on `class` (use `abstract` instead)."));
+                        }
+
+                    });
+            });
 
         return Move(DefinitionAst);
     }
@@ -4553,15 +4632,14 @@ private:
 
     void TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(CClass* Class,
                                                           const TSRef<CExprClassDefinition>& ClassDefinition,
-                                                          const SExprCtx& ExprCtx,
-                                                          const EStructOrClass StructOrClass)
+                                                          const SExprCtx& ExprCtx)
     {
         if (IsDefinitionInExternalPackage(*Class->_Definition))
         {
             return;
         }
 
-        ULANG_ENSURE(StructOrClass == EStructOrClass::Class);
+        ULANG_ENSURE(Class->_StructOrClass == EStructOrClass::Class);
         ULANG_ENSURE(_CurrentTaskPhase >= Deferred_ValidateAttributes);
 
         if (!IsPropertyChangedInterfaceSubclass(Class))
@@ -4836,7 +4914,7 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // Process a class
-    void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx, EStructOrClass StructOrClass)
+    void AnalyzeClass(CClass* Class, const TSRef<CExprClassDefinition>& DefinitionAst, const SExprCtx& ExprCtx)
     {
         if (_Context._Scope->GetKind() == CScope::EKind::Function)
         {
@@ -4859,7 +4937,7 @@ private:
         }
 
         // Analyze various parts of classes and structs
-        if (StructOrClass == EStructOrClass::Class)
+        if (Class->_StructOrClass == EStructOrClass::Class)
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Validate number and kinds of super types
@@ -4928,7 +5006,7 @@ private:
                 }
             });
             
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, StructOrClass]
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx]
             {
                 ValidateCastability(DefinitionAst, Class);
 
@@ -5170,10 +5248,10 @@ private:
 
 				ValidateClassUniqueAttribute(Class, DefinitionAst);
 
-                TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(Class, DefinitionAst, ExprCtx, StructOrClass);
+                TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(Class, DefinitionAst, ExprCtx);
             });
         }
-        else // StructOrClass == EStructOrClass::Struct
+        else // Class->_StructOrClass == EStructOrClass::Struct
         {
             Class->_bHasCyclesBroken = true;
             Class->_NegativeClass->_bHasCyclesBroken = true;
@@ -5447,27 +5525,64 @@ private:
                     // Queue up job that analyzes any enumeration attributes.
                     if (Member->HasAttributes())
                     {
-                        EnqueueDeferredTask(Deferred_Attributes, [this, &Enumerator]() { AnalyzeAttributes(Enumerator._Attributes, CAttributable::EAttributableScope::Enumerator, EAttributeSource::Definition); });
+                        DeferredAnalyzeAttributes(Deferred_Attributes, _Context._Scope, Enumerator._Attributes,
+                            [this, &Enumerator](TArray<SAttribute>& Attributes) {
+                                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enumerator, EAttributeSource::Definition);
+                                Enumerator._Attributes += Attributes;
+                            });
                     }
                     Enumerator.SetAstNode(EnumLiteralAst.Get());
                     Member = ReplaceMapping(*Member, Move(EnumLiteralAst));
                 }
             }
             
-            TArray<SAttribute> NameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+            TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
             TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Enumeration._EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
 
             // Queue up job that processes any enumerator attributes
-            EnqueueDeferredTask(Deferred_Attributes, [this, &Enumeration, NameAttributes, DefAttributes]()
-            {
-                // Not inside the function yet
-                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Enumeration._EnclosingScope);
-                Enumeration._Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Enum);
-                AnalyzeAttributes(Enumeration._EffectAttributable._Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::EnumEffect);
-                Enumeration.SetAccessLevel(GetAccessLevelFromAttributes(*Enumeration.GetAstNode()->GetMappedVstNode(), Enumeration));
-                ValidateExperimentalAttribute(Enumeration);
-            });
+            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> NameAttributes;
+            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &Enumeration._EnclosingScope, AccessAttributes,
+                [this, &Enumeration](TArray<SAttribute> Attributes)
+                    {
+                        DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Name);
+                        Enumeration._Attributes += Move(Attributes);
+                    });
+
+            EnqueueDeferredTask(Deferred_AccessSpecifiers,
+                [this, &Enumeration]() {
+                    Enumeration.SetAccessLevel(GetAccessLevelFromAttributes(*Enumeration.GetAstNode()->GetMappedVstNode(), Enumeration));
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, NameAttributes,
+                [this, &Enumeration](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Name);
+                    Enumeration._Attributes += Move(Attributes);
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, DefAttributes,
+                [this, &Enumeration](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::Definition);
+                    Enumeration._Attributes += Move(Attributes);
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, &Enumeration._EnclosingScope, Enumeration._EffectAttributable._Attributes,
+                [this, &Enumeration](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Enum, EAttributeSource::EnumEffect);
+
+                    // We replace the attributes here instead of appending because we generally leave attributes in the _EffectAttributable in
+                    // place while we process them. Other code depends on these unprocessed attributes being visible via HasAttributeClassHack et al.
+                    Enumeration._EffectAttributable._Attributes = Move(Attributes);
+                });
+
+            DeferredValidateExperimentalAttribute(Deferred_Attributes, Enumeration);
+
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Enumeration]
             {
                 if (Enumeration.IsPersistable())
@@ -5706,7 +5821,7 @@ private:
                 }
 
                 AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidQualifier,
-                    CUTF8String("The path '%s' is ambigious:%s",
+                    CUTF8String("The path '%s' is ambiguous:%s",
                         VersePath.AsCString(),
                         Builder.AsCString()));
                 return nullptr;
@@ -6284,9 +6399,9 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CScopedAccessLevelDefinition> CreateNewScopedAttributeClass(TOptional<CSymbol> Name = TOptional<CSymbol>())
+    TSRef<CScopedAccessLevelDefinition> CreateNewScopedAttributeClass(TOptional<CSymbol> Name)
     {
-        TSRef<CScopedAccessLevelDefinition> NewAccessLevel = _Context._Scope->CreateAccessLevelDefinition(Name);
+        TSRef<CScopedAccessLevelDefinition> NewAccessLevel = _Context._Scope->CreateScopedAccessLevelDefinition(Name);
         GetProgram()->AddStandardAccessLevelAttributes(NewAccessLevel);
         
         return NewAccessLevel;
@@ -6347,49 +6462,101 @@ private:
 
     }
 
-    TSRef<CExpressionBase> AnalyzeAnonymousScopedAccessLevelDefinition(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    void SeparateAccessAttributes(TArray<SAttribute>& OutAccessAttributes, TArray<SAttribute>& OutNameAttributes, const TArray<SAttribute>& Attributes, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs = SExprArgs())
     {
-        CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
-        TArray<TSRef<CExpressionBase>> ModuleRefExprs = Move(MacroClause.Exprs());
-
-        TSRef<CScopedAccessLevelDefinition> AccessLevelDefinition = CreateNewScopedAttributeClass();
-
-        TSRef<CExprScopedAccessLevelDefinition> NewAccessLevel = TSRef<CExprScopedAccessLevelDefinition>::New(AccessLevelDefinition);
-
-        EnqueueDeferredTask(Deferred_ModuleReferences, [this, AccessLevelDefinition, InModuleRefExprs = ModuleRefExprs, NewAccessLevel, VstNode = MacroCallAst.GetMappedVstNode(), ExprCtx]()
+        for (const SAttribute& Attribute : Attributes)
+        {
+            bool bIsAccessSpecifierType = false;
+            if (IsAttributeHack(Attribute, _Program->_publicClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_protectedClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_privateClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_internalClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_epicInternalClass, *_Program) ||
+                IsAttributeHack(Attribute, _Program->_scopedClass, *_Program))
             {
-                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &AccessLevelDefinition->_EnclosingScope);
+                bIsAccessSpecifierType = true;
+            }
+            else if (Attribute._Expression->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+            {
+                // Unresolved expressions that aren't known access types might be scoped{} access definitions.
+                // This is different than the _scopedClass case above which is are unnamed inline scoped{} definitions.
+                CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*Attribute._Expression);
 
-                TArray<TSRef<CExpressionBase>> ModuleRefExprs = InModuleRefExprs;
-                ResolveScopedModulePaths(AccessLevelDefinition, ModuleRefExprs, VstNode, ExprCtx);
+                // Check to see if this is a scoped definition
+                SQualifier Qualifier = SQualifier::Unknown();
 
-                NewAccessLevel->_ScopeReferenceExprs = ModuleRefExprs;
-            });
+                if (Identifier.Qualifier())
+                {
+                    Qualifier = AnalyzeQualifier(Identifier.Qualifier(), Identifier, ExprCtx, ExprArgs);
+                }
 
-        return NewAccessLevel;
+                SResolvedDefinitionArray Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, Qualifier, _Context._Package);
+
+                // TODO: jason.weiler - This block has some wonky results right now because we don't ensure that SeparateAccessAttributes is called after all
+                // TODO: Module-scope items have been analyzed. In other words, order currently matters here for scoped{} macro definitions.
+                // TODO: Ensure that two scoped types aren't themselves ambiguous
+                if (Definitions.Num() == 1)
+                {
+                    const SResolvedDefinition &ResolvedDefinition = Definitions[0];
+                    if (CClassDefinition* ClassDefinition = ResolvedDefinition._Definition->AsNullable<CClassDefinition>())
+                    {
+                        if (ClassDefinition->IsSubclassOf(*_Program->_scopedClass))
+                        {
+                            bIsAccessSpecifierType = true;
+                        }
+                    }
+                }
+            }
+
+            if (bIsAccessSpecifierType)
+            {
+                OutAccessAttributes.Add(Attribute);
+            }
+            else
+            {
+                OutNameAttributes.Add(Attribute);
+            }
+        }
     }
 
-    TSRef<CExpressionBase> AnalyzeNamedScopedAccessLevelDefinition(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
+    TSRef<CExpressionBase> AnalyzeScopedAccessLevelDefinition(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
-        CSymbol AccessLevelName = ExprArgs.MacroCallDefinitionContext->_Name;
-
         CExprMacroCall::CClause& MacroClause = MacroCallAst.Clauses()[0];
         TArray<TSRef<CExpressionBase>> ModuleRefExprs = Move(MacroClause.Exprs());
 
-        TSRef<CScopedAccessLevelDefinition> AccessLevelDefinition = CreateNewScopedAttributeClass(AccessLevelName);
+        bool bScopeIsNamed = ExprArgs.MacroCallDefinitionContext != nullptr;
 
-        TArray<SAttribute> NameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+        TSRef<CScopedAccessLevelDefinition> AccessLevelDefinition = CreateNewScopedAttributeClass(bScopeIsNamed ? ExprArgs.MacroCallDefinitionContext->_Name : TOptional<CSymbol>());
 
-        EnqueueDeferredTask(Deferred_Attributes, [this, AccessLevelDefinition, NameAttributes]()
-            {
-                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &AccessLevelDefinition->_EnclosingScope);
+        if (bScopeIsNamed)
+        {
+            TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
 
-                TArray<SAttribute> Result = NameAttributes;
-                AnalyzeAttributes(Result, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
-                AccessLevelDefinition->_Attributes.Append(Result);
-                AccessLevelDefinition->SetAccessLevel(GetAccessLevelFromAttributes(*AccessLevelDefinition->GetAstNode()->GetMappedVstNode(), *AccessLevelDefinition));
-                ValidateExperimentalAttribute(*AccessLevelDefinition);
-            });
+            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> NameAttributes;
+            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &AccessLevelDefinition->_EnclosingScope, AccessAttributes,
+                [this, AccessLevelDefinition](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
+                    AccessLevelDefinition->_Attributes += Move(Attributes);
+                });
+
+            EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, AccessLevelDefinition]()
+                {
+                    AccessLevelDefinition->SetAccessLevel(GetAccessLevelFromAttributes(*AccessLevelDefinition->GetAstNode()->GetMappedVstNode(), *AccessLevelDefinition));
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, &AccessLevelDefinition->_EnclosingScope, NameAttributes,
+                [this, AccessLevelDefinition](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::ScopedAccessLevel, EAttributeSource::Name);
+                    AccessLevelDefinition->_Attributes += Move(Attributes);
+                });
+
+           DeferredValidateExperimentalAttribute(Deferred_AttributeClassAttributes, *AccessLevelDefinition);
+        }
 
         TSRef<CExprScopedAccessLevelDefinition> NewAccessLevel = TSRef<CExprScopedAccessLevelDefinition>::New(AccessLevelDefinition);
 
@@ -6413,20 +6580,13 @@ private:
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
-        if (MacroCallAst.Clauses()[0].Exprs().Num() <= 0)
+        if (MacroCallAst.Clauses()[0].Exprs().IsEmpty())
         {
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_MalformedMacro, "`scoped` clause must contain 1 or more module references.");
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
-        if (ExprArgs.MacroCallDefinitionContext == nullptr)
-        {
-            return ReplaceMapping(MacroCallAst, AnalyzeAnonymousScopedAccessLevelDefinition(MacroCallAst, ExprCtx, ExprArgs));
-        }
-        else
-        {
-            return ReplaceMapping(MacroCallAst, AnalyzeNamedScopedAccessLevelDefinition(MacroCallAst, ExprCtx, ExprArgs));
-        }
+        return ReplaceMapping(MacroCallAst, AnalyzeScopedAccessLevelDefinition(MacroCallAst, ExprCtx, ExprArgs));
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -6537,32 +6697,9 @@ private:
             TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(Interface);
 
-            TArray<SAttribute> NameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
+            TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
             TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
             Interface->_EffectAttributable._Attributes = Move(MacroCallAst.Name()->_Attributes);
-
-            // Queue up jobs that processes any attributes on the interface
-            const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
-            EnqueueDeferredTask(Deferred_Attributes, [this, Interface, NameAttributes, DefAttributes, bIsParametric]()
-            {
-                // Not inside the function yet
-                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
-                Interface->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Interface);
-                AnalyzeAttributes(Interface->_EffectAttributable._Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::InterfaceEffect);
-                if (bIsParametric)
-                {
-                    // Set parametric interfaces as public, which will be combined with the access level of the outer function.
-                    ULANG_ASSERTF(!Interface->_Attributes.Num(), "Expected parametric interfaces to be missing attributes");
-                    Interface->SetAccessLevel(TOptional<SAccessLevel>{SAccessLevel::EKind::Public});
-                }
-                else
-                {
-                    Interface->SetAccessLevel(GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), *Interface));
-                    ValidateExperimentalAttribute(*Interface);
-                }
-                Interface->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), Interface->_EffectAttributable);
-                ULANG_ASSERTF((Interface->DerivedConstructorAccessLevel()._Kind != Cases<SAccessLevel::EKind::Private, SAccessLevel::EKind::Protected>), "GetAccessLevelFromAttributes should have already handled this glitch.");
-            });
 
             // Create the interface definition AST node.
             TSRef<CExprInterfaceDefinition> DefinitionAst = TSRef<CExprInterfaceDefinition>::New(
@@ -6577,6 +6714,67 @@ private:
 
             // Require that the interface doesn't shadow any other definitions.
             RequireUnambiguousDefinition(*Interface, "interface");
+
+            const bool bIsParametric = ExprArgs.MacroCallDefinitionContext->_bIsParametric;
+
+            // Queue up jobs that processes any attributes on the interface
+            TArray<SAttribute> AccessAttributes;
+            TArray<SAttribute> NameAttributes;
+            SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx, ExprArgs);
+
+            DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, Interface->GetParentScope(), AccessAttributes,
+                [this, Interface](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Name);
+                    Interface->_Attributes += Move(Attributes);
+                });
+
+            EnqueueDeferredTask(Deferred_AccessSpecifiers,
+                [this, Interface, bIsParametric]()
+                {
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
+                    if (bIsParametric)
+                    {
+                        // Set parametric interfaces as public, which will be combined with the access level of the outer function.
+                        ULANG_ASSERTF(!Interface->_Attributes.Num(), "Expected parametric interfaces to be missing attributes");
+                        Interface->SetAccessLevel(TOptional<SAccessLevel>{SAccessLevel::EKind::Public});
+                    }
+                    else
+                    {
+                        Interface->SetAccessLevel(GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), *Interface));
+                        DeferredValidateExperimentalAttribute(Deferred_AttributeClassAttributes, *Interface);
+                    }
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), NameAttributes,
+                [this, Interface](TArray<SAttribute> Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Name);
+                    Interface->_Attributes += Move(Attributes);
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), DefAttributes,
+                [this, Interface](TArray<SAttribute>& Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::Definition);
+                    Interface->_Attributes += Move(Attributes);
+                });
+
+            DeferredAnalyzeAttributes(Deferred_Attributes, Interface->GetParentScope(), Interface->_EffectAttributable._Attributes,
+                [this, Interface](TArray<SAttribute>& Attributes)
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Interface, EAttributeSource::InterfaceEffect);
+                    Interface->_EffectAttributable._Attributes = Move(Attributes); // Replace
+                });
+
+            EnqueueDeferredTask(Deferred_Attributes,
+                [this, Interface]()
+                {
+                    // TODO: We can probably calculate this access early
+                    TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Interface->GetParentScope());
+                    Interface->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Interface->GetAstNode()->GetMappedVstNode(), Interface->_EffectAttributable);
+                    ULANG_ASSERTF((Interface->DerivedConstructorAccessLevel()._Kind != Cases<SAccessLevel::EKind::Private, SAccessLevel::EKind::Protected>), "GetAccessLevelFromAttributes should have already handled this glitch.");
+                });
 
             return ReplaceMapping(MacroCallAst, Move(DefinitionAst));
         }
@@ -7856,7 +8054,7 @@ private:
         _Context._Scope->CreateNegativeFunction(*Function);
 
         Function->SetRevision(_NextRevision);
-        TArray<SAttribute> NameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes);
+        TArray<SAttribute> AllNameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes);
         TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
 
         // Create a CExprFunctionDefinition to replace the CExprDefinition.
@@ -7870,7 +8068,7 @@ private:
 
         DeferredRequireOverrideDoesntChangeAccessLevel(FunctionDefinitionAst.As<CExpressionBase>(), *Function);
 
-        if (NameAttributes.Num() || DefAttributes.Num() || !Effects[EEffect::diverges])
+        if (AllNameAttributes.Num() || DefAttributes.Num() || !Effects[EEffect::diverges])
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Queue up process to validate function attributes
@@ -8016,9 +8214,8 @@ private:
                 PositiveReturnType = ReturnTypes._PositiveType;
 
                 // @HACK: SOL-972, need better (fuller) support for attributes
-                EnqueueDeferredTask(Deferred_ValidateType, [this, Context = _Context, PositiveReturnType, Function]
+                EnqueueDeferredTask(Deferred_ValidateType, [this, PositiveReturnType, Function]
                 {
-                    TGuardValue ContextGuard(_Context, Context);
                     if (_Context._Scope->GetKind() == CScope::EKind::Class && !static_cast<const CClass*>(_Context._Scope)->IsClass(*_Program->_attributeClass))
                     {
                         ValidateNonAttributeType(PositiveReturnType, Function->GetReturnTypeAst()->GetMappedVstNode());
@@ -8044,9 +8241,8 @@ private:
             }
 
             // Validate existence of return type for constructors.
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Context = _Context, Function, FunctionDefinitionAst]
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Function, FunctionDefinitionAst]
             {
-                TGuardValue ContextGuard(_Context, Context);
                 if (Function->HasAttributeClass(_Program->_constructorClass, *_Program))
                 {
                     if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
@@ -8114,121 +8310,146 @@ private:
             ElementAnalysis.IdentifierAst->SetResultType(PositiveFunctionType);
         });
         
+        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> NameAttributes;
+        SeparateAccessAttributes(AccessAttributes, NameAttributes, AllNameAttributes, ExprCtx);
+
+        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &Function->_EnclosingScope, AccessAttributes,
+            [this, Function](TArray<SAttribute> Attributes) {
+                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Name);
+                Function->_Attributes += Move(Attributes);
+            });
+
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, Function]()
+            {
+                Function->SetAccessLevel(GetAccessLevelFromAttributes(*Function->GetAstNode()->GetMappedVstNode(), *Function));
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &Function->_EnclosingScope, NameAttributes,
+            [this, Function](TArray<SAttribute> Attributes) {
+                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Name);
+                Function->_Attributes += Move(Attributes);
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &Function->_EnclosingScope, DefAttributes,
+            [this, Function](TArray<SAttribute> Attributes) {
+                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Definition);
+                Function->_Attributes += Move(Attributes);
+            });
+
+        DeferredValidateExperimentalAttribute(Deferred_Attributes, *Function);
+
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that processes any function attributes, or lack of them
-        EnqueueDeferredTask(Deferred_Attributes, [this, DefVst, Function, NameAttributes, DefAttributes]
-        {
-            // Not inside the function yet
-            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
-
+        EnqueueDeferredTask(Deferred_Attributes,
+            [this, DefVst, Function]
             {
-                // For function attributes, we need to ensure the function pointer is in the context through various deferred tasks
-                // in order to handle parametric attribute type functions.
-                TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
-                Function->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Function);
-            }
+                // Not inside the function yet
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
+                AnalyzeFinalAttribute(*Function->GetDefineeAst(), *Function);
 
-            Function->SetAccessLevel(GetAccessLevelFromAttributes(*Function->GetDefineeAst()->GetMappedVstNode(), *Function));
-            ValidateExperimentalAttribute(*Function);
-            AnalyzeFinalAttribute(*Function->GetDefineeAst(), *Function);
+                // This relies on the fact that we process bodies of functions that have a single
+                // class as their body inside Deferred_Type stage, and therefore we have a body
+                // for such functions by the Deferred_Attributes stage.
 
-            // This relies on the fact that we process bodies of functions that have a single
-            // class as their body inside Deferred_Type stage, and therefore we have a body
-            // for such functions by the Deferred_Attributes stage.
-
-            CDefinition* AttributePropagationTarget = nullptr;
-            if (TSPtr<CExprClassDefinition> InnerClass = Function->GetBodyClassDefinitionAst())
-            {
-                AttributePropagationTarget = InnerClass->_Class._Definition;
-            }
-            else if (TSPtr<CExprInterfaceDefinition> InnerInterface = Function->GetBodyInterfaceDefinitionAst())
-            {
-                AttributePropagationTarget = &InnerInterface->_Interface;
-            }
-
-            // Push all our attributes from parametric functions to target class types
-            if (AttributePropagationTarget)
-            {
-                EnqueueDeferredTask(Deferred_PropagateAttributes, [this, Function, AttributePropagationTarget]() mutable
+                CDefinition* AttributePropagationTarget = nullptr;
+                if (TSPtr<CExprClassDefinition> InnerClass = Function->GetBodyClassDefinitionAst())
                 {
-                    if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_nativeClass, *_Program))
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
-                        Function->RemoveAttributeClass(_Program->_nativeClass, *_Program);
-                        ULANG_ASSERT(AttributePropagationTarget->IsNative());
-                        ULANG_ASSERT(!Function->IsNative());
-                    }
+                    AttributePropagationTarget = InnerClass->_Class._Definition;
+                }
+                else if (TSPtr<CExprInterfaceDefinition> InnerInterface = Function->GetBodyInterfaceDefinitionAst())
+                {
+                    AttributePropagationTarget = &InnerInterface->_Interface;
+                }
 
-                    if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_customAttributeHandler, *_Program))
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
-                    }
+                // Push all our attributes from parametric functions to target class types
+                if (AttributePropagationTarget)
+                {
+                    EnqueueDeferredTask(Deferred_PropagateAttributes, [this, Function, AttributePropagationTarget]() mutable
+                        {
+                            if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_nativeClass, *_Program))
+                            {
+                                AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
+                                Function->RemoveAttributeClass(_Program->_nativeClass, *_Program);
+                                ULANG_ASSERT(AttributePropagationTarget->IsNative());
+                                ULANG_ASSERT(!Function->IsNative());
+                            }
 
-                    if (TOptional<SAttribute> ScopeClassAttribute = Function->FindAttribute(_Program->_attributeScopeClass, *_Program))
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*ScopeClassAttribute));
-                    }
+                            if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_customAttributeHandler, *_Program))
+                            {
+                                AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
+                            }
 
-                    if (TOptional<SAttribute> ScopeStructAttribute = Function->FindAttribute(_Program->_attributeScopeStruct, *_Program))
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*ScopeStructAttribute));
-                    }
+                            if (TOptional<SAttribute> ScopeClassAttribute = Function->FindAttribute(_Program->_attributeScopeClass, *_Program))
+                            {
+                                AttributePropagationTarget->AddAttribute(Move(*ScopeClassAttribute));
+                            }
 
-                    if (TOptional<SAttribute> ScopeDataAttribute = Function->FindAttribute(_Program->_attributeScopeData, *_Program))
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*ScopeDataAttribute));
-                    }
-                });
-            }
+                            if (TOptional<SAttribute> ScopeStructAttribute = Function->FindAttribute(_Program->_attributeScopeStruct, *_Program))
+                            {
+                                AttributePropagationTarget->AddAttribute(Move(*ScopeStructAttribute));
+                            }
 
-            if (!Function->HasImplementation()
-                && _Context._Scope->GetKind() != CScope::EKind::Class
-                && _Context._Scope->GetKind() != CScope::EKind::Interface
-                && _Context._Scope->GetKind() != CScope::EKind::Type)
-            {
-                AppendGlitch(DefVst, EDiagnostic::ErrSemantic_UnexpectedAbstractFunction);
-            }
-        });
+                            if (TOptional<SAttribute> ScopeDataAttribute = Function->FindAttribute(_Program->_attributeScopeData, *_Program))
+                            {
+                                AttributePropagationTarget->AddAttribute(Move(*ScopeDataAttribute));
+                            }
+                        });
+                }
+
+                if (!Function->HasImplementation()
+                    && _Context._Scope->GetKind() != CScope::EKind::Class
+                    && _Context._Scope->GetKind() != CScope::EKind::Interface
+                    && _Context._Scope->GetKind() != CScope::EKind::Type)
+                {
+                    AppendGlitch(DefVst, EDiagnostic::ErrSemantic_UnexpectedAbstractFunction);
+                }
+            });
 
         // Process `native` after function body analysis to make matching the body syntax simpler
-        EnqueueDeferredTask(Deferred_FinalValidation, [this, DefVst, Function]
-        {
-            if (const TSPtr<CExpressionBase>& BodyAst = Function->GetBodyAst())
+        EnqueueDeferredTask(Deferred_FinalValidation,
+            [this, DefVst, Function]
             {
-                // Does this assignment-type declaration have the <native> attribute?
-                if (BodyAst->GetNodeType() != Cases<EAstNodeType::Definition_Class, EAstNodeType::Definition_Interface>
-                    && Function->IsNative())
+                if (const TSPtr<CExpressionBase>& BodyAst = Function->GetBodyAst())
                 {
-                    // Yes - we don't allow that
-                    AppendGlitch(DefVst, EDiagnostic::ErrSemantic_NativeWithBody);
+                    // Does this assignment-type declaration have the <native> attribute?
+                    if (BodyAst->GetNodeType() != Cases<EAstNodeType::Definition_Class, EAstNodeType::Definition_Interface>
+                        && Function->IsNative())
+                    {
+                        // Yes - we don't allow that
+                        AppendGlitch(DefVst, EDiagnostic::ErrSemantic_NativeWithBody);
+                    }
                 }
-            }
-        });
+            });
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that validates function attributes
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefVst, Function, FunctionDefinitionAst, Effects]
-        {
-            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
-            DetectIncorrectOverrideAttribute(*Function);
-
-            // Check dependency on task class if async
-            if (Effects[EEffect::suspends])
+        EnqueueDeferredTask(Deferred_ValidateAttributes, 
+            [this, DefVst, Function, FunctionDefinitionAst, Effects]
             {
-                if (!_Program->GetTaskFunction())
-                {
-                    AppendGlitch(*Function->GetDefineeAst(), EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
-                }
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
+                DetectIncorrectOverrideAttribute(*Function);
 
-                if (Effects[EEffect::decides])
+                // Check dependency on task class if async
+                if (Effects[EEffect::suspends])
                 {
-                    AppendGlitch(
-                        *Function->GetDefineeAst(),
-                        EDiagnostic::ErrSemantic_MutuallyExclusiveEffects,
-                        "The suspends and decides effects are mutually exclusive and may not be used together.");
+                    if (!_Program->GetTaskFunction())
+                    {
+                        AppendGlitch(*Function->GetDefineeAst(), EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
+                    }
+
+                    if (Effects[EEffect::decides])
+                    {
+                        AppendGlitch(
+                            *Function->GetDefineeAst(),
+                            EDiagnostic::ErrSemantic_MutuallyExclusiveEffects,
+                            "The suspends and decides effects are mutually exclusive and may not be used together.");
+                    }
                 }
-            }
-        });
+            });
 
         {
             // Queue up job that validates function dependency accessibility.
@@ -8344,9 +8565,13 @@ private:
     TArray<SAttribute> AnalyzeNameAndDefAttributes(const TArray<SAttribute>& NameAttributes, const TArray<SAttribute>& DefAttributes, CAttributable::EAttributableScope AttributedExprType)
     {
         TArray<SAttribute> Result = NameAttributes;
-        AnalyzeAttributes(Result, AttributedExprType, EAttributeSource::Name);
+        AnalyzeAttributes(Result);
+        DeferredValidateAndPropagateAttributes(Result, AttributedExprType, EAttributeSource::Name);
+    
         TArray<SAttribute> MyDefAttributes = DefAttributes;
-        AnalyzeAttributes(MyDefAttributes, AttributedExprType, EAttributeSource::Definition);
+        AnalyzeAttributes(MyDefAttributes);
+        DeferredValidateAndPropagateAttributes(MyDefAttributes, AttributedExprType, EAttributeSource::Definition);
+    
         Result += Move(MyDefAttributes);
         return Result;
     }
@@ -8797,22 +9022,81 @@ private:
         return {};
     }
 
-
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeAttributes(TArray<SAttribute>& Attributes, CAttributable::EAttributableScope AttributedExprType, EAttributeSource AttributeSource)
+    void DeferredAnalyzeAttributes(EDeferredPri Priority, CScope* Scope, TArray<SAttribute> Attributes, TFunction<void(TArray<SAttribute>& Attributes)> CompletionLambda)
+    {
+        if (Attributes.IsEmpty())
+        {
+            // nothing to analyze
+            return;
+        }
+
+        EnqueueDeferredTask(Priority, 
+            [this, Scope, Attributes = Move(Attributes), CompletionLambda = Move(CompletionLambda)]() mutable
+            {
+                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
+
+                AnalyzeAttributes(Attributes);
+                CompletionLambda(Attributes);
+            });
+    }
+
+    const CTypeBase* GetAttributeType(const CExpressionBase& AttributeExpr)
+    {
+        const CTypeBase* AttrType = nullptr;
+        // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
+
+        const EAstNodeType AstNodeType = AttributeExpr.GetNodeType();
+        if (AstNodeType == EAstNodeType::Invoke_Invocation)
+        {
+            // attribute with a single string argument
+            // example: @doc("Do the thing!")
+            const CExpressionBase& AttrCalleeAst = *static_cast<const CExprInvocation&>(AttributeExpr).GetCallee();
+            if (AttrCalleeAst.GetNodeType() == EAstNodeType::Identifier_Function)
+            {
+                const CExprIdentifierFunction& CalleeFunctionAst = static_cast<const CExprIdentifierFunction&>(AttrCalleeAst);
+                const CTypeBase* AttrFunctionReturnType = CalleeFunctionAst._Function._Signature.GetReturnType();
+                AttrType = AttrFunctionReturnType;
+            }
+
+            if (!AttrType)
+            {
+                AppendGlitch(AttributeExpr, EDiagnostic::ErrSemantic_InvalidAttribute);
+                AttrType = _Program->GetDefaultUnknownType();
+            }
+        }
+        else if (AstNodeType == EAstNodeType::Invoke_ArchetypeInstantiation)
+        {
+            // attribute with a class type and named fields
+            // example: @editable{ToolTip:="Some Text", MinValue:=123}
+            // example: @editable_slider(int){args}
+            AttrType = AttributeExpr.GetResultType(*_Program);
+        }
+        else
+        {
+            // attribute with no arguments
+            // example: @customattribhandler
+            AttrType = GetTypePositiveType(AttributeExpr)._Type;
+        }
+
+        return AttrType;
+    }
+
+    void AnalyzeAttributes(TArray<SAttribute>& Attributes)
     {
         SExprCtx ExprCtx = SExprCtx::Default().WithResultIsUsedAsAttribute(_Program->_attributeClass);
 
         for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
             SAttribute& Attribute = Attributes[AttributeIndex];
+
             TSRef<CExpressionBase>& AttributeExprRef = Attribute._Expression;
 
-            // Attributes cannot see the instance of the class they're in
-            const bool bDisallowInstance = VerseFN::UploadedAtFNVersion::DisallowInstanceInAttributeExpression(_Context._Package->_UploadedAtFNVersion);
             CScope* AttributeScope = _Context._Scope;
             const CTypeBase* AttributeSelf = _Context._Self;
-            if (bDisallowInstance)
+
+            // Attributes cannot see the instance of the class they're in
+            if (VerseFN::UploadedAtFNVersion::DisallowInstanceInAttributeExpression(_Context._Package->_UploadedAtFNVersion))
             {
                 // Using Self is not allowed, no exceptions
                 AttributeSelf = nullptr;
@@ -8846,394 +9130,373 @@ private:
             {
                 AttributeExprRef = Move(NewAttributeExpr);
             }
-
-            CExpressionBase& AttributeExpr = *AttributeExprRef;
-
-            // Ensure AttrExpr has expected result type
-            const CTypeBase* AttrType = nullptr;
-            // @HACK: SOL-972, need better (fuller) support for attribute functions/ctors
-
-            const EAstNodeType AstNodeType = AttributeExpr.GetNodeType();
-            if (AstNodeType == EAstNodeType::Invoke_Invocation)
-            {
-                // attribute with a single string argument
-                // example: @doc("Do the thing!")
-                const CExpressionBase& AttrCalleeAst = *static_cast<CExprInvocation&>(AttributeExpr).GetCallee();
-                if (AttrCalleeAst.GetNodeType() == EAstNodeType::Identifier_Function)
-                {
-                    const CExprIdentifierFunction& CalleeFunctionAst = static_cast<const CExprIdentifierFunction&>(AttrCalleeAst);
-                    const CTypeBase* AttrFunctionReturnType = CalleeFunctionAst._Function._Signature.GetReturnType();
-                    AttrType = AttrFunctionReturnType;
-                }
-
-                if (!AttrType)
-                {
-                    AppendGlitch(AttributeExpr, EDiagnostic::ErrSemantic_InvalidAttribute);
-                    AttrType = _Program->GetDefaultUnknownType();
-                }
-            }
-            else if (AstNodeType == EAstNodeType::Invoke_ArchetypeInstantiation)
-            {
-                // attribute with a class type and named fields
-                // example: @editable{ToolTip:="Some Text", MinValue:=123}
-                // example: @editable_slider(int){args}
-                AttrType = AttributeExpr.GetResultType(*_Program);
-            }
-            else
-            {
-                // attribute with no arguments
-                // example: @customattribhandler
-                AttrType = GetTypePositiveType(AttributeExpr)._Type;
-            }
-
-            if (!SemanticTypeUtils::IsAttributeType(AttrType))
-            {
-                if (!SemanticTypeUtils::IsUnknownType(AttrType))
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttribute,
-                        CUTF8String("Incompatible attribute expression result - expected subclass of type `attribute` and got `%s`.", AttrType->AsCode().AsCString()));
-                }
-                continue;
-            }
-
-            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
-
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, AttributeSource, AttributedExprType, Attribute, AttrClass, &AttributeExpr]()
-            {
-				// Call out cases of deprecated <varies>
-                if (AttrClass == _Program->_variesClassDeprecated)
-                {
-                    // varies is deprecated, so version-gate it
-                    if (VerseFN::UploadedAtFNVersion::DeprecateVariesEffect(_Context._Package->_UploadedAtFNVersion))
-                    {
-                        // error
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
-                            CUTF8String(
-                                "The `<%s>` effect has been removed. It can be replaced with `<reads><allocates>`.",
-                                AttrClass->AsCode().AsCString()));
-                    }
-                    else
-                    {
-                        // warning
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
-                            CUTF8String(
-                                "The `<%s>` effect has been deprecated. It can be replaced with `<reads><allocates>`.",
-                                AttrClass->AsCode().AsCString()));
-                    }
-                }
-
-                // Check some cases separately in order to give good error messages.
-                if (AttributeSource != EAttributeSource::ClassEffect
-                    && AttributedExprType == CAttributable::EAttributableScope::Class
-                    && AttrClass->HasAttributeClass(_Program->_attributeScopeClassMacro, *_Program)
-                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String(
-                            "Attribute %s should be used on the class macro name, like `c := class<%s> ...`.",
-                            AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
-                    return;
-                }
-                if (AttributeSource != EAttributeSource::StructEffect
-                    && AttributedExprType == CAttributable::EAttributableScope::Struct
-                    && AttrClass->HasAttributeClass(_Program->_attributeScopeStructMacro, *_Program)
-                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String(
-                            "Attribute %s should be used on the struct macro name, like `s := struct<%s> ...`.",
-                            AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
-                    return;
-                }
-                if (AttributeSource != EAttributeSource::InterfaceEffect
-                    && AttributedExprType == CAttributable::EAttributableScope::Interface
-                    && AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program)
-                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String(
-                            "Attribute %s should be used on the interface macro name, like `i := interface<%s> ...`.",
-                            AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
-                    return;
-                }
-                if (AttributeSource != EAttributeSource::EnumEffect
-                    && AttributedExprType == CAttributable::EAttributableScope::Enum
-                    && AttrClass->HasAttributeClass(_Program->_attributeScopeEnumMacro, *_Program)
-                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String(
-                            "Attribute %s should be used on the enum macro name, like `e := enum<%s> ...`.",
-                            AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
-                    return;
-                }
-
-                if (AttributedExprType == CAttributable::EAttributableScope::Function
-                    && AttrClass == _Program->_abstractClass)
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String(
-                            "Attribute abstract is disallowed on functions; a function is abstract iff it lacks a body.",
-                            AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
-                    return;
-                }
-
-                if (AttributedExprType == CAttributable::EAttributableScope::Function
-                    && AttributeSource == EAttributeSource::Name
-                    && AttrClass == _Program->_predictsClass)
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String("`<predicts>` cannot be used with a function's name; to write a <predicts> function, "
-                                    "add `<predicts>` to the function's list of effects instead."));
-                    return;
-                }
-
-                // For the definition of parametric type functions, we need to allow some 
-                // attributes through so eventually they can be moved to the class type.
-                CAttributable::EAttributableScope NewAttributedExprType = AttributedExprType;
-                if (AttributedExprType == CAttributable::EAttributableScope::Function
-                    && AttributeSource == EAttributeSource::Definition
-                    && _Context._Function != nullptr)
-                {
-                    if (TSPtr<CExprClassDefinition> InnerClass = _Context._Function->GetBodyClassDefinitionAst())
-                    {
-                        if (InnerClass->_Class.IsClass(*_Program->_attributeClass))
-                        {
-                            NewAttributedExprType = CAttributable::EAttributableScope::AttributeClassTypeFunction;
-                        }
-                        else
-                        {
-                            NewAttributedExprType = CAttributable::EAttributableScope::ClassTypeFunction;
-                        }
-                    }
-
-                    if (TSPtr<CExprInterfaceDefinition> InnerInterface = _Context._Function->GetBodyInterfaceDefinitionAst())
-                    {
-                        NewAttributedExprType = CAttributable::EAttributableScope::InterfaceTypeFunction;
-                    }
-                }
-
-                // Map the attributed expression scope to the attribute class that is used to tag attribute classes as valid for this scope.
-                const char* AttributedExprTypeDesc{ "unknown" };
-                bool bHasRequiredAttributeScope{ false };
-                switch (NewAttributedExprType)
-                {
-                case CAttributable::EAttributableScope::Module:                 AttributedExprTypeDesc = "modules";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeModule, *_Program); break;
-                case CAttributable::EAttributableScope::Class:                  AttributedExprTypeDesc = "classes";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program); break;
-                case CAttributable::EAttributableScope::Struct:                 AttributedExprTypeDesc = "structs";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeStruct, *_Program); break;
-                case CAttributable::EAttributableScope::Data:                   AttributedExprTypeDesc = "data members";       bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeData, *_Program); break;
-                case CAttributable::EAttributableScope::Function:               AttributedExprTypeDesc = "functions";          bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program); break;
-                case CAttributable::EAttributableScope::Enum:                   AttributedExprTypeDesc = "enums";              bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeEnum, *_Program); break;
-                case CAttributable::EAttributableScope::Enumerator:             AttributedExprTypeDesc = "enumerator";         bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeEnumerator, *_Program); break;
-                case CAttributable::EAttributableScope::AttributeClass:         AttributedExprTypeDesc = "attribute classes";  bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program)
-                                                                                                                                                    || AttrClass->HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
-                case CAttributable::EAttributableScope::Interface:              AttributedExprTypeDesc = "interfaces";         bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeInterface, *_Program); break;
-                case CAttributable::EAttributableScope::Expression:             AttributedExprTypeDesc = "expressions";        bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeExpression, *_Program); break;
-                case CAttributable::EAttributableScope::TypeDefinition:         AttributedExprTypeDesc = "type definition";    bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeTypeDefinition, *_Program); break;
-                case CAttributable::EAttributableScope::ScopedAccessLevel:      AttributedExprTypeDesc = "scoped definition";  bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeScopedDefinition, *_Program); break;
-
-                case CAttributable::EAttributableScope::InterfaceTypeFunction:  AttributedExprTypeDesc = "interface functions";bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
-                                                                                                                                                    || AttrClass->HasAttributeClass(_Program->_attributeScopeInterface, *_Program); break;
-                case CAttributable::EAttributableScope::ClassTypeFunction:      AttributedExprTypeDesc = "class functions";    bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
-                                                                                                                                                    || AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program); break;
-                case CAttributable::EAttributableScope::AttributeClassTypeFunction:AttributedExprTypeDesc = "attribute class functions"; bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
-                                                                                                                                                    || AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program)
-                                                                                                                                                    || AttrClass->HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
-                default:
-                    ULANG_UNREACHABLE();
-                }
-
-                // Check that the attribute class has the attribute class that tags it as valid for this scope.
-                if (!bHasRequiredAttributeScope)
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                        CUTF8String("Attribute %s cannot be used with %s.", AttrClass->AsCode().AsCString(), AttributedExprTypeDesc));
-                    return;
-                }
-
-                // Check that attributes can only be used as prefix attributes, and specifiers can only be used as suffix specifiers
-                if (AttrClass->HasAttributeClass(_Program->_attributeScopeSpecifier, *_Program))
-                {
-                    if (Attribute._Type != SAttribute::EType::Specifier)
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s can only be used as a <specifier>.", AttrClass->AsCode().AsCString()));
-                        return;
-                    }
-                }
-                else if (AttrClass->HasAttributeClass(_Program->_attributeScopeAttribute, *_Program))
-                {
-                    if (Attribute._Type != SAttribute::EType::Attribute)
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s can only be used as an @attribute.", AttrClass->AsCode().AsCString()));
-                        return;
-                    }
-                }
-                else
-                {
-                    // user-defined attributes fall here, where we don't yet have a way to signal whether they
-                    // are attributes or specifiers, so we accept everything
-                }
-
-                switch (AttributeSource)
-                {
-                case EAttributeSource::Name:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used with names.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::Effect:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used as an effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::ClassEffect:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program)
-                        && !AttrClass->HasAttributeClass(_Program->_attributeScopeClassMacro, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used as a `class` effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::StructEffect:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program)
-                        && !AttrClass->HasAttributeClass(_Program->_attributeScopeStructMacro, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used as a `struct` effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::InterfaceEffect:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used as an `interface` effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::EnumEffect:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEnumMacro, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used as an `enum` effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::Definition:
-                    if (AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s can only be used with names.", AttrClass->AsCode().AsCString()));
-                    }
-                    if (AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s can only be used as an effect.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::Identifier:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeIdentifier, *_Program) &&
-                        !AttrClass->HasAttributeClass(_Program->_attributeScopeExpression, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used with identifiers.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::Var:
-                    if (!AttrClass->HasAttributeClass(_Program->_attributeScopeVar, *_Program))
-                    {
-                        AppendGlitch(
-                            AttributeExpr,
-                            EDiagnostic::ErrSemantic_InvalidAttributeScope,
-                            CUTF8String("Attribute %s cannot be used with var.", AttrClass->AsCode().AsCString()));
-                    }
-                    break;
-                case EAttributeSource::Expression:
-                    // Use outside of a definition on an arbitrary expression.  Expression scope checked earlier.
-                    break;
-                default:
-                    ULANG_UNREACHABLE();
-                }
-
-                // Check for disallowed native attribute
-                if ((AttrClass == _Program->_nativeClass || AttrClass == _Program->_nativeCallClass)
-                    && !_Context._Scope->GetPackage()->_bAllowNative)
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_InvalidAttribute,
-                        CUTF8String("Native attributes are not allowed for package %s.", *_Context._Scope->GetPackage()->_Name));
-                    return;
-                }
-
-                // 'localizes' attribute is not allowed on function-local data per SOL-3472
-                if (AttrClass == _Program->_localizes
-                    && _Context._Scope->IsControlScope())
-                {
-                    AppendGlitch(
-                        AttributeExpr,
-                        EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
-                        CUTF8String("Attribute %s is not allowed on local variables.", AttrClass->AsCode().AsCString()));
-                    return;
-                }
-            });
-
-            EnqueueDeferredTask(Deferred_PropagateAttributes, [this, AttrClass, &AttributeExpr]()
-            {
-                // Attributes of attributes are not propagated, nor should they necessarily be.  However, because
-                // we need to be able to detect whether or not we should enqueue a deferred linking task, so we copy over the
-                // custom handler attribute so we can check and only process ones we know are expected to be handled later.
-                if (AttrClass->HasAttributeClass(_Program->_customAttributeHandler, *_Program))
-                {
-                    AttributeExpr.AddAttributeClass(_Program->_customAttributeHandler);
-                }
-            });
         }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void DeferredValidateAndPropagateAttributes(const TArray<SAttribute>& Attributes, CAttributable::EAttributableScope AttributedExprType, EAttributeSource AttributeSource)
+    {
+        EnqueueDeferredTask(Deferred_Type, [this, Attributes, AttributedExprType, AttributeSource]()
+            {
+                for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
+                {
+                    const SAttribute& Attribute = Attributes[AttributeIndex];
+
+                    CExpressionBase& AttributeExpr = *Attribute._Expression;
+                    const CTypeBase* AttrType = GetAttributeType(AttributeExpr);
+
+                    if (!SemanticTypeUtils::IsAttributeType(AttrType))
+                    {
+                        if (!SemanticTypeUtils::IsUnknownType(AttrType))
+                        {
+                            AppendGlitch(
+                                AttributeExpr,
+                                EDiagnostic::ErrSemantic_InvalidAttribute,
+                                CUTF8String("Incompatible attribute expression result - expected subclass of type `attribute` and got `%s`.", AttrType->AsCode().AsCString()));
+                        }
+                        continue;
+                    }
+
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Attribute, AttributedExprType, AttributeSource, &AttributeExpr, AttrType]()
+                        {
+                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
+
+                            // Call out cases of deprecated <varies>
+                            if (AttrClass == _Program->_variesClassDeprecated)
+                            {
+                                // varies is deprecated, so version-gate it
+                                if (VerseFN::UploadedAtFNVersion::DeprecateVariesEffect(_Context._Package->_UploadedAtFNVersion))
+                                {
+                                    // error
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                                        CUTF8String(
+                                            "The `<%s>` effect has been removed. It can be replaced with `<reads><allocates>`.",
+                                            AttrClass->AsCode().AsCString()));
+                                }
+                                else
+                                {
+                                    // warning
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
+                                        CUTF8String(
+                                            "The `<%s>` effect has been deprecated. It can be replaced with `<reads><allocates>`.",
+                                            AttrClass->AsCode().AsCString()));
+                                }
+                            }
+
+                            // Check some cases separately in order to give good error messages.
+                            if (AttributeSource != EAttributeSource::ClassEffect
+                                && AttributedExprType == CAttributable::EAttributableScope::Class
+                                && AttrClass->HasAttributeClass(_Program->_attributeScopeClassMacro, *_Program)
+                                && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute %s should be used on the class macro name, like `c := class<%s> ...`.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+                            if (AttributeSource != EAttributeSource::StructEffect
+                                && AttributedExprType == CAttributable::EAttributableScope::Struct
+                                && AttrClass->HasAttributeClass(_Program->_attributeScopeStructMacro, *_Program)
+                                && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute %s should be used on the struct macro name, like `s := struct<%s> ...`.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+                            if (AttributeSource != EAttributeSource::InterfaceEffect
+                                && AttributedExprType == CAttributable::EAttributableScope::Interface
+                                && AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program)
+                                && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute %s should be used on the interface macro name, like `i := interface<%s> ...`.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+                            if (AttributeSource != EAttributeSource::EnumEffect
+                                && AttributedExprType == CAttributable::EAttributableScope::Enum
+                                && AttrClass->HasAttributeClass(_Program->_attributeScopeEnumMacro, *_Program)
+                                && !AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute %s should be used on the enum macro name, like `e := enum<%s> ...`.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+
+                            if (AttributedExprType == CAttributable::EAttributableScope::Function
+                                && AttrClass == _Program->_abstractClass)
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String(
+                                        "Attribute abstract is disallowed on functions; a function is abstract iff it lacks a body.",
+                                        AttrClass->AsCode().AsCString(), AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+
+                            if (AttributedExprType == CAttributable::EAttributableScope::Function
+                                && AttributeSource == EAttributeSource::Name
+                                && AttrClass == _Program->_predictsClass)
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String("`<predicts>` cannot be used with a function's name; to write a <predicts> function, "
+                                        "add `<predicts>` to the function's list of effects instead."));
+                                return;
+                            }
+
+                            // For the definition of parametric type functions, we need to allow some 
+                            // attributes through so eventually they can be moved to the class type.
+                            CAttributable::EAttributableScope NewAttributedExprType = AttributedExprType;
+                            if (AttributedExprType == CAttributable::EAttributableScope::Function
+                                && AttributeSource == EAttributeSource::Definition
+                                && _Context._Function != nullptr)
+                            {
+                                if (TSPtr<CExprClassDefinition> InnerClass = _Context._Function->GetBodyClassDefinitionAst())
+                                {
+                                    if (InnerClass->_Class.IsClass(*_Program->_attributeClass))
+                                    {
+                                        NewAttributedExprType = CAttributable::EAttributableScope::AttributeClassTypeFunction;
+                                    }
+                                    else
+                                    {
+                                        NewAttributedExprType = CAttributable::EAttributableScope::ClassTypeFunction;
+                                    }
+                                }
+
+                                if (TSPtr<CExprInterfaceDefinition> InnerInterface = _Context._Function->GetBodyInterfaceDefinitionAst())
+                                {
+                                    NewAttributedExprType = CAttributable::EAttributableScope::InterfaceTypeFunction;
+                                }
+                            }
+
+                            // Map the attributed expression scope to the attribute class that is used to tag attribute classes as valid for this scope.
+                            const char* AttributedExprTypeDesc{ "unknown" };
+                            bool bHasRequiredAttributeScope{ false };
+                            switch (NewAttributedExprType)
+                            {
+                            case CAttributable::EAttributableScope::Module:                 AttributedExprTypeDesc = "modules";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeModule, *_Program); break;
+                            case CAttributable::EAttributableScope::Class:                  AttributedExprTypeDesc = "classes";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program); break;
+                            case CAttributable::EAttributableScope::Struct:                 AttributedExprTypeDesc = "structs";            bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeStruct, *_Program); break;
+                            case CAttributable::EAttributableScope::Data:                   AttributedExprTypeDesc = "data members";       bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeData, *_Program); break;
+                            case CAttributable::EAttributableScope::Function:               AttributedExprTypeDesc = "functions";          bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program); break;
+                            case CAttributable::EAttributableScope::Enum:                   AttributedExprTypeDesc = "enums";              bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeEnum, *_Program); break;
+                            case CAttributable::EAttributableScope::Enumerator:             AttributedExprTypeDesc = "enumerator";         bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeEnumerator, *_Program); break;
+                            case CAttributable::EAttributableScope::AttributeClass:         AttributedExprTypeDesc = "attribute classes";  bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program)
+                                || AttrClass->HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
+                            case CAttributable::EAttributableScope::Interface:              AttributedExprTypeDesc = "interfaces";         bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeInterface, *_Program); break;
+                            case CAttributable::EAttributableScope::Expression:             AttributedExprTypeDesc = "expressions";        bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeExpression, *_Program); break;
+                            case CAttributable::EAttributableScope::TypeDefinition:         AttributedExprTypeDesc = "type definition";    bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeTypeDefinition, *_Program); break;
+                            case CAttributable::EAttributableScope::ScopedAccessLevel:      AttributedExprTypeDesc = "scoped definition";  bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeScopedDefinition, *_Program); break;
+
+                            case CAttributable::EAttributableScope::InterfaceTypeFunction:  AttributedExprTypeDesc = "interface functions"; bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
+                                || AttrClass->HasAttributeClass(_Program->_attributeScopeInterface, *_Program); break;
+                            case CAttributable::EAttributableScope::ClassTypeFunction:      AttributedExprTypeDesc = "class functions";    bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
+                                || AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program); break;
+                            case CAttributable::EAttributableScope::AttributeClassTypeFunction:AttributedExprTypeDesc = "attribute class functions"; bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
+                                || AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program)
+                                || AttrClass->HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
+                            default:
+                                ULANG_UNREACHABLE();
+                            }
+
+                            // Check that the attribute class has the attribute class that tags it as valid for this scope.
+                            if (!bHasRequiredAttributeScope)
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                    CUTF8String("Attribute %s cannot be used with %s.", AttrClass->AsCode().AsCString(), AttributedExprTypeDesc));
+                                return;
+                            }
+
+                            // Check that attributes can only be used as prefix attributes, and specifiers can only be used as suffix specifiers
+                            if (AttrClass->HasAttributeClass(_Program->_attributeScopeSpecifier, *_Program))
+                            {
+                                if (Attribute._Type != SAttribute::EType::Specifier)
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s can only be used as a <specifier>.", AttrClass->AsCode().AsCString()));
+                                    return;
+                                }
+                            }
+                            else if (AttrClass->HasAttributeClass(_Program->_attributeScopeAttribute, *_Program))
+                            {
+                                if (Attribute._Type != SAttribute::EType::Attribute)
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s can only be used as an @attribute.", AttrClass->AsCode().AsCString()));
+                                    return;
+                                }
+                            }
+                            else
+                            {
+                                // user-defined attributes fall here, where we don't yet have a way to signal whether they
+                                // are attributes or specifiers, so we accept everything
+                            }
+
+                            switch (AttributeSource)
+                            {
+                            case EAttributeSource::Name:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used with names.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::Effect:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used as an effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::ClassEffect:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program)
+                                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeClassMacro, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used as a `class` effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::StructEffect:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program)
+                                    && !AttrClass->HasAttributeClass(_Program->_attributeScopeStructMacro, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used as a `struct` effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::InterfaceEffect:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeInterfaceMacro, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used as an `interface` effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::EnumEffect:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeEnumMacro, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used as an `enum` effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::Definition:
+                                if (AttrClass->HasAttributeClass(_Program->_attributeScopeName, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s can only be used with names.", AttrClass->AsCode().AsCString()));
+                                }
+                                if (AttrClass->HasAttributeClass(_Program->_attributeScopeEffect, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s can only be used as an effect.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::Identifier:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeIdentifier, *_Program) &&
+                                    !AttrClass->HasAttributeClass(_Program->_attributeScopeExpression, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used with identifiers.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::Var:
+                                if (!AttrClass->HasAttributeClass(_Program->_attributeScopeVar, *_Program))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                                        CUTF8String("Attribute %s cannot be used with var.", AttrClass->AsCode().AsCString()));
+                                }
+                                break;
+                            case EAttributeSource::Expression:
+                                // Use outside of a definition on an arbitrary expression.  Expression scope checked earlier.
+                                break;
+                            default:
+                                ULANG_UNREACHABLE();
+                            }
+
+                            // Check for disallowed native attribute
+                            if ((AttrClass == _Program->_nativeClass || AttrClass == _Program->_nativeCallClass)
+                                && !_Context._Scope->GetPackage()->_bAllowNative)
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_InvalidAttribute,
+                                    CUTF8String("Native attributes are not allowed for package %s.", *_Context._Scope->GetPackage()->_Name));
+                                return;
+                            }
+
+                            // 'localizes' attribute is not allowed on function-local data per SOL-3472
+                            if (AttrClass == _Program->_localizes
+                                && _Context._Scope->IsControlScope())
+                            {
+                                AppendGlitch(
+                                    AttributeExpr,
+                                    EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
+                                    CUTF8String("Attribute %s is not allowed on local variables.", AttrClass->AsCode().AsCString()));
+                                return;
+                            }
+                        });
+
+                    EnqueueDeferredTask(Deferred_PropagateAttributes, [this, AttrType, &AttributeExpr]()
+                        {
+                            const CClass* AttrClass = &AttrType->GetNormalType().AsChecked<CClass>();
+
+                            // Attributes of attributes are not propagated, nor should they necessarily be. However, because
+                            // we need to be able to detect whether or not we should enqueue a deferred linking task, so we copy over the
+                            // custom handler attribute so we can check and only process ones we know are expected to be handled later.
+                            if (AttrClass->HasAttributeClass(_Program->_customAttributeHandler, *_Program))
+                            {
+                                AttributeExpr.AddAttributeClass(_Program->_customAttributeHandler);
+                            }
+                        });
+
+                }
+            });
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -9628,9 +9891,11 @@ private:
 
             // Analyze the attributes on the break expression.
             EnqueueDeferredTask(Deferred_Attributes, [this, &Break]
-            {
-                AnalyzeAttributes(Break._Attributes, CAttributable::EAttributableScope::Expression, EAttributeSource::Expression);
-            });
+                {
+                    AnalyzeAttributes(Break._Attributes);
+                });
+
+            DeferredValidateAndPropagateAttributes(Break._Attributes, CAttributable::EAttributableScope::Expression, EAttributeSource::Expression);
 
             return nullptr;
         }
@@ -9727,8 +9992,10 @@ private:
         // Analyze the attributes on the return expression.
         EnqueueDeferredTask(Deferred_Attributes, [this, &Return]
         {
-            AnalyzeAttributes(Return._Attributes, CAttributable::EAttributableScope::Expression, EAttributeSource::Expression);
+            AnalyzeAttributes(Return._Attributes);
         });
+
+        DeferredValidateAndPropagateAttributes(Return._Attributes, CAttributable::EAttributableScope::Expression, EAttributeSource::Expression);
 
         return nullptr;
     }
@@ -10541,14 +10808,14 @@ private:
                     }
 
                     // If using this overloaded identifier as a type, then none of the other functions can be accessible.
-                    EnqueueDeferredTask(Deferred_FinalValidation, [this, TypeDefinition, bAllowUnrestrictedAccess = Identifier._bAllowUnrestrictedAccess, Context = _Context, Definitions, VstNode]
+                    EnqueueDeferredTask(Deferred_FinalValidation, [this, TypeDefinition, bAllowUnrestrictedAccess = Identifier._bAllowUnrestrictedAccess, Definitions, VstNode]
                     {
                         SResolvedDefinitionArray AccessibleDefinitions;
 
                         for (const SResolvedDefinition& ResolvedDefn : Definitions)
                         {
                             if (ResolvedDefn._Definition != TypeDefinition &&
-                                (bAllowUnrestrictedAccess || ResolvedDefn._Definition->IsAccessibleFrom(*Context._Scope)))
+                                (bAllowUnrestrictedAccess || ResolvedDefn._Definition->IsAccessibleFrom(*_Context._Scope)))
                             {
                                 AccessibleDefinitions.Add(ResolvedDefn);
                             }
@@ -10560,7 +10827,7 @@ private:
                                 VstNode,
                                 EDiagnostic::ErrSemantic_AmbiguousIdentifier,
                                 CUTF8String(
-                                    "The type %s is ambigious with the following functions: %s",
+                                    "The type %s is ambiguous with the following functions: %s",
                                     DescribeAmbiguousDefinition(*TypeDefinition).AsCString(),
                                     FormatDefinitionPairs(AccessibleDefinitions, "or ").AsCString()));
                         }
@@ -10624,20 +10891,32 @@ private:
 
                     if (FunctionIdentifier->HasAttributes())
                     {
-                        EnqueueDeferredTask(Deferred_Attributes, [this, FunctionIdentifier, Context = _Context]
-                        {
-                            TGuardValue CurrentContextGuard(_Context, Context);
-                            AnalyzeAttributes(FunctionIdentifier->_Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Identifier);
-                            FunctionIdentifier->_bConstructor = FunctionIdentifier->HasAttributeClass(_Program->_constructorClass, *_Program);
-                        });
-                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, FunctionIdentifier, VstNode, Context = _Context, ExprArgs]
-                        {
-                            TGuardValue CurrentContextGuard(_Context, Context);
-                            if (FunctionIdentifier->_bConstructor && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
+                        TArray<SAttribute> AccessAttributes;
+                        TArray<SAttribute> NameAttributes;
+                        SeparateAccessAttributes(AccessAttributes, NameAttributes, Move(FunctionIdentifier->_Attributes), ExprCtx, ExprArgs);
+
+                        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, _Context._Scope, AccessAttributes,
+                            [this, FunctionIdentifier](TArray<SAttribute>& Attributes)
                             {
-                                AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
-                            }
-                        });
+                                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Identifier);
+                                FunctionIdentifier->_Attributes += Move(Attributes);
+                            });
+
+                        DeferredAnalyzeAttributes(Deferred_Attributes, _Context._Scope, NameAttributes,
+                            [this, FunctionIdentifier](TArray<SAttribute>& Attributes)
+                            {
+                                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Identifier);
+                                FunctionIdentifier->_Attributes += Move(Attributes);
+                                FunctionIdentifier->_bConstructor = FunctionIdentifier->HasAttributeClass(_Program->_constructorClass, *_Program);
+                            });
+
+                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, FunctionIdentifier, VstNode, ExprArgs]
+                            {
+                                if (FunctionIdentifier->_bConstructor && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
+                                {
+                                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
+                                }
+                            });
                     }
 
                     return ReplaceMapping(
@@ -10745,6 +11024,14 @@ private:
                 }
             }
         });
+    }
+
+    void DeferredValidateExperimentalAttribute(EDeferredPri Priority, CDefinition& Definition)
+    {
+        EnqueueDeferredTask(Priority, [this, &Definition]()
+            {
+                ValidateExperimentalAttribute(Definition);
+            });
     }
 
     void ValidateExperimentalAttribute(CDefinition& Definition)
@@ -10974,18 +11261,18 @@ private:
 
             if (FunctionIdentifier->HasAttributes())
             {
-                EnqueueDeferredTask(Deferred_Attributes, [this, FunctionIdentifier, NegativeReturnType, Context = _Context]
+                EnqueueDeferredTask(Deferred_Attributes, [this, FunctionIdentifier, NegativeReturnType]
                 {
-                    TGuardValue CurrentContextGuard(_Context, Context);
-                    AnalyzeAttributes(FunctionIdentifier->_Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Identifier);
+                    AnalyzeAttributes(FunctionIdentifier->_Attributes);
+                    DeferredValidateAndPropagateAttributes(FunctionIdentifier->_Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Identifier);
                     if (FunctionIdentifier->HasAttributeClass(_Program->_constructorClass, *_Program))
                     {
                         FunctionIdentifier->_ConstructorNegativeReturnType = NegativeReturnType;
                     }
                 });
-                EnqueueDeferredTask(Deferred_ValidateAttributes, [this, VstNode, FunctionIdentifier, Context = _Context, ExprArgs]
+
+                EnqueueDeferredTask(Deferred_ValidateAttributes, [this, VstNode, FunctionIdentifier, ExprArgs]
                 {
-                    TGuardValue CurrentContextGuard(_Context, Context);
                     if (FunctionIdentifier->_ConstructorNegativeReturnType && ExprArgs.ArchetypeInstantiationContext != ConstructorInvocationCallee)
                     {
                         AppendGlitch(VstNode, EDiagnostic::ErrSemantic_IdentifierConstructorAttribute);
@@ -11990,7 +12277,7 @@ private:
                 // errors, but also doesn't require us to put special handling into a lot of downstream
                 // code to handle multiple definitions coming in and needing to filter out the internal
                 // ones in a different way for every kind of definition.
-                if (Definitions.Num() > 1 && _CurrentTaskPhase >= Deferred_ValidateAttributes)
+                if (Definitions.Num() > 1 && _CurrentTaskPhase > Deferred_AccessSpecifiers)
                 {
                     bool bAllDefinitionsInaccessible = true;
 
@@ -12001,7 +12288,8 @@ private:
                     for (int32_t DefinitionIndex = 0; DefinitionIndex < Definitions.Num(); DefinitionIndex++)
                     {
                         CDefinition* Definition = Definitions[DefinitionIndex]._Definition;
-                        ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
+                        ULANG_ASSERTF(_CurrentTaskPhase > Deferred_AccessSpecifiers, "Should not reach here until access specifier attributes have been analyzed.");
+
                         if (Definition->IsAccessibleFrom(*_Context._Scope) || Identifier._bAllowUnrestrictedAccess)
                         {
                             FilteredDefinitions.Add(Definition);
@@ -12016,7 +12304,7 @@ private:
                         AppendGlitch(
                             VstNode,
                             EDiagnostic::ErrSemantic_Inaccessible,
-                                CUTF8String("All references to `%s` are inaccessible from context `%s` in module `%s`.",
+                            CUTF8String("All references to `%s` are inaccessible from context `%s` in module `%s`.",
                                 Identifier._Symbol.AsCString(),
                                 _Context._Scope->GetScopePath().AsCString(),
                                 CallingModule ? CallingModule->AsNameCString() : "<none>"));
@@ -16750,9 +17038,6 @@ private:
 
         _Context._Scope->CreateNegativeDataDefinition(*DataDefinition);
 
-        TArray<SAttribute> NameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes);
-        TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
-
         // Transform the CExprDefinition to a CExprDataDefinition.
         TSRef<CExprDataDefinition> DataDefAst = TSRef<CExprDataDefinition>::New(
             DataDefinition,
@@ -16849,6 +17134,7 @@ private:
                     DataDefAst->Element()->SetResultType(PositiveDataType);
                 }
             };
+
             EnqueueDeferredTask(Deferred_Type, Move(AnalyzeType));
         }
         else if (ElementAnalysis.VarAst)
@@ -16991,7 +17277,7 @@ private:
         //
         // Analyze the data member's attributes in a deferred task.
         CExprVar* Var = ElementAnalysis.VarAst;
-        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, NameAttributes, DefAttributes, Var, DataDefinition, ExprCtx, VarName]
+        EnqueueDeferredTask(Deferred_Attributes, [this, DataDefAst, NameAttributes = Move(ElementAnalysis.IdentifierAst->_Attributes), DefAttributes = Move(DefinitionAst._Attributes), Var, DataDefinition, ExprCtx, VarName]
         {
             TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
 
@@ -17033,7 +17319,8 @@ private:
                         ULANG_UNREACHABLE();
                     }
 
-                    AnalyzeAttributes(Var->_Attributes, AttributableScope, EAttributeSource::Var);
+                    AnalyzeAttributes(Var->_Attributes);
+                    DeferredValidateAndPropagateAttributes(Var->_Attributes, AttributableScope, EAttributeSource::Var);
                 }
                 DataDefAst->_DataMember->SetVarAccessLevel(GetAccessLevelFromAttributes(*Var->GetMappedVstNode(), *Var));
             }
@@ -17558,19 +17845,38 @@ private:
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
 
-        TArray<SAttribute> NameAttributes = Move(Identifier._Attributes);
+
+        TArray<SAttribute> AccessAttributes;
+        TArray<SAttribute> NameAttributes;
+        SeparateAccessAttributes(AccessAttributes, NameAttributes, Move(Identifier._Attributes), ExprCtx);
         TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
+
+        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &TypeAlias->_EnclosingScope, AccessAttributes, 
+            [this, TypeAlias](TArray<SAttribute>& Attributes) {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Name);
+                TypeAlias->_Attributes += Move(Attributes);
+            });
 
         const Vst::Node* DefinitionVst = DefinitionAst.GetMappedVstNode();
 
-        EnqueueDeferredTask(Deferred_Attributes, [this, TypeAlias, DefinitionVst, NameAttributes, DefAttributes]()
-        {
-            // Not inside the function yet
-            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &TypeAlias->_EnclosingScope);
-            TypeAlias->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::TypeDefinition);
-            TypeAlias->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionVst, *TypeAlias));
-            ValidateExperimentalAttribute(*TypeAlias);
-        });
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, TypeAlias, DefinitionVst]()
+            {
+                TypeAlias->SetAccessLevel(GetAccessLevelFromAttributes(*DefinitionVst, *TypeAlias));
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &TypeAlias->_EnclosingScope, NameAttributes,
+            [this, TypeAlias](TArray<SAttribute>& Attributes) {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Name);
+                TypeAlias->_Attributes += Move(Attributes);
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &TypeAlias->_EnclosingScope, DefAttributes,
+            [this, TypeAlias](TArray<SAttribute>& Attributes) {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::TypeDefinition, EAttributeSource::Definition);
+                TypeAlias->_Attributes += Move(Attributes);
+            });
+
+        DeferredValidateExperimentalAttribute(Deferred_Attributes, *TypeAlias);
 
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, TypeAlias, DefinitionVst]()
         {
@@ -17679,15 +17985,38 @@ private:
         RequireUnambiguousDefinition(*ModuleAlias, "module alias");
 
         // Analyze the module alias's attributes.
-        TArray<SAttribute> NameAttributes = Move(LhsIdentifier->_Attributes);
+        TArray<SAttribute> NameAttributes;
+        TArray<SAttribute> AccessAttributes;
+        SeparateAccessAttributes(AccessAttributes, NameAttributes, Move(LhsIdentifier->_Attributes), ExprCtx);
         TArray<SAttribute> DefAttributes = Move(DefinitionAst._Attributes);
-        EnqueueDeferredTask(Deferred_Attributes, [this, ModuleAlias, NameAttributes, DefAttributes]()
-        {
-            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ModuleAlias->_EnclosingScope);
-            ModuleAlias->_Attributes = AnalyzeNameAndDefAttributes(NameAttributes, DefAttributes, CAttributable::EAttributableScope::Module);
-            ModuleAlias->SetAccessLevel(GetAccessLevelFromAttributes(*ModuleAlias->GetAstNode()->GetMappedVstNode(), *ModuleAlias));
-            ValidateExperimentalAttribute(*ModuleAlias);
-        });
+
+        DeferredAnalyzeAttributes(Deferred_AccessSpecifiers, &ModuleAlias->_EnclosingScope, AccessAttributes,
+            [this, ModuleAlias](TArray<SAttribute>& Attributes)
+            {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                ModuleAlias->_Attributes += Move(Attributes);
+            });
+
+        EnqueueDeferredTask(Deferred_AccessSpecifiers, [this, ModuleAlias]()
+            {
+                ModuleAlias->SetAccessLevel(GetAccessLevelFromAttributes(*ModuleAlias->GetAstNode()->GetMappedVstNode(), *ModuleAlias));
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &ModuleAlias->_EnclosingScope, NameAttributes,
+            [this, ModuleAlias](TArray<SAttribute>& Attributes)
+            {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Name);
+                ModuleAlias->_Attributes += Move(Attributes);
+            });
+
+        DeferredAnalyzeAttributes(Deferred_Attributes, &ModuleAlias->_EnclosingScope, DefAttributes,
+            [this, ModuleAlias](TArray<SAttribute>& Attributes)
+            {
+                DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Module, EAttributeSource::Definition);
+                ModuleAlias->_Attributes += Move(Attributes);
+            });
+
+        DeferredValidateExperimentalAttribute(Deferred_Attributes, *ModuleAlias);
 
         // Replace the CExprDefinition with a CExprImport.
         return ReplaceMapping(DefinitionAst, TSRef<CExprImport>::New(Move(ModuleAlias), Move(Argument)));
@@ -17806,11 +18135,12 @@ private:
         if (Invocation && Invocation->HasAttributes())
         {
             // The caller won't process these attributes.
-            EnqueueDeferredTask(Deferred_Attributes, [this, Invocation, Scope = _Context._Scope]
-            {
-                TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Scope);
-                AnalyzeAttributes(Invocation->_Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Effect);
-            });
+            DeferredAnalyzeAttributes(Deferred_Attributes, _Context._Scope, Invocation->_Attributes,
+                [this, Invocation](TArray<SAttribute>& Attributes) 
+                {
+                    DeferredValidateAndPropagateAttributes(Attributes, CAttributable::EAttributableScope::Function, EAttributeSource::Effect);
+                    Invocation->_Attributes = Move(Attributes); // Replace
+                });
         }
 
         return SDefinitionElementAnalysis{
@@ -19559,12 +19889,13 @@ bool CSemanticAnalyzer::ProcessVst(const Vst::Project& VstProject, const ESemant
             _SemaImpl->LinkCompatConstraints();
             const bool bImportResult                        = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_Import);
             const bool bModuleRefsResult                    = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ModuleReferences);
+            const bool bAccessSpecifiersResult              = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_AccessSpecifiers);
             const bool bTypeResult                          = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_Type);
             const bool bValidateCyclesResult                = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ValidateCycles);
             const bool bClosedFunctionBodyExpressionsResult = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ClosedFunctionBodyExpressions);
             _SemaImpl->LinkOverrides();
             const bool bValidateTypeResult = _SemaImpl->ProcessStage(CSemanticAnalyzerImpl::EDeferredPri::Deferred_ValidateType);
-            return bDesugarResult && bAnalyzeResult && bModuleResult && bImportResult && bModuleRefsResult && bTypeResult && bValidateCyclesResult && bClosedFunctionBodyExpressionsResult && bValidateTypeResult;
+            return bDesugarResult && bAnalyzeResult && bModuleResult && bImportResult && bModuleRefsResult && bAccessSpecifiersResult && bTypeResult && bValidateCyclesResult && bClosedFunctionBodyExpressionsResult && bValidateTypeResult;
         }
 
         case ESemanticPass::SemanticPass_Attributes:

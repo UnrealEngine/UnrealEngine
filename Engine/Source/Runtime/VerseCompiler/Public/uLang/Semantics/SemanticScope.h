@@ -157,7 +157,7 @@ public:
     UE_API TSRef<CTypeAlias> CreateTypeAlias(const CSymbol Name);
     UE_API TSRef<CTypeVariable> CreateTypeVariable(const CSymbol Name, const CTypeBase* NegativeType, const CTypeBase* PositiveType);
     UE_API TSRef<CModuleAlias> CreateModuleAlias(const CSymbol Name);
-    UE_API TSRef<CScopedAccessLevelDefinition> CreateAccessLevelDefinition(TOptional<CSymbol> ClassName);
+    UE_API TSRef<CScopedAccessLevelDefinition> CreateScopedAccessLevelDefinition(TOptional<CSymbol> ClassName);
 
     // Using declarations
     void AddUsingScope(const CLogicalScope* UsingScope) { _UsingScopes.AddUnique(UsingScope); }

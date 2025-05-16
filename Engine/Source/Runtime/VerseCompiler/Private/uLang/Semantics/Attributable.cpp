@@ -8,13 +8,18 @@ namespace uLang
 {
 static bool IsIdentifierHack(const CExpressionBase& AttributeExpression, const CDefinition* Definition, const CSemanticProgram& Program)
 {
+    auto UnresolvedIdentifierMatches = [](const CExpressionBase& IdentifierExpression, const CDefinition* Definition)
+        {
+            const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(IdentifierExpression);
+            return
+                !Identifier.Context() &&
+                !Identifier.Qualifier() &&
+                Identifier._Symbol == Definition->GetName();
+        };
+
     if (AttributeExpression.GetNodeType() == EAstNodeType::Identifier_Unresolved)
     {
-        const CExprIdentifierUnresolved& Identifier = static_cast<const CExprIdentifierUnresolved&>(AttributeExpression);
-        return
-            !Identifier.Context() &&
-            !Identifier.Qualifier() &&
-            Identifier._Symbol == Definition->GetName();
+        return UnresolvedIdentifierMatches(AttributeExpression, Definition);
     }
 
     if (const CExprIdentifierClass* ClassIdentifier = AsNullable<CExprIdentifierClass>(&AttributeExpression))
@@ -28,6 +33,15 @@ static bool IsIdentifierHack(const CExpressionBase& AttributeExpression, const C
     if (const CExprArchetypeInstantiation* ArchetypeIdentifier = AsNullable<CExprArchetypeInstantiation>(&AttributeExpression))
     {
         return ArchetypeIdentifier->GetClass(Program)->Definition() == Definition;
+    }
+    if (const CExprMacroCall* MacroCallIdentifier = AsNullable<CExprMacroCall>(&AttributeExpression))
+    {
+        // unnamed scoped{} attribute macros
+        const CExpressionBase& NameExpr = *MacroCallIdentifier->Name();
+        if (NameExpr.GetNodeType() == EAstNodeType::Identifier_Unresolved)
+        {
+            return UnresolvedIdentifierMatches(NameExpr, Definition);
+        }
     }
 
     return false;
