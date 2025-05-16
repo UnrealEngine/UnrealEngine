@@ -119,6 +119,26 @@ struct FMetaHumanCharacterEditorBuild
 		TFunction<bool(const UObject*)> InIsAssetSupported);
 
 	/**
+	 * Finds all the outer objects that are dependencies of the input root objects by walking recursively over all referenced objects
+	 * It limits the tracking to the MetaHuman Character plugin and Game mount point by default
+	 * Note that dependencies do not have to be saved on disk
+	 * 
+	 * @param InRootObjects array of objects to look for their dependencies
+	 * @param InAllowedMountPoints additional mount points that are allowed in tracking the references (on top for MHC and Game) 
+	 * @param OutDependencies set with all dependency objects
+	*/
+	METAHUMANCHARACTEREDITOR_API static void CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies);
+
+	/**
+	 * Populates an array with all the objects referenced by the input instanced struct
+	 * 
+	 * @param StructType UStruct instance type
+	 * @param StructPtr pointer to UStruct data 
+	 * @param OutObjects array of UObjects that are referenecd by the struct
+	*/
+	METAHUMANCHARACTEREDITOR_API static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects);
+
+	/**
 	 * Helper returning the latest Actor BP version used in the plugin
 	 */
 	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
@@ -133,5 +153,4 @@ struct FMetaHumanCharacterEditorBuild
 	 */
 	METAHUMANCHARACTEREDITOR_API static void SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject);
 
-	METAHUMANCHARACTEREDITOR_API static void CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies);
 };

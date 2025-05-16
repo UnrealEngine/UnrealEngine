@@ -459,113 +459,112 @@ namespace UE::MetaHuman::Build
 
 		return true;
 	}
+}
 
-	static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
+void FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
+{
+	if (StructType == nullptr || StructPtr == nullptr)
 	{
-		if (StructType == nullptr || StructPtr == nullptr)
+		return;
+	}
+
+	for (TFieldIterator<FProperty> PropIt(StructType/*, EFieldIteratorFlags::IncludeSuper*/); PropIt; ++PropIt)
+	{
+		FProperty* Property = *PropIt;
+		if (Property == nullptr)
 		{
-			return;
+			continue;
 		}
 
-		for (TFieldIterator<FProperty> PropIt(StructType/*, EFieldIteratorFlags::IncludeSuper*/); PropIt; ++PropIt)
+		// UObject property
+		if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Property))
 		{
-			FProperty* Property = *PropIt;
-			if (Property == nullptr)
+			if (UObject* Obj = ObjProp->GetObjectPropertyValue_InContainer(StructPtr))
 			{
-				continue;
+				OutObjects.Add(Obj);
 			}
+		}
+		// Soft object ptr
+		else if (FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(Property))
+		{
+			const FSoftObjectPtr& SoftObjectRef = SoftObjectProp->GetPropertyValue_InContainer(StructPtr);
+			if (UObject* Obj = SoftObjectRef.LoadSynchronous())
+			{
+				OutObjects.Add(Obj);
+			}
+		}
+		// Inlined struct
+		else if (FStructProperty* StructProp = CastField<FStructProperty>(Property))
+		{
+			const void* InnerStructPtr = StructProp->ContainerPtrToValuePtr<void>(StructPtr);
+			CollectUObjectReferencesFromStruct(StructProp->Struct, InnerStructPtr, OutObjects);
+		}
+		// Array property
+		else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
+		{
+			FScriptArrayHelper Helper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(StructPtr));
 
-			// UObject property
-			if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Property))
+			if (FObjectProperty* InnerObj = CastField<FObjectProperty>(ArrayProp->Inner))
 			{
-				if (UObject* Obj = ObjProp->GetObjectPropertyValue_InContainer(StructPtr))
+				for (int32 i = 0; i < Helper.Num(); ++i)
 				{
-					OutObjects.Add(Obj);
-				}
-			}
-			// Soft object ptr
-			else if (FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(Property))
-			{
-				const FSoftObjectPtr& SoftObjectRef = SoftObjectProp->GetPropertyValue_InContainer(StructPtr);
-				if (UObject* Obj = SoftObjectRef.LoadSynchronous())
-				{
-					OutObjects.Add(Obj);
-				}
-			}
-			// Inlined struct
-			else if (FStructProperty* StructProp = CastField<FStructProperty>(Property))
-			{
-				const void* InnerStructPtr = StructProp->ContainerPtrToValuePtr<void>(StructPtr);
-				CollectUObjectReferencesFromStruct(StructProp->Struct, InnerStructPtr, OutObjects);
-			}
-			// Array property
-			else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
-			{
-				FScriptArrayHelper Helper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(StructPtr));
-
-				if (FObjectProperty* InnerObj = CastField<FObjectProperty>(ArrayProp->Inner))
-				{
-					for (int32 i = 0; i < Helper.Num(); ++i)
+					if (Helper.IsValidIndex(i))
 					{
-						if (Helper.IsValidIndex(i))
+						if (UObject* Obj = InnerObj->GetObjectPropertyValue(Helper.GetRawPtr(i)))
 						{
-							if (UObject* Obj = InnerObj->GetObjectPropertyValue(Helper.GetRawPtr(i)))
-							{
-								OutObjects.Add(Obj);
-							}
-						}
-					}
-				}
-				else if (FSoftObjectProperty* InnerSoft = CastField<FSoftObjectProperty>(ArrayProp->Inner))
-				{
-					for (int32 i = 0; i < Helper.Num(); ++i)
-					{
-						if (Helper.IsValidIndex(i))
-						{
-							const FSoftObjectPtr& SoftObjectRef = InnerSoft->GetPropertyValue(Helper.GetRawPtr(i));
-							if (UObject* Obj = SoftObjectRef.LoadSynchronous())
-							{
-								OutObjects.Add(Obj);
-							}
-						}
-					}
-				}
-				else if (FStructProperty* InnerStruct = CastField<FStructProperty>(ArrayProp->Inner))
-				{
-					for (int32 i = 0; i < Helper.Num(); ++i)
-					{
-						if (Helper.IsValidIndex(i))
-						{
-							void* ElemPtr = Helper.GetRawPtr(i);
-							CollectUObjectReferencesFromStruct(InnerStruct->Struct, ElemPtr, OutObjects);
+							OutObjects.Add(Obj);
 						}
 					}
 				}
 			}
-			// TMap property
-			else if (FMapProperty* MapProp = CastField<FMapProperty>(Property))
+			else if (FSoftObjectProperty* InnerSoft = CastField<FSoftObjectProperty>(ArrayProp->Inner))
 			{
-				// Only check for values of UObjects for simplicity
-
-				FScriptMapHelper Helper(MapProp, MapProp->ContainerPtrToValuePtr<void>(StructPtr));
-
-				//FProperty* KeyProp = MapProp->KeyProp;
-				FProperty* ValueProp = MapProp->ValueProp;
-
-				if (FObjectProperty* ObjValue = CastField<FObjectProperty>(ValueProp))
+				for (int32 i = 0; i < Helper.Num(); ++i)
 				{
-					for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+					if (Helper.IsValidIndex(i))
 					{
-						if (UObject* ValObj = ObjValue->GetObjectPropertyValue(Helper.GetValuePtr(It)))
+						const FSoftObjectPtr& SoftObjectRef = InnerSoft->GetPropertyValue(Helper.GetRawPtr(i));
+						if (UObject* Obj = SoftObjectRef.LoadSynchronous())
 						{
-							OutObjects.Add(ValObj);
+							OutObjects.Add(Obj);
 						}
+					}
+				}
+			}
+			else if (FStructProperty* InnerStruct = CastField<FStructProperty>(ArrayProp->Inner))
+			{
+				for (int32 i = 0; i < Helper.Num(); ++i)
+				{
+					if (Helper.IsValidIndex(i))
+					{
+						void* ElemPtr = Helper.GetRawPtr(i);
+						CollectUObjectReferencesFromStruct(InnerStruct->Struct, ElemPtr, OutObjects);
+					}
+				}
+			}
+		}
+		// TMap property
+		else if (FMapProperty* MapProp = CastField<FMapProperty>(Property))
+		{
+			// Only check for values of UObjects for simplicity
+
+			FScriptMapHelper Helper(MapProp, MapProp->ContainerPtrToValuePtr<void>(StructPtr));
+
+			//FProperty* KeyProp = MapProp->KeyProp;
+			FProperty* ValueProp = MapProp->ValueProp;
+
+			if (FObjectProperty* ObjValue = CastField<FObjectProperty>(ValueProp))
+			{
+				for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+				{
+					if (UObject* ValObj = ObjValue->GetObjectPropertyValue(Helper.GetValuePtr(It)))
+					{
+						OutObjects.Add(ValObj);
 					}
 				}
 			}
 		}
 	}
-
 }
 
 void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies)

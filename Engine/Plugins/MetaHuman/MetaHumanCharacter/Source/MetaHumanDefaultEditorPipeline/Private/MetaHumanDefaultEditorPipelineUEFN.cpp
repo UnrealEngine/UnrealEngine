@@ -9,6 +9,8 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanComponentUE.h"
+#include "MetaHumanCharacterInstance.h"
+
 #include "Logging/StructuredLog.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
@@ -35,6 +37,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/AssetGuideline.h"
+#include "SkinnedAssetCompiler.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -350,182 +353,9 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 	const FString UnpackFolder = InCharacterPalette->GetUnpackFolder();
 	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
 
+	// WriteActorBlueprint() will also be called during this as it triggers the OnComplete delegate
+	// See FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
 	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
-
-	const FMetaHumanCollectionBuiltData& BuiltData = InCharacterPalette->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Production);
-
-	// Do a first pass on the built output to gather dependencies and save to the UEFN project
-	{
-		// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
-		// so prevent assets there were already generated from being GC'ed
-		FGCScopeGuard GCGuard;
-
-		TArray<UObject*> RootObjects;
-
-		for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
-		{
-			if (Item.SlotName == NAME_None)
-			{
-				continue;
-			}
-
-			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
-
-			const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
-			if (!ensure(RealSlotName.IsSet()))
-			{
-				// Since the spec was validated above, this shouldn't happen.
-				//
-				// Handle gracefully anyway by skipping this item.
-				continue;
-			}
-
-			const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
-			if (!ItemBuildOutput)
-			{
-				continue;
-			}
-
-			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
-			{
-				// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
-				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanCharacterPartOutput>();
-
-				// Copy the Common assets
-				//UnpackCommonDependencies(CharacterOutputStruct.GeneratedAssets.Metadata, InCharacterPalette);
-				Algo::Transform(CharacterOutputStruct.GeneratedAssets.Metadata, RootObjects, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-					{
-						return Metadata.Object;
-					});
-				//UnpackCommonDependencies(RootObjects, InCharacterPalette);
-			}
-			else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
-			{
-				// TODO: add root objects for dependencies
-			}
-			else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = ItemBuildOutput->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
-			{
-				for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitPart->CharacterAssets)
-				{
-					if (Pair.Value.OutfitMesh)
-					{
-						RootObjects.Add(Pair.Value.OutfitMesh);
-					}
-				}
-			}
-			else
-			{
-				for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->Metadata)
-				{
-					RootObjects.Add(Metadata.Object);
-				}
-			}
-		}
-
-		UnpackCommonDependencies(RootObjects, InCharacterPalette);
-	}
-
-	for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
-	{
-		if (Item.SlotName == NAME_None)
-		{
-			continue;
-		}
-
-		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
-
-		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
-		if (!ensure(RealSlotName.IsSet()))
-		{
-			// Since the spec was validated above, this shouldn't happen.
-			//
-			// Handle gracefully anyway by skipping this item.
-			continue;
-		}
-
-		const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
-		if (!ItemBuildOutput)
-		{
-			continue;
-		}
-
-		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
-		{
-			// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
-			const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanCharacterPartOutput>();
-
-			FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
-			SavingPackagesTask.MakeDialog();
-
-			for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
-			{
-				UObject* Object = Metadata.Object;
-
-				UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
-
-				if (UTexture2D* Texture = Cast<UTexture2D>(Object))
-				{
-					UE::MetaHuman::Private::ResizeTexture(Texture);
-				}
-				else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-				{
-					// Trying the solution from UE-23902
-					// Call PostEditChange to regenerate material proxies
-					Material->PostEditChange();
-				}
-
-				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
-
-				UE::MetaHuman::Private::RemoveAssetGuidelines(Metadata.Object);
-				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
-			}
-		}
-		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
-		{			
-			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanMeshPartOutput>();
-			UE::MetaHuman::Private::RemoveAssetGuidelines(MeshOutputStruct.Mesh);
-			UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
-			Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
-			Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
-		}
-		else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = ItemBuildOutput->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
-		{
-			for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitPart->CharacterAssets)
-			{
-				if (Pair.Value.OutfitMesh)
-				{
-					UE::MetaHuman::Private::RemoveAssetGuidelines(Pair.Value.OutfitMesh);
-					UE::MetaHuman::Private::SavePackageDirect(Pair.Value.OutfitMesh);
-				}
-			}
-		}
-		else
-		{
-			FScopedSlowTask SavingPackagesTask(ItemBuildOutput->Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
-			SavingPackagesTask.MakeDialog();
-
-			for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->Metadata)
-			{
-				UObject* Object = Metadata.Object;
-
-				if (UTexture2D* Texture = Cast<UTexture2D>(Object))
-				{
-					UE::MetaHuman::Private::ResizeTexture(Texture);
-				}
-				else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-				{
-					// Trying the solution from UE-23902
-					// Call PostEditChange to regenerate material proxies
-					Material->PostEditChange();
-				}
-
-				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
-
-				UE::MetaHuman::Private::RemoveAssetGuidelines(Metadata.Object);
-				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
-			}
-		}
-	}
 }
 
 UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FString& InBlueprintPath) const
@@ -640,6 +470,25 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 
 bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
+	if (!InCharacterInstance)
+	{
+		return false;
+	}
+
+	// Collect the dependencies of all objects in the assembly output and save both the assembly output and its dependencies to the UEFN project
+	// See FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter() for the UE reference implementation
+	{
+		// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
+		// so prevent assets there were already generated from being GC'ed
+		FGCScopeGuard GCGuard;
+
+		TArray<UObject*> RootObjects;
+		const FInstancedStruct& AssemblyOutput = InCharacterInstance->GetAssemblyOutput();
+		FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
+
+		UnpackCommonDependencies(RootObjects, InCharacterInstance->GetMetaHumanCollection());
+	}
+
 	if (!Super::UpdateActorBlueprint(InCharacterInstance, InBlueprint))
 	{
 		return false;
@@ -691,6 +540,13 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 			{
 				// Legacy pipeline will attach a number of skel mesh components to the blueprint
 				SkelMeshClothingHandles.Add({ Handle, SkelMeshComponent });
+
+				// Re-save the asset since it may have been modified by the BP update
+				if (USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
+				{
+					FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+					UE::MetaHuman::Private::SavePackageDirect(SkeletalMesh);
+				}
 			}
 		}
 	}
@@ -698,45 +554,43 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 	// Add missing legacy skel mesh components
 	if (BodyHandle.IsValid())
 	{
+		int32 SkelMeshClothingHandleIndex = 0;
 		for (const FString& ComponentName : MissingLegacySkelMeshComponentNames)
 		{
-			FAddNewSubobjectParams Params;
-			Params.ParentHandle = BodyHandle;
-			Params.NewClass = USkeletalMeshComponent::StaticClass();
-			Params.bConformTransformToParent = true;
-			Params.BlueprintContext = InBlueprint;
-			Params.bSkipMarkBlueprintModified = true;
-
-			FText OutFailText;
-			FSubobjectDataHandle NewComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
-
-			if (NewComponentHandle.IsValid())
+			if (SkelMeshClothingHandleIndex < SkelMeshClothingHandles.Num())
 			{
-				SubobjectDataSubsystem->RenameSubobject(NewComponentHandle, FText::FromString(ComponentName));
+				// Assign clothing skel meshes to the legacy UEFN named components in order
+				// NOTE: the assumption here is that any skel mesh asset was assigned in the same order of the legacy named components
+				SubobjectDataSubsystem->RenameSubobject(SkelMeshClothingHandles[SkelMeshClothingHandleIndex].Key, FText::FromString(ComponentName));
+				++SkelMeshClothingHandleIndex;
+			}
+			else
+			{
+				FAddNewSubobjectParams Params;
+				Params.ParentHandle = BodyHandle;
+				Params.NewClass = USkeletalMeshComponent::StaticClass();
+				Params.bConformTransformToParent = true;
+				Params.BlueprintContext = InBlueprint;
+				Params.bSkipMarkBlueprintModified = true;
 
-				if (USkeletalMeshComponent* SkelMeshComponent = const_cast<USkeletalMeshComponent*>(NewComponentHandle.GetData()->GetObjectForBlueprint<USkeletalMeshComponent>(InBlueprint)))
+				FText OutFailText;
+				FSubobjectDataHandle NewComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
+
+				if (NewComponentHandle.IsValid())
 				{
-					LegacySkelMeshComponentHandles.Add({ NewComponentHandle, SkelMeshComponent });
+					SubobjectDataSubsystem->RenameSubobject(NewComponentHandle, FText::FromString(ComponentName));
+
+					if (USkeletalMeshComponent* SkelMeshComponent = const_cast<USkeletalMeshComponent*>(NewComponentHandle.GetData()->GetObjectForBlueprint<USkeletalMeshComponent>(InBlueprint)))
+					{
+						LegacySkelMeshComponentHandles.Add({ NewComponentHandle, SkelMeshComponent });
+					}
 				}
 			}
 		}
 	}
 
-	if (LegacySkelMeshComponentHandles.Num() == LegacySkelMeshComponentNames.Num()
-		&& !SkelMeshClothingHandles.IsEmpty())
-	{
-		const int32 ComponentCount = FMath::Min(SkelMeshClothingHandles.Num(), LegacySkelMeshComponentHandles.Num());
-
-		// Reassign skeletal meshes for first N components to legacy components and drop the old components afterwards
-		for (int32 i = 0; i < ComponentCount; ++i)
-		{
-			LegacySkelMeshComponentHandles[i].Value->SetSkeletalMesh(SkelMeshClothingHandles[i].Value->GetSkeletalMeshAsset());
-			SubobjectDataSubsystem->DeleteSubobject(RootHandle, SkelMeshClothingHandles[i].Key, InBlueprint);
-		}
-
-		FKismetEditorUtilities::CompileBlueprint(InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
-		InBlueprint->MarkPackageDirty();
-	}
+	FKismetEditorUtilities::CompileBlueprint(InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	InBlueprint->MarkPackageDirty();
 
 	UE::MetaHuman::Private::SavePackageDirect(InBlueprint);
 
@@ -804,7 +658,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const TArray<
 
 	// Build a list of dependencies to check
 	TSet<UObject*> AllAssetDependencies;
-	FMetaHumanCharacterEditorBuild::CollectDependencies(InRootObjects, { MountingPoint }, AllAssetDependencies);
+	FMetaHumanCharacterEditorBuild::CollectDependencies(InRootObjects, { MountingPoint.RightChop(1).LeftChop(1) }, AllAssetDependencies);
 
 	TSet<UObject*> PluginDependencies;
 	TSet<UObject*> UnpackedDependencies;
@@ -850,6 +704,33 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const TArray<
 
 	// Notify the pipeline that the common dependencies have been unpacked for further processing
 	OnCommonDependenciesUnpacked(DuplicatedDependencies);
+
+	// Save all the unpacked assets too
+	for (UObject* Object : UnpackedDependencies)
+	{
+		if (Object)
+		{
+			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
+
+			if (UTexture2D* Texture = Cast<UTexture2D>(Object))
+			{
+				UE::MetaHuman::Private::ResizeTexture(Texture);
+			}
+			else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+			{
+				// Trying the solution from UE-23902
+				// Call PostEditChange to regenerate material proxies
+				Material->PostEditChange();
+			}
+			else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
+			{
+				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+			}
+
+			UE::MetaHuman::Private::RemoveAssetGuidelines(Object);
+			UE::MetaHuman::Private::SavePackageDirect(Object);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
