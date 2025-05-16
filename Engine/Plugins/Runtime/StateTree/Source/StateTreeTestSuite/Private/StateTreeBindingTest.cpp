@@ -223,8 +223,6 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 		AITEST_TRUE(*FString::Printf(TEXT("StateTree TaskB should exit state with value %d"), ParameterPropertyFunctionsAmount), Exec.Expect(TaskB.GetName(), *FString::Printf(TEXT("ExitState%d"), ParameterPropertyFunctionsAmount)));
 		Exec.LogClear();
 
-		Exec.Stop();
-
 		return true;
 	}
 };
@@ -715,6 +713,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 				Status = Exec.Start(&GlobalParameters);
 			}
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
 			AITEST_TRUE(TEXT("Start should enter Global tasks"), Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState99"))
 				.Then("Tree1GlobalTaskB", TEXT("EnterState99"))
 				.Then("Tree1GlobalTaskC", TEXT("EnterState99"))
@@ -732,6 +731,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
 			AITEST_TRUE(TEXT("2nd Tick should tick tasks"), Exec.Expect("Tree1GlobalTaskA", TEXT("Tick88"))
 				.Then("Tree1GlobalTaskB", TEXT("Tick88"))
 				.Then("Tree1StateRootTaskA", TEXT("Tick88"))

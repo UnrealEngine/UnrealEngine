@@ -115,17 +115,26 @@ struct FStateTreeTest_EnterAndExitLinkedAsset : FStateTreeTestBase
 	{
 		FStateTreeCompilerLog Log;
 
+		// Tree1
+		//  Root1
+		//   A1 (linked to Tree2) OnCompleted->B1
+		//   B1 Task1
+		// Tree2 GlobalTask2 => 2 ticks
+		//  Root2 Task2 => 1 tick
+
 		// Asset 2
 		UStateTree& StateTree2 = NewStateTree();
 		UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
 		UStateTreeState& Root2 = EditorData2.AddSubTree(FName(TEXT("Root2")));
 		TStateTreeEditorNode<FTestTask_Stand>& Task2 = Root2.AddTask<FTestTask_Stand>(FName(TEXT("Task2")));
+		Task2.GetNode().TicksToCompletion = 1;
 		TStateTreeEditorNode<FTestTask_Stand>& GlobalTask2 = EditorData2.AddGlobalTask<FTestTask_Stand>(FName(TEXT("GlobalTask2")));
 		GlobalTask2.GetNode().TicksToCompletion = 2;
-
-		FStateTreeCompiler Compiler2(Log);
-		const bool bResult2 = Compiler2.Compile(StateTree2);
-		AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+		{
+			FStateTreeCompiler Compiler2(Log);
+			const bool bResult2 = Compiler2.Compile(StateTree2);
+			AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+		}
 
 		// Main asset
 		UStateTree& StateTree = NewStateTree();
@@ -138,38 +147,86 @@ struct FStateTreeTest_EnterAndExitLinkedAsset : FStateTreeTestBase
 
 		UStateTreeState& B1 = Root.AddChildState(FName(TEXT("B1")), EStateTreeStateType::State);
 		TStateTreeEditorNode<FTestTask_Stand>& Task1 = B1.AddTask<FTestTask_Stand>(FName(TEXT("Task1")));
+		Task1.GetNode().TicksToCompletion = 1;
+		{
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+		}
 
-		FStateTreeCompiler Compiler(Log);
-		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
-
-		const TCHAR* EnterStateStr(TEXT("EnterState"));
-		const TCHAR* ExitStateStr(TEXT("ExitState"));
+		const TCHAR* EnterStateStr = TEXT("EnterState");
+		const TCHAR* SustainedEnterStateStr = TEXT("EnterState=Sustained");
+		const TCHAR* ChangedEnterStateStr = TEXT("EnterState=Changed");
+		const TCHAR* ExitStateStr = TEXT("ExitState");
+		const TCHAR* SustainedExitStateStr = TEXT("ExitState=Sustained");
+		const TCHAR* ChangedExitStateStr = TEXT("ExitState=Changed");
+		const TCHAR* StateCompletedStateStr = TEXT("StateCompleted");
+		const TCHAR* TickStr = TEXT("Tick");
 
 		{
-			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 			const bool bInitSucceeded = Exec.IsValid();
 			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
-
-			Status = Exec.Start();
-			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE(TEXT("StateTree should enter GlobalTask2"), Exec.Expect(GlobalTask2.GetName(), EnterStateStr));
-			AITEST_FALSE(TEXT("StateTree should not exit GlobalTask2"), Exec.Expect(GlobalTask2.GetName(), ExitStateStr));
-			AITEST_TRUE(TEXT("StateTree should enter Task2"), Exec.Expect(Task2.GetName(), EnterStateStr));
-			AITEST_FALSE(TEXT("StateTree should not exit Task2"), Exec.Expect(Task2.GetName(), ExitStateStr));
-			AITEST_FALSE(TEXT("StateTree should not enter Task1"), Exec.Expect(Task1.GetName(), EnterStateStr));
-			Exec.LogClear();
-
-			Status = Exec.Tick(0.1f);
-			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
-			AITEST_FALSE(TEXT("StateTree should not enter GlobalTask2"), Exec.Expect(GlobalTask2.GetName(), EnterStateStr));
-			AITEST_TRUE(TEXT("StateTree should exit GlobalTask2"), Exec.Expect(GlobalTask2.GetName(), ExitStateStr));
-			AITEST_FALSE(TEXT("StateTree should not enter Task2"), Exec.Expect(Task2.GetName(), EnterStateStr));
-			AITEST_TRUE(TEXT("StateTree should exit Task2"), Exec.Expect(Task2.GetName(), ExitStateStr));
-			AITEST_TRUE(TEXT("StateTree should enter Task1"), Exec.Expect(Task1.GetName(), EnterStateStr));
-			Exec.LogClear();
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE("StateTree should enter GlobalTask2", Exec.Expect(GlobalTask2.GetName(), ChangedEnterStateStr));
+				AITEST_FALSE("StateTree should not exit GlobalTask2", Exec.Expect(GlobalTask2.GetName(), ChangedExitStateStr));
+				AITEST_FALSE("StateTree should not exit GlobalTask2", Exec.Expect(GlobalTask2.GetName(), SustainedExitStateStr));
+				AITEST_TRUE("StateTree should enter Task2", Exec.Expect(Task2.GetName(), ChangedEnterStateStr));
+				AITEST_FALSE("StateTree should not exit Task2", Exec.Expect(Task2.GetName(), ChangedExitStateStr));
+				AITEST_FALSE("StateTree should not exit Task2", Exec.Expect(Task2.GetName(), SustainedExitStateStr));
+				AITEST_FALSE("StateTree should not enter Task1", Exec.Expect(Task1.GetName(), EnterStateStr));
+				Exec.LogClear();
+			}
+			{
+				// Task2 completes.
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should exit the root state but not the global"),
+					Exec.Expect(GlobalTask2.GetName(), TickStr)
+					.Then(Task2.GetName(), TickStr)
+					.Then(Task2.GetName(), StateCompletedStateStr)
+					.Then(Task2.GetName(), ChangedExitStateStr)
+					.Then(GlobalTask2.GetName(), ChangedExitStateStr)
+					.Then(Task1.GetName(), ChangedEnterStateStr)
+				);
+				AITEST_FALSE("StateTree should not tick Tasks1", Exec.Expect(Task1.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not exit Task1", Exec.Expect(Task1.GetName(), ExitStateStr));
+				Exec.LogClear();
+			}
+			{
+				Exec.Stop();
+			}
+			// Change the order, the global completes before task2. Task2 should not tick
+			{
+				Task2.GetNode().TicksToCompletion = 1;
+				GlobalTask2.GetNode().TicksToCompletion = 1;
+				FStateTreeCompiler Compiler2(Log);
+				const bool bResult2 = Compiler2.Compile(StateTree2);
+				AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+			{
+				// GlobalTask2 completes Task2 won't tick and won't complete.
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should exit the root state and the global"),
+					Exec.Expect(GlobalTask2.GetName(), TickStr)
+					.Then(Task2.GetName(), ChangedExitStateStr)
+					.Then(GlobalTask2.GetName(), ChangedExitStateStr)
+					.Then(Task1.GetName(), EnterStateStr)
+				);
+				AITEST_FALSE("StateTree should not tick Tasks2", Exec.Expect(Task2.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not tick Tasks1", Exec.Expect(Task1.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not exit Task1", Exec.Expect(Task1.GetName(), ExitStateStr));
+				Exec.LogClear();
+			}
 
 			Exec.Stop();
 		}
@@ -178,6 +235,150 @@ struct FStateTreeTest_EnterAndExitLinkedAsset : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset, "System.StateTree.LinkedAsset.EnterAndExit");
+
+struct FStateTreeTest_EnterAndExitLinkedAsset2 : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FStateTreeCompilerLog Log;
+
+		// Tree1
+		//  Root1 Task0
+		//   A1 (linked to Tree2) no transition
+		//   B1 Task1
+		// Tree2 GlobalTask2 => 2 ticks
+		//  Root2 Task2 => 1 tick
+
+		// Asset 2
+		UStateTree& StateTree2 = NewStateTree();
+		UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+		UStateTreeState& Root2 = EditorData2.AddSubTree(FName(TEXT("Root2")));
+		TStateTreeEditorNode<FTestTask_Stand>& Task2 = Root2.AddTask<FTestTask_Stand>(FName(TEXT("Task2")));
+		Task2.GetNode().TicksToCompletion = 1;
+		TStateTreeEditorNode<FTestTask_Stand>& GlobalTask2 = EditorData2.AddGlobalTask<FTestTask_Stand>(FName(TEXT("GlobalTask2")));
+		GlobalTask2.GetNode().TicksToCompletion = 2;
+		{
+			FStateTreeCompiler Compiler2(Log);
+			const bool bResult2 = Compiler2.Compile(StateTree2);
+			AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+		}
+
+		// Main asset
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root1")));
+		TStateTreeEditorNode<FTestTask_Stand>& Task0 = Root.AddTask<FTestTask_Stand>(FName(TEXT("Task0")));
+		Task0.GetNode().TicksToCompletion = 999999;
+
+		UStateTreeState& A1 = Root.AddChildState(FName(TEXT("A1")), EStateTreeStateType::LinkedAsset);
+		A1.SetLinkedStateAsset(&StateTree2);
+
+		UStateTreeState& B1 = Root.AddChildState(FName(TEXT("B1")), EStateTreeStateType::State);
+		TStateTreeEditorNode<FTestTask_Stand>& Task1 = B1.AddTask<FTestTask_Stand>(FName(TEXT("Task1")));
+		Task1.GetNode().TicksToCompletion = 1;
+		{
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+		}
+
+		const TCHAR* EnterStateStr = TEXT("EnterState");
+		const TCHAR* SustainedEnterStateStr = TEXT("EnterState=Sustained");
+		const TCHAR* ChangedEnterStateStr = TEXT("EnterState=Changed");
+		const TCHAR* ExitStateStr = TEXT("ExitState");
+		const TCHAR* SustainedExitStateStr = TEXT("ExitState=Sustained");
+		const TCHAR* ChangedExitStateStr = TEXT("ExitState=Changed");
+		const TCHAR* StateCompletedStateStr = TEXT("StateCompleted");
+		const TCHAR* TickStr = TEXT("Tick");
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE("StateTree should enter GlobalTask2", Exec.Expect(GlobalTask2.GetName(), ChangedEnterStateStr));
+				AITEST_FALSE("StateTree should not exit GlobalTask2", Exec.Expect(GlobalTask2.GetName(), ChangedExitStateStr));
+				AITEST_FALSE("StateTree should not exit GlobalTask2", Exec.Expect(GlobalTask2.GetName(), SustainedExitStateStr));
+				AITEST_TRUE("StateTree should enter Task2", Exec.Expect(Task2.GetName(), ChangedEnterStateStr));
+				AITEST_FALSE("StateTree should not exit Task2", Exec.Expect(Task2.GetName(), ChangedExitStateStr));
+				AITEST_FALSE("StateTree should not exit Task2", Exec.Expect(Task2.GetName(), SustainedExitStateStr));
+				AITEST_FALSE("StateTree should not enter Task1", Exec.Expect(Task1.GetName(), EnterStateStr));
+				Exec.LogClear();
+			}
+			{
+				// Task2 completes. The linked state didn't complete. Global is sustained.
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should exit the root state but not the global"),
+					Exec.Expect(GlobalTask2.GetName(), TickStr)
+					.Then(Task2.GetName(), TickStr)
+					.Then(Task2.GetName(), StateCompletedStateStr)
+					//@TODO the state completed. It should be a new state and not sustained.
+					//.Then(Task2.GetName(), ChangedExitStateStr)
+					//@TODO call enter/exit of globals.
+					//.Then(GlobalTask2.GetName(), SustainedExitStateStr)
+					.Then(Task0.GetName(), SustainedExitStateStr)
+					.Then(Task0.GetName(), SustainedEnterStateStr)
+					//@TODO call enter/exit of globals.
+					//.Then(GlobalTask2.GetName(), SustainedEnterStateStr)
+					//@TODO the state completed. It should be a new state and not sustained.
+					//.Then(Task2.GetName(), ChangedEnterStateStr)
+				);
+				AITEST_FALSE("StateTree should not tick Task1", Exec.Expect(Task1.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not exit Task1", Exec.Expect(Task1.GetName(), ExitStateStr));
+				Exec.LogClear();
+			}
+			{
+				Exec.Stop();
+			}
+			// Change the order, the global completes before task2. Task2 should not tick.
+			{
+				Task2.GetNode().TicksToCompletion = 1;
+				GlobalTask2.GetNode().TicksToCompletion = 1;
+				FStateTreeCompiler Compiler2(Log);
+				const bool bResult2 = Compiler2.Compile(StateTree2);
+				AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult2);
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+			{
+				// GlobalTask2 completes. The tree completed. Task2 won't tick and won't complete.
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should exit the root state and the global"),
+					Exec.Expect(GlobalTask2.GetName(), TickStr)
+					//@TODO The tree completed. It is a new state.
+					//.Then(Task2.GetName(), ChangedExitStateStr)
+					//@TODO call enter/exit of globals.
+					//.Then(GlobalTask2.GetName(), ChangedExitStateStr)
+					.Then(Task0.GetName(), SustainedExitStateStr)
+					.Then(Task0.GetName(), SustainedEnterStateStr)
+					//@TODO call enter/exit of globals.
+					//.Then(GlobalTask2.GetName(), ChangedEnterStateStr)
+					//@TODO The tree completed. It is a new state.
+					//.Then(Task2.GetName(), EnterStateStr)
+				);
+				AITEST_FALSE("StateTree should not tick Tasks2", Exec.Expect(Task2.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not tick Tasks1", Exec.Expect(Task1.GetName(), TickStr));
+				AITEST_FALSE("StateTree should not exit Task1", Exec.Expect(Task1.GetName(), EnterStateStr));
+				AITEST_FALSE("StateTree should not exit Task1", Exec.Expect(Task1.GetName(), ExitStateStr));
+				Exec.LogClear();
+			}
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset2, "System.StateTree.LinkedAsset.EnterAndExit2");
 
 struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 {

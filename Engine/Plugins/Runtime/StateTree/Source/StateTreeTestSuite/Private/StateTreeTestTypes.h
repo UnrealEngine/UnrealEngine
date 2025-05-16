@@ -286,6 +286,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState:%s"), *InstanceData.GetArrayDescription()));
+		TestLog.Log(Name, FString::Printf(TEXT("EnterState=%s"), *StaticEnum<EStateTreeStateChangeType>()->GetNameStringByValue((int64)Transition.ChangeType)));
 		if (CustomEnterStateFunc)
 		{
 			CustomEnterStateFunc(Context, this);
@@ -299,6 +300,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name, FString::Printf(TEXT("ExitState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("ExitState:%s"), *InstanceData.GetArrayDescription()));
+		TestLog.Log(Name, FString::Printf(TEXT("ExitState=%s"), *StaticEnum<EStateTreeStateChangeType>()->GetNameStringByValue((int64)Transition.ChangeType)));
 		if (CustomExitStateFunc)
 		{
 			CustomExitStateFunc(Context, this);
@@ -501,7 +503,8 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
 	{
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
-			TestLog.Log(Name, TEXT("EnterState"));
+		TestLog.Log(Name, TEXT("EnterState"));
+		TestLog.Log(Name, FString::Printf(TEXT("EnterState=%s"), *StaticEnum<EStateTreeStateChangeType>()->GetNameStringByValue((int64)Transition.ChangeType)));
 
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		
@@ -529,8 +532,9 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 			TestLog.Log(Name, TEXT("ExitStopped"));
 		}
 
-			TestLog.Log(Name, TEXT("ExitState"));
-		}
+		TestLog.Log(Name, TEXT("ExitState"));
+		TestLog.Log(Name, FString::Printf(TEXT("ExitState=%s"), *StaticEnum<EStateTreeStateChangeType>()->GetNameStringByValue((int64)Transition.ChangeType)));
+	}
 
 	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override
 	{

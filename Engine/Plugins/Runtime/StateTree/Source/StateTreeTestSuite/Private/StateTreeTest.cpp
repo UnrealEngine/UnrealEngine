@@ -2221,6 +2221,103 @@ struct FStateTreeTest_SubTreeTransition : FStateTreeTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTreeTransition, "System.StateTree.SubTreeTransition");
 
+struct FStateTreeTest_Reentrant : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree1
+		//	-Root
+		//		- State1
+		//			- State2: OnComplete -> State1
+
+		UStateTree& StateTree1 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+			UStateTreeState& Root1 = EditorData.AddSubTree(FName(TEXT("Tree1Root")));
+			UStateTreeState& State1 = Root1.AddChildState(FName(TEXT("Tree1State1")));
+			UStateTreeState& State2 = State1.AddChildState(FName(TEXT("Tree1State2")));
+
+			State2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State1);
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& State1Task1 = State1.AddTask<FTestTask_PrintValue>("Tree1State1Task1");
+				State1Task1.GetInstanceData().Value = 101;
+				State1Task1.GetInstanceData().TickRunStatus = EStateTreeRunStatus::Running;
+
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& State2Task1 = State2.AddTask<FTestTask_PrintValue>("Tree1State2Task1");
+				State2Task1.GetInstanceData().Value = 201;
+				State2Task1.GetInstanceData().TickRunStatus = EStateTreeRunStatus::Succeeded;
+			}
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree1);
+				AITEST_TRUE("StateTree should get compiled", bResult);
+			}
+		}
+		{
+			FStateTreeInstanceData InstanceData;
+			{
+				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				// Start and enter state
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_TRUE("StateTree Active States should be in Tree1Root/Tree1State1/Tree1State2",
+					Exec.ExpectInActiveStates("Tree1Root", "Tree1State1", "Tree1State2"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				Exec.LogClear();
+			}
+			{
+				// On go to State1, reselect State1 and State2. It's a new State2 same State1.
+				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+
+				UE::StateTree::FActiveStatePath BeforeStatePath = InstanceData.GetExecutionState()->GetActiveStatePath();
+
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_TRUE("StateTree Active States should be in Tree1Root/Tree1State1/Tree1State2",
+					Exec.ExpectInActiveStates("Tree1Root", "Tree1State1", "Tree1State2"));
+				AITEST_TRUE("StateTree should be running", Status == EStateTreeRunStatus::Running);
+				AITEST_TRUE("Expect the output tasks", Exec.Expect("Tree1State1Task1", TEXT("Tick101"))
+					.Then("Tree1State2Task1", TEXT("Tick201"))
+					.Then("Tree1State2Task1", TEXT("ExitState201"))
+					//@TODO Should select a new state because it's completed.
+					//.Then("Tree1State2Task1", TEXT("ExitState=Changed"))
+					.Then("Tree1State1Task1", TEXT("ExitState101"))
+					.Then("Tree1State1Task1", TEXT("ExitState=Sustained"))
+					.Then("Tree1State1Task1", TEXT("EnterState101"))
+					.Then("Tree1State1Task1", TEXT("EnterState=Sustained"))
+					.Then("Tree1State2Task1", TEXT("EnterState201"))
+					//@TODO Should select a new state because it's completed.
+					//.Then("Tree1State2Task1", TEXT("EnterState=Changed"))
+				);
+
+
+				UE::StateTree::FActiveStatePath AfterStatePath = InstanceData.GetExecutionState()->GetActiveStatePath();
+
+				AITEST_TRUE(TEXT("Same length"), AfterStatePath.Num() == BeforeStatePath.Num());
+				AITEST_TRUE(TEXT("Length is 3"), AfterStatePath.Num() == 3);
+				AITEST_TRUE(TEXT("Element 1 is the same"), AfterStatePath.GetView()[0] == BeforeStatePath.GetView()[0]);
+				//@TODO Should select a new state because it's completed.
+				//AITEST_TRUE(TEXT("Element 2 is the same"), AfterStatePath.GetView()[1] == BeforeStatePath.GetView()[1]);
+				//@TODO Should select a new state because it's completed.
+				//AITEST_TRUE(TEXT("Element 3 is different"), AfterStatePath.GetView()[2] != BeforeStatePath.GetView()[2]);
+
+				Exec.LogClear();
+			}
+			{
+				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+				Exec.Stop();
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Reentrant, "System.StateTree.Reentrant");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

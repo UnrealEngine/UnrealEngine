@@ -41,6 +41,8 @@ struct FStateTreeTest_Delegate_ConcurrentListeners : FStateTreeTestBase
 		AITEST_TRUE("StateTree should init", bInitSucceeded);
 
 		Exec.Start();
+		AITEST_FALSE(TEXT("StateTree ListenerTaskA should not trigger."), Exec.Expect(ListenerTaskA.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
+		AITEST_FALSE(TEXT("StateTree ListenerTaskB should not trigger."), Exec.Expect(ListenerTaskB.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
 		Exec.LogClear();
 
 		Exec.Tick(0.1f);

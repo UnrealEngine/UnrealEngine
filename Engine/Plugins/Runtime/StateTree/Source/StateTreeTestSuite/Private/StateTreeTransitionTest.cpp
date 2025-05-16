@@ -166,6 +166,11 @@ struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
+		// Root
+		//  State0: OnCompleted->Nextselectable
+		//  State1: EnterCondition fails
+		//  State2: EnterCondition fails
+		//  State3: EnterCondition successed. OnCompleted->Succeeded
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 
@@ -173,6 +178,7 @@ struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 		UStateTreeState& State0 = Root.AddChildState(FName(TEXT("State0")));
 		UStateTreeState& State1 = Root.AddChildState(FName(TEXT("State1")));
 		UStateTreeState& State2 = Root.AddChildState(FName(TEXT("State2")));
+		UStateTreeState& State3 = Root.AddChildState(FName(TEXT("State3")));
 
 		auto& EvalA = EditorData.AddEvaluator<FTestEval_A>();
 		EvalA.GetInstanceData().bBoolA = true;
@@ -187,13 +193,20 @@ struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 		EditorData.AddPropertyBinding(EvalA, TEXT("bBoolA"), BoolCond1, TEXT("bLeft"));
 		BoolCond1.GetInstanceData().bRight = !EvalA.GetInstanceData().bBoolA;
 
-		// Add Task 2 with Condition that will always succeed
+		// Add Task 2 with Condition that will always fail
 		auto& Task2 = State2.AddTask<FTestTask_Stand>(FName(TEXT("Task2")));
 		auto& BoolCond2 = State2.AddEnterCondition<FStateTreeCompareBoolCondition>();
-		State2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
 
 		EditorData.AddPropertyBinding(EvalA, TEXT("bBoolA"), BoolCond2, TEXT("bLeft"));
-		BoolCond2.GetInstanceData().bRight = EvalA.GetInstanceData().bBoolA;
+		BoolCond2.GetInstanceData().bRight = !EvalA.GetInstanceData().bBoolA;
+
+		// Add Task 3 with Condition that will always succeed
+		auto& Task3 = State3.AddTask<FTestTask_Stand>(FName(TEXT("Task3")));
+		auto& BoolCond3 = State3.AddEnterCondition<FStateTreeCompareBoolCondition>();
+		State3.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		EditorData.AddPropertyBinding(EvalA, TEXT("bBoolA"), BoolCond3, TEXT("bLeft"));
+		BoolCond3.GetInstanceData().bRight = EvalA.GetInstanceData().bBoolA;
 
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
@@ -212,19 +225,24 @@ struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 
 		// Start and enter state
 		Exec.Start();
+		AITEST_TRUE(TEXT("Should be in active state"), Exec.ExpectInActiveStates("Root", "State0"));
 		AITEST_TRUE(TEXT("StateTree Task0 should enter state"), Exec.Expect(Task0.GetName(), EnterStateStr));
 		Exec.LogClear();
 
 		// Transition from State0 and tries to select State1. It should fail (Task1 and Tasks2) and because transition is set to "Next Selectable", it should now select Task 3 and Enter State
 		Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("Should be in active state"), Exec.ExpectInActiveStates("Root", "State3"));
 		AITEST_TRUE(TEXT("StateTree Task0 should complete"), Exec.Expect(Task0.GetName(), StateCompletedStr));
 		AITEST_FALSE(TEXT("StateTree Task1 should not enter state"), Exec.Expect(Task1.GetName(), EnterStateStr));
-		AITEST_TRUE(TEXT("StateTree Task2 should enter state"), Exec.Expect(Task2.GetName(), EnterStateStr));
+		AITEST_FALSE(TEXT("StateTree Task2 should not enter state"), Exec.Expect(Task2.GetName(), EnterStateStr));
+		AITEST_TRUE(TEXT("StateTree Task3 should enter state"), Exec.Expect(Task3.GetName(), EnterStateStr));
 		Exec.LogClear();
 
-		// Complete Task2
-		Exec.Tick(0.1f);
-		AITEST_TRUE(TEXT("StateTree Task2 should complete"), Exec.Expect(Task2.GetName(), StateCompletedStr));
+		// Complete Task3
+		EStateTreeRunStatus Status = Exec.Tick(0.1f);
+		AITEST_EQUAL(TEXT("Tick should succeed"), Status, EStateTreeRunStatus::Succeeded);
+		AITEST_TRUE(TEXT("Should be in active state"), Exec.GetActiveStateNames().Num() == 0);
+		AITEST_TRUE(TEXT("StateTree Task3 should complete"), Exec.Expect(Task3.GetName(), StateCompletedStr));
 		Exec.LogClear();
 
 		Exec.Stop();
@@ -606,6 +624,11 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
+		//Root
+		// Trans
+		// A
+		// B
+		// C
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 		FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
@@ -864,6 +887,7 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			AITEST_TRUE(TEXT("1st Tick should tick StateB"), Exec.Expect("TaskB", TEXT("Tick1")));
 			Exec.LogClear();
 
+			// B go to C
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("2nd Tick should tick Global tasks"), Exec.Expect("GlobalTask", TEXT("Tick111")));
@@ -871,6 +895,8 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			AITEST_TRUE(TEXT("2nd Tick should tick the StateB"), Exec.Expect("TaskB", TEXT("Tick1")));
 			AITEST_TRUE(TEXT("2nd Tick should exit the StateB"), Exec.Expect("TaskB", TEXT("ExitState1")));
 			AITEST_TRUE(TEXT("2nd Tick should enter the StateC"), Exec.Expect("TaskC", TEXT("EnterState2")));
+			AITEST_FALSE(TEXT("2nd Tick should not exit the StateA"), Exec.Expect("TaskA", TEXT("ExitState111")));
+			AITEST_FALSE(TEXT("2nd Tick should not exit the Global tasks"), Exec.Expect("GlobalTask", TEXT("ExitState111")));
 			Exec.LogClear();
 
 			Status = Exec.Tick(1.0f);
@@ -878,8 +904,10 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			AITEST_TRUE(TEXT("3rd Tick should tick Global tasks"), Exec.Expect("GlobalTask", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("3rd Tick should tick StateA"), Exec.Expect("TaskA", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("3rd Tick should tick StateC"), Exec.Expect("TaskC", TEXT("Tick2")));
+			AITEST_FALSE(TEXT("3th Tick should not exit StateC"), Exec.Expect("TaskD", TEXT("ExitState2")));
 			Exec.LogClear();
 
+			// C go to D
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("4th Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("4th Tick should tick Global tasks"), Exec.Expect("GlobalTask", TEXT("Tick111")));
@@ -887,6 +915,8 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			AITEST_TRUE(TEXT("4th Tick should tick the StateC"), Exec.Expect("TaskC", TEXT("Tick2")));
 			AITEST_TRUE(TEXT("4th Tick should exit the StateC"), Exec.Expect("TaskC", TEXT("ExitState2")));
 			AITEST_TRUE(TEXT("4th Tick should enter the StateD"), Exec.Expect("TaskD", TEXT("EnterState3")));
+			AITEST_FALSE(TEXT("4th Tick should not exit the StateA"), Exec.Expect("TaskA", TEXT("ExitState111")));
+			AITEST_FALSE(TEXT("4th Tick should not exit the Global tasks"), Exec.Expect("GlobalTask", TEXT("ExitState111")));
 			Exec.LogClear();
 
 			Status = Exec.Tick(0.001f);
@@ -894,19 +924,22 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			AITEST_TRUE(TEXT("5th Tick should tick Global tasks"), Exec.Expect("GlobalTask", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("5th Tick should tick StateA"), Exec.Expect("TaskA", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("5th Tick should tick StateD"), Exec.Expect("TaskD", TEXT("Tick3")));
+			AITEST_FALSE(TEXT("5th Tick should not exit StateD"), Exec.Expect("TaskD", TEXT("ExitState3")));
 			Exec.LogClear();
 
+			// D go to root
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("6th Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("6th Tick should tick Global tasks"), Exec.Expect("GlobalTask", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("6th Tick should tick StateA"), Exec.Expect("TaskA", TEXT("Tick111")));
 			AITEST_TRUE(TEXT("6th Tick should tick StateD"), Exec.Expect("TaskD", TEXT("Tick3")));
 			AITEST_TRUE(TEXT("6th Tick should exit the StateD"), Exec.Expect("TaskD", TEXT("ExitState3")));
-			//AITEST_FALSE(TEXT("6th Tick should not exit the Global tasks"), Exec.Expect("GlobalTask", TEXT("ExitState111")));
-			//AITEST_FALSE(TEXT("6th Tick should not enter the Global tasks"), Exec.Expect("GlobalTask", TEXT("EnterState111")));
-			//AITEST_FALSE(TEXT("6th Tick should not exit the StateA"), Exec.Expect("TaskA", TEXT("ExitState111")));
-			//AITEST_FALSE(TEXT("6th Tick should not enter the StateA"), Exec.Expect("TaskA", TEXT("EnterState111")));
+			AITEST_FALSE(TEXT("6th Tick should not exit the Global tasks"), Exec.Expect("GlobalTask", TEXT("ExitState111")));
+			AITEST_FALSE(TEXT("6th Tick should not enter the Global tasks"), Exec.Expect("GlobalTask", TEXT("EnterState111")));
+			AITEST_TRUE(TEXT("6th Tick should exit the StateA"), Exec.Expect("TaskA", TEXT("ExitState=Sustained")));
+			AITEST_TRUE(TEXT("6th Tick should enter the StateA"), Exec.Expect("TaskA", TEXT("EnterState=Sustained")));
 			AITEST_TRUE(TEXT("6th Tick should enter the StateB"), Exec.Expect("TaskB", TEXT("EnterState1")));
+			AITEST_TRUE(TEXT("6th Tick should enter the StateB"), Exec.Expect("TaskB", TEXT("EnterState=Changed")));
 			Exec.LogClear();
 
 			Status = Exec.Tick(1.0f);
@@ -927,6 +960,574 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RegularTransitions, "System.StateTree.Transition.RegularTransitions");
+
+
+struct FStateTreeTest_RequestTransition : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//RootA
+		// StateB
+		//  StateC
+		//   StateD
+		//    StateE
+		//     StateF
+		//  StateI
+		//   StateJ
+		// StateX
+		//  StateY
+		//RootO
+		// StateP
+
+		FStateTreeCompilerLog Log;
+
+		enum class ECustomFunctionToRun
+		{
+			None,
+			TransitionD_To_E,
+			TransitionB_To_I,
+			TransitionB_To_C,
+			TransitionC_To_B,
+			TransitionB_To_X,
+			TransitionB_To_B,
+			TransitionB_To_P,
+		} TransitionToExecute = ECustomFunctionToRun::None;
+		struct FStateHandle
+		{
+			FStateTreeStateHandle B;
+			FStateTreeStateHandle C;
+			FStateTreeStateHandle E;
+			FStateTreeStateHandle I;
+			FStateTreeStateHandle X;
+			FStateTreeStateHandle P;
+			FGuid B_ID;
+			FGuid C_ID;
+			FGuid E_ID;
+			FGuid I_ID;
+			FGuid X_ID;
+			FGuid P_ID;
+			bool bFinishTasksB = false;
+			bool bFinishTasksC = false;
+			bool bFinishTasksD = false;
+		} AllStateHandle;
+
+		// Main asset
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			UStateTreeState& StateA = EditorData.AddSubTree("StateA");
+			StateA.AddTask<FTestTask_PrintValue>("StateATask");
+			
+			UStateTreeState& StateB = StateA.AddChildState("StateB", EStateTreeStateType::State);
+			FTestTask_PrintValue& TaskB = StateB.AddTask<FTestTask_PrintValue>("StateBTask").GetNode();
+			AllStateHandle.B_ID = StateB.ID;
+
+			UStateTreeState& StateC = StateB.AddChildState("StateC", EStateTreeStateType::State);
+			FTestTask_PrintValue& TaskC = StateC.AddTask<FTestTask_PrintValue>("StateCTask").GetNode();
+			AllStateHandle.C_ID = StateC.ID;
+
+			UStateTreeState& StateD = StateC.AddChildState("StateD", EStateTreeStateType::State);
+			FTestTask_PrintValue& TaskD = StateD.AddTask<FTestTask_PrintValue>("StateDTask").GetNode();
+			StateD.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+			
+			UStateTreeState& StateE = StateD.AddChildState("StateE", EStateTreeStateType::State);
+			StateE.AddTask<FTestTask_PrintValue>("StateETask");
+			AllStateHandle.E_ID = StateE.ID;
+			
+			UStateTreeState& StateF = StateE.AddChildState("StateF", EStateTreeStateType::State);
+			StateF.AddTask<FTestTask_PrintValue>("StateFTask");
+
+			UStateTreeState& StateI = StateB.AddChildState("StateI", EStateTreeStateType::State);
+			StateI.AddTask<FTestTask_PrintValue>("StateITask");
+			AllStateHandle.I_ID = StateI.ID;
+			
+			UStateTreeState& StateJ = StateI.AddChildState("StateJ", EStateTreeStateType::State);
+			StateJ.AddTask<FTestTask_PrintValue>("StateJTask");
+
+			UStateTreeState& StateX = StateA.AddChildState("StateX", EStateTreeStateType::State);
+			StateX.AddTask<FTestTask_PrintValue>("StateXTask");
+			AllStateHandle.X_ID = StateX.ID;
+
+			UStateTreeState& StateY = StateX.AddChildState("StateY", EStateTreeStateType::State);
+			StateY.AddTask<FTestTask_PrintValue>("StateYTask");
+
+			UStateTreeState& StateO = EditorData.AddSubTree("StateO");
+			StateO.AddTask<FTestTask_PrintValue>("StateOTask");
+
+			UStateTreeState& StateP = StateO.AddChildState("StateP", EStateTreeStateType::State);
+			StateP.AddTask<FTestTask_PrintValue>("StatePTask");
+			AllStateHandle.P_ID = StateP.ID;
+
+			TaskB.CustomTickFunc = [&TransitionToExecute, &AllStateHandle]
+				(FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+				{
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionB_To_I)
+					{
+						Context.RequestTransition(AllStateHandle.I);
+					}
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionB_To_C)
+					{
+						Context.RequestTransition(AllStateHandle.C);
+					}
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionB_To_X)
+					{
+						Context.RequestTransition(AllStateHandle.X);
+					}
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionB_To_B)
+					{
+						Context.RequestTransition(AllStateHandle.B);
+					}
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionB_To_P)
+					{
+						Context.RequestTransition(AllStateHandle.P);
+					}
+					if (AllStateHandle.bFinishTasksB)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+					}
+				};
+
+			TaskC.CustomTickFunc = [&TransitionToExecute, &AllStateHandle]
+				(FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+				{
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionC_To_B)
+					{
+						Context.RequestTransition(AllStateHandle.B);
+					}
+					if (AllStateHandle.bFinishTasksC)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+					}
+				};
+
+			TaskD.CustomTickFunc = [&TransitionToExecute, &AllStateHandle]
+				(FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+				{
+					if (TransitionToExecute == ECustomFunctionToRun::TransitionD_To_E)
+					{
+						Context.RequestTransition(AllStateHandle.E);
+					}
+
+					if (AllStateHandle.bFinishTasksD)
+					{
+						Context.FinishTask(*Task, EStateTreeFinishTaskType::Succeeded);
+					}
+				};
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+
+			AllStateHandle.B = StateTree.GetStateHandleFromId(AllStateHandle.B_ID);
+			AllStateHandle.C = StateTree.GetStateHandleFromId(AllStateHandle.C_ID);
+			AllStateHandle.E = StateTree.GetStateHandleFromId(AllStateHandle.E_ID);
+			AllStateHandle.I = StateTree.GetStateHandleFromId(AllStateHandle.I_ID);
+			AllStateHandle.X = StateTree.GetStateHandleFromId(AllStateHandle.X_ID);
+			AllStateHandle.P = StateTree.GetStateHandleFromId(AllStateHandle.P_ID);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+		}
+
+		auto ResetInstanceData = [this, &StateTree, &InstanceData]()
+		{
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				EStateTreeRunStatus Status = Exec.Stop();
+				AITEST_EQUAL(TEXT("Should stop"), Status, EStateTreeRunStatus::Stopped);
+			}
+			InstanceData = FStateTreeInstanceData();
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL(TEXT("State should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			}
+			return true;
+		};
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Start();
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("Start should enter Global tasks", Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Start StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Start StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Start StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Start StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Tick StateA"), Exec.Expect("StateATask", TEXT("Tick0")));
+			AITEST_FALSE(TEXT("Tick StateB"), Exec.Expect("StateBTask", TEXT("Tick0")));
+			AITEST_FALSE(TEXT("Tick StateC"), Exec.Expect("StateCTask", TEXT("Tick0")));
+			AITEST_FALSE(TEXT("Tick StateD"), Exec.Expect("StateDTask", TEXT("Tick0")));
+			AITEST_FALSE(TEXT("Start StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Start StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Start StateC"), Exec.Expect("StateCTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Start StateD"), Exec.Expect("StateDTask", TEXT("ExitState0")));
+			Exec.LogClear();
+		}
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("1st Tick no transition", Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateC"), Exec.Expect("StateCTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateD"), Exec.Expect("StateDTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateC"), Exec.Expect("StateCTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateD"), Exec.Expect("StateDTask", TEXT("ExitState0")));
+			Exec.LogClear();
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionD_To_E;
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("2nd tick sold be in new state"),  Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD", "StateE", "StateF"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateETask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateE"), LogOrder);
+			LogOrder = LogOrder.Then("StateFTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateF"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateC"), Exec.Expect("StateCTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateD"), Exec.Expect("StateDTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateC"), Exec.Expect("StateCTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateD"), Exec.Expect("StateDTask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		// Same transition but with a completed D
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionD_To_E;
+			AllStateHandle.bFinishTasksD = true;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD", "StateE", "StateF"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			//@TODO State D completed. It should be a new state.
+			//LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Changed"));
+			//AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			//@TODO State D completed. It should be a new state.
+			//LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Changed"));
+			//AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateETask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateE"), LogOrder);
+			LogOrder = LogOrder.Then("StateFTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateF"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateC"), Exec.Expect("StateCTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateC"), Exec.Expect("StateCTask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+			AllStateHandle.bFinishTasksD = false;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionB_To_I;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateI", "StateJ"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateITask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateI"), LogOrder);
+			LogOrder = LogOrder.Then("StateJTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateJ"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionB_To_C;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Enter StateB"), Exec.Expect("StateBTask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			AITEST_FALSE(TEXT("Exit StateB"), Exec.Expect("StateBTask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionC_To_B;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionC_To_B;
+			AllStateHandle.bFinishTasksC = true;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			//@TODO State C completed. It should change for another state
+			//LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Changed"));
+			//AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			//@TODO State C completed. It should change for another state
+			//LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Changed"));
+			//AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
+			//@TODO State C completed. It should be a new state.
+			//LogOrder = LogOrder.Then("StateCTask", TEXT("EnterState=Changed"));
+			//AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
+			//@TODO State C completed. It should be a new state.
+			//LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Changed"));
+			//AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionB_To_X;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateX", "StateY"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateXTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateX"), LogOrder);
+			LogOrder = LogOrder.Then("StateYTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateY"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionB_To_B;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateA", "StateB", "StateC", "StateD"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("ExitState=Sustained"));
+			AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("EnterState=Sustained"));
+			AITEST_TRUE(TEXT("Enter StateD"), LogOrder);
+			AITEST_FALSE(TEXT("Enter StateA"), Exec.Expect("StateATask", TEXT("EnterState0")));
+			AITEST_FALSE(TEXT("Exit StateA"), Exec.Expect("StateATask", TEXT("ExitState0")));
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			TransitionToExecute = ECustomFunctionToRun::TransitionB_To_P;
+			if (!ResetInstanceData())
+			{
+				return false;
+			}
+
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Tick(0.1f);
+			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("Start should"), Exec.ExpectInActiveStates("StateO", "StateP"));
+			FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("StateATask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("Tick0"));
+			AITEST_TRUE(TEXT("Tick StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateDTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateD"), LogOrder);
+			LogOrder = LogOrder.Then("StateCTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateC"), LogOrder);
+			LogOrder = LogOrder.Then("StateBTask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateB"), LogOrder);
+			LogOrder = LogOrder.Then("StateATask", TEXT("ExitState=Changed"));
+			AITEST_TRUE(TEXT("Exit StateA"), LogOrder);
+			LogOrder = LogOrder.Then("StateOTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateO"), LogOrder);
+			LogOrder = LogOrder.Then("StatePTask", TEXT("EnterState=Changed"));
+			AITEST_TRUE(TEXT("Enter StateP"), LogOrder);
+			Exec.LogClear();
+			TransitionToExecute = ECustomFunctionToRun::None;
+		}
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			EStateTreeRunStatus Status = Exec.Stop();
+			AITEST_EQUAL(TEXT("Should stop"), Status, EStateTreeRunStatus::Stopped);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RequestTransition, "System.StateTree.Transition.RequestTransition");
 
 } // namespace UE::StateTree::Tests
 
