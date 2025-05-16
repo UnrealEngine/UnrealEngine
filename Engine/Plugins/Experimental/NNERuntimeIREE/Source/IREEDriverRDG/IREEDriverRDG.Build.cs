@@ -20,6 +20,7 @@ public class IREEDriverRDG : ModuleRules
 				"Projects",
 				"RenderCore",
 				"RHI",
+				"IREEUtils",
 				"NNERuntimeIREEShader"
 			}
 		);

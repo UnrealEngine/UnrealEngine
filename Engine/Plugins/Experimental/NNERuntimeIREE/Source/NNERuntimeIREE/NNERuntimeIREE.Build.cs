@@ -17,6 +17,7 @@ public class NNERuntimeIREE : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"IREE",
+				"IREEUtils",
 				"IREEDriverRDG",
 				"NNE",
 				"Projects",

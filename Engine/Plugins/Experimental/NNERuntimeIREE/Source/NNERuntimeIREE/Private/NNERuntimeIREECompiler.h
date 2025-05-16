@@ -89,9 +89,6 @@ namespace UE::NNERuntimeIREE::CPU
 		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData);
 
 	private:
-		static inline FString GetOnnxFilePath(const FString& InModelName, const FString& InOutputDir);
-		static inline FString GetMlirFilePath(const FString& InModelName, const FString& InOutputDir);
-
 		FString ImporterCommand;
 		FString ImporterArguments;
 		FString CompilerCommand;
