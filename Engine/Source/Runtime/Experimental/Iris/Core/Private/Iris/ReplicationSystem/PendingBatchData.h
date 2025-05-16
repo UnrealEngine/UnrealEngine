@@ -50,6 +50,9 @@ struct FPendingBatchData
 
 	// When we started to accumulate pending batch data for this object
 	uint64 PendingBatchStartCycles = 0;
+
+	// At what time should we warn about being blocked too long
+	double NextWarningTimeout = 0.0;
 	
 	// Incremented every time we try to process queued batches, reset each time we output warning.
 	int32 PendingBatchTryProcessCount = 0;

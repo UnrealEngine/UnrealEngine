@@ -7,6 +7,7 @@ CSV_DEFINE_CATEGORY(IrisClient, IRIS_CLIENT_PROFILER_ENABLE);
 CSV_DEFINE_CATEGORY(IrisClientDetailObjectCreate, IRIS_CLIENT_PROFILER_ENABLE);
 CSV_DEFINE_CATEGORY(IrisClientDetailRepNotify, IRIS_CLIENT_PROFILER_ENABLE);
 CSV_DEFINE_CATEGORY(IrisClientDetailRPC, IRIS_CLIENT_PROFILER_ENABLE);
+CSV_DEFINE_CATEGORY(IrisClientBlockedByAsyncLoading, IRIS_CLIENT_PROFILER_ENABLE);
 
 // Detailed CSV stats are disabled in shipping by default.
 #ifndef IRIS_CLIENT_PROFILER_DETAILED
@@ -69,6 +70,11 @@ void FClientProfiler::RecordRPC(FName RPCName)
 		FCsvProfiler::RecordCustomStat(RPCName, CSV_CATEGORY_INDEX(IrisClientDetailRPC), 1, ECsvCustomStatOp::Accumulate);
 	}
 #endif
+}
+
+void FClientProfiler::RecordBlockedReplication(const TCHAR* BlockedObject, int32 NumBlockedAssets, float BlockedTime)
+{
+	FCsvProfiler::RecordEventf(CSV_CATEGORY_INDEX(IrisClientBlockedByAsyncLoading), TEXT("ReplicatedObject: %s has been blocked waiting for async loading of %d assets for %f secs"), BlockedObject, NumBlockedAssets, BlockedTime);
 }
 
 bool FClientProfiler::IsCapturing()

@@ -109,19 +109,25 @@ static FAutoConsoleVariableRef CvarResolvedObjectsDispatchDebugging(
 
 static int32 QueuedBatchTimeoutWarningInterval = 30;
 static FAutoConsoleVariableRef CVarQueuedBatchTimeoutWarningInterval(
-	TEXT("net.QueuedBatchTimeoutWarningInterval"),
+	TEXT("net.Iris.QueuedBatch.TimeoutWarningInterval"),
 	QueuedBatchTimeoutWarningInterval,
 	TEXT("Number of ticks between checks for queuedbatches timeout."));
 
 static float QueuedBatchTimeoutSeconds = 30.f;
 static FAutoConsoleVariableRef CVarQueuedBatchTimeoutSeconds(
-	TEXT("net.QueuedBatchTimeoutSeconds"),
+	TEXT("net.Iris.QueuedBatch.TimeoutSeconds"),
 	QueuedBatchTimeoutSeconds,
 	TEXT("Time in seconds to wait for queued batches to flush before logging a warning."));
 
+static float QueuedBatchWarningRepeatTime = 10.f;
+static FAutoConsoleVariableRef CVarQueuedBatchWarningRepeatTime(
+	TEXT("net.Iris.QueuedBatch.WarningRepeatTime"),
+	QueuedBatchWarningRepeatTime,
+	TEXT("How long to wait before warning again."));
+
 static int32 MaxMustBeMappedHandleArray = 16;
 static FAutoConsoleVariableRef CVarMaxMustBeMappedHandleArray(
-	TEXT("net.Iris.MaxMustBeMappedHandleArray"),
+	TEXT("net.Iris.QueuedBatch.MaxMustBeMappedHandleArray"),
 	MaxMustBeMappedHandleArray,
 	TEXT("Maximum number of unresolved references that will be included with the QueuedBatch timeout error message."));
 
@@ -762,6 +768,7 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 			Batch = &PendingBatches.PendingBatches.AddDefaulted_GetRef();
 			Batch->Handle = InHandle;
 			Batch->PendingBatchStartCycles = FPlatformTime::Cycles64();
+			Batch->NextWarningTimeout = FPlatformTime::ToSeconds64(Batch->PendingBatchStartCycles) + QueuedBatchTimeoutSeconds;
 		}
 
 		// Update
@@ -2759,17 +2766,26 @@ void FReplicationReader::ProcessQueuedBatches()
 		}
 		else
 		{
-			// Warn if we have been waiting for too long
+			// Increment counter
+			++PendingBatchData.PendingBatchTryProcessCount;
+
+			// Check how long we've been blocked only every 30 ticks
 			if ((QueuedBatchTimeoutWarningInterval > 0) && (PendingBatchData.PendingBatchTryProcessCount > QueuedBatchTimeoutWarningInterval) && FPlatformProperties::RequiresCookedData())
 			{
-				const double QueuedBatchPendingTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - PendingBatchData.PendingBatchStartCycles);
-				if (QueuedBatchPendingTime > QueuedBatchTimeoutSeconds)
+				const double CurrentTime = FPlatformTime::Seconds();
+
+				// Log a warning and tell the server about the blockage every X seconds (first after 30secs, again every 10secs after)
+				if (CurrentTime >= PendingBatchData.NextWarningTimeout)
 				{
-					UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Queued batches for longer than normal. %s, Queued: %i, PendingNetRefHandleResolves: %i, BatchPendingTime: %f")
-						, *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Handle)
+					const double BlockedTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - PendingBatchData.PendingBatchStartCycles);
+
+					const FString BlockedObjectName = *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Handle);
+
+					UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Replication is blocked for longer than normal for: %s, QueuedBunches: %i, PendingNetRefHandleResolves: %i, BlockedTime: %f")
+						, *BlockedObjectName
 						, PendingBatchData.QueuedDataChunks.Num()
 						, PendingBatchData.PendingMustBeMappedReferences.Num()
-						, QueuedBatchPendingTime);
+						, BlockedTime);
 
 					TArray<FNetRefHandle> PendingMustBeMapped;
 					PendingMustBeMapped.Reserve(MaxMustBeMappedHandleArray);
@@ -2783,16 +2799,17 @@ void FReplicationReader::ProcessQueuedBatches()
 						}
 					}
 
+#if IRIS_CLIENT_PROFILER_ENABLE
+					FClientProfiler::RecordBlockedReplication(*BlockedObjectName, PendingBatchData.PendingMustBeMappedReferences.Num(), (float)BlockedTime);
+#endif
+
 					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::BlockedByMustBeMapped, PendingBatchData.Handle, Parameters.ConnectionId, PendingMustBeMapped);
 
-					// Reset counter
-					PendingBatchData.PendingBatchTryProcessCount = 0;
+					PendingBatchData.NextWarningTimeout = CurrentTime + QueuedBatchWarningRepeatTime;
 				}
-			}
-			else
-			{
-				// Increment counter
-				++PendingBatchData.PendingBatchTryProcessCount;
+
+				// Reset counter
+				PendingBatchData.PendingBatchTryProcessCount = 0;
 			}
 
 			++BatchIt;

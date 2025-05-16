@@ -78,6 +78,8 @@ public:
 	static void RecordRepNotify(FName RepNotifyName);
 	static void RecordRPC(FName RPCName);
 
+	static void RecordBlockedReplication(const TCHAR* BlockedObject, int32 NumBlockedAssets, float BlockedTime);
+
 	/** Return true if capturing events. */
 	static bool IsCapturing();
 };
