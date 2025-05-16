@@ -313,16 +313,9 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	}
 
 	// Remove old components
-	bool bComponentsRemoved = false;
 	while (!OldComponentHandles.IsEmpty())
 	{
 		SubobjectDataSubsystem->DeleteSubobject(RootHandle, OldComponentHandles.Pop(), InBlueprint);
-		bComponentsRemoved = true;
-	}
-
-	if (bComponentsRemoved)
-	{
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
 	}
 
 	// Assign body components
@@ -386,8 +379,10 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			});
 	}
 
-	// Compiles and notifies observers that the blueprint was changed
-	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
+	const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);
+	FBlueprintCompilationManager::CompileSynchronously(Request);
+
+	InBlueprint->MarkPackageDirty();
 	
 	// Calls post edit change in all actors that derive from this blueprint
 	const bool bComponentEditChange = true;
