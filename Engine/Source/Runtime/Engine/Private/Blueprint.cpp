@@ -384,12 +384,6 @@ void UBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	UpgradeNotesLog.Reset();
 	const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
 
-	if(ObjectSaveContext.IsCooking() && SimpleConstructionScript && TargetPlatform && !TargetPlatform->HasEditorOnlyData())
-	{
-		// we need to remove SCS nodes that are using editor only components:
-		SimpleConstructionScript->RemoveEditorOnlyComponents();
-	}
-
 	if (!TargetPlatform || TargetPlatform->HasEditorOnlyData())
 	{
 		// This will force an immediate (synchronous) update of this Blueprint's index tag value.

@@ -1250,18 +1250,6 @@ EDataValidationResult USimpleConstructionScript::IsDataValid(FDataValidationCont
 	return Result;
 }
 
-void USimpleConstructionScript::RemoveEditorOnlyComponents()
-{
-	TArray<USCS_Node*> Nodes = GetAllNodes();
-	for(USCS_Node* Node : Nodes)
-	{
-		if(Node->ComponentTemplate && Node->ComponentTemplate->IsEditorOnly())
-		{
-			RemoveNodeAndPromoteChildren(Node);
-		}
-	}
-}
-
 void USimpleConstructionScript::GenerateListOfExistingNames(TSet<FName>& CurrentNames) const
 {
 	const UBlueprintGeneratedClass* OwnerClass = Cast<const UBlueprintGeneratedClass>(GetOuter());
