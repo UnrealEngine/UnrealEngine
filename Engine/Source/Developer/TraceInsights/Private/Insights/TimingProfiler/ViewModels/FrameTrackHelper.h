@@ -4,6 +4,9 @@
 
 #include "CoreTypes.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Common/SimpleRtti.h"
+
 #include "Styling/WidgetStyle.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -72,50 +75,78 @@ struct FFrameTrackSample
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EFrameTrackSeriesType : uint32
+class FFrameTrackSeries
 {
-	Frame,
-	TimerFrameStats
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FFrameTrackSeries
-{
-	int32 FrameType;
-	EFrameTrackSeriesType Type;
-	bool bIsVisible;
-	int32 NumAggregatedFrames; // total number of frames aggregated in samples; i.e. sum of all Sample.NumFrames
-	TArray<FFrameTrackSample> Samples; // the aggregated samples
-	FLinearColor Color;
-	FText Name;
-
-	explicit FFrameTrackSeries(int32 InFrameType, EFrameTrackSeriesType InType)
+	friend class FFrameTrackSeriesBuilder;
+	
+	INSIGHTS_DECLARE_RTTI_BASE(FFrameTrackSeries)
+	
+public:
+	explicit FFrameTrackSeries(int32 InFrameType)
 		: FrameType(InFrameType)
-		, Type(InType)
 		, bIsVisible(true)
 		, NumAggregatedFrames(0)
 		, Samples()
 	{
 	}
+	virtual ~FFrameTrackSeries() = default;
+	
+	int32 GetFrameType() const { return FrameType; }
+	
+	bool IsVisible() const { return bIsVisible; }
+	void SetVisibility(bool bOnOff) { bIsVisible = bOnOff; }
+	
+	/** Get the number of aggregated frames */
+	int32 GetNumAggregatedFrames() const { return NumAggregatedFrames; }
+	/** Set the number of aggregated frames */
+	void SetNumAggregatedFrames(int32 InNumAggregatedFrames) { NumAggregatedFrames = InNumAggregatedFrames; }
 
-	void Reset()
-	{
-		NumAggregatedFrames = 0;
-		Samples.Reset();
-	}
+	/** Get the number of Samples */
+	int32 GetNumSamples() const { return Samples.Num(); }
+	/** Access a single Sample by an index */
+	FFrameTrackSample& GetSample(int32 InIndex) { return Samples[InIndex]; }
+	const FFrameTrackSample& GetSample(int32 InIndex) const { return Samples[InIndex]; }
+	/** Returns the Samples Array by Reference */
+	TArray<FFrameTrackSample>& GetSamples() { return Samples; }
+
+	FLinearColor GetColor() const { return Color; }
+	void SetColor(const FLinearColor& InColor) { Color = InColor; }
+
+	FText GetName() const { return Name; }
+	void SetName(const FText& InName) { Name = InName; }
+
+	void Reset() { NumAggregatedFrames = 0; Samples.Reset(); }
+
+private:
+	int32 FrameType;
+	bool bIsVisible;
+	
+	/** Total number of frames aggregated in samples; i.e. sum of all Sample.NumFrames */
+	int32 NumAggregatedFrames;
+	/** The aggregated samples */
+	TArray<FFrameTrackSample> Samples;
+	
+	FLinearColor Color;
+	FText Name;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FTimerFrameStatsTrackSeries : public FFrameTrackSeries
+class FTimerFrameStatsTrackSeries : public FFrameTrackSeries
 {
+	INSIGHTS_DECLARE_RTTI(FTimerFrameStatsTrackSeries, FFrameTrackSeries)
+	
+public:
 	FTimerFrameStatsTrackSeries(int32 InFrameType, uint32 InTimerId)
-		: FFrameTrackSeries(InFrameType, EFrameTrackSeriesType::TimerFrameStats)
+		: FFrameTrackSeries(InFrameType)
 		, TimerId(InTimerId)
 	{
 	}
+	virtual ~FTimerFrameStatsTrackSeries() = default;
 
+	uint32 GetTimerId() const { return TimerId; }
+
+private:
 	uint32 TimerId;
 };
 

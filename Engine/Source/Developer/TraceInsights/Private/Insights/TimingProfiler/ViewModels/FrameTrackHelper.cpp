@@ -25,6 +25,15 @@
 namespace UE::Insights::TimingProfiler
 {
 
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// FFrameTrackSeries / FTimerFrameStatsTrackSeries
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INSIGHTS_IMPLEMENT_RTTI(FFrameTrackSeries)
+INSIGHTS_IMPLEMENT_RTTI(FTimerFrameStatsTrackSeries)
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
+	
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FFrameTrackSeriesBuilder
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -163,17 +172,17 @@ FLinearColor FFrameTrackDrawHelper::GetColorByFrameType(int32 FrameType)
 
 void FFrameTrackDrawHelper::DrawCached(const FFrameTrackSeries& Series) const
 {
-	if (Series.NumAggregatedFrames == 0)
+	if (Series.GetNumAggregatedFrames() == 0)
 	{
 		return;
 	}
 
-	NumFrames += Series.NumAggregatedFrames;
+	NumFrames += Series.GetNumAggregatedFrames();
 
-	FLinearColor SeriesColor = Series.Color;
+	FLinearColor SeriesColor = Series.GetColor();
 
 	const float SampleW = Viewport.GetSampleWidth();
-	const int32 NumSamples = Series.Samples.Num();
+	const int32 NumSamples = Series.GetNumSamples();
 
 	const FAxisViewportDouble& ViewportY = Viewport.GetVerticalAxisViewport();
 
@@ -182,7 +191,7 @@ void FFrameTrackDrawHelper::DrawCached(const FFrameTrackSeries& Series) const
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
 	{
-		const FFrameTrackSample& Sample = Series.Samples[SampleIndex];
+		const FFrameTrackSample& Sample = Series.GetSample(SampleIndex);
 		if (Sample.NumFrames == 0)
 		{
 			continue;
@@ -281,16 +290,16 @@ void FFrameTrackDrawHelper::DrawHoveredSample(const FFrameTrackSample& Sample) c
 
 void FFrameTrackDrawHelper::DrawHighlightedInterval(const FFrameTrackSeries& Series, const double StartTime, const double EndTime) const
 {
-	const int32 NumSamples = Series.Samples.Num();
+	const int32 NumSamples = Series.GetNumSamples();
 
 	//TODO: binary search
 	int32 Index1 = 0;
 	int32 Index2 = NumSamples - 1;
-	while (Index1 < NumSamples && Series.Samples[Index1].EndTime < StartTime)
+	while (Index1 < NumSamples && Series.GetSample(Index1).EndTime < StartTime)
 	{
 		Index1++;
 	}
-	while (Index2 >= Index1 && Series.Samples[Index2].StartTime > EndTime)
+	while (Index2 >= Index1 && Series.GetSample(Index2).StartTime > EndTime)
 	{
 		Index2--;
 	}

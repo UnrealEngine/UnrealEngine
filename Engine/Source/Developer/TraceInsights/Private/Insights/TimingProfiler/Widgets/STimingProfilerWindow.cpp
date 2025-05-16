@@ -555,11 +555,11 @@ void STimingProfilerWindow::SetTimerColor(uint32 TimerId, FLinearColor Color)
 	{
 		for (const TSharedPtr<FFrameTrackSeries>& Series : FrameTrack->GetSeries())
 		{
-			if (Series->Type == EFrameTrackSeriesType::TimerFrameStats)
+			if (Series->Is<FTimerFrameStatsTrackSeries>())
 			{
-				if (StaticCastSharedPtr<FTimerFrameStatsTrackSeries>(Series)->TimerId == TimerId)
+				if (Series->As<FTimerFrameStatsTrackSeries>().GetTimerId() == TimerId)
 				{
-					Series->Color = Color;
+					Series->SetColor(Color);
 				}
 			}
 		}
