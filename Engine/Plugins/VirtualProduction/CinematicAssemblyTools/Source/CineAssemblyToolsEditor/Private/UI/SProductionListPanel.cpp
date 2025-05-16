@@ -134,7 +134,6 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 												[
 													SNew(STextBlock)
 														.Text(LOCTEXT("ImportProductionButton", "Import Production"))
-														.ToolTipText(LOCTEXT("ImportProductionButtonToolTip", "Not yet implemented"))
 												]
 										]
 								]
@@ -231,6 +230,7 @@ TSharedRef<ITableRow> SProductionListPanel::OnGenerateProductionRow(TSharedPtr<F
 					SNew(SButton)
 						.OnClicked(this, &SProductionListPanel::ExportProduction, InItem)
 						.ButtonStyle(FCineAssemblyToolsStyle::Get(), "ProductionWizard.RecessedButton")
+						.ToolTipText(LOCTEXT("ExportProductionButtonToolTip", "Export Production"))
 						[
 							SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Export"))
 						]
@@ -243,6 +243,7 @@ TSharedRef<ITableRow> SProductionListPanel::OnGenerateProductionRow(TSharedPtr<F
 					SNew(SButton)
 						.ButtonStyle(FCineAssemblyToolsStyle::Get(), "ProductionWizard.RecessedButton")
 						.OnClicked_Lambda(OnDeleteProduction, InItem->ProductionID)
+						.ToolTipText(LOCTEXT("DeleteProductionButtonToolTip", "Delete Production"))
 						[
 							SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Delete"))
 						]

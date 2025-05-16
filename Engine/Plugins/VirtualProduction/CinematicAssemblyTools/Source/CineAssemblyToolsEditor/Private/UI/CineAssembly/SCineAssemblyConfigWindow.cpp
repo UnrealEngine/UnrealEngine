@@ -14,6 +14,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "ProductionSettings.h"
 #include "PropertyEditorModule.h"
 #include "UObject/Package.h"
 #include "Settings/ContentBrowserSettings.h"
@@ -55,6 +56,15 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+
+	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	
+	if (ActiveProduction.IsSet())
+	{
+		CineAssemblyToConfigure->Production = ActiveProduction.GetValue().ProductionID;
+		CineAssemblyToConfigure->ProductionName = ActiveProduction.GetValue().ProductionName;
+	}
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
@@ -929,8 +939,11 @@ TSharedRef<SWidget> SCineAssemblyEditWidget::MakeOverviewWidget()
 							})
 						.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 							{
-								CineAssembly->Modify();
-								CineAssembly->AssemblyNote = InText.ToString();
+								if (CineAssembly->AssemblyNote != InText.ToString())
+								{
+									CineAssembly->Modify();
+									CineAssembly->AssemblyNote = InText.ToString();
+								}
 							})
 				]
 		];
