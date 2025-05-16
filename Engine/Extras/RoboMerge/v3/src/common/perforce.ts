@@ -1830,7 +1830,8 @@ export class PerforceContext {
 
 			let [_, output] = reason
 			// If perforce doesn't detect revisions in the given range, return an empty set of revisions
-			if (output.trim().endsWith("no such file(s).")) {
+			if (output.trim().endsWith("no such file(s).") ||
+			    output.trim().endsWith("no file(s) at that changelist number.")) {
 				return []
 			}
 			throw reason		
