@@ -111,8 +111,9 @@ private:
 	UE_API void WakeWaitingThread();
 	UE_API void WakeWaitingThreads(uint32 LastState);
 
-	const void* GetLockAddress() const;
 	const void* GetSharedLockAddress() const;
+
+	struct FParams;
 
 	static constexpr uint32 IsLockedFlag = 1 << 0;
 	static constexpr uint32 MayHaveWaitingLockFlag = 1 << 1;

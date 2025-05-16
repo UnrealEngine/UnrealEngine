@@ -13,7 +13,6 @@ namespace UE
 
 /**
  * A one-byte mutex that is not fair and does not support recursive locking.
- * Note: Changes to this class should also be ported to FExternalMutex.
  */
 class FMutex final
 {
@@ -65,6 +64,8 @@ public:
 private:
 	UE_API void LockSlow();
 	UE_API void WakeWaitingThread();
+
+	struct FParams;
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
 	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;
