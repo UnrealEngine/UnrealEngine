@@ -666,6 +666,11 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		PCGEditorModule->OnGraphPreSave(this, ObjectSaveContext);
+	}
+
 	if (ObjectSaveContext.IsCooking())
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);

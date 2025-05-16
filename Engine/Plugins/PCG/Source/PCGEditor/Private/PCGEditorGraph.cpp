@@ -162,6 +162,8 @@ void UPCGEditorGraph::BeginDestroy()
 
 void UPCGEditorGraph::OnClose()
 {
+	ReplicateExtraNodes();
+
 	if (PCGGraph)
 	{
 		PCGGraph->OnGraphParametersChangedDelegate.RemoveAll(this);
@@ -184,6 +186,31 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 
 	// Forward the call
 	CreateLinks(GraphNode, bCreateInbound, bCreateOutbound, PCGNodeToPCGEditorNodeMap);
+}
+
+void UPCGEditorGraph::ReplicateExtraNodes() const
+{
+	if (PCGGraph)
+	{
+		TArray<TObjectPtr<const UObject>> ExtraNodes;
+		TArray<FPCGGraphCommentNodeData> CommentData;
+		for (const UEdGraphNode* GraphNode : Nodes)
+		{
+			check(GraphNode);
+			if (const UEdGraphNode_Comment* CommentNode = Cast<const UEdGraphNode_Comment>(GraphNode))
+			{
+				CommentData.Emplace_GetRef().InitializeFromCommentNode(*CommentNode);
+			}
+			else if (!GraphNode->IsA<UPCGEditorGraphNodeBase>())
+			{
+				ExtraNodes.Add(GraphNode);
+			}
+
+		}
+
+		PCGGraph->SetExtraEditorNodes(ExtraNodes);
+		PCGGraph->SetCommentNodes(std::move(CommentData));
+	}
 }
 
 void UPCGEditorGraph::UpdateVisualizations(UPCGComponent* PCGComponentBeingInspected, const FPCGStack* PCGStackBeingInspected)

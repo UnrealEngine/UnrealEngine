@@ -37,6 +37,7 @@ protected:
 	friend class UPCGSubsystem;
 
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) = 0;
+	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) = 0;
 
 	/** Clear any data collected during execution, normally called prior to generating the component. */
 	virtual void ClearExecutionMetadata(UPCGComponent* InComponent) = 0;

@@ -163,12 +163,6 @@ public:
 	/** Run the determinism test on the current graph */
 	void OnDeterminismGraphTest() const;
 
-protected:
-	// ~Begin FAssetEditorToolkit interface
-	/** Called when "Save" is clicked for this asset */
-	virtual void SaveAsset_Execute() override;
-	// ~End FAssetEditorToolkit interface
-
 private:
 	/** Register PCG specific toolbar for the editor */
 	void RegisterToolbar() const;
@@ -402,9 +396,6 @@ private:
 	 * @param Class - The Class to jump to
 	 */
 	void JumpToDefinition(const UClass* Class) const;
-
-	/** To be called everytime we need to replicate our extra nodes to the underlying PCGGraph */
-	void ReplicateExtraNodes() const;
 
 	/** Called when a PCG component unregisters. */
 	void OnComponentUnregistered(UPCGComponent* Component);

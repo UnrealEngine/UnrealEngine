@@ -2801,42 +2801,6 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 		.ShowGraphStateOverlay(false);
 }
 
-void FPCGEditor::ReplicateExtraNodes() const
-{
-	if (PCGEditorGraph)
-	{
-		if (UPCGGraph* PCGGraph = PCGEditorGraph->GetPCGGraph())
-		{
-			TArray<TObjectPtr<const UObject>> ExtraNodes;
-			TArray<FPCGGraphCommentNodeData> CommentData;
-			for (const UEdGraphNode* GraphNode : PCGEditorGraph->Nodes)
-			{
-				check(GraphNode);
-				if (const UEdGraphNode_Comment* CommentNode = Cast<const UEdGraphNode_Comment>(GraphNode))
-				{
-					CommentData.Emplace_GetRef().InitializeFromCommentNode(*CommentNode);
-				}
-				else if (!GraphNode->IsA<UPCGEditorGraphNodeBase>())
-				{
-					ExtraNodes.Add(GraphNode);
-				}
-
-			}
-
-			PCGGraph->SetExtraEditorNodes(ExtraNodes);
-			PCGGraph->SetCommentNodes(std::move(CommentData));
-		}
-	}
-}
-
-void FPCGEditor::SaveAsset_Execute()
-{
-	// Extra nodes are replicated on asset save, to be saved in the underlying PCGGraph
-	ReplicateExtraNodes();
-
-	FAssetEditorToolkit::SaveAsset_Execute();
-}
-
 void FPCGEditor::OnClose()
 {
 	if (PCGEditorGraph)
@@ -2856,9 +2820,6 @@ void FPCGEditor::OnClose()
 
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
-
-	// Extra nodes are replicated on editor close, to be saved in the underlying PCGGraph
-	ReplicateExtraNodes();
 
 	FAssetEditorToolkit::OnClose();
 

@@ -42,6 +42,9 @@ public:
 	/** Creates the links for a given node */
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound);
 
+	/** To be called everytime we need to replicate our extra nodes to the underlying PCGGraph */
+	void ReplicateExtraNodes() const;
+
 	UPCGGraph* GetPCGGraph() const { return PCGGraph; }
 
 	void SetEditor(TWeakPtr<FPCGEditor> InEditor) { PCGEditor = InEditor; }

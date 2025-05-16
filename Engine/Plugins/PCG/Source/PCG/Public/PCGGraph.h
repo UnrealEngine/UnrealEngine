@@ -255,6 +255,7 @@ class UPCGGraph : public UPCGGraphInterface
 {
 #if WITH_EDITOR
 	friend class FPCGEditor;
+	friend class FPCGEditorModule;
 	friend class FPCGSubgraphHelpers;
 #endif // WITH_EDITOR
 	friend class UPCGSubgraphSettings;

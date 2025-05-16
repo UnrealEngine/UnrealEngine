@@ -31,19 +31,20 @@ public:
 	virtual TWeakPtr<IPCGEditorProgressNotification> CreateProgressNotification(const FTextFormat& TextFormat, bool bCanCancel) override;
 	virtual void ReleaseProgressNotification(TWeakPtr<IPCGEditorProgressNotification> InNotification) override;
 	virtual void SetOutlinerUIRefreshDelay(float InDelay) override;
-	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const { return NodeVisualLogs; }
-	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() { return NodeVisualLogs; }
+	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const override { return NodeVisualLogs; }
+	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() override { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
 	virtual TSharedPtr<class ISyntaxTokenizer> CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const override;
 
 protected:
-	virtual void OnScheduleGraph(const FPCGStackContext& StackContext);
-	virtual void ClearExecutionMetadata(UPCGComponent* InComponent);
-	virtual void ClearExecutedStacks(const UPCGComponent* InRootComponent);
-	virtual void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
-	virtual	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack);
-	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame);
-	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
+	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
+	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void ClearExecutionMetadata(UPCGComponent* InComponent) override;
+	virtual void ClearExecutedStacks(const UPCGComponent* InRootComponent) override;
+	virtual void ClearExecutedStacks(const UPCGGraph* InContainingGraph) override;
+	virtual	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack) override;
+	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame) override;
+	virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) override;
 	// ~End IPCGEditorModule implementation
 
 	void RegisterDetailsCustomizations();

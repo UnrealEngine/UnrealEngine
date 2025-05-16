@@ -21,6 +21,7 @@
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
 #include "PCGEditorCommands.h"
+#include "PCGEditorGraph.h"
 #include "PCGEditorMenuUtils.h"
 #include "PCGEditorProgressNotification.h"
 #include "PCGEditorSettings.h"
@@ -63,6 +64,7 @@
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Widgets/SPCGNodeSourceTextBox.h"
 
 #define LOCTEXT_NAMESPACE "FPCGEditorModule"
@@ -856,6 +858,20 @@ void FPCGEditorModule::OnScheduleGraph(const FPCGStackContext& StackContext)
 				ExecutedStacksPerComponent.FindOrAdd(RootComponentSoftPtr).Add(SharedStack);
 			}
 		}
+	}
+}
+
+void FPCGEditorModule::OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext)
+{
+	if (!Graph || !Graph->PCGEditorGraph)
+	{
+		return;
+	}
+
+	// No need to do it on cooking
+	if (!ObjectSaveContext.IsProceduralSave())
+	{
+		Graph->PCGEditorGraph->ReplicateExtraNodes();
 	}
 }
 
