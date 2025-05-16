@@ -31,7 +31,7 @@ static void __attribute__((format(printf, 2, 3))) LogMessage(libGPUCountersLogLe
 	else
 	{
 		char* AllocBuffer = (char*)malloc(RequiredSize + 1);
-		vsnprintf(AllocBuffer, RequiredSize, Format, Args);
+		vsnprintf(AllocBuffer, RequiredSize + 1, Format, Args);
 		GHWCPipe_LogCallback(static_cast<uint8_t>(Level), AllocBuffer);
 		free(AllocBuffer);
 	}
