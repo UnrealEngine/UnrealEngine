@@ -23,6 +23,8 @@ class FConcertClientWorkspace;
 struct FSequencerInitParams;
 class ULevelSequence;
 class FConcertClientSequencerStateEventPacer;
+enum class ETransactionFilterResult : uint8;
+struct FConcertTransactionFilterArgs;
 
 /**
  * Sequencer manager that is held by the client sync module that keeps track of open sequencer UIs, regardless of whether a session is open or not
@@ -355,6 +357,14 @@ private:
 	}
 
 private:
+	/**
+	 * Delegate to provide a hint to the transaction bridge that the given object should be transacted.  We special case LevelSequences
+	 * and allow any transaction that has a level sequence as an outermost object to be included because there are many object types
+	 * in level sequence transactions that do not share UMovieSceneSignedObject as a base class, which is used by the default transaction
+	 * filters.
+	 */
+	ETransactionFilterResult ShouldObjectBeTransacted(const FConcertTransactionFilterArgs& FilterArgs);
+		
 	/** Destroy the given sequence player with corresponding actor. */
 	void DestroyPlayer(ALevelSequenceActor* LevelSequenceActor);
 
