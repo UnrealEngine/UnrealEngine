@@ -71,7 +71,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const stream = getStreamFromPath(desc.path)
             if (stream) {
                 try {
-                    return graph.findNodeForStream(stream, true)
+                    return graph.findNodeForStream(stream, desc.path)
                 }
                 catch {						
                 }

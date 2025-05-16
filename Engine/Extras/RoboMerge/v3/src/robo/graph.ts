@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { setDefault, sortBy } from '../common/helper';
+import { matchPrefix, setDefault, sortBy } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { Branch, BranchGraphInterface } from '../robo/branch-interfaces';
@@ -130,15 +130,17 @@ export class Graph {
 		return setDefault(this.streamNodes, branchId, new Node(branchId, server))
 	}
 
-	findNodeForStream(depotPath: string | Branch, allowPartialMatch?: boolean) {
+	findNodeForStream(depotPath: string | Branch, partialMatchPath?: string) {
 		const branchId = makeBranchId(depotPath)
 		let nodeForStream = this.streamNodes.get(branchId)
-		if (!nodeForStream && allowPartialMatch) {
-			const partialMatchbranchId = (branchId as string) + '/'
+		if (!nodeForStream && partialMatchPath) {
+
+			let target_match = 0
 			for (const [stream, node] of this.streamNodes) {
-				if (stream.startsWith(partialMatchbranchId)) {
+				const matchlen = matchPrefix(stream.toLowerCase(), partialMatchPath.toLowerCase())
+				if (matchlen > target_match) {
+					target_match = matchlen
 					nodeForStream = node
-					break
 				}
 			}
 		}

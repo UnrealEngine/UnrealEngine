@@ -72,6 +72,16 @@ export function sortBy<T>(arr: T[], projection: (x: T) => number|string) {
 	return decorated.map(p => p[1])
 }
 
+export function matchPrefix(a: string, b: string) {
+	const len = Math.min(a.length, b.length)
+	for (let i = 0; i < len; ++i) {
+		if (a.charAt(i) !== b.charAt(i)) {
+			return i
+		}
+	}
+	return len
+}
+
 export class Random {
 	static randint(minInc: number, maxInc: number) {
 		return Math.floor(Math.random() * (maxInc - minInc)) + minInc
