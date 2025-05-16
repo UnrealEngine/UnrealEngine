@@ -80,7 +80,6 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Misc/PackageAccessTracking.h"
 #include "UObject/PropertyWithSetterAndGetter.h"
-#include "UObject/AnyPackagePrivate.h"
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "Serialization/AsyncPackageLoader.h"
@@ -180,10 +179,8 @@ namespace LoadPackageStats
 
 /** CoreUObject delegates */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FCoreUObjectDelegates::FRegisterHotReloadAddedClassesDelegate FCoreUObjectDelegates::RegisterHotReloadAddedClassesDelegate;
 FCoreUObjectDelegates::FRegisterClassForHotReloadReinstancingDelegate FCoreUObjectDelegates::RegisterClassForHotReloadReinstancingDelegate;
 FCoreUObjectDelegates::FReinstanceHotReloadedClassesDelegate FCoreUObjectDelegates::ReinstanceHotReloadedClassesDelegate;
-FCoreUObjectDelegates::FTraceExternalRootsForReachabilityAnalysisDelegate FCoreUObjectDelegates::TraceExternalRootsForReachabilityAnalysis;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FCoreUObjectDelegates::FReloadReinstancingCompleteDelegate FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate;
 FCoreUObjectDelegates::FReloadCompleteDelegate FCoreUObjectDelegates::ReloadCompleteDelegate;
@@ -194,9 +191,6 @@ FCoreUObjectDelegates::FOnPostInitSparseClassData FCoreUObjectDelegates::OnPostI
 FCoreUObjectDelegates::FOnPackageReloaded FCoreUObjectDelegates::OnPackageReloaded;
 FCoreUObjectDelegates::FNetworkFileRequestPackageReload FCoreUObjectDelegates::NetworkFileRequestPackageReload;
 #if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-FCoreUObjectDelegates::FAutoPackageBackupDelegate FCoreUObjectDelegates::AutoPackageBackupDelegate;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FCoreUObjectDelegates::FOnPreObjectPropertyChanged FCoreUObjectDelegates::OnPreObjectPropertyChanged;
 FCoreUObjectDelegates::FOnObjectPropertyChanged FCoreUObjectDelegates::OnObjectPropertyChanged;
 TSet<UObject*> FCoreUObjectDelegates::ObjectsModifiedThisFrame;
@@ -210,9 +204,6 @@ FCoreUObjectDelegates::FOnObjectPostCDOCompiled FCoreUObjectDelegates::OnObjectP
 FCoreUObjectDelegates::FOnAssetLoaded FCoreUObjectDelegates::OnAssetLoaded;
 FCoreUObjectDelegates::FOnObjectConstructed FCoreUObjectDelegates::OnObjectConstructed;
 FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FCoreUObjectDelegates::FOnObjectSaved FCoreUObjectDelegates::OnObjectSaved;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FCoreUObjectDelegates::FOnObjectPreSave FCoreUObjectDelegates::OnObjectPreSave;
 #endif // WITH_EDITOR
 
@@ -453,27 +444,6 @@ int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass* Class, TFuncti
 //
 // Find an object, path must unqualified
 //
-UObject* StaticFindObjectFast(UClass* ObjectClass, UObject* ObjectPackage, FName ObjectName, bool bExactClass, bool bAnyPackage, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
-{
-	UE_CLOG(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindObjectFast() while serializing object data!"));
-	UE_CLOG(IsGarbageCollectingAndLockingUObjectHashTables(), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindObjectFast() while garbage collecting!"));
-
-	// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
-	ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UObject* FoundObject = StaticFindObjectFastInternal(ObjectClass, ObjectPackage, ObjectName, bExactClass, bAnyPackage, ExclusiveFlags, ExclusiveInternalFlags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	if (!FoundObject)
-	{
-		FoundObject = StaticFindObjectWithChangedLegacyPath(ObjectClass, ObjectPackage, ObjectName, bExactClass, ExclusiveInternalFlags);
-	}
-
-	return FoundObject;
-}
-
-//
-// Find an object, path must unqualified
-//
 UObject* StaticFindObjectFast(UClass* ObjectClass, UObject* ObjectPackage, FName ObjectName, bool bExactClass, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	UE_CLOG(UE::IsSavingPackage(nullptr), LogUObjectGlobals, Fatal, TEXT("Illegal call to StaticFindObjectFast() while serializing object data!"));
@@ -486,26 +456,6 @@ UObject* StaticFindObjectFast(UClass* ObjectClass, UObject* ObjectPackage, FName
 	if (!FoundObject)
 	{
 		FoundObject = StaticFindObjectWithChangedLegacyPath(ObjectClass, ObjectPackage, ObjectName, bExactClass, ExclusiveInternalFlags);
-	}
-
-	return FoundObject;
-}
-
-UObject* StaticFindObjectFastSafe(UClass* ObjectClass, UObject* ObjectPackage, FName ObjectName, bool bExactClass, bool bAnyPackage, EObjectFlags ExclusiveFlags, EInternalObjectFlags ExclusiveInternalFlags)
-{
-	UObject* FoundObject = nullptr;
-	
-	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
-	{
-		// We don't want to return any objects that are currently being background loaded unless we're using FindObject during async loading.
-		ExclusiveInternalFlags |= UE::GetAsyncLoadingInternalFlagsExclusion();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FoundObject = StaticFindObjectFastInternal(ObjectClass, ObjectPackage, ObjectName, bExactClass, bAnyPackage, ExclusiveFlags, ExclusiveInternalFlags);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (!FoundObject)
-		{
-			FoundObject = StaticFindObjectWithChangedLegacyPath(ObjectClass, ObjectPackage, ObjectName, bExactClass, ExclusiveInternalFlags);
-		}
 	}
 
 	return FoundObject;
@@ -563,8 +513,7 @@ UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, const 
 	INC_DWORD_STAT(STAT_FindObject);
 
 	// Resolve the object and package name.
-	const bool bAnyPackage = IS_ANY_PACKAGE_DEPRECATED(InObjectPackage);
-	UObject* ObjectPackage = bAnyPackage ? nullptr : InObjectPackage;
+	UObject* ObjectPackage = InObjectPackage;
 
 	UObject* MatchingObject = nullptr;
 #if WITH_EDITOR
@@ -583,22 +532,15 @@ UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, const 
 	InName = OrigInName;
 	
 	// Don't resolve the name if we're searching in any package
-	if (!bAnyPackage)
+	if (!ResolveName2(ObjectPackage, InName, false, false))
 	{
-		if (!ResolveName2(ObjectPackage, InName, false, false))
-		{
-			return nullptr;
-		}
-	}
-	else
-	{
-		ConstructorHelpers_StripObjectClass2(InName);
+		return nullptr;
 	}
 	
 	FName ObjectName(InName.ToView(), FNAME_Add);
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return StaticFindObjectFast(ObjectClass, ObjectPackage, ObjectName, bExactClass, bAnyPackage);
+	return StaticFindObjectFast(ObjectClass, ObjectPackage, ObjectName, bExactClass);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -641,7 +583,7 @@ UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, co
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if( !Result )
 	{
-		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Failed to find object '%s %s.%s'"), *ObjectClass->GetName(), IS_ANY_PACKAGE_DEPRECATED(ObjectParent) ? TEXT("Any") : ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName);
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Failed to find object '%s %s.%s'"), *ObjectClass->GetName(), ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName);
 	}
 #endif
 	return Result;
@@ -1331,7 +1273,7 @@ bool ParseObject( const TCHAR* Stream, const TCHAR* Match, UClass* Class, UObjec
 					? StaticLoadObject(Class, nullptr, ObjNameOrPathName)
 					: StaticFindObject(Class, nullptr, ObjNameOrPathName);
 			}
-			else if (InParent && !IS_ANY_PACKAGE_DEPRECATED(InParent))
+			else if (InParent)
 			{
 				// Try to find the object within its parent
 				return StaticFindObject(Class, InParent, ObjNameOrPathName);
@@ -2789,7 +2731,7 @@ namespace NameReuse
 		}
 
 		static const FName NamePackage(NAME_Package);
-		if (!Parent || IS_ANY_PACKAGE_DEPRECATED(Parent) || !!(Options & EUniqueObjectNameOptions::GloballyUnique) || BaseName == NamePackage || FPlatformProperties::HasEditorOnlyData() || !GFastPathUniqueNameGeneration)
+		if (!Parent || !!(Options & EUniqueObjectNameOptions::GloballyUnique) || BaseName == NamePackage || FPlatformProperties::HasEditorOnlyData() || !GFastPathUniqueNameGeneration)
 		{
 			return FName();
 		}
@@ -2921,7 +2863,7 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 				int32 NameNumber = 0;
 				UE_AUTORTFM_OPEN
 				{
-					if (Parent && !IS_ANY_PACKAGE_DEPRECATED(Parent) && !(Options & EUniqueObjectNameOptions::GloballyUnique))
+					if (Parent && !(Options & EUniqueObjectNameOptions::GloballyUnique))
 					{
 						if (!FPlatformProperties::HasEditorOnlyData() && GFastPathUniqueNameGeneration)
 						{
@@ -2956,7 +2898,7 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 				TestName = FName(BaseName, NameNumber);
 			}
 
-			if (IS_ANY_PACKAGE_DEPRECATED(Parent) || !!(Options & EUniqueObjectNameOptions::GloballyUnique))
+			if (!!(Options & EUniqueObjectNameOptions::GloballyUnique))
 			{
 				ExistingObject = StaticFindFirstObject(nullptr, *TestName.ToString());
 			}

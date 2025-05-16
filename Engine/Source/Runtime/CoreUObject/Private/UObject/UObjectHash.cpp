@@ -20,7 +20,6 @@
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemStats.h"
-#include "UObject/AnyPackagePrivate.h"
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "AutoRTFM.h"
 
@@ -1037,7 +1036,7 @@ UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, bool bExactClass, bool bAnyPackage, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
+UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, bool bExactClass, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	ExclusiveInternalFlags |= DefaultInternalExclusionFlags;
 
@@ -1113,7 +1112,7 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 					/*If there is no package (no InObjectPackage specified, and InName's package is "")
 					and the caller specified any_package, then accept it, regardless of its package.
 					Or, if the object is a top-level package then accept it immediately.*/
-					&& (bAnyPackage || !Object->GetOuter())
+					&& (!Object->GetOuter())
 
 					/** If a class was specified, check that the object is of the correct class */
 					&& (ObjectClass == nullptr || (bExactClass ? Object->GetClass() == ObjectClass : Object->IsA(ObjectClass)))
@@ -1148,25 +1147,6 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, bool bExactClass, bool bAnyPackage, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
-{
-	UObject* Result = nullptr;
-
-	// Transactionally, a static find operation has to occur in the open as it touches shared state.
-	UE_AUTORTFM_OPEN
-	{
-		INC_DWORD_STAT(STAT_FindObjectFast);
-
-		check(!IS_ANY_PACKAGE_DEPRECATED(ObjectPackage)); // this could never have returned anything but nullptr
-
-		// If they specified an outer use that during the hashing
-		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-		Result = StaticFindObjectFastInternalThreadSafe(ThreadHash, ObjectClass, ObjectPackage, ObjectName, bExactClass, bAnyPackage, ExcludeFlags, ExclusiveInternalFlags);
-	};
-
-	return Result;
-}
-
 UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, bool bExactClass, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	UObject* Result = nullptr;
@@ -1176,11 +1156,9 @@ UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* 
 	{
 		INC_DWORD_STAT(STAT_FindObjectFast);
 
-		check(!IS_ANY_PACKAGE_DEPRECATED(ObjectPackage)); // this could never have returned anything but nullptr
-
 		// If they specified an outer use that during the hashing
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-		Result = StaticFindObjectFastInternalThreadSafe(ThreadHash, ObjectClass, ObjectPackage, ObjectName, bExactClass, /*bAnyPackage =*/ false, ExcludeFlags, ExclusiveInternalFlags);
+		Result = StaticFindObjectFastInternalThreadSafe(ThreadHash, ObjectClass, ObjectPackage, ObjectName, bExactClass, ExcludeFlags, ExclusiveInternalFlags);
 	};
 
 	return Result;

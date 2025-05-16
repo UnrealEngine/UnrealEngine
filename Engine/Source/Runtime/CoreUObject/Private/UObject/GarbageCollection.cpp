@@ -946,15 +946,6 @@ public:
 	}
 } GUObjectPurge;
 
-/**
-  * (Deprecated) Returns true if this function is called from the async destruction thread.
-  * It will also return true if we're running single-threaded and this function is called on the game thread
-  */
-bool IsInGarbageCollectorThread()
-{
-	return IsInGameThread();
-}
-
 //////////////////////////////////////////////////////////////////////////
 
 namespace UE::GC {
@@ -4558,7 +4549,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!GReachabilityState.IsSuspended())
 		{
 			const double StartTime = FPlatformTime::Seconds();
-			FCoreUObjectDelegates::TraceExternalRootsForReachabilityAnalysis.Broadcast(*this, KeepFlags, !(Options & EGCOptions::Parallel));
 			GGCStats.TraceExternalRootsTime += FPlatformTime::Seconds() - StartTime;
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -789,9 +789,6 @@ void UClassRegisterAllCompiledInClasses()
 	if (AddedClasses.Num() > 0)
 	{
 		FCoreUObjectDelegates::ReloadAddedClassesDelegate.Broadcast(AddedClasses);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FCoreUObjectDelegates::RegisterHotReloadAddedClassesDelegate.Broadcast(AddedClasses);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 }

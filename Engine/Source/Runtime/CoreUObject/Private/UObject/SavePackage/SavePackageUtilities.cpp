@@ -968,17 +968,6 @@ bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive)
 	return IsEditorOnlyObjectInternal(InObject, Flags);
 }
 
-bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive, bool bCheckMarks)
-{
-	using namespace UE::SavePackageUtilities;
-	EEditorOnlyObjectFlags Flags = EEditorOnlyObjectFlags::None;
-	Flags |= bCheckRecursive ? EEditorOnlyObjectFlags::CheckRecursive : EEditorOnlyObjectFlags::None;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Flags |= bCheckMarks ? EEditorOnlyObjectFlags::CheckMarks : EEditorOnlyObjectFlags::None;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	return IsEditorOnlyObjectInternal(InObject, Flags);
-}
-
 bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive,
 	TFunctionRef<UE::SavePackageUtilities::EEditorOnlyObjectResult(const UObject*)> LookupInCache,
 	TFunctionRef<void(const UObject*, bool)> AddToCache)
@@ -1001,9 +990,6 @@ bool IsEditorOnlyObjectWithoutWritingCache(const UObject* InObject, EEditorOnlyO
 	bool bCheckRecursive = EnumHasAnyFlags(Flags, EEditorOnlyObjectFlags::CheckRecursive);
 	bool bIgnoreEditorOnlyClass = EnumHasAnyFlags(Flags, EEditorOnlyObjectFlags::ApplyHasNonEditorOnlyReferences) &&
 		InObject->HasNonEditorOnlyReferences();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	bool bCheckMarks = EnumHasAnyFlags(Flags, EEditorOnlyObjectFlags::CheckMarks);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("IsEditorOnlyObject"), STAT_IsEditorOnlyObject, STATGROUP_LoadTime);
 
@@ -1011,8 +997,7 @@ bool IsEditorOnlyObjectWithoutWritingCache(const UObject* InObject, EEditorOnlyO
 	// Ignore their value of IsEditorOnly
 	if (!InObject->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (!bIgnoreEditorOnlyClass &&
-			((bCheckMarks && InObject->HasAnyMarks(OBJECTMARK_EditorOnly)) || InObject->IsEditorOnly()))
+		if (!bIgnoreEditorOnlyClass && InObject->IsEditorOnly())
 		{
 			return true;
 		}

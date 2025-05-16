@@ -200,7 +200,6 @@ enum class EEditorOnlyObjectFlags
 	None = 0,
 	CheckRecursive = 1 << 1,
 	ApplyHasNonEditorOnlyReferences = 1 << 2,
-	CheckMarks UE_DEPRECATED(5.3, "CheckMarks is no longer supported") = 1 << 3,
 
 };
 ENUM_CLASS_FLAGS(EEditorOnlyObjectFlags);

@@ -6,6 +6,8 @@
 
 #pragma once
 
-#define ANY_PACKAGE_DEPRECATED ((UPackage*)-1)
+// HEADER_UNIT_SKIP - Deprecated
 
-#define IS_ANY_PACKAGE_DEPRECATED(Package) (reinterpret_cast<PTRINT>(Package) == -1)
+#include "CoreTypes.h"
+
+UE_DEPRECATED_HEADER(5.7, "AnyPackagePrivate.h has been deprecated and should no longer be included")

@@ -302,48 +302,12 @@ COREUOBJECT_API int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass
  * @param	InOuter			Outer object to look inside, if null this will only look for top level packages
  * @param	InName			Object name to look for relative to InOuter
  * @param	bExactClass		Whether to require an exact match with the passed in class
- * @param	bAnyPackage		Whether to look in any package
- * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
- * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
- *
- * @return	Returns a pointer to the found object or null if none could be found
- */
-UE_DEPRECATED(5.1, "Support for searching for objects in ANY_PACKAGE has been deprecated. Please provide the actual Outer of an object you want to find.")
-COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, bool bExactClass, bool bAnyPackage, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
-
-/**
- * Fast version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
- * This will only find top level packages or subobjects nested directly within a passed in outer.
- *
- * @param	Class			The to be found object's class
- * @param	InOuter			Outer object to look inside, if null this will only look for top level packages
- * @param	InName			Object name to look for relative to InOuter
- * @param	bExactClass		Whether to require an exact match with the passed in class
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
  *
  * @return	Returns a pointer to the found object or null if none could be found
  */
 COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, bool bExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
-
-/**
- * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
- * It will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables(). If called from within package saving code or GC, will return nullptr
- * This will only find top level packages or subobjects nested directly within a passed in outer.
- *
- * @param	Class			The to be found object's class
- * @param	InOuter			Outer object to look inside, if null this will only look for top level packages
- * @param	InName			Object name to look for relative to InOuter
- * @param	bExactClass		Whether to require an exact match with the passed in class
- * @param	bAnyPackage		Whether to look in any package
- * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
- * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
- *
- * @return	Returns a pointer to the found object or null if none could be found
- */
-UE_DEPRECATED(5.1, "Support for searching for objects in ANY_PACKAGE has been deprecated. Please provide the actual Outer of an object you want to find.")
-COREUOBJECT_API UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, bool bExactClass, bool bAnyPackage, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
-
 
 /**
  * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
@@ -875,13 +839,6 @@ COREUOBJECT_API int32 LoadAssetAsync(FTopLevelAssetPath InAssetPath, FLoadAssetA
 COREUOBJECT_API void CancelAsyncLoading();
 
 /**
-* Returns true if the event driven loader is enabled in cooked builds
-*/
-UE_DEPRECATED(5.0, "Any call to IsEventDrivenLoaderEnabledInCookedBuilds can be removed. "
-		"Cooked packages are always split into different files/segments and headers will always contain preload dependencies.")
-COREUOBJECT_API bool IsEventDrivenLoaderEnabledInCookedBuilds();
-
-/**
 * Returns true if the event driven loader is enabled in the current build
 */
 COREUOBJECT_API bool IsEventDrivenLoaderEnabled();
@@ -894,12 +851,6 @@ COREUOBJECT_API bool IsEventDrivenLoaderEnabled();
  * @return	Async load percentage if package is currently being loaded, -1 otherwise
  */
 COREUOBJECT_API float GetAsyncLoadPercentage( const FName& PackageName );
-
-/**
-* Whether we are running on the Garbage Collector Thread
-*/
-UE_DEPRECATED(5.5, "IsInGarbageCollectorThread() is now equivalent to calling IsInGameThread()")
-COREUOBJECT_API bool IsInGarbageCollectorThread();
 
 /** 
  * Deletes all unreferenced objects, keeping objects that have any of the passed in KeepFlags set. Will wait for other threads to unlock GC.
@@ -1282,15 +1233,6 @@ public:
 	 * @param	InInstanceGraph passed instance graph
 	 */
 	COREUOBJECT_API FObjectInitializer(UObject* InObj, UObject* InObjectArchetype, EObjectInitializerOptions InOptions, struct FObjectInstancingGraph* InInstanceGraph = nullptr);
-
-	UE_DEPRECATED(5.0, "Use version that takes EObjectInitializerOptions")
-	FObjectInitializer(UObject* InObj, UObject* InObjectArchetype, bool bInCopyTransientsFromClassDefaults, bool bInShouldInitializeProps, struct FObjectInstancingGraph* InInstanceGraph = nullptr)
-		: FObjectInitializer(InObj, InObjectArchetype, 
-			(bInCopyTransientsFromClassDefaults ? EObjectInitializerOptions::CopyTransientsFromClassDefaults : EObjectInitializerOptions::None) |
-			(bInShouldInitializeProps ? EObjectInitializerOptions::InitializeProperties : EObjectInitializerOptions::None),
-			InInstanceGraph)
-	{
-	}
 
 	/** Special constructor for static construct object internal that passes along the params block directly */
 	COREUOBJECT_API FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams, UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteObjectOverides = nullptr);
@@ -1991,19 +1933,6 @@ template< class T >
 inline bool ParseObject( const TCHAR* Stream, const TCHAR* Match, T*& Obj, UObject* Outer, bool* bInvalidObject=nullptr )
 {
 	return ParseObject( Stream, Match, T::StaticClass(), (UObject*&)Obj, Outer, EParseObjectLoadingPolicy::Find, bInvalidObject );
-}
-
-/** 
- * Find an optional object, relies on the name being unqualified 
- * @see StaticFindObjectFast()
- */
-template< class T > 
-UE_DEPRECATED(5.1, "Support for searching for objects in ANY_PACKAGE has been deprecated. Please provide the actual Outer of an object you want to find.")
-inline T* FindObjectFast( UObject* Outer, FName Name, bool ExactClass, bool AnyPackage, EObjectFlags ExclusiveFlags=RF_NoFlags )
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return (T*)StaticFindObjectFast( T::StaticClass(), Outer, Name, ExactClass, AnyPackage, ExclusiveFlags );
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /**
@@ -3258,10 +3187,6 @@ struct FCoreUObjectDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnObjectPostCDOCompiled, UObject*, const FObjectPostCDOCompiledContext&);
 	static COREUOBJECT_API FOnObjectPostCDOCompiled OnObjectPostCDOCompiled;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnObjectSaved, UObject*);
-	UE_DEPRECATED(5.0, "Use OnObjectPreSave instead.")
-	static COREUOBJECT_API FOnObjectSaved OnObjectSaved;
-
 	/** Callback for when an asset is saved. This is called from UObject::PreSave before it is actually written to disk, for every object saved */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnObjectPreSave, UObject*, FObjectPreSaveContext);
 	static COREUOBJECT_API FOnObjectPreSave OnObjectPreSave;
@@ -3276,11 +3201,6 @@ struct FCoreUObjectDelegates
 	/** Callback when packages end loading in LoadPackage or AsyncLoadPackage. All packages loaded recursively due to imports are included in the single call of the explicitly-loaded package. It is called in all `WITH_EDITOR` cases, including -game. But it is not called in the runtime game compiled without WITH_EDITOR. This difference in behavior between the two game configurations is necessary because WITH_EDITOR uses a different loading mechanism than runtime game. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEndLoadPackage, const FEndLoadPackageContext&);
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
-
-	/** Delegate used by SavePackage() to create the package backup */
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FAutoPackageBackupDelegate, const UPackage&);
-	UE_DEPRECATED(5.1, "Backups are no longer used in Unreal Package Saves")
-	static COREUOBJECT_API FAutoPackageBackupDelegate AutoPackageBackupDelegate;
 #endif // WITH_EDITOR
 
 	/** Called when new sparse class data has been created (and the base data initialized) for the given class */
@@ -3310,11 +3230,6 @@ struct FCoreUObjectDelegates
 	/** Delegate for reload re-instancing complete */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FReloadCompleteDelegate, EReloadCompleteReason);
 	static COREUOBJECT_API FReloadCompleteDelegate ReloadCompleteDelegate;
-
-	/** Delegate for registering hot-reloaded classes that have been added  */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FRegisterHotReloadAddedClassesDelegate, const TArray<UClass*>&);
-	UE_DEPRECATED(5.0, "RegisterHotReloadAddedClassesDelegate has been deprecated, use ReloadAddedClassesDelegate.")
-	static COREUOBJECT_API FRegisterHotReloadAddedClassesDelegate RegisterHotReloadAddedClassesDelegate;
 
 	/** Delegate for registering hot-reloaded classes that changed after hot-reload for reinstancing */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FRegisterClassForHotReloadReinstancingDelegate, UClass*, UClass*, EHotReloadedClassFlags);
@@ -3359,10 +3274,6 @@ struct FCoreUObjectDelegates
 
 	/** Delegate type for reachability analysis external roots callback. First parameter is FGarbageCollectionTracer to use for tracing, second is flags with which objects should be kept alive regardless, third is whether to force single threading */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FTraceExternalRootsForReachabilityAnalysisDelegate, FGarbageCollectionTracer&, EObjectFlags, bool);
-
-	/** Called as last phase of reachability analysis. Allow external systems to add UObject roots *after* first reachability pass has been done */
-	UE_DEPRECATED(5.2, "Ability to inject extra root objects will be removed to reduce GC complexity")
-	static COREUOBJECT_API FTraceExternalRootsForReachabilityAnalysisDelegate TraceExternalRootsForReachabilityAnalysis;
 
 	/** Called after reachability analysis, before any purging */
 	static COREUOBJECT_API FSimpleMulticastDelegate PostReachabilityAnalysis;
@@ -3531,8 +3442,6 @@ enum class EEditorOnlyObjectResult
  * - if bCheckRecursive is true, if its class, super struct, outer, or archetypes are editor only
  */
 COREUOBJECT_API bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive = true);
-UE_DEPRECATED(5.3, "bCheckMarks argument is no longer supported because we are transitioning away from using ObjectMarks during saving");
-COREUOBJECT_API bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive, bool bCheckMarks);
 COREUOBJECT_API bool IsEditorOnlyObject(const UObject* InObject, bool bCheckRecursive,
 	TFunctionRef<UE::SavePackageUtilities::EEditorOnlyObjectResult(const UObject* Object)> LookupInCache,
 	TFunctionRef<void(const UObject* Object, bool bEditorOnly)> AddToCache);

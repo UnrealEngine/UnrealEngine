@@ -8802,11 +8802,6 @@ static FAutoConsoleCommand DumpSerializeCmd(
 	);
 #endif
 
-bool IsEventDrivenLoaderEnabledInCookedBuilds()
-{
-	return true;
-}
-
 bool IsEventDrivenLoaderEnabled()
 {
 	return FPlatformProperties::RequiresCookedData();
