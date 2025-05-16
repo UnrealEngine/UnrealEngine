@@ -5018,10 +5018,13 @@ namespace mu
 
                 TSharedPtr<FImage> Result = CreateImage( Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
-                ImageMakeGrowMap(Result.Get(), Mask.Get(), Args.border );
+				TSharedPtr<FImage> OwnedMask = CloneOrTakeOver(Mask);
+
+                ImageMakeGrowMap(Result.Get(), OwnedMask.Get(), Args.border);
 				Result->Flags |= FImage::IF_CANNOT_BE_SCALED;
 
 				Release(Mask);
+				Release(OwnedMask);
                 StoreImage( Item, Result);
                 break;
             }
