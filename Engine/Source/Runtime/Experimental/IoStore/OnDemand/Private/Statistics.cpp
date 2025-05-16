@@ -1141,7 +1141,7 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 		InstallerTraceCounters.InstallDurationMs.Increment(FPlatformTime::ToMilliseconds64(DurationCycles));
 		InstallerTraceCounters.CacheHitRatio.Increment(CacheHitRatio);
 		InstallerTraceCounters.AvgInstallDurationMs.Set(InstallerTraceCounters.InstallDurationMs.GetMean());
-		InstallerTraceCounters.AvgCacheHitRatio.Set(InstallerTraceCounters.InstallDurationMs.GetMean());
+		InstallerTraceCounters.AvgCacheHitRatio.Set(InstallerTraceCounters.CacheHitRatio.GetMean());
 	}
 #endif // COUNTERSTRACE_ENABLED
 
