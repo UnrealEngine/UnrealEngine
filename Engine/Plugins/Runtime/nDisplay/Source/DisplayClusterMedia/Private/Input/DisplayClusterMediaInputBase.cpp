@@ -240,7 +240,7 @@ void FDisplayClusterMediaInputBase::ImportMediaDataOCIO_RenderThread(FRHICommand
 		FRDGTextureRef TextureLinear = GraphBuilder.CreateTexture(InterimTextureDesc, TEXT("DC.MediaTextureTempLinear"));
 
 		// Add PQ-decode pass
-		FDisplayClusterShaderParameters_MediaPQ Parameters{ SrcTexture, InSrcRect, TextureLinear, InDstRect };
+		FDisplayClusterShaderParameters_MediaPQ Parameters{ SrcTexture, InSrcRect, TextureLinear, FIntRect{ FIntPoint::ZeroValue, InDstRect.Size() }};
 		IDisplayClusterShaders::Get().AddPQToLinearPass(GraphBuilder, Parameters);
 
 		// Use this texture in the OCIO pass

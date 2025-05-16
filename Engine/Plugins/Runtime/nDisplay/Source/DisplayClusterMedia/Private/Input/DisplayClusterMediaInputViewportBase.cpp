@@ -135,7 +135,8 @@ void FDisplayClusterMediaInputViewportBase::OnPostCrossGpuTransfer_RenderThread(
 			TArray<FRHITexture*> Textures;
 			TArray<FIntRect>     Regions;
 
-			if (PlaybackViewport->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Textures, Regions))
+			// Proceed with a proper texture resource
+			if (PlaybackViewport->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource, Textures, Regions))
 			{
 				if (Textures.Num() > 0 && Regions.Num() > 0 && Textures[0])
 				{

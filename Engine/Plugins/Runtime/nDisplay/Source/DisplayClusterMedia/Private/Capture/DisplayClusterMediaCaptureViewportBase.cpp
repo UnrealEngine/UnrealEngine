@@ -236,7 +236,7 @@ void FDisplayClusterMediaCaptureViewportBase::OnPostRenderViewFamily_RenderThrea
 		TArray<FIntRect>     Regions;
 
 		// Get RHI texture and pass it to the media capture pipeline
-		if (ViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Textures, Regions))
+		if (ViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource, Textures, Regions))
 		{
 			if (Textures.Num() > 0 && Regions.Num() > 0 && Textures[0])
 			{
