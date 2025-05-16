@@ -27,8 +27,14 @@ struct FDisplayClusterRootActorPropertyOverrides
 
 	/** Enable OCIO on preview. */
 	TOptional<bool> bPreviewEnableOCIO;
+
 	/** Enables the use of 'HoldoutComposite' plugin for the preview rendering. */
 	TOptional<bool> bPreviewEnableHoldoutComposite;
+
+	/** Enable TemporalAA/TSR in preview.
+	* Increases memory consumption. This will impact editor performance.
+	*/
+	TOptional<bool> bPreviewEnableTSR;
 
 	/** Show overlay material on the preview mesh when preview rendering is enabled (UMeshComponent::OverlayMaterial). */
 	TOptional<bool> bPreviewEnableOverlayMaterial;

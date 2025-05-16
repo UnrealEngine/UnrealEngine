@@ -402,7 +402,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	}
 
 	// Handle upscalers
-	FDisplayClusterUpscaler::SetupSceneView(RenderSettings.UpscalerSettings, InOutViewFamily, InOutView);
+	FDisplayClusterUpscaler::SetupSceneView(*this, RenderSettings.UpscalerSettings, InOutViewFamily, InOutView);
 
 
 	if (InOutView.State && World && World->Scene)
@@ -526,6 +526,9 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Resources.FreezeRendering(EDisplayClusterViewportResource::InputShaderResources);
 		Resources.FreezeRendering(EDisplayClusterViewportResource::AdditionalTargetableResources);
 		Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
+
+		// Release ViewState resources if they are not used for rendering.
+		ViewStates.Empty();
 
 		// Update context links for freezed viewport
 		for (FDisplayClusterViewport_Context& ContextIt : Contexts)

@@ -25,6 +25,11 @@ struct FDisplayClusterViewport_PreviewSettings
 	/** Enables the use of 'HoldoutComposite' plugin for the preview rendering. */
 	bool bPreviewEnableHoldoutComposite = true;
 
+	/** Enable TemporalAA/TSR in preview.
+	* Increases memory consumption. This will impact editor performance.
+	*/
+	bool bPreviewEnableTSR = false;
+
 	// Preview uses techvis mode for rendering
 	bool bEnablePreviewTechvis = false;
 

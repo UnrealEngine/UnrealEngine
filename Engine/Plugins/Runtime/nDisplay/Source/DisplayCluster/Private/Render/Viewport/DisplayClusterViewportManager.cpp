@@ -823,36 +823,35 @@ void FDisplayClusterViewportManager::PostConfigureViewFamily(
 	FSceneViewFamilyContext& ViewFamily,
 	const TArray<FSceneView*>& Views,
 	const EDisplayClusterViewportRenderingFlags InRenderingFlags,
-	const float InDPIScale
-)
+	const float InDPIScale)
 {
 	// Configure upscaler
 	const FName CustomUpscalerName = FDisplayClusterUpscaler::PostConfigureViewFamily(InFrameViewFamily.UpscalerSettings, InFrameViewFamily.CustomBufferRatio, InDPIScale, ViewFamily, Views);
 
 	// Add ViewExtensions from the Custom Upscaler to this view family
 	if (!CustomUpscalerName.IsNone() && InFrameViewFamily.UpscalerSettings.CustomUpscalerName == CustomUpscalerName)
-		{
+	{
 		// Enable all necessary ViewExtension for the custom upscaler settings
 		FDisplayClusterUpscaler::SetupUpscalerViewExtensionsForSettings(InFrameViewFamily.UpscalerSettings);
 
 		// Iterate over all viewports, and collect all used ViewExtensions
 		for (const FDisplayClusterRenderFrameTargetView& FrameTargetViewIt : InFrameViewFamily.Views)
-			{
+		{
 			if (FrameTargetViewIt.Viewport.IsValid())
-				{
+			{
 				TArray<FSceneViewExtensionRef> ViewExtensions = FrameTargetViewIt.Viewport->ToSharedRef()->GatherActiveExtensions(FrameTargetViewIt.ContextNum, InFrameTarget.Viewport);
 
 				// Lookup for the new ViewExtensions, and register it for that ViewFamily
 				for (FSceneViewExtensionRef& ViewExtensionIt : ViewExtensions)
-		{
+				{
 					if (!ViewFamily.ViewExtensions.Contains(ViewExtensionIt))
-			{
+					{
 						ViewFamily.ViewExtensions.Add(ViewExtensionIt);
 						ViewExtensionIt->SetupViewFamily(ViewFamily);
+					}
 				}
 			}
 		}
-	}
 
 		// Restore default behaviour of ViewExtensions of upscalers
 		FDisplayClusterUpscaler::SetupUpscalerViewExtensions(true);

@@ -491,6 +491,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Enable Preview Holdout", EditCondition = "bPreviewEnablePostProcess"), BlueprintSetter = SetPreviewEnableHoldoutComposite)
 	bool bPreviewEnableHoldoutComposite = true;
 
+	/** Enable TemporalAA/TSR in preview.
+	* Increases memory consumption. This will impact editor performance. 
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Allow TemporalAA/TSR in Preview"))
+	bool bPreviewEnableTSR = false;
+
 	/** Enable OCIO on preview. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Enable OCIO on Preview"))
 	bool bPreviewEnableOCIO = false;

@@ -6,6 +6,7 @@
 
 #include "Render/Upscaler/DisplayClusterUpscalerSettings.h"
 
+class FDisplayClusterViewport;
 class FSceneViewFamilyContext;
 class FSceneViewFamily;
 class FSceneView;
@@ -49,11 +50,13 @@ public:
 
 	/**
 	* Configure scene view for upscalers.
+	* @param InViewport         - (in) the viewport who ask for this setup
 	* @param InUpscalerSettings - (in) the settings to apply for view
 	* @param InViewFamily       - (in) ViewFamily that own this view.
 	* @param InOutViews         - (in, out) The views that will be configured. 
 	*/
 	static void SetupSceneView(
+		const FDisplayClusterViewport& InViewport,
 		const FDisplayClusterUpscalerSettings& InUpscalerSettings,
 		const FSceneViewFamily& InViewFamily,
 		FSceneView& InOutView);

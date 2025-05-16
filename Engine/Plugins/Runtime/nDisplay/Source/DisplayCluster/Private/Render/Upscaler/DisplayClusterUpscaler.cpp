@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Upscaler/DisplayClusterUpscaler.h"
+#include "Render/Viewport/DisplayClusterViewport.h"
 
 #include "IUpscalerModularFeature.h"
-
 #include "Features/IModularFeatures.h"
 
 #include "LegacyScreenPercentageDriver.h"
@@ -202,6 +202,7 @@ namespace UE::DisplayCluster::Upscaler
 	* Get the antialiasing method that can be used for the ViewFamily.
 	* Note: the logic of this function is based on the FSceneView::SetupAntiAliasingMethod() function.
 	* 
+	* @param InViewport         - (in) the DC viewport
 	* @param InUpscalerSettings - (in) the upscaler settings that we want to use.
 	* @param InViewFamily       - (in) ViewFamily thyat own SceneView.
 	* @param InSceneView        - (in) SceneView to which the upscaler settings should be applied.
@@ -209,6 +210,7 @@ namespace UE::DisplayCluster::Upscaler
 	* @return AntiAliasing method that can be used.
 	*/
 	static EDisplayClusterUpscalerAntiAliasingMethod GetSuitableAntiAliasingMethod(
+		const FDisplayClusterViewport& InViewport,
 		const FDisplayClusterUpscalerSettings& InUpscalerSettings,
 		const FSceneViewFamily& InViewFamily,
 		const FSceneView& InSceneView)
@@ -276,6 +278,15 @@ namespace UE::DisplayCluster::Upscaler
 			{	
 				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
 			}
+
+			// Disable TSR/TAA for preview
+			if (!InViewport.Configuration->GetPreviewSettings().bPreviewEnableTSR)
+			{
+				if (InViewport.Configuration->IsPreviewRendering())
+				{
+					return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
+				}
+			}
 		}
 
 		return AntiAliasingMethod;
@@ -283,6 +294,7 @@ namespace UE::DisplayCluster::Upscaler
 };
 
 void FDisplayClusterUpscaler::SetupSceneView(
+	const FDisplayClusterViewport& InViewport,
 	const FDisplayClusterUpscalerSettings& InUpscalerSettings,
 	const FSceneViewFamily& InViewFamily,
 	FSceneView& InOutView)
@@ -290,7 +302,7 @@ void FDisplayClusterUpscaler::SetupSceneView(
 	using namespace UE::DisplayCluster::Upscaler;
 
 	// Get AntiAliasingMethod that can be used.
-	const EDisplayClusterUpscalerAntiAliasingMethod SuitableAntiAliasingMethod = GetSuitableAntiAliasingMethod(InUpscalerSettings, InViewFamily, InOutView);
+	const EDisplayClusterUpscalerAntiAliasingMethod SuitableAntiAliasingMethod = GetSuitableAntiAliasingMethod(InViewport, InUpscalerSettings, InViewFamily, InOutView);
 	switch (SuitableAntiAliasingMethod)
 	{
 	case EDisplayClusterUpscalerAntiAliasingMethod::None:

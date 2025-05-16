@@ -1357,6 +1357,7 @@ FDisplayClusterViewport_PreviewSettings ADisplayClusterRootActor::GetPreviewSett
 	OutPreviewSettings.bPreviewInGameRenderFrustum = bPreviewInGameRenderFrustum;
 
 	OutPreviewSettings.bPreviewEnableHoldoutComposite = bPreviewEnableHoldoutComposite;
+	OutPreviewSettings.bPreviewEnableTSR = bPreviewEnableTSR;
 
 	return OutPreviewSettings;
 }
@@ -1634,6 +1635,7 @@ void ADisplayClusterRootActor::OverrideRootActorProperties(const FDisplayCluster
 	OVERRIDE_PROPERTY(bPreviewEnablePostProcess);
 	OVERRIDE_PROPERTY(bPreviewEnableOCIO);
 	OVERRIDE_PROPERTY(bPreviewEnableHoldoutComposite);
+	OVERRIDE_PROPERTY(bPreviewEnableTSR);
 	OVERRIDE_PROPERTY(bPreviewEnableOverlayMaterial);
 	OVERRIDE_PROPERTY(bEnablePreviewTechvis);
 	OVERRIDE_PROPERTY(bEnablePreviewMesh);

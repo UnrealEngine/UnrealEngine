@@ -79,6 +79,23 @@ static FAutoConsoleVariableRef CVarDisplayClusterLumenPerView(
 	ECVF_RenderThreadSafe
 );
 
+int32 GDisplayClusterPreviewEnableViewState = 1;
+static FAutoConsoleVariableRef CVarDisplayClusterPreviewEnableViewState(
+	TEXT("nDisplay.preview.EnableViewState"),
+	GDisplayClusterPreviewEnableViewState,
+	TEXT("Enable view state for preview (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
+int32 GDisplayClusterPreviewEnableConfiguratorViewState = 0;
+static FAutoConsoleVariableRef CVarDisplayClusterPreviewEnableConfiguratorViewState(
+	TEXT("nDisplay.preview.EnableConfiguratorViewState"),
+	GDisplayClusterPreviewEnableConfiguratorViewState,
+	TEXT("Enable view state for preview in Configurator window (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
+
 ///////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewport
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -462,6 +479,65 @@ bool FDisplayClusterViewport::ShouldFreezeRender() const
 	}
 	
 	return false;
+}
+
+bool FDisplayClusterViewport::ShouldUseViewStates() const
+{
+	// RenderMode rules
+	switch (Configuration->GetRenderFrameSettings().RenderMode)
+	{
+		// Cluster node rendering
+	case EDisplayClusterRenderFrameMode::Mono:
+	case EDisplayClusterRenderFrameMode::Stereo:
+	case EDisplayClusterRenderFrameMode::SideBySide:
+	case EDisplayClusterRenderFrameMode::TopBottom:
+		// These modes use ViewState from ULocalPLayer, outside of nDisplay.
+		return false;
+
+		// MRQ rendering
+	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+		// These modes use ViewState from MRQ, outside of nDisplay.
+		return false;
+
+	// Preview-In-Scene
+	case EDisplayClusterRenderFrameMode::PreviewProxyHitInScene:
+	case EDisplayClusterRenderFrameMode::PreviewInScene:
+		if (GDisplayClusterPreviewEnableViewState == 0)
+		{
+			return false;
+		}
+
+		// Disable ViewState for the preview inside the Configurator.
+		if (GDisplayClusterPreviewEnableConfiguratorViewState == 0 && Configuration->IsCurrentWorldHasAnyType(EWorldType::EditorPreview))
+		{
+			return false;
+		}
+
+		break;
+
+		// PIE
+	case EDisplayClusterRenderFrameMode::PIE_Mono:
+	case EDisplayClusterRenderFrameMode::PIE_SideBySide:
+	case EDisplayClusterRenderFrameMode::PIE_TopBottom:
+		// We don't have any rules for PIE rendering
+		break;
+
+
+	default:
+		return false;
+	}
+
+	// Viewport type rules
+	switch (RenderSettings.CaptureMode)
+	{
+	case EDisplayClusterViewportCaptureMode::Chromakey:
+		return false;
+
+	default:
+		break;
+	}
+
+	return true;
 }
 
 bool FDisplayClusterViewport::IsOpenColorIOEquals(const FDisplayClusterViewport& InViewport) const

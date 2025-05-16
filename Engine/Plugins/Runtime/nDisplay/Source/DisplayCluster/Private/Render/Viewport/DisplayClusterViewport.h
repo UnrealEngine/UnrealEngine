@@ -339,6 +339,9 @@ public:
 	/** Return true if this viewport should freeze render. */
 	bool ShouldFreezeRender() const;
 
+	/** Return true if ViewState should be used by this viewport.*/
+	bool ShouldUseViewStates() const;
+
 	/** Returns true if textures in this viewport with an area larger than the MaxTextureArea limit
 	*  must be reduced to stay within that limit with the same aspect ratio.
 	*/
