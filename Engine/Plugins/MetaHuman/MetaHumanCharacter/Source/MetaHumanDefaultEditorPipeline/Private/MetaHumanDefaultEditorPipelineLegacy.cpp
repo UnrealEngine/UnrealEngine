@@ -21,6 +21,8 @@
 #include "ChaosClothAsset/ClothComponent.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Kismet2/ComponentEditorUtils.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipelineLegacy"
 
@@ -31,6 +33,18 @@ namespace UE::MetaHuman::Private
 		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
 		{
 			SkelMeshComponent->SetSkeletalMeshAsset(InSkelMesh);
+
+			// Update any instances of this component with the new mesh 
+			TArray<UObject*> Instances;
+			SkelMeshComponent->GetArchetypeInstances(Instances);
+
+			for (UObject* Instance : Instances)
+			{
+				if (USkeletalMeshComponent* SkelMeshCompInstance = Cast<USkeletalMeshComponent>(Instance))
+				{
+					SkelMeshCompInstance->SetSkeletalMeshAsset(InSkelMesh);
+				}
+			}
 
 			return true;
 		}
@@ -45,7 +59,77 @@ namespace UE::MetaHuman::Private
 	{
 		if (UGroomComponent* GroomComponent = Cast<UGroomComponent>(InComponent))
 		{
+			// Store the values that are going to be changed in the groom component so they can be propagated to any blueprint instances that are placed in a level
+			UGroomAsset* OldGroomAsset = GroomComponent->GroomAsset;
+			UGroomBindingAsset* OldGroomBindingAsset = GroomComponent->BindingAsset;
+			TArray<TObjectPtr<UMaterialInterface>> OldOverrideMaterials = GroomComponent->OverrideMaterials;
+
 			UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(InAssemblyOutput->*InAssemblyStructMember, GroomComponent);
+
+			const FProperty* GroomAssetProperty = UGroomComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGroomComponent, GroomAsset));
+			const FProperty* GroomBindingAssetProperty = UGroomComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGroomComponent, BindingAsset));
+			const FProperty* OverrideMaterialsProperty = UGroomComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGroomComponent, OverrideMaterials));
+
+			// Finally, propagate the default value changes to the groom component instances
+			TSet<USceneComponent*> UpdatedInstances;
+			FComponentEditorUtils::PropagateDefaultValueChange(GroomComponent, GroomAssetProperty, OldGroomAsset, GroomComponent->GroomAsset.Get(), UpdatedInstances);
+
+			UpdatedInstances.Empty();
+			FComponentEditorUtils::PropagateDefaultValueChange(GroomComponent, GroomBindingAssetProperty, OldGroomBindingAsset, GroomComponent->BindingAsset.Get(), UpdatedInstances);
+
+			UpdatedInstances.Empty();
+			FComponentEditorUtils::PropagateDefaultValueChange(GroomComponent, OverrideMaterialsProperty, OldOverrideMaterials, GroomComponent->OverrideMaterials, UpdatedInstances);
+		}
+	}
+
+	void AssignMaterialsToInstances(UMeshComponent* InMeshComponent)
+	{
+		TArray<UObject*> Instances;
+		InMeshComponent->GetArchetypeInstances(Instances);
+
+		for (UObject* Instance : Instances)
+		{
+			if (UMeshComponent* ComponentInstance = Cast<USkeletalMeshComponent>(Instance))
+			{
+				for (int32 MaterialIndex = 0; MaterialIndex < ComponentInstance->GetNumMaterials(); ++MaterialIndex)
+				{
+					ComponentInstance->SetMaterial(MaterialIndex, InMeshComponent->GetMaterial(MaterialIndex));
+				}
+			}
+		}
+	}
+
+	void AssignClothOutfit(UChaosClothComponent* InClothComponent, const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData)
+	{
+		if (InClothComponent)
+		{
+			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, InClothComponent);
+
+			// Cloth components are recreated so need to force the assignment for instances to be updated
+			AssignMaterialsToInstances(InClothComponent);
+		}
+	}
+
+	void AssignSkelMeshOutfit(USkeletalMeshComponent* InSkelMeshComponent, const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData)
+	{
+		if (InSkelMeshComponent)
+		{
+			const bool bUpdateskelMesh = true;
+			UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(AssemblyData, InSkelMeshComponent, bUpdateskelMesh);
+
+			// Cloth components are recreated so need to force the assignment for instances to be updated
+			AssignMaterialsToInstances(InSkelMeshComponent);
+		}
+	}
+
+	void AssignSkelMeshClothing(USkeletalMeshComponent* InSkelMeshComponent, USkeletalMeshComponent* InLeaderComponent, const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData)
+	{
+		if (InSkelMeshComponent)
+		{
+			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyData, InSkelMeshComponent, InLeaderComponent);
+
+			// Cloth components are recreated so need to force the assignment for instances to be updated
+			AssignMaterialsToInstances(InSkelMeshComponent);
 		}
 	}
 
@@ -229,9 +313,16 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	}
 
 	// Remove old components
+	bool bComponentsRemoved = false;
 	while (!OldComponentHandles.IsEmpty())
 	{
 		SubobjectDataSubsystem->DeleteSubobject(RootHandle, OldComponentHandles.Pop(), InBlueprint);
+		bComponentsRemoved = true;
+	}
+
+	if (bComponentsRemoved)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
 	}
 
 	// Assign body components
@@ -271,7 +362,7 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 				BodyHandle,
 				[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<UChaosClothComponent> Component)
 				{
-					UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(AssemblyData, Component);
+					AssignClothOutfit(Component, AssemblyData);
 				});
 
 			AssignComponents<USkeletalMeshComponent, FMetaHumanOutfitPipelineAssemblyOutput>(
@@ -280,7 +371,7 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 				BodyHandle,
 				[](const FMetaHumanOutfitPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
 				{
-					UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(AssemblyData, Component, true);
+					AssignSkelMeshOutfit(Component, AssemblyData);
 				});
 		}
 
@@ -291,17 +382,16 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			BodyHandle,
 			[BodyComponent](const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
 			{
-				UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(
-					AssemblyData,
-					Component,
-					BodyComponent);
+				AssignSkelMeshClothing(Component, BodyComponent, AssemblyData);
 			});
 	}
 
-	const FBPCompileRequest Request(InBlueprint, EBlueprintCompileOptions::None, nullptr);
-	FBlueprintCompilationManager::CompileSynchronously(Request);
-
-	InBlueprint->MarkPackageDirty();
+	// Compiles and notifies observers that the blueprint was changed
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(InBlueprint);
+	
+	// Calls post edit change in all actors that derive from this blueprint
+	const bool bComponentEditChange = true;
+	FBlueprintEditorUtils::PostEditChangeBlueprintActors(InBlueprint, bComponentEditChange);
 
 	return true;
 }
