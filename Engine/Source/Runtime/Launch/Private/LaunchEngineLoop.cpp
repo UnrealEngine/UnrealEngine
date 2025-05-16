@@ -5541,7 +5541,6 @@ void FEngineLoop::Tick()
 			[](FRHICommandListImmediate& RHICmdList)
 			{
 				FDeferredUpdateResource::ResetNeedsUpdate();
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			});
 
 		// Don't pump messages if we're running embedded as the outer application
