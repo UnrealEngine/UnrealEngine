@@ -79,10 +79,10 @@ public:
 private:
 	void SelectItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems) const
 	{
+		FScopedSlowTask LoadingTask(SelectedItems.Num() * 2, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
+		LoadingTask.MakeDialog();
 		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
 		{
-			FScopedSlowTask LoadingTask(2, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
-			LoadingTask.MakeDialog();
 			LoadingTask.EnterProgressFrame();
 			// Ensure that all asset info is up to date
 			UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get());
@@ -92,12 +92,12 @@ private:
 		ItemView->SetItems(SelectedItems);
 	}
 
-	void VerifyItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems) const
+	void VerifyItems(const TArray<TSharedRef<FMetaHumanAssetDescription>>& SelectedItems)
 	{
+		FScopedSlowTask VerifyingTask(SelectedItems.Num(), LOCTEXT("VerificationProgressMessage", "Verifying assets..."));
+		VerifyingTask.MakeDialog();
 		for (const TSharedRef<FMetaHumanAssetDescription>& SelectedItem : SelectedItems)
 		{
-			FScopedSlowTask VerifyingTask(1, LOCTEXT("VerificationProgressMessage", "Verifying Assets..."));
-			VerifyingTask.MakeDialog();
 			VerifyingTask.EnterProgressFrame();
 
 			UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
@@ -130,8 +130,13 @@ private:
 				false // bTreatWarningsAsErrors
 			};
 
-			SelectedItem->VerificationReport = NewObject<UMetaHumanAssetReport>();
-			VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), SelectedItem->VerificationReport, VerificationOptions);
+			TStrongObjectPtr<UMetaHumanAssetReport> LifetimeManager;
+			LifetimeManager.Reset(NewObject<UMetaHumanAssetReport>());
+			VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), LifetimeManager.Get(), VerificationOptions);
+			SelectedItem->VerificationReport =  LifetimeManager.Get();
+
+			// Keep hold of all reports until we close the window.
+			Reports.Add(LifetimeManager);
 		}
 
 		// Refresh the UI
@@ -182,6 +187,9 @@ private:
 	}
 
 	TSharedPtr<SAssetGroupItemView> ItemView;
+
+	// Required to stop Reports being GC'd as lifetime management within Slate does not use UE GC-aware pointers
+	TArray<TStrongObjectPtr<UMetaHumanAssetReport>> Reports;
 };
 
 class FMetaHumanManagerImpl

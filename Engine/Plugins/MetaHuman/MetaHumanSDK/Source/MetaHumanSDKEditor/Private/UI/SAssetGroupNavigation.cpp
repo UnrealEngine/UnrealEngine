@@ -2,6 +2,7 @@
 
 #include "SAssetGroupNavigation.h"
 
+#include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/MetaHumanStyleSet.h"
 
@@ -24,13 +25,55 @@ void SNavigationEntry::Construct(const FArguments& Args, const TSharedRef<STable
 		STableRow::FArguments()
 		.Content()
 		[
-			SNew(STextBlock)
-			.Margin(FMetaHumanStyleSet::Get().GetMargin("ItemNavigation.ListItemMargin"))
-			.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemNavigation.ListItemFont"))
-			.Text(FText::FromString(RowData->Name.ToString()))
+			SNew(SBox)
+			.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemNavigation.ListItemMargin"))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding({this, &SNavigationEntry::GetMarginForItem})
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(this, &SNavigationEntry::GetIconForItem)
+				]
+				+ SHorizontalBox::Slot()
+				.FillContentWidth(1)
+				[
+					SNew(STextBlock)
+					.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.ListItemFont"))
+					.Text(FText::FromString(RowData->Name.ToString()))
+				]
+			]
 		],
 		OwnerTableView
 	);
+}
+
+const FSlateBrush* SNavigationEntry::GetIconForItem() const
+{
+	if (RowData.IsValid() && IsValid(RowData->VerificationReport))
+	{
+		if (RowData->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Failure)
+		{
+			return FMetaHumanStyleSet::Get().GetBrush("ReportView.ErrorIcon");
+		}
+		if (RowData->VerificationReport->HasWarnings())
+		{
+			return FMetaHumanStyleSet::Get().GetBrush("ReportView.WarningIcon");
+		}
+		return FMetaHumanStyleSet::Get().GetBrush("ReportView.SuccessIcon");
+	}
+	return nullptr;
+}
+
+FMargin SNavigationEntry::GetMarginForItem() const
+{
+	if (RowData.IsValid() && IsValid(RowData->VerificationReport))
+	{
+		return FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.IconMargin");
+	}
+	return FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.NoIconMargin");
 }
 
 FSectionItem::FSectionItem(const FText& InName):

@@ -68,6 +68,7 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("MetaHumanManager.TreeViewItemStyle", TreeViewItemStyle);
 	Set("MetaHumanManager.RoundedBorder", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.f));
 	Set("MetaHumanManager.IconMargin", FMargin{0.f, 0.f, 4.f, 0.f});
+	Set("MetaHumanManager.NoIconMargin", FMargin{0.f, 0.f, 20.f, 0.f});
 
 	// Layout variables
 	Set("MetaHumanManager.WindowSize", FVector2D(670, 770));
@@ -81,7 +82,7 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("ItemNavigation.HeaderPadding", 8.f);
 	Set("ItemNavigation.HeaderFont", FCoreStyle::GetDefaultFontStyle("Bold", 10));
 	Set("ItemNavigation.ListItemFont", FCoreStyle::GetDefaultFontStyle("Normal", 10));
-	Set("ItemNavigation.ListItemMargin", FMargin{28.f, 2.f, 2.f, 2.f});
+	Set("ItemNavigation.ListItemMargin", FMargin{6.f, 2.f, 2.f, 2.f});
 
 	// Item Viewport Styling
 	Set("ItemDetails.MaximizeIcon", new IMAGE_BRUSH_SVG(TEXT("ThumbnailMaximize"), CoreStyleConstants::Icon16x16));
@@ -113,7 +114,7 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 
 	// Report View Styling
 	Set("ReportView.NoReportIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/x-circle", CoreStyleConstants::Icon16x16, FStyleColors::AccentGray));
-	Set("ReportView.ErrorIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/reject", CoreStyleConstants::Icon16x16, FStyleColors::Error));
+	Set("ReportView.ErrorIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/x-circle", CoreStyleConstants::Icon16x16, FStyleColors::Error));
 	Set("ReportView.WarningIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check-circle-solid", CoreStyleConstants::Icon16x16, FStyleColors::Warning));
 	Set("ReportView.SuccessIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check-circle-solid", CoreStyleConstants::Icon16x16, FStyleColors::Success));
 	Set("ReportView.BulletIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/bullet-point16", CoreStyleConstants::Icon16x16));

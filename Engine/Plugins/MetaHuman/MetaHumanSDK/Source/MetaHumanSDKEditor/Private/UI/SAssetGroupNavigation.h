@@ -26,6 +26,8 @@ public:
 
 private:
 	TSharedPtr<FMetaHumanAssetDescription> RowData;
+	const FSlateBrush* GetIconForItem() const;
+	FMargin GetMarginForItem() const;
 };
 
 // Data class for each section in the navigation list. Represents a collapsible section of the navigation pane
