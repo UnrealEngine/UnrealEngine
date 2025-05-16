@@ -203,7 +203,7 @@ namespace GeometryCollectionTest
 		FGeometryCollectionPhysicsProxy* PhysObject =
 			new FGeometryCollectionPhysicsProxy(
 				nullptr,			// UObject owner
-				*DynamicCollection, // Game thread collection
+				DynamicCollection.ToSharedRef(), // Game thread collection
 				SimulationParams,
 				SimFilterData,
 				QueryFilterData);
