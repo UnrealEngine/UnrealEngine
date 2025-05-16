@@ -12,7 +12,7 @@ FPersistentEvaluationData::FPersistentEvaluationData(IMovieScenePlayer& InPlayer
 {
 
 	FMovieSceneEvaluationState* EvaluationState = Player.GetEvaluationState();
-	if (ensure(EvaluationState))
+	if (EvaluationState)
 	{
 		EntityData = &EvaluationState->PersistentEntityData;
 		SharedData = &EvaluationState->PersistentSharedData;
