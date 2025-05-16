@@ -3260,8 +3260,12 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 	
 	if (AddedLayers.Num() > 0 || bForceFullDynamicLayerUpdate)
 	{
+		checkf(CommandLineOverrides.Num() == 0 || ReplayMethod != EBranchReplayMethod::NoReplay,
+			TEXT("The branch (%s) with commandline overrides must not have ReplayMethod of NoReplay!"), *IniName.ToString());
+
 		// if all were added at the end (or there's no replay), we can just apply them without rewinding
-		if (!bInsertedBeforeEnd && !bForceFullDynamicLayerUpdate)
+		// since commandline needs to trump the layers, we can't use this optimization if there are overrides
+		if (!bInsertedBeforeEnd && !bForceFullDynamicLayerUpdate && CommandLineOverrides.Num() == 0)
 		{
 			for (FConfigCommandStream* NewLayer : AddedLayers)
 			{
@@ -3279,6 +3283,7 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 			{
 				FinalCombinedLayers.ApplyFile(*Node);
 			}
+			FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 			bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 			InMemoryFile = FinalCombinedLayers;
 			InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
@@ -3362,7 +3367,9 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 		}
 	}
 
-	if (!bInsertedAtEnd)
+	// if we inserted at the end, and there are no commandline options that need to stomp on layers,
+	// then there's a chance of optimization
+	if (!bInsertedAtEnd || CommandLineOverrides.Num() > 0)
 	{
 		// rebuild
 		FinalCombinedLayers = CombinedStaticLayers;
@@ -3370,6 +3377,7 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 		{
 			FinalCombinedLayers.ApplyFile(*Node);
 		}
+		FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 		bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 		InMemoryFile = FinalCombinedLayers;
 		InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;
@@ -3434,6 +3442,7 @@ bool FConfigBranch::RemoveDynamicLayersFromHierarchy(const TArray<FString>& File
 	{
 		FinalCombinedLayers.ApplyFile(*Node);
 	}
+	FinalCombinedLayers.ApplyFile(&CommandLineOverrides);
 	bool bOldSaveAllSections = InMemoryFile.bCanSaveAllSections;
 	InMemoryFile = FinalCombinedLayers;
 	InMemoryFile.bCanSaveAllSections = bOldSaveAllSections;

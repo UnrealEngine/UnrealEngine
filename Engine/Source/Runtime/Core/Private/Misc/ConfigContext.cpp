@@ -1000,6 +1000,19 @@ bool FConfigContext::LoadIniFileHierarchy()
 	
 	// LogVariables(*BaseIniName, Platform);
 
+#if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
+	// if we have a commandline overrides, then we need to know now, because we can't 
+	// use NoReplay mode safely
+	FConfigFile::OverrideFromCommandline(&Branch->CommandLineOverrides, BaseIniName);
+	if (Branch->CommandLineOverrides.Num() > 0 && Branch->ReplayMethod == EBranchReplayMethod::NoReplay)
+	{
+		UE_LOG(LogConfig, Display, TEXT("Branch %s had commandline override(s), so override NoReplay mode. This will use a bit more memory, but is needed for plugin/GFP handling."), *BaseIniName);
+		Branch->ReplayMethod = EBranchReplayMethod::DynamicLayerReplay;
+	}
+#endif
+
+
+
 	bool bReadAnyFile = false;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadIniFileHierarchy);
@@ -1204,9 +1217,8 @@ bool FConfigContext::GenerateDestIniFile()
 		Branch->InMemoryFile.ApplyFile(&Branch->SavedLayer);
 
 #if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
-		// process any commandline overrides
-		FConfigFile::OverrideFromCommandline(&Branch->CommandLineOverrides, BaseIniName);
 		// and push it into the current values
+		Branch->FinalCombinedLayers.ApplyFile(&Branch->CommandLineOverrides);
 		Branch->InMemoryFile.ApplyFile(&Branch->CommandLineOverrides);
 #endif
 
