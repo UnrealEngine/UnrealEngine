@@ -197,14 +197,17 @@ public:
 		}
 	}
 
-	bool CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath) const
+	bool CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath, bool bIsOptional = false) const
 	{
 		switch (FileSource.CopySingleFile(SourceFilePath, DestinationFilePath))
 		{
 		case FFileSource::ECopyResult::Success:
 			return true;
 		case FFileSource::ECopyResult::MissingSource:
-			AddMessage(ELogVerbosity::Type::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
+			if (!bIsOptional)
+			{
+				AddMessage(ELogVerbosity::Type::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
+			}
 			return false;
 		case FFileSource::ECopyResult::Failure:
 			AddMessage(ELogVerbosity::Type::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {0} to {1}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
@@ -455,7 +458,7 @@ private:
 
 class FMetaHumanImportContext
 {
-	bool CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath) const
+	bool CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath, bool bIsOptional = false) const
 	{
 		if (OnShouldImportAssetOrFileDelegate.IsBound() && !OnShouldImportAssetOrFileDelegate.Execute(SourceMetaHuman, SourceFilePath, true))
 		{
@@ -463,7 +466,7 @@ class FMetaHumanImportContext
 			return true;
 		}
 
-		return Context.CopySingleFile(SourceFilePath, DestinationFilePath);
+		return Context.CopySingleFile(SourceFilePath, DestinationFilePath, bIsOptional);
 	}
 
 	// Calculate which assets to add to the project, which to replace, which to update and which to skip
@@ -748,13 +751,14 @@ public:
 
 		// Copy in text version files
 		const FString VersionFile = TEXT("VersionInfo.txt");
-		CopySingleFile(ImportDescription.CharacterName / VersionFile, ImportPaths.DestinationCharacterFilePath / VersionFile);
-		CopySingleFile(TEXT("Common") / VersionFile, ImportPaths.DestinationCommonFilePath / VersionFile);
+		constexpr bool bIsOptional = true;
+		CopySingleFile(ImportDescription.CharacterName / VersionFile, ImportPaths.DestinationCharacterFilePath / VersionFile, bIsOptional);
+		CopySingleFile(TEXT("Common") / VersionFile, ImportPaths.DestinationCommonFilePath / VersionFile, bIsOptional);
 
 		// Copy in the DNA source file if present
 		const FString DnaFile = ImportDescription.CharacterName + TEXT(".dna");
 		const FString SourceAssetsFolder = TEXT("SourceAssets");
-		CopySingleFile(ImportDescription.CharacterName / SourceAssetsFolder / DnaFile, ImportPaths.DestinationCharacterFilePath / SourceAssetsFolder / DnaFile);
+		CopySingleFile(ImportDescription.CharacterName / SourceAssetsFolder / DnaFile, ImportPaths.DestinationCharacterFilePath / SourceAssetsFolder / DnaFile, bIsOptional);
 
 		if (SourceMetaHuman.IsUEFN())
 		{
