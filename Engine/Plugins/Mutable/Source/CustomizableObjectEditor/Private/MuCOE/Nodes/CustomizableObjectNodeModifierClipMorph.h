@@ -22,9 +22,6 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipMorph : pu
 public:
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = MeshToClipAndMorph)
-	FName BoneName;
-
 	UPROPERTY()
 	TArray<FString> Tags_DEPRECATED;
 
@@ -32,6 +29,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = MeshToClipAndMorph)
 	FName ReferenceSkeletonComponent;
+
+	UPROPERTY(EditAnywhere, Category = MeshToClipAndMorph)
+	FName BoneName;
+
+	UPROPERTY(EditAnywhere, Category = MeshClipParameters, meta = (DisplayName = "Invert normal direction", ToolTip = "Flag to invert the normal direction"))
+	bool bInvertNormal;
 
 	UPROPERTY(EditAnywhere, Category = MeshClipParameters, meta = (DisplayName="Morph Start Offset", ToolTip="Offset from the origin of the selected bone to the actual start of the morph."))
 	FVector StartOffset;
@@ -54,8 +57,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = MeshClipParameters, meta = (DisplayName = "Morph Curve Control", ToolTip = "Controls the morph curve shape. A value of 1 is linear, less than 1 is concave and greater than 1 convex."))
 	float Exponent;
 
-	UPROPERTY(EditAnywhere, Category = MeshClipParameters, meta = (DisplayName = "Invert normal direction", ToolTip = "Flag to invert the normal direction"))
-	bool bInvertNormal;
 
 	UPROPERTY()
 	FVector Origin;
@@ -75,9 +76,7 @@ private:
 	bool bOldOffset_DEPRECATED;
 
 public:
-
-	bool bUpdateViewportWidget;
-
+	
 	UCustomizableObjectNodeModifierClipMorph();
 
 	// UObject interface.
@@ -99,7 +98,25 @@ public:
 	FVector GetOriginWithOffset() const;
 	void FindLocalAxes(FVector& Right, FVector& Up, FVector& Forward) const;
 
-	// Change StartOffset from World to Local of the other way around
+	/**
+	 * Change StartOffset from World to Local of the other way around
+	 */
 	void ChangeStartOffsetTransform();
-};
 
+	/**
+	 * Invert the normals of the Clipping plane
+	 */
+	void InvertNormals();
+	
+	/**
+	 * Update the origin and normal based on the BoneName property
+	 */
+	void UpdateOriginAndNormal();
+
+	/**
+	 * Get the reference skeletal mesh based on the ReferenceSkeletonComponent property
+	 * @return The skeletal mesh component used as reference for the ReferenceSkeletonComponent property.
+	 * Null if the ReferenceSkeletonComponent is not valid
+	 */
+	TStrongObjectPtr<USkeletalMesh> GetReferenceSkeletalMesh() const;
+};

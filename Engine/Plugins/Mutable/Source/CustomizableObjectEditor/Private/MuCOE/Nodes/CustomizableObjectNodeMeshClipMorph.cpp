@@ -5,8 +5,11 @@
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/CustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "Engine/SkeletalMesh.h"
+#include "MuCOE/CustomizableObjectEditorUtilities.h"
 
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
@@ -87,6 +90,91 @@ void UCustomizableObjectNodeModifierClipMorph::ChangeStartOffsetTransform()
 }
 
 
+void UCustomizableObjectNodeModifierClipMorph::InvertNormals()
+{
+	if (bLocalStartOffset)
+	{
+		StartOffset.Z *= -1.0f;
+		StartOffset.X *= -1.0f;
+	}
+
+	Normal *= -1.0f;
+}
+
+
+void UCustomizableObjectNodeModifierClipMorph::UpdateOriginAndNormal()
+{
+	// Get all the bone names of the skeletal mesh
+	if (TStrongObjectPtr<USkeletalMesh> SkeletalMesh = GetReferenceSkeletalMesh())
+	{
+		for (int32 BoneIndex = 0; BoneIndex < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIndex)
+		{
+			const FName RefSkeletonBoneName = SkeletalMesh->GetRefSkeleton().GetBoneName(BoneIndex);
+			
+			// Is the bone set in our property found in the array of bones of the reference skeletal mesh skeleton?
+			if (RefSkeletonBoneName == BoneName)
+			{
+				FVector Location = FVector::ZeroVector;
+
+				const TArray<FTransform>& ReferenceSkeletonBoneArray = SkeletalMesh->GetRefSkeleton().GetRefBonePose();
+				int32 ParentIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(BoneName);
+
+				FVector ChildLocation = FVector::ForwardVector;
+
+				for (int32 i = 0; i < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++i)
+				{
+					if (SkeletalMesh->GetRefSkeleton().GetParentIndex(i) == ParentIndex)
+					{
+						ChildLocation = ReferenceSkeletonBoneArray[i].TransformPosition(FVector::ZeroVector);
+						break;
+					}
+				}
+			
+				while (ParentIndex >= 0)
+				{
+					Location = ReferenceSkeletonBoneArray[ParentIndex].TransformPosition(Location);
+					ChildLocation = ReferenceSkeletonBoneArray[ParentIndex].TransformPosition(ChildLocation);
+					ParentIndex = SkeletalMesh->GetRefSkeleton().GetParentIndex(ParentIndex);
+				}
+
+				const FVector Direction = (ChildLocation - Location).GetSafeNormal();
+
+				// Update the properties of the node
+				Origin = Location;
+				Normal = Direction;
+
+				// Invert the normal if declared by the property
+				if (bInvertNormal)
+				{
+					InvertNormals();
+				}
+				
+				break;
+			}
+		}
+	}
+}
+
+
+TStrongObjectPtr<USkeletalMesh> UCustomizableObjectNodeModifierClipMorph::GetReferenceSkeletalMesh() const
+{
+	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	if (ReferenceSkeletonComponent.IsNone())
+	{
+		return SkeletalMesh;
+	}
+	
+	if (UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter()))
+	{
+		const FName ReferenceComponentName = ReferenceSkeletonComponent;
+		SkeletalMesh = TStrongObjectPtr(CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ReferenceComponentName));
+	}
+
+	return SkeletalMesh;
+}
+
+
 UEdGraphPin* UCustomizableObjectNodeModifierClipMorph::GetOutputPin() const
 {
 	return FindPin(TEXT("Modifier"));
@@ -95,14 +183,56 @@ UEdGraphPin* UCustomizableObjectNodeModifierClipMorph::GetOutputPin() const
 
 void UCustomizableObjectNodeModifierClipMorph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(GetGraphEditor());
 
-	if (PropertyName == "bLocalStartOffset")
+	// Hide the gizmo in cases where incomplete data is to be found in the node
+	if (Editor)
 	{
-		ChangeStartOffsetTransform();
+		// if no name for the bone has been provided hide the gizmo
+		if (BoneName.IsNone())
+		{
+			Editor->HideGizmoClipMorph(false);
+			return;
+		}
+
+		// Hide gizmo if the component is empty
+		if (ReferenceSkeletonComponent.IsNone())
+		{
+			Editor->HideGizmoClipMorph(false);
+			return;
+		}
+		
+		// Hide gizmo if the component name can not resolve to a skeletal mesh
+		if (const TStrongObjectPtr<USkeletalMesh> SkeletalMesh = GetReferenceSkeletalMesh(); !SkeletalMesh)
+		{
+			Editor->HideGizmoClipMorph(false);
+			return;
+		}
 	}
 
-	if (TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(GetGraphEditor()))
+	// Apply the changes provoked by the change of one of the properties of the node
+	{
+		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+		
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, bLocalStartOffset))
+		{
+			ChangeStartOffsetTransform();
+		}
+		// Handle a change in the name of the bone being used
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, BoneName))
+		{
+			UpdateOriginAndNormal();
+		}
+		// Handle the inversion of the normals
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierClipMorph, bInvertNormal))
+		{
+			InvertNormals();
+		}
+	}
+	
+	
+	// Update the viewport with the data we changed when updating the properties of the node
+	if (Editor)
 	{
 		Editor->ShowGizmoClipMorph(*this);
 	}
@@ -172,9 +302,7 @@ void UCustomizableObjectNodeModifierClipMorph::PinConnectionListChanged(UEdGraph
 void UCustomizableObjectNodeModifierClipMorph::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
-
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
+	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UnifyRequiredTags)
 	{
 		RequiredTags = Tags_DEPRECATED;

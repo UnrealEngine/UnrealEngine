@@ -812,7 +812,7 @@ void FCustomizableObjectEditor::ShowGizmoClipMorph(UCustomizableObjectNodeModifi
 }
 
 
-void FCustomizableObjectEditor::HideGizmoClipMorph()
+void FCustomizableObjectEditor::HideGizmoClipMorph(bool bClearGraphSelectionSet /**= true*/)
 {
 	if (GizmoType != EGizmoType::ClipMorph)
 	{
@@ -823,16 +823,19 @@ void FCustomizableObjectEditor::HideGizmoClipMorph()
 
 	Viewport->HideGizmoClipMorph();
 
-	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	for (FGraphPanelSelectionSet::TConstIterator NodeIt( SelectedNodes ); NodeIt; ++NodeIt)
+	if (bClearGraphSelectionSet)
 	{
-		const UObject* Node = *NodeIt;
-		if (Node->IsA<UCustomizableObjectNodeModifierClipMorph>())
+		const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
+		for (FGraphPanelSelectionSet::TConstIterator NodeIt( SelectedNodes ); NodeIt; ++NodeIt)
 		{
-			GraphEditor->ClearSelectionSet();
-			break;
-		}
-	}	
+			const UObject* Node = *NodeIt;
+			if (Node->IsA<UCustomizableObjectNodeModifierClipMorph>())
+			{
+				GraphEditor->ClearSelectionSet();
+				break;
+			}
+		}	
+	}
 }
 
 

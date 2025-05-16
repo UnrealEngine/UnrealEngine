@@ -72,8 +72,9 @@ public:
 	virtual void ShowGizmoClipMorph(UCustomizableObjectNodeModifierClipMorph& ClipPlainNode) {}
 
 	/** Hide the clip morph plane gizmo of the NodeClipMorph.
-	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */
-	virtual void HideGizmoClipMorph() {}
+	 * @param bClearGraphSelectionSet If set to true will deselect all nodes in the graph.
+	 */
+	virtual void HideGizmoClipMorph(bool bClearGraphSelectionSet = true) {}
 	
 	/** Show the clipping mesh gizmo from a node that uses a transformable bounding mesh. */
 	virtual void ShowGizmoClipMesh(UCustomizableObjectNode& Node, FTransform* Transform, const UEdGraphPin& MeshPin) {}
