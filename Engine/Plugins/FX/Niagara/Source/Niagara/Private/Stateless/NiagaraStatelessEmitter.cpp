@@ -857,10 +857,8 @@ UNiagaraStatelessEmitter* UNiagaraStatelessEmitter::CreateAsDuplicate(FName InDu
 
 void UNiagaraStatelessEmitter::DrawModuleDebug(UWorld* World, const FTransform& LocalToWorld) const
 {
-	FNiagaraStatelessDrawDebugContext DrawDebugContext;
-	DrawDebugContext.World					= World;
-	DrawDebugContext.LocalToWorldTransform	= LocalToWorld;
-	DrawDebugContext.WorldTransform			= FTransform::Identity;
+	FNiagaraStatelessDrawDebugContext DrawDebugContext(World, LocalToWorld, true/*bLocalSpace*/);
+
 	for (const UNiagaraStatelessModule* Module : Modules)
 	{
 		if (Module->IsDebugDrawEnabled())

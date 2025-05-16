@@ -143,6 +143,7 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(FUintVector4,	ShapeLocation_Mode)
 		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters0)
 		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters1)
+		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters2)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSolveVelocitiesAndForcesModule_ShaderParameters, NIAGARASHADER_API)

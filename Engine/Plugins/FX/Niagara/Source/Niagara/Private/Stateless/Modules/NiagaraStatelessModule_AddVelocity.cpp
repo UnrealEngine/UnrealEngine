@@ -44,6 +44,8 @@ void UNiagaraStatelessModule_AddVelocity::BuildEmitterData(const FNiagaraStatele
 #if WITH_EDITOR
 void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawDebugContext& DrawDebugContext) const
 {
+	const FVector WorldOrigin = DrawDebugContext.TransformPosition(FVector3f::ZeroVector);
+
 	switch (VelocityType)
 	{
 		case ENSM_VelocityType::Linear:
@@ -56,14 +58,14 @@ void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawD
 
 			if (!FMath::IsNearlyEqual(MinDir.Length(), MaxDir.Length()))
 			{
-				DrawDebugContext.DrawArrow(FVector::ZeroVector, MaxDir);
+				DrawDebugContext.DrawArrow(WorldOrigin, MaxDir);
 			}
 			break;
 		}
 
 		case ENSM_VelocityType::InCone:
 		{
-			const FQuat Quat = ConeRotation.Quaternion();
+			const FQuat ConeQuat = DrawDebugContext.TransformRotation(FQuat4f(ConeRotation.Quaternion()));
 			const float ConeHAngle = ConeAngle / 2.0f;
 
 			TOptional<float> InnerConeHAngle;
@@ -73,18 +75,18 @@ void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawD
 			}
 
 			const FNiagaraStatelessRangeFloat ConeVelocityRange = ConeVelocityDistribution.CalculateRange(0.0f);
-			DrawDebugContext.DrawCone(FVector::ZeroVector, Quat, ConeHAngle, ConeVelocityRange.Min);
+			DrawDebugContext.DrawCone(WorldOrigin, ConeQuat, ConeHAngle, ConeVelocityRange.Min);
 			if ( InnerConeHAngle.IsSet() )
 			{
-				DrawDebugContext.DrawCone(FVector::ZeroVector, Quat, InnerConeHAngle.GetValue(), ConeVelocityRange.Min);
+				DrawDebugContext.DrawCone(WorldOrigin, ConeQuat, InnerConeHAngle.GetValue(), ConeVelocityRange.Min);
 			}
 
 			if (!FMath::IsNearlyEqual(ConeVelocityRange.Min, ConeVelocityRange.Max))
 			{
-				DrawDebugContext.DrawCone(FVector::ZeroVector, Quat, ConeHAngle, ConeVelocityRange.Max);
+				DrawDebugContext.DrawCone(WorldOrigin, ConeQuat, ConeHAngle, ConeVelocityRange.Max);
 				if (InnerConeHAngle.IsSet())
 				{
-					DrawDebugContext.DrawCone(FVector::ZeroVector, Quat, InnerConeHAngle.GetValue(), ConeVelocityRange.Max);
+					DrawDebugContext.DrawCone(WorldOrigin, ConeQuat, InnerConeHAngle.GetValue(), ConeVelocityRange.Max);
 				}
 			}
 			break;
@@ -95,11 +97,11 @@ void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawD
 			const FNiagaraStatelessRangeFloat PointVelocityRange = PointVelocityDistribution.CalculateRange(0.0f);
 			if (!FMath::IsNearlyEqual(PointVelocityRange.Min, 0.0f))
 			{
-				DrawDebugContext.DrawSphere(FVector(PointOrigin), PointVelocityRange.Min);
+				DrawDebugContext.DrawSphere(DrawDebugContext.TransformPosition(PointOrigin), PointVelocityRange.Min);
 			}
 			if (!FMath::IsNearlyEqual(PointVelocityRange.Min, PointVelocityRange.Max))
 			{
-				DrawDebugContext.DrawSphere(FVector(PointOrigin), PointVelocityRange.Max);
+				DrawDebugContext.DrawSphere(DrawDebugContext.TransformPosition(PointOrigin), PointVelocityRange.Max);
 			}
 			break;
 		}

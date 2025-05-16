@@ -73,6 +73,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta=(EditConditionHides, EditCondition="ShapePrimitive == ENSM_ShapePrimitive::Sphere"))
 	FNiagaraDistributionRangeFloat SphereRadius = FNiagaraDistributionRangeFloat(100.0f);
 
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (SegmentedDisplay))
+	ENiagaraCoordinateSpace CoordinateSpace = ENiagaraCoordinateSpace::Simulation;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FRotator3f ShapeRotation = FRotator3f::ZeroRotator;
+
 private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

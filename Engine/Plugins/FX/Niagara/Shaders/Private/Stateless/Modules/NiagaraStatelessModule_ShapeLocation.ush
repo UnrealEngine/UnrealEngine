@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../NiagaraStatelessCommon.ush"
+#include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
 
 uint4	ShapeLocation_Mode;
 float4	ShapeLocation_Parameters0;
 float4	ShapeLocation_Parameters1;
+float4	ShapeLocation_Parameters2;
 
 float3 ShapeLocation_GetLocation()
 {
@@ -13,6 +15,7 @@ float3 ShapeLocation_GetLocation()
 	if ( ShapeLocation_Mode.x == 0 )
 	{
 		const float3 BoxSize = ShapeLocation_Parameters0.xyz;
+		const float4 Rotation = ShapeLocation_Parameters2;
 		const bool bOnSurface = ShapeLocation_Mode.y == 1;
 
 		const float3 P0 = RandomFloat3(0) - 0.5f;
@@ -32,39 +35,48 @@ float3 ShapeLocation_GetLocation()
 			Location += LocalBoxSize * FaceDirB[iAxis] * P0.y;
 			Location += LocalBoxSize * FaceDirC[iAxis] * 0.5f;
 				
-			return Location;
+			return RotateVectorByQuat(Location, Rotation);
 		}
-		return P0 * BoxSize;
+		return RotateVectorByQuat(P0 * BoxSize, Rotation);
 	}
 
 	// ENSM_ShapePrimitive::Cylinder:
 	BRANCH
 	if ( ShapeLocation_Mode.x == 1 )
 	{
-		const float4 Random = RandomFloat4(0);
-		const float HeightScale = ShapeLocation_Parameters0.x;
-		const float HeightBias = ShapeLocation_Parameters0.y;
-		const float Radius = ShapeLocation_Parameters0.z;
+		const float HeightScale	= ShapeLocation_Parameters0.w;
+		const float HeightBias	= ShapeLocation_Parameters1.w;
+		const float Radius		= ShapeLocation_Parameters2.w;
 
-		return float3(
-			SafeNormalize(Random.xy - 0.5f) * Radius * Random.z,
-			Random.w * HeightScale + HeightBias
-		);
+		const float3 AxisX		= ShapeLocation_Parameters0.xyz;
+		const float3 AxisY		= ShapeLocation_Parameters1.xyz;
+		const float3 AxisZ		= ShapeLocation_Parameters2.xyz;
+
+		const float4 Random = RandomFloat4(0);
+		const float2 XYLocation = SafeNormalize(Random.xy - 0.5f) * Radius * Random.z;
+
+		float3 Location;
+		Location  = AxisX * XYLocation.x;
+		Location += AxisY * XYLocation.y;
+		Location += AxisZ * (Random.w * HeightScale + HeightBias);
+		return Location;
 	}
 
 	// ENSM_ShapePrimitive::Ring:
 	BRANCH
 	if ( ShapeLocation_Mode.x == 2 )
 	{
-		const float RadiusScale = ShapeLocation_Parameters0.x;
-		const float RadiusBias = ShapeLocation_Parameters0.y;
-		const float UDistributionScale = ShapeLocation_Parameters0.z;
-		const float UDistributionBias = ShapeLocation_Parameters0.w;
+		const float RadiusScale			= ShapeLocation_Parameters0.x;
+		const float RadiusBias			= ShapeLocation_Parameters0.y;
+		const float UDistributionScale	= ShapeLocation_Parameters0.z;
+		const float UDistributionBias	= ShapeLocation_Parameters0.w;
+		const float3 AxisX				= ShapeLocation_Parameters1.xyz;
+		const float3 AxisY				= ShapeLocation_Parameters2.xyz;
 
 		const float Radius = RandomScaleBiasFloat(0, RadiusScale, RadiusBias);
 		const float U = RandomScaleBiasFloat(1, UDistributionScale, UDistributionBias);
 
-		return float3(cos(U) * Radius, sin(U) * Radius, 0.0f);
+		return (AxisX * cos(U) * Radius) + (AxisY * sin(U) * Radius);
 	}
 
 	// ENSM_ShapePrimitive::Sphere:
