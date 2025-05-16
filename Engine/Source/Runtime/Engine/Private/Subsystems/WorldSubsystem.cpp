@@ -32,8 +32,7 @@ bool UWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		return false;
 	}
 
-	UWorld* World = Cast<UWorld>(Outer);
-	check(World);
+	UWorld* World = CastChecked<UWorld>(Outer);
 	return DoesSupportWorldType(World->WorldType);
 }
 

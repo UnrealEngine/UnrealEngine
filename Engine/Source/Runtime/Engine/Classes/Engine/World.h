@@ -4188,6 +4188,15 @@ public:
 	}
 
 	/**
+	 * Get a Subsystem of specified type, checked
+	 */
+	template <typename TSubsystemClass>
+	TNotNull<TSubsystemClass*> GetSubsystemChecked() const
+	{
+		return GetSubsystem<TSubsystemClass>();
+	}
+
+	/**
 	 * Get a Subsystem of specified type from the provided GameInstance
 	 * returns nullptr if the Subsystem cannot be found or the GameInstance is null
 	 */
