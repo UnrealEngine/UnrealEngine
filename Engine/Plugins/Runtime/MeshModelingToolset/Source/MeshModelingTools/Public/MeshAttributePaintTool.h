@@ -216,7 +216,7 @@ public:
 
 
 /**
- * UMeshAttributePaintTool paints single-channel float attributes on a MeshDescription.
+ * UMeshAttributePaintTool paints single-channel float attributes on a MeshDescription or DynamicMesh
  * 
  */
 UCLASS(MinimalAPI)
@@ -296,6 +296,7 @@ protected:
 	FBrushStampData LastStamp;
 	bool bStampPending;
 
+	// Note: This is used if the target supports mesh description read/write; otherwise EditedDynamicMesh is used
 	TUniquePtr<FMeshDescription> EditedMesh;
 
 	UE_API double CalculateBrushFalloff(double Distance);
@@ -342,6 +343,9 @@ private:
 	TSet<int32> SelectionTids;
 	TSet<int32> SelectionVids;
 	UE_API bool ShouldFilterTriangles() const;
+
+	// Note: This is used if the target doesn't support mesh description read/write; otherwise EditedMesh is used
+	TUniquePtr<FDynamicMesh3> EditedDynamicMesh;
 };
 
 
