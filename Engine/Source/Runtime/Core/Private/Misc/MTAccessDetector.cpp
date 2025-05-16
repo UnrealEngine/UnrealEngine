@@ -4,6 +4,8 @@
 
 #if ENABLE_MT_DETECTOR
 
+CORE_API bool UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure = false;
+
 FMRSWRecursiveAccessDetector::FReadersTls& FMRSWRecursiveAccessDetector::GetReadersTls()
 {
 	thread_local FReadersTls ReadersTls;
@@ -25,6 +27,25 @@ FMRSWRecursiveAccessDetector::FDestructionSentinelStackTls& FMRSWRecursiveAccess
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Tasks/Task.h"
 #include "Tests/Benchmark.h"
+
+//----------------------------------------------------------------------//
+class UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests
+{
+public:
+	FMTAccessDetectorSuppressCheckFailuresForUnitTests()
+		: bOriginalValue(UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure)
+	{
+		UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure = true;
+	}
+
+	~FMTAccessDetectorSuppressCheckFailuresForUnitTests()
+	{
+		UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure = bOriginalValue;
+	}
+
+private:
+	bool bOriginalValue = false;
+};
 
 //----------------------------------------------------------------------//
 // FRWAccessDetector tests
@@ -57,6 +78,8 @@ bool FRWAccessDetector_ConcurentReadTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_ConcurentWriteTest, "System.Core.Misc.MTAccessDetector.ConcurrentWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_ConcurentWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bWriting1 = false;
 	bool bWriting2 = false;
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(MTAccessDetector);
@@ -82,6 +105,8 @@ bool FRWAccessDetector_ConcurentWriteTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_ConcurentReadWriteTest, "System.Core.Misc.MTAccessDetector.ConcurrentReadWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_ConcurentReadWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bReading = false;
 	bool bWriting = false;
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(MTAccessDetector);
@@ -107,6 +132,8 @@ bool FRWAccessDetector_ConcurentReadWriteTest::RunTest(const FString& Parameters
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_WriteReentrance, "System.Core.Misc.MTAccessDetector.WriteReentrance", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_WriteReentrance::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(MTAccessDetector);
 
 	bool Success = false;
@@ -121,6 +148,8 @@ bool FRWAccessDetector_WriteReentrance::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_ReadReentrance, "System.Core.Misc.MTAccessDetector.ReadReentrance", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_ReadReentrance::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(MTAccessDetector);
 
 	bool Success = false;
@@ -163,6 +192,8 @@ bool FRWAccessDetector_RecursiveConcurentReadTest::RunTest(const FString& Parame
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_RecursiveConcurentWriteTest, "System.Core.Misc.MTAccessDetector.RecursiveConcurrentWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_RecursiveConcurentWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bWriting1 = false;
 	bool bWriting2 = false;
 	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(MTAccessDetector);
@@ -188,6 +219,8 @@ bool FRWAccessDetector_RecursiveConcurentWriteTest::RunTest(const FString& Param
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_RecursiveConcurentReadWriteTest, "System.Core.Misc.MTAccessDetector.RecursiveConcurrentReadWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_RecursiveConcurentReadWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bReading = false;
 	bool bWriting = false;
 	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(MTAccessDetector);
@@ -227,6 +260,8 @@ bool FRWAccessDetector_RecursiveWriteReentrance::RunTest(const FString& Paramete
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_RecursiveReadReentrance, "System.Core.Misc.MTAccessDetector.RecursiveReadReentrance", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_RecursiveReadReentrance::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(MTAccessDetector);
 
 	bool Success = false;
@@ -269,6 +304,8 @@ bool FRWAccessDetector_FullyRecursiveConcurentReadTest::RunTest(const FString& P
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_FullyRecursiveConcurentWriteTest, "System.Core.Misc.MTAccessDetector.FullyRecursiveConcurrentWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_FullyRecursiveConcurentWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bWriting1 = false;
 	bool bWriting2 = false;
 	UE_MT_DECLARE_RW_FULLY_RECURSIVE_ACCESS_DETECTOR(MTAccessDetector);
@@ -294,6 +331,8 @@ bool FRWAccessDetector_FullyRecursiveConcurentWriteTest::RunTest(const FString& 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRWAccessDetector_FullyRecursiveConcurentReadWriteTest, "System.Core.Misc.MTAccessDetector.FullyRecursiveConcurrentReadWriteAccess", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FRWAccessDetector_FullyRecursiveConcurentReadWriteTest::RunTest(const FString& Parameters)
 {
+	UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
 	bool bReading = false;
 	bool bWriting = false;
 	UE_MT_DECLARE_RW_FULLY_RECURSIVE_ACCESS_DETECTOR(MTAccessDetector);

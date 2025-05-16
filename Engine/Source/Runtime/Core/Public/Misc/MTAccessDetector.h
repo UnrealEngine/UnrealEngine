@@ -18,8 +18,25 @@
 #include "AutoRTFM.h"
 #include <atomic>
 
+struct FRWAccessDetector;
 
-extern CORE_API bool GIsAutomationTesting;
+namespace UE::Private
+{
+	class FMTAccessDetectorSuppressCheckFailuresForUnitTests;
+
+	class FMTAccessDetectorOptions
+	{
+	private:
+		/**
+		 * For testing purposes, we can suppress check-failures when access violations are detected. 
+		 * Instead, the relevant access methods will just return false.
+		 */
+		static CORE_API bool bSuppressCheckFailure;
+
+		friend struct ::FRWAccessDetector;
+		friend class ::UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests;
+	};
+}
 
 /**
  * Read write multithread access detector, will check on concurrent write/write and read/write access, but will not on concurrent read access.
@@ -70,7 +87,7 @@ public:
 	FORCEINLINE bool AcquireReadAccess() const
 	{
 		const bool ErrorDetected = (AtomicValue.fetch_add(1, std::memory_order_relaxed) & WriterBits) != 0;
-		checkf(!ErrorDetected || GIsAutomationTesting, TEXT("Acquiring a read access while there is already a write access"));
+		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Acquiring a read access while there is already a write access"));
 		return !ErrorDetected;
 	}
 
@@ -81,7 +98,7 @@ public:
 	FORCEINLINE bool ReleaseReadAccess() const
 	{
 		const bool ErrorDetected = (AtomicValue.fetch_sub(1, std::memory_order_relaxed) & WriterBits) != 0;
-		checkf(!ErrorDetected || GIsAutomationTesting, TEXT("Another thread asked to have a write access during this read access"));
+		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Another thread asked to have a write access during this read access"));
 		return !ErrorDetected;
 	}
 
@@ -92,7 +109,7 @@ public:
 	FORCEINLINE bool AcquireWriteAccess() const
 	{
 		const bool ErrorDetected = AtomicValue.fetch_add(WriterIncrementValue, std::memory_order_relaxed) != 0;
-		checkf(!ErrorDetected || GIsAutomationTesting, TEXT("Acquiring a write access while there are ongoing read or write access"));
+		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Acquiring a write access while there are ongoing read or write access"));
 		return !ErrorDetected;
 	}
 
@@ -103,7 +120,7 @@ public:
 	FORCEINLINE bool ReleaseWriteAccess() const
 	{
 		const bool ErrorDetected = AtomicValue.fetch_sub(WriterIncrementValue, std::memory_order_relaxed) != WriterIncrementValue;
-		checkf(!ErrorDetected || GIsAutomationTesting, TEXT("Another thread asked to have a read or write access during this write access"));
+		checkf(!ErrorDetected || UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Another thread asked to have a read or write access during this write access"));
 		return !ErrorDetected;
 	}
 
@@ -117,7 +134,7 @@ public:
 
 		if (UNLIKELY(bErrorDetected))
 		{
-			checkf(GIsAutomationTesting, TEXT("Upgrading a write access while there are ongoing read or write access"));
+			checkf(UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure, TEXT("Upgrading a write access while there are ongoing read or write access"));
 			return false;
 		}
 
