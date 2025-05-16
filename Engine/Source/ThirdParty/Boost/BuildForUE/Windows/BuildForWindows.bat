@@ -112,7 +112,7 @@ pushd %BUILD_LOCATION%
 if %ALREADY_HAVE_SOURCES%==0 (
     rem Download ZIP files.
     set BOOST_ZIP_FILE=!LIBRARY_VERSION_FILENAME!.zip
-    set BOOST_URL=https://boostorg.jfrog.io/artifactory/main/release/%LIBRARY_VERSION%/source/!BOOST_ZIP_FILE!
+    set BOOST_URL=https://archives.boost.io/release/%LIBRARY_VERSION%/source/!BOOST_ZIP_FILE!
     echo [!time!] Downloading !BOOST_URL!...
     powershell -Command "(New-Object Net.WebClient).DownloadFile('!BOOST_URL!', '!BOOST_ZIP_FILE!')"
     if not errorlevel 0 goto error

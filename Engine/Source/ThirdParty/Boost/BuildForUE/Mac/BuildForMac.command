@@ -100,7 +100,7 @@ if [ $ALREADY_HAVE_SOURCES -eq 0 ]
 then
     # Download Boost source file.
     BOOST_SOURCE_FILE="$LIBRARY_VERSION_FILENAME.tar.gz"
-    BOOST_URL="https://boostorg.jfrog.io/artifactory/main/release/$LIBRARY_VERSION/source/$BOOST_SOURCE_FILE"
+    BOOST_URL="https://archives.boost.io/release/$LIBRARY_VERSION/source/$BOOST_SOURCE_FILE"
 
     echo [`date +"%r"`] Downloading $BOOST_URL...
     curl -# -L -o $BOOST_SOURCE_FILE $BOOST_URL
