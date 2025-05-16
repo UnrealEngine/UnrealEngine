@@ -31,6 +31,7 @@ public:
 	FWorldPartitionHLODEditorData(UWorldPartition* InWorldPartition);
 	~FWorldPartitionHLODEditorData();
 	
+	bool IsLoadedActorsStateInitialized() const;
 	void ClearLoadedActorsState();
 	void UpdateLoadedActorsState();
 	void UpdateVisibility(const FVector& InCameraLocation, double InMinDrawDistance, double InMaxDrawDistance, bool bForceVisibilityUpdate);

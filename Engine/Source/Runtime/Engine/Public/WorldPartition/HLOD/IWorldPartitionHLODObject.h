@@ -32,4 +32,10 @@ public:
 
 	/** Returns the associated source cell guid of this HLOD object. */
 	virtual const FGuid& GetSourceCellGuid() const = 0;
+
+	/** Returns whether the HLOD object is part of Standalone HLOD. */
+	virtual bool IsStandalone() const = 0;
+
+	/** Returns Standalone HLOD Guid */
+	virtual const FGuid& GetStandaloneHLODGuid() const = 0;
 };

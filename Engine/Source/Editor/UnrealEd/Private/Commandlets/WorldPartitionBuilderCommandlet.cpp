@@ -193,6 +193,19 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 			UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on map %s."), *BuilderClassName, *MapPackageName);
 			Result = 1;
 		}
+
+		for (int32 AdditionalPackageIndex = 0; AdditionalPackageIndex < AdditionalWorldPackagesToProcess.Num(); AdditionalPackageIndex++)
+		{
+			const FString& AdditionalPackageName = AdditionalWorldPackagesToProcess[AdditionalPackageIndex];
+			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("[%d.%d / %d] Executing %s on additional map %s..."), PackageIndex, AdditionalPackageIndex + 1, PackageCount, *BuilderClassName, *AdditionalPackageName);
+
+			if (!RunBuilder(BuilderClass, AdditionalPackageName))
+			{
+				UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on additional map %s."), *BuilderClassName, *MapPackageName);
+				Result = 1;
+			}
+		}
+		AdditionalWorldPackagesToProcess.Empty();
 	}
 
 	// Autosubmit
@@ -287,6 +300,12 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 		!FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*WorldConfigFilename))
 	{
 		SaveConfig(CPF_Config, *WorldConfigFilename);
+	}
+
+	TArray<FString> WorldPackages;
+	if (Builder->ShouldProcessAdditionalWorlds(World, WorldPackages))
+	{
+		AdditionalWorldPackagesToProcess.Append(WorldPackages);
 	}
 
 	return bResult;

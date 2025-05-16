@@ -156,6 +156,15 @@ FAutoConsoleCommand UWorldPartitionHLODRuntimeSubsystem::EnableHLODCommand(
 							}
 						}
 					}
+
+					// Update visibility for Standalone HLOD actors referencing unloaded cells
+					for (const TPair<FGuid, TSet<IWorldPartitionHLODObject*>>& Pair : HLODSubSystem->StandaloneHLODObjectsReferencingUnloadedCells)
+					{
+						for (IWorldPartitionHLODObject* HLODObject : Pair.Value)
+						{
+							HLODObject->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
+						}
+					}
 				}
 			}
 		}
@@ -209,11 +218,28 @@ void UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionInitialized(UWorldPart
 		// Build cell to HLOD mapping
 		if (InWorldPartition && InWorldPartition->RuntimeHash)
 		{
-			InWorldPartition->RuntimeHash->ForEachStreamingCells([&WorldPartitionHLODRuntimeData](const UWorldPartitionRuntimeCell* Cell)
+			InWorldPartition->RuntimeHash->ForEachStreamingCells([this, &WorldPartitionHLODRuntimeData, &InWorldPartition](const UWorldPartitionRuntimeCell* Cell)
 			{
 				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering cell %s - %s"), *Cell->GetGuid().ToString(), *Cell->GetDebugName());
 
-				WorldPartitionHLODRuntimeData.CellsData.Emplace(Cell->GetGuid());
+				FCellData& CellData = WorldPartitionHLODRuntimeData.CellsData.Emplace(Cell->GetGuid());
+
+				if (InWorldPartition->HasStandaloneHLOD())
+				{
+					StandaloneHLODCellToWorldPartitionMap.Add(Cell->GetGuid(), InWorldPartition);
+
+					// If we have Standalone HLOD Actor for this cell, attach it to the cell
+					if (TSet<IWorldPartitionHLODObject*>* StandaloneHLODObjects = StandaloneHLODObjectsReferencingUnloadedCells.Find(Cell->GetGuid()))
+					{
+						for (IWorldPartitionHLODObject* HLODObject : (*StandaloneHLODObjects))
+						{
+							CellData.LoadedHLODs.Add(HLODObject);
+							HLODObject->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !CellData.bIsCellVisible);
+							UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Attached Standalone HLOD %s to cell %s"), *HLODObject->GetHLODNameOrLabel(), *Cell->GetGuid().ToString());
+						}
+						StandaloneHLODObjectsReferencingUnloadedCells.Remove(Cell->GetGuid());
+					}
+				}
 				return true;
 			});
 		}
@@ -226,8 +252,30 @@ void UWorldPartitionHLODRuntimeSubsystem::OnWorldPartitionUninitialized(UWorldPa
 	{
 		check(WorldPartitionsHLODRuntimeData.Contains(InWorldPartition));
 
-#if !NO_LOGGING
 		FWorldPartitionHLODRuntimeData& WorldPartitionHLODRuntimeData = WorldPartitionsHLODRuntimeData.FindChecked(InWorldPartition);
+
+		if (InWorldPartition->HasStandaloneHLOD())
+		{
+			for (const TPair<FGuid, FCellData>& It : WorldPartitionHLODRuntimeData.CellsData)
+			{
+				const FCellData& CellData = It.Value;
+				FGuid CellGuid = It.Key;
+
+				StandaloneHLODCellToWorldPartitionMap.Remove(CellGuid);
+
+				for (IWorldPartitionHLODObject* HLODObject : CellData.LoadedHLODs)
+				{
+					if (HLODObject->IsStandalone())
+					{
+						StandaloneHLODObjectsReferencingUnloadedCells.FindOrAdd(CellGuid).Add(HLODObject);
+						HLODObject->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
+						UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Detached Standalone HLOD %s from cell %s"), *HLODObject->GetHLODNameOrLabel(), *CellGuid.ToString());
+					}
+				}
+			}
+		}
+
+#if !NO_LOGGING
 		InWorldPartition->RuntimeHash->ForEachStreamingCells([&WorldPartitionHLODRuntimeData](const UWorldPartitionRuntimeCell* Cell)
 		{
 			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering cell %s - %s"), *Cell->GetGuid().ToString(), *Cell->GetDebugName());
@@ -307,6 +355,21 @@ UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsys
 	return nullptr;		
 }
 
+UWorldPartitionHLODRuntimeSubsystem::FCellData* UWorldPartitionHLODRuntimeSubsystem::GetCellData(const UWorldPartition* InWorldPartition, const FGuid& InCellGuid)
+{
+	if (InWorldPartition)
+	{
+		FWorldPartitionHLODRuntimeData* WorldPartitionHLODRuntimeData = WorldPartitionsHLODRuntimeData.Find(InWorldPartition);
+		if (WorldPartitionHLODRuntimeData)
+		{
+			check(InWorldPartition->IsStreamingEnabled());
+			return WorldPartitionHLODRuntimeData->CellsData.Find(InCellGuid);
+		}
+	}
+
+	return nullptr;
+}
+
 const TArray<IWorldPartitionHLODObject*>& UWorldPartitionHLODRuntimeSubsystem::GetHLODObjectsForCell(const UWorldPartitionRuntimeCell* InCell) const
 {
 	if (const FCellData* CellData = GetCellData(InCell))
@@ -330,6 +393,58 @@ void UWorldPartitionHLODRuntimeSubsystem::RegisterHLODObject(IWorldPartitionHLOD
 		// Register this HLOD as a representation of the source cell - Needed to warmup an HLOD object when it's source cell is unloading
 		SourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
 		InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !SourceCellData->bIsCellVisible);
+	}
+	else if (InWorldPartitionHLOD->IsStandalone())
+	{	
+		const UWorldPartition* WorldPartition = FHLODRuntimeSubsystem::GetWorldPartition(InWorldPartitionHLOD);
+
+		// Standalone HLOD actors are embedded in the main world streaming cells, so for Standalone HLOD actors that are using other Standalone HLOD actors as source actors,
+		// source cell GUID won't be correct. During streaming generation, we save the actual source cell GUID, so that we can use that override here.
+		if (const FGuid* StandaloneHLODSourceCellsGuidPtr = WorldPartition->RuntimeHash->GetStandaloneHLODActorSourceCellOverride(InWorldPartitionHLOD->GetStandaloneHLODGuid()))
+		{
+			// Source cell GUID override found
+			FGuid StandaloneHLODSourceCellGuid = *StandaloneHLODSourceCellsGuidPtr;
+			if (FCellData* StandaloneHLODSourceCellData = GetCellData(WorldPartition, StandaloneHLODSourceCellGuid))
+			{
+				// Overriden source cell found in WorldPartitionHLODRuntimeData. Add the HLOD Actor to its LoadedHLODs.
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering Standalone HLOD %s for overriden source cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *StandaloneHLODSourceCellGuid.ToString());
+
+				StandaloneHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
+				InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !StandaloneHLODSourceCellData->bIsCellVisible);
+			}
+			else
+			{
+				// Overriden source cell not found in WorldPartitionHLODRuntimeData. This can happen when Standalone LI is not currently loaded.
+				// Storing the HLOD object in StandaloneHLODObjectsReferencingUnloadedCells so that we can associate it later with the overridden source cell, once it's loaded.
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering Standalone HLOD %s referencing currently not loaded overriden source cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *StandaloneHLODSourceCellGuid.ToString());
+
+				TSet<IWorldPartitionHLODObject*>& StandaloneHLODs = StandaloneHLODObjectsReferencingUnloadedCells.FindOrAdd(StandaloneHLODSourceCellGuid);
+				StandaloneHLODs.Add(InWorldPartitionHLOD);
+				InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
+			}
+		}
+		else if (TObjectPtr<UWorldPartition>* StandaloneWorldPartitionPtr = StandaloneHLODCellToWorldPartitionMap.Find(InWorldPartitionHLOD->GetSourceCellGuid()))
+		{
+			UWorldPartition* StandaloneWorldPartition = *StandaloneWorldPartitionPtr;
+			if (FCellData* StandaloneHLODSourceCellData = GetCellData(StandaloneWorldPartition, InWorldPartitionHLOD->GetSourceCellGuid()))
+			{
+				// Source cell found in WorldPartitionHLODRuntimeData
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering Standalone HLOD %s for Standalone LI source cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+
+				StandaloneHLODSourceCellData->LoadedHLODs.Add(InWorldPartitionHLOD);
+				InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled && !StandaloneHLODSourceCellData->bIsCellVisible);
+			}
+		}
+		else
+		{
+			// Source cell not found in WorldPartitionHLODRuntimeData. This can happen when Standalone LI is not currently loaded.
+			// Storing the HLOD object in StandaloneHLODObjectsReferencingUnloadedCells so that we can associate it later with the source cell, once it's loaded.
+			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Registering Standalone HLOD %s referencing currently not loaded cell '%s'"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+
+			TSet<IWorldPartitionHLODObject*>& StandaloneHLODs = StandaloneHLODObjectsReferencingUnloadedCells.FindOrAdd(InWorldPartitionHLOD->GetSourceCellGuid());
+			StandaloneHLODs.Add(InWorldPartitionHLOD);
+			InWorldPartitionHLOD->SetVisibility(UWorldPartitionHLODRuntimeSubsystem::WorldPartitionHLODEnabled);
+		}
 	}
 	else
 	{
@@ -355,6 +470,55 @@ void UWorldPartitionHLODRuntimeSubsystem::UnregisterHLODObject(IWorldPartitionHL
 		UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering HLOD %s for cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
 
 		verify(CellData->LoadedHLODs.Remove(InWorldPartitionHLOD));
+	}
+	else if (InWorldPartitionHLOD->IsStandalone())
+	{
+		const UWorldPartition* WorldPartition = FHLODRuntimeSubsystem::GetWorldPartition(InWorldPartitionHLOD);
+
+		// Check if we have source cell override. See RegisterHLODActor for more info.
+		if (const FGuid* SourceCellGuidPtr = WorldPartition->RuntimeHash->GetStandaloneHLODActorSourceCellOverride(InWorldPartitionHLOD->GetStandaloneHLODGuid()))
+		{
+			// Source cell GUID override found
+			const FGuid SourceCellGuid = *SourceCellGuidPtr;
+			if (FCellData* SourceCellData = GetCellData(WorldPartition, SourceCellGuid))
+			{
+				// Overriden source cell found. Remove the HLOD object from its LoadedHLODs.
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering Standalone HLOD %s for overriden source cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *SourceCellGuid.ToString());
+
+				verify(SourceCellData->LoadedHLODs.Remove(InWorldPartitionHLOD));
+			}
+			else
+			{
+				// Overriden source cell not found. Remove the HLOD object from StandaloneHLODObjectsReferencingUnloadedCells map
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering Standalone HLOD %s for currently not loaded overriden source cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *SourceCellGuid.ToString());
+
+				if (TSet<IWorldPartitionHLODObject*>* StandaloneHLODActorsPtr = StandaloneHLODObjectsReferencingUnloadedCells.Find(SourceCellGuid))
+				{
+					verify(StandaloneHLODActorsPtr->Remove(InWorldPartitionHLOD));
+				}
+			}
+		}
+		else if (TObjectPtr<UWorldPartition>* StandaloneWorldPartitionPtr = StandaloneHLODCellToWorldPartitionMap.Find(InWorldPartitionHLOD->GetSourceCellGuid()))
+		{
+			UWorldPartition* StandaloneWorldPartition = *StandaloneWorldPartitionPtr;
+			if (FCellData* SourceCellData = GetCellData(StandaloneWorldPartition, InWorldPartitionHLOD->GetSourceCellGuid()))
+			{
+				// Source cell found. Remove the HLOD object from its LoadedHLODs.
+				UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering Standalone HLOD %s for Standalone LI source cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+
+				verify(SourceCellData->LoadedHLODs.Remove(InWorldPartitionHLOD));
+			}
+		}
+		else
+		{
+			// Source cell not found. Remove the HLOD actor from StandaloneHLODObjectsReferencingUnloadedCells map
+			UE_LOG(LogHLODRuntimeSubsystem, Verbose, TEXT("Unregistering Standalone HLOD %s for currently not loaded cell %s"), *InWorldPartitionHLOD->GetHLODNameOrLabel(), *InWorldPartitionHLOD->GetSourceCellGuid().ToString());
+
+			if (TSet<IWorldPartitionHLODObject*>* StandaloneHLODActorsPtr = StandaloneHLODObjectsReferencingUnloadedCells.Find(InWorldPartitionHLOD->GetSourceCellGuid()))
+			{
+				verify(StandaloneHLODActorsPtr->Remove(InWorldPartitionHLOD));
+			}
+		}
 	}
 	else
 	{

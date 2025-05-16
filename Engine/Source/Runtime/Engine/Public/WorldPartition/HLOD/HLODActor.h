@@ -45,6 +45,8 @@ public:
 	ENGINE_API virtual TSet<UObject*> GetAssetsToWarmup() const override;
 	ENGINE_API virtual void SetVisibility(bool bIsVisible) override;
 	ENGINE_API virtual const FGuid& GetSourceCellGuid() const override;
+	ENGINE_API virtual bool IsStandalone() const override;
+	ENGINE_API virtual const FGuid& GetStandaloneHLODGuid() const override;
 	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR
@@ -58,6 +60,7 @@ public:
 	ENGINE_API const FHLODBuildInputStats& GetInputStats() const;
 
 	void SetRequireWarmup(bool InRequireWarmup) { bRequireWarmup = InRequireWarmup; }
+	ENGINE_API void SetIsStandalone(bool bInIsStandalone);
 
 	ENGINE_API void SetSourceCellGuid(const FGuid& InSourceCellGuid);
 	inline void SetLODLevel(uint32 InLODLevel) { LODLevel = InLODLevel; }
@@ -154,6 +157,9 @@ private:
 
 	UPROPERTY()
 	FGuid SourceCellGuid;
+
+	UPROPERTY()
+	FGuid StandaloneHLODGuid;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

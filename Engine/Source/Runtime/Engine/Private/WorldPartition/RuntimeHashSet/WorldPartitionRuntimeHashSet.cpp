@@ -1176,6 +1176,23 @@ void UWorldPartitionRuntimeHashSet::FixupHLODSetup(FRuntimePartitionDesc& Runtim
 	}
 }
 
+void UWorldPartitionRuntimeHashSet::ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const
+{
+	for (const FRuntimePartitionDesc& RuntimePartition : RuntimePartitions)
+	{
+		if (RuntimePartition.MainLayer)
+		{
+			for (int32 HLODSetupIndex = 0; HLODSetupIndex < RuntimePartition.HLODSetups.Num(); HLODSetupIndex++)
+			{
+				if (!Func(RuntimePartition.Name, RuntimePartition.HLODSetups[HLODSetupIndex].Name, HLODSetupIndex))
+				{
+					return;
+				}
+			}
+		}
+	}
+}
+
 UWorldPartitionRuntimeHashSet::FCellUniqueId UWorldPartitionRuntimeHashSet::GetCellUniqueId(const URuntimePartition::FCellDescInstance& InCellDescInstance) const
 {
 	FCellUniqueId CellUniqueId;
@@ -1296,4 +1313,9 @@ void UWorldPartitionRuntimeHashSet::UpdateRuntimeDataGridMap()
 	{
 		RuntimeNonSpatiallyLoadedDataGridList.Empty();
 	}
+}
+
+const FGuid* UWorldPartitionRuntimeHashSet::GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const
+{
+	return StandaloneHLODActorToSourceCellsMap.Find(InActorGuid);
 }

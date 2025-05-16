@@ -29,6 +29,7 @@ struct FHLODCreationContext
 struct FHLODCreationParams
 {
 	UWorldPartition* WorldPartition;
+	UWorld* TargetWorld;
 
 	FGuid CellGuid;
 	FString CellName;
@@ -37,6 +38,7 @@ struct FHLODCreationParams
 	uint32 HLODLevel;
 	FGuid ContentBundleGuid;
 	TArray<const UDataLayerInstance*> DataLayerInstances;
+	bool bIsStandalone;
 
 	const UExternalDataLayerAsset* GetExternalDataLayerAsset() const
 	{

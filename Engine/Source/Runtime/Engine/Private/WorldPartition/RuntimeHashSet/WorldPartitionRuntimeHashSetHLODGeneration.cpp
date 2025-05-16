@@ -14,9 +14,15 @@
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
+#include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
 
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
+
+#if WITH_EDITOR
+#include "EditorLevelUtils.h"
+#include "EditorWorldUtils.h"
+#endif
 
 #include "UObject/SavePackage.h"
 #include "HAL/PlatformFileManager.h"
@@ -178,8 +184,10 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 	// Create the HLOD creation context
 	FHLODCreationContext HLODCreationContext;
-	BaseContainerInstanceCollection->ForEachActorDescContainerInstance([&HLODCreationContext, WorldPartition](const UActorDescContainerInstance* ActorDescContainerInstance)
+	TSet<FGuid> ContentBundleGuids;
+	BaseContainerInstanceCollection->ForEachActorDescContainerInstance([&HLODCreationContext, &ContentBundleGuids, WorldPartition](const UActorDescContainerInstance* ActorDescContainerInstance)
 	{
+		ContentBundleGuids.Add(ActorDescContainerInstance->GetContentBundleGuid());
 		for (UActorDescContainerInstance::TConstIterator<AWorldPartitionHLOD> HLODIterator(ActorDescContainerInstance); HLODIterator; ++HLODIterator)
 		{
 			FWorldPartitionHandle HLODActorHandle(WorldPartition, HLODIterator->GetGuid());
@@ -192,6 +200,128 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	int32 HLODLevel = 0;
 	while (CurrentHLODStreamingGenerationContext)
 	{
+		UWorld* StandaloneHLODWorld = nullptr;
+		if (WorldPartition->HasStandaloneHLOD())
+		{
+			UWorld* SourceWorld = WorldPartition->GetWorld();
+
+			FString FolderPath, PackagePrefix;
+			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
+			FString LODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODLevel);
+
+			UPackage* LODPackage = LoadWorldPackageForEditor(LODLevelPackageName, EWorldType::Editor, LOAD_NoWarn);
+			if (!LODPackage)
+			{
+				LODPackage = CreatePackage(*LODLevelPackageName);
+			}
+			LODPackage->FullyLoad();
+			LODPackage->Modify();
+
+			StandaloneHLODWorld = UWorld::FindWorldInPackage(LODPackage);
+			if (!StandaloneHLODWorld)
+			{
+				// Create Standalone HLOD World if not found
+				UWorld::InitializationValues IVS;
+				IVS.RequiresHitProxies(false);
+				IVS.ShouldSimulatePhysics(false);
+				IVS.EnableTraceCollision(false);
+				IVS.CreateNavigation(false);
+				IVS.CreateAISystem(false);
+				IVS.AllowAudioPlayback(false);
+				IVS.CreatePhysicsScene(true);
+				IVS.CreateWorldPartition(true);
+
+				StandaloneHLODWorld = UWorld::CreateWorld(EWorldType::Editor, false, FPackageName::GetShortFName(LODPackage->GetFName()), LODPackage, false, /*InFeatureLevel=*/ERHIFeatureLevel::Num, &IVS, /*bInSkipInitWorld=*/ true);
+				StandaloneHLODWorld->SetFlags(RF_Public | RF_Standalone);
+
+				UWorldPartition* StandaloneHLODWorldPartition = StandaloneHLODWorld->GetWorldPartition();
+				StandaloneHLODWorldPartition->SetIsStandaloneHLODWorld(true);
+				StandaloneHLODWorldPartition->SetDefaultHLODLayer(nullptr);
+
+				// Create RuntimePartitions setup in the Standalone HLOD world based on the source world
+				if (UWorldPartitionRuntimeHashSet* SourceWorldHash = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash))
+				{
+					if (UWorldPartitionRuntimeHashSet* StandaloneHLODWorldHash = Cast<UWorldPartitionRuntimeHashSet>(StandaloneHLODWorld->GetWorldPartition()->RuntimeHash))
+					{
+						TArray<FRuntimePartitionDesc>& StandaloneHLODWorldRuntimePartitions = StandaloneHLODWorldHash->RuntimePartitions;
+						StandaloneHLODWorldRuntimePartitions.Empty();
+						
+						for (FRuntimePartitionDesc& SourcePartitionDesc : SourceWorldHash->RuntimePartitions)
+						{
+							FRuntimePartitionDesc& PartitionDesc = StandaloneHLODWorldRuntimePartitions.AddDefaulted_GetRef();
+							PartitionDesc.Name = SourcePartitionDesc.Name;
+							PartitionDesc.Class = SourcePartitionDesc.Class;
+							PartitionDesc.MainLayer = DuplicateObject<URuntimePartition>(SourcePartitionDesc.MainLayer, StandaloneHLODWorldHash);
+
+							for (FRuntimePartitionHLODSetup& SourceHLODSetup : SourcePartitionDesc.HLODSetups)
+							{
+								FRuntimePartitionHLODSetup& HLODSetup = PartitionDesc.HLODSetups.AddDefaulted_GetRef();
+								HLODSetup.Name = SourceHLODSetup.Name;
+								HLODSetup.HLODLayers = SourceHLODSetup.HLODLayers;
+								HLODSetup.bIsSpatiallyLoaded = SourceHLODSetup.bIsSpatiallyLoaded;
+								HLODSetup.PartitionLayer = DuplicateObject<URuntimePartition>(SourceHLODSetup.PartitionLayer, StandaloneHLODWorldHash);
+							}
+						}
+					}
+				}
+
+				// Save World Data Layers Package
+				UPackage* WorldDataLayersPackage = StandaloneHLODWorld->PersistentLevel->GetWorldDataLayers()->GetPackage();
+				PrivateUtils::SavePackage(WorldDataLayersPackage, Params.SourceControlHelper);
+
+				PrivateUtils::SavePackage(LODPackage, Params.SourceControlHelper);
+			}
+
+			UWorldPartition* StandaloneHLODWorldPartition = StandaloneHLODWorld->GetWorldPartition();
+
+			if (!StandaloneHLODWorldPartition->IsInitialized())
+			{
+				StandaloneHLODWorldPartition->Initialize(StandaloneHLODWorld, FTransform::Identity);
+			}
+
+			// Fixup actor folders
+			if (StandaloneHLODWorld->PersistentLevel->IsUsingActorFolders())
+			{
+				if (!StandaloneHLODWorld->PersistentLevel->LoadedExternalActorFolders.IsEmpty())
+				{
+					StandaloneHLODWorld->PersistentLevel->bFixupActorFoldersAtLoad = false;
+					StandaloneHLODWorld->PersistentLevel->FixupActorFolders();
+				}
+			}
+
+			// If necessary, update Standalone HLOD world data layers based on source world
+			bool bDataLayersChanged = false;
+			SourceWorld->GetWorldDataLayers()->ForEachDataLayerInstance([StandaloneHLODWorld, &bDataLayersChanged](UDataLayerInstance* DataLayer)
+			{
+				if (DataLayer->IsA<UDataLayerInstanceWithAsset>() && StandaloneHLODWorld->GetWorldDataLayers()->GetDataLayerInstance(DataLayer->GetAsset()) == nullptr)
+				{
+					StandaloneHLODWorld->GetWorldDataLayers()->CreateDataLayer<UDataLayerInstanceWithAsset>(DataLayer->GetAsset());
+					bDataLayersChanged = true;
+				}
+				return true;
+			});
+			if (bDataLayersChanged)
+			{
+				UPackage* WorldDataLayersPackage = StandaloneHLODWorld->PersistentLevel->GetWorldDataLayers()->GetPackage();
+				PrivateUtils::SavePackage(WorldDataLayersPackage, Params.SourceControlHelper);
+			}
+
+			// Add Standalone HLOD world to be processed by World Partition builder
+			Params.OutAdditionalWorldPartitionsForStandaloneHLOD.AddUnique(StandaloneHLODWorldPartition);
+
+			StandaloneHLODWorldPartition->ForEachActorDescContainerInstance([&HLODCreationContext, &ContentBundleGuids, StandaloneHLODWorldPartition](const UActorDescContainerInstance* ActorDescContainerInstance)
+			{
+				if (ContentBundleGuids.Contains(ActorDescContainerInstance->GetContentBundleGuid()))
+				{
+					for (FActorDescContainerInstanceCollection::TIterator<AWorldPartitionHLOD> HLODIterator(StandaloneHLODWorldPartition); HLODIterator; ++HLODIterator)
+					{
+						FWorldPartitionHandle HLODActorHandle(StandaloneHLODWorldPartition, HLODIterator->GetGuid());
+						HLODCreationContext.HLODActorDescs.Emplace(HLODIterator->GetActorName(), MoveTemp(HLODActorHandle));
+					}
+				}
+			});
+		}
+
 		TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
 		GenerateRuntimePartitionsStreamingDescs(CurrentHLODStreamingGenerationContext.Get(), RuntimePartitionsStreamingDescs);
 
@@ -239,6 +369,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 				FHLODCreationParams HLODCreationParams;
 				HLODCreationParams.WorldPartition = WorldPartition;
+				HLODCreationParams.TargetWorld = WorldPartition->GetWorld();
 				HLODCreationParams.CellName = CellUniqueId.Name;
 				HLODCreationParams.CellGuid = CellUniqueId.Guid;
 				HLODCreationParams.CellBounds = CellBounds;
@@ -247,6 +378,33 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				HLODCreationParams.MinVisibleDistance = RuntimePartition->LoadingRange;
 				HLODCreationParams.ContentBundleGuid = CellDescInstance.ContentBundleID;
 				HLODCreationParams.DataLayerInstances = CellDescInstance.DataLayerInstances;
+				HLODCreationParams.bIsStandalone = false;
+
+				if (WorldPartition->HasStandaloneHLOD())
+				{
+					HLODCreationParams.TargetWorld = StandaloneHLODWorld;
+					HLODCreationParams.bIsStandalone = true;
+
+					// Map data layers from the source world to data layers from Standalone HLOD world
+					HLODCreationParams.DataLayerInstances.Empty();
+					for (const UDataLayerInstance* DataLayerInstance : CellDescInstance.DataLayerInstances)
+					{
+						if (const UDataLayerInstanceWithAsset* DataLayerInstanceWithAsset = Cast<UDataLayerInstanceWithAsset>(DataLayerInstance))
+						{
+							if (const UDataLayerAsset* DataLayerAsset = DataLayerInstanceWithAsset->GetAsset())
+							{
+								if (const UDataLayerInstance* StandaloneHLODWorldDataLayerInstance = StandaloneHLODWorld->GetWorldDataLayers()->GetDataLayerInstance(DataLayerAsset))
+								{
+									HLODCreationParams.DataLayerInstances.Add(StandaloneHLODWorldDataLayerInstance);
+								}
+								else
+								{
+									UE_LOG(LogWorldPartition, Log, TEXT("Couldn't find data layer %s in Standalone HLOD world"), *DataLayerInstanceWithAsset->GetDataLayerFullName());
+								}
+							}
+						}
+					}
+				}
 
 				TArray<AWorldPartitionHLOD*> CellHLODActors = WPHLODUtilities->CreateHLODActors(HLODCreationContext, HLODCreationParams, ActorInstances);
 
@@ -295,10 +453,21 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			HLODStreamingGenerationContext->ActorSetInstanceList.Reserve(HLODActorGuids.Num());
 			HLODStreamingGenerationContext->ActorSetContainerInstance.ActorDescViewMap = &HLODStreamingGenerationContext->ActorDescViewMap;
 
+			UWorldPartition* CurrentWorldPartition = nullptr;
+			if (WorldPartition->HasStandaloneHLOD())
+			{
+				CurrentWorldPartition = StandaloneHLODWorld->GetWorldPartition();
+				DataLayerManager = CurrentWorldPartition->GetDataLayerManager();
+			}
+			else
+			{
+				CurrentWorldPartition = WorldPartition;
+			}
+
 			UE_LOG(LogWorldPartition, Log, TEXT("%s"), *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
 			for (const FGuid& HLODActorGuid : HLODActorGuids)
 			{
-				FWorldPartitionActorDescInstance* HLODActorDescInstance = WorldPartition->GetActorDescInstance(HLODActorGuid);
+				FWorldPartitionActorDescInstance* HLODActorDescInstance = CurrentWorldPartition->GetActorDescInstance(HLODActorGuid);
 				check(HLODActorDescInstance);
 
 				FStreamingGenerationActorDescView* HLODActorDescView = HLODStreamingGenerationContext->ActorDescViewMap.Emplace(HLODActorDescInstance);

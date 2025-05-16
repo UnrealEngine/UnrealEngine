@@ -354,6 +354,7 @@ public:
 
 		ISourceControlHelper* SourceControlHelper;
 		bool bReportOnly;
+		mutable TArray<TObjectPtr<UWorldPartition>> OutAdditionalWorldPartitionsForStandaloneHLOD;
 
 		FSetupHLODActorsParams& SetSourceControlHelper(ISourceControlHelper* InSourceControlHelper) { SourceControlHelper = InSourceControlHelper; return *this; }
 		FSetupHLODActorsParams& SetReportOnly(bool bInReportOnly) { bReportOnly = bInReportOnly; return *this; }
@@ -470,7 +471,12 @@ public:
 	bool IsEnablingStreamingJustified() const { return bEnablingStreamingJustified; }
 
 	bool IsHLODsInEditorAllowed() const { return bAllowShowingHLODsInEditor; }
+
+	void SetIsStandaloneHLODWorld(bool bInIsStandaloneHLODWorld) { bIsStandaloneHLODWorld = bInIsStandaloneHLODWorld; }
 #endif
+
+	bool HasStandaloneHLOD() const { return bHasStandaloneHLOD; }
+	bool IsStandaloneHLODWorld() const { return bIsStandaloneHLODWorld; }
 
 public:
 	static ENGINE_API bool IsSimulating(bool bIncludeTestEnableSimulationStreamingSource = true);
@@ -607,6 +613,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, AdvancedDisplay, meta = (EditConditionHides, EditCondition = "bEnableStreaming", HideEditConditionToggle))
 	uint8 bAllowShowingHLODsInEditor : 1;
 #endif
+
+	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (DisplayName = "Build Standalone HLOD", EditConditionHides, EditCondition = "bEnableStreaming", HideEditConditionToggle))
+	uint8 bHasStandaloneHLOD : 1;
+
+	UPROPERTY()
+	uint8 bIsStandaloneHLODWorld : 1;
 
 	/** if set to true, this removes any content bundles from this world and also removes content bundle editing */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, AdvancedDisplay)

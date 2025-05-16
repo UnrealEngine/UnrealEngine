@@ -34,7 +34,10 @@
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationNullErrorHandler.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationLogErrorHandler.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
+#include "WorldPartition/HLOD/StandaloneHLODActor.h"
+#include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartitionRuntimeContainerResolving.h"
 #include "HAL/FileManager.h"
@@ -73,26 +76,26 @@ static FAutoConsoleCommand DumpStreamingGenerationLog(
 	})
 );
 
-class FGCUnsavedDirtyActorContainerInstances : public FGCObject
+class FGCTempActorContainerInstances : public FGCObject
 {
-	friend class FStreamingGenerationUnsavedDirtyActorDescInstance;
+	friend class FStreamingGenerationTempActorDescInstance;
 public:
 	//~ Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedObjects(ContainerInstances);
 	}
-	virtual FString GetReferencerName() const { return TEXT("FUnsavedDirtyActorContainer"); }
+	virtual FString GetReferencerName() const { return TEXT("FTempActorContainer"); }
 	//~ End FGCObject interface
 
 protected:
 	TSet<TObjectPtr<UActorDescContainerInstance>> ContainerInstances;
 };
 
-class FStreamingGenerationUnsavedDirtyActorDescInstance : public FWorldPartitionActorDescInstance
+class FStreamingGenerationTempActorDescInstance : public FWorldPartitionActorDescInstance
 {
 public:
-	FStreamingGenerationUnsavedDirtyActorDescInstance(UActorDescContainerInstance* InContainerInstance, AActor* InActor)
+	FStreamingGenerationTempActorDescInstance(UActorDescContainerInstance* InContainerInstance, AActor* InActor)
 	{
 		ContainerInstance = InContainerInstance;
 
@@ -106,10 +109,10 @@ public:
 		}
 	}
 
-	FStreamingGenerationUnsavedDirtyActorDescInstance(FStreamingGenerationUnsavedDirtyActorDescInstance&& InOther) = delete;
-	FStreamingGenerationUnsavedDirtyActorDescInstance& operator=(FStreamingGenerationUnsavedDirtyActorDescInstance&& InOther) = delete;
+	FStreamingGenerationTempActorDescInstance(FStreamingGenerationTempActorDescInstance&& InOther) = delete;
+	FStreamingGenerationTempActorDescInstance& operator=(FStreamingGenerationTempActorDescInstance&& InOther) = delete;
 
-	virtual ~FStreamingGenerationUnsavedDirtyActorDescInstance()
+	virtual ~FStreamingGenerationTempActorDescInstance()
 	{
 		if (IsChildContainerInstance())
 		{
@@ -117,32 +120,32 @@ public:
 		}
 	}
 
-	static TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance> Create(AActor* InActor, const FStreamingGenerationContainerInstanceCollection& InContainerInstanceCollection)
+	static TUniquePtr<FStreamingGenerationTempActorDescInstance> Create(AActor* InActor, const FStreamingGenerationContainerInstanceCollection& InContainerInstanceCollection)
 	{
 		UActorDescContainerInstance* HandlingContainer = const_cast<UActorDescContainerInstance*>(InContainerInstanceCollection.FindHandlingContainerInstance(InActor).Get());
 		check(HandlingContainer);
-		return MakeUnique<FStreamingGenerationUnsavedDirtyActorDescInstance>(HandlingContainer, InActor);
+		return MakeUnique<FStreamingGenerationTempActorDescInstance>(HandlingContainer, InActor);
 	}
 
 	//~ Begin FWorldPartitionActorDescInstance interface
 	virtual void RegisterChildContainerInstance() override
 	{
-		if (!UnsavedDirtyActorContainerInstances.IsValid())
+		if (!TempActorContainerInstances.IsValid())
 		{
-			UnsavedDirtyActorContainerInstances = MakeUnique<FGCUnsavedDirtyActorContainerInstances>();
+			TempActorContainerInstances = MakeUnique<FGCTempActorContainerInstances>();
 		}
 
 		ChildContainerInstance = GetActorDesc()->CreateChildContainerInstance(this);
-		UnsavedDirtyActorContainerInstances->ContainerInstances.Add(ChildContainerInstance);
+		TempActorContainerInstances->ContainerInstances.Add(ChildContainerInstance);
 	}
 	virtual void UnregisterChildContainerInstance() override
 	{
-		check(UnsavedDirtyActorContainerInstances.IsValid())
+		check(TempActorContainerInstances.IsValid())
 		{
-			UnsavedDirtyActorContainerInstances->ContainerInstances.Remove(ChildContainerInstance);
-			if (UnsavedDirtyActorContainerInstances->ContainerInstances.IsEmpty())
+			TempActorContainerInstances->ContainerInstances.Remove(ChildContainerInstance);
+			if (TempActorContainerInstances->ContainerInstances.IsEmpty())
 			{
-				UnsavedDirtyActorContainerInstances.Reset();
+				TempActorContainerInstances.Reset();
 			}
 		}
 
@@ -153,10 +156,10 @@ public:
 
 protected:
 	TUniquePtr<FWorldPartitionActorDesc> ActorDescPtr;
-	static TUniquePtr<FGCUnsavedDirtyActorContainerInstances> UnsavedDirtyActorContainerInstances;
+	static TUniquePtr<FGCTempActorContainerInstances> TempActorContainerInstances;
 };
 
-TUniquePtr<FGCUnsavedDirtyActorContainerInstances> FStreamingGenerationUnsavedDirtyActorDescInstance::UnsavedDirtyActorContainerInstances;
+TUniquePtr<FGCTempActorContainerInstances> FStreamingGenerationTempActorDescInstance::TempActorContainerInstances;
 
 template <class T>
 class TErrorHandlerSelector
@@ -656,7 +659,10 @@ class FWorldPartitionStreamingGenerator
 		TArray<FStreamingGenerationActorDescView> ContainerCollectionInstanceViews;
 
 		/** List of unsaved/dirty descriptor views, unique ptrs so that they are moveable without having to update references to them from FStreamingGenerationActorDescView::ActorDescView */
-		TArray<TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance>> UnsavedDirtyInstances;
+		TArray<TUniquePtr<FStreamingGenerationTempActorDescInstance>> UnsavedDirtyInstances;
+
+		/** List of Standalone HLOD actor descriptor views. */
+		TArray<TUniquePtr<FStreamingGenerationTempActorDescInstance>> StandaloneHLODActorInstances;
 
 		/** List of actor clusters for this descriptor */
 		TArray<TArray<FGuid>> Clusters;
@@ -813,7 +819,8 @@ class FWorldPartitionStreamingGenerator
 		TSet<FGuid>& OutEditorOnlyActorDescSet = InContainerCollectionInstanceDescriptor.EditorOnlyActorDescSet;
 		const FActorContainerID& InContainerID = InContainerCollectionInstanceDescriptor.ID;
 		TArray<FStreamingGenerationActorDescView>& OutContainerInstances = InContainerCollectionInstanceDescriptor.ContainerCollectionInstanceViews;
-		TArray<TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance>>& OutUnsavedDirtyInstances = InContainerCollectionInstanceDescriptor.UnsavedDirtyInstances;
+		TArray<TUniquePtr<FStreamingGenerationTempActorDescInstance>>& OutUnsavedDirtyInstances = InContainerCollectionInstanceDescriptor.UnsavedDirtyInstances;
+		TArray<TUniquePtr<FStreamingGenerationTempActorDescInstance>>& OutStandaloneHLODActorInstances = InContainerCollectionInstanceDescriptor.StandaloneHLODActorInstances;
 		TMap<FGuid, FTransform>& EditorOnlyParentActorTransforms = InContainerCollectionInstanceDescriptor.EditorOnlyParentActorTransforms;
 
 		// Should we handle unsaved or newly created actors?
@@ -900,7 +907,7 @@ class FWorldPartitionStreamingGenerator
 					if (bShouldHandleUnsavedActors && (bIsTempContainerPackage || (Actor->GetPackage()->IsDirty() || Actor->HasAllFlags(RF_Transient | RF_NonPIEDuplicateTransient))))
 					{
 						// Dirty, unsaved actor for PIE
-						TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance>& UnsavedDirtyRef = OutUnsavedDirtyInstances.Add_GetRef(FStreamingGenerationUnsavedDirtyActorDescInstance::Create(Actor, InActorDescCollection));
+						TUniquePtr<FStreamingGenerationTempActorDescInstance>& UnsavedDirtyRef = OutUnsavedDirtyInstances.Add_GetRef(FStreamingGenerationTempActorDescInstance::Create(Actor, InActorDescCollection));
 						RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, UnsavedDirtyRef.Get(), true));
 						continue;
 					}
@@ -953,7 +960,7 @@ class FWorldPartitionStreamingGenerator
 					&& InActorDescCollection.FindHandlingContainerInstance(Actor)
 					&& !InActorDescCollection.GetActorDescInstance(Actor->GetActorGuid()))
 				{
-					TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance> UnsavedViewPtr = FStreamingGenerationUnsavedDirtyActorDescInstance::Create(Actor, InActorDescCollection);
+					TUniquePtr<FStreamingGenerationTempActorDescInstance> UnsavedViewPtr = FStreamingGenerationTempActorDescInstance::Create(Actor, InActorDescCollection);
 					if (ShouldRegisterActorDesc(UnsavedViewPtr.Get()))
 					{
 						FStreamingGenerationActorDescView ModifiedActorDescView(OutActorDescViewMap, UnsavedViewPtr.Get(), true);
@@ -961,6 +968,42 @@ class FWorldPartitionStreamingGenerator
 						RegisterActorDescView(MoveTemp(ModifiedActorDescView));
 					}
 				}
+			}
+		}
+
+		if (bIncludeStandaloneHLODActors && InContainerID.IsMainContainer())
+		{
+			if (WorldPartitionStandaloneHLODSubsystem)
+			{
+				// Standalone HLOD actors
+				WorldPartitionStandaloneHLODSubsystem->ForEachStandaloneHLODActor([this, &OutStandaloneHLODActorInstances, &OutActorDescViewMap, &InActorDescCollection, &RegisterActorDescView](AWorldPartitionStandaloneHLOD* StandaloneHLODActor)
+				{
+					TUniquePtr<FStreamingGenerationTempActorDescInstance>& StandaloneHLODActorRef = OutStandaloneHLODActorInstances.Add_GetRef(FStreamingGenerationTempActorDescInstance::Create(StandaloneHLODActor, InActorDescCollection));
+					RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, StandaloneHLODActorRef.Get(), false));
+
+					// Save information about "dependencies" between Standalone HLOD actors. We want all external child HLOD actors of a Standalone HLOD actor to end up in the same streaming cell
+					// to maintain HLODActor -> SourceCell mapping, that is used for regular HLODActors to control visibility / loading state.
+					// StandaloneHLODActorsDependencies saved here will be used later during clusters generation.
+					if (UActorDescContainer* StandaloneHLODContainer = StandaloneHLODActorRef->GetActorDesc()->GetChildContainer())
+					{
+						for (UActorDescContainer::TConstIterator<AWorldPartitionHLOD> Iterator(StandaloneHLODContainer); Iterator; ++Iterator)
+						{
+							const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(*Iterator);
+							if (HLODActorDesc->GetExternalChildHLODActors().Num() > 1)
+							{
+								const TArray<FGuid>& ExternalChildHLODActors = HLODActorDesc->GetExternalChildHLODActors();
+								for (int32 ExternalChildHLODActorIndex = 0; ExternalChildHLODActorIndex < ExternalChildHLODActors.Num(); ExternalChildHLODActorIndex++)
+								{
+									for (int32 OtherExternalChildHLODActorIndex = ExternalChildHLODActorIndex + 1; OtherExternalChildHLODActorIndex < ExternalChildHLODActors.Num(); OtherExternalChildHLODActorIndex++)
+									{
+										StandaloneHLODActorsDependencies.FindOrAdd(ExternalChildHLODActors[ExternalChildHLODActorIndex]).Add(ExternalChildHLODActors[OtherExternalChildHLODActorIndex]);
+										StandaloneHLODActorsDependencies.FindOrAdd(ExternalChildHLODActors[OtherExternalChildHLODActorIndex]).Add(ExternalChildHLODActors[ExternalChildHLODActorIndex]);
+									}
+								}
+							}
+						}
+					}
+				});
 			}
 		}
 	}
@@ -1718,7 +1761,16 @@ class FWorldPartitionStreamingGenerator
 	{
 		// Build clusters for this container - at this point, all actors references should be in the same data layers, grid, etc because of actor descriptors validation.
 		TArray<TPair<FGuid, TArray<FGuid>>> ActorsWithRefs;
-		ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([&ActorsWithRefs](const FStreamingGenerationActorDescView& ActorDescView) { ActorsWithRefs.Emplace(ActorDescView.GetGuid(), ActorDescView.GetReferences()); });
+		ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([&ActorsWithRefs, this](const FStreamingGenerationActorDescView& ActorDescView)
+		{ 
+			TPair<FGuid, TArray<FGuid>>& ActorWithRefs = ActorsWithRefs.Emplace_GetRef(ActorDescView.GetGuid(), ActorDescView.GetReferences());
+
+			// Include Standalone HLOD actors "dependencies". Make sure all child actors of a Standalone HLOD actor to end up in the same cluster.
+			if (TSet<FGuid>* StandaloneHLODDependencies = StandaloneHLODActorsDependencies.Find(ActorWithRefs.Key))
+			{
+				ActorWithRefs.Value.Append(StandaloneHLODDependencies->Array());
+			}
+		});
 		ContainerCollectionInstanceDescriptor.Clusters = GenerateObjectsClusters(ActorsWithRefs);
 	}
 
@@ -1758,6 +1810,7 @@ public:
 			, bCreateContainerResolver(false)
 			, bHandleUnsavedActors(false)
 			, bIsPIE(false)
+			, bIncludeStandaloneHLODActors(false)
 		{}
 
 		const UWorldPartition* WorldPartitionContext;
@@ -1766,6 +1819,7 @@ public:
 		bool bCreateContainerResolver;
 		bool bHandleUnsavedActors;
 		bool bIsPIE;
+		bool bIncludeStandaloneHLODActors;
 		TMap<FGuid, const UActorDescContainerInstance*> ActorGuidsToContainerInstanceMap;
 		TArray<TSubclassOf<AActor>> FilteredClasses;
 		FName DefaultGrid;
@@ -1778,6 +1832,7 @@ public:
 		FWorldPartitionStreamingGeneratorParams& SetCreateContainerResolver(bool bInCreateContainerResolver) { bCreateContainerResolver = bInCreateContainerResolver; return *this; }
 		FWorldPartitionStreamingGeneratorParams& SetHandleUnsavedActors(bool bInHandleUnsavedActors) { bHandleUnsavedActors = bInHandleUnsavedActors; return *this; }
 		FWorldPartitionStreamingGeneratorParams& SetIsPIE(bool bInIsPIE) { bIsPIE = bInIsPIE; return *this; }
+		FWorldPartitionStreamingGeneratorParams& SetIncludeStandaloneHLODActors(bool bInIncludeStandaloneHLODActors) { bIncludeStandaloneHLODActors = bInIncludeStandaloneHLODActors; return *this; }
 		FWorldPartitionStreamingGeneratorParams& SetActorGuidsToContainerInstanceMap(const TMap<FGuid, const UActorDescContainerInstance*>& InActorGuidsToContainerInstanceMap) { ActorGuidsToContainerInstanceMap = InActorGuidsToContainerInstanceMap; return *this; }
 		FWorldPartitionStreamingGeneratorParams& SetFilteredClasses(const TArray<TSubclassOf<AActor>>& InFilteredClasses) { FilteredClasses = InFilteredClasses; return *this; }
 		FWorldPartitionStreamingGeneratorParams& SetDefaultGrid(FName InDefaultGrid) { DefaultGrid = InDefaultGrid; return *this; }
@@ -1793,6 +1848,7 @@ public:
 		, bCreateContainerResolver(Params.bCreateContainerResolver)
 		, bHandleUnsavedActors(Params.bHandleUnsavedActors)
 		, bIsPIE(Params.bIsPIE)
+		, bIncludeStandaloneHLODActors(Params.bIncludeStandaloneHLODActors)
 		, FilteredClasses(Params.FilteredClasses)
 		, DefaultGrid(Params.DefaultGrid)
 		, IsValidGrid(Params.IsValidGrid)
@@ -1803,6 +1859,7 @@ public:
 		UWorld* OwningWorld = WorldPartitionContext ? WorldPartitionContext->GetWorld() : nullptr;
 		WorldPartitionSubsystem = OwningWorld ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(OwningWorld) : nullptr;
 		DataLayerManager = OwningWorld ? WorldPartitionContext->GetDataLayerManager() : nullptr;
+		WorldPartitionStandaloneHLODSubsystem = OwningWorld ? UWorld::GetSubsystem<UWorldPartitionStandaloneHLODSubsystem>(OwningWorld) : nullptr;
 	}
 
 	void PreparationPhase(const FStreamingGenerationContainerInstanceCollection& ContainerInstanceCollection)
@@ -1959,11 +2016,13 @@ public:
 private:
 	const UWorldPartition* WorldPartitionContext;
 	UWorldPartitionSubsystem* WorldPartitionSubsystem;
+	UWorldPartitionStandaloneHLODSubsystem* WorldPartitionStandaloneHLODSubsystem;
 	const UDataLayerManager* DataLayerManager;
 	bool bEnableStreaming;
 	bool bCreateContainerResolver;
 	bool bHandleUnsavedActors;
 	bool bIsPIE;
+	bool bIncludeStandaloneHLODActors;
 	TArray<TSubclassOf<AActor>> FilteredClasses;
 	FName DefaultGrid;
 	TFunction<bool(FName, const UClass*)> IsValidGrid;
@@ -1982,6 +2041,9 @@ private:
 
 	/** Maps containers IDs to their filtered actors use while creating FContainerCollectionInstanceDescriptor */
 	TMap<FActorContainerID, TSet<FGuid>> ContainerFilteredActors;
+
+	/** Maps Standalone HLOD actor guid to their "dependencies". Used to make sure all child actors of a Standalone HLOD actor end up in the same streaming cell */
+	TMap<FGuid, TSet<FGuid>> StandaloneHLODActorsDependencies;
 };
 
 bool UWorldPartition::GenerateStreaming(const FGenerateStreamingParams& InParams, FGenerateStreamingContext& InContext)
@@ -2039,6 +2101,7 @@ bool UWorldPartition::GenerateContainerStreaming(const FGenerateStreamingParams&
 		.SetWorldPartitionContext(this)
 		.SetHandleUnsavedActors(bIsPIE && !GetTypedOuter<UWorld>()->IsGameWorld())
 		.SetIsPIE(bIsPIE)
+		.SetIncludeStandaloneHLODActors(IsMainWorldPartition())
 		.SetDefaultGrid(RuntimeHash ? RuntimeHash->GetDefaultGrid() : NAME_None)
 		.SetIsValidGrid([this](FName GridName, const UClass* ActorClass) { return RuntimeHash->IsValidGrid(GridName, ActorClass); })
 		.SetIsValidHLODLayer([this](FName GridName, const FSoftObjectPath& HLODLayerPath) { return RuntimeHash->IsValidHLODLayer(GridName, HLODLayerPath); })
@@ -2445,6 +2508,7 @@ void UWorldPartition::CheckForErrors(const FCheckForErrorsParams& InParams)
 			.SetWorldPartitionContext(WorldPartition)
 			.SetHandleUnsavedActors(!!WorldPartition)
 			.SetIsPIE(WorldPartition ? WorldPartition->bIsPIE : false)
+			.SetIncludeStandaloneHLODActors(WorldPartition ? WorldPartition->IsMainWorldPartition() : false)
 			.SetErrorHandler(ErrorHandlerSelector.Get())
 			.SetDefaultGrid(WorldPartitionRuntimeHash ? WorldPartitionRuntimeHash->GetDefaultGrid() : NAME_None)
 			.SetIsValidGrid([WorldPartitionRuntimeHash](FName GridName, const UClass* ActorClass) { return WorldPartitionRuntimeHash ? WorldPartitionRuntimeHash->IsValidGrid(GridName, ActorClass) : true; })

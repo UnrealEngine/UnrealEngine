@@ -93,6 +93,16 @@ const FGuid& AWorldPartitionHLOD::GetSourceCellGuid() const
 	return SourceCellGuid;
 }
 
+bool AWorldPartitionHLOD::IsStandalone() const
+{
+	return StandaloneHLODGuid.IsValid();
+}
+
+const FGuid& AWorldPartitionHLOD::GetStandaloneHLODGuid() const
+{
+	return StandaloneHLODGuid;
+}
+
 void AWorldPartitionHLOD::SetVisibility(bool bInVisible)
 {
 	ForEachComponent<USceneComponent>(false, [bInVisible](USceneComponent* SceneComponent)
@@ -509,6 +519,11 @@ const FHLODBuildInputStats& AWorldPartitionHLOD::GetInputStats() const
 void AWorldPartitionHLOD::SetSourceCellGuid(const FGuid& InSourceCellGuid)
 {
 	SourceCellGuid = InSourceCellGuid;
+}
+
+void AWorldPartitionHLOD::SetIsStandalone(bool bInIsStandalone)
+{
+	StandaloneHLODGuid = bInIsStandalone ? GetActorGuid() : FGuid();
 }
 
 const FBox& AWorldPartitionHLOD::GetHLODBounds() const

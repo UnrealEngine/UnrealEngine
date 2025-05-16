@@ -9,6 +9,7 @@
 #include "UObject/ObjectPtr.h"
 #include "Containers/Map.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
+#include "WorldPartition/HLOD/StandaloneHLODActor.h"
 #include "WorldPartition/LevelInstance/LevelInstancePropertyOverrideDesc.h"
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 
@@ -38,6 +39,10 @@ public:
 	ENGINE_API virtual void CheckForErrors(const IWorldPartitionActorDescInstanceView* InActorDescView, IStreamingGenerationErrorHandler* ErrorHandler) const override;
 
 	virtual UActorDescContainer* GetChildContainer() const override { check(IsChildContainerInstance()); return ChildContainer.Get(); }
+
+	virtual bool HasStandaloneHLOD() const override { return bHasStandaloneHLOD; }
+	virtual ELevelInstanceRuntimeBehavior GetDesiredRuntimeBehavior() const { return DesiredRuntimeBehavior; }
+
 protected:
 	ENGINE_API virtual void Init(const AActor* InActor) override;
 	ENGINE_API virtual void Init(const FWorldPartitionActorDescInitData& DescData) override;
@@ -60,6 +65,7 @@ protected:
 
 	FWorldPartitionActorFilter Filter;
 	bool bIsChildContainerInstance;
+	bool bHasStandaloneHLOD;
 
 	FSoftObjectPath PropertyOverrideAsset;
 	TSharedPtr<FLevelInstancePropertyOverrideDesc> PropertyOverrideDesc;

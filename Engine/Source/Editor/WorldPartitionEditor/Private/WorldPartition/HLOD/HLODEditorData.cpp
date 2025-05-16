@@ -54,7 +54,7 @@ void FWorldPartitionHLODEditorData::OnActorDescContainerInstanceRegistered(UActo
 		const FGuid& HLODActorGuid = HLODActorDesc.GetGuid();
 
 		TUniquePtr<FHLODSceneNode>& HLODSceneNode = ContainerInstanceHLODActorData->HLODActorNodes.Emplace(HLODActorGuid, new FHLODSceneNode());
-		HLODSceneNode->Bounds = HLODActorDesc.GetEditorBounds();
+		HLODSceneNode->Bounds = HLODActorDesc.GetEditorBounds().TransformBy(WorldPartition->GetInstanceTransform());
 		HLODSceneNode->HLODActorHandle = FWorldPartitionHandle(WorldPartition, HLODActorDesc.GetGuid());
 	}
 
@@ -153,6 +153,11 @@ static void GatherLoadedActorsBounds(TArray<FBoundsWithVolume>& OutLoadedBounds,
 			}
 		}
 	}
+}
+
+bool FWorldPartitionHLODEditorData::IsLoadedActorsStateInitialized() const
+{
+	return LastStateUpdate != INDEX_NONE;
 }
 
 void FWorldPartitionHLODEditorData::ClearLoadedActorsState()

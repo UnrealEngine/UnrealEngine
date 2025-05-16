@@ -210,10 +210,11 @@ void UWorldPartitionHLODEditorSubsystem::OnWorldPartitionInitialized(UWorldParti
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODEditorSubsystem::OnWorldPartitionInitialized);
 	
-	if (InWorldPartition->IsMainWorldPartition())
+	if (InWorldPartition->IsMainWorldPartition() || InWorldPartition->IsStandaloneHLODWorld())
 	{
 		InWorldPartition->LoaderAdapterStateChanged.AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnLoaderAdapterStateChanged);
-		HLODEditorData = MakePimpl<FWorldPartitionHLODEditorData>(InWorldPartition);
+		TPimplPtr<FWorldPartitionHLODEditorData>& HLODEditorData = WorldPartitionsHLODEditorData.Emplace(InWorldPartition, MakePimpl<FWorldPartitionHLODEditorData>(InWorldPartition));
+		HLODEditorData->ClearLoadedActorsState();
 		ForceHLODStateUpdate();
 	}
 }
@@ -222,10 +223,10 @@ void UWorldPartitionHLODEditorSubsystem::OnWorldPartitionUninitialized(UWorldPar
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODEditorSubsystem::OnWorldPartitionUninitialized);
 
-	if (InWorldPartition->IsMainWorldPartition())
+	if (InWorldPartition->IsMainWorldPartition() || InWorldPartition->IsStandaloneHLODWorld())
 	{
 		InWorldPartition->LoaderAdapterStateChanged.RemoveAll(this);
-		HLODEditorData = nullptr;
+		WorldPartitionsHLODEditorData.Remove(InWorldPartition);
 	}
 }
 
@@ -248,74 +249,81 @@ void UWorldPartitionHLODEditorSubsystem::Tick(float DeltaTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODEditorSubsystem::Tick);
 
-	if (HLODEditorData)
+	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+
+	bool bCameraMoved = false;
+	bool bForceHLODVisibilityUpdate = false;
+	bool bClearLoadedActorState = false;
+
+	// Check cached global settings
+	if (IsHLODInEditorEnabled())
 	{
+		IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+
+		// "Show HLODs over loaded region" option changed ?
+		if (WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions() != bCachedShowHLODsOverLoadedRegions)
+		{
+			bCachedShowHLODsOverLoadedRegions = WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions();
+			bForceHLODVisibilityUpdate = true;
+			bForceHLODStateUpdate = true;
+			bClearLoadedActorState = bCachedShowHLODsOverLoadedRegions;
+		}
+
+		// Min/Max draw distance for HLODs was changed ?
+		if (WorldPartitionEditorModule->GetHLODInEditorMinDrawDistance() != CachedHLODMinDrawDistance ||
+			WorldPartitionEditorModule->GetHLODInEditorMaxDrawDistance() != CachedHLODMaxDrawDistance)
+		{
+			CachedHLODMinDrawDistance = WorldPartitionEditorModule->GetHLODInEditorMinDrawDistance();
+			CachedHLODMaxDrawDistance = WorldPartitionEditorModule->GetHLODInEditorMaxDrawDistance();
+			bForceHLODVisibilityUpdate = true;
+		}
+
+		if (UnrealEditorSubsystem)
+		{
+			FVector CameraLocation;
+			FRotator CameraRotation;
+
+			if (FWorldPartitionEditorModule::GetActiveLevelViewportCameraInfo(CameraLocation, CameraRotation))
+			{
+				// Camera was moved ?
+				bCameraMoved = CameraLocation != CachedCameraLocation;
+				if (bCameraMoved)
+				{
+					CachedCameraLocation = CameraLocation;
+				}
+			}
+		}
+	}
+
+	for (TPair<TObjectKey<UWorldPartition>, TPimplPtr<FWorldPartitionHLODEditorData>>& Pair : WorldPartitionsHLODEditorData)
+	{
+		TPimplPtr<FWorldPartitionHLODEditorData>& HLODEditorData = Pair.Value;
+
 		HLODEditorData->SetHLODLoadingState(IsHLODInEditorEnabled());
 		
 		if (IsHLODInEditorEnabled())
 		{
-			bool bForceHLODVisibilityUpdate = false;
+			bool bNeedsInitialization = !HLODEditorData->IsLoadedActorsStateInitialized();
 
-			IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
-
-			// "Show HLODs over loaded region" option changed ?
-			if (WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions() != bCachedShowHLODsOverLoadedRegions)
-			{ 
-				bCachedShowHLODsOverLoadedRegions = WorldPartitionEditorModule->GetShowHLODsOverLoadedRegions();
-				bForceHLODVisibilityUpdate = true;
-
-				// Clear loading state of actors if we are going to always show HLODs
-				if (bCachedShowHLODsOverLoadedRegions)
-				{
-					HLODEditorData->ClearLoadedActorsState();
-				}
-				else
-				{
-					bForceHLODStateUpdate = true;
-				}
+			if (bClearLoadedActorState || (bNeedsInitialization && bCachedShowHLODsOverLoadedRegions))
+			{
+				HLODEditorData->ClearLoadedActorsState();
 			}
 
 			// Actors or regions were loaded ?
-			if (bForceHLODStateUpdate && !bCachedShowHLODsOverLoadedRegions)
+			if ((bForceHLODStateUpdate || bNeedsInitialization) && !bCachedShowHLODsOverLoadedRegions)
 			{
 				HLODEditorData->UpdateLoadedActorsState();
 				bForceHLODVisibilityUpdate = true;
 			}
-			
-			// Min/Max draw distance for HLODs was changed ?
-			if (WorldPartitionEditorModule->GetHLODInEditorMinDrawDistance() != CachedHLODMinDrawDistance ||
-				WorldPartitionEditorModule->GetHLODInEditorMaxDrawDistance() != CachedHLODMaxDrawDistance)
+
+			if (bForceHLODVisibilityUpdate || bCameraMoved || bNeedsInitialization)
 			{
-				CachedHLODMinDrawDistance = WorldPartitionEditorModule->GetHLODInEditorMinDrawDistance();
-				CachedHLODMaxDrawDistance = WorldPartitionEditorModule->GetHLODInEditorMaxDrawDistance();
-				bForceHLODVisibilityUpdate = true;
+				HLODEditorData->UpdateVisibility(CachedCameraLocation, CachedHLODMinDrawDistance, CachedHLODMaxDrawDistance, bForceHLODVisibilityUpdate);
 			}
-
-			UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
-			if (UnrealEditorSubsystem)
-			{
-				FVector CameraLocation;
-				FRotator CameraRotation;
-				bool bCameraMoved = false;
-
-				if (FWorldPartitionEditorModule::GetActiveLevelViewportCameraInfo(CameraLocation, CameraRotation))
-				{
-					// Camera was moved ?
-					bCameraMoved = CameraLocation != CachedCameraLocation;
-					if (bCameraMoved)
-					{
-						CachedCameraLocation = CameraLocation;
-					}
-				}
-
-				if (bForceHLODVisibilityUpdate || bCameraMoved)
-				{
-					HLODEditorData->UpdateVisibility(CameraLocation, CachedHLODMinDrawDistance, CachedHLODMaxDrawDistance, bForceHLODVisibilityUpdate);
-				}
-			}
-			bForceHLODStateUpdate = false;
 		}
 	}
+	bForceHLODStateUpdate = false;
 }
 
 TStatId UWorldPartitionHLODEditorSubsystem::GetStatId() const

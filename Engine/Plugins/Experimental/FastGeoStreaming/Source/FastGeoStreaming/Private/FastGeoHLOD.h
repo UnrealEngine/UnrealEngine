@@ -32,6 +32,8 @@ public:
 	virtual TSet<UObject*> GetAssetsToWarmup() const override;
 	virtual void SetVisibility(bool bIsVisible) override;
 	virtual const FGuid& GetSourceCellGuid() const override;
+	virtual bool IsStandalone() const override;
+	virtual const FGuid& GetStandaloneHLODGuid() const override;
 	// ~End IWorldPartitionHLODObject interface
 
 #if WITH_EDITOR
@@ -42,6 +44,7 @@ public:
 
 	void SetSourceCellGuid(const FGuid& InSourceCellGuid);
 	void SetRequireWarmup(bool bInRequireWarmup);
+	void SetStandaloneHLODGuid(const FGuid& InStandaloneHLODGuid);
 #endif
 
 private:
@@ -52,4 +55,5 @@ private:
 	// Persistent Data
 	bool bRequireWarmup;
 	FGuid SourceCellGuid;
+	FGuid StandaloneHLODGuid;
 };

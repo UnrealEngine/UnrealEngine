@@ -124,6 +124,7 @@ private:
 	ENGINE_API const FCellData* GetCellData(const UWorldPartitionRuntimeCell* InCell) const;
 	ENGINE_API FCellData* GetCellData(const UWorldPartitionRuntimeCell* InCell);
 	ENGINE_API FCellData* GetCellData(IWorldPartitionHLODObject* InWorldPartitionHLOD);
+	ENGINE_API FCellData* GetCellData(const UWorldPartition* InWorldPartition, const FGuid& InCellGuid);
 
 	// Keep track of the state of warmup for an HLOD object
 	struct FWorldPartitionHLODWarmupState
@@ -173,6 +174,12 @@ private:
 	FWorldPartitionHLODActorRegisteredEvent		HLODActorRegisteredEvent;
 	FWorldPartitionHLODActorUnregisteredEvent	HLODActorUnregisteredEvent;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Referenced Cell GUID -> HLOD Actor
+	TMap<FGuid, TSet<IWorldPartitionHLODObject*>> StandaloneHLODObjectsReferencingUnloadedCells;
+	
+	// Cell GUID -> WorldPartition
+	TMap<FGuid, TObjectPtr<UWorldPartition>> StandaloneHLODCellToWorldPartitionMap;
 
 #if !UE_BUILD_SHIPPING
 	TSet<IWorldPartitionHLODObject*> OutdatedHLODObjects;

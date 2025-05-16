@@ -38,6 +38,7 @@ FLevelInstanceActorDesc::FLevelInstanceActorDesc()
 	: DesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior::Partitioned)
 	, ChildContainer(nullptr)
 	, bIsChildContainerInstance(false)
+	, bHasStandaloneHLOD(false)
 {}
 
 FLevelInstanceActorDesc::~FLevelInstanceActorDesc()
@@ -59,6 +60,14 @@ void FLevelInstanceActorDesc::Init(const AActor* InActor)
 	Filter = LevelInstance->GetFilter();
 	
 	bIsChildContainerInstance = IsChildContainerInstanceInternal();
+
+	if (ULevel* LoadedLevel = LevelInstance->GetLoadedLevel())
+	{
+		if (UWorldPartition* WorldPartition = LoadedLevel->GetWorldPartition())
+		{
+			bHasStandaloneHLOD = WorldPartition->HasStandaloneHLOD();
+		}
+	}
 
 	if (LevelInstance->SupportsPropertyOverrides())
 	{
@@ -120,7 +129,8 @@ bool FLevelInstanceActorDesc::Equals(const FWorldPartitionActorDesc* Other) cons
 		return
 			WorldAsset == LevelInstanceActorDesc->WorldAsset &&
 			PropertyOverrideAsset == LevelInstanceActorDesc->PropertyOverrideAsset &&
-			DesiredRuntimeBehavior == LevelInstanceActorDesc->DesiredRuntimeBehavior;
+			DesiredRuntimeBehavior == LevelInstanceActorDesc->DesiredRuntimeBehavior &&
+			bHasStandaloneHLOD == LevelInstanceActorDesc->bHasStandaloneHLOD;
 	}
 
 	return false;
@@ -454,6 +464,14 @@ void FLevelInstanceActorDesc::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ResetLevelInstanceHLODRelevancy)
 	{
 		bActorIsHLODRelevant = true;
+	}
+
+	if (!bIsDefaultActorDesc)
+	{
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::WorldPartitionAddStandaloneHLODSupport)
+		{
+			Ar << bHasStandaloneHLOD;
+		}
 	}
 }
 #endif

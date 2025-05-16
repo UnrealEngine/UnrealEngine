@@ -161,6 +161,8 @@ class UWorldPartitionRuntimeHashSet final : public UWorldPartitionRuntimeHash
 public:
 	ENGINE_API virtual bool Draw2D(FWorldPartitionDraw2DContext& DrawContext) const override;
 	ENGINE_API virtual void Draw3D(const TArray<FWorldPartitionStreamingSource>& Sources) const override;
+	ENGINE_API virtual const FGuid* GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
+	ENGINE_API void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
 
 #if WITH_EDITOR
 	// Streaming generation interface
@@ -242,6 +244,9 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FGuid, TObjectPtr<URuntimeHashSetExternalStreamingObject>> WorldAssetStreamingObjects;
+
+	UPROPERTY()
+	TMap<FGuid, FGuid> StandaloneHLODActorToSourceCellsMap;
 
 	// Optimized data
 	TMap<FName, TArray<const FRuntimePartitionStreamingData*>> RuntimeSpatiallyLoadedDataGridMap;

@@ -301,6 +301,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 				FastGeoHLOD.Reset(new FFastGeoHLOD(FastGeo, *FString::Printf(TEXT("FastGeoHLOD_%s"), *Actor->GetName())));
 				FastGeoHLOD->SetSourceCellGuid(HLODActor->GetSourceCellGuid());
 				FastGeoHLOD->SetRequireWarmup(HLODActor->DoesRequireWarmup());
+				FastGeoHLOD->SetStandaloneHLODGuid(HLODActor->GetStandaloneHLODGuid());
 				CurrentComponentCluster = FastGeoHLOD.Get();
 			}
 

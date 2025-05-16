@@ -245,7 +245,7 @@ class FWorldPartitionActorDesc
 	friend class FAssetHeaderPatcherInner;
 	friend class FActorDescArchive;
 	friend class FWorldPartitionActorDescInstance;
-	friend class FStreamingGenerationUnsavedDirtyActorDescInstance;
+	friend class FStreamingGenerationTempActorDescInstance;
 	friend class FPropertyOverrideUtils;
 	template<class U> friend class TActorDescContainerCollection;
 
@@ -485,6 +485,8 @@ public:
 	static ENGINE_API void Patch(const FWorldPartitionActorDescInitData& DescData, TArray<uint8>& OutData, FWorldPartitionAssetDataPatcher* InAssetDataPatcher);
 
 	ENGINE_API virtual bool Equals(const FWorldPartitionActorDesc* Other) const;	
+
+	virtual bool HasStandaloneHLOD() const { return false; }
 
 	/**
 	 * Returns true if resaving this actor will have an impact on streaming generation. Before class descriptors, properties changed on a Blueprint 

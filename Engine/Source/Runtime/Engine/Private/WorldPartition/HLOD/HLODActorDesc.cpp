@@ -17,6 +17,7 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
 
 FHLODActorDesc::FHLODActorDesc()
 {}
@@ -51,6 +52,14 @@ void FHLODActorDesc::Init(const AActor* InActor)
 				if (SubActorDescInstance && SubActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLOD>())
 				{
 					ChildHLODActors.Add(SubActor.ActorInstanceGuid);
+				}
+			}
+			else if (WorldPartition->IsStandaloneHLODWorld())
+			{
+				UClass* NativeClassPtr = FWorldPartitionActorDescUtils::GetActorNativeClassFromString(SubActor.NativeClass.ToString());
+				if (NativeClassPtr && NativeClassPtr->IsChildOf<AWorldPartitionHLOD>())
+				{
+					ExternalChildHLODActors.Add(SubActor.ActorInstanceGuid);
 				}
 			}
 		}
@@ -165,6 +174,11 @@ void FHLODActorDesc::Serialize(FArchive& Ar)
 				Ar << EditorBounds;
 			}
 		}
+
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::WorldPartitionAddStandaloneHLODSupport)
+		{
+			Ar << ExternalChildHLODActors;
+		}
 	}
 }
 
@@ -176,6 +190,7 @@ bool FHLODActorDesc::Equals(const FWorldPartitionActorDesc* Other) const
 		return SourceHLODLayer == HLODActorDesc.SourceHLODLayer &&
 			   HLODStats.OrderIndependentCompareEqual(HLODActorDesc.HLODStats) &&
 			   CompareUnsortedArrays(ChildHLODActors, HLODActorDesc.ChildHLODActors) &&
+			   CompareUnsortedArrays(ExternalChildHLODActors, HLODActorDesc.ExternalChildHLODActors) &&
 			   EditorBounds == HLODActorDesc.EditorBounds;
 	}
 	return false;

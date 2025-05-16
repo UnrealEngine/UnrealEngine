@@ -31,4 +31,6 @@ private:
 	FString AutoSubmitTags;
 
 	TMap<FString, TArray<FString>> AutoSubmitFiles;
+
+	TArray<FString> AdditionalWorldPackagesToProcess;
 };

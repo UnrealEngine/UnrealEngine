@@ -31,9 +31,15 @@ public:
 	UNREALED_API virtual bool PreWorldInitialization(UWorld* World, FPackageSourceControlHelper& PackageHelper) override;
 
 protected:
+	struct FHLODWorkload
+	{
+		TArray<TArray<FGuid>> PerWorldHLODWorkloads;
+	};
+
 	UNREALED_API virtual bool RunInternal(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper) override;
 	virtual bool CanProcessNonPartitionedWorlds() const override { return true; }
 	UNREALED_API virtual bool ShouldProcessWorld(UWorld* World) const override;
+	UNREALED_API virtual bool ShouldProcessAdditionalWorlds(UWorld* InWorld, TArray<FString>& OutPackageNames) const override;
 	// UWorldPartitionBuilder interface end
 
 	bool IsDistributedBuild() const { return bDistributedBuild; }
@@ -46,13 +52,13 @@ protected:
 	UNREALED_API bool SubmitHLODActors();
 	UNREALED_API bool DumpStats();
 
-	UNREALED_API bool GenerateBuildManifest(TMap<FString, int32>& FilesToBuilderMap) const;
+	UNREALED_API bool GenerateBuildManifest(TMap<FString, TPair<int32, int32>>& FilesToBuilderAndWorldIndexMap) const;
 	UNREALED_API bool GetHLODActorsToBuild(TArray<FGuid>& HLODActorsToBuild) const;
 
-	UNREALED_API TArray<TArray<FGuid>> GetHLODWorkloads(int32 NumWorkloads) const;
-	UNREALED_API bool ValidateWorkload(const TArray<FGuid>& Workload) const;
+	UNREALED_API TArray<FHLODWorkload> GetHLODWorkloads(int32 NumWorkloads, bool bShouldConsiderExternalHLODActors) const;
+	UNREALED_API bool ValidateWorkload(const FHLODWorkload& Workload, bool bShouldConsiderExternalHLODActors) const;
 
-	UNREALED_API bool CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& ModifiedFiles, TArray<FString>& BuildProducts);
+	UNREALED_API bool CopyFilesToWorkingDir(const FString& TargetDir, const FBuilderModifiedFiles& ModifiedFiles, const FString& WorkingDir, TArray<FString>& BuildProducts);
 	UNREALED_API bool CopyFilesFromWorkingDir(const FString& SourceDir);
 
 	UNREALED_API bool ShouldRunStep(const EHLODBuildStep BuildStep) const;
@@ -84,4 +90,8 @@ private:
 	FString DistributedBuildManifest;
 	
 	FBuilderModifiedFiles ModifiedFiles;
+
+	bool bBuildingStandaloneHLOD;
+	TArray<TObjectPtr<UWorldPartition>> AdditionalWorldPartitionsForStandaloneHLOD;
+	TArray<FString> StandaloneHLODWorkingDirs;
 };

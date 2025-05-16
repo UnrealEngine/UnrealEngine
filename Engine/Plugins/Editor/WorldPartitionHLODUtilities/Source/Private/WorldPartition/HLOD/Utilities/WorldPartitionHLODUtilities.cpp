@@ -208,7 +208,14 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.Name = HLODActorName;
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal;
-			HLODActor = InCreationParams.WorldPartition->GetWorld()->SpawnActor<AWorldPartitionHLOD>(HLODLayer->GetHLODActorClass(), SpawnParams);
+			if (InCreationParams.bIsStandalone)
+			{
+				HLODActor = InCreationParams.TargetWorld->SpawnActor<AWorldPartitionHLOD>(HLODLayer->GetHLODActorClass(), SpawnParams);
+			}
+			else
+			{
+				HLODActor = InCreationParams.WorldPartition->GetWorld()->SpawnActor<AWorldPartitionHLOD>(HLODLayer->GetHLODActorClass(), SpawnParams);
+			}
 
 			check(HLODActor->GetContentBundleGuid() == InCreationParams.ContentBundleGuid);
 			check(HLODActor->GetExternalDataLayerAsset() == InCreationParams.GetExternalDataLayerAsset());
@@ -249,6 +256,18 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 			TArray<FWorldPartitionRuntimeCellObjectMapping> SourceActorsArray;
 			SourceActorsMap.KeySort(TLess<FGuid>());
 			SourceActorsMap.GenerateValueArray(SourceActorsArray);
+
+			if (InCreationParams.bIsStandalone)
+			{
+				for (FWorldPartitionRuntimeCellObjectMapping& SourceActor : SourceActorsArray)
+				{
+					if (SourceActor.ContainerID.IsMainContainer())
+					{
+						// Set ContainerID for Standalone HLOD Source Actors to allow them to be loaded in the context of Standalone HLOD Worlds for HLOD build
+						SourceActor.ContainerID = FActorContainerID(FActorContainerID::GetMainContainerID(), FGuid::NewDeterministicGuid(SourceActor.ContainerPackage.ToString()));
+					}
+				}
+			}
 
 			bool bSourceActorsChanged = HLODSourceActors->GetActors().Num() != SourceActorsArray.Num();
 			if (!bSourceActorsChanged)
@@ -330,6 +349,12 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		{
 			HLODActor->SetMinVisibleDistance(InCreationParams.MinVisibleDistance);
 			DirtyReason = TEXT("MinVisibleDistance");
+		}
+
+		if (HLODActor->IsStandalone() != InCreationParams.bIsStandalone)
+		{
+			HLODActor->SetIsStandalone(InCreationParams.bIsStandalone);
+			DirtyReason = TEXT("Standalone");
 		}
 
 		// If any change was performed, mark HLOD package as dirty

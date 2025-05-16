@@ -383,6 +383,8 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 
 #if WITH_EDITOR
 	bAllowShowingHLODsInEditor = true;
+	bHasStandaloneHLOD = false;
+	bIsStandaloneHLODWorld = false;
 	WorldPartitionStreamingPolicyClass = UWorldPartitionLevelStreamingPolicy::StaticClass();
 
 	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && IsRunningCookCommandlet())

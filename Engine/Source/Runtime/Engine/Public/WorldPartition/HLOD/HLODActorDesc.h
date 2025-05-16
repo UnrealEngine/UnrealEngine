@@ -26,6 +26,7 @@ public:
 	typedef TMap<FName, int64>	FStats;
 
 	inline const TArray<FGuid>& GetChildHLODActors() const { return ChildHLODActors; }
+	inline const TArray<FGuid>& GetExternalChildHLODActors() const { return ExternalChildHLODActors; }
 	inline const FTopLevelAssetPath& GetSourceHLODLayer() const { return SourceHLODLayer; }
 	inline const FStats& GetStats() const { return HLODStats; }
 	ENGINE_API int64 GetStat(FName InStatName) const;
@@ -42,6 +43,8 @@ protected:
 	//~ End FWorldPartitionActorDesc Interface.
 
 	TArray<FGuid> ChildHLODActors;
+
+	TArray<FGuid> ExternalChildHLODActors;
 
 	FTopLevelAssetPath SourceHLODLayer;
 

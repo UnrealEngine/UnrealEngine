@@ -64,6 +64,12 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FModifiedFilesHandler, const TArray<FString>&, const FString&); /*bool ModifiedFileHander(ModifiedFiles, ChangeDescription) */
 	UNREALED_API void SetModifiedFilesHandler(const FModifiedFilesHandler& ModifiedFilesHandler);
 
+	/**
+	 * Overridable method for derived classes to add additional world to be process by world builder
+	 * This is called after `RunInternal` is executed.
+	 */
+	UNREALED_API virtual bool ShouldProcessAdditionalWorlds(UWorld* InWorld, TArray<FString>& OutPackageNames) const { return false; }
+
 protected:
 	/**
 	 * Overridable method for derived classes to perform operations when world builder process starts.

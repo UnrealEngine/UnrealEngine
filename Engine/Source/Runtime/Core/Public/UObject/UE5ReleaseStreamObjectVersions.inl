@@ -171,5 +171,8 @@ UE5_RELEASE_VERSION(BloomIndependentLensFlare, 53)
 // Add settings to IAnimationDataModel GUID generation
 UE5_RELEASE_VERSION(AnimModelGuidGenerationSettings, 54)
 
+// Add support for Standalone HLOD
+UE5_RELEASE_VERSION(WorldPartitionAddStandaloneHLODSupport, 55)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
