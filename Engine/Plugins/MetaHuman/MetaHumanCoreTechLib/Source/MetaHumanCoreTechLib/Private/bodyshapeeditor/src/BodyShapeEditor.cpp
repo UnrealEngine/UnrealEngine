@@ -1818,7 +1818,8 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
     const float rawStdDev = std::sqrt((rawControls.array() - rawMean).square().sum() / rawControls.size());
     for (int i = 0; i < State.m->RawControls.size(); ++i)
     {
-        if (m->rigLogic->RawControlNames()[i].starts_with("local_groin"))
+    	const auto& rawControlName = m->rigLogic->RawControlNames()[i];
+        if (rawControlName.starts_with("local_groin") || rawControlName.starts_with("local_pelvis_0") )
         {
             auto& groinControl = State.m->RawControls[i];
             if (groinControl < rawMean - 2 * rawStdDev)
