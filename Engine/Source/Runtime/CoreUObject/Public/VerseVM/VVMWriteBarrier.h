@@ -197,6 +197,9 @@ private:
 		}
 	}
 };
+
+template <typename TArg>
+TWriteBarrier(FAccessContext, TArg&& Arg) -> TWriteBarrier<std::decay_t<TArg>>;
 } // namespace Verse
 
 template <class VCellType>
