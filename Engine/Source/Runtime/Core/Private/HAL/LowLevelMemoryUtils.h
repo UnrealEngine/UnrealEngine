@@ -1049,49 +1049,12 @@ class FDefaultBitArrayLLMAllocator : public TInlineAllocator<4, FDefaultLLMAlloc
 class FDefaultSparseArrayLLMAllocator : public TSparseArrayAllocator<FDefaultLLMAllocator, FDefaultBitArrayLLMAllocator> { public: typedef TSparseArrayAllocator<FDefaultLLMAllocator, FDefaultBitArrayLLMAllocator> Typedef; };
 class FDefaultSetLLMAllocator : public TSetAllocator<FDefaultSparseArrayLLMAllocator, TInlineAllocator<1, FDefaultLLMAllocator>> { public: typedef TSetAllocator<FDefaultSparseArrayLLMAllocator, TInlineAllocator<1, FDefaultLLMAllocator>>         Typedef; };
 
-// Providing a fast hash function for pointer maps and sets; this fast hash function just uses the pointer
-// cast to an int rather than mixing the bits of the pointer. This adds a performance vulnerability to
-// clustered data, but that usually is not a problem with pointers allocated from our FLLMAllocator.
-namespace UE
-{
-namespace LLMPrivate
-{
-	template<typename KeyType>
-	struct TFastPointerSetKeyFuncs : public DefaultKeyFuncs<KeyType>
-	{
-		using typename DefaultKeyFuncs<KeyType>::KeyInitType;
-		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
-		{
-#if PLATFORM_64BITS
-			static_assert(sizeof(UPTRINT) == sizeof(uint64), "Expected pointer size to be 64 bits");
-			// Ignoring the lower 4 bits since they are likely zero anyway.
-			const uint64 ImportantBits = reinterpret_cast<uint64>(Key) >> 4;
-			return GetTypeHash(ImportantBits);
-#else
-			static_assert(sizeof(UPTRINT) == sizeof(uint32), "Expected pointer size to be 32 bits");
-			return static_cast<uint32>(reinterpret_cast<uint32>(Key));
-#endif
-		}
-	};
-
-	template<typename KeyType, typename ValueType, bool bInAllowDuplicateKeys>
-	struct TFastPointerMapKeyFuncs : public TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>
-	{
-		using typename TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>::KeyInitType;
-		static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
-		{
-			return TFastPointerSetKeyFuncs<KeyType>::GetKeyHash(Key);
-		}
-	};
-}
-}
-
 template<typename KeyType, typename ValueType>
-class TFastPointerLLMMap : public TMap<KeyType, ValueType, FDefaultSetLLMAllocator, UE::LLMPrivate::TFastPointerMapKeyFuncs<KeyType, ValueType, false>>
+class TLLMMap : public TMap<KeyType, ValueType, FDefaultSetLLMAllocator>
 {};
 
 template<typename KeyType>
-class TFastPointerLLMSet : public TSet<KeyType, UE::LLMPrivate::TFastPointerSetKeyFuncs<KeyType>, FDefaultSetLLMAllocator>
+class TLLMSet : public TSet<KeyType, DefaultKeyFuncs<KeyType>, FDefaultSetLLMAllocator>
 {};
 
 

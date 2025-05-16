@@ -219,7 +219,7 @@ namespace LLMPrivate
 			SizeInSnapshot = 0;
 		}
 	};
-	typedef TFastPointerLLMMap<const FTagData*, FTrackerTagSizeData> FTrackerTagSizeMap;
+	typedef TLLMMap<const FTagData*, FTrackerTagSizeData> FTrackerTagSizeMap;
 
 	/**
 	 * Size information stored on each threadstate for a tag

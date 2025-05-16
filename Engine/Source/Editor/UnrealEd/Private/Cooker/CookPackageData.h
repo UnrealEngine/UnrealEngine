@@ -1240,7 +1240,7 @@ public:
 	FRequestQueue& GetRequestQueue();
 
 	/** Return the Set that holds unordered all PackageDatas that are in the AssignedToWorker state. */
-	TFastPointerSet<FPackageData*>& GetAssignedToWorkerSet();
+	TSet<FPackageData*>& GetAssignedToWorkerSet();
 
 	/**
 	 * Return the LoadQueue used by CookOnTheFlyServer. Container for packages in the Load state and for various
@@ -1254,7 +1254,7 @@ public:
 	FPackageDataQueue& GetSaveQueue();
 
 	/** Return the Set that holds unordered all PackageDatas that are in one of the SaveStalled states. */
-	TFastPointerSet<FPackageData*>& GetSaveStalledSet();
+	TSet<FPackageData*>& GetSaveStalledSet();
 
 	/**
 	Return the PackageData for the given PackageName and FileName; no validation is done on the names.
@@ -1462,8 +1462,8 @@ private:
 	uint32 NextLeafToRootRank = 0;
 	int32 PendingCookedPlatformDataNum = 0;
 	FRequestQueue RequestQueue;
-	TFastPointerSet<FPackageData*> AssignedToWorkerSet;
-	TFastPointerSet<FPackageData*> SaveStalledSet;
+	TSet<FPackageData*> AssignedToWorkerSet;
+	TSet<FPackageData*> SaveStalledSet;
 	FLoadQueue LoadQueue;
 	FPackageDataQueue SaveQueue;
 	UCookOnTheFlyServer& CookOnTheFlyServer;
@@ -2021,7 +2021,7 @@ inline FRequestQueue& FPackageDatas::GetRequestQueue()
 	return RequestQueue;
 }
 
-inline TFastPointerSet<FPackageData*>& FPackageDatas::GetAssignedToWorkerSet()
+inline TSet<FPackageData*>& FPackageDatas::GetAssignedToWorkerSet()
 {
 	return AssignedToWorkerSet;
 }
@@ -2031,7 +2031,7 @@ inline FLoadQueue& FPackageDatas::GetLoadQueue()
 	return LoadQueue;
 }
 
-inline TFastPointerSet<FPackageData*>& FPackageDatas::GetSaveStalledSet()
+inline TSet<FPackageData*>& FPackageDatas::GetSaveStalledSet()
 {
 	return SaveStalledSet;
 }

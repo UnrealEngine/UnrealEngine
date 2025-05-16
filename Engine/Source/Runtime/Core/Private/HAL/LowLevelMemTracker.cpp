@@ -1321,7 +1321,7 @@ private:
 		UE::LLM::ESizeParams SizeParams);
 
 	FConstTagDataArray Columns;
-	TFastPointerLLMSet<const FTagData*> ExistingColumns;
+	TLLMSet<const FTagData*> ExistingColumns;
 	FArchive* Archive;
 	double LastWriteTime;
 	int32 WriteCount;
@@ -1345,7 +1345,7 @@ private:
 	void SendTagDeclaration(const FTagData* TagData);
 
 	ELLMTracker Tracker;
-	TFastPointerLLMSet<const FTagData*> DeclaredTags;
+	TLLMSet<const FTagData*> DeclaredTags;
 	bool bTrackerSpecSent = false;
 	bool bTagSetSpecSent = false;
 };
@@ -1364,7 +1364,7 @@ protected:
 	void RecordTagToCsv(int32 CsvCategoryIndex, const FTagData* TagData, int64 TagSize);
 #if LLM_CSV_PROFILER_WRITER_ENABLED 
 	ELLMTracker Tracker;
-	TFastPointerLLMMap<const FTagData*, FName> TagDataToCsvStatName;
+	TLLMMap<const FTagData*, FName> TagDataToCsvStatName;
 #endif
 };
 

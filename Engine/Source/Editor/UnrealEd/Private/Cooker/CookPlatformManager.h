@@ -197,7 +197,7 @@ namespace Cook
 		static uint32 IsInPlatformsLockTLSSlot;
 
 		/** A collection of flags and other data we maintain for each platform we have encountered in any session. */
-		TFastPointerMap<FPlatformId, FPlatformData*> PlatformDatas;
+		TMap<FPlatformId, FPlatformData*> PlatformDatas;
 		TMap<FName, FPlatformData*> PlatformDatasByName;
 
 		/*
@@ -237,10 +237,10 @@ namespace Cook
 }
 
 template <typename Value>
-void RemapMapKeys(TFastPointerMap<const ITargetPlatform*, Value>& Map, const TMap<ITargetPlatform*,
+void RemapMapKeys(TMap<const ITargetPlatform*, Value>& Map, const TMap<ITargetPlatform*,
 	ITargetPlatform*>& Remap)
 {
-	TFastPointerMap<const ITargetPlatform*, Value> NewMap;
+	TMap<const ITargetPlatform*, Value> NewMap;
 	NewMap.Reserve(Map.Num());
 	for (TPair<const ITargetPlatform*, Value>& OldPair : Map)
 	{

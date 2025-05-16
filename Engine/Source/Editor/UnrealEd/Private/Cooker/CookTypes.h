@@ -56,46 +56,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogCookGenerationHelper, Log, All);
 
 inline constexpr uint32 ExpectedMaxNumPlatforms = 32;
 
-/** A BaseKeyFuncs for Maps and Sets with a quicker hash function for pointers than TDefaultMapKeyFuncs */
-template<typename KeyType>
-struct TFastPointerSetKeyFuncs : public DefaultKeyFuncs<KeyType>
-{
-	using typename DefaultKeyFuncs<KeyType>::KeyInitType;
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
-	{
-#if PLATFORM_64BITS
-		static_assert(sizeof(UPTRINT) == sizeof(uint64), "Expected pointer size to be 64 bits");
-		// Ignoring the lower 4 bits since they are likely zero anyway.
-		const uint64 ImportantBits = reinterpret_cast<uint64>(Key) >> 4;
-		return GetTypeHash(ImportantBits);
-#else
-		static_assert(sizeof(UPTRINT) == sizeof(uint32), "Expected pointer size to be 32 bits");
-		return static_cast<uint32>(reinterpret_cast<uint32>(Key));
-#endif
-	}
-};
-
-template<typename KeyType, typename ValueType, bool bInAllowDuplicateKeys>
-struct TFastPointerMapKeyFuncs : public TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>
-{
-	using typename TDefaultMapKeyFuncs<KeyType, ValueType, bInAllowDuplicateKeys>::KeyInitType;
-	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
-	{
-		return TFastPointerSetKeyFuncs<KeyType>::GetKeyHash(Key);
-	}
-};
-
-/** A TMap which uses TFastPointerMapKeyFuncs instead of TDefaultMapKeyFuncs */
-template<typename KeyType, typename ValueType, typename SetAllocator = FDefaultSetAllocator>
-class TFastPointerMap : public TMap<KeyType, ValueType, SetAllocator,
-	TFastPointerMapKeyFuncs<KeyType, ValueType, false>>
-{};
-
-/** A TSet which uses TFastPointerSetKeyFuncs instead of DefaultKeyFuncs */
-template<typename KeyType, typename SetAllocator = FDefaultSetAllocator>
-class TFastPointerSet : public TSet<KeyType, TFastPointerSetKeyFuncs<KeyType>, SetAllocator>
-{};
-
 namespace UE::Cook
 {
 	class FDeterminismManager;
@@ -105,14 +65,14 @@ namespace UE::Cook
 	/** A function that is called when a requested package finishes cooking (when successful, failed, or skipped) */
 	typedef TUniqueFunction<void(FPackageData*)> FCompletionCallback;
 
-	class FPackageDataSet : public TFastPointerSet<FPackageData*>
+	class FPackageDataSet : public TSet<FPackageData*>
 	{
-		using TFastPointerSet<FPackageData*>::TFastPointerSet;
+		using TSet<FPackageData*>::TSet;
 	};
 	template <typename ValueType>
-	class TPackageDataMap : public TFastPointerMap<FPackageData*, ValueType>
+	class TPackageDataMap : public TMap<FPackageData*, ValueType>
 	{
-		using TFastPointerMap<FPackageData*, ValueType>::TFastPointerMap;
+		using TMap<FPackageData*, ValueType>::TMap;
 	};
 
 	/**
@@ -506,7 +466,7 @@ namespace UE::Cook
 		bool bCookIncremental = true;
 		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
-		TFastPointerMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
+		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 
 		friend FCbWriter& ::operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value);
 		friend bool ::LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& Value);

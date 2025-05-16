@@ -339,7 +339,7 @@ TMap<ITargetPlatform*, ITargetPlatform*> FPlatformManager::RemapTargetPlatforms(
 	TMap<ITargetPlatform*, ITargetPlatform*> Remap;
 
 	ITargetPlatformManagerModule* PlatformManager = GetTargetPlatformManager();
-	TFastPointerMap<const ITargetPlatform*, FPlatformData*> NewPlatformDatas;
+	TMap<const ITargetPlatform*, FPlatformData*> NewPlatformDatas;
 
 	{
 		FRWScopeLock PlatformDatasScopeLock(PlatformDatasLock, FRWScopeLockType::SLT_Write);
