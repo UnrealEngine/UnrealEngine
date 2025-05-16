@@ -146,6 +146,7 @@ void FSimOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
 	{
 		AnimationData = SimModule->GetAnimationData();
 		AnimationData.AnimationLocOffset += SimModule->GetAnimationOffset();
+		ModuleGuid = SimModule->GetGuid();
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

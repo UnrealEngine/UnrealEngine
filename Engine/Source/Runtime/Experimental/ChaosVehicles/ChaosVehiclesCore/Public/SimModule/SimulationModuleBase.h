@@ -309,7 +309,7 @@ namespace Chaos
 		{}
 		virtual ~ISimulationModuleBase() {}
 
-		const int GetGuid() { return Guid; }
+		int GetGuid() const { return Guid; }
 		void SetGuid(int GuidIn) { Guid = GuidIn; }
 		/**
 		* Get the friendly name for this module, primarily for logging & debugging module tree
@@ -564,6 +564,7 @@ namespace Chaos
 
 		bool bEnabled = true;
 		FSimModuleAnimationData AnimationData;
+		int ModuleGuid = -1;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		virtual FString ToString() { return FString(); }
