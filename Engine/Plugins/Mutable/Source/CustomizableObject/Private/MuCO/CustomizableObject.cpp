@@ -969,20 +969,20 @@ void UCustomizableObjectPrivate::AddUncompiledCOWarning(const FString& Additiona
 	System->AddUncompiledCOWarning(*GetPublic(), &AdditionalLoggingInfo);
 }
 
+
 USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const FName& ComponentName) const
 {
+	// Try to get the data from the CO graph.
 #if WITH_EDITORONLY_DATA
-	if (!IsRunningGame())
+	if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
-		if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
-		{
-			return Module->GetReferenceSkeletalMesh(*this, ComponentName);
-		}
-		
-		return nullptr;
+		return Module->GetReferenceSkeletalMesh(*this, ComponentName);
 	}
 #endif
 
+	// If WITH_EDITORONLY_DATA is false Look instead for the ReferenceSkeletalMesh in the compiled resources
+	// TODO UE-282479  Make this a separated option so we can access the compiled data even in the editor execution as
+	// currently the graph search will be always performed if the editor only data is accessible.
 	if (const UModelResources* ModelResources = Private->GetModelResources())
 	{
 		int32 ObjectComponentIndex = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
@@ -995,6 +995,7 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 	
 	return nullptr;
 }
+
 
 int32 UCustomizableObject::FindState( const FString& Name ) const
 {

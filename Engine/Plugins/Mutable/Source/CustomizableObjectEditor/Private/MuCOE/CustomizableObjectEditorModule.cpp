@@ -843,16 +843,17 @@ void FCustomizableObjectEditorModule::BakeCustomizableObjectInstance(UCustomizab
 
 USkeletalMesh* FCustomizableObjectEditorModule::GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& ComponentName) const
 {
-	UCustomizableObject* RootObject = GetRootObject(const_cast<UCustomizableObject*>(&Object));
-
 	TSet<UCustomizableObject*> Objects;
-	GetAllObjectsInGraph(RootObject, Objects);
+	GetAllObjectsInGraph(const_cast<UCustomizableObject*>(&Object), Objects);
 	
 	for (const UCustomizableObject* CurrentObject : Objects)
 	{
-		for (UEdGraphNode* Node : CurrentObject->GetPrivate()->GetSource()->Nodes)
+		TObjectPtr<UEdGraph> Source = CurrentObject->GetPrivate()->GetSource();
+		check(Source)
+		
+		for (TObjectPtr<UEdGraphNode> Node : CurrentObject->GetPrivate()->GetSource()->Nodes)
 		{
-			if (UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
+			if (const UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
 			{
 				if (NodeComponentMesh->GetComponentName() == ComponentName)
 				{

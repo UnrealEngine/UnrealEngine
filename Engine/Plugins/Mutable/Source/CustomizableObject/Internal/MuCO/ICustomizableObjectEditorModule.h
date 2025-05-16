@@ -46,13 +46,21 @@ public:
 		{
 			return nullptr;
 		}
+
+		// If this is a dedicated server no access to the editor module should be allowed.
+		if (IsRunningDedicatedServer())
+		{
+			return nullptr;
+		}
 		
 		return FModuleManager::LoadModulePtr<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
 	}
 	
 	static ICustomizableObjectEditorModule& GetChecked()
 	{
-		check(!IsRunningGame())		// This module is editor-only. DO NOT try to access it during gameplay
+		// This module is editor-only. DO NOT try to access it during gameplay
+		checkf(!IsRunningGame(), TEXT("Unable to access \"ICustomizableObjectEditorModule\" module. Running standalone game."))
+		checkf(!IsRunningDedicatedServer(), TEXT("Unable to access \"ICustomizableObjectEditorModule\" module. Running dedicated server."))
 		return FModuleManager::LoadModuleChecked<ICustomizableObjectEditorModule>(MODULE_NAME_COE);
 	}
 
