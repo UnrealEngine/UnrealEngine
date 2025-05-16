@@ -110,7 +110,7 @@ struct FNiagaraSimCacheAttributeReaderHelper
 		Variable = &DataBuffersLayout->Variables[AttributeIndex];
 	}
 
-	static int32 FindVariableIndex(UNiagaraSimCache* SimCache, FNiagaraVariableBase Variable, int EmitterIndex)
+	static int32 FindVariableIndex(const UNiagaraSimCache* SimCache, const FNiagaraVariableBase& Variable, int EmitterIndex)
 	{
 		if (SimCache->CacheLayout.EmitterLayouts.IsValidIndex(EmitterIndex))
 		{
@@ -122,7 +122,7 @@ struct FNiagaraSimCacheAttributeReaderHelper
 		return INDEX_NONE;
 	}
 
-	static const FNiagaraSimCacheVariable* FindVariable(UNiagaraSimCache* SimCache, FNiagaraVariableBase Variable, int EmitterIndex)
+	static const FNiagaraSimCacheVariable* FindVariable(const UNiagaraSimCache* SimCache, const FNiagaraVariableBase& Variable, int EmitterIndex)
 	{
 		const int32 VariableIndex = FindVariableIndex(SimCache, Variable, EmitterIndex);
 		if (VariableIndex != INDEX_NONE)

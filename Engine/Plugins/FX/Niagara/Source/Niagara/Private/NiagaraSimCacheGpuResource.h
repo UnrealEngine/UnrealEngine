@@ -21,6 +21,8 @@ private:
 public:
 	static TSharedPtr<FNiagaraSimCacheGpuResource> CreateResource(UNiagaraSimCache* SimCache);
 
+	const UNiagaraSimCache* GetSimCache() const { return WeakSimCache.Get(); }
+
 	int32 GetNumFrames() const { return NumFrames; }
 	int32 GetNumEmitters() const { return NumEmitters; }
 	int32 GetEmitterIndex() const { return EmitterIndex; }
