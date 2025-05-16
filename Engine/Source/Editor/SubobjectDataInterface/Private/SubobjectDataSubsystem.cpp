@@ -300,7 +300,7 @@ void USubobjectDataSubsystem::GatherSubobjectData(UObject* Context, TArray<FSubo
 					{
 						FSubobjectDataHandle& ParentHandle = RootActorHandle;
 						// Only a valid scene component can be used as the parent handle for a subobject, otherwise it should be attached to the root actor
-						if (RootComponentHandle.IsValid() && SCS_Node->ComponentTemplate->IsA<USceneComponent>())
+						if (RootComponentHandle.IsValid() && SCS_Node->ComponentTemplate && SCS_Node->ComponentTemplate->IsA<USceneComponent>())
 						{
 							ParentHandle = RootComponentHandle;
 						}

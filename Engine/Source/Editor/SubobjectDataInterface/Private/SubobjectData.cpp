@@ -31,7 +31,7 @@ FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandl
 	// Check for a BP added CAC
 	if (USCS_Node* SCS = Cast<USCS_Node>(ContextObject))
 	{
-		if (SCS->ComponentTemplate->IsA<UChildActorComponent>())
+		if (SCS->ComponentTemplate && SCS->ComponentTemplate->IsA<UChildActorComponent>())
 		{
 			bIsChildActor = true;
 		}
