@@ -756,67 +756,6 @@ namespace UnrealBuildTool
 			return CompileAction;
 		}
 
-		protected string GetDsymutilPath(ILogger Logger, out string ExtraOptions, bool bIsForLTOBuild = false)
-		{
-			FileReference DsymutilLocation = new FileReference("/usr/bin/dsymutil");
-
-			// dsymutil before 10.0.1 has a bug that causes issues, it's fixed in autosdks but not everyone has those set up so for the timebeing we have
-			// a version in P4 - first determine if we need it
-			string DsymutilVersionString = Utils.RunLocalProcessAndReturnStdOut(DsymutilLocation.FullName, "-version", Logger);
-
-			bool bUseInstalledDsymutil = true;
-			int Major = 0, Minor = 0, Patch = 0;
-
-			// tease out the version number
-			string[] Tokens = DsymutilVersionString.Split(" ".ToCharArray());
-
-			// sanity check
-			if (Tokens.Length < 4 || Tokens[3].Contains('.') == false)
-			{
-				Log.TraceInformationOnce("Unable to parse dsymutil version out of: {0}", DsymutilVersionString);
-			}
-			else
-			{
-				string[] Versions = Tokens[3].Split(".".ToCharArray());
-				if (Versions.Length < 3)
-				{
-					Log.TraceInformationOnce("Unable to parse version token: {0}", Tokens[3]);
-				}
-				else
-				{
-					if (!Int32.TryParse(Versions[0], out Major) || !Int32.TryParse(Versions[1], out Minor) || !Int32.TryParse(Versions[2], out Patch))
-					{
-						Log.TraceInformationOnce("Unable to parse version tokens: {0}", Tokens[3]);
-					}
-				}
-			}
-
-			// if the installed one is too old, use a fixed up one if it can
-			if (bUseInstalledDsymutil == false)
-			{
-				FileReference PatchedDsymutilLocation = FileReference.Combine(Unreal.EngineDirectory, "Restricted/NotForLicensees/Binaries/Mac/LLVM/bin/dsymutil");
-
-				if (File.Exists(PatchedDsymutilLocation.FullName))
-				{
-					DsymutilLocation = PatchedDsymutilLocation;
-				}
-
-				DirectoryReference? AutoSdkDir;
-				if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out AutoSdkDir))
-				{
-					FileReference AutoSdkDsymutilLocation = FileReference.Combine(AutoSdkDir, "Mac", "LLVM", "bin", "dsymutil");
-					if (FileReference.Exists(AutoSdkDsymutilLocation))
-					{
-						DsymutilLocation = AutoSdkDsymutilLocation;
-					}
-				}
-			}
-
-			// 10.0.1 has an issue with LTO builds where we need to limit the number of threads
-			ExtraOptions = (bIsForLTOBuild && Major == 10 && Minor == 0 && Patch == 1) ? "-j 1" : "";
-			return DsymutilLocation.FullName;
-		}
-
 		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
 		{
 			List<FileItem> OutputFiles = new List<FileItem>(base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph));
