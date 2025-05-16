@@ -202,7 +202,7 @@ void FAvaLevelViewportCommands::RegisterGridCommands()
 {
 	UI_COMMAND(ToggleGrid
 		, "Toggle Grid"
-		, "Toggles the grid on and off."
+		, "Toggles the grid on and off.\n\nNote: Grid will only show if Always On is enabled or a snap operation is ongoing."
 		, EUserInterfaceActionType::Check
 		, FInputChord(EKeys::Apostrophe, EModifierKey::Control));
 
