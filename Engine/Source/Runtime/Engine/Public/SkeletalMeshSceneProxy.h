@@ -26,7 +26,9 @@ public:
 	 * @param	Component - skeletal mesh primitive being added
 	 */
 	ENGINE_API FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData);
+	UE_DEPRECATED(5.7, "Pass MinLODIndex to FSkeletalMeshSceneProxy constructor.")
 	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData);
+	ENGINE_API FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, int32 MinLODIndex);
 
 	ENGINE_API virtual ~FSkeletalMeshSceneProxy();
 
@@ -136,6 +138,7 @@ protected:
 	AActor* Owner;
 	FSkeletalMeshObject* MeshObject;
 	FSkeletalMeshRenderData* SkeletalMeshRenderData;
+	int32 ClampedLODIndex;
 
 	/** The points to the skeletal mesh and physics assets are purely for debug purposes. Access is NOT thread safe! */
 	const class USkinnedAsset* SkeletalMeshForDebug;

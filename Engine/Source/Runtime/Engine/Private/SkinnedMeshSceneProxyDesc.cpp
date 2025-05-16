@@ -286,7 +286,7 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 			}
 			else
 			{
-				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
+				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData, MinLODIndex);
 			}
 		}
 	}
