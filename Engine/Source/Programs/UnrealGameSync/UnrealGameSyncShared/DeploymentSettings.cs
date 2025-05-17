@@ -75,6 +75,8 @@ namespace UnrealGameSync
 		/// </summary>
 		public bool EnableAlerts { get; set; } = true;
 
+		public bool AllowUEFNProjects { get; set; } = false;
+
 		static DeploymentSettings? s_instance;
 
 		public static DeploymentSettings Instance
