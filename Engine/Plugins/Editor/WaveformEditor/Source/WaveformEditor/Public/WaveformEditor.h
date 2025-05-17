@@ -25,7 +25,7 @@ class WAVEFORMEDITOR_API FWaveformEditor
 	, public FNotifyHook
 {
 public:
-
+	static TSharedPtr<FWaveformEditor> CreateIfAble();
 	bool Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit);
 	virtual ~FWaveformEditor();
 
@@ -188,5 +188,6 @@ private:
 	FText GetExportButtonToolTip() const;
 
 	FDelegateHandle OnMapOpenedHandle;
+	TSharedPtr<SNotificationItem> ReopenNotificationItem;
 };
 

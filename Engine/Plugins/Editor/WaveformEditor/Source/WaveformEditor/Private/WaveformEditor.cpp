@@ -7,6 +7,7 @@
 #include "AssetDefinitionRegistry.h"
 #include "Components/AudioComponent.h"
 #include "EditorReimportHandler.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyEditorModule.h"
 #include "Sound/SoundWave.h"
@@ -21,6 +22,7 @@
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorDetailsCustomization.h"
 #include "WaveformEditorLog.h"
+#include "WaveformEditorModule.h"
 #include "WaveformEditorSequenceDataProvider.h"
 #include "WaveformEditorStyle.h"
 #include "WaveformEditorToolMenuContext.h"
@@ -28,6 +30,7 @@
 #include "WaveformEditorWaveWriter.h"
 #include "WaveformTransformationMarkers.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "WaveformEditor"
 
@@ -38,10 +41,52 @@ const FName FWaveformEditor::WaveformDisplayTabId("WaveformEditor_Display");
 const FName FWaveformEditor::EditorName("Waveform Editor");
 const FName FWaveformEditor::ToolkitFName("WaveformEditor");
 
+/* 
+ * This is a temp workaround for UE - 265361
+ * Prevent the waveform editor from opening and causing a crash if the user has the editor auto open a USoundWave asset on editor startup
+ */
+TSharedPtr<FWaveformEditor> FWaveformEditor::CreateIfAble()
+{
+	const bool bIsMapLoaded = FModuleManager::GetModuleChecked<FWaveformEditorModule>("WaveformEditor").GetIsLevelLoaded();
+
+	if (!bIsMapLoaded)
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FWaveformEditor>();
+}
 
 bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit)
 {
 	checkf(SoundWaveToEdit, TEXT("Tried to open a Soundwave Editor from a null soundwave"));
+
+	const bool bIsMapLoaded = FModuleManager::GetModuleChecked<FWaveformEditorModule>("WaveformEditor").GetIsLevelLoaded();
+
+	const TSharedRef<FTabManager::FLayout>  StandaloneDefaultLayout = SetupStandaloneLayout();
+
+	const bool bCreateDefaultStandaloneMenu = true;
+	const bool bCreateDefaultToolbar = true;
+	const bool bToolbarFocusable = false;
+	const bool bUseSmallIcons = true;
+
+	// Prevent the waveform editor from opening and causing a crash if the user has the editor auto open a USoundWave asset on editor startup
+	if (!bIsMapLoaded)
+	{
+		// Open the asset editor so it can be closed in the destructor
+		FAssetEditorToolkit::InitAssetEditor(
+			Mode,
+			InitToolkitHost,
+			AppIdentifier,
+			StandaloneDefaultLayout,
+			bCreateDefaultStandaloneMenu,
+			bCreateDefaultToolbar,
+			SoundWaveToEdit,
+			bToolbarFocusable,
+			bUseSmallIcons);
+
+		return false;
+	}
 
 	SoundWave = SoundWaveToEdit;
 
@@ -70,17 +115,10 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	bIsInitialized &= RegisterToolbar();
 	bIsInitialized &= BindCommands();
 
-	const TSharedRef<FTabManager::FLayout>  StandaloneDefaultLayout = SetupStandaloneLayout();
-
 	GEditor->RegisterForUndo(this);
 
 	if (bIsInitialized)
 	{
-		const bool bCreateDefaultStandaloneMenu = true;
-		const bool bCreateDefaultToolbar = true;
-		const bool bToolbarFocusable = false;
-		const bool bUseSmallIcons = true;
-
 		FAssetEditorToolkit::InitAssetEditor(
 			Mode,
 			InitToolkitHost,
@@ -103,15 +141,61 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			check(TransportCoordinator != nullptr);
 			TransportCoordinator->SetProgressRatio(0.0f);
 
-			OnMapOpenedHandle = FEditorDelegates::OnMapOpened.AddLambda([this](const FString&, bool)
+			OnMapOpenedHandle = FEditorDelegates::OnMapOpened.AddLambda([this, SoundWaveToEdit](const FString&, bool)
 				{
-					if (TransformationsDetails.IsValid())
+					CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
+
+					FNotificationInfo Info(FText::FromString(TEXT("Do you want to reopen the sound wave for editing?")));
+					Info.bFireAndForget = true;
+					Info.ExpireDuration = 15.0f;
+
+					Info.ButtonDetails.Add(FNotificationButtonInfo(
+						FText::FromString(TEXT("Yes")),
+						FText::FromString(TEXT("Open the SoundWave asset")),
+						FSimpleDelegate::CreateLambda([this, SoundWaveToEdit]() 
+							{
+								bool bSuccess = false;
+								if (GEditor && SoundWaveToEdit)
+								{
+									TArray<UObject*> AssetsToOpen = { SoundWaveToEdit };
+									if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+									{
+										bSuccess = AssetEditorSubsystem->OpenEditorForAssets(AssetsToOpen);
+									}
+								}
+								if (ReopenNotificationItem.IsValid())
+								{
+									if (bSuccess)
+									{
+										ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+									}
+									else
+									{
+										ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+									}
+									ReopenNotificationItem->Fadeout();
+								}
+							})
+					));
+
+					Info.ButtonDetails.Add(FNotificationButtonInfo(
+						FText::FromString(TEXT("No")),
+						FText::FromString(TEXT("Dismiss this message")),
+						FSimpleDelegate::CreateLambda([this]()
+							{
+								if (ReopenNotificationItem.IsValid())
+								{
+									ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_None);
+									ReopenNotificationItem->Fadeout();
+								}
+							})
+					));
+
+					ReopenNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+					
+					if (ReopenNotificationItem.IsValid())
 					{
-						TransformationsDetails->ForceRefresh();
-					}
-					if (PropertiesDetails.IsValid())
-					{
-						PropertiesDetails->ForceRefresh();
+						ReopenNotificationItem->SetCompletionState(SNotificationItem::CS_Pending);
 					}
 				});
 	}
@@ -268,6 +352,11 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransf
 
 TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetMarkerTransformation()
 {
+	if (SoundWave == nullptr)
+	{
+		return nullptr;
+	}
+
 	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
 
 	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
@@ -650,6 +739,11 @@ void FWaveformEditor::ExecuteOverwriteTransformations()
 
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
+	if (TransformationsDetails == nullptr)
+	{
+		return;
+	}
+
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_WaveformEditor", "Sound Wave Editor"));
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);

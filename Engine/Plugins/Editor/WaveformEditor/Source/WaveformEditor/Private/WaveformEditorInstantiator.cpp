@@ -16,6 +16,7 @@
 #include "ToolMenuSection.h"
 #include "WaveformEditor.h"
 #include "WaveformEditorLog.h"
+#include "WaveformEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "WaveformEditorInstantiator"
 
@@ -156,12 +157,17 @@ void FWaveformEditorInstantiator::CreateWaveformEditor(TArray<USoundWave*> Sound
 	{
 		if (CanSoundWaveBeOpenedInEditor(SoundWavePtr))
 		{
-			TSharedRef<FWaveformEditor> WaveformEditor = MakeShared<FWaveformEditor>();
+			// CreateIfAble is a temp workaround for UE - 265361
+			TSharedPtr<FWaveformEditor> WaveformEditor = FWaveformEditor::CreateIfAble();
 
-			if (!WaveformEditor->Init(EToolkitMode::Standalone, nullptr, SoundWavePtr))
+			if (WaveformEditor == nullptr || !WaveformEditor->Init(EToolkitMode::Standalone, nullptr, SoundWavePtr))
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Could not open waveform editor for soundwave %s, initialization failed"), *(SoundWavePtr->GetName()))
-				WaveformEditor->CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
+				UE_LOG(LogWaveformEditor, Warning, TEXT("Could not open waveform editor for soundwave %s, initialization failed"), *(SoundWavePtr->GetName()));
+				
+				if (WaveformEditor)
+				{
+					WaveformEditor->CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
+				}
 			}
 		}
 	}
