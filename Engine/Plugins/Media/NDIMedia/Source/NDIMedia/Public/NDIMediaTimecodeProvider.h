@@ -6,7 +6,7 @@
 #include "MediaIOCoreDefinitions.h"
 #include "NDIMediaDefines.h"
 
-#include "NDITimecodeProvider.generated.h"
+#include "NDIMediaTimecodeProvider.generated.h"
 
 class FNDIStreamReceiver;
 
@@ -14,7 +14,7 @@ class FNDIStreamReceiver;
  * Timecode provider from an NDI source 
  */
 UCLASS(MinimalAPI, Blueprintable, editinlinenew, meta=(DisplayName="NDI Timecode Provider", MediaIOCustomLayout="NDI"))
-class UNDITimecodeProvider : public UGenlockedTimecodeProvider
+class UNDIMediaTimecodeProvider : public UGenlockedTimecodeProvider
 {
 	GENERATED_BODY()
 

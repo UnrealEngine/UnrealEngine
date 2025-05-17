@@ -15,7 +15,7 @@
 #include "NDIMediaLog.h"
 #include "NDIMediaSettings.h"
 #include "NDISourceFinder.h"
-#include "Player/NDIMediaPlayer.h"
+#include "Player/NDIMediaStreamPlayer.h"
 #include "Player/NDIStreamReceiverManager.h"
 
 DEFINE_LOG_CATEGORY(LogNDIMedia);
@@ -202,7 +202,7 @@ int32 FNDIMediaModule::GetPlayabilityConfidenceScore(const FString& Url, const I
 
 TSharedPtr<IMediaPlayer> FNDIMediaModule::CreatePlayer(IMediaEventSink& InEventSink)
 {
-	return MakeShared<FNDIMediaPlayer>(InEventSink);
+	return MakeShared<FNDIMediaStreamPlayer>(InEventSink);
 }
 
 FText FNDIMediaModule::GetDisplayName() const

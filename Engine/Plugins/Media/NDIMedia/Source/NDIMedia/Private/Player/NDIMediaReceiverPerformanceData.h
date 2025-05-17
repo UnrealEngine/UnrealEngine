@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "NDIReceiverPerformanceData.generated.h"
+#include "NDIMediaReceiverPerformanceData.generated.h"
 
 /**
  *  NDI receiver's performance statistics on number of frames received and dropped.
  */
 USTRUCT(BlueprintType)
-struct FNDIReceiverPerformanceData
+struct FNDIMediaReceiverPerformanceData
 {
 	GENERATED_BODY()
 
@@ -38,7 +38,7 @@ public:
 	int64 DroppedMetadataFrames = 0;
 
 	/** Compares this object to 'other' and returns a determination of whether they are equal */
-	bool operator==(const FNDIReceiverPerformanceData& other) const
+	bool operator==(const FNDIMediaReceiverPerformanceData& other) const
 	{
 		return AudioFrames == other.AudioFrames && DroppedAudioFrames == other.DroppedAudioFrames &&
 			   DroppedMetadataFrames == other.DroppedMetadataFrames &&

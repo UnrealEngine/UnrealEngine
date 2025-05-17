@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NDIMediaPlayer.h"
+#include "NDIMediaStreamPlayer.h"
 
 #include "IMediaEventSink.h"
 #include "IMediaOptions.h"
@@ -41,7 +41,7 @@ class FNDIMediaAudioSamplePool : public TMediaObjectPool<FNDIMediaAudioSample>
  */
 class FNDIMediaBinarySamplePool : public TMediaObjectPool<FMediaIOCoreBinarySampleBase> { };
 
-FNDIMediaPlayer::FNDIMediaPlayer(IMediaEventSink& InEventSink)
+FNDIMediaStreamPlayer::FNDIMediaStreamPlayer(IMediaEventSink& InEventSink)
 	: Super(InEventSink)
 	, NDIPlayerState(EMediaState::Closed)
 	, EventSink(InEventSink)
@@ -50,7 +50,7 @@ FNDIMediaPlayer::FNDIMediaPlayer(IMediaEventSink& InEventSink)
 	, MetadataSamplePool(new FNDIMediaBinarySamplePool)
 {}
 
-FNDIMediaPlayer::~FNDIMediaPlayer()
+FNDIMediaStreamPlayer::~FNDIMediaStreamPlayer()
 {
 	Close();
 
@@ -58,13 +58,13 @@ FNDIMediaPlayer::~FNDIMediaPlayer()
 	AudioSamplePool.Reset();
 }
 
-FGuid FNDIMediaPlayer::GetPlayerPluginGUID() const
+FGuid FNDIMediaStreamPlayer::GetPlayerPluginGUID() const
 {
 	return FNDIMediaModule::PlayerPluginGUID;
 }
 
 #if WITH_EDITOR	
-void FNDIMediaPlayer::OnOptionsChanged(UObject* InOptions, FPropertyChangedEvent& InPropertyChanged)
+void FNDIMediaStreamPlayer::OnOptionsChanged(UObject* InOptions, FPropertyChangedEvent& InPropertyChanged)
 {
 	if (OptionsObject == InOptions)
 	{
@@ -83,7 +83,7 @@ void FNDIMediaPlayer::OnOptionsChanged(UObject* InOptions, FPropertyChangedEvent
 #endif
 
 
-bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
+bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 {
 	if (!Super::Open(InUrl, InOptions))
 	{
@@ -95,7 +95,7 @@ bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 	{
 		OptionsObject = InOptions->ToUObject();
 		UNDIMediaSource::OnOptionChanged.RemoveAll(this);
-		UNDIMediaSource::OnOptionChanged.AddSP(this, &FNDIMediaPlayer::OnOptionsChanged);
+		UNDIMediaSource::OnOptionChanged.AddSP(this, &FNDIMediaStreamPlayer::OnOptionsChanged);
 	}
 #endif
 	
@@ -152,8 +152,8 @@ bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 	}
 	
 	// Hook into the video and audio captures
-	VideoReceivedHandle = Receiver->OnVideoFrameReceived.AddRaw(this, &FNDIMediaPlayer::HandleVideoFrameReceived);
-	AudioReceivedHandle = Receiver->OnAudioFrameReceived.AddRaw(this, &FNDIMediaPlayer::HandleAudioFrameReceived);
+	VideoReceivedHandle = Receiver->OnVideoFrameReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleVideoFrameReceived);
+	AudioReceivedHandle = Receiver->OnAudioFrameReceived.AddRaw(this, &FNDIMediaStreamPlayer::HandleAudioFrameReceived);
 
 	// Control the player's state based on the receiver connecting and disconnecting
 	ConnectedHandle = Receiver->OnConnected.AddLambda([this](FNDIStreamReceiver* receiver)
@@ -176,7 +176,7 @@ bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 	return Receiver->Initialize(SourceSettings, FNDIStreamReceiver::ECaptureMode::Manual);
 }
 
-void FNDIMediaPlayer::Close()
+void FNDIMediaStreamPlayer::Close()
 {
 	NDIPlayerState = EMediaState::Closed;
 
@@ -210,13 +210,13 @@ void FNDIMediaPlayer::Close()
 	Super::Close();
 }
 
-FString FNDIMediaPlayer::GetStats() const
+FString FNDIMediaStreamPlayer::GetStats() const
 {
 	FString Stats;
 
 	if (Receiver)
 	{
-		const FNDIReceiverPerformanceData PerformanceData = Receiver->GetPerformanceData();
+		const FNDIMediaReceiverPerformanceData PerformanceData = Receiver->GetPerformanceData();
 		Stats += FString::Printf(TEXT("Video Frames: %lld"), PerformanceData.VideoFrames);
 		Stats += FString::Printf(TEXT("Dropped Video Frames: %lld"), PerformanceData.DroppedVideoFrames);
 		Stats += FString::Printf(TEXT("Audio Frames: %lld"), PerformanceData.AudioFrames);
@@ -231,7 +231,7 @@ FString FNDIMediaPlayer::GetStats() const
 	return Stats;
 }
 
-void FNDIMediaPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)
+void FNDIMediaStreamPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)
 {
 	// Update player state
 	EMediaState NewState = NDIPlayerState;
@@ -261,7 +261,7 @@ void FNDIMediaPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)
 }
 
 
-void FNDIMediaPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
+void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 {
 	Super::TickFetch(InDeltaTime, InTime);
 
@@ -304,7 +304,7 @@ void FNDIMediaPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 	}
 }
 
-void FNDIMediaPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime)
+void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime)
 {
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
 	
@@ -357,7 +357,7 @@ void FNDIMediaPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, c
 	}
 }
 
-void FNDIMediaPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& InTime)
+void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& InTime)
 {
 	FNDIMediaRuntimeLibrary* NdiLib = Receiver->GetNdiLib();
 	if (!NdiLib || !NdiLib->IsLoaded())
@@ -403,17 +403,17 @@ void FNDIMediaPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, c
 	}
 }
 
-void FNDIMediaPlayer::VerifyFrameDropCount()
+void FNDIMediaStreamPlayer::VerifyFrameDropCount()
 {
 	// todo
 }
 
-bool FNDIMediaPlayer::IsHardwareReady() const
+bool FNDIMediaStreamPlayer::IsHardwareReady() const
 {
 	return NDIPlayerState == EMediaState::Playing;
 }
 
-void FNDIMediaPlayer::SetupSampleChannels()
+void FNDIMediaStreamPlayer::SetupSampleChannels()
 {
 	FMediaIOSamplingSettings VideoSettings = BaseSettings;
 	VideoSettings.BufferSize = MaxNumVideoFrameBuffer;
@@ -429,7 +429,7 @@ void FNDIMediaPlayer::SetupSampleChannels()
 }
 
 
-TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaPlayer::AcquireTextureSample_AnyThread() const
+TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaStreamPlayer::AcquireTextureSample_AnyThread() const
 {
 	// Needed by the deinterlacer.
 	return TextureSamplePool->AcquireShared();
@@ -437,7 +437,7 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaPlayer::AcquireTextureSample_
 
 //~ ITimedDataInput interface
 #if WITH_EDITOR
-const FSlateBrush* FNDIMediaPlayer::GetDisplayIcon() const
+const FSlateBrush* FNDIMediaStreamPlayer::GetDisplayIcon() const
 {
 	return nullptr;
 }

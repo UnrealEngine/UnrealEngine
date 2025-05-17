@@ -6,7 +6,7 @@
 #include "Misc/Timecode.h"
 #include "NDISourceSettings.h"
 #include "NDIMediaAPI.h"
-#include "NDIReceiverPerformanceData.h"
+#include "NDIMediaReceiverPerformanceData.h"
 #include "Templates/SharedPointer.h"
 
 class FNDIMediaRuntimeLibrary;
@@ -102,7 +102,7 @@ public:
 	const FNDISourceSettings& GetCurrentSourceSettings() const;
 
 	/** Returns the current performance data of the receiver while connected to the source */
-	FNDIReceiverPerformanceData GetPerformanceData() const;
+	FNDIMediaReceiverPerformanceData GetPerformanceData() const;
 
 	/** Returns a value indicating whether this object is currently connected to the sender source */
 	bool GetIsCurrentlyConnected() const;
@@ -174,7 +174,7 @@ private:
 	FNDISourceSettings SourceSettings;
 
 	/** Information describing detailed information about the receiver performance when connected to an NDI? sender */
-	FNDIReceiverPerformanceData PerformanceData;
+	FNDIMediaReceiverPerformanceData PerformanceData;
 
 	/** Keep track of the last VideoFrame timestamp received. Used to detect new frame. */
 	int64_t LastFrameTimestamp = 0;

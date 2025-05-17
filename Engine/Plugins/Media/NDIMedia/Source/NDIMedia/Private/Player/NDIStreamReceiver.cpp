@@ -325,7 +325,7 @@ void FNDIStreamReceiver::Shutdown()
 	SetIsCurrentlyConnected(/*bInConnected*/ false, /*bInDelayBroadcastEvents*/ false);
 
 	SourceSettings = FNDISourceSettings();
-	PerformanceData = FNDIReceiverPerformanceData();
+	PerformanceData = FNDIMediaReceiverPerformanceData();
 	FrameRate = FFrameRate(60, 1);
 	Resolution = FIntPoint(0, 0);
 	Timecode = FTimecode(0, FrameRate, true, true);
@@ -580,7 +580,7 @@ void FNDIStreamReceiver::GatherPerformanceMetrics()
 	PerformanceData.VideoFrames = stable_performance.video_frames;
 }
 
-FNDIReceiverPerformanceData FNDIStreamReceiver::GetPerformanceData() const
+FNDIMediaReceiverPerformanceData FNDIStreamReceiver::GetPerformanceData() const
 {
 	FScopeLock Lock(&RenderSyncContext);
 	return PerformanceData;

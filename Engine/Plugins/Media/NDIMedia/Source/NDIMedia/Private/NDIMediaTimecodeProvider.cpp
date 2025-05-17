@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NDITimecodeProvider.h"
+#include "NDIMediaTimecodeProvider.h"
 
 #include "NDIMediaModule.h"
 #include "Player/NDIStreamReceiver.h"
 #include "Player/NDIStreamReceiverManager.h"
 
-bool UNDITimecodeProvider::FetchTimecode(FQualifiedFrameTime& OutFrameTime)
+bool UNDIMediaTimecodeProvider::FetchTimecode(FQualifiedFrameTime& OutFrameTime)
 {
 	FScopeLock Lock(&StateSyncContext);
 
@@ -21,7 +21,7 @@ bool UNDITimecodeProvider::FetchTimecode(FQualifiedFrameTime& OutFrameTime)
 	return true;
 }
 
-ETimecodeProviderSynchronizationState UNDITimecodeProvider::GetSynchronizationState() const
+ETimecodeProviderSynchronizationState UNDIMediaTimecodeProvider::GetSynchronizationState() const
 {
 	FScopeLock Lock(&StateSyncContext);
 
@@ -33,7 +33,7 @@ ETimecodeProviderSynchronizationState UNDITimecodeProvider::GetSynchronizationSt
 	return State;
 }
 
-bool UNDITimecodeProvider::Initialize(UEngine* InEngine)
+bool UNDIMediaTimecodeProvider::Initialize(UEngine* InEngine)
 {
 	State = ETimecodeProviderSynchronizationState::Closed;
 
@@ -82,19 +82,19 @@ bool UNDITimecodeProvider::Initialize(UEngine* InEngine)
 	return true;
 }
 
-void UNDITimecodeProvider::Shutdown(UEngine* InEngine)
+void UNDIMediaTimecodeProvider::Shutdown(UEngine* InEngine)
 {
 	ReleaseResources();
 }
 
-void UNDITimecodeProvider::BeginDestroy()
+void UNDIMediaTimecodeProvider::BeginDestroy()
 {
 	ReleaseResources();
 
 	Super::BeginDestroy();
 }
 
-void UNDITimecodeProvider::ReleaseResources()
+void UNDIMediaTimecodeProvider::ReleaseResources()
 {
 	if (Receiver)
 	{

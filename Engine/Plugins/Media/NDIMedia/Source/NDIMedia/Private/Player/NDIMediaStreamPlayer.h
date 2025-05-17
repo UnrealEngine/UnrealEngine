@@ -15,14 +15,14 @@ class FNDIStreamReceiver;
 /**
  * Implementation of the Media player for an NDI stream.
  */
-class FNDIMediaPlayer : public FMediaIOCorePlayerBase
+class FNDIMediaStreamPlayer : public FMediaIOCorePlayerBase
 {
 	using Super = FMediaIOCorePlayerBase;
 
 public:
-	FNDIMediaPlayer(IMediaEventSink& InEventSink);
+	FNDIMediaStreamPlayer(IMediaEventSink& InEventSink);
 
-	virtual ~FNDIMediaPlayer() override;
+	virtual ~FNDIMediaStreamPlayer() override;
 
 	//~ Begin IMediaPlayer
 	virtual FGuid GetPlayerPluginGUID() const override;
