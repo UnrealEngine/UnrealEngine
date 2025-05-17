@@ -375,9 +375,12 @@ namespace UnrealGameSync
 
 			// Set the project logo on the status panel and notification window
 			_notificationWindow = new NotificationWindow(Properties.Resources.DefaultNotificationLogo);
-			if (ProjectInfo.LocalFileName.HasExtension(".uproject"))
+			if (ProjectInfo.LocalFileName.HasExtension(".uproject") || ProjectInfo.LocalFileName.HasExtension(".uefnproject"))
 			{
-				FileReference logoFileName = FileReference.Combine(ProjectInfo.LocalFileName.Directory, "Build", "UnrealGameSync.png");
+				DirectoryReference baseDirectory = ProjectInfo.LocalFileName.HasExtension(".uefnproject") ?
+					ProjectInfo.LocalFileName.Directory.ParentDirectory! : ProjectInfo.LocalFileName.Directory;
+
+				FileReference logoFileName = FileReference.Combine(baseDirectory, "Build", "UnrealGameSync.png");
 				if (FileReference.Exists(logoFileName))
 				{
 					try
