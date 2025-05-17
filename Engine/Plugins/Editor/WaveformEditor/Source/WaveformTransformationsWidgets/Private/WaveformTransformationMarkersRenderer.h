@@ -100,6 +100,8 @@ private:
 	FLinearColor LabelTextColor = WaveformTransformationWidgetSharedDefaults::DefaultLabelTextColor;
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;
 
+	bool bLoopRegionPreviewNeedsRefresh = false;
+
 	TSharedPtr<IPropertyHandle> MarkersHandle;
 	TSharedPtr<IPropertyHandle> StartLoopTimeHandle;
 	TSharedPtr<IPropertyHandle> EndLoopTimeHandle;

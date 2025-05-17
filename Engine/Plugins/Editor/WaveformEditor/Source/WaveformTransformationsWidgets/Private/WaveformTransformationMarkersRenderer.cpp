@@ -229,7 +229,8 @@ void FWaveformTransformationMarkerRenderer::SetPropertyHandles(const TArray<TSha
 	MarkersArray->ModifyMarkerLoop.BindLambda([this](ELoopModificationControls Modification) { ModifyMarkerLoopRegion(Modification); });
 	MarkersArray->CycleMarkerLoop.BindLambda([this](ELoopModificationControls Modification) { CycleMarkerLoopRegion(Modification); });
 
-	MarkersArray->CueChanged.BindLambda([this]() {SetActiveLoopRegion(MarkersArray->SelectedCue); });
+	// Flag that the loop preview needs to refresh next Tick to avoid issues starting transactions during an Undo
+	MarkersArray->CueChanged.BindLambda([this]() { bLoopRegionPreviewNeedsRefresh = true; });
 }
 
 void FWaveformTransformationMarkerRenderer::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -496,6 +497,13 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		}
 	}
 	CuePointMap.Empty();
+
+	if (bLoopRegionPreviewNeedsRefresh)
+	{
+		SetActiveLoopRegion(MarkersArray->SelectedCue);
+
+		bLoopRegionPreviewNeedsRefresh = false;
+	}
 }
 
 FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
