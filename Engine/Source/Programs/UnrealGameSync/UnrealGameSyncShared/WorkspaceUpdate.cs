@@ -1313,7 +1313,7 @@ namespace UnrealGameSync
 			}
 
 			// Extract an archive from the depot path
-			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
+			if (Context.Options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !project.IsUEFNProject)
 			{
 				using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_SyncArchives", project.TelemetryProjectIdentifier))
 				{

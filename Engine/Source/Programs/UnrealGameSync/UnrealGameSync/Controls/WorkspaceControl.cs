@@ -1040,7 +1040,7 @@ namespace UnrealGameSync
 			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 
 			WorkspaceUpdateContext context = new WorkspaceUpdateContext(changeNumber, options, GetEditorBuildConfig(), combinedSyncFilter, _projectSettings.BuildSteps, null);
-			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
+			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject)
 			{
 				IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
 				foreach (IArchiveChannel archive in archives)
@@ -2310,6 +2310,12 @@ namespace UnrealGameSync
 			if (_perforceMonitor == null)
 			{
 				return false;
+			}
+
+			// We do not support pcb's when a UEFN project is selected, so we can sync any changelist
+			if (ProjectInfo.IsUEFNProject)
+			{
+				return true;
 			}
 
 			List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(GetArchiveChannels());
@@ -5057,39 +5063,48 @@ namespace UnrealGameSync
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 
-			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
-			if (channels == null || channels.Count == 0)
+			if (ProjectInfo.IsUEFNProject)
 			{
 				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
-				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
+				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Precompiled binaries are not available for UEFN projects";
 				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
 			}
 			else
 			{
-				List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
-
-				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
-				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
-				OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
-
-				if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
+				IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
+				if (channels == null || channels.Count == 0)
 				{
-					ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
-					disableItem.Checked = (selectedArchives.Count == 0);
-					disableItem.Click += (sender, args) => ClearSelectedArchives();
-					OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
+					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
+					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
+					OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+				}
+				else
+				{
+					List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
 
-					ToolStripSeparator separator = new ToolStripSeparator();
-					OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
+					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
+					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
+					OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
 
-					foreach (IArchiveChannel channel in channels)
+					if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
 					{
-						ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
-						item.Enabled = channel.HasAny();
-						item.ToolTipText = channel.ToolTip;
-						item.Checked = selectedArchives.Contains(channel);
-						item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
-						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
+						ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
+						disableItem.Checked = (selectedArchives.Count == 0);
+						disableItem.Click += (sender, args) => ClearSelectedArchives();
+						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
+
+						ToolStripSeparator separator = new ToolStripSeparator();
+						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
+
+						foreach (IArchiveChannel channel in channels)
+						{
+							ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
+							item.Enabled = channel.HasAny();
+							item.ToolTipText = channel.ToolTip;
+							item.Checked = selectedArchives.Contains(channel);
+							item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
+							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
+						}
 					}
 				}
 			}
@@ -6455,7 +6470,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		private bool ShouldSyncPrecompiledEditor => _settings.Archives.Any(x => x.Enabled && x.Type == IArchiveChannel.EditorArchiveType) && GetArchiveChannels().Any(x => x.Type == "Editor");
+		private bool ShouldSyncPrecompiledEditor => !ProjectInfo.IsUEFNProject && _settings.Archives.Any(x => x.Enabled && x.Type == IArchiveChannel.EditorArchiveType) && GetArchiveChannels().Any(x => x.Type == "Editor");
 
 		public BuildConfig GetEditorBuildConfig()
 		{
