@@ -8,6 +8,7 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
+#include "Library/MediaViewerLibraryDynamicGroup.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaViewerStyle.h"
@@ -57,6 +58,25 @@ void SMediaViewerLibraryGroup::Construct(const FArguments& InArgs, const TShared
 
 	if (Group->IsDynamic())
 	{
+		const FButtonStyle& ButtonStyle = FMediaViewerStyle::Get().GetWidgetStyle<FButtonStyle>("LibraryButtons");
+
+		Inner->AddSlot()
+			.AutoWidth()
+			.Padding(0.f, 4.f, 5.f, 4.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ContentPadding(FMargin(1.f, 3.f))
+				.OnClicked(this, &SMediaViewerLibraryGroup::OnRefreshButtonClicked)
+				.ButtonStyle(&ButtonStyle)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("SourceControl.Actions.Refresh"))
+					.ToolTipText(LOCTEXT("RefreshGroupToolTip", "Refresh the members of this dynamic group."))
+					.DesiredSizeOverride(FVector2D(12))
+				]
+			];
+
 		Inner->AddSlot()
 			.AutoWidth()
 			.Padding(0.f, 4.f, 5.f, 4.f)
@@ -64,13 +84,13 @@ void SMediaViewerLibraryGroup::Construct(const FArguments& InArgs, const TShared
 			[
 				SNew(SImage)
 				.Image(FAppStyle::Get().GetBrush("Icons.Lock"))
-				.ToolTipText(LOCTEXT("DynamicGroup", "This group is generated dynamically. Items cannot be added or removed."))
+				.ToolTipText(LOCTEXT("DynamicGroupToolTip", "This group is generated dynamically. Items cannot be added or removed."))
 				.DesiredSizeOverride(FVector2D(12))
 			];
 	}
 	else if (InLibrary->CanRemoveGroup(Group->GetId()))
 	{
-		const FButtonStyle& ButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder");
+		const FButtonStyle& ButtonStyle = FMediaViewerStyle::Get().GetWidgetStyle<FButtonStyle>("LibraryButtons");
 
 		Inner->AddSlot()
 			.AutoWidth()
@@ -212,6 +232,27 @@ FReply SMediaViewerLibraryGroup::OnRemoveButtonClicked()
 	{
 		Library->RemoveGroup(Group->GetId());
 	}
+
+	return FReply::Handled();
+}
+
+FReply SMediaViewerLibraryGroup::OnRefreshButtonClicked()
+{
+	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
+
+	if (!Library.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	TSharedPtr<FMediaViewerLibraryGroup> Group = Library->GetGroup(GroupId);
+
+	if (!Group.IsValid() || !Group->IsDynamic())
+	{
+		return FReply::Handled();
+	}
+
+	StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(Group)->UpdateItems();
 
 	return FReply::Handled();
 }

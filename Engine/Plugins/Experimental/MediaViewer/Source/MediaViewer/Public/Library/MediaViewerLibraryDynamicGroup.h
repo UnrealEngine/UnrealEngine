@@ -4,6 +4,9 @@
 
 #include "Library/MediaViewerLibraryGroup.h"
 
+#include "Delegates/Delegate.h"
+#include "Misc/Optional.h"
+
 namespace UE::MediaViewer
 {
 
@@ -26,11 +29,14 @@ struct FMediaViewerLibraryDynamicGroup : public FMediaViewerLibraryGroup
 
 	MEDIAVIEWER_API virtual void UpdateItems();
 
+	MEDIAVIEWER_API FSimpleMulticastDelegate::RegistrationType& GetOnItemsUpdated();
+
 protected:
 	TWeakPtr<IMediaViewerLibrary> LibraryWeak;
 	FGenerateItems GenerateItemsDelegate;
+	FSimpleMulticastDelegate OnItemsUpdated;
 
-	TArray<FGuid> GetUpdatedIs(const TArray<FGuid>& InCurrentIds);
+	TOptional<TArray<FGuid>> GetUpdatedIs(const TArray<FGuid>& InCurrentIds);
 };
 
 } // UE::MediaViewer

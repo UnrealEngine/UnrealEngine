@@ -48,6 +48,7 @@ public:
 	{
 		GroupAdded,
 		GroupRemoved,
+		GroupItemsChanged,
 		ItemAdded,
 		ItemRemoved,
 		ItemGroupChanged

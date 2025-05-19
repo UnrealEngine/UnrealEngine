@@ -6,6 +6,7 @@
 #include "LevelEditor.h"
 #include "Library/LevelEditorViewportGroup.h"
 #include "Library/MediaTextureGroup.h"
+#include "Library/MediaTrackGroup.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryIni.h"
@@ -42,6 +43,7 @@ void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TShar
 	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
 
 	LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
+	LibraryImpl->AddGroup(MakeShared<FMediaTrackGroup>(LibraryImpl));
 	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
 }
 

@@ -27,17 +27,31 @@ FMediaViewerLibraryDynamicGroup::FMediaViewerLibraryDynamicGroup(const TSharedRe
 
 void FMediaViewerLibraryDynamicGroup::UpdateItems()
 {
-	Items = GetUpdatedIs(Items);
+	TOptional<TArray<FGuid>> NewItems = GetUpdatedIs(Items);
+
+	if (!NewItems.IsSet())
+	{
+		return;
+	}
+
+	Items = NewItems.GetValue();
+
+	OnItemsUpdated.Broadcast();
 }
 
-TArray<FGuid> FMediaViewerLibraryDynamicGroup::GetUpdatedIs(const TArray<FGuid>& InCurrentIds)
+FSimpleMulticastDelegate::RegistrationType& FMediaViewerLibraryDynamicGroup::GetOnItemsUpdated()
+{
+	return OnItemsUpdated;
+}
+
+TOptional<TArray<FGuid>> FMediaViewerLibraryDynamicGroup::GetUpdatedIs(const TArray<FGuid>& InCurrentIds)
 {
 	// Check if we still have a valid Library
 	TSharedPtr<IMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
-		return InCurrentIds;
+		return {};
 	}
 
 	// Populate map of current items
@@ -53,6 +67,7 @@ TArray<FGuid> FMediaViewerLibraryDynamicGroup::GetUpdatedIs(const TArray<FGuid>&
 
 	// Generate new id list
 	TArray<FGuid> UpdatedIds;
+	bool bHasNewItem = false;
 
 	const TArray<TSharedRef<FMediaViewerLibraryItem>> UpdatedItems = GenerateItemsDelegate.Execute();
 
@@ -69,7 +84,14 @@ TArray<FGuid> FMediaViewerLibraryDynamicGroup::GetUpdatedIs(const TArray<FGuid>&
 		{
 			Library->AddItem(UpdatedItem);
 			UpdatedIds.Add(UpdatedItem->GetId());
+			bHasNewItem = true;
 		}
+	}
+
+	// No new items and no deleted items
+	if (!bHasNewItem && ExistingItems.IsEmpty())
+	{
+		return {};
 	}
 
 	// Remove invalidated items

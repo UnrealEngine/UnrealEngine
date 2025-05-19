@@ -162,9 +162,7 @@ void SMediaViewerLibrary::OnGroupExpanded(IMediaViewerLibrary::FGroupItem InGrou
 	if (Group.IsValid() && Group->IsDynamic())
 	{
 		StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(Group)->UpdateItems();
-	}	
-
-	TreeView->RequestListRefresh();
+	}
 }
 
 } // UE::MediaViewer::Private

@@ -3,6 +3,7 @@
 #include "Library/MediaViewerLibrary.h"
 
 #include "Containers/UnrealString.h"
+#include "Library/MediaViewerLibraryDynamicGroup.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "Misc/Guid.h"
@@ -82,7 +83,16 @@ bool FMediaViewerLibrary::AddGroup(const TSharedRef<FMediaViewerLibraryGroup>& I
 		return false;
 	}
 
-	Groups.Add(InNewGroup);;
+	Groups.Add(InNewGroup);
+
+	if (InNewGroup->IsDynamic())
+	{
+		StaticCastSharedRef<FMediaViewerLibraryDynamicGroup>(InNewGroup)->GetOnItemsUpdated().AddSP(
+			this,
+			&FMediaViewerLibrary::OnChanged,
+			EChangeType::GroupItemsChanged
+		);
+	}
 
 	OnChanged(IMediaViewerLibrary::EChangeType::GroupAdded);
 
@@ -138,6 +148,11 @@ TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::RemoveGroup(const FGui
 	}
 
 	TSharedPtr<FMediaViewerLibraryGroup> GroupToRemove = Groups[GroupToRemoveIndex];
+
+	if (GroupToRemove->IsDynamic())
+	{
+		StaticCastSharedPtr<FMediaViewerLibraryDynamicGroup>(GroupToRemove)->GetOnItemsUpdated().RemoveAll(this);
+	}
 
 	Groups.RemoveAt(GroupToRemoveIndex);
 

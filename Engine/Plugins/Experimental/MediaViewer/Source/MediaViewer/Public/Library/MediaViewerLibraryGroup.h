@@ -51,7 +51,7 @@ public:
 	 * If true the group's contents are generated dynamically and not saved.
 	 * Its contents can be saved to the history group or copied to other groups.
 	 */
-	 bool IsDynamic() const;
+	bool IsDynamic() const;
 
 	//~ Begin FMediaViewerLibraryEntry
 	virtual UE::MediaViewer::EMediaViewerLibraryEntryType GetEntryType() const { return UE::MediaViewer::EMediaViewerLibraryEntryType::Group; }

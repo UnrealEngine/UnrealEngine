@@ -28,6 +28,7 @@ public class MediaViewer : ModuleRules
 				"InputCore",
 				"LevelEditor",
 				"MediaAssets",
+				"MediaCompositing",
 				"MediaPlayerEditor",
 				"MediaStream",
 				"Projects",

@@ -53,6 +53,8 @@ protected:
 
 	FReply OnRemoveButtonClicked();
 
+	FReply OnRefreshButtonClicked();
+
 	bool CanAcceptLibraryItem(const IMediaViewerLibrary::FGroupItem& InDraggedGroupItem) const;
 	void OnLibraryItemDropped(const IMediaViewerLibrary::FGroupItem& InDroppedGroupItem) const;
 
