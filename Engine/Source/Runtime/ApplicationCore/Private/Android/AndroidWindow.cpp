@@ -366,7 +366,7 @@ void FAndroidWindow::SetWindowDimensions_EventThread(ANativeWindow* DimensionWin
 #if USE_ANDROID_JNI
 		CachedNativeWindowWidth = ANativeWindow_getWidth(DimensionWindow);
 		CachedNativeWindowHeight = ANativeWindow_getHeight(DimensionWindow);
-#else // Lumin case.
+#else
 		int32 ResWidth, ResHeight;
 		if (FPlatformMisc::GetOverrideResolution(ResWidth, ResHeight))
 		{

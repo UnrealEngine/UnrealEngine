@@ -245,7 +245,6 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDensity(in
 	OutScreenDensity = (int32)((float)OutScreenDensity * GetWindowUpscaleFactor());
 	return EScreenPhysicalAccuracy::Approximation;
 #else
-	// @todo Lumin: implement this on Lumin probably
 	return EScreenPhysicalAccuracy::Unknown;
 #endif
 }

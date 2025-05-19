@@ -226,7 +226,6 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 	, bIsValid(true)
 {
 	check(OpenGLRHI);
-	// @todo lumin: Add a "PLATFORM_HAS_NO_NATIVE_WINDOW" or something
 #if !PLATFORM_ANDROID
 	check(InWindowHandle);
 #endif

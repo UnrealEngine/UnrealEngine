@@ -297,11 +297,11 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public virtual bool HasSpecificDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath, ILogger Logger)
+		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)
 		{
 			string[] BoolKeys = new string[] {
 				"bBuildForArm64", "bBuildForX8664",
-				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", "bSupportsVulkanSM5"
+				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", "bSupportsVulkan", "bSupportsVulkanSM5"
 			};
 			string[] StringKeys = new string[] {
 				"NDKAPILevelOverride"
@@ -313,18 +313,6 @@ namespace UnrealBuildTool
 			{
 				return false;
 			}
-			return true;
-		}
-
-		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)
-		{
-			// @todo Lumin: This is kinda messy - better way?
-			if (HasSpecificDefaultBuildConfig(Platform, ProjectPath, Logger) == false)
-			{
-				return false;
-			}
-
-			// any shared-between-all-androids would be here
 
 			// check the base settings
 			return base.HasDefaultBuildConfig(Platform, ProjectPath);

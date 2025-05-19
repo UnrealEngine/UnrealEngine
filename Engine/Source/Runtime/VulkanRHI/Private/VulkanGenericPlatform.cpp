@@ -81,6 +81,11 @@ FString FVulkanGenericPlatform::CreatePSOBinaryCacheFilename(FVulkanDevice* Devi
 	return CacheFilename;
 }
 
+FString FVulkanGenericPlatform::GetCompiledPSOCacheTopFolderPath()
+{
+	return FPaths::ProjectSavedDir() / TEXT("VulkanProgramBinaryCache");
+}
+
 TArray<FString> FVulkanGenericPlatform::GetPSOCacheFilenames()
 {
 	TArray<FString> CacheFilenames;

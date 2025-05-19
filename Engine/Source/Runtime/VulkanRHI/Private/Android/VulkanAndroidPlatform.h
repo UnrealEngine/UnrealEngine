@@ -216,6 +216,8 @@ public:
 	// handle precompile of PSOs, send to an android specific precompile external process.
 	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<uint32_t> VS, TArrayView<uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
 
+	static FString GetCompiledPSOCacheTopFolderPath();
+
 	static bool AreRemoteCompileServicesActive();
 	static bool StartRemoteCompileServices(int NumServices);
 	static void StopRemoteCompileServices();

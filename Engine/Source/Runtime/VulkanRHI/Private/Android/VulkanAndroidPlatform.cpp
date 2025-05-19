@@ -1751,6 +1751,16 @@ void FVulkanAndroidPlatform::StopRemoteCompileServices()
 	}
 }
 
+FString FVulkanAndroidPlatform::GetCompiledPSOCacheTopFolderPath()
+{
+#if USE_ANDROID_FILE
+	extern FString GExternalFilePath;
+	return GExternalFilePath / TEXT("VulkanProgramBinaryCache");
+#else
+	return FVulkanGenericPlatform::GetCompiledPSOCacheTopFolderPath();
+#endif
+}
+
 VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		FVulkanDevice* Device, 
 		const TArrayView<uint8> OptionalPSOCacheData, 

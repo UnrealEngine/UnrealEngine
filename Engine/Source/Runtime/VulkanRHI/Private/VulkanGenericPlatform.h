@@ -139,6 +139,9 @@ public:
 	// Will create the correct format from a generic pso filename
 	static FString CreatePSOBinaryCacheFilename(FVulkanDevice* Device, FString CacheFilename);
 
+	// Get top-level path for pso cache files (defaults to ProjectSavedDir/VulkanProgramBinaryCache)
+	static FString GetCompiledPSOCacheTopFolderPath();
+
 	// Gathers a list of pso cache filenames to attempt to load
 	static TArray<FString> GetPSOCacheFilenames();
 

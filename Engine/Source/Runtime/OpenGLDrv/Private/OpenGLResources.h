@@ -220,30 +220,7 @@ public:
 
 		if (bDiscard && OpenGLConsoleVariables::bUseBufferDiscard)
 		{
-			// @todo Lumin hack:
-			// When not hinted with GL_STATIC_DRAW, glBufferData() would introduce long uploading times
-			// that would show up in TGD. Without the workaround of hinting glBufferData() with the static buffer usage, 
-			// the buffer mapping / unmapping has an unexpected cost(~5 - 10ms) that manifests itself in light grid computation 
-			// and vertex buffer mapping for bone matrices. We believe this issue originates from the driver as the OpenGL spec 
-			// specifies the following on the usage hint parameter of glBufferData() :
-			//
-			// > usage is a hint to the GL implementation as to how a buffer object's data store will be accessed. 
-			// > This enables the GL implementation to make more intelligent decisions that may significantly impact buffer object performance. 
-			// > It does not, however, constrain the actual usage of the data store.
-			//
-			// As the alternative approach of using uniform buffers for bone matrix uploading (isntead of buffer mapping/unmapping)
-			// limits the number of bone matrices to 75 in the current engine architecture and that is not desirable, 
-			// we can stick with the STATIC_DRAW hint workaround for glBufferData().
-			//
-			// We haven't seen the buffer mapping/unmapping issue show up elsewhere in the pipeline in our test scenes. 
-			// However, depending on the UnrealEditor features that are used, this issue might pop up elsewhere that we're yet to see.
-			// As there are concerns for maximum number of bone matrices, going for the GL_STATIC_DRAW hint should be safer, 
-			// given the fact that it won't constrain the actual usage of the data store as per the OpenGL4 spec.
-#if 0
-			glBufferData(Type, DiscardSize, NULL, GL_STATIC_DRAW);
-#else
 			glBufferData(Type, DiscardSize, NULL, GetAccess());
-#endif			
 		}
 
 		if ( bUseMapBuffer)

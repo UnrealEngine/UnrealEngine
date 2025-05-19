@@ -200,7 +200,6 @@ namespace Audio
 		OutInfo.OutputChannelArray[1] = EAudioMixerChannel::FrontRight;
 		return true;
 #else
-		// @todo Lumin: implement this function
 		return false;
 #endif
 	}

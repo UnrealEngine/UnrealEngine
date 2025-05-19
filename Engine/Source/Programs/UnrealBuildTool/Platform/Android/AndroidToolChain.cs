@@ -864,16 +864,6 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		protected virtual void ModifyLibraries(LinkEnvironment LinkEnvironment)
-		{
-			// @todo Lumin: verify this works with base android
-			if (GetNdkApiLevelInt() >= 21)
-			{
-				// this file was added in NDK11 so use existence to detect (RELEASE.TXT no longer present)
-				//string NDKRoot = Environment.GetEnvironmentVariable("NDKROOT").Replace("\\", "/");
-			}
-		}
-
 		static string GetArArguments(LinkEnvironment LinkEnvironment)
 		{
 			string Result = "";
@@ -1119,12 +1109,6 @@ namespace UnrealBuildTool
 
 		public override FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			if (!LinkEnvironment.bIsBuildingLibrary)
-			{
-				// @todo Lumin: will this add them multiple times?
-				ModifyLibraries(LinkEnvironment);
-			}
-
 			UnrealArch Arch = LinkEnvironment.Architecture;
 
 			// Create an action that invokes the linker.

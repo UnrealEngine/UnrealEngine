@@ -347,7 +347,6 @@ void FOpenGLProgramBinaryCache::Initialize()
 	FString CacheFolderPathRoot;
 	FString OldCacheFolderPathRoot;
 #if PLATFORM_ANDROID && USE_ANDROID_FILE
-	// @todo Lumin: Use that GetPathForExternalWrite or something?
 	extern FString GExternalFilePath;
 	OldCacheFolderPathRoot = GExternalFilePath / TEXT("ProgramBinaryCache");
 	CacheFolderPathRoot = GExternalFilePath / TEXT("RHICache") / TEXT("ProgramBinaryCache");
