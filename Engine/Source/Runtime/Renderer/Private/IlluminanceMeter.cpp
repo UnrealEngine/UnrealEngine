@@ -57,7 +57,7 @@ IMPLEMENT_GLOBAL_SHADER(FDownsampleIntegrateCubemapIlluminancePS, "/Engine/Priva
 static bool CanIlluminanceMeterDisplayOnPlatform(EShaderPlatform Platform)
 {
 	// On some consoles, this ALU heavy shader (and with optimisation disables for the sake of low compilation time) would spill registers. So only keep it for the editor.
-	return GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::SM5 && IsPCPlatform(Platform);
+	return GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::ES3_1;
 }
 
 class FPrintIlluminanceMeterPS : public FGlobalShader
