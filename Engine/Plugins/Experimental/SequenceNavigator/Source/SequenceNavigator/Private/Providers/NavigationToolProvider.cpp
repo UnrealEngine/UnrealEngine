@@ -190,25 +190,10 @@ void FNavigationToolProvider::CleanupExtendedColumnViews()
 
 bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InSequence) const
 {
-	if (!InSequence)
+	if (InSequence)
 	{
-		return false;
+		return GetSupportedSequenceClasses().Contains(InSequence->GetClass());
 	}
-
-	UClass* const SequenceClass = InSequence->GetClass();
-	if (!SequenceClass)
-	{
-		return false;
-	}
-
-	for (const TSubclassOf<UMovieSceneSequence>& SupportedClass : GetSupportedSequenceClasses())
-	{
-		if (SequenceClass->IsChildOf(SupportedClass))
-		{
-			return true;
-		}
-	}
-
 	return false;
 }
 
