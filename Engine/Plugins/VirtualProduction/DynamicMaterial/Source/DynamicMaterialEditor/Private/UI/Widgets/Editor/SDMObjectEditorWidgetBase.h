@@ -60,6 +60,7 @@ protected:
 	bool bConstructing;
 	TArray<FName> Categories;
 	TSharedPtr<ICustomDetailsViewItem> DefaultCategoryItem;
+	bool bShowCategories = true;
 
 	TSharedRef<SWidget> CreateWidget();
 

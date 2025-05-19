@@ -196,7 +196,14 @@ TArray<FDMPropertyHandle> SDMMaterialComponentEditor::GetPropertyRows()
 
 	FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(Params);
 
-	for (const FDMPropertyHandle& PropertyRow : PropertyRows)
+	BindPropertyRowUpdateDelegates(PropertyRows);
+
+	return PropertyRows;
+}
+
+void SDMMaterialComponentEditor::BindPropertyRowUpdateDelegates(TConstArrayView<FDMPropertyHandle> InPropertyRows)
+{
+	for (const FDMPropertyHandle& PropertyRow : InPropertyRows)
 	{
 		TArray<UObject*> Outers;
 
@@ -233,8 +240,6 @@ TArray<FDMPropertyHandle> SDMMaterialComponentEditor::GetPropertyRows()
 			}
 		}
 	}
-
-	return PropertyRows;
 }
 
 void SDMMaterialComponentEditor::AddDetailTreeRowExtensionWidgets(const TSharedRef<ICustomDetailsView>& InDetailsView,

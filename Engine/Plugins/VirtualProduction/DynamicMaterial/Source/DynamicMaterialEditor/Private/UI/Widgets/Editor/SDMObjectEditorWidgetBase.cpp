@@ -88,7 +88,8 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 	Args.KeyframeHandler = KeyframeHandler;
 	Args.bAllowGlobalExtensions = true;
 	Args.bAllowResetToDefault = true;
-	Args.bShowCategories = true;
+	Args.bShowCategories = bShowCategories;
+	Args.RightColumnMinWidth = 75.f;
 	Args.OnExpansionStateChanged.AddSP(this, &SDMObjectEditorWidgetBase::OnExpansionStateChanged);
 
 	TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
@@ -122,15 +123,24 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 				break;
 		}
 
-		TSharedRef<ICustomDetailsViewItem> CategoryItem = GetCategoryForRow(DetailsView, RootId, PropertyRow);
+		TSharedPtr<ICustomDetailsViewItem> Parent;
+
+		if (bShowCategories)
+		{
+			Parent = GetCategoryForRow(DetailsView, RootId, PropertyRow);
+		}
+		else
+		{
+			Parent = DetailsView->GetRootItem();
+		}
 
 		if (bHasValidCustomWidget)
 		{
-			AddCustomRow(DetailsView, CategoryItem, Position, PropertyRow);
+			AddCustomRow(DetailsView, Parent.ToSharedRef(), Position, PropertyRow);
 		}
 		else if (PropertyRow.PreviewHandle.DetailTreeNode)
 		{
-			AddDetailTreeRow(DetailsView, CategoryItem, Position, PropertyRow);
+			AddDetailTreeRow(DetailsView, Parent.ToSharedRef(), Position, PropertyRow);
 		}		
 	}
 

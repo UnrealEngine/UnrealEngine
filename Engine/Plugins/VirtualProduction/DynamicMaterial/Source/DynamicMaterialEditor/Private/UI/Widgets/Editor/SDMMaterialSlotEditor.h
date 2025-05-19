@@ -122,7 +122,7 @@ protected:
 	TDMWidgetSlot<SWidget> LayerSettingsSlot;
 
 	TWeakObjectPtr<UDMMaterialValueFloat1> LayerOpacityValueWeak;
-	TSharedPtr<ICustomDetailsViewItem> LayerOpacityItem;
+	TSharedPtr<SWidget> LayerOpacityItem;
 
 	FOnLayerSelectionChanged OnLayerSelectionChanged;
 	FOnStageSelectionChanged OnStageSelectionChanged;

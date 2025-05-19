@@ -33,6 +33,8 @@ protected:
 
 	UDMMaterialComponent* GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const;
 
+	void BindPropertyRowUpdateDelegates(TConstArrayView<FDMPropertyHandle> InPropertyRows);
+
 	//~ Begin SDMObjectEditorWidgetBase
 	virtual TSharedRef<ICustomDetailsViewItem> GetDefaultCategory(const TSharedRef<ICustomDetailsView>& InDetailsView,
 		const FCustomDetailsViewItemId& InRootId) override;

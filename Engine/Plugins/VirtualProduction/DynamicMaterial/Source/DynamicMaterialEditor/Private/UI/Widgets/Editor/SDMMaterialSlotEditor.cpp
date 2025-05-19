@@ -27,6 +27,8 @@
 #include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "IDynamicMaterialEditorModule.h"
+#include "IDetailPropertyRow.h"
 #include "Items/ICustomDetailsViewItem.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Model/DynamicMaterialModel.h"
@@ -54,6 +56,79 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SDMMaterialSlotEditor"
+
+namespace UE::DynamicMaterialEditor::Private
+{
+class SDMLayerOpacityEditor : public SDMMaterialComponentEditor
+{
+	SLATE_DECLARE_WIDGET(SDMLayerOpacityEditor, SDMMaterialComponentEditor)
+
+	SLATE_BEGIN_ARGS(SDMLayerOpacityEditor)
+		{}
+	SLATE_END_ARGS()
+
+public:
+	SDMLayerOpacityEditor()
+	{
+		bShowCategories = false;
+	}
+
+	virtual ~SDMLayerOpacityEditor() override = default;
+
+	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, UDMMaterialComponent* InMaterialComponent)
+	{
+		SDMMaterialComponentEditor::Construct(
+			SDMMaterialComponentEditor::FArguments(),
+			InEditorWidget,
+			InMaterialComponent
+		);
+	}
+
+protected:
+	//~ Begin SDMObjectEditorWidgetBase
+	virtual TArray<FDMPropertyHandle> GetPropertyRows() override
+	{
+		TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
+
+		if (!EditorWidget)
+		{
+			return {};
+		}
+
+		TArray<FDMPropertyHandle> PropertyRows;
+		TSet<UObject*> ProcessedObjects;
+
+		UDMMaterialValue* Value = Cast<UDMMaterialValue>(GetComponent());
+
+		FDMComponentPropertyRowGeneratorParams Params(PropertyRows, ProcessedObjects);
+		Params.NotifyHook = this;
+		Params.Owner = this;
+		Params.Object = Value;
+		Params.PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
+		Params.OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase();
+
+		FDMPropertyHandle& Handle = Params.PropertyRows->Add_GetRef(
+			FDMWidgetLibrary::Get().GetPropertyHandle(Params.CreatePropertyHandleParams(UDMMaterialValue::ValueName))
+		);
+
+		Handle.NameOverride = LOCTEXT("LayerOpacity", "Layer Opacity");
+
+		Handle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
+			FIsResetToDefaultVisible::CreateUObject(Value, &UDMMaterialValue::CanResetToDefault),
+			FResetToDefaultHandler::CreateUObject(Value, &UDMMaterialValue::ResetToDefault)
+		);
+
+		BindPropertyRowUpdateDelegates(PropertyRows);
+
+		return PropertyRows;
+	}
+	//~ End SDMObjectEditorWidgetBase
+};
+
+void SDMLayerOpacityEditor::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
+{
+}
+}
 
 void SDMMaterialSlotEditor::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
 {
@@ -676,116 +751,38 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 	LayerOpacityValueWeak.Reset();
 	LayerOpacityItem = nullptr;
 
-	if (LayerViewSlot.IsValid())
+	if (TSharedPtr<SDMMaterialEditor> MaterialEditor = EditorWidgetWeak.Pin())
 	{
-		if (const UDMMaterialLayerObject* SelectedLayer = LayerViewSlot->GetSelectedLayer())
+		if (LayerViewSlot.IsValid())
 		{
-			if (UDMMaterialStage* ValidStage = SelectedLayer->GetFirstValidStage(EDMMaterialLayerStage::All))
+			if (const UDMMaterialLayerObject* SelectedLayer = LayerViewSlot->GetSelectedLayer())
 			{
-				if (UDMMaterialStageInputValue* SelectedOpacityStageInputValue = UDMMaterialStageFunctionLibrary::FindDefaultStageOpacityInputValue(ValidStage))
+				if (UDMMaterialStage* ValidStage = SelectedLayer->GetFirstValidStage(EDMMaterialLayerStage::All))
 				{
-					if (UDMMaterialValueFloat1* OpacityValue = Cast<UDMMaterialValueFloat1>(SelectedOpacityStageInputValue->GetValue()))
+					if (UDMMaterialStageInputValue* SelectedOpacityStageInputValue = UDMMaterialStageFunctionLibrary::FindDefaultStageOpacityInputValue(ValidStage))
 					{
-						LayerOpacityValueWeak = OpacityValue;
-
-						UWorld* World = OpacityValue->GetWorld();
-						TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = nullptr;
-
-						if (!World)
+						if (UDMMaterialValueFloat1* OpacityValue = Cast<UDMMaterialValueFloat1>(SelectedOpacityStageInputValue->GetValue()))
 						{
-							if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
-							{
-								if (UDynamicMaterialModelBase* OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase())
-								{
-									World = OriginalMaterialModelBase->GetWorld();
-								}
-							}
+							using namespace UE::DynamicMaterialEditor::Private;
+
+							LayerOpacityValueWeak = OpacityValue;
+							LayerOpacityItem = SNew(SDMLayerOpacityEditor, MaterialEditor.ToSharedRef(), OpacityValue);
 						}
-
-						if (World)
-						{
-							if (const UDMWorldSubsystem* const WorldSubsystem = World->GetSubsystem<UDMWorldSubsystem>())
-							{
-								KeyframeHandler = WorldSubsystem->GetKeyframeHandler();
-							}
-						}
-
-						if (!OpacityValue->GetOnUpdate().IsBoundToObject(this))
-						{
-							OpacityValue->GetOnUpdate().AddSP(this, &SDMMaterialSlotEditor::OnOpacityUpdated);
-						}
-
-						TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
-
-						FDMPropertyHandleGenerateParams Params;
-						Params.Widget = this;
-						Params.NotifyHook = this;
-						Params.Object = OpacityValue;
-						Params.PreviewMaterialModelBase = EditorWidget.IsValid() ? EditorWidget->GetPreviewMaterialModelBase() : nullptr;
-						Params.OriginalMaterialModelBase = EditorWidget.IsValid() ? EditorWidget->GetOriginalMaterialModelBase() : nullptr;
-						Params.PropertyName = UDMMaterialValue::ValueName;
-
-						FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(Params);
-
-						FCustomDetailsViewArgs Args;
-						Args.KeyframeHandler = KeyframeHandler;
-						Args.bAllowGlobalExtensions = true;
-						Args.bAllowResetToDefault = true;
-						Args.bShowCategories = false;
-
-						TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
-						FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
-
-						LayerOpacityItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.PreviewHandle.DetailTreeNode.ToSharedRef());
-
-						LayerOpacityItem->SetResetToDefaultOverride(FResetToDefaultOverride::Create(
-							FIsResetToDefaultVisible::CreateUObject(OpacityValue, &UDMMaterialValue::CanResetToDefault),
-							FResetToDefaultHandler::CreateUObject(OpacityValue, &UDMMaterialValue::ResetToDefault)
-						));
-
-						LayerOpacityItem->MakeWidget(nullptr, SharedThis(this));
 					}
 				}
 			}
 		}
 	}
 
-	TSharedPtr<SWidget> ValueWidget = LayerOpacityItem.IsValid() ? LayerOpacityItem->GetWidget(ECustomDetailsViewWidgetType::Value) : nullptr;
-	TSharedPtr<SWidget> ExtensionWidget = LayerOpacityItem.IsValid() ? LayerOpacityItem->GetWidget(ECustomDetailsViewWidgetType::Extensions) : nullptr;
-
-	using namespace UE::DynamicMaterialEditor::Private;
-
-	if (ValueWidget.IsValid())
+	if (!LayerOpacityItem.IsValid())
 	{
-		if (TSharedPtr<SWidget> FoundPropertyValueWidget = FDMWidgetLibrary::Get().FindWidgetInHierarchy(ValueWidget.ToSharedRef(), FDMWidgetLibrary::PropertyValueWidget))
-		{
-			if (TSharedPtr<SWidget> InnerPropertyWidget = FDMWidgetLibrary::Get().GetInnerPropertyValueWidget(FoundPropertyValueWidget.ToSharedRef()))
-			{
-				ValueWidget = InnerPropertyWidget;
-			}
-		}
+		return SNullWidget::NullWidget;
 	}
 
-	return SNew(SHorizontalBox)
-		.ToolTipText(LOCTEXT("MaterialDesignerInstanceLayerOpacityTooltip", "Change the Opacity of the selected Material Layer."))
-		
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SBox)
-			.HeightOverride(32.f)
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(5.f, 3.f, 5.f, 3.f)
-			[
-				SNew(STextBlock)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(LOCTEXT("MaterialDesignerInstanceLayerOpacity", "Opacity"))
-			]
-		]
 
-		+ SHorizontalBox::Slot()
-		.FillWidth(0.5f)
+	return SNew(SBox)
+		.HAlign(HAlign_Fill)
+		.ToolTipText(LOCTEXT("MaterialDesignerInstanceLayerOpacityTooltip", "Change the Opacity of the selected Material Layer."))
 		[
 			SNew(SBox)
 			.HeightOverride(32.f)
@@ -794,22 +791,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 			.VAlign(EVerticalAlignment::VAlign_Center)
 			.Padding(0.f, 3.f, 0.f, 3.f)
 			[
-				ValueWidget.IsValid() ? ValueWidget.ToSharedRef() : SNullWidget::NullWidget
-			]
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SBox)
-			.WidthOverride(50.f)
-			.HeightOverride(32.f)
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.Padding(0.f, 3.f, 5.f, 3.f)
-			[
-				ExtensionWidget.IsValid() ? ExtensionWidget.ToSharedRef() : SNullWidget::NullWidget
+				LayerOpacityItem.ToSharedRef()
 			]
 		];
 }
