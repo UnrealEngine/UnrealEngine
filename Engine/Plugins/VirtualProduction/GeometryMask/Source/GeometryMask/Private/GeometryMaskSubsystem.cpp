@@ -83,16 +83,23 @@ void UGeometryMaskSubsystem::UpdateLevel(const ULevel* InLevel, UGeometryMaskWor
 	{
 		FSceneView* MutableSceneView = const_cast<FSceneView*>(View);
 
+		TArray<UGeometryMaskCanvasResource*, TInlineAllocator<1>> UsedResources;
+
 		if (const FGeometryMaskLevelState* LevelState = InWorldSubsystem->FindLevelState(InLevel))
 		{
 			for (const TPair<FName, TObjectPtr<UGeometryMaskCanvas>>& NamedCanvas : LevelState->NamedCanvases)
 			{
-				NamedCanvas.Value->Update(InLevel, *MutableSceneView);		
+				NamedCanvas.Value->Update(InLevel, *MutableSceneView);
+
+				if (UGeometryMaskCanvasResource* Resource = NamedCanvas.Value->GetResourceMutable())
+				{
+					UsedResources.AddUnique(Resource);
+				}
 			}
 		}
 
 		// Updates the texture resource
-		for (const TObjectPtr<UGeometryMaskCanvasResource>& Resource : CanvasResources)
+		for (UGeometryMaskCanvasResource* Resource : UsedResources)
 		{
 			Resource->Update(InLevel, *MutableSceneView, ViewIndex);
 		}

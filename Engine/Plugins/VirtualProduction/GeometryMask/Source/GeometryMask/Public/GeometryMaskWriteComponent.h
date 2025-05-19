@@ -100,7 +100,4 @@ protected:
 	
 	UPROPERTY(DuplicateTransient)
 	TMap<FName, FGeometryMaskBatchElementData> CachedMeshData;
-
-	/** To protect async-unsafe calls. */
-	FCriticalSection CanvasCS;
 };

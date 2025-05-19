@@ -112,7 +112,16 @@ public:
 	/** Updates the canvas, intended to be called every frame. */
 	void Update(const ULevel* InLevel, FSceneView& InView);
 	
-	const UGeometryMaskCanvasResource* GetResource() const { return CanvasResource; }
+	const UGeometryMaskCanvasResource* GetResource() const
+	{
+		return CanvasResource;
+	}
+
+	UGeometryMaskCanvasResource* GetResourceMutable()
+	{
+		return CanvasResource;
+	}
+
 	void AssignResource(UGeometryMaskCanvasResource* InResource, EGeometryMaskColorChannel InColorChannel);
 	void FreeResource();
 

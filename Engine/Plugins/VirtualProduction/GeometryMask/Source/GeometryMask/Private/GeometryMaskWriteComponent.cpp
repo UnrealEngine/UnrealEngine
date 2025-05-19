@@ -99,21 +99,13 @@ void UGeometryMaskWriteMeshComponent::DrawToCanvas(FCanvas* InCanvas)
 			const FTransform LocalToWorld = ComponentTransforms[KeyName];
 			const FGeometryMaskBatchElementData& MeshBatchElementData = CachedMeshData[KeyName];
 
+			InCanvas->PushAbsoluteTransform(LocalToWorld.ToMatrixWithScale());
 			{
-				FScopeLock CanvasLock(&CanvasCS);
-				InCanvas->PushAbsoluteTransform(LocalToWorld.ToMatrixWithScale());	
-			}
-			
-			{
-				FBatchedElements* CanvasTriangleBatchedElements = nullptr;				
-				{
-					FScopeLock CanvasLock(&CanvasCS);
-					CanvasTriangleBatchedElements = InCanvas->GetBatchedElements(FCanvas::ET_Triangle);
-				}
-				
-				CanvasTriangleBatchedElements->ReserveVertices(MeshBatchElementData.Vertices.Num());
-				CanvasTriangleBatchedElements->ReserveTriangles(MeshBatchElementData.NumTriangles, GWhiteTexture, ElementBlendMode);
-				
+				FBatchedElements* CanvasTriangleBatchedElements = InCanvas->GetBatchedElements(FCanvas::ET_Triangle);
+
+				CanvasTriangleBatchedElements->AddReserveVertices(MeshBatchElementData.Vertices.Num());
+				CanvasTriangleBatchedElements->AddReserveTriangles(MeshBatchElementData.NumTriangles, GWhiteTexture, ElementBlendMode);
+
 				auto AddVertex = [CanvasTriangleBatchedElements, &MeshBatchElementData, CanvasHitProxyId, &Color](int32 VertexIdx) -> int32
 				{
 					return CanvasTriangleBatchedElements->AddVertexf(
@@ -123,9 +115,16 @@ void UGeometryMaskWriteMeshComponent::DrawToCanvas(FCanvas* InCanvas)
 						CanvasHitProxyId);
 				};
 
+				// Store the index of the first vertex to be able to convert the MeshBatchElementData vertex indices to
+				// map to the actual vertices added to the BatchedElements.
+				int32 InitialIndex = 0;
+
+				if (MeshBatchElementData.Vertices.Num() > 0)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskWriteMeshComponent::DrawToCanvas::WriteToCanvas::AddVertices);
-					for (int32 VertexIdx = 0; VertexIdx < MeshBatchElementData.Vertices.Num(); ++VertexIdx)
+
+					InitialIndex = AddVertex(0);
+					for (int32 VertexIdx = 1; VertexIdx < MeshBatchElementData.Vertices.Num(); ++VertexIdx)
 					{
 						AddVertex(VertexIdx);
 					}
@@ -135,19 +134,18 @@ void UGeometryMaskWriteMeshComponent::DrawToCanvas(FCanvas* InCanvas)
 					TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskWriteMeshComponent::DrawToCanvas::WriteToCanvas::AddTriangles);
 					for (int32 VertexIdx = 0; VertexIdx <= MeshBatchElementData.Indices.Num() - 3; VertexIdx += 3)
 					{
-						const int32 V0 = MeshBatchElementData.Indices[VertexIdx];
-						const int32 V1 = MeshBatchElementData.Indices[VertexIdx + 1];
-						const int32 V2 = MeshBatchElementData.Indices[VertexIdx + 2];
+						// MeshBatchElementData.Indices are 'relative' in the sense that do not consider possible existing 
+						// vertices within BatchedElements prior to its vertices being added.
+						// So these 'local' indices are converted to be the proper indices of the vertices that were added above. 
+						const int32 V0 = InitialIndex + MeshBatchElementData.Indices[VertexIdx];
+						const int32 V1 = InitialIndex + MeshBatchElementData.Indices[VertexIdx + 1];
+						const int32 V2 = InitialIndex + MeshBatchElementData.Indices[VertexIdx + 2];
 
 						CanvasTriangleBatchedElements->AddTriangle(V0, V1, V2, GWhiteTexture, ElementBlendMode);
 					}
 				}
 			}
-			
-			{
-				FScopeLock CanvasLock(&CanvasCS);
-				InCanvas->PopTransform();
-			}
+			InCanvas->PopTransform();
 		}
 
 		CachedComponentsWeak = ComponentsToKeep;
