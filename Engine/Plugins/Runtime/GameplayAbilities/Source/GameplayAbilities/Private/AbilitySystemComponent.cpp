@@ -1065,6 +1065,11 @@ void UAbilitySystemComponent::RemoveActiveGameplayEffect_AllowClientRemoval(FAct
 	ActiveGameplayEffects.RemoveActiveGameplayEffect(Handle, StacksToRemove);
 }
 
+void UAbilitySystemComponent::OnPredictiveGameplayEffectStackCaughtUp(FActiveGameplayEffectHandle Handle)
+{
+	ActiveGameplayEffects.OnPredictiveGameplayEffectStackCaughtUp(Handle);
+}
+
 void UAbilitySystemComponent::RemoveActiveGameplayEffectBySourceEffect(TSubclassOf<UGameplayEffect> GameplayEffect, UAbilitySystemComponent* InstigatorAbilitySystemComponent, int32 StacksToRemove /*= -1*/)
 {
 	if (GameplayEffect)
