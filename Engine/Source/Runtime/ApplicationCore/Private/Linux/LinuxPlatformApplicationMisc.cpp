@@ -320,8 +320,8 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// If we're rendering offscreen, use the "dummy" SDL video driver
 		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_VIDEODRIVER"))
 		{
-			UE_LOG(LogInit, Log, TEXT("Hinting SDL to use 'dummy' video driver."), *EglDeviceHint);
-			setenv("SDL_VIDEODRIVER", "dummy", 1);
+			UE_LOG(LogInit, Log, TEXT("Hinting SDL to use 'dummy' video driver."));
+			SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 		}
 
 		// do we need SDL_INIT_HAPTIC, SDL_INIT_SENSOR or SDL_INIT_CAMERA here?

@@ -6,6 +6,7 @@
 #include "AudioMixerDevice.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 #include "AudioDevice.h"
 
 #if WITH_ENGINE
@@ -61,6 +62,14 @@ namespace Audio
 			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL Audio already initialized."));
 			return false;
 		}
+
+		// If we're rendering offscreen, use the "dummy" SDL audio driver
+		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_AUDIODRIVER"))
+		{
+			UE_LOG(LogAudioMixerSDL, Log, TEXT("Hinting SDL to use 'dummy' audio driver."));
+			SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+		}
+
 
 		int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
 		if (Result < 0)
