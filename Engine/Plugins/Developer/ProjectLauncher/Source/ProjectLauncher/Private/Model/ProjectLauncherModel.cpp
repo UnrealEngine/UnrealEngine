@@ -247,8 +247,13 @@ namespace ProjectLauncher
 
 
 
-	FTargetInfo FModel::GetBuildTargetInfo( const FString& BuildTargetName, const FString& ProjectPath )
+	FTargetInfo FModel::GetBuildTargetInfo( FString BuildTargetName, const FString& ProjectPath )
 	{
+		if (BuildTargetName.IsEmpty())
+		{
+			BuildTargetName = GetProjectSettings(ProjectPath).DefaultBuildTargetName;
+		}
+
 		FTargetInfo Result;
 		if (!BuildTargetName.IsEmpty())
 		{
@@ -575,12 +580,28 @@ namespace ProjectLauncher
 	}
 
 
-	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, FProjectSettings& OutResult )
+	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult )
 	{
 		// read project packaging settings
 		const TCHAR* ProjectPackagingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseZenStore"), OutResult.bUseZenStore, GGameIni);
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bEnablePakStreaming"), OutResult.bHasAutomaticZenPakStreamingWorkspaceCreation, GGameIni);
+		InConfig.GetString(ProjectPackagingConfigSection, TEXT("BuildTarget"), OutResult.DefaultBuildTargetName, GGameIni);
+		if (OutResult.DefaultBuildTargetName.IsEmpty())
+		{
+			const TArray<FTargetInfo>& BuildTargets = FDesktopPlatformModule::Get()->GetTargetsForProject(*InProjectPath);
+			const TArray<FTargetInfo> GameBuildTargets = BuildTargets.FilterByPredicate([](const FTargetInfo& TargetInfo)
+			{
+				return TargetInfo.Type == EBuildTargetType::Game;
+			});
+			if (GameBuildTargets.Num() == 1)
+			{
+				OutResult.DefaultBuildTargetName = GameBuildTargets[0].Name;
+			}
+			// multiple (or no) game targets... would need to read the BuildTarget from /Script/BuildSettings.BuildSettings... also reading the platform-specific ini
+			// ... fixme ...
+		}
+
 		
 		// read zen settings
 #if UE_WITH_ZEN
@@ -610,11 +631,15 @@ namespace ProjectLauncher
 		{
 			// read the current project's ini settings
 			Result.bIsCurrentEditorProject = true;
-			ReadProjectSettingsFromConfig(*GConfig, Result);
+			ReadProjectSettingsFromConfig(*GConfig, InProjectPath, Result);
 
 			// apply any in-memory properties @fixme: is this necessary?
 			const UProjectPackagingSettings* ProjectPackagingSettings = UProjectPackagingSettings::StaticClass()->GetDefaultObject<UProjectPackagingSettings>();
 			Result.bUseZenStore = ProjectPackagingSettings->bUseZenStore;
+			if (!ProjectPackagingSettings->BuildTarget.IsEmpty())
+			{
+				Result.DefaultBuildTargetName = ProjectPackagingSettings->BuildTarget;
+			}
 
 			// note this is not cached because the user could edit the properties from within the editor
 		}
@@ -632,7 +657,7 @@ namespace ProjectLauncher
 
 			// read the ini settings
 			Result.bIsCurrentEditorProject = false;
-			ReadProjectSettingsFromConfig(Config, Result);
+			ReadProjectSettingsFromConfig(Config, InProjectPath, Result);
 
 			// cache the result
 			CachedProjectSettings.Add( ProjectName, Result);

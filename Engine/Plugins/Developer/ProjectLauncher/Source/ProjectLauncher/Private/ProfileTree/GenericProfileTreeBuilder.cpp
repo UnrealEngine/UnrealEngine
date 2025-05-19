@@ -146,7 +146,7 @@ namespace ProjectLauncher
 					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || Profile->GetBuildTarget().IsEmpty(); },
 					.SetToDefault = [this]()	{ SetBuildTarget(FString()); },
 				},
-				SNew(SCustomLaunchBuildTargetCombo)
+				SNew(SCustomLaunchBuildTargetCombo, Model)
 				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTarget)
 				.SelectedBuildTarget(this, &FGenericProfileTreeBuilder::GetBuildTarget)
 				.SelectedProject(this, &FGenericProfileTreeBuilder::GetProjectPath)
@@ -161,7 +161,7 @@ namespace ProjectLauncher
 					.SetToDefault = [this]()	{ SetBuildTarget(FString()); },
 					.IsEnabled = [this]()		{ return Profile->HasProjectSpecified(); },
 				},
-				SNew(SCustomLaunchBuildTargetCombo)
+				SNew(SCustomLaunchBuildTargetCombo, Model)
 				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTarget)
 				.SelectedBuildTarget(this, &FGenericProfileTreeBuilder::GetBuildTarget)
 				.SupportedTargetTypes(this, &FGenericProfileTreeBuilder::GetSupportedBuildTargetTypes)
@@ -631,7 +631,7 @@ namespace ProjectLauncher
 
 		if (bUseFriendlyBuildTargetSelection)
 		{
-			FTargetInfo BuildTargetInfo = FModel::GetBuildTargetInfo(GetBuildTarget(), GetProjectPath());
+			FTargetInfo BuildTargetInfo = Model->GetBuildTargetInfo(GetBuildTarget(), GetProjectPath());
 
 			for (const FString& Platform : SelectedPlatforms)
 			{

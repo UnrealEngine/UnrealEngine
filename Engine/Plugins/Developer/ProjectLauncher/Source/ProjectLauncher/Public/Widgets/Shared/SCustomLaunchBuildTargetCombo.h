@@ -8,6 +8,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Model/ProjectLauncherModel.h"
 
 class PROJECTLAUNCHER_API SCustomLaunchBuildTargetCombo
 	: public SCompoundWidget
@@ -27,7 +28,7 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs);
+	void Construct(	const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel);
 
 protected:
 	FString GetDefaultBuildTargetName() const;
@@ -37,6 +38,7 @@ protected:
 	TAttribute<FString> SelectedBuildTarget;
 	FOnSelectionChanged OnSelectionChanged;
 	bool bShowAnyProjectOption;
+	TSharedPtr<ProjectLauncher::FModel> Model;
 
 	TSharedRef<SWidget> MakeBuildTargetSelectionWidget();
 

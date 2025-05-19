@@ -72,6 +72,9 @@ namespace ProjectLauncher
 
 		// whether Zen Server is allowed to accept connections from remote machines (i.e. console devkits, phones etc)
 		bool bAllowRemoteNetworkService = false;
+
+		// default build target name
+		FString DefaultBuildTargetName;
 	};
 
 
@@ -155,12 +158,12 @@ namespace ProjectLauncher
 		static bool IsHostPlatform(const ILauncherProfilePtr& Profile);
 		static bool IsHostPlatform(FName PlatformName);
 
-		static FTargetInfo GetBuildTargetInfo( const FString& BuildTargetName, const FString& ProjectPath );
-		static FTargetInfo GetBuildTargetInfo( const ILauncherProfileRef& Profile );
+		FTargetInfo GetBuildTargetInfo( FString BuildTargetName, const FString& ProjectPath );
+		FTargetInfo GetBuildTargetInfo( const ILauncherProfileRef& Profile );
 
 		static TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
-		static void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
-		static void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile);
+		void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
+		void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile);
 
 		static FString GetVanillaPlatformName( const FString& PlatformName );
 		static FString GetBuildTargetPlatformName( const FString& PlatformName, const FTargetInfo& BuildTargetInfo );
@@ -189,7 +192,7 @@ namespace ProjectLauncher
 		void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
 		void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
 
-		void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, FProjectSettings& OutResult );
+		void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult );
 
 		void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
 

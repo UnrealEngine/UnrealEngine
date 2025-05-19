@@ -13,12 +13,13 @@
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SCustomLaunchBuildTargetCombo::Construct(const FArguments& InArgs)
+void SCustomLaunchBuildTargetCombo::Construct(const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel)
 {
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedProject = InArgs._SelectedProject;
 	SelectedBuildTarget = InArgs._SelectedBuildTarget;
 	SupportedTargetTypes = InArgs._SupportedTargetTypes;
+	Model = InModel;
 
 	FSlateFontInfo Font = InArgs._Font.IsSet() ? InArgs._Font.Get() : InArgs._TextStyle->Font;
 
@@ -134,29 +135,7 @@ FString SCustomLaunchBuildTargetCombo::GetDefaultBuildTargetName() const
 {
 	if (SelectedProject.IsSet())
 	{
-		// if this is the current in-editor project, we can check the default setting
-		if (FPaths::IsProjectFilePathSet() && SelectedProject.Get() == FPaths::GetProjectFilePath())
-		{
-			UProjectPackagingSettings* AllPlatformPackagingSettings = GetMutableDefault<UProjectPackagingSettings>();
-			if (AllPlatformPackagingSettings != nullptr && !AllPlatformPackagingSettings->BuildTarget.IsEmpty())
-			{
-				return AllPlatformPackagingSettings->BuildTarget;
-			}
-		}
-
-		// if there is only one game build target, it will be used by default
-		const TArray<FTargetInfo>& BuildTargets = FDesktopPlatformModule::Get()->GetTargetsForProject(SelectedProject.Get());
-		const TArray<FTargetInfo> GameBuildTargets = BuildTargets.FilterByPredicate([](const FTargetInfo& TargetInfo)
-		{
-			return TargetInfo.Type == EBuildTargetType::Game;
-		});
-		if (GameBuildTargets.Num() == 1)
-		{
-			return GameBuildTargets[0].Name;
-		}
-
-		// multiple (or no) game targets... would need to read the BuildTarget from the other project's ini file
-		// ... fixme ...
+		return Model->GetProjectSettings(SelectedProject.Get()).DefaultBuildTargetName;
 	}
 
 	return FString();
