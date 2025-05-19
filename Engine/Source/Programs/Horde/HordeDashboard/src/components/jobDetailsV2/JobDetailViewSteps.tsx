@@ -6,7 +6,7 @@ import { BatchData, GetBatchResponse, JobStepBatchError, JobStepBatchState, JobS
 import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
 import { getBatchInitElapsed, getNiceTime, getStepElapsed, getStepETA, getStepFinishTime, getStepPercent, getStepStartTime, getStepTimingDelta, HordeTime } from "../../base/utilities/timeUtils";
-import { HistoryModal } from "../HistoryModal";
+import { HistoryModal } from "../agents/HistoryModal";
 import { getBatchText, getStepStatusMessage } from "../JobDetailCommon";
 import { StepStatusIcon } from "../StatusIcon";
 import { LabelsPanelV2 } from "./JobDetailLabels";

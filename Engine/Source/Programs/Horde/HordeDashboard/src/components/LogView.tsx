@@ -20,7 +20,7 @@ import { AgentTelemetrySparkline } from "./agents/AgentTelemetrySparkline";
 import { JobArtifactsModal } from './artifacts/ArtifactsModal';
 import { Breadcrumbs } from './Breadcrumbs';
 import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
-import { HistoryModal } from './HistoryModal';
+import { HistoryModal } from './agents/HistoryModal';
 import { IssueModalV2 } from './IssueViewV2';
 import { useQuery } from './JobDetailCommon';
 import { LogItem, renderLine } from './LogRender';

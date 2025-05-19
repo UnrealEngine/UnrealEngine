@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable } from 'mobx';
-import backend from '.';
-import { AgentData, CategoryAgents, GetAgentResponse, PoolData } from './Api';
+import backend from '../../backend';
+import { AgentData, CategoryAgents, GetAgentResponse, PoolData } from '../../backend/Api';
 
 export class AgentStore {
 

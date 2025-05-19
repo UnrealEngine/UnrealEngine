@@ -12,8 +12,8 @@ import { PollBase } from "../backend/PollBase";
 import { projectStore } from "../backend/ProjectStore";
 import { getElapsedString, getShortNiceTime, getStepElapsed, getStepStartTime } from "../base/utilities/timeUtils";
 import { getHordeStyling, linearInterpolate } from "../styles/Styles";
-import { AgentPanel } from "./AgentView";
-import { HistoryModal } from "./HistoryModal";
+import { AgentPanel } from "./agents/AgentView";
+import { HistoryModal } from "./agents/HistoryModal";
 import { LeaseStatusIcon, StepStatusIcon } from "./StatusIcon";
 
 

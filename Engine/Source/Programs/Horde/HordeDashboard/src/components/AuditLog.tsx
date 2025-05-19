@@ -14,7 +14,7 @@ import { useWindowSize } from "../base/utilities/hooks";
 import { displayTimeZone } from "../base/utilities/timeUtils";
 import { BreadcrumbItem, Breadcrumbs } from "./Breadcrumbs";
 import { DateTimeRange } from "./DateTimeRange";
-import { HistoryModal } from "./HistoryModal";
+import { HistoryModal } from "./agents/HistoryModal";
 import { IssueModalV2 } from "./IssueViewV2";
 import { getLogStyles, logMetricNormal } from "./LogStyle";
 import { TopNav } from "./TopNav";

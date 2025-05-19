@@ -11,7 +11,7 @@ import { GetBatchResponse, GetStepResponse, JobStepBatchState, JobStepOutcome, S
 import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
 import { getShortNiceTime, msecToElapsed } from "../../base/utilities/timeUtils";
-import { HistoryModal } from "../HistoryModal";
+import { HistoryModal } from "../agents/HistoryModal";
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { getHordeStyling } from "../../styles/Styles";
 

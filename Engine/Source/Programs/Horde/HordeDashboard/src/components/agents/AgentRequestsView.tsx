@@ -13,7 +13,7 @@ import { TopNav } from "../TopNav";
 import ErrorHandler from "../ErrorHandler";
 import { useNavigate } from "react-router-dom";
 import moment from "moment";
-import { agentStore } from "horde/backend/AgentStore";
+import { agentStore } from "./AgentStore"
 
 class AgentRequestsHandler extends PollBase {
 

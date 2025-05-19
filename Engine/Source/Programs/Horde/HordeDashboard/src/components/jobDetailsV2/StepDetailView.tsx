@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import backend from "../../backend";
 import { GetArtifactResponse } from "../../backend/Api";
 import { getHordeStyling } from "../../styles/Styles";
-import { HistoryModal } from "../HistoryModal";
+import { HistoryModal } from "../agents/HistoryModal";
 import { useQuery } from "../JobDetailCommon";
 import { BisectionPanel } from "./JobDetailBisection";
 import { HealthPanel } from "./JobDetailHealthV2";

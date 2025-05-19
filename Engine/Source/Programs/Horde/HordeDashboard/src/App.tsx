@@ -10,7 +10,7 @@ import { getSiteConfig } from './backend/Config';
 import dashboard from './backend/Dashboard';
 import { ThemeTester } from './base/components/ThemeTester/ThemeTester';
 import { AdminToken } from './components/AdminToken';
-import { AgentView } from './components/AgentView';
+import { AgentView } from './components/agents/AgentView';
 import { AuditLogView } from './components/AuditLog';
 import { AutomationView } from './components/AutomationView';
 import { DashboardView } from './components/DashboardView';

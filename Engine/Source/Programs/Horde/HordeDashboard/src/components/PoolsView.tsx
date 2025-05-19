@@ -10,7 +10,7 @@ import { PollBase } from "../backend/PollBase";
 import { useWindowSize } from "../base/utilities/hooks";
 import { getHordeStyling } from "../styles/Styles";
 import { BreadcrumbItem, Breadcrumbs } from "./Breadcrumbs";
-import { HistoryModal } from "./HistoryModal";
+import { HistoryModal } from "./agents/HistoryModal";
 import { PoolView } from "./PoolView";
 import { TopNav } from "./TopNav";
 
