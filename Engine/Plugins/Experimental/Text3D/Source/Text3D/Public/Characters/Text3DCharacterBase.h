@@ -31,16 +31,15 @@ public:
 		return Character;
 	}
 #endif
-	
-	void SetCharacterMetadata(const FText3DCharacterMetadata& InMetadata);
-	const FText3DCharacterMetadata& GetCharacterMetadata() const
-	{
-		return Metadata;
-	}
-	FText3DCharacterMetadata& GetCharacterMetadata()
-	{
-		return Metadata;
-	}
+
+	void SetGlyphIndex(uint32 InGlyphIndex);
+	uint32 GetGlyphIndex() const;
+
+	void SetMeshBounds(const FBox& InBounds);
+	const FBox& GetMeshBounds() const;
+
+	void SetMeshOffset(const FVector& InOffset);
+	const FVector& GetMeshOffset() const;
 
 	UFUNCTION()
 	TEXT3D_API void SetRelativeLocation(const FVector& InLocation);
@@ -110,6 +109,12 @@ protected:
 	/** Final transform after all extensions are applied */
 	FTransform Transform = FTransform::Identity;
 
-	/** Character metadata */
-	FText3DCharacterMetadata Metadata;
+	/** Glyph that represents this character */
+	uint32 GlyphIndex = 0;
+
+	/** Actual mesh render bounds */
+	FBox MeshBounds = FBox(ForceInitToZero);
+
+	/** Offset around mesh due to font face */
+	FVector MeshOffset = FVector::ZeroVector;
 };

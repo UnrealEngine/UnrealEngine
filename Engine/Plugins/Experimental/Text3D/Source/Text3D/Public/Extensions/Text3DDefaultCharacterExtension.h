@@ -17,12 +17,8 @@ protected:
 	virtual uint16 GetCharacterCount() const override;
 	virtual UText3DCharacterBase* GetCharacter(uint16 InCharacter) const override;
 	virtual TConstArrayView<UText3DCharacterBase*> GetCharacters() const override;
+	virtual void AllocateCharacters(uint16 InCount) override;
 	//~ End UText3DGeometryExtensionBase
-
-	//~ Begin UText3DExtensionBase
-	virtual EText3DExtensionResult PreRendererUpdate(EText3DRendererFlags InFlag) override;
-	virtual EText3DExtensionResult PostRendererUpdate(EText3DRendererFlags InFlag) override;
-	//~ End UText3DExtensionBase
 
 	/** Allocate character data by using pool or creating new object */
 	void AllocateTextCharacters(uint16 InCharacterCount);

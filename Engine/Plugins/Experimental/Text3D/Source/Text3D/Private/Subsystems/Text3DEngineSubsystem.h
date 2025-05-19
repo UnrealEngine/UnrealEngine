@@ -15,6 +15,7 @@ class UFont;
 class UMaterial;
 class UStaticMesh;
 class UWorld;
+struct FFontFaceData;
 
 USTRUCT()
 struct FGlyphMeshParameters
@@ -99,27 +100,14 @@ struct FTypefaceFontData
 
 	FTypefaceFontData();
 
-	void Reset()
-	{
-		FT_Done_Face(FreeTypeFace);
-		FreeTypeFace = nullptr;
-		TypefaceData.Reset();
-	}
-
 	int32 GetCacheCount() const
 	{
 		const int32 Count = CacheCounter.GetSharedReferenceCount();
 		return Count;
 	}
 
-	FT_Face& GetTypeface() { return FreeTypeFace; }
-
-	TArray<uint8>& GetTypefaceData() { return TypefaceData; }
-
-	void SetTypefaceData(const TArray<uint8>& InTypefaceData)
-	{
-		TypefaceData = InTypefaceData;
-	}
+	FT_Face GetTypeFace() const { return TypeFace; }
+	void SetTypeFace(FT_Face InTypeFace);
 
 	FName GetTypefaceName() const { return TypefaceName; }
 	void SetTypefaceName(FName InTypefaceName)
@@ -128,11 +116,13 @@ struct FTypefaceFontData
 	}
 
 	uint32 GetTypefaceFontDataHash() const { return TypefaceFontDataHash; }
-
 	void SetTypefaceFontDataHash(uint32 InDataHash)
 	{
 		TypefaceFontDataHash = InDataHash;
 	}
+
+	TSharedPtr<const FFontFaceData> GetTypeFaceData() const;
+	void SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData);
 
 	TMap<uint32, FCachedFontMeshes>& GetMeshes() { return Meshes; }
 
@@ -147,11 +137,11 @@ private:
 	UPROPERTY()
 	TMap<uint32, FCachedFontMeshes> Meshes;
 
-	FName TypefaceName;
-	FT_Face FreeTypeFace;
-	TArray<uint8> TypefaceData;
+	FName TypefaceName = NAME_None;
 	TSharedPtr<int32> CacheCounter;
-	uint32 TypefaceFontDataHash;
+	uint32 TypefaceFontDataHash = 0;
+	FT_Face TypeFace = nullptr;
+	TWeakPtr<const FFontFaceData> TypeFaceDataWeak;
 };
 
 USTRUCT()
@@ -167,7 +157,6 @@ struct FCachedFontData
 	FString GetFontName() const;
 
 	UFont* GetFont() { return Font; }
-
 	void SetFont(UFont* InFont)
 	{
 		Font = InFont;
@@ -180,6 +169,8 @@ struct FCachedFontData
 	bool CleanupTypeface(uint32 InTypefaceIndex);
 
 	uint32 GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) const;
+	const FTypefaceFontData* GetTypefaceFontData(int32 InTypefaceEntryIndex) const;
+	FTypefaceFontData* GetTypefaceFontData(int32 InTypefaceEntryIndex);
 	TSharedPtr<int32> GetCacheCounter(int32 InTypefaceEntryIndex);
 	TSharedPtr<int32> GetMeshesCacheCounter(const FGlyphMeshParameters& InParameters);
 

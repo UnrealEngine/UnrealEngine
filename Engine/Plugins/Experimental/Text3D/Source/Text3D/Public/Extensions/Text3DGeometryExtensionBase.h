@@ -9,6 +9,7 @@
 class FFreeTypeFace;
 class UStaticMesh;
 class UText3DCharacterBase;
+struct FTypefaceFontData;
 
 /** Extension that handles geometry data for Text3D */
 UCLASS(MinimalAPI, Abstract)
@@ -21,7 +22,7 @@ public:
 		: UText3DExtensionBase(/** Priority */1)
 	{}
 
-	virtual UStaticMesh* GetGlyphMesh(UText3DCharacterBase* InCharacter) const
+	virtual UStaticMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 	{
 		return nullptr;
 	}
@@ -34,5 +35,10 @@ public:
 	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const
 	{
 		return EText3DVerticalTextAlignment::Bottom;
+	}
+
+	virtual FTypefaceFontData* GetTypefaceFontData() const
+	{
+		return nullptr;
 	}
 };

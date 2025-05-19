@@ -212,26 +212,6 @@ struct FText3DMaterialGroupKey
 	EText3DMaterialStyle Style = EText3DMaterialStyle::Invalid;
 };
 
-struct FText3DCharacterMetadata
-{
-	/** Index of character based on text string (control code, whitespace, ...) */
-	uint16 TextIndex = 0;
-	/** Index of character based on visibility (only renderable character) */
-	uint16 VisibleIndex = 0;
-	/** Index of character based on layout index (include whitespace) */
-	uint16 LayoutIndex = 0;
-	/** Index of character based on glyph index (typeface font specific) */
-	uint16 GlyphIndex = 0;
-	/** Width of the character based on typeface and font metrics */
-	uint16 Width = 0;
-	/** Height of the character based on typeface and font metrics */
-	uint16 Height = 0;
-	/** Actual render bounds */
-	FBox MeshBounds = FBox(ForceInitToZero);
-	/** Offset around glyph due to font face */
-	FVector MeshOffset = FVector::ZeroVector;
-};
-
 struct FText3DTypeFaceMetrics
 {
 	float FontHeight = 0.f;

@@ -34,9 +34,34 @@ FTransform& UText3DCharacterBase::GetTransform(bool bInReset)
 	return Transform;
 }
 
-void UText3DCharacterBase::SetCharacterMetadata(const FText3DCharacterMetadata& InMetadata)
+void UText3DCharacterBase::SetGlyphIndex(uint32 InGlyphIndex)
 {
-	Metadata = InMetadata;
+	GlyphIndex = InGlyphIndex;
+}
+
+uint32 UText3DCharacterBase::GetGlyphIndex() const
+{
+	return GlyphIndex;
+}
+
+void UText3DCharacterBase::SetMeshBounds(const FBox& InBounds)
+{
+	MeshBounds = InBounds;
+}
+
+const FBox& UText3DCharacterBase::GetMeshBounds() const
+{
+	return MeshBounds;
+}
+
+void UText3DCharacterBase::SetMeshOffset(const FVector& InOffset)
+{
+	MeshOffset = InOffset;
+}
+
+const FVector& UText3DCharacterBase::GetMeshOffset() const
+{
+	return MeshOffset;
 }
 
 void UText3DCharacterBase::SetRelativeLocation(const FVector& InLocation)
@@ -94,7 +119,9 @@ void UText3DCharacterBase::ResetCharacterState()
 	RelativeScale = CDO->RelativeScale;
 	bVisible = CDO->bVisible;
 	Transform = CDO->Transform;
-	Metadata = CDO->Metadata;
+	GlyphIndex = CDO->GlyphIndex;
+	MeshBounds = CDO->MeshBounds;
+	MeshOffset = CDO->MeshOffset;
 }
 
 #if WITH_EDITOR

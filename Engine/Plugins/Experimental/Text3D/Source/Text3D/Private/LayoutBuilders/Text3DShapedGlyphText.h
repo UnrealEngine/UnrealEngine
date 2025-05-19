@@ -7,6 +7,7 @@
 #include "Text3DShapedGlyphLine.h"
 
 class FFreeTypeFace;
+struct FShapedGlyphLine;
 
 /** Contains text metrics with sufficient information to fetch and transform each line. */
 struct FText3DShapedGlyphText
@@ -16,20 +17,8 @@ struct FText3DShapedGlyphText
 	void Reset();
 	void CalculateWidth();
 
-	/** Maps character layout index to character index */
-	TMap<int32, int32> CharacterGlyphMap;
-
-	/** Pivot Horizontal alignment */
-	EText3DHorizontalTextAlignment PivotHAlignment;
-
-	/** Pivot Vertical alignment */
-	EText3DVerticalTextAlignment PivotVAlignment;
-
 	/** Individual character kerning */
 	TArray<float> Kernings;
-
-	/** Individual character size */
-	TArray<FVector> GlyphSizes;
 
 	/** General tracking for all characters */
 	float Tracking;

@@ -42,7 +42,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 		TextComponent->ForEachCharacter([this, GeometryExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			UStaticMesh* CachedMesh = GeometryExtension->GetGlyphMesh(InCharacter);
+			UStaticMesh* CachedMesh = GeometryExtension->FindOrLoadGlyphMesh(InCharacter);
 			CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh);
 		});
 

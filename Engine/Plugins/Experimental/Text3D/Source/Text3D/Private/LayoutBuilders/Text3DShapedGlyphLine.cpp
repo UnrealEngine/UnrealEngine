@@ -11,9 +11,9 @@ float FShapedGlyphLine::GetWidthAdvance(const int32 InIndex, const float InKerni
 
 	const bool bFirstCharacter = InIndex == 0;
 	const bool bLastCharacter = InIndex == GlyphsToRender.Num() - 1;
+	const bool bSkipCharacter = TextDirection == TextBiDi::ETextDirection::RightToLeft ? bLastCharacter : bFirstCharacter;
 
-	// Skip first and last character for kerning and tracking
-	if (!bFirstCharacter && !bLastCharacter)
+	if (!bSkipCharacter)
 	{
 		// @note: as per FSlateElementBatcher::BuildShapedTextSequence, per Glyph Kerning isn't used
 		Advance += InKerning;

@@ -28,47 +28,18 @@ TConstArrayView<UText3DCharacterBase*> UText3DDefaultCharacterExtension::GetChar
 	return TextCharacters;
 }
 
-EText3DExtensionResult UText3DDefaultCharacterExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
+void UText3DDefaultCharacterExtension::AllocateCharacters(uint16 InCount)
 {
-	if (InFlag != EText3DRendererFlags::Geometry)
-	{
-		return EText3DExtensionResult::Active;
-	}
-
-	const UText3DComponent* Text3DComponent = GetText3DComponent();
-	const FTypefaceEntry* TypeFaceEntry = Text3DComponent->GetTypeFaceEntry();
-
-	if (!TypeFaceEntry)
-	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid typeface entry cannot proceed"))
-		return EText3DExtensionResult::Failed;
-	}
-
-	const FString FormattedTextStr = Text3DComponent->GetFormattedText().ToString();
-
-	const TArray<FText3DCharacterMetadata> TextCharacterMetadata = UE::Text3D::Utilities::GetCharacterMetadata(*TypeFaceEntry, FormattedTextStr);
-
-	AllocateTextCharacters(TextCharacterMetadata.Num());
-
-	for (TConstEnumerateRef<TObjectPtr<UText3DCharacterBase>> Character : EnumerateRange(TextCharacters))
-	{
-		const FText3DCharacterMetadata& Metadata = TextCharacterMetadata[Character.GetIndex()];
-#if WITH_EDITORONLY_DATA
-		(*Character)->SetCharacter(FString::Printf(TEXT("%c"), FormattedTextStr[Metadata.TextIndex]));
-#endif
-		(*Character)->SetCharacterMetadata(Metadata);
-	}
-
-	return EText3DExtensionResult::Finished;
-}
-
-EText3DExtensionResult UText3DDefaultCharacterExtension::PostRendererUpdate(EText3DRendererFlags InFlag)
-{
-	return EText3DExtensionResult::Active;
+	AllocateTextCharacters(InCount);
 }
 
 void UText3DDefaultCharacterExtension::AllocateTextCharacters(uint16 InCharacterCount)
 {
+	if (TextCharacters.Num() == InCharacterCount)
+	{
+		return;
+	}
+
 	TextCharacters.Reserve(InCharacterCount);
 
 	const int32 RemainingCharacterCount = TextCharacters.Num() - InCharacterCount;

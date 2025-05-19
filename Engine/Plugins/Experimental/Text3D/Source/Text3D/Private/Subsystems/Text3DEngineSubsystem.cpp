@@ -183,10 +183,23 @@ FCachedFontData& UText3DEngineSubsystem::GetCachedFontData(UFont* InFont, int32 
 }
 
 FTypefaceFontData::FTypefaceFontData()
-	: FreeTypeFace(nullptr)
-	, TypefaceFontDataHash(0)
 {
 	CacheCounter = MakeShared<int32>(0);
+}
+
+void FTypefaceFontData::SetTypeFace(FT_Face InTypeFace)
+{
+	TypeFace = InTypeFace;
+}
+
+TSharedPtr<const FFontFaceData> FTypefaceFontData::GetTypeFaceData() const
+{
+	return TypeFaceDataWeak.Pin();
+}
+
+void FTypefaceFontData::SetTypeFaceData(const TSharedPtr<const FFontFaceData>& InTypeFaceData)
+{
+	TypeFaceDataWeak = InTypeFaceData;
 }
 
 FCachedFontData::FCachedFontData()
@@ -206,12 +219,6 @@ void FCachedFontData::ClearFreeTypeFace()
 
 void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
 {
-	const bool bContainsTypeface = TypefaceFontDataMap.Contains(InTypefaceIndex);
-	if (bContainsTypeface)
-	{
-		return;
-	}
-
 	if (!Font)
 	{
 		return;
@@ -231,28 +238,10 @@ void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
 	const FTypefaceEntry& Typeface = CompositeFont->DefaultTypeface.Fonts[InTypefaceIndex];
 	const FFontFaceDataConstPtr FaceData = Typeface.Font.GetFontFaceData();
 
-	if (!bContainsTypeface)
-	{
-		FTypefaceFontData& TypefaceFontData = TypefaceFontDataMap.Add(InTypefaceIndex);
-		TypefaceFontData.SetTypefaceName(Typeface.Name);
-	}
-
-	if (FaceData.IsValid() && FaceData->HasData() && FaceData->GetData().Num() > 0)
-	{
-		TypefaceFontDataMap[InTypefaceIndex].SetTypefaceData(FaceData->GetData());
-		FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData().GetData(), TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData().Num(), 0, &TypefaceFontDataMap[InTypefaceIndex].GetTypeface());
-	}
-	else if (FFileHelper::LoadFileToArray(TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData(), *Typeface.Font.GetFontFilename()) && TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData().Num() > 0)
-	{
-		FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData().GetData(), TypefaceFontDataMap[InTypefaceIndex].GetTypefaceData().Num(), 0, &TypefaceFontDataMap[InTypefaceIndex].GetTypeface());
-	}
-
-	if (const FT_Face* FreeTypeface = &TypefaceFontDataMap[InTypefaceIndex].GetTypeface())
-	{
-		TypefaceFontDataMap[InTypefaceIndex].SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
-		FT_Set_Char_Size(*FreeTypeface, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontDPI, UE::Text3D::Metrics::FontDPI);
-		FT_Set_Pixel_Sizes(*FreeTypeface, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontSize);
-	}
+	FTypefaceFontData& TypefaceFontData = TypefaceFontDataMap.FindOrAdd(InTypefaceIndex);
+	TypefaceFontData.SetTypefaceName(Typeface.Name);
+	TypefaceFontData.SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
+	TypefaceFontData.SetTypeFaceData(FaceData);
 }
 
 uint32 FCachedFontData::GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) const
@@ -263,6 +252,16 @@ uint32 FCachedFontData::GetTypefaceFontDataHash(int32 InTypefaceEntryIndex) cons
 	}
 
 	return 0;
+}
+
+const FTypefaceFontData* FCachedFontData::GetTypefaceFontData(int32 InTypefaceEntryIndex) const
+{
+	return TypefaceFontDataMap.Find(InTypefaceEntryIndex);
+}
+
+FTypefaceFontData* FCachedFontData::GetTypefaceFontData(int32 InTypefaceEntryIndex)
+{
+	return TypefaceFontDataMap.Find(InTypefaceEntryIndex);
 }
 
 TSharedPtr<int32> FCachedFontData::GetCacheCounter(int32 InTypefaceEntryIndex)
@@ -339,9 +338,9 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 
 FT_Face FCachedFontData::GetFreeTypeFace(uint32 InTypefaceIndex)
 {
-	if (TypefaceFontDataMap.Contains(InTypefaceIndex))
+	if (const FTypefaceFontData* TypeFaceFontData = TypefaceFontDataMap.Find(InTypefaceIndex))
 	{
-		return TypefaceFontDataMap[InTypefaceIndex].GetTypeface();
+		return TypeFaceFontData->GetTypeFace();
 	}
 
 	return nullptr;
@@ -421,8 +420,6 @@ bool FCachedFontData::CleanupTypeface(uint32 InTypefaceIndex)
 
 		if (TypefaceFontData.GetCacheCount() <= 1)
 		{
-			TypefaceFontData.Reset();
-
 			bRemoved = true;
 		}
 	}

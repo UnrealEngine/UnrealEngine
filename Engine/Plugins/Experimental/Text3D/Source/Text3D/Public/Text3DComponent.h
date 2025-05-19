@@ -20,7 +20,6 @@ class UText3DMaterialExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
 class UText3DLayoutEffectBase;
-struct FText3DShapedGlyphText;
 struct FTypefaceEntry;
 
 UCLASS(MinimalAPI

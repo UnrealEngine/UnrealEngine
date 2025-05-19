@@ -20,4 +20,7 @@ struct FShapedGlyphLine
 
 	/** Glyph advance on this line */
 	TArray<float> GlyphAdvances;
+
+	/** Direction of the text in the line */
+	TextBiDi::ETextDirection TextDirection = TextBiDi::ETextDirection::LeftToRight;
 };

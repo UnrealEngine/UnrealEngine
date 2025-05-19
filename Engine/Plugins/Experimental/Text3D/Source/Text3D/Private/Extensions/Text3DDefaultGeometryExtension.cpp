@@ -3,7 +3,9 @@
 #include "Extensions/Text3DDefaultGeometryExtension.h"
 
 #include "Characters/Text3DCharacterBase.h"
+#include "Engine/Font.h"
 #include "Engine/StaticMesh.h"
+#include "Logs/Text3DLogs.h"
 #include "MeshDescription.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
@@ -135,13 +137,12 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 }
 #endif
 
-UStaticMesh* UText3DDefaultGeometryExtension::GetGlyphMesh(UText3DCharacterBase* InCharacter) const
+UStaticMesh* UText3DDefaultGeometryExtension::FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
 {
-	const uint16 GlyphIndex = InCharacter->GetCharacterMetadata().GlyphIndex;
-	const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(GlyphIndex, GlyphMeshParameters);
+	const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(InCharacter->GetGlyphIndex(), GlyphMeshParameters);
 	checkf(GlyphMesh != nullptr, TEXT("Invalid glyph mesh returned"));
-	InCharacter->GetCharacterMetadata().MeshBounds = GlyphMesh->MeshBounds;
-	InCharacter->GetCharacterMetadata().MeshOffset = GlyphMesh->MeshOffset;
+	InCharacter->SetMeshBounds(GlyphMesh->MeshBounds);
+	InCharacter->SetMeshOffset(GlyphMesh->MeshOffset);
 	return GlyphMesh->Mesh;
 }
 
@@ -155,6 +156,16 @@ EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment
 	return PivotVAlignment;
 }
 
+FTypefaceFontData* UText3DDefaultGeometryExtension::GetTypefaceFontData() const
+{
+	if (CachedFontData)
+	{
+		return CachedFontData->GetTypefaceFontData(GlyphMeshParameters.TypefaceIndex);
+	}
+
+	return nullptr;
+}
+
 EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
 {
 	if (InFlag != EText3DRendererFlags::Geometry)
@@ -165,11 +176,13 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3
 	const UText3DComponent* TextComponent = GetText3DComponent();
 	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
 	const uint32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
+	UFont* Font = TextComponent->GetFont();
 
-	CachedFontData = &Subsystem->GetCachedFontData(TextComponent->GetFont(), TypefaceIndex);
+	CachedFontData = &Subsystem->GetCachedFontData(Font, TypefaceIndex);
 
 	if (!CachedFontData)
 	{
+		UE_LOG(LogText3D, Error, TEXT("Failed to get cached font data for '%s %i' in Text3D geometry extension"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
 		return EText3DExtensionResult::Failed;
 	}
 
