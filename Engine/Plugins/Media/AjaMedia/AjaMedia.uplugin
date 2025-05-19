@@ -6,7 +6,7 @@
 	"VersionName": "2.0",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
-	"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/content/91088fb17fb04b6b9eda41aaf8fda21e",
+	"MarketplaceURL": "",
 	"Description": "Implements input and output using AJA Capture cards.",
 	"Category": "Media Players",
 	"CanContainContent": true,

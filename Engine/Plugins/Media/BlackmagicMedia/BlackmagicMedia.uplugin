@@ -6,7 +6,7 @@
 	"VersionName": "2.1",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
-	"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/content/433d28bdfb764ec5b2e60c4f45d5cb5c",
+	"MarketplaceURL": "",
 	"Description": "Implements input and output using Blackmagic Capture cards.",
 	"Category": "Media Players",
 	"CanContainContent": false,
