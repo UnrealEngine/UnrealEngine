@@ -29,7 +29,7 @@ static const uint32 CandidateClusterSizeInUints = 3;
 
 namespace Nanite
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FQueueParameters, )
+	BEGIN_SHADER_PARAMETER_STRUCT(FStreamOutQueueParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueuePassState>, QueueState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Nodes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateClusters)
@@ -43,7 +43,7 @@ namespace Nanite
 		SHADER_USE_PARAMETER_STRUCT(FInitQueueCS, FNaniteGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER_STRUCT_INCLUDE(FQueueParameters, QueueParameters)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FStreamOutQueueParameters, QueueParameters)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, StreamOutRequests)
 			SHADER_PARAMETER(uint32, NumRequests)
@@ -74,7 +74,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 			SHADER_PARAMETER(FIntVector4, PageConstants)
 
-			SHADER_PARAMETER_STRUCT_INCLUDE(FQueueParameters, QueueParameters)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FStreamOutQueueParameters, QueueParameters)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, AuxiliaryDataBufferRW)
 
@@ -183,7 +183,7 @@ namespace Nanite
 	static void AddInitQueuePass(
 		FRDGBuilder& GraphBuilder,
 		FGlobalShaderMap* ShaderMap,
-		FQueueParameters& QueueParameters,
+		FStreamOutQueueParameters& QueueParameters,
 		FRDGBufferSRVRef RequestsDataSRV,
 		uint32 NumRequests,
 		bool bAllocateRanges,
@@ -222,7 +222,7 @@ namespace Nanite
 		}
 	}
 
-	static void GetQueueParams(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FQueueParameters& OutQueueParameters)
+	static void GetQueueParams(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FStreamOutQueueParameters& OutQueueParameters)
 	{
 		const uint32 MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
 		const uint32 MaxCandidateClusters = Nanite::FGlobalResources::GetMaxCandidateClusters();
@@ -270,7 +270,7 @@ namespace Nanite
 		FRDGBufferRef VertexAndIndexAllocatorBuffer,
 		FRDGBufferRef OutputClustersBuffer,
 		FRDGBufferUAVRef OutputClustersStateUAV,
-		FQueueParameters& QueueParameters,
+		FStreamOutQueueParameters& QueueParameters,
 		bool bCountPass
 	)	
 	{
@@ -412,7 +412,7 @@ namespace Nanite
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteStreamOutData, "NaniteStreamOutData");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreamOutData);
 
-		FQueueParameters QueueParameters;
+		FStreamOutQueueParameters QueueParameters;
 		GetQueueParams(GraphBuilder, ShaderMap, QueueParameters);
 
 		FRDGBufferRef VertexAndIndexAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 2), TEXT("NaniteStreamOut.VertexAndIndexAllocatorBuffer"));
