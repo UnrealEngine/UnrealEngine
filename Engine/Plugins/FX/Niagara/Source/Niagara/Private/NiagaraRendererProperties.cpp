@@ -645,10 +645,8 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 					MIC = MICPool[ExistingIndex];
 					MICPool.RemoveAtSwap(ExistingIndex, EAllowShrinking::No);
 				}
-				
-				MIC->PreEditChange(nullptr);
 			}
-			else
+			if (MIC == nullptr)
 			{
 				if (UObject* ExistingObject = StaticFindObject(UMaterialInstanceConstant::StaticClass(), this, *NameBuilder))
 				{
@@ -666,7 +664,6 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 				}
 
 				MIC = NewObject<UMaterialInstanceConstant>(this, FName(NameBuilder));
-				MIC->PreEditChange(nullptr);
 				MIC->SetParentEditorOnly(Material);
 			}
 
