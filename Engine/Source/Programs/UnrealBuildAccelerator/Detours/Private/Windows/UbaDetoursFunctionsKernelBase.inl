@@ -634,6 +634,10 @@ void WriteStdFile(LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, bool isError)
 
 BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite, LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)
 {
+	DWORD temp = 0;
+	if (!lpNumberOfBytesWritten)
+		lpNumberOfBytesWritten = &temp;
+
 	DETOURED_CALL(WriteFile);
 	HANDLE trueHandle = hFile;
 	UBA_ASSERT(!isListDirectoryHandle(hFile));
@@ -700,10 +704,6 @@ BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWr
 		//if (GetFileType(trueHandle) != FILE_TYPE_CHAR )
 		//return True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
 	}
-
-	DWORD temp;
-	if (!lpNumberOfBytesWritten)
-		lpNumberOfBytesWritten = &temp;
 
 	TimerScope ts(g_kernelStats.writeFile);
 	BOOL res = True_WriteFile(trueHandle, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
