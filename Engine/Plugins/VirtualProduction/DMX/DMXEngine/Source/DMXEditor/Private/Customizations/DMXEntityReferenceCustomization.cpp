@@ -226,7 +226,7 @@ TWeakObjectPtr<UDMXLibrary> FDMXEntityReferenceCustomization::GetDMXLibrary() co
 {
 	TSharedPtr<IPropertyHandle> LibraryHandle = StructHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FDMXEntityReference, DMXLibrary));
 	UObject* Object = nullptr;
-	if (LibraryHandle->GetValue(Object) == FPropertyAccess::Success)
+	if (LibraryHandle.IsValid() && LibraryHandle->GetValue(Object) == FPropertyAccess::Success)
 	{
 		return Cast<UDMXLibrary>(Object);
 	}

@@ -48,6 +48,7 @@ UDMXEntity* FDMXEntityReference::GetEntity() const
 		UDMXEntity* Entity = DMXLibrary->FindEntity(EntityId);
 		if (IsValid(Entity) && Entity->GetClass()->IsChildOf(GetEntityType()))
 		{
+			CachedEntity = Entity;
 			return Entity;
 		}
 	}

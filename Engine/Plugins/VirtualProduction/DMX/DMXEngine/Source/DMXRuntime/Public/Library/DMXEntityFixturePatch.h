@@ -78,6 +78,8 @@ class DMXRUNTIME_API UDMXEntityFixturePatch
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDMXOnFixturePatchReceivedDMXDelegate, UDMXEntityFixturePatch*, FixturePatch, const FDMXNormalizedAttributeValueMap&, ValuePerAttribute);
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FDMXOnFixturePatchReceivedDMXDelegateNative, UDMXEntityFixturePatch* /** FixturePatch */, const FDMXNormalizedAttributeValueMap& /** ValuePerAttribute */)
+
 public:
 	UDMXEntityFixturePatch();
 
@@ -143,7 +145,20 @@ public:
 	/** Returns the last received DMX signal. */
 	const FDMXSignalSharedPtr& GetLastReceivedDMXSignal() const { return LastDMXSignal; }
 
-	/** Broadcasts when the patch received dmx */
+	/** 
+	 * Delegate broadcast when the fixture patch received DMX. 
+	 * This event only fires when any attribute value changed. 
+	 * Use GetAttributeValues or GetNormalizedAttributeValues to get unchanged values.
+	 * 
+	 * Native version, should be preferred when binding UObjects in C++ to avoid serializing the reference. 
+	 */
+	FDMXOnFixturePatchReceivedDMXDelegateNative OnFixturePatchReceivedDMXNative;
+
+	/**
+	 * Returns a delegate broadcast when the fixture patch received DMX.
+	 * This event only fires when any attribute value changed.
+	 * Use GetAttributeValues or GetNormalizedAttributeValues to get unchanged values.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = "DMX");
 	FDMXOnFixturePatchReceivedDMXDelegate OnFixturePatchReceivedDMX;
 
@@ -314,7 +329,7 @@ public:
 	FLinearColor EditorColor;
 
 	/** 
-	 * If true, the patch receives dmx and raises the OnFixturePatchReceivedDMX event in editor. 
+	 * If true, the patch receives dmx and raises the OnFixturePatchReceivedDMX events in editor. 
 	 * NOTE: If 'All Fixture Patches receive DMX in editor' is set to true in Project Settings -> Plugins -> DMX, this setting here is ignored.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fixture Patch")

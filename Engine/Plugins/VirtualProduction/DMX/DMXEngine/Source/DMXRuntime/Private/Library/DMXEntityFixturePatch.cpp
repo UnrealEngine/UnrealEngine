@@ -278,6 +278,7 @@ void UDMXEntityFixturePatch::Tick(float DeltaTime)
 	{
 		if (const FDMXNormalizedAttributeValueMap* NormalizedAttributeValuesPtr = Cache.GetAllNormalizedAttributeValues())
 		{
+			OnFixturePatchReceivedDMXNative.Broadcast(this, *NormalizedAttributeValuesPtr);
 			OnFixturePatchReceivedDMX.Broadcast(this, *NormalizedAttributeValuesPtr);
 		}
 	}
@@ -285,12 +286,12 @@ void UDMXEntityFixturePatch::Tick(float DeltaTime)
 
 bool UDMXEntityFixturePatch::IsTickable() const
 {
-	return OnFixturePatchReceivedDMX.IsBound();
+	return OnFixturePatchReceivedDMXNative.IsBound() || OnFixturePatchReceivedDMX.IsBound();
 }
 
 bool UDMXEntityFixturePatch::IsTickableInEditor() const
 {
-	const bool bHasListener = OnFixturePatchReceivedDMX.IsBound();
+	const bool bHasListener = OnFixturePatchReceivedDMXNative.IsBound() || OnFixturePatchReceivedDMX.IsBound();
 	if (!bHasListener)
 	{
 		return false;

@@ -40,7 +40,7 @@ void UDMXComponent::SetFixturePatch(UDMXEntityFixturePatch* InFixturePatch)
 		// Remove the old receive binding
 		if (IsValid(PreviousFixturePatch))
 		{
-			PreviousFixturePatch->OnFixturePatchReceivedDMX.RemoveAll(this);
+			PreviousFixturePatch->OnFixturePatchReceivedDMXNative.RemoveAll(this);
 		}
 
 		// Set the new patch and setup the new binding
@@ -63,7 +63,7 @@ void UDMXComponent::OnFixturePatchReceivedDMX(UDMXEntityFixturePatch* FixturePat
 	// Hotfix 5.1 - Old bindings are not properly removed when duplicating Actors that use this component @todo.
 	if (FixturePatch != GetFixturePatch())
 	{
-		FixturePatch->OnFixturePatchReceivedDMX.RemoveAll(this);
+		FixturePatch->OnFixturePatchReceivedDMXNative.RemoveAll(this);
 		return;
 	}
 
@@ -94,10 +94,10 @@ void UDMXComponent::SetupReceiveDMXBinding()
 			return bReceiveDMXFromPatch;
 		}();
 		
-		if (bReceiveDMX && !FixturePatch->OnFixturePatchReceivedDMX.Contains(this, GET_FUNCTION_NAME_CHECKED(UDMXComponent, OnFixturePatchReceivedDMX)))
+		if (bReceiveDMX && !FixturePatch->OnFixturePatchReceivedDMXNative.IsBoundToObject(this))
 		{
 			// Enable receive DMX
-			FixturePatch->OnFixturePatchReceivedDMX.AddDynamic(this, &UDMXComponent::OnFixturePatchReceivedDMX);
+			FixturePatch->OnFixturePatchReceivedDMXNative.AddUObject(this, &UDMXComponent::OnFixturePatchReceivedDMX);
 
 			FDMXNormalizedAttributeValueMap NormalizeAttributeValues;
 			FixturePatch->GetNormalizedAttributeValues(NormalizeAttributeValues);
@@ -110,7 +110,7 @@ void UDMXComponent::SetupReceiveDMXBinding()
 		else if (!bReceiveDMX)
 		{			
 			// Disable receive DMX
-			FixturePatch->OnFixturePatchReceivedDMX.RemoveAll(this);
+			FixturePatch->OnFixturePatchReceivedDMXNative.RemoveAll(this);
 		}
 	}
 }
@@ -196,7 +196,7 @@ void UDMXComponent::DestroyComponent(bool bPromoteChildren)
 	UDMXEntityFixturePatch* FixturePatch = FixturePatchRef.GetFixturePatch();
 	if (IsValid(FixturePatch))
 	{
-		FixturePatch->OnFixturePatchReceivedDMX.RemoveAll(this);
+		FixturePatch->OnFixturePatchReceivedDMXNative.RemoveAll(this);
 	}
 }
 
