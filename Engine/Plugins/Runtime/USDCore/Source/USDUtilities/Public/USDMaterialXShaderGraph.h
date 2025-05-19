@@ -4,19 +4,15 @@
 
 #include "Containers/UnrealString.h"
 
-#if WITH_EDITOR && PLATFORM_WINDOWS
-#include "MaterialXFormat/Util.h"
-
-#if USE_USD_SDK
+#if USE_USD_SDK && ENABLE_USD_MATERIALX
 #include "USDIncludesStart.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/layerUtils.h"
 #include "pxr/usd/usdShade/material.h"
 #include "USDIncludesEnd.h"
 
-#define ENABLE_USD_MATERIALX
-#endif // USE_USD_SDK
-#endif //WITH_EDITOR && PLATFORM_WINDOWS
+#include "MaterialXFormat/Util.h"
+#endif // USE_USD_SDK && ENABLE_USD_MATERIALX
 
 /** 
  * Create a MaterialX shader graph from a UsdPrim, all <geompropvalue> nodes are either converted to an <image> or a proper <geomcolor>
@@ -32,7 +28,7 @@ public:
 		bool bTangentSpace = false;
 	};
 
-#ifdef ENABLE_USD_MATERIALX
+#if USE_USD_SDK && ENABLE_USD_MATERIALX
 
 	/**
 	 * @param UsdShadeMaterialPrim - The prim used to generate the shader graph, should be a valid pxr::UsdShadeMaterial
@@ -114,5 +110,5 @@ private:
 		               std::is_same_v<MtlxType, MaterialX::Vector2>,
 		               pxr::GfVec2f,
 		   MtlxType>>>;
-#endif // ENABLE_USD_MATERIALX
+#endif // USE_USD_SDK && ENABLE_USD_MATERIALX
 };

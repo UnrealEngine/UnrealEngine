@@ -36,9 +36,9 @@
 #include "pxr/usd/usdShade/material.h"
 #include "USDIncludesEnd.h"
 
-#if WITH_EDITOR
+#if ENABLE_USD_MATERIALX
 #include "MaterialXFormat/Util.h"
-#endif
+#endif // ENABLE_USD_MATERIALX
 
 #define LOCTEXT_NAMESPACE "MaterialXUSDShadeMaterialTranslator"
 
@@ -53,7 +53,7 @@ static FAutoConsoleVariableRef CvarUseInterchangeMaterialXTranslator(
 
 namespace UE::USDMaterialXTranslator::Private
 {
-#if WITH_EDITOR
+#if ENABLE_USD_MATERIALX
 	// Quick shallow parse of MaterialX documents ourselves so that we can find all the referenced MaterialX files and
 	// build a robust hash to use for caching our generated assets
 	FString HashMaterialXFile(const FString& MaterialXFilePath)
@@ -264,12 +264,12 @@ namespace UE::USDMaterialXTranslator::Private
 
 		return Manager.ImportAsset(TempPackagePath, SourceData, InterchangeParameters);
 	}
-#endif	  // WITH_EDITOR
+#endif // ENABLE_USD_MATERIALX
 }	 // namespace UE::USDMaterialXTranslator::Private
 
 void FMaterialXUsdShadeMaterialTranslator::CreateAssets()
 {
-#if WITH_EDITOR
+#if ENABLE_USD_MATERIALX
 	// We handle MaterialX materials here by leveraging USD's own usdMtlx plugin. What it does is translate references
 	// to .mtlx files into hierarchies of Material/Shader/NodeGraph prims as the stage is opened. To actually use
 	// the materials contained in the .mtlx files, other prims from the stage will create material bindings to those
@@ -512,7 +512,7 @@ void FMaterialXUsdShadeMaterialTranslator::CreateAssets()
 	}
 #else
 	Super::CreateAssets();
-#endif	  // WITH_EDITOR
+#endif // ENABLE_USD_MATERIALX
 }
 
 #undef LOCTEXT_NAMESPACE

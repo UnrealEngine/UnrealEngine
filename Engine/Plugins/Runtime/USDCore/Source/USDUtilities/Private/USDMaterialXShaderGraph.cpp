@@ -2,7 +2,7 @@
 
 #include "USDMaterialXShaderGraph.h"
 
-#ifdef ENABLE_USD_MATERIALX
+#if USE_USD_SDK && ENABLE_USD_MATERIALX
 
 #include "Misc/Paths.h"
 #include "USDErrorUtils.h"
@@ -540,4 +540,4 @@ bool FUsdMaterialXShaderGraph::IsTangentSpaceInput(const pxr::UsdShadeInput& Usd
 {
 	return TangentSpaceInputs.find(UsdInput.GetBaseName().GetString()) != TangentSpaceInputs.cend();
 }
-#endif	  // ENABLE_USD_MATERIALX
+#endif // USE_USD_SDK && ENABLE_USD_MATERIALX

@@ -47,6 +47,8 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			bool bEnableUsdMaterialX = false;
+
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(
@@ -62,19 +64,27 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 					}
 				);
+
+				// MaterialX via USD is only enabled on Windows for now while
+				// we work through issues affecting Mac and Linux.
+				if (Target.Platform == UnrealTargetPlatform.Win64)
+				{
+					// Public because MaterialX headers are #include'd in
+					// public USDUtilities headers.
+					PublicDependencyModuleNames.AddRange(
+						new string[]
+						{
+							"MaterialX"
+						}
+					);
+
+					bEnableUsdMaterialX = true;
+				}
 			}
+
+			PublicDefinitions.Add("ENABLE_USD_MATERIALX=" + (bEnableUsdMaterialX ? "1" : "0"));
 
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
-
-			if (Target.Platform == UnrealTargetPlatform.Win64)
-			{
-				PublicDependencyModuleNames.AddRange(
-					new string[]
-					{
-						"MaterialX"
-					}
-				);
-			}
 		}
 	}
 }

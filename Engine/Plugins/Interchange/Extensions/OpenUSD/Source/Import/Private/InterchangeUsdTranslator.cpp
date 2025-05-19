@@ -1151,8 +1151,8 @@ namespace UE::InterchangeUsdTranslator::Private
 				return true;
 			}
 
-			// Only enable the shader graph on Windows for the time being as it crashes on Linux cause of a probable double free
-#if PLATFORM_WINDOWS
+			// Conditionally enable the shader graph for the time being as it crashes on Linux cause of a probable double free
+#if ENABLE_USD_MATERIALX
 			bool bHasShaderGraph = false;
 			FUsdMaterialXShaderGraph ShaderGraph(Prim, *RenderContext.ToString());
 			GeomPropValues = ShaderGraph.GetGeomPropValueNames();
@@ -1160,7 +1160,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			{
 				return FMaterialXManager::GetInstance().Translate(Document, NodeContainer);
 			}
-#endif	  // PLATFORM_WINDOWS
+#endif // ENABLE_USD_MATERIALX
 		}
 #endif	  // WITH_EDITOR
 		return false;
