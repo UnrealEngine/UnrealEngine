@@ -70,6 +70,7 @@ void FDataflowDynamicConnections::Refresh()
 	ClearDynamicConnections();
 
 	ConnectionNameToPropertyId.Reset();
+	DynamicProperties.Reset();
 
 	// Go through all the properties of the property bag recreate the output and reconnect them if needed
 	const TConnectionReference<FDataflowAllTypes> NullReference(nullptr);
