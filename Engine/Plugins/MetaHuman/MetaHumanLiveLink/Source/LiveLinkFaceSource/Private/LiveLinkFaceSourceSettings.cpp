@@ -6,7 +6,7 @@
 
 #include "Internationalization/Regex.h"
 
-const FRegexPattern ULiveLinkFaceSourceSettings::IPAddressRegexPattern = FRegexPattern(TEXT("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$"));
+const FString ULiveLinkFaceSourceSettings::IPAddressRegex = TEXT("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$");
 
 void ULiveLinkFaceSourceSettings::Init(FLiveLinkFaceSource* InSource, const FString& InConnectionString)
 {
@@ -70,7 +70,8 @@ bool ULiveLinkFaceSourceSettings::RequestConnect()
 
 bool ULiveLinkFaceSourceSettings::IsAddressValid() const
 {
-	FRegexMatcher RegexMatcher(IPAddressRegexPattern, Address);
+	const FRegexPattern RegexPattern = FRegexPattern(IPAddressRegex);
+	FRegexMatcher RegexMatcher(RegexPattern, Address);
 	return RegexMatcher.FindNext();
 }
 

@@ -19,12 +19,12 @@
 	"Modules": [
 		{
 			"Name": "CaptureUtils",
-			"Type": "Editor",
+			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"
 		},
 		{
 			"Name": "CaptureProtocolStack",
-			"Type": "Editor",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{

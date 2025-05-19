@@ -45,7 +45,7 @@ public:
 
 private:
 
-	static const FRegexPattern IPAddressRegexPattern;
+	static const FString IPAddressRegex;
 
 	FLiveLinkFaceSource* Source = nullptr;
 	FString Address;
