@@ -140,7 +140,7 @@ protected:
 	}
 
 	/* Subclasses must override this method in order to inform this object which AnalyzerFactory to use for analysis */
-	AUDIOANALYZER_API virtual FName GetAnalyzerFactoryName() const PURE_VIRTUAL(UAudioAnalyzer::GetAnalyzerFactoryName, return FName(););
+	virtual FName GetAnalyzerFactoryName() const PURE_VIRTUAL(UAudioAnalyzer::GetAnalyzerFactoryName, return FName(););
 
 	/** How many frames of audio to wait before analyzing the audio. */
 	int32 NumFramesPerBufferToAnalyze = 1024;

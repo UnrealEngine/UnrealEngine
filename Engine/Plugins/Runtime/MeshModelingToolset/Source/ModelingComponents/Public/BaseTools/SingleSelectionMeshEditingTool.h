@@ -28,7 +28,7 @@ public:
 	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	/** @return new Tool instance. Override this in subclasses to build a different Tool class type */
-	UE_API virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const PURE_VIRTUAL(USingleSelectionMeshEditingToolBuilder::CreateNewTool, return nullptr; );
+	virtual USingleSelectionMeshEditingTool* CreateNewTool(const FToolBuilderState& SceneState) const PURE_VIRTUAL(USingleSelectionMeshEditingToolBuilder::CreateNewTool, return nullptr; );
 
 	/** Called by BuildTool to configure the Tool with the input MeshSource based on the SceneState */
 	UE_API virtual void InitializeNewTool(USingleSelectionMeshEditingTool* Tool, const FToolBuilderState& SceneState) const;

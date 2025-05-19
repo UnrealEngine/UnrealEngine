@@ -23,7 +23,7 @@ class ULiveLinkController : public UObject
 	GENERATED_BODY()
 
 public:
-	LIVELINKINTERFACE_API virtual TSubclassOf<ULiveLinkRole> GetRole() const PURE_VIRTUAL(ULiveLinkController::GetRole, return TSubclassOf<ULiveLinkRole>(););
+	virtual TSubclassOf<ULiveLinkRole> GetRole() const PURE_VIRTUAL(ULiveLinkController::GetRole, return TSubclassOf<ULiveLinkRole>(););
 
 	/** Initialize the controller at the first tick of its owner component. */
 	virtual void OnRegistered() { }

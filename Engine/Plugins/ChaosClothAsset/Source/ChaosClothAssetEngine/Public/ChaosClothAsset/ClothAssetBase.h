@@ -32,31 +32,31 @@ public:
 
 	//~ Begin UChaosClothAssetBase interface
 	/** Return whether the asset has any valid cloth simulation models and is simulation enabled. */
-	UE_API virtual bool HasValidClothSimulationModels() const
+	virtual bool HasValidClothSimulationModels() const
 	PURE_VIRTUAL(UChaosClothAssetBase::HasValidClothSimulationModels, return false;);
 
 	/** Return the number of cloth simulation models in this asset. */
-	UE_API virtual int32 GetNumClothSimulationModels() const
+	virtual int32 GetNumClothSimulationModels() const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetNumClothSimulationModels, return 0;);
 
 	/** Return the simulation model physical data. */
-	UE_API virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const
+	virtual TSharedPtr<const FChaosClothSimulationModel> GetClothSimulationModel(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModel, return nullptr;);
 
 	/** Return the name of the specified cloth simulation models in this asset. */
-	UE_API virtual FName GetClothSimulationModelName(int32 ModelIndex) const
+	virtual FName GetClothSimulationModelName(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetClothSimulationModelName, return NAME_None;);
 
 	/** Return the collections for this asset model (one per LOD). */
-	UE_API virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
+	virtual const TArray<TSharedRef<const FManagedArrayCollection>>& GetCollections(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetCollections, static const TArray<TSharedRef<const FManagedArrayCollection>> EmptyArray; return EmptyArray;);
 
 	/** Return the physics asset used for the simulation by this asset model. */
-	UE_API virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
+	virtual const UPhysicsAsset* GetPhysicsAssetForModel(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetPhysicsAssetForModel, return nullptr;);
 
 	/** Return the asset GUID used to match the render sections for this asset model. */
-	UE_API virtual FGuid GetAssetGuid(int32 ModelIndex) const
+	virtual FGuid GetAssetGuid(int32 ModelIndex) const
 	PURE_VIRTUAL(UChaosClothAssetBase::GetAssetGuid, return FGuid(););
 
 #if WITH_EDITOR

@@ -53,7 +53,7 @@ public:
 	 * @return The node class category.
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UE_API virtual FName GetNodeCategory() const PURE_VIRTUAL(, return NAME_None;);
+	virtual FName GetNodeCategory() const PURE_VIRTUAL(, return NAME_None;);
 
 	/** Returns true if the node can be deleted by the user */
 	virtual bool CanUserDeleteNode() const { return true; }

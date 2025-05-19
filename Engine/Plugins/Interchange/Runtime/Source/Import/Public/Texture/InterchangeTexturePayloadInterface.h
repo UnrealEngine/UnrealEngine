@@ -40,7 +40,7 @@ public:
 	 * @param AlternateTexturePath - When applicable, set to the path of the file actually loaded to create the FImportImage.
 	 * @return a PayloadData containing the import image data. The TOptional will not be set if there is an error.
 	 */
-	UE_API virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTexturePayloadInterface::GetTexturePayloadData, return{};);
+	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTexturePayloadInterface::GetTexturePayloadData, return{};);
 
 	/**
 	 * Does this translator support the request for a compressed source data?

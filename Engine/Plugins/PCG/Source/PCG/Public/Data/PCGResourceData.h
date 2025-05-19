@@ -21,7 +21,7 @@ public:
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Resource; }
 	//~ End UPCGData interface
 
-	UE_API virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
+	virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
 
 	UE_API TSharedPtr<FStreamableHandle> RequestResourceLoad(bool bAsynchronous = true) const;
 };

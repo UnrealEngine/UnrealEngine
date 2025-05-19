@@ -41,7 +41,7 @@ class UAnimBoneCompressionCodec : public UObject
 	virtual bool IsHighFidelity(const FCompressibleAnimData& CompressibleAnimData) const { return false; }
 
 	/** Compresses the curve data from an animation sequence. */
-	ENGINE_API virtual bool Compress(const FCompressibleAnimData& CompressibleAnimData, FCompressibleAnimDataResult& OutResult) PURE_VIRTUAL(UAnimCurveCompressionCodec::Compress, return false;);
+	virtual bool Compress(const FCompressibleAnimData& CompressibleAnimData, FCompressibleAnimDataResult& OutResult) PURE_VIRTUAL(UAnimCurveCompressionCodec::Compress, return false;);
 
 	/**
 	 * Estimates the peak memory usage in bytes needed to compress the given data with this codec.
@@ -84,7 +84,7 @@ class UAnimBoneCompressionCodec : public UObject
 	ENGINE_API virtual FString GetCodecDDCHandle() const;
 
 	/** Allocates the necessary anim data structure used for decompression. The engine will serialize the data in/out and bind it. */
-	ENGINE_API virtual TUniquePtr<ICompressedAnimData> AllocateAnimData() const PURE_VIRTUAL(UAnimCurveCompressionCodec::AllocateAnimData, return TUniquePtr<ICompressedAnimData>(););
+	virtual TUniquePtr<ICompressedAnimData> AllocateAnimData() const PURE_VIRTUAL(UAnimCurveCompressionCodec::AllocateAnimData, return TUniquePtr<ICompressedAnimData>(););
 
 	/**
 	 * Handles Byte-swapping incoming animation data from a MemoryReader
@@ -93,7 +93,7 @@ class UAnimBoneCompressionCodec : public UObject
 	 * @param	MemoryReader		The MemoryReader object to read from.
 	 * @param	SourceArVersion		The version of the archive that the data is coming from.
 	 */
-	ENGINE_API virtual void ByteSwapIn(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryReader& MemoryStream) const PURE_VIRTUAL(UAnimCurveCompressionCodec::ByteSwapIn, );
+	virtual void ByteSwapIn(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryReader& MemoryStream) const PURE_VIRTUAL(UAnimCurveCompressionCodec::ByteSwapIn, );
 
 	/**
 	 * Handles Byte-swapping outgoing animation data to an array of BYTEs
@@ -102,17 +102,17 @@ class UAnimBoneCompressionCodec : public UObject
 	 * @param	SerializedData		The output buffer.
 	 * @param	bForceByteSwapping	true is byte swapping is not optional.
 	 */
-	ENGINE_API virtual void ByteSwapOut(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryWriter& MemoryStream) const PURE_VIRTUAL(UAnimCurveCompressionCodec::ByteSwapOut, );
+	virtual void ByteSwapOut(ICompressedAnimData& AnimData, TArrayView<uint8> CompressedData, FMemoryWriter& MemoryStream) const PURE_VIRTUAL(UAnimCurveCompressionCodec::ByteSwapOut, );
 
 	/**
 	 * Decompresses all the specified bone tracks.
 	 * The caller is responsible for pre-filling the output pose with sensible values (e.g. reference/bind/additive identity pose) as
 	 * the codec will only decompress and write out tracks that are contained in the compressed data.
 	 */
-	ENGINE_API virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const PURE_VIRTUAL(UAnimCurveCompressionCodec::DecompressPose, );
+	virtual void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const PURE_VIRTUAL(UAnimCurveCompressionCodec::DecompressPose, );
 
 	/** Decompress a single bone. */
-	ENGINE_API virtual void DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const PURE_VIRTUAL(UAnimCurveCompressionCodec::DecompressBone, );
+	virtual void DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const PURE_VIRTUAL(UAnimCurveCompressionCodec::DecompressBone, );
 
 	/**
 	 * Decompresses all the specified bone tracks.

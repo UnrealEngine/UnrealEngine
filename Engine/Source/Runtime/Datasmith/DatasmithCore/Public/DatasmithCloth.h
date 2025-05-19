@@ -110,16 +110,16 @@ public:
 	virtual ~UDatasmithClothAssetFactory() = default;
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	UE_API virtual UObject* CreateClothAsset(UObject* Outer, const FName& Name, EObjectFlags Flags) const
+	virtual UObject* CreateClothAsset(UObject* Outer, const FName& Name, EObjectFlags Flags) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::CreateClothAsset, return nullptr;);
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	UE_API virtual UObject* DuplicateClothAsset(UObject* ClothAsset, UObject* Outer, const FName& Name) const
+	virtual UObject* DuplicateClothAsset(UObject* ClothAsset, UObject* Outer, const FName& Name) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::DuplicateClothAsset, return nullptr;);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	UE_API virtual void InitializeClothAsset(UObject* ClothAsset, const FDatasmithCloth& DatasmithCloth) const
+	virtual void InitializeClothAsset(UObject* ClothAsset, const FDatasmithCloth& DatasmithCloth) const
 	PURE_VIRTUAL(UDatasmithClothAssetFactory::InitializeClothAsset, );
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
@@ -138,11 +138,11 @@ public:
 	virtual ~UDatasmithClothComponentFactory() = default;
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	UE_API virtual USceneComponent* CreateClothComponent(UObject* Outer) const
+	virtual USceneComponent* CreateClothComponent(UObject* Outer) const
 	PURE_VIRTUAL(UDatasmithClothComponentFactory::CreateClothComponent, return nullptr;);
 
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	UE_API virtual void InitializeClothComponent(USceneComponent* ClothComponent, UObject* ClothAsset, USceneComponent* RootComponent) const
+	virtual void InitializeClothComponent(USceneComponent* ClothComponent, UObject* ClothAsset, USceneComponent* RootComponent) const
 	PURE_VIRTUAL(UDatasmithClothComponentFactory::InitializeClothComponent, );
 };
 

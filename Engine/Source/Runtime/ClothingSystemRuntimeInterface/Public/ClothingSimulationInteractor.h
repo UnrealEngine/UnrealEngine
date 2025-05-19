@@ -70,42 +70,42 @@ public:
 
 	/** Called to update collision status without restarting the simulation. */
 	UFUNCTION(BlueprintCallable, Category=ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void PhysicsAssetUpdated()
+	virtual void PhysicsAssetUpdated()
 	PURE_VIRTUAL(UClothingSimulationInteractor::PhysicsAssetUpdated, );
 
 	/** Called to update the cloth config without restarting the simulation. */
 	UFUNCTION(BlueprintCallable, Category=ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void ClothConfigUpdated()
+	virtual void ClothConfigUpdated()
 	PURE_VIRTUAL(UClothingSimulationInteractor::ClothConfigUpdated, );
 
 	/** Set the stiffness of the spring force for the animation drive. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void SetAnimDriveSpringStiffness(float InStiffness)
+	virtual void SetAnimDriveSpringStiffness(float InStiffness)
 	PURE_VIRTUAL(UClothingSimulationInteractor::SetAnimDriveSpringStiffness, );
 
 	/** Set a new gravity override and enable the override. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void EnableGravityOverride(const FVector& InVector)
+	virtual void EnableGravityOverride(const FVector& InVector)
 	PURE_VIRTUAL(UClothingSimulationInteractor::EnableGravityOverride, );
 
 	/** Disable any currently set gravity override. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void DisableGravityOverride()
+	virtual void DisableGravityOverride()
 	PURE_VIRTUAL(UClothingSimulationInteractor::DisableGravityOverride, );
 
 	/** Set the number of time dependent solver iterations. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void SetNumIterations(int32 NumIterations = 1)
+	virtual void SetNumIterations(int32 NumIterations = 1)
 	PURE_VIRTUAL(UClothingSimulationInteractor::SetNumIterations, );
 
 	/** Set the maximum number of solver iterations. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void SetMaxNumIterations(int32 MaxNumIterations = 10)
+	virtual void SetMaxNumIterations(int32 MaxNumIterations = 10)
 	PURE_VIRTUAL(UClothingSimulationInteractor::SetMaxNumIterations, );
 
 	/** Set the number of substeps or subdivisions. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation, Meta = (Keywords = "Subdivisions"))
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void SetNumSubsteps(int32 NumSubsteps = 1)
+	virtual void SetNumSubsteps(int32 NumSubsteps = 1)
 	PURE_VIRTUAL(UClothingSimulationInteractor::SetNumSubsteps, );
 
 	// Base clothing simulations interface
@@ -149,7 +149,7 @@ public:
 	TMap<FName, TObjectPtr<UClothingInteractor>> ClothingInteractors;
 
 protected:
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual UClothingInteractor* CreateClothingInteractor()
+	virtual UClothingInteractor* CreateClothingInteractor()
 	PURE_VIRTUAL(UClothingSimulationInteractor::CreateClothingInteractor, return nullptr;);
 
 private:

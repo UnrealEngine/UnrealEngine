@@ -206,7 +206,7 @@ private:
 	 *
 	 * @return a rejoin status code that indicates whether or not this result should be pursued
 	 */
-	UE_API virtual ERejoinStatus GetRejoinStateFromSearchResult(const FOnlineSessionSearchResult& InSearchResult) const PURE_VIRTUAL(URejoinCheck::GetRejoinStateFromSearchResult, return ERejoinStatus::NeedsRecheck;);
+	virtual ERejoinStatus GetRejoinStateFromSearchResult(const FOnlineSessionSearchResult& InSearchResult) const PURE_VIRTUAL(URejoinCheck::GetRejoinStateFromSearchResult, return ERejoinStatus::NeedsRecheck;);
 	
 	/**
 	 * Delegate fired when a rejoin check has completed
@@ -238,7 +238,7 @@ private:
 	 * Game specific method to rejoin the last session in progress
 	 * Use OnRejoinFailure to communicate with base class the state of the rejoin
 	 */
-	UE_API virtual void RejoinViaSession() PURE_VIRTUAL(URejoinCheck::RejoinViaSession, );
+	virtual void RejoinViaSession() PURE_VIRTUAL(URejoinCheck::RejoinViaSession, );
 
 	/**
 	 * Set the timer for another rejoin search after a given time period

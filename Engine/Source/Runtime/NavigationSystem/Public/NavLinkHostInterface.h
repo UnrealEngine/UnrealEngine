@@ -24,7 +24,7 @@ class INavLinkHostInterface
 	/**
 	 *	Retrieves UNavLinkDefinition derived UClasses hosted by this interface implementer
 	 */
-	NAVIGATIONSYSTEM_API virtual bool GetNavigationLinksClasses(TArray<TSubclassOf<class UNavLinkDefinition> >& OutClasses) const PURE_VIRTUAL(INavLinkHostInterface::GetNavigationLinksClasses,return false;);
+	virtual bool GetNavigationLinksClasses(TArray<TSubclassOf<class UNavLinkDefinition> >& OutClasses) const PURE_VIRTUAL(INavLinkHostInterface::GetNavigationLinksClasses,return false;);
 
 	/** 
 	 *	_Optional_ way of retrieving navigation link data - if INavLinkHostInterface 

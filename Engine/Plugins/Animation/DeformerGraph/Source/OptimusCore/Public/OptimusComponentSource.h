@@ -23,20 +23,20 @@ class UOptimusComponentSource :
 
 public:
 	/** Returns the component display name to show in the lister. Should be unique. */
-	UE_API virtual FText GetDisplayName() const
+	virtual FText GetDisplayName() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetDisplayName, return {}; );
 
 	/** Returns a suggested name for the binding. The name may be modified to preserve uniqueness. */
-	UE_API virtual FName GetBindingName() const
+	virtual FName GetBindingName() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetSuggestedBindingName, return {}; );
 
 	/** Returns the actor component that this provider can operate on */
-	UE_API virtual TSubclassOf<UActorComponent> GetComponentClass() const
+	virtual TSubclassOf<UActorComponent> GetComponentClass() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetComponentClass, return {}; );
 
 	/** Returns the available execution contexts. The first context is a preferred context when setting
 	  * initial data domain for a resource. */
-	UE_API virtual TArray<FName> GetExecutionDomains() const
+	virtual TArray<FName> GetExecutionDomains() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetExecutionContexts, return {}; );
 
 	/** Returns the current LOD index associated with a component associated with this source. */

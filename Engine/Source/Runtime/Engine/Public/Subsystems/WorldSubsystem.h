@@ -68,7 +68,7 @@ public:
 	ENGINE_API virtual ETickableTickType GetTickableTickType() const override;
 	ENGINE_API virtual bool IsAllowedToTick() const override final;
 	ENGINE_API virtual void Tick(float DeltaTime) override;
-	ENGINE_API virtual TStatId GetStatId() const override PURE_VIRTUAL(UTickableWorldSubsystem::GetStatId, return TStatId(););
+	virtual TStatId GetStatId() const override PURE_VIRTUAL(UTickableWorldSubsystem::GetStatId, return TStatId(););
 	// FTickableGameObject implementation End
 
 	// USubsystem implementation Begin

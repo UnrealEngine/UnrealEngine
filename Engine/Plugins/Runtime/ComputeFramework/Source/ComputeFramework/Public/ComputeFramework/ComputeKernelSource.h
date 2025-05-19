@@ -21,7 +21,7 @@ class UComputeKernelSource : public UObject
 
 public:
 	/** Get kernel source code ready for HLSL compilation. */
-	UE_API virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
+	virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
 
 public:
 	/** Kernel entry point. */

@@ -19,6 +19,6 @@ class UHandlerComponentFactory : public UObject
 	GENERATED_UCLASS_BODY()
 
 public:
-	PACKETHANDLER_API virtual TSharedPtr<HandlerComponent> CreateComponentInstance(FString& Options)
+	virtual TSharedPtr<HandlerComponent> CreateComponentInstance(FString& Options)
 		PURE_VIRTUAL(UHandlerComponentFactory::CreateComponentInstance, return nullptr;);
 };

@@ -54,7 +54,7 @@ public:
 	/**
 	 * Retrieves the set of overlays that should be used by this object (must be implemented by child classes)
 	 */
-	OVERLAY_API virtual TArray<FOverlayItem> GetAllOverlays() const PURE_VIRTUAL(UOverlays::GetAllOverlays, return TArray<FOverlayItem>(););
+	virtual TArray<FOverlayItem> GetAllOverlays() const PURE_VIRTUAL(UOverlays::GetAllOverlays, return TArray<FOverlayItem>(););
 
 	/**
 	 * Retrieves the set of overlays associated with this object for the given timespan (must be implemented by child classes)
@@ -62,5 +62,5 @@ public:
 	 * @param	Time			Determines what overlays should be displayed
 	 * @param	OutOverlays		All overlays that should be displayed for the given Time. Expect this to be emptied.
 	 */
-	OVERLAY_API virtual void GetOverlaysForTime(const FTimespan& Time, TArray<FOverlayItem>& OutOverlays) const PURE_VIRTUAL(UOverlays::GetAllOverlays, return;);
+	virtual void GetOverlaysForTime(const FTimespan& Time, TArray<FOverlayItem>& OutOverlays) const PURE_VIRTUAL(UOverlays::GetAllOverlays, return;);
 };

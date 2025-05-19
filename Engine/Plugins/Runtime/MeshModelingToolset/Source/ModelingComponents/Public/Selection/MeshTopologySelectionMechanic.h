@@ -252,7 +252,7 @@ public:
 	 * Update the hover highlight based on the hit elements at the given World Ray
 	 * @return true if something was hit and is now being hovered
 	 */
-	UE_API virtual bool UpdateHighlight(const FRay& WorldRay) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateHighlight, return false; );
+	virtual bool UpdateHighlight(const FRay& WorldRay) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateHighlight, return false; );
 
 	/**
 	 * Clear current hover-highlight
@@ -268,7 +268,7 @@ public:
 	 * Intersect the ray with the mesh and update the selection based on the hit element, modifier states, etc
 	 * @return true if selection was modified
 	 */
-	UE_API virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateSelection, return false; );
+	virtual bool UpdateSelection(const FRay& WorldRay, FVector3d& LocalHitPositionOut, FVector3d& LocalHitNormalOut) PURE_VIRTUAL(UMeshTopologySelectionMechanic::UpdateSelection, return false; );
 
 	/**
 	 * Replace the current selection with an external selection. 

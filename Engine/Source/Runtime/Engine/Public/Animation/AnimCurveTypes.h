@@ -221,7 +221,7 @@ struct FFloatCurve : public FAnimCurveBase
 	FFloatCurve(){}
 
 	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	ENGINE_API FFloatCurve(FSmartName InName, int32 InCurveTypeFlags)
+	FFloatCurve(FSmartName InName, int32 InCurveTypeFlags)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -271,7 +271,7 @@ struct FVectorCurve : public FAnimCurveBase
 	FVectorCurve(){}
 
 	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	ENGINE_API FVectorCurve(FSmartName InName, int32 InCurveTypeFlags)
+	FVectorCurve(FSmartName InName, int32 InCurveTypeFlags)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -325,7 +325,7 @@ struct FTransformCurve: public FAnimCurveBase
 	FTransformCurve(){}
 
 	UE_DEPRECATED(5.3, "Please use the constructor that takes an FName.")
-	ENGINE_API FTransformCurve(FSmartName InName, int32 InCurveTypeFlags)
+	FTransformCurve(FSmartName InName, int32 InCurveTypeFlags)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: FAnimCurveBase(InName, InCurveTypeFlags)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

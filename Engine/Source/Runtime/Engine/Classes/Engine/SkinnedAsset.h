@@ -50,15 +50,15 @@ public:
 	ENGINE_API virtual ~USkinnedAsset();
 
 	/** Return the reference skeleton. */
-	ENGINE_API virtual struct FReferenceSkeleton& GetRefSkeleton()
+	virtual struct FReferenceSkeleton& GetRefSkeleton()
 	PURE_VIRTUAL(USkinnedAsset::GetRefSkeleton, static FReferenceSkeleton Dummy; return Dummy;);
-	ENGINE_API virtual const struct FReferenceSkeleton& GetRefSkeleton() const
+	virtual const struct FReferenceSkeleton& GetRefSkeleton() const
 	PURE_VIRTUAL(USkinnedAsset::GetRefSkeleton, static const FReferenceSkeleton Dummy; return Dummy;);
 
 	/** Return the LOD information for the specified LOD index. */
-	ENGINE_API virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index)
+	virtual FSkeletalMeshLODInfo* GetLODInfo(int32 Index)
 	PURE_VIRTUAL(USkinnedAsset::GetLODInfo, return nullptr;);
-	ENGINE_API virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const
+	virtual const FSkeletalMeshLODInfo* GetLODInfo(int32 Index) const
 	PURE_VIRTUAL(USkinnedAsset::GetLODInfo, return nullptr;);
 
 	/** Return if the material index is valid. */
@@ -68,15 +68,15 @@ public:
 	ENGINE_API virtual int32 GetNumMaterials() const;
 
 	/** Return the physics asset whose shapes will be used for shadowing. */
-	ENGINE_API virtual UPhysicsAsset* GetShadowPhysicsAsset() const
+	virtual UPhysicsAsset* GetShadowPhysicsAsset() const
 	PURE_VIRTUAL(USkinnedAsset::GetShadowPhysicsAsset, return nullptr;);
 
 	/** Return the component orientation of a bone or socket. */
-	ENGINE_API virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const
+	virtual FMatrix GetComposedRefPoseMatrix(FName InBoneName) const
 	PURE_VIRTUAL(USkinnedAsset::GetComposedRefPoseMatrix, return FMatrix::Identity;);
 
 	/** Return the component orientation of a bone or socket. */
-	ENGINE_API virtual FMatrix GetComposedRefPoseMatrix(int32 InBoneIndex) const
+	virtual FMatrix GetComposedRefPoseMatrix(int32 InBoneIndex) const
 	PURE_VIRTUAL(USkinnedAsset::GetComposedRefPoseMatrix, return FMatrix::Identity;);
 
 	/**
@@ -86,66 +86,66 @@ public:
 	 * @param MaterialIndex		the material index for which to get the data for.
 	 * @return the data, or null if none exists.
 	 */
-	ENGINE_API virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const
+	virtual const FMeshUVChannelInfo* GetUVChannelData(int32 MaterialIndex) const
 	PURE_VIRTUAL(USkinnedAsset::GetUVChannelData, return nullptr;);
 
 	/** Return whether ray tracing is supported on this mesh. */
-	ENGINE_API virtual bool GetSupportRayTracing() const
+	virtual bool GetSupportRayTracing() const
 	PURE_VIRTUAL(USkinnedAsset::GetSupportRayTracing, return false;);
 
 	/** Return the minimum ray tracing LOD of this mesh. */
-	ENGINE_API virtual int32 GetRayTracingMinLOD() const
+	virtual int32 GetRayTracingMinLOD() const
 	PURE_VIRTUAL(USkinnedAsset::GetRayTracingMinLOD, return 0;);
 
 	/** Return the reference skeleton precomputed bases. */
-	ENGINE_API virtual TArray<FMatrix44f>& GetRefBasesInvMatrix()
+	virtual TArray<FMatrix44f>& GetRefBasesInvMatrix()
 	PURE_VIRTUAL(USkinnedAsset::GetRefBasesInvMatrix, static TArray<FMatrix44f> Dummy; return Dummy;);
-	ENGINE_API virtual const TArray<FMatrix44f>& GetRefBasesInvMatrix() const
+	virtual const TArray<FMatrix44f>& GetRefBasesInvMatrix() const
 	PURE_VIRTUAL(USkinnedAsset::GetRefBasesInvMatrix, static const TArray<FMatrix44f> Dummy; return Dummy;);
 
 	/** Return the whole array of LOD info. */
 	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
-	ENGINE_API virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray()
+	virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray()
 	PURE_VIRTUAL(USkinnedAsset::GetLODInfoArray, return GetMeshLodInfoDummyArray(););
 	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
-	ENGINE_API virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const
+	virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const
 	PURE_VIRTUAL(USkinnedAsset::GetLODInfoArray, return GetMeshLodInfoDummyArray(););
 
 	/** Get the data to use for rendering. */
-	ENGINE_API virtual class FSkeletalMeshRenderData* GetResourceForRendering() const
+	virtual class FSkeletalMeshRenderData* GetResourceForRendering() const
 	PURE_VIRTUAL(USkinnedAsset::GetResourceForRendering, return nullptr;);
 
-	ENGINE_API virtual int32 GetDefaultMinLod() const
+	virtual int32 GetDefaultMinLod() const
 	PURE_VIRTUAL(USkinnedAsset::GetDefaultMinLod, return 0;);
 
-	ENGINE_API virtual const FPerPlatformInt& GetMinLod() const
+	virtual const FPerPlatformInt& GetMinLod() const
 	PURE_VIRTUAL(USkinnedAsset::GetMinLod, static const FPerPlatformInt Dummy;  return Dummy;);
 
 	/** Check the QualitLevel property is enabled for MinLod. */
 	virtual bool IsMinLodQualityLevelEnable() const { return false; }
 
-	ENGINE_API virtual UPhysicsAsset* GetPhysicsAsset() const
+	virtual UPhysicsAsset* GetPhysicsAsset() const
 	PURE_VIRTUAL(USkinnedAsset::GetPhysicsAsset, return nullptr;);
 
-	ENGINE_API virtual TArray<FSkeletalMaterial>& GetMaterials()
+	virtual TArray<FSkeletalMaterial>& GetMaterials()
 	PURE_VIRTUAL(USkinnedAsset::GetMaterials, return GetSkeletalMaterialDummyArray(););
-	ENGINE_API virtual const TArray<FSkeletalMaterial>& GetMaterials() const
+	virtual const TArray<FSkeletalMaterial>& GetMaterials() const
 	PURE_VIRTUAL(USkinnedAsset::GetMaterials, return GetSkeletalMaterialDummyArray(););
 
-	ENGINE_API virtual int32 GetLODNum() const
+	virtual int32 GetLODNum() const
 	PURE_VIRTUAL(USkinnedAsset::GetLODNum, return 0;);
 
-	ENGINE_API virtual bool IsMaterialUsed(int32 MaterialIndex) const
+	virtual bool IsMaterialUsed(int32 MaterialIndex) const
 	PURE_VIRTUAL(USkinnedAsset::IsMaterialUsed, return false;);
 
-	ENGINE_API virtual FBoxSphereBounds GetBounds() const
+	virtual FBoxSphereBounds GetBounds() const
 	PURE_VIRTUAL(USkinnedAsset::GetBounds, return FBoxSphereBounds(););
 
 	/**
 	 * Returns the "active" socket list - all sockets from this mesh plus all non-duplicates from the skeleton
 	 * Const ref return value as this cannot be modified externally
 	 */
-	ENGINE_API virtual TArray<class USkeletalMeshSocket*> GetActiveSocketList() const
+	virtual TArray<class USkeletalMeshSocket*> GetActiveSocketList() const
 	PURE_VIRTUAL(USkinnedAsset::GetActiveSocketList, static TArray<class USkeletalMeshSocket*> Dummy; return Dummy;);
 
 	/**
@@ -153,7 +153,7 @@ public:
 	 * Entering NAME_None will return NULL. If there are multiple sockets with the same name, will return the first one.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const
+	virtual USkeletalMeshSocket* FindSocket(FName InSocketName) const
 	PURE_VIRTUAL(USkinnedAsset::FindSocket, return nullptr;);
 
 	/**
@@ -163,35 +163,35 @@ public:
 	 * Also returns the socket transform and the bone index (if any)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Animation")
-	ENGINE_API virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const
+	virtual USkeletalMeshSocket* FindSocketInfo(FName InSocketName, FTransform& OutTransform, int32& OutBoneIndex, int32& OutIndex) const
 	PURE_VIRTUAL(USkinnedAsset::FindSocketInfo, return nullptr;);
 
-	ENGINE_API virtual USkeleton* GetSkeleton()
+	virtual USkeleton* GetSkeleton()
 	PURE_VIRTUAL(USkinnedAsset::GetSkeleton, return nullptr;);
-	ENGINE_API virtual const USkeleton* GetSkeleton() const
+	virtual const USkeleton* GetSkeleton() const
 	PURE_VIRTUAL(USkinnedAsset::GetSkeleton, return nullptr;);
-	ENGINE_API virtual void SetSkeleton(USkeleton* InSkeleton)
+	virtual void SetSkeleton(USkeleton* InSkeleton)
 	PURE_VIRTUAL(USkinnedAsset::SetSkeleton,);
 
-	ENGINE_API virtual UMeshDeformer* GetDefaultMeshDeformer() const
+	virtual UMeshDeformer* GetDefaultMeshDeformer() const
 	PURE_VIRTUAL(USkinnedAsset::GetDefaultMeshDeformer, return nullptr;);
 	
-	ENGINE_API virtual UMeshDeformerCollection* GetTargetMeshDeformers() const
+	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const
 	PURE_VIRTUAL(USkinnedAsset::GetTargetMeshDeformers, return nullptr;);
 	
-	ENGINE_API virtual bool HasHalfEdgeBuffer(int32 LODIndex) const
+	virtual bool HasHalfEdgeBuffer(int32 LODIndex) const
 	PURE_VIRTUAL(USkinnedAsset::HasHalfEdgeBuffer, return false;);
 	
-	ENGINE_API virtual class UMaterialInterface* GetOverlayMaterial() const
+	virtual class UMaterialInterface* GetOverlayMaterial() const
 	PURE_VIRTUAL(USkinnedAsset::GetOverlayMaterial, return nullptr;);
-	ENGINE_API virtual float GetOverlayMaterialMaxDrawDistance() const
+	virtual float GetOverlayMaterialMaxDrawDistance() const
 	PURE_VIRTUAL(USkinnedAsset::GetOverlayMaterialMaxDrawDistance, return 0.f;);
 	
 	/** Return true if given index's LOD is valid */
-	ENGINE_API virtual bool IsValidLODIndex(int32 Index) const
+	virtual bool IsValidLODIndex(int32 Index) const
 	PURE_VIRTUAL(USkinnedAsset::IsValidLODIndex, return false;);
 
-	ENGINE_API virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const
+	virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const
 	PURE_VIRTUAL(USkinnedAsset::GetMinLodIdx, return 0;);
 
 	/** Return the morph targets. */
@@ -205,17 +205,17 @@ public:
 	{ return nullptr; }
 
 	/** True if this mesh LOD needs to keep it's data on CPU. USkinnedAsset interface. */
-	ENGINE_API virtual bool NeedCPUData(int32 LODIndex) const
+	virtual bool NeedCPUData(int32 LODIndex) const
 	PURE_VIRTUAL(USkinnedAsset::NeedCPUData, return false;);
 
 	/** Return whether or not the mesh has vertex colors. */
-	ENGINE_API virtual bool GetHasVertexColors() const
+	virtual bool GetHasVertexColors() const
 	PURE_VIRTUAL(USkinnedAsset::GetHasVertexColors, return false;);
 
-	ENGINE_API virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const
+	virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetPlatformMinLODIdx, return 0;);
 
-	ENGINE_API virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const
+	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const
 	PURE_VIRTUAL(USkinnedAsset::GetDisableBelowMinLodStripping, static const FPerPlatformBool Dummy; return Dummy;);
 
 	virtual void SetSkinWeightProfilesData(int32 LODIndex, struct FSkinWeightProfilesData& SkinWeightProfilesData) {}
@@ -258,11 +258,11 @@ public:
 	/** IInterface_AsyncCompilation end*/
 
 #if WITH_EDITOR
-	ENGINE_API virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
+	virtual FString BuildDerivedDataKey(const ITargetPlatform* TargetPlatform)
 	PURE_VIRTUAL(USkinnedAsset::BuildDerivedDataKey, return TEXT(""););
 
 	/* Return true if this asset was never build since its creation. */
-	ENGINE_API virtual bool IsInitialBuildDone() const
+	virtual bool IsInitialBuildDone() const
 	PURE_VIRTUAL(USkinnedAsset::IsInitialBuildDone, return false;);
 
 	/* Build a LOD model before creating its render data. */
@@ -273,14 +273,14 @@ public:
 	virtual void BuildLODModel(FSkeletalMeshRenderData& RenderData, const ITargetPlatform* TargetPlatform, int32 LODIndex) {}
 
 	/** Get whether this mesh should use LOD streaming for the given platform. */
-	ENGINE_API virtual bool GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const
+	virtual bool GetEnableLODStreaming(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetEnableLODStreaming, return false;);
 
 	/** Get the maximum number of LODs that can be streamed. */
-	ENGINE_API virtual int32 GetMaxNumStreamedLODs(const ITargetPlatform* TargetPlatform) const
+	virtual int32 GetMaxNumStreamedLODs(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetMaxNumStreamedLODs, return 0;);
 
-	ENGINE_API virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const
+	virtual int32 GetMaxNumOptionalLODs(const ITargetPlatform* TargetPlatform) const
 	PURE_VIRTUAL(USkinnedAsset::GetMaxNumOptionalLODs, return 0;);
 #endif // WITH_EDITOR
 
@@ -289,7 +289,7 @@ public:
 	static bool GetUseLegacyMeshDerivedDataKey()	{ return false; }
 
 	/** Get the source mesh data. */
-	ENGINE_API virtual class FSkeletalMeshModel* GetImportedModel() const
+	virtual class FSkeletalMeshModel* GetImportedModel() const
 	PURE_VIRTUAL(USkinnedAsset::GetImportedModel, return nullptr;);
 #endif // WITH_EDITORONLY_DATA
 

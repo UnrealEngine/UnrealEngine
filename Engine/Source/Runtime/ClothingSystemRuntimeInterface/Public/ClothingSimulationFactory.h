@@ -50,33 +50,33 @@ public:
 	static CLOTHINGSYSTEMRUNTIMEINTERFACE_API TSubclassOf<class UClothingSimulationFactory> GetDefaultClothingSimulationFactoryClass();
 
 	// Create a simulation object for a skeletal mesh to use (see IClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual IClothingSimulation* CreateSimulation()
+	virtual IClothingSimulation* CreateSimulation()
 	PURE_VIRTUAL(UClothingSimulationFactory::CreateSimulation, return nullptr;);
 
 	// Destroy a simulation object, guaranteed to be a pointer returned from CreateSimulation for this factory
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void DestroySimulation(IClothingSimulation* InSimulation)
+	virtual void DestroySimulation(IClothingSimulation* InSimulation)
 	PURE_VIRTUAL(UClothingSimulationFactory::DestroySimulation, );
 
 	// Given an asset, decide whether this factory can create a simulation to use the data inside
 	// (return false if data is invalid or missing in the case of custom data)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool SupportsAsset(UClothingAssetBase* InAsset)
+	virtual bool SupportsAsset(UClothingAssetBase* InAsset)
 	PURE_VIRTUAL(UClothingSimulationFactory::SupportsAsset, return false;);
 
 	// Whether or not we provide an interactor object to manipulate the simulation at runtime.
 	// If true is returned then CreateInteractor *must* create a valid object to handle this
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool SupportsRuntimeInteraction()
+	virtual bool SupportsRuntimeInteraction()
 	PURE_VIRTUAL(UClothingSimulationFactory::SupportsRuntimeInteraction, return false;);
 
 	// Creates the runtime interactor object for a clothing simulation. This object will
 	// receive events allowing it to write data to the simulation context in a safe manner
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual UClothingSimulationInteractor* CreateInteractor()
+	virtual UClothingSimulationInteractor* CreateInteractor()
 	PURE_VIRTUAL(UClothingSimulationFactory::CreateInteractor, return nullptr;);
 
 	// Return the cloth config type for this cloth factory
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual TArrayView<const TSubclassOf<UClothConfigBase>> GetClothConfigClasses() const
+	virtual TArrayView<const TSubclassOf<UClothConfigBase>> GetClothConfigClasses() const
 	PURE_VIRTUAL(UClothingSimulationFactory::GetClothConfigClasses, return TArrayView<const TSubclassOf<UClothConfigBase>>(););
 
 	// Return an enum of the weight map targets that can be used with this simulation.
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual const UEnum* GetWeightMapTargetEnum() const
+	virtual const UEnum* GetWeightMapTargetEnum() const
 	PURE_VIRTUAL(UClothingSimulationFactory::GetWeightMapTargetEnum, return nullptr;);
 };

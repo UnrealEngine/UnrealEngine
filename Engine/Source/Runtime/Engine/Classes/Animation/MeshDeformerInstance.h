@@ -49,10 +49,10 @@ public:
 
 
 	/** Called to allocate any persistent render resources */
-	ENGINE_API virtual void AllocateResources() PURE_VIRTUAL(, );
+	virtual void AllocateResources() PURE_VIRTUAL(, );
 
 	/** Called when persistent render resources should be released */
-	ENGINE_API virtual void ReleaseResources() PURE_VIRTUAL(, );
+	virtual void ReleaseResources() PURE_VIRTUAL(, );
 
 	/** Enumeration for workloads to EnqueueWork. */
 	enum EWorkLoad
@@ -84,18 +84,18 @@ public:
 	};
 
 	/** Enqueue the mesh deformer workload on a scene. */
-	ENGINE_API virtual void EnqueueWork(FEnqueueWorkDesc const& InDesc) PURE_VIRTUAL(, );
+	virtual void EnqueueWork(FEnqueueWorkDesc const& InDesc) PURE_VIRTUAL(, );
 	
 	/** Return the buffers that this deformer can potentially write to */
-	ENGINE_API virtual EMeshDeformerOutputBuffer GetOutputBuffers() const PURE_VIRTUAL(, return EMeshDeformerOutputBuffer::None; );
+	virtual EMeshDeformerOutputBuffer GetOutputBuffers() const PURE_VIRTUAL(, return EMeshDeformerOutputBuffer::None; );
 
 #if WITH_EDITORONLY_DATA
 	/** Reads back the deformed geometry and generates a mesh description */
-	ENGINE_API virtual bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) PURE_VIRTUAL(, return false; );
+	virtual bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) PURE_VIRTUAL(, return false; );
 #endif // WITH_EDITORONLY_DATA
 	
 	/** Returns the specific instance that directly represents the source deformer, this is needed as a deformer may create intermediate instances that aren't
 	 * necessarily user-facing.
 	 */
-	ENGINE_API virtual UMeshDeformerInstance* GetInstanceForSourceDeformer() PURE_VIRTUAL(, return this; ); 
+	virtual UMeshDeformerInstance* GetInstanceForSourceDeformer() PURE_VIRTUAL(, return this; ); 
 };

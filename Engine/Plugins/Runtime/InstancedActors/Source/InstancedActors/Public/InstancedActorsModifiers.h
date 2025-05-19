@@ -67,7 +67,7 @@ public:
 	 * 
 	 * @return Return true to continue modification of subsequent instances, false to break iteration.
 	 */
-	UE_API virtual bool ModifyInstance(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext) PURE_VIRTUAL(UInstancedActorsModifierBase::ModifyInstance, return false;)
+	virtual bool ModifyInstance(const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext) PURE_VIRTUAL(UInstancedActorsModifierBase::ModifyInstance, return false;)
 	
 	/** 
 	 * Callback to modify all instances in Manager, whose location falls within Bounds. 

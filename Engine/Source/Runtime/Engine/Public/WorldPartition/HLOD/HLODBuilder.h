@@ -147,7 +147,7 @@ public:
 	/**
 	 * Components created with this method need to be properly outered & assigned to your target actor.
 	 */
-	ENGINE_API virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const PURE_VIRTUAL(UHLODBuilder::Build, return {};);
+	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const PURE_VIRTUAL(UHLODBuilder::Build, return {};);
 
 	/**
 	 * From a set of components, compute a unique hash from their properties that are relevant to HLOD generation.

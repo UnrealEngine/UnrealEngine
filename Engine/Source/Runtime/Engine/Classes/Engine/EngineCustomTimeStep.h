@@ -38,19 +38,19 @@ class UEngineCustomTimeStep : public UObject
 
 public:
 	/** This CustomTimeStep became the Engine's CustomTimeStep. */
-	ENGINE_API virtual bool Initialize(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::Initialize, return false;);
+	virtual bool Initialize(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::Initialize, return false;);
 
 	/** This CustomTimeStep stop being the Engine's CustomTimeStep. */
-	ENGINE_API virtual void Shutdown(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::Shutdown, );
+	virtual void Shutdown(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::Shutdown, );
 
 	/**
 	 * Update FApp::CurrentTime/FApp::DeltaTime and optionally wait until the end of the frame.
 	 * @return	true if the Engine's TimeStep should also be performed; false otherwise.
 	 */
-	ENGINE_API virtual bool UpdateTimeStep(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::UpdateTimeStep, return true;);
+	virtual bool UpdateTimeStep(class UEngine* InEngine) PURE_VIRTUAL(UEngineCustomTimeStep::UpdateTimeStep, return true;);
 
 	/** The state of the CustomTimeStep. */
-	ENGINE_API virtual ECustomTimeStepSynchronizationState GetSynchronizationState() const PURE_VIRTUAL(UEngineCustomTimeStep::GetSynchronizationState, return ECustomTimeStepSynchronizationState::Closed;);
+	virtual ECustomTimeStepSynchronizationState GetSynchronizationState() const PURE_VIRTUAL(UEngineCustomTimeStep::GetSynchronizationState, return ECustomTimeStepSynchronizationState::Closed;);
 
 	/** Get the display name of the custom time step. Allows child classes to provide more context to users. */
 	virtual FString GetDisplayName() const { return GetName(); };

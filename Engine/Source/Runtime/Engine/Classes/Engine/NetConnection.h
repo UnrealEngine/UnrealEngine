@@ -1026,7 +1026,7 @@ public:
 	 * @param Traits		Special traits for the packet, passed down from the NetConnection through the PacketHandler
 	 */
 	// @todo: Traits should be passed within bit readers/writers, eventually
-	ENGINE_API virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits)
+	virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits)
 		PURE_VIRTUAL(UNetConnection::LowLevelSend,);
 
 	/** Validates the FBitWriter to make sure it's not in an error state */
@@ -1158,7 +1158,7 @@ public:
 	 * @param InMaxPacket the max packet size that will be used for sending
 	 * @param InPacketOverhead the packet overhead for this connection type
 	 */
-	ENGINE_API virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) PURE_VIRTUAL(UNetConnection::InitRemoteConnection, );
+	virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) PURE_VIRTUAL(UNetConnection::InitRemoteConnection, );
 	
 	/**
 	 * Initialize this connection instance *to* a remote source
@@ -1171,7 +1171,7 @@ public:
 	 * @param InMaxPacket the max packet size that will be used for sending
 	 * @param InPacketOverhead the packet overhead for this connection type
 	 */
-	ENGINE_API virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) PURE_VIRTUAL(UNetConnection::InitLocalConnection, );
+	virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) PURE_VIRTUAL(UNetConnection::InitLocalConnection, );
 	
 	/**
 	 * Initializes an "addressless" connection with the passed in settings

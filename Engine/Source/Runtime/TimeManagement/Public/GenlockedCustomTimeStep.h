@@ -25,23 +25,23 @@ class UGenlockedCustomTimeStep : public UFixedFrameRateCustomTimeStep
 protected:
 
 	/** Blocks until it gets a sync signal. Returns false if unsuccessful */
-	TIMEMANAGEMENT_API virtual bool WaitForSync() PURE_VIRTUAL(UGenlockedCustomTimeStep::WaitForSync, return false;);
+	virtual bool WaitForSync() PURE_VIRTUAL(UGenlockedCustomTimeStep::WaitForSync, return false;);
 
 	/** Update FApp CurrentTime, IdleTime and DeltaTime */
 	TIMEMANAGEMENT_API void UpdateAppTimes(const double& TimeBeforeSync, const double& TimeAfterSync) const;
 
 public:
 	//~ UFixedFrameRateCustomTimeStep interface
-	TIMEMANAGEMENT_API virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UGenlockedCustomTimeStep::GetFixedFrameRate, return FFrameRate(24,1););
+	virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UGenlockedCustomTimeStep::GetFixedFrameRate, return FFrameRate(24,1););
 
 	/** Get the sync rate (not always the same as the fixed frame rate) */
 	virtual FFrameRate GetSyncRate() const { return GetFixedFrameRate(); };
 
 	/** Returns how many syncs occurred since the last tick */
-	TIMEMANAGEMENT_API virtual uint32 GetLastSyncCountDelta() const PURE_VIRTUAL(UGenlockedCustomTimeStep::GetLastSyncCountDelta, return 1;);
+	virtual uint32 GetLastSyncCountDelta() const PURE_VIRTUAL(UGenlockedCustomTimeStep::GetLastSyncCountDelta, return 1;);
 
 	/** Returns true if the Sync related functions will return valid data */
-	TIMEMANAGEMENT_API virtual bool IsLastSyncDataValid() const PURE_VIRTUAL(UGenlockedCustomTimeStep::IsLastSyncDataValid, return false;);
+	virtual bool IsLastSyncDataValid() const PURE_VIRTUAL(UGenlockedCustomTimeStep::IsLastSyncDataValid, return false;);
 
 	/** Returns how many sync counts are expected between ticks*/
 	TIMEMANAGEMENT_API virtual uint32 GetExpectedSyncCountDelta() const;

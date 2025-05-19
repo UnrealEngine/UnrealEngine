@@ -26,7 +26,7 @@ public:
 	/** User driven event to add a dynamic source pin */
 	UE_API virtual void OnUserAddDynamicInputPin();
 	/** Overridden logic to add a default source pin */
-	UE_API virtual void AddDefaultDynamicInputPin() PURE_VIRTUAL(PCGDynamicSettings::AddDefaultSourcePin, );
+	virtual void AddDefaultDynamicInputPin() PURE_VIRTUAL(PCGDynamicSettings::AddDefaultSourcePin, );
 	/** Check if the pin to remove is dynamic */
 	UE_API virtual bool CanUserRemoveDynamicInputPin(int32 PinIndex);
 	/** User driven event to remove a dynamic source pin */

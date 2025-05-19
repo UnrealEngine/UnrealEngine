@@ -86,7 +86,7 @@ protected:
 	ENGINE_API virtual void PropagateInputProperties(const UObject* InSourceInstance);
 
 	/** Get Target Class */
-	ENGINE_API virtual UClass* GetTargetClass() const PURE_VIRTUAL(FAnimNode_CustomProperty::GetTargetClass, return nullptr;);
+	virtual UClass* GetTargetClass() const PURE_VIRTUAL(FAnimNode_CustomProperty::GetTargetClass, return nullptr;);
 
 #if WITH_EDITOR
 	/**

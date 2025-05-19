@@ -21,7 +21,7 @@ public:
 	 * Returns the amount of memory allocated by this class, not including sizeof(*this).
 	 * @return the result size in bytes.
 	 */
-	[[nodiscard]] WORLDMETRICSCORE_API virtual SIZE_T GetAllocatedSize() const
+	[[nodiscard]] virtual SIZE_T GetAllocatedSize() const
 		PURE_VIRTUAL(GetAllocatedSize, return 0;);
 
 	/*

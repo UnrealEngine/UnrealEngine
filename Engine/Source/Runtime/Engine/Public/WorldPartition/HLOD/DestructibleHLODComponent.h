@@ -22,9 +22,9 @@ class UWorldPartitionDestructibleHLODComponent : public USceneComponent
 	GENERATED_UCLASS_BODY()
 
 public:
-	ENGINE_API virtual void DestroyActor(int32 ActorIndex) PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::DestroyActor, );
-	ENGINE_API virtual void DamageActor(int32 ActorIndex, float DamagePercent) PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::DamageActor, );
-	ENGINE_API virtual void OnDestructionStateUpdated() PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::OnDestructionStateUpdated, );
+	virtual void DestroyActor(int32 ActorIndex) PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::DestroyActor, );
+	virtual void DamageActor(int32 ActorIndex, float DamagePercent) PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::DamageActor, );
+	virtual void OnDestructionStateUpdated() PURE_VIRTUAL(UWorldPartitionDestructibleHLODComponent::OnDestructionStateUpdated, );
 
 	ENGINE_API const TArray<FName>& GetDestructibleActors() const;
 	ENGINE_API void SetDestructibleActors(const TArray<FName>& InDestructibleActors);

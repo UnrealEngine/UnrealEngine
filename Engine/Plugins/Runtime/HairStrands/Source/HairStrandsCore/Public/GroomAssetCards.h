@@ -100,7 +100,7 @@ class UHairCardGenerationSettings : public UObject
 {
 	GENERATED_BODY()
 public:
-	UE_API virtual void BuildDDCKey(FArchive& Ar) PURE_VIRTUAL(BuildDDCKey,);
+	virtual void BuildDDCKey(FArchive& Ar) PURE_VIRTUAL(BuildDDCKey,);
 };
 
 USTRUCT(BlueprintType)

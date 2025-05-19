@@ -41,13 +41,13 @@ public:
 	/**
 	 * Create an instance of a ILiveLinkSubjectRemapperWorker that can be used outside of the game thread.
 	 */
-	LIVELINKINTERFACE_API virtual FWorkerSharedPtr CreateWorker() PURE_VIRTUAL(ULiveLinkSubjectRemapper::CreateWorker, return FWorkerSharedPtr(););
+	virtual FWorkerSharedPtr CreateWorker() PURE_VIRTUAL(ULiveLinkSubjectRemapper::CreateWorker, return FWorkerSharedPtr(););
 
 	/**
 	 * Get the instance of ILiveLinkSubjectRemapperWorker that was created by the CreateWorker method. 
 	 * Returns an invalid pointer if no instance was created.
 	 */
-	LIVELINKINTERFACE_API virtual FWorkerSharedPtr GetWorker() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::GetWorker, return FWorkerSharedPtr(););
+	virtual FWorkerSharedPtr GetWorker() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::GetWorker, return FWorkerSharedPtr(););
 
 	/**
 	 * Called to initialize the remapper with information from the subject that owns the remapper.
@@ -55,10 +55,10 @@ public:
 	virtual void Initialize(const FLiveLinkSubjectKey& SubjectKey) {}
 
 	/** Get what role is supported by this remapper. */
-	LIVELINKINTERFACE_API virtual TSubclassOf<ULiveLinkRole> GetSupportedRole() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::GetSupportedRole, return TSubclassOf<ULiveLinkRole>(););
+	virtual TSubclassOf<ULiveLinkRole> GetSupportedRole() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::GetSupportedRole, return TSubclassOf<ULiveLinkRole>(););
 	
 	/** Retuns whether the remapper can currently be used for remapping. */
-	LIVELINKINTERFACE_API virtual bool IsValidRemapper() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::IsValid, return false;);
+	virtual bool IsValidRemapper() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::IsValid, return false;);
 
 public:
 	/** Name mapping between source bone name and transformed bone name */

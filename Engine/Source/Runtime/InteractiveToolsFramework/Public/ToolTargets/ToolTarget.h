@@ -42,7 +42,7 @@ class UToolTarget : public UObject
 public:
 
 	/** @return true if target is still valid. May become invalid for various reasons (eg Component was deleted out from under us) */
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsValid() const PURE_VIRTUAL(UToolTarget::IsValid, return false;);
+	virtual bool IsValid() const PURE_VIRTUAL(UToolTarget::IsValid, return false;);
 };
 
 
@@ -94,7 +94,7 @@ class UToolTargetFactory : public UObject
 
 public:
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const PURE_VIRTUAL(UToolTargetFactory::CanBuildTarget, return false;);
+	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const PURE_VIRTUAL(UToolTargetFactory::CanBuildTarget, return false;);
 
-	INTERACTIVETOOLSFRAMEWORK_API virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) PURE_VIRTUAL(UToolTargetFactory::BuildTarget, return nullptr;);
+	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) PURE_VIRTUAL(UToolTargetFactory::BuildTarget, return nullptr;);
 };

@@ -23,27 +23,27 @@ public:
 	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual ~UClothConfigBase();
 
 	/** Return wherether to pre-compute self collision data. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool NeedsSelfCollisionData() const
+	virtual bool NeedsSelfCollisionData() const
 	PURE_VIRTUAL(UClothConfigBase::NeedsSelfCollisionData, return false;);
 
 	/** Return wherether to pre-compute inverse masses. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool NeedsInverseMasses() const
+	virtual bool NeedsInverseMasses() const
 	PURE_VIRTUAL(UClothConfigBase::NeedsInverseMasses, return false;);
 
 	/** Return wherether to pre-compute the influences. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool NeedsNumInfluences() const
+	virtual bool NeedsNumInfluences() const
 	PURE_VIRTUAL(UClothConfigBase::NeedsNumInfluences, return false;);
 
 	/** Return wherether to pre-compute the long range attachment tethers. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool NeedsTethers() const
+	virtual bool NeedsTethers() const
 	PURE_VIRTUAL(UClothConfigBase::NeedsTethers, return false;);
 
 	/** Return the self collision radius to precomute self collision data. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual float GetSelfCollisionRadius() const
+	virtual float GetSelfCollisionRadius() const
 	PURE_VIRTUAL(UClothConfigBase::GetSelfCollisionRadius, return 0.f;);
 
 	/** Return whether tethers need to be calculated using geodesic distances instead of eclidean. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual bool TethersUseGeodesicDistance() const
+	virtual bool TethersUseGeodesicDistance() const
 	PURE_VIRTUAL(UClothConfigBase::TethersUseGeodesicDistance, return false;);
 };
 

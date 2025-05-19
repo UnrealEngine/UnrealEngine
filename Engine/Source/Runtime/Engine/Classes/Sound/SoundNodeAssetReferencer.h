@@ -17,8 +17,8 @@ class USoundNodeAssetReferencer : public USoundNode
 	GENERATED_BODY()
 
 public:
-	ENGINE_API virtual void LoadAsset(bool bAddToRoot = false) PURE_VIRTUAL(USoundNodeAssetReferencer::LoadAsset,);
-	ENGINE_API virtual void ClearAssetReferences() PURE_VIRTUAL(USoundNodeAssetReferencer::ClearAssetReferences, );
+	virtual void LoadAsset(bool bAddToRoot = false) PURE_VIRTUAL(USoundNodeAssetReferencer::LoadAsset,);
+	virtual void ClearAssetReferences() PURE_VIRTUAL(USoundNodeAssetReferencer::ClearAssetReferences, );
 	virtual bool ContainsProceduralSoundReference() const { return false; }
 
 	ENGINE_API bool ShouldHardReferenceAsset(const class ITargetPlatform*) const;

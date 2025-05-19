@@ -21,12 +21,12 @@ class UMeshDeformer : public UObject
 
 public:
 	/** Create persistent settings for the mesh deformer instance */ 
-	ENGINE_API virtual UMeshDeformerInstanceSettings* CreateSettingsInstance(
+	virtual UMeshDeformerInstanceSettings* CreateSettingsInstance(
 		UMeshComponent* InMeshComponent
 		) PURE_VIRTUAL(, return nullptr;);
 	
 	/** Create an instance of the mesh deformer. */
-	ENGINE_API virtual UMeshDeformerInstance* CreateInstance(
+	virtual UMeshDeformerInstance* CreateInstance(
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		) PURE_VIRTUAL(, return nullptr;);

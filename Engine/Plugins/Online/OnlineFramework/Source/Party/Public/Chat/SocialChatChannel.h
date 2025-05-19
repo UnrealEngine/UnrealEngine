@@ -45,7 +45,7 @@ public:
 	DECLARE_EVENT_OneParam(USocialChatChannel, FOnChannelDisplayNameChanged, const FText&);
 	virtual FOnChannelDisplayNameChanged& OnChannelDisplayNameChanged() const { return OnChannelDisplayNameChangedEvent; }
 
-	UE_API virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) PURE_VIRTUAL(USocialChatChannel::Initialize, return;);
+	virtual void Initialize(USocialUser* InSocialUser, const FChatRoomId& InChannelId, ESocialChannelType InSourceChannelType) PURE_VIRTUAL(USocialChatChannel::Initialize, return;);
 
 	/**
 	* Manually adds the given message to the channel's log locally. Representations of this channel on other clients will not receive the message.
@@ -62,7 +62,7 @@ public:
 	* Sends a text message to all other users in this channel.
 	* @return True if the message was sent successfully
 	*/
-	UE_API virtual bool SendMessage(const FString& Message) PURE_VIRTUAL(USocialChatChannel::SendMessage, return false;)
+	virtual bool SendMessage(const FString& Message) PURE_VIRTUAL(USocialChatChannel::SendMessage, return false;)
 
 	UE_API void SetChannelDisplayName(const FText& InDisplayName);
 	

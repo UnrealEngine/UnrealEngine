@@ -186,10 +186,10 @@ public:
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId);
 
 	/** A new object want to use this filter. Opportunity to cache some information for it. The info struct passed has been zeroed. Must be overriden. */
-	IRISCORE_API virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) PURE_VIRTUAL(AddObject, return false;)
+	virtual bool AddObject(uint32 ObjectIndex, FNetObjectFilterAddObjectParams&) PURE_VIRTUAL(AddObject, return false;)
 
 	/** An object no longer wants to use this filter. */
-	IRISCORE_API virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) PURE_VIRTUAL(RemoveObject,)
+	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectFilteringInfo&) PURE_VIRTUAL(RemoveObject,)
 
 	/** A set of objects using this filter are dirty since the last update. An opportunity for the filter to update cached data. */
 	IRISCORE_API virtual void UpdateObjects(FNetObjectFilterUpdateParams&);
@@ -236,13 +236,13 @@ protected:
 	IRISCORE_API UNetObjectFilter();
 
 	/** Called right after constructor for enabled filters. Must be overriden. */
-	IRISCORE_API virtual void OnInit(const FNetObjectFilterInitParams&) PURE_VIRTUAL(OnInit, );
+	virtual void OnInit(const FNetObjectFilterInitParams&) PURE_VIRTUAL(OnInit, );
 
 	/** Called when the replication system is shutting down. Use this to remove references to other systems */
-	IRISCORE_API virtual void OnDeinit() PURE_VIRTUAL(OnDeinit);
+	virtual void OnDeinit() PURE_VIRTUAL(OnDeinit);
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
+	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
 
 	/* Returns the filtering info for this object if it's handled by this filter, nullptr otherwise. */
 	IRISCORE_API FNetObjectFilteringInfo* GetFilteringInfo(uint32 ObjectIndex);

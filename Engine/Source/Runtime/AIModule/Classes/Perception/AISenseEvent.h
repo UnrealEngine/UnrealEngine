@@ -15,7 +15,7 @@ class UAISenseEvent : public UObject
 	GENERATED_BODY()
 
 public:
-	AIMODULE_API virtual FAISenseID GetSenseID() const PURE_VIRTUAL(UAISenseEvent::GetSenseID, return FAISenseID::InvalidID(););
+	virtual FAISenseID GetSenseID() const PURE_VIRTUAL(UAISenseEvent::GetSenseID, return FAISenseID::InvalidID(););
 
 #if ENABLE_VISUAL_LOG
 	virtual void DrawToVLog(UObject& LogOwner) const {}

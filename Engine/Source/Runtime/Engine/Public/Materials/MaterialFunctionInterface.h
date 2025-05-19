@@ -129,7 +129,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** @return true if this function is dependent on the passed in function, directly or indirectly. */
-	ENGINE_API virtual bool IsDependent(UMaterialFunctionInterface* OtherFunction)
+	virtual bool IsDependent(UMaterialFunctionInterface* OtherFunction)
 		PURE_VIRTUAL(UMaterialFunctionInterface::IsDependent,return false;);
 
 	/**
@@ -139,11 +139,11 @@ public:
 	 *
 	 * @return true if all dependent functions were visited, false if the Predicate did break iteration
 	 */
-	ENGINE_API virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
+	virtual bool IterateDependentFunctions(TFunctionRef<bool(UMaterialFunctionInterface*)> Predicate) const
 		PURE_VIRTUAL(UMaterialFunctionInterface::IterateDependentFunctions,return false;);
 
 	/** Returns an array of the functions that this function is dependent on, directly or indirectly. */
-	ENGINE_API virtual void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const
+	virtual void GetDependentFunctions(TArray<UMaterialFunctionInterface*>& DependentFunctions) const
 		PURE_VIRTUAL(UMaterialFunctionInterface::GetDependentFunctions,);
 
 	/** Returns If returns an empty string, use the default class name for the material function. Otherwise, the string will be the name shown when the function is exposed to users in the material graph as a node, or from the contextual menu when searching for nodes. */
@@ -151,7 +151,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	ENGINE_API virtual UMaterialInterface* GetPreviewMaterial()
+	virtual UMaterialInterface* GetPreviewMaterial()
 		PURE_VIRTUAL(UMaterialFunctionInterface::GetPreviewMaterial,return nullptr;);
 
 	virtual void UpdateInputOutputTypes()

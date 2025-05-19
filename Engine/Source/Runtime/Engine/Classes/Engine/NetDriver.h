@@ -1484,7 +1484,7 @@ public:
 	 *
 	 * @return true if available, false otherwise
 	 */
-	ENGINE_API virtual bool IsAvailable() const PURE_VIRTUAL( UNetDriver::IsAvailable, return false;)
+	virtual bool IsAvailable() const PURE_VIRTUAL( UNetDriver::IsAvailable, return false;)
 
 	/**
 	 * Common initialization between server and client connection setup
@@ -1508,7 +1508,7 @@ public:
 	 * 
 	 * @return true if successful, false otherwise (check Error parameter)
 	 */
-	ENGINE_API virtual bool InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error ) PURE_VIRTUAL( UNetDriver::InitConnect, return true;);
+	virtual bool InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error ) PURE_VIRTUAL( UNetDriver::InitConnect, return true;);
 
 	/**
 	 * Initialize the network driver in server mode (listener)
@@ -1520,7 +1520,7 @@ public:
 	 *
 	 * @return true if successful, false otherwise (check Error parameter)
 	 */
-	ENGINE_API virtual bool InitListen(class FNetworkNotify* InNotify, FURL& ListenURL, bool bReuseAddressAndPort, FString& Error) PURE_VIRTUAL( UNetDriver::InitListen, return true;);
+	virtual bool InitListen(class FNetworkNotify* InNotify, FURL& ListenURL, bool bReuseAddressAndPort, FString& Error) PURE_VIRTUAL( UNetDriver::InitListen, return true;);
 
 	/** Initialize the list of destroyed net startup actors from the current World */
 	ENGINE_API virtual void InitDestroyedStartupActors();
@@ -1679,7 +1679,7 @@ public:
 	 * @param CountBits		The size of the packet data, in bits
 	 * @param Traits		Traits for the packet, if applicable
 	 */
-	ENGINE_API virtual void LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* Data, int32 CountBits, FOutPacketTraits& Traits)
+	virtual void LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* Data, int32 CountBits, FOutPacketTraits& Traits)
 		PURE_VIRTUAL(UNetDriver::LowLevelSend,);
 
 	/**
@@ -1814,7 +1814,7 @@ public:
 	/**
 	 * Get the socket subsytem appropriate for this net driver
 	 */
-	ENGINE_API virtual class ISocketSubsystem* GetSocketSubsystem() PURE_VIRTUAL(UNetDriver::GetSocketSubsystem, return NULL;);
+	virtual class ISocketSubsystem* GetSocketSubsystem() PURE_VIRTUAL(UNetDriver::GetSocketSubsystem, return NULL;);
 
 	/**
 	 * Associate a world with this net driver. 
@@ -1835,7 +1835,7 @@ public:
 	ENGINE_API virtual void ResetGameWorldState();
 
 	/** @return true if the net resource is valid or false if it should not be used */
-	ENGINE_API virtual bool IsNetResourceValid(void) PURE_VIRTUAL(UNetDriver::IsNetResourceValid, return false;);
+	virtual bool IsNetResourceValid(void) PURE_VIRTUAL(UNetDriver::IsNetResourceValid, return false;);
 
 	bool NetObjectIsDynamic(const UObject *Object) const;
 

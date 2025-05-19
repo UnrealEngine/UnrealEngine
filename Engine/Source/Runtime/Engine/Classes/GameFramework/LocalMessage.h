@@ -58,7 +58,7 @@ class ULocalMessage : public UObject
 {
 	GENERATED_UCLASS_BODY()
 	/** send message to client */
-	ENGINE_API virtual void ClientReceive(const FClientReceiveData& ClientData) const PURE_VIRTUAL(ULocalMessage::ClientReceive,);
+	virtual void ClientReceive(const FClientReceiveData& ClientData) const PURE_VIRTUAL(ULocalMessage::ClientReceive,);
 };
 
 

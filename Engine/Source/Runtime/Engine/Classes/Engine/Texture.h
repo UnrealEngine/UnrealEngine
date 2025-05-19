@@ -1675,7 +1675,7 @@ public:
 	ENGINE_API virtual void PostEditImport() override;
 
 	/** Get Texture Class */
-	ENGINE_API virtual ETextureClass GetTextureClass() const PURE_VIRTUAL(UTexture::GetTextureClass, return ETextureClass::Invalid; );
+	virtual ETextureClass GetTextureClass() const PURE_VIRTUAL(UTexture::GetTextureClass, return ETextureClass::Invalid; );
 
 	/**
 	 * Resets the resource for the texture.

@@ -155,12 +155,12 @@ public:
 	}
 
 	/** @return Number of bindable struct descriptors available in the collection. */
-	PROPERTYBINDINGUTILS_API virtual int32 GetNumBindableStructDescriptors() const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetNumBindableStructDescriptors, return INDEX_NONE;);
+	virtual int32 GetNumBindableStructDescriptors() const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetNumBindableStructDescriptors, return INDEX_NONE;);
 
-	PROPERTYBINDINGUTILS_API virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetBindableStructDescriptorFromHandle, return nullptr; );
+	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetBindableStructDescriptorFromHandle, return nullptr; );
 
 	/** @return The amount of registered bindings. */
-	PROPERTYBINDINGUTILS_API virtual int32 GetNumBindings() const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetNumBindings, return INDEX_NONE;);
+	virtual int32 GetNumBindings() const PURE_VIRTUAL(FPropertyBindingBindingCollection::GetNumBindings, return INDEX_NONE;);
 
 	/**
 	 * Iterates through all bindings and calls the provided function on each non-mutable binding.
@@ -169,7 +169,7 @@ public:
 	 * @note To be able to break iteration, use VisitBindings or VisitMutableBindings
 	 * @see ForEachMutableBinding, VisitBindings, VisitMutableBindings
 	 */
-	PROPERTYBINDINGUTILS_API virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
+	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
 
 	/**
 	 * Iterates through all bindings between indices [Begin, End[ and calls the provided function on each non-mutable binding.
@@ -180,7 +180,7 @@ public:
 	 * @note To be able to break iteration, use VisitBindings or VisitMutableBindings
 	 * @see ForEachMutableBinding, VisitBindings, VisitMutableBindings
 	 */
-	PROPERTYBINDINGUTILS_API virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
+	virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
 
 	/**
 	 * Iterates through all bindings and calls the provided function on each mutable binding.
@@ -189,7 +189,7 @@ public:
 	 * @note To be able to break iteration, use VisitBindings or VisitMutableBindings
 	 * @see ForEachBinding, VisitBindings, VisitMutableBindings
 	 */
-	PROPERTYBINDINGUTILS_API virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachMutableBinding, );
+	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachMutableBinding, );
 
 	/**
 	 * Iterates through all bindings and calls the provided function on each non-mutable binding.
@@ -199,7 +199,7 @@ public:
 	 * @note If breaking the iteration is not required, consider using ForEachBinding or ForEachMutableBinding
 	 * @see VisitMutableBindings, ForEachBinding, ForEachMutableBinding
 	 */
-	PROPERTYBINDINGUTILS_API virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
+	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
 
 	/**
 	 * Iterates through all bindings and calls the provided function on each mutable binding.
@@ -209,7 +209,7 @@ public:
 	 * @note If breaking the iteration is not required, consider using ForEachBinding or ForEachMutableBinding
 	 * @see VisitBindings, ForEachBinding, ForEachMutableBinding
 	 */
-	PROPERTYBINDINGUTILS_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitMutableBindings, );
+	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitMutableBindings, );
 
 	/**
 	 * Clears all bindings and related data.

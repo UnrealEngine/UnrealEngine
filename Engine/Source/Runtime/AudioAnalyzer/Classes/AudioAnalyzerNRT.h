@@ -173,7 +173,7 @@ class UAudioAnalyzerNRT : public UAudioAnalyzerAssetBase
 #endif 
 
 		/* Subclasses must override this method in order to inform this object which AnalyzerNRTFactory to use for analysis */
-		AUDIOANALYZER_API virtual FName GetAnalyzerNRTFactoryName() const PURE_VIRTUAL(UAudioAnalyzerNRT::GetAnalyzerNRTFactoryName, return FName(););
+		virtual FName GetAnalyzerNRTFactoryName() const PURE_VIRTUAL(UAudioAnalyzerNRT::GetAnalyzerNRTFactoryName, return FName(););
 
 	private:
 

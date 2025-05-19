@@ -41,7 +41,7 @@ public:
 	void SetPreviousMessage(TSharedPtr<FSocialChatMessage> InPrevious) { PreviousMessage = InPrevious; }
 	TSharedPtr<FSocialChatMessage> GetPreviousMessage() { return PreviousMessage; }
 
-	UE_API virtual FString GetSourceName() const PURE_VIRTUAL(FSocialChatMessage::GetSourceName, return TEXT(""););
+	virtual FString GetSourceName() const PURE_VIRTUAL(FSocialChatMessage::GetSourceName, return TEXT(""););
 	ESocialChannelType GetSourceChannelType() const { return SourceChannelType; }
 
 protected:

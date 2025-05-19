@@ -15,7 +15,7 @@ class UClothAssetSkeletalMeshConverter : public UObject
 
 public:
 	/** Build a skeletal mesh from the specified Cloth Asset. */
-	UE_API virtual bool ExportToSkeletalMesh(const class UChaosClothAssetBase& ClothAssetBase, class USkeletalMesh& SkeletalMesh) const
+	virtual bool ExportToSkeletalMesh(const class UChaosClothAssetBase& ClothAssetBase, class USkeletalMesh& SkeletalMesh) const
 		PURE_VIRTUAL(UClothAssetSkeletalMeshConverter::ExportToSkeletalMesh, return false;);
 };
 

@@ -29,7 +29,7 @@ public:
 	//~ End UEngineCustomTimeStep
 
 	/** Get The fixed FrameRate */
-	TIMEMANAGEMENT_API virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UFixedFrameRateCustomTimeStep::GetFixedFrameRate, return GetFixedFrameRate_PureVirtual(););
+	virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UFixedFrameRateCustomTimeStep::GetFixedFrameRate, return GetFixedFrameRate_PureVirtual(););
 
 protected:
 	/** Default behavior of the engine. Used FixedFrameRate */

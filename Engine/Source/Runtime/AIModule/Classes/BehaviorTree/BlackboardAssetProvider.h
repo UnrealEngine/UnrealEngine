@@ -29,7 +29,7 @@ class IBlackboardAssetProvider
 #endif
 	/** Returns BlackboardData referenced by the owner object. */
 	UFUNCTION(BlueprintCallable, Category = GameplayTags)
-	AIMODULE_API virtual UBlackboardData* GetBlackboardAsset() const PURE_VIRTUAL(IBlackboardAssetProvider::GetBlackboardAsset, return nullptr; );
+	virtual UBlackboardData* GetBlackboardAsset() const PURE_VIRTUAL(IBlackboardAssetProvider::GetBlackboardAsset, return nullptr; );
 };
 
 

@@ -24,13 +24,13 @@ class ULensModel : public UObject
 
 public:
 	/** Get the lens model name */
-	UE_API virtual FName GetModelName() const PURE_VIRTUAL(ULensModel::GetModelName, return FName(""););
+	virtual FName GetModelName() const PURE_VIRTUAL(ULensModel::GetModelName, return FName(""););
 
 	/** Get the lens model short name */
-	UE_API virtual FName GetShortModelName() const PURE_VIRTUAL(ULensModel::GetShortModelName, return FName(""););
+	virtual FName GetShortModelName() const PURE_VIRTUAL(ULensModel::GetShortModelName, return FName(""););
 
 	/** Get the struct of distortion parameters supported by this model */
-	UE_API virtual UScriptStruct* GetParameterStruct() const PURE_VIRTUAL(ULensModel::GetParameterStruct, return nullptr;);
+	virtual UScriptStruct* GetParameterStruct() const PURE_VIRTUAL(ULensModel::GetParameterStruct, return nullptr;);
 
 	/** Returns an array of floats representing the default values of each property in the parameter struct */
 	UE_API void GetDefaultParameterArray(TArray<float>& OutParameterValues) const;

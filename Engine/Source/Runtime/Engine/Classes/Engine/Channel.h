@@ -114,7 +114,7 @@ public:
 	ENGINE_API virtual FString Describe();
 
 	/** Handle an incoming bunch. */
-	ENGINE_API virtual void ReceivedBunch( FInBunch& Bunch ) PURE_VIRTUAL(UChannel::ReceivedBunch,);
+	virtual void ReceivedBunch( FInBunch& Bunch ) PURE_VIRTUAL(UChannel::ReceivedBunch,);
 	
 	/** Positive acknowledgment processing. */
 	ENGINE_API virtual void ReceivedAck( int32 AckPacketId );

@@ -44,13 +44,13 @@ public:
 	virtual ~FBaseFocusPoint() = default;
 
 	/** Returns focus value for this Focus Point */
-	UE_API virtual float GetFocus() const PURE_VIRTUAL(FBaseLensTable::GetFocus, return 0.f;);
+	virtual float GetFocus() const PURE_VIRTUAL(FBaseLensTable::GetFocus, return 0.f;);
 
 	/** Returns number of zoom points */
-	UE_API virtual int32 GetNumPoints() const PURE_VIRTUAL(FBaseLensTable::GetNumPoints, return 0;);
+	virtual int32 GetNumPoints() const PURE_VIRTUAL(FBaseLensTable::GetNumPoints, return 0;);
 
 	/** Returns zoom value for a given index */
-	UE_API virtual float GetZoom(int32 Index) const PURE_VIRTUAL(FBaseLensTable::GetZoom, return 0.f;);
+	virtual float GetZoom(int32 Index) const PURE_VIRTUAL(FBaseLensTable::GetZoom, return 0.f;);
 };
 
 template<>
@@ -104,14 +104,14 @@ struct FBaseLensTable
 protected:
 
 	/** Returns the map of linked categories  */
-	UE_API virtual TMap<ELensDataCategory, FLinkPointMetadata> GetLinkedCategories() const PURE_VIRTUAL(FBaseLensTable::GetLinkedCategories, return TMap<ELensDataCategory, FLinkPointMetadata>() ;);
+	virtual TMap<ELensDataCategory, FLinkPointMetadata> GetLinkedCategories() const PURE_VIRTUAL(FBaseLensTable::GetLinkedCategories, return TMap<ELensDataCategory, FLinkPointMetadata>() ;);
 
 	/**
 	 * Whether the focus point exists
 	 * @param InFocus focus value to check
 	 * @return true if the point exists
 	 */
-	UE_API virtual bool DoesFocusPointExists(float InFocus, float InputTolerance = KINDA_SMALL_NUMBER) const PURE_VIRTUAL(FBaseLensTable::DoesFocusPointExists, return false; );
+	virtual bool DoesFocusPointExists(float InFocus, float InputTolerance = KINDA_SMALL_NUMBER) const PURE_VIRTUAL(FBaseLensTable::DoesFocusPointExists, return false; );
 
 	/**
 	 * Whether the zoom point exists
@@ -120,7 +120,7 @@ protected:
 	 * @param InputTolerance Maximum allowed difference for considering them as 'nearly equal'
 	 * @return true if zoom point exists
 	 */
-	UE_API virtual bool DoesZoomPointExists(float InFocus, float InZoom, float InputTolerance = KINDA_SMALL_NUMBER) const PURE_VIRTUAL(FBaseLensTable::DoesZoomPointExists, return false; );
+	virtual bool DoesZoomPointExists(float InFocus, float InZoom, float InputTolerance = KINDA_SMALL_NUMBER) const PURE_VIRTUAL(FBaseLensTable::DoesZoomPointExists, return false; );
 
 	/** Copies the specified keys from the source curve to the destination curve */
 	UE_API void CopyCurveKeys(const FRichCurve& InSourceCurve, FRichCurve& InDestCurve, TArrayView<const FKeyHandle> InKeys);
@@ -135,25 +135,25 @@ public:
 	 * Loop through all Focus Points
 	 * @param InCallback Callback with Focus point reference
 	 */
-	UE_API virtual void ForEachPoint(FFocusPointCallback InCallback) const PURE_VIRTUAL(FBaseLensTable::ForEachPoint );
+	virtual void ForEachPoint(FFocusPointCallback InCallback) const PURE_VIRTUAL(FBaseLensTable::ForEachPoint );
 
 	/** Get number of Focus points for this data table */
-	UE_API virtual int32 GetFocusPointNum() const PURE_VIRTUAL(FBaseLensTable::GetFocusPointNum, return INDEX_NONE; );
+	virtual int32 GetFocusPointNum() const PURE_VIRTUAL(FBaseLensTable::GetFocusPointNum, return INDEX_NONE; );
 
 	/** Get total number of Zoom points for all Focus points of this data table */
-	UE_API virtual int32 GetTotalPointNum() const PURE_VIRTUAL(FBaseLensTable::GetTotalPointNum, return INDEX_NONE; );
+	virtual int32 GetTotalPointNum() const PURE_VIRTUAL(FBaseLensTable::GetTotalPointNum, return INDEX_NONE; );
 
 	/** Get the base focus point by given index */
-	UE_API virtual const FBaseFocusPoint* GetBaseFocusPoint(int32 InIndex) const PURE_VIRTUAL(FBaseLensTable::GetBaseFocusPoint, return nullptr; );
+	virtual const FBaseFocusPoint* GetBaseFocusPoint(int32 InIndex) const PURE_VIRTUAL(FBaseLensTable::GetBaseFocusPoint, return nullptr; );
 
 	/** Get Struct class of this Data Table */
-	UE_API virtual UScriptStruct* GetScriptStruct() const PURE_VIRTUAL(FBaseLensTable::GetFocusPointNum, return nullptr; );
+	virtual UScriptStruct* GetScriptStruct() const PURE_VIRTUAL(FBaseLensTable::GetFocusPointNum, return nullptr; );
 
 	/** 
 	* Fills OutCurve with all points contained in the given focus 
 	* Returns false if FocusIdentifier is not found or ParameterIndex isn't valid
 	*/
-	UE_API virtual bool BuildParameterCurveAtFocus(float InFocus, int32 ParameterIndex, FRichCurve& OutCurve) const PURE_VIRTUAL(FBaseLensTable::BuildParameterCurve, return false; ); 
+	virtual bool BuildParameterCurveAtFocus(float InFocus, int32 ParameterIndex, FRichCurve& OutCurve) const PURE_VIRTUAL(FBaseLensTable::BuildParameterCurve, return false; ); 
 
 	/**
 	 * Fills OutCurve with points across all focuses that have the given zoom
@@ -162,7 +162,7 @@ public:
 	 * @param OutCurve The curve to fill
 	 * @return true if the curve was built, otherwise false
 	 */
-	UE_API virtual bool BuildParameterCurveAtZoom(float InZoom, int32 ParameterIndex, FRichCurve& OutCurve) const PURE_VIRTUAL(FBaseLensTable::BuildFocusParameterCurve, return false; );
+	virtual bool BuildParameterCurveAtZoom(float InZoom, int32 ParameterIndex, FRichCurve& OutCurve) const PURE_VIRTUAL(FBaseLensTable::BuildFocusParameterCurve, return false; );
 
 	/**
 	 * Updates the keys of all zoom points at the specified focus to match the corresponding keys in the specified curve
@@ -171,7 +171,7 @@ public:
 	 * @param InSourceCurve The curve to copy the keys from
 	 * @param InKeys The keys to copy from the source curve into the zoom parameter curve
 	 */
-	UE_API virtual void SetParameterCurveKeysAtFocus(float InFocus, int32 InParameterIndex, const FRichCurve& InSourceCurve, TArrayView<const FKeyHandle> InKeys) PURE_VIRTUAL(FBaseLensTable::SetZoomParameterCurveKeys);
+	virtual void SetParameterCurveKeysAtFocus(float InFocus, int32 InParameterIndex, const FRichCurve& InSourceCurve, TArrayView<const FKeyHandle> InKeys) PURE_VIRTUAL(FBaseLensTable::SetZoomParameterCurveKeys);
 
 	/**
 	 * Updates the keys of all focus points at the specified zoom to match the corresponding keys in the specified curve
@@ -180,21 +180,21 @@ public:
 	 * @param InSourceCurve The curve to copy the keys from
 	 * @param InKeys The keys to copy from the source curve into the focus parameter curve
 	 */
-	UE_API virtual void SetParameterCurveKeysAtZoom(float InZoom, int32 InParameterIndex, const FRichCurve& InSourceCurve, TArrayView<const FKeyHandle> InKeys) PURE_VIRTUAL(FBaseLensTable::SetFocusParameterCurveKeys);
+	virtual void SetParameterCurveKeysAtZoom(float InZoom, int32 InParameterIndex, const FRichCurve& InSourceCurve, TArrayView<const FKeyHandle> InKeys) PURE_VIRTUAL(FBaseLensTable::SetFocusParameterCurveKeys);
 
 	/**
 	 * Gets whether the positions of the table's curve keys can be edited or not
 	 * @param InParameterIndex The index of the parameter of the curve in question
 	 * @return true if the curve's key positions can be edited, false otherwise
 	 */
-	UE_API virtual bool CanEditCurveKeyPositions(int32 InParameterIndex) const PURE_VIRTUAL(FBaseLensTable::CanEditCurveKeyPositions, return false; );
+	virtual bool CanEditCurveKeyPositions(int32 InParameterIndex) const PURE_VIRTUAL(FBaseLensTable::CanEditCurveKeyPositions, return false; );
 
 	/**
 	 * Gets whether the attributes of the table's curve keys can be edited or not
 	 * @param InParameterIndex The index of the parameter of the curve in question
 	 * @return true if the curve's key attributes can be edited, false otherwise
 	 */
-	UE_API virtual bool CanEditCurveKeyAttributes(int32 InParameterIndex) const PURE_VIRTUAL(FBaseLensTable::CanEditCurveKeyAttributes, return false; );
+	virtual bool CanEditCurveKeyAttributes(int32 InParameterIndex) const PURE_VIRTUAL(FBaseLensTable::CanEditCurveKeyAttributes, return false; );
 
 	/**
 	 * Gets the range of allowed values for the curve keys at the specified parameter index

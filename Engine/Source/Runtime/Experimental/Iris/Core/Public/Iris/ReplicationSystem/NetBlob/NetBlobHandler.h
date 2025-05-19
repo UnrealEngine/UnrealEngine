@@ -66,10 +66,10 @@ private:
 	// INetBlobReceiver
 
 	/** Override to create the NetBlob. This will be called when receiving a NetBlob of the type this handler is responsible for. */
-	IRISCORE_API virtual TRefCountPtr<FNetBlob> CreateNetBlob(const FNetBlobCreationInfo&) const override PURE_VIRTUAL(CreateNetBlob, return nullptr;);
+	virtual TRefCountPtr<FNetBlob> CreateNetBlob(const FNetBlobCreationInfo&) const override PURE_VIRTUAL(CreateNetBlob, return nullptr;);
 
 	/** Override to process the NetBlob when it's received. */
-	IRISCORE_API virtual void OnNetBlobReceived(UE::Net::FNetSerializationContext& Context, const TRefCountPtr<FNetBlob>&) override PURE_VIRTUAL(OnNetBlobReceived,);
+	virtual void OnNetBlobReceived(UE::Net::FNetSerializationContext& Context, const TRefCountPtr<FNetBlob>&) override PURE_VIRTUAL(OnNetBlobReceived,);
 
 private:
 	friend class UE::Net::Private::FNetBlobHandlerManager;

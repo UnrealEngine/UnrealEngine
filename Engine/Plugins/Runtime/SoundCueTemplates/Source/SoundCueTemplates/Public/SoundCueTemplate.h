@@ -44,7 +44,7 @@ protected:
 	 * graph of provided SoundCue.  Provided SoundCue may be a reference to this SoundCue
 	 * or one to be copied from this template's graph-building schema.
 	 */
-	SOUNDCUETEMPLATES_API virtual void OnRebuildGraph(USoundCue& SoundCue) const PURE_VIRTUAL(, );
+	virtual void OnRebuildGraph(USoundCue& SoundCue) const PURE_VIRTUAL(, );
 
 	/**
 	 * Node width offset between nodes in the SoundCueEditor.

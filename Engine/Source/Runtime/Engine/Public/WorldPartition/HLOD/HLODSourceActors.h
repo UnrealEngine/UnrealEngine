@@ -16,7 +16,7 @@ class UWorldPartitionHLODSourceActors : public UObject
 
 public:
 #if WITH_EDITOR
-	ENGINE_API virtual ULevelStreaming* LoadSourceActors(bool& bOutDirty) const PURE_VIRTUAL(UWorldPartitionHLODSourceActors::LoadSourceActors, return nullptr; );
+	virtual ULevelStreaming* LoadSourceActors(bool& bOutDirty) const PURE_VIRTUAL(UWorldPartitionHLODSourceActors::LoadSourceActors, return nullptr; );
 	ENGINE_API virtual uint32 GetHLODHash() const;
 
 	ENGINE_API void SetHLODLayer(const UHLODLayer* HLODLayer);

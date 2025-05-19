@@ -131,7 +131,7 @@ protected:
 	 * Computes the initial offset that is needed to keep the child's global transform unchanged when creating the
 	 * constraint. This can be called whenever necessary to update the current offset.
 	*/
-	CONSTRAINTS_API virtual void ComputeOffset() PURE_VIRTUAL(ComputeOffset, return;);
+	virtual void ComputeOffset() PURE_VIRTUAL(ComputeOffset, return;);
 	
 	/**
 	 * Sets up dependencies between the parent, the constraint and the child using their respective tick functions.

@@ -21,7 +21,7 @@ class UAISystemBase : public UObject
 	 * Called when world initializes all actors and prepares them to start gameplay
 	 * @param bTimeGotReset whether the WorldSettings's TimeSeconds are reset to zero
 	 */
-	ENGINE_API virtual void InitializeActorsForPlay(bool bTimeGotReset) PURE_VIRTUAL(UAISystemBase::InitializeActorsForPlay, );
+	virtual void InitializeActorsForPlay(bool bTimeGotReset) PURE_VIRTUAL(UAISystemBase::InitializeActorsForPlay, );
 
 	/**
 	 * Event called on world origin location changes
@@ -29,7 +29,7 @@ class UAISystemBase : public UObject
 	 * @param	OldOriginLocation			Previous world origin location
 	 * @param	NewOriginLocation			New world origin location
 	 */
-	ENGINE_API virtual void WorldOriginLocationChanged(FIntVector OldOriginLocation, FIntVector NewOriginLocation) PURE_VIRTUAL(UAISystemBase::WorldOriginLocationChanged, );
+	virtual void WorldOriginLocationChanged(FIntVector OldOriginLocation, FIntVector NewOriginLocation) PURE_VIRTUAL(UAISystemBase::WorldOriginLocationChanged, );
 
 	/**
 	 * Called by UWorld::CleanupWorld.

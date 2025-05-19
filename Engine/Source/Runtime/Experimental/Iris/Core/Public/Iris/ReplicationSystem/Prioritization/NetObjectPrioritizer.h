@@ -160,13 +160,13 @@ class UNetObjectPrioritizer : public UObject
 
 public:
 	/** Called once at init time before any other calls to the prioritizer. */
-	IRISCORE_API virtual void Init(FNetObjectPrioritizerInitParams& Params) PURE_VIRTUAL(Init,)
+	virtual void Init(FNetObjectPrioritizerInitParams& Params) PURE_VIRTUAL(Init,)
 
 	/** Called when the replication system is shutting down. Use this to remove references to other systems */
-	IRISCORE_API virtual void Deinit() PURE_VIRTUAL(Deinit)
+	virtual void Deinit() PURE_VIRTUAL(Deinit)
 
 	/** Called when the maximum InternalNetRefIndex increased and we need to realloc our lists */
-	IRISCORE_API virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
+	virtual void OnMaxInternalNetRefIndexIncreased(uint32 NewMaxInternalIndex) PURE_VIRTUAL(OnMaxInternalNetRefIndexIncreased);
 
 	/** A new connection has been added. An opportunity for the prioritizer to allocate per connection info. */
 	IRISCORE_API virtual void AddConnection(uint32 ConnectionId);
@@ -175,13 +175,13 @@ public:
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId);
 
 	/** A new object want to use this prioritizer. Opportunity to cache some information for it. The info struct passed has been zeroed. */
-	IRISCORE_API virtual bool AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) PURE_VIRTUAL(AddObject, return false;)
+	virtual bool AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params) PURE_VIRTUAL(AddObject, return false;)
 
 	/** An object do no longer want to use this prioritizer. */
-	IRISCORE_API virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info) PURE_VIRTUAL(RemoveObject,)
+	virtual void RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& Info) PURE_VIRTUAL(RemoveObject,)
 
 	/** A set of objects used by this prioritizer have been updated. An opportunity for the prioritizer to update cached data. */
-	IRISCORE_API virtual void UpdateObjects(FNetObjectPrioritizerUpdateParams&) PURE_VIRTUAL(UpdateObjects,)
+	virtual void UpdateObjects(FNetObjectPrioritizerUpdateParams&) PURE_VIRTUAL(UpdateObjects,)
 
 	/**
 	 * If there are any connections being replicated and there's a chance Prioritize() will be called then PrePrioritize()
@@ -194,7 +194,7 @@ public:
 	 * Stored priorities are expected to use the maximum of the already stored priority and the prioritizer calculated one.
 	 * That allows multiple prioritizers to be used on the same object.
 	 */
-	IRISCORE_API virtual void Prioritize(FNetObjectPrioritizationParams&) PURE_VIRTUAL(Prioritize,);
+	virtual void Prioritize(FNetObjectPrioritizationParams&) PURE_VIRTUAL(Prioritize,);
 
 	/** If PrePrioritize() was called then PostPrioritize() will be called exactly once after all Prioritize() calls. */
 	IRISCORE_API virtual void PostPrioritize(FNetObjectPostPrioritizationParams&);

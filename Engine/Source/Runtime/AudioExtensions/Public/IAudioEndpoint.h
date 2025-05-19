@@ -55,7 +55,7 @@ class UAudioEndpointSettingsBase : public UObject
 	GENERATED_BODY()
 
 public:
-	AUDIOEXTENSIONS_API virtual TUniquePtr<IAudioEndpointSettingsProxy> GetProxy() const PURE_VIRTUAL(UAudioEndpointSettingsBase::GetProxy, return nullptr;);
+	virtual TUniquePtr<IAudioEndpointSettingsProxy> GetProxy() const PURE_VIRTUAL(UAudioEndpointSettingsBase::GetProxy, return nullptr;);
 };
 
 //A blank class for when unimplemented endpoint types are returned

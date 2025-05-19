@@ -74,13 +74,13 @@ public:
 	 * Must override to add specific entity query requirements for replication
 	 * Usually we add replication processor handler requirements
 	 */
-	MASSREPLICATION_API virtual void AddRequirements(FMassEntityQuery& EntityQuery) PURE_VIRTUAL(UMassReplicatorBase::ConfigureQueries, );
+	virtual void AddRequirements(FMassEntityQuery& EntityQuery) PURE_VIRTUAL(UMassReplicatorBase::ConfigureQueries, );
 
 	/**
 	 * Must override to process the client replication
 	 * This methods should call CalculateClientReplication with the appropriate callback implementation
 	 */
-	MASSREPLICATION_API virtual void ProcessClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext) PURE_VIRTUAL(UMassReplicatorBase::ProcessClientReplication, );
+	virtual void ProcessClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext) PURE_VIRTUAL(UMassReplicatorBase::ProcessClientReplication, );
 
 protected:
 	/**

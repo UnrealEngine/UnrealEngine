@@ -165,7 +165,7 @@ public:
 	 *        ProcessPacketDeliveryStatus will be called with the record in the same order as WriteData was called.
 	 * @return Whether there was data written or not and if the stream has more data to write if bandwidth settings allow it.
 	 */
-	IRISCORE_API virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) PURE_VIRTUAL(WriteData, return EWriteResult::NoData;);
+	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) PURE_VIRTUAL(WriteData, return EWriteResult::NoData;);
 
 	/**
 	 * Called after the final call to WriteData this frame, allowing the DataStream to cleanup data setup during BeginWrite.
@@ -176,7 +176,7 @@ public:
 	 * Deserialize data that was written with WriteData.
 	 * @param Context The FNetSerializationContext which has accessors for the bitstream to read from among other things. 
 	 */
-	IRISCORE_API virtual void ReadData(UE::Net::FNetSerializationContext& Context) PURE_VIRTUAL(ReadData,);
+	virtual void ReadData(UE::Net::FNetSerializationContext& Context) PURE_VIRTUAL(ReadData,);
 
 	/**
 	 * For each packet into which we have written data we are guaranteed to get a call to ProcessPacketDeliveryStatus when
@@ -184,12 +184,12 @@ public:
 	 * @param Status Whether the packet was delivered or not or if the record should simply be discarded due to closing a connection.
 	 * @param Record The record which was set by this stream during a WriteData call.
 	 */
-	IRISCORE_API virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) PURE_VIRTUAL(ProcessPacketDeliveryStatus,);
+	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) PURE_VIRTUAL(ProcessPacketDeliveryStatus,);
 
 	/**
 	 * @return true if the stream has no pending reliable data for which it is waiting on an acknowledgement.
 	 */
-	IRISCORE_API virtual bool HasAcknowledgedAllReliableData() const PURE_VIRTUAL(HasAcknowledgedAllReliableData, return true;);
+	virtual bool HasAcknowledgedAllReliableData() const PURE_VIRTUAL(HasAcknowledgedAllReliableData, return true;);
 
 	/**
 	 * Get name of DataStream

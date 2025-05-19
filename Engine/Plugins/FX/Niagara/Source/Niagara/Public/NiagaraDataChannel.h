@@ -183,7 +183,7 @@ public:
 	bool KeepPreviousFrameData() const { return bKeepPreviousFrameData; }
 
 	/** Create the appropriate handler object for this data channel. */
-	NIAGARA_API virtual UNiagaraDataChannelHandler* CreateHandler(UWorld* OwningWorld) const PURE_VIRTUAL(UNiagaraDataChannel::CreateHandler, {return nullptr;} );
+	virtual UNiagaraDataChannelHandler* CreateHandler(UWorld* OwningWorld) const PURE_VIRTUAL(UNiagaraDataChannel::CreateHandler, {return nullptr;} );
 	
 	NIAGARA_API const FNiagaraDataChannelLayoutInfoPtr GetLayoutInfo()const;
 

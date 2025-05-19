@@ -68,7 +68,7 @@ public:
 	 * Since it may be called several times per frame, it is suggested to return a cached value.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Provider")
-	ENGINE_API virtual FQualifiedFrameTime GetQualifiedFrameTime() const PURE_VIRTUAL(UTimecodeProvider::GetQualifiedFrameTime, return FQualifiedFrameTime(););
+	virtual FQualifiedFrameTime GetQualifiedFrameTime() const PURE_VIRTUAL(UTimecodeProvider::GetQualifiedFrameTime, return FQualifiedFrameTime(););
 
 	/**
 	 * Return current frame time with FrameDelay applied.
@@ -91,14 +91,14 @@ public:
 
 	/** The state of the TimecodeProvider and if it's currently synchronized and the Timecode and FrameRate getters are valid. */
 	UFUNCTION(BlueprintCallable, Category = "Provider")
-	ENGINE_API virtual ETimecodeProviderSynchronizationState GetSynchronizationState() const PURE_VIRTUAL(UTimecodeProvider::IsSynchronized, return ETimecodeProviderSynchronizationState::Closed;);
+	virtual ETimecodeProviderSynchronizationState GetSynchronizationState() const PURE_VIRTUAL(UTimecodeProvider::IsSynchronized, return ETimecodeProviderSynchronizationState::Closed;);
 
 public:
 	/** This Provider became the Engine's Provider. */
-	ENGINE_API virtual bool Initialize(class UEngine* InEngine) PURE_VIRTUAL(UTimecodeProvider::Initialize, return false;);
+	virtual bool Initialize(class UEngine* InEngine) PURE_VIRTUAL(UTimecodeProvider::Initialize, return false;);
 
 	/** This Provider stopped being the Engine's Provider. */
-	ENGINE_API virtual void Shutdown(class UEngine* InEngine) PURE_VIRTUAL(UTimecodeProvider::Shutdown, );
+	virtual void Shutdown(class UEngine* InEngine) PURE_VIRTUAL(UTimecodeProvider::Shutdown, );
 
 	/** Whether this provider supports format autodetection. */
 	virtual bool SupportsAutoDetected() const
