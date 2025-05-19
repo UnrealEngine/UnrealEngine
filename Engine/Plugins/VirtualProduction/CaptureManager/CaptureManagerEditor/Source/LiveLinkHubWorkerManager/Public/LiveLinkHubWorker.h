@@ -26,12 +26,18 @@ struct FCaptureDataAssetInfo;
 namespace Private
 {
 
-class FLiveLinkHubImportWorker
+class FLiveLinkHubImportWorker : public TSharedFromThis<FLiveLinkHubImportWorker>
 {
+private:
+
+	struct FPrivateToken {};
+
 public:
 	using FEditorMessenger = FMessenger<FConnectAcceptor, FUploadStateSender>;
 
-	FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> InEditorMessenger);
+	static TSharedPtr<FLiveLinkHubImportWorker> Create(TWeakPtr<FEditorMessenger> InEditorMessenger);
+
+	explicit FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> InEditorMessenger, FPrivateToken);
 	~FLiveLinkHubImportWorker();
 
 private:
@@ -56,18 +62,18 @@ private:
 	FTakeFileContext& AddOrIgnoreContext(const FGuid& InUploadId, uint64 InTotalLength);
 	void RemoveContext(const FGuid& InUploadId);
 
-	void SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
+	static void SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 		const FString& InDataStorage,
 		const FGuid& InCaptureSourceId,
 		const FString& InCaptureSourceName,
 		const FGuid& InTakeUploadId,
 		TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 
-	bool CreateCaptureAsset(const FString& InAssetPath,
+	static bool CreateCaptureAsset(const FString& InAssetPath,
 		const UE::CaptureManager::FCaptureDataAssetInfo& InResult,
 		const FCaptureDataTakeInfo& InTakeInfo);
 
-	void SaveCaptureCreatedAssets(const FString& InAssetPath);
+	static void SaveCaptureCreatedAssets(const FString& InAssetPath);
 
 	FCriticalSection ExportMutex;
 	TMap<FGuid, FTakeFileContext> TakeFilesContext;

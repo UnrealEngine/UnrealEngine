@@ -41,15 +41,15 @@ void FLiveLinkHubWorkerManager::SendDiscoveryResponse(FDiscoveryResponse* Respon
 	Messenger->SendDiscoveryResponse(Response, Receiver);
 }
 
-UE::CaptureManager::Private::FLiveLinkHubImportWorker* FLiveLinkHubWorkerManager::AddWorker(FMessageAddress InServer)
+TWeakPtr<UE::CaptureManager::Private::FLiveLinkHubImportWorker> FLiveLinkHubWorkerManager::AddWorker(FMessageAddress InServer)
 {
 	using namespace UE::CaptureManager::Private;
 
 	FScopeLock Lock(&Mutex);
 
-	TUniquePtr<FLiveLinkHubImportWorker>& AddedWorker = Workers.Add(InServer.ToString(), MakeUnique<FLiveLinkHubImportWorker>(Messenger));
+	TSharedPtr<FLiveLinkHubImportWorker>& AddedWorker = Workers.Add(InServer.ToString(), FLiveLinkHubImportWorker::Create(Messenger));
 
-	return AddedWorker.Get();
+	return AddedWorker;
 }
 
 void FLiveLinkHubWorkerManager::RemoveWorker(FMessageAddress InServer)

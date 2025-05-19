@@ -245,27 +245,33 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 		return;
 	}
 
+	TArray<FString> FilesToSend;
+
 	FUploadVoidResult FileUploadResult = MakeValue();
-	FileManager.IterateDirectoryRecursively(*Context.TakeStorage, [this, &FileUploadResult, &Context, &Token](const TCHAR* PathName, bool bIsDirectory)
+	FileManager.IterateDirectoryRecursively(*Context.TakeStorage, [this, &Token, &FilesToSend](const TCHAR* PathName, bool bIsDirectory)
 	{
-		if (bIsDirectory)
+		if (!bIsDirectory)
 		{
-			return !(Token.IsStopRequested());
+			FilesToSend.Add(PathName);
 		}
 
+		// Returns false to exit the loop if user canceled or there is an error while sending a file
+		return !(Token.IsStopRequested());
+	});
+
+	for (const FString& FilePath : FilesToSend)
+	{
 		if (Token.IsStopRequested())
 		{
 			FileUploadResult = MakeError(LOCTEXT("UploadTcpClient_Aborted", "Aborted by the user"));
+			break;
 		}
 
-		FString FileName(PathName);
+		FString FileName(FilePath);
 		FileName = FileName.Mid(Context.TakeStorage.Len() + 1); // Removing trailing slash
 
-		FileUploadResult = SendFile(FileName, PathName, Token);
-
-		// Returns false to exit the loop if user canceled or there is an error while sending a file
-		return !(Token.IsStopRequested() || FileUploadResult.HasError());
-	});
+		FileUploadResult = SendFile(FileName, FilePath, Token);
+	}
 
 	OnDataUploaded.ExecuteIfBound(TakeUploadParams.TakeUploadId, MoveTemp(FileUploadResult));
 

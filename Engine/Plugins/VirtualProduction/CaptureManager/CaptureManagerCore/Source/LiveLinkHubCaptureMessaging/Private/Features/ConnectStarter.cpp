@@ -18,7 +18,7 @@ static TSharedRef<FCaptureTimerManager> GetTimerManager()
 
 }
 
-const float FConnectStarter::KeepAliveInterval = 5.0f; // seconds
+const float FConnectStarter::KeepAliveInterval = 7.5f; // seconds KeepAliveTimeout * 2 + KeepAliveTimeout / 2
 const float FConnectStarter::KeepAliveTimeout = 3.0f; // seconds
 
 FConnectStarter::FConnectStarter()
@@ -49,7 +49,6 @@ void FConnectStarter::Connect(FConnectHandler InConnectHandler)
 	}
 
 	FConnectRequest* Request = FMessageEndpoint::MakeMessage<FConnectRequest>();
-
 	Request->Guid = FGuid::NewGuid();
 
 	AddContext(Request->Guid, MoveTemp(InConnectHandler));
@@ -86,14 +85,16 @@ void FConnectStarter::Initialize(FMessageEndpointBuilder& InBuilder)
 		.Handling<FPongMessage>(this, &FConnectStarter::HandlePingResponse);
 }
 
-void FConnectStarter::SendPingRequest(FPingCallback InResponseCb)
+FGuid FConnectStarter::SendPingRequest(FPingCallback InResponseCb)
 {
 	if (!bConnected)
 	{
-		return;
+		return FGuid();
 	}
 
 	FPingMessage* Request = FMessageEndpoint::MakeMessage<FPingMessage>();
+	Request->Guid = FGuid::NewGuid();
+
 	FGuid RequestGuid = Request->Guid;
 
 	{
@@ -102,6 +103,8 @@ void FConnectStarter::SendPingRequest(FPingCallback InResponseCb)
 	}
 
 	Endpoint->Send(Request, Address);
+
+	return RequestGuid;
 }
 
 void FConnectStarter::HandleConnectResponse(const FConnectResponse& InResponse, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -149,19 +152,20 @@ void FConnectStarter::OnKeepAliveInterval()
 	{
 		FSharedEventRef PongEvent;
 
-		FPingMessage* Request = FMessageEndpoint::MakeMessage<FPingMessage>();
-		FGuid RequestGuid = Request->Guid;
-
-		This->SendPingRequest(FPingCallback::CreateLambda([PongEvent](const FPongMessage& InResponse) mutable
+		FGuid RequestGuid = This->SendPingRequest(FPingCallback::CreateLambda([PongEvent](const FPongMessage& InResponse) mutable
 		{
 			PongEvent->Trigger();
 		}));
 
-		This->Endpoint->Send(Request, This->Address);
+		if (!RequestGuid.IsValid())
+		{
+			// We already disconnected
+			return;
+		}
 
-		bool Result = PongEvent->Wait(FTimespan::FromSeconds(KeepAliveTimeout));
+		bool bResult = PongEvent->Wait(FTimespan::FromSeconds(KeepAliveTimeout));
 
-		if (!Result)
+		if (!bResult)
 		{
 			This->bConnected = false;
 
@@ -175,7 +179,7 @@ void FConnectStarter::OnKeepAliveInterval()
 
 		This->TimerManager->RemoveTimer(This->KeepAlive);
 
-		if (Result)
+		if (bResult)
 		{
 			This->KeepAlive = 
 				This->TimerManager->AddTimer(

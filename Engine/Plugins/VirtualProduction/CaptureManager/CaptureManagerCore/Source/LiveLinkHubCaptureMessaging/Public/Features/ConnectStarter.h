@@ -39,7 +39,7 @@ private:
 	static const float KeepAliveTimeout;
 
 	DECLARE_DELEGATE_OneParam(FPingCallback, const FPongMessage& InResponse);
-	void SendPingRequest(FPingCallback InCallback);
+	FGuid SendPingRequest(FPingCallback InCallback);
 
 	void HandleConnectResponse(const FConnectResponse& InResponse, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	void HandlePingResponse(const FPongMessage& InResponse, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);

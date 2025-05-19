@@ -76,6 +76,8 @@ void FConnectAcceptor::ConnectRequestHandler(const FConnectRequest& InRequest, c
 	}
 	else
 	{
+		LastPingRequest = FPlatformTime::Seconds();
+
 		// Already connected isn't considered an error
 		Response = FMessageEndpoint::MakeMessage<FConnectResponse>();
 	}

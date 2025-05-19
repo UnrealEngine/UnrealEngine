@@ -116,7 +116,7 @@ public:
 
 private:
 	struct FImpl;
-	TPimplPtr<FImpl> Impl;
+	TSharedPtr<FImpl> Impl;
 };
 
 }

@@ -80,13 +80,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Upload")
 	FString DefaultUploadHostName;
 
-	/** The number of jobs to run in parallel. Requires a restart of Live Link Hub (Warning: Setting this too high could degrade performance) */
-	UPROPERTY(config, EditAnywhere, Category = "General", meta = (DisplayName = "Parallel Jobs", UIMin = 1, ClampMin = 1, UIMax = 64, ClampMax = 64))
+	/** The number of jobs to run in parallel. Requires a restart of Live Link Hub (Warning: Setting this too high could cause issues) */
+	UPROPERTY(config, EditAnywhere, Category = "General", meta = (DisplayName = "Parallel Jobs", UIMin = 1, ClampMin = 1, UIMax = 8, ClampMax = 8))
 	int32 NumIngestExecutors = 2;
 
 private:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostInitProperties() override;
 
 	void InitializeValuesIfNotSet();
 

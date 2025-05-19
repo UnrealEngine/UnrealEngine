@@ -197,6 +197,8 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 	check(NamingTokensSubsystem);
 
+	NamingTokensSubsystem->SetCacheEnabled(false);
+
 	FNamingTokenFilterArgs GeneralNamingTokenArgs;
 	const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens();
 	check(Tokens);

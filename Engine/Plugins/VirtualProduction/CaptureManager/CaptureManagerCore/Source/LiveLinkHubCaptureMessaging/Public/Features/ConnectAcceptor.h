@@ -38,7 +38,7 @@ private:
 	void CheckConnectionActivity();
 
 	double LastPingRequest = 0.0f;
-	double InactivityTimeout = 15.0f; // seconds
+	double InactivityTimeout = 20.0f; // seconds
 
 	FConnectAccepted ConnectHandler;
 	FConnectionLostHandler ConnectionLostHandler;

@@ -66,6 +66,11 @@ FCommunicationManager::~FCommunicationManager()
 
 void FCommunicationManager::Connect(FMessageAddress InAddress, FString InIpAddress, uint16 InPort)
 {
+	if (Messenger && Messenger->IsConnected())
+	{
+		return;
+	}
+
 	Messenger->SetAddress(MoveTemp(InAddress));
 	Messenger->Connect(
 		FConnectStarter::FConnectHandler::CreateLambda(
@@ -89,21 +94,23 @@ void FCommunicationManager::Connect(FMessageAddress InAddress, FString InIpAddre
 
 void FCommunicationManager::Disconnect()
 {
-	if (Messenger)
+	if (Messenger && !Messenger->IsConnected())
 	{
-		Messenger->SetDisconnectHandler(
-			FConnectStarter::FDisconnectHandler::CreateLambda(
-				[this]()
-				{
-					ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), false);
-				}
-			)
-		);
-		Messenger->Disconnect();
-
-		FScopeLock Lock(&Mutex);
-		Uploaders.Empty();
+		return;
 	}
+
+	Messenger->SetDisconnectHandler(
+		FConnectStarter::FDisconnectHandler::CreateLambda(
+		[this]()
+		{
+			ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), false);
+		}
+	)
+	);
+	Messenger->Disconnect();
+
+	FScopeLock Lock(&Mutex);
+	Uploaders.Empty();
 }
 
 TWeakPtr<FUploader> FCommunicationManager::GetUploader(const FGuid& InCaptureSourceId,
@@ -190,7 +197,12 @@ void FCommunicationManager::OnUploadState(const FGuid& InCaptureSourceId, const 
 	if (TSharedPtr<FUploader>* Context = Uploaders.Find(InCaptureSourceId))
 	{
 		check(*Context);
-		(*Context)->UploadUpdate.ExecuteIfBound(InTakeUploadId, InProgress);
+
+		// Copying the delegate to avoid calling it while holding a mutex
+		FUploader::FUploadStateUpdate UploadUpdate = (*Context)->UploadUpdate;
+		Lock.Unlock();
+
+		UploadUpdate.ExecuteIfBound(InTakeUploadId, InProgress);
 	}
 }
 
@@ -201,6 +213,11 @@ void FCommunicationManager::OnUploadFinished(const FGuid& InCaptureSourceId, con
 	if (TSharedPtr<FUploader>* Context = Uploaders.Find(InCaptureSourceId))
 	{
 		check(*Context);
-		(*Context)->UploadFinished.ExecuteIfBound(InTakeUploadId, InMessage, InCode);
+
+		// Copying the delegate to avoid calling it while holding a mutex
+		FUploader::FUploadFinished UploadFinished = (*Context)->UploadFinished;
+		Lock.Unlock();
+
+		UploadFinished.ExecuteIfBound(InTakeUploadId, InMessage, InCode);
 	}
 }

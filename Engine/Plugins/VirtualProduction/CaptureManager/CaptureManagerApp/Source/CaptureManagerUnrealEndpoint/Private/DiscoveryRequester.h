@@ -36,7 +36,7 @@ public:
 
 private:
 
-	static constexpr double InactiveTimeout = 5.0f;
+	static constexpr double InactiveTimeout = 20.0f;
 
 	FGuid ClientID;
 	FString HostName;

@@ -63,14 +63,23 @@ static void PublishDoneEvent(TSharedPtr<FLiveLinkHubImportWorker::FEditorMesseng
 	InMessenger->SendUploadDoneMessage(InCaptureSourceId, InTakeUploadId, MoveTemp(InMessage), InCode);
 }
 
-FLiveLinkHubImportWorker::FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> InEditorMessenger)
-	: Messenger(MoveTemp(InEditorMessenger))
+TSharedPtr<FLiveLinkHubImportWorker> FLiveLinkHubImportWorker::Create(TWeakPtr<FEditorMessenger> InEditorMessenger)
 {
-	TSharedPtr<FEditorMessenger> SharedMessenger = Messenger.Pin();
+	TSharedPtr<FLiveLinkHubImportWorker> SharedWorker = 
+		MakeShared<FLiveLinkHubImportWorker>(MoveTemp(InEditorMessenger), FPrivateToken());
+
+	TSharedPtr<FEditorMessenger> SharedMessenger = SharedWorker->Messenger.Pin();
 
 	FLiveLinkHubExportServerModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
 	Module.RegisterExportServerHandler(SharedMessenger->GetAddress().ToString(),
-									   FLiveLinkHubExportServer::FFileDataHandler::CreateRaw(this, &FLiveLinkHubImportWorker::HandleTakeDownload));
+									   FLiveLinkHubExportServer::FFileDataHandler::CreateSP(SharedWorker.ToSharedRef(), &FLiveLinkHubImportWorker::HandleTakeDownload));
+
+	return SharedWorker;
+}
+
+FLiveLinkHubImportWorker::FLiveLinkHubImportWorker(TWeakPtr<FEditorMessenger> InEditorMessenger, FPrivateToken)
+	: Messenger(MoveTemp(InEditorMessenger))
+{
 }
 
 FLiveLinkHubImportWorker::~FLiveLinkHubImportWorker()
@@ -222,7 +231,13 @@ FUploadVoidResult FLiveLinkHubImportWorker::HandleFileDownload(const FString& In
 	IFileManager& FileManager = IFileManager::Get();
 
 	TUniquePtr<FArchive> Writer(FileManager.CreateFileWriter(*FilePathToBeSaved, EFileWrite::FILEWRITE_None));
-	check(Writer);
+	if (!Writer)
+	{
+		FText Message =
+			FText::Format(LOCTEXT("HandleFileDownload_FailedToCreateFile", "Failed to create the file: {0}"),
+						  FText::FromString(FilePathToBeSaved));
+		return MakeError(MoveTemp(Message));
+	}
 
 	FMD5 MD5Generator;
 
@@ -302,8 +317,6 @@ void FLiveLinkHubImportWorker::RemoveContext(const FGuid& InUploadId)
 	TakeFilesContext.Remove(InUploadId);
 }
 
-#define CHECK_AND_PUBLISH_EVENT(Result, Message) if (!Result) { PublishDoneEvent(TakeName, Message, -30); }
-
 void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
 	const FString& InDataStorage,
 	const FGuid& InCaptureSourceId,
@@ -313,7 +326,7 @@ void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMe
 {
 	using namespace UE::CaptureManager;
 
-	AsyncTask(ENamedThreads::AnyThread, [this,
+	AsyncTask(ENamedThreads::AnyThread, [
 		SharedMessenger = MoveTemp(InMessenger),
 		DataStorage = InDataStorage,
 		CaptureSourceId = InCaptureSourceId,
@@ -329,10 +342,10 @@ void FLiveLinkHubImportWorker::SpawnIngestTask(TSharedPtr<FEditorMessenger> InMe
 			{
 				FIngestProcessResult IngestProcessResult = ProcessResult.GetValue();
 
-				ExecuteOnGameThread(TEXT("IngestAssetCreation"), [this, SharedMessenger, IngestProcessResult = MoveTemp(IngestProcessResult), CaptureSourceId, CaptureSourceName, TakeUploadId]()
+				ExecuteOnGameThread(TEXT("IngestAssetCreation"), [SharedMessenger, IngestProcessResult = MoveTemp(IngestProcessResult), CaptureSourceId, CaptureSourceName, TakeUploadId]()
 					{
 						FIngestAssetCreator::FPerTakeCallback Callback = FIngestAssetCreator::FPerTakeCallback(
-							FIngestAssetCreator::FPerTakeCallback::Type::CreateLambda([this, SharedMessenger, TakeUploadId, CaptureSourceId](TPair<int32, FIngestAssetCreator::FAssetCreationResult> InResult)
+							FIngestAssetCreator::FPerTakeCallback::Type::CreateLambda([SharedMessenger, TakeUploadId, CaptureSourceId](TPair<int32, FIngestAssetCreator::FAssetCreationResult> InResult)
 								{
 									if (InResult.Value.HasError())
 									{

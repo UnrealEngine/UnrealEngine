@@ -10,10 +10,12 @@
 namespace UE::CaptureManager
 {
 
-struct FUnrealEndpoint::FImpl
+struct FUnrealEndpoint::FImpl : public TSharedFromThis<FUnrealEndpoint::FImpl>
 {
 	FImpl(FUnrealEndpointInfo EndpointInfo);
 	~FImpl();
+
+	void SetupConnectionDelegate();
 
 	void StartConnection();
 	void StopConnection();
@@ -44,8 +46,9 @@ struct FUnrealEndpoint::FImpl
 };
 
 FUnrealEndpoint::FUnrealEndpoint(FUnrealEndpointInfo EndpointInfo) :
-	Impl(MakePimpl<FImpl>(EndpointInfo))
+	Impl(MakeShared<FImpl>(EndpointInfo))
 {
+	Impl->SetupConnectionDelegate();
 }
 
 FUnrealEndpoint::~FUnrealEndpoint() = default;
@@ -85,22 +88,26 @@ FUnrealEndpoint::FImpl::FImpl(FUnrealEndpointInfo InEndpointInfo) :
 	bConnectionIsStarted(false),
 	bIsConnected(false)
 {
+}
+
+FUnrealEndpoint::FImpl::~FImpl() = default;
+
+void FUnrealEndpoint::FImpl::SetupConnectionDelegate()
+{
 	CommunicationManager.ConnectionStateChanged().BindLambda(
-		[this](const FMessageAddress& InMessageAddress, bool bInIsConnected)
+		[This = AsShared()](const FMessageAddress& InMessageAddress, bool bInIsConnected)
 		{
-			if (InMessageAddress == EndpointInfo.MessageAddress)
+			if (InMessageAddress == This->EndpointInfo.MessageAddress)
 			{
 				{
-					std::lock_guard<std::mutex> LockGuard(CondMtx);
-					bIsConnected = bInIsConnected;
+					std::lock_guard<std::mutex> LockGuard(This->CondMtx);
+					This->bIsConnected = bInIsConnected;
 				}
-				CondVar.notify_one();
+				This->CondVar.notify_one();
 			}
 		}
 	);
 }
-
-FUnrealEndpoint::FImpl::~FImpl() = default;
 
 void FUnrealEndpoint::FImpl::StartConnection()
 {
@@ -135,15 +142,15 @@ bool FUnrealEndpoint::FImpl::WaitForConnectionState(const FUnrealEndpoint::EConn
 	bool bWaitSuccess = CondVar.wait_for(
 		Lock,
 		std::chrono::milliseconds(TimeoutMs),
-		[this, InConnectionState]() -> bool
+		[This = AsShared(), InConnectionState]() -> bool
 		{
 			switch (InConnectionState)
 			{
 				case EConnectionState::Connected:
-					return bIsConnected;
+					return This->bIsConnected;
 
 				case EConnectionState::Disconnected:
-					return !bIsConnected;
+					return !This->bIsConnected;
 
 				default:
 					check(false);
@@ -168,12 +175,12 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	// Note: Only the first call to GetUploader will register these callbacks
 	FUploader::FUploadStateUpdate UpdateCallback = FUploader::FUploadStateUpdate::CreateLambda(
-		[this](const FGuid& InTakeUploadID, const double InProgress)
+		[This = AsShared()](const FGuid& InTakeUploadID, const double InProgress)
 		{
 			// Find the take upload task and update it
-			FScopeLock ScopeLock(&CriticalSection);
+			FScopeLock ScopeLock(&This->CriticalSection);
 
-			const int32 TaskIndex = TakeUploadTasks.IndexOfByPredicate(
+			const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
 				[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
 				{
 					return InTask->GetTaskID() == InTakeUploadID;
@@ -183,7 +190,7 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 			if (TaskIndex != INDEX_NONE)
 			{
 				// Grab a strong reference before releasing the lock
-				TSharedRef<FTakeUploadTask> ThisTask = TakeUploadTasks[TaskIndex];
+				TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
 				ScopeLock.Unlock();
 
 				ThisTask->Progressed().ExecuteIfBound(InProgress);
@@ -193,12 +200,12 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	// Note: Only the first call to GetUploader will register these callbacks
 	FUploader::FUploadFinished UpdateFinishedCallback = FUploader::FUploadFinished::CreateLambda(
-		[this](const FGuid& InTakeUploadID, const FString& InMessage, int32 InCode)
+		[This = AsShared()](const FGuid& InTakeUploadID, const FString& InMessage, int32 InCode)
 		{
-			FScopeLock ScopeLock(&CriticalSection);
+			FScopeLock ScopeLock(&This->CriticalSection);
 
 			// Find the take upload task and update it
-			const int32 TaskIndex = TakeUploadTasks.IndexOfByPredicate(
+			const int32 TaskIndex = This->TakeUploadTasks.IndexOfByPredicate(
 				[&InTakeUploadID](const TSharedRef<FTakeUploadTask>& InTask)
 				{
 					return InTask->GetTaskID() == InTakeUploadID;
@@ -208,8 +215,8 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 			if (TaskIndex != INDEX_NONE)
 			{
 				// Grab a strong reference before releasing the lock
-				TSharedRef<FTakeUploadTask> ThisTask = TakeUploadTasks[TaskIndex];
-				TakeUploadTasks.RemoveAt(TaskIndex);
+				TSharedRef<FTakeUploadTask> ThisTask = This->TakeUploadTasks[TaskIndex];
+				This->TakeUploadTasks.RemoveAt(TaskIndex);
 				ScopeLock.Unlock();
 
 				ThisTask->Complete().ExecuteIfBound(InMessage, InCode);
@@ -230,8 +237,6 @@ bool FUnrealEndpoint::FImpl::AddTakeUploadTask(TUniquePtr<FTakeUploadTask> InTak
 
 	if (!Uploader)
 	{
-		check(false);
-
 		const FString TakeInfoString = FString::Printf(
 			TEXT("Slate=%s, Take=%d, UniqueID=%s)"),
 			*SharedTask->GetTakeMetadata().Slate,

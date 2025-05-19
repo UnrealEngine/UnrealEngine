@@ -17,7 +17,8 @@ namespace Private
 
 	static void StopUnrealEndpointConnections()
 	{
-		FCaptureManagerUnrealEndpointModule* EndpointModule = FModuleManager::GetModulePtr<FCaptureManagerUnrealEndpointModule>("Settings");
+		FCaptureManagerUnrealEndpointModule* EndpointModule = 
+			FModuleManager::GetModulePtr<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint");
 		if (!EndpointModule)
 		{
 			return;
@@ -108,6 +109,8 @@ void FIngestJobProcessor::StartProcessing()
 			}
 		);
 
+		++NumExecutorsRunning;
+
 		{
 			FScopeLock Lock(&CriticalSection);
 			Executors.Emplace(
@@ -119,8 +122,6 @@ void FIngestJobProcessor::StartProcessing()
 				)
 			);
 		}
-
-		++NumExecutorsRunning;
 	}
 }
 

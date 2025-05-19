@@ -18,7 +18,7 @@ public:
 
 private:
 
-	UE::CaptureManager::Private::FLiveLinkHubImportWorker* AddWorker(FMessageAddress InServer);
+	TWeakPtr<UE::CaptureManager::Private::FLiveLinkHubImportWorker> AddWorker(FMessageAddress InServer);
 
 	void RemoveWorker(FMessageAddress InServer);
 
@@ -28,5 +28,5 @@ private:
 	TSharedPtr<UE::CaptureManager::Private::FLiveLinkHubImportWorker::FEditorMessenger> Messenger;
 
 	FCriticalSection Mutex;
-	TMap<FString, TUniquePtr<UE::CaptureManager::Private::FLiveLinkHubImportWorker>> Workers;
+	TMap<FString, TSharedPtr<UE::CaptureManager::Private::FLiveLinkHubImportWorker>> Workers;
 };

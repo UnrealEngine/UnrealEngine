@@ -233,15 +233,14 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 				Impl->TakeUploads.Remove(ProcessHandle->GetTakeId());
 				TakeUploadsRemoveLock.Unlock();
 
-				if (InStatusCode == 0)
-				{
-					Impl->Owner->ExecuteProcessFinishedReporter(ProcessHandle, MakeValue<>());
-				}
-				else
+				if (InStatusCode != 0 || !InMessage.IsEmpty())
 				{
 					TValueOrError<void, FIngestCapability_Error> Err = MakeError(FIngestCapability_Error::UnrealEndpointUploadError, InMessage);
 					Impl->Owner->ExecuteProcessFinishedReporter(ProcessHandle, MoveTemp(Err));
+					return;
 				}
+
+				Impl->Owner->ExecuteProcessFinishedReporter(ProcessHandle, MakeValue<>());
 			}
 		);
 

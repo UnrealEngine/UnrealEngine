@@ -111,7 +111,7 @@ struct FDiscoveryRequester::FImpl
 
 	FString HostName;
 
-	static constexpr float DiscoveryRequestPeriod = 3.0f;
+	static constexpr float DiscoveryRequestPeriod = 15.0f;
 
 	FCaptureTimerManager::FTimerHandle TickerHandle;
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
@@ -235,13 +235,13 @@ void FDiscoveryRequester::FImpl::OnTick()
 {
 	check(!IsInGameThread());
 
-	RemoveStaleClients();
-
 	FDiscoveryRequest* Message = FMessageEndpoint::MakeMessage<FDiscoveryRequest>();
 	Message->HostName = HostName;
 
 	check(MessageEndpoint);
 	MessageEndpoint->Publish(Message);
+
+	RemoveStaleClients();
 }
 
 void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
@@ -250,6 +250,8 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 )
 {
 	check(!IsInGameThread());
+
+	UE_LOG(LogLiveLinkHubDiscovery, Verbose, TEXT("Getting discovery response from client: %s, (%s)"), *InContext->GetSender().ToString(), *InResponse.HostName);
 
 	FScopeLock Lock(&Mutex);
 

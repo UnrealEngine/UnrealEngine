@@ -96,15 +96,21 @@ void FDiscoveryResponder::HandleDiscoveryRequest(
 	using FServerInfo = FLiveLinkHubExportServer::FServerInfo;
 	using EServerError = FLiveLinkHubExportServer::EServerError;
 
-	TValueOrError<FServerInfo, EServerError> Info = GetExportServerInfo();
-	if (Info.HasError())
+	if (!CachedServerInfo.IsSet())
 	{
-		return;
+		TValueOrError<FServerInfo, EServerError> Info = GetExportServerInfo();
+		if (Info.HasError())
+		{
+			CachedServerInfo.Reset();
+			return;
+		}
+
+		CachedServerInfo = Info.StealValue();
 	}
 
 	FDiscoveryResponse* Response = FMessageEndpoint::MakeMessage<FDiscoveryResponse>();
-	Response->ExportPort = Info.GetValue().Port;
-	Response->IPAddress = Info.GetValue().IPAddress;
+	Response->ExportPort = CachedServerInfo.GetValue().Port;
+	Response->IPAddress = CachedServerInfo.GetValue().IPAddress;
 	Response->HostName = HostName;
 
 	Manager->SendDiscoveryResponse(Response, InContext->GetSender());
@@ -115,6 +121,15 @@ void FDiscoveryResponder::HandleDiscoveryRequest(
 void FDiscoveryResponder::StartDiscoveryResponder()
 {
 	bStarted = true;
+
+	TValueOrError<FLiveLinkHubExportServer::FServerInfo, FLiveLinkHubExportServer::EServerError> Info = GetExportServerInfo();
+	if (Info.HasError())
+	{
+		CachedServerInfo.Reset();
+		return;
+	}
+
+	CachedServerInfo = Info.StealValue();
 }
 
 } // namespace UE::CaptureManager

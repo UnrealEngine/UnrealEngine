@@ -36,6 +36,7 @@ private:
 	TSharedRef<FLiveLinkHubWorkerManager> Manager;
 
 	FString HostName;
+	TOptional<FLiveLinkHubExportServer::FServerInfo> CachedServerInfo;
 
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
 

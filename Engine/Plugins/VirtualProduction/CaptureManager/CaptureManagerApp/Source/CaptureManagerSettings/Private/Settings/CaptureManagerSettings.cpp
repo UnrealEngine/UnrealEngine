@@ -5,6 +5,8 @@
 #include "Network/NetworkMisc.h"
 #include "Misc/Paths.h"
 
+#include "Async/TaskGraphInterfaces.h"
+
 namespace UE::CaptureManager::Private
 {
 constexpr FStringView DefaultWorkingDirectory = TEXTVIEW("CaptureManager/Working/{yyyy}{mm}{dd}");
@@ -48,6 +50,20 @@ void UCaptureManagerSettings::PostEditChangeProperty(struct FPropertyChangedEven
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	InitializeValuesIfNotSet();
+}
+
+void UCaptureManagerSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UCaptureManagerSettings, NumIngestExecutors));
+	check(Property);
+
+	FString MaxNumberOfExecutorsString = Property->GetMetaData(TEXT("ClampMax"));
+	int32 MaxNumberOfExecutors;
+	TTypeFromString<int32>::FromString(MaxNumberOfExecutors, *MaxNumberOfExecutorsString);
+
+	NumIngestExecutors = FMath::Min(NumIngestExecutors, MaxNumberOfExecutors);
 }
 
 void UCaptureManagerSettings::InitializeValuesIfNotSet()
