@@ -124,6 +124,36 @@ UTickableConstraint* UTickableConstraint::Duplicate(UObject* NewOuter) const
 	return DuplicateObject<UTickableConstraint>(this, NewOuter, GetFName());
 }
 
+void UTickableConstraint::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (!bDuplicateForPIE) //doing actually copy then give unique id
+	{
+		ConstraintID = FGuid::NewGuid();
+	}
+}
+
+void UTickableConstraint::PostLoad()
+{
+	Super::PostLoad();
+	
+	if (!ConstraintID.IsValid())
+	{
+		ConstraintID = FGuid::NewGuid();
+	}
+}
+
+void UTickableConstraint::PostInitProperties()
+{
+	Super::PostInitProperties();
+	
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) && !ConstraintID.IsValid())
+	{
+		ConstraintID = FGuid::NewGuid();
+	}
+}
+
 #if WITH_EDITOR
 
 FString UTickableConstraint::GetLabel() const
@@ -139,32 +169,6 @@ FString UTickableConstraint::GetFullLabel() const
 FString UTickableConstraint::GetTypeLabel() const
 {
 	return GetLabel();
-}
-
-void UTickableConstraint::PostDuplicate(bool bDuplicateForPIE)
-{
-	Super::PostDuplicate(bDuplicateForPIE);
-	if (bDuplicateForPIE == false) //doing actually copy then give unique id
-	{
-		ConstraintID = FGuid::NewGuid();
-	}
-}
-void UTickableConstraint::PostLoad()
-{
-	Super::PostLoad();
-	if (ConstraintID.IsValid() == false)
-	{
-		ConstraintID = FGuid::NewGuid();
-	}
-}
-
-void UTickableConstraint::PostInitProperties()
-{
-	Super::PostInitProperties();
-	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
-	{
-		ConstraintID = FGuid::NewGuid();
-	}
 }
 
 void UTickableConstraint::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
