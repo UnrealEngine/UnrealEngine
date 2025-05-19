@@ -673,7 +673,7 @@ void UMaterialExpressionDistance::Build(MIR::FEmitter& Em)
 }
 
 void UMaterialExpressionFmod::Build(MIR::FEmitter& Em)
-{ 
+{
 	Em.Output(0, Em.Fmod(Em.Input(&A), Em.Input(&B)));
 }
 
@@ -717,6 +717,11 @@ void UMaterialExpressionDotProduct::Build(MIR::FEmitter& Em)
 void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.Cross(Em.Input(&A), Em.Input(&B)));
+}
+
+void UMaterialExpressionArctangent2::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Atan2(Em.Input(&Y), Em.Input(&X)));
 }
 
 void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Em)

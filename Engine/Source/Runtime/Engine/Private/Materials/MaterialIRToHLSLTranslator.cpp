@@ -895,6 +895,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
 
 				case MIR::BO_And: OpString = TEXT("and"); break;
+				case MIR::BO_Atan2: OpString = TEXT("atan2"); break;
 				case MIR::BO_Cross: OpString = TEXT("cross"); break;
 				case MIR::BO_Distance: OpString = TEXT("distance"); break;
 				case MIR::BO_Dot: OpString = TEXT("dot"); break;

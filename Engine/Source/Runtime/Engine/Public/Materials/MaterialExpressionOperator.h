@@ -65,6 +65,7 @@ enum class EMaterialExpressionOperatorKind
 	BitwiseOr,
 	BitShiftLeft,
 	BitShiftRight,
+	Atan2,
 	Cross,
 	Distance,
 	Dot,

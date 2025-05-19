@@ -628,6 +628,7 @@ enum EOperator
 	BO_BitShiftRight,
 	
 	// Binary intrinsics
+	BO_Atan2,
 	BO_Cross,
 	BO_Distance,
 	BO_Dot,
