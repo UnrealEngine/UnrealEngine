@@ -19,53 +19,6 @@
 
 class UCapsuleComponent;
 
-/** The version of the UNavMovementComponent. Used for upgrade paths. */
-UENUM()
-enum class ENavMovementComponentVersion : uint8
-{
-	IndependentNavMovementProperties,	// Legacy version from Pre-UE5.6 (before we moved nav movement properties into a struct through this serialization)
-	NavMovementPropertiesInStruct,	// New version available in UE5.6 with properly upgrading NavMovementProperties
-
-	Current = NavMovementPropertiesInStruct
-};
-
-/**
- * UNavMovementComponent Data needs to be versioned
- * Unfortunately, the Custom Package Versioning doesn't work for this case. For that reason we want to
- * store a UProperty that says what version we're on. Unfortunately that propagates from Parent to Child
- * (inheritance rules) so to overcome that, we have a special UStruct that always serializes its data
- * (so it will always be loaded, not inherited).
- * Here is how to do that:
- *	1. Return false in Identical (which effectively disables delta serialization).
- *  2. Reset the value in PostInitProperties, thereby not using the inherited value on the initial preload.
- *  3. Ensure the CurrentVersion field isn't marked up as a UPROPERTY to avoid automatic copying between parent/child.
- *  4. Implement Serialize to ensure the CurrentVersion is still serialized.
- */
-USTRUCT()
-struct FNavMovementComponentVersion
-{
-	GENERATED_BODY()
-
-	/** The version the owning NavMovementComponent is currently set to */
-	ENavMovementComponentVersion CurrentVersion;
-
-	/** By always returning false here, we can disable delta serialization */
-	bool Identical(const FNavMovementComponentVersion* Other, uint32 PortFlags) const { return false; }
-
-	/** We must use a custom serializer to make sure CurrentVersion serializes properly (without markup to avoid unwanted copying) */
-	bool Serialize(FStructuredArchive::FSlot Slot);
-};
-
-template<>
-struct TStructOpsTypeTraits<FNavMovementComponentVersion> : public TStructOpsTypeTraitsBase2<FNavMovementComponentVersion>
-{
-	enum
-	{
-		WithIdentical = true,
-		WithStructuredSerializer = true,
-	};
-};
-
 /**
  * NavMovementComponent defines base functionality for MovementComponents that move any 'agent' that may be involved in AI pathfinding.
  */
@@ -117,12 +70,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UObject> PathFollowingComp;
 
-#if WITH_EDITORONLY_DATA
-	/** The saved version of this package (the value is not inherited from its parents). @see SetVersion and GetVersion. */
-	UPROPERTY()
-	FNavMovementComponentVersion DataVersion;
-#endif // WITH_EDITORONLY_DATA
-	
 public:
 	/** Get the owner of the object consuming nav movement */
 	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
@@ -169,6 +116,12 @@ public:
 	/** Returns based location of controlled actor */
 	virtual FBasedPosition GetFeetLocationBased() const override { return GetActorFeetLocationBased(); };
 
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+
+#if WITH_EDITOR	
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
+	
 	/** Set nav agent properties from an object */
 	ENGINE_API virtual void UpdateNavAgent(const UObject& ObjectToUpdateFrom) override;
 	
@@ -230,21 +183,6 @@ public:
 	/** Returns true if currently flying (moving through a non-fluid volume without resting on the ground) */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
 	virtual bool IsFlying() const override;
-	
-	/** Needed to properly disable inheriting the version value from its parent. */
-	ENGINE_API virtual void PostInitProperties() override;
-
-	/** PostLoad gets called once after the asset has been loaded.  It does not get called again on Blueprint recompile */
-	ENGINE_API virtual void PostLoad() override;
-	
-#if WITH_EDITOR
-protected:
-	/** Let's keep track of the version so that we can upgrade the Components properly.  This will be set properly in PostLoad after upgrades. */
-	ENavMovementComponentVersion GetVersion() const;
-
-	/** Sets the Version of the class to denote it's been upgraded */
-	void SetVersion(ENavMovementComponentVersion Version);
-#endif // WITH_EDITOR
 };
 
 
