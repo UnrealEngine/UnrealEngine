@@ -122,10 +122,7 @@ void UVerifyMetaHumanSkeletalClothing::VerifyClothingCompatibleAssets(const UObj
 			}
 			else
 			{
-				if (!SkelMesh->GetName().EndsWith(TEXT("CombinedSkelMesh")))
-				{
-					Report->AddError({FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly assigned"), Args), SkelMesh});
-				}
+				Report->AddError({FText::Format(LOCTEXT("SkeletonMissing", "The SkelMesh {SkelMeshName} does not have a skeleton correctly assigned"), Args), SkelMesh});
 			}
 
 			// 2003 Contains appropriate vertex count
