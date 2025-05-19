@@ -425,6 +425,7 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 				}
 				
 				ConfigSection.Add(TEXT("SearchAllAssets"), TEXT("false"));
+				ConfigSection.Add(TEXT("ApplyRedirectorsToCollections"), TEXT("false"));
 
 				GatherConfig.AddGatherTextStep(GatherStepIndex++, MoveTemp(ConfigSection));
 			}
