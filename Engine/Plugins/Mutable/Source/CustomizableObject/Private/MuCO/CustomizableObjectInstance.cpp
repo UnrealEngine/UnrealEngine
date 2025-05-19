@@ -5535,23 +5535,22 @@ FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescript
 }
 
 
-const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOverrideMaterials(FCustomizableObjectComponentIndex ComponentIndex) const
+TArray<UMaterialInterface*> UCustomizableObjectInstance::GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const
 {
-	UCustomizableObject* Object = GetCustomizableObject();
-	if (!Object)
-	{
-		return nullptr;
-	}
-
-	const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
-	if (!ModelResources)
-	{
-		return nullptr;
-	}
-
-	FName ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentIndex.GetValue()];
 	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
-	return ComponentData ? &ComponentData->OverrideMaterials : nullptr;
+	if (!ComponentData)
+	{
+		return {};
+	}
+	
+	TArray<UMaterialInterface*> Result;
+
+	for (const TObjectPtr<UMaterialInterface>& OverrideMaterial : ComponentData->OverrideMaterials)
+	{
+		Result.Add(OverrideMaterial);
+	}
+	
+	return Result;
 }
 
 

@@ -20,7 +20,7 @@
 #define LOCTEXT_NAMESPACE "CustomizableObject"
 
 
-UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetInstance()
+UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetCustomizableObjectInstance()
 {
 	for (const UCustomizableSkeletalComponent* Component : CustomizableSkeletalComponents)
 	{
@@ -43,12 +43,28 @@ ACustomizableSkeletalMeshActor::ACustomizableSkeletalMeshActor(const FObjectInit
 	{
 		UCustomizableSkeletalComponent* CustomizableSkeletalComponent = CreateDefaultSubobject<UCustomizableSkeletalComponent>(TEXT("CustomizableSkeletalComponent0"));
 		CustomizableSkeletalComponents.Add(CustomizableSkeletalComponent);
-		if (USkeletalMeshComponent* SkeletalMeshComp = GetSkeletalMeshComponent()) 
+		if (USkeletalMeshComponent* SkeletalMeshComp = Super::GetSkeletalMeshComponent()) 
 		{
 			SkeletalMeshComponents.Add(SkeletalMeshComp);
 			CustomizableSkeletalComponents[0]->AttachToComponent(SkeletalMeshComp, FAttachmentTransformRules::KeepRelativeTransform);
 		}
 	}
+}
+
+
+USkeletalMeshComponent* ACustomizableSkeletalMeshActor::GetSkeletalMeshComponent(const FName& ComponentName)
+{
+	for (int32 ComponentIndex = 0; ComponentIndex < CustomizableSkeletalComponents.Num(); ComponentIndex++)
+	{
+		const UCustomizableSkeletalComponent* Component = CustomizableSkeletalComponents[ComponentIndex];
+		
+		if (Component->GetComponentName() == ComponentName)
+		{
+			return SkeletalMeshComponents[ComponentIndex];
+		}
+	}
+
+	return nullptr; 
 }
 
 
@@ -126,7 +142,7 @@ void ACustomizableSkeletalMeshActor::EnableDebugMaterial(bool bEnableDebugMateri
 	bRemoveDebugMaterial = bDebugMaterialEnabled && !bEnableDebugMaterial;
 	bDebugMaterialEnabled = bEnableDebugMaterial;
 
-	if (UCustomizableObjectInstance* COInstance = GetInstance())
+	if (UCustomizableObjectInstance* COInstance = GetCustomizableObjectInstance())
 	{
 		//Bind Instance Update delegate to Actor
 		COInstance->UpdatedDelegate.AddUniqueDynamic(this, &ACustomizableSkeletalMeshActor::SwitchComponentsMaterials);
@@ -158,7 +174,7 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 
 	if (bDebugMaterialEnabled || bRemoveDebugMaterial)
 	{
-		UCustomizableObjectInstance* COInstance = GetInstance();
+		UCustomizableObjectInstance* COInstance = GetCustomizableObjectInstance();
 
 		if (!COInstance)
 		{
@@ -178,15 +194,17 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 			}
 			else // Remove debugmaterial
 			{
+				const FName ComponentName = CustomizableSkeletalComponents[ObjectComponentIndex]->GetComponentName();
+				
 				// check if original materials already overriden
-				const TArray<TObjectPtr<UMaterialInterface>>* OverrideMaterials = COInstance->GetOverrideMaterials(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+				const TArray<UMaterialInterface*> OverrideMaterials = COInstance->GetSkeletalMeshComponentOverrideMaterials(ComponentName);
 				const bool bUseOverrideMaterials = COInstance->GetCustomizableObject()->bEnableMeshCache && CVarEnableMeshCache.GetValueOnAnyThread();
 
-				if (bUseOverrideMaterials && OverrideMaterials->Num() > 0)
+				if (bUseOverrideMaterials && OverrideMaterials.Num() > 0)
 				{
-					for (int32 MatIndex = 0; MatIndex < OverrideMaterials->Num(); ++MatIndex)
+					for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); ++MatIndex)
 					{
-						SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, (*OverrideMaterials)[MatIndex]);
+						SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, OverrideMaterials[MatIndex]);
 					}
 				}
 				else

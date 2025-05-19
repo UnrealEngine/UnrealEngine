@@ -702,7 +702,8 @@ public:
 	/** If enabled, low-priority textures will generate resident mipmaps too. */
 	UE_API void SetForceGenerateResidentMips(bool bForceGenerateResidentMips);
 
-	UE_API const TArray<TObjectPtr<UMaterialInterface>>* GetOverrideMaterials(FCustomizableObjectComponentIndex ComponentIndex) const;
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const;
 	
 	// The following methods should only be used in an LOD management class
 	UE_API void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);

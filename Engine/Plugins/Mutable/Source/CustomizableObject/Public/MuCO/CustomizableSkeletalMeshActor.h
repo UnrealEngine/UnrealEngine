@@ -23,6 +23,12 @@ class ACustomizableSkeletalMeshActor : public ASkeletalMeshActor
 
 public:
 	UE_API ACustomizableSkeletalMeshActor(const FObjectInitializer& Initializer);
+
+	UFUNCTION(BlueprintCallable, Category = "CustomizableSkeletalMeshActor")
+	UE_API UCustomizableObjectInstance* GetCustomizableObjectInstance();
+	
+	UFUNCTION(BlueprintCallable, Category = "CustomizableSkeletalMeshActor")
+	UE_API USkeletalMeshComponent* GetSkeletalMeshComponent(const FName& ComponentName);
 	
 	UE_DEPRECATED(5.6, "Plase replace with custom code.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableSkeletalMeshActor, meta=(DeprecatedFunction))
@@ -41,9 +47,6 @@ private:
 	// DEPRECATED
 	UFUNCTION()
 	UE_API void SwitchComponentsMaterials(UCustomizableObjectInstance* Instance);
-
-	/** @return the instance represented in all the actor components. */
-	UE_API UCustomizableObjectInstance* GetInstance();
 
 	/** TODO: There are as many as components in the CO (not in the COI). */
 	UPROPERTY(VisibleAnywhere, Category = CustomizableSkeletalMeshActor)
