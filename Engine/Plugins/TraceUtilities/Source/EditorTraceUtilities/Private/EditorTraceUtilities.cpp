@@ -2,6 +2,7 @@
 
 #include "EditorTraceUtilities.h"
 
+#include "Editor.h"
 #include "Misc/ConfigContext.h"
 #include "ToolMenus.h"
 #include "InsightsStatusBar/SInsightsStatusBar.h"
@@ -23,6 +24,10 @@ void FEditorTraceUtilitiesModule::StartupModule()
 
 	RegisterInsightsStatusWidgetWithToolMenu();
 	FConfigContext::ReadIntoGConfig().Load(TEXT("TraceUtilities"), EditorTraceUtilitiesIni);
+#if MISCTRACE_ENABLED
+	FEditorDelegates::BeginPIE.AddLambda([](bool){ TRACE_BEGIN_REGION(TEXT("PIE"), TEXT("EditorModes")); });
+	FEditorDelegates::EndPIE.AddLambda([](bool){ TRACE_END_REGION(TEXT("PIE")); });
+#endif
 }
 
 void FEditorTraceUtilitiesModule::ShutdownModule()

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnalyticsTracer.h"
-#include "ProfilingDebugging/MiscTrace.h"
 
 UE_DISABLE_OPTIMIZATION_SHIP
  
@@ -200,38 +199,23 @@ TSharedPtr<IAnalyticsSpan> FAnalyticsTracer::StartSpan(const FName NewSpanName, 
 
 void FAnalyticsTracer::BeginRegion(TSharedPtr<IAnalyticsSpan> Span)
 {
-	// This function is a temporary work around as UnrealInsights does not handle overlapping region with the same name.
-	FName RegionName = Span->GetName();
-
-	uint32 NameCounter = 0;
-
-	while (RegionNames.Find(RegionName) != nullptr)
-	{
-		// Generate a unique region name for this span
-		FNameBuilder NameBuilder(Span->GetName());
-		RegionName = FName(FName(*FString::Printf(TEXT("%s%d"), *Span->GetName().ToString(), ++NameCounter)));
-	}
-
-	// Add the region name to the list by span ID
-	RegionNames.Emplace(RegionName, Span->GetId());
-
-	TRACE_BEGIN_REGION(*RegionName.ToString());
+#if MISCTRACE_ENABLED
+	const FName& RegionName = Span->GetName();
+	uint64 RegionId = TRACE_BEGIN_REGION_WITH_ID(*RegionName.ToString(), TEXT("Analytics"));
+	// Add the region id to the list by span ID
+	RegionIds.Emplace(Span->GetId(), RegionId);
+#endif
 }
 
 void FAnalyticsTracer::EndRegion(TSharedPtr<IAnalyticsSpan> Span)
 {
-	// Find the region, end it and remove from the region names
-	for (TMap<FName, FGuid>::TConstIterator it(RegionNames); it; ++it)
+#if MISCTRACE_ENABLED
+	if (uint64* RegionId = RegionIds.Find(Span->GetId()))
 	{
-		// Slow match by ID on removal, fast match on creation
-		if ((*it).Value == Span->GetId())
-		{
-			const FName& RegionName = (*it).Key;
-			TRACE_END_REGION(*RegionName.ToString());
-			RegionNames.Remove(RegionName);
-			return;
-		}
+		TRACE_END_REGION_WITH_ID(*RegionId);
+		RegionIds.Remove(Span->GetId());
 	}
+#endif
 }
 
 bool FAnalyticsTracer::StartSpanInternal(TSharedPtr<IAnalyticsSpan> Span, const TArray<FAnalyticsEventAttribute>& AdditionalAttributes)

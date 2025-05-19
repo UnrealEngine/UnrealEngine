@@ -7948,7 +7948,7 @@ void FSeamlessTravelHandler::SeamlessTravelLoadCallback(const FName& PackageName
 	}
 
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "StartTravelComplete - " ) + PackageName.ToString() )) );
-	TRACE_BOOKMARK(TEXT("StartTravelComplete - %s"), *PackageName.ToString());
+ 	TRACE_END_REGION(*FString::Printf(TEXT("SeamlessTravel - %s"), *PackageName.ToString()))
 }
 
 bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InURL)
@@ -8053,8 +8053,7 @@ bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InU
 				{
 					// Load the transition map, possibly with PIE prefix
 					STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "StartTravel - " ) + TransitionMap )) );
-					TRACE_BOOKMARK(TEXT("StartTravel - %s"), *TransitionMap);
-
+					TRACE_BEGIN_REGION(*FString::Printf(TEXT("SeamlessTravel - %s"), *TransitionMap))
 					if (!StartLoadingMap(TransitionMap))
 					{
 						UE_LOG(LogWorld, Error, TEXT("StartTravel: Invalid TransitionMap \"%s\""), *TransitionMap);

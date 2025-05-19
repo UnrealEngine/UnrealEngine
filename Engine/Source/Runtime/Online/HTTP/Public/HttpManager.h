@@ -17,6 +17,7 @@
 #include "Misc/URLRequestFilter.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "ProfilingDebugging/MiscTrace.h"
 
 class FHttpThreadBase;
 class FHttpRequestCommon;
@@ -419,7 +420,11 @@ protected:
 	mutable FCriticalSection ThreadsCompletingRequestCriticalSection;
 	TMap<uint32, bool> ThreadsCompletingRequest;
 #endif
-
+	
+#if MISCTRACE_ENABLED
+	// This is storing Timing Region Ids per request for tracing HTTP requests
+	TMap<FHttpRequestRef, uint64> RequestRegionIds;
+#endif
 PACKAGE_SCOPE:
 
 	/** Used to lock access to add/remove/find requests */

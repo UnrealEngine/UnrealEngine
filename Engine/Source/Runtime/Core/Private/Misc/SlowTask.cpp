@@ -13,8 +13,8 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/SlowTaskStack.h"
-#include "ProfilingDebugging/MiscTrace.h"
 
+#if MISCTRACE_ENABLED
 static int32 GSlowTaskMaxTraceRegionDepth = 2;
 static FAutoConsoleVariableRef CVarSlowTaskMaxTraceRegionDepth (
 	TEXT("Trace.SlowTaskMaxRegionDepth"),
@@ -22,6 +22,7 @@ static FAutoConsoleVariableRef CVarSlowTaskMaxTraceRegionDepth (
 	TEXT("Maximum depth of nested slow tasks to create as trace regions in Insights"),
 	ECVF_Default
 );
+#endif
 
 bool FSlowTask::ShouldCreateThrottledSlowTask()
 {
@@ -49,7 +50,9 @@ FSlowTask::FSlowTask(float InAmountOfWork, const FText& InDefaultMessage, bool b
 	, bCreatedDialog(false)		// only set to true if we create a dialog
 	, Context(InContext)
 	, bSkipRecursiveDialogCreation(false)
+#if MISCTRACE_ENABLED
 	, RegionId(0)
+#endif
 {
 	// If we have no work to do ourselves, create an arbitrary scope so that any actions performed underneath this still contribute to this one.
 	if (TotalAmountOfWork == 0.f)
@@ -104,7 +107,7 @@ void FSlowTask::Initialize()
 #if MISCTRACE_ENABLED
 		if (Context.ScopeStack.Num() <= GSlowTaskMaxTraceRegionDepth)
 		{
-			RegionId = TRACE_BEGIN_REGION_WITH_ID(!DefaultMessage.IsEmpty() ? *DefaultMessage.ToString() : TEXT("<SlowTask>"));
+			RegionId = TRACE_BEGIN_REGION_WITH_ID(!DefaultMessage.IsEmpty() ? *DefaultMessage.ToString() : TEXT("<SlowTask>"), TEXT("SlowTask"));
 		}
 #endif
 	}

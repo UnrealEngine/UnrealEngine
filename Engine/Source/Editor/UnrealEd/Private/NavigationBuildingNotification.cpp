@@ -44,6 +44,7 @@ void FNavigationBuildingNotificationImpl::BuildStarted()
 	NavigationBuildNotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
 	if (NavigationBuildNotificationPtr.IsValid())
 	{
+		TRACE_BEGIN_REGION(TEXT("Building Navigation"), TEXT("EditorNotifications"));
 		NavigationBuildNotificationPtr.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
 	}
 }
@@ -85,7 +86,7 @@ void FNavigationBuildingNotificationImpl::BuildFinished()
 				}
 			}
 		}
-
+		TRACE_END_REGION(TEXT("Building Navigation"));
 		NavigationBuildNotificationPtr.Reset();
 	}
 
