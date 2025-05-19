@@ -344,7 +344,7 @@ protected:
 
 	TArray<FPerElementInfo> PerElementInfos;
 	FDelegateHandle MetadataHandle;
-	TArray<FControlRigInteractionScope*> InteractionScopes;
+	TArray<TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
 
 	struct FSharedComponent
 	{

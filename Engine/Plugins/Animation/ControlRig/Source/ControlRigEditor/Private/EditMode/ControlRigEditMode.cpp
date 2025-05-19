@@ -568,21 +568,13 @@ void FControlRigEditMode::Exit()
 		}
 	}
 
-	if (InteractionScopes.Num() >0)
+	if (!InteractionScopes.IsEmpty())
 	{
-
 		if (GEditor)
 		{
 			GEditor->EndTransaction();
 		}
 
-		for (TPair<UControlRig*,FControlRigInteractionScope*>& InteractionScope : InteractionScopes)
-		{
-			if (InteractionScope.Value)
-			{
-				delete InteractionScope.Value;
-			}
-		}
 		InteractionScopes.Reset();
 		bManipulatorMadeChange = false;
 	}
@@ -1237,8 +1229,10 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 				{
 					//todo need to add multiple
 					TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-					FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig, SelectedRigElements, (EControlRigInteractionType)InteractionType);
-					InteractionScopes.Add(ControlRig,InteractionScope);
+					TUniquePtr<FControlRigInteractionScope> InteractionScope = MakeUnique<FControlRigInteractionScope>(
+						ControlRig, SelectedRigElements, static_cast<EControlRigInteractionType>(InteractionType)
+						);
+					InteractionScopes.Emplace(ControlRig, MoveTemp(InteractionScope));
 					ControlRig->bInteractionJustBegan = true;
 				}
 				else
@@ -1259,9 +1253,11 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 			
 			OnGizmoInteractionStartedDelegate.Broadcast(Selection, (EControlRigInteractionType)InteractionType);
 		}
-		TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-		FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig, SelectedRigElements, (EControlRigInteractionType)InteractionType);
-		InteractionScopes.Add(ControlRig,InteractionScope);
+		
+		TUniquePtr<FControlRigInteractionScope> InteractionScope = MakeUnique<FControlRigInteractionScope>(
+			ControlRig, GetSelectedRigElements(ControlRig), static_cast<EControlRigInteractionType>(InteractionType)
+			);
+		InteractionScopes.Emplace(ControlRig, MoveTemp(InteractionScope));
 	}
 	else
 	{
@@ -1311,17 +1307,16 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 			OnGizmoInteractionEndedDelegate.Broadcast(Selection);
 		}
 		
-		for (TPair<UControlRig*, FControlRigInteractionScope*>& RigInteractionScope : InteractionScopes)
+		for (const TPair<UControlRig*, TUniquePtr<FControlRigInteractionScope>>& RigInteractionScope : InteractionScopes)
 		{
 			if (UControlRig* ControlRig = RigInteractionScope.Key)
 			{
 				RigsToTick.Add(ControlRig);
 			}
 
-			if (FControlRigInteractionScope* InteractionScope = RigInteractionScope.Value)
+			if (const TUniquePtr<FControlRigInteractionScope>& InteractionScope = RigInteractionScope.Value)
 			{
 				Keyframer.Apply(*InteractionScope, TransformContext);
-				delete InteractionScope; 
 			}
 		}
 
@@ -1482,13 +1477,7 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 					FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"), !AreEditingControlRigDirectly() && !GIsTransacting);
 
 					// temporarily disable the interaction scope
-					FControlRigInteractionScope** InteractionScope = InteractionScopes.Find(ShapeActor->ControlRig.Get());
-					const bool bInteractionScopePresent = InteractionScope != nullptr;
-					if (bInteractionScopePresent)
-					{
-						delete* InteractionScope;
-						InteractionScopes.Remove(ShapeActor->ControlRig.Get());
-					}
+					const bool bInteractionScopePresent = InteractionScopes.Remove(ShapeActor->ControlRig.Get()) > 0;
 					
 					const FName& ControlName = ShapeActor->ControlName;
 					if (Click.IsShiftDown()) //guess we just select
@@ -1528,9 +1517,11 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 
 					if (bInteractionScopePresent)
 					{
-						TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ShapeActor->ControlRig.Get());
-						*InteractionScope = new FControlRigInteractionScope(ShapeActor->ControlRig.Get(), SelectedRigElements, (EControlRigInteractionType)InteractionType);
-						InteractionScopes.Add(ShapeActor->ControlRig.Get(), *InteractionScope);
+						UControlRig* Rig = ShapeActor->ControlRig.Get();
+						TUniquePtr<FControlRigInteractionScope> InteractionScope = MakeUnique<FControlRigInteractionScope>(
+							Rig, GetSelectedRigElements(ShapeActor->ControlRig.Get()), static_cast<EControlRigInteractionType>(InteractionType)
+							);
+						InteractionScopes.Add(Rig, MoveTemp(InteractionScope));
 
 					}
 
@@ -2292,7 +2283,7 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 	{
 		TArray<TWeakObjectPtr<UControlRig>> RigsToTick;
 		RigsToTick.Reserve(InteractionScopes.Num());
-		Algo::Transform(InteractionScopes, RigsToTick, [](const TPair<UControlRig*,FControlRigInteractionScope*>& InteractionData)
+		Algo::Transform(InteractionScopes, RigsToTick, [](const TPair<UControlRig*, TUniquePtr<FControlRigInteractionScope>>& InteractionData)
 		{
 			return InteractionData.Key;
 		});

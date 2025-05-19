@@ -1055,14 +1055,14 @@ public:
 
 	FControlRigInteractionScope(
 		UControlRig* InControlRig,
-		const TArray<FRigElementKey>& InKeys,
+		TArray<FRigElementKey> InKeys,
 		EControlRigInteractionType InInteractionType = EControlRigInteractionType::All
 	)
 		: ControlRig(InControlRig)
 		, InteractionBracketScope(InControlRig->InteractionBracket)
-	, SyncBracketScope(InControlRig->InterRigSyncBracket)
+		, SyncBracketScope(InControlRig->InterRigSyncBracket)
 	{
-		InControlRig->ElementsBeingInteracted = InKeys;
+		InControlRig->ElementsBeingInteracted = MoveTemp(InKeys);
 		InControlRig->InteractionType = (uint8)InInteractionType;
 		InControlRig->bInteractionJustBegan = true;
 		InControlRig->GetHierarchy()->StartInteraction();

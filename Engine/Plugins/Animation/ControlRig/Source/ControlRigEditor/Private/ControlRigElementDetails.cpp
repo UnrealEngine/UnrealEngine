@@ -2988,8 +2988,7 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 					DebuggedRig->ElementsBeingInteracted.AddUnique(ElementInfo.Element.GetKey());
 				}
 				
-				FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(DebuggedRig);
-				StrongThisPtr->InteractionScopes.Add(InteractionScope);
+				StrongThisPtr->InteractionScopes.Emplace(MakeUnique<FControlRigInteractionScope>(DebuggedRig));
 			}
 		});
 	TransformWidgetArgs.OnEndSliderMovement_Lambda(
@@ -3011,13 +3010,6 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 			{
 				DebuggedRig->InteractionType = (uint8)EControlRigInteractionType::None;
 				DebuggedRig->ElementsBeingInteracted.Reset();
-			}
-			for (FControlRigInteractionScope* InteractionScope : StrongThisPtr->InteractionScopes)
-			{
-				if (InteractionScope)
-				{
-					delete InteractionScope; 
-				}
 			}
 			StrongThisPtr->InteractionScopes.Reset();
 		});

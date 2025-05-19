@@ -430,7 +430,7 @@ protected:
 
 
 	/** The scope for the interaction, one per manipulated Control rig */
-	TMap<UControlRig*,FControlRigInteractionScope*> InteractionScopes;
+	TMap<UControlRig*, TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
 
 	/** True if there's tracking going on right now */
 	bool bIsTracking;
