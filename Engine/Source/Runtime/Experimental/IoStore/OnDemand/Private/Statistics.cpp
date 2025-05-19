@@ -464,6 +464,8 @@ struct FInstallCacheAnalytics
 	uint64 DefragErrorCount = 0;
 	uint64 JournalCommitCount = 0;
 	uint64 JournalCommitErrorCount = 0;
+	uint64 ReadCount = 0;
+	uint64 ReadErrorCount = 0;
 	uint64 MaxCacheSize = 0;
 	uint64 MaxCacheUsageSize = 0;
 	uint64 MaxReferencedBlockSize = 0;
@@ -1171,6 +1173,7 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		CurrentInstallerAnalytics	= InstallerAnalytics;
 		InstallerAnalytics			= FInstallerAnalytics();
 	}
+
 	FInstallCacheAnalytics CurrentInstallCacheAnalytics;
 	{
 		TUniqueLock Lock(InstallCacheAnalytics);
@@ -1206,6 +1209,8 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		, TEXT("IadInstallCacheMaxReferencedSize"), CurrentInstallCacheAnalytics.MaxReferencedSize
 		, TEXT("IadInstallCacheMaxFragmentedSize"), CurrentInstallCacheAnalytics.MaxFragmentedSize
 		, TEXT("IadInstallCacheOldestBlockAgeMinutes"), OldestBlockAge.GetTotalMinutes()
+		, TEXT("IadInstallCacheReadCount"), CurrentInstallCacheAnalytics.ReadCount
+		, TEXT("IadInstallCacheReadErrorCount"), CurrentInstallCacheAnalytics.ReadErrorCount
 	);
 }
 
@@ -1305,6 +1310,21 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	InstallCacheAnalytics.MaxReferencedSize			= FMath::Max(InstallCacheAnalytics.MaxReferencedSize, ReferencedSize);
 	InstallCacheAnalytics.MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics.MaxFragmentedSize, FragmentedSize);
 	InstallCacheAnalytics.OldestBlockAccess			= FMath::Min(InstallCacheAnalytics.OldestBlockAccess, OldestBlockAccess);
+}
+
+void FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode ErrorCode)
+{
+	if (ErrorCode == EIoErrorCode::Cancelled)
+	{
+		return;
+	}
+
+	UE::TUniqueLock Lock(InstallCacheAnalytics);
+	if (ErrorCode != EIoErrorCode::Ok)
+	{
+		++InstallCacheAnalytics.ReadErrorCount;
+	}
+	++InstallCacheAnalytics.ReadCount;
 }
 
 } // namespace UE::IoStore

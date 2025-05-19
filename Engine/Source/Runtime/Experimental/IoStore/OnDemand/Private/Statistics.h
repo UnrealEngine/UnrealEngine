@@ -125,6 +125,7 @@ public:
 		uint64 ReferencedSize,
 		uint64 FragmentedSize,
 		int64 OldestBlockAccess) IAS_STATISTICS_IMPL()
+	static void OnReadCompleted(EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

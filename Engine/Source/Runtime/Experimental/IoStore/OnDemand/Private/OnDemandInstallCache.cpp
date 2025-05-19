@@ -1927,6 +1927,7 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 		const FString Filename = Cas.GetBlockFilename(CasLoc.BlockId);
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for async reading, reason '%s'"), *Filename, *FileOpenResult.GetError().GetMessage());
 		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
+		FOnDemandInstallCacheStats::OnReadCompleted(EIoErrorCode::FileOpenFailed);
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
 	}
@@ -3077,7 +3078,6 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks, 
 
 void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
 {
-	bool bSucceeded	= false;
 	if (Status == EIoErrorCode::Ok && !Request->IsCancelled())
 	{
 		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
@@ -3099,19 +3099,17 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 			Request->CreateBuffer(ChunkRequest.RawSize);
 			FMutableMemoryView RawChunk = Request->GetBuffer().GetMutableView();
 
-			bSucceeded = FIoChunkEncoding::Decode(Params, EncodedChunk.GetView(), RawChunk);
-			UE_CLOG(!bSucceeded, LogIoStoreOnDemand, Error, TEXT("Failed to decode chunk, ChunkId='%s'"), *LexToString(Request->ChunkId));
+			if (FIoChunkEncoding::Decode(Params, EncodedChunk.GetView(), RawChunk) == false)
+			{
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to decode chunk, ChunkId='%s'"), *LexToString(Request->ChunkId));
+				Status = EIoErrorCode::CompressionError;
+			}
 		}
 	}
 
-	if (bSucceeded == false)
+	if (Status != EIoErrorCode::Ok)
 	{
-		if (Status == EIoErrorCode::Ok)
-		{
-			Status = EIoErrorCode::ReadError;
-		}
 		Request->SetLastBackendError(Status);
-
 		Request->SetResult(FIoBuffer());
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 	}
@@ -3123,6 +3121,7 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 	{
 		UE::TUniqueLock Lock(Mutex);
 		CompletedRequests.AddTail(Request);
+		FOnDemandInstallCacheStats::OnReadCompleted(Status);
 	}
 
 	BackendContext->WakeUpDispatcherThreadDelegate.Execute();
