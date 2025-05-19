@@ -42,7 +42,7 @@ namespace UE::Groom
 	// Guides Attributes
 	const FName FGroomGuidesFacade::ObjectMeshLODsAttribute("ObjectMeshLODs");
 	const FName FGroomGuidesFacade::ObjectSkeletalMeshesAttribute("ObjectSkeletalMeshes");
-	const FName FGroomGuidesFacade::VertexKinematicWeightsAttribute("VertexKinematicWeights");
+	const FName FGroomGuidesFacade::PointKinematicWeightsAttribute("PointKinematicWeights");
 	const FName FGroomGuidesFacade::PointBoneIndicesAttribute("PointBoneIndices");
 	const FName FGroomGuidesFacade::PointBoneWeightsAttribute("PointBoneWeights");
 	const FName FGroomGuidesFacade::ObjectPointSamplesAttribute("ObjectPointSamples");
@@ -218,9 +218,9 @@ namespace UE::Groom
 	
 	FGroomGuidesFacade::FGroomGuidesFacade(FManagedArrayCollection& InCollection) :
 		FGroomCollectionFacade<FGroomGuidesFacade>(InCollection),
-		VertexKinematicWeights(InCollection, VertexKinematicWeightsAttribute, VerticesGroup),
-		PointBoneIndices(InCollection, PointBoneIndicesAttribute, PointsGroup),
-		PointBoneWeights(InCollection, PointBoneWeightsAttribute, PointsGroup),
+		PointKinematicWeights(InCollection, PointKinematicWeightsAttribute, VerticesGroup),
+		PointBoneIndices(InCollection, PointBoneIndicesAttribute, VerticesGroup),
+		PointBoneWeights(InCollection, PointBoneWeightsAttribute, VerticesGroup),
 		ObjectPointSamples(InCollection, ObjectPointSamplesAttribute, ObjectsGroup),
 		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup),
 		CurveParentIndices(InCollection, CurveParentIndicesAttribute, CurvesGroup),
@@ -231,9 +231,9 @@ namespace UE::Groom
 
 	FGroomGuidesFacade::FGroomGuidesFacade(const FManagedArrayCollection& InCollection) :
 		FGroomCollectionFacade<FGroomGuidesFacade>(InCollection),
-		VertexKinematicWeights(InCollection, VertexKinematicWeightsAttribute, VerticesGroup),
-		PointBoneIndices(InCollection, PointBoneIndicesAttribute, PointsGroup),
-		PointBoneWeights(InCollection, PointBoneWeightsAttribute, PointsGroup),
+		PointKinematicWeights(InCollection, PointKinematicWeightsAttribute, VerticesGroup),
+		PointBoneIndices(InCollection, PointBoneIndicesAttribute, VerticesGroup),
+		PointBoneWeights(InCollection, PointBoneWeightsAttribute, VerticesGroup),
 		ObjectPointSamples(InCollection, ObjectPointSamplesAttribute, ObjectsGroup),
 		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup),
 		CurveParentIndices(InCollection, CurveParentIndicesAttribute, CurvesGroup),
@@ -243,14 +243,14 @@ namespace UE::Groom
 
 	bool FGroomGuidesFacade::IsFacadeValid() const
 	{
-		return VertexKinematicWeights.IsValid() && PointBoneIndices.IsValid() && PointBoneWeights.IsValid() && ObjectPointSamples.IsValid() &&
+		return PointKinematicWeights.IsValid() && PointBoneIndices.IsValid() && PointBoneWeights.IsValid() && ObjectPointSamples.IsValid() &&
 			CurveStrandIndices.IsValid() && CurveLodIndices.IsValid() && CurveParentIndices.IsValid();
 	}
 
 	void FGroomGuidesFacade::DefineFacadeSchema()
 	{
 		check(!IsConst());
-		VertexKinematicWeights.Add();
+		PointKinematicWeights.Add();
 		PointBoneWeights.Add();
 		PointBoneIndices.Add();
 		ObjectPointSamples.Add();
@@ -262,7 +262,7 @@ namespace UE::Groom
 	void FGroomGuidesFacade::InitFacadeCollection()
 	{
 		// Reset attributes
-		VertexKinematicWeights.Modify().Fill(0.0f);
+		PointKinematicWeights.Modify().Fill(0.0f);
 		PointBoneIndices.Modify().Fill(FIntVector4::ZeroValue);
 		PointBoneWeights.Modify().Fill(FVector4f::Zero());
 		ObjectPointSamples.Modify().Fill(4);

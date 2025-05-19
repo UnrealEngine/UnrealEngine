@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GroomAsset.h"
 #include "ChaosLog.h"
+#include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowCore.h"
 
 #include "AttachGuidesRootsNode.generated.h"
@@ -25,6 +26,7 @@ public:
 	{
 		RegisterInputConnection(&Collection);
 		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&KinematicWeightsKey);
 	}
 
 	//~ Begin FDataflowNode interface
@@ -38,5 +40,9 @@ public:
 	/** Group index on which the roots will be attached. -1 will attach all the groups */
 	UPROPERTY(EditAnywhere, Category="Groups", meta = (DisplayName = "Group Index"))
 	int32 GroupIndex = INDEX_NONE;
+	
+	/** Point Kinematic weights key to be used in other nodes if necessary */
+	UPROPERTY(meta = (DisplayName = "Kinematic Weights", DataflowOutput))
+	FCollectionAttributeKey KinematicWeightsKey;
 };
 

@@ -6,6 +6,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AttachGuidesRootsNode)
 
+namespace UE::Groom::Private
+{
+	FCollectionAttributeKey GetKinematicWeightsKey()
+	{
+		FCollectionAttributeKey Key;
+		Key.Group =  UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString();
+		Key.Attribute = UE::Groom::FGroomGuidesFacade::PointKinematicWeightsAttribute.ToString();
+		return Key;
+	}
+}
+
 void FAttachGuidesRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
@@ -16,7 +27,7 @@ void FAttachGuidesRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 
 		if(GuidesFacade.IsValid())
 		{
-			TArray<float> KinematicWeights = GuidesFacade.GetVertexKinematicWeights();
+			TArray<float> KinematicWeights = GuidesFacade.GetPointKinematicWeights();
 			
 			const int32 LocalIndex = GroupIndex;
 			ParallelFor(GuidesFacade.GetNumPoints(), [&KinematicWeights, &GuidesFacade, LocalIndex](int32 PointIndex)
@@ -36,10 +47,15 @@ void FAttachGuidesRootsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 					}
 				}
 			}, EParallelForFlags::None);
-			GuidesFacade.SetVertexKinematicWeights(KinematicWeights);
+			GuidesFacade.SetPointKinematicWeights(KinematicWeights);
 		}
 		
 		SetValue(Context, MoveTemp(GroomCollection), &Collection);
 	}
+	else if (Out->IsA<FCollectionAttributeKey>(&KinematicWeightsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetKinematicWeightsKey(), &KinematicWeightsKey);
+	}
 }
+
 

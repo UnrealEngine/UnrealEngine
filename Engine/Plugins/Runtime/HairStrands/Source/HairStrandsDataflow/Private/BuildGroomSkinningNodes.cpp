@@ -230,7 +230,7 @@ namespace UE::Groom::Private
 	}
 }
 
-void FBuildGuidesSkinningDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FTransferSkinWeightsGroomNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
@@ -244,58 +244,37 @@ void FBuildGuidesSkinningDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 		{
 			UE::Groom::Private::BuildSkinningData<UE::Groom::FGroomStrandsFacade>(GroomCollection, GroupIndex, SkeletalMesh, LODIndex, RelativeTransform);
 		}
-		
-		SetValue(Context, MoveTemp(GroomCollection), &Collection);
-	}
-}
-
-TArray<UE::Dataflow::FRenderingParameter> FBuildGuidesSkinningDataflowNode::GetRenderParametersImpl() const
-{
-	if(CurvesType == EGroomCollectionType::Guides)
-	{
-		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-	else
-	{
-		return { {TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-}
-
-void FUnpackSkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	using namespace UE::Dataflow;
-	
-	// Get the pin value if plugged
-	FCollectionAttributeKey BoneIndicesKeyValue = GetBoneIndicesKey();
-	FCollectionAttributeKey BoneWeightsKeyValue = GetBoneWeightsKey();
-
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
-	{
-		// Evaluate in collection
-		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-
-		if(CurvesType == EGroomCollectionType::Guides)
-		{
-			UE::Groom::Private::ExtractSkinningData<UE::Groom::FGroomGuidesFacade>(GroomCollection, BoneIndicesKeyValue, BoneWeightsKeyValue);
-		}
-		else
-		{
-			UE::Groom::Private::ExtractSkinningData<UE::Groom::FGroomStrandsFacade>(GroomCollection, BoneIndicesKeyValue, BoneWeightsKeyValue);
-		}
-
 		SetValue(Context, MoveTemp(GroomCollection), &Collection);
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&BoneIndicesKey))
 	{
-		SetValue(Context, MoveTemp(BoneIndicesKeyValue), &BoneIndicesKey);
+		SetValue(Context, GetBoneIndicesKey(), &BoneIndicesKey);
 	}
 	else if (Out->IsA<FCollectionAttributeKey>(&BoneWeightsKey))
 	{
-		SetValue(Context, MoveTemp(BoneWeightsKeyValue), &BoneWeightsKey);
+		SetValue(Context, GetBoneWeightsKey(), &BoneWeightsKey);
 	}
 }
 
-TArray<UE::Dataflow::FRenderingParameter> FUnpackSkinWeightsDataflowNode::GetRenderParametersImpl() const
+FCollectionAttributeKey FTransferSkinWeightsGroomNode::GetBoneIndicesKey() const
+{
+	FCollectionAttributeKey Key;
+	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
+		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
+	Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute.ToString();
+	return Key;
+}
+
+FCollectionAttributeKey FTransferSkinWeightsGroomNode::GetBoneWeightsKey() const
+{
+	FCollectionAttributeKey Key;
+	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
+		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
+	Key.Attribute = UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute.ToString();
+	return Key;
+}
+
+TArray<UE::Dataflow::FRenderingParameter> FTransferSkinWeightsGroomNode::GetRenderParametersImpl() const
 {
 	if(CurvesType == EGroomCollectionType::Guides)
 	{
@@ -306,94 +285,4 @@ TArray<UE::Dataflow::FRenderingParameter> FUnpackSkinWeightsDataflowNode::GetRen
 		return { {TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
 	}
 }
-
-
-FCollectionAttributeKey FUnpackSkinWeightsDataflowNode::GetBoneIndicesKey() const
-{
-	// Get the pin value if plugged
-	FCollectionAttributeKey Key;
-	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-	Key.Attribute = BoneIndicesName;
-	return Key;
-}
-
-FCollectionAttributeKey FUnpackSkinWeightsDataflowNode::GetBoneWeightsKey() const
-{
-	// Get the pin value if plugged
-	FCollectionAttributeKey Key;
-	Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-		UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-	Key.Attribute = BoneWeightsName;
-	return Key;
-}
-
-void FPackSkinWeightsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	using namespace UE::Dataflow;
-	
-	// Get the pin value if plugged
-	FCollectionAttributeKey BoneIndicesKeyValue = GetBoneIndicesKey(Context);
-	FCollectionAttributeKey BoneWeightsKeyValue = GetBoneWeightsKey(Context);
-
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
-	{
-		// Evaluate in collection
-		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-
-		if(CurvesType == EGroomCollectionType::Guides)
-		{
-			UE::Groom::Private::ReportSkinningData<UE::Groom::FGroomGuidesFacade>(GroomCollection, BoneIndicesKeyValue, BoneWeightsKeyValue);
-		}
-		else
-		{
-			UE::Groom::Private::ReportSkinningData<UE::Groom::FGroomStrandsFacade>(GroomCollection, BoneIndicesKeyValue, BoneWeightsKeyValue);
-		}
-
-		SetValue(Context, MoveTemp(GroomCollection), &Collection);
-	}
-}
-
-TArray<UE::Dataflow::FRenderingParameter> FPackSkinWeightsDataflowNode::GetRenderParametersImpl() const
-{
-	if(CurvesType == EGroomCollectionType::Guides)
-	{
-		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-	else
-	{
-		return { {TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
-	}
-}
-
-FCollectionAttributeKey FPackSkinWeightsDataflowNode::GetBoneIndicesKey(UE::Dataflow::FContext& Context) const
-{
-	// Get the pin value if plugged
-	FCollectionAttributeKey Key = GetValue(Context, &BoneIndicesKey, BoneIndicesKey);
-
-	// If nothing set used the local value
-	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
-	{
-		Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-																   UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-		Key.Attribute = BoneIndicesName;
-	}
-	return Key;
-}
-
-FCollectionAttributeKey FPackSkinWeightsDataflowNode::GetBoneWeightsKey(UE::Dataflow::FContext& Context) const
-{
-	// Get the pin value if plugged
-	FCollectionAttributeKey Key = GetValue(Context, &BoneWeightsKey, BoneWeightsKey);
-
-	// If nothing set used the local value
-	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
-	{
-		Key.Group = (CurvesType == EGroomCollectionType::Guides) ? UE::Groom::FGroomGuidesFacade::VerticesGroup.ToString() :
-																   UE::Groom::FGroomStrandsFacade::VerticesGroup.ToString();
-		Key.Attribute = BoneWeightsName;
-	}
-	return Key;
-}
-
 

@@ -86,6 +86,22 @@ namespace UE::Groom::Private
 			CurveOffset = GuidesFacade.GetObjectCurveOffsets()[ObjectIndex];
 		}
 	}
+
+	FCollectionAttributeKey GetCurveParentsKey()
+    {
+    	FCollectionAttributeKey Key;
+    	Key.Group =  UE::Groom::FGroomGuidesFacade::CurvesGroup.ToString();
+    	Key.Attribute = UE::Groom::FGroomGuidesFacade::CurveParentIndicesAttribute.ToString();
+    	return Key;
+    }
+
+	FCollectionAttributeKey GetCurveLodsKey()
+	{
+		FCollectionAttributeKey Key;
+		Key.Group =  UE::Groom::FGroomGuidesFacade::CurvesGroup.ToString();
+		Key.Attribute = UE::Groom::FGroomGuidesFacade::CurveLodIndicesAttribute.ToString();
+		return Key;
+	}
 }
 
 void FBuildGuidesLODsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -102,6 +118,14 @@ void FBuildGuidesLODsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 		}
 		
 		SetValue(Context, MoveTemp(GroomCollection), &Collection);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&CurveParentsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetCurveParentsKey(), &CurveParentsKey);
+	}
+	else if (Out->IsA<FCollectionAttributeKey>(&CurveLodsKey))
+	{
+		SetValue(Context, UE::Groom::Private::GetCurveLodsKey(), &CurveLodsKey);
 	}
 }
 

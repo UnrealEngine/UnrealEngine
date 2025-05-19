@@ -37,8 +37,8 @@ public:
 	TObjectPtr<const UGroomAsset> GroomAsset = nullptr;
 
 	/** Type of curves to use to fill the groom collection (guides/strands) */
-	UPROPERTY(EditAnywhere, Category = "Groom", meta = (DisplayName = "CurvesType"))
-	EGroomCollectionType CurvesType = EGroomCollectionType::Guides;
+	UPROPERTY(EditAnywhere, Category = "Groom", meta = (DisplayName = "Display Curves"))
+	EGroomCollectionType CurvesType = EGroomCollectionType::Strands;
 
 	/** Managed array collection used to store the guides */
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "Collection"))

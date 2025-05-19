@@ -214,7 +214,7 @@ namespace UE::Groom
 
 		static const FName ObjectMeshLODsAttribute;
 		static const FName ObjectSkeletalMeshesAttribute;
-		static const FName VertexKinematicWeightsAttribute;
+		static const FName PointKinematicWeightsAttribute;
 		static const FName PointBoneIndicesAttribute;
 		static const FName PointBoneWeightsAttribute;
 		static const FName ObjectPointSamplesAttribute;
@@ -237,8 +237,8 @@ namespace UE::Groom
 			return GroomGroup.Guides;
 		}
 		
-		/** Get the vertex kinematic weights */
-		const TArray<float>& GetVertexKinematicWeights() const { return VertexKinematicWeights.Get().GetConstArray(); }
+		/** Get the point kinematic weights */
+		const TArray<float>& GetPointKinematicWeights() const { return PointKinematicWeights.Get().GetConstArray(); }
 		
 		/** Get the point bone indices */
 		const FIntVector4& GetPointBoneIndices(const int32 PointIndex) const { return PointBoneIndices.Get()[PointIndex]; }
@@ -259,7 +259,7 @@ namespace UE::Groom
 		const TArray<int32>& GetCurveLodIndices() const { return CurveLodIndices.Get().GetConstArray(); }
 
 		/** Set the vertex kinematic weights */
-		void SetVertexKinematicWeights(const TArray<float>& InKinematicWeights) { VertexKinematicWeights.Modify() = InKinematicWeights; }
+		void SetPointKinematicWeights(const TArray<float>& InKinematicWeights) { PointKinematicWeights.Modify() = InKinematicWeights; }
 
 		/** Set the point bone indices */
 		void SetPointBoneIndices(const int32 PointIndex, const FIntVector4& InBoneIndices) { return PointBoneIndices.ModifyAt(PointIndex,InBoneIndices); }
@@ -285,7 +285,7 @@ namespace UE::Groom
 	protected :
 		
 		/** Max distance from the kinematic target */
-		TManagedArrayAccessor<float> VertexKinematicWeights;
+		TManagedArrayAccessor<float> PointKinematicWeights;
 
 		/** Point bone indices */
 		TManagedArrayAccessor<FIntVector4> PointBoneIndices;

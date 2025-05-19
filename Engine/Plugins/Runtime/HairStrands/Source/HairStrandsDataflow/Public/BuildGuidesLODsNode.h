@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GroomAsset.h"
 #include "ChaosLog.h"
+#include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 
@@ -27,6 +28,8 @@ public:
 	{
 		RegisterInputConnection(&Collection);
 		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&CurveParentsKey);
+		RegisterOutputConnection(&CurveLodsKey);
 	}
 
 	//~ Begin FDataflowNode interface
@@ -36,5 +39,13 @@ public:
 	/** Managed array collection to be used to store data */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
 	FManagedArrayCollection Collection;
+	
+	/** Curve parent indices key to be used in other nodes if necessary */
+	UPROPERTY(meta = (DisplayName = "Curve Parents", DataflowOutput))
+	FCollectionAttributeKey CurveParentsKey;
+
+	/** Curve lods indices key to be used in other nodes if necessary */
+	UPROPERTY(meta = (DisplayName = "Curve Lods", DataflowOutput))
+	FCollectionAttributeKey CurveLodsKey;
 };
 

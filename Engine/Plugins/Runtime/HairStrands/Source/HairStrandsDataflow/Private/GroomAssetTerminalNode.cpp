@@ -5,6 +5,7 @@
 #include "AssetCompilingManager.h"
 #include "GroomCollectionFacades.h"
 #include "GroomEdit.h"
+#include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowObjectInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomAssetTerminalNode)
@@ -48,12 +49,12 @@ namespace UE::Groom::Private
 	}
 
 	FORCEINLINE void CopyCollectionAttributes(const FManagedArrayCollection* InputCollection, FManagedArrayCollection* OutputCollection,
-		const TArray<TTuple<FName, FName>> AttributesToCopy = TArray<TTuple<FName, FName>>())
+		const TArray<FCollectionAttributeKey>& AttributesToCopy = TArray<FCollectionAttributeKey>())
 	{
-		for(const TTuple<FName, FName>& AttributeToCopy : AttributesToCopy)
+		for(const FCollectionAttributeKey& AttributeToCopy : AttributesToCopy)
 		{
-			const FName& AttributeName = AttributeToCopy.Value;
-			const FName& GroupName = AttributeToCopy.Key;
+			const FName AttributeName(AttributeToCopy.Attribute);
+			const FName GroupName(AttributeToCopy.Group);
 
 			if (InputCollection->HasGroup(GroupName))
 			{
@@ -168,6 +169,37 @@ namespace UE::Groom::Private
 				Cast<USkeletalMesh>(ObjectSkeletalMeshes[GroupIndex]), ObjectMeshLODs[GroupIndex]);
 		}
 	}
+	template<typename FacadeType>
+	FORCEINLINE void TransferCollectionAttributes(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const FacadeType& GroomFacade,
+		const TArray<FCollectionAttributeKey>& ExternalAttributes, const TArray<FCollectionAttributeKey>& InternalAttributes)
+	{
+		// Register all the internal attributes to be copied
+		TArray<FCollectionAttributeKey> AttributesToCopy;
+
+		auto AddAttributeKeys = [&AttributesToCopy](const TArray<FCollectionAttributeKey>& AttributeKeys)
+		{
+			for (const FCollectionAttributeKey& AttributeKey : AttributeKeys)
+			{
+				if (AttributeKey.Group == FacadeType::CurvesGroup || AttributeKey.Group == FacadeType::ObjectsGroup ||
+					AttributeKey.Group == FacadeType::PointsGroup || AttributeKey.Group == FacadeType::EdgesGroup)
+				{
+					AttributesToCopy.Add(AttributeKey);
+				}
+			}
+		};
+
+		AddAttributeKeys(ExternalAttributes);
+		AddAttributeKeys(InternalAttributes);
+
+		// Copy attributes from input collection
+		UE::Groom::Private::CopyCollectionAttributes(&InCollection, OutCollection, AttributesToCopy);
+				
+		// Skip default vertex attributes as not defined by the user
+		const TArray<FName> AttributesToSkip = {FacadeType::VertexLinearColorsAttribute};
+				
+		// Transfer vertices weight maps onto the points to be stored onto the rest collection
+		UE::Groom::Private::TransferVerticesAttributes<FacadeType>(InCollection, OutCollection, GroomFacade.GetNumPoints(), AttributesToSkip);
+	}
 }
 
 void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
@@ -182,27 +214,13 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 
 		if(StrandsFacade.IsValid())
 		{
-			// Skip default vertex attributes as not defined by the user
-			const TArray<FName> AttributesToSkip = {UE::Groom::FGroomStrandsFacade::VertexLinearColorsAttribute};
-			
-			// Transfer vertices weight maps onto the points to be stored onto the rest collection
-			UE::Groom::Private::TransferVerticesAttributes<UE::Groom::FGroomStrandsFacade>(InCollection, OutCollection, StrandsFacade.GetNumPoints(), AttributesToSkip);
+			UE::Groom::Private::TransferCollectionAttributes<UE::Groom::FGroomStrandsFacade>(InCollection, OutCollection, StrandsFacade, AttributeKeys, {});
 		}
 		if(GuidesFacade.IsValid())
 		{
-			// Only copy the attributes not stored already in the asset
-			const TArray<TTuple<FName, FName>> AttributesToCopy = {
-				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurveParentIndicesAttribute},
-				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurveLodIndicesAttribute}};
-
-			// Copy attributes from input collection
-			UE::Groom::Private::CopyCollectionAttributes(&InCollection, OutCollection, AttributesToCopy);
-
-			// Skip default vertex attributes as not defined by the user
-			const TArray<FName> AttributesToSkip = {UE::Groom::FGroomGuidesFacade::VertexLinearColorsAttribute};
-			
-			// Transfer vertices weight maps onto the points to be stored onto the rest collection (VertexKinematicWeights should be included here)
-			UE::Groom::Private::TransferVerticesAttributes<UE::Groom::FGroomGuidesFacade>(InCollection, OutCollection, GuidesFacade.GetNumPoints(), AttributesToSkip);
+			UE::Groom::Private::TransferCollectionAttributes<UE::Groom::FGroomGuidesFacade>(InCollection, OutCollection, GuidesFacade, AttributeKeys,
+				{{UE::Groom::FGroomGuidesFacade::CurveParentIndicesAttribute.ToString(), UE::Groom::FGroomGuidesFacade::CurvesGroup.ToString()},
+				{UE::Groom::FGroomGuidesFacade::CurveLodIndicesAttribute.ToString(), UE::Groom::FGroomGuidesFacade::CurvesGroup.ToString()}});
 
 			// Build an editable groom asset for the strands
 			FEditableGroom EditGroom;
@@ -248,6 +266,82 @@ void FGroomAssetTerminalDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 	const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 	SetValue(Context, InCollection, &Collection);
 }
+
+UE::Dataflow::TConnectionReference<FCollectionAttributeKey> FGroomAssetTerminalDataflowNode::GetConnectionReference(int32 Index) const
+{
+	return { &AttributeKeys[Index], Index, &AttributeKeys };
+}
+
+TArray<UE::Dataflow::FPin> FGroomAssetTerminalDataflowNode::AddPins()
+{
+	const int32 Index = AttributeKeys.AddDefaulted();
+	const FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
+	return { { UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() } };
+}
+
+TArray<UE::Dataflow::FPin> FGroomAssetTerminalDataflowNode::GetPinsToRemove() const
+{
+	const int32 Index = AttributeKeys.Num() - 1;
+	check(AttributeKeys.IsValidIndex(Index));
+	if (const FDataflowInput* const Input = FindInput(GetConnectionReference(Index)))
+	{
+		return { { UE::Dataflow::FPin::EDirection::INPUT, Input->GetType(), Input->GetName() } };
+	}
+	return Super::GetPinsToRemove();
+}
+
+void FGroomAssetTerminalDataflowNode::OnPinRemoved(const UE::Dataflow::FPin& Pin)
+{
+	const int32 Index = AttributeKeys.Num() - 1;
+	check(AttributeKeys.IsValidIndex(Index));
+#if DO_CHECK
+	const FDataflowInput* const Input = FindInput(GetConnectionReference(Index));
+	check(Input);
+	check(Input->GetName() == Pin.Name);
+	check(Input->GetType() == Pin.Type);
+#endif
+	AttributeKeys.SetNum(Index);
+
+	return Super::OnPinRemoved(Pin);
+}
+
+void FGroomAssetTerminalDataflowNode::PostSerialize(const FArchive& Ar)
+{
+	// because we add pins we need to make sure we restore them when loading
+	// to make sure they can get properly reconnected
+
+	if (Ar.IsLoading())
+	{
+		check(AttributeKeys.Num() >= 0);
+		// register new elements from the array as inputs
+		for (int32 Index = 0; Index < AttributeKeys.Num(); ++Index)
+		{
+			FindOrRegisterInputArrayConnection(GetConnectionReference(Index));
+		}
+		if (Ar.IsTransacting())
+		{
+			// if we have more inputs than materials then we need to unregister the inputs 
+			const int32 NumAttributeInputs = (GetNumInputs() - NumOtherInputs);
+			const int32 NumInputs = AttributeKeys.Num();
+			if (NumAttributeInputs > NumInputs)
+			{
+				// Inputs have been removed.
+				// Temporarily expand Collections so we can get connection references.
+				AttributeKeys.SetNum(NumAttributeInputs);
+				for (int32 Index = NumInputs; Index < AttributeKeys.Num(); ++Index)
+				{
+					UnregisterInputConnection(GetConnectionReference(Index));
+				}
+				AttributeKeys.SetNum(NumInputs);
+			}
+		}
+		else
+		{
+			ensureAlways(AttributeKeys.Num() + NumOtherInputs == GetNumInputs());
+		}
+	}
+}
+
 
 
 
