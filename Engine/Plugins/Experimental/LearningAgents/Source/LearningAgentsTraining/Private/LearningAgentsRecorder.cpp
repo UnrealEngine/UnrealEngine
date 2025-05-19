@@ -24,9 +24,19 @@ FLearningAgentsRecorderPathSettings::FLearningAgentsRecorderPathSettings()
 
 ULearningAgentsRecorder::FAgentRecordBuffer::FAgentRecordBuffer() = default;
 
-ULearningAgentsRecorder::FAgentRecordBuffer::FAgentRecordBuffer(const int32 InObservationCompatibilityHash, const int32 InActionCompatibilityHash) 
+ULearningAgentsRecorder::FAgentRecordBuffer::FAgentRecordBuffer(
+	const int32 InObservationCompatibilityHash,
+	const int32 InActionCompatibilityHash,
+	const UE::Learning::Observation::FSchema InObservationSchema,
+	const UE::Learning::Observation::FSchemaElement InObservationSchemaElement,
+	const UE::Learning::Action::FSchema InActionSchema,
+	const UE::Learning::Action::FSchemaElement InActionSchemaElement)
 	: ObservationCompatibilityHash(InObservationCompatibilityHash)
-	, ActionCompatibilityHash(InActionCompatibilityHash) {};
+	, ActionCompatibilityHash(InActionCompatibilityHash)
+	, ObservationSchema(InObservationSchema)
+	, ObservationSchemaElement(InObservationSchemaElement)
+	, ActionSchema(InActionSchema)
+	, ActionSchemaElement(InActionSchemaElement) {};
 
 TLearningArrayView<1, float> ULearningAgentsRecorder::FAgentRecordBuffer::GetObservation(const int32 SampleIdx)
 {
@@ -86,6 +96,12 @@ void ULearningAgentsRecorder::FAgentRecordBuffer::CopyToRecord(FLearningAgentsRe
 	Record.ActionCompatibilityHash = ActionCompatibilityHash;
 	Record.ObservationData.SetNumUninitialized(StepNum * Record.ObservationDimNum);
 	Record.ActionData.SetNumUninitialized(StepNum * Record.ActionDimNum);
+
+	TSharedRef<TJsonWriter<>> ObsJsonWriter = TJsonWriterFactory<>::Create(&Record.ObservationSchemaJson, 0);
+	FJsonSerializer::Serialize(UE::Learning::Trainer::ConvertObservationSchemaToJSON(ObservationSchema, ObservationSchemaElement).ToSharedRef(), ObsJsonWriter, true);
+	
+	TSharedRef<TJsonWriter<>> ActJsonWriter = TJsonWriterFactory<>::Create(&Record.ActionSchemaJson, 0);
+	FJsonSerializer::Serialize(UE::Learning::Trainer::ConvertActionSchemaToJSON(ActionSchema, ActionSchemaElement).ToSharedRef(), ActJsonWriter, true);
 
 	TLearningArrayView<2, float> ObservationsView = TLearningArrayView<2, float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
 	TLearningArrayView<2, float> ActionsView = TLearningArrayView<2, float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
@@ -209,7 +225,13 @@ void ULearningAgentsRecorder::SetupRecorder(
 	RecordBuffers.Empty(Manager->GetMaxAgentNum());
 	for (int32 RecordBufferIdx = 0; RecordBufferIdx < Manager->GetMaxAgentNum(); RecordBufferIdx++)
 	{
-		RecordBuffers.Emplace(ObservationCompatibilityHash, ActionCompatibilityHash);
+		RecordBuffers.Emplace(
+			ObservationCompatibilityHash,
+			ActionCompatibilityHash,
+			Interactor->GetObservationSchema()->ObservationSchema,
+			Interactor->GetObservationSchemaElement().SchemaElement,
+			Interactor->GetActionSchema()->ActionSchema,
+			Interactor->GetActionSchemaElement().SchemaElement);
 	}
 
 	SaveSchemaConfig();

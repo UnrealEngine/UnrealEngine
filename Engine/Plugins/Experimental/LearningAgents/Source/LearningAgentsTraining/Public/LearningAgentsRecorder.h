@@ -4,7 +4,10 @@
 
 #include "LearningAgentsManagerListener.h"
 
+#include "LearningAction.h"
 #include "LearningArray.h"
+#include "LearningObservation.h"
+
 #include "Containers/Map.h"
 #include "UObject/ObjectPtr.h"
 
@@ -158,12 +161,22 @@ private:
 	struct FAgentRecordBuffer
 	{
 		FAgentRecordBuffer();
-		FAgentRecordBuffer(const int32 InObservationCompatibilityHash, const int32 InActionCompatibilityHash);
+		FAgentRecordBuffer(
+			const int32 InObservationCompatibilityHash,
+			const int32 InActionCompatibilityHash,
+			const UE::Learning::Observation::FSchema InObservationSchema,
+			const UE::Learning::Observation::FSchemaElement InObservationSchemaElement,
+			const UE::Learning::Action::FSchema InActionSchema,
+			const UE::Learning::Action::FSchemaElement InActionSchemaElement);
 
 		const int32 ChunkSize = 1024;
 		int32 StepNum = 0;
 		int32 ObservationCompatibilityHash = 0;
 		int32 ActionCompatibilityHash = 0;
+		UE::Learning::Observation::FSchema ObservationSchema;
+		UE::Learning::Observation::FSchemaElement ObservationSchemaElement;
+		UE::Learning::Action::FSchema ActionSchema;
+		UE::Learning::Action::FSchemaElement ActionSchemaElement;
 		TArray<TLearningArray<2, float>, TInlineAllocator<16>> Observations;
 		TArray<TLearningArray<2, float>, TInlineAllocator<16>> Actions;
 

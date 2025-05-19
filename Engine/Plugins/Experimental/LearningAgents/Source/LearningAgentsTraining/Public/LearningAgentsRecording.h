@@ -38,6 +38,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
 	int32 ActionCompatibilityHash = 0;
 
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
+	FString ObservationSchemaJson;
+	
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "LearningAgents")
+	FString ActionSchemaJson;
+
 	/** Observation data */
 	UPROPERTY(BlueprintReadOnly, Category = "LearningAgents")
 	TArray<float> ObservationData;

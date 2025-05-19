@@ -2,15 +2,17 @@
 
 #include "LearningAgentsImitationTrainer.h"
 
-#include "LearningAgentsManager.h"
+#include "LearningAgentsCommunicator.h"
 #include "LearningAgentsInteractor.h"
+#include "LearningAgentsManager.h"
+#include "LearningAgentsPolicy.h"
+#include "LearningAgentsRecording.h"
+
 #include "LearningExperience.h"
+#include "LearningExternalTrainer.h"
 #include "LearningLog.h"
 #include "LearningNeuralNetwork.h"
-#include "LearningExternalTrainer.h"
-#include "LearningAgentsCommunicator.h"
-#include "LearningAgentsRecording.h"
-#include "LearningAgentsPolicy.h"
+#include "LearningTrainer.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformMisc.h"
@@ -170,26 +172,21 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 		return;
 	}
 
-	// Sizes
-
-	const int32 ObservationNum = Interactor->GetObservationVectorSize();
-	const int32 ActionNum = Interactor->GetActionVectorSize();
-
 	// Get Number of Steps
 
 	int32 TotalEpisodeNum = 0;
 	int32 TotalStepNum = 0;
 	for (const FLearningAgentsRecord& Record : Recording->Records)
 	{
-		if (Record.ObservationDimNum != ObservationNum)
+		if (!UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Record.ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Record has wrong dimensionality for observations, got %i, policy expected %i."), *GetName(), Record.ObservationDimNum, ObservationNum);
+			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible observation schema."), *GetName());
 			continue;
 		}
 
-		if (Record.ActionDimNum != ActionNum)
+		if (!UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Record.ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Record has wrong dimensionality for actions, got %i, policy expected %i."), *GetName(), Record.ActionDimNum, ActionNum);
+			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible action schema."), *GetName());
 			continue;
 		}
 
@@ -202,6 +199,11 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 		UE_LOG(LogLearning, Warning, TEXT("%s: Recording contains no valid training data."), *GetName());
 		return;
 	}
+
+	// Sizes
+
+	const int32 ObservationNum = Interactor->GetObservationVectorSize();
+	const int32 ActionNum = Interactor->GetActionVectorSize();
 
 	// Copy into Flat Arrays
 
@@ -219,16 +221,51 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	int32 StepIdx = 0;
 	for (const FLearningAgentsRecord& Record : Recording->Records)
 	{
-		if (Record.ObservationDimNum != ObservationNum) { continue; }
-		if (Record.ActionDimNum != ActionNum) { continue; }
+		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
+		{
+			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
 
-		TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-		TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
+			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
+			UE::Learning::Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
+			UE::Learning::Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
+		}
+		else if (UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Record.ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement) &&
+			UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Record.ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
+		{
+			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
 
-		RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-		RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-		UE::Learning::Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
-		UE::Learning::Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
+			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
+			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
+
+			TArray<int32> ObservationIndices = UE::Learning::Trainer::ComputeObservationSchemaSubsetIndices(
+				Record.ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
+			check(ObservationIndices.Num() == ObservationNum);
+
+			for (int Step = 0; Step < Record.StepNum; Step++)
+			{
+				for (int i = 0; i < ObservationIndices.Num(); i++)
+				{
+					RecordedObservations[StepIdx + Step][i] = ObservationsView[Step][ObservationIndices[i]];
+				}
+			}
+
+			TArray<int32> ActionIndices = UE::Learning::Trainer::ComputeActionSchemaSubsetIndices(
+				Record.ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
+			check(ActionIndices.Num() == ActionNum);
+
+			for (int Step = 0; Step < Record.StepNum; Step++)
+			{
+				for (int i = 0; i < ActionIndices.Num(); i++)
+				{
+					RecordedActions[StepIdx + Step][i] = ActionsView[Step][ActionIndices[i]];
+				}
+			}
+		}
+		else { continue; }
+
 		EpisodeIdx++;
 		StepIdx += Record.StepNum;
 	}

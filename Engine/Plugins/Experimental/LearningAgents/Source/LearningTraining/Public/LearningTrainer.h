@@ -210,6 +210,58 @@ namespace UE::Learning
 		LEARNINGTRAINING_API TSharedPtr<FJsonObject> ConvertActionSchemaToJSON(
 			const Action::FSchema& ActionSchema,
 			const Action::FSchemaElement& ActionSchemaElement);
+
+		/* Returns true if the schema and element are a subset of the provided JSON. */
+		LEARNINGTRAINING_API bool IsObservationSchemaSubsetCompatible(
+			const FString& SourceJsonString,
+			const Observation::FSchema& ObservationSchema,
+			const Observation::FSchemaElement& ObservationSchemaElement);
+
+		/* Returns true if the schema and element are a subset of the provided JSON. */
+		LEARNINGTRAINING_API bool IsObservationSchemaSubsetCompatible(
+			const TSharedRef<FJsonObject> Object,
+			const Observation::FSchema& ObservationSchema,
+			const Observation::FSchemaElement& ObservationSchemaElement);
+
+		/* Computes the indices to copy from a subset compatible JSON. */
+		LEARNINGTRAINING_API TArray<int32> ComputeObservationSchemaSubsetIndices(
+			const FString& SourceJsonString,
+			const Observation::FSchema& ObservationSchema,
+			const Observation::FSchemaElement& ObservationSchemaElement);
+
+		/* Computes the indices to copy from a subset compatible JSON. */
+		LEARNINGTRAINING_API void ComputeObservationSchemaSubsetIndices(
+			int32& NextIndex,
+			TArray<int32>& Indices,
+			const TSharedRef<FJsonObject> Object,
+			const Observation::FSchema& ObservationSchema,
+			const Observation::FSchemaElement& ObservationSchemaElement);
+
+		/* Returns true if the schema and element are a subset of the provided JSON. */
+		LEARNINGTRAINING_API bool IsActionSchemaSubsetCompatible(
+			const FString& SourceJsonString,
+			const Action::FSchema& ActionSchema,
+			const Action::FSchemaElement& ActionSchemaElement);
+
+		/* Returns true if the schema and element are a subset of the provided JSON. */
+		LEARNINGTRAINING_API bool IsActionSchemaSubsetCompatible(
+			const TSharedRef<FJsonObject> Object,
+			const Action::FSchema& ActionSchema,
+			const Action::FSchemaElement& ActionSchemaElement);
+
+		/* Computes the indices to copy from a subset compatible JSON. */
+		LEARNINGTRAINING_API TArray<int32> ComputeActionSchemaSubsetIndices(
+			const FString& SourceJsonString,
+			const Action::FSchema& ActionSchema,
+			const Action::FSchemaElement& ActionSchemaElement);
+
+		/* Computes the indices to copy from a subset compatible JSON. */
+		LEARNINGTRAINING_API void ComputeActionSchemaSubsetIndices(
+			int32& NextIndex,
+			TArray<int32>& Indices,
+			const TSharedRef<FJsonObject> Object,
+			const Action::FSchema& ActionSchema,
+			const Action::FSchemaElement& ActionSchemaElement);
 	}
 
 }

@@ -5,9 +5,11 @@
 #include "LearningObservation.h"
 #include "LearningAction.h"
 
-#include "HAL/Platform.h"
 #include "Dom/JsonObject.h"
+#include "HAL/Platform.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace UE::Learning
 {
@@ -429,6 +431,977 @@ namespace UE::Learning::Trainer
 		}
 
 		return Object;
+	}
+
+	bool IsObservationSchemaSubsetCompatible(const FString& SourceJsonString, const Observation::FSchema& ObservationSchema, const Observation::FSchemaElement& ObservationSchemaElement)
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SourceJsonString);
+
+		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+		{
+			return IsObservationSchemaSubsetCompatible(JsonObject.ToSharedRef(), ObservationSchema, ObservationSchemaElement);
+		}
+
+		return false;
+	}
+
+	bool IsObservationSchemaSubsetCompatible(const TSharedRef<FJsonObject> Object, const Observation::FSchema& ObservationSchema, const Observation::FSchemaElement& ObservationSchemaElement)
+	{
+		if (Object->GetNumberField(TEXT("VectorSize")) < ObservationSchema.GetObservationVectorSize(ObservationSchemaElement) ||
+			Object->GetNumberField(TEXT("EncodedSize")) < ObservationSchema.GetEncodedVectorSize(ObservationSchemaElement))
+		{
+			return false;
+		}
+
+		switch (ObservationSchema.GetType(ObservationSchemaElement))
+		{
+		case Observation::EType::Null:
+		{
+			return Object->GetStringField(TEXT("Type")) == TEXT("Null");
+		}
+
+		case Observation::EType::Continuous:
+		{
+			const Observation::FSchemaContinuousParameters Parameters = ObservationSchema.GetContinuous(ObservationSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("Continuous") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Observation::EType::DiscreteExclusive:
+		{
+			const Observation::FSchemaDiscreteExclusiveParameters Parameters = ObservationSchema.GetDiscreteExclusive(ObservationSchemaElement);
+			
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("DiscreteExclusive") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Observation::EType::DiscreteInclusive:
+		{
+			const Observation::FSchemaDiscreteInclusiveParameters Parameters = ObservationSchema.GetDiscreteInclusive(ObservationSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("DiscreteInclusive") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Observation::EType::NamedDiscreteExclusive:
+		{
+			const Observation::FSchemaNamedDiscreteExclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteExclusive(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("NamedDiscreteExclusive"))
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				bool bFound = false;
+				for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Observation::EType::NamedDiscreteInclusive:
+		{
+			const Observation::FSchemaNamedDiscreteInclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteInclusive(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("NamedDiscreteInclusive"))
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				bool bFound = false;
+				for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Observation::EType::And:
+		{
+			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("And"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsObservationSchemaSubsetCompatible(SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Observation::EType::OrExclusive:
+		{
+			const Observation::FSchemaOrExclusiveParameters Parameters = ObservationSchema.GetOrExclusive(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("OrExclusive"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsObservationSchemaSubsetCompatible(SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Observation::EType::OrInclusive:
+		{
+			const Observation::FSchemaOrInclusiveParameters Parameters = ObservationSchema.GetOrInclusive(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("OrInclusive"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsObservationSchemaSubsetCompatible(SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Observation::EType::Array:
+		{
+			const Observation::FSchemaArrayParameters Parameters = ObservationSchema.GetArray(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Array") ||
+				Object->GetNumberField(TEXT("Num")) != Parameters.Num)
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		case Observation::EType::Set:
+		{
+			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Set") ||
+				Object->GetNumberField(TEXT("MaxNum")) != Parameters.MaxNum)
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		case Observation::EType::Encoding:
+		{
+			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Encoding"))
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		default:
+			checkNoEntry();
+		}
+
+		return false;
+	}
+
+	TArray<int32> ComputeObservationSchemaSubsetIndices(const FString& SourceJsonString, const Observation::FSchema& ObservationSchema, const Observation::FSchemaElement& ObservationSchemaElement)
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SourceJsonString);
+
+		TArray<int32> Output;
+
+		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+		{
+			int32 NextIndex = 0;
+			ComputeObservationSchemaSubsetIndices(NextIndex, Output, JsonObject.ToSharedRef(), ObservationSchema, ObservationSchemaElement);
+		}
+		
+		return Output;
+	}
+
+	void ComputeObservationSchemaSubsetIndices(
+		int32& NextIndex,
+		TArray<int32>& Indices,
+		const TSharedRef<FJsonObject> Object,
+		const Observation::FSchema& ObservationSchema,
+		const Observation::FSchemaElement& ObservationSchemaElement)
+	{
+		if (Object->GetStringField(TEXT("Type")) == TEXT("Null"))
+		{
+			// Do nothing since Null is zero-width
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Continuous"))
+		{
+			const Observation::FSchemaContinuousParameters Parameters = ObservationSchema.GetContinuous(ObservationSchemaElement);
+
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("DiscreteExclusive"))
+		{
+			const Observation::FSchemaDiscreteExclusiveParameters Parameters = ObservationSchema.GetDiscreteExclusive(ObservationSchemaElement);
+			
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("DiscreteInclusive"))
+		{
+			const Observation::FSchemaDiscreteInclusiveParameters Parameters = ObservationSchema.GetDiscreteInclusive(ObservationSchemaElement);
+
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("NamedDiscreteExclusive"))
+		{
+			const Observation::FSchemaNamedDiscreteExclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteExclusive(ObservationSchemaElement);
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+			{
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (bFound)
+				{
+					Indices.Add(NextIndex);
+				}
+
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("NamedDiscreteInclusive"))
+		{
+			const Observation::FSchemaNamedDiscreteInclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteInclusive(ObservationSchemaElement);
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+			{
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (bFound)
+				{
+					Indices.Add(NextIndex);
+				}
+
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("And"))
+		{
+			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrExclusive"))
+		{
+			const Observation::FSchemaOrExclusiveParameters Parameters = ObservationSchema.GetOrExclusive(ObservationSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusive"))
+		{
+			const Observation::FSchemaOrInclusiveParameters Parameters = ObservationSchema.GetOrInclusive(ObservationSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeObservationSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ObservationSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Array"))
+		{
+			const Observation::FSchemaArrayParameters Parameters = ObservationSchema.GetArray(ObservationSchemaElement);
+
+			for (int i = 0; i < Parameters.Num; i++)
+			{
+				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Set"))
+		{
+			const Observation::FSchemaSetParameters Parameters = ObservationSchema.GetSet(ObservationSchemaElement);
+
+			for (int i = 0; i < Parameters.MaxNum; i++)
+			{
+				ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Encoding"))
+		{
+			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
+			
+			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		// We didn't return earlier so we received an invalid Type
+		checkNoEntry();
+	}
+
+	bool IsActionSchemaSubsetCompatible(const FString& SourceJsonString, const Action::FSchema& ActionSchema, const Action::FSchemaElement& ActionSchemaElement)
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SourceJsonString);
+
+		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+		{
+			return IsActionSchemaSubsetCompatible(JsonObject.ToSharedRef(), ActionSchema, ActionSchemaElement);
+		}
+
+		return false;
+	}
+
+	bool IsActionSchemaSubsetCompatible(const TSharedRef<FJsonObject> Object, const Action::FSchema& ActionSchema, const Action::FSchemaElement& ActionSchemaElement)
+	{
+		if (Object->GetNumberField(TEXT("VectorSize")) < ActionSchema.GetActionVectorSize(ActionSchemaElement) ||
+			Object->GetNumberField(TEXT("EncodedSize")) < ActionSchema.GetEncodedVectorSize(ActionSchemaElement))
+		{
+			return false;
+		}
+
+		switch (ActionSchema.GetType(ActionSchemaElement))
+		{
+		case Action::EType::Null:
+		{
+			return Object->GetStringField(TEXT("Type")) == TEXT("Null");
+		}
+
+		case Action::EType::Continuous:
+		{
+			const Action::FSchemaContinuousParameters Parameters = ActionSchema.GetContinuous(ActionSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("Continuous") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Action::EType::DiscreteExclusive:
+		{
+			const Action::FSchemaDiscreteExclusiveParameters Parameters = ActionSchema.GetDiscreteExclusive(ActionSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("DiscreteExclusive") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Action::EType::DiscreteInclusive:
+		{
+			const Action::FSchemaDiscreteInclusiveParameters Parameters = ActionSchema.GetDiscreteInclusive(ActionSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("DiscreteInclusive") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Action::EType::NamedDiscreteExclusive:
+		{
+			const Action::FSchemaNamedDiscreteExclusiveParameters Parameters = ActionSchema.GetNamedDiscreteExclusive(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("NamedDiscreteExclusive"))
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				bool bFound = false;
+				for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Action::EType::NamedDiscreteInclusive:
+		{
+			const Action::FSchemaNamedDiscreteInclusiveParameters Parameters = ActionSchema.GetNamedDiscreteInclusive(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("NamedDiscreteInclusive"))
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				bool bFound = false;
+				for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Action::EType::And:
+		{
+			const Action::FSchemaAndParameters Parameters = ActionSchema.GetAnd(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("And"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsActionSchemaSubsetCompatible(SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Action::EType::OrExclusive:
+		{
+			const Action::FSchemaOrExclusiveParameters Parameters = ActionSchema.GetOrExclusive(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("OrExclusive"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsActionSchemaSubsetCompatible(SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Action::EType::OrInclusive:
+		{
+			const Action::FSchemaOrInclusiveParameters Parameters = ActionSchema.GetOrInclusive(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("OrInclusive"))
+			{
+				return false;
+			}
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(Parameters.ElementNames[SubElementIdx].ToString());
+				if (SubElement.IsValid())
+				{
+					bool bResult = IsActionSchemaSubsetCompatible(SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[SubElementIdx]);
+					if (!bResult)
+					{
+						return false;
+					}
+				}
+				else
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Action::EType::Array:
+		{
+			const Action::FSchemaArrayParameters Parameters = ActionSchema.GetArray(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Array") ||
+				Object->GetNumberField(TEXT("Num")) != Parameters.Num)
+			{
+				return false;
+			}
+
+			return IsActionSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ActionSchema, Parameters.Element);
+		}
+
+		case Action::EType::Encoding:
+		{
+			const Action::FSchemaEncodingParameters Parameters = ActionSchema.GetEncoding(ActionSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Encoding") ||
+				Object->GetNumberField(TEXT("EncodingSize")) != Parameters.EncodingSize)
+			{
+				return false;
+			}
+
+			return IsActionSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ActionSchema, Parameters.Element);
+		}
+
+		default:
+			checkNoEntry();
+		}
+
+		return false;
+	}
+
+	TArray<int32> ComputeActionSchemaSubsetIndices(const FString& SourceJsonString, const Action::FSchema& ActionSchema, const Action::FSchemaElement& ActionSchemaElement)
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SourceJsonString);
+
+		TArray<int32> Output;
+
+		if (FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid())
+		{
+			int32 NextIndex = 0;
+			ComputeActionSchemaSubsetIndices(NextIndex, Output, JsonObject.ToSharedRef(), ActionSchema, ActionSchemaElement);
+		}
+
+		return Output;
+	}
+
+	void ComputeActionSchemaSubsetIndices(int32& NextIndex, TArray<int32>& Indices,	const TSharedRef<FJsonObject> Object, const Action::FSchema& ActionSchema, const Action::FSchemaElement& ActionSchemaElement)
+	{
+
+		if (Object->GetStringField(TEXT("Type")) == TEXT("Null"))
+		{
+			// Do nothing since Null is zero-width
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Continuous"))
+		{
+			const Action::FSchemaContinuousParameters Parameters = ActionSchema.GetContinuous(ActionSchemaElement);
+
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("DiscreteExclusive"))
+		{
+			const Action::FSchemaDiscreteExclusiveParameters Parameters = ActionSchema.GetDiscreteExclusive(ActionSchemaElement);
+
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("DiscreteInclusive"))
+		{
+			const Action::FSchemaDiscreteInclusiveParameters Parameters = ActionSchema.GetDiscreteInclusive(ActionSchemaElement);
+			
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("NamedDiscreteExclusive"))
+		{
+			const Action::FSchemaNamedDiscreteExclusiveParameters Parameters = ActionSchema.GetNamedDiscreteExclusive(ActionSchemaElement);
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+			{
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (bFound)
+				{
+					Indices.Add(NextIndex);
+				}
+
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("NamedDiscreteInclusive"))
+		{
+			const Action::FSchemaNamedDiscreteInclusiveParameters Parameters = ActionSchema.GetNamedDiscreteInclusive(ActionSchemaElement);
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+			{
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (bFound)
+				{
+					Indices.Add(NextIndex);
+				}
+
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("And"))
+		{
+			const Action::FSchemaAndParameters Parameters = ActionSchema.GetAnd(ActionSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrExclusive"))
+		{
+			const Action::FSchemaOrExclusiveParameters Parameters = ActionSchema.GetOrExclusive(ActionSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("OrInclusive"))
+		{
+			const Action::FSchemaOrInclusiveParameters Parameters = ActionSchema.GetOrInclusive(ActionSchemaElement);
+
+			TSharedPtr<FJsonObject> SubObject = Object->GetObjectField(TEXT("Elements"));
+			TArray<FString> ElementNames;
+			SubObject->Values.GetKeys(ElementNames);
+
+			for (const FString& ElementName : ElementNames)
+			{
+				TSharedPtr<FJsonObject> SubElement = SubObject->GetObjectField(ElementName);
+
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						ComputeActionSchemaSubsetIndices(NextIndex, Indices, SubElement.ToSharedRef(), ActionSchema, Parameters.Elements[ElementIdx]);
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					int32 VectorSize = SubElement->GetNumberField(TEXT("VectorSize"));
+					NextIndex += VectorSize;
+				}
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Array"))
+		{
+			const Action::FSchemaArrayParameters Parameters = ActionSchema.GetArray(ActionSchemaElement);
+
+			for (int i = 0; i < Parameters.Num; i++)
+			{
+				ComputeActionSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ActionSchema, Parameters.Element);
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Encoding"))
+		{
+			const Action::FSchemaEncodingParameters Parameters = ActionSchema.GetEncoding(ActionSchemaElement);
+
+			ComputeActionSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ActionSchema, Parameters.Element);
+		}
+
+		// We didn't return earlier so we received an invalid Type
+		checkNoEntry();
 	}
 
 	const TCHAR* GetDeviceString(const ETrainerDevice Device)
