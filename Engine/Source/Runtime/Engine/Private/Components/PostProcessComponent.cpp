@@ -2,6 +2,7 @@
 
 #include "Components/PostProcessComponent.h"
 #include "Components/SphereComponent.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PostProcessComponent)
 
@@ -13,6 +14,30 @@ UPostProcessComponent::UPostProcessComponent(const FObjectInitializer& ObjectIni
 	BlendWeight = 1.0f;
 	Priority = 0;
 	bUnbound = 1;
+}
+
+void UPostProcessComponent::OnRegister()
+{
+	Super::OnRegister();
+	GetWorld()->InsertPostProcessVolume(this);
+}
+
+void UPostProcessComponent::OnUnregister()
+{
+	Super::OnUnregister();
+	GetWorld()->RemovePostProcessVolume(this);
+}
+
+void UPostProcessComponent::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+#if WITH_EDITORONLY_DATA
+		Settings.OnAfterLoad();
+#endif
+	}
 }
 
 bool UPostProcessComponent::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint)

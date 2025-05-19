@@ -1655,49 +1655,6 @@ FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 	return FRHIGPUMask::FromIndex(RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
 }
 
-void APostProcessVolume::PostUnregisterAllComponents()
-{
-	// Route clear to super first.
-	Super::PostUnregisterAllComponents();
-	// World will be NULL during exit purge.
-	if (GetWorld())
-	{
-		GetWorld()->RemovePostProcessVolume(this);
-		GetWorld()->PostProcessVolumes.RemoveSingle(this);
-	}
-}
-
-void APostProcessVolume::PostRegisterAllComponents()
-{
-	// Route update to super first.
-	Super::PostRegisterAllComponents();
-	GetWorld()->InsertPostProcessVolume(this);
-}
-
-void UPostProcessComponent::OnRegister()
-{
-	Super::OnRegister();
-	GetWorld()->InsertPostProcessVolume(this);
-}
-
-void UPostProcessComponent::OnUnregister()
-{
-	Super::OnUnregister();
-	GetWorld()->RemovePostProcessVolume(this);
-}
-
-void UPostProcessComponent::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-	if(Ar.IsLoading())
-	{
-#if WITH_EDITORONLY_DATA
-		Settings.OnAfterLoad();
-#endif
-	}
-}
-
 /**
 *	Starts a new rendering frame. Called from the game thread thread.
 */

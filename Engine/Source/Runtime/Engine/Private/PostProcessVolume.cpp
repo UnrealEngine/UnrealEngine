@@ -22,6 +22,25 @@ APostProcessVolume::APostProcessVolume(const FObjectInitializer& ObjectInitializ
 	BlendWeight = 1.0f;
 }
 
+void APostProcessVolume::PostUnregisterAllComponents()
+{
+	// Route clear to super first.
+	Super::PostUnregisterAllComponents();
+	// World will be NULL during exit purge.
+	if (GetWorld())
+	{
+		GetWorld()->RemovePostProcessVolume(this);
+		GetWorld()->PostProcessVolumes.RemoveSingle(this);
+	}
+}
+
+void APostProcessVolume::PostRegisterAllComponents()
+{
+	// Route update to super first.
+	Super::PostRegisterAllComponents();
+	GetWorld()->InsertPostProcessVolume(this);
+}
+
 bool APostProcessVolume::IsPPVEnabled() const
 {
 #if WITH_EDITOR

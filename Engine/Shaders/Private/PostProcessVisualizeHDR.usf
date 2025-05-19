@@ -543,7 +543,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 
 		if(abs(InsetPx.x - ValuePx) < 2 && PixelPos.y > HistogramLeftTop.y + 9)
 		{
-			// white line to show the smoothed exposure
+			// purple line to show the smoothed exposure
 			OutColor = lerp(OutColor, float4(0.5, 0, .5, 0), 1.0f);
 		}
 	}
