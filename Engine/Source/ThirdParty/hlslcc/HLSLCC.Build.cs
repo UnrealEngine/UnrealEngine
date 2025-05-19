@@ -13,7 +13,8 @@ public class HLSLCC : ModuleRules
 		string LibPath = Target.UEThirdPartySourceDirectory + "hlslcc/hlslcc/lib/";
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			LibPath = LibPath + "Win64/";
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64/" : "Win64/";
+			LibPath = LibPath + ArchPath;
 			LibPath = LibPath + "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
 
 			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)

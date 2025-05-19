@@ -9,6 +9,8 @@ pushd hlslcc\projects
 	REM FYI Files are still generated into libs/2015...
 	msbuild hlslcc.sln /target:Clean,hlslcc_lib /p:Platform=x64;Configuration="Debug"
 	msbuild hlslcc.sln /target:Clean,hlslcc_lib /p:Platform=x64;Configuration="Release"
+	msbuild hlslcc.sln /target:Clean,hlslcc_lib /p:Platform=arm64;Configuration="Debug"
+	msbuild hlslcc.sln /target:Clean,hlslcc_lib /p:Platform=arm64;Configuration="Release"
 	popd
 
 	REM Linux (only if LINUX_ROOT is defined)
