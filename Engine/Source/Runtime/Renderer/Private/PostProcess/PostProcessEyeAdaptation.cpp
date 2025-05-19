@@ -859,11 +859,6 @@ FRDGBufferRef AddHistogramEyeAdaptationPass(
 			PassParameters,
 			FIntVector(1, 1, 1));
 
-		{
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(View.GetEyeAdaptationTexture(GraphBuilder), ERDGTextureFlags::MultiFrame);
-			AddCopyEyeAdaptationDataToTexturePass(GraphBuilder, View.ShaderMap, OutputBuffer, OutputTexture);
-		}
-
 		View.EnqueueEyeAdaptationExposureBufferReadback(GraphBuilder);
 	}
 	else
@@ -1012,13 +1007,6 @@ FRDGBufferRef AddBasicEyeAdaptationPass(
 			ComputeShader,
 			PassParameters,
 			FIntVector(1, 1, 1));
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		{
-			FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(View.GetEyeAdaptationTexture(GraphBuilder), ERDGTextureFlags::MultiFrame);
-			AddCopyEyeAdaptationDataToTexturePass(GraphBuilder, View.ShaderMap, OutputBuffer, OutputTexture);
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		View.EnqueueEyeAdaptationExposureBufferReadback(GraphBuilder);
 	}

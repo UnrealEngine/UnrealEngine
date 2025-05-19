@@ -874,18 +874,6 @@ private:
 		/** Get the last frame average scene luminance (used for exposure compensation curve) */
 		float GetLastAverageSceneLuminance() const { return LastAverageSceneLuminance; }
 
-		UE_DEPRECATED(5.2, "Use GetCurrentBuffer() instead.")
-		const TRefCountPtr<IPooledRenderTarget>& GetCurrentTexture() const
-		{
-			return GetTexture(CurrentBufferIndex);
-		}
-
-		UE_DEPRECATED(5.2, "Use GetCurrentBuffer() instead.")
-		const TRefCountPtr<IPooledRenderTarget>& GetCurrentTexture(FRDGBuilder& GraphBuilder)
-		{
-			return GetOrCreateTexture(GraphBuilder, CurrentBufferIndex);
-		}
-
 		const TRefCountPtr<FRDGPooledBuffer>& GetCurrentBuffer() const
 		{
 			return GetBuffer(CurrentBufferIndex);
@@ -1282,25 +1270,6 @@ public:
 	 * @param Light - The shadow source.
 	 */
 	bool IsShadowOccluded(FSceneViewState::FProjectedShadowKey ShadowKey, int32 NumBufferedFrames) const;
-
-	UE_DEPRECATED(5.2, "Use GetCurrentEyeAdaptationBuffer() instead.")
-	IPooledRenderTarget* GetCurrentEyeAdaptationTexture() const override final
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		IPooledRenderTarget* Texture = EyeAdaptationManager.GetCurrentTexture().GetReference();
-		check(bValidEyeAdaptationTexture && Texture);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return Texture;
-	}
-
-	UE_DEPRECATED(5.2, "Use GetCurrentEyeAdaptationTexture() instead.")
-	IPooledRenderTarget* GetCurrentEyeAdaptationTexture(FRDGBuilder& GraphBuilder)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bValidEyeAdaptationTexture = true;
-		return EyeAdaptationManager.GetCurrentTexture(GraphBuilder).GetReference();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const override final
 	{

@@ -2027,14 +2027,8 @@ public:
 	/** Current ray tracing debug visualization mode */
 	FName CurrentRayTracingDebugVisualizationMode;
 
-	UE_DEPRECATED(5.2, "Use HasValidEyeAdaptationBuffer() instead.")
-	ENGINE_API bool HasValidEyeAdaptationTexture() const;
-
 	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
 	ENGINE_API bool HasValidEyeAdaptationBuffer() const;
-
-	UE_DEPRECATED(5.2, "Use GetEyeAdaptationBuffer() instead.")
-	ENGINE_API IPooledRenderTarget* GetEyeAdaptationTexture() const;
 
 	/** Returns the eye adaptation buffer or null if it doesn't exist. */
 	ENGINE_API FRDGPooledBuffer* GetEyeAdaptationBuffer() const;

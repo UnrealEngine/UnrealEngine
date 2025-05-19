@@ -128,8 +128,7 @@ class FSceneViewStateInterface
 {
 public:
 	FSceneViewStateInterface()
-		:	bValidEyeAdaptationTexture(0)
-		,	bValidEyeAdaptationBuffer(0)
+		:	bValidEyeAdaptationBuffer(0)
 	{}
 	
 	/** Called in the game thread to destroy the view state. */
@@ -198,19 +197,8 @@ public:
 	 */
 	virtual uint32 GetDistanceFieldTemporalSampleIndex() const = 0;
 
-	UE_DEPRECATED(5.2, "Use HasValidEyeAdaptationBuffer() instead.")
-	bool HasValidEyeAdaptationTexture() const
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return bValidEyeAdaptationTexture;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	/** Tells if the eye adaptation buffer exists without attempting to allocate it. */
 	bool HasValidEyeAdaptationBuffer() const { return bValidEyeAdaptationBuffer; }
-
-	UE_DEPRECATED(5.2, "Use GetCurrentEyeAdaptationBuffer() instead.")
-	virtual IPooledRenderTarget* GetCurrentEyeAdaptationTexture() const = 0;
 
 	/** Returns the eye adaptation buffer. */
 	virtual FRDGPooledBuffer* GetCurrentEyeAdaptationBuffer() const = 0;
@@ -279,8 +267,6 @@ protected:
 	// Don't allow direct deletion of the view state, Destroy should be called instead.
 	virtual ~FSceneViewStateInterface() {}
 
-	UE_DEPRECATED(5.2, "Use bValidEyeAdaptationBuffer instead.")
-	uint8 bValidEyeAdaptationTexture : 1;
 	uint8 bValidEyeAdaptationBuffer : 1;
 
 private:

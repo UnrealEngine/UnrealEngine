@@ -393,9 +393,6 @@ void FSceneViewState::ReleaseRHI()
 	EyeAdaptationManager.SafeRelease(); 
 	SubstrateViewDebugData.SafeRelease();
 	OcclusionFeedback.ReleaseResource();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bValidEyeAdaptationTexture = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bValidEyeAdaptationBuffer = false;
 }
 
