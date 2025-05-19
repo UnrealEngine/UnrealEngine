@@ -111,6 +111,7 @@ namespace UE::PixelStreaming
 		void SendLatencyReport(FPixelStreamingPlayerId PlayerId) const;
 		bool ShouldPeerGenerateFrames(FPixelStreamingPlayerId PlayerId) const;
 
+		void HandleSetQualityControllerRequest(const FPixelStreamingPlayerId& PlayerId);
 		void SetQualityController(FPixelStreamingPlayerId PlayerId);
 		void TriggerMouseLeave(FString InStreamerId);
 

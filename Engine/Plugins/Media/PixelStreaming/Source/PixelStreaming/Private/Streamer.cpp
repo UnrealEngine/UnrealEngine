@@ -769,8 +769,7 @@ namespace UE::PixelStreaming
 	{
 		if (Type == FPixelStreamingInputProtocol::ToStreamerProtocol.Find("RequestQualityControl")->GetID())
 		{
-			UE_LOG(LogPixelStreaming, Log, TEXT("Player %s has requested quality control through the data channel."), *PlayerId);
-			SetQualityController(PlayerId);
+			HandleSetQualityControllerRequest(PlayerId);
 		}
 		else if (Type == FPixelStreamingInputProtocol::ToStreamerProtocol.Find("LatencyTest")->GetID())
 		{
@@ -995,6 +994,29 @@ namespace UE::PixelStreaming
 			}
 		}
 		return false;
+	}
+
+	void FStreamer::HandleSetQualityControllerRequest(const FPixelStreamingPlayerId& PlayerId)
+	{
+		const Settings::EQualityControllerMode QualityControlMode = static_cast<Settings::EQualityControllerMode>(
+			Settings::CVarPixelStreamingQualityControllerMode.GetValueOnAnyThread()
+			);
+		UE_LOG(LogPixelStreaming, Verbose, TEXT("Player %s has requested quality control through the data channel."), *PlayerId);
+		
+		switch (QualityControlMode)
+		{
+		case Settings::GrantAllRequested: SetQualityController(PlayerId); break;
+		case Settings::GrantOnlyFirst:
+			if (QualityControllingId == INVALID_PLAYER_ID || QualityControllingId == PlayerId)
+			{
+				SetQualityController(PlayerId);
+			}
+			else
+			{
+				UE_LOG(LogPixelStreaming, Verbose, TEXT("Dropped quality control request from player %s."), *PlayerId);
+			}
+			break;
+		}
 	}
 
 	void FStreamer::SetQualityController(FPixelStreamingPlayerId PlayerId)

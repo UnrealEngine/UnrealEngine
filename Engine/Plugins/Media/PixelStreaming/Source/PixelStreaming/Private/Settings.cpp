@@ -332,6 +332,15 @@ namespace UE::PixelStreaming::Settings
 		false,
 		TEXT("Use Media Capture from MediaIOFramework to capture frames rather than Pixel Streamings internal backbuffer sources."),
 		ECVF_Default);
+	
+	TAutoConsoleVariable<int32> CVarPixelStreamingQualityControllerMode(
+		TEXT("PixelStreaming.QualityControllerMode"),
+		EQualityControllerMode::GrantAllRequested,
+		TEXT("Affect data channel requests for quality controller.\n"
+			"0: allow all requests.\n"
+			"1: only allow the first request. Subsequent requests are ignored until the player with quality control disconnects."
+			)
+		);
 
 	FString DefaultStreamerID = TEXT("DefaultStreamer");
 	FString DefaultSignallingURL = TEXT("ws://127.0.0.1:8888");

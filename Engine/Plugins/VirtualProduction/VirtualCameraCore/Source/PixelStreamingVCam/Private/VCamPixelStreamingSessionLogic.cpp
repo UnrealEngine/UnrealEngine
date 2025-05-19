@@ -24,6 +24,7 @@
 #include "PixelStreamingInputProtocol.h"
 #include "PixelStreamingVCamLog.h"
 #include "PixelStreamingVCamModule.h"
+#include "Misc/CVarCountedSetter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -41,6 +42,12 @@
 
 namespace UE::PixelStreamingVCam::Private
 {
+	/**
+	 * Sets this CVar while there this output provider is active. Prevents crash due to multiple connected apps all requesting quality control.
+	 * This makes it so only the first request is accepted and the others dropped until the first player disconnects again.
+	 */
+	static TCVarCountedSetter<int32> GGuardPixelStreamingQualityMode(TEXT("PixelStreaming.QualityControllerMode"), 1);
+	
 	static FString GenerateDefaultStreamerName(const UVCamPixelStreamingSession& Session)
 	{
 		using namespace VCamCore;
@@ -156,6 +163,8 @@ namespace UE::PixelStreamingVCam
 		SetupCustomInputHandling(This);
 		// We need signalling server to be up before we can start streaming
 		SetupSignallingServer(*This);
+		
+		Private::GGuardPixelStreamingQualityMode.Increment();
 
 		if (MediaOutput)
 		{
@@ -182,6 +191,7 @@ namespace UE::PixelStreamingVCam
 		}
 
 		StopEverything(*This);
+		Private::GGuardPixelStreamingQualityMode.Decrement();
 
 		Args.ExecuteSuperFunction();
 		if (bUsingDummyUMG)
