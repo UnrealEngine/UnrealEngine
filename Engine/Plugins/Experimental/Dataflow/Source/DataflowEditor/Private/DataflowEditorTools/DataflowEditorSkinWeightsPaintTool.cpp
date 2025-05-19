@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataflowEditorTools/DataflowEditorSkinWeightsPaintTool.h"
 
@@ -110,7 +110,8 @@ FMeshDescription* UDataflowEditorSkinWeightsPaintTool::GetCurrentDescription(con
 	return nullptr;
 }
 
-bool UDataflowEditorSkinWeightsPaintTool::FillVertexOffsets(TArray<int32>& VertexOffsets) const 
+
+int32 UDataflowEditorSkinWeightsPaintTool::GetVertexOffset() const
 {
 	if(const IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Target))
 	{
@@ -118,32 +119,16 @@ bool UDataflowEditorSkinWeightsPaintTool::FillVertexOffsets(TArray<int32>& Verte
 		{
 			if(USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
 			{
-				const int32 NumLODs = SkeletalMesh->GetLODNum();
-				VertexOffsets.Init(0, NumLODs+1);
-
-				int32 NumVertices = 0;
-				for(int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-				{
-					VertexOffsets[LODIndex] = NumVertices;
-					if(FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(static_cast<int32>(LODIndex)))
-					{
-						NumVertices += MeshDescription->Vertices().Num();
-					}
-				}
-				VertexOffsets[NumLODs] = NumVertices;
-				return true;
+				return SkinWeightNode->GetSkeletalMeshOffset(SkeletalMesh);
 			}
 		}
 	}
-	return false;
+	return INDEX_NONE;
 }
 
-bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(const int32 NumVertices, TArray<TArray<int32>>& CurrentIndices, TArray<TArray<float>>& CurrentWeights)
+bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(TArray<TArray<int32>>& CurrentIndices, TArray<TArray<float>>& CurrentWeights)
 {
 	// Setup DynamicMeshToWeight conversion and get Input weight map (if it exists)
-	SetupWeights.SetNumZeroed(NumVertices);
-	SetupIndices.SetNumZeroed(NumVertices);
-
 	if(DataflowEditorContextObject && SkinWeightNode)
 	{
 		// Find the map if it exists.
@@ -153,11 +138,11 @@ bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(const int32 NumVert
 			{
 				// Fill the attribute values
 				SkinWeightNode->FillAttributeWeights(*DataflowEditorContextObject->GetSelectedCollection().Get(),
-					SkinWeightNode->GetBoneIndicesKey(*DataflowContext), SkinWeightNode->GetBoneWeightsKey(*DataflowContext),
+					SkinWeightNode->GetBoneIndicesKey(*DataflowContext), SkinWeightNode->GetBoneWeightsKey(*DataflowContext), 
 					SetupIndices, SetupWeights);
 						
-				CurrentWeights.SetNumZeroed(NumVertices);
-				CurrentIndices.SetNumZeroed(NumVertices);
+				CurrentWeights.SetNumZeroed(SetupWeights.Num()); 
+				CurrentIndices.SetNumZeroed(SetupIndices.Num());
 						
 				SkinWeightNode->ExtractVertexWeights(SetupIndices, SetupWeights,
 					TArrayView<TArray<int32>>(CurrentIndices), TArrayView<TArray<float>>(CurrentWeights));
@@ -171,45 +156,41 @@ bool UDataflowEditorSkinWeightsPaintTool::ExtractSkinWeights(const int32 NumVert
 
 void UDataflowEditorSkinWeightsPaintTool::Setup()
 {
-	TArray<int32> VertexOffsets;
-	if(FillVertexOffsets(VertexOffsets))
+	const int32 VertexOffset = GetVertexOffset();
+	if(VertexOffset != INDEX_NONE)
 	{
-		TArray<TArray<float>> CurrentWeights;
-		TArray<TArray<int32>> CurrentIndices;
-		
-		if(ExtractSkinWeights(VertexOffsets.Last(), CurrentIndices, CurrentWeights))
+		if(FMeshDescription* MeshDescription = GetCurrentDescription(0))
 		{
-			for(int32 LODIndex = 0, NumLODs = VertexOffsets.Num()-1; LODIndex < NumLODs; ++LODIndex)
+			const int32 NumVertices = MeshDescription->Vertices().Num();
+			
+			TArray<TArray<float>> CurrentWeights;
+			TArray<TArray<int32>> CurrentIndices;
+	
+			if(ExtractSkinWeights(CurrentIndices, CurrentWeights))
 			{
-				if(FMeshDescription* MeshDescription = GetCurrentDescription(LODIndex))
-				{
-					const int32 NumVertices = MeshDescription->Vertices().Num();
-				
-					FSkeletalMeshAttributes MeshAttribs(*MeshDescription);
-					FSkinWeightsVertexAttributesRef SkinWeights =
-						MeshAttribs.GetVertexSkinWeights(FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName);
-				
-					UE::AnimationCore::FBoneWeightsSettings WeightsSettings;
-					WeightsSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+				FSkeletalMeshAttributes MeshAttribs(*MeshDescription);
+				FSkinWeightsVertexAttributesRef SkinWeights =
+					MeshAttribs.GetVertexSkinWeights(FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName);
+			
+				UE::AnimationCore::FBoneWeightsSettings WeightsSettings;
+				WeightsSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
 
-					const int32 VertexOffset = VertexOffsets[LODIndex];
-					for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				{
+					TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
+					const int32 CurrentIndex = VertexOffset+VertexIndex;
+				
+					if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
+						CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
 					{
-						TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
-						const int32 CurrentIndex = VertexOffset+VertexIndex;
-					
-						if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
-							CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
+						BoneWeights.Reserve(CurrentWeights[CurrentIndex].Num());
+						for(int32 WeightIndex = 0, NumWeights = CurrentWeights[CurrentIndex].Num(); WeightIndex < NumWeights; ++WeightIndex)
 						{
-							BoneWeights.Reserve(CurrentWeights[CurrentIndex].Num());
-							for(int32 WeightIndex = 0, NumWeights = CurrentWeights[CurrentIndex].Num(); WeightIndex < NumWeights; ++WeightIndex)
-							{
-								BoneWeights.Add(UE::AnimationCore::FBoneWeight(CurrentIndices[CurrentIndex][WeightIndex],
-									CurrentWeights[CurrentIndex][WeightIndex]));
-							}
+							BoneWeights.Add(UE::AnimationCore::FBoneWeight(CurrentIndices[CurrentIndex][WeightIndex],
+								CurrentWeights[CurrentIndex][WeightIndex]));
 						}
-						SkinWeights.Set(FVertexID(VertexIndex), UE::AnimationCore::FBoneWeights::Create(BoneWeights, WeightsSettings));
 					}
+					SkinWeights.Set(FVertexID(VertexIndex), UE::AnimationCore::FBoneWeights::Create(BoneWeights, WeightsSettings));
 				}
 			}
 		}
@@ -223,19 +204,21 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 
 	if(Target && ShutdownType == EToolShutdownType::Accept)
 	{
-		TArray<int32> VertexOffsets;
-		if(FillVertexOffsets(VertexOffsets))
+		const int32 VertexOffset = GetVertexOffset();
+		if(VertexOffset != INDEX_NONE)
 		{
 			TArray<TArray<int32>> CurrentIndices;
 			TArray<TArray<float>> CurrentWeights;
-			
+
+			CurrentWeights.SetNumZeroed(SetupWeights.Num()); 
 			CurrentIndices.SetNumZeroed(SetupIndices.Num());
-			CurrentWeights.SetNumZeroed(SetupWeights.Num());
+						
+			SkinWeightNode->ExtractVertexWeights(SetupIndices, SetupWeights,
+				TArrayView<TArray<int32>>(CurrentIndices), TArrayView<TArray<float>>(CurrentWeights));
 			
-			for(TPair<EMeshLODIdentifier, FCleanedEditMesh>& EditedeMesh : EditedMeshes)
+			if(FCleanedEditMesh* EditedMesh = EditedMeshes.Find(EMeshLODIdentifier::LOD0))
 			{
-				const FMeshDescription& MeshDescription = EditedeMesh.Value.GetEditableMeshDescription();
-				const int32 LODIndex = static_cast<int32>(EditedeMesh.Key);
+				const FMeshDescription& MeshDescription = EditedMesh->GetEditableMeshDescription();
 			
 				// profile to edit
 				const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
@@ -244,24 +227,33 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 				FSkinWeightsVertexAttributesConstRef SkinWeights = MeshAttribs.GetVertexSkinWeights(ActiveProfile);
 			
 				const int32 NumVertices = MeshDescription.Vertices().Num();
-				if(LODIndex < VertexOffsets.Num())
+				for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
-					const int32 VertexOffset = VertexOffsets[LODIndex];
-					for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					FVertexBoneWeightsConst BoneWeights = SkinWeights.Get(FVertexID(VertexIndex));
+					const int32 CurrentIndex = VertexOffset+VertexIndex;
+			
+					if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
+						CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
 					{
-						FVertexBoneWeightsConst BoneWeights = SkinWeights.Get(FVertexID(VertexIndex));
-						const int32 CurrentIndex = VertexOffset+VertexIndex;
-				
-						if(CurrentIndex < CurrentWeights.Num() && CurrentIndex < CurrentIndices.Num() &&
-							CurrentWeights[CurrentIndex].Num() == CurrentIndices[CurrentIndex].Num())
+						CurrentIndices[CurrentIndex].Reset(BoneWeights.Num());
+						CurrentWeights[CurrentIndex].Reset(BoneWeights.Num());
+
+						TArray<TPair<int32,float>> SortedWeights;
+						SortedWeights.Reserve(BoneWeights.Num());
+						
+						for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
 						{
-							CurrentIndices[CurrentIndex].Reserve(BoneWeights.Num());
-							CurrentWeights[CurrentIndex].Reserve(BoneWeights.Num());
-							for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
-							{
-								CurrentIndices[CurrentIndex].Add(BoneWeights[WeightIndex].GetBoneIndex());
-								CurrentWeights[CurrentIndex].Add(BoneWeights[WeightIndex].GetWeight());
-							}
+							SortedWeights.Add({BoneWeights[WeightIndex].GetBoneIndex(), BoneWeights[WeightIndex].GetWeight()});
+						}
+						Algo::Sort(SortedWeights, [](const TPair<int32,float>& A, const TPair<int32,float>& B)
+						{
+							return A.Value > B.Value; 
+						});
+
+						for(int32 WeightIndex = 0, NumWeights = BoneWeights.Num(); WeightIndex < NumWeights; ++WeightIndex)
+						{
+							CurrentIndices[CurrentIndex].Add(SortedWeights[WeightIndex].Key);
+							CurrentWeights[CurrentIndex].Add(SortedWeights[WeightIndex].Value);
 						}
 					}
 				}
@@ -270,7 +262,7 @@ void UDataflowEditorSkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownT
 			SkinWeightNode->Invalidate();
 
 			// Avoid rebuilding the skeletal mesh after updating the skin weights
-			SkinWeightNode->ValidateSkeletalMesh();
+			SkinWeightNode->ValidateSkeletalMeshes();
 		}
 	}
 }

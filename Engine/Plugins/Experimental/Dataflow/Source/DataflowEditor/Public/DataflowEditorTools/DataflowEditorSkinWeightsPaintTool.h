@@ -61,10 +61,10 @@ private:
 	}
 
 	/** Extract the skin weights from the node */
-	bool ExtractSkinWeights(const int32 NumVertices, TArray<TArray<int32>>& CurrentIndices, TArray<TArray<float>>& CurrentWeights);
-
-	/** Fill the vertex offsets fromm all the LODs description */
-	bool FillVertexOffsets(TArray<int32>& VertexOffsets) const;
+	bool ExtractSkinWeights(TArray<TArray<int32>>& CurrentIndices, TArray<TArray<float>>& CurrentWeights);
+	
+	/** Get the skeletal mesh vertex offset in the node collection */
+	int32 GetVertexOffset() const;
 
 	/** Get the LOD description given a  LOD index */
 	FMeshDescription* GetCurrentDescription(const int32 LODIndex) const;

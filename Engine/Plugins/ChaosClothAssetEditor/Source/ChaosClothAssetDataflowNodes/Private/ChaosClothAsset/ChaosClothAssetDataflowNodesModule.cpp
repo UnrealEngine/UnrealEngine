@@ -362,7 +362,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const override
 			{
-				return { {TEXT("SurfaceRender"), FName("FClothCollection"), {TEXT("Collection")} } };
+				return { {TEXT("SurfaceRender"), FName("FClothCollection"), {TEXT("Collection")}, FCloth2DSimViewMode::Name},
+						 {TEXT("SurfaceRender"), FName("FClothCollection"), {TEXT("Collection")}, FCloth3DSimViewMode::Name},
+						 {TEXT("SurfaceRender"), FName("FClothCollection"), {TEXT("Collection")}, FClothRenderViewMode::Name} };
 			}
 		};
 

@@ -2,7 +2,7 @@
 
 #include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
 
-#include "Chaos/Deformable/MuscleActivationConstraints.h"
+#include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowNode.h"
@@ -33,19 +33,22 @@ static void BuildDynamicMeshes(const FDataflowNode* DataflowNode, UE::Dataflow::
 		TSharedPtr<FManagedArrayCollection> RenderCollection(new FManagedArrayCollection);
 		GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 		RenderingFacade.DefineSchema();
-	
-		UE::Dataflow::FDataflowConstruction3DViewMode ViewMode;
-		FGraphRenderingState RenderingState(FGuid::NewGuid(), DataflowNode, RenderParameters.Last(), Context, ViewMode, false);
-		Dataflow::FRenderingFactory::GetInstance()->RenderNodeOutput(RenderingFacade, RenderingState);
 
-		const int32 NumGeometry = RenderingFacade.NumGeometry();
-		for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
+		if(const IDataflowConstructionViewMode* ViewMode =
+			UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(RenderParameters.Last().ViewMode))
 		{
-			UE::Geometry::FDynamicMesh3& DynamicMesh = DynamicMeshes.AddDefaulted_GetRef();
-			UE::Dataflow::Conversion::RenderingFacadeToDynamicMesh(RenderingFacade, MeshIndex, DynamicMesh);
+			FGraphRenderingState RenderingState(FGuid::NewGuid(), DataflowNode, RenderParameters.Last(), Context, *ViewMode, false);
+			Dataflow::FRenderingFactory::GetInstance()->RenderNodeOutput(RenderingFacade, RenderingState);
 
-			DynamicMesh.Attributes()->AttachSkinWeightsAttribute(FName("Default"),
-				new UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute(&DynamicMesh));
+			const int32 NumGeometry = RenderingFacade.NumGeometry();
+			for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
+			{
+				UE::Geometry::FDynamicMesh3& DynamicMesh = DynamicMeshes.AddDefaulted_GetRef();
+				UE::Dataflow::Conversion::RenderingFacadeToDynamicMesh(RenderingFacade, MeshIndex, DynamicMesh, false);
+
+				DynamicMesh.Attributes()->AttachSkinWeightsAttribute(FName("Default"),
+					new UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute(&DynamicMesh));
+			}
 		}
 	}
 }
@@ -286,17 +289,16 @@ static bool SetAttributeValues(FManagedArrayCollection& SelectedCollection,
 	}
 	return false;
 }
-
-template<typename ArrayType>
-static bool GetAttributeValues(FManagedArrayCollection& SelectedCollection,
-	const FCollectionAttributeKey& AttributeKey, TArray<ArrayType>& AttributeValues)
+	
+static bool GetSkinningSelection(FManagedArrayCollection& SelectedCollection,
+	const FCollectionAttributeKey& AttributeKey, TArray<float>& AttributeValues)
 {
 	if (!AttributeKey.Attribute.IsEmpty() && !AttributeKey.Group.IsEmpty())
 	{
 		const FName AttributeName(AttributeKey.Attribute);
 		const FName AttributeGroup(AttributeKey.Group);
 		
-		TManagedArray<ArrayType>& AttributeArray = SelectedCollection.AddAttribute<ArrayType>(AttributeName, AttributeGroup);
+		TManagedArray<float>& AttributeArray = SelectedCollection.AddAttribute<float>(AttributeName, AttributeGroup);
 		AttributeValues = AttributeArray.GetConstArray();
 		return true;
 	}
@@ -354,53 +356,53 @@ void FDataflowCorrectSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Context, 
 		{
 			TArray<TArray<float>> SetupWeights, FinalWeights;
 			TArray<TArray<int32>> SetupIndices, FinalIndices;
-			
-			UE::Dataflow::Private::GetAttributeValues<TArray<int32>>(InCollection, BoneIndicesKeyValue, SetupIndices);
-		    UE::Dataflow::Private::GetAttributeValues<TArray<float>>(InCollection, BoneWeightsKeyValue, SetupWeights);
 
-			TArray<float> SelectionMap;
-			UE::Dataflow::Private::GetAttributeValues<float>(InCollection, SelectionMapKeyValue, SelectionMap);
-
-			FinalIndices.SetNum(SetupIndices.Num());
-			FinalWeights.SetNum(SetupWeights.Num());
-			
-			if(CorrectionType == ESkinWeightsCorrectionType::Prune)
+			if(FDataflowCollectionEditSkinWeightsNode::FillAttributeWeights(InCollection, BoneIndicesKeyValue, BoneWeightsKeyValue, SetupIndices, SetupWeights))
 			{
-				UE::Dataflow::Private::PruneSkinWeights(PruningThreshold, SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
-			}
-			else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
-			{
-				UE::Dataflow::Private::ClampSkinWeights(ClampingNumber, SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
-			}
-			else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
-			{
-				UE::Dataflow::Private::NormalizeSkinWeights(SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
-			}
-			else
-			{
-				// Do the work here
-				TArray<UE::Geometry::FDynamicMesh3> DynamicMeshes;
-				UE::Dataflow::Private::BuildDynamicMeshes(this, Context, DynamicMeshes);
-
-				int32 VertexOffset = 0;
-				for(UE::Geometry::FDynamicMesh3& DynamicMesh : DynamicMeshes)
+				TArray<float> SelectionMap;
+				if(UE::Dataflow::Private::GetSkinningSelection(InCollection, SelectionMapKeyValue, SelectionMap))
 				{
-					if(CorrectionType == ESkinWeightsCorrectionType::Relax)
+					FinalIndices.SetNum(SetupIndices.Num());
+					FinalWeights.SetNum(SetupWeights.Num());
+				
+					if(CorrectionType == ESkinWeightsCorrectionType::Prune)
 					{
-						UE::Dataflow::Private::RelaxSkinWeights(DynamicMesh, VertexOffset, SmoothingFactor, SmoothingIterations,
-							SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
+						UE::Dataflow::Private::PruneSkinWeights(PruningThreshold, SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
 					}
-					else if (CorrectionType == ESkinWeightsCorrectionType::Hammer)
+					else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
 					{
-						UE::Dataflow::Private::HammerSkinWeights(DynamicMesh, VertexOffset,
-							SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
+						UE::Dataflow::Private::ClampSkinWeights(ClampingNumber, SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
 					}
-					VertexOffset += DynamicMesh.VertexCount();
+					else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
+					{
+						UE::Dataflow::Private::NormalizeSkinWeights(SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
+					}
+					else
+					{
+						// Do the work here
+						TArray<UE::Geometry::FDynamicMesh3> DynamicMeshes;
+						UE::Dataflow::Private::BuildDynamicMeshes(this, Context, DynamicMeshes);
+
+						int32 VertexOffset = 0;
+						for(UE::Geometry::FDynamicMesh3& DynamicMesh : DynamicMeshes)
+						{
+							if(CorrectionType == ESkinWeightsCorrectionType::Relax)
+							{
+								UE::Dataflow::Private::RelaxSkinWeights(DynamicMesh, VertexOffset, SmoothingFactor, SmoothingIterations,
+									SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
+							}
+							else if (CorrectionType == ESkinWeightsCorrectionType::Hammer)
+							{
+								UE::Dataflow::Private::HammerSkinWeights(DynamicMesh, VertexOffset,
+									SetupIndices, SetupWeights, SelectionMap, FinalIndices, FinalWeights);
+							}
+							VertexOffset += DynamicMesh.VertexCount();
+						}
+					}
+
+					FDataflowCollectionEditSkinWeightsNode::SetAttributeWeights(InCollection, BoneIndicesKeyValue, BoneWeightsKeyValue, FinalIndices, FinalWeights);
 				}
 			}
-
-			UE::Dataflow::Private::SetAttributeValues<TArray<int32>>(InCollection, BoneIndicesKeyValue, FinalIndices);
-			UE::Dataflow::Private::SetAttributeValues<TArray<float>>(InCollection, BoneWeightsKeyValue, FinalWeights);
 		}
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);

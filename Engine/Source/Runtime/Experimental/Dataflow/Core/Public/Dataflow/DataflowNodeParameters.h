@@ -24,16 +24,17 @@ namespace UE::Dataflow
 	struct FRenderingParameter 
 	{
 		FRenderingParameter() {}
-		FRenderingParameter(FString InRenderName, FName InTypeName, const TArray<FName>& InOutputs)
-			: Name(InRenderName), Type(InTypeName), Outputs(InOutputs) {}
-		FRenderingParameter(FString InRenderName, FName InTypeName, TArray<FName>&& InOutputs)
-			: Name(InRenderName), Type(InTypeName), Outputs(InOutputs) {}
+		FRenderingParameter(FString InRenderName, FName InTypeName, const TArray<FName>& InOutputs, const FName& InViewMode = FName("3DView"))
+			: Name(InRenderName), Type(InTypeName), Outputs(InOutputs), ViewMode(InViewMode) {}
+		FRenderingParameter(FString InRenderName, FName InTypeName, TArray<FName>&& InOutputs, const FName& InViewMode = FName("3DView"))
+			: Name(InRenderName), Type(InTypeName), Outputs(InOutputs), ViewMode(InViewMode) {}
 		
 		bool operator==(const FRenderingParameter& Other) const = default;
 
 		FString Name = FString("");
 		FName Type = FName("");
 		TArray<FName> Outputs;
+		FName ViewMode = FName("");
 	};
 
 	//////////////////////////////////////////////////////////////////////////////////

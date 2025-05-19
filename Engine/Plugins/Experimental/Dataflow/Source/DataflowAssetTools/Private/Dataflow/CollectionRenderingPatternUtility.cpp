@@ -15,7 +15,7 @@ namespace UE::Dataflow
 	namespace Conversion
 	{
 		// Convert a rendering facade to a dynamic mesh
-		void RenderingFacadeToDynamicMesh(const GeometryCollection::Facades::FRenderingFacade& Facade, int32 InMeshIndex, FDynamicMesh3& DynamicMesh)
+		void RenderingFacadeToDynamicMesh(const GeometryCollection::Facades::FRenderingFacade& Facade, int32 InMeshIndex, FDynamicMesh3& DynamicMesh, const bool bBuildRemapping)
 		{
 			if (Facade.CanRenderSurface())
 			{
@@ -66,7 +66,7 @@ namespace UE::Dataflow
 				DynamicMesh.EnableAttributes();
 
 				// Build Remmaping indices back into the colleciton. 
-				if (Remapping.Num() < Facade.NumVertices())
+				if (bBuildRemapping && (Remapping.Num() < Facade.NumVertices()))
 				{
 					UE::Geometry::FNonManifoldMappingSupport::AttachNonManifoldVertexMappingData(Remapping, DynamicMesh);
 				}

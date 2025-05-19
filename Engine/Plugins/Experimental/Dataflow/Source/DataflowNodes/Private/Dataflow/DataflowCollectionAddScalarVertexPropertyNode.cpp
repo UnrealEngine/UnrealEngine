@@ -75,7 +75,7 @@ TArray<UE::Dataflow::FRenderingParameter> FDataflowAddScalarVertexPropertyCallba
 				}
 			}
 		}
-		else
+		else if(TargetGroups.Find(TargetGroup) != INDEX_NONE)
 		{
 			for (const UE::Dataflow::FRenderingParameter& RenderingParameter : CallbacksEntry.Value->GetRenderingParameters())
 			{

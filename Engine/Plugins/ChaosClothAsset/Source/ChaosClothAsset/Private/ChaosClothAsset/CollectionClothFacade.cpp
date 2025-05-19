@@ -811,7 +811,8 @@ namespace UE::Chaos::ClothAsset
 		static const TArray<FName> ClothCollectionGroups =
 		{
 			ClothCollectionGroup::SimFaces,  // Face int maps (self collision layers)
-			ClothCollectionGroup::RenderPatterns  // RecomputeTangents
+			ClothCollectionGroup::RenderPatterns,  // RecomputeTangents
+			ClothCollectionGroup::RenderVertices  
 		};
 
 		for (const FName& Group : ClothCollectionGroups)

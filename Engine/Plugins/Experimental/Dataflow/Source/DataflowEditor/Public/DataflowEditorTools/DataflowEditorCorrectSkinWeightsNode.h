@@ -58,15 +58,15 @@ public:
 	FScalarVertexPropertyGroup VertexGroup;
 
 	/** Bone indices key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Bone Indices Key", DataflowInput, DataflowOutput, DataflowPassthrough = "BoneIndicesKey"))
+	UPROPERTY(meta = (DisplayName = "Bone Indices", DataflowInput, DataflowOutput, DataflowPassthrough = "BoneIndicesKey"))
 	FCollectionAttributeKey BoneIndicesKey;
 
 	/** Bone weights key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Bone Weights Key", DataflowInput, DataflowOutput, DataflowPassthrough = "BoneWeightsKey"))
+	UPROPERTY(meta = (DisplayName = "Bone Weights", DataflowInput, DataflowOutput, DataflowPassthrough = "BoneWeightsKey"))
 	FCollectionAttributeKey BoneWeightsKey;
 
 	/** Selection map key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Selection Map Key", DataflowInput))
+	UPROPERTY(meta = (DisplayName = "Selection Map", DataflowInput))
 	FCollectionAttributeKey SelectionMapKey;
 	
 	/** Selection map key to be used in other nodes if necessary */
@@ -129,7 +129,7 @@ public:
 	FScalarVertexPropertyGroup VertexGroup;
 
 	/** Selection map key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Selection Map Key", DataflowInput))
+	UPROPERTY(meta = (DisplayName = "Selection Map", DataflowInput))
 	FCollectionAttributeKey SelectionMapKey;
 	
 	/** Selection map key to be used in other nodes if necessary */
@@ -168,7 +168,7 @@ public:
 	FScalarVertexPropertyGroup VertexGroup;
 
 	/** Selection map key to be used in other nodes if necessary */
-	UPROPERTY(meta = (DisplayName = "Selection Map Key", DataflowOutput))
+	UPROPERTY(meta = (DisplayName = "Selection Map", DataflowOutput))
 	FCollectionAttributeKey SelectionMapKey;
 	
 	/** Selection map key to be used in other nodes if necessary */
