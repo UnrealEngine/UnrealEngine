@@ -21,7 +21,7 @@ namespace uba
 		bool useOverlappedSend = true;
 		u32 iocpWorkerCount = 0; // Iocp is turned off by default
 
-		void Apply(Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
+		void Apply(const Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

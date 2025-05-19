@@ -141,7 +141,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void NetworkBackendTcpCreateInfo::Apply(Config& config, const tchar* tableName)
+	void NetworkBackendTcpCreateInfo::Apply(const Config& config, const tchar* tableName)
 	{
 		const ConfigTable* tablePtr = config.GetTable(tableName);
 		if (!tablePtr)
