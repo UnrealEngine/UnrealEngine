@@ -578,16 +578,9 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	// Restore the sequencer time
 	TimelineSequencer->SetGlobalTime(Performance->ViewportSettings->CurrentFrameTime);
 
-	if (!IPluginManager::Get().FindEnabledPlugin("MetaHumanDepthProcessing").IsValid())
-	{
-		UEnum* DataInputTypeEnum = StaticEnum<EDataInputType>();
-		int64 DepthFootageIndex = DataInputTypeEnum->GetIndexByValue(static_cast<int64>(EDataInputType::DepthFootage));
-		DataInputTypeEnum->SetMetaData(TEXT("Hidden"), TEXT("true"), DepthFootageIndex);
-			}
-
 	// Mark the toolkit as not being initialized anymore so the viewport settings can start being updated
 	bIsToolkitInitializing = false;
-		}
+}
 
 void FMetaHumanPerformanceEditorToolkit::InitPerformerViewport()
 {
