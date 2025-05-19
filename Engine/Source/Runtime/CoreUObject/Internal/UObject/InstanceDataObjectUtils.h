@@ -35,6 +35,8 @@ UE_API bool IsUninitializedAlertUIEnabled();
 UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave();
 /** Query if InstanceDataObjects should be constructed using an archetype chain. */
 UE_API bool IsInstanceDataObjectArchetypeChainEnabled();
+/** Query if InstanceDataObjects should impose placeholder objects for missing types. */
+UE_API bool IsInstanceDataObjectPlaceholderObjectSupportEnabled();
 
 UE_API bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);

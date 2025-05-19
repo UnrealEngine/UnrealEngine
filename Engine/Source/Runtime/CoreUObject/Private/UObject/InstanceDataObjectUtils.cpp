@@ -349,6 +349,14 @@ namespace UE
 		TEXT("When enabled, IDOs will be constructed using an archetype chain")
 	);
 
+	bool bEnableIDOPlaceholderObjects = false;
+	FAutoConsoleVariableRef EnableIDOPlaceholderObjectsCVar(
+		TEXT("IDO.Placeholder.Enable"),
+		bEnableIDOPlaceholderObjects,
+		TEXT("If true, allows placeholder types to be created in place of missing types in order to allow instance data to be serialized."),
+		ECVF_Default
+	);
+
 	FAutoConsoleCommand EnableIDOUnknownsCommand(
 		TEXT("IDO.Unknowns.Enable"),
 		TEXT("Use this command to toggle IDO.Unknowns.* on or off, or to report their current state."),
@@ -378,6 +386,7 @@ namespace UE
 		EnableIDOsForBlueprintArchetypesCVar->Set(bEnabled);
 		EnableIDOsForBlueprintInstancesCVar->Set(bEnabled);
 		EnableIDOArchetypeChainCVar->Set(bEnabled);
+		EnableIDOPlaceholderObjectsCVar->Set(bEnabled);
 	}
 
 	static bool AreAllIDOFeaturesEnabled()
@@ -391,7 +400,8 @@ namespace UE
 			bEnableIDOImpersonationOnSave &&
 			bEnableIDOsForBlueprintArchetypes &&
 			bEnableIDOsForBlueprintInstances &&
-			bEnableIDOArchetypeChain;
+			bEnableIDOArchetypeChain &&
+			bEnableIDOPlaceholderObjects;
 	}
 
 	FAutoConsoleCommand EnableAllIDOFeaturesCommand(
@@ -536,6 +546,11 @@ namespace UE
 	bool IsInstanceDataObjectArchetypeChainEnabled()
 	{
 		return bEnableIDOArchetypeChain;
+	}
+
+	bool IsInstanceDataObjectPlaceholderObjectSupportEnabled()
+	{
+		return bEnableIDOPlaceholderObjects;
 	}
 
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
