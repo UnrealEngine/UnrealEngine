@@ -1831,7 +1831,10 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	// set the face mesh DNA back to the archetype
 	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
-	ApplyFaceDNA(InCharacter, GetDnaReaderFromAsset(FaceArchetypeDNA), ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
+	// Revert the map to match archetype DNA.
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = GetDnaReaderFromAsset(FaceArchetypeDNA);
+	CharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
+	ApplyFaceDNA(InCharacter, ArchetypeDNAReader, ELodUpdateOption::All, /*bInResettingToArchetypeDNA*/ true);
 
 
 	CharacterData->FaceMesh->PostEditChange();
