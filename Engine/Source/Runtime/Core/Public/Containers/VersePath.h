@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/PathViews.h"
 #include "VersePathFwd.h"
 
 class UE::Core::FVersePath
@@ -79,6 +80,22 @@ public:
 	[[nodiscard]] FStringView AsStringView() const
 	{
 		return PathString;
+	}
+
+	[[nodiscard]] FString GetVerseDomain() const
+	{
+		return FString(FPathViews::GetMountPointNameFromPath(PathString));
+	}
+
+	[[nodiscard]] FStringView GetVerseDomainAsStringView() const
+	{
+		return FPathViews::GetMountPointNameFromPath(PathString);
+	}
+
+	[[nodiscard]] FString GetPathExceptVerseDomain() const
+	{
+		FStringView VerseDomain = GetVerseDomainAsStringView();
+		return PathString.RightChop(VerseDomain.Len()+1);
 	}
 
 	CORE_API static bool TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage = nullptr);
