@@ -10,6 +10,7 @@
 #include "Logic/TagService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "SubmitToolUtils.h"
 
 FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	ValidatorNameID(InNameId),
@@ -66,6 +67,11 @@ void FValidatorBase::StartValidation()
 
 	if(bAppliesToCL)
 	{
+		if (FilteredFiles.Num() > 0)
+		{
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] Validating files:\n - %s"), *ValidatorName, *FString::JoinBy(FilteredFiles, TEXT("\n - "), [](const FSourceControlStateRef& FileRef) { return FileRef->GetFilename(); }));
+		}
+
 		if (!bIsValidSetup)
 		{
 			// Try to recover if things have changed since startup
@@ -373,7 +379,6 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 		// For validators that do not work on local files, we always apply
 		return true;
 	}
-	
 
 	if(!InFile->IsDeleted()
 		|| (InFile->IsDeleted() && Definition->bAcceptDeletedFiles))
@@ -437,27 +442,22 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 			}
 		}
 
-		if(bIncluded && (!Definition->RequireFileInHierarchy.IsEmpty() || !Definition->ExcludeWhenFileInHierarchy.IsEmpty()))
+		if(bIncluded)
 		{
-			bIncluded = Definition->RequireFileInHierarchy.IsEmpty();
-			FString CurrentDir = FPaths::GetPath(Filename);
-
-			while (!CurrentDir.IsEmpty() && IFileManager::Get().DirectoryExists(*CurrentDir))
+			if (!Definition->RequireFileInHierarchy.IsEmpty())
 			{
-				TArray<FString> IncludeFilesFound;
-				IFileManager::Get().FindFiles(IncludeFilesFound, *(CurrentDir / Definition->RequireFileInHierarchy), true, false);
-
-				TArray<FString> ExcludeFilesFound;
-				IFileManager::Get().FindFiles(ExcludeFilesFound, *(CurrentDir / Definition->ExcludeWhenFileInHierarchy), true, false);
-
-
-				if (IncludeFilesFound.Num() > 0 || ExcludeFilesFound.Num() > 0)
-				{		
-					bIncluded = ExcludeFilesFound.Num() == 0;
-					break;
+				if (!FSubmitToolUtils::IsFileInHierarchy(Definition->RequireFileInHierarchy, Filename))
+				{
+					bIncluded = false;
 				}
-				
-				CurrentDir = FPaths::GetPath(CurrentDir);
+			}
+
+			if (!Definition->ExcludeWhenFileInHierarchy.IsEmpty())
+			{
+				if (FSubmitToolUtils::IsFileInHierarchy(Definition->ExcludeWhenFileInHierarchy, Filename))
+				{
+					bIncluded = false;
+				}
 			}
 		}
 
@@ -472,12 +472,10 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 				bIncluded = false;
 			}
 		}
-
 	}
 
 	return bIncluded;
 }
-
 
 bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FSourceControlStateRef>& FilesInCL, const TArray<const FTag*>& Tags, TArray<FSourceControlStateRef>& OutFilteredFiles, TArray<FSourceControlStateRef>& OutIncrementalSkips, bool InbAllowIncremental) const
 {

@@ -6,6 +6,7 @@
 #include "Logging/SubmitToolLog.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManagerGeneric.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -14,6 +15,8 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "FSubmitToolUtils"
+
+TMap<FString, TMap<bool, TSet<FString>>> FSubmitToolUtils::HierarchyWildcardsCache;
 
 FString FSubmitToolUtils::GetLocalAppDataPath()
 {
@@ -101,6 +104,52 @@ void FSubmitToolUtils::EnsureWindowIsInView(TSharedRef<SWindow> InWindow, bool b
 		ClampedPosition.Y = FMath::Clamp(WinPos.Y, 0.f, VirtualDisplayRect.Bottom - InWindow->GetSizeInScreen().Y);
 		InWindow->MoveWindowTo(ClampedPosition);
 	}	
+}
+
+bool FSubmitToolUtils::IsFileInHierarchy(const FString& InWildcard, const FString& InPath)
+{
+	HierarchyWildcardsCache.FindOrAdd(InWildcard);	
+	for (const FString& PathWithFile : HierarchyWildcardsCache[InWildcard].FindOrAdd(true))
+	{			
+		if (FPaths::IsUnderDirectory(InPath, PathWithFile))
+		{
+			return true;
+		}
+	}
+	
+	FString CurrentDirectory = InPath;
+	if (!FPaths::GetExtension(InPath).IsEmpty())
+	{
+		CurrentDirectory = FPaths::GetPath(InPath);
+	}
+
+	TSet<FString>& NegativePaths = HierarchyWildcardsCache[InWildcard].FindOrAdd(false);
+
+	while (!CurrentDirectory.IsEmpty() && IFileManager::Get().DirectoryExists(*CurrentDirectory))
+	{
+		if (NegativePaths.Contains(CurrentDirectory))
+		{
+			CurrentDirectory = FPaths::GetPath(CurrentDirectory);
+		}
+		else
+		{
+			TArray<FString> FilesInFolder;
+			IFileManager::Get().FindFiles(FilesInFolder, *(CurrentDirectory / InWildcard), true, false);
+
+			const bool bContained = FilesInFolder.Num() != 0;
+
+			HierarchyWildcardsCache[InWildcard][bContained].Add(CurrentDirectory);
+
+			if(bContained)
+			{
+				return true;
+			}
+
+			CurrentDirectory = FPaths::GetPath(CurrentDirectory);
+		}
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
