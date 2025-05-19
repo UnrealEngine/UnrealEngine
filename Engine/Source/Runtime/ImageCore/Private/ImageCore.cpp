@@ -1449,6 +1449,31 @@ IMAGECORE_API int64 ERawImageFormat::GetBytesPerPixel(Type Format)
 }
 
 
+IMAGECORE_API int ERawImageFormat::NumChannels(Type Format)
+{
+	switch(Format)
+	{
+	case ERawImageFormat::G8: return 1;
+	case ERawImageFormat::BGRA8: return 4;
+	case ERawImageFormat::BGRE8: return 3; // <-
+	case ERawImageFormat::RGBA16: return 4;
+	case ERawImageFormat::RGBA16F: return 4;
+	case ERawImageFormat::RGBA32F: return 4;
+	case ERawImageFormat::G16: return 1;
+	case ERawImageFormat::R16F: return 1;
+	case ERawImageFormat::R32F: return 1;
+	default:
+		check(0);
+		return 0;
+	}
+}
+
+IMAGECORE_API bool ERawImageFormat::IsU8Channels(Type Format)
+{
+	// "BGRE8" is 8-bit but not *U8*
+	return Format == G8 || Format == BGRA8;
+}
+
 IMAGECORE_API bool ERawImageFormat::IsHDR(Type Format)
 {
 	return Format == RGBA16F || Format == RGBA32F || Format == R16F || Format == R32F || Format == BGRE8;

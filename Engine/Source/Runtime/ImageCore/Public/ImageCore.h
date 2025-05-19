@@ -77,6 +77,9 @@ namespace ERawImageFormat
 	IMAGECORE_API const FUtf8StringView GetNameView(Type Format);
 	IMAGECORE_API bool GetFormatFromString(FUtf8StringView InString, Type& OutFormat);
 	
+	// IsU8Channels is not true for BGRE8, it means channels of uint8 in [0,255]
+	IMAGECORE_API bool IsU8Channels(Type Format);
+	IMAGECORE_API int NumChannels(Type Format);
 	IMAGECORE_API bool IsHDR(Type Format);
 	IMAGECORE_API bool HasAlphaChannel(Type Format);
 	
@@ -89,8 +92,8 @@ namespace ERawImageFormat
 		return GetOnePixelLinear(PixelData,Format,bSRGB ? EGammaSpace::sRGB : EGammaSpace::Linear);
 	}
 
-	// G8 and BGRA8 are affected by Gamma
-	//	16/32 is NOT
+	// G8 and BGRA8 are affected by Gamma, 16/32 is NOT (they are always Linear)
+	// this happens to be the same as IsU8Channels() at the moment, but don't assume that
 	FORCEINLINE bool GetFormatNeedsGammaSpace(Type Format)
 	{
 		if ( Format == G8 || Format == BGRA8 )
@@ -99,7 +102,7 @@ namespace ERawImageFormat
 		}
 		else
 		{
-			// these formats ignore GammaSpace setting
+			// these formats ignore GammaSpace setting, always Linear
 			return false;
 		}
 	}
