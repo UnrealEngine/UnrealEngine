@@ -19,12 +19,12 @@ namespace UE::MovieGraph
 	 */
 	static FString GetCryptomatteTypename(const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier, const bool bIsMultiCam)
 	{
-		FString CryptomatteTypename = FString::Format(TEXT("{0}_{1}"), {InRenderDataIdentifier.RendererName, InRenderDataIdentifier.LayerName});
+		FString CryptomatteTypename = FString::Format(TEXT("{0}_{1}"), {InRenderDataIdentifier.LayerName, InRenderDataIdentifier.RendererName});
 
 		// Include the camera name if there is more than one camera being rendered.
 		if (bIsMultiCam)
 		{
-			CryptomatteTypename = FString::Format(TEXT("{0}_{1}"), {CryptomatteTypename, InRenderDataIdentifier.CameraName});
+			CryptomatteTypename = FString::Format(TEXT("{0}_{1}"), {InRenderDataIdentifier.CameraName, CryptomatteTypename});
 		}
 
 		return CryptomatteTypename;
