@@ -134,13 +134,13 @@ public:
 	/** Return rate at which the animation is sampled **/
 	ENGINE_API virtual FFrameRate GetSamplingFrameRate() const;
 
+	/** Get the time at the given frame */
+	ENGINE_API virtual float GetTimeAtFrame(const int32 Frame) const;
+
 #if WITH_EDITOR
 	/** Get the frame number for the provided time */
 	ENGINE_API virtual int32 GetFrameAtTime(const float Time) const;
 
-	/** Get the time at the given frame */
-	ENGINE_API virtual float GetTimeAtFrame(const int32 Frame) const;
-	
 	// @todo document
 	ENGINE_API void InitializeNotifyTrack();
 

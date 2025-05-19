@@ -773,6 +773,11 @@ FFrameRate UAnimSequenceBase::GetSamplingFrameRate() const
 	return DefaultFrameRate;
 }
 
+float UAnimSequenceBase::GetTimeAtFrame(const int32 Frame) const
+{
+	return FMath::Clamp((float)GetSamplingFrameRate().AsSeconds(Frame), 0.f, GetPlayLength());
+}
+
 #if WITH_EDITOR
 void UAnimSequenceBase::InitializeNotifyTrack()
 {
@@ -785,11 +790,6 @@ void UAnimSequenceBase::InitializeNotifyTrack()
 int32 UAnimSequenceBase::GetFrameAtTime(const float Time) const
 {
 	return FMath::Clamp(GetSamplingFrameRate().AsFrameTime(Time).RoundToFrame().Value, 0, GetNumberOfSampledKeys() - 1);
-}
-
-float UAnimSequenceBase::GetTimeAtFrame(const int32 Frame) const
-{
-	return FMath::Clamp((float)GetSamplingFrameRate().AsSeconds(Frame), 0.f, GetPlayLength());
 }
 
 void UAnimSequenceBase::RegisterOnNotifyChanged(const FOnNotifyChanged& Delegate)

@@ -3311,11 +3311,17 @@ void UAnimSequence::RefreshSyncMarkerDataFromAuthored()
 	check(IsInGameThread());
 
 	// Update blend spaces that may be referencing us
+	TArray<UAnimationAsset*> ReferredAssets;
 	for(TObjectIterator<UBlendSpace> It; It; ++It)
 	{
 		if(!It->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 		{
-			It->RuntimeValidateMarkerData();
+			ReferredAssets.Reset();
+			It->GetAllAnimationSequencesReferred(ReferredAssets, false);
+			if (ReferredAssets.Contains(this))
+			{
+				It->RuntimeValidateMarkerData();
+			}
 		}
 	}
 #endif

@@ -20,6 +20,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Logging/MessageLog.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectThreadContext.h"
 #if WITH_EDITOR
 #endif
 
@@ -320,8 +321,8 @@ void UBlendSpace::ResetBlendSamples(TArray<FBlendSampleData>& InOutSampleDataCac
 		
 		// Reset leader sample to match requested time.
 		LeaderSampleData.MarkerTickRecord.Reset();
-		LeaderSampleData.PreviousTime = InNormalizedCurrentTime * LeaderSampleData.Animation->GetPlayLength();
-		LeaderSampleData.Time = InNormalizedCurrentTime * LeaderSampleData.Animation->GetPlayLength();
+		LeaderSampleData.PreviousTime = InNormalizedCurrentTime * LeaderSample.GetSamplePlayLength();
+		LeaderSampleData.Time = InNormalizedCurrentTime * LeaderSample.GetSamplePlayLength();
 
 		// Query valid marker position for leader.
 		LeaderSample.Animation->GetMarkerIndicesForTime(LeaderSampleData.Time, bLooping, Context.MarkerTickContext.GetValidMarkerNames(), LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker);
@@ -389,8 +390,8 @@ void UBlendSpace::ResetBlendSamples(TArray<FBlendSampleData>& InOutSampleDataCac
 				{
 					// Fallback to length based syncing so it matches default behaviour when ticking a blend space.
 					SampleDataItem.MarkerTickRecord.Reset();
-					SampleDataItem.PreviousTime = InNormalizedCurrentTime * Sample.Animation->GetPlayLength();
-					SampleDataItem.Time = InNormalizedCurrentTime * Sample.Animation->GetPlayLength();
+					SampleDataItem.PreviousTime = InNormalizedCurrentTime * Sample.GetSamplePlayLength();
+					SampleDataItem.Time = InNormalizedCurrentTime * Sample.GetSamplePlayLength();
 				}
 			}
 		}
@@ -403,8 +404,8 @@ void UBlendSpace::ResetBlendSamples(TArray<FBlendSampleData>& InOutSampleDataCac
 			FBlendSampleData& SampleDataItem = InOutSampleDataCache[SampleIndex];
 			
 			SampleDataItem.MarkerTickRecord.Reset();
-			SampleDataItem.PreviousTime = InNormalizedCurrentTime * SampleDataItem.Animation->GetPlayLength();
-			SampleDataItem.Time = InNormalizedCurrentTime * SampleDataItem.Animation->GetPlayLength();
+			SampleDataItem.PreviousTime = InNormalizedCurrentTime * SampleData[SampleDataItem.SampleDataIndex].GetSamplePlayLength();
+			SampleDataItem.Time = InNormalizedCurrentTime * SampleData[SampleDataItem.SampleDataIndex].GetSamplePlayLength();
 		}
 	}
 }
@@ -661,7 +662,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping))
 						{
 							LeaderSampleData.MarkerTickRecord.Reset();
-							LeaderSampleData.Time = NormalizedCurrentTime * LeaderSample.Animation->GetPlayLength();
+							LeaderSampleData.Time = NormalizedCurrentTime * LeaderSample.GetSamplePlayLength();
 							bResetMarkerDataOnFollowers = true;
 						}
 						// Re-compute marker indices since the leader sample's tick record is invalid. Get previous and next markers.
@@ -699,7 +700,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 							TickFollowerSamples(SampleDataList, HighestMarkerSyncWeightIndex, Context, true, Instance.bLooping, Instance.MirrorDataTable);
 						}
 						
-						NormalizedCurrentTime = LeaderSampleData.Time / LeaderSample.Animation->GetPlayLength();
+						NormalizedCurrentTime = LeaderSampleData.Time / LeaderSample.GetSamplePlayLength();
 						*Instance.MarkerTickRecord = LeaderSampleData.MarkerTickRecord;
 					}
 				}
@@ -740,7 +741,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 					{
 						if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping))
 						{
-							SampleDataItem.Time = NormalizedCurrentTime * Sample.Animation->GetPlayLength();
+							SampleDataItem.Time = NormalizedCurrentTime * Sample.GetSamplePlayLength();
 						}
 
 						// Tick all samples as followers
@@ -748,7 +749,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 					}
 						
 					*Instance.MarkerTickRecord = SampleDataItem.MarkerTickRecord;
-					NormalizedCurrentTime = SampleDataItem.Time / Sample.Animation->GetPlayLength();
+					NormalizedCurrentTime = SampleDataItem.Time / Sample.GetSamplePlayLength();
 				}
 			}
 			else
@@ -808,8 +809,15 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						{
 							const float SampleNormalizedPreviousTime = MultipliedSampleRateScale >= 0.f ? ClampedNormalizedPreviousTime : 1.f - ClampedNormalizedPreviousTime;
 							const float SampleNormalizedCurrentTime = MultipliedSampleRateScale >= 0.f ? ClampedNormalizedCurrentTime : 1.f - ClampedNormalizedCurrentTime;
-							PrevSampleDataTime = SampleNormalizedPreviousTime * Sample.Animation->GetPlayLength();
-							CurrentSampleDataTime = SampleNormalizedCurrentTime * Sample.Animation->GetPlayLength();
+							if (Sample.bUseSingleFrameForBlending)
+							{
+								PrevSampleDataTime = CurrentSampleDataTime = Sample.Animation->GetTimeAtFrame(Sample.FrameIndexToSample);
+							}
+							else
+							{
+								PrevSampleDataTime = SampleNormalizedPreviousTime * Sample.GetSamplePlayLength();
+								CurrentSampleDataTime = SampleNormalizedCurrentTime * Sample.GetSamplePlayLength();
+							}
 						}
 						else
 						{
@@ -823,7 +831,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// if we went against play rate, then loop around.
 						if ((SampleMoveDelta * DeltaTimePosition) < 0.f)
 						{
-							DeltaTimePosition += FMath::Sign<float>(SampleMoveDelta) * Sample.Animation->GetPlayLength();
+							DeltaTimePosition += FMath::Sign<float>(SampleMoveDelta) * Sample.GetSamplePlayLength();
 						}
 
 						if (bGenerateNotifies && (!bTriggerNotifyHighestWeightedAnim || (I == HighestWeightIndex)))
@@ -1204,7 +1212,7 @@ void UBlendSpace::GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampl
 			{
 				if (Sample.Animation && Sample.Animation->GetSkeleton() != nullptr)
 				{
-					const float Time = FMath::Clamp<float>(BlendSampleDataCache[I].Time, 0.f, Sample.Animation->GetPlayLength());
+					const float Time = FMath::Clamp<float>(BlendSampleDataCache[I].Time, 0.f, Sample.GetSamplePlayLength());
 
 					FAnimationPoseData ChildAnimationPoseData = { Pose, ChildrenCurves[I], ChildrenAttributes[I] };
 					// first one always fills up the source one
@@ -1346,9 +1354,13 @@ bool UBlendSpace::GetSamplesFromBlendInput(
 			for (int32 Index2 = Index1 + 1; Index2 < OutSampleDataList.Num(); ++Index2)
 			{
 				FBlendSampleData* SecondSample = &OutSampleDataList[Index2];
+				
+				const bool bBothUseSingleFrameForBlending = SampleData[FirstSample->SampleDataIndex].bUseSingleFrameForBlending && SampleData[SecondSample->SampleDataIndex].bUseSingleFrameForBlending;
+				const bool bFrameIndicesMatch = SampleData[FirstSample->SampleDataIndex].FrameIndexToSample == SampleData[SecondSample->SampleDataIndex].FrameIndexToSample;				
 				// if they have same sample, remove the Index2, and get out
 				if (FirstSample->SampleDataIndex == SecondSample->SampleDataIndex || // Shouldn't happen
-					(FirstSample->Animation != nullptr && FirstSample->Animation == SecondSample->Animation))
+					(FirstSample->Animation != nullptr && FirstSample->Animation == SecondSample->Animation && 
+					bBothUseSingleFrameForBlending && bFrameIndicesMatch))
 				{
 					//Calc New Sample Playrate
 					const float TotalWeight = FirstSample->GetClampedWeight() + SecondSample->GetClampedWeight();
@@ -1469,18 +1481,23 @@ void UBlendSpace::ValidateSampleData()
 
 		if (IsAsset())
 		{
-			bool bAnimationExists = Sample.Animation != nullptr;
-			bool bSampleInBounds = bAnimationExists ? IsSampleWithinBounds(Sample.SampleValue) : true;
-			bool bSampleIsUnique = bAnimationExists ? !IsTooCloseToExistingSamplePoint(Sample.SampleValue, SampleIndex) : true;
-
-			Sample.bIsValid = bAnimationExists && bSampleInBounds && bSampleIsUnique;
+			const bool bAnimationExists = Sample.Animation != nullptr;
+			const bool bSampleInBounds = bAnimationExists ? IsSampleWithinBounds(Sample.SampleValue) : true;
+			const bool bSampleIsUnique = bAnimationExists ? !IsTooCloseToExistingSamplePoint(Sample.SampleValue, SampleIndex) : true;
+			const bool bShouldForceConditionalPostLoad = bAnimationExists && FUObjectThreadContext::Get().IsRoutingPostLoad && !Sample.Animation->IsDataModelValid();
+			if (bShouldForceConditionalPostLoad)
+			{
+				Sample.Animation->ConditionalPostLoad();
+			}
+			const bool bSingleFrameBlendingIndexInBounds = IsSingleFrameBlendingIndexInBounds(Sample);
+			Sample.bIsValid = bAnimationExists && bSampleInBounds && bSampleIsUnique && bSingleFrameBlendingIndexInBounds;
 
 			if (Sample.bIsValid)
 			{
-				if (Sample.Animation->GetPlayLength() > AnimLength)
+				if (Sample.GetSamplePlayLength() > AnimLength)
 				{
 					// @todo : should apply scale? If so, we'll need to apply also when blend
-					AnimLength = Sample.Animation->GetPlayLength();
+					AnimLength = Sample.GetSamplePlayLength();
 				}
 
 				Sample.CachedMarkerDataUpdateCounter = Sample.Animation->GetMarkerUpdateCounter();
@@ -1547,6 +1564,14 @@ void UBlendSpace::ValidateSampleData()
 						Message->AddToken(FAssetNameToken::Create(Sample.Animation->GetPathName(), FText::FromString(Sample.Animation->GetName())));
 						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_NotUnique", "that is not unique. Recommend adjusting it.")));
 					}
+					else if (!bSingleFrameBlendingIndexInBounds)
+					{
+						Message->AddToken(FTextToken::Create(HasSampleText));
+						Message->AddToken(FAssetNameToken::Create(Sample.Animation->GetPathName(), FText::FromString(Sample.Animation->GetName())));
+						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_SingleFrameBlendingNotInBounds", "single frame blending index is out of bounds. Recommend adjusting it.")));
+						
+						UE_LOG(LogAnimation, Warning, TEXT("[%s : %d] - single frame blending index: [%d] is out of bounds"), *GetFullName(), SampleIndex + 1, Sample.FrameIndexToSample);
+					} 
 					else
 					{
 						// Shouldn't get here
@@ -1693,6 +1718,26 @@ bool UBlendSpace::IsValidBlendSampleIndex(const int32 SampleIndex) const
 	return SampleData.IsValidIndex(SampleIndex);
 }
 
+bool UBlendSpace::IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSample)
+{
+	if (BlendSample.bUseSingleFrameForBlending)
+	{
+		if (BlendSample.Animation && BlendSample.Animation->IsDataModelValid())
+		{
+			const uint32 NumberOfFrames = static_cast<uint32>(BlendSample.Animation->GetDataModelInterface()->GetNumberOfFrames());		
+			if (BlendSample.FrameIndexToSample >= 0 && BlendSample.FrameIndexToSample <= NumberOfFrames)
+			{
+				return true;
+			}
+		}
+
+		// either we are not using single frame blending or index is outside of bounds (or data model is invalid, in which case can't report this error properly)
+		return false;
+	}
+	
+	return true;
+}
+
 const TArray<FEditorElement>& UBlendSpace::GetGridSamples() const
 {
 	return GridSamples;
@@ -1800,6 +1845,7 @@ bool UBlendSpace::ValidateSampleValue(const FVector& SampleValue, int32 Original
 	bool bValid = true;
 	bValid &= IsSampleWithinBounds(SampleValue);
 	bValid &= !IsTooCloseToExistingSamplePoint(SampleValue, OriginalIndex);
+	bValid &= IsSingleFrameBlendingIndexInBounds(SampleData[OriginalIndex]);
 	return bValid;
 }
 
@@ -1937,7 +1983,8 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 				//Multiple samples contribution which we would otherwise lose
 				const float MultipliedSampleRateScale = Sample.Animation->RateScale * SampleDataList[I].SamplePlayRate;
 				// apply rate scale to get actual playback time
-				BlendAnimLength += (Sample.Animation->GetPlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
+				BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
+
 				UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
 			}
 		}
@@ -3009,6 +3056,21 @@ void FBlendSpaceData::GetSamples2D(
 		}
 	}
 	UE_LOG(LogAnimation, Warning, TEXT("Unable to find BlendSpace triangle"));
+}
+
+float FBlendSample::GetSamplePlayLength() const
+{
+	if (Animation)
+	{
+		if (bUseSingleFrameForBlending)
+		{
+			return Animation->GetSamplingFrameRate().AsInterval();
+		}
+
+		return Animation->GetPlayLength();
+	}
+
+	return 0.f;
 }
 
 void FBlendSpaceData::GetSamples(
