@@ -6,7 +6,7 @@ using Rhino;
 using Rhino.PlugIns;
 using System;
 
-#if MAC_OS
+#if MAC_OS && !USING_NET_CORE
 using RhinoMac;
 #endif
 
@@ -56,7 +56,7 @@ namespace DatasmithRhino
 			return result;
 		}
 
-#if MAC_OS
+#if MAC_OS && !USING_NET_CORE
 		protected override LoadReturnCode OnLoad(ref string errorMessage)
 		{
 			string PluginPath = System.IO.Path.GetDirectoryName(Assembly.Location);
