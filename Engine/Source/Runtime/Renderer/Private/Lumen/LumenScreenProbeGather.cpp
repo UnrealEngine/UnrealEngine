@@ -139,7 +139,7 @@ TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeight(
 
 TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeightForFoliage(
 	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeightForFoliage"),
-	0.1f,
+	0.25f,
 	TEXT("Strength of a distance test when interpolating probes on foliage pixels.")
 	TEXT("Higher values will make lighting sharper on small elements, but somewhat less stable and will spawn more adaptive probes.")
 	TEXT("Usually can be relaxed on foliage in order to spawn less adaptive probes, as light leaking is less visible on foliage."),
