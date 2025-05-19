@@ -32,19 +32,19 @@ inline UScriptStruct* VNativeStruct::GetUScriptStruct(VEmergentType& EmergentTyp
 template <class CppStructType>
 inline VNativeStruct& VNativeStruct::New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct)
 {
-	return *new (AllocateCell(Context, InEmergentType)) VNativeStruct(Context, InEmergentType, Forward<CppStructType>(InStruct));
+	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
+	return *new (AllocateCell(Context, CppStructOps->GetSize(), CppStructOps->HasDestructor())) VNativeStruct(Context, InEmergentType, Forward<CppStructType>(InStruct));
 }
 
 inline VNativeStruct& VNativeStruct::NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType, bool bRunCppConstructor)
 {
-	return *new (AllocateCell(Context, InEmergentType)) VNativeStruct(Context, InEmergentType, bRunCppConstructor);
+	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
+	return *new (AllocateCell(Context, CppStructOps->GetSize(), CppStructOps->HasDestructor())) VNativeStruct(Context, InEmergentType, bRunCppConstructor);
 }
 
-inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, VEmergentType& InEmergentType)
+inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor)
 {
-	UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(InEmergentType)->GetCppStructOps();
-	const size_t ByteSize = DataOffset(*InEmergentType.CppClassInfo) + CppStructOps->GetSize();
-	const bool bHasDestructor = CppStructOps->HasDestructor();
+	const size_t ByteSize = DataOffset(StaticCppClassInfo) + Size;
 	return bHasDestructor ? Context.Allocate(FHeap::DestructorSpace, ByteSize) : Context.AllocateFastCell(ByteSize);
 }
 

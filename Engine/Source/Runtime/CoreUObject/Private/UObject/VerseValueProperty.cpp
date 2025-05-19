@@ -167,9 +167,10 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 			Verse::VRestValue& DestSlot = TTypeFundamentals::GetPropertyValuePtr(Dest)[Index];
 			Verse::VRestValue& SrcSlot = TTypeFundamentals::GetPropertyValuePtr(const_cast<void*>(Src))[Index];
 
-			// For now, we only support copying VRestValues from archetypes during object construction.
+			// We only support this path during UE-style object construction from an archetype UObject.
+			// In that case, the destination is always a root and the source is either VValue() or concrete.
 			V_DIE_UNLESS(DestSlot.CanDefQuickly());
-			if (SrcSlot.CanDefQuickly())
+			if (SrcSlot.IsUninitialized())
 			{
 				continue;
 			}
@@ -211,7 +212,7 @@ void FVRestValueProperty::InstanceSubobjects(void* Data, const void* DefaultData
 			{
 				continue;
 			}
-			V_DIE_IF(DefaultSlot && DefaultSlot->CanDefQuickly());
+			V_DIE_IF(DefaultSlot && DefaultSlot->IsUninitialized());
 
 			auto InstanceValue = [Owner, InstanceGraph, Context](auto& InstanceValue, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue) -> Verse::VValue {
 				if (UObject* NativeObject = Value.ExtractUObject())

@@ -2011,13 +2011,16 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 					{
 						Verse::VArchetype::VEntry& Entry = Archetype.Entries[Index];
 						// TODO: VTypes also depend on their component types (array element, etc.)
-						if (Verse::VCell* Type = Entry.Type.Get().ExtractCell())
+						Verse::VValue Type = Entry.Type.Follow();
+						if (Type.IsCellOfType<Verse::VType>())
 						{
-							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Type]);
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Type.ExtractCell()]);
 						}
-						if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
+						// Constructing a VShape inspects the values to determine whether they are methods.
+						Verse::VValue Value = Entry.Value.Follow();
+						if (Value.IsCellOfType<Verse::VFunction>() || Value.IsCellOfType<Verse::VNativeFunction>())
 						{
-							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value.ExtractCell()]);
 						}
 					}
 				}
@@ -2025,6 +2028,14 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				{
 					Verse::VClass& Class = Object->GetEmergentType()->Type->StaticCast<Verse::VClass>();
 					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Class]);
+				}
+				if (Verse::VNativeStruct* NativeStruct = Export.Cell->DynamicCast<Verse::VNativeStruct>())
+				{
+					Verse::VClass& Class = NativeStruct->GetEmergentType()->Type->StaticCast<Verse::VClass>();
+					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Class]);
+
+					FPackageIndex Struct = Linker->ObjectIndicesMap.FindRef(Class.GetUEType<UObject>());
+					IncludeIndexAsDependency(SerializationBeforeSerializationDependencies, Struct);
 				}
 			}
 #endif

@@ -1066,6 +1066,16 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 			UObject* CDO = UeClass->GetDefaultObject();
 			V_DIE_UNLESS(CDO);
 
+			// VRestValue fields are initialized to root placeholders, but placeholders cannot be serialized.
+			// To support serializing the CDO, overwrite these fields with uninitialized VValues instead.
+			for (FField* Field = UeClass->ChildProperties; Field != nullptr; Field = Field->Next)
+			{
+				if (FVRestValueProperty* Property = CastField<FVRestValueProperty>(Field))
+				{
+					Property->ContainerPtrToValuePtr<VRestValue>(CDO)->SetNonCellNorPlaceholder(VValue());
+				}
+			}
+
 			// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
 			// Serialized instances of Verse classes use these subobjects as their archetypes.
 			{

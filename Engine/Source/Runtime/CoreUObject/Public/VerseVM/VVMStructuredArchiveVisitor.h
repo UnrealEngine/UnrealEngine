@@ -92,6 +92,12 @@ struct FStructuredArchiveVisitor
 		}
 	}
 
+	void Visit(VRestValue& Value, const TCHAR* ElementName)
+	{
+		V_DIE_UNLESS(IsLoading() || !Value.CanDefQuickly());
+		Visit(Value.Value, ElementName);
+	}
+
 	template <typename T>
 	void Visit(T& Value, const TCHAR* ElementName)
 	{
@@ -136,6 +142,8 @@ struct FStructuredArchiveVisitor
 		return Archive.IsLoading();
 	}
 
+	FStructuredArchiveSlot Slot(const TCHAR* ElementName);
+
 private:
 	enum class EEncodedType : uint8
 	{
@@ -158,8 +166,6 @@ private:
 	// Read/Write a value
 	void WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch = false);
 	VValue ReadValueBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch = false);
-
-	FStructuredArchiveSlot Slot(const TCHAR* ElementName);
 
 	template <typename SlotType, typename F>
 	void WithSlot(SlotType Slot, const F& VisitSlot)

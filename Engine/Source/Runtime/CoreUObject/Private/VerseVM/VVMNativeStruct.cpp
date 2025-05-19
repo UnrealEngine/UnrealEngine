@@ -16,11 +16,18 @@
 namespace Verse
 {
 DEFINE_DERIVED_VCPPCLASSINFO(VNativeStruct);
+TGlobalTrivialEmergentTypePtr<&VNativeStruct::StaticCppClassInfo> VNativeStruct::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
 void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 {
 	const VEmergentType* EmergentType = GetEmergentType();
+
+	// During serialization, EmergentType->Type is null and the body is uninitialized.
+	if (!EmergentType->Type)
+	{
+		return;
+	}
 
 	// If this struct can contain references, queue it for a later visit by the UE ARO
 	const VClass& Class = EmergentType->Type->StaticCast<VClass>();
@@ -179,6 +186,46 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
 	}
 
 	V_RETURN(NewObject);
+}
+
+void VNativeStruct::SerializeLayout(FAllocationContext Context, VNativeStruct*& This, FStructuredArchiveVisitor& Visitor)
+{
+	uint32 Size = 0;
+	bool bHasDestructor = false;
+	if (!Visitor.IsLoading())
+	{
+		VEmergentType* EmergentType = This->GetEmergentType();
+		UScriptStruct::ICppStructOps* CppStructOps = GetUScriptStruct(*EmergentType)->GetCppStructOps();
+		V_DIE_UNLESS(CppStructOps);
+		Size = CppStructOps->GetSize();
+		bHasDestructor = CppStructOps->HasDestructor();
+	}
+
+	Visitor.Visit(Size, TEXT("Size"));
+	Visitor.Visit(bHasDestructor, TEXT("HasDestructor"));
+	if (Visitor.IsLoading())
+	{
+		VEmergentType& TrivialEmergentType = GlobalTrivialEmergentType.Get(Context);
+		This = new (AllocateCell(Context, Size, bHasDestructor)) VNativeStruct(Context, TrivialEmergentType, false);
+	}
+}
+
+void VNativeStruct::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VClass* Class = nullptr;
+	if (!Visitor.IsLoading())
+	{
+		VEmergentType* EmergentType = GetEmergentType();
+		Class = &EmergentType->Type->StaticCast<VClass>();
+	}
+
+	Visitor.Visit(reinterpret_cast<VCell*&>(Class), TEXT("Class"));
+	Class->GetUETypeChecked<UScriptStruct>()->SerializeItem(Visitor.Slot(TEXT("Fields")), GetStruct(), nullptr);
+	if (Visitor.IsLoading())
+	{
+		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+		SetEmergentType(Context, &EmergentType);
+	}
 }
 
 } // namespace Verse

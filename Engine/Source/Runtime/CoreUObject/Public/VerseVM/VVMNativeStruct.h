@@ -17,6 +17,7 @@ VClass& StaticVClass();
 struct VNativeStruct : VObject
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VObject);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	template <class CppStructType>
 	CppStructType& GetStruct();
@@ -34,7 +35,7 @@ struct VNativeStruct : VObject
 protected:
 	friend class FInterpreter;
 
-	static std::byte* AllocateCell(FAllocationContext Context, VEmergentType& EmergentType);
+	static std::byte* AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor);
 
 	template <class CppStructType>
 	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
@@ -43,10 +44,12 @@ protected:
 
 	VNativeStruct& Duplicate(FAllocationContext Context);
 
-	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
-	COREUOBJECT_API uint32 GetTypeHashImpl();
-	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
-	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context);
+	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	uint32 GetTypeHashImpl();
+	VValue MeltImpl(FAllocationContext Context);
+	FOpResult FreezeImpl(FAllocationContext Context);
+	static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
+	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 };
 
 } // namespace Verse
