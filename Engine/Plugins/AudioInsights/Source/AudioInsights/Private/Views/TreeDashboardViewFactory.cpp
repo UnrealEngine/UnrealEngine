@@ -23,6 +23,8 @@ namespace UE::Audio::Insights
 		Data = InData;
 		Factory = InFactory;
 
+		RenderOpacity = InArgs._RenderOpacity;
+
 		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow"));
 
 		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Construct(Args, InOwnerTable);
@@ -33,6 +35,14 @@ namespace UE::Audio::Insights
 		return Factory->GenerateWidgetForColumn(StaticCastSharedRef<SRowWidget>(AsShared()), Data->AsShared(), Column);
 	}
 
+	void FTraceTreeDashboardViewFactory::SRowWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSoundDashboardViewFactory::TickRow)
+
+		SetRenderOpacity(RenderOpacity.Get());
+
+		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	}
 
 	// FTraceTreeDashboardViewFactory
 	FTraceTreeDashboardViewFactory::FTraceTreeDashboardViewFactory()

@@ -49,14 +49,19 @@ namespace UE::Audio::Insights
 	protected:
 		struct SRowWidget : public SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>
 		{
-			SLATE_BEGIN_ARGS(SRowWidget){}
+			SLATE_BEGIN_ARGS(SRowWidget) 
+				: _RenderOpacity(1.0f)
+			{}
+				SLATE_ATTRIBUTE(float, RenderOpacity)
 			SLATE_END_ARGS()
 
 			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<IDashboardDataTreeViewEntry> InData, TSharedRef<FTraceTreeDashboardViewFactory> InFactory);
 			virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override;
+			virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 			TSharedPtr<IDashboardDataTreeViewEntry> Data;
 			TSharedPtr<FTraceTreeDashboardViewFactory> Factory;
+			TAttribute<float> RenderOpacity;
 		};
 
 		struct FHeaderRowColumnData

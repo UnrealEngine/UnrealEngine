@@ -193,9 +193,6 @@ namespace UE::Audio::Insights
 			Set("SoundDashboard.PinnedColor", FLinearColor(0.9f, 0.9f, 0.9f));
 			Set("SoundDashboard.HiddenColor", FLinearColor(0.4f, 0.4f, 0.4f));
 
-			// Text colors
-			Set("SoundDashboard.TimingOutTextColor", FLinearColor(1.0f, 1.0f, 1.0f, 0.25f));
-
 			// Mute/Solo buttons style
 			const FSlateRoundedBoxBrush RoundedWhiteAlphaBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.1f), 5.0f);
 
