@@ -224,6 +224,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SunShaftAndDofTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SunShaftAndDofSampler)
+		SHADER_PARAMETER(FVector4f, BufferViewRect)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -349,6 +350,12 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 
 	PSShaderParameters->SunShaftAndDofTexture = Inputs.SunShaftAndDof.Texture;
 	PSShaderParameters->SunShaftAndDofSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	PSShaderParameters->BufferViewRect = FVector4f(
+		(Inputs.SceneColor.ViewRect.Min.X + 0.5f) / BufferSize.X,
+		(Inputs.SceneColor.ViewRect.Min.Y + 0.5f) / BufferSize.Y,
+		(Inputs.SceneColor.ViewRect.Max.X - 0.5f) / BufferSize.X,
+		(Inputs.SceneColor.ViewRect.Max.Y - 0.5f) / BufferSize.Y);
 
 	const FScreenPassTextureViewport InputViewport(Inputs.SceneColor);
 	const FScreenPassTextureViewport OutputViewport(DestRenderTargets[0]);
