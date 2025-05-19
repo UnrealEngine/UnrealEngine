@@ -4099,6 +4099,14 @@ LPSTR Detoured_GetCommandLineA()
 	return g_virtualCommandLineA;
 }
 
+LPWSTR* Detoured_CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)
+{
+	DETOURED_CALL(CommandLineToArgvW);
+	LPWSTR* res = True_CommandLineToArgvW(lpCmdLine, pNumArgs);
+	DEBUG_LOG_TRUE(L"CommandLineToArgvW", L" -> %ls", res[0]);
+	return res;
+}
+
 BOOL Detoured_FreeLibrary(HMODULE hModule)
 {
 	DETOURED_CALL(FreeLibrary);

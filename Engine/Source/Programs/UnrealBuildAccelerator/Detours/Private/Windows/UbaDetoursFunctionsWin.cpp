@@ -1069,6 +1069,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	const wchar_t* cmdLine = True_GetCommandLineW();
 
+	// Command line should always have the virtualized proper host path, if it doesn't, then it is CreateProcess call that is wrong
+	#if 0
 	const wchar_t* exePos;
 	if (g_runningRemote && Contains(cmdLine, g_exeDir.data, true, &exePos))
 	{
@@ -1078,6 +1080,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		TString realCmdLine(buf.data);
 		realCmdLine += (cmdLine + g_exeDir.count + 1);
 		g_virtualCommandLineW = g_memoryBlock.Strdup(realCmdLine).data;
+		cmdLine = g_virtualCommandLineW;
 	}
 	//else
 	//	g_virtualCommandLineW = g_memoryBlock.Strdup(cmdLine);
@@ -1089,12 +1092,11 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		size_t res;
 		wcstombs_s(&res, g_virtualCommandLineA, len + 1, g_virtualCommandLineW, len);
 	}
+	#endif
 
 	#if UBA_DEBUG_LOG_ENABLED
 	if (isLogging())
 	{
-		if (g_virtualCommandLineW)
-			cmdLine = g_virtualCommandLineW;
 		u64 cmdLineLen = wcslen(cmdLine);
 		wchar_t temp[LogBufSize - 10];
 		if (cmdLineLen > sizeof_array(temp))

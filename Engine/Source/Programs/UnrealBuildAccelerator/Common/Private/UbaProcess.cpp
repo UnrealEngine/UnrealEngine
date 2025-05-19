@@ -1538,7 +1538,7 @@ namespace uba
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
-			StringBuffer<> application(m_realApplication);
+			StringBuffer<> application(m_startInfo.applicationStr);
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
 
 			TString commandLine;
