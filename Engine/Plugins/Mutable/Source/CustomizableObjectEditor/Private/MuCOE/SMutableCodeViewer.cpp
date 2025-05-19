@@ -1464,22 +1464,45 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 		OpData += sizeof(mu::OP::ADDRESS);
 		AddOpFunc(DefAddress, TEXT("def "));
 
-		uint32 CaseCount;
-		FMemory::Memcpy(&CaseCount, OpData, sizeof(uint32));
-		OpData += sizeof(uint32);
+		mu::OP::FSwitchCaseDescriptor CaseDesc;
+		FMemory::Memcpy(&CaseDesc, OpData, sizeof(mu::OP::FSwitchCaseDescriptor));
+		OpData += sizeof(mu::OP::FSwitchCaseDescriptor);
 
-		for (uint32 C = 0; C < CaseCount; ++C)
+		if (!CaseDesc.bUseRanges)
 		{
-			int32 Condition;
-			FMemory::Memcpy(&Condition, OpData, sizeof(int32));
-			OpData += sizeof(int32);
+			for (uint32 C = 0; C < CaseDesc.Count; ++C)
+			{
+				int32 Condition;
+				FMemory::Memcpy(&Condition, OpData, sizeof(int32));
+				OpData += sizeof(int32);
 
-			mu::OP::ADDRESS At;
-			FMemory::Memcpy(&At, OpData, sizeof(mu::OP::ADDRESS));
-			OpData += sizeof(mu::OP::ADDRESS);
-			
-			FString Caption = FString::Printf(TEXT("case %d "), Condition);
-			AddOpFunc(At, Caption);
+				mu::OP::ADDRESS At;
+				FMemory::Memcpy(&At, OpData, sizeof(mu::OP::ADDRESS));
+				OpData += sizeof(mu::OP::ADDRESS);
+
+				FString Caption = FString::Printf(TEXT("case %d "), Condition);
+				AddOpFunc(At, Caption);
+			}
+		}
+		else
+		{
+			for (uint32 C = 0; C < CaseDesc.Count; ++C)
+			{
+				int32 ConditionStart;
+				FMemory::Memcpy(&ConditionStart, OpData, sizeof(int32));
+				OpData += sizeof(int32);
+
+				uint32 RangeSize;
+				FMemory::Memcpy(&RangeSize, OpData, sizeof(uint32));
+				OpData += sizeof(uint32);
+
+				mu::OP::ADDRESS At;
+				FMemory::Memcpy(&At, OpData, sizeof(mu::OP::ADDRESS));
+				OpData += sizeof(mu::OP::ADDRESS);
+
+				FString Caption = FString::Printf(TEXT("case %d to %d "), ConditionStart, ConditionStart+RangeSize-1);
+				AddOpFunc(At, Caption);
+			}
 		}
 
 		break;

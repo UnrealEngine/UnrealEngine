@@ -1624,6 +1624,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	MovePhysicsBodiesToRoms,
 
+	SwitchOpCompactRepresentation,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

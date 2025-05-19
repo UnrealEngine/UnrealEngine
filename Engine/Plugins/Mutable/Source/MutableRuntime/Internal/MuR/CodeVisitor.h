@@ -302,42 +302,69 @@ namespace mu
 				const uint8* Data = Program.GetOpArgsPointer(Address);
 				
 				OP::ADDRESS VarAddress;
-				FMemory::Memcpy( &VarAddress, Data, sizeof(OP::ADDRESS));
+				FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
 				Data += sizeof(OP::ADDRESS);
 
                 if (VarAddress)
                 {
 					OP::ADDRESS DefAddress;
-					FMemory::Memcpy( &DefAddress, Data, sizeof(OP::ADDRESS));
+					FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
 					Data += sizeof(OP::ADDRESS);
 
-					uint32 CaseCount;
-					FMemory::Memcpy( &CaseCount, Data, sizeof(uint32));
-					Data += sizeof(uint32);
+					OP::FSwitchCaseDescriptor CaseDesc;
+					FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
+					Data += sizeof(OP::FSwitchCaseDescriptor);
 
                     PARENT::RecurseWithCurrentState( VarAddress );
 
-                    int32 var = System->BuildInt( Model, Params, VarAddress );
+                    int32 Var = System->BuildInt( Model, Params, VarAddress );
 
-					OP::ADDRESS valueAt = DefAddress;
-					for (uint32 CaseIndex = 0; CaseIndex < CaseCount; ++CaseIndex)
+					OP::ADDRESS ValueAt = DefAddress;
+
+					if (!CaseDesc.bUseRanges)
 					{
-						int32 Condition;
-						FMemory::Memcpy( &Condition, Data, sizeof(int32));		
-						Data += sizeof(int32);
-
-						OP::ADDRESS At;
-						FMemory::Memcpy( &At, Data, sizeof(OP::ADDRESS));
-						Data += sizeof(OP::ADDRESS);
-
-						if (At && var == (int32)Condition)
+						for (uint32 CaseIndex = 0; CaseIndex < CaseDesc.Count; ++CaseIndex)
 						{
-							valueAt = At;
-							break;	
+							int32 Condition;
+							FMemory::Memcpy(&Condition, Data, sizeof(int32));
+							Data += sizeof(int32);
+
+							OP::ADDRESS CaseAt;
+							FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							if (CaseAt && Var == (int32)Condition)
+							{
+								ValueAt = CaseAt;
+								break;
+							}
+						}
+					}
+					else
+					{
+						for (uint32 C = 0; C < CaseDesc.Count; ++C)
+						{
+							int32 ConditionStart;
+							FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
+							Data += sizeof(int32);
+
+							uint32 RangeSize;
+							FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
+							Data += sizeof(uint32);
+
+							OP::ADDRESS CaseAt;
+							FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
+							{
+								ValueAt = CaseAt;
+								break;
+							}
 						}
 					}
 
-					PARENT::RecurseWithCurrentState( valueAt );
+					PARENT::RecurseWithCurrentState(ValueAt);
                 }
 
                 break;

@@ -30,29 +30,35 @@ namespace mu
 	}
 
 
-	bool ASTOpSwitch::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpSwitch::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (GetOpType()==otherUntyped.GetOpType())
+		if (GetOpType() == OtherUntyped.GetOpType())
 		{
-			const ASTOpSwitch* other = static_cast<const ASTOpSwitch*>(&otherUntyped);
-			return Type == other->Type && Variable == other->Variable &&
-				Cases == other->Cases && Default == other->Default;
+			const ASTOpSwitch* Other = static_cast<const ASTOpSwitch*>(&OtherUntyped);
+
+			return Type     == Other->Type     && 
+				   Variable == Other->Variable &&
+				   Cases    == Other->Cases    && 
+				   Default  == Other->Default;
 		}
+
 		return false;
 	}
 
 
-	mu::Ptr<ASTOp> ASTOpSwitch::Clone(MapChildFuncRef mapChild) const
+	mu::Ptr<ASTOp> ASTOpSwitch::Clone(MapChildFuncRef MapChild) const
 	{
-		Ptr<ASTOpSwitch> n = new ASTOpSwitch();
-		n->Type = Type;
-		n->Variable = mapChild(Variable.child());
-		n->Default = mapChild(Default.child());
-		for (const FCase& c : Cases)
+		Ptr<ASTOpSwitch> New = new ASTOpSwitch();
+
+		New->Type = Type;
+		New->Variable = MapChild(Variable.child());
+		New->Default = MapChild(Default.child());
+		for (const FCase& Case : Cases)
 		{
-			n->Cases.Emplace(c.Condition, n, mapChild(c.Branch.child()));
+			New->Cases.Emplace(Case.Condition, New, MapChild(Case.Branch.child()));
 		}
-		return n;
+
+		return New;
 	}
 
 
@@ -81,46 +87,61 @@ namespace mu
 
 	uint64 ASTOpSwitch::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		for (const FCase& c : Cases)
+		uint64 Result = std::hash<uint64>()(uint64(Type));
+		for (const FCase& Case : Cases)
 		{
-			hash_combine(res, c.Condition);
-			hash_combine(res, c.Branch.child().get());
+			hash_combine(Result, Case.Condition);
+			hash_combine(Result, Case.Branch.child().get());
 		}
-		return res;
+
+		return Result;
 	}
 
 
 	mu::Ptr<ASTOp> ASTOpSwitch::GetFirstValidValue()
 	{
-		for (int32 i = 0; i < Cases.Num(); ++i)
+		for (const FCase& Case : Cases)
 		{
-			if (Cases[i].Branch)
+			if (Case.Branch)
 			{
-				return Cases[i].Branch.child();
+				return Case.Branch.child();
 			}
 		}
+
 		return nullptr;
 	}
 
 
-	bool ASTOpSwitch::IsCompatibleWith(const ASTOpSwitch* other) const
+	bool ASTOpSwitch::IsCompatibleWith(const ASTOpSwitch* Other) const
 	{
-		if (!other) return false;
-		if (Variable.child() != other->Variable.child()) return false;
-		if (Cases.Num() != other->Cases.Num()) return false;
-		for (const FCase& c : Cases)
+		if (!Other)
 		{
-			bool found = false;
-			for (const FCase& o : other->Cases)
+			return false;
+		}
+
+		if (Variable.child() != Other->Variable.child())
+		{
+			return false;
+		}
+
+		if (Cases.Num() != Other->Cases.Num())
+		{
+			return false;
+		}
+
+		for (const FCase& Case : Cases)
+		{
+			bool bFound = false;
+			for (const FCase& OtherCase : Other->Cases)
 			{
-				if (c.Condition == o.Condition)
+				if (Case.Condition == OtherCase.Condition)
 				{
-					found = true;
+					bFound = true;
 					break;
 				}
 			}
-			if (!found)
+
+			if (!bFound)
 			{
 				return false;
 			}
@@ -132,11 +153,11 @@ namespace mu
 
 	mu::Ptr<ASTOp> ASTOpSwitch::FindBranch(int32 Condition) const
 	{
-		for (const FCase& c : Cases)
+		for (const FCase& Case : Cases)
 		{
-			if (c.Condition == Condition)
+			if (Case.Condition == Condition)
 			{
-				return c.Branch.child();
+				return Case.Branch.child();
 			}
 		}
 
@@ -144,38 +165,103 @@ namespace mu
 	}
 
 
-	void ASTOpSwitch::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpSwitch::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		f(Variable);
-		f(Default);
-		for (FCase& cas : Cases)
+		Func(Variable);
+		Func(Default);
+
+		for (FCase& Case : Cases)
 		{
-			f(cas.Branch);
+			Func(Case.Branch);
 		}
 	}
 
 
-	void ASTOpSwitch::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpSwitch::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
 		if (!linkedAddress)
 		{
-			linkedAddress = (OP::ADDRESS)program.OpAddress.Num();
-			program.OpAddress.Add((uint32_t)program.ByteCode.Num());
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add(Program.ByteCode.Num());
 
 			OP::ADDRESS VarAddress = Variable ? Variable->linkedAddress : 0;
 			OP::ADDRESS DefAddress = Default ? Default->linkedAddress : 0;
 
-			AppendCode(program.ByteCode, Type);
-			AppendCode(program.ByteCode, VarAddress);
-			AppendCode(program.ByteCode, DefAddress);
-			AppendCode(program.ByteCode, (uint32_t)Cases.Num());
+			AppendCode(Program.ByteCode, Type);
+			AppendCode(Program.ByteCode, VarAddress);
+			AppendCode(Program.ByteCode, DefAddress);
 
-			for (const FCase& Case : Cases)
+			const int32 CaseCount = Cases.Num();
+			int32 CasesInRange = 0;
+			for (int32 CaseIndex = 0; CaseIndex < CaseCount; ++CaseIndex)
 			{
-				OP::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->linkedAddress : 0;
-				AppendCode(program.ByteCode, Case.Condition);
-				AppendCode(program.ByteCode, CaseBranchAddress);
+				for (; CaseIndex < CaseCount; ++CaseIndex)
+				{
+					int32 CandidateCaseIndex = CaseIndex + 1;
+
+					if (Cases.IsValidIndex(CandidateCaseIndex) &&
+						Cases[CandidateCaseIndex].Branch == Cases[CandidateCaseIndex - 1].Branch &&
+						Cases[CandidateCaseIndex].Condition == Cases[CandidateCaseIndex - 1].Condition + 1)
+					{
+						++CasesInRange;
+					}
+					else
+					{
+						break;
+					}
+				}				
+			}
+
+			bool bUseRanges = CasesInRange >= CaseCount / 2;
+
+			if (!bUseRanges)
+			{
+				OP::FSwitchCaseDescriptor CaseDesc;
+				CaseDesc.Count = Cases.Num();
+				CaseDesc.bUseRanges = false;
+				AppendCode(Program.ByteCode, CaseDesc);
+
+				for (const FCase& Case : Cases)
+				{
+					OP::ADDRESS CaseBranchAddress = Case.Branch ? Case.Branch->linkedAddress : 0;
+					AppendCode(Program.ByteCode, Case.Condition);
+					AppendCode(Program.ByteCode, CaseBranchAddress);
+				}
+			}
+			else
+			{
+				OP::FSwitchCaseDescriptor CaseDesc;
+				CaseDesc.Count = Cases.Num() - CasesInRange;
+				CaseDesc.bUseRanges = true;
+
+				AppendCode(Program.ByteCode, CaseDesc);
+
+				for (int32 CaseIndex = 0; CaseIndex < CaseCount; ++CaseIndex)
+				{
+					int32 RangeStart = CaseIndex;
+					uint32 RangeSize = 1;
+					for (; CaseIndex < CaseCount; ++CaseIndex)
+					{
+						int32 CandidateCaseIndex = CaseIndex + 1;
+						if (Cases.IsValidIndex(CandidateCaseIndex) &&
+							Cases[CandidateCaseIndex].Branch == Cases[CandidateCaseIndex - 1].Branch &&
+							Cases[CandidateCaseIndex].Condition == Cases[CandidateCaseIndex - 1].Condition + 1)
+						{
+							++RangeSize;
+						}
+						else
+						{
+							break;
+						}
+					}
+
+					const FCase& FirstCase = Cases[RangeStart];
+					OP::ADDRESS CaseBranchAddress = FirstCase.Branch ? FirstCase.Branch->linkedAddress : 0;
+					AppendCode(Program.ByteCode, FirstCase.Condition);
+					AppendCode(Program.ByteCode, RangeSize);
+					AppendCode(Program.ByteCode, CaseBranchAddress);
+				}
 			}
 		}
 	}

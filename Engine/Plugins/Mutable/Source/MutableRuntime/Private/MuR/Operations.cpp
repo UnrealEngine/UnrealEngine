@@ -213,34 +213,56 @@ namespace mu
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
         {
-			const uint8_t* data = program.GetOpArgsPointer(at);
+			const uint8* Data = program.GetOpArgsPointer(at);
 			
 			OP::ADDRESS VarAddress;
-			FMemory::Memcpy( &VarAddress, data, sizeof(OP::ADDRESS));
-			data += sizeof(OP::ADDRESS);
+			FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
+			Data += sizeof(OP::ADDRESS);
 
 			OP::ADDRESS DefAddress;
-			FMemory::Memcpy( &DefAddress, data, sizeof(OP::ADDRESS));
-			data += sizeof(OP::ADDRESS);
+			FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
+			Data += sizeof(OP::ADDRESS);
 
-			uint32 CaseCount;
-			FMemory::Memcpy( &CaseCount, data, sizeof(uint32));
-			data += sizeof(uint32);
+			OP::FSwitchCaseDescriptor CaseDesc;
+			FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
+			Data += sizeof(OP::FSwitchCaseDescriptor);
 
 			f(VarAddress);
 			f(DefAddress);
 
-			for ( uint32 C = 0; C < CaseCount; ++C )
-			{	
-				//int32 Condition;
-				//FMemory::Memcpy( &Condition, data, sizeof(int32_t));
-				data += sizeof(int32);
-				
-				OP::ADDRESS At;
-				FMemory::Memcpy( &At, data, sizeof(OP::ADDRESS) );
-				data += sizeof(OP::ADDRESS);
+			if (!CaseDesc.bUseRanges)
+			{
+				for (uint32 C = 0; C < CaseDesc.Count; ++C)
+				{
+					//int32 Condition;
+					//FMemory::Memcpy( &Condition, data, sizeof(int32));
+					Data += sizeof(int32);
 
-				f(At);
+					OP::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					f(CaseAt);
+				}
+			}
+			else
+			{
+				for (uint32 C = 0; C < CaseDesc.Count; ++C)
+				{
+					//int32 ConditionStart;
+					//FMemory::Memcpy( &ConditionStart, data, sizeof(int32));
+					Data += sizeof(int32);
+
+					//uint32 RangeSize;
+					//FMemory::Memcpy( &RangeSize, data, sizeof(uint32));
+					Data += sizeof(int32);
+
+					OP::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					f(CaseAt);
+				}
 			}
 
             break;

@@ -365,21 +365,21 @@ namespace mu
 	{
 		const FProgram& Program = Model->GetPrivate()->Program;
 
-		EOpType type = Program.GetOpType(Item.At);
+		EOpType Type = Program.GetOpType(Item.At);
 
-		const uint8* data = Program.GetOpArgsPointer(Item.At);
+		const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
 		OP::ADDRESS VarAddress;
-		FMemory::Memcpy(&VarAddress, data, sizeof(OP::ADDRESS));
-		data += sizeof(OP::ADDRESS);
+		FMemory::Memcpy(&VarAddress, Data, sizeof(OP::ADDRESS));
+		Data += sizeof(OP::ADDRESS);
 
 		OP::ADDRESS DefAddress;
-		FMemory::Memcpy(&DefAddress, data, sizeof(OP::ADDRESS));
-		data += sizeof(OP::ADDRESS);
+		FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
+		Data += sizeof(OP::ADDRESS);
 
-		uint32 CaseCount;
-		FMemory::Memcpy(&CaseCount, data, sizeof(uint32));
-		data += sizeof(uint32);
+		OP::FSwitchCaseDescriptor CaseDesc;
+		FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
+		Data += sizeof(OP::FSwitchCaseDescriptor);
 
 		switch (Item.Stage)
 		{
@@ -391,7 +391,7 @@ namespace mu
 			}
 			else
 			{
-				switch (GetOpDataType(type))
+				switch (GetOpDataType(Type))
 				{
 				case EDataType::Bool:			StoreBool(Item, false); break;
 				case EDataType::Int:			StoreInt(Item, 0); break;
@@ -415,56 +415,84 @@ namespace mu
 		case 1:
 		{
 			// Get the variable result
-			int32 var = LoadInt(FCacheAddress(VarAddress, Item));
+			int32 Var = LoadInt(FCacheAddress(VarAddress, Item));
 
-			OP::ADDRESS valueAt = DefAddress;
-			for (uint32 C = 0; C < CaseCount; ++C)
+			OP::ADDRESS ValueAt = DefAddress;
+
+			if (!CaseDesc.bUseRanges)
 			{
-				int32 Condition;
-				FMemory::Memcpy(&Condition, data, sizeof(int32));
-				data += sizeof(int32);
-
-				OP::ADDRESS At;
-				FMemory::Memcpy(&At, data, sizeof(OP::ADDRESS));
-				data += sizeof(OP::ADDRESS);
-
-				if (At && var == (int32)Condition)
+				for (uint32 C = 0; C < CaseDesc.Count; ++C)
 				{
-					valueAt = At;
-					break; 
+					int32 Condition;
+					FMemory::Memcpy(&Condition, Data, sizeof(int32));
+					Data += sizeof(int32);
+
+					OP::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					if (CaseAt && Var == (int32)Condition)
+					{
+						ValueAt = CaseAt;
+						break;
+					}
 				}
+			}
+			else
+			{
+				for (uint32 C = 0; C < CaseDesc.Count; ++C)
+				{
+					int32 ConditionStart;
+					FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
+					Data += sizeof(int32);
+
+					uint32 RangeSize;
+					FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
+					Data += sizeof(uint32);
+
+					OP::ADDRESS CaseAt;
+					FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
+					{
+						ValueAt = CaseAt;
+						break;
+					}
+				}
+
 			}
 
             // Schedule the end of this instruction if necessary
-            AddOp( FScheduledOp( Item.At, Item, 2, valueAt ),
-				   FScheduledOp( valueAt, Item ) );
+            AddOp(FScheduledOp(Item.At, Item, 2, ValueAt),
+				FScheduledOp(ValueAt, Item));
 
             break;
         }
 
         case 2:
         {
-			OP::ADDRESS resultAt = OP::ADDRESS(Item.CustomState);
+			OP::ADDRESS ResultAt = OP::ADDRESS(Item.CustomState);
 
             // Store the final result
-            FCacheAddress cat( Item );
-            FCacheAddress rat( resultAt, Item );
-            switch (GetOpDataType(type))
+            FCacheAddress ItemAddress(Item);
+            FCacheAddress ResultAddress(ResultAt, Item);
+            switch (GetOpDataType(Type))
             {
-            case EDataType::Bool:			StoreBool( cat, LoadBool(rat) ); break;
-            case EDataType::Int:			StoreInt( cat, LoadInt(rat) ); break;
-            case EDataType::Scalar:			StoreScalar( cat, LoadScalar(rat) ); break;
-            case EDataType::String:			StoreString( cat, LoadString( rat ) ); break;
-            case EDataType::Color:			StoreColor( cat, LoadColor( rat ) ); break;
-            case EDataType::Projector:		StoreProjector( cat, LoadProjector(rat) ); break;
-			case EDataType::Mesh:			StoreMesh( cat, LoadMesh(rat) ); break;
-            case EDataType::Image:			StoreImage( cat, LoadImage(rat) ); break;
-            case EDataType::Layout:			StoreLayout( cat, LoadLayout(rat) ); break;
-            case EDataType::Instance:		StoreInstance( cat, LoadInstance(rat) ); break;
-			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
+            case EDataType::Bool:			StoreBool(ItemAddress, LoadBool(ResultAddress)); break;
+            case EDataType::Int:			StoreInt(ItemAddress, LoadInt(ResultAddress)); break;
+            case EDataType::Scalar:			StoreScalar(ItemAddress, LoadScalar(ResultAddress)); break;
+            case EDataType::String:			StoreString(ItemAddress, LoadString(ResultAddress)); break;
+            case EDataType::Color:			StoreColor(ItemAddress, LoadColor(ResultAddress)); break;
+            case EDataType::Projector:		StoreProjector(ItemAddress, LoadProjector(ResultAddress)); break;
+			case EDataType::Mesh:			StoreMesh(ItemAddress, LoadMesh(ResultAddress)); break;
+            case EDataType::Image:			StoreImage(ItemAddress, LoadImage(ResultAddress)); break;
+            case EDataType::Layout:			StoreLayout(ItemAddress, LoadLayout(ResultAddress)); break;
+            case EDataType::Instance:		StoreInstance(ItemAddress, LoadInstance(ResultAddress)); break;
+			case EDataType::ExtensionData:	StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
             default:
                 // Not implemented
-                check( false );
+                check(false);
             }
 
             break;
@@ -6496,10 +6524,10 @@ namespace mu
 			FMemory::Memcpy(&DefAddress, Data, sizeof(OP::ADDRESS));
 			Data += sizeof(OP::ADDRESS);
 
-			uint32 CaseCount;
-			FMemory::Memcpy(&CaseCount, Data, sizeof(uint32));
-			Data += sizeof(uint32);
-	
+			OP::FSwitchCaseDescriptor CaseDesc;
+			FMemory::Memcpy(&CaseDesc, Data, sizeof(OP::FSwitchCaseDescriptor));
+			Data += sizeof(OP::FSwitchCaseDescriptor);
+
 			switch (Item.Stage)
 			{
 			case 0:
@@ -6525,21 +6553,49 @@ namespace mu
 				int32 Var = LoadInt(FCacheAddress(VarAddress, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				OP::ADDRESS ValueAt = DefAddress;
-				for (uint32 C = 0; C < CaseCount; ++C)
-				{
-					int32 Condition;
-					FMemory::Memcpy(&Condition, Data, sizeof(int32));
-					Data += sizeof(int32);
-					
-					OP::ADDRESS At;
-					FMemory::Memcpy(&At, Data, sizeof(OP::ADDRESS));
-					Data += sizeof(OP::ADDRESS);
 
-					if (At && Var == (int32)Condition)
+				if (!CaseDesc.bUseRanges)
+				{
+					for (uint32 C = 0; C < CaseDesc.Count; ++C)
 					{
-						ValueAt = At;
-						break;
+						int32 Condition;
+						FMemory::Memcpy(&Condition, Data, sizeof(int32));
+						Data += sizeof(int32);
+
+						OP::ADDRESS CaseAt;
+						FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+						Data += sizeof(OP::ADDRESS);
+
+						if (CaseAt && Var == (int32)Condition)
+						{
+							ValueAt = CaseAt;
+							break;
+						}
 					}
+				}
+				else
+				{
+					for (uint32 C = 0; C < CaseDesc.Count; ++C)
+					{
+						int32 ConditionStart;
+						FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
+						Data += sizeof(int32);
+
+						uint32 RangeSize;
+						FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
+						Data += sizeof(int32);
+
+						OP::ADDRESS CaseAt;
+						FMemory::Memcpy(&CaseAt, Data, sizeof(OP::ADDRESS));
+						Data += sizeof(OP::ADDRESS);
+
+						if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
+						{
+							ValueAt = CaseAt;
+							break;
+						}
+					}
+
 				}
 
 				if (ValueAt)

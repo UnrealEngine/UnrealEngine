@@ -440,6 +440,12 @@ namespace mu
 			int8 ForceLoad;
 		};
 
+		struct FSwitchCaseDescriptor
+		{
+			uint32 Count      : 31;
+			uint32 bUseRanges : 1;
+		};
+
         //-------------------------------------------------------------------------------------
         struct BoolEqualScalarConstArgs
         {
@@ -1065,6 +1071,9 @@ namespace mu
 
     ENUM_CLASS_FLAGS(OP::MeshAddMetadataArgs::EnumFlags);
 
+	static_assert(sizeof(OP::FSwitchCaseDescriptor) == sizeof(uint32));
+
+
 	//! Types of data handled by the Mutable runtime.
 	enum class EDataType : uint8
 	{
@@ -1107,9 +1116,6 @@ namespace mu
     {
 		return GetOpDesc(type).type;
     }
-
-    //! Utility function to apply a function to all operation references to other operations.
-	MUTABLERUNTIME_API extern void ForEachReference( OP& op, const TFunctionRef<void(OP::ADDRESS*)> );
 
     //! Utility function to apply a function to all operation references to other operations.
 	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& program, OP::ADDRESS at, const TFunctionRef<void(OP::ADDRESS)> );
