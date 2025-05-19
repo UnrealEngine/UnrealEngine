@@ -211,7 +211,7 @@
 #if SUBSTRATE_TRANSLUCENT_FORWARD || SUBSTRATE_FORWARD_SHADING
 #include "/Engine/Private/Substrate/SubstrateForwardLighting.ush"
 #endif
-#if MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING || SUBSTRATE_MATERIAL_EXPORT_EXECUTED || SUBTRATE_GBUFFER_FORMAT==0
+#if MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING || SUBSTRATE_MATERIAL_EXPORT_EXECUTED || SUBSTRATE_GBUFFER_FORMAT==0
 #include "/Engine/Private/Substrate/SubstrateExport.ush"
 #endif
 
@@ -1779,7 +1779,7 @@ void FPixelShaderInOut_MainPS(
 	#endif
 
 
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 		// GBuffer has been reset above already.
 
 		const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
@@ -1892,7 +1892,7 @@ void FPixelShaderInOut_MainPS(
 			Color += (DiffuseIndirectLighting * DiffuseColorForIndirect + SubsurfaceIndirectLighting * SubsurfaceColor) * AOMultiBounce(GBuffer.BaseColor, ShadingOcclusion.DiffOcclusion);
 		}
 
-#else // SUBTRATE_GBUFFER_FORMAT==0
+#else // SUBSTRATE_GBUFFER_FORMAT==0
 
 		// Generate the Substrate material data to write out
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(ResolvedView.BufferSizeAndInvSize.xy), SubstrateStruct.MaxBytesPerPixel);
@@ -1953,7 +1953,7 @@ void FPixelShaderInOut_MainPS(
 			}
 		}
 
-#endif // SUBTRATE_GBUFFER_FORMAT==0
+#endif // SUBSTRATE_GBUFFER_FORMAT==0
 
 		// Unlit view mode
 	#if USE_DEVELOPMENT_SHADERS
@@ -2223,7 +2223,7 @@ void FPixelShaderInOut_MainPS(
 			// This is used to apply distance field shadows or light function to the main directional light.
 			// Substrate also writes it through MRT because this is faster than through UAV.
 			#if SUBSTRATE_ENABLED && SUBSTRATE_INLINE_SINGLELAYERWATER
-				#if SUBTRATE_GBUFFER_FORMAT==1
+				#if SUBSTRATE_GBUFFER_FORMAT==1
 				Out.MRT[(GBUFFER_HAS_VELOCITY ? 2 : 1) + (GBUFFER_HAS_PRECSHADOWFACTOR ? 1 : 0)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);
 				#else
 				Out.MRT[(GBUFFER_HAS_VELOCITY ? 6 : 5) + (GBUFFER_HAS_PRECSHADOWFACTOR ? 1 : 0)] = float4(SeparatedWaterMainDirLightLuminance * View.PreExposure, 1.0f);

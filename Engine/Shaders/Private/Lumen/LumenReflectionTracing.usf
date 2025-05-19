@@ -93,7 +93,7 @@ void ReflectionTraceScreenTexturesCS(
 				float2 CornerScreenUV = ScreenUV + .5f * View.BufferSizeAndInvSize.zw;
 				float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
 				float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-			#if SUBTRATE_GBUFFER_FORMAT==1
+			#if SUBSTRATE_GBUFFER_FORMAT==1
 				const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(CornerScreenUV * View.BufferSizeAndInvSize.xy, 0))).WorldNormal;
 			#else
 				const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;

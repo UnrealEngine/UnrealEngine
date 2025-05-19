@@ -748,7 +748,7 @@ void DistanceFieldShadowingCS(
 			bool bUseSubsurfaceTransmission = false;
 
 #if !FORWARD_SHADING && DF_SHADOW_QUALITY > 1 && !SHADING_PATH_MOBILE
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 			const FSubstrateSubsurfaceHeader SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, ScreenPosition);
 			BRANCH
 			if (SubstrateSubSurfaceHeaderGetIsValid(SSSHeader))

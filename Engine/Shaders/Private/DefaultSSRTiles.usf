@@ -41,7 +41,7 @@ bool DoesPixelContainSSR(uint2 PixelPos)
 	uint Stencil = SSRDepthStencilTexture.Load(uint3(PixelPos, 0)) STENCIL_COMPONENT_SWIZZLE;
 	return (Stencil & 1U) != 0U;
 #else // !USE_SSR_PRE_PASS_STENCIL
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(SubstratePixelHeader.PackedTopLayerData);

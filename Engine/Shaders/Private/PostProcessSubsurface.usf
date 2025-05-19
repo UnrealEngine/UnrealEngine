@@ -120,7 +120,7 @@ float GetMaskFromDepthInAlpha(float Alpha)
 	return Alpha > 0;
 }
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 FSubstrateSubsurfaceData LoadSubstrateSSSData(float2 UV)
 {
 	const float2 PixelPos = UV.xy * View.BufferSizeAndInvSize.xy;
@@ -136,7 +136,7 @@ FSubstrateSubsurfaceHeader LoadSubstrateSSSHeader(float2 UV)
 // can be optimized
 float GetSubsurfaceStrength(float2 UV)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UV);
 	const float Mask = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader) ? 1.0f : 0.0f;
 	const float RadiusScale = SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader);
@@ -151,7 +151,7 @@ float GetSubsurfaceStrength(float2 UV)
 // @return .rgb is the weight for color channel, .a is the sample location
 float4 GetSubsurfaceProfileKernel(uint SampleIndex, uint SubsurfaceProfileInt)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	if (SubsurfaceProfileInt == SSS_PROFILE_ID_PERPIXEL) return float4(1, 1, 1, 1);
 #endif
 	const float4 TableMax = float4(1, 1, 1, SUBSURFACE_KERNEL_SIZE);
@@ -171,7 +171,7 @@ float3 GetSubsurfaceProfileNormal(float2 BufferUV)
 uint GetSubsurfaceProfileId(float2 BufferUV)
 {
 	BufferUV = clamp(BufferUV, SubsurfaceInput0_UVViewportBilinearMin, SubsurfaceInput0_UVViewportBilinearMax);
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(BufferUV);
 	return SubstrateSubSurfaceHeaderGetProfileId(SSSHeader);
 #else
@@ -182,7 +182,7 @@ uint GetSubsurfaceProfileId(float2 BufferUV)
 
 float3 GetSubsurfaceProfileBoundaryColorBleed(uint SubsurfaceProfileInt)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	if (SubsurfaceProfileInt == SSS_PROFILE_ID_PERPIXEL) return float3(1.f, 1.f, 1.f);
 #endif
 	return GetSubsurfaceProfileKernel(SSSS_BOUNDARY_COLOR_BLEED_OFFSET, SubsurfaceProfileInt).rgb;
@@ -195,7 +195,7 @@ float4 GetSceneColor(float2 BufferUV)
 	return Texture2DSampleLevel(SubsurfaceInput0_Texture, SharedSubsurfaceSampler0, BufferUV, 0);
 }
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 
 // Calculate the Subsurface profile kernel on the fly using integration instead of LUT.
 half4 GetSubsurfaceProfileKernel(int SampleIndex, float3 D, float ScatterRadiusInMM, float WorldUnitScale)
@@ -339,7 +339,7 @@ void VisualizePS(in noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPo
 	{
 		float2 UV = SubsurfaceInput0_ViewportMin * SubsurfaceInput0_ExtentInverse + IDAreaLocalUV * (SubsurfaceInput0_ViewportSize * SubsurfaceInput0_ExtentInverse);
 
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 		const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UV);
 		const uint SubsurfaceProfileInt = SubstrateSubSurfaceHeaderGetProfileId(SSSHeader);
 		const bool bIsProfile = SubstrateSubSurfaceHeaderGetIsProfile(SSSHeader);
@@ -414,7 +414,7 @@ bool IsCheckerBoardNeighborSubsurface(float2 SceneUV, int2 PixelOffset)
 {
 	const float2 UV = SceneUV + PixelOffset * View.BufferSizeAndInvSize.zw;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(UV);
 	const bool bHasSSSProfile = SubstrateSubSurfaceHeaderGetIsValid(SSSData.Header);
 #else
@@ -538,7 +538,7 @@ SDiffuseAndSpecular ReconstructLighting(float2 UVSceneColor, uint ReconstructMet
 // @return .RGB Color that should be scattared, .A:1 for subsurface scattering material, 0 for not
 float4 SetupSubsurfaceForOnePixel(float2 UVSceneColor)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UVSceneColor);
 	const bool bHasSSSDiffusion = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 #else
@@ -894,7 +894,7 @@ void MainIndirectDispatchCS(
 	float2 BufferUV = ConvertGridPos2UV(Pos);
 	uint2  BufferPos = Pos;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(BufferUV);
 	const uint bUseBurley = SubstrateSubSurfaceHeaderGetIsProfile(SSSHeader) ? GetSubsurfaceProfileUseBurley(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader)) : SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 #else
@@ -943,7 +943,7 @@ void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : S
 {
 	const float2 BufferUV  = Input.UV.xy;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(BufferUV);
 	const bool bUseSSSDiffusion = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSData.Header);
 #else
@@ -957,7 +957,7 @@ void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : S
 		return;
 	}
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const uint ProfileId			= SubstrateSubSurfaceHeaderGetProfileId(SSSData.Header);
 	// we multiply the base color later in to get more crips human skin textures (scanned data always has Subsurface included)
 	const float3 StoredBaseColor	= SubstrateSubsurfaceExtrasGetBaseColor(SSSData.Extras);
@@ -1015,7 +1015,7 @@ void SubsurfaceRecombinePS(in FScreenVertexOutput Input, out float4 OutColor : S
 	bool bIsHalfResUpsample = false;
 	if (bIsHalfResUpsample && GetSubsurfaceProfileUseBurley(ProfileId))
 	{
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 		FBurleyParameter BurleyParameter = GetBurleyParameters(SSSData);
 	#else
 		FBurleyParameter BurleyParameter = GetBurleyParameters(ProfileId, ScreenSpaceData.GBuffer);

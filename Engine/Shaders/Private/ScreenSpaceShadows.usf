@@ -102,7 +102,7 @@ float GetContactShadowOcclusion(float2 HitUV)
 		const bool bHitCastContactShadow = Stencil & STENCIL_MOBILE_CAST_CONTACT_SHADOW_MASK;
 #	endif
 #else
-#	if SUBTRATE_GBUFFER_FORMAT==1
+#	if SUBSTRATE_GBUFFER_FORMAT==1
 #		if SUBSTRATE_RAYCAST_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 			uint2 PixelPos = View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy * HitUV;
 			FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), SubstrateRayCast.MaxBytesPerPixel);

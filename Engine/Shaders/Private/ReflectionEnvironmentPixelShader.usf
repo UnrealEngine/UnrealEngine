@@ -296,7 +296,7 @@ float GetCloudVolumetricAOShadow(in float3 TranslatedWorldPosition)
 	return 1.0f;
 }
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 struct FSSRContribution
 {
 	float3 SSRTopLayerEnvBRDF;
@@ -387,7 +387,7 @@ FLumenReflectionOnlyOutput GetLumenReflectionOnly(
 	return Out;
 }
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 
 void ReflectionEnvironmentSkyLighting(
@@ -411,7 +411,7 @@ void ReflectionEnvironmentSkyLighting(
 	OutSubSurfaceSceneColor = 0.0f;
 #endif
 
-#if SUBTRATE_GBUFFER_FORMAT==1 
+#if SUBSTRATE_GBUFFER_FORMAT==1 
 
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -558,7 +558,7 @@ void ReflectionEnvironmentSkyLighting(
 		#endif
 	}
 
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 
 	// Sample scene textures.
 	FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV);
@@ -605,6 +605,6 @@ void ReflectionEnvironmentSkyLighting(
 		OutColor.xyz += ReflectionEnvironment(GBuffer, AmbientOcclusion, BufferUV, ScreenPosition, SvPosition, BentNormal, SpecularColor, ShadingModelID);
 	}
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 }
 

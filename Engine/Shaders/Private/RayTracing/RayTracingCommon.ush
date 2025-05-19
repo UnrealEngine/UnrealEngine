@@ -587,7 +587,7 @@ uint TranslateRayTracingPlatformInstanceFlags(uint InPlatformFlags)
 
 #if !COMPUTESHADER || PLATFORM_SUPPORTS_INLINE_RAY_TRACING
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 
 struct FMaterialClosestHitPayload : FMinimalPayload
 {
@@ -789,7 +789,7 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	return Out;
 }
 
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 
 struct FMaterialClosestHitPayload : FMinimalPayload
 {
@@ -1096,7 +1096,7 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	return Output;
 }
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 #if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_RAYTRACING_MATERIAL)
 CHECK_RT_PAYLOAD_SIZE(FPackedMaterialClosestHitPayload)

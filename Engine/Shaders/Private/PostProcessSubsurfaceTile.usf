@@ -137,7 +137,7 @@ RWStructuredBuffer<uint> TileMaskBufferOut;
 RWStructuredBuffer<uint> TileMaskPassthroughBufferOut;
 RWStructuredBuffer<uint> TileMaskNonPassthroughBufferOut;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 //Duplicate from PostProcessSubsurface.usf
 FSubstrateSubsurfaceData LoadSubstrateSSSData(float2 UV)
 {
@@ -160,7 +160,7 @@ FSubstrateTopLayerData LoadSubstrateTopLayerData(float2 UV)
 // Only access shading model GBuffer
 float HasSubsurfaceForOnePixel(float2 UVSceneColor)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UVSceneColor);
 	const bool bHasSSSDiffusion = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 #else
@@ -178,7 +178,7 @@ bool IsEffectiveSSS(float2 BufferUV, float HasSSSDiffusion)
 		return false;
 	}
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(BufferUV);
 	const FSubstrateTopLayerData TopLayerData = LoadSubstrateTopLayerData(BufferUV);
 	const uint SubsurfaceProfileInt = SubstrateSubSurfaceHeaderGetProfileId(SSSData.Header);

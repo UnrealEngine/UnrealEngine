@@ -177,7 +177,7 @@ void MainSetupPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoP
 		// Async compute and forward shading don't have access to the gbuffer.
 		Samples[i].rgb = normalize(ReconstructNormalFromDepthBuffer(float4(UV[i] * ViewPortSize, SvPosition.zw))) * 0.5f + 0.5f;
 #else
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(clamp(UV[i] * View.BufferSizeAndInvSize.xy, 0.0f, View.BufferSizeAndInvSize.xy - 1.0f), 0)));
 		Samples[i].rgb = TopLayerData.WorldNormal * 0.5f + 0.5f;
 #else
@@ -604,7 +604,7 @@ float3 GetNormal(float2 UV, float3 ViewSpacePosMid)
 
 #if USE_NORMALBUFFER
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(clamp(UV * View.BufferSizeAndInvSize.xy, 0.0f, View.BufferSizeAndInvSize.xy-1.0f), 0)));
 	float3 WorldNormal = TopLayerData.WorldNormal;
 #else
@@ -982,7 +982,7 @@ float GTAOInnerIntegratePSandCS(in float2 UV, in uint2 iPos)
 
 	// ViewspacePos and Normal
 	float3 ViewSpacePos		= ScreenToViewPos(UV, SceneDepth);
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(iPos, 0)));
 	float3 WorldNormal = TopLayerData.WorldNormal;
 #else

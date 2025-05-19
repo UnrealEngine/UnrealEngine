@@ -759,7 +759,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 	float3 DiffuseAndSubsurfaceColor = 0.0f;
 	float3 SpecularColor = 0.0f;
 
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	{
 		#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE == 0
 		const float3 V = -Ray.Direction;
@@ -812,10 +812,10 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 			DiffuseAndSubsurfaceColor += Pow2(PackedPayload.GetCustomData().xyz);
 		}
 	}
-	#endif // SUBTRATE_GBUFFER_FORMAT==1
+	#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	LumenMaterial.DiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor, DiffuseColorBoost);
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardPixelShader.usf
 
 	LumenMaterial.Ior = PackedPayload.GetRayCone().Width;
@@ -1066,7 +1066,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 						// According to opacity
 						// Coverage needs to be factored into the refracted througput with Substrate.
 						NextRefractionPathVertexThroughput = 1.0f - SurfaceCoverage;
-					#if SUBTRATE_GBUFFER_FORMAT==1
+					#if SUBSTRATE_GBUFFER_FORMAT==1
 						NextRefractionPathVertexThroughput += LumenMaterial.RefractedThroughputPreCoverage * SurfaceCoverage;
 					#endif
 					}

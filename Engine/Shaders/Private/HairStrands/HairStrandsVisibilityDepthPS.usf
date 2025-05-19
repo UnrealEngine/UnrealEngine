@@ -48,7 +48,7 @@ FHairSampleData ExtractSampleData(uint3 PixelCoord)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Gbuffer patching (+ LightChannel mask)
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 #define OUTPUT_FORMAT uint 
 #else
 #define OUTPUT_FORMAT float4
@@ -60,7 +60,7 @@ void MainPS(
 	, out OUTPUT_FORMAT Output0	: SV_Target0
 	, out OUTPUT_FORMAT Output1	: SV_Target1
 	, out float4 OutColor		: SV_Target2
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 	, out OUTPUT_FORMAT Output2	: SV_Target3
 #endif
 )
@@ -80,7 +80,7 @@ void MainPS(
 	const float DepthBias = 0.001f; 
 	const FHairSampleData SampleData = ExtractSampleData(PixelCoord);
 	SvDepth = SampleData.DeviceZ - DepthBias;
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	Output0 = 0; // MaterialData
 	Output1 = 0; // TopLayerData
 

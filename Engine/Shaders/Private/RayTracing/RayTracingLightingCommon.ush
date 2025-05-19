@@ -236,7 +236,7 @@ float3 ComputeIndirectLighting(
 	in FPackedMaterialClosestHitPayload Payload,
 	in bool bRayTraceSkyLightContribution,
 	in bool bDecoupleSampleGeneration)
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 {
 	// SUBSTRATE_TODO
 	return 0;
@@ -293,7 +293,7 @@ float3 ComputeIndirectLighting(
 
 bool HasBackfaceDiffuse(FPackedMaterialClosestHitPayload Payload)
 {
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	{
 		#if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE == 0
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0,0,0);
@@ -331,7 +331,7 @@ float3 ComputeDirectLighting(
 	// Repurpose some fields in the material payload to pass parameters into lighting miss shader.
 	// Backup the values that will be aliased with other entries
 	float3 OldRadiance = Payload.GetRadiance();
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	uint OldTransmittancePreCoverage = Payload.TransmittancePreCoverage;
 	uint OldSceneInstanceIndex = Payload.SceneInstanceIndex;
 	uint OldFlags = Payload.Flags;
@@ -463,7 +463,7 @@ float3 ComputeDirectLighting(
 	DirectLighting = Payload.GetRadiance();
 	Payload.SetRadiance(OldRadiance);
 	// Restore aliased fields
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	Payload.SceneInstanceIndex = OldSceneInstanceIndex;
 	Payload.TransmittancePreCoverage = OldTransmittancePreCoverage;
 	Payload.Flags = OldFlags;

@@ -51,7 +51,7 @@ void Main(
 	OutColor.a = 1;
 #else
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 
 	uint2 ScreenPos = uint2(Input.UV * View.BufferSizeAndInvSize.xy);
 	FSubstrateGBuffer SubstrateGBuffer = SubstratePublic_GetSubstrateGBufferFromFirstBSDF(ScreenPos);
@@ -61,7 +61,7 @@ void Main(
 	OutColor = float4(SubstrateGBuffer.BaseColor, 0);
 #endif
 
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 
 	FGBufferData GBufferData = GetGBufferData(Input.UV);
 #if SOURCE_MODE_NORMAL
@@ -70,7 +70,7 @@ void Main(
 	OutColor = float4(GBufferData.BaseColor, 0);
 #endif
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 #endif // SOURCE_MODE_
 }

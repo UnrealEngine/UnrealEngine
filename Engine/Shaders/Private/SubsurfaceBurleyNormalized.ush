@@ -213,7 +213,7 @@ FBurleySampleInfo GenerateSampleInfo(float2 Rand0T1, float DiffuseMeanFreePathFo
 	return BurleySampleInfo;
 }
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 FSubstrateTopLayerData LoadSubstrateTopLayerData(float2 UV)
 {
 	const float2 PixelPos = UV.xy * View.BufferSizeAndInvSize.xy;
@@ -224,7 +224,7 @@ FSubstrateTopLayerData LoadSubstrateTopLayerData(float2 UV)
 
 float GetProfileMask(float2 BufferUV)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(BufferUV);
 	const bool bIsProfile = SubstrateSubSurfaceHeaderGetIsValid(SSSHeader);
 #else
@@ -382,7 +382,7 @@ int GetNumOfSamplesBasedOnQuality(float2 UV)
 
 // If the shading model is valid, return the profile. Otherwise, return SSS_PROFILE_ID_INVALID.
 // That way if we have a valid profile, we can check of the other profile is valid with a single boolean expression.
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 uint ExtractSubsurfaceProfileIntWithInvalid(FSubstrateSubsurfaceHeader SSSHeader)
 {
 	return SubstrateSubSurfaceHeaderGetProfileId(SSSHeader);
@@ -586,7 +586,7 @@ float3 GetBilateralNormal(float2 ClampedUV, float2 Extent)
 {
 	//BRANCH to avoid extra evaluation of the GBuffer.
 #if BILATERAL_FILTER_KERNEL_FUNCTION_TYPE == BILATERAL_FILTER_KERNEL_FUNCTION_DEPTH_AND_NORMAL
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	const uint2 BufferPos = ClampedUV * Extent;
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(BufferPos, 0)));
 	return TopLayerData.WorldNormal;
@@ -625,7 +625,7 @@ BurleySampleDiffuseNormal SampleSSSColorConsideringLocalShared(float2 CenterUV, 
 	float2 ClampedUV = ClampUVLevel(CenterUV + UVOffset, SubsurfaceInput0_UVViewportBilinearMin, SubsurfaceInput0_UVViewportBilinearMax, MipLevel);
 
 #if !(ENABLE_PROFILE_ID_CACHE)
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(ClampedUV);
 	#else
 	const FGBufferData SSSHeader = GetScreenSpaceData(ClampedUV).GBuffer;
@@ -785,7 +785,7 @@ float4 BurleyNormalizedSS(float2 BufferUV, uint2 GroupThreadID)
 		return OutColor;
 	}
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(BufferUV);
 	const FSubstrateTopLayerData TopLayerData = LoadSubstrateTopLayerData(BufferUV);
 	const float3 WorldNormal = TopLayerData.WorldNormal;
@@ -891,7 +891,7 @@ float4 BurleyNormalizedSS(float2 BufferUV, uint2 GroupThreadID)
 			SDiffuseAndSpecular SampledDiffuseAndSpecular = ReconstructLighting(SampledDiscUV, ReconstructMethod);
 			float4 SampledRadianceAndDepth = float4(SampledDiffuseAndSpecular.Diffuse, CalcSceneDepth(SampledDiscUV));
 
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 			const FSubstrateTopLayerData TopLayerData = LoadSubstrateTopLayerData(SampleDiscUV);
 			const float3 SampleWorldNormal = TopLayerData.WorldNormal;
 		#else
@@ -1085,7 +1085,7 @@ void BurleyComputeMain(uint2 DT_ID, uint2 G_ID, uint GI)
 			SharedSubsurfaceDiffuseLighting[LocalSharedIndex] = SubsurfaceColorWithSSSIndicator;
 
 			// Also fetch the normal and profile ID
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 			const FSubstrateTopLayerData TopLayerData = LoadSubstrateTopLayerData(SampleUV);
 			const float3 SampleWorldNormal = TopLayerData.WorldNormal;
 			const FSubstrateSubsurfaceHeader SampleSSSHeader = LoadSubstrateSSSHeader(SampleUV);

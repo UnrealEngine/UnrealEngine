@@ -3876,7 +3876,7 @@ void GlobalBeginCompileShader(
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_ENABLED, bSubstrate ? 1 : 0);
 
 		// "New GBuffer" is the substrate way of packing data. When false the "Legacy Blendable GBuffer" is used (no need to use DBuffer decals).
-		SET_SHADER_DEFINE(Input.Environment, SUBTRATE_GBUFFER_FORMAT, bSubstrate && !Substrate::IsSubstrateBlendableGBufferEnabled(Target.GetPlatform()) ? 1 : 0);
+		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_GBUFFER_FORMAT, bSubstrate && !Substrate::IsSubstrateBlendableGBufferEnabled(Target.GetPlatform()) ? 1 : 0);
 
 		if (bSubstrate)
 		{

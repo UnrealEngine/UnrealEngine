@@ -86,7 +86,7 @@ RAY_TRACING_ENTRY_RAYGEN(AmbientOcclusionRGS)
 {
 	const uint2 PixelCoord = DispatchRaysIndex().xy + View.ViewRectMin.xy;
 
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0)));
 	const bool bIsValid = IsSubstrateMaterial(TopLayerData);
 	const bool bReconstructGeometryNormal = true; // SUBSTRATE_TODO: legacy avoids this on foliage, how do we do that?

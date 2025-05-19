@@ -166,7 +166,7 @@ void PrintBackgroundRect(inout FShaderPrintContext Ctx, float2 StartRect, float2
 [numthreads(1, 1, 1)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-#if (!SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0) && SUPPORT_GBUFFER_FETCH
+#if (!SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT==0) && SUPPORT_GBUFFER_FETCH
 	// Draw stats
 	if (all(DispatchThreadId == 0))
 	{

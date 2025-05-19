@@ -493,7 +493,7 @@ void GeneratePageFlagsFromPixels(
 #else // PERMUTATION_INPUT_TYPE == INPUT_TYPE_GBUFFER
 	{
 		DeviceZ = LookupDeviceZ(PixelPos);
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 		const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelPos, 0)));
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -501,14 +501,14 @@ void GeneratePageFlagsFromPixels(
 		bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
 		bBackfaceCull = bBackfaceCull && !SubstratePixelHeader.HasSubsurface();
 		bIsFirstPersonPixel = SubstratePixelHeader.IsFirstPerson();
-	#else // SUBTRATE_GBUFFER_FORMAT==1
+	#else // SUBSTRATE_GBUFFER_FORMAT==1
 		FGBufferData GBufferData = GetGBufferDataUint(PixelPos, true);
 		WorldNormal = GBufferData.WorldNormal;
 		// Excluding unlit to avoid including processing sky dome
 		bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
 		bBackfaceCull = bBackfaceCull && !IsSubsurfaceModel(GBufferData.ShadingModelID);
 		bIsFirstPersonPixel = IsFirstPerson(GBufferData);
-	#endif // SUBTRATE_GBUFFER_FORMAT==1
+	#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	#if PERMUTATION_WATER_DEPTH
 		// Assume valid if there is no mask

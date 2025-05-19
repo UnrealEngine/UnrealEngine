@@ -29,7 +29,7 @@ uint GetQuadBinning()		{ return GetRootConstant1(); }
 uint GetHighPrecision()		{ return GetRootConstant2(); }
 uint GetDataByteOffset()	{ return GetRootConstant3(); }
 
-#if SUBSTRATE_OPAQUE_DEFERRED && SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_OPAQUE_DEFERRED && SUBSTRATE_GBUFFER_FORMAT==1
 	#if SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT != 3
 		#error Substrate SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT has been updated but not the uint MRTs
 	#endif

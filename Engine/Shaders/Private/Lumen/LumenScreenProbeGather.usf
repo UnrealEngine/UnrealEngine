@@ -539,7 +539,7 @@ struct FScreenProbeIntegrateTileData
 uint PackScreenProbeIntegrateTileData(FScreenProbeIntegrateTileData In)
 {
 	return 
-#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 		((In.ClosureIndex & 0x7) << 24) |
 #endif
 		PackTileCoord12bits(In.Coord);
@@ -549,7 +549,7 @@ FScreenProbeIntegrateTileData UnpackScreenProbeIntegrateTileData(uint In)
 {
 	FScreenProbeIntegrateTileData Out;
 	Out.Coord     = UnpackTileCoord12bits(In);
-	Out.ClosureIndex = SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1? ((In>>24) & 0x7) : 0;
+	Out.ClosureIndex = SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1? ((In>>24) & 0x7) : 0;
 	return Out;
 }
 
@@ -699,7 +699,7 @@ void ScreenProbeTileClassificationBuildListsCS(
 	//@todo - parallel version
 	if (GroupThreadId == 0)
 	{
-		#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
+		#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
 		const uint TileCount = Substrate.ClosureTileCountBuffer[0];
 		#endif
 
@@ -711,7 +711,7 @@ void ScreenProbeTileClassificationBuildListsCS(
 
 		for (uint x = 0; x < THREADGROUP_SIZE; x++)
 		{
-			#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
+			#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
 			const uint LinearIndex = GroupId.x * THREADGROUP_SIZE + x;
 			const bool bIsTileValid = LinearIndex < Substrate.ClosureTileCountBuffer[0];
 			FScreenProbeIntegrateTileData TileData = (FScreenProbeIntegrateTileData)0;
@@ -1075,7 +1075,7 @@ void ScreenProbeIntegrateCS(
 	ScreenCoord.SvPosition = (TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId) * INTEGRATE_DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + GetDownsampledCoordJitter(TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId, INTEGRATE_DOWNSAMPLE_FACTOR);
 	// When downsampling fill last row and column even if jitter pushes it out of bounds
 	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
-	ScreenCoord.ClosureIndex = SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE ? TileData.ClosureIndex : 0;
+	ScreenCoord.ClosureIndex = SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE ? TileData.ClosureIndex : 0;
 	ScreenCoord.SvPositionFlatten = uint3(ScreenCoord.SvPosition, ScreenCoord.ClosureIndex);
 
 	uint3 IntegrateCoord;
@@ -1568,7 +1568,7 @@ void ScreenProbeDebugMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 		Print(Context, TEXT("Lumen Screen Probe"), FontOrange);
 		Newline(Context);
 
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 		uint2 TileRes = Substrate.TileCount;
 		uint  AllocatedTileCount = Substrate.ClosureTileCountBuffer[0];
 		bool bOverflowValid = AllocatedTileCount > 0;
@@ -1605,7 +1605,7 @@ void ScreenProbeDebugMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	Newline(Context);
 
 	uint LayerIndex = 0;
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	if (LayerCount > 1)
 	{
 		LayerIndex = AddSlider(Context, TEXT("Tile index"), 0, FontSilver, 0.f, SUBSTRATE_MAX_CLOSURE_COUNT); 

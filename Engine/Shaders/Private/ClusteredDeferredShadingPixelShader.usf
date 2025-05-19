@@ -114,7 +114,7 @@ bool GetClusterDebugColor(float2 LocalPosition, float SceneDepth, FCulledLightsG
  * Does not support dynamic shadows, as these require the per-light shadow mask.
  */
 float4 GetLightGridLocalLighting(
-#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
+#if SUBSTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 	FSubstrateAddressing SubstrateAddressing,
 	FSubstratePixelHeader SubstratePixelHeader,
 	inout float3 OutOpaqueRoughRefractionSceneColor,
@@ -228,7 +228,7 @@ float4 GetLightGridLocalLighting(
 		}
 		#endif
 
-	#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 
 		FSubstrateShadowTermInputParameters SubstrateShadowTermInputParameters	= GetInitialisedSubstrateShadowTermInputParameters();
 		SubstrateShadowTermInputParameters.bEvaluateShadowTerm					= true;
@@ -305,7 +305,7 @@ float4 GetLightGridLocalLighting(
 
 #endif // USE_PASS_PER_SHADING_MODEL
 
-#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
+#if SUBSTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 void ClusteredShadingPixelShader(
 	float2 ScreenUV : TEXCOORD0,
 	float3 ScreenVector : TEXCOORD1,
@@ -349,7 +349,7 @@ void ClusteredShadingPixelShader(
 	BRANCH
 	if (SubstratePixelHeader.ClosureCount > 0 || CulledLightGridHeader.NumLights == 0)
 	{
-		// Subtrate tile are expressed as buffer dimension rather than view dimension
+		// Substrate tile are expressed as buffer dimension rather than view dimension
 		const float2 ViewportScreenUV = ScreenUV * View.BufferSizeAndInvSize.xy * View.ViewSizeAndInvSize.zw;
 		const float2 ScreenPosition = ViewportUVToScreenPos(ViewportScreenUV);
 		const float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;

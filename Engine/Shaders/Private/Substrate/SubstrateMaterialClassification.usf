@@ -8,7 +8,7 @@
 #include "/Engine/Private/Substrate/Substrate.ush"
 #include "SubstrateTile.ush"
 
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 #include "../DeferredShadingCommon.ush"
 #endif
 
@@ -101,7 +101,7 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	// * If the data contains any data: we do fine grain checking, and clear header & SSS data only for needed pixels. The top layer data texture is used 
 	//   to know if a pixel is valid or not (since the material header is not cleared when the Cmask permutation is used).
 
-#if PERMUTATION_CMASK && SUBTRATE_GBUFFER_FORMAT==1
+#if PERMUTATION_CMASK && SUBSTRATE_GBUFFER_FORMAT==1
 	// Coarse test for clearing header (& SSS data) based on CMask data
 	const uint CMask = TopLayerCmaskTexture.Load(uint3(GroupId.xy, 0));
 	BRANCH
@@ -127,14 +127,14 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	FSubstrateOpaqueRoughRefractionData OpaqueRoughRefractionData = (FSubstrateOpaqueRoughRefractionData)0;
 	if (bIsValid)
 	{
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 
 		// Control tiles using ShadingModelID
 		FGBufferData GBufferData   = GetGBufferData(BufferUV);
 		bContainsSubstrateMaterial = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT; 
 		bContainsSimpleMaterial    = bContainsSubstrateMaterial;
 
-#else // SUBTRATE_GBUFFER_FORMAT==0
+#else // SUBSTRATE_GBUFFER_FORMAT==0
 
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 
@@ -226,7 +226,7 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 		}
 	#endif
 
-#endif // SUBTRATE_GBUFFER_FORMAT==0
+#endif // SUBSTRATE_GBUFFER_FORMAT==0
 	}
 	
 	BRANCH

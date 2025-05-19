@@ -17,7 +17,7 @@ float LumenCombineReflectionsAlpha(float InRoughness, bool bHasBackfaceDiffuse)
 
 bool NeedsLumenReflections(float InRoughness, float InTopRoughness, bool bHasBackfaceDiffuse, bool bIsClearCoat)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	return LumenCombineReflectionsAlpha(InRoughness, bHasBackfaceDiffuse) > 0 || (bIsClearCoat && LumenCombineReflectionsAlpha(InTopRoughness, false) > 0);
 #else
 	return LumenCombineReflectionsAlpha(InRoughness, bHasBackfaceDiffuse) > 0 || bIsClearCoat;
@@ -26,7 +26,7 @@ bool NeedsLumenReflections(float InRoughness, float InTopRoughness, bool bHasBac
 
 bool NeedsLumenClearCoatRoughReflections(float InTopRoughness, bool bIsClearCoat)
 {
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 	const float FadeAlpha = LumenCombineReflectionsAlpha(InTopRoughness, false/*bHasBackfaceDiffuse*/);
 	return bIsClearCoat ? FadeAlpha < 1.f : false;
 	#else

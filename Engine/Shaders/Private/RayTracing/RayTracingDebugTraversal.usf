@@ -48,7 +48,7 @@ struct FNaniteTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 
 FRayDesc CreateSecondaryRay(uint2 PixelCoord, float2 ScreenUV, out bool bIsValid)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0)));
 	bIsValid = IsSubstrateMaterial(TopLayerData);
 	const float3 WorldNormal = TopLayerData.WorldNormal;

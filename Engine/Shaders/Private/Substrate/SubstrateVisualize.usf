@@ -55,7 +55,7 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
 
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 
 	SerializeNullPixelDebugDataEntry();
 
@@ -147,7 +147,7 @@ void VisualizeMaterialPS(
 	const float3 V = -GetCameraVectorFromTranslatedWorldPosition(WorldPosition);
 
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPosDynRes, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 #endif
@@ -158,7 +158,7 @@ void VisualizeMaterialPS(
 	{
 		// BSDF count
 		const float MaxClosureCount = SUBSTRATE_MAX_CLOSURE_COUNT;
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 		if (Header.ClosureCount > 0)
 		{
 			const float BSDFCost = saturate(float(Header.ClosureCount) / MaxClosureCount);
@@ -182,7 +182,7 @@ void VisualizeMaterialPS(
 	else if (ViewMode == 3)
 	{
 		uint MaterialBytePerPixel = 0;
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 		Substrate_for (uint ClosureIndex = 0, ClosureIndex < Header.ClosureCount, ++ClosureIndex)
 		{
 			// Unpack BSDF data

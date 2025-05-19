@@ -54,7 +54,7 @@
   #endif
 #endif
 
-#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
+#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 RWTexture2D<float3> OutOpaqueRoughRefractionSceneColor;
 RWTexture2D<float3> OutSubSurfaceSceneColor;
 #endif
@@ -247,7 +247,7 @@ float GetSSSCheckerboadSpecularScale(uint2 PixelPos, bool bNeedsSeparateLightAcc
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Lumen diffuse evaluation for Substrate material.
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 FSubstrateDeferredLighting SubstrateIndirectLighting(
 	uint2 PixelPos,
 	FSubstrateMaterialContainer MaterialBuffer,
@@ -328,7 +328,7 @@ FSubstrateDeferredLighting SubstrateIndirectLighting(
 
 	return Out;
 }
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -489,7 +489,7 @@ void MainPS(
 			}
 			#endif
 
-			#if SUBTRATE_GBUFFER_FORMAT==1
+			#if SUBSTRATE_GBUFFER_FORMAT==1
 			{
 				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 				FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -513,7 +513,7 @@ void MainPS(
 				#endif
 				}
 			}
-			#else // SUBTRATE_GBUFFER_FORMAT==1
+			#else // SUBSTRATE_GBUFFER_FORMAT==1
 			{
 			FGBufferData GBuffer = Material.GBufferData;
 
@@ -596,11 +596,11 @@ void MainPS(
 				#endif
 			}
 			}
-			#endif // SUBTRATE_GBUFFER_FORMAT==1
+			#endif // SUBSTRATE_GBUFFER_FORMAT==1
 		}
 
 		// Accumulate lighting into the final buffers
-	#if SUBTRATE_GBUFFER_FORMAT==0
+	#if SUBSTRATE_GBUFFER_FORMAT==0
 		IndirectLighting.Specular *= GetSSSCheckerboadSpecularScale(PixelPos, Material.bNeedsSeparateLightAccumulation);
 		FLightAccumulator LightAccumulator = (FLightAccumulator)0;
 		LightAccumulator_Add(
@@ -610,7 +610,7 @@ void MainPS(
 			1.0f,
 			Material.bNeedsSeparateLightAccumulation);
 		OutAddColor = LightAccumulator_GetResult(LightAccumulator);
-	#endif // SUBTRATE_GBUFFER_FORMAT==0
+	#endif // SUBSTRATE_GBUFFER_FORMAT==0
 
 	}
 	#endif

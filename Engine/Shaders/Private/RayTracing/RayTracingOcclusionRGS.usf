@@ -637,7 +637,7 @@ FOcclusionResult ComputeOcclusion(
 	return Out;
 }
 
-#if SUBTRATE_GBUFFER_FORMAT==0
+#if SUBSTRATE_GBUFFER_FORMAT==0
 float DecodeSamplingSSSProfileRadius(FGBufferData GBufferData)
 {
 	uint SubsurfaceProfileInt = ExtractSubsurfaceProfileInt(GBufferData);
@@ -674,7 +674,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(Occlusion)
 		FTransmissionProfileParams TransmissionParameters = (FTransmissionProfileParams)0;
 		float SubsurfaceSamplingMeanFreePath = 0;
 		bool bIsFirstPerson = false;
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 		{
 			FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 			const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);

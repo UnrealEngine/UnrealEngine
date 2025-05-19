@@ -125,7 +125,7 @@ bool IsNeighborPixelValid(uint2 InNeighborScreenCoord, uint InClosureIndex, bool
 	// The following test ensures (only used for closer index > 0), ensure we don't fetch invalid/uninitialized lighting data.
 	// Ideally this should be computed ahead of time and directly stored into LightingTexture.w to avoid this extra fetch. 
 	bool bIsValid = bDefaultValue;
-	#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (InClosureIndex > 0)
 	{
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InNeighborScreenCoord.xy, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
@@ -507,7 +507,7 @@ void ScreenProbeTemporalReprojectionCS(
 	const float PrevSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
 	FGatherUV HistoryGather  = GetGatherUV(BilinearFilterAtHistoryScreenUV, HistoryBufferSizeAndInvSize.zw);
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	// When Substrate is enabled: use top layer normal instead of the BSDF normal, since it is used for occlusion rejection, and needs to be stable during reprojection.
 	const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(ScreenCoord.SvPosition, 0))).WorldNormal;
 #else

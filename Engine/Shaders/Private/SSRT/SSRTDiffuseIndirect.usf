@@ -262,17 +262,17 @@ void MainCS(
 			float2 FullResPixelPosition = 0;
 			UpdateLane2DCoordinateInformations(PixelPosition, /* out */ BufferUV, /* out */ ScreenPos, /* out */ FullResPixelPosition);
 	
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 			const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(FullResPixelPosition, 0)));
 			const float Roughness = TopLayerData.Roughness;
 			const float3 WorldNormal = TopLayerData.WorldNormal;
 			const bool bIsValid = IsSubstrateMaterial(TopLayerData);
-		#else // SUBTRATE_GBUFFER_FORMAT==1
+		#else // SUBSTRATE_GBUFFER_FORMAT==1
 			FGBufferData GBuffer = GetGBufferDataFromSceneTextures(BufferUV);
 			const float Roughness = GBuffer.Roughness;
 			const float3 WorldNormal = GBuffer.WorldNormal;
 			const bool bIsValid = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
-		#endif // SUBTRATE_GBUFFER_FORMAT==1
+		#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 			float DeviceZ = SceneDepthTexture.SampleLevel(SceneDepthTextureSampler, BufferUV, 0).r;
 

@@ -30,7 +30,7 @@ groupshared uint SubsurfaceTypeFlag;
 // fetch surface albedo and diffuse mean free path
 // The diffuse mean free path is modulated by world scale and a custom term passed in
 // which is the opacity texture.
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 FBurleyParameter GetBurleyParameters(FSubstrateSubsurfaceData SSSData)
 {
 	FBurleyParameter Out = (FBurleyParameter)0;

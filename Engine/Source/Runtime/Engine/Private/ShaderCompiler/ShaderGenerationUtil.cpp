@@ -218,7 +218,7 @@ void ApplyFetchEnvironmentInternal(FShaderMaterialPropertyDefines& SrcDefines, c
 	FETCH_COMPILE_BOOL(IS_MATERIAL_SHADER);
 
 	FETCH_COMPILE_BOOL(SUBSTRATE_ENABLED);
-	FETCH_COMPILE_INT(SUBTRATE_GBUFFER_FORMAT);
+	FETCH_COMPILE_INT(SUBSTRATE_GBUFFER_FORMAT);
 	FETCH_COMPILE_BOOL(MATERIAL_IS_SUBSTRATE);
 
 	FETCH_COMPILE_BOOL(PROJECT_OIT);
@@ -1799,7 +1799,7 @@ static void DetermineUsedMaterialSlots(
 	bool bWritesVelocity = Dst.WRITES_VELOCITY_TO_GBUFFER;
 	bool bHasStaticLighting = Dst.GBUFFER_HAS_PRECSHADOWFACTOR || Dst.WRITES_PRECSHADOWFACTOR_TO_GBUFFER;
 	bool bIsSubstrateMaterial = Mat.SUBSTRATE_ENABLED; // Similarly to FetchFullGBufferInfo, we do not check for MATERIAL_IS_SUBSTRATE as this is decided per project.
-	bool bIsSubstrateNewGBuffer = Mat.SUBTRATE_GBUFFER_FORMAT==1; // Similarly to FetchFullGBufferInfo, we do not check for MATERIAL_IS_SUBSTRATE as this is decided per project.
+	bool bIsSubstrateNewGBuffer = Mat.SUBSTRATE_GBUFFER_FORMAT==1; // Similarly to FetchFullGBufferInfo, we do not check for MATERIAL_IS_SUBSTRATE as this is decided per project.
 
 	// Substrate doesn't use gbuffer, and thus doesn't need CustomData
 	const bool bUseCustomData = !bIsSubstrateMaterial || !bIsSubstrateNewGBuffer;
@@ -2035,7 +2035,7 @@ void FShaderCompileUtilities::ApplyDerivedDefines(FShaderCompilerEnvironment& Ou
 		}
 	}
 
-	if (MaterialDefines.MATERIAL_IS_SUBSTRATE && MaterialDefines.SUBTRATE_GBUFFER_FORMAT==1 && SubstrateFirstMRT > 0)
+	if (MaterialDefines.MATERIAL_IS_SUBSTRATE && MaterialDefines.SUBSTRATE_GBUFFER_FORMAT==1 && SubstrateFirstMRT > 0)
 	{
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_FIRST_MRT_INDEX"), SubstrateFirstMRT);
 	}

@@ -39,7 +39,7 @@ FLumenMaterialCoord GetLumenMaterialCoord(in uint2 SvPosition, uint InClosureInd
 {
 	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
 	Out.SvPosition = SvPosition;	
-#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	Out.ClosureIndex  = InClosureIndex;
 #else
 	Out.ClosureIndex  = 0;
@@ -121,7 +121,7 @@ FLumenMaterialCoord GetLumenMaterialCoordDownsampled(uint2 DispatchThreadId, uin
 	bool bIsValid = false;
 	bool bIsAnyValid = false;
 	uint2 Coord = 0;
-	#if SUBTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE
+	#if SUBSTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE
 	#if DOWNSAMPLE_FACTOR == 2
 	{
 		const uint  SubTileSize = 4;
@@ -193,7 +193,7 @@ FLumenMaterialCoord GetLumenMaterialCoordDownsampled(uint2 DispatchThreadId, uin
 FLumenMaterialCoord GetLumenMaterialCoord(uint2 DispatchThreadId, uint2 GroupId, uint2 GroupThreadId, inout bool bIsValid, inout bool bIsAnyValid, bool bAddMinRect=true)
 {
 	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
-#if SUBTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
+#if SUBSTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
 	const uint LinearIndex = GetLumenMaterialLinearIndex(GroupId);
 	bIsValid = false;
 	bIsAnyValid = false;
@@ -245,7 +245,7 @@ struct FLumenMaterialData
 	bool   bIsFirstPerson;
 	float  Anisotropy;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	bool bIsValid;
 	bool bHasSecondSpecularLobe;
 	bool bHasBottomNormal;
@@ -273,7 +273,7 @@ bool RequiresBxDFImportanceSampling(uint ShadingModelID)
 FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
-	#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 	if (Substrate.bStochasticLighting)
 	{
 		const FSubstrateSampledMaterial SampledMaterial = UnpackSampledMaterial(Substrate.SampledMaterialTexture[InCoord]);
@@ -329,7 +329,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InPixelPos, 0)));
 	Out.WorldNormal						= TopLayerData.WorldNormal;
@@ -376,7 +376,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 		Out.ClosureIndex 			= ClosureIndex;
 	}
 #endif // SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	return Out;
 }
@@ -385,7 +385,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
-#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 	{
 		FSubstrateAddressing SubstrateAddressing			= GetSubstratePixelDataByteOffset(InCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 		const FSubstratePixelHeader SubstratePixelHeader	= UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -512,7 +512,7 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferData)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
-#if SUBTRATE_GBUFFER_FORMAT==0 && !FRONT_LAYER_TRANSLUCENCY
+#if SUBSTRATE_GBUFFER_FORMAT==0 && !FRONT_LAYER_TRANSLUCENCY
 	Out.SceneDepth = GBufferData.Depth;
 	Out.WorldNormal = GBufferData.WorldNormal;
 	Out.DiffuseAlbedo = GBufferData.BaseColor;
@@ -542,7 +542,7 @@ FLumenMaterialData ReadMaterialData(uint2 InPixelPos, bool bAllowStochaticMateri
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
-#elif SUBTRATE_GBUFFER_FORMAT==1
+#elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InPixelPos);
@@ -551,7 +551,7 @@ FLumenMaterialData ReadMaterialData(uint2 InPixelPos, bool bAllowStochaticMateri
 
 FLumenMaterialData ReadMaterialDataFromSceneTextures(uint2 InPixelPos, float2 InBufferUV)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, false);
 #else
 	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV));
@@ -562,7 +562,7 @@ FLumenMaterialData ReadMaterialData(uint2 InPixelPos, float2 InBufferUV, bool bA
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
-#elif SUBTRATE_GBUFFER_FORMAT==1
+#elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InBufferUV);
@@ -573,7 +573,7 @@ FLumenMaterialData ReadMaterialData(FLumenMaterialCoord InCoord, float MaxRoughn
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InCoord.SvPosition);
-#elif SUBTRATE_GBUFFER_FORMAT==1
+#elif SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InCoord.SvPosition, InCoord.ClosureIndex, MaxRoughnessToTraceSmoothReflection, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InCoord.SvPosition);
@@ -599,7 +599,7 @@ bool HasBackfaceDiffuse(FLumenMaterialData In)
 
 bool IsClearCoat(FLumenMaterialData In)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	return In.bHasSecondSpecularLobe;
 #else
 	return In.ShadingID == SHADINGMODELID_CLEAR_COAT;
@@ -669,7 +669,7 @@ bool ShouldComputeIndirectLighting(FLumenMaterialData In)
 
 float3x3 GetTangentBasis(FLumenMaterialData In)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	if (HasAnisotropy(In)) 
 	{ 
 		return In.TangentBasis; 
@@ -699,7 +699,7 @@ float3x3 GetTangentBasis(FLumenMaterialData In)
 float3 GetClearCoatBottomNormal(FLumenMaterialData In)
 {
 	#if CLEAR_COAT_BOTTOM_NORMAL && !FRONT_LAYER_TRANSLUCENCY
-		#if SUBTRATE_GBUFFER_FORMAT==1
+		#if SUBSTRATE_GBUFFER_FORMAT==1
 		return SubstrateGetSimpleCoatBottomNormal(In.BottomNormalOct, In.WorldNormal);
 		#else
 		return GetClearCoatBottomNormal(In.GBufferData, In.WorldNormal);
@@ -712,7 +712,7 @@ float3 GetClearCoatBottomNormal(FLumenMaterialData In)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Sampling
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 FBxDFSample SampleSubstrateBxDF(const uint TermMask, FLumenMaterialData InMaterial, float3 V, float4 E)
 {
 	if (InMaterial.bIsHair)
@@ -744,7 +744,7 @@ FBxDFSample SampleSimpleBxDF(const uint TermMask, FLumenMaterialData InMaterial,
 
 FBxDFSample SampleBxDF(const uint TermMask, FLumenMaterialData InMaterial, float3 V, float4 E)
 {
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	return SampleSubstrateBxDF(TermMask, InMaterial, V, E);
 #elif FRONT_LAYER_TRANSLUCENCY
 	FBxDFSample Unused = (FBxDFSample)0;

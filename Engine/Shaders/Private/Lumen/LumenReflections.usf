@@ -68,7 +68,7 @@ void ReflectionTileClassificationMarkCS(
 	const uint2 DownSampleDepthCoord = DispatchThreadId.xy / ReflectionDownsampleFactorXY + ReflectionTracingViewMin;
 	const bool bIsDownSampleDepthCoordValid = all(DownSampleDepthCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
 
-#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (bIsValid && Coord.ClosureIndex > 0)
 	{
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
@@ -98,7 +98,7 @@ void ReflectionTileClassificationMarkCS(
 	if (SharedTileClassification == 0 && bIsDownSampleDepthCoordValid)
 	{
 		RWDownsampledDepth[uint3(DownSampleDepthCoord, Coord.ClosureIndex)] = -1.0f;
-		#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
+		#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 		RWDownsampledClosureIndex[DownSampleDepthCoord] = SubstratePackClosureIndex(0);
 		#endif
 	}
@@ -134,7 +134,7 @@ void ReflectionTileClassificationBuildListsCS(
 
 	uint  TileUsed = 0;
 	uint2 TileCoordinate = GroupId.xy * THREADGROUP_SIZE + GroupThreadId;
-	uint  ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
+	uint  ClosureIndex = SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
 
 	// Gather whether any of the resolve tiles corresponding to this tracing tile were used
 	for (uint Y = 0; Y < ReflectionDownsampleFactorXY.y; Y++)
@@ -165,7 +165,7 @@ void ReflectionTileClassificationBuildListsCS(
 		{
 			const uint2 ThreadOffset = ZOrder2D(x, log2(THREADGROUP_SIZE));
 
-			#if PERMUTATION_OVERFLOW_TILE && SUBTRATE_GBUFFER_FORMAT==1
+			#if PERMUTATION_OVERFLOW_TILE && SUBSTRATE_GBUFFER_FORMAT==1
 			const uint LinearIndex = GroupId.x * THREADGROUP_SIZE * THREADGROUP_SIZE + x;
 			const bool bIsTileValid = LinearIndex < Substrate.ClosureTileCountBuffer[0];
 			FReflectionTileData TileData = (FReflectionTileData)0;
@@ -181,7 +181,7 @@ void ReflectionTileClassificationBuildListsCS(
 			// The tile locality ultimately affects trace coherency, since trace compaction pulls from neighboring tiles
 			FReflectionTileData TileData;
 			TileData.Coord        = GroupId.xy * THREADGROUP_SIZE + ThreadOffset;
-			TileData.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
+			TileData.ClosureIndex = SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
 			const bool bIsValid   = all(TileData.Coord < TileViewportDimensions);
 			#endif
 
@@ -314,7 +314,7 @@ void ReflectionGenerateRaysCS(
 
 			// Use Substrate sampling routine only for opaque surface. 
 			// When FontLayerTranslucency is enable, LumenMaterial is built from custom packed data (i.e., non-Substrate)
-		#if SUBTRATE_GBUFFER_FORMAT==1 && !FRONT_LAYER_TRANSLUCENCY
+		#if SUBSTRATE_GBUFFER_FORMAT==1 && !FRONT_LAYER_TRANSLUCENCY
 			if (!Substrate.bStochasticLighting)
 			{
 				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
@@ -406,11 +406,11 @@ void ReflectionGenerateRaysCS(
 		}
 
 		RWDownsampledDepth[ReflectionTracingCoord] = DownsampledDepth;
-		#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
+		#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 		RWDownsampledClosureIndex[ReflectionTracingCoord.xy] = SubstratePackClosureIndex(Material.ClosureIndex);
 		#endif
 	}
-#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	// Check at the tile level if there are several BSDFs
 	else if (TileData.ClosureIndex > 0)
 	{

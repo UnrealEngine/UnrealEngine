@@ -326,7 +326,7 @@ struct FMegaLightsMaterial
 	void SetDepth(float In)
 	{
 		Depth = In;
-		#if !SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0
+		#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT==0
 		GBuffer.Depth = In;
 		#endif
 	}
@@ -334,7 +334,7 @@ struct FMegaLightsMaterial
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	FGBufferData GBuffer;
 	uint MacroGroupId;
-	#elif SUBTRATE_GBUFFER_FORMAT==1
+	#elif SUBSTRATE_GBUFFER_FORMAT==1
 	uint ClosureIndex;
 	float PDF;
 	FSubstrateBSDF BSDF;

@@ -44,7 +44,7 @@ void MainPS(
 	float ClearCoatRoughness = 0.5f;
 	float3 N = float3(0, 0, 1);
 	float SceneDepth = 0;
-#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 	{
 		// Fetch the first layer of roughness & normal only. This fine for simple material but will not work for clear coat.
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);

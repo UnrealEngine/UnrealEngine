@@ -23,7 +23,7 @@ void ComputeDistanceFieldNormalPS(
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
 
-#if SUBTRATE_GBUFFER_FORMAT==1 
+#if SUBSTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
 #else
 #if SHADING_PATH_MOBILE
@@ -50,7 +50,7 @@ void ComputeDistanceFieldNormalCS(
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
 
-#if SUBTRATE_GBUFFER_FORMAT==1 
+#if SUBSTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
 #else
 #if SHADING_PATH_MOBILE

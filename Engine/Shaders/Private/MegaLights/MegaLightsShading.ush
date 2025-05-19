@@ -69,7 +69,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	}
 	return Out;
 }
-#elif INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBTRATE_GBUFFER_FORMAT==1
+#elif INPUT_TYPE == INPUT_TYPE_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==1
 {
 	#if SUBSTRATE_STOCHASTIC_LIGHTING
 	if (Substrate.bStochasticLighting)
@@ -228,7 +228,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 	float Dither,
 	uint2 ScreenCoord,
 	inout float SurfaceShadow)
-#if SUBTRATE_GBUFFER_FORMAT==1 && !INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
+#if SUBSTRATE_GBUFFER_FORMAT==1 && !INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	const uint2 PixelCoord = ScreenCoord;
 

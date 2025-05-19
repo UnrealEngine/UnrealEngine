@@ -66,7 +66,7 @@ void ScreenSpaceReflectionsStencilPS(
 {
 	float2 UV = SvPosition.xy * View.BufferSizeAndInvSize.zw;
 	
-#if SUBTRATE_GBUFFER_FORMAT==1 
+#if SUBSTRATE_GBUFFER_FORMAT==1 
 
 	uint2 PixelCoord = SvPosition.xy;
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0)));
@@ -74,13 +74,13 @@ void ScreenSpaceReflectionsStencilPS(
 	const float Roughness = TopLayerData.Roughness;
 	const bool bNoMaterial = !IsSubstrateMaterial(TopLayerData);
 
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 
 	FGBufferData GBuffer = GetGBufferDataFromSceneTextures(UV);
 	const float Roughness = GetRoughness(GBuffer);
 	const bool bNoMaterial = GBuffer.ShadingModelID == 0;
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	const float RoughnessFade = GetRoughnessFade(Roughness);
 
@@ -122,7 +122,7 @@ void ScreenSpaceReflections(
 		OutClosestHitDistance = -2.0;
 	#endif
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 
 	uint2 PixelCoord = SvPosition.xy;
 
@@ -146,7 +146,7 @@ void ScreenSpaceReflections(
 	// SUBSTRATE_TODO Handle anisotropy using ModifyGGXAnisotropicNormalRoughness or similar approach. 
 	// Although the pass will be more expenssive if reading the material data itself, so this will need to be carefully measured on console.
 
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 
 	FGBufferData GBuffer = GetGBufferDataFromSceneTextures(UV);
 
@@ -168,7 +168,7 @@ void ScreenSpaceReflections(
 	float Roughness = GetRoughness(GBuffer);
 	const bool bNoMaterial = GBuffer.ShadingModelID == 0;
 
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	float RoughnessFade = GetRoughnessFade(Roughness);
 

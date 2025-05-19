@@ -143,7 +143,7 @@ void GetSkyLighting(
 #endif
 }
 
-#if !SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0
+#if !SUBSTRATE_ENABLED || SUBSTRATE_GBUFFER_FORMAT==0
 // TODO: Consolidate this definition with similar one in PathTracing Material
 float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
 {
@@ -264,7 +264,7 @@ void GetMaterialPayload(
 	bool bIsEnableSkyLightContribution,
 	float Dither,
 	inout FMaterialClosestHitPayload Payload)
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 {
   #if MATERIAL_IS_SUBSTRATE
 	float3 EmissiveLuminance = 0.0f;
@@ -416,7 +416,7 @@ void GetMaterialPayload(
 
   #endif // MATERIAL_IS_SUBSTRATE
 }
-#else // SUBTRATE_GBUFFER_FORMAT==1
+#else // SUBSTRATE_GBUFFER_FORMAT==1
 {
 
 #if !SUBSTRATE_ENABLED
@@ -440,7 +440,7 @@ void GetMaterialPayload(
 		  Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
 	#endif
 #else 
-	// Here are in the case SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==0
+	// Here are in the case SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
 
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
@@ -623,7 +623,7 @@ void GetMaterialPayload(
 		Payload.IndirectIrradiance += DiffuseIndirectLighting; // Contains both lightmap & skylight
 	}
 }
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FPackedMaterialClosestHitPayload, PackedPayload,
@@ -743,7 +743,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	const bool bIsCameraRay = PackedPayload.IsCameraRay();
 	if (bIsHoldout && bIsCameraRay)
 	{
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 		Payload.SubstrateData = (FSubstrateRaytracingPayload)0;
 		Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 		Payload.Radiance = 0.0;
@@ -765,7 +765,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	{
 		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
 		PackedPayload.SetGeometryNormal(GeoNormal);
-	#if SUBTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1
 		// RayCone isn't used by Lumen hit-lighting. Reuse Width to pass IOR back to RGS
 		FRayCone IorOverride_Unused;
 		IorOverride_Unused.Width = Payload.IorOverride;
@@ -880,7 +880,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	}
 #else // MATERIALBLENDING_MASKED
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 		#if MATERIAL_IS_SUBSTRATE
 		float3 EmissiveLuminance = 0.0f;
 		float TotalCoverage = 1.f;
@@ -944,7 +944,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 		// SUBSTRATE_TODO: What materials are in this case?
 		const float Transparency = 0;
 		#endif // MATERIAL_IS_SUBSTRATE
-#else // SUBTRATE_GBUFFER_FORMAT==0 
+#else // SUBSTRATE_GBUFFER_FORMAT==0 
 
 #if MATERIALBLENDING_MODULATE
 	const float3 Transparency = GetMaterialEmissive(PixelMaterialInputs);
@@ -995,7 +995,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 #endif  // MATERIAL_SHADINGMODEL_DEFAULT_LIT
 #endif // !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 #endif // MATERIALBLENDING_TRANSLUCENT
-#endif // SUBTRATE_GBUFFER_FORMAT==1
+#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
 	float3 ShadowVis = PackedPayload.GetShadowVisibility();
 	ShadowVis *= Transparency;

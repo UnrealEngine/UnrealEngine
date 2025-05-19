@@ -3473,7 +3473,7 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
 	// * If the current material has already been converted & versioned, skip the conversion. 
-	// * Store the current version of Subtrate's auto-conversion
+	// * Store the current version of Substrate's auto-conversion
 	//   This allows to version the conversion, and safely update auto-converted materials if they have been saved.
 	// * If no conversion was needed, the conversion version is set to 0, to avoid rerunning this function
 	if ((EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion()) && EditorOnly->SubstrateVersion == GetSubstrateVersion() && !bRequestedByUser)

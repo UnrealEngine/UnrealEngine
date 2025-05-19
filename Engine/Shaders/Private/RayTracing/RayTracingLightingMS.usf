@@ -63,7 +63,7 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 	FMaterialClosestHitPayload Payload = UnpackRayTracingPayload(PackedPayload, DummyRay);
 	float3 V = -CameraVector;
 	// reset the data that is aliased with shadow visibility
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	Payload.TransmittancePreCoverage = 1; 
 #else
 	Payload.IndirectIrradiance = 0; 
@@ -82,7 +82,7 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 	const uint2 SVPos = uint2(0, 0);
 
 	// LWC_TODO - lighting wants translated world space
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_GBUFFER_FORMAT==1
 	float3 L = LightData.Direction;	// Already normalized
 	float3 ToLight = L;
 	
