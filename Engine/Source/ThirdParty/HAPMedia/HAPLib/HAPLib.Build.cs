@@ -14,7 +14,8 @@ public class HAPLib : ModuleRules
             string IncPath = Path.Combine(ModuleDirectory, "include");
             PublicSystemIncludePaths.Add(IncPath);
 
-            string LibPath = Path.Combine(ModuleDirectory, "lib/Win64");
+			string ArchPath = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
+            string LibPath = Path.Combine(ModuleDirectory, "lib", ArchPath);
             PublicAdditionalLibraries.Add(Path.Combine(LibPath, "HAP.lib"));
         }
         else if (Target.Platform == UnrealTargetPlatform.Mac)
