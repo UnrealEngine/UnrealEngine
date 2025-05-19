@@ -3939,7 +3939,8 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 			ComponentsToProcess.Append(ToRawPtrTArrayUnsafe(LandscapeComponents));
 		}
-
+		// CreateDefaultLayer or DuplicateLayerAndMoveBrushes must set the SelectedEditLayerIndex during import
+		check(LandscapeActor->GetSelectedEditLayerIndex() != INDEX_NONE);
 		check(LayerImportSettings.Num() != 0);
 		// Currently only supports reimporting heightmap data into a single edit layer, which will always be the default layer
 		ReimportDestinationLayerGuid = LayerImportSettings[0].DestinationLayerGuid;

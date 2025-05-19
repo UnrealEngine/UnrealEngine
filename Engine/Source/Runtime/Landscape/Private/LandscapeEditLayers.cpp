@@ -13322,6 +13322,14 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 	}
 
 	int32 AddedIndex = LandscapeEditLayers.Add(NewLayer);
+
+	// If this is the first edit layer duplicated, auto select it so our landscape actor maintains a valid selection state
+	if (LandscapeEditLayers.Num() == 1 && SelectedEditLayerIndex == INDEX_NONE)
+	{
+		SetSelectedEditLayerIndex(0);
+	}
+	check(SelectedEditLayerIndex != INDEX_NONE);
+
 	OnLayerCreatedInternal(NewLayer.EditLayer);
 
 	return &LandscapeEditLayers[AddedIndex];
