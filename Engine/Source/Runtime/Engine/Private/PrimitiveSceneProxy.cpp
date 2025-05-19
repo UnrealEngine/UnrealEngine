@@ -521,6 +521,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,   bHoldout(InProxyDesc.bHoldout)
 ,	bSplineMesh(false)
 ,	bSkinnedMesh(false)
+,	bInstancedSkinnedMesh(false)
 ,	bIsFirstPerson(InProxyDesc.bIsFirstPerson)
 ,	bIsFirstPersonWorldSpaceRepresentation(InProxyDesc.bIsFirstPersonWorldSpaceRepresentation)
 ,	bSupportsRuntimeVirtualTexture(false)
@@ -2029,7 +2030,33 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 
 	return ResultFlags;
 }
-#endif
+
+ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const
+{
+	ERayTracingProxyType ProxyType = ERayTracingProxyType::None;
+	if (bIsStaticMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::StaticMesh);
+	}
+	if (bIsHierarchicalInstancedStaticMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::HierarchicalInstancedStaticMesh);
+	}
+	if (bIsLandscapeGrass)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::LandscapeGrass);
+	}
+	if (bSkinnedMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::SkeletalMesh);
+	}
+	if (bInstancedSkinnedMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::InstanceSkeletalMesh);
+	}
+	return ProxyType;
+}
+#endif // RHI_RAYTRACING
 
 void FPrimitiveSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const 
 {

@@ -36,12 +36,18 @@ TAutoConsoleVariable<int32> CVarDebugDrawBoneAxes(TEXT("a.DebugDrawBoneAxes"), 0
 static TAutoConsoleVariable<int32> CVarRayTracingSkeletalMeshes(
 	TEXT("r.RayTracing.Geometry.SkeletalMeshes"),
 	1,
-	TEXT("Include skeletal meshes in ray tracing effects (default = 1 (skeletal meshes enabled in ray tracing))"));
+	TEXT("Defines if skeletal meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for skeletal meshes are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for skeletal meshes are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: Skeletal meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingInstancedSkeletalMeshes(
 	TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"),
 	1,
-	TEXT("Include instanced skeletal meshes in ray tracing effects (default = 1 (instanced skeletal meshes enabled in ray tracing))"));
+	TEXT("Defines if Instanced Skeletal meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for Instanced Skeletal meshes are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for Instanced Skeletal meshes are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: Instanced Skeletal meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingSupportSkeletalMeshes(
 	TEXT("r.RayTracing.Geometry.SupportSkeletalMeshes"),

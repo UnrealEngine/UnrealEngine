@@ -165,7 +165,10 @@ static FAutoConsoleCommand GToggleForceDefaultMaterialCmd(
 static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshes(
 	TEXT("r.RayTracing.Geometry.StaticMeshes"),
 	1,
-	TEXT("Include static meshes in ray tracing effects (default = 1 (static meshes enabled in ray tracing))"));
+	TEXT("Defines if static meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for static mesh are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for static mesh are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: static meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesWPO(
 	TEXT("r.RayTracing.Geometry.StaticMeshes.WPO"),

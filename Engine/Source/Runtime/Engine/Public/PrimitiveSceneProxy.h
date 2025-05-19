@@ -235,6 +235,20 @@ enum class ERayTracingPrimitiveFlags : uint8
 };
 ENUM_CLASS_FLAGS(ERayTracingPrimitiveFlags);
 
+enum class ERayTracingProxyType : uint8
+{
+	None								= 0,
+	StaticMesh							= 1 << 0,
+	HierarchicalInstancedStaticMesh		= 1 << 1,
+	LandscapeGrass						= 1 << 2,
+	NaniteProxy							= 1 << 3,
+	SkeletalMesh						= 1 << 4,
+	InstanceSkeletalMesh				= 1 << 5,
+
+	All									= StaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
+};
+ENUM_CLASS_FLAGS(ERayTracingProxyType);
+
 /**
  * Encapsulates the data which is mirrored to render a UPrimitiveComponent parallel to the game thread.
  * This is intended to be subclassed to support different primitive types.  
@@ -427,6 +441,9 @@ public:
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
 	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return INDEX_NONE; }
+
+	/** @return The handle of the ray tracing geometry group used by this primitive */
+	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;
 #endif // RHI_RAYTRACING
 
 	virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const { check(IsSupportingStreamableRenderAssetsGathering()); }
@@ -1514,6 +1531,9 @@ protected:
 
 	/** If this is True, this primitive is a skinned mesh */
 	uint8 bSkinnedMesh : 1;
+	
+	/** If this is True, this primitive is a skinned mesh */
+	uint8 bInstancedSkinnedMesh : 1;
 
 	/** If this is True, this primitive is to be rendered as a first person view object. Mutually exclusive with bIsFirstPersonWorldSpaceRepresentation. */
 	uint8 bIsFirstPerson : 1;

@@ -147,7 +147,10 @@ static TAutoConsoleVariable<int32> CVarFoliageUseInstanceRuns(
 static TAutoConsoleVariable<int32> CVarRayTracingHISM(
 	TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"),
 	1,
-	TEXT("Include HISM in ray tracing effects (default = 1)"));
+	TEXT("Defines if HierarchicalInstancedStaticMesh are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for HISMs are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for HISMs are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: HISMss are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Traversal Time"),STAT_FoliageTraversalTime,STATGROUP_Foliage);

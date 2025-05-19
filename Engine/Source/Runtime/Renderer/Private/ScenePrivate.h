@@ -100,6 +100,7 @@ class FSparseVolumeTextureViewerSceneProxy;
 class FExponentialHeightFogSceneInfo;
 class FStaticMeshBatch;
 enum class EVTInvalidatePriority : uint8;
+enum class ERayTracingProxyType : uint8;
 namespace DiaphragmDOF
 {
 	class FDOFViewState;
@@ -2974,20 +2975,18 @@ public:
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
-	/** Packed array of primitive ray tracing data*/
+	/** Packed array of primitive ray tracing data - fits in 8 bytes */
 	struct FPrimitiveRayTracingData
 	{
 		bool bDrawInGame : 1;
 		bool bRayTracingFarField : 1;
-		bool bShouldRenderInMainPass : 1;
 		bool bCastHiddenShadow : 1;
 		bool bAffectIndirectLightingWhileHidden : 1;
 		bool bIsVisibleInSceneCaptures : 1;
 		bool bIsVisibleInSceneCapturesOnly : 1;
-		bool bIsRayTracingRelevant : 1;
-		bool bIsVisibleInRayTracing : 1;
 		bool bUsesLightingChannels : 1;
 		bool bCachedRaytracingDataDirty : 1 = true;
+		ERayTracingProxyType ProxyGeometryType;
 		Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};

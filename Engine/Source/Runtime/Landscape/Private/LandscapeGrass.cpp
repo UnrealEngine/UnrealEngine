@@ -197,7 +197,10 @@ static FAutoConsoleVariableRef CVarUpdateAllOnRebuild(
 static TAutoConsoleVariable<int32> CVarRayTracingLandscapeGrass(
 	TEXT("r.RayTracing.Geometry.LandscapeGrass"),
 	0,
-	TEXT("Include landscapes grass in ray tracing effects (default = 1)"));
+	TEXT("Defines if landscape grass meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for landscape grass mesh are not created (default).\n")
+	TEXT(" 1: raytracing cached MDCs for landscape grass mesh are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: landscape grass meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 const TCHAR* GGrassQualityLevelCVarName = TEXT("r.grass.DensityQualityLevel");
 const TCHAR* GGrassQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");

@@ -93,6 +93,9 @@ public:
 		// Note: ideally this would be picked up from the Flags.bHasPerInstanceDynamicData above, but that path is not great at the moment.
 		bAlwaysHasVelocity = true;
 
+		// Set instanced skinned mesh bool
+		bInstancedSkinnedMesh = true;
+
 		// ISKM doesn't currently support skinning in ray tracing geometry
 		bDynamicRayTracingGeometry = false;
 

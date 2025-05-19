@@ -97,19 +97,24 @@ static FAutoConsoleCommand UpdateCachedRayTracingStateCmd(
 
 static bool bRefreshRayTracingInstances = false;
 
+static ERayTracingProxyType ActiveRayTracingProxyTypes = ERayTracingProxyType::All;
+
+static_assert(sizeof(FScene::FPrimitiveRayTracingData) == 8, "FScene::FPrimitiveRayTracingData is packed to 8 bytes to be cache efficient during GatherRelevantPrimitives");
+
 static void RefreshRayTracingInstancesSinkFunction()
 {
 	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
 	static const auto RayTracingHISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"));
+	static const auto RayTracingLandscapeGrassCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.LandscapeGrass"));
 	static const auto RayTracingNaniteProxiesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.NaniteProxies"));
+
 	static const auto RayTracingSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes"));
 	static const auto RayTracingISKMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
-	static const auto RayTracingLandscapeGrassCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.LandscapeGrass"));
 
 	static int32 CachedRayTracingStaticMeshes = RayTracingStaticMeshesCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingHISM = RayTracingHISMCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingNaniteProxies = RayTracingNaniteProxiesCVar->GetValueOnGameThread();
-	static int32 CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();
+	static int32 CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshesCVar->GetValueOnGameThread();	
 	static int32 CachedRayTracingISKM = RayTracingISKMCVar->GetValueOnGameThread();
 	static int32 CachedRayTracingLandscapeGrass = RayTracingLandscapeGrassCVar->GetValueOnGameThread();
 
@@ -126,25 +131,40 @@ static void RefreshRayTracingInstancesSinkFunction()
 		|| RayTracingSkeletalMeshes != CachedRayTracingSkeletalMeshes
 		|| RayTracingISKM != CachedRayTracingISKM
 		|| RayTracingLandscapeGrass != CachedRayTracingLandscapeGrass)
-	{
-		ENQUEUE_RENDER_COMMAND(RefreshRayTracingInstancesCmd)(
-			[](FRHICommandListImmediate&)
+	{		
+		bool bRequireUpdateCachedRayTracingState = false;
+		ERayTracingProxyType NewActiveRayTracingProxyTypes = ERayTracingProxyType::None;
+		auto CheckValue = [&bRequireUpdateCachedRayTracingState, &NewActiveRayTracingProxyTypes](int32& CachedValue, int32 NewValue, ERayTracingProxyType ProxyType)
+		{
+			if (NewValue == 0 && CachedValue > 0)
 			{
-				// When these cvars are disabled we skip caching ray tracing mesh commands
-				// so when they're toggled we need to invalidate the all the ray tracing data for the primitives
-				// not just the cached ray tracing instance data.
-				// TODO: implement more fine grained invalidation
-				//bRefreshRayTracingInstances = true;
-				bUpdateCachedRayTracingState = true;
+				bRequireUpdateCachedRayTracingState = true;
+			}
+			else if (NewValue == 1)
+			{
+				EnumAddFlags(NewActiveRayTracingProxyTypes, ProxyType);
+				if (CachedValue == 0)
+				{
+					bRequireUpdateCachedRayTracingState = true;
+				}
+			}
+			CachedValue = NewValue;
+		};
+
+		CheckValue(CachedRayTracingStaticMeshes, RayTracingStaticMeshes, ERayTracingProxyType::StaticMesh);
+		CheckValue(CachedRayTracingHISM, RayTracingHISM, ERayTracingProxyType::HierarchicalInstancedStaticMesh);
+		CheckValue(CachedRayTracingNaniteProxies, RayTracingNaniteProxies, ERayTracingProxyType::NaniteProxy);
+		CheckValue(CachedRayTracingSkeletalMeshes, RayTracingSkeletalMeshes, ERayTracingProxyType::SkeletalMesh);
+		CheckValue(CachedRayTracingISKM, RayTracingISKM, ERayTracingProxyType::InstanceSkeletalMesh);
+		CheckValue(CachedRayTracingLandscapeGrass, RayTracingLandscapeGrass, ERayTracingProxyType::LandscapeGrass);
+		
+		ENQUEUE_RENDER_COMMAND(RefreshRayTracingInstancesCmd)(
+			[bRequireUpdateCachedRayTracingState, NewActiveRayTracingProxyTypes](FRHICommandListImmediate&)
+			{
+				ActiveRayTracingProxyTypes = NewActiveRayTracingProxyTypes;
+				bUpdateCachedRayTracingState = bRequireUpdateCachedRayTracingState;
 			}
 		);
-
-		CachedRayTracingStaticMeshes = RayTracingStaticMeshes;
-		CachedRayTracingHISM = RayTracingHISM;
-		CachedRayTracingNaniteProxies = RayTracingNaniteProxies;
-		CachedRayTracingSkeletalMeshes = RayTracingSkeletalMeshes;
-		CachedRayTracingISKM = RayTracingISKM;
-		CachedRayTracingLandscapeGrass = RayTracingLandscapeGrass;
 	}
 }
 
@@ -1063,6 +1083,12 @@ namespace RayTracing
 				// and geometry that retains visibility while hidden (affect indirect while hidden
 				// or hidden shadow casters) must still always be added to the RT scene.
 				if (bGameView && !PrimitiveRayTracingData.bDrawInGame && !PrimitiveRayTracingData.bRayTracingFarField && !bRetainWhileHidden)
+				{
+					return;
+				}
+
+				// Check if certain ray tracing proxy types are excluded from the gather
+				if (!EnumHasAllFlags(ActiveRayTracingProxyTypes, PrimitiveRayTracingData.ProxyGeometryType))
 				{
 					return;
 				}

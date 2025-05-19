@@ -5790,30 +5790,32 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 
 				{
+					bool bShouldRenderInMainPass = SceneProxy->ShouldRenderInMainPass();
+					bool bIsRayTracingRelevant = SceneProxy->IsRayTracingRelevant();
+					bool bIsVisibleInRayTracing = SceneProxy->IsVisibleInRayTracing();
+
 					FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
 					PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
 					PrimitiveRayTracingData.bRayTracingFarField = SceneProxy->IsRayTracingFarField();
-					PrimitiveRayTracingData.bShouldRenderInMainPass = SceneProxy->ShouldRenderInMainPass();
 					PrimitiveRayTracingData.bCastHiddenShadow = SceneProxy->CastsHiddenShadow();
 					PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden = SceneProxy->AffectsIndirectLightingWhileHidden();
 					PrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
 					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
-					PrimitiveRayTracingData.bIsRayTracingRelevant = SceneProxy->IsRayTracingRelevant();
-					PrimitiveRayTracingData.bIsVisibleInRayTracing = SceneProxy->IsVisibleInRayTracing();
 					PrimitiveRayTracingData.bUsesLightingChannels = SceneProxy->GetLightingChannelMask() != GetDefaultLightingChannelMask();
 					PrimitiveRayTracingData.bCachedRaytracingDataDirty = true;
 					PrimitiveRayTracingData.CoarseMeshStreamingHandle = SceneProxy->GetCoarseMeshStreamingHandle();
 					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
+					PrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
 
 					// cache bIsRelevantToPathTracing in PrimitiveSceneInfo 
 					// since we can't access the corresponding PrimitiveRayTracingData entry when primitive is removed
 					PrimitiveSceneInfo->bIsRelevantToPathTracing =
-						PrimitiveRayTracingData.bIsRayTracingRelevant &&
-						PrimitiveRayTracingData.bIsVisibleInRayTracing &&
+						bIsRayTracingRelevant &&
+						bIsVisibleInRayTracing &&
 						(PrimitiveRayTracingData.bDrawInGame ||
 							PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden ||
 							PrimitiveRayTracingData.bCastHiddenShadow) &&
-						PrimitiveRayTracingData.bShouldRenderInMainPass;
+						bShouldRenderInMainPass;
 				}
 
 				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;

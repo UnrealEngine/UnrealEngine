@@ -997,14 +997,12 @@ static void CheckPrimitiveRayTracingData(const FScene::FPrimitiveRayTracingData&
 	check(PrimitiveRayTracingData.RayTracingGeometryGroupHandle == SceneProxy->GetRayTracingGeometryGroupHandle());
 	check(PrimitiveRayTracingData.bDrawInGame == SceneProxy->IsDrawnInGame());
 	check(PrimitiveRayTracingData.bRayTracingFarField == SceneProxy->IsRayTracingFarField());
-	check(PrimitiveRayTracingData.bShouldRenderInMainPass == SceneProxy->ShouldRenderInMainPass());
 	check(PrimitiveRayTracingData.bCastHiddenShadow == SceneProxy->CastsHiddenShadow());
 	check(PrimitiveRayTracingData.bAffectIndirectLightingWhileHidden == SceneProxy->AffectsIndirectLightingWhileHidden());
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCaptures == !SceneProxy->IsHiddenInSceneCapture());
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
-	check(PrimitiveRayTracingData.bIsRayTracingRelevant == SceneProxy->IsRayTracingRelevant());
-	check(PrimitiveRayTracingData.bIsVisibleInRayTracing == SceneProxy->IsVisibleInRayTracing());
 	check(PrimitiveRayTracingData.bUsesLightingChannels == (SceneProxy->GetLightingChannelMask() != GetDefaultLightingChannelMask()));
+	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
 }
 
 void FScene::RefreshRayTracingInstances()

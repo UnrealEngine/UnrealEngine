@@ -110,7 +110,10 @@ FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshes(
 	TEXT("r.RayTracing.Geometry.NaniteProxies"),
 	1,
-	TEXT("Include Nanite proxy meshes in ray tracing effects (default = 1 (Nanite proxy meshes enabled in ray tracing))"));
+	TEXT("Defines if Nanite proxy meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for Nanite proxy meshes are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for Nanite proxy meshes are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: Nanite proxy meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
 	TEXT("r.RayTracing.Geometry.NaniteProxies.LODBias"),
