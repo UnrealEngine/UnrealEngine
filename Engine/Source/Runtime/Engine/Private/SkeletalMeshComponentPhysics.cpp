@@ -1022,6 +1022,11 @@ void USkeletalMeshComponent::TermArticulated()
 	{
 		if (ensure(Bodies[i]))
 		{
+			// There seems to be scenarios where there is a body that still has an active weld parent.
+			if (!ensure(Bodies[i]->WeldParent == nullptr))
+			{
+				Bodies[i]->WeldParent->UnWeld(Bodies[i]);
+			}
 			Bodies[i]->TermBody();
 			delete Bodies[i];
 		}
