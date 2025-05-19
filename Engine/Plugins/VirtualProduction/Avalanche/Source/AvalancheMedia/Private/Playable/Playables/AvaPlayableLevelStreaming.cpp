@@ -551,6 +551,12 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 			// Change the sub-level's world to be a "persistent" world type.
 			OuterWorld->WorldType = EWorldType::GamePreview;
 
+			if (UPackage* Package = OuterWorld->GetPackage())
+			{
+				// Mark package as transient. Prevents SaveDirtyPackages from trying to save this package.
+				Package->SetFlags(RF_Transient);
+			}
+
 			if (bLoadSubPlayables)
 			{
 				LoadSubPlayables(OuterWorld);

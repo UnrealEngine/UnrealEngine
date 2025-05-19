@@ -60,6 +60,9 @@ void FAvaRundownManagedInstanceUtils::PreventWorldFromBeingSeenAsLeakingByLevelE
 
 	if (UPackage* Package = InWorld->GetPackage())
 	{
+		// Mark package as transient. Prevents SaveDirtyPackages from trying to save this package.
+		Package->SetFlags(RF_Transient);
+
 #if WITH_EDITOR
 		// Prevents "unloading" of map package by marking it as new.
 		Package->MarkAsNewlyCreated();
