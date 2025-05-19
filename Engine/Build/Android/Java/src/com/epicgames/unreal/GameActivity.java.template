@@ -3798,6 +3798,12 @@ Trace.endSection();
 		}
 
 //$${gameActivityOnCreateBeforeLoadLibrariesAdditions}$$
+
+		if (HAS_SPLASH_ACTIVITY)
+		{
+			com.epicgames.unreal.GameApplication.waitLoadLibraries();
+		}
+
 Trace.beginSection("loadLibraries");
 		LoadLibraries();
 Trace.endSection();
@@ -4470,11 +4476,6 @@ Trace.endSection();
 			return;
 		}
 		
-		if (HAS_SPLASH_ACTIVITY)
-		{
-			com.epicgames.unreal.GameApplication.waitLoadLibraries();
-		}
-
 		Log.debug("$$$ configrules: apply config rules");
 		applyConfigRules(ConfigRulesVars, ProjectName, appPackageName);
 		Log.debug("$$$ configrules: finish config rules");
