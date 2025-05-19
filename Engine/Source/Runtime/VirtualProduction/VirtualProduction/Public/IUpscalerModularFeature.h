@@ -6,6 +6,7 @@
 #include "Features/IModularFeature.h"
 
 struct FInstancedPropertyBag;
+struct FSceneViewExtensionIsActiveFunctor;
 
 class FSceneViewFamilyContext;
 class FSceneViewFamily;
@@ -68,31 +69,29 @@ namespace UE::VirtualProduction
 		virtual bool IsFeatureEnabled() const = 0;
 
 		/**
-		* Setup all View Extensions of the upscaler to be enabled or disabled.
-		* Must be called before GatherActiveExtensions() during the rendering pass setup.
-		*
-		* @param bEnable                 - (in) Enable or disable all ViewExtensions of this upscaler.
-		* @param bEnableInEditorViewport - (in) Makes this upscaler's ViewExtensions work in the editor's viewports
+		* Adds a functor and returns a GUID to identify it.
+		* 
+		* @param IsActiveFunction - the functor with custom logic for the upscaler ViewExtension
+		* 
+		* @return true on success
 		*/
-		virtual void SetupUpscalerViewExtensions(const bool bEnable, const bool bEnableInEditorViewport) = 0;
+		virtual bool AddSceneViewExtensionIsActiveFunctor(const FSceneViewExtensionIsActiveFunctor& IsActiveFunction) = 0;
 
-		/**
-		* Enable only necessary view extensions used by upscaler for these input settings.
-		* Must be called before GatherActiveExtensions() during the rendering pass setup.
+		/** 
+		* Removes a functor by GUID.
+		* 
+		* @param FunctorGuid - use value from the FSceneViewExtensionIsActiveFunctor::GetGuid()
 		*
-		* @param InUpscalerSettings      - (in) The upscaler settings which we want to use. Enables only necessary ViewExtensions.
-		* @param bEnableInEditorViewport - (in) Makes this upscaler's ViewExtensions work in the editor's viewports
-		*
-		* @return true if the settings can be used and upscaler is enabled
+		* @return true if the functor exists and has been deleted
 		*/
-		virtual bool SetupUpscalerViewExtensionsForSettings(const FInstancedPropertyBag& InUpscalerSettings, const bool bEnableInEditorViewport) = 0;
+		virtual bool RemoveSceneViewExtensionIsActiveFunctor(const FGuid& FunctorGuid) = 0;
 
 		/**
 		* Get default settings for this upscaler
 		*
 		* @param OuUpscalerSettings - (out) default settings
-		*
-		* @param return true if successed.
+		* 
+		* @return true if successed.
 		*/
 		virtual bool GetSettings(FInstancedPropertyBag& OuUpscalerSettings) const
 		{
@@ -100,26 +99,14 @@ namespace UE::VirtualProduction
 		}
 
 		/**
-		* Reset all stored per-view settings to default values
-		* The settings that was stored by the function PostConfigureViewFamily()
-		*
-		* @param return true if successed.
-		*/
-		virtual void ResetSettings()
-		{
-		}
-
-		/**
 		* Setup SceneView for this upscaler.
 		* Upscalers should configure the view properties (e.g. AntiAliasingMethod) for their rendering pipeline (temporal/spatial/etc.).
 		*
 		* @param InUpscalerSettings - (in) upscaler settings which we want to use. This settings should be associated with the InOutViews.
-		* @param InViewFamily       - (in) ViewFamily that own this view.
 		* @param InOutView          - (in) scene view to that will be configured.
 		*/
 		virtual void SetupSceneView(
 			const FInstancedPropertyBag& InUpscalerSettings,
-			const FSceneViewFamily& InViewFamily,
 			FSceneView& InOutView) = 0;
 
 		/**
@@ -133,12 +120,10 @@ namespace UE::VirtualProduction
 		* @param InUpscalerSettings - (in) upscaler settings which we want to use. This settings should be associated with the InOutViews.
 		* @param InUpscalerParam    - (in) upscaler parameters that is used to configure view family.
 		* @param InOutViewFamily    - (in, out) The view family that will be configured.
-		* @param InOutViews         - (in, out) The views in the family that will be configured.
 		*/
 		virtual bool PostConfigureViewFamily(
 			const FInstancedPropertyBag& InUpscalerSettings,
 			const FUpscalerModularFeatureParameters& InUpscalerParam,
-			FSceneViewFamilyContext& InOutViewFamily,
-			const TArray<FSceneView*>& InOutViews) = 0;
+			FSceneViewFamilyContext& InOutViewFamily) = 0;
 	};
 };

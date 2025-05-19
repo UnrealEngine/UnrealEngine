@@ -84,6 +84,9 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 	{
 		if (ViewportIt.IsValid())
 		{
+			// Exclude all ViewExtensions. They are added later, in FDisplayClusterViewportManager::PostConfigureViewFamily()
+			ViewportIt->GetRenderSettingsImpl().UpscalerSettings.bIsActive = false;
+
 			for (const FDisplayClusterViewport_Context& ContextIt : ViewportIt->GetContexts())
 			{
 				FDisplayClusterRenderFrameTargetView FrameView;
@@ -100,11 +103,8 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 					FrameViewFamily.CustomBufferRatio = ContextIt.CustomBufferRatio;
 					FrameViewFamily.UpscalerSettings = ViewportIt->GetRenderSettings().UpscalerSettings;
 
-					// Do not collect ViewExtension of upscalers for the initial list.
 					// We need to determine if we can use upscalers in the future when AntiAliasing methods are configured in SceneViews.
-					FDisplayClusterUpscaler::SetupUpscalerViewExtensions(false);
 					FrameViewFamily.ViewExtensions = ViewportIt->GatherActiveExtensions(ContextIt.ContextNum, InViewport);
-					FDisplayClusterUpscaler::SetupUpscalerViewExtensions(true);
 				}
 
 				FDisplayClusterRenderFrameTarget FrameRenderTarget;
@@ -122,6 +122,9 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 
 				OutRenderFrame.RenderTargets.Add(FrameRenderTarget);
 			}
+
+			// After the GatherActiveExtensions() enable upscalers ViewExtensions back.
+			ViewportIt->GetRenderSettingsImpl().UpscalerSettings.bIsActive = true;
 		}
 	}
 

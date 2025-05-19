@@ -17,22 +17,6 @@ class FSceneView;
 class FDisplayClusterUpscaler
 {
 public:
-	/*
-	* Setup all View Extensions of the upscaler to be enabled or disabled.
-	* Must be called before GatherActiveExtensions() during the rendering pass setup.
-	*
-	* @param bEnable - (in) Enable or disable all ViewExtensions of this upscaler.
-	*/
-	static void SetupUpscalerViewExtensions(bool bEnabled);
-
-	/**
-	* Enable only necessary view extensions used by upscaler for these input settings.
-	* Must be called before GatherActiveExtensions() during the rendering pass setup.
-	* 
-	* @param InUpscalerSettings - (in) the settings to apply for viewport
-	*/
-	static void SetupUpscalerViewExtensionsForSettings(const FDisplayClusterUpscalerSettings& InUpscalerSettings);
-
 	/** Configure upscaler and viewfamily for ertain settings.
 	* 
 	* @param InUpscalerSettings - (in) the settings to apply for viewport

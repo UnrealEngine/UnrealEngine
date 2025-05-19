@@ -48,7 +48,7 @@ namespace UE::DisplayClusterConfigurator::UpscalerSettingsDetailCustomization
 	}
 
 	/** Iterate over all default upscaler methods. */
-	static void ForeachDefaultUpscalerMethod(TFunction<void(const UEnum&, const int32, const EDisplayClusterConfigurationUpscalingMethod)>&& IteratorFunc)
+	static void ForeachDefaultUpscalerMethod(TFunction<void(const UEnum&, const int32, const EDisplayClusterConfigurationUpscalingMethod)> IteratorFunc)
 	{
 		// Collect embedded values from the EDisplayClusterConfigurationUpscalingMethod
 		if (const UEnum* EnumSource = StaticEnum<EDisplayClusterConfigurationUpscalingMethod>())
@@ -69,24 +69,26 @@ namespace UE::DisplayClusterConfigurator::UpscalerSettingsDetailCustomization
 	}
 
 	/** Iterate over all upscaler interfaces. */
-	static void ForeachUpscaler(TFunction<void(IUpscalerModularFeature&)>&& IteratorFunc)
+	static void ForeachUpscaler(TFunction<void(IUpscalerModularFeature&)> IteratorFunc)
 	{
 		static IModularFeatures& ModularFeatures = IModularFeatures::Get();
 
 		ModularFeatures.LockModularFeatureList();
+		ON_SCOPE_EXIT
 		{
-			const TArray<IUpscalerModularFeature*> Extenders = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
-			for (IUpscalerModularFeature* Extender : Extenders)
+			ModularFeatures.UnlockModularFeatureList();
+		};
+
+		const TArray<IUpscalerModularFeature*> Extenders = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
+		for (IUpscalerModularFeature* Extender : Extenders)
+		{
+			// Iterate over active upscalers
+			if (Extender
+				&& (!ShouldShowOnlyEnabledUpscalingMethods() || Extender->IsFeatureEnabled()))
 			{
-				// Iterate over active upscalers
-				if (Extender
-					&& (!ShouldShowOnlyEnabledUpscalingMethods() || Extender->IsFeatureEnabled()))
-				{
-					IteratorFunc(*Extender);
-				}
+				IteratorFunc(*Extender);
 			}
 		}
-		ModularFeatures.UnlockModularFeatureList();
 	}
 
 	/** Get upscaling settings for method name. */

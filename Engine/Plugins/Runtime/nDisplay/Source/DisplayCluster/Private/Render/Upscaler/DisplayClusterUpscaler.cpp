@@ -2,9 +2,11 @@
 
 #include "Render/Upscaler/DisplayClusterUpscaler.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
+#include "DisplayClusterSceneViewExtensions.h"
 
 #include "IUpscalerModularFeature.h"
 #include "Features/IModularFeatures.h"
+#include "SceneViewExtensionContext.h"
 
 #include "LegacyScreenPercentageDriver.h"
 #include "SceneView.h"
@@ -47,23 +49,88 @@ namespace UE::DisplayCluster::Upscaler
 	}
 
 	/** Iterate over all upscaler modular features. */
-	static void ForeachUpscaler(TFunction<void(IUpscalerModularFeature&)>&& IteratorFunc)
+	static void ForeachUpscaler(TFunction<void(IUpscalerModularFeature&)> IteratorFunc)
 	{
 		static IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		static TMap<FName, FGuid> SceneViewExtensionIsActiveFunctorsMap;
+
+		// If the modular function will be disabled at runtime, we should forget about it
+		// And then restore again when it is enabled.
+		TMap<FName, FGuid> NewSceneViewExtensionIsActiveFunctorsMap;
 
 		ModularFeatures.LockModularFeatureList();
+		ON_SCOPE_EXIT
 		{
-			const TArray<IUpscalerModularFeature*> Extenders = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
-			for (IUpscalerModularFeature* Extender : Extenders)
+			ModularFeatures.UnlockModularFeatureList();
+		};
+
+		// Iterate over enabled upscalers
+		const TArray<IUpscalerModularFeature*> UpscalerModularFeatures = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
+		for (IUpscalerModularFeature* UpscalerModularFeature : UpscalerModularFeatures)
+		{
+			if (UpscalerModularFeature == nullptr)
 			{
-				// Iterate over enabled upscalers
-				if (Extender && Extender->IsFeatureEnabled())
+				continue;
+			}
+
+			// Register IsActive Functors
+			const FName& UpscalerName = UpscalerModularFeature->GetName();
+			if (SceneViewExtensionIsActiveFunctorsMap.Contains(UpscalerName))
+			{
+				// Use exist Guid
+				NewSceneViewExtensionIsActiveFunctorsMap.Emplace(UpscalerName, SceneViewExtensionIsActiveFunctorsMap[UpscalerName]);
+			}
+			else
+			{
+				FSceneViewExtensionIsActiveFunctor IsActiveFunctor;
+				IsActiveFunctor.IsActiveFunction = [UpscalerName](const ISceneViewExtension* SceneViewExtension, const FSceneViewExtensionContext& Context)
 				{
-					IteratorFunc(*Extender);
+					// Note: SceneViewExtension this pointer is always passed to functors from FSceneViewExtensionBase::IsActiveThisFrame, we confirm this remains so.
+					check(SceneViewExtension);
+
+					// Is nDisplay context
+					static const FDisplayClusterSceneViewExtensionContext DCViewExtensionContext;
+					if (Context.IsA(MoveTempIfPossible(DCViewExtensionContext)))
+					{
+						// Is viewport exist
+						const FDisplayClusterSceneViewExtensionContext& DisplayContext = static_cast<const FDisplayClusterSceneViewExtensionContext&>(Context);
+						if (DisplayContext.DisplayClusterViewport.IsValid())
+						{
+							const FDisplayClusterUpscalerSettings& UpscalerSettings = DisplayContext.DisplayClusterViewport->GetRenderSettings().UpscalerSettings;
+							if (!UpscalerSettings.bIsActive)
+							{
+								// Custom upscalers are disabled for this viewport
+								return TOptional<bool>(false);
+							}
+
+							if (UpscalerSettings.CustomUpscalerName != UpscalerName)
+							{
+								// This viewport uses a different upscaler.
+								return TOptional<bool>(false);
+							}
+
+							return TOptional<bool>(true);
+						}
+					}
+
+					return TOptional<bool>();
+				};
+
+				if (UpscalerModularFeature->AddSceneViewExtensionIsActiveFunctor(IsActiveFunctor))
+				{
+					NewSceneViewExtensionIsActiveFunctorsMap.Emplace(UpscalerName, IsActiveFunctor.GetGuid());
 				}
 			}
+
+
+			if (UpscalerModularFeature->IsFeatureEnabled())
+			{
+				IteratorFunc(*UpscalerModularFeature);
+			}
 		}
-		ModularFeatures.UnlockModularFeatureList();
+
+		// Update
+		SceneViewExtensionIsActiveFunctorsMap = NewSceneViewExtensionIsActiveFunctorsMap;
 	}
 
 	/** Get global fraction. */
@@ -342,7 +409,7 @@ void FDisplayClusterUpscaler::SetupSceneView(
 			{
 				if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
 				{
-					Upscaler.SetupSceneView(InUpscalerSettings.CustomUpscalerSettings, InViewFamily, InOutView);
+					Upscaler.SetupSceneView(InUpscalerSettings.CustomUpscalerSettings, InOutView);
 				}
 			});
 	}
@@ -404,7 +471,7 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 				{
 					if (Upscaler.PostConfigureViewFamily(
 						InUpscalerSettings.CustomUpscalerSettings, UpscalerParam,
-						InOutViewFamily, InOutViews))
+						InOutViewFamily))
 					{
 						// Return upscaler name on success
 						UpscalerName = Upscaler.GetName();
@@ -492,50 +559,4 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 	InOutViewFamily.SecondaryViewFraction = UpscalerParam.SecondaryScreenPercentage;
 
 	return NAME_None;
-}
-
-void FDisplayClusterUpscaler::SetupUpscalerViewExtensions(bool bEnabled)
-{
-	using namespace UE::DisplayCluster::Upscaler;
-
-	ForeachUpscaler(
-		[&](IUpscalerModularFeature& Upscaler)
-	{
-			// By default use upscaler's rules for the editor viewports.
-			Upscaler.SetupUpscalerViewExtensions(
-				bEnabled, 
-				/*/bEnableInEditorViewport*/ false);
-		});
-}
-
-void FDisplayClusterUpscaler::SetupUpscalerViewExtensionsForSettings(const FDisplayClusterUpscalerSettings& InUpscalerSettings)
-{
-	using namespace UE::DisplayCluster::Upscaler;
-
-	if (!UseCustomUpscalers())
-	{
-		// Disable all custom upscalers
-		SetupUpscalerViewExtensions(false);
-
-		return;
-	}
-
-	ForeachUpscaler(
-		[&](IUpscalerModularFeature& Upscaler)
-		{
-			if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
-			{
-				// Enable all necessary ViewExtension of this upscaler
-				// DCRA preview in editor can use upscalers.
-				Upscaler.SetupUpscalerViewExtensionsForSettings(
-					InUpscalerSettings.CustomUpscalerSettings,
-					/**bEnableInEditorViewport*/ true);
-			}
-			else
-			{
-				// Disable all ViewExtensions for all other upscalers
-				Upscaler.SetupUpscalerViewExtensions(
-					/**bEnabled*/ false, /**bEnableInEditorViewport*/ false);
-			}
-		});
 }

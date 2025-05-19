@@ -831,9 +831,6 @@ void FDisplayClusterViewportManager::PostConfigureViewFamily(
 	// Add ViewExtensions from the Custom Upscaler to this view family
 	if (!CustomUpscalerName.IsNone() && InFrameViewFamily.UpscalerSettings.CustomUpscalerName == CustomUpscalerName)
 	{
-		// Enable all necessary ViewExtension for the custom upscaler settings
-		FDisplayClusterUpscaler::SetupUpscalerViewExtensionsForSettings(InFrameViewFamily.UpscalerSettings);
-
 		// Iterate over all viewports, and collect all used ViewExtensions
 		for (const FDisplayClusterRenderFrameTargetView& FrameTargetViewIt : InFrameViewFamily.Views)
 		{
@@ -852,9 +849,6 @@ void FDisplayClusterViewportManager::PostConfigureViewFamily(
 				}
 			}
 		}
-
-		// Restore default behaviour of ViewExtensions of upscalers
-		FDisplayClusterUpscaler::SetupUpscalerViewExtensions(true);
 	}
 }
 

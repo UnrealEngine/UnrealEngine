@@ -46,4 +46,8 @@ public:
 
 	// Custom upscaler settings
 	FInstancedPropertyBag CustomUpscalerSettings;
+
+	// parameters for the Functor logic(IUpscalerModularFeature::AddSceneViewExtensionIsActiveFunctor()).
+	// Enable to use upscaler ViewExtension
+	bool bIsActive = true;
 };

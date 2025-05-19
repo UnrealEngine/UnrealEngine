@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "SceneViewExtension.h"
-#include "Render/Viewport/IDisplayClusterViewportConfiguration.h"
+#include "Render/Viewport/IDisplayClusterViewport.h"
 
 /**
  * Contains information about the context in which this scene view extension will be used.
@@ -26,22 +26,33 @@ public:
 		: FSceneViewExtensionContext()
 	{ }
 
-	FDisplayClusterSceneViewExtensionContext(FViewport* InViewport, const TSharedRef<IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId)
+	FDisplayClusterSceneViewExtensionContext(
+		FViewport* InViewport,
+		const TSharedRef<const IDisplayClusterViewport, ESPMode::ThreadSafe>& InDisplayClusterViewport)
 		: FSceneViewExtensionContext(InViewport)
-		, ViewportId(InViewportId)
-		, Configuration(InConfiguration)
+		, DisplayClusterViewport(InDisplayClusterViewport)
 	{ }
 
-	FDisplayClusterSceneViewExtensionContext(FSceneInterface* InScene, const TSharedRef<IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>& InConfiguration, const FString& InViewportId)
+	FDisplayClusterSceneViewExtensionContext(
+		FSceneInterface* InScene,
+		const TSharedRef<const IDisplayClusterViewport, ESPMode::ThreadSafe>& InDisplayClusterViewport)
 		: FSceneViewExtensionContext(InScene)
-		, ViewportId(InViewportId)
-		, Configuration(InConfiguration)
+		, DisplayClusterViewport(InDisplayClusterViewport)
 	{ }
+
+	/** Returns true if this viewport context refers to the same configuration. */
+	bool IsSameDisplayClusterViewportConfiguration(const TSharedRef<const IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> InConfigurationRef) const
+	{
+		if (DisplayClusterViewport.IsValid()
+			&& DisplayClusterViewport->GetConfigurationRef() == InConfigurationRef)
+		{
+			return true;
+		}
+
+		return false;
+	}
 
 public:
-	// The id of the nDisplay viewport being rendered.
-	const FString ViewportId;
-
-	// Reference to viewport manager
-	const TSharedPtr<IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> Configuration;
+	// Reference to the DC viewport
+	const TSharedPtr<const IDisplayClusterViewport, ESPMode::ThreadSafe> DisplayClusterViewport;
 };

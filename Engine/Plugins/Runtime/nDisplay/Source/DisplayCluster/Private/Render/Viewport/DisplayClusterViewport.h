@@ -77,6 +77,15 @@ public:
 		return Configuration.Get();
 	}
 
+	virtual const TSharedRef<IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> GetConfigurationRef() override
+	{
+		return Configuration;
+	}
+	virtual const TSharedRef<const IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> GetConfigurationRef() const override
+	{
+		return Configuration;
+	}
+
 	/** Get viewport preview API */
 	virtual IDisplayClusterViewportPreview& GetViewportPreview() const override;
 

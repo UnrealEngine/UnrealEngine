@@ -51,6 +51,11 @@ public:
 	virtual IDisplayClusterViewportConfiguration& GetConfiguration() = 0;
 	virtual const IDisplayClusterViewportConfiguration& GetConfiguration() const = 0;
 
+	/** Get viewport manager configuration interface reference. */
+	virtual const TSharedRef<IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe> GetConfigurationRef() = 0;
+	virtual const TSharedRef<const IDisplayClusterViewportConfiguration, ESPMode::ThreadSafe>  GetConfigurationRef() const = 0;
+
+
 	/** Get viewport manager preview API */
 	virtual IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() = 0;
 	virtual const IDisplayClusterViewportManagerPreview& GetViewportManagerPreview() const = 0;

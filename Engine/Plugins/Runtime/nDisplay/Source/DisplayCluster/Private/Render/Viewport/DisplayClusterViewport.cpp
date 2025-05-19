@@ -223,7 +223,7 @@ void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, 
 	case EDisplayClusterViewportCaptureMode::MoviePipeline:
 		if (InViewport)
 		{
-			FDisplayClusterSceneViewExtensionContext ViewExtensionContext(InViewport, Configuration, GetId());
+			FDisplayClusterSceneViewExtensionContext ViewExtensionContext(InViewport, AsShared());
 			OutExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
 			return;
 		}
@@ -231,7 +231,7 @@ void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, 
 		{
 			if (UWorld* CurrentWorld = Configuration->GetCurrentWorld())
 			{
-				FDisplayClusterSceneViewExtensionContext ViewExtensionContext(CurrentWorld->Scene, Configuration, GetId());
+				FDisplayClusterSceneViewExtensionContext ViewExtensionContext(CurrentWorld->Scene, AsShared());
 				OutExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
 				return;
 			}

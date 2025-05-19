@@ -177,7 +177,7 @@ bool FDisplayClusterViewportFrameStatsViewExtension::IsActiveThisFrame_Internal(
 		if (Context.IsA(MoveTempIfPossible(DCViewExtensionContext)))
 		{
 			const FDisplayClusterSceneViewExtensionContext& DisplayContext = static_cast<const FDisplayClusterSceneViewExtensionContext&>(Context);
-			if (DisplayContext.Configuration == Configuration)
+			if (DisplayContext.IsSameDisplayClusterViewportConfiguration(Configuration))
 			{
 				// Apply only for DC viewports
 				return true;
