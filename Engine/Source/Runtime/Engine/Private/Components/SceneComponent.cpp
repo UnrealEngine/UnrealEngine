@@ -480,7 +480,7 @@ static bool SceneComponentNeedsLoadForTarget(USceneComponent const* SceneCompone
 				// If e.g. the component's detail mode is High and the platform detail is Medium,
 				// then we should cull it.
 				const bool bKeep = (int32)SceneComponentObject->DetailMode <= CVarDetailMode;
-				UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Warning, 
+				UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Display, 
 					"SceneComponent {ChildComponent} will not be culled because its detail mode {DetailMode} is less than the maximum detail mode for the target platform {PlatformMaxDetailMode}, "
 					"but its parent {ParentComponent} will be culled. Make sure that attached components have a detail mode equal or lower to their parent.", 
 					FSoftObjectPath(SceneComponentObject), SceneComponentObject->DetailMode, CVarDetailMode, FSoftObjectPath(ParentThatWillBeCulled));
@@ -490,7 +490,7 @@ static bool SceneComponentNeedsLoadForTarget(USceneComponent const* SceneCompone
 	}
 
 	const bool bKeep = TargetPlatform->AllowsEditorObjects() || !SceneComponentObject->IsEditorOnly();
-	UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Warning, 
+	UE_CLOGFMT(bKeep && ParentThatWillBeCulled, LogSceneComponent, Display, 
 		"SceneComponent {ChildComponent} will not be culled because it is not marked editor-only, but its parent {ParentComponent} will be culled."
 		"Make sure that all attached children of editor-only components are also editor-only.", 
 		FSoftObjectPath(SceneComponentObject), FSoftObjectPath(ParentThatWillBeCulled));
