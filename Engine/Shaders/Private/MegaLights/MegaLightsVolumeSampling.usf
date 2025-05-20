@@ -96,10 +96,17 @@ void SampleLight(
 {
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);	
 	checkSlow(UnpackIsHandledByMegaLights(LocalLightData));
+	
+#if TRANSLUCENCY_LIGHTING_VOLUME
+	if (UnpackAffectsTranslucentLighting(LocalLightData) == 0)
+	{
+		return;
+	}
+#endif
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData.Internal);
+	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
 
 	SampleLight(
 		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
@@ -124,6 +131,13 @@ void SampleDirectionalLight(
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 	FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
 	checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
+	
+#if TRANSLUCENCY_LIGHTING_VOLUME
+	if (UnpackAffectsTranslucentLighting(ForwardLightData) == 0)
+	{
+		return;
+	}
+#endif
 
 	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 	LightData.bRadialLight = false;
