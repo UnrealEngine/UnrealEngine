@@ -649,14 +649,33 @@ namespace UE::PixelStreaming2
 
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::DeletePlayerSession(Participant [{0}])", PlayerId);
 
-		OnDataTrackClosed(PlayerId);
-		// FIXME (RTCP-7928): EpicRtc currently isn't broadcasting a stopped track state for remote track
-		OnAudioTrackClosed(PlayerId, true);
-		OnVideoTrackClosed(PlayerId, true);
-
 		if (ParticipantToDelete->VideoSource)
 		{
 			VideoSourceGroup->RemoveVideoSource(ParticipantToDelete->VideoSource.Get());
+		}
+
+		// FIXME (RTCP-7928): EpicRtc currently isn't broadcasting a stopped track state for remote track
+		if (ParticipantToDelete->VideoSink)
+		{
+			CloseVideoTrack(ParticipantToDelete, PlayerId, true);
+		}
+		if (ParticipantToDelete->VideoSource)
+		{
+			CloseVideoTrack(ParticipantToDelete, PlayerId, false);
+		}
+
+		if (ParticipantToDelete->AudioSink)
+		{
+			CloseAudioTrack(ParticipantToDelete, PlayerId, true);
+		}
+		if (ParticipantToDelete->AudioSource)
+		{
+			CloseAudioTrack(ParticipantToDelete, PlayerId, false);
+		}
+
+		if (ParticipantToDelete->DataTrack)
+		{
+			CloseDataTrack(ParticipantToDelete, PlayerId);
 		}
 
 		DoOnGameThread([StreamerId = this->StreamerId, PlayerId, bIsEmpty = Participants->IsEmpty()]() {
@@ -733,7 +752,14 @@ namespace UE::PixelStreaming2
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackClosed(Participant [{0}])", PlayerId);
 
-		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
+		TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId);
+
+		CloseDataTrack(Participant, PlayerId);
+	}
+
+	void FEpicRtcStreamer::CloseDataTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId)
+	{
+		if (Participant.IsValid())
 		{
 			Participant->DataTrack = nullptr;
 		}
@@ -779,21 +805,33 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnAudioTrackClosed(FString PlayerId, bool bIsRemote)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnAudioTrackClosed(Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
-
 		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 		{
-			if (bIsRemote)
+			CloseAudioTrack(Participant, PlayerId, bIsRemote);
+		}
+	}
+
+	void FEpicRtcStreamer::CloseAudioTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId, bool bIsRemote)
+	{
+		bool bCallDelegate = false;
+		if (bIsRemote)
+		{
+			if (TSharedPtr<FEpicRtcAudioSink> AudioSink = Participant->AudioSink)
 			{
+				bCallDelegate = !AudioSink->TriggerDisconnectFlag();
 				Participant->AudioSink = nullptr;
 			}
-			else
+		}
+		else
+		{
+			if (TSharedPtr<FEpicRtcAudioSource> AudioSource = Participant->AudioSource)
 			{
+				bCallDelegate = !AudioSource->TriggerDisconnectFlag();
 				Participant->AudioSource = nullptr;
 			}
 		}
 
-		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get(); bCallDelegate && Delegates)
 		{
 			// NOTE: Native delegates aren't required to be broadcast on game thread
 			Delegates->OnAudioTrackClosedNative.Broadcast(StreamerId, PlayerId, bIsRemote);
@@ -813,21 +851,34 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnVideoTrackClosed(FString PlayerId, bool bIsRemote)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackClosed(Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
-
 		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 		{
-			if (bIsRemote)
+			CloseVideoTrack(Participant, PlayerId, bIsRemote);
+		}
+	}
+
+	void FEpicRtcStreamer::CloseVideoTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId, bool bIsRemote)
+	{
+		bool bCallDelegate = false;
+		if (bIsRemote)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnVideoTrackClosed Clear VideoSink (Participant [{0}], IsRemote [{1}])", PlayerId, bIsRemote);
+			if (TSharedPtr<FEpicRtcVideoSink> VideoSink = Participant->VideoSink)
 			{
+				bCallDelegate = !VideoSink->TriggerDisconnectFlag();
 				Participant->VideoSink = nullptr;
 			}
-			else
+		}
+		else
+		{
+			if (TSharedPtr<FEpicRtcVideoSource> VideoSource = Participant->VideoSource)
 			{
+				bCallDelegate = !VideoSource->TriggerDisconnectFlag();
 				Participant->VideoSource = nullptr;
 			}
 		}
 
-		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get(); bCallDelegate && Delegates)
 		{
 			// NOTE: Native delegates aren't required to be broadcast on game thread
 			Delegates->OnVideoTrackClosedNative.Broadcast(StreamerId, PlayerId, bIsRemote);
@@ -1532,7 +1583,10 @@ namespace UE::PixelStreaming2
 		{
 			if (bIsRemote)
 			{
-				Participant->VideoSink = FEpicRtcVideoSink::Create(VideoTrack);
+				// We received a remote track. We should now create a sink to handle receiving the frames.
+				// NOTE: We pass in nullptr as the track because if we store the track on the sink, EpicRtc will be unable to destroy it
+				// and webrtc will try to flush remaining frames during session removal. 
+				Participant->VideoSink = FEpicRtcVideoSink::Create(nullptr);
 			}
 			else
 			{

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AtomicOnceFlag.h"
 #include "AudioSource.h"
 #include "EpicRtcTrack.h"
 #include "Templates/SharedPointer.h"
@@ -17,7 +18,10 @@ namespace UE::PixelStreaming2
 
 		virtual void OnAudioBuffer(const int16_t* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate);
 
+		inline bool TriggerDisconnectFlag() { return bDisconnectFlag.Trigger(); };
 	private:
 		FEpicRtcAudioSource(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack);
+
+		FAtomicOnceFlag bDisconnectFlag;
 	};
 } // namespace UE::PixelStreaming2

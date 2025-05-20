@@ -114,6 +114,9 @@ namespace UE::PixelStreaming2
 		void OnAudioTrackClosed(FString PlayerId, bool bIsRemote);
 		void OnVideoTrackOpen(FString PlayerId, bool bIsRemote);
 		void OnVideoTrackClosed(FString PlayerId, bool bIsRemote);
+		void CloseAudioTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId, bool bIsRemote);
+		void CloseDataTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId);
+		void CloseVideoTrack(const TSharedPtr<FPlayerContext>& Participant, FString PlayerId, bool bIsRemote);
 
 		void		   OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
 		void		   OnFrameCapturerCreated();

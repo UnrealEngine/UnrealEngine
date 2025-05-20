@@ -145,10 +145,17 @@ namespace UE::PixelStreaming2
 				UE_LOG(LogPixelStreaming2RTC, Log, TEXT("%s"), *WidthTestString);
 			}
 
-			EpicRtcPixelFormat Format = Buffer->GetFormat();
-			if (Format != EpicRtcPixelFormat::I420)
+			FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Buffer.GetReference());
+			if (!BaseFrameBuffer)
+			{
+				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Invalid frame buffer"));
+				return true;
+			}
+
+			if (BaseFrameBuffer->GetBufferFormat() != PixelCaptureBufferFormat::FORMAT_I420)
 			{
 				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Invalid Pixel Format"));
+				return true;
 			}
 
 			uint8_t* DataY = reinterpret_cast<uint8_t*>(Buffer->GetData());
@@ -248,7 +255,7 @@ namespace UE::PixelStreaming2
 		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
 	}
 
-	bool FWAitForBoolOrTimeout::Update()
+	bool FWaitForBoolOrTimeout::Update()
 	{
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > WaitSeconds)
@@ -335,7 +342,7 @@ namespace UE::PixelStreaming2
 
 	bool FCleanupAllPlayers::Update()
 	{
-		for(TSharedPtr<FMockPlayer>& Player : OutPlayers)
+		for (TSharedPtr<FMockPlayer>& Player : OutPlayers)
 		{
 			if (Player)
 			{

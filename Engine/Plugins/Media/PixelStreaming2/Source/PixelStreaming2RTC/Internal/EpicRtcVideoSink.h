@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AtomicOnceFlag.h"
 #include "Containers/Set.h"
 #include "EpicRtcTrack.h"
 #include "VideoCapturer.h"
@@ -24,6 +25,7 @@ namespace UE::PixelStreaming2
 
 		void OnEpicRtcFrame(const EpicRtcVideoFrame& Frame);
 
+		inline bool TriggerDisconnectFlag() { return bDisconnectFlag.Trigger(); };
 	private:
 		FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
 
@@ -36,5 +38,6 @@ namespace UE::PixelStreaming2
 		FTextureRHIRef					  SourceTexture;
 
 		TSharedPtr<FVideoCapturer> VideoCapturer;
+		FAtomicOnceFlag			   bDisconnectFlag;
 	};
 } // namespace UE::PixelStreaming2

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AtomicOnceFlag.h"
 #include "AudioSink.h"
 #include "EpicRtcTrack.h"
 
@@ -13,8 +14,11 @@ namespace UE::PixelStreaming2
 	public:
 		static TSharedPtr<FEpicRtcAudioSink> Create(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack);
 		virtual ~FEpicRtcAudioSink() = default;
-
+		
+		inline bool TriggerDisconnectFlag() { return bDisconnectFlag.Trigger(); };
 	private:
 		FEpicRtcAudioSink(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack);
+
+		FAtomicOnceFlag bDisconnectFlag;
 	};
 } // namespace UE::PixelStreaming2
