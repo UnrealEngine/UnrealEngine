@@ -234,37 +234,97 @@ public:
 
 	struct FAssetBoundElement
 	{
-		uint32 ElementIndex = 0xFFFFFFFF;
-
-		union 
-		{
-			struct 
-			{
-				uint32 ObjectRegistrationIndex : 20;
-				uint32 ElementOffset : 11;
-			};
-			uint32 Raw = 0xFFFFFFFF;
-		};
-		
-		uint32 bForceLOD : 1 = true;
+		int32 ObjectRegistrationIndex = INDEX_NONE;
 		float TexelFactor = 0.0f;
-		
-		friend bool operator==(const FAssetBoundElement& A, const FAssetBoundElement& B) { return A.Raw == B.Raw; }
+		uint32 bForceLOD : 1 = 0;
 	};
 
 	struct FAssetRecord
 	{
-		int32 AssetRegistrationIndex = 0;
+		int32 AssetRegistrationIndex = INDEX_NONE;
+		int32 AssetElementIndex = INDEX_NONE; 
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
 		const UStreamableRenderAsset* StreamableRenderAsset_ForDebug = nullptr;
 #endif
 		friend bool operator==(const FAssetRecord& A, const FAssetRecord& B) { return A.AssetRegistrationIndex == B.AssetRegistrationIndex; }
 	};
+
+	struct FObjectBoundsRecord
+	{
+		int32 BoundsIndex = INDEX_NONE;
+	};
 private:
-	
-	
+	template <typename T>
+	struct TSimpleSparseArray
+	{
+		int32 Add(T&& InElement)
+		{
+			if (UsedElementsCount == FreeElementIndexHint)
+			{
+				UsedElements.Add(false, GSimpleStreamableAssetManagerSparseArrayGrowSize);
+				Elements.AddDefaulted(GSimpleStreamableAssetManagerSparseArrayGrowSize);
+			}
+			const int32 Index = UsedElements.FindAndSetFirstZeroBit(FreeElementIndexHint);
+			check(Index != INDEX_NONE);
+			FreeElementIndexHint = Index + 1;
+			++UsedElementsCount;
+			Elements[Index] = MoveTemp(InElement);
+			return Index;
+		}
+		
+		void Reset(int32 Index)
+		{
+			if (UsedElements[Index])
+			{
+				UsedElements[Index] = false;
+				FreeElementIndexHint = FMath::Min(FreeElementIndexHint, Index);
+				Elements[Index] = T{};
+				--UsedElementsCount;
+			}
+		}
+		
+		void Empty()
+		{
+			FreeElementIndexHint = 0;
+			UsedElementsCount = 0;
+			UsedElements.Empty();
+			Elements.Empty();
+		}
+
+		int32 Num() const { return UsedElementsCount; }
+
+		SIZE_T GetAllocatedSize(void) const
+		{
+			return sizeof(TSimpleSparseArray)
+				+ UsedElements.GetAllocatedSize()
+				+ Elements.GetAllocatedSize();
+		}
+
+		TConstArrayView<T> GetSparseView() const
+		{
+			const int32 Max = UsedElements.FindLast(true);
+			if (Max == INDEX_NONE)
+			{
+				return TConstArrayView<T>{ Elements.GetData(), Max + 1};
+			}
+			return {};
+		}
+		private:
+		int32 FreeElementIndexHint = 0;
+		int32 UsedElementsCount = 0;
+		TBitArray<> UsedElements;
+		TArray<T> Elements;
+	};
+
 	static FAutoConsoleVariableRef CVarUseSimpleStreamableAssetManager;
 	ENGINE_API static int32 GUseSimpleStreamableAssetManager;
+
+	static FAutoConsoleVariableRef CVarUseSimpleStreamableAssetManagerSparseArrayGrowSize;
+	ENGINE_API static int32 GSimpleStreamableAssetManagerSparseArrayGrowSize;
+
+	static FAutoConsoleVariableRef CVarUseSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration;
+	ENGINE_API static int32 GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration;
+	
 	static FSimpleStreamableAssetManager* Instance;
 	FCriticalSection CriticalSection;
 
@@ -280,28 +340,22 @@ private:
 	int32 FreeObjectIndexHint = 0;
 	TBitArray<> ObjectUsedIndices;
 	TArray<TArray<FAssetRecord>> ObjectRegistrationIndexToAssetProperty;
-	TArray<TArray<int32>> ObjectRegistrationIndexToBounds4Index;
+	TArray<FBounds4> ObjectBounds4;
 
 	void RegisterRecord(FRegister& Record);
 	void UpdateRecord(FUpdate& Record);
 	void UnregisterRecord(FUnregister& Record);
 
 	// ** Variables to manage Bounds registration ** //
-	int32 FreeObjectBounds4IndexHint = 0;
-	int32 UsedObjectBounds4Indices = 0;
-	TBitArray<> ObjectBounds4UsedIndices;
-	TArray<FBounds4> ObjectBounds4;
-	int32 AddBounds(const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq);
 	void SetBounds(int32 BoundsIndex, const FBoxSphereBounds& Bounds, uint32 PackedRelativeBox, float LastRenderTime, const FVector4& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq);
-	void RemoveBounds(int32 BoundsIndex);
 	FBoxSphereBounds GetBounds(int32 BoundsIndex) const;
 
 	// ** Variables to manage Assets registration ** //
 	int32 FreeAssetIndexHint = 0;
 	int32 UsedAssetIndices = 0;
 	TBitArray<> AssetUsedIndices;
-	TArray<TSet<FAssetBoundElement>> AssetIndexToBounds4Index;
-	void AddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 BoundsIndex, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
+	TArray<TSimpleSparseArray<FAssetBoundElement>> AssetIndexToBounds4Index;
+	void AddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
 	void RemoveRenderAssetElements(int32 ObjectRegistrationIndex);
 
 	// ** Background task data** //
@@ -393,5 +447,4 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const TObject* InObject, con
 	}
 }
 
-inline int32 GetTypeHash(const FSimpleStreamableAssetManager::FAssetBoundElement& Object) { return Object.Raw; }
 inline int32 GetTypeHash(const FSimpleStreamableAssetManager::FAssetRecord& Object) { return Object.AssetRegistrationIndex; }
