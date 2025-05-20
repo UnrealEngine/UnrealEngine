@@ -112,6 +112,13 @@ void UMassEntitySettings::BuildProcessorList()
 #endif // WITH_EDITOR
 		)
 		{
+			// Observers might register later than the GC disregard window, causing a GC mismatch between this early-initialized class and them.
+			const bool bIsDisregardForGC = GUObjectArray.IsDisregardForGC(this);
+			if (bIsDisregardForGC && !(GUObjectArray.IsDisregardForGC(ProcessorCDO) || ProcessorCDO->HasAnyFlags(RF_MarkAsRootSet)))
+			{
+				ProcessorCDO->AddToRoot();
+			}
+
 			ProcessorCDOs.Add(ProcessorCDO);
 			if (ProcessorCDO->ShouldAutoAddToGlobalList())
 			{
