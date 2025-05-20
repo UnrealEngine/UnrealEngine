@@ -164,6 +164,8 @@ public:
 		GenerateSignedDistanceFieldVolumeData(MeshName, MeshData, DistanceFieldResolutionScale, bGenerateAsIfTwoSided, OutData);
 	}
 
+	virtual int64 MemoryForGenerateMeshCardRepresentation(uint64_t IndexCount) = 0;
+
 	virtual bool GenerateCardRepresentationData(
 		FString MeshName,
 		const FMeshDataForDerivedDataTask& MeshData,

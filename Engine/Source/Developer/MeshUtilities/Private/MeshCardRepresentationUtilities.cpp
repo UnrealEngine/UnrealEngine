@@ -1066,6 +1066,12 @@ void BuildMeshCards(const FBox& MeshBounds, const FGenerateCardMeshContext& Cont
 
 #endif // #if USE_EMBREE
 
+int64 FMeshUtilities::MemoryForGenerateMeshCardRepresentation(uint64_t IndexCount)
+{
+	// 1.5 was a derived from insights + LLM captures across a few different projects.
+	return 1.5f * MeshRepresentation::MemoryEstimateForEmbreeScene(IndexCount); 
+}
+
 bool FMeshUtilities::GenerateCardRepresentationData(
 	FString MeshName,
 	const FMeshDataForDerivedDataTask& MeshData,

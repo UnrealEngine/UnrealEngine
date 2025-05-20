@@ -23,6 +23,7 @@
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "StaticMeshCompiler.h"
+#include "MeshUtilities.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MeshCardRepresentation"
@@ -71,6 +72,12 @@ static TAutoConsoleVariable<int32> CVarCardRepresentationDebugSurfelDirection(
 	-1,
 	TEXT("Generate cards for only surfels pointing in a specific direction."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarMeshCardRepresentationEstimate(
+	TEXT("r.CookMemory.MeshCardRepresentationEstimate"), true,
+	TEXT("Enable memory estimates for mesh card representation asset cooks"),
+	ECVF_ReadOnly
+);
 
 FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	const FString& InDDCKey,
@@ -507,8 +514,17 @@ void FCardRepresentationAsyncQueue::CancelAndDeleteTask(const TSet<FAsyncCardRep
 void FCardRepresentationAsyncQueue::StartBackgroundTask(FAsyncCardRepresentationTask* Task)
 {
 	check(Task->AsyncTask == nullptr);
+	
+	int64 RequiredMemory = -1;
+
+#if WITH_EDITOR
+	if (CVarMeshCardRepresentationEstimate.GetValueOnGameThread()) {
+		check(MeshUtilities); // Loaded in AddTask
+		RequiredMemory = MeshUtilities->MemoryForGenerateMeshCardRepresentation(Task->SourceMeshData.GetNumIndices());
+	}	
+#endif
+
 	Task->AsyncTask = MakeUnique<FAsyncTask<FAsyncCardRepresentationTaskWorker>>(*Task);
-	int64 RequiredMemory = -1; // @todo RequiredMemory
 	Task->AsyncTask->StartBackgroundTask(ThreadPool.Get(), EQueuedWorkPriority::Lowest, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("Card"));
 }
 
