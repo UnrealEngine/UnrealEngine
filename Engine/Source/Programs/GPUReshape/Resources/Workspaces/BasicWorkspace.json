@@ -2,7 +2,8 @@
 	"Config": {
 		"Coverage": true,
 		"Detail": true,
-		"RedirectOutput": true
+		"RedirectOutput": true,
+		"SuspendDeferredInitialization": true
 	},
 	"Features": [
 		"Resource Bounds",

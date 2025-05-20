@@ -1,7 +1,8 @@
 {
 	"Config": {
 		"Detail": true,
-		"RedirectOutput": true
+		"RedirectOutput": true,
+		"SuspendDeferredInitialization": true
 	},
 	"Features": [
 		"Waterfall"
