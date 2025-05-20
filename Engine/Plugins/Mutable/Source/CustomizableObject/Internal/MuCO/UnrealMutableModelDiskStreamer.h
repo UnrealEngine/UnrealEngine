@@ -33,6 +33,15 @@ private:
 	FArchive& m_ar;
 };
 
+#if WITH_EDITOR
+struct FDDCReadRequest
+{
+	FDDCReadRequest();
+
+	UE::DerivedData::FRequestOwner RequestOwner;
+	bool bSuccess = false;
+};
+#endif
 
 // Implementation of a mutable streamer using bulk storage.
 class FUnrealMutableModelBulkReader : public mu::FModelReader
@@ -77,7 +86,7 @@ protected:
 		TSharedPtr<FAsyncFileCallBack> FileCallback;
 
 #if WITH_EDITORONLY_DATA
-		TSharedPtr<UE::DerivedData::FRequestOwner> DDCReadRequest;
+		TSharedPtr<FDDCReadRequest> DDCReadRequest;
 #endif
 	};
 	

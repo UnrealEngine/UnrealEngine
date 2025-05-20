@@ -373,13 +373,13 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 			Request.Policy = PolicyBuilder.Build();
 
 			FReadRequest ReadRequest;
-			ReadRequest.DDCReadRequest = MakeShared<FRequestOwner>(EPriority::High);
+			ReadRequest.DDCReadRequest = MakeShared<FDDCReadRequest>();
 
-			GetCache().Get(MakeArrayView(&Request, 1), *ReadRequest.DDCReadRequest.Get(),
-				[CompletionCallbackCapture = *CompletionCallback, Block, ResourceId, Buffer, Size](FCacheGetResponse&& Response)
+			GetCache().Get(MakeArrayView(&Request, 1), ReadRequest.DDCReadRequest->RequestOwner,
+				[CompletionCallbackCapture = *CompletionCallback, Request = ReadRequest.DDCReadRequest, Block, ResourceId, Buffer, Size](FCacheGetResponse&& Response)
 				{
-					bool bSuccess = Response.Status == EStatus::Ok;
-					if (ensure(bSuccess))
+					const bool bSuccess = Response.Status == EStatus::Ok;
+					if (bSuccess)
 					{
 						const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(ResourceId).GetData();
 						if (ensure(!CompressedBuffer.IsNull()))
@@ -394,6 +394,8 @@ mu::FModelReader::FOperationID FUnrealMutableModelBulkReader::BeginReadBlock(con
 							{
 								check(CompressedBuffer.TryDecompressTo(MakeMemoryView(Buffer, Size)));
 							}
+
+							Request->bSuccess = true;
 						}
 					}
 
@@ -479,7 +481,7 @@ bool FUnrealMutableModelBulkReader::IsReadCompleted(mu::FModelReader::FOperation
 #if WITH_EDITORONLY_DATA
 			else if (ReadRequest->DDCReadRequest)
 			{
-				return ReadRequest->DDCReadRequest->Poll(); // ReadLock
+				return ReadRequest->DDCReadRequest->RequestOwner.Poll(); // ReadLock
 			}
 #endif
 		}
@@ -518,11 +520,10 @@ bool FUnrealMutableModelBulkReader::EndRead(mu::FModelReader::FOperationID Opera
 #if WITH_EDITORONLY_DATA
 			else if (ReadRequest->DDCReadRequest)
 			{
-				ReadRequest->DDCReadRequest->Wait();
+				ReadRequest->DDCReadRequest->RequestOwner.Wait();
 				
-				// bSuccess TODO Pere: find a way to know if the request completed successfully
 				bCompleted = true;
-				bResult = true;
+				bResult = ReadRequest->DDCReadRequest->bSuccess;
 			}
 #endif
 			if (!bCompleted)
@@ -623,6 +624,11 @@ void FUnrealMutableModelBulkWriterCook::CloseWriteFile()
 {
 }
 
+
+FDDCReadRequest::FDDCReadRequest() :
+RequestOwner(UE::DerivedData::EPriority::High)
+{
+}
 
 #endif
 
