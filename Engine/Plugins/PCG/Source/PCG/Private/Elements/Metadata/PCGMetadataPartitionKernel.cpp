@@ -18,11 +18,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionKernel"
 
-const UPCGSettings* UPCGMetadataPartitionKernel::GetSettings() const
-{
-	return Settings;
-}
-
 bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionKernel::IsKernelDataValid);
@@ -36,7 +31,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 	if (Context && Context->DataBinding)
 	{
-		const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+		const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 		const FName AttributeName = MPSettings->PartitionAttributeSelectors[0].GetAttributeName();
 
 		const FPCGDataCollectionDesc* InputDesc = Context->DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
@@ -54,7 +49,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 		{
 			if (!InputDesc->DataDescs.IsEmpty())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present in GPU data."),
 					FText::FromName(AttributeName)));
 			}
@@ -64,7 +59,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 		if (bConflictingTypesInData)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 				LOCTEXT("PartitionAttributeTypeConflict", "Attribute '{0}' encountered with multiple different types in input data."),
 				FText::FromName(AttributeName)));
 			return false;
@@ -72,7 +67,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 		if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
 		{
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
 				LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
 				FText::FromName(AttributeName)));
 			return false;
@@ -87,7 +82,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 	check(InGraph);
 	check(InBinding);
 
-	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 
 	// Code assumes single output pin.
 	if (!ensure(InOutputPinLabel == PCGPinConstants::DefaultOutputLabel))
@@ -165,7 +160,7 @@ void UPCGMetadataPartitionKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCom
 
 void UPCGMetadataPartitionKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 
 	// Register the attributes this node reads or writes for which we know the attribute type. Currently
 	// only StringKey attributes can be partitioned when executing on GPU, so declare the attribute here
@@ -203,7 +198,7 @@ bool UPCGMetadataPartitionKernel::PerformStaticValidation()
 		return false;
 	}
 	
-	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(Settings);
+	const UPCGMetadataPartitionSettings* MPSettings = CastChecked<UPCGMetadataPartitionSettings>(GetSettings());
 
 	if (MPSettings->PartitionAttributeSelectors.Num() != 1)
 	{

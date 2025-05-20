@@ -15,7 +15,6 @@ class UPCGNormalToDensityKernel : public UPCGComputeKernel
 	GENERATED_BODY()
 
 public:
-	virtual const UPCGSettings* GetSettings() const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const override;
 

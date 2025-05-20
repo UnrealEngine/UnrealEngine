@@ -61,7 +61,7 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 			{
 				if (OutCountAttributeKey.Type == EPCGKernelAttributeType::Invalid)
 				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+					PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 						LOCTEXT("InvalidAttributeKeyType", "Output attribute for the count could not be created with an 'invalid' type."),
 						FText::FromString(OutCountAttributeKey.Identifier.ToString())));
 
@@ -72,7 +72,7 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 			}
 			else
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 					LOCTEXT("AttributeMissing", "Output attribute '{0}' not found."),
 					FText::FromString(OutCountAttributeKey.Identifier.ToString())));
 

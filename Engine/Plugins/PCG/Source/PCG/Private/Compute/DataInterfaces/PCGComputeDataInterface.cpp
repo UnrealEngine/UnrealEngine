@@ -33,6 +33,31 @@ void UPCGComputeDataInterface::SetOutputPin(FName InOutputPinLabel, const FName*
 	OutputPinLabelAlias = InOptionalOutputPinLabelAlias ? *InOptionalOutputPinLabelAlias : InOutputPinLabel;
 }
 
+void UPCGComputeDataInterface::SetProducerSettings(const UPCGSettings* InProducerSettings)
+{
+	ResolvedProducerSettings = InProducerSettings;
+	ProducerSettings = ResolvedProducerSettings;
+}
+
+const UPCGSettings* UPCGComputeDataInterface::GetProducerSettings() const
+{
+	if (!ResolvedProducerSettings)
+	{
+		FGCScopeGuard Guard;
+		ResolvedProducerSettings = ProducerSettings.Get();
+	}
+
+	return ResolvedProducerSettings;
+}
+
+void UPCGComputeDataInterface::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPCGComputeDataInterface* This = CastChecked<UPCGComputeDataInterface>(InThis);
+	Collector.AddReferencedObject(This->ResolvedProducerSettings);
+}
+
 void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
 {
 	// Bump counter so any async callbacks from previous usages of this provider will be invalidated.
@@ -42,7 +67,9 @@ void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInte
 
 	const UPCGComputeDataInterface* DataInterface = CastChecked<UPCGComputeDataInterface>(InDataInterface);
 	ProducerKernel = DataInterface->ProducerKernel;
-	ProducerSettings = DataInterface->ProducerSettings;
+	ResolvedProducerSettings = DataInterface->GetProducerSettings();
+	ProducerSettings = ResolvedProducerSettings;
+
 	GraphBindingIndex = DataInterface->GraphBindingIndex;
 
 	// The original label is needed to store inspection data.
@@ -63,10 +90,30 @@ void UPCGComputeDataProvider::Reset()
 
 	ProducerKernel = nullptr;
 	ProducerSettings = nullptr;
+	ResolvedProducerSettings = nullptr;
 	GraphBindingIndex = INDEX_NONE;
 	OutputPinLabel = NAME_None;
 	OutputPinLabelAlias = NAME_None;
 	DownstreamInputPinLabelAliases.Empty();
+}
+
+const UPCGSettings* UPCGComputeDataProvider::GetProducerSettings() const
+{
+	if (!ResolvedProducerSettings)
+	{
+		FGCScopeGuard Guard;
+		ResolvedProducerSettings = ProducerSettings.Get();
+	}
+
+	return ResolvedProducerSettings;
+}
+
+void UPCGComputeDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPCGComputeDataProvider* This = CastChecked<UPCGComputeDataProvider>(InThis);
+	Collector.AddReferencedObject(This->ResolvedProducerSettings);
 }
 
 #if WITH_EDITOR

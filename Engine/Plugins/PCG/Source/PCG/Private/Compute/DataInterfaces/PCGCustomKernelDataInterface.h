@@ -32,12 +32,20 @@ public:
 	// This DI will provide execution parameters like dispatch information.
 	bool IsExecutionInterface() const override { return true; }
 	//~ End UComputeDataInterface Interface
-
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> Settings = nullptr;
+		
+	void SetSettings(const UPCGSettings* InSettings);
+	const UPCGSettings* GetSettings() const;
 
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> Kernel = nullptr;
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+protected:
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> Settings = nullptr;
+
+	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
 };
 
 /** Compute Framework Data Provider for each custom compute kernel. */

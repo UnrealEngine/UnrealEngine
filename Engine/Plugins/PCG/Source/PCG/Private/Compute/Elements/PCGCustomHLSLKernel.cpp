@@ -197,7 +197,7 @@ bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
 		{
 			if (ErrorTextPtr)
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, *ErrorTextPtr);
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), *ErrorTextPtr);
 			}
 			return false;
 		}
@@ -211,7 +211,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	check(InGraph);
 	check(InBinding);
 	
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	FPCGDataCollectionDesc OutputDataDesc;
 
@@ -381,7 +381,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 #if WITH_EDITOR
 FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutContext) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	FString ShaderPathName = CustomHLSLSettings->GetPathName();
 	PCGComputeHelpers::ConvertObjectPathToShaderFilePath(ShaderPathName);
 
@@ -552,7 +552,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 
 int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	int ThreadCount = 0;
 
 	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
@@ -626,13 +626,13 @@ void UPCGCustomHLSLKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>
 
 uint32 UPCGCustomHLSLKernel::GetThreadCountMultiplier() const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	return CustomHLSLSettings->ThreadCountMultiplier;
 }
 
 uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	if (const FPCGPinPropertiesGPU* PinProps = CustomHLSLSettings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == InOutputPinLabel; }))
 	{
@@ -647,13 +647,13 @@ uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) c
 
 void UPCGCustomHLSLKernel::GetInputPins(TArray<FPCGPinProperties>& OutPins) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	OutPins = CustomHLSLSettings->InputPins;
 }
 
 void UPCGCustomHLSLKernel::GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	OutPins = CustomHLSLSettings->OutputPins;
 }
 
@@ -737,7 +737,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 	TArray<FString> CopyElementKeywords;
 	TArray<FString> InitializeKeywords;
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 	{
@@ -1001,7 +1001,7 @@ void UPCGCustomHLSLKernel::CreateParsedSources()
 		AdditionalSources.Add(AdditionalSource);
 	};
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	TArray<TObjectPtr<UComputeSource>> AdditionalSourcesToProcess = CustomHLSLSettings->AdditionalSources;
 
 	if (TObjectPtr<UComputeSource> KernelSourceOverride = CustomHLSLSettings->KernelSourceOverride)
@@ -1048,7 +1048,7 @@ void UPCGCustomHLSLKernel::CollectDataLabels(const FPCGCustomHLSLParsedSource& I
 		}
 	};
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 	{
@@ -1070,7 +1070,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		return false;
 	}
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	if (CustomHLSLSettings->OutputPins.IsEmpty())
 	{
@@ -1408,7 +1408,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 
 bool UPCGCustomHLSLKernel::ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(OutLogEntries))
 	{
@@ -1543,7 +1543,7 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& O
 		return InParsedSource.InitializedOutputPins.Contains(PinStr);
 	};
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
 	// Processor/Generator kernels initialize the first output pin data automatically.
 	const bool bSkipFirstPin = CustomHLSLSettings->IsProcessorKernel() || CustomHLSLSettings->IsGeneratorKernel();
@@ -1586,7 +1586,7 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& O
 
 bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	return CustomHLSLSettings->KernelType == EPCGKernelType::Custom && CustomHLSLSettings->DispatchThreadCount != EPCGDispatchThreadCount::Fixed;
 }
 
@@ -1601,7 +1601,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 		return true;
 	}
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	const FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 
@@ -1782,13 +1782,13 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 const FPCGPinProperties* UPCGCustomHLSLKernel::GetFirstInputPin() const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	return !CustomHLSLSettings->InputPins.IsEmpty() ? &CustomHLSLSettings->InputPins[0] : nullptr;
 }
 
 const FPCGPinPropertiesGPU* UPCGCustomHLSLKernel::GetFirstOutputPin() const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 	return !CustomHLSLSettings->OutputPins.IsEmpty() ? &CustomHLSLSettings->OutputPins[0] : nullptr;
 }
 

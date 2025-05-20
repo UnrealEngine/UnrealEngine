@@ -72,7 +72,7 @@ public:
 	void SetKernelIndex(int32 InKernelIndex) { KernelIndex = InKernelIndex; }
 
 	/** Gets settings for node associated with this kernel, if any. */
-	virtual const UPCGSettings* GetSettings() const { return Settings; }
+	virtual const UPCGSettings* GetSettings() const;
 
 	/** Performs settings validation and returns true if this node is suitable for execution. */
 	virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
@@ -148,6 +148,7 @@ public:
 
 	virtual bool GetLogDataDescriptions() const { return bLogDataDescriptions; }
 
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 protected:
 #if WITH_EDITOR
 	/** Implement to do any additional initialization specific to your kernel. */
@@ -169,7 +170,7 @@ protected:
 	int32 KernelIndex = INDEX_NONE;
 
 	UPROPERTY()
-	TObjectPtr<const UPCGSettings> Settings;
+	TSoftObjectPtr<const UPCGSettings> Settings;
 
 	UPROPERTY()
 	bool bLogDataDescriptions = false;
@@ -188,4 +189,6 @@ protected:
 #if WITH_EDITOR
 	TSet<FName> InternalPinLabels;
 #endif
+
+	mutable TObjectPtr<const UPCGSettings> ResolvedSettings = nullptr;
 };

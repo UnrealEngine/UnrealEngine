@@ -31,11 +31,6 @@ namespace PCGSkinnedMeshSpawnerKernel
 	static const FText NoMeshEntriesFormat = LOCTEXT("NoMeshEntries", "No mesh entries provided in weighted mesh selector.");
 }
 
-const UPCGSettings* UPCGSkinnedMeshSpawnerKernel::GetSettings() const
-{
-	return Settings;
-}
-
 bool UPCGSkinnedMeshSpawnerKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InGraph);
@@ -111,7 +106,7 @@ bool UPCGSkinnedMeshSpawnerKernel::PerformStaticValidation()
 		return false;
 	}
 
-	const UPCGSkinnedMeshSpawnerSettings* SMSettings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(Settings);
+	const UPCGSkinnedMeshSpawnerSettings* SMSettings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetSettings());
 
 	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
 	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.

@@ -32,7 +32,7 @@ void UPCGDataProviderDataCollectionUpload::Initialize(const UComputeDataInterfac
 	const UPCGDataCollectionUploadDataInterface* DataInterface = CastChecked<UPCGDataCollectionUploadDataInterface>(InDataInterface);
 
 	Binding = CastChecked<UPCGDataBinding>(InBinding);
-	ProducerSettings = DataInterface->ProducerSettings;
+	ProducerSettings = DataInterface->GetProducerSettings();
 	GraphBindingIndex = DataInterface->GraphBindingIndex;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.

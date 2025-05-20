@@ -34,7 +34,8 @@ namespace PCGComputeKernel
 #if WITH_EDITOR
 void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 {
-	Settings = InParams.Settings;
+	ResolvedSettings = InParams.Settings;
+	Settings = ResolvedSettings;
 	bLogDataDescriptions = InParams.bLogDescriptions;
 	bInitialized = true;
 
@@ -44,11 +45,30 @@ void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 }
 #endif
 
+const UPCGSettings* UPCGComputeKernel::GetSettings() const
+{
+	if (!ResolvedSettings)
+	{
+		FGCScopeGuard Guard;
+		ResolvedSettings = Settings.Get();
+	}
+
+	return ResolvedSettings;
+}
+
+void UPCGComputeKernel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPCGComputeKernel* This = CastChecked<UPCGComputeKernel>(InThis);
+	Collector.AddReferencedObject(This->ResolvedSettings);
+}
+
 bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 {
 	if (!bInitialized)
 	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, LOCTEXT("UninitializeKernel", "Kernel was not initialized during compilation. Make sure to call Initialize() when creating your kernels."));
+		PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), LOCTEXT("UninitializeKernel", "Kernel was not initialized during compilation. Make sure to call Initialize() when creating your kernels."));
 		return false;
 	}
 
@@ -57,11 +77,11 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 	{
 		if (StaticLogEntry.Verbosity == EPCGKernelLogVerbosity::Error)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, StaticLogEntry.Message);
+			PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), StaticLogEntry.Message);
 		}
 		else
 		{
-			PCG_KERNEL_VALIDATION_WARN(InContext, Settings, StaticLogEntry.Message);
+			PCG_KERNEL_VALIDATION_WARN(InContext, GetSettings(), StaticLogEntry.Message);
 		}
 	}
 #endif

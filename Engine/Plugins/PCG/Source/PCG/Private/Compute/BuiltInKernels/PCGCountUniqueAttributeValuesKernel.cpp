@@ -52,7 +52,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 		{
 			if (!InputDataDesc->DataDescs.IsEmpty())
 			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 					LOCTEXT("AttributeMissing", "Count attribute '{0}' not found, this attribute must be present on all input data, and be of type String Key."),
 					FText::FromName(AttributeName)));
 			}
@@ -62,7 +62,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 
 		if (bConflictingTypesFound)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 				LOCTEXT("AttributeHasMultipleTypes", "Count attribute '{0}' found with multiple types in input data, all attributes must be of type String Key."),
 				FText::FromName(AttributeName)));
 
@@ -72,7 +72,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 		if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
 		{
 			// Attribute value counting only currently supported for attributes of type StringKey.
-			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
+			PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
 				LOCTEXT("AttributeTypeInvalid", "Cannot count values for attribute '{0}', only attributes of type String Key are currently supported."),
 				FText::FromName(AttributeName)));
 

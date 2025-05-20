@@ -16,6 +16,31 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCustomKernelDataInterface)
 
+void UPCGCustomKernelDataInterface::SetSettings(const UPCGSettings* InSettings)
+{
+	ResolvedSettings = InSettings;
+	Settings = ResolvedSettings;
+}
+
+const UPCGSettings* UPCGCustomKernelDataInterface::GetSettings() const
+{
+	if (!ResolvedSettings)
+	{
+		FGCScopeGuard Guard;
+		ResolvedSettings = Settings.Get();
+	}
+	
+	return ResolvedSettings;
+}
+
+void UPCGCustomKernelDataInterface::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPCGCustomKernelDataInterface* This = CastChecked<UPCGCustomKernelDataInterface>(InThis);
+	Collector.AddReferencedObject(This->ResolvedSettings);
+}
+
 void UPCGCustomKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
@@ -105,13 +130,15 @@ void UPCGCustomComputeKernelDataProvider::Initialize(const UComputeDataInterface
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
 	check(ExecutionSource);
-	check(DataInterface->Settings);
+
+	const UPCGSettings* DataInterfaceSettings = DataInterface->GetSettings();
+	check(DataInterfaceSettings);
 	check(DataInterface->Kernel);
 
 	Kernel = DataInterface->Kernel;
 	ThreadCountMultiplier = DataInterface->Kernel->GetThreadCountMultiplier();
-	Seed = static_cast<uint32>(DataInterface->Settings->GetSeed(ExecutionSource));
-	SeedSettings = static_cast<uint32>(DataInterface->Settings->Seed);
+	Seed = static_cast<uint32>(DataInterfaceSettings->GetSeed(ExecutionSource));
+	SeedSettings = static_cast<uint32>(DataInterfaceSettings->Seed);
 	SeedComponent = static_cast<uint32>(ExecutionSource->GetExecutionState().GetSeed());
 
 	SourceComponentBounds = ExecutionSource->GetExecutionState().GetBounds();

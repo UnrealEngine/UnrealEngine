@@ -11,11 +11,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGTemplateKernel"
 
-const UPCGSettings* UPCGNormalToDensityKernel::GetSettings() const
-{
-	return Settings;
-}
-
 bool UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InGraph);

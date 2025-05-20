@@ -1338,7 +1338,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		// Kernel data interface.
 		{
 			UPCGCustomKernelDataInterface* KernelDI = InOutContext.NewObject_AnyThread<UPCGCustomKernelDataInterface>(InOutComputeGraph);
-			KernelDI->Settings = Settings;
+			KernelDI->SetSettings(Settings);
 			KernelDI->Kernel = KernelWithBindings.Kernel;
 
 			const int32 KernelDIIndex = InOutComputeGraph->DataInterfaces.Num();

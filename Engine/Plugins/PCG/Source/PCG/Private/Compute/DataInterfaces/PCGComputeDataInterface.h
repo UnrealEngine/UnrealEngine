@@ -24,8 +24,10 @@ public:
 	/** Set the output pin label and label alias that this data interface is associated with. */
 	virtual void SetOutputPin(FName InOutputPinLabel, const FName* InOptionalOutputPinLabelAlias = nullptr);
 
-	void SetProducerSettings(TObjectPtr<const UPCGSettings> InProducerSettings) { ProducerSettings = InProducerSettings; }
-	TObjectPtr<const UPCGSettings> GetProducerSettings() const { return ProducerSettings; }
+	void SetProducerSettings(const UPCGSettings* InProducerSettings);
+	const UPCGSettings* GetProducerSettings() const;
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 public:
 	UPROPERTY()
@@ -33,9 +35,6 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
-
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ProducerSettings;
 
 	/** Label of output pin that this data interface is associated with. */
 	UPROPERTY()
@@ -47,6 +46,12 @@ public:
 	/** Generated PCG data will be assigned these labels. */
 	UPROPERTY()
 	TArray<FName> DownstreamInputPinLabelAliases;
+
+protected:
+	UPROPERTY()
+	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
+
+	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
 };
 
 UCLASS(Abstract, ClassGroup (Procedural))
@@ -70,7 +75,9 @@ public:
 	/** Release any handles to transient resources like GPU buffers. */
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
-	TObjectPtr<const UPCGSettings> GetProducerSettings() const { return ProducerSettings; }
+	const UPCGSettings* GetProducerSettings() const;
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 #if WITH_EDITOR
@@ -92,7 +99,9 @@ protected:
 
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ProducerSettings;
+	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
+
+	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
 };
 
 UCLASS(Abstract, ClassGroup = (Procedural))
