@@ -1106,12 +1106,24 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 {
 	DETOURED_CALL(SetFileAttributesW);
-	if (KeepInMemory(StringView(lpFileName, u32(wcslen(lpFileName))), true))
+
+	StringBuffer<> fixedFile;
+	FixPath(fixedFile, lpFileName);
+	DevirtualizePath(fixedFile);
+	StringKey fileKey = ToStringKeyLower(fixedFile);
+
+	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+	auto it = g_mappedFileTable.m_lookup.find(fileKey);
+	bool isMapped = it != g_mappedFileTable.m_lookup.end();
+	lock.Leave();
+
+	if (isMapped || g_rules->IsThrowAway(fixedFile, g_runningRemote))
 	{
-		DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(%ls) %u", lpFileName, dwFileAttributes);
+		DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(IGNORED) (%ls) %u", lpFileName, dwFileAttributes);
 		SetLastError(ERROR_SUCCESS);
 		return true;
 	}
+
 	DEBUG_LOG_TRUE(L"SetFileAttributesW", L"(%ls) %u", lpFileName, dwFileAttributes);
 	TimerScope ts(g_kernelStats.setFileInfo);
 	return True_SetFileAttributesW(lpFileName, dwFileAttributes);
@@ -1529,19 +1541,6 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	StringBuffer<> fixedNameLower(fixedName);
 	fixedNameLower.MakeLower();
 
-	if (KeepInMemory(fixedNameLower, true))
-	{
-		DEBUG_LOG_DETOURED(L"DeleteFileW", L"(INMEMORY) (%ls) -> Success", lpFileName);
-		SetLastError(ERROR_SUCCESS);
-		return TRUE;
-	}
-
-	if (fixedName.StartsWith(g_systemTemp.data))
-	{
-		DEBUG_LOG_TRUE(L"DeleteFileW", L"(%ls)", original);
-		return True_DeleteFileW(original);
-	}
-
 	StringKey fileNameKey = ToStringKey(fixedNameLower);
 
 	u32 directoryTableSize;
@@ -1569,7 +1568,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	return result;
 }
 
-bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)
+bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)
 {
 	DETOURED_CALL(MoveFileExW);
 
@@ -1583,8 +1582,11 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 
 	StringKey sourceKey = ToStringKeyLower(source);
 
+#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
 	if (KeepInMemory(source, false))
 	{
+		UBA_ASSERT(false);
+
 		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
 		auto it = g_mappedFileTable.m_lookup.find(sourceKey);
 		UBA_ASSERTF(it != g_mappedFileTable.m_lookup.end(), L"Can't find %ls", source.data);
@@ -1617,14 +1619,12 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 			sourceInfo.memoryFile = nullptr;
 
 			CloseHandle(tempHandle);
-			DEBUG_LOG_DETOURED(L"MoveFileExW", L"(memfile->memfile) %ls to %ls -> Success", lpExistingFileName, lpNewFileName);
+			DEBUG_LOG_DETOURED(func, L"(memfile->memfile) %ls to %ls -> Success", lpExistingFileName, lpNewFileName);
 			SetLastError(ERROR_SUCCESS);
 			return true;
 		}
 
-		UBA_ASSERT(!KeepInMemory(dest, true));
-
-		DEBUG_LOG_DETOURED(L"MoveFileExW", L"(memfile->file) %ls to %ls", lpExistingFileName, lpNewFileName);
+		DEBUG_LOG_DETOURED(func, L"(memfile->file) %ls to %ls", lpExistingFileName, lpNewFileName);
 
 		HANDLE h = CreateFile(lpNewFileName, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		if (h == INVALID_HANDLE_VALUE)
@@ -1645,6 +1645,7 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 		sourceInfo.deleted = true;
 		return true;
 	}
+#endif
 
 	StringKey destKey = ToStringKeyLower(dest);
 
@@ -1683,8 +1684,7 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 
 BOOL Detoured_MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)
 {
-	//UBA_ASSERT(!Contains(lpNewFileName, L"E:\\dev\\fn\\Engine\\Source\\Programs\\Shared\\EpicGames.UHT\\obj\\project.assets.json"));
-	return Shared_MoveFile(lpExistingFileName, lpNewFileName, dwFlags);
+	return Shared_MoveFile(TC("MoveFileExW"), lpExistingFileName, lpNewFileName, dwFlags);
 }
 
 // MoveFileW ends up here
@@ -1694,7 +1694,7 @@ BOOL Detoured_MoveFileWithProgressW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFil
 	StringBuffer<> source;
 	FixPath(source, lpExistingFileName);
 
-	return Shared_MoveFile(lpExistingFileName, lpNewFileName, dwFlags);
+	return Shared_MoveFile(TC("MoveFileWithProgressW"), lpExistingFileName, lpNewFileName, dwFlags);
 
 	//UBA_ASSERT(!g_runningRemote);
 	//DEBUG_LOG_TRUE(L"MoveFileWithProgressW", L"%ls to %ls", lpExistingFileName, lpNewFileName);

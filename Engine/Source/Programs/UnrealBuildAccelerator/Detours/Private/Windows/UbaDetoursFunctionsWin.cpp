@@ -547,7 +547,6 @@ const wchar_t* HandleToName(HANDLE handle)
 }
 
 
-bool NeedsSharedMemory(const wchar_t* file) { return g_allowKeepFilesInMemory && g_rules->NeedsSharedMemory(file); }
 u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
 
 bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr)
@@ -1067,7 +1066,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			FatalError(4444, L"What the heck: %s (%s)", g_virtualApplication.data, applicationBuffer.data);
 	}
 
-	const wchar_t* cmdLine = True_GetCommandLineW();
+	const wchar_t* cmdLine = True_GetCommandLineW();(void)cmdLine;
 
 	// Command line should always have the virtualized proper host path, if it doesn't, then it is CreateProcess call that is wrong
 	#if 0

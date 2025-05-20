@@ -96,7 +96,6 @@ namespace uba
 		u32 InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
-		void ClearTempFiles();
 		void WaitForParent();
 		void WaitForChildrenExit();
 		bool CancelWithError(bool dummy = true);
@@ -135,8 +134,6 @@ namespace uba
 		{
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
-			ReaderWriterLock tempFilesLock;
-			UnorderedMap<StringKey, WrittenFile> tempFiles;
 		};
 
 		u32 m_nativeProcessId = 0;
@@ -161,7 +158,6 @@ namespace uba
 		Vector<u8> m_trackedOutputs;
 		Vector<ProcessHandle> m_childProcesses;
 		Shared& m_shared;
-		Atomic<u32> m_tempFilesModified;
 		SessionStats m_sessionStats;
 		StorageStats m_storageStats;
 		ProcessStats m_processStats;

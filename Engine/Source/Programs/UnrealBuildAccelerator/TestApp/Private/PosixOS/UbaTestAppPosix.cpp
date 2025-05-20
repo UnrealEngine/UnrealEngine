@@ -236,7 +236,7 @@ int main(int argc, char* argv[])
 		struct stat attr;
 		if (stat(str, &attr) == -1)
 			return 255;
-		return attr.st_mode;
+		return 1;
 	}
 	else if (strcmp(argv[1], "-popen") == 0)
 	{

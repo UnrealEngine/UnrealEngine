@@ -185,6 +185,10 @@ namespace uba
 			info.fileNameKey = key;
 			info.size = fileSize;
 
+			#if !PLATFORM_WINDOWS
+			info.isWritten = true;
+			#endif
+
 			if (mappingHandle.IsValid())
 				backedName.Clear().Append(':').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(0);
 
@@ -205,30 +209,6 @@ namespace uba
 			BinaryReader reader;
 			directoryTableSize = reader.ReadU32();
 			fileMappingTableSize = reader.ReadU32();
-
-#if PLATFORM_WINDOWS
-			if (u32 tempFileCount = reader.ReadU32())
-			{
-				SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, _);
-				while (tempFileCount--)
-				{
-					StringKey fileNameKey = reader.ReadStringKey();
-					u64 fileSize = reader.ReadU64();
-					auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
-					if (findIt == g_mappedFileTable.m_lookup.end())
-						continue;
-					FileInfo& info = findIt->second;
-					UBA_ASSERT(info.memoryFile);
-					if (!info.memoryFile)
-						continue;
-					info.memoryFile->writtenSize = fileSize;
-					if (fileSize <= info.memoryFile->committedSize)
-						continue;
-					UBA_ASSERT(info.memoryFile->committedSize == 0);
-					info.memoryFile->EnsureCommitted(DetouredHandle(HandleType_File), fileSize);
-				}
-			}
-#endif
 			UpdateWrittenFiles(reader);
 
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");

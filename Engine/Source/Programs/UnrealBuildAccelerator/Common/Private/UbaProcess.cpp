@@ -183,7 +183,6 @@ namespace uba
 			for (auto& pair : m_shared.writtenFiles)
 				if (pair.second.mappingHandle.IsValid())
 					CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
-			ClearTempFiles();
 			delete &m_shared;
 		}
 	}
@@ -588,7 +587,6 @@ namespace uba
 			m_trackedInputs.clear();
 
 			m_shared.writtenFiles.clear();
-			ClearTempFiles();
 		}
 
 		#if PLATFORM_WINDOWS
@@ -632,9 +630,6 @@ namespace uba
 			m_session.m_processCommunicationAllocator.Free(m_comMemory);
 			m_comMemory = {};
 		}
-
-		if (!m_parentProcess)
-			ClearTempFiles();
 
 		if (m_startInfo.exitedFunc)
 		{
@@ -956,21 +951,6 @@ namespace uba
 	{
 		writer.WriteU32(m_session.GetDirectoryTableSize());
 		writer.WriteU32(m_session.GetFileMappingSize());
-
-		if (m_tempFilesModified)
-		{
-			// This should be very rare (lld-link.exe uses it for mt.exe).. if we get too many temp files we'll need to rethink this design
-			SCOPED_READ_LOCK(m_shared.tempFilesLock, l);
-			writer.WriteU32(u32(m_shared.tempFiles.size()));
-			for (auto& kv : m_shared.tempFiles)
-			{
-				writer.WriteStringKey(kv.first);
-				writer.WriteU64(kv.second.mappingWritten);
-			}
-		}
-		else
-			writer.WriteU32(0);
-
 		return HandleGetWrittenFiles(reader, writer);
 	}
 
@@ -1157,18 +1137,6 @@ namespace uba
 		return true;
 	}
 
-	bool ProcessImpl::HandleCreateTempFile(BinaryReader& reader, BinaryWriter& writer)
-	{
-		CreateTempFile(reader, m_nativeProcessHandle, m_startInfo.application);
-		return true;
-	}
-
-	bool ProcessImpl::HandleOpenTempFile(BinaryReader& reader, BinaryWriter& writer)
-	{
-		OpenTempFile(reader, writer, m_startInfo.application);
-		return true;
-	}
-
 	bool ProcessImpl::HandleVirtualAllocFailed(BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<> allocType;
@@ -1300,8 +1268,6 @@ namespace uba
 		m_trackedOutputs.clear();
 		m_shared.writtenFiles.clear();
 
-		ClearTempFiles();
-		
 		m_processStats = {};
 		m_sessionStats = {};
 		m_storageStats = {};
@@ -1384,58 +1350,6 @@ namespace uba
 	bool ProcessImpl::HandleRunSpecialProgram(BinaryReader& reader, BinaryWriter& writer)
 	{
 		m_session.RunSpecialProgram(*this, reader, writer);
-		return true;
-	}
-
-	bool ProcessImpl::CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application)
-	{
-		StringKey key = reader.ReadStringKey();
-		StringBuffer<> fileName;
-		reader.ReadString(fileName);
-		FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-		u64 mappingHandleSize = reader.ReadU64();
-
-		FileMappingHandle newHandle;
-		if (!DuplicateFileMapping(m_session.m_logger, nativeProcessHandle, mappingHandle, GetCurrentProcessHandle(), newHandle, 0, false, DUPLICATE_SAME_ACCESS, fileName.data))
-		{
-			m_session.m_logger.Error(TC("Failed to duplicate handle for temp file (%s)"), fileName.data);
-			return true;
-		}
-
-		SCOPED_WRITE_LOCK(m_shared.tempFilesLock, tempLock);
-		auto insres = m_shared.tempFiles.try_emplace(key, WrittenFile{ nullptr, StringKeyZero, fileName.data, fileName.data, newHandle, mappingHandleSize, mappingHandle });
-		if (insres.second)
-			return true;
-
-		++m_tempFilesModified;
-		WrittenFile& tempFile = insres.first->second;
-		FileMappingHandle oldMapping = tempFile.mappingHandle;
-		tempFile.mappingHandle = newHandle;
-		tempFile.mappingWritten = mappingHandleSize;
-		tempLock.Leave();
-		CloseFileMapping(m_session.m_logger, oldMapping, fileName.data);
-		return true;
-	}
-
-	bool ProcessImpl::OpenTempFile(BinaryReader& reader, BinaryWriter& writer, const tchar* application)
-	{
-		StringKey fileKey = reader.ReadStringKey();
-		StringBuffer<> fileName;
-		reader.ReadString(fileName);
-					
-		u64 mappingHandle = 0;
-		u64 mappingWritten = 0;
-
-		SCOPED_READ_LOCK(m_shared.tempFilesLock, lock);
-		auto findIt = m_shared.tempFiles.find(fileKey);
-		if (findIt != m_shared.tempFiles.end())
-		{
-			mappingHandle = findIt->second.mappingHandle.ToU64();
-			mappingWritten = findIt->second.mappingWritten;
-		}
-
-		writer.WriteU64(mappingHandle);
-		writer.WriteU64(mappingWritten);
 		return true;
 	}
 
@@ -2254,14 +2168,6 @@ namespace uba
 		return true;
 	}
 #endif
-
-	void ProcessImpl::ClearTempFiles()
-	{
-		for (auto& pair : m_shared.tempFiles)
-			if (pair.second.mappingHandle.IsValid())
-				CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
-		m_shared.tempFiles.clear();
-	}
 
 	void ProcessImpl::WaitForParent()
 	{

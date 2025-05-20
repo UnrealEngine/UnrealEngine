@@ -239,6 +239,18 @@ namespace uba
 
 	bool Session::WriteFileToDisk(ProcessImpl& process, WrittenFile& file)
 	{
+		auto& rules = *process.m_startInfo.rules;
+
+		if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
+		{
+			CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
+			file.mappingHandle = {};
+			#if UBA_DEBUG
+			m_logger.Info(TC("Skipping writing temp file %s to disk"), file.name.c_str());
+			#endif
+			return true;
+		}
+
 		bool shouldEvictFromMemory = IsRarelyReadAfterWritten(process, file.name) || file.mappingWritten > m_keepOutputFileMemoryMapsThreshold;
 
 		u64 writtenSize = 0;
@@ -246,7 +258,6 @@ namespace uba
 
 		if (shouldWriteToDisk)
 		{
-			auto& rules = *process.m_startInfo.rules;
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
 			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
@@ -2960,6 +2971,9 @@ namespace uba
 
 	bool Session::DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg)
 	{
+		out.result = true;
+		bool deleteRealFile = true;
+
 		if (msg.closeId != 0)
 		{
 			SCOPED_FUTEX(m_activeFilesLock, lock);
@@ -2971,9 +2985,26 @@ namespace uba
 			m_outputFiles.erase(msg.fileName.data);
 		}
 
+		{
+			auto& shared = msg.process.m_shared;
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			auto findIt = shared.writtenFiles.find(msg.fileNameKey);
+			if (findIt != shared.writtenFiles.end())
+			{
+				WrittenFile& writtenFile = findIt->second;
+				if (writtenFile.mappingHandle.IsValid())
+				{
+					CloseFileMapping(m_logger, writtenFile.mappingHandle, writtenFile.name.c_str());
+					deleteRealFile = false;
+				}
+				shared.writtenFiles.erase(findIt);
+			}
+		}
+
 		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
-		out.result = uba::DeleteFileW(msg.fileName.data);
+		if (deleteRealFile)
+			out.result = uba::DeleteFileW(msg.fileName.data);
 		out.errorCode = GetLastError();
 		out.directoryTableSize = RegisterDeleteFile(msg.fileNameKey, msg.fileName);
 		return true;
@@ -3023,6 +3054,7 @@ namespace uba
 				UBA_ASSERT(insres.second);
 				WrittenFile& newFile = insres.first->second;
 				newFile = oldFile;
+				newFile.key = msg.toKey;
 				newFile.name = msg.toName.data;
 				fs.writtenFiles.erase(findIt);
 

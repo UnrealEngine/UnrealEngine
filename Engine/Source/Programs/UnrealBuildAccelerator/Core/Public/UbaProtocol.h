@@ -24,8 +24,6 @@ namespace uba
 		UBA_PROCESS_MESSAGE(CreateProcess) \
 		UBA_PROCESS_MESSAGE(StartProcess) \
 		UBA_PROCESS_MESSAGE(ExitChildProcess) \
-		UBA_PROCESS_MESSAGE(CreateTempFile) \
-		UBA_PROCESS_MESSAGE(OpenTempFile) \
 		UBA_PROCESS_MESSAGE(VirtualAllocFailed) \
 		UBA_PROCESS_MESSAGE(Log) \
 		UBA_PROCESS_MESSAGE(EchoOn) \
@@ -51,7 +49,7 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 	};
 
-	inline constexpr u32 ProcessMessageVersion = 1345;
+	inline constexpr u32 ProcessMessageVersion = 1346;
 
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 

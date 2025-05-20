@@ -121,7 +121,6 @@ namespace uba
 		u32 lastError;
 	};
 
-	inline bool KeepInMemory(const StringView& fileName, bool isWrite) { return g_allowKeepFilesInMemory && g_rules->KeepInMemory(fileName, g_systemTemp.data, g_runningRemote, isWrite); }
 	bool CouldBeCompressedFile(const StringView& fileName);
 
 	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError);

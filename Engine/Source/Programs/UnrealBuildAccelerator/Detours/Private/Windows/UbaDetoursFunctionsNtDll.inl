@@ -856,7 +856,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	bool useContent = IsContentUse(DesiredAccess, CreateDisposition);
 	bool isWrite = IsWrite(DesiredAccess, CreateDisposition);
 	bool isThrowAway = g_rules->IsThrowAway(fileName, g_runningRemote);
-	bool keepInMemory = KeepInMemory(fileName, isWrite) || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName) && g_allowKeepFilesInMemory) || (isWrite && isThrowAway);
+	bool keepInMemory = g_allowKeepFilesInMemory && g_rules->KeepInMemory(fileName, g_systemTemp, g_runningRemote, isWrite);
+	
+	keepInMemory = keepInMemory || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName) && g_allowKeepFilesInMemory) || (isWrite && isThrowAway);
 
 #if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* isWriteStr = isWrite ? L" WRITE" : L""; (void)isWriteStr;
@@ -1279,58 +1281,26 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		if (!info.memoryFile)
 		{
-			if (NeedsSharedMemory(fileName.data))
+			if (!isThrowAway && CreateDisposition == FILE_OPEN)
 			{
-				#if UBA_DEBUG_LOG_ENABLED
-				memoryType = L"SHAREDMEMORY";
-				#endif
+				if (!info.memoryFile)
 				{
-					RPC_MESSAGE(OpenTempFile, openTempFile)
-					writer.WriteStringKey(fileNameKey);
-					writer.WriteString(fileNameLower);
-					writer.Flush();
-					BinaryReader reader;
-					FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-					u64 mappingHandleSize = reader.ReadU64();
-					pcs.Leave();
-					if (mappingHandle.IsValid())
-					{
-						TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
-					}
-					else if (isWrite)
-					{
-						info.memoryFile = new MemoryFile(false, FileTypeMaxSize(fileName, isSystemOrTempFile), false, fileName.data);
-					}
-					else
-					{
-						DEBUG_LOG_DETOURED(funcName, L"(memory) not found (%ls)", fileName.data);
-						return STATUS_OBJECT_NAME_NOT_FOUND;
-					}
+					*hFileHandle = INVALID_HANDLE_VALUE;
+					DEBUG_LOG_DETOURED(funcName, L"ALREADYEXISTS (%ls) -> Error", fileName.data);
+					return STATUS_OBJECT_NAME_EXISTS;//STATUS_OBJECT_NAME_NOT_FOUND;
 				}
 			}
 			else
 			{
-				if (!isThrowAway && CreateDisposition == FILE_OPEN)
+				bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName);
+				if (isOutput && (CreateDisposition & FILE_OPEN_IF) == 0)
 				{
-					if (!info.memoryFile)
-					{
-						*hFileHandle = INVALID_HANDLE_VALUE;
-						DEBUG_LOG_DETOURED(funcName, L"ALREADYEXISTS (%ls) -> Error", fileName.data);
-						return STATUS_OBJECT_NAME_EXISTS;//STATUS_OBJECT_NAME_NOT_FOUND;
-					}
+					UBA_ASSERTF(false, TC("Trying to open %s with openif. This is not supported"), fileName.data);
 				}
-				else
-				{
-					bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName);
-					if (isOutput && (CreateDisposition & FILE_OPEN_IF) == 0)
-					{
-						UBA_ASSERTF(false, TC("Trying to open %s with openif. This is not supported"), fileName.data);
-					}
 
-					bool isLocal = !isOutput;
-					//UBA_ASSERTF(CreateDisposition != FILE_OPEN || Contains(fileName.data, L"vctip_"), TC("Unsupported disposition %u for file %s"), CreateDisposition, fileName.data);
-					info.memoryFile = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
-				}
+				bool isLocal = !isOutput;
+				//UBA_ASSERTF(CreateDisposition != FILE_OPEN || Contains(fileName.data, L"vctip_"), TC("Unsupported disposition %u for file %s"), CreateDisposition, fileName.data);
+				info.memoryFile = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
 			}
 
 			// TODO: Time should be in sync with host machine!
@@ -1610,20 +1580,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				fo->ownsFileInfo = false;
 				fo->newName.clear();
 			}
-		}
-		else if (NeedsSharedMemory(fi.originalName) && IsWrite(fo->desiredAccess, 0))
-		{
-			UBA_ASSERT(!mf->isLocalOnly);
-			StringBuffer<> fixedName;
-			FixPath(fixedName, path);
-
-			RPC_MESSAGE(CreateTempFile, createTempFile)
-			writer.WriteStringKey(ToStringKeyLower(fixedName));
-			writer.WriteString(fixedName);
-			writer.WriteU64(mappingHandle.ToU64());
-			writer.WriteU64(mappingWritten);
-			writer.Flush();
-			BinaryReader reader;
 		}
 	}
 	else if (fo->deleteOnClose && dh.trueHandle == INVALID_HANDLE_VALUE) // We have used an optimized handle that actually never opens the file so we need to delete it manually

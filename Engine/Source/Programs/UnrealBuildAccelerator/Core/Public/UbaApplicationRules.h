@@ -43,23 +43,16 @@ namespace uba
 		}
 
 		// Throw-away means that the file is temporary and will not be used after process exists. (By default these are kept in memory and never touch disk)
-		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const
+		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const
 		{
 			return false;
 		}
 
 		// Keep file in memory
 		// If this returns true it means that file will be kept in memory and never touch disk.
-		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const
+		virtual bool KeepInMemory(StringView fileName, StringView systemTemp, bool isRunningRemote, bool isWrite) const
 		{
 			return IsThrowAway(fileName, isRunningRemote);
-		}
-
-		// For files that are kept in memory but shared between process (temporary files where one process write and another read)
-		// This only works if file is never read outside of the same process hierarchy
-		virtual bool NeedsSharedMemory(const tchar* file) const
-		{
-			return false;
 		}
 
 		// Max file size if using memory files. Setting this value to a proper size is important because of Wine on linux use this
@@ -72,6 +65,12 @@ namespace uba
 
 		// Outputfile means that it is kept in memory and then sent back to session process which can decide to write it to disk or send it over network
 		virtual bool IsOutputFile(const StringView& fileName) const
+		{
+			return false;
+		}
+
+		// In general, output files in temp are dropped and never gets written to disk or networked to host.
+		virtual bool KeepTempOutputFile(const StringView& fileName) const
 		{
 			return false;
 		}

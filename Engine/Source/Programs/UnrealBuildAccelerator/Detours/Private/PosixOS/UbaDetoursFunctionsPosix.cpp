@@ -27,6 +27,8 @@
 #include <crt_externs.h>
 #endif
 
+#define UBA_DETOUR_DEBUG 0//UBA_DEBUG
+
 namespace uba
 {
 	constexpr bool g_logToScreen = false;
@@ -119,7 +121,7 @@ using namespace uba;
 	DETOURED_FUNCTION_MACOS \
 
 
-#if UBA_DEBUG && PLATFORM_LINUX
+#if UBA_DETOUR_DEBUG && PLATFORM_LINUX
 #define DETOURED_FUNCTION_DEBUG \
 	DETOURED_FUNCTION(write) \
 
@@ -325,10 +327,17 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	FixPath(fileName, file);
 	DevirtualizePath(fileName);
 
+	u32 desiredAccess = GetFileAccessFlags(flags);
+	bool isWrite = desiredAccess & AccessFlag_Write;
+
+	#if UBA_DEBUG_LOG_ENABLED
+	const char* isWriteStr = isWrite ? " WRITE" : ""; (void)isWriteStr;
+	#endif
+
 	if (!CanDetour2(fileName) || fileName.Equals("/"))
 	{
 		int res = trueOpen(file, flags, mode);
-		DEBUG_LOG_TRUE(funcName, "NODETOUR (%s) -> %i", file, res);
+		DEBUG_LOG_TRUE(funcName, "NODETOUR%s (%s) -> %i", isWriteStr, file, res);
 		return res;
 	}
 
@@ -350,13 +359,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 
 	u64 size = InvalidValue;
 	u32 closeId = 0;
-	u32 desiredAccess = GetFileAccessFlags(flags);
-	bool isWrite = desiredAccess & AccessFlag_Write;
 	u32 dirTableOffset = ~u32(0);
-
-#if UBA_DEBUG_LOG_ENABLED
-	const char* isWriteStr = isWrite ? " WRITE" : ""; (void)isWriteStr;
-	#endif
 
 	if (g_allowDirectoryCache)
 	{
@@ -398,7 +401,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 
 	const char* realFileName = fileName.data;
 
-	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, _);
+	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, fileTableLock);
 	auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 	FileInfo& info = insres.first->second;
 	FileInfo* fileInfo = &info;
@@ -450,6 +453,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 			realFileName = info.name;
 		}
 	}
+	fileTableLock.Leave();
 
 	if (realFileName[0] == '$')
 	{
@@ -581,8 +585,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 	g_fileHandles.erase(findIt);
 	lock.Leave();
 
-	trueClose();
-
+	auto closeGuard = MakeGuard([&]() { trueClose(); });
 	if (--fo->refCount)
 		return;
 
@@ -593,6 +596,11 @@ void Shared_close(int fd, const TrueClose& trueClose)
 
 	if (fo->closeId)
 	{
+		struct stat attr;
+		TRUE_WRAPPER(fstat)(fd, &attr); // is this safe? not sure about fflush and user space FILE* streams
+		fi.size = attr.st_size;
+		fi.isWritten = true;
+		closeGuard.Execute();
 		//for (auto& kv : g_fileHandles)
 		//	UBA_ASSERT(&fi != kv.second.fileObject->fileInfo);
 		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
@@ -1129,7 +1137,7 @@ UBA_EXPORT int UBA_WRAPPER(open)(const char* file, int flags, ...)
 	return Shared_open("open", file, flags, mode, [](const char* realFile, int flags, int mode) { return TRUE_WRAPPER(open)(realFile, flags, mode); });
 }
 
-#if UBA_DEBUG && PLATFORM_LINUX
+#if UBA_DETOUR_DEBUG && PLATFORM_LINUX
 UBA_EXPORT ssize_t UBA_WRAPPER(write)(int fd, const void* buf, size_t count)
 {
 	UBA_INIT_DETOUR(write, fd, buf, count);
@@ -1689,6 +1697,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 			info = findIt->second;
 		info.originalName = g_memoryBlock.Strdup(fixedNewPath).data;
 		info.name = info.originalName;
+		info.isWritten = true;
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
@@ -2858,7 +2867,7 @@ namespace uba
 	{
 		int t = errno;
 
-		#if UBA_DEBUG && PLATFORM_LINUX
+		#if UBA_DETOUR_DEBUG && PLATFORM_LINUX
 		TRUE_WRAPPER(write)(g_debugFile, str, strLen);
 		#else
 		write(g_debugFile, str, strLen);

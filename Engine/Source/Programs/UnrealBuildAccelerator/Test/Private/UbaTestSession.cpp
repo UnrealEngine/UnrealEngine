@@ -12,7 +12,16 @@
 
 namespace uba
 {
-	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool enableDetour)
+	u32 GetTimeoutTime()
+	{
+		#if PLATFORM_WINDOWS
+		if (IsDebuggerPresent())
+			return 10'000'000;
+		#endif
+		return 10'000;
+	}
+
+	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& config, const TestSessionFunction& testFunc, bool enableDetour = true)
 	{
 		LogWriter& logWriter = logger.m_writer;
 
@@ -23,6 +32,7 @@ namespace uba
 
 		StorageCreateInfo storageInfo(rootDir.data, logWriter);
 		storageInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageInfo.Apply(config);
 		StorageImpl storage(storageInfo);
 
 		bool ctorSuccess = true;
@@ -31,6 +41,7 @@ namespace uba
 		SessionServerCreateInfo sessionServerInfo(storage, server, logWriter);
 		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
+		sessionServerInfo.Apply(config);
 
 		#if UBA_DEBUG
 		sessionServerInfo.logToFile = true;
@@ -51,11 +62,52 @@ namespace uba
 		return testFunc(logger, session, workingDir.data, [&](const ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); });
 	}
 
+	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool enableDetour)
+	{
+		return RunLocal(logger, testRootDir, {}, testFunc, enableDetour);
+	}
+
+	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out)
+	{
+		GetDirectoryOfCurrentModule(logger, out);
+		out.EnsureEndsWithSlash();
+		out.Append(IsWindows ? TC("UbaTestApp.exe") : TC("UbaTestApp"));
+	}
+
+	bool RunTestApp(LoggerWithWriter& logger, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* arguments, ProcessHandle* outHandle = nullptr)
+	{
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+
+		ProcessStartInfo processInfo;
+		processInfo.application = testApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = arguments;
+		processInfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
+			{
+				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(line);
+			};
+
+		ProcessHandle process = runProcess(processInfo);
+		if (!process.WaitForExit(GetTimeoutTime()))
+			return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
+		if (outHandle)
+			*outHandle = process;
+		u32 exitCode = process.GetExitCode();
+		if (exitCode == 0)
+			return true;
+		for (auto& logLine : process.GetLogLines())
+			logger.Error(logLine.text.c_str());
+		return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
+	}
+
 	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
-	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const TestServerClientSessionFunction& testFunc)
+	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc)
 	{
 		LogWriter& logWriter = logger.m_writer;
-		NetworkBackendTcp tcpBackend(logWriter);
+		NetworkBackendTcpCreateInfo tcpInfo{logWriter};
+		tcpInfo.Apply(serverConfig);
+		NetworkBackendTcp tcpBackend(tcpInfo);
 
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, { logWriter });
@@ -68,6 +120,7 @@ namespace uba
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
 		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageServerInfo.Apply(serverConfig);
 		auto& storageServer = *new StorageServer(storageServerInfo);
 		auto ssg = MakeGuard([&]() { delete &storageServer; });
 
@@ -79,6 +132,7 @@ namespace uba
 		sessionServerInfo.logToFile = true;
 		sessionServerInfo.remoteLogEnabled = true;
 		#endif
+		sessionServerInfo.Apply(serverConfig);
 
 		auto& sessionServer = *new SessionServer(sessionServerInfo);
 		auto ssg2 = MakeGuard([&]() { delete &sessionServer; });
@@ -129,7 +183,7 @@ namespace uba
 
 		SessionClientCreateInfo sessionClientInfo(storageClient, client, logWriter);
 		sessionClientInfo.rootDir = rootDir.data;
-		sessionClientInfo.allowKeepFilesInMemory = false;
+		//sessionClientInfo.allowKeepFilesInMemory = false;
 
 		#if UBA_DEBUG
 		sessionClientInfo.logToFile = true;
@@ -157,22 +211,19 @@ namespace uba
 		return testFunc(logger, workingDir, sessionServer, sessionClient);
 	}
 
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll, bool serverShouldListen)
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& serverConfig, const TestSessionFunction& testFunc, bool deleteAll = true, bool serverShouldListen = true)
 	{
-		return SetupServerClientSession(logger, testRootDir, deleteAll, serverShouldListen,
+		return SetupServerClientSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig,
 			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
 			{
 				return testFunc(logger, sessionServer, workingDir.data, [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); });
 			});
 	}
 
-	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out)
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll, bool serverShouldListen)
 	{
-		GetDirectoryOfCurrentModule(logger, out);
-		out.EnsureEndsWithSlash();
-		out.Append(IsWindows ? TC("UbaTestApp.exe") : TC("UbaTestApp"));
+		return RunRemote(logger, testRootDir, {}, testFunc, deleteAll, serverShouldListen);
 	}
-
 	bool CreateTextFile(StringBufferBase& outPath, LoggerWithWriter& logger, const tchar* workingDir, const tchar* fileName, const char* text)
 	{
 		outPath.Clear().Append(workingDir).EnsureEndsWithSlash().Append(fileName);
@@ -183,11 +234,8 @@ namespace uba
 		return fr.Close();
 	}
 
-	bool RunTestApp(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+	bool RunTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
 	{
-		StringBuffer<MaxPath> testApp;
-		GetTestAppPath(logger, testApp);
-
 		StringBuffer<MaxPath> fileR;
 		if (!CreateTextFile(fileR, logger, workingDir, TC("FileR.h"), "Foo"))
 			return false;
@@ -212,25 +260,8 @@ namespace uba
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
 		}
 
-		ProcessStartInfo processInfo;
-		processInfo.application = testApp.data;
-		processInfo.workingDir = workingDir;
-		processInfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
-			{
-				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(line);
-			};
-
-		ProcessHandle process = runProcess(processInfo);
-		if (!process.WaitForExit(100000))
-			return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
-		u32 exitCode = process.GetExitCode();
-
-		if (exitCode != 0)
-		{
-			for (auto& logLine : process.GetLogLines())
-				logger.Error(logLine.text.c_str());
-			return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
-		}
+		if (!RunTestApp(logger, workingDir, runProcess, TC("")))
+			return false;
 
 		{
 			StringBuffer<MaxPath> fileW2;
@@ -313,7 +344,7 @@ namespace uba
 		processInfo.arguments = args.data;
 
 		processInfo.workingDir = workingDir;
-		//processInfo.logFile = TC("/home/honk/RunClang.log");
+		//processInfo.logFile = TC("/mnt/e/temp/ttt/RunClang.log");
 		ProcessHandle process = runProcess(processInfo);
 		if (!process.WaitForExit(40000))
 			return logger.Error(TC("clang++ timed out"));
@@ -336,24 +367,10 @@ namespace uba
 				return u32(helloBytes);
 			});
 
-		StringBuffer<> testApp;
-		GetTestAppPath(logger, testApp);
-
-		ProcessStartInfo processInfo;
-		processInfo.application = testApp.data;
-		processInfo.workingDir = workingDir;
-		processInfo.arguments = TC("Whatever");
-		ProcessHandle process = runProcess(processInfo);
-		if (!process.WaitForExit(10000))
-			return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
-		u32 exitCode = process.GetExitCode();
-
-		if (exitCode != 0)
-			return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
-
+		if (!RunTestApp(logger, workingDir, runProcess, TC("Whatever")))
+			return false;
 		if (!gotMessage)
 			return logger.Error(TC("Never got message from UbaTestApp"));
-
 		return true;
 	}
 
@@ -371,12 +388,12 @@ namespace uba
 	// exercise various file functions which will actually go through our detour library.
 	bool TestDetouredTestApp(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
-		return RunLocal(logger, testRootDir, RunTestApp);
+		return RunLocal(logger, testRootDir, RunTestAppTests);
 	}
 
 	bool TestRemoteDetouredTestApp(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
-		return RunRemote(logger, testRootDir, RunTestApp);
+		return RunRemote(logger, testRootDir, RunTestAppTests);
 	}
 
 	bool TestCustomService(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
@@ -419,7 +436,7 @@ namespace uba
 				processInfo.arguments = file.data;
 				processInfo.logFile = TC("/home/honk/Touch.log");
 				ProcessHandle process = runProcess(processInfo);
-				if (!process.WaitForExit(10000))
+				if (!process.WaitForExit(GetTimeoutTime()))
 					return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 				u32 exitCode = process.GetExitCode();
 				if (exitCode != 0)
@@ -451,7 +468,7 @@ namespace uba
 					};
 
 				ProcessHandle process = runProcess(processInfo);
-				if (!process.WaitForExit(100000))
+				if (!process.WaitForExit(GetTimeoutTime()))
 					return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 				u32 exitCode = process.GetExitCode();
 
@@ -513,7 +530,7 @@ namespace uba
 
 				for (auto& process : processes)
 				{
-					if (!process.WaitForExit(10000))
+					if (!process.WaitForExit(GetTimeoutTime()))
 						return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 					u32 exitCode = process.GetExitCode();
 					if (exitCode != 0)
@@ -540,7 +557,7 @@ namespace uba
 
 		ProcessHandle process = runProcess(processInfo);
 
-		if (!process.WaitForExit(10000))
+		if (!process.WaitForExit(GetTimeoutTime()))
 			return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 		u32 exitCode = process.GetExitCode();
 		if (exitCode != 0)
@@ -578,7 +595,7 @@ namespace uba
 				arg.Append(file);
 				processInfo.arguments = arg.data;
 				ProcessHandle process = runProcess(processInfo);
-				if (!process.WaitForExit(100000))
+				if (!process.WaitForExit(GetTimeoutTime()))
 					return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 				u32 exitCode =  process.GetExitCode();
 				return exitCode == 255 ? INVALID_FILE_ATTRIBUTES : exitCode;
@@ -677,7 +694,7 @@ namespace uba
 	bool TestRemoteDirectoryTable(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 #if 0
-		return SetupServerClientSession(logger, testRootDir, true, true,
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
 			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
 			{
 				u32 attributes;
@@ -697,5 +714,4 @@ namespace uba
 		return true;
 #endif
 	}
-
 }

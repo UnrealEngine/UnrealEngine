@@ -62,6 +62,8 @@ namespace uba
 		u32 fileMapDesiredAccess = PAGE_READONLY;
 		u32 fileMapViewDesiredAccess = FILE_MAP_READ; // This is the parameter to MapViewOfFile
 		bool mappingChecked = false;
+		#else
+		bool isWritten = false;
 		#endif
 	};
 

@@ -690,17 +690,30 @@ namespace uba
 
 	bool SessionClient::SendFiles(ProcessImpl& process, Timer& sendFiles)
 	{
+		auto& rules = *process.m_startInfo.rules;
+
 		StorageStatsScope storageStatsScope(process.m_storageStats);
 		for (auto& pair : process.m_shared.writtenFiles)
 		{
 			WrittenFile& file = pair.second;
+
+			if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
+			{
+				CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
+				file.mappingHandle = {};
+				#if UBA_DEBUG
+				m_logger.Info(TC("Skipping sending back temp file %s"), file.name.c_str());
+				#endif
+				continue;
+			}
+
 			TimerScope timer(sendFiles);
 #ifdef _DEBUG
 			if (!pair.second.mappingHandle.IsValid())
-				m_logger.Warning(TC("%s is not using file mapping"), pair.first.c_str());
+				m_logger.Warning(TC("%s is not using file mapping"), file.name.c_str());
 #endif
 			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, file.name);
-			bool compressed = process.m_startInfo.rules->SendFileCompressedFromClient(file.name);
+			bool compressed = rules.SendFileCompressedFromClient(file.name);
 			if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 				return false;
 		}
