@@ -29,6 +29,8 @@
 
 // Skeleton definitions extracted to avoid clutter
 #include "MetaHumanSkeletonDefinitions.inl"
+#include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
+#include "Verification/MetaHumanCharacterVerification.h"
 
 using namespace UE::MetaHuman;
 #define LOCTEXT_NAMESPACE "MetaHumanAssetManager"
@@ -272,9 +274,9 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 								if (Cards.ImportedMesh)
 								{
 									Asset.Details.CardMeshCount += 1;
-									for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
+									if (Cards.ImportedMesh->GetNumLODs())
 									{
-										Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
+										Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(0);
 									}
 									for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
 									{
@@ -291,9 +293,9 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 								if (Meshes.ImportedMesh)
 								{
 									Asset.Details.VolumeMeshCount += 1;
-									for (int LodIndex = 0; LodIndex < Meshes.ImportedMesh->GetNumLODs(); LodIndex++)
+									if (Meshes.ImportedMesh->GetNumLODs())
 									{
-										Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(LodIndex);
+										Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(0);
 									}
 									for (const TObjectPtr<UTexture2D>& Texture : Meshes.Textures.Textures)
 									{
@@ -319,7 +321,11 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 
 void AddClothingDetails(FMetaHumanAssetDescription& Asset)
 {
-	Asset.Details.bResizesWithBlendableBodies = false;
+	Asset.Details.NumUniqueClothingItems += 1;
+
+	FClothingAssetDetails ClothingDetails = FMetaHumanCharacterVerification::Get().GetDetailsForClothingAsset(Asset.AssetData.GetAsset());
+	Asset.Details.bResizesWithBlendableBodies = ClothingDetails.bResizesWithBlendableBodies;
+	Asset.Details.bHasClothingMask = ClothingDetails.bHasClothingMask;
 
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	for (const FName& Package : Asset.DependentPackages)
@@ -332,7 +338,6 @@ void AddClothingDetails(FMetaHumanAssetDescription& Asset)
 			{
 				if (AssetClass->IsChildOf<USkeletalMesh>())
 				{
-					Asset.Details.NumUniqueClothingItems += 1;
 					if (USkeletalMesh* SkelMeshAsset = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
 						Asset.Details.IncludedLods = SkelMeshAsset->GetLODNum();
@@ -362,12 +367,16 @@ void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
 				{
 					Asset.Details.bContainsGrooms = true;
 				}
-				if (AssetClass->IsChildOf<USkeletalMesh>())
+				else if (AssetClass->IsChildOf<USkeletalMesh>())
 				{
 					if (!AssetData.GetFullName().EndsWith("_FaceMesh") && !AssetData.GetFullName().EndsWith("_body"))
 					{
 						Asset.Details.bContainsClothing = true;
 					}
+				}
+				else if (FMetaHumanCharacterVerification::Get().IsOutfitAsset(AssetData.GetAsset()))
+				{
+					Asset.Details.bContainsClothing = true;
 				}
 				if (AssetClass->IsChildOf<UBlueprint>())
 				{
@@ -391,14 +400,14 @@ void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
 		}
 	}
 
-	if (Asset.Details.PlatformsIncluded.IsEmpty())
+	// Is this an editable character or an assembly?
+	Asset.Details.bIsEditableCharacter = FMetaHumanCharacterVerification::Get().IsCharacterAsset(Asset.AssetData.GetAsset());
+
+	if (Asset.Details.PlatformsIncluded.IsEmpty() && !Asset.Details.bIsEditableCharacter)
 	{
 		// If there is no information in the scene assume there is one cinematic character
 		Asset.Details.PlatformsIncluded.Add(EMetaHumanQualityLevel::Cinematic);
 	}
-
-	// We only support legacy characters for now.
-	Asset.Details.bIsEditableCharacter = false;
 
 	// We only support single characters for now.
 	Asset.Details.NumUniqueCharacters = 1;

@@ -12,6 +12,8 @@
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "GroomBindingAsset.h"
 #include "MetaHumanAssetReport.h"
+#include "MetaHumanItemEditorPipeline.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterTypesVerification"
 
@@ -148,6 +150,41 @@ void UMetaHumanCharacterTypesVerification::VerifyOutfitAsset(TNotNull<const UObj
 
 void UMetaHumanCharacterTypesVerification::VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report)
 {
+}
+
+FClothingAssetDetails UMetaHumanCharacterTypesVerification::GetDetailsForClothingAsset(TNotNull<const UObject*> Target)
+{
+	FClothingAssetDetails Details;
+	if (const UChaosOutfitAsset* OutfitAsset = Cast<UChaosOutfitAsset>(Target))
+	{
+		TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> Result = OutfitAsset->GetDataflowInstance().GetVariables().GetArrayRef(TEXT("SizedOutfitSource"));
+
+		if (Result.HasValue() && Result.GetValue().Num())
+		{
+			Details.bResizesWithBlendableBodies = true;
+		}
+	}
+
+	UPackage* Package = Target->GetPackage();
+	check(Package);
+	FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(Package->GetFName());
+	if (UMetaHumanWardrobeItem* WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *WardrobeItemPackage.ToString()))
+	{
+		if(const UMetaHumanItemEditorPipeline* EditorPipeline = WardrobeItem->GetEditorPipeline())
+		{
+			// Use reflection to avoid a circular dependency on MetaHumanDefaultEditorPipeline.
+			if (FProperty* BodyHiddenFaceMap = EditorPipeline->GetClass()->FindPropertyByName(TEXT("BodyHiddenFaceMap")))
+			{
+				UTexture2D* Value = nullptr;
+				BodyHiddenFaceMap->GetValue_InContainer(EditorPipeline, &Value);
+				if (Value)
+				{
+					Details.bHasClothingMask = true;
+				}
+			}
+		}
+	}
+	return Details;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -10,6 +10,12 @@ class UGroomAsset;
 class UMetaHumanAssetReport;
 class USkeletalMesh;
 
+struct FClothingAssetDetails
+{
+	bool bResizesWithBlendableBodies = false;
+	bool bHasClothingMask = false;
+};
+
 /**
  * Interface class to allow verification rule implementations to live inside the MetaHumanCharacter plugin for access to types
  * defined in plugins that we can not reference from the MetaHumanSDK
@@ -28,4 +34,7 @@ public:
 	// Custom verification for individual types
 	METAHUMANSDKEDITOR_API virtual void VerifyOutfitAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyOutfitAsset_Implementation,);
 	METAHUMANSDKEDITOR_API virtual void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::VerifyMetaHumanCharacterAsset_Implementation,);
+
+	// Technical details for individual types
+	METAHUMANSDKEDITOR_API virtual FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::GetDetailsForClothingAsset_Implementation, return {};);
 };

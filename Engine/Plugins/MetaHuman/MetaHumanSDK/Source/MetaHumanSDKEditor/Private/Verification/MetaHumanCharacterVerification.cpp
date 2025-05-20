@@ -55,8 +55,17 @@ void FMetaHumanCharacterVerification::VerifyOutfitAsset(const TNotNull<const UOb
 	}
 }
 
-void FMetaHumanCharacterVerification::VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report)
+void FMetaHumanCharacterVerification::VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) const
 {
+}
+
+FClothingAssetDetails FMetaHumanCharacterVerification::GetDetailsForClothingAsset(TNotNull<const UObject*> Target) const
+{
+	if (Extension)
+	{
+		return Extension->GetDetailsForClothingAsset(Target);
+	}
+	return {};
 }
 
 // These methods are used by import to choose the correct Icons for display etc. and should work even if the Extension is not loaded, so use reflection

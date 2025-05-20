@@ -63,6 +63,12 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAggregateDetails
 	bool bResizesWithBlendableBodies = false;
 
 	/**
+	 * Clothing has a mask for hidden face removal in UEMHC
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bHasClothingMask = false;
+
+	/**
 	 * Which LODs are included for this item
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
@@ -355,7 +361,8 @@ public:
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref) FMetaHumanAssetDescription& Asset);
+	static FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref)
+		FMetaHumanAssetDescription& Asset);
 
 
 	/**
@@ -364,7 +371,8 @@ public:
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static FMetaHumanAssetDescription& UpdateAssetDetails(UPARAM(ref) FMetaHumanAssetDescription& Asset);
+	static FMetaHumanAssetDescription& UpdateAssetDetails(UPARAM(ref)
+		FMetaHumanAssetDescription& Asset);
 
 	/**
 	 * Asynchronously imports a MetaHuman Asset in to a project

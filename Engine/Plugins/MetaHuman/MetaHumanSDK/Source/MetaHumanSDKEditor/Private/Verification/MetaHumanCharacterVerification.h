@@ -25,7 +25,10 @@ struct FMetaHumanCharacterVerification
 
 	// Custom verification for individual types
 	void VerifyOutfitAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) const;
-	void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report);
+	void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) const;
+
+	// Technical details fro individual types
+	FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) const;
 
 	// Lightweight type checks
 	bool IsWardrobeItem(TNotNull<const UObject*> Target);
