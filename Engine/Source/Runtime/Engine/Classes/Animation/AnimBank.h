@@ -388,6 +388,33 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bCastShadow : 1;
 
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastDynamicShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastStaticShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastVolumetricTranslucentShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastContactShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bSelfShadowOnly : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastFarShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastInsetShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastCinematicShadow : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (EditCondition = "bCastShadow"))
+	uint8 bCastShadowAsTwoSided : 1;
+
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bVisibleInRayTracing = true;
 
