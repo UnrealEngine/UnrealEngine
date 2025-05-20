@@ -88,7 +88,7 @@ void UOptimusNode_ComponentSource::ImportCustomProperties(const TCHAR* SourceTex
 			return;
 		}
 
-		UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), FTopLevelAssetPath(ComponentTypeClassPath), false));
+		UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), FTopLevelAssetPath(ComponentTypeClassPath), EFindObjectFlags::None));
 		if (!ComponentSourceClass)
 		{
 			return;

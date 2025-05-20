@@ -4767,7 +4767,7 @@ void FMVVMViewBlueprintCompiler::TestGenerateSetter(const UBlueprint* Context, F
 #if UE_BUILD_DEVELOPMENT || UE_BUILD_DEBUG
 	UWidgetBlueprint* WidgetBlueprint = nullptr;
 	{
-		UObject* FoundObject = FindObject<UObject>(nullptr, ObjectName.GetData(), false);
+		UObject* FoundObject = FindObject<UObject>(nullptr, ObjectName.GetData(), EFindObjectFlags::None);
 		WidgetBlueprint = Cast<UWidgetBlueprint>(FoundObject);
 	}
 

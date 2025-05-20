@@ -102,7 +102,7 @@ UFunction* FindMakeBreakFunction(const UScriptStruct* InStruct, const FName& InN
 		if (!MakeBreakFunctionName.IsEmpty())
 		{
 			// Find the function.
-			MakeBreakFunc = FindObject<UFunction>(/*Outer*/nullptr, *MakeBreakFunctionName, /*ExactClass*/true);
+			MakeBreakFunc = FindObject<UFunction>(/*Outer*/nullptr, *MakeBreakFunctionName, EFindObjectFlags::ExactClass);
 			if (!MakeBreakFunc)
 			{
 				NotFoundFn(MakeBreakFunctionName);
@@ -1093,7 +1093,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleNam
 	// that might not be loaded yet when Python glue was generated for the struct.
 	UnresolvedMakeFuncs.RemoveIf([](TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& Pair)
 	{
-		if (UFunction* MakeFunc = FindObject<UFunction>(nullptr, *Pair.Key, true))
+		if (UFunction* MakeFunc = FindObject<UFunction>(nullptr, *Pair.Key, EFindObjectFlags::ExactClass))
 		{
 			UE::Python::SetMakeFunction(*Pair.Value, MakeFunc);
 			return true; // Remove
@@ -1104,7 +1104,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleNam
 	
 	UnresolvedBreakFuncs.RemoveIf([](TPair<FString, TSharedPtr<FPyWrapperStructMetaData>>& Pair)
 	{
-		if (UFunction* BreakFunc = FindObject<UFunction>(nullptr, *Pair.Key, true))
+		if (UFunction* BreakFunc = FindObject<UFunction>(nullptr, *Pair.Key, EFindObjectFlags::ExactClass))
 		{
 			UE::Python::SetBreakFunction(*Pair.Value, BreakFunc);
 			return true; // Remove

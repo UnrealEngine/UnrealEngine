@@ -344,7 +344,7 @@ void UMVVMWidgetBlueprintExtension_View::HandleFinishCompilingClass(UWidgetBluep
 		if (CurrentCompilerContext->PreCompile(Class))
 		{
 			FName ClassName = "ViewClass";
-			if (UObject* PreviousObj = StaticFindObjectFastInternal(nullptr, Class, ClassName, true))
+			if (UObject* PreviousObj = StaticFindObjectFastInternal(nullptr, Class, ClassName, EFindObjectFlags::ExactClass))
 			{
 				// Remove previous object.
 				ERenameFlags RenameFlags = REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;

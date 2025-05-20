@@ -67,7 +67,7 @@ static EOptimusDiagnosticLevel ProcessCompilationMessage(UOptimusDeformer* InOwn
 	FString Path = InMessage.VirtualFilePath;
 	if (Optimus::ConvertShaderFilePathToObjectPath(Path))
 	{
-		Diagnostic.Object = StaticFindObject(nullptr, nullptr, *Path, true);
+		Diagnostic.Object = StaticFindObject(nullptr, nullptr, *Path, EFindObjectFlags::ExactClass);
 		if (UObject const* ObjectPtr = Diagnostic.Object.Get())
 		{
 			// Special case path display if object is the current kernel.

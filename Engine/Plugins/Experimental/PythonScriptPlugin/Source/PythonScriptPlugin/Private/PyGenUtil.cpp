@@ -2503,7 +2503,7 @@ void PythonizeStructValueImpl(const UScriptStruct* InStruct, const void* InStruc
 		const FString MakeBreakName = InStruct->GetMetaData(InKey);
 		if (!MakeBreakName.IsEmpty())
 		{
-			return FindObject<UFunction>(nullptr, *MakeBreakName, true);
+			return FindObject<UFunction>(nullptr, *MakeBreakName, EFindObjectFlags::ExactClass);
 		}
 		return nullptr;
 	};

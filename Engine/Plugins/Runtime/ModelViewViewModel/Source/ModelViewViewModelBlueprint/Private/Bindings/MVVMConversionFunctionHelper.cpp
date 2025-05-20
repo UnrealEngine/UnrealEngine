@@ -121,7 +121,7 @@ namespace NamedNodes
 
 	FCreateGraphResult CreateGraph(UBlueprint* Blueprint, FName GraphName, const UFunction* FunctionEntryDefinition, FCreateGraphParams InParams)
 	{
-		if (UObject* ExistingObject = StaticFindObject(nullptr, Blueprint, *GraphName.ToString(), true))
+		if (UObject* ExistingObject = StaticFindObject(nullptr, Blueprint, *GraphName.ToString(), EFindObjectFlags::ExactClass))
 		{
 			FunctionGraphHelper::RenameObjectToTransientPackage(ExistingObject);
 		}
@@ -354,7 +354,7 @@ namespace NamedNodes
 						const FString& MetaData = ArgumentStructProperty->Struct->GetMetaData(FBlueprintMetadata::MD_NativeBreakFunction);
 						if (MetaData.Len() > 0)
 						{
-							if (const UFunction* NativeBreakFunction = FindObject<UFunction>(nullptr, *MetaData, true))
+							if (const UFunction* NativeBreakFunction = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass))
 							{
 								AddBreakNode(ArgumentStructProperty->Struct, NodePair.Get<UEdGraphPin*>()->GetFName());
 								bAddPropertyPath = false;
@@ -533,7 +533,7 @@ namespace NamedNodes
 					const FString& MetaData = PreviousStructProperty->Struct->GetMetaData(FBlueprintMetadata::MD_NativeBreakFunction);
 					if (MetaData.Len() > 0)
 					{
-						if (const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, true))
+						if (const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass))
 						{
 							FGraphNodeCreator<UK2Node_CallFunction> MakeStructCreator(*FunctionGraph);
 							UK2Node_CallFunction* FunctionNode = MakeStructCreator.CreateNode(false);

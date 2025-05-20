@@ -270,12 +270,11 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 		}
 
 		//Search in memory
-		constexpr bool bExactClass = false;
 		UMaterialInterface* FoundMaterial = nullptr;
 		//We search only in memory for search in local folder.
 		if (SearchLocation == EInterchangeMaterialSearchLocation::Local)
 		{
-			FoundMaterial = FindObject<UMaterialInterface>(nullptr, *MaterialFullName, bExactClass);
+			FoundMaterial = FindObject<UMaterialInterface>(nullptr, *MaterialFullName, EFindObjectFlags::None);
 			if(FoundMaterial)
 			{
 				//Make sure the path of the material in memory is local

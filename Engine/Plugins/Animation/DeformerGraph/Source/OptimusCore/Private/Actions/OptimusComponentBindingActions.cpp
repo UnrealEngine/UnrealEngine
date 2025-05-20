@@ -40,7 +40,7 @@ bool FOptimusComponentBindingAction_AddBinding::Do(IOptimusPathResolver* InRoot)
 {
 	UOptimusDeformer* Deformer = Cast<UOptimusDeformer>(InRoot);
 
-	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ComponentSourceClassPath, false));
+	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ComponentSourceClassPath, EFindObjectFlags::None));
 	if (!ComponentSourceClass)
 	{
 		return false;
@@ -113,7 +113,7 @@ bool FOptimusComponentBindingAction_RemoveBinding::Undo(IOptimusPathResolver* In
 {
 	UOptimusDeformer* Deformer = Cast<UOptimusDeformer>(InRoot);
 
-	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ComponentSourceClassPath, false));
+	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ComponentSourceClassPath, EFindObjectFlags::None));
 	if (!ComponentSourceClass)
 	{
 		return false;
@@ -209,7 +209,7 @@ bool FOptimusComponentBindingAction_SetComponentSource::SetComponentSource(
 	FTopLevelAssetPath InComponentSourceClassPath
 	) const
 {
-	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), InComponentSourceClassPath, false));
+	const UClass* ComponentSourceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), InComponentSourceClassPath, EFindObjectFlags::None));
 	if (!ComponentSourceClass)
 	{
 		return false;

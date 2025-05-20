@@ -42,7 +42,7 @@ UE::AssetUtils::ECreateTexture2DResult UE::AssetUtils::SaveGeneratedTexture2DAss
 	}
 
 	// check for existing asset of the same type.
-	if (UObject* ExistingAsset = StaticFindObject(nullptr, UsePackage, *NewObjectName, false))
+	if (UObject* ExistingAsset = StaticFindObject(nullptr, UsePackage, *NewObjectName, EFindObjectFlags::None))
 	{
 		UTexture2D* ExistingTexture2D = Cast<UTexture2D>(ExistingAsset);
 		if (ExistingTexture2D && Options.bOverwriteIfExists)

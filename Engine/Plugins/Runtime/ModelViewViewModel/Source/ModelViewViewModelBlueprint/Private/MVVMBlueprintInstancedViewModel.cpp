@@ -45,7 +45,7 @@ void UMVVMBlueprintInstancedViewModelBase::GenerateClass(bool bForceGeneration)
 	{
 		UPackage* Outermost = GetOutermost();
 		FName NewClassName = *FString::Printf(TEXT("InstanceViewmodel%d_IC"), GetFName().GetNumber());
-		PreviousClass = StaticFindObjectFastInternal(nullptr, Outermost, NewClassName, true);
+		PreviousClass = StaticFindObjectFastInternal(nullptr, Outermost, NewClassName, EFindObjectFlags::ExactClass);
 		if (PreviousClass)
 		{
 			SafeRename(PreviousClass);
@@ -269,7 +269,7 @@ void UMVVMBlueprintInstancedViewModelBase::AddOnRepFunction(FProperty* NewProper
 {
 	FString OnRepCallFunctionName = FString::Printf(TEXT("__OnRep_%s"), *NewProperty->GetName());
 	FName Name_OnRepCallFunctionName = *OnRepCallFunctionName;
-	UObject* PreviousObj = StaticFindObjectFastInternal(nullptr, GeneratedClass, Name_OnRepCallFunctionName, true);
+	UObject* PreviousObj = StaticFindObjectFastInternal(nullptr, GeneratedClass, Name_OnRepCallFunctionName, EFindObjectFlags::ExactClass);
 	ensure(PreviousObj == nullptr);
 	if (PreviousObj)
 	{

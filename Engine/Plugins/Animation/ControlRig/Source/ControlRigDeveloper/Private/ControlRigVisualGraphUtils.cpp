@@ -64,7 +64,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdControlRigVisualGraphUtilsDumpHierarchy
 		TArray<URigHierarchy*> Hierarchies;
 		for(const FString& ObjectPathName : ObjectPathNames)
 		{
-			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, false))
+			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, EFindObjectFlags::None))
 			{
 				if(UControlRig* CR = Cast<UControlRig>(Object))
 				{

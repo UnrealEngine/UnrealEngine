@@ -550,7 +550,7 @@ void UMVVMBlueprintViewConversionFunction::RemoveWrapperGraph(UBlueprint* Bluepr
 	}
 	else
 	{
-		if (UObject* ExistingObject = StaticFindObject(nullptr, Blueprint, *GraphName.ToString(), true))
+		if (UObject* ExistingObject = StaticFindObject(nullptr, Blueprint, *GraphName.ToString(), EFindObjectFlags::ExactClass))
 		{
 			UE::MVVM::FunctionGraphHelper::RenameObjectToTransientPackage(ExistingObject);
 		}

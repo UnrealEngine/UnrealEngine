@@ -1110,7 +1110,7 @@ void URigVMEdGraph::RemoveNode(UEdGraphNode* InNode)
 		do
 		{
 			DeletedName = FString::Printf(TEXT("EdGraph_%s_Deleted_%d"), *InNode->GetName(), DeletedIndex++); 
-			ExistingObject = StaticFindObject(/*Class=*/ NULL, this, *DeletedName, true);						
+			ExistingObject = StaticFindObject(/*Class=*/ nullptr, this, *DeletedName, EFindObjectFlags::ExactClass);
 		}
 		while (ExistingObject);
 	}
