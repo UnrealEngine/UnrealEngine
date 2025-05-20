@@ -25,6 +25,13 @@ TAutoConsoleVariable<int32> CVarLensFlareQuality(
 	TEXT(" 3: very good quality but bad performance"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarLensFlareBlurComputeShader(
+	TEXT("r.LensFlareBlurComputeShader"),
+	0,
+	TEXT(" 0: LensFlareBlur is computed exclusively within a single draw call (default).\n")
+	TEXT(" 1: LensFlareBlur is split into a Compute Shader invocation followed by a draw call.\n"),
+	ECVF_RenderThreadSafe);
+
 // The RDG inputs shared by all lens flare passes.
 BEGIN_SHADER_PARAMETER_STRUCT(FLensFlarePassParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
@@ -72,6 +79,66 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FLensFlareBlurVS, "/Engine/Private/PostProcessLensFlares.usf", "LensFlareBlurVS", SF_Vertex);
+
+class FLensFlareBlurCS : public FLensFlareShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FLensFlareBlurCS);
+	SHADER_USE_PARAMETER_STRUCT(FLensFlareBlurCS, FLensFlareShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(FIntPoint, TileCount)
+		SHADER_PARAMETER(uint32, TileSize)
+		SHADER_PARAMETER(float, GuardBandScaleInverse)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWVertexBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static uint32 GetGroupSize()
+	{
+		return 64;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FLensFlareShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("LENS_FLARE_BLUR_CS"), 1);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLensFlareBlurCS, "/Engine/Private/PostProcessLensFlares.usf", "LensFlareBlurCS", SF_Compute);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FLensFlareBlurPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLensFlarePassParameters, Pass)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexBuffer)
+END_SHADER_PARAMETER_STRUCT()
+
+class FLensFlareBlurComputeShaderVS : public FLensFlareShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FLensFlareBlurComputeShaderVS);
+	SHADER_USE_PARAMETER_STRUCT(FLensFlareBlurComputeShaderVS, FLensFlareShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLensFlareBlurPassParameters, Pass)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
+		SHADER_PARAMETER(float, KernelSize)
+		SHADER_PARAMETER(float, KernelAreaInverse)
+		SHADER_PARAMETER(float, Threshold)
+	END_SHADER_PARAMETER_STRUCT()
+
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FLensFlareShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("LENS_FLARE_BLUR_CS"), 1);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLensFlareBlurComputeShaderVS, "/Engine/Private/PostProcessLensFlares.usf", "LensFlareBlurComputeShaderVS", SF_Vertex);
 
 class FLensFlareBlurPS : public FLensFlareShader
 {
@@ -175,6 +242,8 @@ FScreenPassTexture AddLensFlaresPass(
 	}
 
 	// Lens flare blur pass. Rasterizes a bokeh quad for each pixel on the screen based on the intensity threshold.
+	// Decide between one draw call versus one compute and one draw
+	if (CVarLensFlareBlurComputeShader.GetValueOnRenderThread() == 0)
 	{
 		const uint32 TileSizeInPixels = 1;
 
@@ -210,36 +279,133 @@ FScreenPassTexture AddLensFlaresPass(
 			RDG_EVENT_NAME("LensFlareBlur %dx%d", FlareViewSize.X, FlareViewSize.Y),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[VertexShader, PixelShader, VertexParameters, PixelParameters, AdditiveBlendState, FlareViewport, TileCount] (FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[VertexShader, PixelShader, VertexParameters, PixelParameters, AdditiveBlendState, FlareViewport, TileCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				// Viewport is the same as the input.
+				RHICmdList.SetViewport(
+					FlareViewport.Rect.Min.X,
+					FlareViewport.Rect.Min.Y,
+					0.0f,
+					FlareViewport.Rect.Max.X,
+					FlareViewport.Rect.Max.Y,
+					1.0f);
+
+				// Apply additive blending pipeline state.
+				FGraphicsPipelineStateInitializer GraphicsPSOInit;
+				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+				GraphicsPSOInit.BlendState = AdditiveBlendState;
+				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VertexParameters);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PixelParameters);
+				// Emit an instanced quad draw call on the order of the number of pixels on the screen.
+				RHICmdList.SetStreamSource(0, nullptr, 0);
+				RHICmdList.DrawPrimitive(0, 2, FMath::DivideAndRoundUp(TileCount.X * TileCount.Y, GLensFlareQuadsPerInstance));
+			});
+	}
+	else
+	{
+		const uint32 TileSizeInPixels = 1;
+
+		const FIntPoint TileCount = FlareViewSize / TileSizeInPixels;
+
+		const int32 NumQuads = TileCount.X * TileCount.Y;
+		const uint32 NumInstances = FMath::DivideAndRoundUp(NumQuads, GLensFlareQuadsPerInstance);
+		const uint32 UintPerInstance = 3;
+		const uint32 TotalUints = NumInstances * UintPerInstance;
+
+		FRDGBufferRef LensFlareVertexBuffer = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), TotalUints),
+			TEXT("LensFlareVertexBuffer"));
+		FRDGBufferUAVRef LensFlareVertexBufferUAV = GraphBuilder.CreateUAV(LensFlareVertexBuffer, PF_R32_UINT);
+		FRDGBufferSRVRef LensFlareVertexBufferSRV = GraphBuilder.CreateSRV(LensFlareVertexBuffer, PF_R32_UINT);
+
+		// Setup compute shader parameters
 		{
-			// Viewport is the same as the input.
-			RHICmdList.SetViewport(
-				FlareViewport.Rect.Min.X,
-				FlareViewport.Rect.Min.Y,
-				0.0f,
-				FlareViewport.Rect.Max.X,
-				FlareViewport.Rect.Max.Y,
-				1.0f);
+			FLensFlareBlurCS::FParameters* ComputeParameters = GraphBuilder.AllocParameters<FLensFlareBlurCS::FParameters>();
+			ComputeParameters->Input = GetScreenPassTextureViewportParameters(FlareViewport);
+			ComputeParameters->InputSampler = BilinearClampSampler;
+			ComputeParameters->InputTexture = Inputs.Flare.TextureSRV;
+			ComputeParameters->TileCount = TileCount;
+			ComputeParameters->TileSize = TileSizeInPixels;
+			ComputeParameters->GuardBandScaleInverse = 1.0f / GuardBandScale;
+			ComputeParameters->RWVertexBuffer = LensFlareVertexBufferUAV;
+			TShaderMapRef<FLensFlareBlurCS> ComputeShader(View.ShaderMap);
+			//ComputeShader->GroupSize = NumInstances;
 
-			// Apply additive blending pipeline state.
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			GraphicsPSOInit.BlendState = AdditiveBlendState;
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("LensFlareBlurCS %dx%d", FlareViewSize.X, FlareViewSize.Y),
+				ERDGPassFlags::Compute,
+				ComputeShader,
+				ComputeParameters,
+				FIntVector(NumInstances, 1, 1));
+		}
 
-			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VertexParameters);
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PixelParameters);
+		{
+			const float KernelSize = (Inputs.BokehSizePercent * static_cast<float>(FlareViewSize.X)) * PercentToScale;
 
-			// Emit an instanced quad draw call on the order of the number of pixels on the screen.
-			RHICmdList.SetStreamSource(0, nullptr, 0);
-			RHICmdList.DrawPrimitive(0, 2, FMath::DivideAndRoundUp(TileCount.X * TileCount.Y, GLensFlareQuadsPerInstance));
-		});
+			FLensFlareBlurPassParameters* PassParameters = GraphBuilder.AllocParameters<FLensFlareBlurPassParameters>();
+			//PassParameters->Pass.InputTexture = Inputs.Flare.TextureSRV;
+			PassParameters->Pass.RenderTargets[0] = FRenderTargetBinding(BlurOutputTexture, ERenderTargetLoadAction::EClear);
+			PassParameters->VertexBuffer = LensFlareVertexBufferSRV;
+
+			// Setup vertex shader parameters.
+			FLensFlareBlurComputeShaderVS::FParameters VertexParameters;
+			VertexParameters.Pass = *PassParameters;
+			VertexParameters.Input = GetScreenPassTextureViewportParameters(FlareViewport);
+			VertexParameters.KernelSize = KernelSize;
+			VertexParameters.Threshold = Inputs.Threshold;
+			VertexParameters.KernelAreaInverse = 1.0f / FMath::Max(1.0f, KernelSize * KernelSize);
+
+			// Setup pixel shader parameters.
+			FLensFlareBlurPS::FParameters PixelParameters;
+			PixelParameters.BokehTexture = Inputs.BokehShapeTexture;
+			PixelParameters.BokehSampler = BilinearClampSampler;
+
+			TShaderMapRef<FLensFlareBlurComputeShaderVS> VertexShader(View.ShaderMap);
+			TShaderMapRef<FLensFlareBlurPS> PixelShader(View.ShaderMap);
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("LensFlareBlur %dx%d", FlareViewSize.X, FlareViewSize.Y),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[VertexShader, PixelShader, VertexParameters, PixelParameters, AdditiveBlendState, FlareViewport, TileCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					// Viewport is the same as the input.
+					RHICmdList.SetViewport(
+						FlareViewport.Rect.Min.X,
+						FlareViewport.Rect.Min.Y,
+						0.0f,
+						FlareViewport.Rect.Max.X,
+						FlareViewport.Rect.Max.Y,
+						1.0f);
+
+					// Apply additive blending pipeline state.
+					FGraphicsPipelineStateInitializer GraphicsPSOInit;
+					RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+					GraphicsPSOInit.BlendState = AdditiveBlendState;
+					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+					GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+					GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+					GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VertexParameters);
+					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PixelParameters);
+
+					// Emit an instanced quad draw call on the order of the number of pixels on the screen.
+					RHICmdList.SetStreamSource(0, nullptr, 0);
+					RHICmdList.DrawPrimitive(0, 2, FMath::DivideAndRoundUp(TileCount.X * TileCount.Y, GLensFlareQuadsPerInstance));
+				});
+		}
 	}
 
 	FRDGTextureRef LensFlareTexture = nullptr;

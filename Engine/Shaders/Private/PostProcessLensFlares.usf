@@ -48,6 +48,91 @@ float2 PixelToScreenPos(float2 PixelPos)
 	return (PixelPos - Input_ScreenPosToViewportBias) / Input_ScreenPosToViewportScale;
 }
 
+#if LENS_FLARE_BLUR_CS
+
+#ifndef THREADGROUP_SIZEX
+  #define THREADGROUP_SIZEX 64
+#endif
+
+/*  RWVertexBufferBytes layout
+struct VertexBuffer
+{
+	half2 Position;
+	half4 Color;
+};
+*/
+RWBuffer<uint> RWVertexBuffer;
+[numthreads(THREADGROUP_SIZEX, 1, 1)]
+void LensFlareBlurCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupThreadId : SV_GroupThreadID)
+{
+	uint QuadId = DispatchThreadId.x * QUADS_PER_INSTANCE;
+	
+	float2 TilePos = float2(QuadId % TileCount.x, QuadId / TileCount.x) + Input_ViewportMin;	
+	
+	float2 TileUV = clamp(Input_ExtentInverse * TilePos * TileSize, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
+	TilePos = PixelToScreenPos(TilePos * TileSize) * GuardBandScaleInverse;
+
+	float4 TileColor = Texture2DSampleLevel(InputTexture, InputSampler, TileUV, 0);
+	TileColor.rgb *= DiscMask(TilePos);
+	
+	uint PackedTilePosition = f32tof16(TilePos.x) | (f32tof16(TilePos.y) << 16);
+	uint PackedTileColorRG = f32tof16(TileColor.r) | (f32tof16(TileColor.g) << 16);
+	uint PackedTileColorBA = f32tof16(TileColor.b) | (f32tof16(TileColor.a) << 16);
+	
+	RWVertexBuffer[(3 * DispatchThreadId.x) + 0] = PackedTilePosition;
+	RWVertexBuffer[(3 * DispatchThreadId.x) + 1] = PackedTileColorRG;
+	RWVertexBuffer[(3 * DispatchThreadId.x) + 2] = PackedTileColorBA;
+
+}
+
+Buffer<uint> VertexBuffer;
+void LensFlareBlurComputeShaderVS(
+    in uint VId : SV_VertexID,
+	in uint IId : SV_InstanceID,
+	out noperspective float2 OutUV : TEXCOORD0,
+	out noperspective float4 OutColor : TEXCOORD1,
+	out float4 OutPosition : SV_POSITION)
+{
+	// Get packed input data
+	uint PackedTilePosition = VertexBuffer[(3 * IId) + 0];
+	uint PackedTileColorRG = VertexBuffer[(3 * IId) + 1];
+	uint PackedTileColorBA = VertexBuffer[(3 * IId) + 2];
+	
+	// Unpack input data
+	float2 TilePosition = float2(f16tof32(PackedTilePosition & 0xFFFF), f16tof32(PackedTilePosition >> 16));
+	float4 TileColor = float4(
+		f16tof32(PackedTileColorRG & 0xFFFF),
+	    f16tof32(PackedTileColorRG >> 16),
+		f16tof32(PackedTileColorBA & 0xFFFF),
+	    f16tof32(PackedTileColorBA >> 16));
+	
+	const float TileLuminance = dot(TileColor.rgb, 1);
+	const float ThresholdScale = (TileLuminance < Threshold) ? 0.0f : 1.0f;
+
+	TileColor *= KernelAreaInverse;
+	
+	// Triangle A: 0:left top, 1:right top, 2: left bottom
+	// Triangle B: 3:right bottom, 4:left bottom, 5: right top
+	float2 VertexPosWithinTile = float2(VId % 2, VId > 1 && VId < 5);
+	float2 VertexDelta = VertexPosWithinTile - float2(0.5, 0.5);
+		
+	// Set output vertex UV
+	OutUV = VertexPosWithinTile;
+	
+	// Set output vertex color as tile corner
+	OutColor = TileColor;
+	
+	// Set output vertex position
+	float2 PositionScale = 2.0 * Input_ViewportSizeInverse * KernelSize * ThresholdScale;
+	float2 VertexPosition = TilePosition + (PositionScale * VertexDelta);
+	OutPosition = float4(VertexPosition.x, VertexPosition.y, 0.0f, 1.0f);
+}
+
+#else // LENS_FLARE_BLUR_CS
+
 void LensFlareBlurVS(
 	uint VId : SV_VertexID,
 	uint IId : SV_InstanceID,
@@ -82,6 +167,8 @@ void LensFlareBlurVS(
 	// Offset the corners.
 	OutPosition.xy += 2.0 * (LocalPos - 0.5f) * Input_ViewportSizeInverse * KernelSize * ThresholdScale;
 }
+
+#endif // LENS_FLARE_BLUR_CS
 
 void LensFlareBlurPS(
 	noperspective float2 InUV : TEXCOORD0,
