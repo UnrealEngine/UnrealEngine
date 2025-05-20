@@ -9,6 +9,7 @@
 #include "Froxel/Froxel.h"
 
 class FViewInfo;
+enum class ECustomDepthPassLocation : uint32;
 
 struct FSingleLayerWaterTileClassification
 {
@@ -55,7 +56,7 @@ enum class ESingleLayerWaterPrepassLocation : uint8
 bool ShouldRenderSingleLayerWater(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterSkippedRenderEditorNotification(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterDepthPrepass(TArrayView<const FViewInfo> Views);
-ESingleLayerWaterPrepassLocation GetSingleLayerWaterDepthPrepassLocation(bool bFullDepthPrepass);
+ESingleLayerWaterPrepassLocation GetSingleLayerWaterDepthPrepassLocation(bool bFullDepthPrepass, ECustomDepthPassLocation CustomDepthPassLocation);
 bool ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(EPixelFormat DepthTextureFormat);
 
 class FWaterTileVS : public FGlobalShader

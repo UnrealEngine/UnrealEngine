@@ -3167,7 +3167,7 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 		return 0.0f;
 	}
 
-#elif MATERIAL_SHADINGMODEL_SINGLELAYERWATER
+#elif MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !HIT_PROXY_SHADER
 
 	if (SceneTextureIndex == PPI_CustomDepth)
 	{
