@@ -1786,9 +1786,16 @@ public:
 	struct TAutoCppStructOps
 	{
 		TAutoCppStructOps(FTopLevelAssetPath InName)
+		: Name(InName)
 		{
-			DeferCppStructOps(InName,new TCppStructOps<CPPSTRUCT>);
+			DeferCppStructOps(Name,new TCppStructOps<CPPSTRUCT>);
 		}
+
+		~TAutoCppStructOps()
+		{
+			RemoveDeferredCppStructOps(Name);
+		}
+		FTopLevelAssetPath Name;
 	};
 	#define IMPLEMENT_STRUCT(BaseName) \
 		UE_DEPRECATED_MACRO(5.1, "IMPLEMENT_STRUCT has been deprecated. Use UE_IMPLEMENT_STRUCT and provide struct package name as well as struct name") static UScriptStruct::TAutoCppStructOps<F##BaseName> BaseName##_Ops(FTopLevelAssetPath(TEXT("/Script/CoreUObject"), TEXT(#BaseName))); 
@@ -1840,6 +1847,12 @@ public:
 	 * @param InCppStructOps Cpp ops for this struct
 	 */
 	static COREUOBJECT_API void DeferCppStructOps(FTopLevelAssetPath Target, ICppStructOps* InCppStructOps);
+
+	/**
+	 * On module unload, remove the entry from the stash
+	 * @param Target Name of the struct
+	 */
+	static COREUOBJECT_API void RemoveDeferredCppStructOps(FTopLevelAssetPath Target);
 
 	template<class CPPSTRUCT>
 	static void DeferCppStructOps(FTopLevelAssetPath Target)

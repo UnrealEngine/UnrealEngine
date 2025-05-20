@@ -3080,6 +3080,21 @@ void UScriptStruct::DeferCppStructOps(FTopLevelAssetPath Target, ICppStructOps* 
 	DeferredStructOps.Add(Target, InCppStructOps);
 }
 
+/**
+ * On module unload, remove the entry from the stash
+ * @param Target Name of the struct
+ */
+void UScriptStruct::RemoveDeferredCppStructOps(FTopLevelAssetPath Target)
+{
+	TMap<FTopLevelAssetPath, UScriptStruct::ICppStructOps*>& DeferredStructOps = GetDeferredCppStructOps();
+
+	UScriptStruct::ICppStructOps* ExistingOps = nullptr;
+	if (DeferredStructOps.RemoveAndCopyValue(Target, ExistingOps))
+	{
+		delete ExistingOps;
+	}
+}
+
 FTopLevelAssetPath UScriptStruct::GetFlattenedStructPathName() const
 {
 	return FTopLevelAssetPath(GetPackage()->GetFName(), GetFName());
