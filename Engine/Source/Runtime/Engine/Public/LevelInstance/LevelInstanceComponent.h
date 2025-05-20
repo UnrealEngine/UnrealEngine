@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "WorldPartition/Filter/WorldPartitionActorFilter.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
+#include "LevelInstance/LevelInstanceTypes.h"
 
 #include "LevelInstanceComponent.generated.h"
 
@@ -59,7 +60,14 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = Filter, meta=(LevelInstanceFilter, DisableLevelInstancePropertyOverride))
+public:
+	//Filters are only allowed on Embedded Level Instances Editor\Private LI per design.
+	UPROPERTY()
+	ELevelInstanceRuntimeBehavior ShadowDesiredRuntimeBehavior;
+
+private:
+	//, EditCondition="bFiltersAllowed"))
+	UPROPERTY(EditAnywhere, Category = Filter, meta=(LevelInstanceFilter, DisableLevelInstancePropertyOverride, EditCondition = "ShadowDesiredRuntimeBehavior==ELevelInstanceRuntimeBehavior::Partitioned"))
 	FWorldPartitionActorFilter Filter;
 
 	UPROPERTY(EditAnywhere, Transient, Category = Filter, meta=(LevelInstanceEditFilter))

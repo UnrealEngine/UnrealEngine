@@ -68,6 +68,12 @@ void ULevelInstanceComponent::OnRegister()
 			SpriteComponent->RegisterComponent();
 		}
 	}
+
+	//Initialize the Shadow variable to the parents value. This is for the cases where the ILevelInstanceInterface child classes use a constant behavior
+	if (ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(GetOwner()))
+	{
+		ShadowDesiredRuntimeBehavior = LevelInstance->GetDesiredRuntimeBehavior();
+	}
 #endif //WITH_EDITORONLY_DATA
 }
 

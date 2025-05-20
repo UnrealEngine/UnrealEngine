@@ -30,7 +30,7 @@ ALevelInstance::ALevelInstance()
 	RootComponent->Mobility = EComponentMobility::Static;
 
 #if WITH_EDITORONLY_DATA
-	DesiredRuntimeBehavior = ELevelInstanceRuntimeBehavior::Partitioned;
+	SetDesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior::Partitioned);
 #endif
 }
 
@@ -270,6 +270,16 @@ void ALevelInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 	const bool bWorldAssetChange = PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ALevelInstance, WorldAsset);
 
 	LevelInstanceActorImpl.PostEditChangeProperty(PropertyChangedEvent, bWorldAssetChange, [this](FPropertyChangedEvent& Event) { Super::PostEditChangeProperty(Event); });
+
+#if WITH_EDITORONLY_DATA
+	const bool bLIBehaviorChange = PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ALevelInstance, DesiredRuntimeBehavior);
+
+	if (bLIBehaviorChange)
+	{
+		LevelInstanceComponent->ShadowDesiredRuntimeBehavior = DesiredRuntimeBehavior;
+	}
+#endif
+
 }
 
 bool ALevelInstance::CanEditChange(const FProperty* Property) const
@@ -428,6 +438,12 @@ bool ALevelInstance::HasHLODRelevantComponents() const
 {
 	// Assume LIs can provide HLOD relevant components
 	return true;
+}
+
+void ALevelInstance::SetDesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior NewBehavior)
+{
+	DesiredRuntimeBehavior = NewBehavior;
+	LevelInstanceComponent->ShadowDesiredRuntimeBehavior = NewBehavior;
 }
 
 #endif // WITH_EDITOR

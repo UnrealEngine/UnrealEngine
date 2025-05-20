@@ -44,12 +44,14 @@ protected:
 	FLevelInstanceActorGuid LevelInstanceActorGuid;
 	FLevelInstanceActorImpl LevelInstanceActorImpl;
 
-public:
 #if WITH_EDITORONLY_DATA
+//Force the usage of SetDesiredRuntimeBehavior to change the behavior
+private:
 	UPROPERTY(EditAnywhere, Category = Level, AdvancedDisplay, Meta = (DisplayName="Level Behavior", DisableLevelInstancePropertyOverride))
 	ELevelInstanceRuntimeBehavior DesiredRuntimeBehavior;
 #endif
 
+public:
 	// Begin ILevelInstanceInterface
 	ENGINE_API const FLevelInstanceID& GetLevelInstanceID() const override;
 	ENGINE_API bool HasValidLevelInstanceID() const override;
@@ -71,6 +73,7 @@ public:
 	ENGINE_API virtual ULevelInstanceComponent* GetLevelInstanceComponent() const override;
 	ENGINE_API virtual bool SetWorldAsset(TSoftObjectPtr<UWorld> WorldAsset) override;
 	virtual ELevelInstanceRuntimeBehavior GetDesiredRuntimeBehavior() const override { return DesiredRuntimeBehavior; }
+	ENGINE_API void SetDesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior NewBehavior) override;
 	virtual ELevelInstanceRuntimeBehavior GetDefaultRuntimeBehavior() const override { return ELevelInstanceRuntimeBehavior::Partitioned; }
 	ENGINE_API virtual TSubclassOf<AActor> GetEditorPivotClass() const override;
 	ENGINE_API virtual bool SupportsPartialEditorLoading() const override;

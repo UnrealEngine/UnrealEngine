@@ -57,6 +57,9 @@ class ILevelInstanceInterface
 
 	virtual ELevelInstanceRuntimeBehavior GetDefaultRuntimeBehavior() const = 0;
 
+	//Default assumes it's a constant Behavior. This is needed to allow\deny the editor of actor layers at the component level. You must implement this method if your LevelInstance child support multiple runtime behavior. 
+	virtual void SetDesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior NewBehavior) { checkf(false, TEXT("SetDesiredRuntimeBehavior should not be called on this child of ILevelInstanceInterface. Please implement an override if required.")); }
+
 	virtual TSubclassOf<AActor> GetEditorPivotClass() const { return nullptr; }
 	
 	virtual void AdjustPivotOnCreation() { }

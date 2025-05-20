@@ -1263,7 +1263,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				LevelTransform = SubLevelStreaming->LevelTransform;
 			}
 
-			LevelInstanceActor->DesiredRuntimeBehavior = ELevelInstanceRuntimeBehavior::LevelStreaming;
+			LevelInstanceActor->SetDesiredRuntimeBehavior(ELevelInstanceRuntimeBehavior::LevelStreaming);
 			LevelInstanceActor->SetActorTransform(LevelTransform);
 			LevelInstanceActor->SetWorldAsset(SubLevelWorld);
 			LevelInstanceActor->SetActorLabel(SubLevelWorld->GetName());
