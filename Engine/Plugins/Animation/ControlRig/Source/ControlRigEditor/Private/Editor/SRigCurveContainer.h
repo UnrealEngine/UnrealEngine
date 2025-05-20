@@ -9,6 +9,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Rigs/RigHierarchy.h"
 #include "ControlRigBlueprint.h"
+#include "ControlRigEditor.h"
 #include "EditorUndoClient.h"
 
 //////////////////////////////////////////////////////////////////////////
@@ -243,6 +244,8 @@ private:
 
 	bool bIsChangingRigHierarchy;
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	void OnPostConstruction(UControlRig* InControlRig, const FName& InName);
+	void HandleSetObjectBeingDebugged(UObject* InObject);
 	void HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint);
 
 	// import curve part
@@ -262,6 +265,7 @@ private:
 	/** Control Rig Blueprint */
 	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
+	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 
 	/** Current text typed into NameFilterBox */
 	FText FilterText;
@@ -270,7 +274,7 @@ private:
 	TSharedPtr<FUICommandList> UICommandList;
 
 	URigHierarchy* GetHierarchy() const;
-	URigHierarchy* GetInstanceHierarchy() const;
+	URigHierarchy* GetDefaultHierarchy() const;
 
 	friend class SRigCurveListRow;
 	friend class SRigCurveTypeList;

@@ -340,14 +340,16 @@ FRigUnit_HierarchyImportFromSkeleton_Execute()
 		
 		USkeleton* Skeleton = nullptr;
 		const FReferenceSkeleton* ReferenceSkeleton = nullptr;
+		USkeletalMesh* SkeletalMesh = nullptr;
 
 		const USkeletalMeshComponent* SkelMeshComponent = ExecuteContext.UnitContext.DataSourceRegistry->RequestSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
 		if (SkelMeshComponent != nullptr)
 		{
 			if (SkelMeshComponent->GetSkeletalMeshAsset())
 			{
-				Skeleton = SkelMeshComponent->GetSkeletalMeshAsset()->GetSkeleton();
-				ReferenceSkeleton = &SkelMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton();
+				SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset();
+				Skeleton = SkeletalMesh->GetSkeleton();
+				ReferenceSkeleton = &SkeletalMesh->GetRefSkeleton();
 			}
 		}
 		else
@@ -390,16 +392,20 @@ FRigUnit_HierarchyImportFromSkeleton_Execute()
 				Items = Controller->ImportBones(FilteredBoneInfos, FilteredBoneTransforms, NameSpace, false, false, false, false);
 			}
 
-			if(bIncludeCurves && Skeleton != nullptr)
+			if(bIncludeCurves)
 			{
-				Items.Append(Controller->ImportCurves(Skeleton, NameSpace, false, false, false));
-			}
-			if(bIncludeMeshSockets && SkelMeshComponent != nullptr)
-			{
-				if(USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
+				if (SkeletalMesh)
 				{
-					Items.Append(Controller->ImportSocketsFromSkeletalMesh(SkeletalMesh, NameSpace, false, false, false));
+					Items.Append(Controller->ImportCurvesFromSkeletalMesh(SkeletalMesh, NameSpace, false, false, false));
 				}
+				else if (Skeleton)
+				{
+					Items.Append(Controller->ImportCurves(Skeleton, NameSpace, false, false, false));
+				}
+			}
+			if(bIncludeMeshSockets && SkeletalMesh != nullptr)
+			{
+				Items.Append(Controller->ImportSocketsFromSkeletalMesh(SkeletalMesh, NameSpace, false, false, false));
 			}
 		}
 	}

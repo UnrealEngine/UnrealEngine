@@ -1776,6 +1776,17 @@ TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkele
 		}
 	}
 
+	// import the curves for the preview hierarchy
+	// use the ref skeleton so we'll only see the curves that are actually part of the mesh
+	const TArray<FRigElementKey> Curves = ImportCurvesFromSkeletalMesh(InSkeletalMesh, NAME_None, bSelectBones, bSetupUndo);
+	for(const FRigElementKey& Curve : Curves)
+	{
+		if(FRigBaseElement* Element = Hierarchy->Find(Curve))
+		{
+			Element->CreatedAtInstructionIndex = InstructionIndex;
+		}
+	}
+
 	// create a null to store controls under
 	static const FRigElementKey ControlParentKey(TEXT("Controls"), ERigElementType::Null);
 	if(!Hierarchy->Contains(ControlParentKey))
