@@ -645,7 +645,7 @@ void FMetalRHICommandContext::StartCommandBuffer()
 	
 #if RHI_NEW_GPU_PROFILER
 	auto& Event = CurrentEncoder.GetCommandBuffer()->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-	Event.GPUTimestampTOP = UINT64_MAX;
+	Event.GPUTimestampTOP = 0;
 	CurrentEncoder.GetCommandBuffer()->SetBeginWorkTimestamp(&Event.GPUTimestampTOP);
 #endif
 	

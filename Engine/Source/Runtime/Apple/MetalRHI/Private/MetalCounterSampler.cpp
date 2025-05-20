@@ -17,7 +17,7 @@ void FMetalCounterSample::ResolveStageCounters(uint64_t& InStartTime, uint64_t& 
 		
 		if(SampleType == EMetalCounterSampleType::RenderStage)
 		{
-			NS::Range Range = NS::Range::Make(Offset, 4);
+			NS::Range Range = NS::Range::Make(Offset, 2);
 			Data = SampleBuffer->resolveCounterRange(Range);
 		}
 		else
@@ -38,9 +38,7 @@ void FMetalCounterSample::ResolveStageCounters(uint64_t& InStartTime, uint64_t& 
 		if(SampleType == EMetalCounterSampleType::RenderStage)
 		{
 			uint64_t StartTimeVertex = Timestamps[0].timestamp;
-			uint64_t EndTimeVertex = Timestamps[1].timestamp;
-			uint64_t StartTimeFragment = Timestamps[2].timestamp;
-			uint64_t EndTimeFragment = Timestamps[3].timestamp;
+			uint64_t EndTimeFragment = Timestamps[1].timestamp;
 			
 			StartTime = StartTimeVertex;
 			EndTime = EndTimeFragment;
@@ -49,6 +47,11 @@ void FMetalCounterSample::ResolveStageCounters(uint64_t& InStartTime, uint64_t& 
 		{
 			StartTime = Timestamps[0].timestamp;
 			EndTime = Timestamps[1].timestamp;
+		}
+		
+		if(StartTime == 0 || EndTime == 0)
+		{
+			StartTime = EndTime = FMath::Max(StartTime, EndTime);
 		}
 		
 		double OneOverNanosToCycles = 1.0 / 1000000000.0 / FPlatformTime::GetSecondsPerCycle64();
@@ -180,7 +183,7 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::BlitPassDes
 FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::RenderPassDescriptor* InRenderPassDesc)
 {
 	uint32_t OutOffset;
-	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(4, OutOffset);
+	MTL::CounterSampleBuffer* Buffer = SwapOrAllocateBuffer(2, OutOffset);
 	check(Buffer);
 	
 	FMetalCounterSamplePtr Sample = FMetalCounterSamplePtr(new FMetalCounterSample(EMetalCounterSampleType::RenderStage, Buffer, OutOffset));
@@ -188,9 +191,7 @@ FMetalCounterSamplePtr FMetalCounterSampler::SetupStageCounters(MTL::RenderPassD
 	
 	SampleDesc->setSampleBuffer(Buffer);
 	SampleDesc->setStartOfVertexSampleIndex(OutOffset);
-	SampleDesc->setEndOfVertexSampleIndex(OutOffset+1);
-	SampleDesc->setStartOfFragmentSampleIndex(OutOffset+2);
-	SampleDesc->setEndOfFragmentSampleIndex(OutOffset+3);
+	SampleDesc->setEndOfFragmentSampleIndex(OutOffset+1);
 	
 	return Sample;
 }

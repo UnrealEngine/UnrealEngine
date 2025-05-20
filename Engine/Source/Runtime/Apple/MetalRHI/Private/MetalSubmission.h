@@ -208,6 +208,7 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 #if RHI_NEW_GPU_PROFILER
 	TOptional<FMetalTiming*> Timing;
 	UE::RHI::GPUProfiler::FEventStream EventStream;
+	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 #endif
 
 	virtual ~FMetalPayload();
