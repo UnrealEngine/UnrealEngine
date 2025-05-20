@@ -16,6 +16,10 @@ public class nvTriStrip : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			NvTriStripLibPath += "Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				NvTriStripLibPath += "/ARM64";
+			}
 
 			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
 			{

@@ -17,14 +17,25 @@ public class nvTextureTools : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			nvttLibPath += ("/Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/");
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				nvttLibPath += "ARM64/";
+			}
 
 			PublicAdditionalLibraries.Add(nvttLibPath + "nvtt_64.lib");
 
 			PublicDelayLoadDLLs.Add("nvtt_64.dll");
 
 			// note this does not stage it to a place where DelayLoad will find it, you must manually load :
-			RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/nvTextureTools/Win64/nvtt_64.dll");
-			RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/nvTextureTools/Win64/AVX2/nvtt_64.dll");
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/nvTextureTools/Win64/ARM64/nvtt_64.dll");
+			}
+			else
+			{
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/nvTextureTools/Win64/nvtt_64.dll");
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/nvTextureTools/Win64/AVX2/nvtt_64.dll");
+			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

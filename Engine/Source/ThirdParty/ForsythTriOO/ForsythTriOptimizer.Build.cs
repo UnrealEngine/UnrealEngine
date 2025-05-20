@@ -16,6 +16,10 @@ public class ForsythTriOptimizer : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
             ForsythTriOptimizerLibPath += "Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				ForsythTriOptimizerLibPath += "/arm64";
+			}
 
 			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
 			{
