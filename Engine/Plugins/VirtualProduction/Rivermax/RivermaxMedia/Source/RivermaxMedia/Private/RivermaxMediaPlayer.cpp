@@ -267,19 +267,19 @@ namespace UE::RivermaxMedia
 				Sample = VideoTextureSamplePool->AcquireShared(false /*NoAllocation*/);
 			}
 
+			// (More of a sanity check. Shouldn't be in this state.).
+			if (!Sample.IsValid())
+			{
+				UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to provide a frame for incoming frame %u with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+				return nullptr;
+			}
+
 			// The sample hasn't completed its cycle. This is a sanity check to ensure nothing unexpected has happened with the sample.
 			// If this happens it is fine to continue since the sample most likely was skipped by the rendering step.
 			if (Sample->GetReceptionState() != IRivermaxVideoSample::ESampleState::Idle)
 			{
 				const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(Sample->GetReceptionState());
 				UE_LOG(LogRivermaxMedia, Warning, TEXT("The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %u Frame Number of the sample about to be received: %u, State: %s"), Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
-			}
-
-			// (More of a sanity check. Shouldn't be in this state.).
-			if (!Sample.IsValid())
-			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to provide a frame for incoming frame %u with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
-				return nullptr;
 			}
 
 			// With Unreal as the sender the receiver shouldn't be in situations where it receives the same number twice in a row. However it might be different with other devices.
