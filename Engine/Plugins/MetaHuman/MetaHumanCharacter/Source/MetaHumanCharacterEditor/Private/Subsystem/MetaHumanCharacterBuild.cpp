@@ -820,10 +820,10 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
 
-	// Compile duplicated BPs as needed
-	for (UObject* DuplicatedObject : DuplicatedDependenciesArray)
+	// Compile duplicated BPs. This enables LS animation on MetaHuman BP and only needs to happen when new asset is created
+	for (const TStrongObjectPtr<UObject>& StrongNewAsset : NewAssets)
 	{
-		if (UBlueprint* DuplicatedBP = Cast<UBlueprint>(DuplicatedObject))
+		if (UBlueprint* DuplicatedBP = Cast<UBlueprint>(StrongNewAsset.Get()))
 		{
 			const FBPCompileRequest Request(DuplicatedBP, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
 			FBlueprintCompilationManager::CompileSynchronously(Request);
