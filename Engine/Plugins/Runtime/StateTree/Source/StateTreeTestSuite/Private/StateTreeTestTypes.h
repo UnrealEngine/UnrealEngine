@@ -573,6 +573,23 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 };
 
 USTRUCT()
+struct FTestTask_StandNoTick : public FTestTask_Stand
+{
+	GENERATED_BODY()
+
+	FTestTask_StandNoTick()
+	{
+		bShouldCallTick = false;
+	}
+
+	FTestTask_StandNoTick(const FName InName)
+		: FTestTask_Stand(InName)
+	{
+		bShouldCallTick = false;
+	}
+};
+
+USTRUCT()
 struct FStateTreeTestConditionInstanceData
 {
 	GENERATED_BODY()

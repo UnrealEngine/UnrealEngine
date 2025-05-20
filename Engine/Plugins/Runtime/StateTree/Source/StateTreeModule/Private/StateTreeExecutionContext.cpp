@@ -2793,6 +2793,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 
 	UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(this, Exec.ActiveFrames);
 
+	Exec.bHasPendingCompletedState = Result != EStateTreeRunStatus::Running;
 	return Result;
 }
 
