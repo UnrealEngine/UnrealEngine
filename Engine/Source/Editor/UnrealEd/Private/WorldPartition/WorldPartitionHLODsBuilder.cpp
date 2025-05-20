@@ -251,7 +251,11 @@ bool UWorldPartitionHLODsBuilder::RunInternal(UWorld* InWorld, const FCellInfo& 
 {
 	World = InWorld;
 	WorldPartition = World->GetWorldPartition();
-	bBuildingStandaloneHLOD = WorldPartition->HasStandaloneHLOD();
+
+	if (WorldPartition != nullptr)
+	{
+		bBuildingStandaloneHLOD = WorldPartition->HasStandaloneHLOD();
+	}
 	
 	// Allows HLOD Streaming levels to be GCed properly
 	FLevelStreamingGCHelper::EnableForCommandlet();
