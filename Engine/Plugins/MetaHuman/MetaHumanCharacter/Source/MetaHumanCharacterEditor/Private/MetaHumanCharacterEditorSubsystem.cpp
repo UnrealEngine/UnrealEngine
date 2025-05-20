@@ -4302,8 +4302,32 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	InitFromPresetTask.MakeDialog();
 
 	InitFromPresetTask.EnterProgressFrame();
+
+	// Apply face state
+	if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		return;
+	}
+	FMetaHumanCharacterIdentity::FSettings Settings = CharacterData->FaceState->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
+	Settings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
+	CharacterData->FaceState->SetSettings(Settings);
+	CharacterData->FaceState->SetHighFrequenctVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
+	CharacterData->FaceState->SetFaceScale(InPresetCharacter->FaceEvaluationSettings.HeadScale);
+	CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
+
+	InitFromPresetTask.EnterProgressFrame();
+	// Apply body state
+	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize body state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		return;
+	}
+	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
+
 	if (InPresetCharacter->HasBodyDNA())
-	{		
+	{
 		// If there is a body DNA available, then apply to actor
 		TArray<uint8> BodyDNABuffer = InPresetCharacter->GetBodyDNABuffer();
 		TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer);
@@ -4321,53 +4345,30 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			InMetaHumanCharacter->MarkPackageDirty();
 		}
 	}
-	// Apply body state
-	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
-	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize body state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
-		return;
-	}
-	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
 
-	InitFromPresetTask.EnterProgressFrame();
 	if (InPresetCharacter->HasFaceDNA())
 	{
-		// If there is a face DNA available, then apply to actor
+		// then update the dna
 		TArray<uint8> FaceDNABuffer = InPresetCharacter->GetFaceDNABuffer();
 		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
 		if (!FaceDNAReader.IsValid())
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read face DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
 		}
-		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
-			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
-			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
-			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry |
-			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights;
-		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(), SkelMeshUpdateFlags, CharacterData->FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, CharacterData->FaceMesh);
-		// Set the Behavior part of DNA in skeletal mesh AssetUserData
-		if (UAssetUserData* UserData = CharacterData->FaceMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
+		else
 		{
-			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
-			DNAAsset->SetBehaviorReader(FaceDNAReader);
-			DNAAsset->SetGeometryReader(FaceDNAReader);
-			InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(FaceDNAReader.Get(), EDNADataLayer::All), FaceDNAReader->GetBlendShapeChannelCount() > 0);
-			InMetaHumanCharacter->MarkPackageDirty();
+			TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InMetaHumanCharacter, FaceDNAReader, ELodUpdateOption::All);
+
+			if (OutDna.IsValid())
+			{
+				// Store the DNA into the character asset
+				InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				InMetaHumanCharacter->MarkPackageDirty();
+			}
+
+			InMetaHumanCharacter->OnRiggingStateChanged.Broadcast();
 		}
 	}
-	// Apply face state
-	if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
-	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
-		return;
-	}
-	FMetaHumanCharacterIdentity::FSettings Settings = CharacterData->FaceState->GetSettings();
-	Settings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
-	Settings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
-	CharacterData->FaceState->SetSettings(Settings);
-	CharacterData->FaceState->SetHighFrequenctVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
-	CharacterData->FaceState->SetFaceScale(InPresetCharacter->FaceEvaluationSettings.HeadScale);
-	CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
 
 	InitFromPresetTask.EnterProgressFrame();
 
