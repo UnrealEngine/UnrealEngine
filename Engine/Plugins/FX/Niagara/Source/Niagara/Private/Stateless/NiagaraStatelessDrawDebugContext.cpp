@@ -19,6 +19,11 @@ FNiagaraStatelessDrawDebugContext::FNiagaraStatelessDrawDebugContext(UWorld* InW
 	LWCTileOffset = FVector(FLargeWorldRenderScalar::GetTileFor(LocalToWorld.GetTranslation())) * UE_LWC_RENDER_TILE_SIZE;
 }
 
+void FNiagaraStatelessDrawDebugContext::DrawAxis(const FVector& Origin, const FQuat& Rotation, float Scale) const
+{
+	DrawDebugCoordinateSystem(World, Origin, FRotator(Rotation), Scale);
+}
+
 void FNiagaraStatelessDrawDebugContext::DrawArrow(const FVector& Origin, const FVector& DirectionWithLength, const FColor& Color) const
 {
 	const float Len = static_cast<float>(DirectionWithLength.Length());

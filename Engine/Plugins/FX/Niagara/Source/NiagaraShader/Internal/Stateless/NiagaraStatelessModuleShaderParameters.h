@@ -37,12 +37,16 @@ namespace NiagaraStateless
 		
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FRotateAroundPointModule_ShaderParameters, NIAGARASHADER_API)
-		SHADER_PARAMETER(float,	RotateAroundPoint_RateScale)
-		SHADER_PARAMETER(float,	RotateAroundPoint_RateBias)
-		SHADER_PARAMETER(float,	RotateAroundPoint_RadiusScale)
-		SHADER_PARAMETER(float,	RotateAroundPoint_RadiusBias)
-		SHADER_PARAMETER(float,	RotateAroundPoint_InitialPhaseScale)
-		SHADER_PARAMETER(float,	RotateAroundPoint_InitialPhaseBias)
+		SHADER_PARAMETER(float,		RotateAroundPoint_RateScale)
+		SHADER_PARAMETER(float,		RotateAroundPoint_RateBias)
+		SHADER_PARAMETER(float,		RotateAroundPoint_RadiusScale)
+		SHADER_PARAMETER(float,		RotateAroundPoint_RadiusBias)
+		SHADER_PARAMETER(float,		RotateAroundPoint_InitialPhaseScale)
+		SHADER_PARAMETER(float,		RotateAroundPoint_InitialPhaseBias)
+		SHADER_PARAMETER(FVector3f,	RotateAroundPoint_CenterScale)
+		SHADER_PARAMETER(FVector3f,	RotateAroundPoint_CenterBias)
+		SHADER_PARAMETER(FVector3f, RotateAroundPoint_RotationAxisScale)
+		SHADER_PARAMETER(FVector3f, RotateAroundPoint_RotationAxisBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMaterialParametersModule_ShaderParameters, NIAGARASHADER_API)

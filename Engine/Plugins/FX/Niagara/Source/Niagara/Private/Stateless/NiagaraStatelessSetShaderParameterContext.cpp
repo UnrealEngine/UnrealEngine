@@ -26,6 +26,36 @@ void FNiagaraStatelessSetShaderParameterContext::TransformVectorRangeToScaleBias
 	}
 }
 
+void FNiagaraStatelessSetShaderParameterContext::TransformPositionRangeToScaleBias(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace, FVector3f& OutScale, FVector3f& OutBias) const
+{
+	if (Range.ParameterOffset == INDEX_NONE)
+	{
+		OutScale = SpaceTransforms.TransformVector(SourceSpace, Range.GetScale());
+		OutBias = SpaceTransforms.TransformPosition(SourceSpace, Range.Min);
+	}
+	else
+	{
+		OutScale = FNiagaraStatelessRangeDefaultValue<FVector3f>::Zero();
+		OutBias = SpaceTransforms.TransformPosition(SourceSpace, GetRendererParameterValue(Range.ParameterOffset, Range.Min));
+	}
+}
+
+void FNiagaraStatelessSetShaderParameterContext::TransformRotationRangeToScaleBias(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace, FVector3f& OutScale, FVector3f& OutBias) const
+{
+	if (Range.ParameterOffset == INDEX_NONE)
+	{
+		OutScale = Range.GetScale();
+		OutBias = Range.Min;
+	}
+	else
+	{
+		OutScale = FNiagaraStatelessRangeDefaultValue<FVector3f>::Zero();
+		OutBias = GetRendererParameterValue(Range.ParameterOffset, Range.Min);
+	}
+	const FQuat4f Rotation = SpaceTransforms.TransformRotation(SourceSpace, FQuat4f::MakeFromEuler(OutBias));
+	OutBias = Rotation.Euler();
+}
+
 FVector3f FNiagaraStatelessSetShaderParameterContext::TransformPositionRangeToValue(const FNiagaraStatelessRangeVector3& Range, ENiagaraCoordinateSpace SourceSpace) const
 {
 	return SpaceTransforms.TransformPosition(SourceSpace, GetRendererParameterValue(Range.ParameterOffset, Range.Min));

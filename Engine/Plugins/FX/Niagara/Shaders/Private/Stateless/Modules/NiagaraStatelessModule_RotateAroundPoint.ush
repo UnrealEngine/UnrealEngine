@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../NiagaraStatelessCommon.ush"
+#include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
 
 float	RotateAroundPoint_RateScale;
 float	RotateAroundPoint_RateBias;
@@ -8,22 +9,26 @@ float	RotateAroundPoint_RadiusScale;
 float	RotateAroundPoint_RadiusBias;
 float	RotateAroundPoint_InitialPhaseScale;
 float	RotateAroundPoint_InitialPhaseBias;
+float3	RotateAroundPoint_CenterScale;
+float3	RotateAroundPoint_CenterBias;
+float3	RotateAroundPoint_RotationAxisScale;
+float3	RotateAroundPoint_RotationAxisBias;
 
 struct FStatelessModule_RotateAroundPoint
 {
-	float Rate;
-	float Radius;
-	float InitialPhase;
+	float	Rate;
+	float	Radius;
+	float	InitialPhase;
+	float3	Center;
+	float4	RotationQuat;
 };
 
 void RotateAroundPoint_IntegratePosition(in FStatelessModule_RotateAroundPoint ModuleData, float Age, inout float3 Position)
 {
-	const float Tau		= 3.14f * 2.0f;
-	const float3 AxisX	= float3(1.0f, 0.0f, 0.0f);
-	const float3 AxisY	= float3(0.0f, 1.0f, 0.0f);
+	const float  Time	= ModuleData.InitialPhase + Age * ModuleData.Rate;
+	const float3 Offset = float3(cos(Time), sin(Time), 0.0f) * ModuleData.Radius;
 
-	Position += sin(ModuleData.InitialPhase + Age * ModuleData.Rate) * ModuleData.Radius * AxisX;
-	Position += cos(ModuleData.InitialPhase + Age * ModuleData.Rate) * ModuleData.Radius * AxisY;
+	Position += ModuleData.Center + RotateVectorByQuat(Offset, ModuleData.RotationQuat);
 }
 
 void RotateAroundPoint_Simulate(inout FStatelessParticle Particle)
@@ -32,6 +37,8 @@ void RotateAroundPoint_Simulate(inout FStatelessParticle Particle)
 	ModuleData.Rate			= RandomScaleBiasFloat(0, RotateAroundPoint_RateScale, RotateAroundPoint_RateBias);
 	ModuleData.Radius		= RandomScaleBiasFloat(1, RotateAroundPoint_RadiusScale, RotateAroundPoint_RadiusBias);
 	ModuleData.InitialPhase	= RandomScaleBiasFloat(2, RotateAroundPoint_InitialPhaseScale, RotateAroundPoint_InitialPhaseBias);
+	ModuleData.Center		= RandomScaleBiasFloat(3, RotateAroundPoint_CenterScale, RotateAroundPoint_CenterBias);
+	ModuleData.RotationQuat	= RotatorToQuat(RandomScaleBiasFloat(4, RotateAroundPoint_RotationAxisScale, RotateAroundPoint_RotationAxisBias));
 		
 	RotateAroundPoint_IntegratePosition(ModuleData, Particle.NormalizedAge, Particle.Position);
 	RotateAroundPoint_IntegratePosition(ModuleData, Particle.PreviousNormalizedAge, Particle.PreviousPosition);
