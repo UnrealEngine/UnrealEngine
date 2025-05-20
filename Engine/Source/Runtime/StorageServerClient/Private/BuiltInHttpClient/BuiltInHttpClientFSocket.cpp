@@ -99,33 +99,36 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientFSocketPool::AcquireSocket(float Tim
 		return SocketWrapper;
 	}
 
-	FSocket* Socket = SocketSubsystem.CreateSocket(NAME_Stream, TEXT("StorageServer"), ServerAddr->GetProtocolType());
-
-	Socket->SetNoDelay(true);
-
-	if (TimeoutSeconds > 0.0f)
+	if (ServerAddr.IsValid())
 	{
-		Socket->SetNonBlocking(true);
-
-		ON_SCOPE_EXIT
+		FSocket* Socket = SocketSubsystem.CreateSocket(NAME_Stream, TEXT("StorageServer"), ServerAddr->GetProtocolType());
+		
+		Socket->SetNoDelay(true);
+		
+		if (TimeoutSeconds > 0.0f)
 		{
-			Socket->SetNonBlocking(false);
-		};
-
-		if (Socket->Connect(*ServerAddr) && Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromSeconds(TimeoutSeconds)))
-		{
-			return new FBuiltInHttpClientFSocket(Socket);
+			Socket->SetNonBlocking(true);
+			
+			ON_SCOPE_EXIT
+			{
+				Socket->SetNonBlocking(false);
+			};
+			
+			if (Socket->Connect(*ServerAddr) && Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromSeconds(TimeoutSeconds)))
+			{
+				return new FBuiltInHttpClientFSocket(Socket);
+			}
 		}
-	}
-	else
-	{
-		if (Socket->Connect(*ServerAddr))
+		else
 		{
-			return new FBuiltInHttpClientFSocket(Socket);
+			if (Socket->Connect(*ServerAddr))
+			{
+				return new FBuiltInHttpClientFSocket(Socket);
+			}
 		}
+		
+		delete Socket;
 	}
-
-	delete Socket;
 	return nullptr;
 }
 
