@@ -19,6 +19,9 @@ UMassDebugStateTreeProcessor::UMassDebugStateTreeProcessor()
 {
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Behavior;
 	ExecutionOrder.ExecuteAfter.Add(TEXT("MassStateTreeProcessor"));
+
+	// Run on game thread to avoid race condition for AppendSelectedEntityInfo
+	bRequiresGameThreadExecution = true;
 }
 
 void UMassDebugStateTreeProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
