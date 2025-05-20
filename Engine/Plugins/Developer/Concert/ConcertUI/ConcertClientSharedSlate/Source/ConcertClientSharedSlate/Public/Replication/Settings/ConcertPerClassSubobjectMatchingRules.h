@@ -2,14 +2,17 @@
 
 #pragma once
 
-#include "ConcertInheritableClassOption.h"
 #include "ConcertSubobjectMatchingRules.h"
 #include "ConcertPerClassSubobjectMatchingRules.generated.h"
 
 USTRUCT()
-struct CONCERTCLIENTSHAREDSLATE_API FConcertInheritableSubobjectMatchingRules : public FConcertSubobjectMatchingRules, public FConcertInheritableClassOption
+struct CONCERTCLIENTSHAREDSLATE_API FConcertInheritableSubobjectMatchingRules : public FConcertSubobjectMatchingRules
 {
 	GENERATED_BODY()
+
+	/** Whether to inherit the settings from the base class. */
+	UPROPERTY(EditAnywhere, Category = "Config")
+	bool bInheritFromBase = true;
 };
 
 /**
