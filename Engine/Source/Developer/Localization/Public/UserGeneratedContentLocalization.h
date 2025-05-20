@@ -201,7 +201,7 @@ LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin
 /**
  * Utility to get the path of the UGC localization target that would be used by the given plugin name and directory.
  */
-LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& PluginName, const FString& PluginContentDirectory);
+LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& LocalizationTargetName, const FString& PluginContentDirectory);
 
 /**
  * Utility to get the UGCLoc file for for the given UGC localization target name and directory.

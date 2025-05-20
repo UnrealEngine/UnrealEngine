@@ -12476,22 +12476,35 @@ void UCookOnTheFlyServer::CompileDLCLocalization(FBeginCookContext& BeginContext
 		return;
 	}
 
-	// Used to validate that we're not loading/compiling invalid cultures during the compile step below
-	FUserGeneratedContentLocalizationDescriptor DefaultUGCLocDescriptor;
-	DefaultUGCLocDescriptor.InitializeFromProject();
-
-	// Also filter the validation list by the cultures we're cooking against
-	DefaultUGCLocDescriptor.CulturesToGenerate.RemoveAll([this](const FString& Culture)
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(CookByTheBookOptions->DlcName))
 	{
-		return !CookByTheBookOptions->AllCulturesToCook.Contains(Culture);
-	});
+		if (Plugin->GetDescriptor().LocalizationTargets.Num() > 0)
+		{
+			// Used to validate that we're not loading/compiling invalid cultures during the compile step below
+			FUserGeneratedContentLocalizationDescriptor DefaultUGCLocDescriptor;
+			DefaultUGCLocDescriptor.InitializeFromProject();
 
-	// Compile UGC localization (if available) for this DLC plugin
-	const FString InputLocalizationTargetDirectory = UserGeneratedContentLocalization::GetLocalizationTargetDirectory(CookByTheBookOptions->DlcName, GetContentDirectoryForDLC());
-	for (const FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
+			// Also filter the validation list by the cultures we're cooking against
+			DefaultUGCLocDescriptor.CulturesToGenerate.RemoveAll([this](const FString& Culture)
+			{
+				return !CookByTheBookOptions->AllCulturesToCook.Contains(Culture);
+			});
+
+			// Compile UGC localization (if available) for this DLC plugin
+			for (const FLocalizationTargetDescriptor& LocalizationTarget : Plugin->GetDescriptor().LocalizationTargets)
+			{
+				const FString InputLocalizationTargetDirectory = UserGeneratedContentLocalization::GetLocalizationTargetDirectory(LocalizationTarget.Name, GetContentDirectoryForDLC());
+				for (const FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
+				{
+					const FString OutputLocalizationTargetDirectory = ConvertToFullSandboxPath(InputLocalizationTargetDirectory, /*bForWrite*/true, PlatformContext.TargetPlatform->PlatformName());
+					UserGeneratedContentLocalization::CompileLocalization(LocalizationTarget.Name, InputLocalizationTargetDirectory, OutputLocalizationTargetDirectory, GetDefault<UUserGeneratedContentLocalizationSettings>()->bValidateDLCLocalizationDuringCook ? &DefaultUGCLocDescriptor : nullptr);
+				}
+			}
+		}
+	}
+	else
 	{
-		const FString OutputLocalizationTargetDirectory = ConvertToFullSandboxPath(InputLocalizationTargetDirectory, /*bForWrite*/true, PlatformContext.TargetPlatform->PlatformName());
-		UserGeneratedContentLocalization::CompileLocalization(CookByTheBookOptions->DlcName, InputLocalizationTargetDirectory, OutputLocalizationTargetDirectory, GetDefault<UUserGeneratedContentLocalizationSettings>()->bValidateDLCLocalizationDuringCook ? &DefaultUGCLocDescriptor : nullptr);
+		UE_LOG(LogCook, Warning, TEXT("DLC plugin '%s' was not known to IPluginManager. UGC localization has not been compiled and will be missing at runtime."), *CookByTheBookOptions->DlcName);
 	}
 }
 

@@ -144,9 +144,7 @@ FString GetLocalizationScratchDirectory(const TSharedRef<IPlugin>& Plugin)
 
 FString GetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin)
 {
-	// Note: If you change this naming scheme you'll need to handle backwards computability with existing data,
-	//       and other code (such as the cooker) that assumes it can use the plugin name as the target name
-	//       (@see GetLocalizationTargetDirectory overload that takes the PluginName and PluginContentDirectory)
+	// Note: If you change this naming scheme you'll need to handle backwards computability with existing data
 	return Plugin->GetName();
 }
 
@@ -162,9 +160,9 @@ FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin>& Plugin, const 
 		: FPaths::Combine(LocalizationTargetRootDirectoryOverride, Plugin->GetName());
 }
 
-FString GetLocalizationTargetDirectory(const FString& PluginName, const FString& PluginContentDirectory)
+FString GetLocalizationTargetDirectory(const FString& LocalizationTargetName, const FString& PluginContentDirectory)
 {
-	return FPaths::Combine(PluginContentDirectory, TEXT("Localization"), PluginName);
+	return FPaths::Combine(PluginContentDirectory, TEXT("Localization"), LocalizationTargetName);
 }
 
 FString GetLocalizationTargetUGCLocFile(const FString& LocalizationTargetName, const FString& LocalizationTargetDirectory)
