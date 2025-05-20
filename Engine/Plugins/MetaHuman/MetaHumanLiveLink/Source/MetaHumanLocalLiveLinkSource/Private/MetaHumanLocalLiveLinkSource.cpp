@@ -106,7 +106,17 @@ void FMetaHumanLocalLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubject)
 
 void FMetaHumanLocalLiveLinkSource::SubjectRemoved(FLiveLinkSubjectKey InSubject)
 {
-	if (InSubject.Source == SourceGuid)
+	// LLH config reloads require careful handling. A config reload causes the old source/subject
+	// to be deleted, calling this function, but only after the new source is created which
+	// reuses the same GUID as the old source. So, checking source guid is not enough to determine
+	// if this instance of the source is the one that manages the subject. 
+	// 
+	// Instead also check if the subject truly no longer exists. This will be the case when the subject
+	// (but not the source) has been deleted which is what needs handling here. If however the subject
+	// does exist (ie it was recreated when the config reloaded) then this instance of the source is not
+	// the one that created the subject in the first place. No handling needed here for that case.
+
+	if (InSubject.Source == SourceGuid && !LiveLinkClient->GetSubjects(true, true).Contains(InSubject))
 	{
 		check(Subjects.Contains(InSubject));
 
