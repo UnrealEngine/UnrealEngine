@@ -74,17 +74,6 @@ void SRCActionPanel::Construct(const FArguments& InArgs, const TSharedRef<SRemot
 
 	// Register delegates
 	InPanel->OnBehaviourSelectionChanged.AddSP(this, &SRCActionPanel::OnBehaviourSelectionChanged);
-
-	if (URemoteControlPreset* Preset = GetPreset())
-	{
-		Preset->Layout.OnFieldAdded().AddSP(this, &SRCActionPanel::OnRemoteControlFieldAdded);
-		Preset->Layout.OnFieldDeleted().AddSP(this, &SRCActionPanel::OnRemoteControlFieldDeleted);
-		if (const TObjectPtr<URemoteControlPropertyIdRegistry> Registry = Preset->GetPropertyIdRegistry())
-		{
-			Registry->OnPropertyIdUpdated().AddSPLambda(this, [this](){ bAddActionMenuNeedsRefresh = true; });
-			Registry->OnPropertyIdActionNeedsRefresh().AddSPLambda(this, [this](){ bAddActionMenuNeedsRefresh = true; });
-		}
-	}
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -150,15 +139,6 @@ void SRCActionPanel::RefreshIsBehaviourEnabled(const bool bIsEnabled)
 
 TSharedRef<SWidget> SRCActionPanel::GetActionMenuContentWidget()
 {
-	if (AddNewActionMenuWidget && !bAddActionMenuNeedsRefresh)
-	{
-		return AddNewActionMenuWidget.ToSharedRef();
-	}
-
-	// Either we are creating the menu the first time, or the list needs to be refreshed
-	// The latter can occur either when a remote control property is added or removed, or when a behaiour's CanHaveActionForField logic has changed
-	// For example, if the user sets the "Allow numeric input as Strings" flag for Bind Behaviour then we need to recalculate the list of eligible actions.
-
 	constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
@@ -241,11 +221,7 @@ TSharedRef<SWidget> SRCActionPanel::GetActionMenuContentWidget()
 		}
 	}
 
-	bAddActionMenuNeedsRefresh = false; // reset
-
-	AddNewActionMenuWidget = MenuBuilder.MakeWidget();
-
-	return AddNewActionMenuWidget.ToSharedRef();
+	return MenuBuilder.MakeWidget();
 }
 
 void SRCActionPanel::CreateActionPanelWidgets()
@@ -632,16 +608,6 @@ FReply SRCActionPanel::OnAddAllSelectedFields()
 	}
 
 	return FReply::Handled();
-}
-
-void SRCActionPanel::OnRemoteControlFieldAdded(const FGuid& GroupId, const FGuid& FieldId, int32 FieldPosition)
-{
-	bAddActionMenuNeedsRefresh = true;
-}
-
-void SRCActionPanel::OnRemoteControlFieldDeleted(const FGuid& GroupId, const FGuid& FieldId, int32 FieldPosition)
-{
-	bAddActionMenuNeedsRefresh = true;
 }
 
 bool SRCActionPanel::IsListFocused() const

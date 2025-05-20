@@ -82,11 +82,6 @@ public:
 	/** Whether this Actions panel can create an action for the given remote control field */
 	bool CanHaveActionForField(const FGuid& InRemoteControlFieldId);
 
-	void RequestRefreshForAddActionsMenu()
-	{
-		bAddActionMenuNeedsRefresh = true;
-	}
-
 	/** Set the Enabled state of our parent Behaviour */
 	void SetIsBehaviourEnabled(const bool bIsEnabled);
 
@@ -152,12 +147,6 @@ private:
 	/** Handles click event for Add All Selected button; Adds all selected actions for the active Remote Control Preset*/
 	FReply OnAddAllSelectedFields();
 
-	/** Event invoked when a new remote control field has been added to the Remote Control Preset associated with this Action panel */
-	void OnRemoteControlFieldAdded(const FGuid& GroupId, const FGuid& FieldId, int32 FieldPosition);
-
-	/** Event invoked when a remote control field is removed from the Remote Control Preset associated with this Action panel */
-	void OnRemoteControlFieldDeleted(const FGuid& GroupId, const FGuid& FieldId, int32 FieldPosition);
-
 private:
 	/** Helper widget for behavior details. */
 	static TSharedRef<SBox> GetNoneSelectedWidget();
@@ -181,9 +170,6 @@ private:
 	/** Panel Style reference. */
 	const FRCPanelStyle* RCPanelStyle = nullptr;
 
-	/** Cached menu widget for Add New Action */
-	TSharedPtr<SWidget> AddNewActionMenuWidget;
-
 	/** Action Minor Panel */
 	TSharedPtr<SRCMinorPanel> ActionDockPanel;
 
@@ -201,7 +187,4 @@ private:
 
 	/** Behavior Details Minor Panel */
 	TSharedPtr<SRCMinorPanel> BehaviorDetailsPanel;
-
-	/** Whether the Add Actions menu list is outdated and needs to be refreshed */
-	bool bAddActionMenuNeedsRefresh = false;
 };
