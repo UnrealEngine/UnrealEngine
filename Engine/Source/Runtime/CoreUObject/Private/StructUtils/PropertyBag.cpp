@@ -3834,7 +3834,7 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	// we need to use StaticFindObjectFastInternal with ExclusiveInternalFlags = EInternalObjectFlags::None
 	// here because objects with RF_NeedPostLoad cannot be found by regular FindObject calls as they will have
 	// ExclusiveInternalFlags = EInternalObjectFlags::AsyncLoading when called from game thread.
-	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, true, RF_NoFlags, EInternalObjectFlags::None))
+	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None))
 	{
 		if (const UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
 		{

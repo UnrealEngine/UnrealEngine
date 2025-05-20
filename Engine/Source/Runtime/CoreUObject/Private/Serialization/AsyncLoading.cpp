@@ -2072,7 +2072,7 @@ FObjectImport* FAsyncPackage::FindExistingImport(int32 LocalImportIndex)
 		Import->bImportSearchedFor = true;
 		if (Import->OuterIndex.IsNull())
 		{
-			Import->XObject = StaticFindObjectFast(UPackage::StaticClass(), nullptr, Linker->GetInstancingContext().RemapPackage(Import->ObjectName), true);
+			Import->XObject = StaticFindObjectFast(UPackage::StaticClass(), nullptr, Linker->GetInstancingContext().RemapPackage(Import->ObjectName), EFindObjectFlags::ExactClass);
 			check(!Import->XObject || CastChecked<UPackage>(Import->XObject, ECastCheckedType::NullChecked));
 		}
 		else if (Import->OuterIndex.IsImport())
@@ -2080,7 +2080,7 @@ FObjectImport* FAsyncPackage::FindExistingImport(int32 LocalImportIndex)
 			FObjectImport* ImportOuter = FindExistingImport(Import->OuterIndex.ToImport());
 			if (ImportOuter->XObject)
 			{
-				Import->XObject = StaticFindObjectFast(UObject::StaticClass(), ImportOuter->XObject, Import->ObjectName, false);
+				Import->XObject = StaticFindObjectFast(UObject::StaticClass(), ImportOuter->XObject, Import->ObjectName, EFindObjectFlags::None);
 				if (Import->XObject)
 				{
 					FName NameImportClass(Import->ClassName);
@@ -2408,7 +2408,7 @@ EAsyncPackageState::Type FAsyncPackage::SetupImports_Event()
 				UPackage* ImportPackage = Import.XObject ? CastChecked<UPackage>(Import.XObject) : nullptr;
 				if (!ImportPackage)
 				{
-					ImportPackage = FindObjectFast<UPackage>(NULL, Import.ObjectName, false);
+					ImportPackage = FindObjectFast<UPackage>(NULL, Import.ObjectName, EFindObjectFlags::None);
 					if (!ImportPackage)
 					{
 						Import.bImportFailed = true;
@@ -2460,7 +2460,7 @@ EAsyncPackageState::Type FAsyncPackage::SetupImports_Event()
 			UPackage* ImportPackage = OuterMostImport.XObject ? OuterMostImport.XObject->GetPackage() : nullptr;
 			if (!ImportPackage)
 			{
-				ImportPackage = FindObjectFast<UPackage>(nullptr, ImportPackageName, false);
+				ImportPackage = FindObjectFast<UPackage>(nullptr, ImportPackageName, EFindObjectFlags::None);
 				if (!ImportPackage)
 				{
 					Import.bImportFailed = true;
@@ -2971,10 +2971,10 @@ void FAsyncPackage::LinkImport(int32 LocalImportIndex)
 				}
 				else
 				{
-					UPackage* ClassPackage = FindObjectFast<UPackage>(NULL, Import.ClassPackage, false);
+					UPackage* ClassPackage = FindObjectFast<UPackage>(NULL, Import.ClassPackage, EFindObjectFlags::None);
 					if (ClassPackage)
 					{
-						UClass*	FindClass = FindObjectFast<UClass>(ClassPackage, Import.ClassName, false);
+						UClass*	FindClass = FindObjectFast<UClass>(ClassPackage, Import.ClassName, EFindObjectFlags::None);
 						if (FindClass)
 						{
 							UObject* Outer = ImportPackage;
@@ -3242,7 +3242,7 @@ void FAsyncPackage::EventDrivenCreateExport(int32 LocalExportIndex)
 				// Try to find existing object first in case we're a forced export to be able to reconcile. Also do it for the
 				// case of async loading as we cannot in-place replace objects.
 
-				UObject* ActualObjectWithTheName = StaticFindObjectFastInternal(NULL, ThisParent, Export.ObjectName, true);
+				UObject* ActualObjectWithTheName = StaticFindObjectFastInternal(NULL, ThisParent, Export.ObjectName, EFindObjectFlags::ExactClass);
 
 				// Always attempt to find object in memory first
 				if (ActualObjectWithTheName && (ActualObjectWithTheName->GetClass() == LoadClass))
@@ -6563,7 +6563,7 @@ EAsyncPackageState::Type FAsyncPackage::LoadImports()
 		}
 
 		// Handle circular dependencies - try to find existing packages.
-		UPackage* ExistingPackage = dynamic_cast<UPackage*>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, ImportPackageFName, true));
+		UPackage* ExistingPackage = dynamic_cast<UPackage*>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, ImportPackageFName, EFindObjectFlags::ExactClass));
 		if (ExistingPackage && !ExistingPackage->bHasBeenFullyLoaded && !IsNativeCodePackage(ExistingPackage))
 		{
 			// The import package already exists. Check if it's currently being streamed as well. If so, make sure

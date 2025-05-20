@@ -754,7 +754,7 @@ void GenerateSubobjectName(FString& OutName, const FString& InPrefix, const FPro
 void RenameSubobject(UObject* Subobject, const FString& InName)
 {
 	const ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional;
-	UObject* ExistingSubobject = StaticFindObjectFast(UObject::StaticClass(), Subobject->GetOuter(), *InName, false);
+	UObject* ExistingSubobject = StaticFindObjectFast(UObject::StaticClass(), Subobject->GetOuter(), *InName, EFindObjectFlags::None);
 	if (ExistingSubobject && ExistingSubobject != Subobject)
 	{
 		// ExistingSubobject is an object with the same name and outer as the subobject currently assigned to the property we're traversing

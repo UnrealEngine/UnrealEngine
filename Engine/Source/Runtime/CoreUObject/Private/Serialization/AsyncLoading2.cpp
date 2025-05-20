@@ -8071,7 +8071,7 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 	// Try to find existing object first as we cannot in-place replace objects, could have been created by other export in this package
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FindExport);
-		Object = StaticFindObjectFastInternal(NULL, ThisParent, ObjectName, true);
+		Object = StaticFindObjectFastInternal(nullptr, ThisParent, ObjectName, EFindObjectFlags::ExactClass);
 	}
 
 	const bool bIsNewObject = !Object;

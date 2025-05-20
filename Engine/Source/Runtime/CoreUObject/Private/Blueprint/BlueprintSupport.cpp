@@ -2604,7 +2604,7 @@ UObject* FLinkerLoad::FindImportFast(UClass* ImportClass, UObject* ImportOuter, 
 	UObject* Result = nullptr;
 	if (!bFindObjectbyName)
 	{
-		Result = StaticFindObjectFast(ImportClass, ImportOuter, Name, false/*ExactClass*/);
+		Result = StaticFindObjectFast(ImportClass, ImportOuter, Name, EFindObjectFlags::None);
 	}
 	else
 	{

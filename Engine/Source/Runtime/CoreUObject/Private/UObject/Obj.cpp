@@ -289,7 +289,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		
 		if (!(Flags & REN_ForceGlobalUnique))
 		{
-			ExistingObject = StaticFindObject(/*Class=*/ nullptr, NewOuter ? NewOuter : GetOuter(), InName, true);
+			ExistingObject = StaticFindObject(/*Class=*/ nullptr, NewOuter ? NewOuter : GetOuter(), InName, EFindObjectFlags::ExactClass);
 		}
 		else
 		{
@@ -405,7 +405,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 	if (bCreateRedirector)
 	{
 		// Look for an existing redirector with the same name/class/outer in the old package.
-		UObjectRedirector* Redirector = FindObject<UObjectRedirector>(OldOuter, *OldName.ToString(), /*bExactClass=*/ true);
+		UObjectRedirector* Redirector = FindObject<UObjectRedirector>(OldOuter, *OldName.ToString(), EFindObjectFlags::ExactClass);
 
 		// If it does not exist, create it.
 		if ( Redirector == NULL )

@@ -842,7 +842,7 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 		else
 		{
 			FName ExistingName = ExistingValue ? ExistingValue->GetFName() : NAME_None;
-			UObject* ObjectWithExistingName = (ExistingName != NAME_None) ? StaticFindObjectFastInternal(/*Class*/nullptr, Outer, ExistingName, /*ExactClass*/true) : nullptr;
+			UObject* ObjectWithExistingName = (ExistingName != NAME_None) ? StaticFindObjectFastInternal(/*Class*/nullptr, Outer, ExistingName, EFindObjectFlags::ExactClass) : nullptr;
 			// We can use the existing name if: 
 			// a) there is no existing object with that name in the outer, or
 			// b) we are replacing an object of the same type.

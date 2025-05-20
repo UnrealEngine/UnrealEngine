@@ -3038,11 +3038,11 @@ UObject* FLinkerLoad::FindExistingExport(int32 ExportIndex)
 			else
 			{
 				FObjectImport& ClassImport = Imp(Export.ClassIndex);
-				ClassPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, ClassImport.ClassPackage, /*bExactClass*/true);
+				ClassPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, ClassImport.ClassPackage, EFindObjectFlags::ExactClass);
 			}
 			if (ClassPackage)
 			{
-				TheClass = (UClass*)StaticFindObjectFast(UClass::StaticClass(), ClassPackage, ImpExp(Export.ClassIndex).ObjectName, /*bExactClass*/false);
+				TheClass = (UClass*)StaticFindObjectFast(UClass::StaticClass(), ClassPackage, ImpExp(Export.ClassIndex).ObjectName, EFindObjectFlags::None);
 			}
 			else
 			{
@@ -3055,7 +3055,7 @@ UObject* FLinkerLoad::FindExistingExport(int32 ExportIndex)
 		if (TheClass)
 		{
 			TheClass->GetDefaultObject(); // build the CDO if it isn't already built
-			Export.Object = StaticFindObjectFast(TheClass, OuterObject, Export.ObjectName, /*bExactClass*/true);
+			Export.Object = StaticFindObjectFast(TheClass, OuterObject, Export.ObjectName, EFindObjectFlags::ExactClass);
 			
 			// if we found an object, set it's linker to us
 			if (Export.Object)
@@ -3086,7 +3086,7 @@ UObject* FLinkerLoad::FindExistingImport(int32 ImportIndex)
 	{
 		// if the import outer is null then we have a package, resolve it, potentially remapping it
 		FName ObjectName = InstancingContext.RemapPackage(Import.ObjectName);
-		UPackage* Package = static_cast<UPackage*>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, ObjectName, /*bExactClass*/true));
+		UPackage* Package = static_cast<UPackage*>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, ObjectName, EFindObjectFlags::ExactClass));
 		if (!IsPackageReferenceAllowed(Package))
 		{
 			return nullptr;
@@ -3118,14 +3118,14 @@ UObject* FLinkerLoad::FindExistingImport(int32 ImportIndex)
 			UPackage* ClassPackage = FindObject<UPackage>(nullptr, *Import.ClassPackage.ToString()); // FindObject because *theoretically* this could be an old package where ClassPackage was a short package name and FindObject handles that
 			if (ClassPackage)
 			{
-				TheClass = FindObjectFast<UClass>(ClassPackage, Import.ClassName, /*bExactClass*/false);
+				TheClass = FindObjectFast<UClass>(ClassPackage, Import.ClassName, EFindObjectFlags::None);
 			}
 		}
 
 		// if the class exists, try to find the object
 		if (TheClass)
 		{
-			return StaticFindObjectFast(UClass::StaticClass(), OuterObject, Import.ObjectName, /*bExactClass*/true);
+			return StaticFindObjectFast(UClass::StaticClass(), OuterObject, Import.ObjectName, EFindObjectFlags::ExactClass);
 		}
 	}
 	return nullptr;
@@ -3639,7 +3639,7 @@ void StaticFindAllImportObjects(TArray<FObjectImport>& InOutImportMap, FPackageI
 					UClass* Class = FindClass(ObjectImport);
 					// Don't pass bExactClass=true when looking up redirected classes for cooked packages, as we don't know the exact class of what
 					// we are looking for (could be UClass or UBlueprintGeneratedClass, see CreateImportClassAndPackage).
-					if (UObject* InnerObject = StaticFindObjectFastInternal(Class, OuterObject, ObjectImport.ObjectName, /*bExactClass*/false))
+					if (UObject* InnerObject = StaticFindObjectFastInternal(Class, OuterObject, ObjectImport.ObjectName, EFindObjectFlags::None))
 					{
 						ObjectImport.XObject = InnerObject;
 						Outers.Add(Inner);
@@ -5079,7 +5079,7 @@ bool FLinkerLoad::WillTextureBeLoaded( UClass* Class, int32 ExportIndex )
 	PathName.Reserve(256);
 	BuildPathName( PathName, FPackageIndex::FromExport(ExportIndex) );
 
-	UObject* ExistingTexture = StaticFindObjectFastExplicit( Class, Export.ObjectName, PathName, false, RF_NoFlags );
+	UObject* ExistingTexture = StaticFindObjectFastExplicit( Class, Export.ObjectName, PathName, EFindObjectFlags::None, RF_NoFlags );
 	if ( ExistingTexture )
 	{
 		return false;
@@ -5418,7 +5418,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 		// Try to find existing object first in case we're a forced export to be able to reconcile. Also do it for the
 		// case of async loading as we cannot in-place replace objects.
 
-		UObject* ActualObjectWithTheName = StaticFindObjectFastInternal(nullptr, ThisParent, Export.ObjectName, true);
+		UObject* ActualObjectWithTheName = StaticFindObjectFastInternal(nullptr, ThisParent, Export.ObjectName, EFindObjectFlags::ExactClass);
 		
 		// Find object after making sure it isn't already set. This would be bad as the code below NULLs it in a certain
 		// case, which if it had been set would cause a linker detach mismatch.
@@ -5806,9 +5806,9 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 		if (!GIsEditor && !IsRunningCommandlet())
 		{
 			// Try to find existing version in memory first.
-			if( UPackage* ClassPackage = FindObjectFast<UPackage>( nullptr, Import.ClassPackage, false ) )
+			if( UPackage* ClassPackage = FindObjectFast<UPackage>( nullptr, Import.ClassPackage, EFindObjectFlags::None ) )
 			{
-				if( UClass*	FindClass = FindObjectFast<UClass>( ClassPackage, Import.ClassName, false ) ) // 
+				if( UClass*	FindClass = FindObjectFast<UClass>( ClassPackage, Import.ClassName, EFindObjectFlags::None ) ) // 
 				{
 					// Make sure the class has been loaded and linked before creating a CDO.
 					// This is an edge case, but can happen if a blueprint package has not finished creating exports for a class
@@ -5952,9 +5952,9 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 		else if (ImportsToVerifyOnCreate.Contains(Index))
 		{
 			const UClass* ExpectedImportClass = nullptr;
-			if (UPackage* ImportClassPackage = FindObjectFast<UPackage>(nullptr, InstancingContext.RemapPackage(Import.ClassPackage), false))
+			if (UPackage* ImportClassPackage = FindObjectFast<UPackage>(nullptr, InstancingContext.RemapPackage(Import.ClassPackage), EFindObjectFlags::None))
 			{
-				const UObject* FoundObject = FindObjectFast<UObject>(ImportClassPackage, Import.ClassName, false);
+				const UObject* FoundObject = FindObjectFast<UObject>(ImportClassPackage, Import.ClassName, EFindObjectFlags::None);
 				ExpectedImportClass = Cast<UClass>(FoundObject);
 				if (!ExpectedImportClass)
 				{
@@ -7020,7 +7020,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					const FName OuterClassName = GetExportClassName(Export.OuterIndex);
 					if (OuterClassName == NAME_BlueprintGeneratedClass || OuterClassName == NAME_Blueprint)
 					{
-						static const UClass* ActorComponentClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/Engine.ActorComponent"), true);
+						static const UClass* ActorComponentClass = FindObjectChecked<UClass>(nullptr, TEXT("/Script/Engine.ActorComponent"), EFindObjectFlags::ExactClass);
 						static const FString BPGeneratedClassPostfix(TEXT("_C"));
 						const FString NameClassString = NameClass.ToString();
 						UPackage* ClassPackage = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, NamePackage));
