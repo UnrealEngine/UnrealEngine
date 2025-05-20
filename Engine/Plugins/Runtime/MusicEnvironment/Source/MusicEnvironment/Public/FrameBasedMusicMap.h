@@ -432,9 +432,144 @@ public:
 	UPROPERTY()
 	FFrameRate FrameResolution;
 
+	/**
+	 * Appends a time signature change to the end of the Bar Map.
+	 * Ensures that this time signature change's tick is after the last one in the map
+	 * 
+	 * @param AtTick
+	 * @param AtBar
+	 * @param Numerator
+	 * @param Denominator
+	 */
 	UE_API void AddTimeSignature(int32 AtTick, int32 AtBar, int16 Numerator, int16 Denominator);
+
+	/**
+	 * Appends a tempo change to the end of the
+	 * Ensures that this tempo change's tick is after the last one in the map
+	 * 
+	 * @param AtTick
+	 * @param AtMs
+	 * @param Bpm
+	 */
 	UE_API void AddTempo(int32 AtTick, float AtMs, float Bpm);
 
+	/**
+	 * Inserts a Time Signature change at the specified Bar, avoiding duplicates as needed.
+	 * Time Signature changes after this point will recalculate their ticks and frame times
+	 * to happen on the new bar lines based on the inserted time signature change
+	 *
+	 * This will not insert a time signature change if the same change already exists immediately before this one being inserted
+	 * If there is the same time signature change immediately after this one being inserted, it will be removed.
+	 *
+	 * @param AtBar
+	 * @param Numerator
+	 * @param Denominator
+	 */
+	UE_API void InsertTimeSignature(int32 AtBar, int16 Numerator, int16 Denominator);
+
+	/**
+	 * Inserts a Tempo Change at the specified tick, avoiding duplicates as needed.
+	 * Time signature and tempo changes after this point will recalculate their frame times and ms respectively
+	 * based on the new tempo change
+	 * 
+	 * This will not insert a tempo change if the same change already exits immediately before
+	 * If the same tempo change exists immediately after this one being inserted, it will be removed
+	 *
+	 * @param AtTick
+	 * @param Bpm
+	 */
+	UE_API void InsertTempo(int32 AtTick, float Bpm);
+
+	/**
+	 * Inserts a Time Signature change at the specified Bar of the Musical Time (ignoring beats), avoiding duplicates as needed.
+	 * Time Signature changes after this point will recalculate their ticks and frame times
+	 * to happen on the new bar lines based on the inserted time signature change
+	 *
+	 * This will not insert a time signature change if the same change already exists immediately before this one being inserted
+	 * If there is the same time signature change immediately after this one being inserted, it will be removed.
+	 *
+	 * @param AtMusicalTime
+	 * @param TimeSignature
+	 */
+	UE_API void InsertTimeSignature(FMusicalTime AtMusicalTime, const FFrameBasedTimeSignature& TimeSignature);
+
+	/**
+	 * Inserts a Tempo Change at the specified MusicalTime, avoiding duplicates as needed.
+	 * Time signature and tempo changes after this point will recalculate their frame times and ms respectively
+	 * based on the new tempo change
+	 *
+	 * This will not insert a tempo change if the same change already exits immediately before
+	 * If the same tempo change exists immediately after this one being inserted, it will be removed
+	 *
+	 * @param AtMusicalTime
+	 * @param Bpm
+	 */
+	UE_API void InsertTempo(FMusicalTime AtMusicalTime, float Bpm);
+
+	/**
+	 * Removes the time signature change at the specified bar, if it exists
+	 * Time Signature changes after this point will recalculate their ticks and frame times
+	 * to happen on the new bar lines based on the inserted time signature change
+	 * 
+	 * @param AtBar
+	 * @return true if a time signature change was removed
+	 */ 
+	UE_API bool RemoveTimeSignature(int32 AtBar);
+
+	/**
+	 * Removes the tempo change at the specified tick, if it exists
+	 * Time signature and tempo changes after this point will recalculate their frame times and ms respectively
+	 * based on the new tempo change
+	 * 
+	 * @param AtTick
+	 * @return true if the tempo change was removed
+	 */
+	UE_API bool RemoveTempo(int32 AtTick);
+
+	/**
+	 * Removes the time signature change at the specified Musical Time, if it exists
+	 *
+	 * Note: Time Signature changes only happen on bar bounderies.
+	 * A Musical Time that is not on whole bare is guaranteed to fail
+	 *
+	 * @param AtMusicalTime
+	 * @return true if a time signature change was removed
+	 */ 	
+	UE_API bool RemoveTimeSignature(FMusicalTime AtMusicalTime);
+	
+	/**
+	 * Removes the tempo change at the specified Musical Time, if it exists
+	 *
+	 * @param AtMusicalTime
+	 * @return true if the tempo change was removed
+	 */
+	UE_API bool RemoveTempo(FMusicalTime AtMusicalTime);
+
+	/**
+	 * @param AtBar
+	 * @return true if there is a time signature change at the given bar
+	 */
+	UE_API bool HasTimeSignatureChange(int32 AtBar);
+
+	/**
+	 * @param AtTick
+	 * @return true if there is a tempo change at the given tick
+	 */
+	UE_API bool HasTempoChange(int32 AtTick);
+
+	/**
+	 * @param AtMusicalTime
+	 * @return true if there is a time signature change at the exact musical time
+	 */
+	UE_API bool HasTimeSignatureChange(FMusicalTime AtMusicalTime);
+
+	/**
+	 * @param AtMusicalTime
+	 * @return true if there is a tempo change at the exact musical time
+	 */
+	UE_API bool HasTempoChange(FMusicalTime AtMusicalTime);
+	
+	
 	UE_API void GatherSubdivisonsForTimespan(int32 StartTick, int32 EndTick, int32 QuantizationInterval, TArray<FGridInterval>& OutSubdivisions) const;
 
 	UE_API void GatherBarsForTimespan(int32 StartBar, int32 EndBar, int32 QuantizationInterval, TArray<FGridInterval>& OutBars) const;
