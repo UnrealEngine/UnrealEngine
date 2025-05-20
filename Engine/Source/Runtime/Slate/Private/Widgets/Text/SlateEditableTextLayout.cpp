@@ -1228,6 +1228,13 @@ FReply FSlateEditableTextLayout::HandleKeyDown(const FKeyEvent& InKeyEvent)
 		// Absorb this event so it is not bubbled and handled by other widgets that could have something bound to the key press.
 		Reply = FReply::Handled();
 	}
+
+	else if (InKeyEvent.IsRightAltDown() && InKeyEvent.GetCharacter() != 0)
+	{
+		// Alt Gr button and a single character was pressed. We will type something in an upcoming OnKeyChar event.  
+		// Absorb this event so it is not bubbled and handled by other widgets that could have something bound to the key press.
+		Reply = FReply::Handled();
+	}
 	
 	if (!Reply.IsEventHandled())
 	{
