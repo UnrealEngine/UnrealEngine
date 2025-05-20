@@ -474,7 +474,7 @@ void FLandscapeEditorCustomNodeBuilder_Layers::FillClearTargetLayerMenu(FMenuBui
 
 void FLandscapeEditorCustomNodeBuilder_Layers::FillClearLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex)
 {
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/Landscape.ELandscapeClearMode"), true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/Landscape.ELandscapeClearMode"), EFindObjectFlags::ExactClass);
 	if (ensure(EnumPtr != nullptr))
 	{
 		// NumEnums()-1 to exclude Enum Max Value

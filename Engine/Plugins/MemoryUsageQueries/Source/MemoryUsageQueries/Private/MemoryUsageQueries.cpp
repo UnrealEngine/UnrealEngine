@@ -375,7 +375,7 @@ void FMemoryUsageReferenceProcessor::Init(const TArray<FName>& PackageNames)
 
 	for (const auto& PackageName : PackageNames)
 	{
-		UPackage* Package = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, PackageName, /*bExactClass*/ true));
+		UPackage* Package = Cast<UPackage>(StaticFindObjectFast(UPackage::StaticClass(), nullptr, PackageName, EFindObjectFlags::ExactClass));
 		if (Package)
 		{
 			auto ExcludeObject = [&](UObject* ObjectToExclude) {
@@ -944,7 +944,7 @@ void GetUnremovablePackages(const TArray<FName>& PackagesToUnload, TSet<FName>& 
 
 	for (const auto& Package : Dependencies)
 	{
-		if (!UnreachablePackages.Contains(Package) && StaticFindObjectFast(UPackage::StaticClass(), nullptr, Package, true) != nullptr)
+		if (!UnreachablePackages.Contains(Package) && StaticFindObjectFast(UPackage::StaticClass(), nullptr, Package, EFindObjectFlags::ExactClass) != nullptr)
 		{
 			OutUnremovablePackages.Add(Package);
 		}

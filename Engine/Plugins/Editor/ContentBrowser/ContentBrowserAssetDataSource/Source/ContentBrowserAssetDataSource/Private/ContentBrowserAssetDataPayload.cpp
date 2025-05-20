@@ -60,7 +60,7 @@ UPackage* FContentBrowserAssetFileItemDataPayload::GetPackage(const bool bTryRec
 	{
 		if (!AssetData.PackageName.IsNone())
 		{
-			CachedPackagePtr = FindObjectSafe<UPackage>(nullptr, *FNameBuilder(AssetData.PackageName), /*bExactClass*/true);
+			CachedPackagePtr = FindObjectSafe<UPackage>(nullptr, *FNameBuilder(AssetData.PackageName), EFindObjectFlags::ExactClass);
 		}
 		bHasCachedPackagePtr = true;
 	}
@@ -250,7 +250,7 @@ UPackage* FContentBrowserUnsupportedAssetFileItemDataPayload::GetPackage() const
 		{ 
 			if (!AssetData->PackageName.IsNone())
 			{
-				CachedPackagePtr = FindObjectSafe<UPackage>(nullptr, *FNameBuilder(AssetData->PackageName), /*bExactClass*/true);
+				CachedPackagePtr = FindObjectSafe<UPackage>(nullptr, *FNameBuilder(AssetData->PackageName), EFindObjectFlags::ExactClass);
 			}
 		}
 		bHasCachedPackagePtr = true;

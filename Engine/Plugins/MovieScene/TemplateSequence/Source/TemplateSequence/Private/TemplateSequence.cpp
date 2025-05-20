@@ -107,7 +107,7 @@ void UTemplateSequence::LocateBoundObjects(const FGuid& ObjectId, UObject* Conte
 		return;
 	}
 
-	if (UActorComponent* FoundComponent = FindObject<UActorComponent>(Actor, *ComponentName->ToString(), false))
+	if (UActorComponent* FoundComponent = FindObject<UActorComponent>(Actor, *ComponentName->ToString(), EFindObjectFlags::None))
 	{
 		OutObjects.Add(FoundComponent);
 	}

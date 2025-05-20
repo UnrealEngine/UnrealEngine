@@ -51,7 +51,7 @@ TSharedRef<SWidget> SRigVMEnumPicker::OnGetEnumNameWidget(TSharedPtr<FString> In
 {
 	if (InItem.IsValid())
 	{
-		UEnum* Enum = FindObject<UEnum>(nullptr, **InItem.Get(), false);
+		UEnum* Enum = FindObject<UEnum>(nullptr, **InItem.Get(), EFindObjectFlags::None);
 		if (Enum)
 		{
 			return SNew(STextBlock)
@@ -107,7 +107,7 @@ TSharedRef<SWidget>	SRigVMGraphPinEnumPicker::GetDefaultValueWidget()
 		if (ModelPin)
 		{
 			const FString& Path = ModelPin->GetDefaultValue();
-			ControlEnum = FindObject<UEnum>(nullptr, *Path, false);
+			ControlEnum = FindObject<UEnum>(nullptr, *Path, EFindObjectFlags::None);
 		}
 		return ControlEnum;
 	})

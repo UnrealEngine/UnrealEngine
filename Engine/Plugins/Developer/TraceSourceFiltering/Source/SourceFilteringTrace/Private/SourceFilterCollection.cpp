@@ -197,7 +197,7 @@ void USourceFilterCollection::AddFiltersFromPreset(const TArray<FString>& ClassN
 	AsyncTask(ENamedThreads::GameThread,
 		[this, ClassNames, ChildToParentIndices]()
 	{
-		const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/SourceFilteringCore.EFilterSetMode"), true);
+		const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/SourceFilteringCore.EFilterSetMode"), EFindObjectFlags::ExactClass);
 
 		TArray<UDataSourceFilter*> CreatedFilters;
 		TArray<bool> MovedFlags;

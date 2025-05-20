@@ -61,7 +61,7 @@ FName FUtils::ValidateName(const UObject* InObject, const FString& InName)
 					ValidatorResult = EValidatorResult::Ok;
 
 					// Check for collision with an existing object.
-					if (UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, const_cast<UObject*>(Object), *Name.ToString(), true))
+					if (UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, const_cast<UObject*>(Object), *Name.ToString(), EFindObjectFlags::ExactClass))
 					{
 						ValidatorResult = EValidatorResult::AlreadyInUse;
 					}

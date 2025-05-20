@@ -343,7 +343,7 @@ TSharedRef<SWidget> FSmartObjectDefinitionDataProxyDetails::GenerateStructPicker
 
 			for (const FString& DisallowedStructName : DisallowedStructNames)
 			{
-				UScriptStruct* ScriptStruct = FindObject<UScriptStruct>(nullptr, *DisallowedStructName, /*ExactClass*/false);
+				UScriptStruct* ScriptStruct = FindObject<UScriptStruct>(nullptr, *DisallowedStructName, EFindObjectFlags::None);
 				if (ScriptStruct == nullptr)
 				{
 					ScriptStruct = LoadObject<UScriptStruct>(nullptr, *DisallowedStructName);

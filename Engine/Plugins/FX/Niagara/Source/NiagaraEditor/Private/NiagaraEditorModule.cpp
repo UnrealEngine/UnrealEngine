@@ -519,7 +519,7 @@ void DumpParameterStore(const FNiagaraParameterStore& ParameterStore)
 
 void DumpRapidIterationParametersForScript(UNiagaraScript* Script, const FString& HeaderName)
 {
-	UEnum* NiagaraScriptUsageEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/Niagara.ENiagaraScriptUsage"), true);
+	UEnum* NiagaraScriptUsageEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/Niagara.ENiagaraScriptUsage"), EFindObjectFlags::ExactClass);
 	FString UsageName = NiagaraScriptUsageEnum->GetNameByValue((int64)Script->GetUsage()).ToString();
 	UE_LOG(LogNiagaraEditor, Log, TEXT("%s - %s - %s"), *Script->GetPathName(), *HeaderName, *UsageName);
 	DumpParameterStore(Script->RapidIterationParameters);

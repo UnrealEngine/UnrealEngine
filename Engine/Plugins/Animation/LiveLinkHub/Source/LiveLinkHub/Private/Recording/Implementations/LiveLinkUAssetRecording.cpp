@@ -706,7 +706,7 @@ bool ULiveLinkUAssetRecording::LoadInitialFrameData(UE::LiveLinkHub::FrameData::
 			OutFrameData.FrameDiskSizes = MoveTemp(SerializedFrameSizes);
 			OutFrameData.RecordingStartFrameFilePosition = AnimationData.GetBulkDataOffset();
 
-			OutFrameData.LoadedStruct = FindObject<UScriptStruct>(nullptr, *StructTypeName, true);
+			OutFrameData.LoadedStruct = FindObject<UScriptStruct>(nullptr, *StructTypeName, EFindObjectFlags::ExactClass);
 			if (!OutFrameData.LoadedStruct.IsValid())
 			{
 				UE_LOG(LogLiveLinkHub, Error, TEXT("Script struct type '%s' not found."), *StructTypeName);

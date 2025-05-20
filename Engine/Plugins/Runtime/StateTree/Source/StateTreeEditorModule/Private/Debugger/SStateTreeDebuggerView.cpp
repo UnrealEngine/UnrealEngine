@@ -114,7 +114,7 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 	const void* StructValueToVisit = nullptr;
 
 	// UStruct
-	UScriptStruct* ScriptStruct = FindObject<UScriptStruct>(nullptr, TypeAsText, /*ExactClass*/false);
+	UScriptStruct* ScriptStruct = FindObject<UScriptStruct>(nullptr, TypeAsText, EFindObjectFlags::None);
 	if (ScriptStruct == nullptr)
 	{
 		ScriptStruct = LoadObject<UScriptStruct>(nullptr, TypeAsText);
@@ -131,7 +131,7 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 	}
 
 	// UObject
-	UClass* Class = FindObject<UClass>(nullptr, TypeAsText, /*ExactClass*/false);
+	UClass* Class = FindObject<UClass>(nullptr, TypeAsText, EFindObjectFlags::None);
 	if (Class == nullptr)
 	{
 		Class = LoadObject<UClass>(nullptr, TypeAsText);

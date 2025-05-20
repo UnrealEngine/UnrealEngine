@@ -3127,7 +3127,7 @@ void FRigVMGraphEnumDetailCustomization::HandleControlEnumChanged(TSharedPtr<FSt
 			if (CurrentEnum)
 			{
 				const UEnum* PreviousEnum = *CurrentEnum;
-				*CurrentEnum = FindObject<UEnum>(nullptr, **InEnumPath.Get(), false);
+				*CurrentEnum = FindObject<UEnum>(nullptr, **InEnumPath.Get(), EFindObjectFlags::None);
 
 				if (PreviousEnum != *CurrentEnum)
 				{

@@ -307,7 +307,7 @@ void FEnhancedInputDeveloperSettingsCustomization::CustomizeDetails(IDetailLayou
 			if (Result.IsSet() && !ExcludedAssetNames.Contains(Asset.AssetName))
 			{
 				const FString ClassObjectPath = FPackageName::ExportTextPathToObjectPath(Result.GetValue());
-				if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, true))
+				if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, EFindObjectFlags::ExactClass))
 				{
 					// TODO: Forcibly loading these assets could cause problems on projects with a large number of them.
 					if(ParentClass->IsChildOf(UInputModifier::StaticClass()))
@@ -457,7 +457,7 @@ bool FEnhancedInputDeveloperSettingsCustomization::DoesClassHaveSubtypes(UClass*
 		if (Result.IsSet() && !ExcludedAssetNames.Contains(Asset.AssetName))
 		{
 			const FString ClassObjectPath = FPackageName::ExportTextPathToObjectPath(Result.GetValue());
-			if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, true))
+			if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, EFindObjectFlags::ExactClass))
 			{
 				if (ParentClass->IsChildOf(Class))
 				{
@@ -483,7 +483,7 @@ void FEnhancedInputDeveloperSettingsCustomization::RebuildDetailsViewForAsset(co
 		{
 			// And the base class is UInputModifier or UInputTrigger, then we should rebuild the details
 			const FString ClassObjectPath = FPackageName::ExportTextPathToObjectPath(Result.GetValue());
-			if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, true))
+			if (UClass* ParentClass = FindObjectSafe<UClass>(nullptr, *ClassObjectPath, EFindObjectFlags::ExactClass))
 			{
 				if (ParentClass == UInputModifier::StaticClass() || ParentClass == UInputTrigger::StaticClass())
 				{

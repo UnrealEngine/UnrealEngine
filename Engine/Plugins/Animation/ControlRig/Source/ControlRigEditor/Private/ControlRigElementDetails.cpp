@@ -3845,7 +3845,7 @@ void FRigControlElementDetails::CustomizeControl(IDetailLayoutBuilder& DetailBui
 void FRigControlElementDetails::HandleControlEnumChanged(TSharedPtr<FString> InItem, ESelectInfo::Type InSelectionInfo, const TSharedRef<IPropertyUtilities> PropertyUtilities)
 {
 	PropertyUtilities->ForceRefresh();
-	UEnum* ControlEnum = FindObject<UEnum>(nullptr, **InItem.Get(), false);
+	UEnum* ControlEnum = FindObject<UEnum>(nullptr, **InItem.Get(), EFindObjectFlags::None);
 
 	for(int32 ControlIndex = 0; ControlIndex < PerElementInfos.Num(); ControlIndex++)
 	{

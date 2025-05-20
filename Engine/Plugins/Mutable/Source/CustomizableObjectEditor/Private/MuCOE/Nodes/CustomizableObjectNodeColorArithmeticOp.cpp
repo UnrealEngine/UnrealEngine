@@ -55,7 +55,7 @@ FText UCustomizableObjectNodeColorArithmeticOp::GetNodeTitle(ENodeTitleType::Typ
 		return LOCTEXT("Color_Arithmetic_Operation", "Color Arithmetic Operation");
 	}
 
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/CustomizableObjectEditor.EColorArithmeticOperation"), true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/CustomizableObjectEditor.EColorArithmeticOperation"), EFindObjectFlags::ExactClass);
 
 	if (!EnumPtr)
 	{

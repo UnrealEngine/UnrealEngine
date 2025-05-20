@@ -225,7 +225,7 @@ int STG_TextureDescriptor::GetValueFromIndex(const FString& EnumPathName, int In
 
 FString STG_TextureDescriptor::GetEnumValueDisplayName(const FString& EnumPathName, int EnumValue) const
 {
-	UEnum* EnumPtr = FindObject<UEnum>(nullptr, *EnumPathName, true);
+	UEnum* EnumPtr = FindObject<UEnum>(nullptr, *EnumPathName, EFindObjectFlags::ExactClass);
 	if (EnumPtr)
 	{
 		FString DisplayName = EnumPtr->GetDisplayNameTextByValue(EnumValue).ToString();

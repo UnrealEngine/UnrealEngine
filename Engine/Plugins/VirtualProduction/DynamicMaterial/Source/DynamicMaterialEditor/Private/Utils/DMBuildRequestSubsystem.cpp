@@ -96,7 +96,7 @@ void UDMBuildRequestSubsystem::ProcessBuildRequestList()
 
 	for (const FDMBuildRequestEntry& ToBuild : BuildRequestListLocal)
 	{
-		if (UObject* Object = FindObject<UObject>(nullptr, *ToBuild.AssetPath, false))
+		if (UObject* Object = FindObject<UObject>(nullptr, *ToBuild.AssetPath, EFindObjectFlags::None))
 		{
 			ProcessBuildRequest(Object, ToBuild.bDirtyAssets);
 		}

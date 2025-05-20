@@ -360,9 +360,9 @@ struct FBookmarkTextExport
 {
 	static TSharedPtr<FJsonValue> ExportPropertyToJSon(FProperty* Property, const void* Value)
 	{
-		static const UScriptStruct* BoxStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Box"), true);
-		static const UScriptStruct* VectorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Vector"), true);
-		static const UScriptStruct* RotatorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Rotator"), true);
+		static const UScriptStruct* BoxStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Box"), EFindObjectFlags::ExactClass);
+		static const UScriptStruct* VectorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Vector"), EFindObjectFlags::ExactClass);
+		static const UScriptStruct* RotatorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Rotator"), EFindObjectFlags::ExactClass);
 
 		if (FStructProperty* PropertyAsStruct = CastField<FStructProperty>(Property))
 		{
@@ -399,9 +399,9 @@ struct FBookmarkTextExport
 
 	static bool ImportPropertyFromJSon(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
 	{
-		static const UScriptStruct* BoxStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Box"), true);
-		static const UScriptStruct* VectorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Vector"), true);
-		static const UScriptStruct* RotatorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Rotator"), true);
+		static const UScriptStruct* BoxStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Box"), EFindObjectFlags::ExactClass);
+		static const UScriptStruct* VectorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Vector"), EFindObjectFlags::ExactClass);
+		static const UScriptStruct* RotatorStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.Rotator"), EFindObjectFlags::ExactClass);
 
 		if (FStructProperty* PropertyAsStruct = CastField<FStructProperty>(Property))
 		{

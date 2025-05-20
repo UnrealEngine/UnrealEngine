@@ -447,7 +447,7 @@ bool FRigVMSwapFunctionTask::Execute(const TSharedRef<FRigVMTreePhase>& InPhase)
 URigVMFunctionReferenceNode* FRigVMSwapFunctionTask::GetReferenceNode(const TSharedRef<FRigVMTreePhase>& InPhase) const
 {
 	// we expect this to be loaded by now
-	UObject* NodeObject = StaticFindObject(UObject::StaticClass(), NULL, *ObjectPath, false);
+	UObject* NodeObject = StaticFindObject(UObject::StaticClass(), NULL, *ObjectPath, EFindObjectFlags::None);
 	if(NodeObject == nullptr)
 	{
 		InPhase->GetContext()->LogError(FString::Printf(TEXT("Cannot find reference node '%s'."), *ObjectPath));

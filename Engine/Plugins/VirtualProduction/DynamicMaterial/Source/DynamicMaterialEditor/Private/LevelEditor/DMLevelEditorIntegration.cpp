@@ -208,7 +208,7 @@ void FDMLevelEditorIntegration::OnMapLoad(UWorld* InWorld)
 
 	const FString ModelPath = InWorld->GetPathName() + PartialAssetPath;
 
-	if (UObject* Object = FindObject<UObject>(nullptr, *ModelPath, /* Exact Class */ false))
+	if (UObject* Object = FindObject<UObject>(nullptr, *ModelPath, EFindObjectFlags::None))
 	{
 		if (UDynamicMaterialModelBase* MaterialModel = Cast<UDynamicMaterialModelBase>(Object))
 		{

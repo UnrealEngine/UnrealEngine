@@ -124,7 +124,7 @@ UObject* FDaySequenceBindingReference::Resolve(UObject* InContext) const
 			return nullptr;
 		}
 
-		return FindObject<UObject>(InContext, *ObjectPath, false);
+		return FindObject<UObject>(InContext, *ObjectPath, EFindObjectFlags::None);
 	}
 }
 

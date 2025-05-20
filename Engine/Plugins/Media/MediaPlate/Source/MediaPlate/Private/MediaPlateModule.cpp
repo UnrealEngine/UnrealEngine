@@ -68,7 +68,7 @@ void FMediaPlateModule::OnMediaPlateStateChanged(const TArray<FString>& InActors
 	}
 	for (const FString& ActorPathName : InActorsPathNames)
 	{
-		AActor* MediaPlateActor = Cast<AActor>(StaticFindObject(AActor::StaticClass(), nullptr, *ActorPathName, false));
+		AActor* MediaPlateActor = Cast<AActor>(StaticFindObject(AActor::StaticClass(), nullptr, *ActorPathName, EFindObjectFlags::None));
 		if (MediaPlateActor)
 		{
 			TArray<UMediaPlateComponent*> MediaPlateComponents;

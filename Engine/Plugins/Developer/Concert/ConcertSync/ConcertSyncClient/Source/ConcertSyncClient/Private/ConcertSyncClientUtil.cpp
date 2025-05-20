@@ -268,7 +268,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 	// different mechanism for that would be needed here.
 	if (UObject* ExistingObjectOuter = FSoftObjectPath(ObjectOuterPathToFind).ResolveObject())
 	{
-		UObject* ExistingObject = StaticFindObject(ObjectClass, ExistingObjectOuter, *ObjectNameToFind.ToString(), /*bExactClass*/true);
+		UObject* ExistingObject = StaticFindObject(ObjectClass, ExistingObjectOuter, *ObjectNameToFind.ToString(), EFindObjectFlags::ExactClass);
 		if (!ExistingObject)
 		{
 			// Find the existing object through the outer and potentially load if not loaded
@@ -300,7 +300,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 				}
 
 				// Find the new object (in case something already created it)
-				if (UObject* NewObject = StaticFindObject(ObjectClass, NewObjectOuter ? NewObjectOuter : ExistingObjectOuter, *ObjectNameToCreate.ToString(), /*bExactClass*/true))
+				if (UObject* NewObject = StaticFindObject(ObjectClass, NewObjectOuter ? NewObjectOuter : ExistingObjectOuter, *ObjectNameToCreate.ToString(), EFindObjectFlags::ExactClass))
 				{
 					UE_LOG(LogConcert, Warning, TEXT("Attempted to rename '%s' over '%s'. Re-using the found object instead of performing the rename!"), *ExistingObject->GetPathName(), *NewObject->GetPathName());
 					UpdatePendingKillState(ExistingObject, /*bIsPendingKill*/true);
@@ -338,7 +338,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 	if (NewObjectOuter)
 	{
 		// Find the new object (in case something already created it)
-		if (UObject* NewObject = StaticFindObject(ObjectClass, NewObjectOuter, *ObjectNameToCreate.ToString(), /*bExactClass*/true))
+		if (UObject* NewObject = StaticFindObject(ObjectClass, NewObjectOuter, *ObjectNameToCreate.ToString(), EFindObjectFlags::ExactClass))
 		{
 			// Update the object flags
 			NewObject->SetFlags((EObjectFlags)InObjectId.ObjectPersistentFlags);

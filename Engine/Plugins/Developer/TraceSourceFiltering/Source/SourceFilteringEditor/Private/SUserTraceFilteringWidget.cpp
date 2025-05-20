@@ -380,7 +380,7 @@ TSharedPtr<SWidget> SUserTraceFilteringWidget::OnContextMenuOpening()
 				FText LabelTextFormat = LOCTEXT("MakeFilterSetLabel", "{0}");
 				FText ToolTipTextFormat = LOCTEXT("MakeFilterSetTooltip", "Creates a new filter set, containing this filter, with the {0} operator");
 
-				const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/SourceFilteringCore.EFilterSetMode"), true);
+				const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/SourceFilteringCore.EFilterSetMode"), EFindObjectFlags::ExactClass);
 				for (EFilterSetMode Mode : TEnumRange<EFilterSetMode>())
 				{
 					FText ModeText = EnumPtr->GetDisplayNameTextByValue((int64)Mode);

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorkspaceAssetDefinition.h"
 #include "WorkspaceEditor.h"
@@ -17,7 +17,7 @@ FText UAssetDefinition_Workspace::GetAssetDisplayName(const FAssetData& AssetDat
 	FString TagValue;
 	if(AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UWorkspace, SchemaClass), TagValue))
 	{
-		if(UClass* SchemaClass = FindObject<UClass>(nullptr, *TagValue, true))
+		if(UClass* SchemaClass = FindObject<UClass>(nullptr, *TagValue, EFindObjectFlags::ExactClass))
 		{
 			FText DisplayName = SchemaClass->GetDefaultObject<UWorkspaceSchema>()->GetDisplayName();
 			if(!DisplayName.IsEmpty())

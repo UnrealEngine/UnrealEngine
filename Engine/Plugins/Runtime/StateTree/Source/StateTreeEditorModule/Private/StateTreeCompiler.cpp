@@ -245,7 +245,7 @@ namespace UE::StateTree::Compiler
 		//Use the class name and increase the counter internally. We do that to not be influenced by another object in a different outer.
 		//The objects from a previous compilation are rename in UStateTree::ResetCompiled.
 		FName NewObjectName = InstanceObject->GetClass()->GetFName();
-		while (StaticFindObjectFastInternal(nullptr, Owner, NewObjectName, true) != nullptr)
+		while (StaticFindObjectFastInternal(nullptr, Owner, NewObjectName, EFindObjectFlags::ExactClass) != nullptr)
 		{
 			NewObjectName.SetNumber(NewObjectName.GetNumber() + 1);
 		}

@@ -167,7 +167,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 		for(const FString& ObjectPathName : ObjectPathNames)
 		{
 			UE_CLOG(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *ObjectPathName);
-			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, false))
+			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, EFindObjectFlags::None))
 			{
 				Objects.Add(Object);
 
@@ -188,7 +188,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 		for(const FString& SkipPathName : SkipPathNames)
 		{
 			UE_CLOG(FPackageName::IsShortPackageName(SkipPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *SkipPathName);
-			if(UObject* ObjectToSkip = FindObject<UObject>(nullptr, *SkipPathName, false))
+			if(UObject* ObjectToSkip = FindObject<UObject>(nullptr, *SkipPathName, EFindObjectFlags::None))
 			{
 				if(UClass* ClassToSkip = Cast<UClass>(ObjectToSkip))
 				{
@@ -257,7 +257,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectTickables
 		for(const FString& ObjectPathName : ObjectPathNames)
 		{
 			UE_CLOG(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *ObjectPathName);
-			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, false))
+			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, EFindObjectFlags::None))
 			{
 				Objects.Add(Object);
 			}

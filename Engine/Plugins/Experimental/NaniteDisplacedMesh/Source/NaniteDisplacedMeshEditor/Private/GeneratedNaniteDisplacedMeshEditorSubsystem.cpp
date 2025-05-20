@@ -374,8 +374,7 @@ void UGeneratedNaniteDisplacedMeshEditorSubsystem::OnAssetPreImport(UFactory* In
 {
 	if (InParent)
 	{ 
-		const bool bExactClass = false;
-		if (UObject* Asset = FindObjectFast<UObject>(InParent, Name, bExactClass))
+		if (UObject* Asset = FindObjectFast<UObject>(InParent, Name, EFindObjectFlags::None))
 		{
 			WaitForDependentDisplacedMeshesToFinishTheirCompilation(Asset);
 		}

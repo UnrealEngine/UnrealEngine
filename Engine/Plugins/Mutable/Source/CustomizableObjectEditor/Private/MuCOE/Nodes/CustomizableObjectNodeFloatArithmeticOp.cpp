@@ -44,7 +44,7 @@ FText UCustomizableObjectNodeFloatArithmeticOp::GetNodeTitle(ENodeTitleType::Typ
 		return LOCTEXT("Float_Arithmetic_Operation", "Float Arithmetic Operation");
 	}
 
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/CustomizableObjectEditor.EFloatArithmeticOperation"), true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/CustomizableObjectEditor.EFloatArithmeticOperation"), EFindObjectFlags::ExactClass);
 
 	if (!EnumPtr)
 	{

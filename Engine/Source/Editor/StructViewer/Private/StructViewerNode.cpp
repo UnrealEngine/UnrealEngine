@@ -220,7 +220,7 @@ void FStructViewerNode::SortNodes(TArray<TSharedPtr<FStructViewerNode>>& Nodes, 
 			// Fully-qualified function name
 			if (UE::String::FindFirstChar(FunctionName, TEXT('.')) != INDEX_NONE)
 			{
-				Function = FindObject<UFunction>(nullptr, *FunctionName, true);
+				Function = FindObject<UFunction>(nullptr, *FunctionName, EFindObjectFlags::ExactClass);
 			}
 			else
 			{
