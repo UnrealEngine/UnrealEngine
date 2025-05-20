@@ -1036,6 +1036,11 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, bWasSuccessful, GeneratedBlueprint, InMetaHumanCharacter, InParams]()
 					{
+						if (!Instance)
+						{
+							return;
+						}
+
 						Instance->TryUnpack(Collection->GetUnpackFolder());
 
 						// Update the BP if everything was unpacked successfully
