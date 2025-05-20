@@ -130,12 +130,12 @@ private:
 };
 
 
-struct FNiagaraGraphEditorSummoner : public FDocumentTabFactoryForObjects<UEdGraph>
+struct FDocumentTabFactory_NiagaraScratchPad : public FDocumentTabFactoryForObjects<UEdGraph>
 {
 public:
 	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<SNiagaraScratchPadScriptEditor>, FOnCreateGraphEditorWidget, TSharedRef<FTabInfo>, UEdGraph*);
 public:
-	FNiagaraGraphEditorSummoner(TSharedPtr<class FNiagaraSystemToolkit> InToolkit, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback);
+	FDocumentTabFactory_NiagaraScratchPad(TSharedPtr<class FNiagaraSystemToolkit> InToolkit, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback);
 
 	virtual void OnTabActivated(TSharedPtr<SDockTab> Tab) const override;
 
