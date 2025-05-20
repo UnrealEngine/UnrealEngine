@@ -16,6 +16,10 @@ DEFINE_LOG_CATEGORY(LogTemplateCharacter);
 
 ATP_TopDownPlayerController::ATP_TopDownPlayerController()
 {
+	bIsTouch = false;
+	bMoveToMouseCursor = false;
+
+	// configure the 
 	bShowMouseCursor = true;
 	DefaultMouseCursor = EMouseCursor::Default;
 	CachedDestination = FVector::ZeroVector;
@@ -65,7 +69,6 @@ void ATP_TopDownPlayerController::OnInputStarted()
 	StopMovement();
 }
 
-// Triggered every frame when the input is held down
 void ATP_TopDownPlayerController::OnSetDestinationTriggered()
 {
 	// We flag that the input is being pressed

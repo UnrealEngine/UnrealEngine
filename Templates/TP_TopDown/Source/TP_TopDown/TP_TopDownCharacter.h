@@ -6,23 +6,16 @@
 #include "GameFramework/Character.h"
 #include "TP_TopDownCharacter.generated.h"
 
-UCLASS(Blueprintable)
+/**
+ *  A controllable top-down perspective character
+ */
+UCLASS(abstract)
 class ATP_TopDownCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
-public:
-	ATP_TopDownCharacter();
-
-	// Called every frame.
-	virtual void Tick(float DeltaSeconds) override;
-
-	/** Returns TopDownCameraComponent subobject **/
-	FORCEINLINE class UCameraComponent* GetTopDownCameraComponent() const { return TopDownCameraComponent; }
-	/** Returns CameraBoom subobject **/
-	FORCEINLINE class USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
-
 private:
+
 	/** Top down camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
 	class UCameraComponent* TopDownCameraComponent;
@@ -30,5 +23,23 @@ private:
 	/** Camera boom positioning the camera above the character */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Camera, meta = (AllowPrivateAccess = "true"))
 	class USpringArmComponent* CameraBoom;
+
+public:
+
+	/** Constructor */
+	ATP_TopDownCharacter();
+
+	/** Initialization */
+	virtual void BeginPlay() override;
+
+	/** Update */
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Returns the camera component **/
+	FORCEINLINE class UCameraComponent* GetTopDownCameraComponent() const { return TopDownCameraComponent; }
+
+	/** Returns the Camera Boom component **/
+	FORCEINLINE class USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
+
 };
 

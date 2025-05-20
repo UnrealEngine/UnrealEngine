@@ -7,20 +7,22 @@
 #include "GameFramework/PlayerController.h"
 #include "TP_TopDownPlayerController.generated.h"
 
-/** Forward declaration to improve compiling times */
 class UNiagaraSystem;
 class UInputMappingContext;
 class UInputAction;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
-UCLASS()
+/**
+ *  Player controller for a top-down perspective game.
+ *  Implements point and click based controls
+ */
+UCLASS(abstract)
 class ATP_TopDownPlayerController : public APlayerController
 {
 	GENERATED_BODY()
 
-public:
-	ATP_TopDownPlayerController();
+protected:
 
 	/** Time Threshold to know if it was a short press */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
@@ -42,27 +44,38 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(AllowPrivateAccess = "true"))
 	UInputAction* SetDestinationTouchAction;
 
-protected:
 	/** True if the controlled character should navigate to the mouse cursor. */
 	uint32 bMoveToMouseCursor : 1;
 
+	/** Set to true if we're using touch input */
+	uint32 bIsTouch : 1;
+
+	/** Saved location of the character movement destination */
+	FVector CachedDestination;
+
+	/** Time that the click input has been pressed */
+	float FollowTime = 0.0f;
+
+public:
+
+	/** Constructor */
+	ATP_TopDownPlayerController();
+
+protected:
+
+	/** Initialize input bindings */
 	virtual void SetupInputComponent() override;
 	
-	// To add mapping context
+	/** Gameplay initialization */
 	virtual void BeginPlay();
 
-	/** Input handlers for SetDestination action. */
+	/** Input handlers */
 	void OnInputStarted();
 	void OnSetDestinationTriggered();
 	void OnSetDestinationReleased();
 	void OnTouchTriggered();
 	void OnTouchReleased();
 
-private:
-	FVector CachedDestination;
-
-	bool bIsTouch; // Is it a touch device
-	float FollowTime; // For how long it has been pressed
 };
 
 
