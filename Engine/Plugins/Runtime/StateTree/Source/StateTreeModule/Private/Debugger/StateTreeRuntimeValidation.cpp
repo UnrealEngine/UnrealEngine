@@ -28,7 +28,7 @@ static FAutoConsoleVariableRef CVarRuntimeValidationDoesNewerVersionExists(
 	TEXT("Test if a StateTreeExecutionContext started with an old version of a blueprint type.")
 );
 
-bool bRuntimeValidationEnterExitState = true;
+bool bRuntimeValidationEnterExitState = false;
 static FAutoConsoleVariableRef CVarRuntimeValidationEnterExitState(
 	TEXT("StateTree.RuntimeValidation.EnterExitState"),
 	bRuntimeValidationEnterExitState,
