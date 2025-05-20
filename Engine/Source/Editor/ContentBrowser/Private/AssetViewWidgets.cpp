@@ -136,18 +136,18 @@ bool IsTopLevelFolder(const FName InFolderPath)
 // FAssetViewModeUtils
 ///////////////////////////////
 
-TSharedRef<SWidget> FAssetViewItemHelper::CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding, bool bShowAssetAccessSpecifier)
 {
-	return CreateListTileItemContents(InListItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding);
+	return CreateListTileItemContents(InListItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding, bShowAssetAccessSpecifier);
 }
 
-TSharedRef<SWidget> FAssetViewItemHelper::CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding, bool bShowAssetAccessSpecifier)
 {
-	return CreateListTileItemContents(InTileItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding);
+	return CreateListTileItemContents(InTileItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding, bShowAssetAccessSpecifier);
 }
 
 template <typename T>
-TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding, bool bShowAssetAccessSpecifier)
 {
 	TSharedRef<SOverlay> ItemContentsOverlay = SNew(SOverlay);
 
@@ -254,6 +254,22 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 				InTileOrListItem->GenerateExtraStateIconWidget(TAttribute<float>(InTileOrListItem, &T::GetExtraStateIconWidth))
 			]
 		];
+
+		// Add the icon for the asset's EAssetAccessSpecifier
+		if (bShowAssetAccessSpecifier)
+		{
+			ItemContentsOverlay->AddSlot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Bottom)
+			[
+				SNew(SBox)
+				.MaxDesiredWidth(InTileOrListItem, &T::GetExtraStateIconMaxSize)
+				.MaxDesiredHeight(InTileOrListItem, &T::GetExtraStateIconMaxSize)
+				[
+					InTileOrListItem->GetAssetAccessSpecifierIconBox()
+				]
+			];
+		}
 
 		if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
@@ -427,6 +443,9 @@ void SAssetViewItem::Construct( const FArguments& InArgs )
 	OnVisualizeAssetToolTip = InArgs._OnVisualizeAssetToolTip;
 	OnAssetToolTipClosing = InArgs._OnAssetToolTipClosing;
 	IsSelected = InArgs._IsSelected;
+	bShowAssetAccessSpecifier = InArgs._ShowAssetAccessSpecifier;
+
+	AssetAccessSpecifierIconBox = SNew(SBox);
 
 	bDraggedOver = false;
 
@@ -903,19 +922,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 				AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPathLengthForCookingKey", "Cooking Filepath Length"), FText::Format(LOCTEXT("TileViewTooltipPathLengthForCookingValue", "{0} / {1}"),
 					FText::AsNumber(PackageNameLengthForCooking), FText::AsNumber(MaxCookPathLen)), PackageNameLengthForCooking > MaxCookPathLen ? true : false);
 
-				const EAssetAccessSpecifier AssetAccessSpecifier = ItemAssetData.GetAssetAccessSpecifier();
-				if (AssetAccessSpecifier == EAssetAccessSpecifier::Private)
-				{
-					PublicStateText = LOCTEXT("PrivateAssetState", "Private");
-				}
-				else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
-				{
-					PublicStateText = LOCTEXT("EpicInternalAssetState", "Epic Internal");
-				}
-				else
-				{
-					PublicStateText = LOCTEXT("PublicAssetState", "Public");
-				}
+				PublicStateText = AssetItem->GetItemAssetAccessSpecifierText();
 			}
 
 			if (!AssetItem->GetItem().CanEdit())
@@ -1865,6 +1872,64 @@ void SAssetViewItem::OnToolTipClosing()
 	OnAssetToolTipClosing.ExecuteIfBound();
 }
 
+TSharedRef<SWidget> SAssetViewItem::GetAssetAccessSpecifierIconBox() const
+{
+	if (ensure(AssetAccessSpecifierIconBox.IsValid()))
+	{
+		return AssetAccessSpecifierIconBox.ToSharedRef();
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+void SAssetViewItem::UpdateAssetAccessSpecifierIcon()
+{
+	TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
+
+	// If there's a valid, modifiable EAssetAccessSpecifier, render its state. If there isn't one, or it isn't modifiable, it's pointless to show it.
+	EAssetAccessSpecifier AssetAccessSpecifier;
+	if (AssetItem.IsValid() && AssetItem->CanModifyItemAssetAccessSpecifier() && AssetItem->GetItemAssetAccessSpecifier(AssetAccessSpecifier))
+	{
+		switch (AssetAccessSpecifier)
+		{
+			case EAssetAccessSpecifier::Public:
+			{
+				IconWidget = SNew(SImage).Image(FAppStyle::GetBrush(TEXT("ContentBrowser.Migrate"))).ColorAndOpacity(FLinearColor::Red);
+				break;
+			}
+
+			case EAssetAccessSpecifier::Private:
+			{
+				IconWidget = SNew(SImage).Image(FAppStyle::GetBrush(TEXT("ContentBrowser.Private"))).ColorAndOpacity(FLinearColor::Red);
+				break;
+			}
+
+			case EAssetAccessSpecifier::EpicInternal:
+			{
+				IconWidget = SNew(SImage).Image(FAppStyle::GetBrush(TEXT("ContentBrowser.ContentDirty"))).ColorAndOpacity(FLinearColor::Red);
+				break;
+			}
+
+			default:
+			{
+				ensureMsgf(0, TEXT("Unrecognized EAssetAccessSpecifier value '%d' found for asset: '%s'"), AssetAccessSpecifier , *AssetItem->GetItem().GetItemName().ToString());
+				break;
+			}
+		}
+	}
+
+	if (ensure(AssetAccessSpecifierIconBox.IsValid()))
+	{
+		AssetAccessSpecifierIconBox->SetContent(IconWidget);
+	}
+}
+
+FText SAssetViewItem::GetAssetAccessSpecifierText() const
+{
+	return AssetItem.IsValid() ? AssetItem->GetItemAssetAccessSpecifierText()
+		: FText::GetEmpty();
+}
+
 ///////////////////////////////
 // SAssetListItem
 ///////////////////////////////
@@ -1885,6 +1950,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 		.OnItemDestroyed(InArgs._OnItemDestroyed)
 		.ShouldAllowToolTip(InArgs._ShouldAllowToolTip)
 		.ThumbnailEditMode(InArgs._ThumbnailEditMode)
+		.ShowAssetAccessSpecifier(InArgs._ShowAssetAccessSpecifier)
 		.HighlightText(InArgs._HighlightText)
 		.OnIsAssetValidForCustomToolTip(InArgs._OnIsAssetValidForCustomToolTip)
 		.OnGetCustomAssetToolTip(InArgs._OnGetCustomAssetToolTip)
@@ -1983,6 +2049,13 @@ void SAssetListItem::OnAssetDataChanged()
 		{
 			AssetThumbnail->SetAsset(FAssetData());
 		}
+	}
+
+	UpdateAssetAccessSpecifierIcon();
+
+	if (AssetAccessSpecifierText.IsValid())
+	{
+		AssetAccessSpecifierText->SetText(GetAssetAccessSpecifierText());
 	}
 }
 
@@ -2097,7 +2170,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn(const FName& ColumnN
 	if (ColumnName == "Name")
 	{
 		FName ItemShadowBorderName;
-		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName);
+		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName, 0.f, bShowAssetAccessSpecifier);
 
 		Content = SNew(SBorder)
 		.BorderImage(this, &SAssetViewItem::GetBorderImage)
@@ -2219,7 +2292,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 	if (ColumnName == "Name")
 	{
 		FName ItemShadowBorderName;
-		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName);
+		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName, 0.f, bShowAssetAccessSpecifier);
 
 		const FSlateBrush* IconBrush;
 		if (IsFolder())
@@ -2370,6 +2443,21 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 				.HighlightText(HighlightText)
 			];
 	}
+	else if (ColumnName == "AssetAccessSpecifier")
+	{
+		if(bShowAssetAccessSpecifier)
+		{
+			Content = SNew(SBox)
+				.Padding(DefaultColumnPadding)
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(AssetAccessSpecifierText, STextBlock)
+					.Text(GetAssetAccessSpecifierText())
+					.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+					.HighlightText(HighlightText)
+				];
+		}
+	}
 	else
 	{
 		Content = SNew(SBox)
@@ -2434,6 +2522,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		.OnVisualizeAssetToolTip(InArgs._OnVisualizeAssetToolTip)
 		.OnAssetToolTipClosing( InArgs._OnAssetToolTipClosing )
 		.IsSelected(InArgs._IsSelected)
+		.ShowAssetAccessSpecifier(InArgs._ShowAssetAccessSpecifier)
 		);
 
 	bShowType = InArgs._ShowType;
@@ -2509,7 +2598,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 	}
 
 	FName ItemShadowBorderName;
-	TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateTileItemContents(this, Thumbnail.ToSharedRef(), ItemShadowBorderName, FMargin(5.f));
+	TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateTileItemContents(this, Thumbnail.ToSharedRef(), ItemShadowBorderName, FMargin(5.f), InArgs._ShowAssetAccessSpecifier);
 
 	if (bShowType)
 	{
@@ -2794,6 +2883,8 @@ void SAssetTileItem::OnAssetDataChanged()
 			AssetThumbnail->SetAsset(FAssetData());
 		}
 	}
+
+	UpdateAssetAccessSpecifierIcon();
 }
 
 void SAssetTileItem::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -3263,6 +3354,7 @@ void SAssetColumnItem::Construct( const FArguments& InArgs )
 		.OnGetCustomAssetToolTip(InArgs._OnGetCustomAssetToolTip)
 		.OnVisualizeAssetToolTip(InArgs._OnVisualizeAssetToolTip)
 		.OnAssetToolTipClosing(InArgs._OnAssetToolTipClosing)
+		.ShowAssetAccessSpecifier(InArgs._ShowAssetAccessSpecifier)
 		);
 	
 	HighlightText = InArgs._HighlightText;
@@ -3409,6 +3501,16 @@ TSharedRef<SWidget> SAssetColumnItem::GenerateWidgetForColumn( const FName& Colu
 			.Text( GetAssetPathText() )
 			.HighlightText( HighlightText );
 	}
+	else if ( ColumnName == "AssetAccessSpecifier")
+	{
+		if (bShowAssetAccessSpecifier)
+		{
+			Content = SAssignNew(AssetAccessSpecifierText, STextBlock)
+				.ToolTipText( this, &SAssetColumnItem::GetAssetAccessSpecifierText )
+				.Text( GetAssetAccessSpecifierText() )
+				.HighlightText( HighlightText );
+		}
+	}
 	else if ( ColumnName == "RevisionControl" )
 	{
 		Content = SNew(SBox)
@@ -3449,6 +3551,11 @@ void SAssetColumnItem::OnAssetDataChanged()
 	if ( PathText.IsValid() )
 	{
 		PathText->SetText( GetAssetPathText() );
+	}
+
+	if ( AssetAccessSpecifierText.IsValid() )
+	{
+		AssetAccessSpecifierText->SetText( GetAssetAccessSpecifierText() );
 	}
 }
 

@@ -3384,6 +3384,10 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 	// Currently this controls the asset count
 	const bool bShowBottomToolbar = InitConfig.bShowBottomToolbar;
 
+	const FContentBrowserInstanceConfig* Config = GetConstInstanceConfig();
+
+	const bool bShowAssetAccessSpecifier = Config ? Config->bShowAssetAccessSpecifier : false;
+	
 	LegacyContentSourceWidgets->AssetViewPtr = SNew(SAssetView)
 			.ThumbnailLabel(InitConfig.ThumbnailLabel)
 			//.ThumbnailScale(Config != nullptr ? Config->ThumbnailScale : 0.18f)
@@ -3412,7 +3416,8 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 			.bShowPathViewFilters(true)
 			.FillEmptySpaceInTileView(true)
 			.ShowDisallowedAssetClassAsUnsupportedItems(true)
-			.AllowCustomView(true);
+			.AllowCustomView(true)
+			.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier);
 	
 	TSharedRef<SWidget> ViewOptions = SNullWidget::NullWidget;
 
@@ -3874,12 +3879,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 	// else
 	{
 		// in case we do not have a config, see what the global default settings are for the Sources Panel
-		bool bSourcesExpanded = true;
-		if (const FContentBrowserInstanceConfig* EditorConfig = GetConstInstanceConfig())
-		{
-			bSourcesExpanded = EditorConfig->bSourcesExpanded;
-		}
-	
+		const bool bSourcesExpanded = Config ? Config->bSourcesExpanded : true;
 		SetSourcesViewExpanded(bSourcesExpanded);
 	}
 	

@@ -7,9 +7,12 @@
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItemData.h"
 #include "HAL/Platform.h"
+#include "IAssetTools.h"
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
+
+#define LOCTEXT_NAMESPACE "ContentBrowser"
 
 FAssetViewItem::FAssetViewItem(int32 InIndex)
 	: Index(InIndex)
@@ -197,6 +200,52 @@ bool FAssetViewItem::GetTagValue(const FName Tag, FString& OutString, UObject::F
 	return false;
 }
 
+bool FAssetViewItem::GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const
+{
+	return Item.GetItemAssetAccessSpecifier(OutAssetAccessSpecifier);
+}
+
+FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
+{
+	// Items that don't have a modifable access specifier shouldn't render anything.
+	if (!CanModifyItemAssetAccessSpecifier())
+	{
+		return FText::GetEmpty();
+	}
+
+	EAssetAccessSpecifier AssetAccessSpecifier;
+	if (GetItemAssetAccessSpecifier(AssetAccessSpecifier))
+	{
+		switch (AssetAccessSpecifier)
+		{
+			case EAssetAccessSpecifier::Public:
+			{
+				return LOCTEXT("PublicAssetState", "Public");
+			}
+
+			case EAssetAccessSpecifier::EpicInternal:
+			{
+				return LOCTEXT("PrivateAssetState", "Epic Internal");
+			}
+
+			case EAssetAccessSpecifier::Private:
+			{
+				return LOCTEXT("EpicInternalAssetState", "Private");
+			}
+		}
+	}
+
+	// This would only happen if there's something wrong with the underlying FContentBrowserItem.
+	// It somehow returned true for CanModifyItemAssetAccessSpecifier, but didn't implement its GetItemAssetAccessSpecifier or did and returned something unknown.
+	ensureMsgf(0, TEXT("Failed to read the EAssetAccessSpecifier value for FContentBrowserItem: '%s'"), *Item.GetItemName().ToString());
+	return LOCTEXT("UnknownAssetState", "Unknown");
+}
+
+bool FAssetViewItem::CanModifyItemAssetAccessSpecifier() const
+{
+	return Item.CanModifyItemAssetAccessSpecifier();
+}
+
 const FContentBrowserItem& FAssetViewItem::GetItem() const
 {
 	return Item;
@@ -240,3 +289,5 @@ FString FAssetViewItem::ItemToString_Debug(TSharedPtr<FAssetViewItem> AssetItem)
 	}
 	return TEXT("nullptr");
 }
+
+#undef LOCTEXT_NAMESPACE

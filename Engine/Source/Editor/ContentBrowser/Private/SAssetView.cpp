@@ -1207,6 +1207,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 
 	bShowPathInColumnView = InArgs._ShowPathInColumnView;
 	bShowTypeInColumnView = InArgs._ShowTypeInColumnView;
+	bShowAssetAccessSpecifier = InArgs._ShowAssetAccessSpecifier;
 	bSortByPathInColumnView = bShowPathInColumnView && InArgs._SortByPathInColumnView;
 	bShowTypeInTileView = InArgs._ShowTypeInTileView;
 	bForceShowEngineContent = InArgs._ForceShowEngineContent;
@@ -2934,6 +2935,22 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 		
 			NewListView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->PathColumnId, bIsColumnVisible);
 		}
+
+		if (bShowAssetAccessSpecifier)
+		{
+			NewListView->GetHeaderRow()->AddColumn(
+				SHeaderRow::Column(SortManager->AssetAccessSpecifierColumnId)
+				.FillWidth(160)
+				.SortMode(TAttribute<EColumnSortMode::Type>::Create(TAttribute< EColumnSortMode::Type >::FGetter::CreateSP(this, &SAssetView::GetColumnSortMode, SortManager->AssetAccessSpecifierColumnId)))
+				.SortPriority(TAttribute<EColumnSortPriority::Type>::Create(TAttribute<EColumnSortPriority::Type>::FGetter::CreateSP(this, &SAssetView::GetColumnSortPriority, SortManager->AssetAccessSpecifierColumnId)))
+				.OnSort(FOnSortModeChanged::CreateSP(this, &SAssetView::OnSortColumnHeader))
+				.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Asset Access Specifier"))
+			);
+
+			const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->AssetAccessSpecifierColumnId.ToString());
+
+			NewListView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->AssetAccessSpecifierColumnId, bIsColumnVisible);
+		}
 	}
 	return NewListView.ToSharedRef();
 }
@@ -3022,6 +3039,22 @@ TSharedRef<SAssetColumnView> SAssetView::CreateColumnView()
 		const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->PathColumnId.ToString());
 		
 		NewColumnView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->PathColumnId, bIsColumnVisible);
+	}
+
+	if (bShowAssetAccessSpecifier)
+	{
+		NewColumnView->GetHeaderRow()->AddColumn(
+			SHeaderRow::Column(SortManager->AssetAccessSpecifierColumnId)
+			.FillWidth(160)
+			.SortMode(TAttribute<EColumnSortMode::Type>::Create(TAttribute< EColumnSortMode::Type >::FGetter::CreateSP(this, &SAssetView::GetColumnSortMode, SortManager->AssetAccessSpecifierColumnId)))
+			.SortPriority(TAttribute<EColumnSortPriority::Type>::Create(TAttribute<EColumnSortPriority::Type>::FGetter::CreateSP(this, &SAssetView::GetColumnSortPriority, SortManager->AssetAccessSpecifierColumnId)))
+			.OnSort(FOnSortModeChanged::CreateSP(this, &SAssetView::OnSortColumnHeader))
+			.DefaultLabel(LOCTEXT("Column_AssetAccessSpecifier", "Asset Access Specifier"))
+		);
+
+		const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->AssetAccessSpecifierColumnId.ToString());
+
+		NewColumnView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->AssetAccessSpecifierColumnId, bIsColumnVisible);
 	}
 
 	return NewColumnView.ToSharedRef();
@@ -3862,7 +3895,8 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 		const bool bIsFixedRevisionControlColumn = InColumnId == SortManager->RevisionControlColumnId;
 		const bool bIsFixedClassColumn = bShowTypeInColumnView && InColumnId == SortManager->ClassColumnId;
 		const bool bIsFixedPathColumn = bShowPathInColumnView && InColumnId == SortManager->PathColumnId;
-		return bIsFixedNameColumn || bIsFixedRevisionControlColumn || bIsFixedClassColumn || bIsFixedPathColumn;
+		const bool bIsFixedAssetAccessSpecifierColumn = bShowAssetAccessSpecifier && InColumnId == SortManager->AssetAccessSpecifierColumnId;
+		return bIsFixedNameColumn || bIsFixedRevisionControlColumn || bIsFixedClassColumn || bIsFixedPathColumn || bIsFixedAssetAccessSpecifierColumn;
 	};
 
 
@@ -3908,7 +3942,8 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 			{
 				const bool bSortRelevant = SortColumn == FAssetViewSortManager::NameColumnId
 					|| SortColumn == FAssetViewSortManager::ClassColumnId
-					|| SortColumn == FAssetViewSortManager::PathColumnId;
+					|| SortColumn == FAssetViewSortManager::PathColumnId
+					|| SortColumn == FAssetViewSortManager::AssetAccessSpecifierColumnId;
 				CurrentSortOrder.Add(FSortOrder(bSortRelevant, SortColumn));
 			}
 		}
@@ -5090,6 +5125,7 @@ TSharedRef<ITableRow> SAssetView::MakeListViewWidget(TSharedPtr<FAssetViewItem> 
 					.OnItemDestroyed(this, &SAssetView::AssetItemWidgetDestroyed)
 					.ShouldAllowToolTip(this, &SAssetView::ShouldAllowToolTips)
 					.HighlightText(HighlightedText)
+					.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 			);
 	}
 	else
@@ -5129,6 +5165,7 @@ TSharedRef<ITableRow> SAssetView::MakeListViewWidget(TSharedPtr<FAssetViewItem> 
 					.OnGetCustomAssetToolTip(OnGetCustomAssetToolTip)
 					.OnVisualizeAssetToolTip(OnVisualizeAssetToolTip)
 					.OnAssetToolTipClosing(OnAssetToolTipClosing)
+					.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 			);
 	}
 }
@@ -5166,7 +5203,8 @@ TSharedRef<ITableRow> SAssetView::MakeTileViewWidget(TSharedPtr<FAssetViewItem> 
 			.HighlightText( HighlightedText )
 			.IsSelected(FIsSelected::CreateSP(TableRowWidget.Get(), &STableRow<TSharedPtr<FAssetViewItem>>::IsSelected))
 			.IsSelectedExclusively(FIsSelected::CreateSP(TableRowWidget.Get(), &STableRow<TSharedPtr<FAssetViewItem>>::IsSelectedExclusively))
-			.AddMetaData<FTagMetaData>(AssetItem->GetItem().GetItemName());
+			.AddMetaData<FTagMetaData>(AssetItem->GetItem().GetItemName())
+			.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier);
 
 		TableRowWidget->SetContent(Item);
 
@@ -5213,6 +5251,7 @@ TSharedRef<ITableRow> SAssetView::MakeTileViewWidget(TSharedPtr<FAssetViewItem> 
 			.OnVisualizeAssetToolTip( OnVisualizeAssetToolTip )
 			.OnAssetToolTipClosing( OnAssetToolTipClosing )
 			.ShowType(bShowTypeInTileView)
+			.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 			.AddMetaData<FTagMetaData>(AssetItem->GetItem().GetItemName());
 		
 		TableRowWidget->SetContent(Item);
@@ -5248,6 +5287,7 @@ TSharedRef<ITableRow> SAssetView::MakeColumnViewWidget(TSharedPtr<FAssetViewItem
 				.OnGetCustomAssetToolTip(OnGetCustomAssetToolTip)
 				.OnVisualizeAssetToolTip( OnVisualizeAssetToolTip )
 				.OnAssetToolTipClosing( OnAssetToolTipClosing )
+				.ShowAssetAccessSpecifier(bShowAssetAccessSpecifier)
 		);
 }
 

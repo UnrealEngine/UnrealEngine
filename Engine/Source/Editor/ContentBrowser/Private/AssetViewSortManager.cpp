@@ -229,6 +229,44 @@ protected:
 	}
 };
 
+struct FCompareFAssetItemByAssetAccessSpecifier : public FCompareFAssetItemBase
+{
+public:
+	FCompareFAssetItemByAssetAccessSpecifier(bool bInAscending, const FName& InTag) : FCompareFAssetItemBase(bInAscending, InTag) {}
+	virtual ~FCompareFAssetItemByAssetAccessSpecifier() override = default;
+
+protected:
+	FORCEINLINE virtual bool Compare(const TSharedPtr<FAssetViewItem>& A, const TSharedPtr<FAssetViewItem>& B) const override
+	{
+		FText Value1 = A->GetItemAssetAccessSpecifierText();
+		FText Value2 = B->GetItemAssetAccessSpecifierText();
+
+		// Depending if we're sorting ascending or descending it's quicker to flip the compares incase values are missing
+		const bool bFoundValue1 = bAscending ? !Value1.IsEmpty() : !Value2.IsEmpty();
+		if (!bFoundValue1)
+		{
+			return true;
+		}
+
+		const bool bFoundValue2 = bAscending ? !Value2.IsEmpty() : !Value1.IsEmpty();
+		if (!bFoundValue2)
+		{
+			return false;
+		}
+
+		const int32 Result = Value1.CompareTo(Value2);
+		if (Result < 0)
+		{
+			return bAscending;
+		}
+		else if (Result > 0)
+		{
+			return !bAscending;
+		}
+		return FCompareFAssetItemBase::Compare(A, B);
+	}
+};
+
 struct FCompareFAssetItemByTag : public FCompareFAssetItemBase
 {
 public:
@@ -365,6 +403,7 @@ const FName FAssetViewSortManager::ClassColumnId = "Class";
 const FName FAssetViewSortManager::PathColumnId = "Path";
 const FName FAssetViewSortManager::RevisionControlColumnId = "RevisionControl";
 const FName FAssetViewSortManager::DiskSizeColumnId = "Size";
+const FName FAssetViewSortManager::AssetAccessSpecifierColumnId = "AssetAccessSpecifier";
 
 FAssetViewSortManager::FAssetViewSortManager()
 {
@@ -436,6 +475,10 @@ void FAssetViewSortManager::SortList(TArray<TSharedPtr<FAssetViewItem>>& AssetIt
 		else if (Tag == DiskSizeColumnId)
 		{
 			SortMethod.Add(MakeUnique<FCompareFAssetItemByDiskSize>(bAscending, Tag));
+		}
+		else if (Tag == AssetAccessSpecifierColumnId)
+		{
+			SortMethod.Add(MakeUnique<FCompareFAssetItemByAssetAccessSpecifier>(bAscending, Tag));
 		}
 		else
 		{

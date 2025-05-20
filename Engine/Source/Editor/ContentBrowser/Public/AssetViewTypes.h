@@ -13,6 +13,7 @@
 
 #include <atomic>
 
+enum class EAssetAccessSpecifier : uint8;
 class FContentBrowserItemData;
 class FString;
 class FText;
@@ -71,6 +72,29 @@ public:
 
 	/** Get the value (and optionally also the type) of a named tag on this item */
 	bool GetTagValue(const FName Tag, FString& OutString, UObject::FAssetRegistryTag::ETagType* OutType = nullptr) const;
+
+	/**
+	 * Query the EAssetAccessSpecifier of the item.
+	 *
+	 * @param OutAssetAccessSpecifier The EAssetAccessSpecifier reference that will be filled.
+	 *
+	 * @return True if OutAssetAccessSpecifier was filled.
+	 */
+	bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
+	
+	/**
+	 * Query a readable FText of the EAssetAccessSpecifier for the item.
+	 
+	 * @return If the item has a modifiable EAssetAccessSpecifier, then a readable text version. Otherwise blank.
+	 */
+	FText GetItemAssetAccessSpecifierText() const;
+
+	/**
+	 * Query the item's ability to modify its EAssetAccessSpecifier.
+	 *
+	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
+	 */
+	bool CanModifyItemAssetAccessSpecifier() const;
 
 	/** Get the underlying Content Browser item */
 	CONTENTBROWSER_API const FContentBrowserItem& GetItem() const;

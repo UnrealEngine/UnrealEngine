@@ -72,12 +72,12 @@ class SAssetTileItem;
 struct FAssetViewItemHelper
 {
 public:
-	static TSharedRef<SWidget> CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding = FMargin(0.f));
-	static TSharedRef<SWidget> CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding = FMargin(0.f));
+	static TSharedRef<SWidget> CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding = FMargin(0.f), bool bShowAssetAccessSpecifier = false);
+	static TSharedRef<SWidget> CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding = FMargin(0.f), bool bShowAssetAccessSpecifier = false);
 
 private:
 	template <typename T>
-	static TSharedRef<SWidget> CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding);
+	static TSharedRef<SWidget> CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding, bool bShowAssetAccessSpecifier);
 };
 
 /** The tile view mode of the asset view */
@@ -114,6 +114,7 @@ public:
 	SLATE_BEGIN_ARGS( SAssetViewItem )
 		: _ShouldAllowToolTip(true)
 		, _ThumbnailEditMode(false)
+		, _ShowAssetAccessSpecifier(false)
 		{}
 
 		/** Data for the asset this item represents */
@@ -136,6 +137,9 @@ public:
 
 		/** If true, display the thumbnail edit mode UI */
 		SLATE_ATTRIBUTE(bool, ThumbnailEditMode)
+
+		/** If true, display the item's EAssetAccessSpecifier */
+		SLATE_ARGUMENT(bool, ShowAssetAccessSpecifier)
 
 		/** The string in the title to highlight (used when searching by string) */
 		SLATE_ATTRIBUTE(FText, HighlightText)
@@ -271,6 +275,15 @@ protected:
 	/** If true it will expand the tooltip by default */
 	bool ShouldExpandTooltip() const;
 
+	/** Returns the SBox that will hold the AssetAccessSpecifierIcon */
+	TSharedRef<SWidget> GetAssetAccessSpecifierIconBox() const;
+
+	/** Renders the appropriate AssetAccessSpecifierIcon based on the EAssetAccessSpecifier of the asset */
+	void UpdateAssetAccessSpecifierIcon();
+
+	/** Gets the AssetAccessSpecifier as FText. */
+	FText GetAssetAccessSpecifierText() const;
+
 protected:
 	/** Data for a cached display tag for this item (used in the tooltip, and also as the display string in column views) */
 	struct FTagDisplayItem
@@ -366,6 +379,15 @@ protected:
 
 	/** Delegate handle for the HandleSourceControlStateChanged function callback */
 	FDelegateHandle SourceControlStateChangedDelegateHandle;
+
+	/** Whether to show the icon / text for the item's EAssetAccessSpecifier */
+	bool bShowAssetAccessSpecifier = false;
+
+	/** Widget holding the EAssetAccessSpecifier as an icon */
+	TSharedPtr<SBox> AssetAccessSpecifierIconBox;
+
+	/** Widget rendering the EAssetAccessSpecifier as text */
+	TSharedPtr<STextBlock> AssetAccessSpecifierText;
 };
 
 
@@ -384,6 +406,7 @@ public:
 		, _ShouldAllowToolTip(true)
 		, _ThumbnailEditMode(false)
 		, _AllowThumbnailHintLabel(false)
+		, _ShowAssetAccessSpecifier(false)
 		{}
 
 		/** The handle to the thumbnail this item should render */
@@ -430,6 +453,9 @@ public:
 
 		/** Whether the thumbnail should ever show it's hint label */
 		SLATE_ARGUMENT( bool, AllowThumbnailHintLabel )
+
+		/** If true, display the item's EAssetAccessSpecifier */
+		SLATE_ARGUMENT( bool, ShowAssetAccessSpecifier)
 
 		/** Whether the item is selected in the view */
 		SLATE_ARGUMENT(FIsSelected, IsSelected)
@@ -659,6 +685,7 @@ public:
 		, _ShouldAllowToolTip(true)
 		, _ShowType(true)
 		, _ThumbnailEditMode(false)
+		, _ShowAssetAccessSpecifier(false)
 	{}
 
 		/** The handle to the thumbnail this item should render */
@@ -711,6 +738,9 @@ public:
 
 		/** If true, the thumbnail in this item can be edited */
 		SLATE_ATTRIBUTE( bool, ThumbnailEditMode )
+
+		/** If true, display the item's EAssetAccessSpecifier */
+		SLATE_ARGUMENT(bool, ShowAssetAccessSpecifier)
 
 		/** Whether the item is selected in the view */
 		SLATE_ARGUMENT(FIsSelected, IsSelected)
@@ -849,10 +879,15 @@ private:
 class SAssetColumnItem : public SAssetViewItem
 {
 public:
-	SLATE_BEGIN_ARGS( SAssetColumnItem ) {}
+	SLATE_BEGIN_ARGS( SAssetColumnItem ) 
+		: _ShowAssetAccessSpecifier(false)
+		{}
 
 		/** Data for the asset this item represents */
 		SLATE_ARGUMENT( TSharedPtr<FAssetViewItem>, AssetItem )
+
+		/** If true, display the item's EAssetAccessSpecifier */
+		SLATE_ARGUMENT(bool, ShowAssetAccessSpecifier)
 
 		/** Delegate for when an asset name has entered a rename state */
 		SLATE_EVENT( FOnRenameBegin, OnRenameBegin )

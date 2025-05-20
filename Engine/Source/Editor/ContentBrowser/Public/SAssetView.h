@@ -136,6 +136,7 @@ public:
 		, _FillEmptySpaceInTileView(true)
 		, _ShowPathInColumnView(false)
 		, _ShowTypeInColumnView(true)
+		, _ShowAssetAccessSpecifier(false)
 		, _SortByPathInColumnView(false)
 		, _ShowTypeInTileView(true)
 		, _ForceShowEngineContent(false)
@@ -277,10 +278,13 @@ public:
 		/** Should show Type in column view if true */
 		SLATE_ARGUMENT(bool, ShowTypeInColumnView)
 
+		/** Should show EAssetAccessSpecifier if true */
+		SLATE_ARGUMENT(bool, ShowAssetAccessSpecifier)
+
 		/** Sort by path in the column view. Only works if the initial view type is Column */
 		SLATE_ARGUMENT(bool, SortByPathInColumnView)
 		
-		/** Should show Type in column view if true */
+		/** Should show Type in tile view if true */
 		SLATE_ARGUMENT(bool, ShowTypeInTileView)
 
 		/** Should always show engine content */
@@ -1239,6 +1243,9 @@ private:
 
 	/** If true, it will show type in the asset view */
 	bool bShowTypeInColumnView : 1;
+
+	/** If true, it will show EAssetAccessSpecifier */
+	bool bShowAssetAccessSpecifier : 1;
 
 	/** If true, it sorts by path and then name */
 	bool bSortByPathInColumnView : 1;

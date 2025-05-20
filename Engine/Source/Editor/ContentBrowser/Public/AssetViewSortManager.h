@@ -55,6 +55,7 @@ public:
 	static const FName ClassColumnId;
 	static const FName PathColumnId;
 	static const FName DiskSizeColumnId;
+	static const FName AssetAccessSpecifierColumnId;
 
 	// The revision control column. NOTE: This column currently doesn't support sorting, but is wired through the Sort Manager so the feature can be added in the future
 	static const FName RevisionControlColumnId;

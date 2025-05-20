@@ -71,6 +71,9 @@ struct FContentBrowserInstanceConfig
 
 	UPROPERTY()
 	bool bSearchCollections = false;
+
+	UPROPERTY()
+	bool bShowAssetAccessSpecifier = false;
 };
 
 UCLASS(EditorConfig="ContentBrowser")
