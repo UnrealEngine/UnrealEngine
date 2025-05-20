@@ -87,6 +87,11 @@ FUbaControllerModule::~FUbaControllerModule()
 
 static bool IsUbaControllerEnabled()
 {
+#if PLATFORM_MAC
+	// Currently disabled for Mac due to shadermap hangs and UBA detour issues on Mac.
+	return false;
+#endif
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("NoUbaController")) || // Compatibility to old terminology
 		FParse::Param(FCommandLine::Get(), TEXT("NoUbaShaderCompile")) || // Same terminology as other shader controllers
 		FParse::Param(FCommandLine::Get(), TEXT("NoShaderWorker")))
