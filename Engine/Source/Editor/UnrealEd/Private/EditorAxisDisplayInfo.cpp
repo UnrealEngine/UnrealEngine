@@ -219,7 +219,36 @@ bool FEditorAxisDisplayInfo::UseForwardRightUpDisplayNames()
 
 FText FEditorAxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Type Axis) const
 {
-	return const_cast<FEditorAxisDisplayInfo*>(this)->GetRotationAxisNameShort(Axis);
+	Axis = MapAxis(Axis);
+	
+	if (Axis == EAxisList::X)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Roll", "Roll");
+	}
+	else if (Axis == EAxisList::Y)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Pitch", "Pitch");
+	}
+	else if (Axis == EAxisList::Z)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Yaw", "Yaw");
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Forward", "Forward (was X)");
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Left", "Left (was -Y)");
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return LOCTEXT("GetRotationAxisToolTip_Up", "Up (was Z)");
+	}
+
+	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
+
+	return LOCTEXT("GetRotationAxisToolTip_Unsupported", "?");
 }
 
 FText FEditorAxisDisplayInfo::GetRotationAxisName(EAxisList::Type Axis)
@@ -233,32 +262,32 @@ FText FEditorAxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
 	
 	if (Axis == EAxisList::X)
 	{
-		return LOCTEXT("Roll_ToolTipTextFormat", "Roll");
+		return LOCTEXT("GetRotationAxisNameShort_X", "Roll");
 	}
 	else if (Axis == EAxisList::Y)
 	{
-		return LOCTEXT("Pitch_ToolTipTextFormat", "Pitch");
+		return LOCTEXT("GetRotationAxisNameShort_Y", "Pitch");
 	}
 	else if (Axis == EAxisList::Z)
 	{
-		return LOCTEXT("Yaw_ToolTipTextFormat", "Yaw");
+		return LOCTEXT("GetRotationAxisNameShort_Z", "Yaw");
 	}
 	else if (Axis == EAxisList::Forward)
 	{
-		return LOCTEXT("Forward_ToolTipTextFormat", "Forward");
+		return LOCTEXT("GetRotationAxisNameShort_Forward", "Forward");
 	}
 	else if (Axis == EAxisList::Left)
 	{
-		return LOCTEXT("Left_ToolTipTextFormat", "Left");
+		return LOCTEXT("GetRotationAxisNameShort_Left", "Left");
 	}
 	else if (Axis == EAxisList::Up)
 	{
-		return LOCTEXT("Up_ToolTipTextFormat", "Up");
+		return LOCTEXT("GetRotationAxisNameShort_Up", "Up");
 	}
 
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
 
-	return LOCTEXT("UnsupportedDisplayNameShort", "?");
+	return LOCTEXT("GetRotationAxisNameShort_Unsupported", "?");
 }
 
 EAxisList::Type FEditorAxisDisplayInfo::MapAxis(EAxisList::Type Axis) const

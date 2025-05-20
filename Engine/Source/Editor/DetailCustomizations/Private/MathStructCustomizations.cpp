@@ -702,7 +702,12 @@ TOptional<FTextFormat> FMathStructCustomization::OnGetValueToolTipTextFormat(TWe
 	if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakHandlePtr.Pin())
 	{
 		TStringBuilder<32> ToolTipTextFormatString;
-		ToolTipTextFormatString.Append(PropertyHandle->GetPropertyDisplayName().ToString());
+		FText TooltipText = PropertyHandle->GetToolTipText();
+		if (TooltipText.IsEmpty())
+		{
+			TooltipText = PropertyHandle->GetPropertyDisplayName();
+		}
+		ToolTipTextFormatString.Append(TooltipText.ToString());
 		ToolTipTextFormatString.Append(TEXT(": {0}"));
 
 		return TOptional<FTextFormat>(FText::FromString(ToolTipTextFormatString.ToString()));

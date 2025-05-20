@@ -173,7 +173,7 @@ FText AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Type Axis)
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
 	{
 		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
-		return DisplayInfo.GetRotationAxisNameShort(Axis);
+		return DisplayInfo.GetRotationAxisToolTip(Axis);
 	}
 	return LOCTEXT("UnsupportedRotationAxisToolTip", "");
 }
