@@ -264,6 +264,10 @@ gather.source("cmds/gather.py", "Gather")
 gather.invoke("ushell", "gather")
 
 #-------------------------------------------------------------------------------
+perf_test_auto = flow.describe.Command()
+perf_test_auto.source("cmds/perftest.py", "PerfTestDefault")
+perf_test_auto.invoke("perf", "test", "default")
+
 perf_test_sequence = flow.describe.Command()
 perf_test_sequence.source("cmds/perftest.py", "Sequence")
 perf_test_sequence.invoke("perf", "test", "sequence")

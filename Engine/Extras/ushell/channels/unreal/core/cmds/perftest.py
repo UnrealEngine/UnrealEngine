@@ -11,6 +11,7 @@ class PerfTestType(Enum):
     REPLAY      = 0x01
     MATERIAL    = 0x02
     CAMERA      = 0x03
+    DEFAULT     = 0x04
 
     def as_arg(self):
         match self:
@@ -22,6 +23,8 @@ class PerfTestType(Enum):
                 return "AutomatedPerfTest.MaterialTest"
             case PerfTestType.CAMERA:
                 return "AutomatedPerfTest.StaticCameraTest"
+            case PerfTestType.DEFAULT:
+                return "AutomatedPerfTest.DefaultTest"
 
 
 #-------------------------------------------------------------------------------
@@ -102,7 +105,7 @@ class _PerfTestConfig(object):
 
         # Return default values if a subtest iteration value
         # does not exist.
-        DEFAULT_ITERATIONS  = 3
+        DEFAULT_ITERATIONS  = 1
         PERF_ITERATIONS     = 6
         LLM_ITERATIONS      = 3
         INSIGHTS_ITERATIONS = 1
@@ -182,7 +185,7 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
             self.print_error("No project found in context")
             return PerfTestResult.ERROR
 
-        test_id = f"{project.get_name()}-{self.args.subtest}-autoperftest-ushell"
+        test_id = f"{project.get_name()}-{subtest.name.lower()}-autoperftest-ushell"
         test_id = test_id if self.args.testid == "" else self.args.testid
 
         if not target:
@@ -292,6 +295,41 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
             dir = project.get_dir()
         return dir.glob(pattern)
 
+    def _find_config(self, config_section:str, config_key:str):
+        config = self.get_unreal_context().get_config()
+        return config.get("Engine", config_section, config_key)
+
+    def _get_available_sequences(self) -> list[str]:
+        config_section  = "/Script/AutomatedPerfTesting.AutomatedSequencePerfTestProjectSettings"
+        config_key      = "MapsAndSequencesToTest"
+        sequences = self._find_config(config_section, config_key)
+        return [sequence.ComboName for sequence in sequences]
+
+    def _get_available_replays(self) -> list[str]:
+        config_section  = "/Script/AutomatedPerfTesting.AutomatedReplayPerfTestProjectSettings"
+        config_key      = "ReplaysToTest"
+        replays = self._find_config(config_section, config_key)
+        return [replay.FilePath for replay in replays]
+
+    def _get_available_static_cameratests(self) -> list[str]:
+        config_section  = "/Script/AutomatedPerfTesting.AutomatedStaticCameraPerfTestProjectSettings"
+        config_key      = "MapsToTest"
+        return self._find_config(config_section, config_key)
+
+    def _get_available_materials(self) -> list[str]:
+        config_section  = "/Script/AutomatedPerfTesting.AutomatedMaterialPerfTestProjectSettings"
+        config_key      = "MaterialsToTest"
+        return self._find_config(config_section, config_key)
+
+    def _make_sequence_args(self, sequence:str) -> tuple[str]:
+        return (f"-AutomatedPerfTest.SequencePerfTest.MapSequenceName={sequence}",)
+
+    def _make_replay_args(self, replay:str) -> tuple[str]:
+        return (f"-AutomatedPerfTest.ReplayPerfTest.ReplayName={replay}",)
+
+    def _make_static_cam_args(self, map:str) -> tuple[str]:
+        return (f"-AutomatedPerfTest.StaticCameraPerfTest.MapName={map}",)
+
     #--- Tab Auto Complete
 
     def complete_subtest(self, prefix):
@@ -308,20 +346,12 @@ class Sequence(PerfTestBaseCmd):
     performance metrics.
     """
     SequenceComboName   = unrealcmd.Arg(str,  "Sequence Combo Name")
-    config_section      = "/Script/AutomatedPerfTesting.AutomatedSequencePerfTestProjectSettings"
-    config_key          = "MapsAndSequencesToTest"
 
     def main(self):
-        args = (f"-AutomatedPerfTest.SequencePerfTest.MapSequenceName={self.args.SequenceComboName}",)
+        args = self._make_sequence_args(self.args.SequenceComboName)
         return self.run_perftest(PerfTestType.SEQUENCE, *args)
 
-    def _get_available_sequences(self) -> list[str]:
-        config = self.get_unreal_context().get_config()
-        sequences = config.get("Engine", self.config_section, self.config_key)
-        return [sequence.ComboName for sequence in sequences]
-
     #--- Tab Auto Complete
-
     def complete_SequenceComboName(self, prefix):
         yield from self._get_available_sequences()
 
@@ -331,22 +361,28 @@ class Replay(PerfTestBaseCmd):
     """
     Replay Test - Runs performance test with given replay file.
     """
+
     ReplayFile  = unrealcmd.Arg(str,  "Replay file")
 
     def _find_replay(self, name):
         path = Path(name)
-        if path.is_file():
+        if path.is_file() and path.exists():
             return path
+
         self.print_info("Searching for replay file...")
         return self._find_file(name, "replay")
 
     def main(self):
         replay = self._find_replay(self.args.ReplayFile)
-        if replay is None:
+        if replay is None or not replay.exists():
             self.print_error(f"Could not find '{self.args.ReplayFile}'")
-            return 1
-        args = (f"-AutomatedPerfTest.ReplayPerfTest.ReplayName={replay}",)
+            return PerfTestResult.ERROR
+        args = self._make_replay_args(replay)
         return self.run_perftest(PerfTestType.REPLAY, *args)
+
+    #--- Tab Auto Complete
+    def complete_ReplayFile(self, prefix):
+        yield from self._get_available_replays()
 
 
 #-------------------------------------------------------------------------------
@@ -366,5 +402,19 @@ class StaticCamera(PerfTestBaseCmd):
     """
     MapName  = unrealcmd.Arg(str,  "Static Camera Test Map Name")
     def main(self):
-        args = (f"-AutomatedPerfTest.StaticCameraPerfTest.MapName={self.args.MapName}",)
+        args = self._make_static_cam_args(self.args.MapName)
         return self.run_perftest(PerfTestType.CAMERA, *args)
+
+    def complete_MapName(self, prefix):
+        yield from self._get_available_static_cameratests()
+
+
+#-------------------------------------------------------------------------------
+class PerfTestDefault(PerfTestBaseCmd):
+    """
+    Perf Test Default - Finds the default (or first) perf test configured for
+    the project and executes it.
+    """
+    def main(self):
+        args = (None,)
+        return self.run_perftest(PerfTestType.DEFAULT, *args)

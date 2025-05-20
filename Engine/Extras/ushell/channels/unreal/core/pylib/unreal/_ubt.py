@@ -307,6 +307,7 @@ class _BuildToolWin64(_BuildToolBase):
             "/property:Configuration=Development;Platform=AnyCPU",
             "/verbosity:m",
             "/nologo",
+            "/restore",
             "/target:Build",
         )
 
