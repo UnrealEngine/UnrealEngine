@@ -10,6 +10,7 @@
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Build.h"
+#include "Misc/CoreMiscDefines.h"
 
 #if !defined(UE_TRACE_SERVER_CONTROLS_ENABLED)
 #	define UE_TRACE_SERVER_CONTROLS_ENABLED (PLATFORM_DESKTOP && !UE_BUILD_SHIPPING && !IS_PROGRAM)
@@ -117,6 +118,7 @@ public:
 	struct FOptions
 	{
 		/** When set, trace will not start a worker thread, instead it is updated from end frame delegate. */
+		UE_DEPRECATED(5.7, "Use -notracethread command line instead")
 		bool bNoWorkerThread = false;
 		/** When set, the target file will be truncated if it already exists. */
 		bool bTruncateFile = false;
