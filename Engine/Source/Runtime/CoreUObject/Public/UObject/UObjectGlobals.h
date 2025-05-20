@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -36,6 +37,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsTObjectPtr.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
+#include "UObject/FindObjectFlags.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectHandle.h"
@@ -301,13 +303,19 @@ COREUOBJECT_API int32 UpdateSuffixForNextNewObject(UObject* Parent, const UClass
  * @param	Class			The to be found object's class
  * @param	InOuter			Outer object to look inside, if null this will only look for top level packages
  * @param	InName			Object name to look for relative to InOuter
- * @param	bExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
  *
  * @return	Returns a pointer to the found object or null if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, bool bExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectFast")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+{
+	return StaticFindObjectFast(Class, InOuter, InName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
+}
 
 /**
  * Fast and safe version of StaticFindObject that relies on the passed in FName being the object name without any group/package qualifiers.
@@ -317,13 +325,19 @@ COREUOBJECT_API UObject* StaticFindObjectFast(UClass* Class, UObject* InOuter, F
  * @param	Class			The to be found object's class
  * @param	InOuter			Outer object to look inside, if null this will only look for top level packages
  * @param	InName			Object name to look for relative to InOuter
- * @param	bExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
  *
  * @return	Returns a pointer to the found object or null if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, bool bExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectFastSafe")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOuter, FName InName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+{
+	return StaticFindObjectFastSafe(Class, InOuter, InName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
+}
 
 /**
  * Tries to find an object in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
@@ -331,28 +345,52 @@ COREUOBJECT_API UObject* StaticFindObjectFastSafe(UClass* Class, UObject* InOute
  * @param	Class			The to be found object's class
  * @param	InOuter			Outer object to look inside. If this is null then InName should start with a package name
  * @param	InName			The object path to search for an object, relative to InOuter
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObject( UClass* Class, UObject* InOuter, const TCHAR* Name, bool ExactClass=false );
+COREUOBJECT_API UObject* StaticFindObject( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObject( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass )
+{
+	return StaticFindObject(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /**
  * Tries to find an object in memory. This version uses FTopLevelAssetPath to find the object.
  *
  * @param	Class			The to be found object's class
  * @param	ObjectPath		FName pair representing the outer package object and the inner top level object (asset)
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, bool ExactClass /*= false*/);
+COREUOBJECT_API UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+{
+	return StaticFindObject(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /** Version of StaticFindObject() that will assert if the object is not found */
-COREUOBJECT_API UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, const TCHAR* Name, bool ExactClass=false );
+COREUOBJECT_API UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectChecked")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass)
+{
+	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /** Internal version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables() */
-COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, const TCHAR* Name, bool ExactClass=false );
+COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass )
+{
+	return StaticFindObjectSafe(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /**
  * Tries to find an object in memory. This version uses FTopLevelAssetPath to find the object.
@@ -360,11 +398,17 @@ COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, 
  *
  * @param	Class			The to be found object's class
  * @param	ObjectPath		FName pair representing the outer package object and the inner top level object (asset)
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, bool ExactClass /*= false*/);
+COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+{
+	return StaticFindObjectSafe(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /**
  * Fast version of StaticFindAllObjects that relies on the passed in FName being the object name without any group/package qualifiers.
@@ -373,13 +417,19 @@ COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath 
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	ObjectClass		The to be found object's class
  * @param	ObjectName		Object name to look for relative to InOuter
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
  *
  * @return	Returns true if any objects were found, false otherwise
  */
-COREUOBJECT_API bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, bool ExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsFast")
+UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+{
+	return StaticFindAllObjectsFast(OutFoundObjects, ObjectClass, ObjectName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
+}
 
 /**
  * Fast version of StaticFindAllObjects that relies on the passed in FName being the object name without any group/package qualifiers.
@@ -389,13 +439,19 @@ COREUOBJECT_API bool StaticFindAllObjectsFast(TArray<UObject*>& OutFoundObjects,
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	ObjectClass		The to be found object's class
  * @param	ObjectName		Object name to look for relative to InOuter
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @param	ExclusiveInternalFlags  Ignores objects that contain any of the specified internal exclusive flags
  *
  * @return	Returns true if any objects were found, false otherwise
  */
-COREUOBJECT_API bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, bool ExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+COREUOBJECT_API bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsFastSafe")
+UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
+{
+	return StaticFindAllObjectsFastSafe(OutFoundObjects, ObjectClass, ObjectName, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags, ExclusiveInternalFlags);
+}
 
 /**
  * Tries to find all objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
@@ -403,11 +459,17 @@ COREUOBJECT_API bool StaticFindAllObjectsFastSafe(TArray<UObject*>& OutFoundObje
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	Class			The to be found object's class
  * @param	Name			The object path to search for an object, relative to InOuter
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  *
  * @return	Returns true if any objects were found, false otherwise
  */
-COREUOBJECT_API bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, bool ExactClass = false);
+COREUOBJECT_API bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjects")
+UE_NODEBUG FORCEINLINE bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
+{
+	return StaticFindAllObjects(OutFoundObjects, Class, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 /**
  * Tries to find all objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
@@ -416,11 +478,17 @@ COREUOBJECT_API bool StaticFindAllObjects(TArray<UObject*>& OutFoundObjects, UCl
  * @param	OutFoundObjects	Array of objects matching the search parameters
  * @param	Class			The to be found object's class
  * @param	Name			The object path to search for an object, relative to InOuter
- * @param	ExactClass		Whether to require an exact match with the passed in class
+ * @param	Flags			Flags which control the search
  *
  * @return	Returns true if any objects were found, false otherwise
  */
-COREUOBJECT_API bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, bool ExactClass = false);
+COREUOBJECT_API bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None);
+template <UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindAllObjectsSafe")
+UE_NODEBUG FORCEINLINE bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* Class, const TCHAR* Name, ExactClassType bExactClass)
+{
+	return StaticFindAllObjectsSafe(OutFoundObjects, Class, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
+}
 
 
 enum class EFindFirstObjectOptions
@@ -1940,9 +2008,15 @@ inline bool ParseObject( const TCHAR* Stream, const TCHAR* Match, T*& Obj, UObje
  * @see StaticFindObjectFast()
  */
 template< class T >
-inline T* FindObjectFast(UObject* Outer, FName Name, bool ExactClass = false, EObjectFlags ExclusiveFlags = RF_NoFlags)
+inline T* FindObjectFast(UObject* Outer, FName Name, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExclusiveFlags = RF_NoFlags)
 {
-	return (T*)StaticFindObjectFast(T::StaticClass(), Outer, Name, ExactClass, ExclusiveFlags);
+	return (T*)StaticFindObjectFast(T::StaticClass(), Outer, Name, Flags, ExclusiveFlags);
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectFast")
+UE_NODEBUG FORCEINLINE T* FindObjectFast(UObject* Outer, FName Name, ExactClassType bExactClass, EObjectFlags ExclusiveFlags = RF_NoFlags)
+{
+	return FindObjectFast<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, ExclusiveFlags);
 }
 
 /**
@@ -1950,9 +2024,15 @@ inline T* FindObjectFast(UObject* Outer, FName Name, bool ExactClass = false, EO
  * @see StaticFindObject()
  */
 template< class T > 
-inline T* FindObject( UObject* Outer, const TCHAR* Name, bool ExactClass=false )
+inline T* FindObject( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
-	return (T*)StaticFindObject( T::StaticClass(), Outer, Name, ExactClass );
+	return (T*)StaticFindObject( T::StaticClass(), Outer, Name, Flags );
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
+UE_NODEBUG FORCEINLINE T* FindObject(UObject* Outer, const TCHAR* Name, ExactClassType bExactClass)
+{
+	return FindObject<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /**
@@ -1960,9 +2040,15 @@ inline T* FindObject( UObject* Outer, const TCHAR* Name, bool ExactClass=false )
  * @see StaticFindObject()
  */
 template< class T >
-inline T* FindObject(FTopLevelAssetPath InPath, bool ExactClass = false)
+inline T* FindObject(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
 {
-	return (T*)StaticFindObject(T::StaticClass(), InPath, ExactClass);
+	return (T*)StaticFindObject(T::StaticClass(), InPath, Flags);
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
+UE_NODEBUG FORCEINLINE T* FindObject(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+{
+	return FindObject<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /**
@@ -1970,9 +2056,15 @@ inline T* FindObject(FTopLevelAssetPath InPath, bool ExactClass = false)
  * @see StaticFindObjectChecked()
  */
 template< class T > 
-inline T* FindObjectChecked( UObject* Outer, const TCHAR* Name, bool ExactClass=false )
+inline T* FindObjectChecked( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
-	return (T*)StaticFindObjectChecked( T::StaticClass(), Outer, Name, ExactClass );
+	return (T*)StaticFindObjectChecked( T::StaticClass(), Outer, Name, Flags );
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectChecked")
+UE_NODEBUG FORCEINLINE T* FindObjectChecked( UObject* Outer, const TCHAR* Name, ExactClassType bExactClass )
+{
+	return FindObjectChecked<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /**
@@ -1980,9 +2072,15 @@ inline T* FindObjectChecked( UObject* Outer, const TCHAR* Name, bool ExactClass=
  * @see StaticFindObjectSafe()
  */
 template< class T > 
-inline T* FindObjectSafe( UObject* Outer, const TCHAR* Name, bool ExactClass=false )
+inline T* FindObjectSafe( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
-	return (T*)StaticFindObjectSafe( T::StaticClass(), Outer, Name, ExactClass );
+	return (T*)StaticFindObjectSafe( T::StaticClass(), Outer, Name, Flags );
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
+UE_NODEBUG FORCEINLINE T* FindObjectSafe( UObject* Outer, const TCHAR* Name, ExactClassType bExactClass )
+{
+	return FindObjectSafe<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /**
@@ -1990,9 +2088,15 @@ inline T* FindObjectSafe( UObject* Outer, const TCHAR* Name, bool ExactClass=fal
  * @see StaticFindObject()
  */
 template< class T >
-inline T* FindObjectSafe(FTopLevelAssetPath InPath, bool ExactClass = false)
+inline T* FindObjectSafe(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
 {
-	return (T*)StaticFindObjectSafe(T::StaticClass(), InPath, ExactClass);
+	return (T*)StaticFindObjectSafe(T::StaticClass(), InPath, Flags);
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
+UE_NODEBUG FORCEINLINE T* FindObjectSafe(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+{
+	return FindObjectSafe<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /**
@@ -2080,19 +2184,18 @@ COREUOBJECT_API UFunction* FindDelegateSignature(FName DelegateSignatureName);
  *
  * @param	ObjectArray		the array to search - must be an array of pointers to instances of a UObject-derived class
  * @param	ClassToCheck	the object class to search for
- * @param	bExactClass		true to consider only those objects that have the class specified, or false to consider objects
- *							of classes derived from the specified SearhClass as well
+ * @param	Flags			Flags which control the search
  * @param	out_Objects		if specified, any objects that match the SearchClass will be added to this array
  */
 template <class T>
-bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck, bool bExactClass=false, TArray<T*>* out_Objects=nullptr )
+bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck, EFindObjectFlags Flags = EFindObjectFlags::None, TArray<T*>* out_Objects=nullptr )
 {
 	bool bResult = false;
 	for ( int32 ArrayIndex = 0; ArrayIndex < ObjectArray.Num(); ArrayIndex++ )
 	{
 		if ( ObjectArray[ArrayIndex] != nullptr )
 		{
-			bool bMatchesSearchCriteria = bExactClass
+			bool bMatchesSearchCriteria = !!(Flags & EFindObjectFlags::ExactClass)
 				? ObjectArray[ArrayIndex]->GetClass() == ClassToCheck
 				: ObjectArray[ArrayIndex]->IsA(ClassToCheck);
 
@@ -2113,6 +2216,12 @@ bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck,
 	}
 
 	return bResult;
+}
+template <typename T, UE::CSameAs<bool> ExactClassType>
+UE_EXACTCLASS_BOOL_DEPRECATED("ContainsObjectOfClass")
+UE_NODEBUG FORCEINLINE bool ContainsObjectOfClass( const TArray<T*>& ObjectArray, UClass* ClassToCheck, ExactClassType bExactClass, TArray<T*>* out_Objects=nullptr )
+{
+	return ContainsObjectOfClass(ObjectArray, ClassToCheck, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None, out_Objects );
 }
 
 /**
@@ -2188,13 +2297,19 @@ public:
 		* @param	InClass			if non-null, will only iterate on items IsA this class
 		* @param	InbExactClass	if true, will only iterate on exact matches
 		*/
-	FORCEINLINE TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck = nullptr, bool InbExactClass = false) :	
+	FORCEINLINE TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck = nullptr, EFindObjectFlags InFlags = EFindObjectFlags::None) :	
 		Array(InArray),
 		Index(-1),
 		ClassToCheck(InClassToCheck),
-		bExactClass(InbExactClass)
+		Flags(InFlags)
 	{
 		Advance();
+	}
+	template <UE::CSameAs<bool> ExactClassType>
+	UE_EXACTCLASS_BOOL_DEPRECATED("TObjectArrayIterator")
+	UE_NODEBUG FORCEINLINE TObjectArrayIterator( TArray<TObjectClass*>& InArray, UClass* InClassToCheck, ExactClassType bInExactClass)
+		: TObjectArrayIterator(InArray, InClassToCheck, bInExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None)
+	{
 	}
 	/**
 		* Iterator advance
@@ -2271,7 +2386,7 @@ protected:
 			if (
 				IsValid(At) && 
 				(!ClassToCheck ||
-					(bExactClass
+					(!!(Flags & EFindObjectFlags::ExactClass)
 						? At->GetClass() == ClassToCheck
 						: At->IsA(ClassToCheck)))
 				)
@@ -2285,11 +2400,11 @@ private:
 	/** The array that we are iterating on */
 	TArray<TObjectClass*>&	Array;
 	/** Index of the current element in the object array */
-	int32						Index;
+	int32					Index;
 	/** Class using as a criteria */
 	UClass*					ClassToCheck;
-	/** Flag to require exact class matches */
-	bool					bExactClass;
+	/** Flag to control the iteration */
+	EFindObjectFlags		Flags;
 };
 
 /** Reference collecting archive created by FReferenceCollector::GetVerySlowReferenceCollectorArchive() */
