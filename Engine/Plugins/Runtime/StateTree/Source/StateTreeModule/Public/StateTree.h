@@ -7,7 +7,6 @@
 #include "StateTreePropertyBindings.h"
 #include "StateTreeInstanceData.h"
 #include "StateTreeTypes.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/ObjectKey.h"
 #include "StateTree.generated.h"
 
@@ -322,7 +321,7 @@ private:
 	UPROPERTY()
 	FStateTreeInstanceData SharedInstanceData;
 
-	mutable FTransactionallySafeRWLock PerThreadSharedInstanceDataLock;
+	mutable FRWLock PerThreadSharedInstanceDataLock;
 	mutable TArray<TSharedPtr<FStateTreeInstanceData>> PerThreadSharedInstanceData;
 	
 	/** List of names external data enforced by the schema, created at compilation. */
