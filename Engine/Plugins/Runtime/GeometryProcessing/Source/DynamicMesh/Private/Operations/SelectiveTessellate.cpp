@@ -10,6 +10,7 @@
 #include "Util/CompactMaps.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
+#include "Operations/RedGreenTessellation.h"
 
 using namespace UE::Geometry;
 
@@ -173,35 +174,50 @@ namespace SelectiveTessellateLocals
 		/** @return Array view of the data block containing the barycentric coordinates for new vertices added inside the triangle. */
 		TArrayView<FVector3d> MapInnerCoordBufferBlock(const int TriangleID)
 		{
-			TArrayView<FVector3d> ArrayView(InnerCoord);
-			const FIndex2i OffsetLength = InnerOffsets[TriangleID]; 
-			return ArrayView.Slice(OffsetLength[0], OffsetLength[1]);
+			if (InnerOffsets.Contains(TriangleID))
+			{
+				TArrayView<FVector3d> ArrayView(InnerCoord);
+				const FIndex2i OffsetLength = InnerOffsets[TriangleID];
+				return ArrayView.Slice(OffsetLength[0], OffsetLength[1]);
+			}
+			return TArrayView<FVector3d>();
 		}
 
 		/** @return Array view of the data block containing the ids for new vertices added inside the triangle. */
 		TArrayView<int> MapInnerIDBufferBlock(const int TriangleID)
 		{
-			TArrayView<int> ArrayView(InnerIDs);
-			const FIndex2i OffsetLength = InnerOffsets[TriangleID]; 
-			return ArrayView.Slice(OffsetLength[0], OffsetLength[1]);
+			if (InnerOffsets.Contains(TriangleID))
+			{
+				TArrayView<int> ArrayView(InnerIDs);
+				const FIndex2i OffsetLength = InnerOffsets[TriangleID];
+				return ArrayView.Slice(OffsetLength[0], OffsetLength[1]);
+			}
+			return TArrayView<int>();
 		}
 
 
 		/** @return Array view of a data block containing the triangle ids for new triangles. */
 		TArrayView<int> MapTriangleIDBufferBlock(const int TriangleID)
 		{
-			TArrayView<int> ArrayView(TriangleIDs);
-			checkSlow(TrianglesOffsets.Contains(TriangleID));
-			FIndex2i OffsetLengthPair = TrianglesOffsets[TriangleID]; 
-			return ArrayView.Slice(OffsetLengthPair[0], OffsetLengthPair[1]);
+			if (TrianglesOffsets.Contains(TriangleID))
+			{
+				TArrayView<int> ArrayView(TriangleIDs);
+				FIndex2i OffsetLengthPair = TrianglesOffsets[TriangleID];
+				return ArrayView.Slice(OffsetLengthPair[0], OffsetLengthPair[1]);
+			}
+			return TArrayView<int>();
 		}
 
 		/** @return Array view of a data block containing the triangle indices for new triangles. */
 		TArrayView<FIndex3i> MapTrianglesBufferBlock(const int TriangleID)
 		{
-			TArrayView<FIndex3i> ArrayView(Triangles);
-			FIndex2i OffsetLengthPair = TrianglesOffsets[TriangleID]; 
-			return ArrayView.Slice(OffsetLengthPair[0], OffsetLengthPair[1]);
+			if (TrianglesOffsets.Contains(TriangleID))
+			{
+				TArrayView<FIndex3i> ArrayView(Triangles);
+				FIndex2i OffsetLengthPair = TrianglesOffsets[TriangleID];
+				return ArrayView.Slice(OffsetLengthPair[0], OffsetLengthPair[1]);
+			}
+			return TArrayView<FIndex3i>();
 		}
 
 		//TODO: Add const versions of the Map* methods
@@ -520,7 +536,11 @@ namespace SelectiveTessellateLocals
 		{
 		}
 
-		
+		virtual EOperationValidationResult Validate() const override
+		{
+			return EOperationValidationResult::Ok;
+		}
+
 		void Init(const TArray<int>& InEdgeTessLevels, const TArray<int>& InInnerTessLevels) 
 		{
 			EdgeTessLevels = InEdgeTessLevels;
@@ -1257,7 +1277,13 @@ namespace SelectiveTessellateLocals
 				const FIndex3i Tri = Mesh->GetTriangle(TriangleID);
 				const int TriGrp = Mesh->GetTriangleGroup(TriangleID);
 				const FIndex3i MappedTri = CompactInfo.GetVertexMapping(Tri);
-				CompactInfo.SetTriangleMapping(TriangleID, ResultMesh->AppendTriangle(MappedTri, TriGrp));
+				const int NewTriID = ResultMesh->AppendTriangle(MappedTri, TriGrp);
+				CompactInfo.SetTriangleMapping(TriangleID, NewTriID);
+
+				if (TessInfo.TriangleIDToNewTriangleIDs)
+				{
+					TessInfo.TriangleIDToNewTriangleIDs->FindOrAdd(TriangleID).Add(NewTriID);
+				}
 			}
 		}
 		
@@ -1274,7 +1300,13 @@ namespace SelectiveTessellateLocals
 				const int NewTriangleID = TriangleIDBlock[Index];
 				const FIndex3i Tri = TrianglesBlock[Index];
 				const FIndex3i MappedTri = CompactInfo.GetVertexMapping(Tri);
-				CompactInfo.SetTriangleMapping(NewTriangleID, ResultMesh->AppendTriangle(MappedTri, TriGrp));
+				const int MappedTriId = ResultMesh->AppendTriangle(MappedTri, TriGrp);
+				CompactInfo.SetTriangleMapping(NewTriangleID, MappedTriId);
+
+				if (TessInfo.TriangleIDToNewTriangleIDs)
+				{
+					TessInfo.TriangleIDToNewTriangleIDs->FindOrAdd(TriangleID).Add(MappedTriId);
+				}
 			}	 
 		}
 		
@@ -2108,7 +2140,11 @@ TUniquePtr<FTessellationPattern> CreateUniformTessellationPattern(const FDynamic
 	return nullptr;
 }
 
-
+TUniquePtr<FTessellationPattern> FSelectiveTessellate::CreateRedGreenTessellationPattern(const FDynamicMesh3* InMesh, const TArray<int>& InTriangleTessLevels)
+{
+	TUniquePtr<FRedGreenTessellationPattern> Pattern = MakeUnique<FRedGreenTessellationPattern>(InMesh, InTriangleTessLevels);
+	return Pattern;
+}
 
 
 void FTessellationPattern::ComputeInnerConcentricTriangle(const FVector3d& V1,

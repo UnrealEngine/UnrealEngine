@@ -116,7 +116,12 @@ public:
     virtual ~FTessellationPattern() 
     {
     }
-    
+
+	/**
+	* @return EOperationValidationResult::Ok if we can perform tessellation on the given mesh with this pattern
+	*/
+	virtual EOperationValidationResult Validate() const = 0;
+
     /** 
      * @return the number of new vertices added along the edge patch. If InEdgeID is not valid then return 
      * FTessellationPattern::InvalidIndex. 
@@ -249,6 +254,8 @@ public:
          * triangles affected by the tessellation.
          */
         TArray<int32>* SelectedVertices = nullptr;
+
+		TMap<int32, TArray<int32>>* TriangleIDToNewTriangleIDs = nullptr;
     };
 
     FTessellationInformation TessInfo;  
@@ -307,7 +314,14 @@ public:
 			return EOperationValidationResult::Failed_UnknownReason;
 		}
 
-		return EOperationValidationResult::Ok;
+		if (Pattern)
+		{
+			return Pattern->Validate();
+		}
+		else
+		{
+			return EOperationValidationResult::Failed_UnknownReason;
+		}
 	}
 
     inline void SetPattern(FTessellationPattern* InPattern)
@@ -495,6 +509,8 @@ public:
     static UE_API TUniquePtr<FTessellationPattern> CreateUniformTessellationPattern(const FDynamicMesh3* InMesh,
                                                                              const int InTessellationLevel,
                                                                              const TArray<int>& InTriangleList);
+
+	static UE_API TUniquePtr<FTessellationPattern> CreateRedGreenTessellationPattern(const FDynamicMesh3* InMesh, const TArray<int>& InTriangleTessLevels);
 
     //TODO: add more variation of different ways to provide tessellation levels similar to the ConcentricRings pattern.
 
