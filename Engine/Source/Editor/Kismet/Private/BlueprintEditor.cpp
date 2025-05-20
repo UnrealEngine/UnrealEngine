@@ -4624,8 +4624,13 @@ void FBlueprintEditor::JumpToNode(const UEdGraphNode* Node, bool bRequestRename)
 	}
 	else
 	{
-		// Open a graph editor and jump to the node
-		GraphEditor = OpenGraphAndBringToFront(Node->GetGraph());
+		// Ensure that the node is owned by this Blueprint before attempting to open its outer graph.
+		const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(Node);
+		if (Blueprint && Blueprint == GetBlueprintObj())
+		{
+			// Open a graph editor and jump to the node
+			GraphEditor = OpenGraphAndBringToFront(Node->GetGraph());
+		}
 	}
 
 	if (GraphEditor.IsValid())
