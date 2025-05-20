@@ -224,7 +224,7 @@ bool FUbaHordeAgent::IsValid()
 	return bIsValid && !bHasErrors;
 }
 
-void FUbaHordeAgent::Poll(bool LogReports)
+void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 {
 	EAgentMessageType Type = EAgentMessageType::None;
 	constexpr int32 ReadresponseTimeoutMS = 100;
@@ -252,6 +252,12 @@ void FUbaHordeAgent::Poll(bool LogReports)
 				if (ResponseString.Length() > 0)
 				{
 					UE_LOG(LogUbaHordeAgent, Log, TEXT("Response [ExecuteOutput]: %s"), ResponseString.Get());
+				}
+
+				if (OutResponseText)
+				{
+					*OutResponseText = MoveTemp(ResponseString);
+					return;
 				}
 			}
 		}
