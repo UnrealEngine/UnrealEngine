@@ -59,3 +59,18 @@ static_assert(AUTORTFM_BUILD_DEBUG + AUTORTFM_BUILD_DEVELOPMENT + AUTORTFM_BUILD
 		#define AUTORTFM_PLATFORM_LINUX 0
 	#endif
 #endif
+
+#if defined(__x86_64__) || defined(_M_X64)
+	#define AUTORTFM_ARCHITECTURE_X64 1
+#else
+	#define AUTORTFM_ARCHITECTURE_X64 0
+#endif
+
+#if defined(__has_feature)
+	#if __has_feature(cxx_exceptions)
+		#define AUTORTFM_EXCEPTIONS_ENABLED 1
+	#endif
+#endif
+#if !defined(AUTORTFM_EXCEPTIONS_ENABLED)
+	#define AUTORTFM_EXCEPTIONS_ENABLED 0
+#endif

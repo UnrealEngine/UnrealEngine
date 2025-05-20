@@ -10,7 +10,7 @@
 namespace AutoRTFM
 {
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if AUTORTFM_ARCHITECTURE_X64
 #define WRITELOG_HASH_MAYBE_HAS_AVX2 1
 #include <immintrin.h>
 #else

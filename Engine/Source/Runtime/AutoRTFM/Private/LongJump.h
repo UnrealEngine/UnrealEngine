@@ -9,6 +9,12 @@
 
 #include <setjmp.h>
 
+#if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_ARCHITECTURE_X64 // We only have an Windows X64 implementation right now.
+#define AUTORTFM_USE_SAVE_RESTORE_CONTEXT 1
+#else
+#define AUTORTFM_USE_SAVE_RESTORE_CONTEXT 0
+#endif
+
 namespace AutoRTFM
 {
 
@@ -18,51 +24,63 @@ namespace AutoRTFM
 class FLongJump
 {
 public:
-    FLongJump()
-    {
-        memset(this, 0, sizeof(*this));
-    }
+	FLongJump()
+	{
+		memset(this, 0, sizeof(*this));
+	}
 
-    template<typename TTryFunctor, typename TCatchFunctor>
-    void TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor);
-    
-    [[noreturn]] void Throw();
-    
+	template<typename TTryFunctor, typename TCatchFunctor>
+	void TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor);
+	
+	[[noreturn]] void Throw();
+	
 private:
-    jmp_buf JmpBuf;
-    bool bIsSet;
+#if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
+	static bool SaveContext(void* Buffer);
+	[[noreturn]] static void RestoreContext(void* Context);
+	static constexpr size_t ContextSize = 256;
+	static constexpr size_t ContextAlignment = 16;
+	alignas(ContextAlignment) std::byte Context[ContextSize];
+#else
+	jmp_buf JmpBuf;
+#endif
+	bool bIsSet;
 };
 
 template<typename TTryFunctor, typename TCatchFunctor>
 void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor)
 {
-    AUTORTFM_ASSERT(!bIsSet);
-#if AUTORTFM_PLATFORM_WINDOWS
+	AUTORTFM_ASSERT(!bIsSet);
+#if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
+	if (!SaveContext(Context))
+#elif AUTORTFM_PLATFORM_WINDOWS
 	if (!setjmp(JmpBuf))
 #else
 	if (!_setjmp(JmpBuf))
-#endif // AUTORTFM_PLATFORM_WINDOWS
-    {
-        bIsSet = true;
-        TryFunctor();
-        bIsSet = false;
-    }
-    else
-    {
-        AUTORTFM_ASSERT(bIsSet);
-        bIsSet = false;
-        CatchFunctor();
-    }
+#endif
+	{
+		bIsSet = true;
+		TryFunctor();
+		bIsSet = false;
+	}
+	else
+	{
+		AUTORTFM_ASSERT(bIsSet);
+		bIsSet = false;
+		CatchFunctor();
+	}
 }
 
 inline void FLongJump::Throw()
 {
-    AUTORTFM_ASSERT(bIsSet);
-#if AUTORTFM_PLATFORM_WINDOWS
+	AUTORTFM_ASSERT(bIsSet);
+#if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
+	RestoreContext(Context);
+#elif AUTORTFM_PLATFORM_WINDOWS
 	longjmp(JmpBuf, 1);
 #else
 	_longjmp(JmpBuf, 1);
-#endif // AUTORTFM_PLATFORM_WINDOWS
+#endif
 }
 
 } // namespace AutoRTFM
