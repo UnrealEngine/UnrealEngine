@@ -164,10 +164,10 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		, MonotonicallyIncreasingClock(MakeShared<FMidiClock, ESPMode::NotThreadSafe>(InParams.OperatorSettings))
 		, BlockSize(InParams.OperatorSettings.GetNumFramesPerBlock())
 		, SampleRate(InParams.OperatorSettings.GetSampleRate())
-		, CurrentTempo(*TempoInPin)
-		, CurrentTimeSigNum(FMath::Clamp(*TimeSigNumInPin, 1, 64))
-		, CurrentTimeSigDenom(FMath::Clamp(*TimeSigDenomInPin, 1, 64))
 	{
+		CurrentTempo = GetInputTempoClamped();
+		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
+		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
 		Reset(InParams);
 		Init();
 	}
@@ -320,13 +320,27 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		MarkClocksAsExecuted();
 	}
 
+	float FMetronomeOperatorBase::GetInputTempoClamped() const
+	{
+		return FMath::Clamp(*TempoInPin, kMinTempoBpm, kMaxTempoBpm);
+	}
+
+	int32 FMetronomeOperatorBase::GetInputTimeSigDenominatorClamped() const
+	{
+		return FMath::Clamp(*TimeSigNumInPin, kMinTimeSigNumerator, kMaxTimeSigNumerator);;
+	}
+
+	int32 FMetronomeOperatorBase::GetInputTimeSigNumeratorClamped() const
+	{
+		return FMath::Clamp(*TimeSigDenomInPin, kMinTimeSigDenominator, kMaxTimeSigDenominator);
+	}
+	
 	void FMetronomeOperatorBase::BuildSongMaps(bool ResetToStart)
 	{
 		// make sure we have valid values
-		CurrentTempo = FMath::Max(1.0f, *TempoInPin);
-		CurrentTimeSigNum = FMath::Max(1, *TimeSigNumInPin);
-		CurrentTimeSigDenom = FMath::Max(1, *TimeSigDenomInPin);
-	
+		CurrentTempo = GetInputTempoClamped();
+		CurrentTimeSigNum = GetInputTimeSigNumeratorClamped();
+		CurrentTimeSigDenom = GetInputTimeSigDenominatorClamped();
 		SongMaps = MakeShared<FSongMaps>(CurrentTempo, CurrentTimeSigNum, CurrentTimeSigDenom);
 		
 		if (LoopInPin)
@@ -355,9 +369,10 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 	{
 		FMidiClock& DrivingMidiClock = GetDrivingMidiClock();
 		bool HasMidiChanges = false;
-		if (*TempoInPin > 0 && !FMath::IsNearlyEqual(CurrentTempo, *TempoInPin))
+		float NewTempo = GetInputTempoClamped();
+		if (!FMath::IsNearlyEqual(CurrentTempo, NewTempo))
 		{
-			AddTempoChangeForMidi(*TempoInPin);
+			AddTempoChangeForMidi(NewTempo);
 			HasMidiChanges = true;
 		};
 

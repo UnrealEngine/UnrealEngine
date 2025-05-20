@@ -15,6 +15,9 @@ namespace HarmonixMetasound::Nodes::MidiPlayerNode
 	const HARMONIXMETASOUND_API FNodeClassName& GetClassName();
 	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 
+	static constexpr float kMinClockSpeed = 0.01f;
+	static constexpr float kMaxClockSpeed = 10.0f;
+
 	namespace Inputs
 	{
 		DECLARE_METASOUND_PARAM_ALIAS(MidiFileAsset);

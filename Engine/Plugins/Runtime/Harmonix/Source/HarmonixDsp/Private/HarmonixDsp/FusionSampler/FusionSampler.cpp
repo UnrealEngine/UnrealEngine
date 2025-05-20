@@ -16,6 +16,12 @@ namespace Defaults
 	
 	static const float kMinPitchBend = -200.0f;
 	static const float kMaxPitchBend = 200.0f;
+	
+	constexpr float kMinRenderSpeed = 0.001f;
+	constexpr float kMaxRenderSpeed = 10.0f;
+
+	constexpr float kMinPitchShift = 0.0001;
+	constexpr float kMaxPitchShift = 10.0f;
 
 	static const int32 kMaxNumVoices = 100;
 }
@@ -230,11 +236,15 @@ void FFusionSampler::NoteOffWithFrameOffset(FMidiVoiceId InVoiceId, int8 InMidiN
 void FFusionSampler::SetSpeed(float InSpeed, bool InMaintainPitch)
 {
 	FScopeLock Lock(&GetBusLock());
-	if (InSpeed <= .0f)
+	if (InSpeed <= Defaults::kMinRenderSpeed)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot be zero or negative. Forced to 0.0001"));
-		// lower boundary
-		Speed = .0001f;	
+		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot be less than %.8f. Clamping"), Defaults::kMinRenderSpeed);
+		Speed = Defaults::kMinRenderSpeed;	
+	}
+	else if (InSpeed > Defaults::kMaxRenderSpeed)
+	{
+		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot greater than %.2f. Clamping"), Defaults::kMaxRenderSpeed);
+		Speed = Defaults::kMaxRenderSpeed;
 	}
 	else
 	{

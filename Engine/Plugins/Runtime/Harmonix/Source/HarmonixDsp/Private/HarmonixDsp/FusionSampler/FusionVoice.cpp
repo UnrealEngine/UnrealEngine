@@ -83,6 +83,11 @@ bool FFusionVoice::AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* 
 
 	KeyZone = InKeyZone;
 
+	if (KeyZone->TimeStretchConfig.bMaintainTime)
+	{
+		check(KeyZone->TimeStretchConfig.OriginalTempo > 0.0f);
+	}
+
 	RelinquishHandler = Handler;
 
 	MySampler = InSampler;

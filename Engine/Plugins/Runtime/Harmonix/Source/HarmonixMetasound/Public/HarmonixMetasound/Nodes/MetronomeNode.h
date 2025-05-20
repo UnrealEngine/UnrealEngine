@@ -25,6 +25,15 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 	HARMONIXMETASOUND_API const Metasound::FNodeClassName& GetClassName();
 	HARMONIXMETASOUND_API int32 GetCurrentMajorVersion();
 
+	constexpr float kMinTempoBpm = 1.0f;
+	constexpr float kMaxTempoBpm = 999.0f;
+
+	constexpr int32 kMinTimeSigNumerator = 1;
+	constexpr int32 kMaxTimeSigNumerator = 64;
+
+	constexpr int32 kMinTimeSigDenominator = 1;
+	constexpr int32 kMaxTimeSigDenominator = 64;
+
 	namespace Inputs
 	{
 		DECLARE_METASOUND_PARAM_ALIAS(Transport);
@@ -83,14 +92,17 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		TSharedPtr<FSongMaps> SongMaps;
 		FSampleCount BlockSize;
 		float        SampleRate;
-		float        CurrentTempo;
-		int32        CurrentTimeSigNum;
-		int32        CurrentTimeSigDenom;
+		float        CurrentTempo = 0.0f;
+		int32        CurrentTimeSigNum = 0;
+		int32        CurrentTimeSigDenom = 0;
 		int32		 LastProcessedClockTick = -1;
 		int32		 NextClockTickToProcess = 0;
 		bool		 bClocksArePreparedForExecute = true;
 
 		UE_API void BuildSongMaps(bool ResetToStart = true);
+		UE_API float GetInputTempoClamped() const;
+		UE_API int32 GetInputTimeSigNumeratorClamped() const;
+		UE_API int32 GetInputTimeSigDenominatorClamped() const;
 		UE_API void UpdateMidi();
 		UE_API void AddTempoChangeForMidi(float TempoBPM);
 		UE_API virtual void HandleTimeSigChangeForMidi(int32 TimeSigNum, int32 TimeSigDenom);
