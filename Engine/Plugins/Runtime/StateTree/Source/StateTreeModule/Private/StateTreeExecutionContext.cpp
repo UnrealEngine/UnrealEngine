@@ -784,8 +784,8 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(TNotNull<UObject*> InOwne
 	}
 }
 
-FStateTreeExecutionContext::FStateTreeExecutionContext(const FStateTreeExecutionContext & InContextToCopy, const UStateTree & InStateTree, FStateTreeInstanceData & InInstanceData)
-	: FStateTreeExecutionContext(InContextToCopy.Owner, InStateTree, InInstanceData, InContextToCopy.CollectExternalDataDelegate)
+FStateTreeExecutionContext::FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
+	: FStateTreeExecutionContext(InContextToCopy, &InStateTree, InInstanceData)
 {
 }
 
