@@ -1248,6 +1248,9 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		}
 	}
 
+	// Tear down the Sequencer instance before we delete the SequenceAsset.
+	Sequencer.Reset();
+
 	// Delete the asset after OnTakeRecorderFinished and OnTakeRecorderCancelled because the ScopedSequencerPanel 
 	// will still have the current sequence before it is returned to the Pending Take.
 	if (Parameters.TakeRecorderMode == ETakeRecorderMode::RecordNewSequence && !bRecordingFinished)
