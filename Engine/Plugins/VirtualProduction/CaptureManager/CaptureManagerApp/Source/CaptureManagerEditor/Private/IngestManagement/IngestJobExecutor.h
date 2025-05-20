@@ -24,6 +24,8 @@ public:
 	virtual void Stop() override;
 	virtual void Exit() override;
 
+	void CancelForDevice(const FGuid& InDeviceId);
+
 private:
 	struct FRunIngestContext
 	{

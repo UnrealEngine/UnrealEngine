@@ -30,6 +30,9 @@ public:
 	bool IsProcessing() const;
 	int32 AddJobs(TArray<TSharedRef<FIngestJob>> Jobs);
 	bool SetJobSettings(const FGuid& JobGuid, FIngestJob::FSettings JobSettings);
+	uint32 CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags);
+	int32 RemoveJobsForDevice(const FGuid InDeviceId);
+	void Stop(const FGuid InDeviceId);
 
 	FSelectionChanged& OnSelectionChanged();
 	FJobsAdded& OnJobsAdded();

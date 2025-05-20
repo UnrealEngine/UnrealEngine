@@ -168,6 +168,38 @@ bool FIngestJobProcessor::SetJobSettings(const FGuid& JobGuid, FIngestJob::FSett
 	return ProcessingQueue->SetJobSettings(JobGuid, MoveTemp(InSettings));
 }
 
+uint32 FIngestJobProcessor::CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags)
+{
+	return ProcessingQueue->CountQueuedDeviceJobs(InDeviceId, InJobsToCountFlags);
+}
+
+int32 FIngestJobProcessor::RemoveJobsForDevice(const FGuid InDeviceId)
+{
+	TArray<FGuid> JobsGuidsRemoved = ProcessingQueue->RemoveJobsForDevice(InDeviceId);
+
+	if (JobsGuidsRemoved.Num() > 0)
+	{
+		JobsRemoved.ExecuteIfBound(JobsGuidsRemoved);
+	}
+
+	return JobsGuidsRemoved.Num();
+}
+
+void FIngestJobProcessor::StopProcessingForDevice(const FGuid& InDeviceId)
+{
+	if (!IsProcessing())
+	{
+		return;
+	}
+
+	FScopeLock Lock(&CriticalSection);
+
+	for (const TUniquePtr<FIngestJobExecutor>& Executor : Executors)
+	{
+		Executor->CancelForDevice(InDeviceId);
+	}
+}
+
 int32 FIngestJobProcessor::RemoveJobs(const TArray<FGuid>& JobGuidsToRemove)
 {
 	if (JobGuidsToRemove.IsEmpty())

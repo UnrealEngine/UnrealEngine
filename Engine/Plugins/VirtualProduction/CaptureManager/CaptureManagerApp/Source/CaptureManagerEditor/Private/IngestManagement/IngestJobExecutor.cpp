@@ -91,20 +91,23 @@ uint32 FIngestJobExecutor::Run()
 			check(Job->GetProcessingState() != FIngestJob::EProcessingState::Pending);
 			JobProcessingStateChanged.ExecuteIfBound(Job->GetGuid(), Job->GetProcessingState());
 
+			FScopeLock Lock(&CriticalSection);
+
 			// Note: This may be a blocking call depending on how the capture device has been implemented. If so, this 
 			// may take a while to stop (no way to cancel in that case).
 			TUniquePtr<FIngestJobExecutor::FRunIngestContext> RunIngestContext = RunIngest(*Job, Promise);
-
-			FScopeLock Lock(&CriticalSection);
-			check(RunIngestContext);
-
-			RunIngestProcessContext = MoveTemp(RunIngestContext);
-
-			// There's a period between RunIngest and the assignment of the member context, during which Stop() may have
-			// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
-			if (bStopRequested && !Future.IsReady() && RunIngestProcessContext)
+			
+			// Check the context in case the device has been removed during the RunIngest call
+			if (RunIngestContext)
 			{
-				ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
+				RunIngestProcessContext = MoveTemp(RunIngestContext);
+
+				// There's a period between RunIngest and the assignment of the member context, during which Stop() may have
+				// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
+				if (bStopRequested && !Future.IsReady() && RunIngestProcessContext)
+				{
+					ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
+				}
 			}
 		}
 		else
@@ -141,6 +144,16 @@ void FIngestJobExecutor::Stop()
 	FScopeLock Lock(&CriticalSection);
 
 	if (RunIngestProcessContext.IsValid())
+	{
+		ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
+	}
+}
+
+void FIngestJobExecutor::CancelForDevice(const FGuid& InDeviceId)
+{
+	FScopeLock Lock(&CriticalSection);
+
+	if (RunIngestProcessContext.IsValid() && RunIngestProcessContext->Device.IsValid() && RunIngestProcessContext->Device->GetDeviceId() == InDeviceId)
 	{
 		ILiveLinkDeviceCapability_Ingest::Execute_CancelIngestProcess(RunIngestProcessContext->Device.Get(), RunIngestProcessContext->ProcessHandle.Get());
 	}

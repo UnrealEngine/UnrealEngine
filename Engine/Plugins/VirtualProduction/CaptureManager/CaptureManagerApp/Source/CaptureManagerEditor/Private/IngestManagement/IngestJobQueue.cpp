@@ -50,6 +50,39 @@ TArray<FGuid> FIngestJobQueue::RemoveAll()
 
 	return GuidsRemoved;
 }
+uint32 FIngestJobQueue::CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags)
+{
+	for (const TSharedRef<FIngestJob>& Job : Jobs)
+	{
+		if (Job->GetCaptureDeviceId() == InDeviceId)
+		{
+			if (static_cast<uint32>(Job->GetProcessingState()) & InJobsToCountFlags)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+TArray<FGuid> FIngestJobQueue::RemoveJobsForDevice(const FGuid InDeviceId)
+{
+	TArray<FGuid> GuidsRemoved;
+
+	const int32 NumRemoved = Jobs.RemoveAll(
+		[&InDeviceId, &GuidsRemoved](const TSharedRef<FIngestJob>& Job)
+		{
+			bool IsDeviceJob = Job->GetCaptureDeviceId() == InDeviceId;
+			if (IsDeviceJob)
+			{
+				GuidsRemoved.Add(Job->GetGuid());
+			}
+			
+			return IsDeviceJob;
+		}
+	);
+	return GuidsRemoved;
+}
 
 TSharedPtr<FIngestJob> FIngestJobQueue::ClaimFirstPending(const FIngestJob::EProcessingState ProcessingState)
 {

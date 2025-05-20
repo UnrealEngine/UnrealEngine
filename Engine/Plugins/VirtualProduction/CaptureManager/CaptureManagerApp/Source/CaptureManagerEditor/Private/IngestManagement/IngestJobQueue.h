@@ -24,6 +24,8 @@ public:
 
 	TArray<FGuid> Remove(TArray<FGuid> GuidsToRemove);
 	TArray<FGuid> RemoveAll();
+	uint32 CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags);
+	TArray<FGuid> RemoveJobsForDevice(const FGuid InDeviceId);
 
 	bool SetJobSettings(const FGuid& JobGuid, FIngestJob::FSettings InSettings);
 

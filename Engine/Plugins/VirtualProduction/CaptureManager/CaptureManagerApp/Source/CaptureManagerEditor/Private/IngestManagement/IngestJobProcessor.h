@@ -31,12 +31,15 @@ public:
 	~FIngestJobProcessor();
 
 	int32 AddJobs(TArray<TSharedRef<FIngestJob>> IngestJobs);
+	uint32 CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags);
+	int32 RemoveJobsForDevice(const FGuid InDeviceId);
 	int32 RemoveJobs(const TArray<FGuid>& JobGuidsToRemove);
 	int32 RemoveAllJobs();
 	bool SetJobSettings(const FGuid& JobGuid, FIngestJob::FSettings Settings);
 
 	void StartProcessing();
 	void StopProcessing();
+	void StopProcessingForDevice(const FGuid& InDeviceId);
 
 	bool IsProcessing() const;
 	bool IsStopping() const;

@@ -16,6 +16,7 @@
 #include "Widgets/Input/SComboBox.h"
 #include "SPositiveActionButton.h"
 #include "Widgets/Images/SThrobber.h"
+#include "Misc/MessageDialog.h"
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "Ingest/IngestCapability_Events.h"
@@ -437,6 +438,45 @@ void FTakesView::Refresh()
 {
 	using namespace UE::CaptureManager;
 
+	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
+	if (Controller)
+	{	
+		bool bHasQueuedJobs = false;
+		const uint32 JobsToCount = static_cast<uint32>(UE::CaptureManager::FIngestJob::EProcessingState::Pending)
+								 | static_cast<uint32>(UE::CaptureManager::FIngestJob::EProcessingState::Running);
+
+		TSharedRef<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessor = Controller->GetIngestJobProcessorWidget();
+		if (SelectedItem.IsValid() && SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
+		{
+			const FGuid DeviceId = SelectedItem->GetDeviceId();
+			bHasQueuedJobs = IngestJobProcessor->CountQueuedDeviceJobs(DeviceId, JobsToCount) > 0;
+		}
+		else
+		{
+
+			for (const TObjectPtr<ULiveLinkDevice>& Device : Controller->GetCaptureDevices())
+			{
+				if (IngestJobProcessor->CountQueuedDeviceJobs(Device->GetDeviceId(), JobsToCount) > 0)
+				{
+					bHasQueuedJobs = true;
+					break;
+				}
+			}
+		}
+
+		if (bHasQueuedJobs)
+		{
+			const FText ConfirmationTitle = LOCTEXT("ClearAffectedDeviceJobsTitle", "Remove queued takes?");
+			const FText ConfirmationMessage = LOCTEXT("ClearAffectedDeviceJobsMessage", "Refreshing will remove takes queued for ingest and cancel in progress ingest jobs. Do you wish to proceed with the refresh?");
+			EAppReturnType::Type Answer = FMessageDialog::Open(EAppMsgType::YesNo, ConfirmationMessage, ConfirmationTitle);
+			if (Answer == EAppReturnType::No)
+			{
+				// Give up refreshing
+				return;
+			}
+		}
+	}
+
 	if (SelectedItem.IsValid() && SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
 		RefreshSingleTake(SelectedItem.Get());
@@ -501,20 +541,18 @@ void FTakesView::UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTa
 		RefreshTakesViewDelegate.ExecuteIfBound(true);
 		return;
 	}
-
-	bool bAreEqual = EqualTo(TakeAssets, InTakeIds, 
-							 [](const TUniqueObjectPtr<UTakeVirtualAsset>& InLeft, FTakeId InTakeId)
-							 {
-								 return InLeft->TakeId == InTakeId;
-							 });
-
-	check(bAreEqual);
 }
 
 void FTakesView::ResetTakesCache(FGuid InCaptureDeviceId)
 {
 	if (CaptureDeviceTakesMap.Contains(InCaptureDeviceId))
 	{
+		TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
+		if (Controller)
+		{
+			TSharedRef<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessor = Controller->GetIngestJobProcessorWidget();
+			IngestJobProcessor->RemoveJobsForDevice(InCaptureDeviceId);
+		}
 		CaptureDeviceTakesMap[InCaptureDeviceId].Empty();
 	}
 	else
@@ -769,14 +807,28 @@ void FTakesView::CaptureDeviceAdded(ULiveLinkDevice* InDevice)
 	});
 }
 
-void FTakesView::CaptureDeviceToBeRemoved(ULiveLinkDevice* InDevice)
+void FTakesView::CaptureDeviceRemoved(ULiveLinkDevice* InDevice)
 {
+	// ULiveLinkDevice has been removed so handle device removal in Capture Manager (e.g. removal of ingest jobs)
 	AsyncTask(ENamedThreads::GameThread, [this, Controller = PanelController.Pin(), Device = TStrongObjectPtr<ULiveLinkDevice>(InDevice)]()
 		{
 			TScriptInterface<ILiveLinkDeviceCapability_Ingest> CapabilityInterface(Device.Get());
 
 			CapabilityInterface->UnsubscribeAll();
 
+			TSharedRef<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessor = Controller->GetIngestJobProcessorWidget();
+
+			// There's a period between RunIngest and the assignment of the member context, during which Stop() may have
+			// been called. If so, immediately terminate (as Cancel() will not be called otherwise).
+			IngestJobProcessor->Stop(Device->GetDeviceId());
+			
+
+			int32 NumJobsRemoved = IngestJobProcessor->RemoveJobsForDevice(Device->GetDeviceId());
+			if (NumJobsRemoved > 0)
+			{
+				UE_LOG(LogTakesView, Display, TEXT("Device '%s' removed. Removed %d corresponding ingest jobs from the queue."), *Device->GetDisplayName().ToString(), NumJobsRemoved);
+			}
+			
 			CaptureDeviceTakesMap.Remove(Device->GetDeviceId());
 			RefreshTakesViewDelegate.ExecuteIfBound(true);
 		});

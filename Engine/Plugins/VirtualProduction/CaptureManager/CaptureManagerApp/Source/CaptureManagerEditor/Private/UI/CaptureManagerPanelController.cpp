@@ -236,7 +236,7 @@ void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLink
 		Delegate->ConnectionChanged.RemoveAll(this);
 	}
 
-	TakesView->CaptureDeviceToBeRemoved(InDevice);
+	TakesView->CaptureDeviceRemoved(InDevice);
 	SourcesReachableMap.Remove(InDeviceId);
 }
 
@@ -253,6 +253,7 @@ void FCaptureManagerPanelController::OnReachableEvent(ELiveLinkDeviceConnectionS
 	}
 	else
 	{
+		IngestJobProcessorWidget->RemoveJobsForDevice(InDeviceId);
 		TakesView->CaptureDeviceStopped(InDeviceId);
 	}
 }

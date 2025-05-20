@@ -13,12 +13,12 @@ namespace UE::CaptureManager
 class FIngestJob
 {
 public:
-	enum class EProcessingState
+	enum class EProcessingState : uint32
 	{
-		Pending,
-		Running,
-		Complete,
-		Aborted
+		Pending = 1,
+		Running = 2,
+		Complete = 4,
+		Aborted = 8
 	};
 
 	struct FSettings

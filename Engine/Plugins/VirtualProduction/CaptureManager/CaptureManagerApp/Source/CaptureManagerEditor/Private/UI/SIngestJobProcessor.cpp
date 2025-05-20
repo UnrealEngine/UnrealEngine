@@ -571,6 +571,21 @@ bool SIngestJobProcessor::SetJobSettings(const FGuid& JobGuid, FIngestJob::FSett
 	return IngestJobProcessor->SetJobSettings(JobGuid, MoveTemp(JobSettings));
 }
 
+uint32 SIngestJobProcessor::CountQueuedDeviceJobs(const FGuid InDeviceId, const uint32 InJobsToCountFlags)
+{
+	return IngestJobProcessor->CountQueuedDeviceJobs(InDeviceId, InJobsToCountFlags);
+}
+
+int32 SIngestJobProcessor::RemoveJobsForDevice(const FGuid InDeviceId)
+{
+	return IngestJobProcessor->RemoveJobsForDevice(InDeviceId);
+}
+
+void SIngestJobProcessor::Stop(const FGuid InDeviceId)
+{
+	IngestJobProcessor->StopProcessingForDevice(InDeviceId);
+}
+
 } // namespace UE::CaptureManager
 
 #undef LOCTEXT_NAMESPACE
