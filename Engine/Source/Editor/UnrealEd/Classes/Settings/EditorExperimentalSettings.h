@@ -150,6 +150,9 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = WorldPartition)
 	bool bEnableWorldPartitionExternalDataLayers;
 
+	UPROPERTY(EditAnywhere, config, Category = WorldPartition)
+	bool bEnableStandaloneHLOD;
+
 	UPROPERTY(EditAnywhere, config, Category = LevelInstance)
 	bool bEnableLevelInstancePropertyOverrides;
 

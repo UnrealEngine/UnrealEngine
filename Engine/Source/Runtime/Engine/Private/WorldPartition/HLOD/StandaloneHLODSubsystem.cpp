@@ -7,6 +7,7 @@
 #if WITH_EDITOR
 
 #include "LevelInstance/LevelInstanceActor.h"
+#include "Settings/EditorExperimentalSettings.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
 #include "WorldPartition/HLOD/StandaloneHLODActor.h"
 #include "WorldPartition/LevelInstance/LevelInstanceActorDesc.h"
@@ -50,6 +51,11 @@ void UWorldPartitionStandaloneHLODSubsystem::Deinitialize()
 bool UWorldPartitionStandaloneHLODSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Editor || WorldType == EWorldType::Inactive;
+}
+
+bool UWorldPartitionStandaloneHLODSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	return Super::ShouldCreateSubsystem(Outer) && GetDefault<UEditorExperimentalSettings>()->bEnableStandaloneHLOD;
 }
 
 void UWorldPartitionStandaloneHLODSubsystem::OnWorldPartitionInitialized(UWorldPartition* InWorldPartition)

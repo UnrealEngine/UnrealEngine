@@ -35,6 +35,7 @@ public:
 
 	//~ Begin UWorldSubsystem Interface.
 	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	ENGINE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	//~ End UWorldSubsystem Interface.
 
 	ENGINE_API void UpdateStandaloneHLODActors(FStandaloneHLODActorParams InStandaloneHLODActorParams);

@@ -472,6 +472,9 @@ public:
 
 	bool IsHLODsInEditorAllowed() const { return bAllowShowingHLODsInEditor; }
 
+	UFUNCTION()
+	ENGINE_API bool IsStandaloneHLODAllowed() const;
+
 	void SetIsStandaloneHLODWorld(bool bInIsStandaloneHLODWorld) { bIsStandaloneHLODWorld = bInIsStandaloneHLODWorld; }
 #endif
 
@@ -614,7 +617,7 @@ private:
 	uint8 bAllowShowingHLODsInEditor : 1;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (DisplayName = "Build Standalone HLOD", EditConditionHides, EditCondition = "bEnableStreaming", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (DisplayName = "Build Standalone HLOD", EditConditionHides, EditCondition = "IsStandaloneHLODAllowed()", HideEditConditionToggle))
 	uint8 bHasStandaloneHLOD : 1;
 
 	UPROPERTY()
