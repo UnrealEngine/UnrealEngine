@@ -5,9 +5,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RevLimiterMotorSimComponent)
 
-void URevLimiterMotorSimComponent::RevLimitToTarget(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo)
+void URevLimiterMotorSimComponent::RevLimitToTarget(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo, const float LimitRPM, const float TargetRPM)
 {
-	if (RuntimeInfo.Rpm >= LimiterMaxRpm && !bActive)
+	if (RuntimeInfo.Rpm >= LimitRPM && !bActive)
 	{
 		bActive = true;
 		TimeRemaining = LimitTime;
@@ -15,7 +15,7 @@ void URevLimiterMotorSimComponent::RevLimitToTarget(FAudioMotorSimInputContext& 
 		OnRevLimiterStateChanged.Broadcast(bActive);
 	}
 
-	if(RuntimeInfo.Rpm <= RecoverRPM && bActive)
+	if(RuntimeInfo.Rpm <= TargetRPM && bActive)
 	{
 		bActive = false;
 		OnRevLimiterStateChanged.Broadcast(bActive);
@@ -38,11 +38,38 @@ void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAu
 {
 	if(bRevLimitOnClutchEngaged && Input.bClutchEngaged)
 	{
-		RevLimitToTarget(Input, RuntimeInfo);
+		RevLimitToTarget(Input, RuntimeInfo, LimiterMaxRpm, ClutchedRecoverRPM);
+		Super::Update(Input, RuntimeInfo);
 		return;
 	}
+
+	const bool bIsGroundedDriving = Input.bDriving && Input.bGrounded;
 	
-	if (Input.bDriving && Input.bGrounded && Input.SideSpeed < SideSpeedThreshold)
+	if(bRevLimitOnReverse && bIsGroundedDriving)
+	{
+		const bool bIsReversing = Input.ForwardSpeed < 0.f && Input.Throttle <= 0.f;
+
+		if(bIsReversing)
+		{
+			if(bHoldRPMInReverse)
+			{
+				//Force RPM only if throttle is actually being held down
+				if(Input.Throttle < 0)
+				{
+					RuntimeInfo.Rpm = ReverseMaxRPM;
+				}
+			}
+			else
+			{
+				RevLimitToTarget(Input, RuntimeInfo, ReverseMaxRPM, ReverseRecoverRPM);
+			}
+
+			Super::Update(Input, RuntimeInfo);
+			return;
+		}
+	}
+	
+	if (bIsGroundedDriving && Input.SideSpeed < SideSpeedThreshold)
 	{
 		TimeRemaining = 0.f;
 		TimeInAir = 0.0f;
