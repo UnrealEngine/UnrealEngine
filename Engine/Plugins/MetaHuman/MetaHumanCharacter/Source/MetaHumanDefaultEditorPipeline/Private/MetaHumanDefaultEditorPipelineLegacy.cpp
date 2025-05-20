@@ -122,11 +122,13 @@ namespace UE::MetaHuman::Private
 		}
 	}
 
-	void AssignSkelMeshClothing(USkeletalMeshComponent* InSkelMeshComponent, USkeletalMeshComponent* InLeaderComponent, const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData)
+	void AssignSkelMeshClothing(USkeletalMeshComponent* InSkelMeshComponent, const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData)
 	{
 		if (InSkelMeshComponent)
 		{
-			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyData, InSkelMeshComponent, InLeaderComponent);
+			// The leader pose component is set by the Blueprint's construction script so there is no need to set it here
+			USkeletalMeshComponent* LeaderPoseComponent = nullptr;
+			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyData, InSkelMeshComponent, LeaderPoseComponent);
 
 			// Cloth components are recreated so need to force the assignment for instances to be updated
 			AssignMaterialsToInstances(InSkelMeshComponent);
@@ -373,9 +375,9 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			InBlueprint,
 			AssemblyStruct->SkeletalMeshData,
 			BodyHandle,
-			[BodyComponent](const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
+			[](const FMetaHumanSkeletalMeshPipelineAssemblyOutput& AssemblyData, TObjectPtr<USkeletalMeshComponent> Component)
 			{
-				AssignSkelMeshClothing(Component, BodyComponent, AssemblyData);
+				AssignSkelMeshClothing(Component, AssemblyData);
 			});
 	}
 

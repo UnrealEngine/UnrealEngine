@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/AnimInstance.h"
 
 UMetaHumanSkeletalMeshPipeline::UMetaHumanSkeletalMeshPipeline()
 {
@@ -219,13 +220,13 @@ void UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMe
 		InComponent->SetAnimInstanceClass(AnimBlueprint->GetClass());
 	}
 	// If there is post process AnimBP on the skeletal mesh, use that
-	else if (InComponent->GetPostProcessInstance())
+	else if (InAssemblyOutput.SkelMesh && InAssemblyOutput.SkelMesh->GetPostProcessAnimBlueprint() != nullptr)
 	{
 		InComponent->SetLeaderPoseComponent(nullptr);
 		InComponent->SetAnimInstanceClass(nullptr);
 	}
 	// If no AnimBP is defined, use the leader pose component
-	else
+	else if (InLeaderComponent)
 	{
 		InComponent->SetLeaderPoseComponent(InLeaderComponent);
 		InComponent->SetAnimInstanceClass(nullptr);
