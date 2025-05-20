@@ -193,8 +193,7 @@ namespace BuoyancyAlgorithms
 		const Chaos::FRigidTransform3 &ShapeWorldTransform, TSharedPtr<SamplerType> WaterSampler,
 		float& OutSubmergedVol, Chaos::FVec3& OutSubmergedCoM,
 		Chaos::FVec3& OutForce, Chaos::FVec3& OutTorque,
-		Chaos::FVec3& OutBouyancyForce, Chaos::FVec3& OutBuoyancyTorque,
-		float& OutForceWeight);
+		Chaos::FVec3& OutBouyancyForce, Chaos::FVec3& OutBuoyancyTorque);
 
 	// find intersection points between a plane and aabbox
 	template <typename ShapeType>
@@ -217,7 +216,7 @@ namespace BuoyancyAlgorithms
 
 	// compute the force the fluid exerts on a triangle
 	void FORCEINLINE ComputeFluidForceForTriangle(const float WaterDrag,
-		const float DeltaSeconds,
+		const float DeltaSeconds, const float WaterDensity,
 		const Chaos::FPBDRigidParticleHandle* RigidParticle, const FVector WorldCoM,
 		const FVector &TriBaryCenter, const FVector &TriNormal, const float TriArea, const float TetVolume,
 		const FVector &WaterVelocity, const FVector &WaterP, const FVector &WaterN,
