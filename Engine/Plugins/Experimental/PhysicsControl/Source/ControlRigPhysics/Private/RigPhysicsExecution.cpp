@@ -29,6 +29,11 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsVisualizationOverride(
 	TEXT("ControlRig.Physics.VisualizationOveride"), -1,
 	TEXT("-1 uses the Step Physics Solver setting, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 
+TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
+	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
+	TEXT("Setting to zero disables stepping the solver"));
+
+
 //======================================================================================================================
 FRigUnit_AddPhysicsSolver_Execute()
 {
@@ -90,6 +95,10 @@ FRigUnit_StepPhysicsSolver_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (CVarControlRigPhysicsEnableStepSolver.GetValueOnAnyThread() <= 0)
 	{
 		return;
 	}

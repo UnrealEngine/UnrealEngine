@@ -224,6 +224,27 @@ FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetPhysicsBodyMaterial_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SetPhysicsBodyMaterial can only be used during Setup"));
+	}
+
+	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+	{
+		Component->Collision.Material = Material;
+	}
+}
+
+
+//======================================================================================================================
 FRigUnit_HierarchySetPhysicsBodyGravityMultiplier_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

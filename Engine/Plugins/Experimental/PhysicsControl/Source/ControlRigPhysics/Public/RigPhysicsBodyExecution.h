@@ -337,6 +337,28 @@ struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit
 	bool bInclude = true;
 };
 
+// Applies the material settings to all the collision shapes
+USTRUCT(meta = (DisplayName = "Set Physics Body Material", Varying))
+struct FRigUnit_HierarchySetPhysicsBodyMaterial : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyMaterial()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FRigPhysicsMaterial Material;
+};
+
 /**
  * Sets the multiplier on gravity that should be applied to the body.
  */
