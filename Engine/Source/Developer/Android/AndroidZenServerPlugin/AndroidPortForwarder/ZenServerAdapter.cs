@@ -10,7 +10,7 @@ public static class ZenServerAdapter
 	private static AndroidPortForwarder? AndroidPortForwarder;
 
 	[UnmanagedCallersOnly(EntryPoint = "StartAndroidPortForwarder")]
-	private static unsafe void StartAndroidPortForwarder(delegate*<void*, int, char*, void> LogCallback, void* UsrPtr, IntPtr ADBExecutablePtr, uint Port)
+	private static unsafe void StartAndroidPortForwarder(delegate*<void*, int, char*, void> LogCallback, void* UsrPtr, IntPtr ADBPathPtr, uint* ADBServerPortOptPtr, uint ZenServerPort)
 	{
 		ConsoleRedirector?.Dispose();
 		ConsoleRedirector = new ConsoleRedirector((Level, Line) =>
@@ -26,12 +26,13 @@ public static class ZenServerAdapter
 			}
 		});
 
-		string ADBExecutable = Marshal.PtrToStringAnsi(ADBExecutablePtr) ?? string.Empty;
+		string ADBPath = ADBPathPtr != IntPtr.Zero ? (Marshal.PtrToStringAnsi(ADBPathPtr) ?? string.Empty) : string.Empty;
+		uint? ADBServerPortOpt = ADBServerPortOptPtr != null ? *ADBServerPortOptPtr : null;
 
 		AndroidPortForwarder?.Dispose();
 		AndroidPortForwarder = new AndroidPortForwarder();
 
-		AndroidPortForwarder.StartMonitor(ADBExecutable, Port);
+		AndroidPortForwarder.StartMonitor(ADBPath, ADBServerPortOpt, ZenServerPort);
 	}
 
 	[UnmanagedCallersOnly(EntryPoint = "StopAndroidPortForwarder")]

@@ -2,18 +2,52 @@
 
 #include <transportplugin.h>
 #include <atomic>
-#include <cstring>
-#include <cstdlib>
-#include <cstdio>
+#include <cstdarg>
+#include <optional>
+#include <string>
+#include <vector>
 
+static const uint32_t kPluginVersion = 3;
+static const uint32_t kDefaultZenServerPort = 8558;
+
+// native -> managed API
 extern "C"
 {
 	typedef void (*LogCallback)(void* UsrPtr, int32_t Level, const char* Buffer);
 
-	// native -> managed API
-	void StartAndroidPortForwarder(LogCallback Callback, void* UsrPtr, const char* ADBExecutable, uint32_t Port);
+	void StartAndroidPortForwarder(LogCallback Callback, void* UsrPtr, const char* ADBPath, const uint32_t* ADBServerPortOpt, uint32_t ZenServerPort);
 	void StopAndroidPortForwarder();
 }
+
+// logging utility
+static void
+#if __clang__
+__attribute__((format(printf, 2, 3)))
+#endif
+LogMessage(zen::TransportLogger* Logger, const zen::TransportLogger::LogLevel Level, const char* Format, ...)
+{
+	char Buffer[1024];
+
+	va_list Args;
+	va_start(Args, Format);
+	const int RequiredSize = vsnprintf(Buffer, sizeof(Buffer), Format, Args);
+	if (RequiredSize < sizeof(Buffer))
+	{
+		Logger->LogMessage(Level, Buffer);
+	}
+	else
+	{
+		char* AllocBuffer = (char*)malloc(RequiredSize + 1);
+		vsnprintf(AllocBuffer, RequiredSize + 1, Format, Args);
+		Logger->LogMessage(Level, AllocBuffer);
+		free(AllocBuffer);
+	}
+	va_end(Args);
+}
+
+#define LOG_INFO(Logger, ...) LogMessage(Logger, zen::TransportLogger::LogLevel::Info, __VA_ARGS__)
+#define LOG_WARN(Logger, ...) LogMessage(Logger, zen::TransportLogger::LogLevel::Warn, __VA_ARGS__)
+#define LOG_ERR(Logger, ...)  LogMessage(Logger, zen::TransportLogger::LogLevel::Err,  __VA_ARGS__)
 
 class ZenServerAdapter : public zen::TransportPlugin
 {
@@ -43,31 +77,40 @@ public:
 	{
 		if (!strcmp(OptionTag, "port"))
 		{
-			char* EndPtr = nullptr;
-			const long PortValue = strtoul(OptionValue, &EndPtr, 10);
-			if (OptionValue != EndPtr)
+			if (!ParseOption(OptionValue, ZenServerPort))
 			{
-				Port = (uint32_t)PortValue;
+				LOG_ERR(Logger, "Can't parse zen server port value '%s'", OptionValue);
+			}
+		}
+		else if (!strcmp(OptionTag, "adb_server_port"))
+		{
+			uint32_t ServerPortTemp = 0;
+			if (ParseOption(OptionValue, ServerPortTemp))
+			{
+				ADBServerPort = ServerPortTemp;
 			}
 			else
 			{
-				Logger->LogMessage(zen::TransportLogger::LogLevel::Err, "Can't parse port value");
+				LOG_ERR(Logger, "Can't parse adb server port value '%s'", OptionValue);
 			}
 		}
-		else if (!strcmp(OptionTag, "adb_executable"))
+		else if (!strcmp(OptionTag, "adb_path"))
 		{
-			snprintf(ADBExecutable, sizeof(ADBExecutable), "%s", OptionValue);
+			ADBPath = std::string(OptionValue);
 		}
 	}
 
 	void Initialize(zen::TransportServer* ServerInterface) override
 	{
+		uint32_t ADBServerPortTemp = ADBServerPort.value_or(0);
+		const uint32_t* ADBServerPortTempPtr = ADBServerPort.has_value() ? &ADBServerPortTemp : nullptr;
+
 		StartAndroidPortForwarder(
 		[](void* ThisPtr, int32_t Level, const char* Buffer)
 		{
 			static_cast<ZenServerAdapter*>(ThisPtr)->Logger->LogMessage(Level == 1 ? zen::TransportLogger::LogLevel::Err : zen::TransportLogger::LogLevel::Info, Buffer);
 		},
-		this, ADBExecutable, Port);
+		this, ADBPath.has_value() ? ADBPath.value().c_str() : nullptr, ADBServerPortTempPtr, ZenServerPort);
 	}
 
 	void Shutdown() override
@@ -87,9 +130,24 @@ public:
 
 private:
 	std::atomic<uint32_t> ReferenceCount = {0};
-	uint32_t Port = 8558;
-	char ADBExecutable[1024] = {};
+	uint32_t ZenServerPort = kDefaultZenServerPort;
+	std::optional<uint32_t> ADBServerPort = std::optional<uint32_t>();
+	std::optional<std::string> ADBPath = std::optional<std::string>();
 	zen::TransportLogger* Logger = nullptr;
+
+	static bool ParseOption(const char* Option, uint32_t& Result)
+	{
+		char* EndPtr = nullptr;
+		const unsigned long Value = std::strtoul(Option, &EndPtr, 10);
+
+		if (Option == EndPtr || Value > UINT32_MAX)
+		{
+			return false;
+		}
+
+		Result = static_cast<uint32_t>(Value);
+		return true;
+	}
 };
 
 #if defined(_MSC_VER)
@@ -107,7 +165,7 @@ extern "C" DLL_TRANSPORT_API void GetTransportPluginVersion(uint32_t* OutApiVers
 
 	if (OutPluginVersion != nullptr)
 	{
-		*OutPluginVersion = 2;
+		*OutPluginVersion = kPluginVersion;
 	}
 }
 
@@ -115,3 +173,31 @@ extern "C" DLL_TRANSPORT_API zen::TransportPlugin* CreateTransportPlugin(zen::Tr
 {
 	return new ZenServerAdapter(Logger);
 }
+
+#if TEST_CLI
+
+extern "C"
+{
+	void StartAndroidPortForwarder(LogCallback Callback, void* UsrPtr, const char* ADBServerPortOpt, const uint32_t* ADBServerPortOpt, uint32_t ZenServerPort) {}
+	void StopAndroidPortForwarder() {}
+}
+
+class StubTransportLogger : public zen::TransportLogger
+{
+public:
+	void LogMessage(LogLevel Level, const char* Message) override { printf("%u %s\n", (uint8_t)Level, Message); }
+};
+
+int main()
+{
+	auto Plugin = CreateTransportPlugin(new StubTransportLogger);
+	Plugin->Configure("port", "abc");
+	Plugin->Initialize(nullptr);
+	while (true)
+	{
+		Sleep(100);
+	}
+	return 0;
+}
+
+#endif

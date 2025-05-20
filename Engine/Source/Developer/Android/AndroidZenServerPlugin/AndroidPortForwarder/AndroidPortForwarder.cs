@@ -8,7 +8,7 @@ public sealed class AndroidPortForwarder : IDisposable
 	private AndroidPortForwarderAsync? ForwarderAsync;
 	private Task? StartMonitorTask;
 
-	public void StartMonitor(string ADBExecutable, uint Port)
+	public void StartMonitor(string ADBPath, uint? ADBServerPortOpt, uint ZenServerPort)
 	{
 		Console.WriteLine("Forwarder start requested");
 
@@ -17,7 +17,7 @@ public sealed class AndroidPortForwarder : IDisposable
 		ForwarderAsync = new AndroidPortForwarderAsync();
 
 		// We don't wait for startup to finish to avoid blocking current thread
-		StartMonitorTask = ForwarderAsync.StartMonitorAsync(ADBExecutable, Port, TokenSource.Token);
+		StartMonitorTask = ForwarderAsync.StartMonitorAsync(ADBPath, ADBServerPortOpt, ZenServerPort, TokenSource.Token);
 
 		Console.WriteLine($"Forwarder started");
 	}

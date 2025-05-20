@@ -20,7 +20,7 @@ Console.CancelKeyPress += (_, eventArgs) =>
 
 using AndroidPortForwarder forwarder = new AndroidPortForwarder();
 
-forwarder.StartMonitor(string.Empty, 8558);
+forwarder.StartMonitor(string.Empty, null, 8558);
 
 exitEvent.WaitOne();
 
