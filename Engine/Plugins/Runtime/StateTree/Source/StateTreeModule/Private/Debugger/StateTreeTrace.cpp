@@ -192,10 +192,12 @@ struct FInstanceEventBufferedData
 
 	FInstanceEventBufferedData() = default;
 	explicit FInstanceEventBufferedData(
+		const UObject* Owner,
 		const UStateTree* StateTree,
 		const FStateTreeInstanceDebugId InstanceId,
 		const FString& InstanceName)
-		: InstanceName(InstanceName)
+		: WeakOwner(Owner)
+		, InstanceName(InstanceName)
 		, WeakStateTree(StateTree)
 		, InstanceId(InstanceId)
 	{
@@ -215,7 +217,7 @@ struct FInstanceEventBufferedData
 		{
 			if (const UStateTree* StateTree = WeakStateTree.Get())
 			{
-				OutputInstanceLifetimeEvent(InstanceId, StateTree, *InstanceName, EStateTreeTraceEventType::Push);
+				OutputInstanceLifetimeEvent(WeakOwner.Get(), InstanceId, StateTree, *InstanceName, EStateTreeTraceEventType::Push);
 
 				if (ActiveStates.IsValid())
 				{
@@ -225,6 +227,7 @@ struct FInstanceEventBufferedData
 		}
 	}
 
+	TWeakObjectPtr<const UObject> WeakOwner;
 	FActiveStates ActiveStates;
 	FString InstanceName;
 	TWeakObjectPtr<const UStateTree> WeakStateTree;
@@ -262,7 +265,7 @@ struct FBufferedDataList
 	void UpdateActiveStates_AnyThread(const FStateTreeInstanceDebugId InstanceId, const TConstArrayView<FStateTreeExecutionFrame> ActiveFrames);
 
 	/** Keeps track of created/destroyed statetree instances */
-	void UpdateInstanceLifetime_AnyThread(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, const EStateTreeTraceEventType EventType);
+	void UpdateInstanceLifetime_AnyThread(const UObject* Owner, const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, const EStateTreeTraceEventType EventType);
 
 	/** Sets the world time that might need to be traced by worker threads. */
 	void SetWorldTime_GameThread(const double WorldTime);
@@ -547,7 +550,7 @@ void FBufferedDataList::UpdateActiveStates_AnyThread(const FStateTreeInstanceDeb
 	}
 }
 
-void FBufferedDataList::UpdateInstanceLifetime_AnyThread(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName
+void FBufferedDataList::UpdateInstanceLifetime_AnyThread(const UObject* Owner, const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName
 	, const EStateTreeTraceEventType EventType)
 {
 	// This can be called by worker threads from statetree trace macros and by the game thread during the flush.
@@ -559,7 +562,7 @@ void FBufferedDataList::UpdateInstanceLifetime_AnyThread(const FStateTreeInstanc
 
 		if (EventType == EStateTreeTraceEventType::Push)
 		{
-			BufferedEventsMap.Emplace(InstanceId, FInstanceEventBufferedData(StateTree, InstanceId, InstanceName));
+			BufferedEventsMap.Emplace(InstanceId, FInstanceEventBufferedData(Owner, StateTree, InstanceId, InstanceName));
 		}
 		else if (EventType == EStateTreeTraceEventType::Pop)
 		{
@@ -709,6 +712,12 @@ FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree)
 	return GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
 }
 
+// Deprecated
+void OutputInstanceLifetimeEvent(const FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, const EStateTreeTraceEventType EventType)
+{
+	OutputInstanceLifetimeEvent(nullptr, InstanceId, StateTree, InstanceName, EventType);
+}
+
 void OutputAssetDebugIdEvent(
 	const UStateTree* StateTree,
 	const FStateTreeIndex16 AssetDebugId
@@ -732,6 +741,7 @@ void OutputAssetDebugIdEvent(
 }
 
 void OutputInstanceLifetimeEvent(
+	const UObject* Owner,
 	const FStateTreeInstanceDebugId InstanceId,
 	const UStateTree* StateTree,
 	const TCHAR* InstanceName,
@@ -741,6 +751,19 @@ void OutputInstanceLifetimeEvent(
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
 		TraceBufferedEvents(InstanceId);
+
+		if (Owner != nullptr)
+		{
+			const uint64 ChildId(InstanceId.ToUint64());
+			if (EventType == EStateTreeTraceEventType::Push)
+			{
+				TRACE_CHILD_ELEMENT_WITH_OUTER_LIFETIME_BEGIN(Owner, ChildId, Owner, INDEX_NONE);
+			}
+			else if (EventType == EStateTreeTraceEventType::Pop)
+			{
+				TRACE_CHILD_ELEMENT_LIFETIME_END(Owner, ChildId);
+			}
+		}
 
 		const FStateTreeIndex16 AssetDebugId = GBufferedEvents.FindOrAddDebugIdForAsset_AnyThread(StateTree);
 
@@ -756,7 +779,7 @@ void OutputInstanceLifetimeEvent(
 	// Update buffered events regardless of the status of the channel since they will be used
 	// when flushing buffered event when a late recording is started or more than one trace are started
 	// during the same game session (i.e. Start Traces -> Stop Traces -> Start Traces).
-	GBufferedEvents.UpdateInstanceLifetime_AnyThread(InstanceId, StateTree, InstanceName, EventType);
+	GBufferedEvents.UpdateInstanceLifetime_AnyThread(Owner, InstanceId, StateTree, InstanceName, EventType);
 }
 
 void OutputInstanceAssetEvent(

@@ -101,7 +101,9 @@ UE_DEPRECATED(5.6, "This method will no longer be exposed publicly.")
 FStateTreeIndex16 FindOrAddDebugIdForAsset(const UStateTree* StateTree);
 void OutputPhaseScopeEvent(FStateTreeInstanceDebugId InstanceId, EStateTreeUpdatePhase Phase, EStateTreeTraceEventType EventType, FStateTreeStateHandle StateHandle);
 void OutputAssetDebugIdEvent(const UStateTree* StateTree, FStateTreeIndex16 AssetDebugId);
+UE_DEPRECATED(5.7, "Use the overload taking a pointer to the UObject owner instead.")
 void OutputInstanceLifetimeEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
+void OutputInstanceLifetimeEvent(const UObject* Owner, FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
 void OutputInstanceAssetEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree);
 void OutputInstanceFrameEvent(FStateTreeInstanceDebugId InstanceId, const FStateTreeExecutionFrame* Frame);
 void OutputLogEventTrace(FStateTreeInstanceDebugId InstanceId, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
@@ -114,8 +116,8 @@ void OutputActiveStatesEventTrace(FStateTreeInstanceDebugId InstanceId, TConstAr
 
 } // UE::StateTreeTrace
 
-#define TRACE_STATETREE_INSTANCE_EVENT(InstanceID, StateTree, InstanceName, EventType) \
-	UE::StateTreeTrace::OutputInstanceLifetimeEvent(InstanceID, StateTree, InstanceName, EventType);
+#define TRACE_STATETREE_INSTANCE_EVENT(Owner, InstanceID, StateTree, InstanceName, EventType) \
+	UE::StateTreeTrace::OutputInstanceLifetimeEvent(Owner, InstanceID, StateTree, InstanceName, EventType);
 
 #define TRACE_STATETREE_INSTANCE_FRAME_EVENT(InstanceID, Frame) \
 	UE::StateTreeTrace::OutputInstanceFrameEvent(InstanceID, Frame);
