@@ -1,6 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#ifdef __clang__
+#ifndef IGNORE_CLANG_WARNINGS
+#define IGNORE_CLANG_WARNINGS
+#pragma clang error "TODO: replace deprecated feature"
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnon-pod-varargs"
+#pragma clang diagnostic ignored "-Waddress-of-temporary"
+#endif // IGNORE_CLANG_WARNINGS
+#endif // __clang__
+
+
 #ifndef MAX_INCLUDES_START
 #define MAX_INCLUDES_START \
 	THIRD_PARTY_INCLUDES_START \

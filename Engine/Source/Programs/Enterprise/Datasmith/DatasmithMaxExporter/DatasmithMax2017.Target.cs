@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
+using System;
 
 [SupportedPlatforms("Win64")]
 public abstract class DatasmithMaxBaseTarget : TargetRules
@@ -19,10 +21,31 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 
 		WindowsPlatform.ModuleDefinitionFile = "Programs/Enterprise/Datasmith/DatasmithMaxExporter/DatasmithMaxExporterWithDirectLink.def";
 
-		WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+		if(StaticAnalyzer != StaticAnalyzer.None)
+		{
+			string MaxSDKLocation = "";
+			string SDKRootEnvVar = System.Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			if (SDKRootEnvVar != null && SDKRootEnvVar != "")
+			{
+				MaxSDKLocation = Path.Combine(SDKRootEnvVar, "HostWin64", "Win64", "3dsMax");
+			}
+
+			if (!Directory.Exists(MaxSDKLocation))
+			{
+			}
+
+			WindowsPlatform.Compiler = WindowsCompiler.Clang;
+			Console.WriteLine("Skipping " + MaxSDKLocation);
+			AdditionalCompilerArguments = "-Xanalyzer,-isystem-after" + MaxSDKLocation;
+		}
+		else
+		{
+			WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+			AdditionalCompilerArguments = "/Zc:referenceBinding- /Zc:strictStrings- /Zc:rvalueCast- /Zc:preprocessor-";
+		}
+
 		WindowsPlatform.bStrictConformanceMode = false;
 		WindowsPlatform.bStrictPreprocessorConformance = false;
-		AdditionalCompilerArguments = "/Zc:referenceBinding- /Zc:strictStrings- /Zc:rvalueCast- /Zc:preprocessor-";
 
 		bBuildDeveloperTools = false;
 		bBuildWithEditorOnlyData = true;
@@ -36,7 +59,8 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 
 		// For DirectLinkUI (see FDatasmithExporterManager::FInitOptions)
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
-		
+		GlobalDefinitions.Add("NO_INIUTIL_USING");
+
 		// Disable CrashReporter
 		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 
