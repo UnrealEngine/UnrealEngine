@@ -59,39 +59,6 @@ public:
 	FString TargetPin;
 };
 
-/** Helper struct for serializing attribute info. */
-USTRUCT()
-struct FPCGCustomHLSLAttributeInfo
-{
-	GENERATED_BODY()
-
-	FPCGCustomHLSLAttributeInfo() {}
-	FPCGCustomHLSLAttributeInfo(uint32 InIndex, bool bInCreatedOnGPU)
-		: Index(InIndex)
-		, bCreatedOnGPU(bInCreatedOnGPU)
-	{}
-
-	bool operator==(const FPCGCustomHLSLAttributeInfo& Other) const { return Index == Other.Index && bCreatedOnGPU == Other.bCreatedOnGPU; }
-
-	/** Index into KernelAttributeKeys. */
-	UPROPERTY()
-	uint32 Index = INDEX_NONE;
-
-	/** Whether or not this attribute was created on the GPU. */
-	UPROPERTY()
-	bool bCreatedOnGPU = false;
-};
-
-/** Helper struct for serializing map of pin name to attribute infos. */
-USTRUCT()
-struct FPCGCustomHLSLAttributeInfos
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<FPCGCustomHLSLAttributeInfo> Infos;
-};
-
 // @todo_pcg: It would be ideal someday for parsed source to be editor only. Unfortunately not possible right now because we need to validate the parsed attribute functions during execution.
 /** Holds the results of parsing for some HLSL source. */
 USTRUCT()
@@ -168,6 +135,7 @@ protected:
 	// ~End UPCGComputeKernel interface
 
 	void InitEntryPoint();
+	void PopulateAttributeKeysFromPinSettings();
 	void ParseShaderSource();
 	void CreateParsedSources();
 	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
@@ -201,9 +169,6 @@ protected:
 
 	UPROPERTY()
 	TArray<FPCGKernelAttributeKey> KernelAttributeKeys;
-
-	UPROPERTY()
-	TMap<FName, FPCGCustomHLSLAttributeInfos> PinToAttributeInfos;
 
 	UPROPERTY()
 	FPCGPinDataLabels PinDataLabels;

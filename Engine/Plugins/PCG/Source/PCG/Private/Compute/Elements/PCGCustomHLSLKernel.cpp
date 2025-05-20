@@ -171,30 +171,8 @@ void UPCGCustomHLSLKernel::InitializeInternal()
 	Super::InitializeInternal();
 
 	InitEntryPoint();
+	PopulateAttributeKeysFromPinSettings();
 	ParseShaderSource();
-
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
-
-	// Process each output pin for any new attributes they want to create.
-	for (const FPCGPinPropertiesGPU& OutputPin : CustomHLSLSettings->OutputPins)
-	{
-		for (const FPCGKernelAttributeKey& AuthoredKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
-		{
-			const uint32 AttributeKeyIndex = KernelAttributeKeys.AddUnique(AuthoredKey);
-			TArray<FPCGCustomHLSLAttributeInfo>& Infos = PinToAttributeInfos.FindOrAdd(OutputPin.Label).Infos;
-			FPCGCustomHLSLAttributeInfo* Info = Infos.FindByPredicate([AttributeKeyIndex](const FPCGCustomHLSLAttributeInfo& Info) { return Info.Index == AttributeKeyIndex; });
-
-			// Mark as created on GPU.
-			if (Info)
-			{
-				Info->bCreatedOnGPU = true;
-			}
-			else
-			{
-				Infos.Emplace(AttributeKeyIndex, /*bCreatedOnGPU=*/true);
-			}
-		}
-	}
 }
 #endif // WITH_EDITOR
 
@@ -281,27 +259,10 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(CustomHLSLSettings->InputPins), InBinding, OutputDataDesc);
 	}
 
-	// Add attributes that will be created for this pin on the GPU.
-	if (const FPCGCustomHLSLAttributeInfos* Infos = PinToAttributeInfos.Find(InOutputPinLabel))
+	// Add attributes that will be created for this pin on the GPU. This will stomp any existing attributes if they collide!
+	for (const FPCGKernelAttributeKey& CreatedKey : OutputPinProperties->PropertiesGPU.CreatedKernelAttributeKeys)
 	{
-		for (const FPCGCustomHLSLAttributeInfo& Info : Infos->Infos)
-		{
-			if (Info.bCreatedOnGPU && KernelAttributeKeys.IsValidIndex(Info.Index))
-			{
-				const FPCGKernelAttributeKey& AttributeKey = KernelAttributeKeys[Info.Index];
-
-				for (FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
-				{
-					const int32 AttributeId = InBinding->GetAttributeId(AttributeKey);
-
-					if (AttributeId != INDEX_NONE)
-					{
-						const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Identifier);
-						DataDesc.AttributeDescs.AddUnique(AttributeDesc);
-					}
-				}
-			}
-		}
+		OutputDataDesc.AddAttributeToAllData(CreatedKey, InBinding);
 	}
 
 	// Try to propagate string keys across node. Not trivial because there could be one or more string key attributes on input pins and on output pins,
@@ -733,6 +694,23 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 	}
 }
 
+void UPCGCustomHLSLKernel::PopulateAttributeKeysFromPinSettings()
+{
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
+
+	// Process each output pin for any new attributes they want to create.
+	for (const FPCGPinPropertiesGPU& OutputPin : CustomHLSLSettings->OutputPins)
+	{
+		for (const FPCGKernelAttributeKey& AuthoredKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
+		{
+			if (AuthoredKey.IsValid())
+			{
+				KernelAttributeKeys.AddUnique(AuthoredKey);
+			}
+		}
+	}
+}
+
 void UPCGCustomHLSLKernel::ParseShaderSource()
 {
 	CreateParsedSources();
@@ -845,7 +823,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		FString SingleQuoteString = "";
 		bool bLookingForSingleQuoteMatch = false;
 
-		auto AddCompletedAttributeFunction = [&KernelAttributeKeys=KernelAttributeKeys, &PinToAttributeInfos=PinToAttributeInfos, &AttributeFunctions=InOutParsedSource.AttributeFunctions](const FAttributeFunctionMatch& InAttributeFunction)
+		auto AddCompletedAttributeFunction = [&KernelAttributeKeys=KernelAttributeKeys, &AttributeFunctions=InOutParsedSource.AttributeFunctions](const FAttributeFunctionMatch& InAttributeFunction)
 		{
 			if (InAttributeFunction.EncounteredCommas != InAttributeFunction.RequiredCommas)
 			{
@@ -883,12 +861,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 			if (Key.IsValid())
 			{
-				const uint32 AttributeKeyIndex = KernelAttributeKeys.AddUnique(Key);
-
-				// Add an entry mapping this pin to the referenced attribute, if the entry doesn't already exist.
-				FPCGCustomHLSLAttributeInfos& Infos = PinToAttributeInfos.FindOrAdd(FName(*PinStr));
-				Infos.Infos.AddUnique({ AttributeKeyIndex, /*bCreatedOnGPU=*/false });
-			
+				KernelAttributeKeys.AddUnique(Key);
 				AttributeFunctions.Emplace(PinStr, FuncStr, AttributeType, NameStr, InAttributeFunction.MatchBeginning);
 			}
 		};

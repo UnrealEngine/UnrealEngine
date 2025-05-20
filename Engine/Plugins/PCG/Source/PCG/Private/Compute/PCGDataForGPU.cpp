@@ -825,23 +825,20 @@ void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDa
 		return;
 	}
 
-	bool bAttributeFound = false;
-
-	for (FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
+	// Remove existing attributes if they collide with the new attribute (that is, if they have the same Identifier). The new attribute will stomp them,
+	// which is consistent with the general behavior on CPU. The node is authoritative on its attributes types.
+	// @todo_pcg: We should probably encapsulate the AttributeDescs, and they can only be added through AddAttribute() to ensure consistent behavior (w.r.t. stomping existing attributes).
+	for (int AttributeIndex = AttributeDescs.Num() - 1; AttributeIndex >= 0; --AttributeIndex)
 	{
-		if (AttributeDesc.AttributeKey == InAttribute)
-		{
-			ensureMsgf(!bAttributeFound, TEXT("Attribute '%s' encountered multiple times in a single data."), *AttributeDesc.AttributeKey.Identifier.ToString());
-			bAttributeFound = true;
+		FPCGKernelAttributeDesc& ExistingAttributeDesc = AttributeDescs[AttributeIndex];
 
-			AttributeDesc.AttributeKey = InAttribute;
+		if (ExistingAttributeDesc.AttributeKey.Identifier == InAttribute.Identifier)
+		{
+			AttributeDescs.RemoveAtSwap(AttributeIndex);
 		}
 	}
 
-	if (!bAttributeFound)
-	{
-		AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Identifier, InOptionalUniqueStringKeys);
-	}
+	AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Identifier, InOptionalUniqueStringKeys);
 }
 
 int32 FPCGDataDesc::GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const
