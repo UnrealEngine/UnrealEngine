@@ -100,7 +100,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
-			ParkingLot::Wait(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, []{});
+			ParkingLot::Wait(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr);
 		}
 	}
 
@@ -115,7 +115,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
-			const ParkingLot::FWaitState WaitState = ParkingLot::WaitFor(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, [] {}, WaitTime);
+			const ParkingLot::FWaitState WaitState = ParkingLot::WaitFor(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.
 			return WaitState.bDidWake || !WaitState.bDidWait;
@@ -134,7 +134,7 @@ public:
 	{
 		if ((Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value)
 		{
-			const ParkingLot::FWaitState WaitState = ParkingLot::WaitUntil(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, [] {}, WaitTime);
+			const ParkingLot::FWaitState WaitState = ParkingLot::WaitUntil(&Count, [this, Compare] { return (Count.load(std::memory_order_acquire) & ~CounterType(1)) == Compare.Value; }, nullptr, WaitTime);
 
 			// Make sure we return true if we did wait but also if the wait was skipped because the value actually changed before we had the opportunity to wait.
 			return WaitState.bDidWake || !WaitState.bDidWait;

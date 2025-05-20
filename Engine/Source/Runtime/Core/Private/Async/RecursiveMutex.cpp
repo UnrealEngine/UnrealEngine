@@ -107,7 +107,7 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, []{});
+		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }

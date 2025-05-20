@@ -77,7 +77,7 @@ void FSharedMutex::LockSharedSlow()
 		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
 		{
 			return State.load(std::memory_order_relaxed) == CurrentState;
-		}, []{});
+		}, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }

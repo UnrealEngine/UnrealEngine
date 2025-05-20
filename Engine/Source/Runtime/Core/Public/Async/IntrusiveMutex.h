@@ -176,7 +176,7 @@ public:
 			{
 				const StateType NewState = State.load(std::memory_order_relaxed);
 				return (NewState & IsLockedMask) && (NewState & MayHaveWaitingLockFlag);
-			}, []{});
+			}, nullptr);
 			CurrentState = State.load(std::memory_order_relaxed);
 		}
 	}

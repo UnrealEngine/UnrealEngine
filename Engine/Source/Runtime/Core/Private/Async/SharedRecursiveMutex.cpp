@@ -179,7 +179,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, const ui
 		ParkingLot::Wait(GetLockAddress(), [this, CurrentState]
 		{
 			return State.load(std::memory_order_relaxed) == CurrentState;
-		}, []{});
+		}, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
@@ -307,7 +307,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState]
 		{
 			return State.load(std::memory_order_relaxed) == CurrentState;
-		}, []{});
+		}, nullptr);
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }

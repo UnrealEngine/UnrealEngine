@@ -72,7 +72,7 @@ public:
 				{
 					uint8 NewState = State.load(std::memory_order_relaxed);
 					return !(NewState & IsNotifiedFlag) && (NewState & MaybeWaitingFlag);
-				}, []{}, WaitTime);
+				}, nullptr, WaitTime);
 			}
 		}
 	}
