@@ -36,8 +36,8 @@ public:
 
 	ENGINE_API virtual void RefreshRegisteredGeometry(FGeometryHandle Handle) override;
 
-	void SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FRayTracingStreamableAsset& StreamableAsset);
-	void SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::FGeometryGroupHandle Handle, uint8 CurrentFirstLODIdx);
+	ENGINE_API void SetRayTracingGeometryStreamingData(const FRayTracingGeometry* Geometry, FRayTracingStreamableAsset& StreamableAsset);
+	ENGINE_API void SetRayTracingGeometryGroupCurrentFirstLODIndex(FRHICommandListBase& RHICmdList, RayTracing::FGeometryGroupHandle Handle, uint8 CurrentFirstLODIdx);
 
 	ENGINE_API virtual void PreRender() override;
 	ENGINE_API virtual void Tick(FRHICommandList& RHICmdList) override;
@@ -81,6 +81,8 @@ private:
 
 	bool RequestRayTracingGeometryStreamIn(FRHICommandList& RHICmdList, FGeometryHandle GeometryHandle);
 	void ProcessCompletedStreamingRequests(FRHICommandList& RHICmdList);
+
+	void UpdateReferenceBasedResidency(FRHICommandList& RHICmdList);
 
 	FCriticalSection RequestCS;
 
@@ -184,6 +186,15 @@ private:
 	// Must call this instead of FRayTracingGeometry::Evict() directly
 	void EvictGeometry(FRHICommandListBase& RHICmdList, FRegisteredGeometry& RegisteredGeometry);
 
+	void MakeResidentAllGeometries(FRHICommandList& RHICmdList);
+	void EvictAllGeometries(FRHICommandList& RHICmdList);
+
+	void RefreshAlwaysResidentRayTracingGeometries(FRHICommandList& RHICmdList);
+
+#if DO_CHECK
+	void CheckIntegrity();
+#endif
+
 	static bool IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group);
 
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
@@ -192,14 +203,14 @@ private:
 	TSparseArray<FRegisteredGeometry> RegisteredGeometries;
 
 	TSet<FGeometryHandle> ResidentGeometries;
-	uint64 TotalResidentSize = 0;
+	int64 TotalResidentSize = 0;
 
 	TSet<FGeometryHandle> AlwaysResidentGeometries;
-	uint64 TotalAlwaysResidentSize = 0;
+	int64 TotalAlwaysResidentSize = 0;
 
 	TSet<FGeometryHandle> EvictableGeometries;
 
-	TSet<FGeometryHandle> ReferencedGeometryHandles;
+	TSet<FGeometryHandle> ReferencedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
@@ -212,7 +223,7 @@ private:
 
 	// Total size of the BLASes currently being streamed.
 	// Used to keep track of how much TotalResidentSize will increase when the requests complete.
-	uint64 TotalStreamingSize = 0;
+	int64 TotalStreamingSize = 0;
 
 	// Feedback
 	TSet<int32> VisibleGeometryHandles;
