@@ -17,7 +17,7 @@
   </PropertyGroup>
   <PropertyGroup>
     <OutputPath>..\..\..\..\..\..\Binaries\$(Platform_OS)\Rhino\8</OutputPath>
-    <DefineConstants>DEBUG;TRACE;RHINO_VERSION_8;USING_NET_CORE</DefineConstants>
+    <DefineConstants>DEBUG;TRACE;RHINO_VERSION_8;USING_NET_CORE;RHINO_VERSION_8_OR_NEWER</DefineConstants>
     <CodeAnalysisIgnoreBuiltInRules>false</CodeAnalysisIgnoreBuiltInRules>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform_OS)' == 'Win64'">

@@ -63,6 +63,7 @@ namespace DatasmithRhino.ElementExporters
 			float Roughness = 1f - (float) (RhinoMaterial.Shine / Material.MaxShine);
 			float Reflectivity = (float) RhinoMaterial.Reflectivity;
 			
+			#if RHINO_VERSION_8_OR_NEWER
 			// Rhino Materials have different shading models and properties need to be adjusted based on that
 			if (RhinoMaterial.IsPhysicallyBased)
 			{
@@ -70,6 +71,7 @@ namespace DatasmithRhino.ElementExporters
 				Roughness = (float)RhinoMaterial.PhysicallyBased.Roughness;
 				Reflectivity = (float)RhinoMaterial.PhysicallyBased.Metallic;
 			}
+			#endif
 			
 			Texture[] MaterialTextures = RhinoMaterial.GetTextures();
 			for (int TextureIndex = 0; TextureIndex < MaterialTextures.Length; ++TextureIndex)
