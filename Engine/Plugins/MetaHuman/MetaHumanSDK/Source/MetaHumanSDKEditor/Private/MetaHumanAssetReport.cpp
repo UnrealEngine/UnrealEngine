@@ -104,32 +104,53 @@ FString UMetaHumanAssetReport::GenerateHtmlReport() const
 		<< TEXT("<head>\n")
 		<< TEXT("<title>Report for ") << Subject << TEXT("</title>\n")
 		<< TEXT("<style>\n")
-		<< TEXT("li.info { color: blue; }\n")
-		<< TEXT("li.warning { color: orange; }\n")
-		<< TEXT("li.error { color: red; }\n")
+		<< TEXT("li.info::marker { color: #0070E0FF; }\n")
+		<< TEXT("li.warning::marker { color: #FFB800FF; }\n")
+		<< TEXT("li.error::marker { color: #EF3535FF; }\n")
+		<< TEXT("body { background: #2f2f2f; color: white; padding: 20px; font-family: sans-serif }\n")
+		<< TEXT("h1 { background: #808080; padding: 20px; border-radius: 8px 8px 0 0; margin-bottom: 0}\n")
+		<< TEXT("div { background: #1A1A1A; padding: 20px; border-radius: 0 0 8px 8px; margin-top: 0 }\n")
 		<< TEXT("</style>\n")
 		<< TEXT("</head>\n")
 		<< TEXT("<body>\n")
 		<< TEXT("<h1>Report for ") << Subject << TEXT("</h1>\n")
-		<< TEXT("<ul>\n");
-	for (const FMetaHumanAssetReportItem& Error : Errors)
+		<< TEXT("<div>\n");
+	if (Errors.Num())
 	{
-		HtmlReport << TEXT("<li class=\"error\">") << FormatAsHTML(Error) << TEXT("</li>\n");
+		HtmlReport << TEXT("<h2>Errors</h2>\n")
+			<< TEXT("<ul>\n");
+		for (const FMetaHumanAssetReportItem& Error : Errors)
+		{
+			HtmlReport << TEXT("<li class=\"error\">") << FormatAsHTML(Error) << TEXT("</li>\n");
+		}
+		HtmlReport << TEXT("</ul>\n");
 	}
-	for (const FMetaHumanAssetReportItem& Warning : Warnings)
+	if (Warnings.Num())
 	{
-		HtmlReport << TEXT("<li class=\"warning\">") << FormatAsHTML(Warning) << TEXT("</li>\n");
+		HtmlReport << TEXT("<h2>Warnings</h2>\n")
+			<< TEXT("<ul>\n");
+		for (const FMetaHumanAssetReportItem& Warning : Warnings)
+		{
+			HtmlReport << TEXT("<li class=\"warning\">") << FormatAsHTML(Warning) << TEXT("</li>\n");
+		}
+		HtmlReport << TEXT("</ul>\n");
 	}
-	for (const FMetaHumanAssetReportItem& Info : Infos)
+	if (Infos.Num())
 	{
-		HtmlReport << TEXT("<li class=\"info\">") << FormatAsHTML(Info) << TEXT("</li>\n");
+		HtmlReport << TEXT("<h2>Infos</h2>\n")
+			<< TEXT("<ul>\n");
+		for (const FMetaHumanAssetReportItem& Info : Infos)
+		{
+			HtmlReport << TEXT("<li class=\"info\">") << FormatAsHTML(Info) << TEXT("</li>\n");
+		}
+		HtmlReport << TEXT("</ul>\n");
 	}
-	HtmlReport << TEXT("</ul>\n");
-	if (GetReportResult() == EMetaHumanOperationResult::Success)
+	if (Errors.Num() + Warnings.Num() + Infos.Num() == 0)
 	{
-		HtmlReport << TEXT("<h2>Operation has succeeded!</h2>\n");
+		HtmlReport << TEXT("<h2>Operation succeeded with no messages</h2>\n");
 	}
-	HtmlReport << TEXT("</body>\n")
+	HtmlReport << TEXT("</div>\n")
+		<< TEXT("</body>\n")
 		<< TEXT("</html>\n");
 	return HtmlReport.ToString();
 }

@@ -269,10 +269,7 @@ void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanA
 	// 3014 - Check for MetaHuman Wardrobe Item per asset (tbd)
 	if (!bWardrobeItemFound)
 	{
-		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingWardrobeItem", "The UObject {0} does not contain Wardrobe Item. Certain features will not work or will be at default values"), FText::FromName(GroomBindingAsset->GetFName())),
-			GroomBindingAsset
-		});
+		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain a Wardrobe Item. Certain features will not work or will be at default values")});
 	}
 }
 } // namespace UE::MetaHuman::Private

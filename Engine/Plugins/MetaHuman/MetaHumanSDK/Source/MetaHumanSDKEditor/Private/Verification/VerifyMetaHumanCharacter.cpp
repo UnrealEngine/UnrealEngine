@@ -2,6 +2,8 @@
 
 #include "Verification/VerifyMetaHumanCharacter.h"
 
+#include "AnimGraphNode_RigLogic.h"
+#include "AnimNode_RigLogic.h"
 #include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 
@@ -13,6 +15,9 @@
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMesh.h"
 #include "K2Node_CallFunction.h"
+#include "MetaHumanComponentUE.h"
+#include "Animation/AnimBlueprint.h"
+#include "Components/LODSyncComponent.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Misc/RuntimeErrors.h"
@@ -344,6 +349,12 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				// 1017	Body post process animBP	Asset exists	No body post process animBP
 				Report->AddError({FText::Format(LOCTEXT("MissingBodyAnimBP", "The SkelMesh {BodySkelMeshName} does not have a post-process AnimBP and will not animate correctly"), Args), ToVerify});
 			}
+
+			// 1015	Body Control Rig	Asset exists	No body control rig detected Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig
+			if (BodySkelMesh->GetDefaultAnimatingRig().IsNull() || !BodySkelMesh->GetDefaultAnimatingRig().GetLongPackageName().EndsWith(TEXT("MetaHuman_ControlRig")))
+			{
+				Report->AddWarning({FText::Format(LOCTEXT("MissingBodyControlRig", "The SkelMesh {BodySkelMeshName} does not have a control rig."), Args), BodySkelMesh});
+			}
 		}
 		else
 		{
@@ -394,7 +405,7 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				if (!MissingCurves.IsEmpty())
 				{
 					TArray<FString> MissingCurveStrings;
-					Algo::Transform(MissingCurves, MissingCurveStrings, [](const FName& Name){return Name.ToString();});
+					Algo::Transform(MissingCurves, MissingCurveStrings, [](const FName& Name) { return Name.ToString(); });
 					Args.Add("MissingCurveNames", FText::FromString(FString::Join(MissingCurveStrings, TEXT(", "))));
 					Report->AddError({FText::Format(LOCTEXT("BadFaceSkeletonCurves", "The animation curves on Skeleton {SkeletonName} are not compatible with the MetaHuman facial description standard. The character will not animate with MetaHuman Animator. Missing curves are: {MissingCurveNames}"), Args), FaceSkeleton});
 				}
@@ -405,10 +416,47 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				Report->AddError({FText::Format(LOCTEXT("MissingFaceSkeleton", "The SkelMesh {FaceSkelMeshName} does not have a skeleton assigned"), Args), FaceSkelMesh});
 			}
 
-			if (!FaceSkelMesh->GetPostProcessAnimBlueprint())
+			if (TSubclassOf<UAnimInstance> GeneratedAnimInstance = FaceSkelMesh->GetPostProcessAnimBlueprint())
+			{
+				if (UAnimBlueprint* FaceAnimBP = Cast<UAnimBlueprint>(GeneratedAnimInstance->ClassGeneratedBy))
+				{
+					bool bFoundRigLogic = false;
+					while (!bFoundRigLogic && FaceAnimBP)
+					{
+						for (const UEdGraph* FunctionGraph : FaceAnimBP->FunctionGraphs)
+						{
+							if (FunctionGraph->GetName() == "AnimGraph")
+							{
+								for (const UEdGraphNode* Node : FunctionGraph->Nodes)
+								{
+									if (Cast<UAnimGraphNode_RigLogic>(Node))
+									{
+										bFoundRigLogic = true;
+										break;
+									}
+								}
+								break;
+							}
+						}
+						FaceAnimBP = UAnimBlueprint::GetParentAnimBlueprint(FaceAnimBP);
+					}
+					if (!bFoundRigLogic)
+					{
+						// 1000	Rig Logic Node present	No Rig logig Node detected Common/Face/Face_PostProcess_AnimBP.Face_PostProcess_AnimBP
+						Report->AddWarning({FText::Format(LOCTEXT("MissingRigLogicNode", "The SkelMesh {FaceSkelMeshName} does not use RigLogic in its post-process AnimBP and may not animate correctly"), Args), FaceSkelMesh});
+					}
+				}
+			}
+			else
 			{
 				// 1018	Face animBP	Asset exists	No face animBP, face wont work
 				Report->AddError({FText::Format(LOCTEXT("MissingFaceAnimBP", "The SkelMesh {FaceSkelMeshName} does not have a post-process AnimBP and will not animate correctly"), Args), FaceSkelMesh});
+			}
+
+			// 1013	Control Rig Face Board	Asset exists	No Face board detected, animation will have to be baked to face bones Common/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig
+			if (FaceSkelMesh->GetDefaultAnimatingRig().IsNull() || !FaceSkelMesh->GetDefaultAnimatingRig().GetLongPackageName().EndsWith(TEXT("Face_ControlBoard_CtrlRig")))
+			{
+				Report->AddWarning({FText::Format(LOCTEXT("MissingFaceBoard", "The SkelMesh {FaceSkelMeshName} does not have a Face board, animation will have to be baked to face bones."), Args), FaceSkelMesh});
 			}
 		}
 		else
@@ -422,11 +470,20 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		Report->AddError({FText::Format(LOCTEXT("MissingFaceComponent", "The Asset {AssetName} has no skeletal mesh component named \"Face\""), Args), ToVerify});
 	}
 
-	// 1005	MH Actor Blueprint	Construction Script	No leader pose construction script detected, body and head might not be bound together during animation
 	bool bCallsSetLeaderPose = false;
+	bool bFoundARKitSetup = false;
+	bool bFoundLiveLinkSetup = false;
 	const FName LeaderPoseFunctionName = GET_FUNCTION_NAME_CHECKED(USkeletalMeshComponent, SetLeaderPoseComponent);
 	for (const TObjectPtr<UEdGraph>& Graph : MainBP->FunctionGraphs)
 	{
+		if (Graph.GetName() == TEXT("ARKitFaceSetup"))
+		{
+			bFoundARKitSetup = true;
+		}
+		if (Graph.GetName() == TEXT("LiveLinkSetup"))
+		{
+			bFoundLiveLinkSetup = true;
+		}
 		for (const TObjectPtr<UEdGraphNode>& Node : Graph->Nodes)
 		{
 			if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
@@ -438,25 +495,78 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				}
 			}
 		}
-		if (bCallsSetLeaderPose)
+		if (bCallsSetLeaderPose && bFoundLiveLinkSetup && bFoundARKitSetup)
 		{
 			break;
 		}
 	}
+
+	// 1005	MH Actor Blueprint	Construction Script	No leader pose construction script detected, body and head might not be bound together during animation
 	if (!bCallsSetLeaderPose)
 	{
-		Report->AddWarning({FText::Format(LOCTEXT("NoLeaderPoseConstruction", "The Asset {AssetName} does not have a construction script that calls SetLeaderPoseComponent. The Face and Body components may not move together when animated."), Args), ToVerify});
+		Report->AddWarning({FText::Format(LOCTEXT("NoLeaderPoseConstruction", "The Blueprint {AssetName} does not have a construction script that calls SetLeaderPoseComponent. The Face and Body components may not move together when animated."), Args), ToVerify});
 	}
 
-	// 1000	Rig Logic Node present	No Rig logig Node detected
-	// 1013	Control Rig Face Board	Asset exists	No Face board detected, animation will have to be baked to face bones
-	// 1014	Head IK Control Rig
-	// 1015	Body Control RIg	Asset exists	No body control rig detected
-	// 1016	MH Procedural Control RIg
-	// 1019	LOD Sync component
-	// 1020	MH Component
 	// 1021	Live Link setup
+	if (!bFoundLiveLinkSetup)
+	{
+		Report->AddWarning({FText::Format(LOCTEXT("NoLiveLinkSetup", "No Live Link Setup functionality detected in the Blueprint {AssetName}."), Args), ToVerify});
+	}
+
 	// 1022	AR Kit Setup
+	if (!bFoundARKitSetup)
+	{
+		Report->AddWarning({FText::Format(LOCTEXT("NoARKitSetup", "No ARKit Setup functionality detected in the Blueprint {AssetName}."), Args), ToVerify});
+	}
+
+	FString RootFolder = FPaths::GetPath(FPaths::GetPath(ToVerify->GetPathName()));
+
+	// 1014	Head IK Control Rig - Common\Face\HeadMovementIK_Proc_CtrlRig.uasset
+	TArray<FAssetData> HeadIkControlRigAssets;
+	FString HeadIkControlRigPath = RootFolder / TEXT("Common") / TEXT("Face") / TEXT("HeadMovementIK_Proc_CtrlRig");
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(HeadIkControlRigPath), HeadIkControlRigAssets);
+	if (HeadIkControlRigAssets.IsEmpty())
+	{
+		HeadIkControlRigPath = RootFolder / TEXT("Common") / TEXT("Face") / TEXT("CR_MetaHuman_HeadMovement_IK_Proc");
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(HeadIkControlRigPath), HeadIkControlRigAssets);
+	}
+	if (HeadIkControlRigAssets.IsEmpty())
+	{
+		Args.Add(TEXT("HeadIkControlRigPath"), FText::FromString(HeadIkControlRigPath));
+		Report->AddWarning({FText::Format(LOCTEXT("NoProceduralHeadRig", "No procedural face control rig found. Expected to find \"{HeadIkControlRigPath}\"."), Args), ToVerify});
+	}
+
+	// 1016	MH Procedural Control RIg Common/Common/metahuman_proc_ControlRig.metahuman_proc_ControlRig
+	TArray<FAssetData> BodyProceduralControlRigAssets;
+	FString BodyProceduralControlRigPath = RootFolder / TEXT("Common") / TEXT("Common") / TEXT("metahuman_proc_ControlRig");
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(BodyProceduralControlRigPath), BodyProceduralControlRigAssets);
+	if (BodyProceduralControlRigAssets.IsEmpty())
+	{
+		Args.Add(TEXT("BodyProceduralControlRigPath"), FText::FromString(BodyProceduralControlRigPath));
+		Report->AddWarning({FText::Format(LOCTEXT("NoProceduralBodyRig", "No procedural body control rig found. Expected to find \"{BodyProceduralControlRigPath}\"."), Args), ToVerify});
+	}
+
+	// 1019	LOD Sync component
+	ULODSyncComponent* LodSyncComponent = Cast<ULODSyncComponent>(MainBP->FindTemplateByName(TEXT("LODSync")));
+	if (USCS_Node* Node = MainBP->SimpleConstructionScript->FindSCSNode("LODSync"))
+	{
+		LodSyncComponent = Cast<ULODSyncComponent>(Node->GetActualComponentTemplate(Cast<UBlueprintGeneratedClass>(MainBP->GeneratedClass)));
+	}
+	if (LodSyncComponent == nullptr)
+	{
+		Report->AddWarning({FText::Format(LOCTEXT("MissingLodSyncComponent", "The Asset {AssetName} has no Lod Sync Component named \"LodSync\""), Args), ToVerify});
+	}
+
+	// 1020	MH Component
+	UMetaHumanComponentUE* MetaHumanComponent = Cast<UMetaHumanComponentUE>(MainBP->FindTemplateByName(TEXT("MetaHuman")));
+	if (USCS_Node* Node = MainBP->SimpleConstructionScript->FindSCSNode("MetaHuman"))
+	{
+		MetaHumanComponent = Cast<UMetaHumanComponentUE>(Node->GetActualComponentTemplate(Cast<UBlueprintGeneratedClass>(MainBP->GeneratedClass)));
+	}
+	if (MetaHumanComponent == nullptr)
+	{
+		Report->AddWarning({FText::Format(LOCTEXT("MetaHumanComponent", "The Asset {AssetName} has no MetaHuman Component named \"MetaHuman\""), Args), ToVerify});
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

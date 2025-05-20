@@ -72,6 +72,9 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 		"/Script/HairStrands",
 		"/Script/HairStrandsCore",
 
+		// Interchange plugin
+		"/InterchangeAssets",
+
 		// Niagara plugin
 		"/Niagara",
 		"/Script/Niagara",
@@ -261,7 +264,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
 	TArray<FString> PackageFiles;
 	IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
-	bool bSeenWardrobeItem = false;
+	bool bFirstAdditionalFile = true;
 	for (const FString& File : PackageFiles)
 	{
 		Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
@@ -283,7 +286,12 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 			{
 				Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
 			}
-			Report->AddWarning({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The File {AdditionalFileName} is in the packaging folder but is not referenced by the main asset {AssetName} and so will not be included in the package."), Args), ToVerify});
+			if (bFirstAdditionalFile)
+			{
+				Report->AddWarning({FText::Format(LOCTEXT("ExtraFilesInPackageFolder", "The packaging folder contains files not referenced by the main asset {AssetName}. These files will not be included in the package. See the info section for further details."), Args), ToVerify});
+				bFirstAdditionalFile = false;
+			}
+			Report->AddInfo({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The unreferenced file {AdditionalFileName} is in the packaging folder."), Args), ToVerify});
 		}
 	}
 }

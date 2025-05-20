@@ -55,6 +55,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"MetaHumanSDKRuntime",
 				"Projects",
 				"RigLogicModule",
+				"RigLogicDeveloper",
 				"RigVMDeveloper",
 				"Slate",
 				"SlateCore",
