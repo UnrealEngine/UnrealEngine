@@ -79,13 +79,6 @@ void STakesView::Construct(
 	OnRefreshTakes = InArgs._OnRefreshTakes;
 	CurrentPipeline = IngestPipelineManager->GetSelectedPipeline();
 
-	const TStrongObjectPtr<const UIngestJobSettingsBase> SelectedPreset(IngestJobSettingsManager->GetSelectedPreset());
-
-	if (SelectedPreset)
-	{
-		CurrentPresetName = SelectedPreset->DisplayName;
-	}
-
 	const TArray<UE::CaptureManager::FPipelineDetails>& Pipelines = IngestPipelineManager->GetPipelines();
 	for (const UE::CaptureManager::FPipelineDetails& Pipeline : Pipelines)
 	{
@@ -278,11 +271,11 @@ FReply STakesView::OnAddToQueueButtonClicked()
 			}
 		);
 
-		const TStrongObjectPtr<const UIngestJobSettingsBase> SelectedPreset(IngestJobSettingsManager->GetSelectedPreset());
+		const TStrongObjectPtr<const UIngestJobSettings> DefaultSettings(NewObject<UIngestJobSettings>());
 
-		if (SelectedPreset)
+		if (DefaultSettings)
 		{
-			OnAddTakesToIngestQueue.ExecuteIfBound(MoveTemp(SelectedTakeAssets), *SelectedPreset);
+			OnAddTakesToIngestQueue.ExecuteIfBound(MoveTemp(SelectedTakeAssets), *DefaultSettings);
 		}
 	}
 
@@ -385,7 +378,7 @@ EImageRotation FTakesView::ConvertOrientation(TOptional<FTakeMetadata::FVideo::E
 	}
 }
 
-void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset)
+void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobSettings)
 {
 	using namespace UE::CaptureManager;
 
@@ -404,26 +397,26 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 	for (const TObjectPtr<UTakeVirtualAsset>& TakeAsset : InTakeAssets)
 	{
 		EImageRotation ImageRotationToApply =
-			TakeAsset->Metadata.Video.IsEmpty() ? InJobPreset.ImageRotation : ConvertOrientation(TakeAsset->Metadata.Video[0].Orientation);
+			TakeAsset->Metadata.Video.IsEmpty() ? InJobSettings.ImageRotation : ConvertOrientation(TakeAsset->Metadata.Video[0].Orientation);
 
 		// We convert the UObject based settings into something that the ingest job can truly own
 		FIngestJob::FSettings IngestJobSettings =
 		{
-			.WorkingDirectory = InJobPreset.WorkingDirectory.Path,
-			.DownloadFolder = InJobPreset.DownloadFolder.Path,
+			.WorkingDirectory = InJobSettings.WorkingDirectory.Path,
+			.DownloadFolder = InJobSettings.DownloadFolder.Path,
 			.VideoSettings =
 			{
-				.Format = InJobPreset.ImageFormat,
-				.FileNamePrefix = InJobPreset.ImageFileNamePrefix,
-				.ImagePixelFormat = InJobPreset.ImagePixelFormat,
+				.Format = InJobSettings.ImageFormat,
+				.FileNamePrefix = InJobSettings.ImageFileNamePrefix,
+				.ImagePixelFormat = InJobSettings.ImagePixelFormat,
 				.ImageRotation = ImageRotationToApply
 			},
 			.AudioSettings =
 			{
-				.Format = InJobPreset.AudioFormat,
-				.FileNamePrefix = InJobPreset.AudioFileNamePrefix
+				.Format = InJobSettings.AudioFormat,
+				.FileNamePrefix = InJobSettings.AudioFileNamePrefix
 			},
-			.UploadHostName = InJobPreset.UploadHostName
+			.UploadHostName = InJobSettings.UploadHostName
 		};
 
 		IngestJobs.Emplace(MakeShared<FIngestJob>(TakeAsset->CaptureDeviceId, TakeAsset->TakeId, TakeAsset->Metadata, Pipeline.PipelineConfig, MoveTemp(IngestJobSettings)));

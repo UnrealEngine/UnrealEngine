@@ -17,7 +17,7 @@ TSharedRef<IDetailCustomization> FIngestJobSettingsCustomization::MakeInstance()
 
 void FIngestJobSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
-	TSharedRef<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIngestJobSettingsBase, UploadHostName));
+	TSharedRef<IPropertyHandle> PropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UIngestJobSettings, UploadHostName));
 	IDetailPropertyRow* PropertyRow = DetailLayout.EditDefaultProperty(PropertyHandle);
 	check(PropertyRow);
 

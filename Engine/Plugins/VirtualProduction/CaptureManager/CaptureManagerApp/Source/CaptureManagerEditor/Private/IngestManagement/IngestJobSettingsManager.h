@@ -14,19 +14,13 @@ class FIngestJobSettingsManager
 public:
 	FIngestJobSettingsManager();
 
-	TArray<FText> GetPresetDisplayNames() const;
-	bool SelectPresetByDisplayName(const FText& DisplayName);
-
-	TStrongObjectPtr<const UIngestJobSettingsBase> GetSelectedPreset() const;
 	void ApplyJobSpecificSettings(const FGuid& InJobGuid, const FIngestJob::FSettings& InSettings);
-	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> GetSettings(const TArray<FGuid>& InJobGuids) const;
+	TArray<TWeakObjectPtr<UIngestJobSettings>> GetSettings(const TArray<FGuid>& InJobGuids) const;
 
 	int32 RemoveSettings(const TArray<FGuid>& InJobGuids);
 
 private:
 	mutable FCriticalSection CriticalSection;
-	const UIngestJobSettingsBase* SelectedPreset = nullptr;
-	const TArray<TStrongObjectPtr<const UIngestJobSettingsBase>> Presets;
-	TArray<TStrongObjectPtr<UIngestJobSettingsBase>> Settings;
+	TArray<TStrongObjectPtr<UIngestJobSettings>> Settings;
 };
 }

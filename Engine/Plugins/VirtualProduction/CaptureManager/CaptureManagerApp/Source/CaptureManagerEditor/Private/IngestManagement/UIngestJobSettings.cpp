@@ -8,12 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "UIngestJobSettings"
 
-UIngestJobSettingsBase::UIngestJobSettingsBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-UDefaultJobPreset::UDefaultJobPreset(const FObjectInitializer& ObjectInitializer)
+UIngestJobSettings::UIngestJobSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	DisplayName = LOCTEXT("DefaultText", "Default");
@@ -34,7 +29,7 @@ UDefaultJobPreset::UDefaultJobPreset(const FObjectInitializer& ObjectInitializer
 	check(!UploadHostName.IsEmpty());
 }
 
-void UDefaultJobPreset::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
+void UIngestJobSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 

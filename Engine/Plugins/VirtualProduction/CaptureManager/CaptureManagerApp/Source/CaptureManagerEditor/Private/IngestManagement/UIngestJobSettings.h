@@ -38,8 +38,8 @@ enum class EAudioFormat : uint8
 	WAV = 0				UMETA(DisplayName = "wav")
 };
 
-UCLASS(Abstract)
-class UIngestJobSettingsBase : public UObject
+UCLASS()
+class UIngestJobSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -77,18 +77,9 @@ public:
 	UPROPERTY(Category = "Upload", EditAnywhere, Meta = (DisplayName = "Host Name", NoResetToDefault))
 	FString UploadHostName;
 
-	UIngestJobSettingsBase(const FObjectInitializer& ObjectInitializer);
-};
-
-UCLASS()
-class UDefaultJobPreset : public UIngestJobSettingsBase
-{
-	GENERATED_BODY()
-
-public:
-	UDefaultJobPreset(const FObjectInitializer& ObjectInitializer);
+	UIngestJobSettings(const FObjectInitializer& ObjectInitializer);
 
 private:
 
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };

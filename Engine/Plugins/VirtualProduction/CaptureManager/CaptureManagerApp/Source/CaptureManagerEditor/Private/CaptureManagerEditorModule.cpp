@@ -25,7 +25,7 @@ void FCaptureManagerEditorModule::StartupModule()
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.RegisterCustomClassLayout(
-		UIngestJobSettingsBase::StaticClass()->GetFName(),
+		UIngestJobSettings::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FIngestJobSettingsCustomization::MakeInstance)
 	);
 }
@@ -38,7 +38,7 @@ void FCaptureManagerEditorModule::ShutdownModule()
 	}
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyEditorModule.UnregisterCustomClassLayout(UIngestJobSettingsBase::StaticClass()->GetFName());
+	PropertyEditorModule.UnregisterCustomClassLayout(UIngestJobSettings::StaticClass()->GetFName());
 }
 
 /** Instantiate an application mode so LiveLinkHub can register it and display it in its Layout Selector. */

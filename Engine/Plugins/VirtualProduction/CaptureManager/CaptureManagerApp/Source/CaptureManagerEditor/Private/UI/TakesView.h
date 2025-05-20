@@ -35,7 +35,7 @@ class SIngestJobProcessor;
 class STakesView : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettingsBase&);
+	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettings&);
 	DECLARE_DELEGATE(FOnRefreshTakes);
 
 	SLATE_BEGIN_ARGS(STakesView) {}
@@ -75,7 +75,6 @@ private:
 	TArray<TSharedRef<FText>> PipelineNames;
 	UE::CaptureManager::FPipelineDetails CurrentPipeline;
 	TSharedPtr<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager;
-	FText CurrentPresetName;
 };
 
 class FTakesView
@@ -103,7 +102,7 @@ private:
 	TArray<FAssetData> CreateTakeAssetsData(const TArray<TObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray);
 
 	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
-	void AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset);
+	void AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobPreset);
 	void Refresh();
 	void RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice);
 	void RefreshAllTakes();

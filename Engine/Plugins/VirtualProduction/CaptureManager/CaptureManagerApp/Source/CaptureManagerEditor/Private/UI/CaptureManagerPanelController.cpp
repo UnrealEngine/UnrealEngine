@@ -319,7 +319,7 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 
 	for (int32 Index = 0; Index < PropertyChangedEvent.GetNumObjectsBeingEdited(); Index++)
 	{
-		if (const UIngestJobSettingsBase* Settings = Cast<const UIngestJobSettingsBase>(PropertyChangedEvent.GetObjectBeingEdited(Index)))
+		if (const UIngestJobSettings* Settings = Cast<const UIngestJobSettings>(PropertyChangedEvent.GetObjectBeingEdited(Index)))
 		{
 			// It shouldn't be possible to set an empty upload host name
 			check(!Settings->UploadHostName.IsEmpty());
@@ -358,12 +358,12 @@ void FCaptureManagerPanelController::OnIngestJobSelectionChanged(const TArray<FG
 
 	check(IngestJobDetailsView);
 
-	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> SettingsForJobs = IngestJobSettingsManager->GetSettings(InJobGuids);
+	TArray<TWeakObjectPtr<UIngestJobSettings>> SettingsForJobs = IngestJobSettingsManager->GetSettings(InJobGuids);
 
 	TArray<TWeakObjectPtr<UObject>> ObjectsForDetailsView;
 	ObjectsForDetailsView.Reserve(SettingsForJobs.Num());
 
-	for (TWeakObjectPtr<UIngestJobSettingsBase> SettingsForJob : SettingsForJobs)
+	for (TWeakObjectPtr<UIngestJobSettings> SettingsForJob : SettingsForJobs)
 	{
 		ObjectsForDetailsView.Emplace(SettingsForJob);
 	}
