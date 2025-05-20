@@ -68,10 +68,8 @@ struct FMassFragmentRequirementDescription
 /**
  *  FMassSubsystemRequirements is a structure that declares runtime subsystem access type given calculations require.
  */
-USTRUCT()
 struct FMassSubsystemRequirements
 {
-	GENERATED_BODY()
 
 	friend FMassDebugger;
 	friend FMassRequirementAccessDetector;
