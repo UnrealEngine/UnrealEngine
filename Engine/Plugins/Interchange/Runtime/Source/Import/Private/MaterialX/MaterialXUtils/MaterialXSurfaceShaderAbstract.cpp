@@ -74,21 +74,6 @@ bool FMaterialXSurfaceShaderAbstract::AddAttributeFromValueOrInterface(MaterialX
 		UInterchangeShaderNode* ShaderNodeToConnectTo = ShaderNode;
 		FString InputToConnectTo = InputChannelName;
 
-#if MATERIALX_MINOR_VERSION < 39
-		if(Input->hasChannels())
-		{
-			using namespace UE::Interchange::Materials::Standard::Nodes;
-
-			UInterchangeShaderNode* SwizzleNode = CreateShaderNode(Input, Input->getParent()->asA<mx::Node>()->getName().c_str() + FString{ TEXT("_Channels_") } + Input->getName().c_str(), Swizzle::Name.ToString());
-			SwizzleNode->AddStringAttribute(Swizzle::Attributes::Channels.ToString(), Input->getChannels().c_str());
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderNode, InputChannelName, SwizzleNode->GetUniqueID());
-
-			ShaderNodeToConnectTo = SwizzleNode;
-			InputToConnectTo = TEXT("Input");
-		}
-#endif // MATERIALX_MINOR_VERSION < 39
-
 		if(Input->hasValue())
 		{
 			bAttribute = AddAttribute(Input, InputToConnectTo, ShaderNodeToConnectTo, OutputIndex);
@@ -392,11 +377,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 
 		FString OutputChannelName = OutputName;
 
-#if MATERIALX_MINOR_VERSION < 39
-		// Swizzle node for the attribute 'channels'
-		UInterchangeShaderNode* ChannelsNode = nullptr;
-#endif // MATERIALX_MINOR_VERSION < 39
-
 		if(mx::ElementPtr DownstreamElement = Edge.getDownstreamElement())
 		{
 			if(mx::NodePtr DownstreamNode = DownstreamElement->asA<mx::Node>())
@@ -409,15 +389,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 					{
 						OutputChannelName = ConnectedInput->getOutputString().c_str();
 					}
-
-#if MATERIALX_MINOR_VERSION < 39
-					if(ConnectedInput->hasChannels())
-					{
-						using namespace UE::Interchange::Materials::Standard::Nodes;
-						ChannelsNode = CreateShaderNode(ConnectedInput, (UpstreamNode->getName() + ConnectedInput->getName()).c_str() + FString{ TEXT("_Channels") }, Swizzle::Name.ToString());
-						ChannelsNode->AddStringAttribute(Swizzle::Attributes::Channels.ToString(), ConnectedInput->getChannels().c_str());
-					}
-#endif // MATERIALX_MINOR_VERSION < 39
 				}
 
 				std::vector<mx::OutputPtr> Outputs{ DownstreamNode->getActiveOutputs()};
@@ -431,16 +402,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 				{
 					if(UInterchangeShaderNode** FoundNode = ShaderNodes.Find({ GetAttributeParentName(DownstreamNode, ConnectedInput), Outputs[i]->getName().c_str()}))
 					{
-#if MATERIALX_MINOR_VERSION < 39
-						//Connect the swizzle node between the upstream and downstream node
-						if(ChannelsNode)
-						{
-							UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(*FoundNode, InputChannelName, ChannelsNode->GetUniqueID());
-							InputChannelName = TEXT("Input");
-							FoundNode = &ChannelsNode;
-						}
-#endif // MATERIALX_MINOR_VERSION < 39
-
 						ParentShaderNodeOutputs.Emplace(*FoundNode);
 					}
 				}
@@ -1463,25 +1424,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectSwitchInputToOutput(const FConnectN
 	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, SwitchNode->GetUniqueID());
 }
 
-#if MATERIALX_MINOR_VERSION < 39
-void FMaterialXSurfaceShaderAbstract::ConnectSwizzleInputToOutput(const FConnectNode& Connect)
-{
-	using namespace UE::Interchange::Materials::Standard::Nodes;
-
-	UInterchangeShaderNode* SwizzleNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), Swizzle::Name.ToString());
-	if(mx::InputPtr Input = Connect.UpstreamNode->getInput("in"))
-	{
-		AddAttributeFromValueOrInterface(Input, GetInputName(Input), SwizzleNode);
-	}
-	if(mx::InputPtr Input = Connect.UpstreamNode->getInput("channels"))
-	{
-		SwizzleNode->AddStringAttribute(Swizzle::Attributes::Channels.ToString(), Input->getValueString().c_str());
-	}
-
-	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, SwizzleNode->GetUniqueID());
-}
-#endif // MATERIALX_MINOR_VERSION < 39
-
 void FMaterialXSurfaceShaderAbstract::ConnectNormalMapInputToOutput(const FConnectNode& Connect)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
@@ -1802,9 +1744,6 @@ void FMaterialXSurfaceShaderAbstract::RegisterConnectNodeOutputToInputDelegates(
 	MatchingConnectNodeDelegates.Add(mx::Category::Separate3,		FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSeparateInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Separate4,		FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSeparateInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::TexCoord,		FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectTexCoordInputToOutput));
-#if MATERIALX_MINOR_VERSION < 39
-	MatchingConnectNodeDelegates.Add(mx::Category::Swizzle,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSwizzleInputToOutput));
-#endif // MATERIALX_MINOR_VERSION < 39
 	MatchingConnectNodeDelegates.Add(mx::Category::Switch,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSwitchInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Refract,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectRefractInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::ViewDirection,	FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectViewDirectionInputToOutput));
