@@ -206,19 +206,6 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedPtr<SWidget> SMemTagTreeView::ConstructTagSetAndViewPreset()
 {
-	TagSetsSegmentedControl = SNew(SSegmentedControl<FMemoryTagSetId>)
-		.SupportsMultiSelection(false)
-		.OnValueChanged_Lambda([this](FMemoryTagSetId InValue)
-			{
-				TagSetFilter = InValue;
-				OnNodeFilteringChanged();
-				bShouldUpdateStats = true;
-				bShouldUpdateBudgets = true;
-			})
-		.Value_Lambda([this]
-			{
-				return TagSetFilter;
-			});
 	UpdateAvailableTagSets();
 
 	TSharedPtr<SHorizontalBox> Widget = SNew(SHorizontalBox)
@@ -243,10 +230,25 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructTagSetAndViewPreset()
 
 void SMemTagTreeView::UpdateAvailableTagSets()
 {
-	if (TagSetsSegmentedControl->NumSlots() != 0)
+	TSharedPtr<SHorizontalBox> ParentBox;
+	if (TagSetsSegmentedControl.IsValid())
 	{
-		return;
+		ParentBox = StaticCastSharedPtr<SHorizontalBox>(TagSetsSegmentedControl->GetParentWidget());
 	}
+
+	TagSetsSegmentedControl = SNew(SSegmentedControl<FMemoryTagSetId>)
+		.SupportsMultiSelection(false)
+		.OnValueChanged_Lambda([this](FMemoryTagSetId InValue)
+			{
+				TagSetFilter = InValue;
+				OnNodeFilteringChanged();
+				bShouldUpdateStats = true;
+				bShouldUpdateBudgets = true;
+			})
+		.Value_Lambda([this]
+			{
+				return TagSetFilter;
+			});
 
 	for (TSharedPtr<FMemoryTagSetId> TagSetPtr : AvailableTagSets)
 	{
@@ -308,6 +310,11 @@ void SMemTagTreeView::UpdateAvailableTagSets()
 		TagSetsSegmentedControl->AddSlot(TagSet)
 			.ToolTip(TagSetToolTip)
 			.AttachWidget(Widget);
+	}
+
+	if (ParentBox.IsValid())
+	{
+		ParentBox->GetSlot(0).AttachWidget(TagSetsSegmentedControl.ToSharedRef());
 	}
 }
 
