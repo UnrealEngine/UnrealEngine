@@ -93,7 +93,7 @@ public:
 		if (ColumnName == "JumpToButton")
 		{
 			return SNew(SPositiveActionButton)
-				.ToolTipText(FText::FromString("Jump to this transaction"))
+				.ToolTipText(LOCTEXT("JumpToTransactionTooltip", "Jump to this transaction"))
 				.Icon(FAppStyle::GetBrush("Icons.CircleArrowRight"))
 				.OnClicked_Lambda([this]() { OnGotoTransactionClicked.ExecuteIfBound(TransactionId); return FReply::Handled(); })
 				.Visibility_Lambda([this]() { return this->IsHovered() ? EVisibility::Visible : EVisibility::Hidden; });
