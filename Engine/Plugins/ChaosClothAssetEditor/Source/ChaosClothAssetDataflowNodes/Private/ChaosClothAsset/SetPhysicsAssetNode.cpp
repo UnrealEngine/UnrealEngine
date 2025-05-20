@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SetPhysicsAssetNode)
 
@@ -13,6 +14,7 @@ FChaosClothAssetSetPhysicsAssetNode::FChaosClothAssetSetPhysicsAssetNode(const U
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&PhysicsAsset);
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
@@ -29,7 +31,8 @@ void FChaosClothAssetSetPhysicsAssetNode::Evaluate(UE::Dataflow::FContext& Conte
 		if (FCollectionClothFacade(ClothCollection).IsValid())  // Can only act on the collection if it is a valid cloth collection
 		{
 			FCollectionClothFacade CollectionClothFacade(ClothCollection);
-			CollectionClothFacade.SetPhysicsAssetPathName(PhysicsAsset ? PhysicsAsset.GetPathName() : FString());
+			TObjectPtr<const UPhysicsAsset> InPhysicsAsset = GetValue(Context, &PhysicsAsset);
+			CollectionClothFacade.SetPhysicsAssetPathName(InPhysicsAsset ? InPhysicsAsset.GetPathName() : FString());
 		}
 
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);

@@ -16,6 +16,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowSkeletalMeshNodes, Log, All);
 
 class USkeletalMesh;
+class UPhysicsAsset;
 
 // A delegate for monitoring dataflow skeleton selection changes.
 DECLARE_MULTICAST_DELEGATE_OneParam(FDataflowBoneSelectionChangedNotifyDelegate, const TArray<FName>& /*InBoneNames*/);
@@ -176,6 +177,33 @@ public:
 
 
 	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/** Get the physics assets from input skeletal mesh. */
+USTRUCT()
+struct FGetPhysicsAssetFromSkeletalMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetPhysicsAssetFromSkeletalMeshDataflowNode, "GetPhysicsAssetFromSkeletalMesh", "General", "Get Physics Asset Skeletal Mesh")
+
+public:
+	/** Input skeletal mesh */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh", Meta = (DataflowInput))
+	TObjectPtr<const USkeletalMesh> SkeletalMesh;
+
+	/** Output physics asset */
+	UPROPERTY(Meta = (DataflowOutput))
+	TObjectPtr<const UPhysicsAsset> PhysicsAsset;
+
+	FGetPhysicsAssetFromSkeletalMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&SkeletalMesh);
+		RegisterOutputConnection(&PhysicsAsset);
+	}
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 namespace UE::Dataflow

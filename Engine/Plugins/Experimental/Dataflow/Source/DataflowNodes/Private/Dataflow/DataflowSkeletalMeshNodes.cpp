@@ -12,6 +12,7 @@
 #include "SkeletalDebugRendering.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowElement.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 //#if WITH_EDITOR
 //#include "Dataflow/DataflowRenderingViewMode.h"
@@ -27,7 +28,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetSkeletonDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletalMeshBoneDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSkeletalMeshReferenceTransformDataflowNode);
-
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetPhysicsAssetFromSkeletalMeshDataflowNode);
+		
 		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(USkeletalMesh, FGetSkeletalMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(USkeleton, FGetSkeletonDataflowNode);
 	}
@@ -322,7 +324,12 @@ void FSkeletalMeshReferenceTransformDataflowNode::Evaluate(UE::Dataflow::FContex
 	}
 }
 
-
-
-
-
+void FGetPhysicsAssetFromSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&PhysicsAsset))
+	{
+		TObjectPtr<const USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh);
+		UPhysicsAsset* OutPhysicsAsset = InSkeletalMesh ? InSkeletalMesh->GetPhysicsAsset() : nullptr;
+		SetValue(Context, TObjectPtr<const UPhysicsAsset>(OutPhysicsAsset), &PhysicsAsset);
+	}
+}
