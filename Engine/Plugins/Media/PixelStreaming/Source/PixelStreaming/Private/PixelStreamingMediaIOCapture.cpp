@@ -54,7 +54,7 @@ void UPixelStreamingMediaIOCapture::OnCustomCapture_RenderingThread(
 	FVector2D											   CropV)
 {
 	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelStreamingMediaIOCapture Fence"));
-	if (UseExperimentalScheduling())
+	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
 	{
 		Fences.PushLast(Fence);
 	}
