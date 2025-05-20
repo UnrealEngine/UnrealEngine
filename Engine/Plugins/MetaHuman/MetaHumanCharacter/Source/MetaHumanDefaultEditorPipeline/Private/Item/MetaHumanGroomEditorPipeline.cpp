@@ -285,6 +285,8 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 			// TODO: Read/write build cache here
 
 			UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
+			CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+
 			GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
 			// Create a new optimized Groom if needed
