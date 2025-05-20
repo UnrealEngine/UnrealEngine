@@ -613,6 +613,7 @@ public:
 	FORCEINLINE bool AcquireWriteAccess()
 	{
 		FState LocalState = LoadState();
+		bool bSuccess = true;
 
 		if (LocalState.ReaderNum >= 1)
 		{	// check that all readers are on the current thread
@@ -633,7 +634,7 @@ public:
 					TEXT("Data race detected: %d reader(s) on another thread(s) while acquiring write access.\nCurrent thread %u callstack:\n%s"),
 					LocalState.ReaderNum - GetReadersTls()[ReaderIndex].Num, FPlatformTLS::GetCurrentThreadId(), *GetCurrentThreadCallstack());
 				
-				return false;
+				bSuccess = false;
 			}
 		}
 
@@ -648,7 +649,7 @@ public:
 					CurrentThreadId, *GetCurrentThreadCallstack(),
 					LocalState.GetWriterThreadId(), *GetThreadCallstack(LocalState.GetWriterThreadId()));
 
-				return false;
+				bSuccess = false;
 			}
 		}
 
@@ -666,10 +667,10 @@ public:
 				CurrentThreadId, *GetCurrentThreadCallstack(),
 				PrevState.GetWriterThreadId(), *GetThreadCallstack(PrevState.GetWriterThreadId()));
 
-			return false;
+			bSuccess = false;
 		}
 
-		return true;
+		return bSuccess;
 	}
 
 	// an overload that handles access detector destruction from inside a write access, must be used along with the corresponding
