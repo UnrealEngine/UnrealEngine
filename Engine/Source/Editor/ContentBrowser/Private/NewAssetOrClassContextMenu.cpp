@@ -99,11 +99,15 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 			{
 				if(bIsValidNewFolderPath)
 				{
-					NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."), FText::FromName(FirstSelectedPath));
+					NewFolderToolTip = FText::Format(
+						LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."),
+						IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(FirstSelectedPath, EContentBrowserItemTypeFilter::IncludeFolders));
 				}
 				else
 				{
-					NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."), FText::FromName(FirstSelectedPath));
+					NewFolderToolTip = FText::Format(
+						LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."),
+						IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(FirstSelectedPath, EContentBrowserItemTypeFilter::IncludeFolders));
 				}
 			}
 			else

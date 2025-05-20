@@ -1379,14 +1379,14 @@ bool UContentBrowserFileDataSource::CanRenameItem(const FContentBrowserItemData&
 	// We cannot rename the file mounts themselves
 	if (IsRootFileMount(InternalPath))
 	{
-		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, FText::Format(LOCTEXT("Error_FolderIsFileRoot", "Folder '{0}' is a root file path and cannot be renamed"), FText::FromName(InItem.GetVirtualPath())));
+		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, FText::Format(LOCTEXT("Error_FolderIsFileRoot", "Folder '{0}' is a root file path and cannot be renamed"), FText::FromName(InternalPath)));
 		return false;
 	}
 
 	// We cannot rename things outside of our file mounts
 	if (!IsKnownFileMount(InternalPath))
 	{
-		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, FText::Format(LOCTEXT("Error_FolderIsNotFilePath", "Folder '{0}' is not a known file path"), FText::FromName(InItem.GetVirtualPath())));
+		ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, FText::Format(LOCTEXT("Error_FolderIsNotFilePath", "Folder '{0}' is not a known file path"), FText::FromName(InternalPath)));
 		return false;
 	}
 

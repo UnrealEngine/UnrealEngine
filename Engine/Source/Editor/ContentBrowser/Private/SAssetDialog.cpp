@@ -88,7 +88,6 @@ SAssetDialog::SAssetDialog()
 	, bLastInputValidityCheckSuccessful(false)
 	, bPendingFocusNextFrame(true)
 	, bValidAssetsChosen(false)
-	, OpenedContextMenuWidget(EOpenedContextMenuWidget::None)
 {
 }
 
@@ -121,7 +120,7 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 	PathPickerConfig.bFocusSearchBoxWhenOpened = false;
 	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual);
 	PathPickerConfig.SetPathsDelegates.Add(&SetPathsDelegate);
-	PathPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu);	
+	PathPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu, EAssetDialogCommandContext::PathView);
 	PathPickerConfig.bOnPathSelectedPassesVirtualPaths = true;
 
 	FAssetPickerConfig AssetPickerConfig;
@@ -137,7 +136,7 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 	AssetPickerConfig.bCanShowDevelopersFolder = true;
 	AssetPickerConfig.OnFolderEntered = FOnPathSelected::CreateSP(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual);
 	AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP(this, &SAssetDialog::OnGetAssetContextMenu);
-	AssetPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu);
+	AssetPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu, EAssetDialogCommandContext::AssetView);
 
 	OnPathSelected = InConfig.OnPathSelected;
 
@@ -440,9 +439,22 @@ FReply SAssetDialog::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& In
 		CloseDialog();
 		return FReply::Handled();
 	}
-	else if (Commands->ProcessCommandBindings(InKeyEvent))
+	else
 	{
-		return FReply::Handled();
+		if (FSlateApplication::Get().HasFocusedDescendants(PathPicker->GetPathView().ToSharedRef()))
+		{
+			if (PathViewCommands->ProcessCommandBindings(InKeyEvent))
+			{
+				return FReply::Handled();
+			}
+		}
+		else if (FSlateApplication::Get().HasFocusedDescendants(AssetPicker->GetAssetView().ToSharedRef()))
+		{
+			if (AssetViewCommands->ProcessCommandBindings(InKeyEvent))
+			{
+				return FReply::Handled();
+			}
+		}
 	}
 
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
@@ -484,67 +496,78 @@ FReply SAssetDialog::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, con
 
 void SAssetDialog::BindCommands()
 {
-	Commands = TSharedPtr< FUICommandList >(new FUICommandList);
+	auto MapActions = [this](EAssetDialogCommandContext CommandContext, TSharedPtr<FUICommandList>& OutCommands)
+	{
+		OutCommands = MakeShared<FUICommandList>();
 
-	Commands->MapAction(FGenericCommands::Get().Rename, FUIAction(
-		FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteRename),
-		FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteRename)
-	));
+		OutCommands->MapAction(FGenericCommands::Get().Rename, FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteRename, CommandContext),
+			FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteRename, CommandContext)
+		));
 
-	Commands->MapAction(FGenericCommands::Get().Delete, FUIAction(
-		FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteDelete),
-		FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteDelete)
-	));
+		OutCommands->MapAction(FGenericCommands::Get().Delete, FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteDelete, CommandContext),
+			FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteDelete, CommandContext)
+		));
 
-	Commands->MapAction(FContentBrowserCommands::Get().CreateNewFolder, FUIAction(
-		FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteCreateNewFolder),
-		FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteCreateNewFolder)
-	));
+		OutCommands->MapAction(FContentBrowserCommands::Get().CreateNewFolder, FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteCreateNewFolder, CommandContext),
+			FCanExecuteAction::CreateSP(this, &SAssetDialog::CanExecuteCreateNewFolder, CommandContext)
+		));
+	};
+
+	MapActions(EAssetDialogCommandContext::AssetView, AssetViewCommands);
+	MapActions(EAssetDialogCommandContext::PathView, PathViewCommands);
 }
 
-bool SAssetDialog::CanExecuteRename() const
+bool SAssetDialog::CanExecuteRename(EAssetDialogCommandContext CommandContext) const
 {
-	switch (OpenedContextMenuWidget)
+	switch (CommandContext)
 	{
-		case EOpenedContextMenuWidget::AssetView: return ContentBrowserUtils::CanRenameFromAssetView(AssetPicker->GetAssetView());
-		case EOpenedContextMenuWidget::PathView: return ContentBrowserUtils::CanRenameFromPathView(PathPicker->GetPathView());
+		case EAssetDialogCommandContext::AssetView: return ContentBrowserUtils::CanRenameFromAssetView(AssetPicker->GetAssetView());
+		case EAssetDialogCommandContext::PathView: return ContentBrowserUtils::CanRenameFromPathView(PathPicker->GetPathView());
 	}
 
 	return false;
 }
 
-void SAssetDialog::ExecuteRename()
+void SAssetDialog::ExecuteRename(EAssetDialogCommandContext CommandContext)
 {
-	const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
-	if (SelectedItems.Num() > 0)
+	switch (CommandContext)
 	{
+	case EAssetDialogCommandContext::AssetView:
+	{
+		const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
 		if (SelectedItems.Num() == 1)
 		{
 			AssetPicker->GetAssetView()->RenameItem(SelectedItems[0]);
 		}
+		break;
 	}
-	else
-	{		
+	case EAssetDialogCommandContext::PathView:
+	{
 		const TArray<FContentBrowserItem> SelectedFolders = PathPicker->GetPathView()->GetSelectedFolderItems();
 		if (SelectedFolders.Num() == 1)
 		{
 			PathPicker->GetPathView()->RenameFolderItem(SelectedFolders[0]);
 		}
+		break;
+	}
 	}
 }
 
-bool SAssetDialog::CanExecuteDelete() const
+bool SAssetDialog::CanExecuteDelete(EAssetDialogCommandContext CommandContext) const
 {
-	switch (OpenedContextMenuWidget)
+	switch (CommandContext)
 	{
-		case EOpenedContextMenuWidget::AssetView: return ContentBrowserUtils::CanDeleteFromAssetView(AssetPicker->GetAssetView());
-		case EOpenedContextMenuWidget::PathView: return ContentBrowserUtils::CanDeleteFromPathView(PathPicker->GetPathView());
+		case EAssetDialogCommandContext::AssetView: return ContentBrowserUtils::CanDeleteFromAssetView(AssetPicker->GetAssetView());
+		case EAssetDialogCommandContext::PathView: return ContentBrowserUtils::CanDeleteFromPathView(PathPicker->GetPathView());
 	}
 
 	return false;
 }
 
-void SAssetDialog::ExecuteDelete()
+void SAssetDialog::ExecuteDelete(EAssetDialogCommandContext CommandContext)
 {
 	// Don't allow asset deletion during PIE
 	if (GIsEditor)
@@ -560,7 +583,7 @@ void SAssetDialog::ExecuteDelete()
 		}
 	}
 
-	if (OpenedContextMenuWidget != EOpenedContextMenuWidget::PathView)
+	if (CommandContext != EAssetDialogCommandContext::PathView)
 	{
 		const TArray<FContentBrowserItem> SelectedFiles = AssetPicker->GetAssetView()->GetSelectedFileItems();
 
@@ -598,7 +621,7 @@ void SAssetDialog::ExecuteDelete()
 	FText FirstFolderDisplayName;
 	TArray<FString> SelectedFolderInternalPaths;
 	{
-		const TArray<FContentBrowserItem> SelectedFolderItems = (OpenedContextMenuWidget == EOpenedContextMenuWidget::PathView) ?
+		const TArray<FContentBrowserItem> SelectedFolderItems = (CommandContext == EAssetDialogCommandContext::PathView) ?
 			PathPicker->GetPathView()->GetSelectedFolderItems() :
 			AssetPicker->GetAssetView()->GetSelectedFolderItems();
 
@@ -635,7 +658,7 @@ void SAssetDialog::ExecuteDelete()
 			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), SelectedFolderInternalPaths.Num());
 		}
 
-		const bool bResetSelection = OpenedContextMenuWidget == EOpenedContextMenuWidget::PathView;
+		const bool bResetSelection = CommandContext == EAssetDialogCommandContext::PathView;
 
 		// Spawn a confirmation dialog since this is potentially a highly destructive operation
 		ContentBrowserUtils::DisplayConfirmationPopup(
@@ -682,73 +705,114 @@ void SAssetDialog::SelectDefaultPaths()
 	AssetPicker->GetAssetView()->SetContentSources(DefaultContentSources);
 }
 
-bool SAssetDialog::ExecuteExploreInternal(bool bTest)
+void SAssetDialog::ExecuteExplore(EAssetDialogCommandContext Widget)
 {
-	bool bCanExplore = false;
-
-	TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
-	if (SelectedItems.Num() == 0)
+	TArray<FContentBrowserItem> SelectedItems;
+	TSharedPtr<SWidget> ParentContent;
+	switch (Widget)
 	{
+	case EAssetDialogCommandContext::AssetView:
+		SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
+		ParentContent = AssetPicker->GetAssetView();
+		break;
+	case EAssetDialogCommandContext::PathView:
 		SelectedItems = PathPicker->GetPathView()->GetSelectedFolderItems();
+		ParentContent = PathPicker->GetPathView();
+		break;
+	default:
+		return;
 	}
+	ContentBrowserUtils::ExploreFolders(SelectedItems, ParentContent.ToSharedRef());
+}
 
-	for (const FContentBrowserItem& SelectedItem : SelectedItems)
+bool SAssetDialog::CanExecuteExplore(EAssetDialogCommandContext Widget)
+{
+	TArray<FContentBrowserItem> SelectedItems;
+	switch (Widget)
 	{
-		FString ItemFilename;
-		if (SelectedItem.GetItemPhysicalPath(ItemFilename))
+	case EAssetDialogCommandContext::AssetView:
+		SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
+		break;
+	case EAssetDialogCommandContext::PathView:
+		SelectedItems = PathPicker->GetPathView()->GetSelectedFolderItems();
+		break;
+	default:
+		return false;
+	}
+	return ContentBrowserUtils::CanExploreFolders(SelectedItems);
+}
+
+FContentBrowserItem SAssetDialog::GetCreateNewFolderParent(EAssetDialogCommandContext CommandContext) const
+{
+	if (CommandContext == EAssetDialogCommandContext::AssetView)
+	{
+		TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
+		if (!SelectedItems.IsEmpty())
 		{
-			const bool bExists = SelectedItem.IsFile() ? FPaths::FileExists(ItemFilename) : FPaths::DirectoryExists(ItemFilename);
-			if (bExists)
+			if (SelectedItems.Num() == 1 && SelectedItems[0].IsFolder())
 			{
-				bCanExplore = true;
-
-				if (!bTest)
-				{
-					FPlatformProcess::ExploreFolder(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ItemFilename));
-				}
-				else
-				{
-					break;
-				}
+				return SelectedItems[0];
 			}
+			return {};
 		}
+		// If nothing is selected in the AssetView, use the parent folder from the PathView.
 	}
 
-	return bCanExplore;
-}
-
-void SAssetDialog::ExecuteExplore()
-{
-	//ExecuteExploreInternal(/*bTest*/ false);
-	ContentBrowserUtils::ExploreFolders(AssetPicker->GetAssetView()->GetSelectedItems(), AssetPicker->GetAssetView().ToSharedRef());
-}
-
-bool SAssetDialog::CanExecuteExplore()
-{
-	return ExecuteExploreInternal(/*bTest*/ true);
-}
-
-bool SAssetDialog::CanExecuteCreateNewFolder() const
-{	
+	TArray<FContentBrowserItem> SelectedFolders = PathPicker->GetPathView()->GetSelectedFolderItems();
 	// We can only create folders when we have a single path selected
-	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-	return ContentBrowserData->CanCreateFolder(GetCurrentSelectedVirtualPath(), nullptr);
-}
-
-void SAssetDialog::ExecuteCreateNewFolder()
-{
-	PathPicker->CreateNewFolder(GetCurrentSelectedVirtualPath().ToString(), CurrentContextMenuCreateNewFolderDelegate);
-}
-
-TSharedPtr<SWidget> SAssetDialog::OnGetFolderContextMenu(const TArray<FString>& SelectedPaths, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder)
-{
-	if (FSlateApplication::Get().HasFocusedDescendants(PathPicker.ToSharedRef()))
+	if (SelectedFolders.Num() == 1)
 	{
-		OpenedContextMenuWidget = EOpenedContextMenuWidget::PathView;
+		return SelectedFolders[0];
 	}
-	else if (FSlateApplication::Get().HasFocusedDescendants(AssetPicker.ToSharedRef()))
+
+	return {};
+}
+
+bool SAssetDialog::CanExecuteCreateNewFolder(EAssetDialogCommandContext CommandContext) const
+{
+	const FContentBrowserItem CreateNewFolderParent = GetCreateNewFolderParent(CommandContext);
+	if (!CreateNewFolderParent.IsValid())
 	{
-		OpenedContextMenuWidget = EOpenedContextMenuWidget::AssetView;
+		return false;
+	}
+
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	return ContentBrowserData->CanCreateFolder(CreateNewFolderParent.GetVirtualPath(), nullptr);
+}
+
+void SAssetDialog::ExecuteCreateNewFolder(EAssetDialogCommandContext CommandContext)
+{
+	const FContentBrowserItem CreateNewFolderParent = GetCreateNewFolderParent(CommandContext);
+	if (!CreateNewFolderParent.IsValid())
+	{
+		return;
+	}
+
+	FOnCreateNewFolder OnCreateNewFolder;
+	switch (CommandContext)
+	{
+	case EAssetDialogCommandContext::AssetView:
+		OnCreateNewFolder = FOnCreateNewFolder::CreateSP(AssetPicker->GetAssetView().ToSharedRef(), &SAssetView::NewFolderItemRequested);
+		break;
+	case EAssetDialogCommandContext::PathView:
+		OnCreateNewFolder = FOnCreateNewFolder::CreateSP(PathPicker->GetPathView().ToSharedRef(), &SPathView::NewFolderItemRequested);
+		break;
+	}
+
+	PathPicker->CreateNewFolder(CreateNewFolderParent.GetVirtualPath().ToString(), OnCreateNewFolder);
+}
+
+TSharedPtr<SWidget> SAssetDialog::OnGetFolderContextMenu(const TArray<FString>& SelectedPaths, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder, EAssetDialogCommandContext CommandContext)
+{
+	TSharedPtr<const FUICommandList> Commands;
+	switch (CommandContext)
+	{
+	case EAssetDialogCommandContext::AssetView:
+		Commands = AssetViewCommands;
+		break;
+	case EAssetDialogCommandContext::PathView:
+		Commands = PathViewCommands;
+		break;
 	}
 
 	TSharedPtr<FExtender> Extender;
@@ -757,53 +821,46 @@ TSharedPtr<SWidget> SAssetDialog::OnGetFolderContextMenu(const TArray<FString>& 
 		Extender = InMenuExtender.Execute(SelectedPaths);
 	}
 
-	if (FSlateApplication::Get().HasFocusedDescendants(PathPicker.ToSharedRef()))
-	{
-		PathPicker->SetPaths(SelectedPaths);
-	}
-
-	CurrentContextMenuCreateNewFolderDelegate = InOnCreateNewFolder;
-
 	FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, Commands, Extender);
-	SetupContextMenuContent(MenuBuilder, SelectedPaths);
+	SetupContextMenuContent(CommandContext, MenuBuilder);
 
 	return MenuBuilder.MakeWidget();
 }
 
 TSharedPtr<SWidget> SAssetDialog::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets)
 {
-	OpenedContextMenuWidget = EOpenedContextMenuWidget::AssetView;
+	FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, AssetViewCommands);
 
-	FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, Commands);
-
-	CurrentContextMenuCreateNewFolderDelegate = FOnCreateNewFolder::CreateSP(AssetPicker->GetAssetView().Get(), &SAssetView::NewFolderItemRequested);
-
-	TArray<FString> Paths;
-	SetupContextMenuContent(MenuBuilder, Paths);
+	SetupContextMenuContent(EAssetDialogCommandContext::AssetView, MenuBuilder);
 
 	return MenuBuilder.MakeWidget();
 }
 
-void SAssetDialog::SetupContextMenuContent(FMenuBuilder& MenuBuilder, const TArray<FString>& SelectedPaths)
+void SAssetDialog::SetupContextMenuContent(EAssetDialogCommandContext CommandContext, FMenuBuilder& MenuBuilder)
 {
 	const FName ContentBrowserStyleSetName = UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName();
 
 	FText NewFolderToolTip;
 
-	if (SelectedPaths.Num() > 0)
+	const FContentBrowserItem CreateNewFolderParent = GetCreateNewFolderParent(CommandContext);
+	if (CreateNewFolderParent.IsValid())
 	{
-		if (CanExecuteCreateNewFolder())
+		if (CanExecuteCreateNewFolder(CommandContext))
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."), FText::FromString(SelectedPaths[0]));
+			NewFolderToolTip = FText::Format(
+				LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."),
+				IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(CreateNewFolderParent));
 		}
 		else
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."), FText::FromString(SelectedPaths[0]));
+			NewFolderToolTip = FText::Format(
+				LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."),
+				IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(CreateNewFolderParent));
 		}
 	}
 	else
 	{
-		NewFolderToolTip = FText(LOCTEXT("NewFolderTooltip_InvalidAction", "Cannot create new folders when an asset is selected."));
+		NewFolderToolTip = FText(LOCTEXT("NewFolderTooltip_InvalidAction", "Can only create folders when there is a single path selected."));
 	}
 
 	MenuBuilder.BeginSection("AssetDialogOptions", LOCTEXT("AssetDialogMenuHeading", "Options"));
@@ -814,13 +871,13 @@ void SAssetDialog::SetupContextMenuContent(FMenuBuilder& MenuBuilder, const TArr
 
 	MenuBuilder.EndSection();
 
-	if (CanExecuteExplore())
+	if (CanExecuteExplore(CommandContext))
 	{
 		MenuBuilder.BeginSection("AssetDialogExplore", LOCTEXT("AssetDialogExploreHeading", "Explore"));
 		MenuBuilder.AddMenuEntry(ContentBrowserUtils::GetExploreFolderText(),
 			LOCTEXT("ExploreTooltip", "Finds this folder on disk."),
 			FSlateIcon(ContentBrowserStyleSetName, "SystemWideCommands.FindInContentBrowser"),
-			FUIAction(FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteExplore)));
+			FUIAction(FExecuteAction::CreateSP(this, &SAssetDialog::ExecuteExplore, CommandContext)));
 		MenuBuilder.EndSection();
 	}
 }
@@ -907,7 +964,9 @@ void SAssetDialog::OnUpdateHistoryData(FHistoryData& HistoryData) const
 	const FAssetViewContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
 	const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
 
-	const FText NewSource = ContentSources.HasVirtualPaths() ? FText::FromName(ContentSources.GetVirtualPaths()[0]) : (ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
+	const FText NewSource = ContentSources.HasVirtualPaths() ?
+		IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(ContentSources.GetVirtualPaths()[0], EContentBrowserItemTypeFilter::IncludeFolders) :
+		(ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
 
 	HistoryData.HistoryDesc = NewSource;
 	HistoryData.ContentSources = ContentSources;
@@ -926,7 +985,7 @@ FText SAssetDialog::GetAssetNameText() const
 
 FText SAssetDialog::GetPathNameText() const
 {
-	return FText::FromName(GetCurrentSelectedVirtualPath());
+	return IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(GetCurrentSelectedVirtualPath(), EContentBrowserItemTypeFilter::IncludeFolders);
 }
 
 void SAssetDialog::OnAssetNameTextCommited(const FText& InText, ETextCommit::Type InCommitType)
@@ -973,7 +1032,7 @@ void SAssetDialog::OnPathTextEdited(const FString& NewPath)
 	}
 }
 
-TArray<FString> SAssetDialog::OnCompletePathPrefix(const FString& Prefix) const
+TArray<FNavigationBarComboOption> SAssetDialog::OnCompletePathPrefix(const FString& Prefix) const
 {
 	FStringView PrefixView = Prefix;
 	
@@ -994,14 +1053,14 @@ TArray<FString> SAssetDialog::OnCompletePathPrefix(const FString& Prefix) const
 		*PathPicker->GetPathView()
 	);
 	
-	TArray<FString> Results;
+	TArray<FNavigationBarComboOption> Results;
 	for (const FContentBrowserItem& Item : SubItems)
 	{
 		FName Path = Item.GetVirtualPath();
 		FNameBuilder PathBuilder(Path);
 		if (PathBuilder.ToView().StartsWith(Prefix))
 		{
-			Results.Add(Item.GetVirtualPath().ToString());
+			Results.Emplace(Path);
 		}
 	}
 	return Results;
@@ -1071,9 +1130,20 @@ void SAssetDialog::OnCrumbDelimiterItemClicked(FString ClickedPath)
 	SetCurrentlySelectedPath(ClickedPath, EContentBrowserPathType::Virtual);
 }
 
-TArray<FString> SAssetDialog::GetRecentPaths() const
+TArray<FNavigationBarComboOption> SAssetDialog::GetRecentPaths() const
 {
-	return RecentDirectories;
+	TArray<FNavigationBarComboOption> RecentPaths;
+	RecentPaths.Reserve(RecentDirectories.Num());
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	for (const FString& RecentDirectory : RecentDirectories)
+	{
+		FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(FName(RecentDirectory), EContentBrowserItemTypeFilter::IncludeFolders);
+		if (Item.IsValid())
+		{
+			RecentPaths.Emplace(ContentBrowserData->ConvertVirtualPathToDisplay(Item), RecentDirectory);
+		}
+	}
+	return RecentPaths;
 }
 
 void SAssetDialog::SetCurrentlySelectedPath(const FString& NewPath, const EContentBrowserPathType InPathType)

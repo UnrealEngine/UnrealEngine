@@ -30,6 +30,7 @@ enum class ELocationSource
 // Type for list view control
 struct FLocationItem
 {
+	FText DisplayPath;
 	FString VirtualPath;
 	ELocationSource Source;
 };
@@ -68,14 +69,14 @@ public:
 		return FReply::Unhandled();
 	}
 	
-	void SetItems(TArray<FString> InItems, ELocationSource InSource)
+	void SetItems(TArray<FNavigationBarComboOption> InItems, ELocationSource InSource)
 	{
 		RequestListRefresh();
 		ClearSelection();
 		Items.Reset(InItems.Num());
-		for (FString& Item : InItems)
+		for (FNavigationBarComboOption& Item : InItems)
 		{
-			Items.Emplace(MakeShared<FLocationItem>(FLocationItem{MoveTemp(Item), InSource}));
+			Items.Emplace(MakeShared<FLocationItem>(FLocationItem{ MoveTemp(Item.DisplayPath), MoveTemp(Item.VirtualPath), InSource }));
 		}
 	}
 	
@@ -102,6 +103,18 @@ protected:
 	FOnKeyChar OnKeyCharHandler;
 	TArray<TSharedPtr<FLocationItem>> Items;
 };
+
+FNavigationBarComboOption::FNavigationBarComboOption(FName InVirtualPath)
+{
+	VirtualPath = InVirtualPath.ToString();
+	DisplayPath = FText::FromString(VirtualPath);
+}
+
+FNavigationBarComboOption::FNavigationBarComboOption(const FText& InDisplayPath, const FString& InVirtualPath)
+	: DisplayPath(InDisplayPath)
+	, VirtualPath(InVirtualPath)
+{
+}
 
 void SNavigationBar::Construct(const FArguments& InArgs)
 {
@@ -297,7 +310,7 @@ FReply SNavigationBar::OnButtonClicked()
 void SNavigationBar::GenerateHistoryOptions()
 {
 	PopupHeading = LOCTEXT("NavigationBar.HistoryHeader", "HISTORY");
-	TArray<FString> Options;
+	TArray<FNavigationBarComboOption> Options;
 	if (OnGetComboOptions.IsBound())
 	{
 		Options = OnGetComboOptions.Execute();
@@ -308,7 +321,7 @@ void SNavigationBar::GenerateHistoryOptions()
 void SNavigationBar::GenerateCompletionOptions(const FString& Prefix)
 {
 	PopupHeading = LOCTEXT("NavigationBar.SuggestionsHeader", "SUGGESTIONS"); 
-	TArray<FString> Options;
+	TArray<FNavigationBarComboOption> Options;
 	if (OnCompletePrefix.IsBound())
 	{
 		Options = OnCompletePrefix.Execute(Prefix);
@@ -504,7 +517,7 @@ TSharedRef<ITableRow> SNavigationBar::HandleGenerateComboRow(TSharedPtr<FLocatio
 			.Padding(2.0f, 0.0f)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(ForItem->VirtualPath))
+				.Text(ForItem->DisplayPath)
 			]
 		];
 }

@@ -1603,9 +1603,6 @@ void SContentBrowser::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToS
 {
 	// For now we just forcefully enable the legacy content source when a sync is requested so it succeeds
 	ContentSourcesContainer->ActivateLegacyContentSource();
-	
-	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-	const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
 
 	TArray<FContentBrowserItem> NewItemsToSync = ContentBrowserUtils::FilterOrAliasItems(ItemsToSync);
 	ItemsToSync = NewItemsToSync;
@@ -2058,7 +2055,19 @@ void SContentBrowser::LoadSettings(const FName& InInstanceName)
 	}
 	LegacyContentSourceWidgets->AssetViewPtr->LoadSettings(GEditorPerProjectIni, SettingsIniSection, SettingsString);
 
-	GConfig->GetArray(*SettingsIniSection, *(SettingsString + TEXT(".JumpMRU")), JumpMRU, GEditorPerProjectIni);
+	TArray<FString> TempJumpMRU;
+	GConfig->GetArray(*SettingsIniSection, *(SettingsString + TEXT(".JumpMRU")), TempJumpMRU, GEditorPerProjectIni);
+
+	// We previously allowed some non-normalized paths, fix those up.
+	JumpMRU.Reset(TempJumpMRU.Num());
+	for (FString& Path : TempJumpMRU)
+	{
+		FPaths::NormalizeDirectoryName(Path);
+		if (!JumpMRU.Contains(Path))
+		{
+			JumpMRU.Add(MoveTemp(Path));
+		}
+	}
 }
 
 void SContentBrowser::SourcesChanged(const TArray<FString>& SelectedPaths, const TArray<FCollectionRef>& SelectedCollections)
@@ -2269,9 +2278,15 @@ void SContentBrowser::SetSelectedPaths(const TArray<FString>& FolderPaths, bool 
 			LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
 		}
 
-		LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(FolderPaths);
-		LegacyContentSourceWidgets->FavoritePathViewPtr->SetSelectedPaths(FolderPaths);
-		PathSelected(FolderPaths[0]);
+		TArray<FString> NormalizedFolderPaths = FolderPaths;
+		for (FString& NormalizedFolderPath : NormalizedFolderPaths)
+		{
+			FPaths::NormalizeDirectoryName(NormalizedFolderPath);
+		}
+
+		LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
+		LegacyContentSourceWidgets->FavoritePathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
+		PathSelected(NormalizedFolderPaths[0]);
 	}
 }
 
@@ -2326,7 +2341,8 @@ void SContentBrowser::OnUpdateHistoryData(FHistoryData& HistoryData) const
 	const FAssetViewContentSources& ContentSources = LegacyContentSourceWidgets->AssetViewPtr->GetContentSources();
 	const TArray<FContentBrowserItem> SelectedItems = LegacyContentSourceWidgets->AssetViewPtr->GetSelectedItems();
 
-	const FText NewSource = ContentSources.HasVirtualPaths() ? FText::FromName(ContentSources.GetVirtualPaths()[0]) :
+	const FText NewSource = ContentSources.HasVirtualPaths() ?
+		IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(ContentSources.GetVirtualPaths()[0], EContentBrowserItemTypeFilter::IncludeFolders) :
 		(ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
 
 	HistoryData.HistoryDesc = NewSource;
@@ -2579,9 +2595,20 @@ void SContentBrowser::OnPathClicked( const FString& CrumbData )
 	}
 }
 
-TArray<FString> SContentBrowser::GetRecentPaths() const
+TArray<FNavigationBarComboOption> SContentBrowser::GetRecentPaths() const
 {
-	return JumpMRU;	
+	TArray<FNavigationBarComboOption> RecentPaths;
+	RecentPaths.Reserve(JumpMRU.Num());
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	for (const FString& RecentPath : JumpMRU)
+	{
+		FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(FName(RecentPath), EContentBrowserItemTypeFilter::IncludeFolders);
+		if (Item.IsValid())
+		{
+			RecentPaths.Emplace(ContentBrowserData->ConvertVirtualPathToDisplay(Item), RecentPath);
+		}
+	}
+	return RecentPaths;
 }
 
 void SContentBrowser::OnPathMenuItemClicked(FString ClickedPath)
@@ -2600,7 +2627,7 @@ bool SContentBrowser::OnCanEditPathAsText(const FString& Text) const
 	return true;
 }
 
-TArray<FString> SContentBrowser::OnCompletePathPrefix(const FString& Prefix) const
+TArray<FNavigationBarComboOption> SContentBrowser::OnCompletePathPrefix(const FString& Prefix) const
 {
 	FStringView PrefixView = Prefix;
 	
@@ -2620,14 +2647,14 @@ TArray<FString> SContentBrowser::OnCompletePathPrefix(const FString& Prefix) con
 		LegacyContentSourceWidgets->PathViewPtr->GetContentBrowserItemAttributeFilter(),
 		InstanceName,
 		*LegacyContentSourceWidgets->PathViewPtr); 
-	TArray<FString> Results;
+	TArray<FNavigationBarComboOption> Results;
 	for (const FContentBrowserItem& Item : SubItems)
 	{
 		FName Path = Item.GetVirtualPath();
 		FNameBuilder PathBuilder(Path);
 		if (PathBuilder.ToView().StartsWith(Prefix))
 		{
-			Results.Add(Item.GetVirtualPath().ToString());
+			Results.Emplace(Item.GetVirtualPath());
 		}
 	}
 	return Results;
@@ -5108,11 +5135,11 @@ void SContentBrowser::PopulateFolderContextMenu(UToolMenu* Menu)
 	{
 		if(bCanCreateNewFolder)
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."), FText::FromName(SelectedFolders[0].GetVirtualPath()));
+			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."), ContentBrowserData->ConvertVirtualPathToDisplay(SelectedFolders[0]));
 		}
 		else
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."), FText::FromName(SelectedFolders[0].GetVirtualPath()));
+			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."), ContentBrowserData->ConvertVirtualPathToDisplay(SelectedFolders[0]));
 		}
 	}
 	else

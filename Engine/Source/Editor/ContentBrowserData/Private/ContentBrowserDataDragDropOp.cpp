@@ -171,7 +171,8 @@ FText FContentBrowserDataDragDropOp::GetFirstItemText() const
 
 	if (DraggedFolders.Num() > 0)
 	{
-		return FText::FromName(DraggedFolders[0].GetVirtualPath());
+		UContentBrowserDataSubsystem* ContentBrowserData = GEditor->GetEditorSubsystem<UContentBrowserDataSubsystem>();
+		return ContentBrowserData->ConvertVirtualPathToDisplay(DraggedFolders[0]);
 	}
 
 	return FText::GetEmpty();

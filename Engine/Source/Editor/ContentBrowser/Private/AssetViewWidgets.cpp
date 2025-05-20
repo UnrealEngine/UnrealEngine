@@ -24,6 +24,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
 #include "ContentBrowserDataSource.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserModule.h"
@@ -40,6 +41,7 @@
 #include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "IContentBrowserDataModule.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
@@ -874,7 +876,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 			}
 			else
 			{
-				AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPath", "Path"), FText::FromName(AssetItem->GetItem().GetVirtualPath()), false);
+				AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPath", "Path"), IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(AssetItem->GetItem()), false);
 			}
 
 			if (ItemAssetData.IsValid() && FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
@@ -1193,7 +1195,7 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 		else
 		{
 			const FText FolderName = GetNameText();
-			const FText FolderPath = FText::FromName(AssetItem->GetItem().GetVirtualPath());
+			const FText FolderPath = IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(AssetItem->GetItem());
 
 			// Create a box to hold every line of info in the body of the tooltip
 			TSharedRef<SVerticalBox> InfoBox = SNew(SVerticalBox);

@@ -19,6 +19,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
+#include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "PluginDescriptor.h"
 #include "Settings/ContentBrowserSettings.h"
@@ -1141,6 +1142,93 @@ TArray<FString> UContentBrowserDataSubsystem::ConvertInternalPathsToVirtual(cons
 	}
 
 	return VirtualPaths;
+}
+
+FText UContentBrowserDataSubsystem::ConvertVirtualPathToDisplay(const FStringView InVirtualPath, const EContentBrowserItemTypeFilter InLeafType) const
+{
+	FString DisplayPath;
+	DisplayPath.Reserve(InVirtualPath.Len());
+
+	TArray<FStringView, TInlineAllocator<8>> Components;
+	FPathViews::IterateComponents(InVirtualPath, [&Components](FStringView Component)
+	{
+		if (!Component.IsEmpty())
+		{
+			Components.Add(Component);
+		}
+	});
+
+	FNameBuilder PathBuilder;
+	for (int32 Index = 0; Index < Components.Num(); ++Index)
+	{
+		PathBuilder.AppendChar(TEXT('/'));
+		PathBuilder.Append(Components[Index]);
+
+		DisplayPath += TEXT('/');
+		const FContentBrowserItem Item = GetItemAtPath(FName(PathBuilder), Index + 1 == Components.Num() ? InLeafType : EContentBrowserItemTypeFilter::IncludeFolders);
+		if (Item.IsValid())
+		{
+			DisplayPath += Item.GetDisplayName().ToString();
+		}
+		else
+		{
+			DisplayPath += Components[Index];
+		}
+	}
+
+	return FText::FromString(MoveTemp(DisplayPath));
+}
+
+FText UContentBrowserDataSubsystem::ConvertVirtualPathToDisplay(FName InVirtualPath, const EContentBrowserItemTypeFilter InLeafType) const
+{
+	FNameBuilder VirtualPath;
+	InVirtualPath.AppendString(VirtualPath);
+	return ConvertVirtualPathToDisplay(VirtualPath.ToView(), InLeafType);
+}
+
+FText UContentBrowserDataSubsystem::ConvertVirtualPathToDisplay(const FContentBrowserItem& InItem) const
+{
+	FNameBuilder VirtualPath;
+	InItem.GetVirtualPath().AppendString(VirtualPath);
+
+	FString DisplayPath;
+	DisplayPath.Reserve(VirtualPath.Len());
+
+	TArray<FStringView, TInlineAllocator<8>> Components;
+	FPathViews::IterateComponents(VirtualPath, [&Components](FStringView Component)
+	{
+		if (!Component.IsEmpty())
+		{
+			Components.Add(Component);
+		}
+	});
+
+	FNameBuilder PathBuilder;
+	for (int32 Index = 0; Index < Components.Num(); ++Index)
+	{
+		PathBuilder.AppendChar(TEXT('/'));
+		PathBuilder.Append(Components[Index]);
+
+		DisplayPath += TEXT('/');
+		if (Index + 1 == Components.Num())
+		{
+			DisplayPath += InItem.GetDisplayName().ToString();
+		}
+		else
+		{
+			const FContentBrowserItem Item = GetItemAtPath(FName(PathBuilder), EContentBrowserItemTypeFilter::IncludeFolders);
+			if (Item.IsValid())
+			{
+				DisplayPath += Item.GetDisplayName().ToString();
+			}
+			else
+			{
+				DisplayPath += Components[Index];
+			}
+		}
+	}
+
+	return FText::FromString(MoveTemp(DisplayPath));
 }
 
 void UContentBrowserDataSubsystem::SetGenerateVirtualPathPrefixDelegate(const FContentBrowserGenerateVirtualPathDelegate& InDelegate)

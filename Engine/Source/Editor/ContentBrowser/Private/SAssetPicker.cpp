@@ -851,12 +851,12 @@ void SAssetPicker::HandleSearchSettingsChanged()
 TSharedPtr<SWidget> SAssetPicker::GetItemContextMenu(TArrayView<const FContentBrowserItem> SelectedItems)
 {
 	// We may only open the file or folder context menu (folder takes priority), so see whether we have any folders selected
-	TArray<FContentBrowserItem> SelectedFolders;
+	TArray<const FContentBrowserItem*> SelectedFolders;
 	for (const FContentBrowserItem& SelectedItem : SelectedItems)
 	{
 		if (SelectedItem.IsFolder())
 		{
-			SelectedFolders.Add(SelectedItem);
+			SelectedFolders.Add(&SelectedItem);
 		}
 	}
 
@@ -865,9 +865,10 @@ TSharedPtr<SWidget> SAssetPicker::GetItemContextMenu(TArrayView<const FContentBr
 		// Folders selected - show the folder menu
 
 		TArray<FString> SelectedPackagePaths;
-		for (const FContentBrowserItem& SelectedFolder : SelectedFolders)
+		SelectedPackagePaths.Reserve(SelectedFolders.Num());
+		for (const FContentBrowserItem* SelectedFolder : SelectedFolders)
 		{
-			FName PackagePath = SelectedFolder.GetInvariantPath();
+			const FName PackagePath = SelectedFolder->GetInternalPath();
 			if (!PackagePath.IsNone())
 			{
 				SelectedPackagePaths.Add(PackagePath.ToString());

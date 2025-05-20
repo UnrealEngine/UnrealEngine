@@ -76,6 +76,7 @@ struct FContentBrowserItem;
 struct FContentBrowserItemPath;
 struct FGeometry;
 struct FKeyEvent;
+struct FNavigationBarComboOption;
 struct FPointerEvent;
 struct FSlateBrush;
 struct FToolMenuContext;
@@ -378,7 +379,7 @@ private:
 	bool ParseCollectionCrumbData(const FString& CrumbData, FCollectionSource*& OutCollectionSource, FCollectionNameType& OutCollection) const;
 
 	/** Return a list of recently visited locations which can be used with OnNavigateToPath to return to those locations */
-	TArray<FString> GetRecentPaths() const;	
+	TArray<FNavigationBarComboOption> GetRecentPaths() const;
 	
 	/** Navigate to a location by text identifier. E.g. a virtual path such as /All/Game/MyFolder */
 	void OnNavigateToPath(const FString& Path);
@@ -390,7 +391,7 @@ private:
 	bool OnCanEditPathAsText(const FString& Text) const;
 	
 	/** Returns a list of valid paths starting with Prefix which can be navigated to with OnNavigateToPath */
-	TArray<FString> OnCompletePathPrefix(const FString& Prefix) const;
+	TArray<FNavigationBarComboOption> OnCompletePathPrefix(const FString& Prefix) const;
 
 	/** Register the context objects needed for the "Add New" menu */
 	void AppendNewMenuContextObjects(const EContentBrowserDataMenuContext_AddNewMenuDomain InDomain, const TArray<FName>& InSelectedPaths, FToolMenuContext& InOutMenuContext, UContentBrowserToolbarMenuContext* CommonContext, bool bCanBeModified);

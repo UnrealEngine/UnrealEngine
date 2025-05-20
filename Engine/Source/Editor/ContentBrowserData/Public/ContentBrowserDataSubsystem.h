@@ -354,6 +354,14 @@ public:
 	TArray<FString> ConvertInternalPathsToVirtual(const TArray<FString>& InPaths);
 
 	/**
+	 * Converts a virtual path to a display path, where each path segment is replaced with the display name of its corresponding FContentBrowserItem.
+	 * This path will display similar to the Content Browser's navigation bar.
+	 */
+	FText ConvertVirtualPathToDisplay(const FStringView InVirtualPath, const EContentBrowserItemTypeFilter InLeafType) const;
+	FText ConvertVirtualPathToDisplay(FName InVirtualPath, const EContentBrowserItemTypeFilter InLeafType) const;
+	FText ConvertVirtualPathToDisplay(const FContentBrowserItem& InItem) const;
+
+	/**
 	 * Converts virtual path back into an internal or invariant path
 	 */
 	EContentBrowserPathType TryConvertVirtualPath(const FStringView InPath, FStringBuilderBase& OutPath) const;

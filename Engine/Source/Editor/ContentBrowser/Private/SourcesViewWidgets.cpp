@@ -8,6 +8,7 @@
 #include "CollectionViewUtils.h"
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDataSource.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserModule.h"
@@ -20,6 +21,7 @@
 #include "DragDropHandler.h"
 #include "Fonts/SlateFontInfo.h"
 #include "GenericPlatform/ICursor.h"
+#include "IContentBrowserDataModule.h"
 #include "Input/DragAndDrop.h"
 #include "Layout/Children.h"
 #include "Layout/Margin.h"
@@ -380,7 +382,7 @@ FText SAssetTreeItem::GetToolTipText() const
 	{
 		// If this item is a plugin folder, append the plugin description to the tooltip
 		const FContentBrowserItem& Item = TreeItemPin->GetItem();
-		FText PathText = FText::FromName(Item.GetVirtualPath());
+		FText PathText = IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(Item);
 		if (Item.IsInPlugin())
 		{
 			FNameBuilder ItemPath{Item.GetInternalPath()};

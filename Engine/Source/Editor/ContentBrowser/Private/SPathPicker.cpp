@@ -103,13 +103,7 @@ void SPathPicker::OnItemSelectionChanged(const FContentBrowserItem& SelectedItem
 
 TSharedPtr<SWidget> SPathPicker::GetItemContextMenu(TArrayView<const FContentBrowserItem> SelectedItems)
 {
-	TArray<FString> SelectedPackagePaths;
-	for (const FContentBrowserItem& SelectedItem : SelectedItems)
-	{
-		SelectedPackagePaths.Add(SelectedItem.GetVirtualPath().ToString());
-	}
-
-	if (SelectedPackagePaths.Num() == 0)
+	if (SelectedItems.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -118,13 +112,13 @@ TSharedPtr<SWidget> SPathPicker::GetItemContextMenu(TArrayView<const FContentBro
 
 	if (OnGetFolderContextMenu.IsBound())
 	{
-		return OnGetFolderContextMenu.Execute(SelectedPackagePaths, OnGetPathContextMenuExtender, OnCreateNewFolder);
+		return OnGetFolderContextMenu.Execute(GetInternalPaths(SelectedItems), OnGetPathContextMenuExtender, OnCreateNewFolder);
 	}
 
-	return GetFolderContextMenu(SelectedPackagePaths, OnGetPathContextMenuExtender, OnCreateNewFolder);
+	return GetFolderContextMenu(SelectedItems, OnGetPathContextMenuExtender, OnCreateNewFolder);
 }
 
-TSharedPtr<SWidget> SPathPicker::GetFolderContextMenu(const TArray<FString>& SelectedPaths, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder)
+TSharedPtr<SWidget> SPathPicker::GetFolderContextMenu(TArrayView<const FContentBrowserItem> SelectedItems, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder)
 {
 	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
 
@@ -132,7 +126,7 @@ TSharedPtr<SWidget> SPathPicker::GetFolderContextMenu(const TArray<FString>& Sel
 	if (InMenuExtender.IsBound())
 	{
 		// Code using extenders here currently expects internal paths
-		Extender = InMenuExtender.Execute(ContentBrowserData->TryConvertVirtualPathsToInternal(SelectedPaths));
+		Extender = InMenuExtender.Execute(GetInternalPaths(SelectedItems));
 	}
 
 	const bool bInShouldCloseWindowAfterSelection = true;
@@ -140,18 +134,22 @@ TSharedPtr<SWidget> SPathPicker::GetFolderContextMenu(const TArray<FString>& Sel
 	FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterSelection, nullptr, Extender, bCloseSelfOnly);
 
 	// We can only create folders when we have a single path selected
-	const bool bCanCreateNewFolder = SelectedPaths.Num() == 1 && ContentBrowserData->CanCreateFolder(*SelectedPaths[0], nullptr);
+	const bool bCanCreateNewFolder = SelectedItems.Num() == 1 && ContentBrowserData->CanCreateFolder(SelectedItems[0].GetVirtualPath(), nullptr);
 
 	FText NewFolderToolTip;
-	if(SelectedPaths.Num() == 1)
+	if(SelectedItems.Num() == 1)
 	{
 		if(bCanCreateNewFolder)
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."), FText::FromString(SelectedPaths[0]));
+			NewFolderToolTip = FText::Format(
+				LOCTEXT("NewFolderTooltip_CreateIn", "Create a new folder in {0}."),
+				IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(SelectedItems[0]));
 		}
 		else
 		{
-			NewFolderToolTip = FText::Format(LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."), FText::FromString(SelectedPaths[0]));
+			NewFolderToolTip = FText::Format(
+				LOCTEXT("NewFolderTooltip_InvalidPath", "Cannot create new folders in {0}."),
+				IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(SelectedItems[0]));
 		}
 	}
 	else
@@ -165,13 +163,28 @@ TSharedPtr<SWidget> SPathPicker::GetFolderContextMenu(const TArray<FString>& Sel
 		NewFolderToolTip,
 		FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.NewFolderIcon"),
 		FUIAction(
-			FExecuteAction::CreateSP(this, &SPathPicker::CreateNewFolder, SelectedPaths.Num() > 0 ? SelectedPaths[0] : FString(), InOnCreateNewFolder),
+			FExecuteAction::CreateSP(this, &SPathPicker::CreateNewFolder, SelectedItems.Num() > 0 ? SelectedItems[0].GetVirtualPath().ToString() : FString(), InOnCreateNewFolder),
 			FCanExecuteAction::CreateLambda( [bCanCreateNewFolder] { return bCanCreateNewFolder; } )
 			),
 		"FolderContext"
 		);
 
 	return MenuBuilder.MakeWidget();
+}
+
+TArray<FString> SPathPicker::GetInternalPaths(TArrayView<const FContentBrowserItem> SelectedItems)
+{
+	TArray<FString> InternalPaths;
+	InternalPaths.Reserve(SelectedItems.Num());
+	for (const FContentBrowserItem& SelectedItem : SelectedItems)
+	{
+		const FName InternalPath = SelectedItem.GetInternalPath();
+		if (!InternalPath.IsNone())
+		{
+			InternalPaths.Add(InternalPath.ToString());
+		}
+	}
+	return InternalPaths;
 }
 
 void SPathPicker::ExecuteRenameFolder()

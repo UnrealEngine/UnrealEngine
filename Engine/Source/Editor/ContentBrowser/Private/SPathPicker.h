@@ -62,7 +62,8 @@ private:
 
 	/** Handler for the context menu for folder items */
 	TSharedPtr<SWidget> GetItemContextMenu(TArrayView<const FContentBrowserItem> SelectedItems);
-	TSharedPtr<SWidget> GetFolderContextMenu(const TArray<FString>& SelectedPaths, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder);
+	TSharedPtr<SWidget> GetFolderContextMenu(TArrayView<const FContentBrowserItem> SelectedItems, FContentBrowserMenuExtender_SelectedPaths InMenuExtender, FOnCreateNewFolder InOnCreateNewFolder);
+	static TArray<FString> GetInternalPaths(TArrayView<const FContentBrowserItem> SelectedItems);
 
 private:
 

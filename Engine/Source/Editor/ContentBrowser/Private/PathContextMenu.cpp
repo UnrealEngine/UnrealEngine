@@ -126,7 +126,7 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 				{
 					if(Context->bCanBeModified)
 					{
-						NewAssetToolTip = FText::Format(LOCTEXT("NewAssetTooltip_CreateIn", "Create a new item in {0}."), FText::FromName(SelectedFolders[0].GetVirtualPath()));
+						NewAssetToolTip = FText::Format(LOCTEXT("NewAssetTooltip_CreateIn", "Create a new item in {0}."), IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(SelectedFolders[0]));
 					}
 				}
 				else

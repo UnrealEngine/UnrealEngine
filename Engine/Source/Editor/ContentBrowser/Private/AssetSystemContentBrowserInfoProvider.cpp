@@ -15,10 +15,12 @@
 #include "CollectionManagerModule.h"
 #include "Containers/VersePath.h"
 #include "ContentBrowserDataSource.h"
+#include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserUtils.h"
 #include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "IContentBrowserDataModule.h"
 #include "Misc/EngineBuildSettings.h"
 
 #define LOCTEXT_NAMESPACE "AssetSystemContentBrowserInfoProvider"
@@ -77,7 +79,7 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 		}
 		else
 		{
-			PathInfo.StatusDescription = FText::FromName(AssetItem->GetItem().GetVirtualPath());
+			PathInfo.StatusDescription = IContentBrowserDataModule::Get().GetSubsystem()->ConvertVirtualPathToDisplay(AssetItem->GetItem());
 		}
 		OutAssetDisplayInfo.Add(PathInfo);
 

@@ -22,10 +22,20 @@ class SLocationListView;
 class STableViewBase;
 class USlateWidgetStyleAsset;
 
+struct FNavigationBarComboOption
+{
+	FNavigationBarComboOption() = default;
+	explicit FNavigationBarComboOption(FName InVirtualPath);
+	FNavigationBarComboOption(const FText& InDisplayPath, const FString& InVirtualPath);
+
+	FText DisplayPath;
+	FString VirtualPath;
+};
+
 using FOnPathClicked = TDelegate<void(const FString&)>;
 using FGetPathMenuContent = TDelegate<TSharedRef<SWidget>(const FString&)>;
-using FGetComboOptions = TDelegate<TArray<FString>(void)>;
-using FOnCompletePrefix = TDelegate<TArray<FString>(const FString&)>;
+using FGetComboOptions = TDelegate<TArray<FNavigationBarComboOption>(void)>;
+using FOnCompletePrefix = TDelegate<TArray<FNavigationBarComboOption>(const FString&)>;
 using FOnNavigateToPath = TDelegate<void(const FString&)>;
 using FCanEditPathAsText = TDelegate<bool(const FString&)>;
 
