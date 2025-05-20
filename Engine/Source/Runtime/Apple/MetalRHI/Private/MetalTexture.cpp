@@ -619,7 +619,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
         FMetalTextureCreateDesc NewCreateDesc = CreateDesc;
         
         // If we are attempting to create an MSAA texture the texture cannot be memoryless unless we are creating a depth texture
-        if(ShouldUseMemoryless(CreateDesc.Flags) && bIsMSAARequired && CreateDesc.Format != PF_DepthStencil)
+        if(ShouldUseMemoryless(CreateDesc.Flags) && bIsMSAARequired && CreateDesc.Format != PF_DepthStencil && CreateDesc.Format != PF_R32_FLOAT)
         {
             NewCreateDesc.Flags &= ~TexCreate_Memoryless;
             

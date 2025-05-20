@@ -617,9 +617,18 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 					NewColorStore[RenderTargetIndex] = GetMetalRTStoreAction(Device, ERenderTargetStoreAction::EMultisampleResolve);
 					MTL::StoreAction FinalStoreAction = !bMemoryless && GRHIDeviceId > 2 ? MTL::StoreActionUnknown : NewColorStore[RenderTargetIndex];
 					FinalStoreAction = ConditionalOverrideStoreAction(FinalStoreAction, false, !!Surface.MSAATexture);
+					
+					MTL::Texture* resolveTexture = Surface.MSAAResolveTexture ? Surface.MSAAResolveTexture.get() : Surface.Texture.get();
+#if PLATFORM_IOS
+					if (Surface.MSAATexture->pixelFormat() == MTL::PixelFormatR32Float)
+					{
+						FinalStoreAction = MTL::StoreActionDontCare;
+						resolveTexture = nullptr;
+					}
+#endif
 					ColorAttachment->setStoreAction(FinalStoreAction);
 					
-					ColorAttachment->setResolveTexture(Surface.MSAAResolveTexture ? Surface.MSAAResolveTexture.get() : Surface.Texture.get());
+					ColorAttachment->setResolveTexture(resolveTexture);
 					SampleCount = Surface.MSAATexture->sampleCount();
 				}
 				else
