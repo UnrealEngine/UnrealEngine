@@ -6,6 +6,7 @@
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"
 #include "ToolTargetManager.h"
@@ -158,6 +159,16 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorConformToolBuilder::
 	return TypeRequirements;
 }
 
+void UMetaHumanCharacterImportSubToolBase::DisplayConformError(const FText& ErrorMessageText) const
+{
+	UInteractiveTool* OwnerTool = GetTypedOuter<UInteractiveTool>();
+	check(OwnerTool);
+
+	OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+	FMessageLog(UE::MetaHuman::MessageLogName).Error(ErrorMessageText);
+	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
+}
+
 bool UMetaHumanCharacterImportDNAProperties::CanImport() const
 {
 	return FPaths::FileExists(DNAFile.FilePath);
@@ -177,8 +188,7 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 
 	if (!FPaths::FileExists(DNAFile.FilePath))
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("DNAFileDoesntExistError", "{0}. File doesn't exist"), ErrorMessagePrefix),
-													EToolMessageLevel::UserError);
+		DisplayConformError(FText::Format(LOCTEXT("DNAFileDoesntExistError", "{0}. File doesn't exist"), ErrorMessagePrefix));
 		return;
 	}
 
@@ -246,15 +256,14 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 				break;
 			}
 
-			OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+			DisplayConformError(ErrorMessageText);
 		}
 
 
 	}
 	else
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("FailedToReadDNAFileError", "{0}. Failed to read DNA file"), ErrorMessagePrefix),
-													EToolMessageLevel::UserError);
+		DisplayConformError(FText::Format(LOCTEXT("FailedToReadDNAFileError", "{0}. Failed to read DNA file"), ErrorMessagePrefix));
 	}
 }
 
@@ -317,7 +326,8 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 			ErrorMessageText = LOCTEXT("FailedToImportIdentityGeneral", "Failed to import Identity");
 			break;
 		}
-		OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+
+		DisplayConformError(ErrorMessageText);
 	}
 
 }
@@ -406,7 +416,8 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateGeneral", "Failed to import Template Mesh");
 			break;
 		}
-		OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+
+		DisplayConformError(ErrorMessageText);
 	}
 }
 

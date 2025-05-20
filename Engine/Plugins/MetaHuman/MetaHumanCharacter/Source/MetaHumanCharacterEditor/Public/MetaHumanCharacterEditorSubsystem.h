@@ -40,6 +40,7 @@ enum class EImportErrorCode : uint8
 {
 	FittingError,
 	InvalidInputData,
+	InvalidInputBones,
 	InvalidHeadMesh,
 	InvalidLeftEyeMesh,
 	InvalidRightEyeMesh,

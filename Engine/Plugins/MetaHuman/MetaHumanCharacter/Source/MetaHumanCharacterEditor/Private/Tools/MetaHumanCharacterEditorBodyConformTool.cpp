@@ -4,6 +4,8 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "Logging/MessageLog.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"
 #include "ToolTargetManager.h"
@@ -13,9 +15,6 @@
 #include "DNAUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorBodyConformTool"
-
-extern UNREALED_API UEditorEngine* GEditor;
-
 
 class FBodyConformToolStateCommandChange : public FToolCommandChange
 {
@@ -173,8 +172,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 
 	if (!FPaths::FileExists(DNAFile.FilePath))
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("DNAFileDoesntExistError", "{0}. File doesn't exist"), ErrorMessagePrefix),
-													EToolMessageLevel::UserError);
+		DisplayConformError(FText::Format(LOCTEXT("DNAFileDoesntExistError", "{0}. File doesn't exist"), ErrorMessagePrefix));
 		return;
 	}
 
@@ -238,14 +236,12 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 				break;
 			}
 
-			OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+			DisplayConformError(ErrorMessageText);
 		}
-
 	}
 	else
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("FailedToReadBodyDNAFileError", "{0}. Failed to read DNA file"), ErrorMessagePrefix),
-													EToolMessageLevel::UserError);
+		DisplayConformError(FText::Format(LOCTEXT("FailedToReadBodyDNAFileError", "{0}. Failed to read DNA file"), ErrorMessagePrefix));
 	}
 }
 
@@ -294,7 +290,10 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 			ErrorMessageText = LOCTEXT("FailedToFitToToBodyTemplate", "Failed to import Template Mesh: failed to fit to mesh");
 			break;
 		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: mesh is not consistent with MetaHuman topology");
+			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
+			break;
+		case EImportErrorCode::InvalidInputBones:
+			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
 			break;
 		default:
 			// just give a general error message
@@ -302,7 +301,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 			break;
 		}
 
-		OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+		DisplayConformError(ErrorMessageText);
 	}
 
 }

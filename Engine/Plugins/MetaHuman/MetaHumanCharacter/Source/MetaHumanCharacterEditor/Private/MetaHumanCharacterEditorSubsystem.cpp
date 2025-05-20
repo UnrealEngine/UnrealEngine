@@ -185,6 +185,26 @@ namespace UE::MetaHuman
 		}
 		return VariantIndex;
 	}
+
+	/** Makes a map of all Joints from DNA to Bones in Reference Skeleton. */
+	static void MapJoints(const USkeletalMesh* InTargetSkelMesh, const dna::Reader* InDNAReader, TArray<int32>& OutRLJointToUEBoneIndices)
+	{
+		const FReferenceSkeleton* RefSkeleton = &InTargetSkelMesh->GetRefSkeleton();
+		uint32 JointCount = InDNAReader->getJointCount();
+
+		// Map Joints to Bones.
+		OutRLJointToUEBoneIndices.Empty(JointCount);
+		for (uint32 JntIndex = 0; JntIndex < JointCount; ++JntIndex)
+		{
+			const FString BoneNameFStr = InDNAReader->getJointName(JntIndex).c_str();
+			const FName BoneName = FName{ *BoneNameFStr };
+			const int32 BoneIndex = RefSkeleton->FindBoneIndex(BoneName);
+
+			// BoneIndex can be INDEX_NONE;
+			// We can safely put it into the map with other indices, it will be handled in the Evaluate method.
+			OutRLJointToUEBoneIndices.Add(BoneIndex);
+		}
+	}
 }
 
 FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
@@ -3482,7 +3502,27 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNot
 	{
 		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(InTemplateMesh))
 		{
-			ComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(SkelMesh);	
+			TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(SkelMesh);
+
+			if (UDNAAsset* ArchetypeDna = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, SkelMesh))
+			{
+				TArray<int32> RLJointToUEBoneIndices;
+				const dna::Reader* DNAReader = ArchetypeDna->GetBehaviorReader()->Unwrap();
+				UE::MetaHuman::MapJoints(SkelMesh, DNAReader, RLJointToUEBoneIndices);
+
+				ComponentJointTranslations.AddUninitialized(DNAReader->getJointCount());
+				for (uint16_t JointIndex = 0; JointIndex < DNAReader->getJointCount(); JointIndex++)
+				{
+					int32 BoneIndex = RLJointToUEBoneIndices[JointIndex];
+					if (BoneIndex == INDEX_NONE)
+					{
+						FString BoneName = FString(ANSI_TO_TCHAR(DNAReader->getJointName(JointIndex).data()));
+						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+						return EImportErrorCode::InvalidInputBones;
+					}
+					ComponentJointTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
+				}
+			}
 		}
 	}
 
@@ -3562,26 +3602,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterIsFixedBodyType(TNotNull
 	InCharacter->bFixedBodyType = InCharacter->HasBodyDNA() || CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody;
 }
 
-/** Makes a map of all Joints from DNA to Bones in Reference Skeleton. */
-void MapJoints(const USkeletalMesh* InTargetSkelMesh, const dna::Reader* InDNAReader, TArray<int32>& OutRLJointToUEBoneIndices)
-{
-	const FReferenceSkeleton* RefSkeleton = &InTargetSkelMesh->GetRefSkeleton();
-	uint32 JointCount = InDNAReader->getJointCount();
-
-	// Map Joints to Bones.
-	OutRLJointToUEBoneIndices.Empty(JointCount);
-	for (uint32 JntIndex = 0; JntIndex < JointCount; ++JntIndex)
-	{
-		const FString BoneNameFStr = InDNAReader->getJointName(JntIndex).c_str();
-		const FName BoneName = FName{ *BoneNameFStr };
-		const int32 BoneIndex = RefSkeleton->FindBoneIndex(BoneName);
-
-		// BoneIndex can be INDEX_NONE;
-		// We can safely put it into the map with other indices, it will be handled in the Evaluate method.
-		OutRLJointToUEBoneIndices.Add(BoneIndex);
-	}
-}
-
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 	const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
@@ -3638,7 +3658,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 			USkeletalMesh* InSkelMesh = InCharacterData->BodyMesh;
 			TArray<int32> RLJointToUEBoneIndices;
 			const dna::Reader* DNAReader = BodyDNA->GetBehaviorReader()->Unwrap();
-			MapJoints(InSkelMesh, DNAReader, RLJointToUEBoneIndices);
+			UE::MetaHuman::MapJoints(InSkelMesh, DNAReader, RLJointToUEBoneIndices);
 
 			TArray<FTransform> RawBonePose;
 

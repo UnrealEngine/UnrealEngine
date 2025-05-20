@@ -39,6 +39,8 @@ public:
 	/** Perform the import operation */
 	virtual void Import() PURE_VIRTUAL(UMetaHumanCharacterImportSubToolBase::Import(), {});
 
+	/* Display a conform error message */
+	virtual void DisplayConformError(const FText& ErrorMessageText) const;
 };
 
 UCLASS()
