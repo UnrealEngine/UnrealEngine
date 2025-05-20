@@ -327,7 +327,7 @@ FArchive& FRigVMObjectArchiveReader::operator<<(UObject*& Obj)
 			}
 			else
 			{
-				Obj = FindObject<UObject>(nullptr, *PathName.ToString(), false);
+				Obj = FindObject<UObject>(nullptr, *PathName.ToString(), EFindObjectFlags::None);
 				check(Obj);
 				ReadObjects.Add(PathName, Obj);
 			}
@@ -428,7 +428,7 @@ FRigVMObjectArchiveReader::FObjectHeader FRigVMObjectArchiveReader::ReadObjectHe
 	}
 	else
 	{
-		Header.Class = FindObject<UClass>(nullptr, *ClassName.ToString(), false);
+		Header.Class = FindObject<UClass>(nullptr, *ClassName.ToString(), EFindObjectFlags::None);
 		ReadClasses.Add(ClassName, Header.Class);
 	}
 

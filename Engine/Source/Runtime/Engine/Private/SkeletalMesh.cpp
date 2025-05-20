@@ -2657,7 +2657,7 @@ bool USkeletalMesh::CommitMeshDescription(
 				{
 					UMorphTarget* MorphTarget = nullptr;
 					// See if object already exists.
-					UObject* Obj = StaticFindObjectFastInternal(nullptr, this, MorphTargetName, true);
+					UObject* Obj = StaticFindObjectFastInternal(nullptr, this, MorphTargetName, EFindObjectFlags::ExactClass);
 					if (Obj)
 					{
 						MorphTarget = Cast<UMorphTarget>(Obj);

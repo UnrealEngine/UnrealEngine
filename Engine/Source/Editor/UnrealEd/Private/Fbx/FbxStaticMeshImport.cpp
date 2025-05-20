@@ -102,7 +102,7 @@ struct FRestoreReimportData
 		//Restore the duplicate asset
 		OriginalPackageName = UPackageTools::SanitizePackageName(OriginalPackageName);
 		Package = CreatePackage( *OriginalPackageName);
-		UObject* ExistingObject = StaticFindObject(UStaticMesh::StaticClass(), Package, *OriginalName, true);
+		UObject* ExistingObject = StaticFindObject(UStaticMesh::StaticClass(), Package, *OriginalName, EFindObjectFlags::ExactClass);
 		if (ExistingObject)
 		{
 			//Some reimport path did not trash the package in case there is a fail (i.e. scene reimport)

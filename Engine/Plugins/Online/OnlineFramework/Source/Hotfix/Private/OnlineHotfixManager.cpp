@@ -1144,7 +1144,7 @@ bool UOnlineHotfixManager::IsMapLoaded(const FString& MapName)
 	FString MapPackageName(MapName.Left(MapName.Len() - 5));
 	MapPackageName = MapPackageName.Replace(*GameContentPath, TEXT("/Game"));
 	// If this map's UPackage exists, it is currently loaded
-	UPackage* MapPackage = FindObject<UPackage>(nullptr, *MapPackageName, true);
+	UPackage* MapPackage = FindObject<UPackage>(nullptr, *MapPackageName, EFindObjectFlags::ExactClass);
 	return MapPackage != nullptr;
 }
 
@@ -1379,7 +1379,7 @@ void UOnlineHotfixManager::RestoreBackupIniFiles()
 		RestoredClasses.Reserve(ClassesToRestore.Num());
 		for (int32 Index = 0; Index < ClassesToRestore.Num(); Index++)
 		{
-			UClass* Class = FindObject<UClass>(nullptr, *ClassesToRestore[Index], true);
+			UClass* Class = FindObject<UClass>(nullptr, *ClassesToRestore[Index], EFindObjectFlags::ExactClass);
 			if (Class != nullptr)
 			{
 				// Add this to the list to check against
@@ -1682,7 +1682,7 @@ void UOnlineHotfixManager::ReloadConfigsFromIniFiles()
 		RestoredClasses.Reserve(ClassesToReload.Num());
 		for (int32 Index = 0; Index < ClassesToReload.Num(); Index++)
 		{
-			UClass* Class = FindObject<UClass>(nullptr, *ClassesToReload[Index], true);
+			UClass* Class = FindObject<UClass>(nullptr, *ClassesToReload[Index], EFindObjectFlags::ExactClass);
 			if (Class != nullptr)
 			{
 				// Add this to the list to check against
@@ -2207,7 +2207,7 @@ void UOnlineHotfixManager::ReloadObjectsAffectedByConfigFile(const FString& IniD
 						// Snip the text out and try to find the class for that
 						const FString PackageClassName = IniData.Mid(StartIndex + ScriptSectionTag, EndIndex - StartIndex - ScriptSectionTag);
 						// Find the class for this so we know what to update
-						UClass* Class = FindObject<UClass>(nullptr, *PackageClassName, true);
+						UClass* Class = FindObject<UClass>(nullptr, *PackageClassName, EFindObjectFlags::ExactClass);
 						if (Class)
 						{
 							// Add this to the list to check against

@@ -1388,7 +1388,7 @@ bool UEdGraphSchema_K2::PinHasSplittableStructType(const UEdGraphPin* InGraphPin
 				if (!bCanSplit)
 				{
 					const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeMakeFunction);
-					UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, true);
+					UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 					bCanSplit = (Function != nullptr);
 				}
 			}
@@ -1398,7 +1398,7 @@ bool UEdGraphSchema_K2::PinHasSplittableStructType(const UEdGraphPin* InGraphPin
 				if (!bCanSplit)
 				{
 					const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeBreakFunction);
-					UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, true);
+					UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 					bCanSplit = (Function != nullptr);
 				}
 			}
@@ -7259,7 +7259,7 @@ UK2Node* UEdGraphSchema_K2::CreateSplitPinNode(UEdGraphPin* Pin, const FCreateSp
 		else
 		{
 			const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeMakeFunction);
-			const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, true);
+			const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 
 			UK2Node_CallFunction* CallFunctionNode;
 
@@ -7307,7 +7307,7 @@ UK2Node* UEdGraphSchema_K2::CreateSplitPinNode(UEdGraphPin* Pin, const FCreateSp
 		else
 		{
 			const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeBreakFunction);
-			const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, true);
+			const UFunction* Function = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 
 			UK2Node_CallFunction* CallFunctionNode;
 

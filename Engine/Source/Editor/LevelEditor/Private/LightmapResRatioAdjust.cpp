@@ -107,10 +107,9 @@ bool FLightmapResRatioAdjustSettings::ApplyRatioAdjustment()
 				TArray<AActor*> AttachedActors;
 				Actor->GetAttachedActors( AttachedActors );
 
-				const bool bExactClass = true;
 				TArray<AActor*> AttachedBrushes;
 				// Get any brush actors attached to this one
-				if( ContainsObjectOfClass( AttachedActors, ABrush::StaticClass(), bExactClass, &AttachedBrushes ) )
+				if( ContainsObjectOfClass( AttachedActors, ABrush::StaticClass(), EFindObjectFlags::ExactClass, &AttachedBrushes ) )
 				{
 					for( int32 BrushIndex = 0; BrushIndex < AttachedBrushes.Num(); ++BrushIndex )
 					{

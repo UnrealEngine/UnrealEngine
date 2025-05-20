@@ -493,7 +493,7 @@ bool FindUserFunction(TSharedPtr<IPropertyHandle> InStructProperty, FName InFunc
 	// Check for external function references, taken from GetOptions
 	if (FunctionName.Contains(TEXT(".")))
 	{
-		OutFunc = FindObject<UFunction>(nullptr, *FunctionName, true);
+		OutFunc = FindObject<UFunction>(nullptr, *FunctionName, EFindObjectFlags::ExactClass);
 
 		if (ensureMsgf(OutFunc && OutFunc->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("[%s] Didn't find function %s or expected it to be static"), *InFuncMetadataName.ToString(), *FunctionName))
 		{

@@ -8065,7 +8065,7 @@ bool FBlueprintEditorUtils::RenameTimeline(UBlueprint* Blueprint, const FName Ol
 
 			Blueprint->Timelines.Remove(Template);
 			
-			UObject* ExistingObject = StaticFindObject(nullptr, Template->GetOuter(), *NewTemplateName, true);
+			UObject* ExistingObject = StaticFindObject(nullptr, Template->GetOuter(), *NewTemplateName, EFindObjectFlags::ExactClass);
 			if (ExistingObject != Template && ExistingObject != nullptr)
 			{
 				ExistingObject->Rename(*MakeUniqueObjectName(ExistingObject->GetOuter(), ExistingObject->GetClass(), ExistingObject->GetFName()).ToString());

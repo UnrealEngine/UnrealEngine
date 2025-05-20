@@ -1703,7 +1703,7 @@ FFieldVariant FKismetCompilerUtilities::CheckPropertyNameOnScope(UStruct* Scope,
 {
 	FString NameStr = PropertyName.ToString();
 
-	if (UObject* ExistingObject = FindObject<UObject>(Scope, *NameStr, false))
+	if (UObject* ExistingObject = FindObject<UObject>(Scope, *NameStr, EFindObjectFlags::None))
 	{
 		return ExistingObject;
 	}

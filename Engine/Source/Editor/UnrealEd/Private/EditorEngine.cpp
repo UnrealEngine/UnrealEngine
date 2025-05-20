@@ -3938,7 +3938,7 @@ UBrushBuilder* UEditorEngine::FindBrushBuilder( UClass* BrushBuilderClass )
 	TArray< UBrushBuilder* > FoundBuilders;
 	UBrushBuilder* Builder = NULL;
 	// Search for the existing brush builder
-	if( ContainsObjectOfClass<UBrushBuilder>( BrushBuilders, BrushBuilderClass, true, &FoundBuilders ) )
+	if( ContainsObjectOfClass<UBrushBuilder>( BrushBuilders, BrushBuilderClass, EFindObjectFlags::ExactClass, &FoundBuilders ) )
 	{
 		// Should not be more than one of the same type
 		check( FoundBuilders.Num() == 1 );

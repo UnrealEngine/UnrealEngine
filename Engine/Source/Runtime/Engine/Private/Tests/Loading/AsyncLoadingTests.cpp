@@ -76,7 +76,7 @@ bool FAsyncLoadingTestInvalidateExportDuringPreload::RunTest(const FString& Para
 			TestTrue(TEXT("The pacakge should load successfully"), Package != nullptr);
 			
 			// Exclude garbage objects as the GC won't have run yet but invalidated objects shdould be marked as garbage by this point
-			UAsyncLoadingTests_Shared* Object1 = FindObjectFast<UAsyncLoadingTests_Shared>(Package, LoadingTestScope.ObjectName, true/*bExactClass*/, EObjectFlags::RF_MirroredGarbage);
+			UAsyncLoadingTests_Shared* Object1 = FindObjectFast<UAsyncLoadingTests_Shared>(Package, LoadingTestScope.ObjectName, EFindObjectFlags::ExactClass, EObjectFlags::RF_MirroredGarbage);
 			if (bExpectToFindObject)
 			{
 				TestTrue(TEXT("The object should have been loaded"), Object1 != nullptr);

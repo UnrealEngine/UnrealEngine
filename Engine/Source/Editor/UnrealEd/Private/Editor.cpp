@@ -1148,8 +1148,7 @@ namespace EditorUtilities
 					if( Level->GetFName() == SimWorldActor->GetLevel()->GetFName() )
 					{
 						// Find our counterpart actor
-						const bool bExactClass = false;	// Don't match class exactly, because we support all classes derived from Actor as well!
-						AActor* EditorWorldActor = FindObject<AActor>( Level, *SimWorldActor->GetFName().ToString(), bExactClass );
+						AActor* EditorWorldActor = FindObject<AActor>( Level, *SimWorldActor->GetFName().ToString(), EFindObjectFlags::None ); // Don't match class exactly, because we support all classes derived from Actor as well!
 						if( EditorWorldActor )
 						{
 							return EditorWorldActor;
@@ -1180,8 +1179,7 @@ namespace EditorUtilities
 					if (Level->GetFName() == EditorWorldActor->GetLevel()->GetFName())
 					{
 						// Find our counterpart actor
-						const bool bExactClass = false;	// Don't match class exactly, because we support all classes derived from Actor as well!
-						AActor* SimWorldActor = FindObject<AActor>(Level, *EditorWorldActor->GetFName().ToString(), bExactClass);
+						AActor* SimWorldActor = FindObject<AActor>(Level, *EditorWorldActor->GetFName().ToString(), EFindObjectFlags::None); // Don't match class exactly, because we support all classes derived from Actor as well!
 						if (SimWorldActor && GEditor->ObjectsThatExistInEditorWorld.Get(SimWorldActor))
 						{
 							return SimWorldActor;

@@ -40,7 +40,7 @@ FFindReferencedAssets::FFindReferencedAssets(void)
 
 	for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 	{
-		UPackage* Package = FindObject<UPackage>(NULL, *AssetData[AssetIdx].PackageName.ToString(), true);
+		UPackage* Package = FindObject<UPackage>(NULL, *AssetData[AssetIdx].PackageName.ToString(), EFindObjectFlags::ExactClass);
 		if( Package != NULL )
 		{
 			IgnorePackages.Add(Package);

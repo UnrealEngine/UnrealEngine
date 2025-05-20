@@ -451,7 +451,7 @@ void UK2Node_BreakStruct::ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeC
 		else
 		{
 			const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeBreakFunction);
-			BreakNodeFunction = FindObject<UFunction>(nullptr, *MetaData, true);
+			BreakNodeFunction = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 			if (BreakNodeFunction)
 			{
 				// Look for the first parameter

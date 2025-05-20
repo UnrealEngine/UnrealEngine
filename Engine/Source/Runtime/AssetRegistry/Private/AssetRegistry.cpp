@@ -6667,7 +6667,7 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData)
 	UClass* AssetClass = nullptr;
 	FTopLevelAssetPath AssetClassPath;
 	AssetClassPath = AssetData->AssetClassPath;
-	AssetClass = FindObject<UClass>(AssetClassPath, true);
+	AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
 
 	while (!AssetClass)
 	{
@@ -6676,7 +6676,7 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData)
 		if (ParentClassPath && !ParentClassPath->IsNull())
 		{
 			AssetClassPath = *ParentClassPath;
-			AssetClass = FindObject<UClass>(AssetClassPath, true);
+			AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
 		}
 		else
 		{
@@ -6698,7 +6698,7 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData)
 
 			if (AssetClassPath != LastAssetClassPath && !AssetClassPath.IsNull())
 			{
-				AssetClass = FindObject<UClass>(AssetClassPath, true);
+				AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
 			}
 			else
 			{

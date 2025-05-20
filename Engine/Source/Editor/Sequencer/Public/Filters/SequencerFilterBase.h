@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -16,7 +16,7 @@ class FSequencerFilterBase
 public:
 	static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence)
 	{
-		static UClass* const LevelSequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/LevelSequence.LevelSequence"), true);
+		static UClass* const LevelSequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/LevelSequence.LevelSequence"), EFindObjectFlags::ExactClass);
 		return InSequence
 			&& LevelSequenceClass
 			&& InSequence->GetClass()->IsChildOf(LevelSequenceClass);
@@ -24,7 +24,7 @@ public:
 
 	static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence)
 	{
-		static UClass* const WidgetAnimationClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"), true);
+		static UClass* const WidgetAnimationClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"), EFindObjectFlags::ExactClass);
 		return InSequence
 			&& WidgetAnimationClass
 			&& InSequence->GetClass()->IsChildOf(WidgetAnimationClass);
@@ -32,7 +32,7 @@ public:
 
 	static bool SupportsDaySequence(UMovieSceneSequence* const InSequence)
 	{
-		static UClass* const DaySequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/DaySequence.DaySequence"), true);
+		static UClass* const DaySequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/DaySequence.DaySequence"), EFindObjectFlags::ExactClass);
 		return InSequence
 			&& DaySequenceClass
 			&& InSequence->GetClass()->IsChildOf(DaySequenceClass);

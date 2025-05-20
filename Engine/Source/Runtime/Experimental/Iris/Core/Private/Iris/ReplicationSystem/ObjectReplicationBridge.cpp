@@ -2325,8 +2325,7 @@ void UObjectReplicationBridge::FindClassesInPollPeriodOverrides()
 		if (!PollInfo.Class.IsValid())
 		{
 			constexpr UObject* ClassOuter = nullptr;
-			constexpr bool bExactClass = true;
-			const UClass* Class = CastChecked<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassNameAndPollInfo.Key.ToString()), bExactClass));
+			const UClass* Class = CastChecked<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassNameAndPollInfo.Key.ToString()), EFindObjectFlags::ExactClass));
 			bFailedToFindClass |= (Class == nullptr);
 			PollInfo.Class = Class;
 		}

@@ -25,7 +25,7 @@ void LogLastCollectionManagerError(const FText& Error)
 
 FString ECollectionScriptingShareType_To_String(const ECollectionScriptingShareType ShareType)
 {
-	static const UEnum* Enum = FindObject<UEnum>(nullptr, TEXT("/Script/CollectionManager.ECollectionScriptingShareType"), true);
+	static const UEnum* Enum = FindObject<UEnum>(nullptr, TEXT("/Script/CollectionManager.ECollectionScriptingShareType"), EFindObjectFlags::ExactClass);
 	if (Enum)
 	{
 		return Enum->GetDisplayNameTextByValue((uint64)ShareType).ToString();

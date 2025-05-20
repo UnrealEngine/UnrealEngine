@@ -1184,7 +1184,7 @@ namespace UE::AssetTools::Private
 
 			for (const FName PackageName : PackagesToClean)
 			{
-				if (UPackage* Package = FindObjectFast<UPackage>(nullptr, PackageName, true))
+				if (UPackage* Package = FindObjectFast<UPackage>(nullptr, PackageName, EFindObjectFlags::ExactClass))
 				{
 					ExistingPackageToClean.Add(Package);
 				}

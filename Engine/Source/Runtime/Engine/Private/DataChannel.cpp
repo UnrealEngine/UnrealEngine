@@ -5868,7 +5868,7 @@ static void	TestObjectRefSerialize( const TArray<FString>& Args, UWorld* InWorld
 	if (!InWorld || Args.Num() <= 0)
 		return;
 
-	UObject* Object = StaticFindObject( UObject::StaticClass(), NULL, *Args[0], false );
+	UObject* Object = StaticFindObject( UObject::StaticClass(), NULL, *Args[0], EFindObjectFlags::None );
 	if (!Object)
 	{
 		Object = StaticLoadObject( UObject::StaticClass(), NULL, *Args[0], NULL, LOAD_NoWarn );

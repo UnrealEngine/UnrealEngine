@@ -1227,7 +1227,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 				return NetGUID;
 			}
 
-			Object = StaticFindObject(UObject::StaticClass(), ObjOuter, *ObjectName, false);
+			Object = StaticFindObject(UObject::StaticClass(), ObjOuter, *ObjectName, EFindObjectFlags::None);
 
 			// Try to load package if it wasn't found. Note load package fails if the package is already loaded.
 			if (Object == nullptr && bIsPackage)

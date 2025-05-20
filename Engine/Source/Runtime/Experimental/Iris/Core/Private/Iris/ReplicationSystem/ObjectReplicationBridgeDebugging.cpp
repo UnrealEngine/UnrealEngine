@@ -497,8 +497,7 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				const FString& ClassName = FilterConfig.ClassName.ToString();
 
 				constexpr UObject* ClassOuter = nullptr;
-				constexpr bool bExactClass = true;
-				UClass* Class = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassName), bExactClass));
+				UClass* Class = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(ClassName), EFindObjectFlags::ExactClass));
 				if (Class)
 				{
 					ClassesWithConfig.Add(Class);

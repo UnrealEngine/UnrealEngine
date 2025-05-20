@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetStatusAssetDataInfoProvider.h"
 
@@ -8,7 +8,7 @@
 
 UPackage* FAssetStatusAssetDataInfoProvider::FindPackage() const
 {
-	return FindObjectSafe<UPackage>(NULL, *FNameBuilder(AssetData.PackageName), true);
+	return FindObjectSafe<UPackage>(NULL, *FNameBuilder(AssetData.PackageName), EFindObjectFlags::ExactClass);
 }
 
 FString FAssetStatusAssetDataInfoProvider::TryGetFilename() const

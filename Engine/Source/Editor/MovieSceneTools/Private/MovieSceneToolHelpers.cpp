@@ -4379,7 +4379,7 @@ static FString GetSlateFromMovieSceneSequence(UMovieSceneSequence* MovieSceneSeq
 	}
 
 	// Find the UTakeMetaData class dynamically, since it is defined in a plugin.
-	static UClass* TakeMetaDataClass = FindObject<UClass>(nullptr, TEXT("/Script/TakesCore.TakeMetaData"), false);
+	static UClass* TakeMetaDataClass = FindObject<UClass>(nullptr, TEXT("/Script/TakesCore.TakeMetaData"), EFindObjectFlags::None);
 	if (!TakeMetaDataClass)
 	{
 		return LevelSequence->GetName();

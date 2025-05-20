@@ -1121,7 +1121,7 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 			{
 				bool bLocalMustBeMapped = false;
 				UObject* ReplicatedOuter = ResolveObjectReferenceHandleInternal(Reference.GetRefHandle(), ResolveContext, bLocalMustBeMapped);
-				ResolvedObject = ReplicatedOuter ? StaticFindObject(UObject::StaticClass(), ReplicatedOuter, ToCStr(ObjectPath), false) : nullptr;
+				ResolvedObject = ReplicatedOuter ? StaticFindObject(UObject::StaticClass(), ReplicatedOuter, ToCStr(ObjectPath), EFindObjectFlags::None) : nullptr;
 
 				if (ResolvedObject == nullptr)
 				{
@@ -1130,7 +1130,7 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 			}
 			else
 			{
-				ResolvedObject = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath, false);
+				ResolvedObject = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath, EFindObjectFlags::None);
 
 				// Try to load package if it wasn't found. Note load package fails if the package is already loaded.
 				if (ResolvedObject == nullptr)
@@ -1138,7 +1138,7 @@ ENetObjectReferenceResolveResult FObjectReferenceCache::ResolveObjectReference(c
 					FPackagePath Path = FPackagePath::FromPackageNameChecked(FPackageName::ObjectPathToPackageName(ObjectPath));
 					if (UPackage* LoadedPackage = LoadPackage(nullptr, Path, LOAD_None))
 					{
-						ResolvedObject = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath, false);	
+						ResolvedObject = StaticFindObject(UObject::StaticClass(), nullptr, *ObjectPath, EFindObjectFlags::None);
 					}
 				}
 

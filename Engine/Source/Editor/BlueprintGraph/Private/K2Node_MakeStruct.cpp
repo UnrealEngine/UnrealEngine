@@ -457,7 +457,7 @@ void UK2Node_MakeStruct::ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeCh
 		else
 		{
 			const FString& MetaData = StructType->GetMetaData(FBlueprintMetadata::MD_NativeMakeFunction);
-			MakeNodeFunction = FindObject<UFunction>(nullptr, *MetaData, true);
+			MakeNodeFunction = FindObject<UFunction>(nullptr, *MetaData, EFindObjectFlags::ExactClass);
 
 			if (MakeNodeFunction)
 			{

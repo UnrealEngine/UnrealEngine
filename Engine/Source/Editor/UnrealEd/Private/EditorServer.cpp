@@ -1831,10 +1831,9 @@ void UEditorEngine::RebuildAlteredBSP()
 				TArray<AActor*> AttachedActors;
 				Actor->GetAttachedActors(AttachedActors);
 
-				const bool bExactClass = true;
 				TArray<AActor*> AttachedBrushes;
 				// Get any brush actors attached to the selected actor
-				if (ContainsObjectOfClass(AttachedActors, ABrush::StaticClass(), bExactClass, &AttachedBrushes))
+				if (ContainsObjectOfClass(AttachedActors, ABrush::StaticClass(), EFindObjectFlags::ExactClass, &AttachedBrushes))
 				{
 					for (int32 BrushIndex = 0; BrushIndex < AttachedBrushes.Num(); ++BrushIndex)
 					{
@@ -3211,7 +3210,7 @@ ULevel*  UEditorEngine::CreateTransLevelMoveBuffer( UWorld* InWorld )
 	ABrush* BufferDefaultBrush = InWorld->SpawnActor<ABrush>( SpawnInfo );
 
 	check( BufferDefaultBrush->GetBrushComponent() );
-	BufferDefaultBrush->Brush = CastChecked<UModel>(StaticFindObject(UModel::StaticClass(), BufferLevel->OwningWorld->GetOuter(), TEXT("Brush"), true), ECastCheckedType::NullAllowed);
+	BufferDefaultBrush->Brush = CastChecked<UModel>(StaticFindObject(UModel::StaticClass(), BufferLevel->OwningWorld->GetOuter(), TEXT("Brush"), EFindObjectFlags::ExactClass), ECastCheckedType::NullAllowed);
 	if (!BufferDefaultBrush->Brush)
 	{
 		BufferDefaultBrush->Brush = NewObject<UModel>(InWorld, TEXT("Brush"));
@@ -5576,7 +5575,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 					for (int32 ExportIdx = 0; ExportIdx < Linker->ExportMap.Num(); ExportIdx++)
 					{
 						FTopLevelAssetPath CheckClassPathName(Linker->GetExportClassPackage(ExportIdx), Linker->GetExportClassName(ExportIdx));
-						UClass* CheckClass = FindObject<UClass>(CheckClassPathName, true);
+						UClass* CheckClass = FindObject<UClass>(CheckClassPathName, EFindObjectFlags::ExactClass);
 						if (
 							(CheckClass != NULL) &&
 							(CheckClass->IsChildOf(UTexture::StaticClass()) == true)

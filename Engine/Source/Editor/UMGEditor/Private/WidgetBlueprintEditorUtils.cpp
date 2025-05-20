@@ -3083,7 +3083,7 @@ TTuple<float, FVector2D> FWidgetBlueprintEditorUtils::GetThumbnailImageScaleAndO
 void FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(UWidgetBlueprint* WidgetBlueprint, UTexture2D* ThumbnailTexture)
 {
 	const TCHAR* ThumbnailName = TEXT("Thumbnail");
-	UTexture2D* ExistingThumbnail = FindObject<UTexture2D>(WidgetBlueprint, ThumbnailName, false);
+	UTexture2D* ExistingThumbnail = FindObject<UTexture2D>(WidgetBlueprint, ThumbnailName, EFindObjectFlags::None);
 	if (ExistingThumbnail)
 	{
 		ExistingThumbnail->Rename(nullptr, GetTransientPackage());

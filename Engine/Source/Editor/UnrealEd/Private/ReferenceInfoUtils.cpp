@@ -666,7 +666,7 @@ namespace ReferenceInfoUtils
 
 		for (int32 AssetIdx = 0; AssetIdx < AssetData.Num(); ++AssetIdx)
 		{
-			IgnorePackages.Add(FindObject<UPackage>(NULL, *AssetData[AssetIdx].PackageName.ToString(), true));
+			IgnorePackages.Add(FindObject<UPackage>(NULL, *AssetData[AssetIdx].PackageName.ToString(), EFindObjectFlags::ExactClass));
 		}
 
 		IgnorePackages.Add(GetTransientPackage());

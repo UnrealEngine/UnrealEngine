@@ -98,7 +98,7 @@ void ADEPRECATED_PlacedEditorUtilityBase::SetActorSelectionState(AActor* Actor, 
 AActor* ADEPRECATED_PlacedEditorUtilityBase::GetActorReference(FString PathToActor)
 {
 #if WITH_EDITOR
-	return Cast<AActor>(StaticFindObject(AActor::StaticClass(), GEditor->GetEditorWorldContext().World(), *PathToActor, false));
+	return Cast<AActor>(StaticFindObject(AActor::StaticClass(), GEditor->GetEditorWorldContext().World(), *PathToActor, EFindObjectFlags::None));
 #else
 	return nullptr;
 #endif //WITH_EDITOR

@@ -84,7 +84,7 @@ UMaterialInstanceDynamic* UMaterialInstanceDynamic::Create(UMaterialInterface* P
 
 	if (Name != NAME_None)
 	{
-		UMaterialInstanceDynamic* ExistingMID = FindObjectFast<UMaterialInstanceDynamic>(Outer, *Name.ToString(), true);
+		UMaterialInstanceDynamic* ExistingMID = FindObjectFast<UMaterialInstanceDynamic>(Outer, *Name.ToString(), EFindObjectFlags::ExactClass);
 		if (ExistingMID)
 		{
 			bool bRenamed = false;

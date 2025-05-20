@@ -284,7 +284,7 @@ void ConstructUFunctionHelper(UFunction*& InOutFunction, const FunctionParams& P
 	// is created.  Only do this if we reuse the current instance.
 	UField* PrevFunctionNextField = nullptr;
 	UFunction* PrevFunction = nullptr;
-	if (UObject* PrevObject = StaticFindObjectFastInternal( /*Class=*/ nullptr, Outer, FuncName, true))
+	if (UObject* PrevObject = StaticFindObjectFastInternal( /*Class=*/ nullptr, Outer, FuncName, EFindObjectFlags::ExactClass))
 	{
 		PrevFunction = Cast<UFunction>(PrevObject);
 		if (PrevFunction != nullptr)

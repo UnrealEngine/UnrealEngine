@@ -82,7 +82,7 @@ const TWeakObjectPtr<UFunction> FEditConditionContext::GetFunction(const FString
 	if (Function == nullptr && FieldName.Contains(TEXT(".")))
 	{
 		// Function not found in struct, try to see if this is a static function
-		Function = FindObject<UFunction>(nullptr, *FieldName, true);
+		Function = FindObject<UFunction>(nullptr, *FieldName, EFindObjectFlags::ExactClass);
 
 		if (Function.IsValid() && !Function->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static))
 		{

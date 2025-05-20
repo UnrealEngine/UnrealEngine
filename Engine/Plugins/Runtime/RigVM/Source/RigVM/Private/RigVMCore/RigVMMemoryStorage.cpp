@@ -511,7 +511,7 @@ URigVMMemoryStorageGeneratorClass* URigVMMemoryStorageGeneratorClass::CreateStor
 	// does not guarantee that condition. As a result we will do OldClass->ConditionalPostLoad() to ensure the OldClass
 	// is fully loaded, ready to be replaced.
 	
-	UObject* OldClassObject = StaticFindObjectFastInternal( /*Class=*/ NULL, Package, *ClassName, true, RF_NoFlags, EInternalObjectFlags::None);
+	UObject* OldClassObject = StaticFindObjectFastInternal( /*Class=*/ NULL, Package, *ClassName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None);
 	if(OldClassObject)
 	{
 		auto FindUniqueName = [](const TCHAR* TemplateName, int32& TemplateIndex)

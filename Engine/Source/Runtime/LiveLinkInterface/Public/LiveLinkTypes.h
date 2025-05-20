@@ -442,7 +442,7 @@ public:
 			Ar << StructPath;
 			if (!StructPath.IsEmpty())
 			{
-				UScriptStruct* ScriptStructPtr = FindObject<UScriptStruct>(nullptr, *StructPath, false);
+				UScriptStruct* ScriptStructPtr = FindObject<UScriptStruct>(nullptr, *StructPath, EFindObjectFlags::None);
 				if (ScriptStructPtr == nullptr || !ScriptStructPtr->IsChildOf(TBaseStructure<BaseType>::Get()))
 				{
 					Ar.SetError();

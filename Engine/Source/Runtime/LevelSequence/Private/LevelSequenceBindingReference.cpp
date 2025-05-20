@@ -141,7 +141,7 @@ UObject* ResolveByPath(UObject* InContext, const FString& InObjectPath)
 
 	if (!InObjectPath.IsEmpty())
 	{
-		if (UObject* FoundObject = FindObject<UObject>(InContext, *InObjectPath, false))
+		if (UObject* FoundObject = FindObject<UObject>(InContext, *InObjectPath, EFindObjectFlags::None))
 		{
 			return FoundObject;
 		}
@@ -160,7 +160,7 @@ UObject* ResolveByPath(UObject* InContext, const FString& InObjectPath)
 				for (ULevel* Level : WorldContext->GetLevels())
 				{
 					UPackage* Pkg = Level->GetOutermost();
-					if (UObject* FoundObject = FindObject<UObject>(Pkg, *SubLevelObjPath, false))
+					if (UObject* FoundObject = FindObject<UObject>(Pkg, *SubLevelObjPath, EFindObjectFlags::None))
  					{
  						return FoundObject;
 					}

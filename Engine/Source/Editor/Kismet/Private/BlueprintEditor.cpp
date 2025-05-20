@@ -6827,7 +6827,7 @@ void FBlueprintEditor::ConvertEventToFunction(UK2Node_Event* SelectedEventNode)
 			const FString OriginalEventNameString = OriginalEventName.ToString();
 
 			// If there is already another object in the same scope with this name, rename it.
-			UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, NodeBP, *OriginalEventNameString, true);
+			UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, NodeBP, *OriginalEventNameString, EFindObjectFlags::ExactClass);
 			if (ExistingObject)
 			{
 				check(ExistingObject->GetOuter() == NewGraph->GetOuter());

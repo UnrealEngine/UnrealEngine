@@ -15,8 +15,7 @@ UMaterialInterface* UMaterialImportHelpers::FindExistingMaterialFromSearchLocati
 	}
 
 	//Search in memory
-	constexpr bool bExactClass = false;
-	UMaterialInterface* FoundMaterial = FindObject<UMaterialInterface>(nullptr, *MaterialFullName, bExactClass);
+	UMaterialInterface* FoundMaterial = FindObject<UMaterialInterface>(nullptr, *MaterialFullName, EFindObjectFlags::None);
 
 	if (FoundMaterial == nullptr)
 	{

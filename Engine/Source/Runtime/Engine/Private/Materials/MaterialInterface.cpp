@@ -108,7 +108,7 @@ static EMaterialGetParameterValueFlags MakeParameterValueFlags(bool bOveriddenOn
 static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, const FString& EditorOnlyDataName, bool bLogMessageIfRenamed)
 {
 	UObject* EditorOnlyCurrent = MaterialInterface->GetEditorOnlyData();
-	UObject* EditorOnlyWithIncorrectName = StaticFindObject(/*Class=*/ nullptr, MaterialInterface, *EditorOnlyDataName, true);
+	UObject* EditorOnlyWithIncorrectName = StaticFindObject(/*Class=*/ nullptr, MaterialInterface, *EditorOnlyDataName, EFindObjectFlags::ExactClass);
 	if (EditorOnlyWithIncorrectName && EditorOnlyWithIncorrectName != EditorOnlyCurrent)
 	{
 		if (EditorOnlyWithIncorrectName->IsRooted())

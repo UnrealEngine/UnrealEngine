@@ -155,7 +155,7 @@ EValidatorResult FKismetNameValidator::IsValid(const FName& Name, bool /* bOrigi
 			ValidatorResult = EValidatorResult::Ok;
 
 			// Check for collision with an existing object.
-			if (UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, const_cast<UBlueprint*>(BlueprintObject), *Name.ToString(), true))
+			if (UObject* ExistingObject = StaticFindObject(/*Class=*/ nullptr, const_cast<UBlueprint*>(BlueprintObject), *Name.ToString(), EFindObjectFlags::ExactClass))
 			{
 				// To allow the linker to resolve imports when dependent Blueprints are loaded, macro libraries
 				// will leave behind a redirector whenever one of its macro graph objects are renamed. These get

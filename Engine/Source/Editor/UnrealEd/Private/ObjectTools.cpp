@@ -2193,7 +2193,7 @@ namespace ObjectTools
 				// Construct the ignore package list.
 				for( int32 PackageNameItr = 0; PackageNameItr < IgnorePackageNames.Num(); ++PackageNameItr )
 				{
-					UPackage* PackageToIgnore = FindObject<UPackage>(NULL,*(IgnorePackageNames[PackageNameItr]),true);
+					UPackage* PackageToIgnore = FindObject<UPackage>(NULL,*(IgnorePackageNames[PackageNameItr]),EFindObjectFlags::ExactClass);
 
 					if( PackageToIgnore == NULL )
 					{// An invalid package name was provided.
