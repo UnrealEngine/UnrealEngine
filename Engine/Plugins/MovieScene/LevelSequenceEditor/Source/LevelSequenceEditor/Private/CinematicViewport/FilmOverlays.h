@@ -110,12 +110,6 @@ private:
 	/** Color tint to apply to primary overlays */
 	FLinearColor PrimaryColorTint;
 
-	/** Primary overlays (only one can be active at a time) */
-	TArray<TSharedPtr<IFilmOverlay>> PrimaryOverlays;
-
-	/** Toggleable overlays (any number can be active at a time) */
-	TArray<TSharedPtr<IFilmOverlay>> ToggleableOverlays;
-
 	/** The overlay widget we control - externally owned */
 	TWeakPtr<SFilmOverlay> OverlayWidget;
 };
