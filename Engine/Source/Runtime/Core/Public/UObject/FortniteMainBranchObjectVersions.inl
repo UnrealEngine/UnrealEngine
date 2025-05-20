@@ -634,5 +634,8 @@ FORTNITE_MAIN_VERSION(ThreadContextDataInChaosVisualDebuggerDebugDrawData, 206)
 // Changed default grid mode in surface sampler to a version that's more intuitive and less error-prone
 FORTNITE_MAIN_VERSION(PCGChangedSurfaceSamplerDefaultGridCreationMode, 207)
 
+// Media plate overlay composite technique replacement with holdout composite
+FORTNITE_MAIN_VERSION(MediaPlateOverlayTechniqueRemoval, 208)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

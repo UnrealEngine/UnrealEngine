@@ -32,25 +32,6 @@ FLazyName AMediaPlate::MediaTextureName("MediaTexture");
 
 namespace UE::MediaPlate::Private
 {
-	// TODO: Could be removed (with associated materials) now that we've deprecated overlay compositing.
-	void ApplyTranslucencyScreenPercentageCVar(int32 InBasis)
-	{
-		static IConsoleVariable* TranslucencySPBasisCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Translucency.ScreenPercentage.Basis"));
-		if (TranslucencySPBasisCVar->GetInt() != InBasis)
-		{
-			if (InBasis)
-			{
-				UE_LOG(LogMediaPlate, Warning, TEXT("Setting 'r.Translucency.ScreenPercentage.Basis' to 1. For media plates with overlay materials, please apply this console variable permanently to your project."));
-			}
-			else
-			{
-				UE_LOG(LogMediaPlate, Warning, TEXT("Setting 'r.Translucency.ScreenPercentage.Basis' to 0."));
-			}
-
-			TranslucencySPBasisCVar->Set(InBasis);
-		}
-	}
-
 	/** Check for the presence of the (now deprecated) overlay composite material. */
 	bool HasDeprecatedOverlayCompositeMaterial(AMediaPlate& InMediaPlate)
 	{
@@ -115,19 +96,26 @@ void AMediaPlate::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITORONLY_DATA
-	if (!HasAnyFlags(RF_ClassDefaultObject))
+	// The holdout composite component was replaced with a checkbox.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MediaPlateHoldoutComponentRemoval)
 	{
-		// The holdout composite component was replaced with a checkbox.
-		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MediaPlateHoldoutComponentRemoval)
+		if (UHoldoutCompositeComponent* HoldoutCompositeComponent = FindComponentByClass<UHoldoutCompositeComponent>())
 		{
-			if (UHoldoutCompositeComponent* HoldoutCompositeComponent = FindComponentByClass<UHoldoutCompositeComponent>())
-			{
-				bEnableHoldoutComposite = HoldoutCompositeComponent->IsEnabled();
+			bEnableHoldoutComposite = HoldoutCompositeComponent->IsEnabled();
 
-				HoldoutCompositeComponent->DestroyComponent();
-			}
+			HoldoutCompositeComponent->DestroyComponent();
+		}
+	}
 
-			//TODO (5.7): Remove deprecated overlay composite material & enable holdout composite.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MediaPlateOverlayTechniqueRemoval)
+	{
+		if (UE::MediaPlate::Private::HasDeprecatedOverlayCompositeMaterial(*this))
+		{
+			UE_LOG(LogMediaPlate, Display, TEXT("Deprecated overlay material technique automatically replaced with holdout composite."));
+
+			StaticMeshComponent->SetOverlayMaterial(nullptr);
+
+			bEnableHoldoutComposite = true;
 		}
 	}
 #endif
@@ -168,11 +156,6 @@ void AMediaPlate::PostRegisterAllComponents()
 
 	if (IsValid(StaticMeshComponent))
 	{
-		if (IsValid(StaticMeshComponent->OverlayMaterial))
-		{
-			UE::MediaPlate::Private::ApplyTranslucencyScreenPercentageCVar(1);
-		}
-
 		ConditionallyEnableHoldoutComposite();
 	}
 }
@@ -244,32 +227,6 @@ void AMediaPlate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bEnableHoldoutComposite))
 	{
 		SetHoldoutCompositeEnabled(bEnableHoldoutComposite);
-		
-		// TODO (5.7): Remove once we fully migrate to holdout composite.
-		if (bEnableHoldoutComposite && UE::MediaPlate::Private::HasDeprecatedOverlayCompositeMaterial(*this))
-		{
-			static TOptional<EAppReturnType::Type> bYesAllNoAll;
-			EAppReturnType::Type Response = EAppReturnType::No;
-
-			if (bYesAllNoAll.IsSet())
-			{
-				Response = bYesAllNoAll.GetValue();
-			}
-			else
-			{
-				Response = FMessageDialog::Open(EAppMsgType::YesNoYesAllNoAll, LOCTEXT("RemoveOverlayMaterial", "The deprecated overlay composite material conflicts with holdout composite.\nProceed to delete it?"));
-
-				if (Response == EAppReturnType::YesAll || Response == EAppReturnType::NoAll)
-				{
-					bYesAllNoAll = Response;
-				}
-			}
-
-			if (Response == EAppReturnType::Yes || Response == EAppReturnType::YesAll)
-			{
-				StaticMeshComponent->SetOverlayMaterial(nullptr);
-			}
-		}
 	}
 }
 
@@ -441,8 +398,6 @@ void AMediaPlate::ApplyOverlayMaterial(UMaterialInterface* InOverlayMaterial)
 				LastOverlayMaterial = Result;
 			}
 		}
-
-		UE::MediaPlate::Private::ApplyTranslucencyScreenPercentageCVar(1);
 	}
 }
 
