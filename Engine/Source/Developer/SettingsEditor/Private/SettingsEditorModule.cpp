@@ -20,6 +20,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyEditorDelegates.h"
 #include "Customizations/PerPlatformSettingsCustomization.h"
+#include "UObject/UObjectThreadContext.h"
 
 #define LOCTEXT_NAMESPACE "SSettingsEditor"
 
@@ -197,7 +198,7 @@ private:
 	{
 		ClearStaleEditorWidgets();
 		bAreSettingsStale = true;
-		UpdateSettings();
+		UpdateSettingsNowOrDeferIfUnsafe();
 	}
 
 	virtual void UpdateSettings(bool bForce = false) override
@@ -228,6 +229,38 @@ private:
 		}
 	}
 
+	void UpdateSettingsNowOrDeferIfUnsafe()
+	{
+		// Updating can cause UObject::ProcessEvent to be called, e.g. via FDetailPropertyRow::IsEditConditionMet.
+		// UObject::ProcessEvent is not allowed to be called during PostLoad.
+		// We can get here by having Editor Settings open and a UObject's PostLoad loading a module during PostLoad, which triggers
+		// ModulesChangesCallback and in turns calls UpdateSettings.
+		const bool bIsSafeToUpdateNow = !FUObjectThreadContext::Get().IsRoutingPostLoad;
+		if (bIsSafeToUpdateNow)
+		{
+			UpdateSettings();
+		}
+		else
+		{
+			DeferUpdateSettingsToNextTick();
+		}
+	}
+	
+	void DeferUpdateSettingsToNextTick()
+	{
+		if (bHasDeferredUpdate)
+		{
+			return;
+		}
+		
+		bHasDeferredUpdate = true;
+		ExecuteOnGameThread(TEXT("UpdateSettings"), [this]
+		{
+			bHasDeferredUpdate = false;
+			UpdateSettingsNowOrDeferIfUnsafe();
+		});
+	}
+	
 	bool AnyActiveSettingsEditor()
 	{
 		return EditorWidgets.Num() > 0;
@@ -316,6 +349,9 @@ private:
 
 	/** Flag if the settings are stale currently and need to be refreshed. */
 	bool bAreSettingsStale;
+
+	/** Flag to see whether the settings should be updated next tick. */
+	bool bHasDeferredUpdate = false;
 
 	/** Delegate called to decide if a settings object should be registered with the module. */
 	FShouldRegisterSettingsDelegate ShouldRegisterSettingsDelegate;

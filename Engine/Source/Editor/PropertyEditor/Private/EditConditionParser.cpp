@@ -15,6 +15,7 @@
 #include "Misc/Optional.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
+#include "UObject/UObjectThreadContext.h"
 
 class UObject;
 
@@ -833,6 +834,14 @@ FEditConditionParser::FEditConditionParser()
 TValueOrError<bool, FText> FEditConditionParser::Evaluate(const FEditConditionExpression& Expression, const IEditConditionContext& Context) const
 {
 	using namespace EditConditionParserTokens;
+	
+	// Edit conditions may invoke UFUNCTION()s by going through UObject::ProcessEvent, which checkf()s this condition.
+	const bool bIsSafeToCall = !FUObjectThreadContext::Get().IsRoutingPostLoad;
+	// If you hit this ensure, then adjust your logic to not call this during PostLoad, e.g. try deferring it to end of frame / next tick.
+	if (!ensure(bIsSafeToCall))
+	{
+		return MakeError(LOCTEXT("Evaluate.InternalError", "Internal Error: Invalid call timing."));
+	}
 	
 	FExpressionResult Result = ExpressionParser::Evaluate(Expression.Tokens, OperatorJumpTable, &Context);
 	if (Result.HasValue())
