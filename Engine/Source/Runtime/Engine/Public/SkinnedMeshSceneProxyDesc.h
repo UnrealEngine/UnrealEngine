@@ -117,7 +117,6 @@ struct FSkinnedMeshSceneProxyDynamicData
 	ENGINE_API FSkinnedMeshSceneProxyDynamicData();
 	ENGINE_API bool IsValidExternalMorphSetLODIndex(uint32 InLODIndex) const;
 	ENGINE_API const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
-	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
 	ENGINE_API int32 GetMeshDeformerMaxLOD() const;
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
@@ -166,4 +165,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	uint8 bDrawInGame : 1 = true;
 	uint8 bCastsHiddenShadow : 1 = false;
 	uint8 bAffectIndirectLightingWhileHidden : 1 = false;
+
+	UE_DEPRECATED(5.7, TEXT("IsSkinCacheAllowed is deprecated"))
+	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
 };

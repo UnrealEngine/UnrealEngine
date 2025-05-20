@@ -2329,7 +2329,7 @@ bool USkinnedMeshComponent::GetTwistAndSwingAngleOfDeltaRotationFromRefPose(FNam
 
 bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 {
-	if (!GEnableGPUSkinCache)
+	if (!GEnableGPUSkinCache || !GetScene() || !GetScene()->GetGPUSkinCache())
 	{
 		return false;
 	}

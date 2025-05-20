@@ -298,7 +298,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
-	if (!GEnableGPUSkinCache)
+	if (!GEnableGPUSkinCache || !Scene || !Scene->GetGPUSkinCache())
 	{
 		return false;
 	}
