@@ -171,6 +171,10 @@ void FFastGeoStaticMeshComponentBase::ResetSceneProxyDescUnsupportedProperties()
 	SceneProxyDesc.SelectedEditorMaterial = INDEX_NONE;
 	SceneProxyDesc.SelectedEditorSection = INDEX_NONE;
 
+#if WITH_EDITORONLY_DATA
+	SceneProxyDesc.MaterialStreamingRelativeBoxes = TArrayView<uint32>();
+#endif
+
 	// Properties that will be initialized by InitializeSceneProxyDescDynamicProperties
 	SceneProxyDesc.NaniteResources = nullptr;
 	SceneProxyDesc.BodySetup = nullptr;
