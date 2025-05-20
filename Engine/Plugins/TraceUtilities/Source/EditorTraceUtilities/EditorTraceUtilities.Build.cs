@@ -25,7 +25,6 @@ public class EditorTraceUtilities : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Engine",
-				"UnrealEd",
 				"InputCore",
 				"Slate",
 				"SlateCore",

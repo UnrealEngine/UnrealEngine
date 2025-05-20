@@ -576,16 +576,12 @@ void FHttpManager::AddRequest(const FHttpRequestRef& Request)
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_RequestAddedDelegate);
 	RequestAddedDelegate.ExecuteIfBound(Request);
-
-#if MISCTRACE_ENABLED
-	auto Id = TRACE_BEGIN_REGION_WITH_ID(*FString::Printf(TEXT("HTTP: %s - %s"), *Request->GetVerb(), *Request->GetURL()), TEXT("HTTP"))
-	RequestRegionIds.Add(Request, Id);
-#endif
 }
 
 void FHttpManager::RemoveRequest(const FHttpRequestRef& Request)
 {
 	FScopeLock ScopeLock(&RequestLock);
+
 	Requests.Remove(Request);
 }
 
@@ -673,12 +669,7 @@ void FHttpManager::BroadcastHttpRequestCompleted(const FHttpRequestRef& Request)
 		// Increment index
 		HttpStatsHistory.HistoryIndex = (HttpStatsHistory.HistoryIndex + 1) % FHttpStatsHistory::HttpHistoryCount;
 	}
-
-#if MISCTRACE_ENABLED
-	uint64 Id = RequestRegionIds.FindChecked(Request);
-	TRACE_END_REGION_WITH_ID(Id);
-	RequestRegionIds.Remove(Request);
-#endif
+		
 	RequestCompletedDelegate.ExecuteIfBound(Request);
 }
 

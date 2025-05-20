@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Interfaces/IAnalyticsTracer.h"
-#include "ProfilingDebugging/MiscTrace.h"
 
 using FThreadId = uint32;
 
@@ -78,9 +77,7 @@ private:
 	TSharedPtr<IAnalyticsSpan>						SessionSpan;		// The root span, this will always be present in an active session
 	TArray<TSharedPtr<IAnalyticsSpan>>				ActiveSpanStack;	// Stack of active spans as WeakPtrs
 	TMap<FGuid, TArray<TWeakPtr<IAnalyticsSpan>>>	SpanHeirarchy;		// List of child spans per parent span
-#if MISCTRACE_ENABLED
-	TMap<FGuid, uint64>								RegionIds;		// Ids of active timing regions
-#endif
+	TMap<FName, FGuid>								RegionNames;		// Temprorary fix for duplicate span names in regions	
 	FCriticalSection								CriticalSection;	
 };
 

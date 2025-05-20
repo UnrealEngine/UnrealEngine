@@ -233,10 +233,7 @@ FProgressNotificationHandle FSlateNotificationManager::StartProgressNotification
 	{
 		FProgressNotificationHandle NewHandle(++ProgressHandleCounter);
 		ProgressNotificationHandler->StartProgressNotification(NewHandle, DisplayText, TotalWorkToDo);
-#if MISCTRACE_ENABLED
-		uint64_t Id = TRACE_BEGIN_REGION_WITH_ID(*DisplayText.ToString(), TEXT("EditorNotifications"))
-		OpenRegions.Add(NewHandle.Id, Id);
-#endif
+
 		return NewHandle;
 	}
 
@@ -247,24 +244,6 @@ void FSlateNotificationManager::UpdateProgressNotification(FProgressNotification
 {
 	if (ProgressNotificationHandler)
 	{
-#if MISCTRACE_ENABLED
-		if (UpdatedTotalWorkToDo - TotalWorkDone == 0)
-		{
-			if (OpenRegions.Contains(InHandle.Id))
-			{
-				const uint64_t RegionID = OpenRegions.FindAndRemoveChecked(InHandle.Id);
-				TRACE_END_REGION_WITH_ID(RegionID);
-			}
-		}
-		else
-		{
-			if (!OpenRegions.Contains(InHandle.Id))
-			{
-				const uint64_t RegionID = TRACE_BEGIN_REGION_WITH_ID(*UpdatedDisplayText.ToString(), TEXT("EditorNotifications"))
-				OpenRegions.Add(InHandle.Id, RegionID);
-			}
-		}
-#endif
 		ProgressNotificationHandler->UpdateProgressNotification(InHandle, TotalWorkDone, UpdatedTotalWorkToDo, UpdatedDisplayText);
 	}
 }
@@ -274,13 +253,6 @@ void FSlateNotificationManager::CancelProgressNotification(FProgressNotification
 	if (ProgressNotificationHandler)
 	{
 		ProgressNotificationHandler->CancelProgressNotification(InHandle);
-#if MISCTRACE_ENABLED
-		if (OpenRegions.Contains(InHandle.Id))
-		{
-			uint64_t RegionID = OpenRegions.FindAndRemoveChecked(InHandle.Id);
-			TRACE_END_REGION_WITH_ID(RegionID);
-		}
-#endif
 	}
 }
 

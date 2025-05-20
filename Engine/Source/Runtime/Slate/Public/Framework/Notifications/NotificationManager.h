@@ -10,7 +10,6 @@
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreAsyncTaskNotificationImpl.h"
-#include "ProfilingDebugging/MiscTrace.h"
 
 struct FNotificationInfo;
 
@@ -189,11 +188,7 @@ protected:
 	SLATE_API void ShutdownOnPreExit();
 
 private:
-#if MISCTRACE_ENABLED
-	// stores map of FProgressNotificationHandle.ID to open trace region ids. Used to visualize progress notifications in a trace file
-	TMap<int32, uint64_t> OpenRegions;
-#endif
-	
+
 	/** A list of notifications, bound to a particular region */
 	struct FRegionalNotificationList
 	{

@@ -6,7 +6,6 @@
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
-#include "ProfilingDebugging/MiscTrace.h"
 
 class FFeedbackContext;
 
@@ -72,10 +71,9 @@ private:
 	/** Avoid calling hierarchical dialog creation if not required */
 	bool bSkipRecursiveDialogCreation : 1;
 
-#if MISCTRACE_ENABLED
 	/** Id of the traced timing region */
 	uint64 RegionId;
-#endif
+
 	/** Prevent copying */
 	FSlowTask(const FSlowTask&);
 
