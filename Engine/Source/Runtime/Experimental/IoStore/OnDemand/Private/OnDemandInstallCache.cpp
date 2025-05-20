@@ -1492,7 +1492,7 @@ public:
 
 private:
 	void										RegisterConsoleCommands();
-	FIoStatus									Reinitialize();
+	FIoStatus									Reset();
 	FIoStatus									InitialVerify();
 	uint64										AddReferencesToBlocks(
 													const TArray<FSharedOnDemandContainer>& Containers, 
@@ -1655,12 +1655,14 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		Status = InitialVerify();
 	}
 
-	// Try to reinitialize the cache if something has gone wrong 
+	// Try to reset the cache if something has gone wrong 
 	if (Status.IsOk() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Deleting install cash and starting from scratch, reason '%s'"),
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Resetting install cash, reason '%s'"),
 			*Status.ToString());
-		Status = Reinitialize();
+
+		FOnDemandInstallCacheStats::OnStartupError(Status.GetErrorCode());
+		Status = Reset();
 	}
 
 	if (Status.IsOk())
@@ -2396,9 +2398,9 @@ void FOnDemandInstallCache::RegisterConsoleCommands()
 #endif // UE_IAD_DEBUG_CONSOLE_CMDS
 }
 
-FIoStatus FOnDemandInstallCache::Reinitialize()
+FIoStatus FOnDemandInstallCache::Reset()
 {
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Recreating install cache in directory '%s'"), *CacheDirectory);
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Resetting install cache in directory '%s'"), *CacheDirectory);
 
 	IFileManager& Ifm	= IFileManager::Get();
 	const bool bTree	= true;

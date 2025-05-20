@@ -452,7 +452,6 @@ struct FInstallCacheAnalytics
 	static FMutex Mutex; 
 
 	uint64 VerificationRemovedBlockCount = 0;
-	uint64 StartupErrorCount = 0;
 	uint64 FlushCount = 0;
 	uint64 FlushErrorCount = 0;
 	uint64 FlushedBytes = 0;
@@ -472,6 +471,7 @@ struct FInstallCacheAnalytics
 	uint64 MaxReferencedSize = 0;
 	uint64 MaxFragmentedSize = 0;
 	int64 OldestBlockAccess = FDateTime::MaxValue().GetTicks();
+	uint32 StartupErrorCode = 0;
 };
 FMutex FInstallCacheAnalytics::Mutex;
 static FInstallCacheAnalytics InstallCacheAnalytics;
@@ -1192,7 +1192,7 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		, TEXT("IadTotalInstallDurationMs"), CurrentInstallerAnalytics.TotalInstallDurationMs 
 		, TEXT("IadAvgInstallDurationMs"), (double(CurrentInstallerAnalytics.TotalInstallDurationMs) / double(CurrentInstallerAnalytics.InstallCount))
 		, TEXT("IadAvgCacheHitRatio"), (CurrentInstallerAnalytics.TotalCacheHitRatio / double(CurrentInstallerAnalytics.InstallCount))
-		, TEXT("IadInstallCacheStartupErrorCount"), CurrentInstallCacheAnalytics.StartupErrorCount
+		, TEXT("IadInstallCacheStartupErrorCode"), CurrentInstallCacheAnalytics.StartupErrorCode
 		, TEXT("IadInstallCacheVerificationRemovedBlockCount"), CurrentInstallCacheAnalytics.VerificationRemovedBlockCount 
 		, TEXT("IadInstallCacheFlushCount"), CurrentInstallCacheAnalytics.FlushCount 
 		, TEXT("IadInstallCacheFlushErrorCount"), CurrentInstallCacheAnalytics.FlushErrorCount 
@@ -1217,8 +1217,11 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 ////////////////////////////////////////////////////////////////////////////////
 void FOnDemandInstallCacheStats::OnStartupError(EIoErrorCode ErrorCode)
 {
-	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	InstallCacheAnalytics.StartupErrorCount++;
+	if (ErrorCode != EIoErrorCode::Ok)
+	{
+		UE::TUniqueLock Lock(InstallCacheAnalytics);
+		InstallCacheAnalytics.StartupErrorCode = static_cast<uint32>(ErrorCode);
+	}
 }
 
 void FOnDemandInstallCacheStats::OnFlush(EIoErrorCode ErrorCode, int64 ByteCount)
