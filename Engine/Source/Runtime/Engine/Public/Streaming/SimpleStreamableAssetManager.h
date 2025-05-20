@@ -303,11 +303,7 @@ private:
 		TConstArrayView<T> GetSparseView() const
 		{
 			const int32 Max = UsedElements.FindLast(true);
-			if (Max == INDEX_NONE)
-			{
-				return TConstArrayView<T>{ Elements.GetData(), Max + 1};
-			}
-			return {};
+			return TConstArrayView<T>{ Elements.GetData(), Max + 1};
 		}
 		private:
 		int32 FreeElementIndexHint = 0;

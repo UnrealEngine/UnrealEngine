@@ -609,9 +609,11 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 		AssetIndexToBounds4Index[AssetIndex].Reset(AssetElementIndex);
 	}
 	ObjectAssets.Reset();
-
-	// We store 4 Objects in one Bounds entry - but there is no real value in clearing the entry
-	// ObjectBounds4[ObjectRegistrationIndex / 4].Clear(ObjectRegistrationIndex % 4);
+#if DO_CHECK
+	// We store 4 Objects in one Bounds entry, there is no real need for clearing the entry
+	// we will clean it only for ease of debugging if checks enabled 
+	ObjectBounds4[ObjectRegistrationIndex / 4].Clear(ObjectRegistrationIndex % 4);
+#endif
 }
 
 void FSimpleStreamableAssetManager::GetRenderAssetScreenSize_Impl(
