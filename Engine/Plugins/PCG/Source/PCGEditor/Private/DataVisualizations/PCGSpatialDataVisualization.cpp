@@ -451,14 +451,17 @@ FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCG
 			}
 		);
 
-		const FBoxSphereBounds Bounds = FBoxSphereBounds(FBox(BoundsMin, BoundsMax));
-		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
-
-		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
-
-		if (Bounds.SphereRadius > 0.0f)
+		if (bInitializedBounds)
 		{
-			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
+			const FBoxSphereBounds Bounds = FBoxSphereBounds(FBox(BoundsMin, BoundsMax));
+			InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+
+			InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
+
+			if (Bounds.SphereRadius > 0.0f)
+			{
+				InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
+			}
 		}
 	};
 }
