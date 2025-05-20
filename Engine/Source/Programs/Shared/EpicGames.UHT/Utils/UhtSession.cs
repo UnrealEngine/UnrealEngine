@@ -1497,21 +1497,20 @@ namespace EpicGames.UHT.Utils
 			{
 				throw new UhtIceException("Empty identifier array");
 			}
-			if (identifiers.Length > 2)
+			if (identifiers.Length > 3 || (identifiers.Length > 1 && !identifiers[1].Value.Span.Equals("::", StringComparison.Ordinal)))
 			{
 				if (messageSite != null)
 				{
-					//messageSite.LogError(lineNumber, "UnrealHeaderTool only supports C++ identifiers of two or less identifiers");
-					string fullIdentifier = String.Join("::", identifiers);
+					string fullIdentifier = String.Join(null, identifiers);
 					FindTypeError(messageSite, lineNumber, options, fullIdentifier);
-					return null;
 				}
+				return null;
 			}
 
 			UhtType? type;
-			if (identifiers.Length == 0)
+			if (identifiers.Length == 3)
 			{
-				type = FindTypeTwoNamesInternal(startingType, options, identifiers[0].Value.ToString(), identifiers[1].Value.ToString());
+				type = FindTypeTwoNamesInternal(startingType, options, identifiers[0].Value.ToString(), identifiers[2].Value.ToString());
 			}
 			else
 			{

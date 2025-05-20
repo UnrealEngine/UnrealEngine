@@ -757,6 +757,7 @@ namespace EpicGames.UHT.Types
 		public override void BindSuperAndBases()
 		{
 			BindSuper(SuperIdentifier, UhtFindOptions.ScriptStruct);
+			BindBases(BaseIdentifiers, UhtFindOptions.ScriptStruct | UhtFindOptions.Class); // We will generate an error if any are found
 			base.BindSuperAndBases();
 		}
 
@@ -887,6 +888,17 @@ namespace EpicGames.UHT.Types
 				if (HeaderFile != Session.UObject.HeaderFile)
 				{
 					this.LogError("Immutable is being phased out in favor of SerializeNative, and is only legal on the mirror structs declared in UObject");
+				}
+			}
+
+			// Make sure that we don't have too many base structs or classes
+			foreach (UhtStruct baseStruct in Bases)
+			{
+				bool isInterface = baseStruct is UhtClass classObj && classObj.ClassType == UhtClassType.NativeInterface;
+				if (!isInterface)
+				{
+					this.LogError("Structure can only derive from a single USTRUCT.  Native interfaces are not supported by the reflection system.");
+					break;
 				}
 			}
 
