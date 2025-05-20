@@ -194,7 +194,10 @@ FCaptureDataConverterResult<void> FCaptureDataConverter::Run(FCaptureDataConvert
 
 void FCaptureDataConverter::Cancel()
 {
-	StopRequester.RequestStop();
+	if (!StopRequester.IsStopRequested())
+	{
+		StopRequester.RequestStop();
 
-	Pipeline->Cancel();
+		Pipeline->Cancel();
+	}
 }

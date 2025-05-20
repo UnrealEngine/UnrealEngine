@@ -12,6 +12,8 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/Guid.h"
 
+#include "Async/Monitor.h"
+
 enum class EPipelineExecutionPolicy
 {
 	Asynchronous = 0,
@@ -45,8 +47,11 @@ private:
 
 	TPimplPtr<class FCaptureManagerPipelineImpl> Impl;
 
-	TMap<FGuid, TSharedPtr<FCaptureManagerPipelineNode>> ParallelNodes;
-	TMap<FGuid, TSharedPtr<FCaptureManagerPipelineNode>> SyncNodes;
+	
+	using FNodeMap = TMap<FGuid, TSharedPtr<FCaptureManagerPipelineNode>>;
+
+	UE::CaptureManager::FMonitor<FNodeMap> ParallelNodes;
+	UE::CaptureManager::FMonitor<FNodeMap> SyncNodes;
 
 	EPipelineExecutionPolicy ExecutionPolicy;
 };

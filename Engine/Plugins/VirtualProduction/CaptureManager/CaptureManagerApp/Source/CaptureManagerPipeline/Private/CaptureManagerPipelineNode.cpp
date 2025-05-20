@@ -67,12 +67,17 @@ private:
 	{
 		FResult& Result = InResult.Get();
 		Result = InStep.Execute();
+		
+		if (InFlowHandle->HasCancelBeenRequested())
+		{
+			return;
+		}
 
 		if (Result.HasValue())
 		{
 			InFlowHandle->ContinueFlow();
 		}
-		else if (Result.HasError() && !InFlowHandle->HasCancelBeenRequested())
+		else
 		{
 			InFlowHandle->CancelFlow();
 		}
