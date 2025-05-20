@@ -71,7 +71,7 @@
 	
 	<!-- Reshape configuration -->
 	<Do If="$(DoGPUReshape)">
-		<Property Name="GPUReshapePath"           Value="$(RootDir)\Engine\Restricted\NotForLicensees\Binaries\ThirdParty\GPUReshape\Win64"/>
+		<Property Name="GPUReshapePath"           Value="$(RootDir)\Engine\Restricted\NotForLicensees\Binaries\ThirdParty\GPUReshape\Branch\Raytracing\Win64"/>
 		<Property Name="GPUReshapeBootstrapPath"  Value="$(RootDir)\Engine\Source\Programs\GPUReshape"/>
 		<Property Name="GPUReshapeReportPath"     Value="$(GPUReshapeWorkspace).GRS.Report.json"/>
 		<Property Name="GPUReshapeReportPath"     Value="$(PerfOutputPath)\$(GPUReshapeReportPath)" If="'$(PerfOutputPath)' != ''"/>

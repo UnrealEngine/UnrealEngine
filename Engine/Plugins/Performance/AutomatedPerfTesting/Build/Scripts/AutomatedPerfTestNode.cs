@@ -858,7 +858,7 @@ namespace AutomatedPerfTest
 			InternalUtils.SafeCreateDirectory(OutputPath, true);
 			
 			// Hardcoded path, for now
-			var GPUReshapePath = Path.Combine(Unreal.RootDirectory.FullName, "Engine/Restricted/NotForLicensees/Binaries/ThirdParty/GPUReshape/Win64/GPUReshape.exe");
+			var GPUReshapePath = Path.Combine(Unreal.RootDirectory.FullName, "Engine/Restricted/NotForLicensees/Binaries/ThirdParty/GPUReshape/Win64/Branch/Raytracing/GPUReshape.exe");
 			
 			// Get all reports, search each test case
 			var Reports = Directory.GetFiles(ArtifactPath, "*GRS.Report.json", SearchOption.AllDirectories).ToList();
