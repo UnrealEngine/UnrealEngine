@@ -296,7 +296,7 @@ void APCGWorldActor::OnPartitionGridSizeChanged()
 	{
 		check(PCGComponent);
 		PCGComponent->DirtyGenerated();
-		PCGComponent->Refresh();
+		PCGComponent->Refresh(EPCGChangeType::GenerationGrid, /*bCancelExistingRefresh=*/true);
 	}
 }
 
