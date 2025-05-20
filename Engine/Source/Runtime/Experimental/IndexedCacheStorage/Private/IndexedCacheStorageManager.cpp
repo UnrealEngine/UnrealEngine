@@ -34,6 +34,7 @@ void FIndexedCacheStorageManager::Initialize()
 	TArray<FString> StorageConfigs;
 	GConfig->GetArray(TEXT("IndexedCacheStorage"), TEXT("Storage"), StorageConfigs, GEngineIni);
 
+	uint32 RegisteredStorages = 0;
 	for (const FString& Category : StorageConfigs)
 	{
 		FString TrimmedCategory = Category;
@@ -97,6 +98,7 @@ void FIndexedCacheStorageManager::Initialize()
 
 			ExistingStorageIndex = StorageIndex;
 			CacheStorageMetaData.MountName = StorageMount;
+			++RegisteredStorages;
 		}
 	}
 
@@ -107,7 +109,7 @@ void FIndexedCacheStorageManager::Initialize()
 	{
 		IndexedCacheEntriesMetaData[CacheStorageIndex].bCacheExists = true;
 	}
-	bHasRegisteredEntries = (CacheStorageIndices.Num() > 0);
+	bHasRegisteredEntries = (RegisteredStorages > 0);
 
 }
 
