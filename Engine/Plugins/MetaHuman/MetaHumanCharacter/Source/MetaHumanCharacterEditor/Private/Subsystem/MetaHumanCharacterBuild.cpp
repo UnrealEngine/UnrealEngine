@@ -52,6 +52,9 @@
 #include "Misc/EngineVersion.h"
 #include "BlueprintCompilationManager.h"
 #include "AssetCompilingManager.h"
+#include "LevelSequenceEditorBlueprintLibrary.h"
+#include "LevelSequence.h"
+#include "MovieSceneSequencePlayer.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -982,6 +985,27 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 			return;
 		}
 
+		// If there is a level sequence opened close it now and reopened it once assembly is complete
+		// as there is potential for the assembly process to try and override assets being used by it
+		// causing the engine to crash
+		ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
+		FMovieSceneSequencePlaybackParams GlobalPosition;
+
+		if (LevelSequence)
+		{
+			GlobalPosition = ULevelSequenceEditorBlueprintLibrary::GetGlobalPosition();
+			ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			if (LevelSequence)
+			{
+				ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(LevelSequence);
+				ULevelSequenceEditorBlueprintLibrary::SetGlobalPosition(GlobalPosition);
+			}
+		};
+		
 		// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
 		// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
 		// GC, we need to keep Instance and Collection in memory throughout this process. Currently the build process is
