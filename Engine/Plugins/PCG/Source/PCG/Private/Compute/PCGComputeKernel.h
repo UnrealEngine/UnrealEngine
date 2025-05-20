@@ -87,7 +87,12 @@ public:
 	/** Get the name of the main kernel function in the source. This name is also displayed in GPU profile scopes. */
 	virtual FString GetEntryPoint() const PURE_VIRTUAL(UPCGComputeKernel::GetEntryPoint, return TEXT("Main"););
 
-	virtual void CreateAdditionalSources(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeSource>>& OutAdditionalSources) const;
+	/**
+	 * Gathers additional compute sources referenced by this kernel.
+	 * This is preferred to directly using includes, since it allows us to detect hash diffs and recompile when additional sources are changed externally.
+	 * Note, you should not create new compute sources here, as their object names are not deterministic and will result in a new hash every time.
+	 */
+	virtual void GatherAdditionalSources(TArray<TObjectPtr<class UComputeSource>>& OutAdditionalSources) const;
 
 	/** Create additional input data interfaces to marshal any required input data. */
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}

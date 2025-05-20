@@ -25,6 +25,10 @@ namespace PCGComputeKernel
 		TEXT("pcg.Graph.GPU.WarnOnOverridePinUsage"),
 		true,
 		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
+
+	static const FSoftObjectPath ShaderUtilsComputeSourcePath(TEXT("PCGComputeSource'/PCG/ComputeSources/PCGCS_ShaderUtils.PCGCS_ShaderUtils'"));
+	static const FSoftObjectPath ShaderUtilsInternalComputeSourcePath(TEXT("PCGComputeSource'/PCG/ComputeSources/PCGCS_ShaderUtilsInternal.PCGCS_ShaderUtilsInternal'"));
+	static const FSoftObjectPath QuaternionComputeSourcePath(TEXT("PCGComputeSource'/PCG/ComputeSources/PCGCS_Quaternion.PCGCS_Quaternion'"));
 }
 
 #if WITH_EDITOR
@@ -66,26 +70,23 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 }
 
 #if WITH_EDITOR
-void UPCGComputeKernel::CreateAdditionalSources(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
+void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
 {
-	auto AddComputeSourceForFile = [&InOutContext, InObjectOuter, &OutAdditionalSources](const FString& InSourceFile)
+	auto GatherComputeSource = [&OutAdditionalSources](const FSoftObjectPath& InComputeSourcePath)
 	{
-		FString Source;
+		TSoftObjectPtr<UPCGComputeSource> ComputeSourcePtr(InComputeSourcePath);
+		UPCGComputeSource* ComputeSource = ComputeSourcePtr.LoadSynchronous();
+		check(ComputeSource);
 
-		if (ensure(LoadShaderSourceFile(*InSourceFile, EShaderPlatform::SP_PCD3D_SM5, &Source, nullptr)))
-		{
-			UPCGComputeSource* AdditionalSource = InOutContext.NewObject_AnyThread<UPCGComputeSource>(InObjectOuter);
-			AdditionalSource->SetSource(MoveTemp(Source));
-			OutAdditionalSources.Add(AdditionalSource);
-		}
+		OutAdditionalSources.Add(ComputeSource);
 	};
 
-	AddComputeSourceForFile(TEXT("/Engine/Private/ComputeShaderUtils.ush"));
-	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGShaderUtils.ush"));
-	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGShaderUtilsInternal.ush"));
+	GatherComputeSource(PCGComputeKernel::ShaderUtilsComputeSourcePath);
+	GatherComputeSource(PCGComputeKernel::ShaderUtilsInternalComputeSourcePath);
 
-	// Note: PCGDataCollectionDataInterface.ush depends on PCGQuaternion.ush, therefore all kernels also depend on PCGQuaternion.ush
-	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGQuaternion.ush"));
+	// Note: PCGDataCollectionDataInterface.ush depends on the quaternion helpers, therefore all kernels also depend on the quaternion helpers.
+	// @todo_pcg: In the future quaternion compute source could be opt-in if the kernel does not manipulate point/attribute data.
+	GatherComputeSource(PCGComputeKernel::QuaternionComputeSourcePath);
 }
 #endif
 

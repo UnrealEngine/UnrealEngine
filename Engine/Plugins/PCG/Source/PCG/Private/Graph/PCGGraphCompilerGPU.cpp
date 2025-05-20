@@ -1463,9 +1463,10 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelSource->EntryPoint = KernelWithBindings.Kernel->GetEntryPoint();
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
-			FString Source = KernelWithBindings.Kernel->GetCookedSource(InOutContext);
+			// All kernels require ComputeShaderUtils.ush, so inject that before anything else.
+			FString Source = TEXT("#include \"/Engine/Private/ComputeShaderUtils.ush\"\n\n") + KernelWithBindings.Kernel->GetCookedSource(InOutContext);
 			KernelSource->SetSource(MoveTemp(Source));
-			KernelWithBindings.Kernel->CreateAdditionalSources(InOutContext, KernelWithBindings.Kernel, KernelSource->AdditionalSources);
+			KernelWithBindings.Kernel->GatherAdditionalSources(KernelSource->AdditionalSources);
 
 			if (Settings->bDumpCookedHLSL)
 			{
