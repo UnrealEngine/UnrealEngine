@@ -1171,7 +1171,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		}
 	}
 	
-	if (State == EHyprsenseRealtimeNodeState::NoFace)
+	if (State == EHyprsenseRealtimeNodeState::NoFace || bIsNeutralFrame)
 	{
 		PreviousTrackingPoints.Empty();
 	}
