@@ -39,7 +39,7 @@ void VerifyWardrobeItem(const USkeletalMesh* SkeletalMeshAsset, UMetaHumanAssetR
 	// 2008 Check for MetaHuman Wardrobe Item per asset
 	if (!bWardrobeItemFound)
 	{
-		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain Wardrobe Item. Certain features will not work or will be at default values")});
+		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain a Wardrobe Item. Certain features will not work or will be at default values")});
 	}
 }
 }
