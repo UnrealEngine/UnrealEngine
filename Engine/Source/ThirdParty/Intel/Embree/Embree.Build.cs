@@ -20,7 +20,6 @@ public class Embree : ModuleRules
 
 		string LibPostfix = bDebug ? "_d" : "";
 
-		// Embree is not supported on Windows ARM64 with MSVC
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			string PlatformDirectory = Path.Combine(
