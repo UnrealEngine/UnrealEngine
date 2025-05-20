@@ -267,6 +267,10 @@ public:
 
 	virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath) override;
 
+	virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier) override;
+
+	virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem) override;
+
 	virtual bool IsItemDirty(const FContentBrowserItemData& InItem) override;
 
 	virtual bool CanEditItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;

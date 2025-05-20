@@ -145,6 +145,26 @@ FText FContentBrowserItemData::GetDisplayName() const
 	return CachedDisplayName;
 }
 
+bool FContentBrowserItemData::GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const
+{
+	if (UContentBrowserDataSource* ItemDataSource = GetOwnerDataSource())
+	{
+		return ItemDataSource->GetItemAssetAccessSpecifier(*this, OutAssetAccessSpecifier);
+	}
+
+	return false;
+}
+
+bool FContentBrowserItemData::CanModifyItemAssetAccessSpecifier() const
+{
+	if (UContentBrowserDataSource* ItemDataSource = GetOwnerDataSource())
+	{
+		return ItemDataSource->CanModifyItemAssetAccessSpecifier(*this);
+	}
+
+	return false;
+}
+
 TSharedPtr<const IContentBrowserItemDataPayload> FContentBrowserItemData::GetPayload() const
 {
 	return Payload;

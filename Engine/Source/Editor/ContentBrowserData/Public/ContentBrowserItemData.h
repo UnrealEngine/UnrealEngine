@@ -19,6 +19,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+enum class EAssetAccessSpecifier : uint8;
 class FContentBrowserMinimalItemData;
 class IContentBrowserItemDataSink;
 class UContentBrowserDataSource;
@@ -260,6 +261,22 @@ public:
 	 * Get the user-facing name of this item (eg, "MyFile").
 	 */
 	FText GetDisplayName() const;
+
+	/**
+	 * Query the EAssetAccessSpecifier of the item.
+	 *
+	 * @param OutAssetAccessSpecifier The EAssetAccessSpecifier reference that will be filled.
+	 *
+	 * @return True if OutAssetAccessSpecifier was filled.
+	 */
+	bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
+
+	/**
+	 * Query the item's ability to modify its EAssetAccessSpecifier.
+	 *
+	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
+	 */
+	bool CanModifyItemAssetAccessSpecifier() const;
 
 	/**
 	 * Get any data source defined payload data for this item.

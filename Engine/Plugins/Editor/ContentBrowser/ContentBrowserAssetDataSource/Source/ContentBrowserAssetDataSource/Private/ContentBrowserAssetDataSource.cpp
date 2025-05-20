@@ -2642,6 +2642,16 @@ bool UContentBrowserAssetDataSource::GetItemPhysicalPath(const FContentBrowserIt
 	return ContentBrowserAssetData::GetItemPhysicalPath(this, InItem, OutDiskPath);
 }
 
+bool UContentBrowserAssetDataSource::GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier)
+{
+	return ContentBrowserAssetData::GetAssetAccessSpecifier(this, InItem, OutAssetAccessSpecifier);
+}
+
+bool UContentBrowserAssetDataSource::CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem)
+{
+	return ContentBrowserAssetData::CanModifyAssetAccessSpecifier(AssetTools, this, InItem);
+}
+
 bool UContentBrowserAssetDataSource::IsItemDirty(const FContentBrowserItemData& InItem)
 {
 	return ContentBrowserAssetData::IsItemDirty(this, InItem);

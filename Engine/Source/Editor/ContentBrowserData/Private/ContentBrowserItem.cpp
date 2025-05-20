@@ -413,6 +413,22 @@ FText FContentBrowserItem::GetDisplayName() const
 		: FText();
 }
 
+bool FContentBrowserItem::GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const
+{
+	const FContentBrowserItemData* PrimaryItemData = GetPrimaryInternalItem();
+	return PrimaryItemData
+		? PrimaryItemData->GetItemAssetAccessSpecifier(OutAssetAccessSpecifier)
+		: false;
+}
+
+bool FContentBrowserItem::CanModifyItemAssetAccessSpecifier() const
+{
+	const FContentBrowserItemData* PrimaryItemData = GetPrimaryInternalItem();
+	return PrimaryItemData
+		? PrimaryItemData->CanModifyItemAssetAccessSpecifier()
+		: false;
+}
+
 struct FContentBrowserItemHelper
 {
 public:

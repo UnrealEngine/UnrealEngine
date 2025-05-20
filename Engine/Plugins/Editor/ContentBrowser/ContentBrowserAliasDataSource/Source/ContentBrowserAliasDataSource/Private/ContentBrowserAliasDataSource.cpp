@@ -997,6 +997,16 @@ bool UContentBrowserAliasDataSource::TryGetCollectionId(const FContentBrowserIte
 	return false;
 }
 
+bool UContentBrowserAliasDataSource::GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier)
+{
+	return ContentBrowserAssetData::GetAssetAccessSpecifier(this, InItem, OutAssetAccessSpecifier);
+}
+
+bool UContentBrowserAliasDataSource::CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem)
+{
+	return ContentBrowserAssetData::CanModifyAssetAccessSpecifier(AssetTools, this, InItem);
+}
+
 bool UContentBrowserAliasDataSource::Legacy_TryGetPackagePath(const FContentBrowserItemData& InItem, FName& OutPackagePath)
 {
 	if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = ContentBrowserAssetData::GetAssetFolderItemPayload(this, InItem))

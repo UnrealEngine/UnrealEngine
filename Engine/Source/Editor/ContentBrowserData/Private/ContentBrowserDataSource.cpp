@@ -303,6 +303,16 @@ bool UContentBrowserDataSource::GetItemPhysicalPath(const FContentBrowserItemDat
 	return false;
 }
 
+bool UContentBrowserDataSource::GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier)
+{
+	return false;
+}
+
+bool UContentBrowserDataSource::CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem)
+{
+	return false;
+}
+
 bool UContentBrowserDataSource::IsItemDirty(const FContentBrowserItemData& InItem)
 {
 	return false;

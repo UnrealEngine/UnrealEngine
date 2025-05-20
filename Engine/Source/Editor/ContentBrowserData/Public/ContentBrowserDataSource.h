@@ -346,6 +346,25 @@ public:
 	virtual bool GetItemPhysicalPath(const FContentBrowserItemData& InItem, FString& OutDiskPath);
 
 	/**
+	 * Query the EAssetAccessSpecifier of the item
+	 *
+	 * @param InItem The item to query.
+	 * @param OutAssetAccessSpecifier The EAssetAccessSpecifier reference that will be filled.
+	 *
+	 * @return True if OutAssetAccessSpecifier was filled.
+	 */
+	virtual bool GetItemAssetAccessSpecifier(const FContentBrowserItemData& InItem, EAssetAccessSpecifier& OutAssetAccessSpecifier);
+
+	/**
+	 * Query the item's ability to modify its EAssetAccessSpecifier
+	 *
+	 * @param InItem The item to query.
+	 *
+	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
+	 */
+	virtual bool CanModifyItemAssetAccessSpecifier(const FContentBrowserItemData& InItem);
+
+	/**
 	 * Query whether the given item is considered dirty (ie, has unsaved changes).
 	 *
 	 * @param InItem The item to query.

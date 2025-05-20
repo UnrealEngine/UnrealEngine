@@ -19,6 +19,7 @@
 
 #include "ContentBrowserItem.generated.h"
 
+enum class EAssetAccessSpecifier : uint8;
 struct FContentBrowserItemPath;
 class FAssetThumbnail;
 class FContentBrowserMinimalItemData;
@@ -216,6 +217,22 @@ public:
 	 * Get the user-facing name of this item (eg, "MyFile").
 	 */
 	FText GetDisplayName() const;
+
+	/**
+	 * Query the EAssetAccessSpecifier of the item.
+	 * 
+	 * @param OutAssetAccessSpecifier The EAssetAccessSpecifier reference that will be filled.
+	 *
+	 * @return True if OutAssetAccessSpecifier was filled.
+	 */
+	bool GetItemAssetAccessSpecifier(EAssetAccessSpecifier& OutAssetAccessSpecifier) const;
+
+	/**
+	 * Query the item's ability to modify its EAssetAccessSpecifier.
+	 *
+	 * @return True if the item has an EAssetAccessSpecifier that can be modified.
+	 */
+	bool CanModifyItemAssetAccessSpecifier() const;
 
 	/**
 	 * Query the value of the given attribute on this item.
