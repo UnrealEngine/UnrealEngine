@@ -1142,6 +1142,18 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	{
 		return false;
 	}
+
+	// If moving in a control rig editor, but the rig is a module instance, moving controls is forbidden
+	if (AreEditingControlRigDirectly())
+	{
+		for (TWeakObjectPtr<UControlRig> ControlRig : RuntimeControlRigs)
+		{
+			if (ControlRig->IsRigModuleInstance())
+			{
+				return false;
+			}
+		}
+	}
 	
 	InteractionType = GetInteractionType(InViewportClient);
 	bIsTracking = true;
