@@ -2504,7 +2504,7 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 
 		Result.Location = Candidate.Location;
 		Result.Rotation = Candidate.Rotation;
-		Result.NodeRef = INVALID_NAVNODEREF;
+		Result.NodeRef = Request.bProjectNavigationLocation ? Candidate.NodeRef : INVALID_NAVNODEREF;
 		if (Candidate.EntranceAnnotation)
 		{
 			Result.Tags = Candidate.EntranceAnnotation->Tags;

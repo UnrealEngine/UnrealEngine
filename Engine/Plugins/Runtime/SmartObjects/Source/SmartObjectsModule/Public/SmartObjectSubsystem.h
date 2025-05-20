@@ -238,7 +238,7 @@ struct FSmartObjectSlotEntranceLocationResult
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SmartObject")
 	FRotator Rotation = FRotator::ZeroRotator;
 	
-	/** Node reference in navigation data (if requested with bMustBeNavigable). */
+	/** Node reference in navigation data (if requested with bProjectNavigationLocation). */
 	NavNodeRef NodeRef = INVALID_NAVNODEREF;
 
 	/** Gameplay tag associated with the entrance. */
