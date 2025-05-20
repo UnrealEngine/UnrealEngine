@@ -92,8 +92,21 @@ bool UCineAssemblySchema::SupportsRename() const
 }
 
 #if WITH_EDITOR
-void UCineAssemblySchema::RenameAsset()
+void UCineAssemblySchema::RenameAsset(const FString& InNewName)
 {
+	// Early-out if the input name already matches the name of this schema
+	if (SchemaName == InNewName)
+	{
+		return;
+	}
+
+	// If this schema does not yet have a valid package yet (i.e. it is still being configured), then there is no need to use Asset Tools to rename it
+	if (GetPackage() == GetTransientPackage())
+	{
+		SchemaName = InNewName;
+		return;
+	}
+
 	// The default behavior for schema assets is to not allow renaming from Content Browser.
 	// However, this function relies on renaming being supported, so we temporarily enable to do the programmatic rename.
 	bSupportsRename = true;
@@ -105,9 +118,13 @@ void UCineAssemblySchema::RenameAsset()
 	TArray<FAssetRenameData> AssetsAndNames;
 	const bool bSoftReferenceOnly = false;
 	const bool bAlsoRenameLocalizedVariants = true;
-	AssetsAndNames.Emplace(FAssetRenameData(this, PackagePath, SchemaName, bSoftReferenceOnly, bAlsoRenameLocalizedVariants));
+	AssetsAndNames.Emplace(FAssetRenameData(this, PackagePath, InNewName, bSoftReferenceOnly, bAlsoRenameLocalizedVariants));
 
-	AssetTools.RenameAssetsWithDialog(AssetsAndNames);
+	EAssetRenameResult Result = AssetTools.RenameAssetsWithDialog(AssetsAndNames);
+	if (Result != EAssetRenameResult::Failure)
+	{
+		SchemaName = InNewName;
+	}
 
 	bSupportsRename = false;
 }

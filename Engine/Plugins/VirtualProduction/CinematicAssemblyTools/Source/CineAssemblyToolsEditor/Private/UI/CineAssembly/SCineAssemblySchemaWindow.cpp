@@ -219,6 +219,12 @@ bool SCineAssemblySchemaWindow::ValidateSchemaName(const FText& InText, FText& O
 		return false;
 	}
 
+	// It is valid if the input text matches the schema's current name
+	if (SchemaToConfigure->SchemaName == InText.ToString())
+	{
+		return true;
+	}
+
 	if (DoesSchemaExistWithName(InText.ToString()))
 	{
 		OutErrorMessage = LOCTEXT("DuplicateNameErrorMessage", "A schema with that name already exists");
@@ -325,16 +331,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 								.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateSchemaName)
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 									{
-										if (SchemaToConfigure->SchemaName != InText.ToString())
-										{
-											SchemaToConfigure->Modify();
-											SchemaToConfigure->SchemaName = InText.ToString();
-
-											if (Mode == ESchemaConfigMode::Edit)
-											{
-												SchemaToConfigure->RenameAsset();
-											}
-										}
+										SchemaToConfigure->RenameAsset(InText.ToString());
 									})
 						]
 				]
@@ -1258,14 +1255,7 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaName))
-	{
-		if (Mode == ESchemaConfigMode::Edit)
-		{
-			SchemaToConfigure->RenameAsset();
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Key))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Key))
 	{
 		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 		UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));

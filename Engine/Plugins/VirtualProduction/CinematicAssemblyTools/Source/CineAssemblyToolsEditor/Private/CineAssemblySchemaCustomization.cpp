@@ -64,8 +64,7 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 					})
 				.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 					{
-						CustomizedSchema->Modify();
-						CustomizedSchema->SchemaName = InText.ToString();
+						CustomizedSchema->RenameAsset(InText.ToString());
 					})
 				.OnVerifyTextChanged_Raw(this, &FCineAssemblySchemaCustomization::ValidateSchemaName)
 		];
@@ -123,6 +122,12 @@ bool FCineAssemblySchemaCustomization::ValidateSchemaName(const FText& InText, F
 	{
 		OutErrorMessage = LOCTEXT("EmptyNameErrorMessage", "Please provide a name for the schema");
 		return false;
+	}
+
+	// It is valid if the input text matches the schema's current name
+	if (CustomizedSchema->SchemaName == InText.ToString())
+	{
+		return true;
 	}
 
 	if (DoesSchemaExistWithName(InText.ToString()))

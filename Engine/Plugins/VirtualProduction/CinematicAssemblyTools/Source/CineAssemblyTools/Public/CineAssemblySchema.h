@@ -78,7 +78,7 @@ public:
 
 #if WITH_EDITOR
 	/** Renames the underlying schema asset */
-	CINEASSEMBLYTOOLS_API void RenameAsset();
+	CINEASSEMBLYTOOLS_API void RenameAsset(const FString& InNewName);
 #endif
 
 private:
