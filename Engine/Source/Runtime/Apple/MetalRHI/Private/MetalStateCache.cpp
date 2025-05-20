@@ -274,6 +274,12 @@ void FMetalStateCache::Reset()
 			ShaderTextures[Frequency].Usage[i] = MTL::ResourceUsage(0);
 		}
 		ShaderTextures[Frequency].Bound = 0;
+		
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		HeapsUsedByStage[Frequency].Reset();
+		ROResourcesByStage[Frequency].Reset();
+		RWResourcesByStage[Frequency].Reset();
+#endif
 	}
 	
 	VisibilityResults = nullptr;

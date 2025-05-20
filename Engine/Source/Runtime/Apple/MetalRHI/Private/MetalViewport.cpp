@@ -435,7 +435,7 @@ void FMetalViewport::ReleaseDrawable()
 
 		if (!GMetalSupportsIntermediateBackBuffer && IsValidRef(BackBuffer[GetViewportIndex(EMetalViewportAccessRHI)]))
 		{
-			BackBuffer[GetViewportIndex(EMetalViewportAccessRHI)]->Texture.reset();
+			BackBuffer[GetViewportIndex(EMetalViewportAccessRHI)]->ReleaseDrawableTexture();
 		}
 	}
 }

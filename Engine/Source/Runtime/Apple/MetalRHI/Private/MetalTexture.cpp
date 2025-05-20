@@ -894,12 +894,9 @@ FMetalSurface::~FMetalSurface()
 	ImageSurfaceRef = nullptr;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-    FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-    check(BindlessDescriptorManager);
-
 	if(IsMetalBindlessEnabled())
 	{
-		if (!(GetDesc().Flags & TexCreate_Presentable))
+		if(BindlessHandle.IsValid())
 		{
 			FMetalDynamicRHI::Get().DeferredDelete(BindlessHandle);
 		}
@@ -1303,12 +1300,40 @@ uint32 FMetalSurface::GetNumFaces()
 
 MTLTexturePtr FMetalSurface::GetDrawableTexture()
 {
+	FScopeLock Lock(&DrawableMutex);
 	if (!Texture && EnumHasAnyFlags(GetDesc().Flags, TexCreate_Presentable))
 	{
 		check(Viewport);
 		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI));
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if(IsMetalBindlessEnabled())
+		{
+			FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+			check(BindlessDescriptorManager);
+			
+			BindlessHandle = BindlessDescriptorManager->ReserveDescriptor(ERHIDescriptorHeapType::Standard);
+
+			BindlessDescriptorManager->BindTexture(nullptr, BindlessHandle, Texture.get(), EDescriptorUpdateType_Immediate);
+		}
+#endif
 	}
 	return Texture;
+}
+
+void FMetalSurface::ReleaseDrawableTexture()
+{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if(IsMetalBindlessEnabled())
+	{
+		if(BindlessHandle.IsValid())
+		{
+			FMetalDynamicRHI::Get().DeferredDelete(BindlessHandle);
+			BindlessHandle = {};
+		}
+	}
+#endif
+
+	Texture.reset();
 }
 
 MTLTexturePtr FMetalSurface::GetCurrentTexture()

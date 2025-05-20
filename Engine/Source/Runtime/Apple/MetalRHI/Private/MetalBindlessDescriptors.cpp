@@ -368,27 +368,35 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute(FMetalRHIComm
 	}
 }
 
-void FMetalDescriptorHeap::BindTexture(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
+void FMetalDescriptorHeap::BindTexture(FRHICommandListBase* RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
 {
 	IRDescriptorTableEntry DescriptorData = {0};
 	IRDescriptorTableSetTexture(&DescriptorData, Texture, 0.0f, 0u);
 	
 	UpdateType = !GIsRHIInitialized ? EDescriptorUpdateType_Immediate : UpdateType;
 	
-	RHICmdList.EnqueueLambda([this, InUpdateType=UpdateType, Data=DescriptorData, Handle=DescriptorHandle](FRHICommandListBase& RHICmdList)
+	if(RHICmdList)
 	{
-		if(InUpdateType == EDescriptorUpdateType_Immediate)
+		RHICmdList->EnqueueLambda([this, InUpdateType=UpdateType, Data=DescriptorData, Handle=DescriptorHandle](FRHICommandListBase& RHICmdList)
 		{
-			UpdateDescriptor(Handle, Data);
-		}
-		else
-		{	
-			FMetalRHICommandContext* Context = &FMetalRHICommandContext::Get(RHICmdList);
-			Context->EnqueueDescriptorUpdate(Data, Handle.GetIndex());
-		}
-	});
-	
-	RHICmdList.RHIThreadFence(true);
+			if(InUpdateType == EDescriptorUpdateType_Immediate)
+			{
+				UpdateDescriptor(Handle, Data);
+			}
+			else
+			{	
+				FMetalRHICommandContext* Context = &FMetalRHICommandContext::Get(RHICmdList);
+				Context->EnqueueDescriptorUpdate(Data, Handle.GetIndex());
+			}
+		});
+		
+		RHICmdList->RHIThreadFence(true);
+	}
+	else
+	{
+		check(!IsRunningRHIInSeparateThread() || IsInRHIThread() || IsInParallelRHIThread());
+		UpdateDescriptor(DescriptorHandle, DescriptorData);
+	}
 }
 
 void FMetalBindlessDescriptorManager::BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency)
@@ -408,7 +416,7 @@ void FMetalBindlessDescriptorManager::BindResource(FRHIDescriptorHandle Descript
 	StandardResources.BindResource(DescriptorHandle, Resource, Context, UpdateType);
 }
 
-void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
+void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase* RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
 {
 	StandardResources.BindTexture(RHICmdList, DescriptorHandle, Texture, UpdateType);
 }

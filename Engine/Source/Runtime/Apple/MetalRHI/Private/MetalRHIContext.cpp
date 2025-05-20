@@ -94,6 +94,18 @@ void FMetalRHICommandContext::SetupParallelContext(const FRHIParallelRenderPassI
 	
 	bWithinRenderPass = true;
 	bIsParallelContext = true;
+	
+	// Set the viewport to the full size of render target 0.
+	if (RenderPassInfo.ColorRenderTargets[0].RenderTarget)
+	{
+		const FRHIRenderPassInfo::FColorEntry& RenderTargetView = RenderPassInfo.ColorRenderTargets[0];
+		FMetalSurface* RenderTarget = GetMetalSurfaceFromRHITexture(RenderTargetView.RenderTarget);
+
+		uint32 Width = FMath::Max((uint32)(RenderTarget->Texture->width() >> RenderTargetView.MipIndex), (uint32)1);
+		uint32 Height = FMath::Max((uint32)(RenderTarget->Texture->height() >> RenderTargetView.MipIndex), (uint32)1);
+
+		RHISetViewport(0.0f, 0.0f, 0.0f, (float)Width, (float)Height, 1.0f);
+	}
 }
 
 static uint32_t MAX_COLOR_RENDER_TARGETS_PER_DESC = 8;
