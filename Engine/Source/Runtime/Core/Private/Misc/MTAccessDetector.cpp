@@ -422,14 +422,12 @@ namespace MTAccessDetector_Private
 	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMRSWRecursiveAccessDetectorTest, "System.Core.MRSWRecursiveAccessDetector", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMRSWRecursiveAccessDetectorSingleThreadTest, "System.Core.MRSWRecursiveAccessDetector.SingleThread", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
 
-bool FMRSWRecursiveAccessDetectorTest::RunTest(const FString& Parameters)
+bool FMRSWRecursiveAccessDetectorSingleThreadTest::RunTest(const FString& Parameters)
 {
 #pragma warning(push)
 #pragma warning(disable:6001) // "Using uninitialized memory" warning
-
-	// single thread
 
 	{	// single instance
 		UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AD);
@@ -469,33 +467,43 @@ bool FMRSWRecursiveAccessDetectorTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	// multithread
-
-	{	// multireader
-		UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AD);
-		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireReadAccess(); }, [&AD] { AD.ReleaseReadAccess(); });
-		UE_MT_SCOPED_READ_ACCESS(AD);
-	}
-
-#if 0
-	{	// reader/writer, asserts
-		UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AD);
-		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireReadAccess(); }, [&AD] { AD.ReleaseReadAccess(); });
-		UE_MT_SCOPED_WRITE_ACCESS(AD); // must assert on acquiring write access
-	}
-#endif 
-
-#if 0
-	{	// multiwriter, asserts
-		UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AD);
-		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireWriteAccess(); }, [&AD] { AD.ReleaseWriteAccess(); });
-		UE_MT_SCOPED_WRITE_ACCESS(AD); // must assert on acquiring write access
-	}
-#endif
-
 	return true;
 
 #pragma warning(pop)
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMRSWRecursiveAccessDetectorMultiThreadTest, "System.Core.MRSWRecursiveAccessDetector.MultiThread", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+
+bool FMRSWRecursiveAccessDetectorMultiThreadTest::RunTest(const FString& Parameters)
+{
+	bool bSuccess = true;
+
+	{	// multireader, allowed
+		FMRSWRecursiveAccessDetector AD;
+		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireReadAccess(); }, [&AD] { AD.ReleaseReadAccess(); });
+		bSuccess &= TestTrueExpr(AD.AcquireReadAccess());
+		bSuccess &= TestTrueExpr(AD.ReleaseReadAccess());
+	}
+
+	{	// reader/writer, disallowed
+		UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
+		FMRSWRecursiveAccessDetector AD;
+		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireReadAccess(); }, [&AD] { AD.ReleaseReadAccess(); });
+		bSuccess &= TestFalseExpr(AD.AcquireWriteAccess()); // must assert on acquiring write access
+		bSuccess &= TestTrueExpr(AD.ReleaseWriteAccess());
+	}
+
+	{	// multiwriter, disallowed
+		UE::Private::FMTAccessDetectorSuppressCheckFailuresForUnitTests SuppressCheckFailures;
+
+		FMRSWRecursiveAccessDetector AD;
+		MTAccessDetector_Private::FParallel ParallelReaderScope([&AD] { AD.AcquireWriteAccess(); }, [&AD] { AD.ReleaseWriteAccess(); });
+		bSuccess &= TestFalseExpr(AD.AcquireWriteAccess()); // must assert on acquiring write access
+		bSuccess &= TestTrueExpr(AD.ReleaseWriteAccess());
+	}
+
+	return bSuccess;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMRSWRecursiveAccessDetectorTrivialRelocationTest, "System.Core.MRSWRecursiveAccessDetector.TrivialRelocation", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
