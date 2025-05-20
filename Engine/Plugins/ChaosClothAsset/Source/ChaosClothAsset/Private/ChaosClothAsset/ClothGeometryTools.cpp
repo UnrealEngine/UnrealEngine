@@ -644,7 +644,7 @@ namespace UE::Chaos::ClothAsset
 			const FVector2f UV02 = SimPosition2D[Face[2]] - SimPosition2D[Face[0]];
 
 			const float Denom = UV01.X * UV02.Y - UV01.Y * UV02.X;
-			const float InvDenom = (Denom < SMALL_NUMBER) ? 0.f : 1.f / Denom;
+			const float InvDenom = (FMath::Abs(Denom) < SMALL_NUMBER) ? 0.f : 1.f / Denom;
 			const FVector3f TangentU = (Pos01 * UV02.Y - Pos02 * UV01.Y) * InvDenom;
 			const FVector3f TangentV = (Pos02 * UV01.X - Pos01 * UV02.X) * InvDenom;
 
@@ -802,6 +802,72 @@ namespace UE::Chaos::ClothAsset
 				}
 			}
 		}
+	}
+
+	void FClothGeometryTools::RecalculateRenderMeshNormals(const TSharedRef<FManagedArrayCollection>& ClothCollection)
+	{
+		FCollectionClothFacade ClothFacade(ClothCollection);
+
+		const TConstArrayView<FIntVector3> FaceIndices = ClothFacade.GetRenderIndices();
+		const TConstArrayView<FVector3f> Positions = ClothFacade.GetRenderPosition();
+		const TConstArrayView<TArray<FVector2f>> UVs = ClothFacade.GetRenderUVs();
+		const TArrayView<FVector3f> Normals = ClothFacade.GetRenderNormal();
+		const TArrayView<FVector3f> TangentUs = ClothFacade.GetRenderTangentU();
+		const TArrayView<FVector3f> TangentVs = ClothFacade.GetRenderTangentV();
+
+		check(Positions.Num() == UVs.Num());
+		check(Positions.Num() == Normals.Num());
+		check(Positions.Num() == TangentUs.Num());
+		check(Positions.Num() == TangentVs.Num());
+
+		FMemory::Memzero(Normals.GetData(), Normals.NumBytes());
+		FMemory::Memzero(TangentUs.GetData(), TangentUs.NumBytes());
+
+		for (int32 FaceIndex = 0; FaceIndex < FaceIndices.Num(); ++FaceIndex)
+		{
+			const FIntVector3& Face = FaceIndices[FaceIndex];
+
+			const FVector3f& Pos0 = Positions[Face[0]];
+			const FVector3f& Pos1 = Positions[Face[1]];
+			const FVector3f& Pos2 = Positions[Face[2]];
+			const FVector3f Pos01 = Pos1 - Pos0;
+			const FVector3f Pos02 = Pos2 - Pos0;
+			const FVector3f Normal = FVector3f::CrossProduct(Pos02, Pos01);
+
+			FVector3f TangentU;
+			if (UVs[Face[0]].Num() && UVs[Face[1]].Num() && UVs[Face[2]].Num())
+			{
+				const FVector2f UV01 = UVs[Face[1]][0] - UVs[Face[0]][0];
+				const FVector2f UV02 = UVs[Face[2]][0] - UVs[Face[0]][0];
+				const float Denom = UV01.X * UV02.Y - UV01.Y * UV02.X;
+				const float InvDenom = (FMath::Abs(Denom) < SMALL_NUMBER) ? 0.f : 1.f / Denom;
+				TangentU = (Pos01 * UV02.Y - Pos02 * UV01.Y) * InvDenom;
+			}
+			else
+			{
+				TangentU = (Pos1 + Pos2) * 0.5f - Pos0;
+			}
+
+			for (const int32 PointIndex : { 0, 1, 2 })
+			{
+				Normals[Face[PointIndex]] += Normal;
+				TangentUs[Face[PointIndex]] += TangentU;
+			}
+		}
+
+		const int32 NumVertices = Positions.Num();
+		ParallelFor(NumVertices, [&Normals, &TangentUs, &TangentVs](const int32 VertexIndex)
+			{
+				FVector3f& Normal = Normals[VertexIndex];
+				FVector3f& TangentU = TangentUs[VertexIndex];
+				FVector3f& TangentV = TangentVs[VertexIndex];
+
+				Normal= Normal.GetSafeNormal();
+				TangentU = TangentU.GetSafeNormal();
+				TangentU = TangentU - FVector3f::DotProduct(TangentU, Normal) * Normal;
+				TangentV = FVector3f::CrossProduct(TangentU, Normal);
+				TangentV = TangentV.GetSafeNormal();
+			}, NumVertices < 2000);
 	}
 
 	void FClothGeometryTools::BindMeshToRootBone(

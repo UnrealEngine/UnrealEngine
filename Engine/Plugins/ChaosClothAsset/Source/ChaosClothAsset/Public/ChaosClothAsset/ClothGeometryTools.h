@@ -53,6 +53,9 @@ namespace UE::Chaos::ClothAsset
 			const TArray<int32>& SimPatternSelection,
 			const TArray<int32>& RenderPatternSelection);
 
+		/** Recalculate the render mesh normals. */
+		static UE_API void RecalculateRenderMeshNormals(const TSharedRef<FManagedArrayCollection>& ClothCollection);
+
 		/**
 		 * Set the skinning weights for all of the sim/render vertices in ClothCollection to be bound to the root node.
 		 *
@@ -62,7 +65,6 @@ namespace UE::Chaos::ClothAsset
 			const TSharedRef<FManagedArrayCollection>& ClothCollection,
 			bool bBindSimMesh,
 			bool bBindRenderMesh);
-
 
 		/**
 		* Build (or add to) a ClothCollection Sim Mesh from the given 2D and 3D mesh data. Uses a Polygroup Attribute Layer to specify Pattern topology.

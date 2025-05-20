@@ -208,7 +208,7 @@ namespace UE::Chaos::OutfitAsset
 					true)
 				{
 					// Protruding
-					bIsProtruding = Underbust > 5.f;
+					bIsProtruding = (Bust - Underbust) >= 15.f;
 
 					// Torso shape
 					const float HipBust = Hip / Bust;
