@@ -25,6 +25,9 @@ struct FMetaSoundFrontendDocumentBuilder;
 class IConsoleVariable;
 typedef TMulticastDelegate<void(IConsoleVariable*), FDefaultDelegateUserPolicy> FConsoleVariableMulticastDelegate;
 
+class FMetasoundAssetProxy;
+using FMetasoundAssetProxyPtr = TSharedPtr<FMetasoundAssetProxy>;
+
 namespace Metasound
 {
 	class IGraph;
@@ -263,6 +266,8 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	Metasound::Frontend::FGraphRegistryKey GraphRegistryKey;
+	
+	FMetasoundAssetProxyPtr Proxy;
 };
 
 class FMetasoundAssetProxy final : public Audio::TProxyData<FMetasoundAssetProxy>
@@ -273,29 +278,23 @@ public:
 	struct FParameters
 	{
 		TSet<FMetasoundFrontendVersion> Interfaces;
-		TSharedPtr<const Metasound::IGraph> Graph;
-
+		Metasound::Frontend::FGraphRegistryKey GraphRegistryKey;
 	};
 
 	UE_API explicit FMetasoundAssetProxy(const FParameters& InParams);
 	
 	UE_API FMetasoundAssetProxy(const FMetasoundAssetProxy& Other);
 
-	const Metasound::IGraph* GetGraph() const
-	{
-		return Graph.Get();
-	}
-
-	const TSet<FMetasoundFrontendVersion>& GetInterfaces() const
-	{
-		return Interfaces;
-	}
+	UE_API const Metasound::IGraph* GetGraph() const;
+	
+	UE_API const TSet<FMetasoundFrontendVersion>& GetInterfaces() const;
 
 private:
 	
 	TSet<FMetasoundFrontendVersion> Interfaces;
-	TSharedPtr<const Metasound::IGraph> Graph;
+	Metasound::Frontend::FGraphRegistryKey GraphRegistryKey;
+	// mutable so we can cache it when calling GetGraph
+	mutable TSharedPtr<const Metasound::IGraph> Graph;
 };
-using FMetasoundAssetProxyPtr = TSharedPtr<FMetasoundAssetProxy, ESPMode::ThreadSafe>;
 
 #undef UE_API

@@ -268,17 +268,34 @@ bool FMetasoundAssetBase::ConformObjectDataToInterfaces()
 
 TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
 {
-	using namespace Metasound::Frontend;
-	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
-	const FGraphRegistryKey& Key = GetGraphRegistryKey();
-	FMetasoundAssetProxy::FParameters Args;
-	Args.Interfaces = DocInterface->GetConstDocument().Interfaces;
-	Args.Graph = FMetasoundFrontendRegistryContainer::Get()->GetGraph(Key);
-	if (Args.Graph.IsValid())
+	if (!Proxy)
 	{
-		return MakeShared<FMetasoundAssetProxy>(Args);
+		using namespace Metasound::Frontend;
+		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+		if (!IsRegistered())
+		{
+			UpdateAndRegisterForExecution();
+		}
+		const FGraphRegistryKey& Key = GetGraphRegistryKey();
+		if (ensure(Key.IsValid()))
+		{
+			FMetasoundAssetProxy::FParameters Args;
+			Args.Interfaces = DocInterface->GetConstDocument().Interfaces;
+			Args.GraphRegistryKey = Key;
+			Proxy = MakeShared<FMetasoundAssetProxy>(Args);
+		}
+		else
+		{
+			UObject* Owner = GetOwningAsset();
+			check(Owner);
+			const UClass* Class = Owner->GetClass();
+			check(Class);
+			const FString ClassName = Class->GetName();
+			UE_LOG(LogMetaSound, Error, TEXT("Unable to create proxy data. Failed for MetaSound node class '%s' of UObject class '%s'"), *GetOwningAssetName(), *ClassName);
+		}
 	}
-	return nullptr;
+
+	return Proxy;
 }
 
 void FMetasoundAssetBase::RegisterGraphWithFrontend(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions)
@@ -982,13 +999,30 @@ void FMetasoundAssetBase::SetVersionedOnLoad()
 FMetasoundAssetProxy::FMetasoundAssetProxy(const FParameters& InParams)
 {
 	Interfaces = InParams.Interfaces;
-	Graph = InParams.Graph;
+	GraphRegistryKey = InParams.GraphRegistryKey;
 }
 
 FMetasoundAssetProxy::FMetasoundAssetProxy(const FMetasoundAssetProxy& Other)
 {
 	Interfaces = Other.Interfaces;
+	GraphRegistryKey = Other.GraphRegistryKey;
 	Graph = Other.Graph;
+}
+
+const Metasound::IGraph* FMetasoundAssetProxy::GetGraph() const
+{
+	using namespace Metasound::Frontend;
+	if (!Graph.IsValid())
+	{
+		check(GraphRegistryKey.IsValid());
+		Graph = INodeClassRegistry::Get()->GetGraph(GraphRegistryKey);
+	}
+	return Graph.Get();
+}
+
+const TSet<FMetasoundFrontendVersion>& FMetasoundAssetProxy::GetInterfaces() const
+{
+	return Interfaces;
 }
 
 #undef LOCTEXT_NAMESPACE // "MetaSound"
