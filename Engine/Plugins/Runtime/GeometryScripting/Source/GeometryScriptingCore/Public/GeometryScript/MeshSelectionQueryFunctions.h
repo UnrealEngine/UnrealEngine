@@ -20,7 +20,7 @@ public:
 	 * Get the 3D Bounding Box of a Mesh Selection, ie bounding box of vertices contained in the Selection
 	 * @param bIsEmpty will return as true if the selection was empty (the box will be initialized to 0 in this case)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshSelectionBoundingBox(
 		UDynamicMesh* TargetMesh,
@@ -38,7 +38,7 @@ public:
 	 * @param NumLoops number of loops found is returned here
 	 * @param bFoundErrors true is returned here if topological errors were found during loop computation. In this case the Loop set may be incomplete.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SelectionQueries", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshSelectionBoundaryLoops(
 		UDynamicMesh* TargetMesh,

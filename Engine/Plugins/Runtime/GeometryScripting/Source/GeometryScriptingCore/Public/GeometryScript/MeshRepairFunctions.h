@@ -220,7 +220,7 @@ public:
 	/**
 	* Compacts the mesh's vertices and triangles to remove any "holes" in the Vertex ID or Triangle ID lists.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CompactMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -229,7 +229,7 @@ public:
 	/**
 	 * Remove vertices that are not used by any triangles. Note: Does not update the IDs of any remaining vertices; use CompactMesh to do so.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	RemoveUnusedVertices(
 		UDynamicMesh* TargetMesh,
@@ -239,7 +239,7 @@ public:
 	 * Snap vertices on open edges to the closest compatible open boundary, if found within the tolerance distance
 	 * Unlike ResolveMeshTJunctions, does not introduce new vertices to the mesh
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SnapMeshOpenBoundaries(
 		UDynamicMesh* TargetMesh,
@@ -250,7 +250,7 @@ public:
 	/**
 	* Attempts to resolve T-Junctions in the mesh by addition of vertices and welding.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ResolveMeshTJunctions(  
 		UDynamicMesh* TargetMesh, 
@@ -260,7 +260,7 @@ public:
 	/**
 	* Welds any open boundary edges of the mesh together if possible in order to remove "cracks."
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	WeldMeshEdges(  
 		UDynamicMesh* TargetMesh, 
@@ -273,7 +273,7 @@ public:
 	* @param NumFilledHoles reports the number of holes filled by the function.
 	* @param NumFailedHolesFills reports the detected holes that were unable to be filled.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	FillAllMeshHoles(  
 		UDynamicMesh* TargetMesh, 
@@ -285,7 +285,7 @@ public:
 	/*
 	* Removes connected components of the mesh that have a volume, area, or triangle count below a threshold as specified by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveSmallComponents(  
 		UDynamicMesh* TargetMesh, 
@@ -296,7 +296,7 @@ public:
 	* Removes any triangles in the mesh that are not visible from the exterior view, under various definitions of "visible" and "outside"
 	* as specified by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, KeyWords = "Jacket Occluded"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug", KeyWords = "Jacket Occluded"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveHiddenTriangles(  
 		UDynamicMesh* TargetMesh, 
@@ -310,7 +310,7 @@ public:
 	* @param TransparentSelection Optionally indicate parts of the mesh that should not be considered occluding, e.g. transparent triangles
 	* @param ResultSelection The fully occluded triangles of the target mesh (based on the options / transparencies, and excluding any IgnoreSelection triangles)
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, KeyWords = "Remove Jacket Occluded"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, HidePin = "Debug", KeyWords = "Remove Jacket Occluded"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SelectHiddenTrianglesFromOutside(
 		UDynamicMesh* TargetMesh, 
@@ -324,7 +324,7 @@ public:
 	* Splits Bowties in the mesh and/or the attributes.  A Bowtie is formed when a single vertex is connected to more than two boundary edges, 
 	* and splitting duplicates the shared vertex so each triangle will have a unique copy.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SplitMeshBowties(  
 		UDynamicMesh* TargetMesh, 
@@ -335,7 +335,7 @@ public:
 	/**
 	* Removes triangles that have area or edge length below specified amounts depending on the Options requested.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RepairMeshDegenerateGeometry(  
 		UDynamicMesh* TargetMesh, 

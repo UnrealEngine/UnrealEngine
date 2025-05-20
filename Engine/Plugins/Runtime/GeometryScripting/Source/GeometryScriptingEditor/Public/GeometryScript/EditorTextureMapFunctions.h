@@ -70,7 +70,7 @@ class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_EditorTextureMapFunctio
 
 public:
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils", meta = (HidePin = "Debug"))
 	static FGeometryScriptChannelPackResult ChannelPack(
 		FGeometryScriptChannelPackSource RChannelSource,
 		FGeometryScriptChannelPackSource GChannelSource,

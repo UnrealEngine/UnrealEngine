@@ -77,7 +77,7 @@ public:
 	 * @param bTransformToWorld if true, output mesh is in World space
 	 * @param LocalToWorld local-to-world transform is returned here (whether mesh is in local or world space)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyMeshFromComponent(
 		USceneComponent* Component,
@@ -93,7 +93,7 @@ public:
 	 * Configure the Material set on a PrimitiveComponent, by repeatedly calling SetMaterial.
 	 * This is a simple utility function and it's behavior will depend on the specifics of the Component.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (HidePin = "Debug"))
 	static UE_API void
 	SetComponentMaterialList(
 		UPrimitiveComponent* Component, 
@@ -110,7 +110,7 @@ public:
 	 * @param bUseComplexCollision if true, complex collision is extracted, otherwise Simple collision shapes are meshed
 	 * @param SphereResolution determines tessellation density of sphere and capsule shapes
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyCollisionMeshesFromObject(
 		UObject* FromObject,
@@ -136,7 +136,7 @@ public:
 	 * @param OccludeMeshTransforms	Array of transforms for each occlude mesh. Array must have the same length as OccludeMeshes.
 	 * @param Options				Settings to control how occlusion is tested
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (AutoCreateRefTerm = "SourceMeshes, SourceMeshTransforms, TransparentMeshes, TransparentMeshTransforms, OccludeMeshes, OccludeMeshTransforms, OcclusionOptions"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Scene", meta = (HidePin = "Debug", AutoCreateRefTerm = "SourceMeshes, SourceMeshTransforms, TransparentMeshes, TransparentMeshTransforms, OccludeMeshes, OccludeMeshTransforms, OcclusionOptions"))
 	static UE_API void DetermineMeshOcclusion(
 		const TArray<UDynamicMesh*>& SourceMeshes,
 		const TArray<FTransform>& SourceMeshTransforms,

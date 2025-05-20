@@ -29,7 +29,7 @@ public:
 	* @param VertexIDList, if found this will hold on return a list of mesh vertex IDs that define the path from StartVertexID to EndVertexID.
 	* @param bFoundErrors will be false on success.  
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetShortestVertexPath(
 		UDynamicMesh* TargetMesh,
@@ -52,7 +52,7 @@ public:
 	* Note, Barycentric coordinates are of the form (a,b,c) where each entry is positive and a + b + c = 1.  
 	*       If the provided coordinates are invalid, the value (1/3, 1/3, 1/3) will be used.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetShortestSurfacePath(
 		UDynamicMesh* TargetMesh,
@@ -78,7 +78,7 @@ public:
 	*       If the provided coordinate is invalid, the value (1/3, 1/3, 1/3) will be used.
 	*       Also, if the direction vector is nearly zero, the up-vector will be used. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshGeodesic", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CreateSurfacePath(
 		UDynamicMesh* TargetMesh,

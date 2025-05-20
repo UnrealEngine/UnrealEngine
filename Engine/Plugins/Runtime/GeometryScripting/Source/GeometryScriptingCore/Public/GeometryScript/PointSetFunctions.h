@@ -112,7 +112,7 @@ public:
 	 * (2) if uniform spacing is requested, points will be ordered to have an octree-style coverage --
 	 *     so the first 8 points will cover the 8 octants (where samples are available) and the subsequent points will progressively fill in the space
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (AutoCreateRefTerm = "Options"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PointSet", meta = (HidePin = "Debug", AutoCreateRefTerm = "Options"))
 	static UE_API void DownsamplePoints(
 		const TArray<FVector>& Points,
 		const FGeometryScriptPointPriorityOptions& Options,

@@ -353,7 +353,7 @@ public:
 	 * @param bIsValidVertexID will be returned as true if the vertex ID is valid
 	 * @param Profile identifier for the bone/skin weight profile
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetVertexBoneWeights( 
 		UDynamicMesh* TargetMesh,
@@ -374,7 +374,7 @@ public:
 	 * @param Alpha The blending factor, ranging from 0 to 1, inclusive. Values outside of this range are clamped.
 	 * @param Result The resulting blend of the two bone weight arrays. 
 	 */
-	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries|BoneWeights")
+	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries|BoneWeights", meta = (HidePin = "Debug"))
 	static UE_API void
 	BlendBoneWeights(
 		const TArray<FGeometryScriptBoneWeight>& BoneWeightsA,
@@ -389,7 +389,7 @@ public:
 	 * @param BoneWeights input array of bone index/weight pairs for the Vertex
 	 * @param Profile identifier for the bone/skin weight profile
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetAllVertexBoneWeights( 
 		UDynamicMesh* TargetMesh,
@@ -409,7 +409,7 @@ public:
 	 *  @param Options The options to set for the pruning algorithm.
 	 *  @param Profile The skin weight profile to prune the bones from.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	PruneBoneWeights( 
 		UDynamicMesh* TargetMesh,
@@ -425,7 +425,7 @@ public:
 	 *  @param Options The options to set for the binding algorithm.
 	 *  @param Profile The skin weight profile to update with the smooth binding.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ComputeSmoothBoneWeights(
 		UDynamicMesh* TargetMesh, 
@@ -444,7 +444,7 @@ public:
 	 * @param Selection Optional subset of target mesh vertices to transfer weights to.
 	 * If left empty, skin weights will be transferred to all target mesh vertices.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	TransferBoneWeightsFromMesh(
 		UDynamicMesh* SourceMesh,
@@ -459,7 +459,7 @@ public:
 	 * @param TargetMesh Mesh we are copying the bone attributes to.
 	 * @param Options An option object to control how the copying is performed.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CopyBonesFromMesh(
 		UDynamicMesh* SourceMesh,
@@ -473,7 +473,7 @@ public:
 	 * @param TargetMesh Mesh we are copying the bone attributes to.
 	 * @param Options An option object to control how the copying is performed.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CopyBonesFromSkeleton(
 		USkeleton* SourceSkeleton,
@@ -485,7 +485,7 @@ public:
 	 * Discard the bone attributes (skeleton) from the TargetMesh.
 	 * @param TargetMesh Mesh we are discarding bone attributes from.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DiscardBonesFromMesh(
 		UDynamicMesh* TargetMesh,
@@ -499,7 +499,7 @@ public:
 	 * @param BoneIndex The index of the bone with the given name. Will be set to -1 if bIsValidBoneName is false.
 	 */
 	UE_DEPRECATED(5.3, "Use GetBoneInfo instead.")
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetBoneIndex(
 		UDynamicMesh* TargetMesh,
@@ -514,7 +514,7 @@ public:
 	 * @param TargetMesh Mesh containing the bone attributes.
 	 * @param BoneName The name of the root bone.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetRootBoneName(
 		UDynamicMesh* TargetMesh,
@@ -530,7 +530,7 @@ public:
 	 * @param bIsValidBoneName Set to true if the TargetMesh contains a bone with the given name, false otherwise.
 	 * @param ChildrenInfo The informattion of the children.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetBoneChildren(
 		UDynamicMesh* TargetMesh,
@@ -548,7 +548,7 @@ public:
 	 * @param bIsValidBoneName Set to true if the TargetMesh contains a bone with the given name, false otherwise.
 	 * @param BoneInfo The information about the bone.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetBoneInfo(
 		UDynamicMesh* TargetMesh,
@@ -563,7 +563,7 @@ public:
 	 * @param TargetMesh Mesh containing the bone attributes.
 	 * @param BonesInfo Skeleton information.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries|BoneWeights", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetAllBonesInfo(
 		UDynamicMesh* TargetMesh,

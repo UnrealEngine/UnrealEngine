@@ -138,7 +138,7 @@ public:
 	/**
 	* Replaces the mesh with a voxelized-and-meshed approximation (VoxWrap operation).
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta = (ScriptMethod, Keywords = "Vox Wrap", DisplayName = "Apply Mesh Solidify (Voxel Wrap)"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Vox Wrap", DisplayName = "Apply Mesh Solidify (Voxel Wrap)"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshSolidify(
 		UDynamicMesh* TargetMesh,
@@ -148,7 +148,7 @@ public:
 	/**
 	* Replaces the mesh with an SDF-based offset mesh approximation (VoxOffset operation).
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta=(ScriptMethod, Keywords="Vox Offset Dilate Contract", DisplayName = "Apply Mesh Morphology (Voxel Offset)"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Voxel", meta=(ScriptMethod, HidePin = "Debug", Keywords="Vox Offset Dilate Contract", DisplayName = "Apply Mesh Morphology (Voxel Offset)"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshMorphology(
 		UDynamicMesh* TargetMesh,

@@ -206,7 +206,7 @@ public:
 	* Applies a Bend Warp around an axis defined by the Bend Orientation transform.  
 	* The extents of the affected region can be controlled by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyBendWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -220,7 +220,7 @@ public:
 	 * Applies a twist warp around an axis defined by the Twist Orientation transform.
 	 * The extents of the affected region can be controlled by the Options.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyTwistWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -235,7 +235,7 @@ public:
 	* The amount of flare in the perpendicular directions can be controlled by FlarePercentX and FlarePercentY
 	* and the extents of the affected region can be controlled by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyFlareWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -251,7 +251,7 @@ public:
 	* Applies various simple math-function-based warps around an axis defined by the Warp Orientation transform, 
 	* currently a 1D or 2D sine-wave with arbitrary orientation may be selected by WarpType.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMathWarpToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -265,7 +265,7 @@ public:
 	* @param Selection if non-empty, only the vertices identified by the selection will be displaced, otherwise
 	* the Options' EmptyBehavior will be followed.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPerlinNoiseToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -278,7 +278,7 @@ public:
 	* @param Selection if non-empty, only the vertices identified by the selection will be subject to smoothing,  otherwise
 	* the Options' EmptyBehavior will be followed.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyIterativeSmoothingToMesh(  
 		UDynamicMesh* TargetMesh, 
@@ -291,7 +291,7 @@ public:
 	 * @param Selection if non-empty, only the vertices identified by the selection will be subject to displacement,  otherwise
 	 * the Options' EmptyBehavior will be followed.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyDisplaceFromTextureMap(  
 		UDynamicMesh* TargetMesh, 
@@ -306,7 +306,7 @@ public:
 	 * VectorList Length must be >= the MaxVertexID of the Target Mesh.
 	 * @param Selection if non-empty, only the vertices identified by the selection will be displaced. The VectorList must still be the same size as the whole mesh, this is just a filter on which vertices are updated.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyDisplaceFromPerVertexVectors(  
 		UDynamicMesh* TargetMesh,

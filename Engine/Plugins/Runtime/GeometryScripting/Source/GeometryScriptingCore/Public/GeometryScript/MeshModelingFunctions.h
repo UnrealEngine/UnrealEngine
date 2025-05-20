@@ -300,7 +300,7 @@ public:
 	 * The input Selection will still identify the same geometric elements after Disconnecting.
 	 * @param bAllowBowtiesInOutput if false, any bowtie vertices created by the operation will be automatically split
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshDisconnectFaces(
 		UDynamicMesh* TargetMesh,
@@ -315,7 +315,7 @@ public:
 	 * @param TargetMesh Mesh to operate on
 	 * @param Selection Which edges to operate on. Non-edge selections will be interpreted as edge selections -- i.e., all selected triangles' edges, or all selected vertices' one-ring edges.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshDisconnectFacesAlongEdges(
 		UDynamicMesh* TargetMesh,
@@ -327,7 +327,7 @@ public:
 	 * @param NewTriangles a Mesh Selection of the duplicate triangles is returned here (with type Triangles)
 	 * @param bAllowBowtiesInOutput if false, any bowtie vertices resulting created in the Duplicate area will be disconnected into unique vertices
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshDuplicateFaces(
 		UDynamicMesh* TargetMesh,
@@ -341,7 +341,7 @@ public:
 	 * Offset the vertices of TargetMesh from their initial positions based on averaged vertex normals.
 	 * This function is intended for high-res meshes, for polymodeling-style offsets, ApplyMeshOffsetFaces will produce better results.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshOffset(
 		UDynamicMesh* TargetMesh,
@@ -352,7 +352,7 @@ public:
 	 * Create a thickened shell from TargetMesh by offsetting the vertex positions along averaged vertex normals, inwards or outwards.
 	 * Similar to ApplyMeshOffset but also includes the initial mesh (possibly flipped, if the offset is positive)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshShell(
 		UDynamicMesh* TargetMesh,
@@ -364,7 +364,7 @@ public:
 	 * Apply Linear Extrusion (ie extrusion in a single direction) to the triangles of TargetMesh identified by the Selection.
 	 * The input Selection will still identify the same geometric elements after the Extrusion
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshLinearExtrudeFaces(
 		UDynamicMesh* TargetMesh,
@@ -376,7 +376,7 @@ public:
 	 * Apply an Offset to the faces of TargetMesh identified by the Selection, or all faces if the Selection is empty.
 	 * The Offset direction at each vertex can be derived from the averaged vertex normals or per-triangle normals.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshOffsetFaces(
 		UDynamicMesh* TargetMesh,
@@ -387,7 +387,7 @@ public:
 	/**
 	 * Apply an Inset or Outset to the faces of TargetMesh identified by the Selection, or all faces if the Selection is empty.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshInsetOutsetFaces(
 		UDynamicMesh* TargetMesh,
@@ -400,7 +400,7 @@ public:
 	 * @param Selection specifies which mesh edges to Bevel
 	 * @param BevelOptions settings for the Bevel Operation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshBevelEdgeSelection(
 		UDynamicMesh* TargetMesh,
@@ -414,7 +414,7 @@ public:
 	 * @param BevelMode specifies whether Selection should be optionally converted to a Triangle Region or set of PolyGroup Edges
 	 * @param BevelOptions settings for the Bevel Operation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh Bevel Region Selection"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug", DisplayName = "Apply Mesh Bevel Region Selection"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshBevelSelection(
 		UDynamicMesh* TargetMesh,
@@ -427,7 +427,7 @@ public:
 	/**
 	 * Apply a Mesh Bevel operation to all PolyGroup Edges.
      */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh PolyGroup Bevel"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, HidePin = "Debug", DisplayName = "Apply Mesh PolyGroup Bevel"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPolygroupBevel(
 		UDynamicMesh* TargetMesh,
@@ -449,7 +449,7 @@ public:
 	//
 
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Compatibility", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Compatibility", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshExtrude_Compatibility_5p0(
 		UDynamicMesh* TargetMesh,

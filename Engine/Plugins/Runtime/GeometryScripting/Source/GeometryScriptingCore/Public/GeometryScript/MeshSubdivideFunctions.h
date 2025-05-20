@@ -60,7 +60,7 @@ public:
 	/**
 	 * Apply PN Tessellation to the Target Mesh as controlled by the Tessellation Level and the Options.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, DisplayName = "Apply PN Tessellation"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, HidePin = "Debug", DisplayName = "Apply PN Tessellation"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPNTessellation(
 		UDynamicMesh* TargetMesh,
@@ -71,7 +71,7 @@ public:
 	/**
 	* Apply Uniform Tessellation to the Target Mesh as controlled by the Tessellation Level and the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyUniformTessellation(
 		UDynamicMesh* TargetMesh,
@@ -85,7 +85,7 @@ public:
 	* @param Options controls the behavior of the tessellation if the Selection is empty.
 	* @param TessellationLevel determines the amount of tessellation
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplySelectiveTessellation(
 		UDynamicMesh* TargetMesh,

@@ -104,7 +104,7 @@ public:
 	 * Returns true if the two input meshes are equivalent under the comparisons defined by the input options. If false, DifferenceInfo provides info on the first difference found.
 	 * @param DifferenceInfo If the meshes are different, provides info on the first difference found.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	IsSameMeshAs(
 		UDynamicMesh* TargetMesh,
@@ -126,7 +126,7 @@ public:
 	/**
 	* Measures the min/max and average closest-point distances between two meshes.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MeasureDistancesBetweenMeshes(
 		UDynamicMesh* TargetMesh,
@@ -141,7 +141,7 @@ public:
 	/**
 	* Returns true if the two input meshes (with optional transforms) are geometrically intersecting.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Comparison", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	IsIntersectingMesh(
 		UDynamicMesh* TargetMesh,

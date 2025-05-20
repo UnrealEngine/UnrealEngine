@@ -127,7 +127,7 @@ class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_CreateNewAssetFunctions
 	GENERATED_BODY()
 public:
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static void
 	CreateUniqueNewAssetPathName(
 		FString AssetFolderPath,
@@ -142,7 +142,7 @@ public:
 	/**
 	 * Create a new Volume from a Dynamic Mesh, in the same world as the calling blueprint.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh", WorldContext = "WorldContextObject"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh", WorldContext = "WorldContextObject"))
 	static UPARAM(DisplayName = "Volume Actor") AVolume*
 	CreateNewVolumeFromMesh_WorldContext(
 		UObject* WorldContextObject,
@@ -156,7 +156,7 @@ public:
 	/**
 	 * Create a new Volume from a Dynamic Mesh, in the specified world.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh In Target World"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh In Target World"))
 	static UPARAM(DisplayName = "Volume Actor") AVolume* 
 	CreateNewVolumeFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
@@ -170,7 +170,7 @@ public:
 	/**
 	 * Create a new StaticMesh asset from a DynamicMesh. Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
 	CreateNewStaticMeshAssetFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
@@ -183,7 +183,7 @@ public:
 	 * Create a new StaticMesh asset from a collection of LODs represented by an array of DynamicMeshes.
 	 * Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ScriptName="CreateNewStaticMeshAssetFromMeshLods;CreateNewStaticMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ScriptName="CreateNewStaticMeshAssetFromMeshLods;CreateNewStaticMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Static Mesh Asset") UStaticMesh* 
 	CreateNewStaticMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMesh, 
@@ -196,7 +196,7 @@ public:
 	 * Create a new SkeletalMesh asset from a DynamicMesh and a Skeleton.
 	 * Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
 	CreateNewSkeletalMeshAssetFromMesh(
 		UDynamicMesh* FromDynamicMesh, 
@@ -210,7 +210,7 @@ public:
 	 * Create a new SkeletalMesh asset from a collection of LODs represented by an array of DynamicMeshes and a Skeleton.
 	 * Save the asset at the AssetPathAndName location.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ScriptName="CreateNewSkeletalMeshAssetFromMeshLods;CreateNewSkeletalMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ScriptName="CreateNewSkeletalMeshAssetFromMeshLods;CreateNewSkeletalMeshAssetFromMeshLODs", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Skeletal Mesh Asset") USkeletalMesh* 
 	CreateNewSkeletalMeshAssetFromMeshLODs(
 		TArray<UDynamicMesh*> FromDynamicMeshLODs, 
@@ -220,7 +220,7 @@ public:
 		EGeometryScriptOutcomePins& Outcome,
 		UGeometryScriptDebug* Debug = nullptr);
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Texture 2D Asset") UTexture2D* 
 	CreateNewTexture2DAsset(
 		UTexture2D* FromTexture, 

@@ -136,7 +136,7 @@ public:
 	 * Set all vertex positions in the TargetMesh to the specified Positions.
 	 * @param PositionList new vertex Positions. Size must be less than or equal to the MaxVertexID of TargetMesh  (ie gaps are supported).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetAllMeshVertexPositions(
 		UDynamicMesh* TargetMesh,
@@ -192,7 +192,7 @@ public:
 	/**
 	* Adds a triangle (Vertex ID triplet) to the mesh and updates New Triangle Index with the resulting Triangle ID.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddTriangleToMesh( 
 		UDynamicMesh* TargetMesh, 
@@ -205,7 +205,7 @@ public:
 	/**
 	* Adds a list of triangles to the mesh and populates the New Indices List with the corresponding new Triangle IDs.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AddTrianglesToMesh( 
 		UDynamicMesh* TargetMesh, 
@@ -263,7 +263,7 @@ public:
 	 * @param InterpParam The kept vertex is moved to interpolated position Lerp(VertexKeep Position, VertexDiscard Position, InterpParam)
 	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MergeMeshVertexPair(
 		UDynamicMesh* TargetMesh,
@@ -289,7 +289,7 @@ public:
 	 * @param DistanceThreshold Vertices further apart than this threshold will not be merged
 	 * @param bDeferChangeNotifications Whether to defer change notifications after this operation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MergeMeshVerticesInSelections(
 		UDynamicMesh* TargetMesh,
@@ -309,7 +309,7 @@ public:
 	 * Apply Append Transform to Append Mesh and then add its geometry to the Target Mesh.
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMesh( 
 		UDynamicMesh* TargetMesh, 
@@ -324,7 +324,7 @@ public:
 	 * Also combines materials lists of the Target and Append meshes, and updates the output mesh materials to reference the combined list.
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	AppendMeshWithMaterials(
 		UDynamicMesh* TargetMesh,
@@ -344,7 +344,7 @@ public:
 	 * @param bConstantTransformIsRelative if true, the Constant transform is applied "in the frame" of the Append Transform, otherwise it is applied as a second transform in local coordinates (ie rotate around the AppendTransform X axis, vs around the local X axis)
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshTransformed( 
 		UDynamicMesh* TargetMesh, 
@@ -364,7 +364,7 @@ public:
 	 * @param bConstantTransformIsRelative if true, the Constant transform is applied "in the frame" of the Append Transform, otherwise it is applied as a second transform in local coordinates (ie rotate around the AppendTransform X axis, vs around the local X axis)
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshTransformedWithMaterials( 
 		UDynamicMesh* TargetMesh, 
@@ -386,7 +386,7 @@ public:
 	 * @param bApplyTransformToFirstInstance if true, the AppendTransform is applied before the first mesh append, otherwise it is applied after
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshRepeated( 
 		UDynamicMesh* TargetMesh, 
@@ -405,7 +405,7 @@ public:
 	 * @param bApplyTransformToFirstInstance if true, the AppendTransform is applied before the first mesh append, otherwise it is applied after
 	 * @param AppendOptions Control how details like mesh attributes are handled when one mesh is appended to another
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendMeshRepeatedWithMaterials( 
 		UDynamicMesh* TargetMesh, 
@@ -425,7 +425,7 @@ public:
 	/**
 	* Adds a set of vertices/triangles to the mesh, with Normals, UVs, and Colors; returning the new triangles indices 
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshEdits", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AppendBuffersToMesh( 
 		UDynamicMesh* TargetMesh, 

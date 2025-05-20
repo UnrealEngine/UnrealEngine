@@ -31,7 +31,7 @@ public:
 
 	/// Enable Sculpt Layers on the Target Mesh, if not already enabled, with at least the requested number of layers. Note: Will never decrease the number of enabled layers.
 	/// @param NumLayers The amount of layers that must be enabled on the mesh. Note: If this many layers (or more) are already enabled, the mesh will not be changed.
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	EnableSculptLayers(
 		UDynamicMesh* TargetMesh,
@@ -39,7 +39,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/// Set the requested LayerIndex as the current active sculpt layer, if possible.
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetActiveSculptLayer(
 		UDynamicMesh* TargetMesh,
@@ -47,7 +47,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/// Set the weight of the layer at LayerIndex to the requested Weight
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetSculptLayerWeight(
 		UDynamicMesh* TargetMesh,
@@ -58,7 +58,7 @@ public:
 
 	/// Set the weights of multiple layers to match the given Weights array.
 	/// Note: If the Weights array length is larger than the number of layers, will just set the weights of the existing layers. Will not add or remove layers.
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetSculptLayerWeightsArray(
 		UDynamicMesh* TargetMesh,
@@ -80,7 +80,7 @@ public:
 	static UE_API UPARAM(DisplayName = "Layer Index") int32 GetActiveSculptLayer(const UDynamicMesh* TargetMesh);
 
 	/// Discard all sculpt layer data, leaving current vertex positions unchanged
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, Keywords="Delete Remove"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug", Keywords="Delete Remove"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	DiscardSculptLayers(
 		UDynamicMesh* TargetMesh,
@@ -91,7 +91,7 @@ public:
 	/// @param MergeLayerStart The first layer to merge
 	/// @param MergeLayerNum The number of layers to merge. Note: If larger than the number of existing layers after MergeLayerStart, will be clamped as needed.
 	/// @param bUseWeights If true, layers will be merged based on their current weights -- keeping the mesh shape unchanged. Otherwise, layers will be merged with weight 1, which may change the shape of the mesh.
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, Keywords = "Combine"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SculptLayers", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Combine"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	MergeSculptLayers(
 		UDynamicMesh* TargetMesh,

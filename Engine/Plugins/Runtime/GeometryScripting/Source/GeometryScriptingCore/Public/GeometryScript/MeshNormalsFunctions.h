@@ -76,7 +76,7 @@ public:
 	/**
 	 * Flip/Invert the normal vectors of TargetMesh by multiplying them by -1, as well as reversing the mesh triangle orientations, ie triangle (a,b,c) becomes (b,a,c)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	FlipNormals( 
 		UDynamicMesh* TargetMesh, 
@@ -88,7 +88,7 @@ public:
 	 * @param bFlipTriangleOrientation If true, triangles are flipped by reversing the mesh triangle orientations, ie triangle (a,b,c) becomes (b,a,c)
 	 * @param bFlipNormalDirection If true, normals of vertices on the selected triangles are flipped by multiplying them by -1
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	FlipTriangleSelectionNormals(
 		UDynamicMesh* TargetMesh,
@@ -104,7 +104,7 @@ public:
 	 * In the second pass, the "global" orientation is detected by casting rays from outside the mesh. This may produce incorrect results for
 	 * meshes that are not closed. 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AutoRepairNormals( 
 		UDynamicMesh* TargetMesh, 
@@ -114,7 +114,7 @@ public:
 	 * Recompute the normals of TargetMesh by averaging the triangle/face normals around each vertex, using combined area and angle weighting.
 	 * Each vertex will have a single normal, ie there will be no hard edges.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, DisplayName="Set Mesh To Per Vertex Normals (Computed)"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug", DisplayName="Set Mesh To Per Vertex Normals (Computed)"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetPerVertexNormals( 
 		UDynamicMesh* TargetMesh, 
@@ -124,7 +124,7 @@ public:
 	 * Recompute the normals of TargetMesh by setting the normals of each triangle vertex to the triangle/face normal.
 	 * Each vertex will have a unique normal in each triangle, ie there will be hard edges / split normals at every mesh edge
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, DisplayName = "Set Mesh To Facet Normals"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug", DisplayName = "Set Mesh To Facet Normals"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetPerFaceNormals( 
 		UDynamicMesh* TargetMesh, 
@@ -135,7 +135,7 @@ public:
 	 * edges, ie each shared triangle-vertex normal is recomputed by averaging the face normals of triangles that reference
 	 * that shared triangle-vertex normal
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RecomputeNormals(  
 		UDynamicMesh* TargetMesh, 
@@ -148,7 +148,7 @@ public:
 	 * This method will preserve any existing hard edges, ie each shared triangle-vertex normal is recomputed by averaging 
 	 * the face normals of triangles that reference that shared triangle-vertex normal
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RecomputeNormalsForMeshSelection(  
 		UDynamicMesh* TargetMesh, 
@@ -162,7 +162,7 @@ public:
 	 * recompute the new shared triangle-vertex normals using the given CalculateOptions. 
 	 * The normal recomputation is identical to calling RecomputeNormals.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeSplitNormals( 
 		UDynamicMesh* TargetMesh, 
@@ -179,7 +179,7 @@ public:
 	 * @param CalculateOptions Options for computing the normals, if bRecalculateNormals is true
 	 * @param bDeferChangeNotifications If true, no mesh change notification will be sent. Set to true if performing many changes in a loop.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetSplitNormalsAlongSelectedEdges(
 		UDynamicMesh* TargetMesh,
@@ -210,7 +210,7 @@ public:
 	 * Set all normals in the TargetMesh Normals Overlay to the specified per-vertex normals
 	 * @param VertexNormalList per-vertex normals. Size must be equal to the MaxVertexID of TargetMesh  (ie non-compact TargetMesh is supported)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, DisplayName="Set Mesh To Per Vertex Normals (From List)"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug", DisplayName="Set Mesh To Per Vertex Normals (From List)"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshPerVertexNormals(
 		UDynamicMesh* TargetMesh,
@@ -241,7 +241,7 @@ public:
 	/**
 	 * Check if the TargetMesh has a Tangents Attribute Layer enabled
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshHasTangents( 
 		UDynamicMesh* TargetMesh,
@@ -251,7 +251,7 @@ public:
 	/**
 	 * Remove any existing Tangents Attribute Layer from the TargetMesh
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DiscardTangents( 
 		UDynamicMesh* TargetMesh,
@@ -261,7 +261,7 @@ public:
 	 * Recompute Tangents for the TargetMesh, using the method and settings specified by FGeometryScriptTangentsOptions
 	 * @note If recomputing Tangents for use with a DynamicMeshComponent, it is also necessary to set the Tangents Type on the Component to "Externally Provided"
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeTangents( 
 		UDynamicMesh* TargetMesh, 
@@ -275,7 +275,7 @@ public:
 	 * @param TangentYList per-vertex bitangent/binormal vectors. Size must be equal to TangentXList
 	 * @note If setting Tangents for use with a DynamicMeshComponent, it is also necessary to set the Tangents Type on the Component to "Externally Provided"
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshPerVertexTangents(
 		UDynamicMesh* TargetMesh,

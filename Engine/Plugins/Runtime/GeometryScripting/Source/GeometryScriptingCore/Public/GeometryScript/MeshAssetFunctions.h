@@ -218,7 +218,7 @@ public:
 	* Check if a Static Mesh Asset has the RequestedLOD available, ie if CopyMeshFromStaticMesh will be able to
 	* succeed for the given LODType and LODIndex. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API bool
 	CheckStaticMeshHasAvailableLOD(
 		UStaticMesh* StaticMeshAsset, 
@@ -243,7 +243,7 @@ public:
 	* @param bUseSectionMaterials Whether to use the mesh section indices as material IDs. If true, use GetSectionMaterialListFromStaticMesh to get the corresponding materials. If false, use GetMaterialListFromStaticMesh to get the materials instead.
 	*/
 	//~ Note this V2 version adds the bUseSectionMaterials parameter
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (DisplayName = "Copy Mesh From Static Mesh", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh From Static Mesh", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopyMeshFromStaticMeshV2(
 		UStaticMesh* FromStaticMeshAsset, 
@@ -259,7 +259,7 @@ public:
 	*
 	* Note that the LOD Index in RequestedLOD will be silently clamped to the available number of LODs (SourceModel or RenderData)
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (DisplayName = "Copy Mesh From Static Mesh with Section Materials", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", DisplayName = "Copy Mesh From Static Mesh with Section Materials", ExpandEnumAsExecs = "Outcome"))
 	static UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyMeshFromStaticMesh(
 		UStaticMesh* FromStaticMeshAsset,
@@ -277,7 +277,7 @@ public:
 	*
 	* @param bUseSectionMaterials Whether to assume Dynamic Mesh material IDs are section indices in the target Static Mesh. Should match the value passed to CopyMeshFromStaticMesh. Has no effect if replacing the asset materials.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh*
 	CopyMeshToStaticMesh(
 		UDynamicMesh* FromDynamicMesh,
@@ -313,7 +313,7 @@ public:
 	*
 	* Note that the LOD Index in RequestedLOD will be silently clamped to the available number of LODs (SourceModel or RenderData)
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API void
 	GetSectionMaterialListFromStaticMesh(
 		UStaticMesh* FromStaticMeshAsset, 
@@ -333,7 +333,7 @@ public:
 	*
 	* Note that the LOD Index in RequestedLOD will be silently clamped to the available number of LODs
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (DisplayName = "Get LOD Material List From Skeletal Mesh", ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", DisplayName = "Get LOD Material List From Skeletal Mesh", ExpandEnumAsExecs = "Outcome"))
 	static UE_API void
 	GetLODMaterialListFromSkeletalMesh(
 		USkeletalMesh* FromSkeletalMeshAsset,
@@ -348,7 +348,7 @@ public:
 	 * Get the asset materials from the static mesh asset. These will match the DynamicMesh material if CopyMeshFromStaticMesh
 	 * was used to create a DynamicMesh with bUseSectionMaterials=false
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|StaticMesh", meta = (HidePin = "Debug"))
 	static UE_API void 
 	GetMaterialListFromStaticMesh(const UStaticMesh* FromStaticMeshAsset,
 		TArray<UMaterialInterface*>& MaterialList,
@@ -359,7 +359,7 @@ public:
 	 * Get the asset materials from the skeletal mesh asset.
 	 * Note: For LOD-specific materials, use GetLODMaterialListFromSkeletalMesh instead.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug"))
 	static UE_API void
 	GetMaterialListFromSkeletalMesh(const USkeletalMesh* FromSkeletalMeshAsset,
 		TArray<UMaterialInterface*>& MaterialList,
@@ -386,7 +386,7 @@ public:
 	/** 
 	* Extracts a Dynamic Mesh from a Skeletal Mesh Asset. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopyMeshFromSkeletalMesh(
 		USkeletalMesh* FromSkeletalMeshAsset, 
@@ -399,7 +399,7 @@ public:
 	/** 
 	* Updates a Skeletal Mesh Asset with new geometry and bone weights data from a Dynamic Mesh.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopyMeshToSkeletalMesh(
 		UDynamicMesh* FromDynamicMesh, 
@@ -417,7 +417,7 @@ public:
 	* @param ToSkeletalMeshAsset the asset we are writing the morph target into
 	* @param MorphTargetName the name of the morph target as it will appear in the UI
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopyMorphTargetToSkeletalMesh(
 		UDynamicMesh* FromMorphTarget, 
@@ -436,7 +436,7 @@ public:
 	* @param TargetProfileName the name of the skin weight profile as it will appear in the UI. Leave blank for the default profile.
 	* @param SourceProfileName The name of the skin weight profile to copy from the dynamic mesh. Leave blank for the default profile.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (ExpandEnumAsExecs = "Outcome"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|SkeletalMesh", meta = (HidePin = "Debug", ExpandEnumAsExecs = "Outcome"))
 	static UE_API UPARAM(DisplayName = "Dynamic Mesh") UDynamicMesh* 
 	CopySkinWeightProfileToSkeletalMesh(
 		UDynamicMesh* FromDynamicMesh, 

@@ -114,7 +114,7 @@ public:
 	/**
 	 * Compute a 'uniform random' (not 'uniform spacing') point sampling over the mesh surface
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
 	ComputeUniformRandomPointSampling(
 		const UDynamicMesh* TargetMesh,
@@ -131,7 +131,7 @@ public:
 	 * @param Samples output list of sample points. Transform Location is sample position, Rotation orients Z with the triangle normal
 	 * @param TriangleIDs TriangleID that contains each sample point. Length is the same as Samples array.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputePointSampling( 
 		UDynamicMesh* TargetMesh, 
@@ -145,7 +145,7 @@ public:
 	 * The sample points have radii in the range [Options.SamplingRadius, NonUniformOptions.MaxSamplingRadius], and
 	 * are non-overlapping, ie the distance between two points is always larger than the sum of their respective radii.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeNonUniformPointSampling( 
 		UDynamicMesh* TargetMesh, 
@@ -162,7 +162,7 @@ public:
 	 * are non-overlapping, ie the distance between two points is always larger than the sum of their respective radii.
 	 * @param VertexWeights defines a per-vertex weight in range [0,1], these are interpolated to create a scalar field over the mesh triangles which is used to weight the sampling radii
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeVertexWeightedPointSampling( 
 		UDynamicMesh* TargetMesh, 
@@ -180,7 +180,7 @@ public:
 	 * @param Box     Bounding Box containing the scene to be captured
 	 * @param Options Defines the Camera viewing directions into the box and other Camera parameters
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (AutoCreateRefTerm = "Options"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (HidePin = "Debug", AutoCreateRefTerm = "Options"))
 	static UE_API void
 	ComputeRenderCaptureCamerasForBox(
 		TArray<FGeometryScriptRenderCaptureCamera>& Cameras,
@@ -192,7 +192,7 @@ public:
 	 * Compute oriented sample points on the visible surfaces of the given Actors
 	 * The Samples are computed using Render Capture from the given virtual Cameras
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (HidePin = "Debug"))
 	static UE_API void
 	ComputeRenderCapturePointSampling(
 		TArray<FTransform>& Samples,

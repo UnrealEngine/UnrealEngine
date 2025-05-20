@@ -50,7 +50,7 @@ public:
 	/**
 	 * Samples the given TextureMap at the list of UV positions and returns the color at each position in ColorList output.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils", meta = (HidePin = "Debug"))
 	static UE_API void 
 	SampleTexture2DAtUVPositions(  
 		FGeometryScriptUVList UVList, 
@@ -63,7 +63,7 @@ public:
 	 * Sample the the given TextureMap at the list of UV positions and return the color at each position in ColorList output.
 	 * This function fetches GPU data before sampling so, depending on your application, it can be inefficient and slow!
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|TextureUtils", meta = (HidePin = "Debug"))
 	static UE_API void 
 	SampleTextureRenderTarget2DAtUVPositions(  
 		FGeometryScriptUVList UVList, 

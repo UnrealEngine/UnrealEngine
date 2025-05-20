@@ -118,7 +118,7 @@ public:
 	 * @param Color the constant color to set
 	 * @param Flags specify which RGBA channels to set (default all channels)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshConstantVertexColor(
 		UDynamicMesh* TargetMesh,
@@ -136,7 +136,7 @@ public:
 	 * @param Flags specify which RGBA channels to set (default all channels)
 	 * @param bCreateColorSeam if true, a "hard edge" in the vertex colors is created, by creating new Elements for all the triangles in the selection. If enabled, Vertex selections are converted to Triangle selections, and Flags is ignored. 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshSelectionVertexColor(
 		UDynamicMesh* TargetMesh,
@@ -151,7 +151,7 @@ public:
 	 * Set all vertex colors in the TargetMesh VertexColor Overlay to the specified per-vertex colors
 	 * @param VertexColorList per-vertex colors. Size must be less than or equal to the MaxVertexID of TargetMesh  (ie gaps are supported)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetMeshPerVertexColors(
 		UDynamicMesh* TargetMesh,
@@ -180,7 +180,7 @@ public:
 	 * Apply a SRGB to Linear color transformation on all vertex colors
 	 * on the mesh.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ConvertMeshVertexColorsSRGBToLinear(
 		UDynamicMesh* TargetMesh,
@@ -190,7 +190,7 @@ public:
 	 * Apply a Linear to SRGB color transformation on all vertex colors
 	 * on the mesh.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ConvertMeshVertexColorsLinearToSRGB(
 		UDynamicMesh* TargetMesh,
@@ -206,7 +206,7 @@ public:
      * @param Strength Each iteration, we will blur between the vertex of the color at the previous iteration and its neighbors' average by Strength amount (expected to be in the zero to one range).
      * @param BlurMode Determines how neighbors are weighted when computing their average.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	BlurMeshVertexColors(
 		UDynamicMesh* TargetMesh,
@@ -227,7 +227,7 @@ public:
 	 * @param Selection Optional subset of target mesh vertices to transfer weights to.
 	 * If left empty, colors will be transferred to all target mesh vertices.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|VertexColor", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransferVertexColorsFromMesh(
 		UDynamicMesh* SourceMesh,

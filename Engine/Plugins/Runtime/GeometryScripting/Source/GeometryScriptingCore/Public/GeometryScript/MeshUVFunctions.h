@@ -263,14 +263,14 @@ public:
 	/**
 	* Set the number of UV Channels on the Target Mesh. If not already enabled, this will enable the mesh attributes.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod), DisplayName = "Set Num UV Channels")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"), DisplayName = "Set Num UV Channels")
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetNumUVSets( 
 		UDynamicMesh* TargetMesh, 
 		UPARAM(DisplayName = "Num UV Channels") int NumUVSets,
 		UGeometryScriptDebug* Debug = nullptr );
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod), DisplayName = "Clear UV Channel")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, HidePin = "Debug"), DisplayName = "Clear UV Channel")
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ClearUVChannel(
 		UDynamicMesh* TargetMesh,
@@ -280,7 +280,7 @@ public:
 	/**
 	* Copy the data in one UV Channel to another UV Channel on the same Target Mesh.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod), DisplayName = "Copy UV Channel")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"), DisplayName = "Copy UV Channel")
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CopyUVSet( 
 		UDynamicMesh* TargetMesh, 
@@ -358,7 +358,7 @@ public:
 	 * @param bInsertSeams Whether to insert new seams. If false, removes existing seams instead.
 	 * @param bDeferChangeNotifications If true, no mesh change notification will be sent. Set to true if performing many changes in a loop.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, DisplayName = "Set UV Seams Along Selected Edges"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, HidePin = "Debug", DisplayName = "Set UV Seams Along Selected Edges"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	SetUVSeamsAlongSelectedEdges(
 		UDynamicMesh* TargetMesh,
@@ -399,7 +399,7 @@ public:
 	* Update all selected UV values in the specified UV Channel by adding the Translation value to each.
 	* If the provided Selection is empty, the Translation is applied to the entire UV Channel.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	TranslateMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -412,7 +412,7 @@ public:
 	* Update all selected UV values in the specified UV Channel by Scale, mathematically the new value is given by (UV - ScaleOrigin) * Scale + ScaleOrigin
 	* If the provided Selection is empty, the update is applied to the entire UV Channel.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ScaleMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -426,7 +426,7 @@ public:
 	* Update all the selected UV values in the specified UV Channel by a rotation of Rotation Angle (in degrees) relative to the Rotation Origin.
 	* If the provided Selection is empty, the update is applied to the entire UV Channel.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RotateMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -440,7 +440,7 @@ public:
 	/**
 	 * Scale of PlaneTransform defines world-space dimension that maps to 1 UV dimension
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetMeshUVsFromPlanarProjection( 
 		UDynamicMesh* TargetMesh, 
@@ -453,7 +453,7 @@ public:
 	/**
 	* Using Box Projection, update the UVs in the UV Channel for an entire mesh or a subset defined by a non-empty Selection.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetMeshUVsFromBoxProjection( 
 		UDynamicMesh* TargetMesh, 
@@ -466,7 +466,7 @@ public:
 	/**
 	* Using Cylinder Projection, update the UVs in the UV Channel for an entire mesh or a subset defined by a non-empty Selection.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetMeshUVsFromCylinderProjection( 
 		UDynamicMesh* TargetMesh, 
@@ -495,7 +495,7 @@ public:
 	 * @param ProjectionDirection Direction to project (in the space where TargetMesh is transformed by TargetTransform, and SourceMesh is transformed by SourceTransform)
 	 * @param ProjectionOffset Projection will start offset by this amount from the TargetMesh vertices
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, Keywords = "Set From Mesh"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, HidePin = "Debug", Keywords = "Set From Mesh"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransferMeshUVsByProjection(
 		UDynamicMesh* TargetMesh,
@@ -517,7 +517,7 @@ public:
 	* Rescales UVs in the UV Channel for a Mesh to match a specified texel density, described by the options passed in. Supports
 	* processing on a subset of UVs via a non-empty Selection.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, AdvancedDisplay = "UDIMResolutions"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug", AdvancedDisplay = "UDIMResolutions"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyTexelDensityUVScaling( 
 		UDynamicMesh* TargetMesh, 
@@ -530,7 +530,7 @@ public:
 	* Recomputes UVs in the UV Channel for a Mesh based on different types of well-defined UV islands, such as existing UV islands, PolyGroups, 
 	* or a subset of the mesh based on a non-empty Selection.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RecomputeMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -542,7 +542,7 @@ public:
 	/**
 	* Packs the existing UV islands in the specified UV Channel into standard UV space based on the Repack Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RepackMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -553,7 +553,7 @@ public:
 	/**
 	* Packs the existing UV islands in the specified UV Channel into standard UV space based on the Repack Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	LayoutMeshUVs(
 		UDynamicMesh* TargetMesh,
@@ -565,7 +565,7 @@ public:
 	/**
 	* Computes new UVs for the specified UV Channel using PatchBuilder method in the Options, and optionally packs.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AutoGeneratePatchBuilderMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -576,7 +576,7 @@ public:
 	/**
 	* Computes new UVs for the specified UV Channel using XAtlas, and optionally packs.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	AutoGenerateXAtlasMeshUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -596,7 +596,7 @@ public:
 	 * @param bFoundUnsetUVs output flag set to true if any of the queried triangles do not have valid UVs set
 	 * @param bOnlyIncludeValidUVTris if true, only triangles with valid UVs are included in 3D Mesh Area/Bounds
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Copy From Mesh") UDynamicMesh* 
 	GetMeshUVSizeInfo(  
 		UDynamicMesh* TargetMesh, 
@@ -622,7 +622,7 @@ public:
 	 * @param bHasVertexIDGaps will be set to true if some vertex indices in TargetMesh were invalid, ie MaxVertexID > VertexCount 
 	 * @param bHasSplitUVs will be set to true if there were split UVs in the UV Channel
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetMeshPerVertexUVs( 
 		UDynamicMesh* TargetMesh, 
@@ -647,7 +647,7 @@ public:
 	 * @param bInvalidTopology will be returned true if any topological issues were found
 	 * @param bIsValidUVSet will be returned false if UVSetIndex is not available
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod), DisplayName="Copy Mesh UV Channel To Mesh")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"), DisplayName="Copy Mesh UV Channel To Mesh")
 	static UE_API UPARAM(DisplayName = "Copy From Mesh") UDynamicMesh* 
 	CopyMeshUVLayerToMesh(  
 		UDynamicMesh* CopyFromMesh, 
@@ -670,7 +670,7 @@ public:
 	 * @param bIsValidUVSet will be returned false if To UV Channel is not available
 	 * @param bOnlyUVPositions if true, only (valid, matching) UV positions are updated, a full new UV topology is created
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod), DisplayName="Copy Mesh To Mesh UV Channel")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"), DisplayName="Copy Mesh To Mesh UV Channel")
 	static UE_API UPARAM(DisplayName = "Copy From Mesh") UDynamicMesh* 
 	CopyMeshToMeshUVLayer(  
 		UDynamicMesh* CopyFromUVMesh, 
@@ -695,7 +695,7 @@ public:
 	 * @param VertexIDs output list of VertexIDs that UVs have been computed for, ie are within geodesic distance Radius from the CenterPoint
 	 * @param VertexUVs output list of Vertex UVs that corresponds to VertexIDs
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, AdvancedDisplay = "bUseInterpolatedNormal, TangentYDirection"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug", AdvancedDisplay = "bUseInterpolatedNormal, TangentYDirection"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputeMeshLocalUVParam( 
 		UDynamicMesh* TargetMesh, 

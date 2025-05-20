@@ -173,7 +173,7 @@ public:
 	* @param Operation selects the specific boolean operation
 	* @param Options selects additional options that are applied to the result
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshBoolean( 
 		UDynamicMesh* TargetMesh, 
@@ -187,7 +187,7 @@ public:
 	/**
 	* Mesh-Boolean-Union an object with itself to repair self-intersections, remove floating geometry, etc.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshSelfUnion( 
 		UDynamicMesh* TargetMesh, 
@@ -201,7 +201,7 @@ public:
 	* @param CutFrame defines the plane used to cut the TargetMesh
 	* @param Options selects additional clean-up operations performed after the cut.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPlaneCut( 
 		UDynamicMesh* TargetMesh, 
@@ -215,7 +215,7 @@ public:
 	 * @param CutFrame defines the plane used to slice the TargetMesh.
 	 * @param Options selects additional clean-up operations performed after the cut.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPlaneSlice( 
 		UDynamicMesh* TargetMesh, 
@@ -229,7 +229,7 @@ public:
 	* @param MirrorFrame defines the plane used to mirror the TargetMesh.
 	* @param Options selects  additional clean-up operations performed after the mirror.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshMirror( 
 		UDynamicMesh* TargetMesh, 
@@ -245,7 +245,7 @@ public:
 	* @param PerVertexValue Values to interpolate, must be one per vertex
 	* @param IsoValue Value at which to insert the new curve
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta = (ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	ApplyMeshIsoCurves(
 		UDynamicMesh* TargetMesh,

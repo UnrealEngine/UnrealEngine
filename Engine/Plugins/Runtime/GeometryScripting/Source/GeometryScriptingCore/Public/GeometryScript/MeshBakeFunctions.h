@@ -620,7 +620,7 @@ public:
 	static UE_API UPARAM(DisplayName="Bake Type Out") FGeometryScriptBakeTypeOptions MakeBakeTypeConstant(
 		float Value = 0.0f);
 	
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake", meta = (HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName="Textures Out") TArray<UTexture2D*> BakeTexture(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetTransform,
@@ -632,7 +632,7 @@ public:
 		FGeometryScriptBakeTextureOptions BakeOptions,
 		UGeometryScriptDebug* Debug = nullptr);
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake", meta = (HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName="Target Mesh") UDynamicMesh* BakeVertex(
 		UDynamicMesh* TargetMesh,
 		FTransform TargetTransform,
@@ -644,7 +644,7 @@ public:
 		FGeometryScriptBakeVertexOptions BakeOptions,
 		UGeometryScriptDebug* Debug = nullptr);
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake")
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Bake", meta = (HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName="Textures Out") FGeometryScriptRenderCaptureTextures
 	BakeTextureFromRenderCaptures(
 		UDynamicMesh* TargetMesh,
