@@ -69,8 +69,6 @@ private:
 		bool bGenerateAsIfTwoSided,
 		class FDistanceFieldVolumeData& OutData) override;
 	
-	virtual int64 MemoryForGenerateMeshCardRepresentation(uint64_t IndexCount);
-
 	virtual bool GenerateCardRepresentationData(
 		FString MeshName,
 		const FMeshDataForDerivedDataTask& MeshData,
