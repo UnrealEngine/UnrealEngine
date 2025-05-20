@@ -164,7 +164,16 @@ public:
 	/** Return true if the virtual texture layer should be sampled as YCoCg */
 	ENGINE_API bool IsLayerYCoCg(int32 LayerIndex) const;
 
+	/**
+	 * Declare a delegate funtion signiture for a function that is registered in Initialize() to be called if we call Initialize() without calling Release().
+	 * This can happen for the case where the RuntimeVirtualTexture is registered twice. For example in PIE and the main editor.
+	 * In that case we want to notify the first caller.
+	 */
+	DECLARE_DELEGATE(FOnReInitDelegate);
+
 	/** (Re)Initialize this object. Call this whenever we modify the producer or transform. */
+	ENGINE_API void Initialize(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc, FTransform const& InVolumeToWorld, FBox const& InWorldBounds, FOnReInitDelegate InDelegate);
+	UE_DEPRECATED(5.6, "Use the version that takes a FOnReInitDelegate instead.")
 	ENGINE_API void Initialize(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc, FTransform const& InVolumeToWorld, FBox const& InWorldBounds);
 
 	/** Release the resources for this object This will need to be called if our producer becomes stale and we aren't doing a full reinit with a new producer. */
@@ -206,12 +215,14 @@ protected:
 private:
 	/** Render thread resource container. */
 	class FRuntimeVirtualTextureRenderResource* Resource;
-	int32 ResourceRefCount = 0;
 
 	/** Material uniform parameters to support transform from world to UV coordinates. */
 	FVector4 WorldToUVTransformParameters[3];
 	/** Material uniform parameter used to pack world height. */
 	FVector4 WorldHeightUnpackParameter;
+
+	/** Delegate to be called on ReInitialize(). */
+	FOnReInitDelegate OnReInitDelegate; 
 };
 
 class UVirtualTexture2D;

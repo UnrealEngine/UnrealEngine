@@ -603,35 +603,31 @@ EVTProducerPriority URuntimeVirtualTexture::GetDefaultPriority() const
 	return EVTProducerPriority::Normal;
 }
 
+void URuntimeVirtualTexture::Initialize(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc, FTransform const& InVolumeToWorld, FBox const& InWorldBounds, FOnReInitDelegate InDelegate)
+{
+	OnReInitDelegate.ExecuteIfBound();
+	OnReInitDelegate = InDelegate;
+
+	WorldToUVTransformParameters[0] = InVolumeToWorld.GetTranslation();
+	WorldToUVTransformParameters[1] = InVolumeToWorld.GetUnitAxis(EAxis::X) * 1.f / InVolumeToWorld.GetScale3D().X;
+	WorldToUVTransformParameters[2] = InVolumeToWorld.GetUnitAxis(EAxis::Y) * 1.f / InVolumeToWorld.GetScale3D().Y;
+
+	const FVector::FReal HeightRange = FMath::Max<FVector::FReal>(InWorldBounds.Max.Z - InWorldBounds.Min.Z, 1.f);
+	WorldHeightUnpackParameter = FVector4(HeightRange, InWorldBounds.Min.Z, 0.f, 0.f);
+
+	InitResource(InProducer, InProducerDesc);
+}
+
 void URuntimeVirtualTexture::Initialize(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc, FTransform const& InVolumeToWorld, FBox const& InWorldBounds)
 {
-	// TODO: Look into multi-scene support if needed. The ref count prevents resource being reallocated and invalidating
-	// cached pointers. However, it assumes that the RVT is initialized using the same transform, bounds, and producer
-	// all scenes which seems to be the case for PIE. So this currently won't work if the RVT needs to be initialized
-	// differently in different scenes
-	if (ResourceRefCount == 0)
-	{
-		WorldToUVTransformParameters[0] = InVolumeToWorld.GetTranslation();
-		WorldToUVTransformParameters[1] = InVolumeToWorld.GetUnitAxis(EAxis::X) * 1.f / InVolumeToWorld.GetScale3D().X;
-		WorldToUVTransformParameters[2] = InVolumeToWorld.GetUnitAxis(EAxis::Y) * 1.f / InVolumeToWorld.GetScale3D().Y;
-
-		const FVector::FReal HeightRange = FMath::Max<FVector::FReal>(InWorldBounds.Max.Z - InWorldBounds.Min.Z, 1.f);
-		WorldHeightUnpackParameter = FVector4(HeightRange, InWorldBounds.Min.Z, 0.f, 0.f);
-
-		InitResource(InProducer, InProducerDesc);
-	}
-
-	++ResourceRefCount;
+	Initialize(InProducer, InProducerDesc, InVolumeToWorld, InWorldBounds, {});
 }
 
 void URuntimeVirtualTexture::Release()
 {
-	--ResourceRefCount;
+	OnReInitDelegate = {};
 
-	if (ResourceRefCount == 0)
-	{
-		InitNullResource();
-	}
+	InitNullResource();
 }
 
 void URuntimeVirtualTexture::InitResource(IVirtualTexture* InProducer, FVTProducerDescription const& InProducerDesc)

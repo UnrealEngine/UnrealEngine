@@ -3151,20 +3151,6 @@ static void UpdateRuntimeVirtualTextureHidePrimitiveMasks(TSparseArray<FRuntimeV
 	}
 }
 
-static void FixMultipleRuntimeVirtualTextureUsage(TSparseArray<FRuntimeVirtualTextureSceneProxy*> const& InProxies, FRuntimeVirtualTextureSceneProxy const* SceneProxy)
-{
-	// If we add a runtime virtual texture component to a scene which uses the same asset as another, then we need to reset the first one.
-	// This should only happen for bad data setups, so warn here.
-	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(InProxies); It; ++It)
-	{
-		if (*It != SceneProxy && (*It)->RuntimeVirtualTextureId == SceneProxy->RuntimeVirtualTextureId)
-		{
-			UE_LOG(LogRenderer, Warning, TEXT("Found two RVT components in a scene using the same RVT asset."));
-			(*It)->MarkUnused();
-		}
-	}
-}
-
 void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component)
 {
 	if (Component->SceneProxy == nullptr)
@@ -3179,8 +3165,6 @@ void FScene::AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component
 		{
 			SceneProxy->SceneIndex = Scene->RuntimeVirtualTextures.Add(SceneProxy);
 			
-			FixMultipleRuntimeVirtualTextureUsage(Scene->RuntimeVirtualTextures, SceneProxy);
-
 			UpdateRuntimeVirtualTextureHidePrimitiveMasks(Scene->RuntimeVirtualTextures, Scene->bRuntimeVirtualTexturePrimitiveHideEditor, Scene->bRuntimeVirtualTexturePrimitiveHideGame);
 		});
 	}

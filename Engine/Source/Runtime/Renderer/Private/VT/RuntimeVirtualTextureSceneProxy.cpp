@@ -121,7 +121,8 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			VirtualTextureSize = FIntPoint(ProducerDesc.BlockWidthInTiles * ProducerDesc.TileSize, ProducerDesc.BlockHeightInTiles * ProducerDesc.TileSize);
 
 			// The Initialize() call will allocate the virtual texture by spawning work on the render thread.
-			VirtualTexture->Initialize(Producer, ProducerDesc, Transform, Bounds);
+			VirtualTexture->Initialize(Producer, ProducerDesc, Transform, Bounds,
+				URuntimeVirtualTexture::FOnReInitDelegate::CreateRaw(this, &FRuntimeVirtualTextureSceneProxy::MarkUnused));
 
 			bAdaptive = VirtualTexture->GetAdaptivePageTable();
 
@@ -166,10 +167,14 @@ void FRuntimeVirtualTextureSceneProxy::Release()
 
 void FRuntimeVirtualTextureSceneProxy::MarkUnused()
 {
-	VirtualTexture = nullptr;
-	ProducerHandle = {};
-	AllocatedVirtualTexture = nullptr;
-	SpaceID = -1;
+	ENQUEUE_RENDER_COMMAND(GetProducerHandle)(
+		[this](FRHICommandList& RHICmdList)
+	{
+		VirtualTexture = nullptr;
+		ProducerHandle = {};
+		AllocatedVirtualTexture = nullptr;
+		SpaceID = -1;
+	});
 }
 
 /** Transform world bounds into Virtual Texture UV space. */
