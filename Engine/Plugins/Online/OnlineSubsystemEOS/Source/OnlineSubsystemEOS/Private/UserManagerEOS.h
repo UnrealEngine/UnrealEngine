@@ -421,6 +421,9 @@ private:
 	void OnEOSAuthLoginComplete(int32 LocalUserNum, const EOS_ELoginCredentialType LoginCredentialType, const bool bIsAutoLogin, const EOS_Auth_LoginCallbackInfo* Data);
 	void CallEOSConnectLogin(int32 LocalUserNum, const FOnlineAccountCredentials& Credentials);
 
+	void CallEOSAuthLogout(int32 LocalUserNum, FUniqueNetIdEOSPtr UserId);
+	void CallEOSConnectLogout(int32 LocalUserNum, FUniqueNetIdEOSPtr UserId);
+	
 	FLocalUserEOS& AddLocalUser(int32 LocalUserNum);
 	FLocalUserEOS& UpdateLocalUser(int32 LocalUserNum, EOS_EpicAccountId EpicAccountId, EOS_ProductUserId UserId);
 	void RemoveLocalUser(int32 LocalUserNum);
