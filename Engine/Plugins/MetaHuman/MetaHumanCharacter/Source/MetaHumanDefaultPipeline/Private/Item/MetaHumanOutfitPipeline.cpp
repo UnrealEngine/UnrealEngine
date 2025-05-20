@@ -109,7 +109,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	OutfitAssemblyOutput.OutfitMesh = SelectedCharacterOutfit->OutfitMesh;
 
 	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
-	// TODO: Could initialise this only if there are parameters
+	// TODO: Could initialize this only if there are parameters
 	FMetaHumanOutfitPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanOutfitPipelineParameterContext>();
 
 	const USkinnedAsset* MaterialSource = OutfitAssemblyOutput.Outfit ? static_cast<USkinnedAsset*>(OutfitAssemblyOutput.Outfit) : static_cast<USkinnedAsset*>(OutfitAssemblyOutput.OutfitMesh);
@@ -194,6 +194,20 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 
 	if (InstanceParameterOutput.Parameters.IsValid())
 	{
+		auto SetBoolParameters = [](FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, bool bInValue)
+		{
+			InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Bool);
+			InOutPropertyBag.SetValueBool(InPropertyName, bInValue);
+		};
+
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("PruneSkinWeights"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("RelaxSkinWeights"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("HammerSkinWeights"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("ClampSkinWeights"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("NormalizeSkinWeights"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("ResizeUVs"), true);
+		SetBoolParameters(InstanceParameterOutput.Parameters, TEXT("CustomRegionResizing"), true);
+		
 		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
 	}
 

@@ -1082,6 +1082,28 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					FittedOutfitVariableOverrides.OverrideVariableBool("SkipTransferSkinWeights", Pair.Value.bSkipTransferSkinWeights);
 					FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", Pair.Value.bStripSimMesh);
 			
+					
+					const FMetaHumanPinnedSlotSelection* PinnedSelection = nullptr;
+					if (FMetaHumanPinnedSlotSelection::TryGetPinnedItem(SortedPinnedSlotSelections, ItemPath, PinnedSelection))
+					{
+						auto OverrideBoolVariable = [PinnedSelection, &FittedOutfitVariableOverrides](const FName& VariableName)
+						{
+							const bool* VarPtr = PinnedSelection->InstanceParameters.GetValueBool(VariableName).TryGetValue();
+							if(VarPtr != nullptr)
+							{
+								FittedOutfitVariableOverrides.OverrideVariableBool(VariableName, *VarPtr);
+							}
+						};
+
+						OverrideBoolVariable(TEXT("PruneSkinWeights"));
+						OverrideBoolVariable(TEXT("RelaxSkinWeights"));
+						OverrideBoolVariable(TEXT("HammerSkinWeights"));
+						OverrideBoolVariable(TEXT("ClampSkinWeights"));
+						OverrideBoolVariable(TEXT("NormalizeSkinWeights"));
+						OverrideBoolVariable(TEXT("ResizeUVs"));
+						OverrideBoolVariable(TEXT("CustomRegionResizing"));
+					}
+
 					FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
 
 					ClothForCharacter = FittedOutfit;
