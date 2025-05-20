@@ -145,6 +145,11 @@ FRigUnit_SphereTraceByTraceChannel_Execute()
 	WorkData.HitNormal = HitNormal;
 }
 
+FRigUnit_LineTraceByTraceChannel_Execute()
+{
+	FRigUnit_SphereTraceByTraceChannel::StaticExecute(ExecuteContext, Start, End, TraceChannel, 0, bHit, HitLocation, HitNormal, WorkData);
+}
+
 FRigUnit_SphereTraceByObjectTypes_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
@@ -227,4 +232,10 @@ FRigUnit_SphereTraceByObjectTypes_Execute()
 	WorkData.HitLocation = HitLocation;
 	WorkData.HitNormal = HitNormal;
 }
+
+FRigUnit_LineTraceByObjectTypes_Execute()
+{
+	FRigUnit_SphereTraceByObjectTypes::StaticExecute(ExecuteContext, Start, End, ObjectTypes, 0, bHit, HitLocation, HitNormal, WorkData);
+}
+
 

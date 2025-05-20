@@ -156,6 +156,58 @@ struct FRigUnit_SphereTraceByTraceChannel : public FRigUnit
 };
 
 /**
+ * Performs a line trace against the world and return the first blocking hit using a specific channel. Target objects can have different object types, but they need to have the same trace channel set to "block" in their collision response settings. 
+ * You can create custom trace channels in Project Setting - Collision. 
+ */
+USTRUCT(meta = (DisplayName = "Line Trace By Trace Channel", Category = "Collision", DocumentationPolicy = "Strict", Keywords = "Line,Raytrace,Collision,Collide,Trace", Varying, NodeColor = "0.2 0.4 0.7"))
+struct FRigUnit_LineTraceByTraceChannel : public FRigUnit
+{
+	GENERATED_BODY()
+
+	FRigUnit_LineTraceByTraceChannel()
+		: Start(EForceInit::ForceInitToZero)
+		, End(EForceInit::ForceInitToZero)
+		, TraceChannel(TraceTypeQuery1)
+		, bHit(false)
+		, HitLocation(EForceInit::ForceInitToZero)
+		, HitNormal(0.f, 0.f, 1.f)
+	{
+
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/** Start of the trace in rig / global space */
+	UPROPERTY(meta = (Input))
+	FVector Start;
+
+	/** End of the trace in rig / global space */
+	UPROPERTY(meta = (Input))
+	FVector End;
+
+	/** The 'channel' that this trace is in, used to determine which components to hit */
+	UPROPERTY(meta = (Input))
+	TEnumAsByte<ETraceTypeQuery> TraceChannel;
+
+	/** Returns true if there was a hit */
+	UPROPERTY(meta = (Output))
+	bool bHit;
+
+	/** Hit location in rig / global Space */
+	UPROPERTY(meta = (Output))
+	FVector HitLocation;
+
+	/** Hit normal in rig / global Space */
+	UPROPERTY(meta = (Output))
+	FVector HitNormal;
+	
+	/** Cache / workstate */
+	UPROPERTY()
+	FRigUnit_SphereTrace_WorkData WorkData;
+};
+
+/**
  * Sweeps a sphere against the world and return the first blocking hit. The trace is filtered by object types only, the collision response settings are ignored.
  * You can create custom object types in Project Setting - Collision
  */
@@ -194,6 +246,58 @@ struct FRigUnit_SphereTraceByObjectTypes : public FRigUnit
 	/** Radius of the sphere to use for sweeping / tracing */
 	UPROPERTY(meta = (Input, UIMin = "0.0", UIMax = "100.0"))
 	float Radius;
+
+	/** Returns true if there was a hit */
+	UPROPERTY(meta = (Output))
+	bool bHit;
+
+	/** Hit location in rig / global Space */
+	UPROPERTY(meta = (Output))
+	FVector HitLocation;
+
+	/** Hit normal in rig / global Space */
+	UPROPERTY(meta = (Output))
+	FVector HitNormal;
+	
+	/** Cache / workstate */
+	UPROPERTY()
+	FRigUnit_SphereTrace_WorkData WorkData;
+};
+
+/**
+ * Performs a line trace against the world and return the first blocking hit. The trace is filtered by object types only, the collision response settings are ignored.
+ * You can create custom object types in Project Setting - Collision
+ */
+USTRUCT(meta = (DisplayName = "Line Trace By Object Types", Category = "Collision", DocumentationPolicy = "Strict", Keywords = "Line,Raytrace,Collision,Collide,Trace", Varying, NodeColor = "0.2 0.4 0.7"))
+struct FRigUnit_LineTraceByObjectTypes : public FRigUnit
+{
+	GENERATED_BODY()
+
+	FRigUnit_LineTraceByObjectTypes()
+	: Start(EForceInit::ForceInitToZero)
+	, End(EForceInit::ForceInitToZero)
+	, ObjectTypes()
+	, bHit(false)
+	, HitLocation(EForceInit::ForceInitToZero)
+	, HitNormal(0.f, 0.f, 1.f)
+	{
+
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/** Start of the trace in rig / global space */
+	UPROPERTY(meta = (Input))
+	FVector Start;
+
+	/** End of the trace in rig / global space */
+	UPROPERTY(meta = (Input))
+	FVector End;
+
+	/** The types of objects that this trace can hit */
+	UPROPERTY(meta = (Input))
+	TArray<TEnumAsByte<EObjectTypeQuery>> ObjectTypes;
 
 	/** Returns true if there was a hit */
 	UPROPERTY(meta = (Output))
