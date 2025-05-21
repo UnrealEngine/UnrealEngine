@@ -109,6 +109,7 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimVertex2DLookup()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSeamStitchLookup()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimCustomResizingBlend()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetPreResizedSimPosition3D()));
 
 		//~ Sim Morph Targets Group
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetName()));
@@ -252,6 +253,11 @@ namespace UE::Chaos::ClothAsset
 	TConstArrayView<FVector3f> FCollectionClothConstFacade::GetSimPosition3D() const
 	{
 		return ClothCollection->GetElements(ClothCollection->GetSimPosition3D());
+	}
+
+	TConstArrayView<FVector3f> FCollectionClothConstFacade::GetPreResizedSimPosition3D() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetPreResizedSimPosition3D());
 	}
 
 	TConstArrayView<FVector3f> FCollectionClothConstFacade::GetSimNormal() const
@@ -724,6 +730,7 @@ namespace UE::Chaos::ClothAsset
 		if (bOtherHasResizingData)
 		{
 			FClothCollection::CopyArrayViewData(GetSimCustomResizingBlend().Right(OtherNumSimVertices3D), Other.GetSimCustomResizingBlend());
+			FClothCollection::CopyArrayViewData(GetPreResizedSimPosition3D().Right(OtherNumSimVertices3D), Other.GetPreResizedSimPosition3D());
 		}
 
 		// Fabrics Group
@@ -852,6 +859,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			GetSimMorphTarget(TargetIndex).Initialize(Other.GetSimMorphTarget(TargetIndex), 0);
 		}
+
+		// Sim Vertices 3D Group
+		GetClothCollection()->SetNumElements(Other.GetNumSimVertices3D(), ClothCollectionGroup::SimVertices3D);
+		FClothCollection::CopyArrayViewData(GetPreResizedSimPosition3D().Right(Other.GetNumSimVertices3D()), Other.GetPreResizedSimPosition3D());
 	}
 
 	void FCollectionClothFacade::SetPhysicsAssetPathName(const FString& PathName)
@@ -919,6 +930,11 @@ namespace UE::Chaos::ClothAsset
 	TArrayView<FVector3f> FCollectionClothFacade::GetSimPosition3D()
 	{
 		return GetClothCollection()->GetElements(GetClothCollection()->GetSimPosition3D());
+	}
+
+	TArrayView<FVector3f> FCollectionClothFacade::GetPreResizedSimPosition3D()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetPreResizedSimPosition3D());
 	}
 
 	TArrayView<FVector3f> FCollectionClothFacade::GetSimNormal()

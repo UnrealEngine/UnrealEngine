@@ -90,11 +90,12 @@ namespace UE::Chaos::ClothAsset::Private
 
 	// Sim Vertices 3D Group
 	// NOTE: if you add anything here, you need to implement how to merge it 
-	// in CollectionClothSeamsFacade. Otherwise, the data in the lowest vertex index 
+	// in CollectionClothSeamFacade. Otherwise, the data in the lowest vertex index 
 	// will survive and the other data will be lost whenever seams are added.
 	static const TArray<FName> SimVertices3DGroupAttributes =
 	{
 		ClothCollectionAttribute::SimPosition3D,
+		ClothCollectionAttribute::PreResizedSimPosition3D,
 		ClothCollectionAttribute::SimNormal,
 		ClothCollectionAttribute::SimBoneIndices,
 		ClothCollectionAttribute::SimBoneWeights,
@@ -243,6 +244,7 @@ namespace UE::Chaos::ClothAsset
 
 		// Sim Vertices 3D Group
 		SimPosition3D = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SimPosition3D, ClothCollectionGroup::SimVertices3D);
+		PreResizedSimPosition3D = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::PreResizedSimPosition3D, ClothCollectionGroup::SimVertices3D);
 		SimNormal = ManagedArrayCollection->FindAttribute<FVector3f>(ClothCollectionAttribute::SimNormal, ClothCollectionGroup::SimVertices3D);
 		SimBoneIndices = ManagedArrayCollection->FindAttribute<TArray<int32>>(ClothCollectionAttribute::SimBoneIndices, ClothCollectionGroup::SimVertices3D);
 		SimBoneWeights = ManagedArrayCollection->FindAttribute<TArray<float>>(ClothCollectionAttribute::SimBoneWeights, ClothCollectionGroup::SimVertices3D);
@@ -300,7 +302,10 @@ namespace UE::Chaos::ClothAsset
 				// Sim Morph Target Vertices Group
 				SimMorphTargetPositionDelta &&
 				SimMorphTargetTangentZDelta &&
-				SimMorphTargetSimVertex3DIndex;
+				SimMorphTargetSimVertex3DIndex &&
+
+				// Sim Vertices 3D Group
+				PreResizedSimPosition3D;
 		}
 
 		return
@@ -371,7 +376,7 @@ namespace UE::Chaos::ClothAsset
 			SimVertex2DLookup &&
 			SeamStitchLookup &&
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::Resizing) ||
-				SimCustomResizingBlend) &&
+				(SimCustomResizingBlend && PreResizedSimPosition3D)) &&
 
 			// Sim Morph Targets Group
 			(!EnumHasAnyFlags(OptionalSchemas, EClothCollectionExtendedSchemas::SimMorphTargets) ||
@@ -442,6 +447,9 @@ namespace UE::Chaos::ClothAsset
 			SimMorphTargetPositionDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetPositionDelta, ClothCollectionGroup::SimMorphTargetVertices);
 			SimMorphTargetTangentZDelta = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::SimMorphTargetTangentZDelta, ClothCollectionGroup::SimMorphTargetVertices);
 			SimMorphTargetSimVertex3DIndex = &ManagedArrayCollection->AddAttribute<int32>(ClothCollectionAttribute::SimMorphTargetSimVertex3DIndex, ClothCollectionGroup::SimMorphTargetVertices);
+			
+			// Sim Vertices 3D Group
+			PreResizedSimPosition3D = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::PreResizedSimPosition3D, ClothCollectionGroup::SimVertices3D);
 
 			return;
 		}
@@ -558,6 +566,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			// Sim Vertices 3D Group
 			SimCustomResizingBlend = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::SimCustomResizingBlend, ClothCollectionGroup::SimVertices3D);
+			PreResizedSimPosition3D = &ManagedArrayCollection->AddAttribute<FVector3f>(ClothCollectionAttribute::PreResizedSimPosition3D, ClothCollectionGroup::SimVertices3D);
 
 			// Render Vertices Group
 			RenderCustomResizingBlend = &ManagedArrayCollection->AddAttribute<float>(ClothCollectionAttribute::RenderCustomResizingBlend, ClothCollectionGroup::RenderVertices);

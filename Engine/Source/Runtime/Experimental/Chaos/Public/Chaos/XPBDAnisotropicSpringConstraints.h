@@ -35,6 +35,9 @@ public:
 		const FTriangleMesh& TriangleMesh,
 		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 		bool bUse3dRestLengths,
+		bool bSavePreResizedSimPosition3D,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		FSolverReal MeshScale,
 		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
 		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
 		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
@@ -48,6 +51,49 @@ public:
 		const FSolverVec2& InWarpScale,
 		const FSolverVec2& InWeftScale);
 
+	CHAOS_API FXPBDAnisotropicEdgeSpringConstraints(
+		const FSolverParticles& InParticles,
+		int32 InParticleOffset,
+		int32 InParticleCount,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		bool bUse3dRestLengths,
+		bool bSavePreResizedSimPosition3D,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		FSolverReal MeshScale,
+		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+		const TConstArrayView<FRealSingle>& DampingMultipliers,
+		const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+		const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+		const FSolverVec2& InStiffnessWarp,
+		const FSolverVec2& InStiffnessWeft,
+		const FSolverVec2& InStiffnessBias,
+		const FSolverVec2& InDampingRatio,
+		const FSolverVec2& InWarpScale,
+		const FSolverVec2& InWeftScale);
+
+	UE_DEPRECATED(5.6, "No longer supported, use new constructors instead")
+	CHAOS_API FXPBDAnisotropicEdgeSpringConstraints(
+		const FSolverParticlesRange& Particles,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		bool bUse3dRestLengths,
+		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+		const TConstArrayView<FRealSingle>& DampingMultipliers,
+		const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+		const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+		const FSolverVec2& InStiffnessWarp,
+		const FSolverVec2& InStiffnessWeft,
+		const FSolverVec2& InStiffnessBias,
+		const FSolverVec2& InDampingRatio,
+		const FSolverVec2& InWarpScale,
+		const FSolverVec2& InWeftScale);
+
+	UE_DEPRECATED(5.6, "No longer supported, use new constructors instead")
 	CHAOS_API FXPBDAnisotropicEdgeSpringConstraints(
 		const FSolverParticles& InParticles,
 		int32 InParticleOffset,
@@ -104,7 +150,7 @@ private:
 	template<typename SolverParticlesOrRange>
 	void InitColor(const SolverParticlesOrRange& InParticles);
 
-	void InitFromPatternData(bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
+	void InitFromPatternData(int32 ParticlesSize, bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh, bool bSavePreResizedSimPosition3D, const TArray<FVector3f>& PreResizedSimPosition3D, FSolverReal MeshScale);
 
 	CHAOS_API void UpdateDists();
 	
@@ -151,6 +197,9 @@ public:
 		const FTriangleMesh& TriangleMesh,
 		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 		bool bUse3dRestLengths,
+		bool bSavePreResizedSimPosition3D,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		FSolverReal MeshScale,
 		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
 		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
 		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
@@ -164,63 +213,106 @@ public:
 		const FSolverVec2& InWarpScale,
 		const FSolverVec2& InWeftScale);
 
-		CHAOS_API FXPBDAnisotropicAxialSpringConstraints(
-			const FSolverParticles& InParticles,
-			int32 InParticleOffset,
-			int32 InParticleCount,
-			const FTriangleMesh& TriangleMesh,
-			const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
-			bool bUse3dRestLengths,
-			const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
-			const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
-			const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
-			const TConstArrayView<FRealSingle>& DampingMultipliers,
-			const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
-			const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
-			const FSolverVec2& InStiffnessWarp,
-			const FSolverVec2& InStiffnessWeft,
-			const FSolverVec2& InStiffnessBias,
-			const FSolverVec2& InDampingRatio,
-			const FSolverVec2& InWarpScale,
-			const FSolverVec2& InWeftScale);
+	CHAOS_API FXPBDAnisotropicAxialSpringConstraints(
+		const FSolverParticles& InParticles,
+		int32 InParticleOffset,
+		int32 InParticleCount,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		bool bUse3dRestLengths,
+		bool bSavePreResizedSimPosition3D,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		FSolverReal MeshScale,
+		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+		const TConstArrayView<FRealSingle>& DampingMultipliers,
+		const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+		const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+		const FSolverVec2& InStiffnessWarp,
+		const FSolverVec2& InStiffnessWeft,
+		const FSolverVec2& InStiffnessBias,
+		const FSolverVec2& InDampingRatio,
+		const FSolverVec2& InWarpScale,
+		const FSolverVec2& InWeftScale);
 
-		virtual ~FXPBDAnisotropicAxialSpringConstraints() override {}
+	UE_DEPRECATED(5.6, "No longer supported, use new constructors instead")
+	CHAOS_API FXPBDAnisotropicAxialSpringConstraints(
+		const FSolverParticlesRange& Particles,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		bool bUse3dRestLengths,
+		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+		const TConstArrayView<FRealSingle>& DampingMultipliers,
+		const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+		const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+		const FSolverVec2& InStiffnessWarp,
+		const FSolverVec2& InStiffnessWeft,
+		const FSolverVec2& InStiffnessBias,
+		const FSolverVec2& InDampingRatio,
+		const FSolverVec2& InWarpScale,
+		const FSolverVec2& InWeftScale);
 
-		void Init()
+	UE_DEPRECATED(5.6, "No longer supported, use new constructors instead")
+	CHAOS_API FXPBDAnisotropicAxialSpringConstraints(
+		const FSolverParticles& InParticles,
+		int32 InParticleOffset,
+		int32 InParticleCount,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		bool bUse3dRestLengths,
+		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+		const TConstArrayView<FRealSingle>& DampingMultipliers,
+		const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+		const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+		const FSolverVec2& InStiffnessWarp,
+		const FSolverVec2& InStiffnessWeft,
+		const FSolverVec2& InStiffnessBias,
+		const FSolverVec2& InDampingRatio,
+		const FSolverVec2& InWarpScale,
+		const FSolverVec2& InWeftScale);
+
+	virtual ~FXPBDAnisotropicAxialSpringConstraints() override {}
+
+	void Init()
+	{
+		Lambdas.Reset();
+		Lambdas.AddZeroed(Constraints.Num());
+		LambdasDamping.Reset();
+		LambdasDamping.AddZeroed(Constraints.Num());
+	}
+
+	// Update rest lengths from warp/weft scale
+	void ApplyProperties(const FSolverReal /*Dt*/, const int32 /*NumIterations*/)
+	{
+		bool bWarpScaleChanged = false;
+		WarpScale.ApplyValues(&bWarpScaleChanged);
+		bool bWeftScaleChanged = false;
+		WeftScale.ApplyValues(&bWeftScaleChanged);
+		if (bWarpScaleChanged || bWeftScaleChanged)
 		{
-			Lambdas.Reset();
-			Lambdas.AddZeroed(Constraints.Num());
-			LambdasDamping.Reset();
-			LambdasDamping.AddZeroed(Constraints.Num());
+			// Need to update distances
+			UpdateDists();
 		}
+	}
 
-		// Update rest lengths from warp/weft scale
-		void ApplyProperties(const FSolverReal /*Dt*/, const int32 /*NumIterations*/)
-		{
-			bool bWarpScaleChanged = false;
-			WarpScale.ApplyValues(&bWarpScaleChanged);
-			bool bWeftScaleChanged = false;
-			WeftScale.ApplyValues(&bWeftScaleChanged);
-			if (bWarpScaleChanged || bWeftScaleChanged)
-			{
-				// Need to update distances
-				UpdateDists();
-			}
-		}
+	template<typename SolverParticlesOrRange>
+	CHAOS_API void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
 
-		template<typename SolverParticlesOrRange>
-		CHAOS_API void Apply(SolverParticlesOrRange& Particles, const FSolverReal Dt) const;
+	CHAOS_API void UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, FEvolutionLinearSystem& LinearSystem) const;
 
-		CHAOS_API void UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, FEvolutionLinearSystem& LinearSystem) const;
-
-		const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
-		const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
+	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
+	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
 
 private:
 	template<typename SolverParticlesOrRange>
 	void InitColor(const SolverParticlesOrRange& InParticles);
 
-	void InitFromPatternData(bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
+	void InitFromPatternData(int32 ParticlesSize, bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh, bool bSavePreResizedSimPosition3D, const TArray<FVector3f>& PreResizedSimPosition3D, FSolverReal MeshScale);
 
 	CHAOS_API void UpdateDists();
 
@@ -258,6 +350,7 @@ public:
 	static constexpr FSolverReal DefaultDamping = (FSolverReal)1.;
 	static constexpr bool bDefaultUse3dRestLengths = true;
 	static constexpr FSolverReal DefaultWarpWeftScale = (FSolverReal)1.;
+	static constexpr bool bDefaultSavePreResizedSimPosition3D = false;
 
 	static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 	{
@@ -269,12 +362,17 @@ public:
 		const FTriangleMesh& TriangleMesh,
 		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-		const FCollectionPropertyConstFacade& PropertyCollection)
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		Softs::FSolverReal MeshScale)
 		: EdgeConstraints(
 			Particles,
 			TriangleMesh,
 			FaceVertexPatternPositions,
 			GetXPBDAnisoSpringUse3dRestLengths(PropertyCollection, bDefaultUse3dRestLengths),
+			GetSavePreResizedSimPosition3D(PropertyCollection, bDefaultSavePreResizedSimPosition3D),
+			PreResizedSimPosition3D,
+			MeshScale,
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWarpString(PropertyCollection, XPBDAnisoSpringStiffnessWarpName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWeftString(PropertyCollection, XPBDAnisoSpringStiffnessWeftName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessBiasString(PropertyCollection, XPBDAnisoSpringStiffnessBiasName.ToString())),
@@ -292,6 +390,9 @@ public:
 			TriangleMesh,
 			FaceVertexPatternPositions,
 			GetXPBDAnisoSpringUse3dRestLengths(PropertyCollection, bDefaultUse3dRestLengths),
+			GetSavePreResizedSimPosition3D(PropertyCollection, bDefaultSavePreResizedSimPosition3D),
+			PreResizedSimPosition3D,
+			MeshScale,
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWarpString(PropertyCollection, XPBDAnisoSpringStiffnessWarpName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWeftString(PropertyCollection, XPBDAnisoSpringStiffnessWeftName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessBiasString(PropertyCollection, XPBDAnisoSpringStiffnessBiasName.ToString())),
@@ -311,6 +412,7 @@ public:
 		, XPBDAnisoSpringDampingIndex(PropertyCollection)
 		, XPBDAnisoSpringWarpScaleIndex(PropertyCollection)
 		, XPBDAnisoSpringWeftScaleIndex(PropertyCollection)
+		, SavePreResizedSimPosition3DIndex(PropertyCollection)
 	{}
 
 	FXPBDAnisotropicSpringConstraints(
@@ -320,7 +422,9 @@ public:
 		const FTriangleMesh& TriangleMesh,
 		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-		const FCollectionPropertyConstFacade& PropertyCollection)
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const TArray<FVector3f>& PreResizedSimPosition3D,
+		Softs::FSolverReal MeshScale)
 		: EdgeConstraints(
 			InParticles,
 			InParticleOffset,
@@ -328,6 +432,9 @@ public:
 			TriangleMesh,
 			FaceVertexPatternPositions,
 			GetXPBDAnisoSpringUse3dRestLengths(PropertyCollection, bDefaultUse3dRestLengths),
+			GetSavePreResizedSimPosition3D(PropertyCollection, bDefaultSavePreResizedSimPosition3D),
+			PreResizedSimPosition3D,
+			MeshScale,
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWarpString(PropertyCollection, XPBDAnisoSpringStiffnessWarpName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWeftString(PropertyCollection, XPBDAnisoSpringStiffnessWeftName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessBiasString(PropertyCollection, XPBDAnisoSpringStiffnessBiasName.ToString())),
@@ -347,6 +454,9 @@ public:
 			TriangleMesh,
 			FaceVertexPatternPositions,
 			GetXPBDAnisoSpringUse3dRestLengths(PropertyCollection, bDefaultUse3dRestLengths),
+			GetSavePreResizedSimPosition3D(PropertyCollection, bDefaultSavePreResizedSimPosition3D),
+			PreResizedSimPosition3D,
+			MeshScale,
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWarpString(PropertyCollection, XPBDAnisoSpringStiffnessWarpName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessWeftString(PropertyCollection, XPBDAnisoSpringStiffnessWeftName.ToString())),
 			WeightMaps.FindRef(GetXPBDAnisoSpringStiffnessBiasString(PropertyCollection, XPBDAnisoSpringStiffnessBiasName.ToString())),
@@ -366,6 +476,7 @@ public:
 		, XPBDAnisoSpringDampingIndex(PropertyCollection)
 		, XPBDAnisoSpringWarpScaleIndex(PropertyCollection)
 		, XPBDAnisoSpringWeftScaleIndex(PropertyCollection)
+		, SavePreResizedSimPosition3DIndex(PropertyCollection)
 	{}
 
 	CHAOS_API void SetProperties(
@@ -399,6 +510,7 @@ private:
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(XPBDAnisoSpringDamping, float);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(XPBDAnisoSpringWarpScale, float);
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(XPBDAnisoSpringWeftScale, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(SavePreResizedSimPosition3D, bool);
 };
 
 }  // End namespace Chaos::Softs

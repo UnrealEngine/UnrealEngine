@@ -141,7 +141,9 @@ namespace Chaos
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FTriangleMesh& TriangleMesh,
-			const FClothingPatternData* PatternData);
+			const FClothingPatternData* PatternData,
+			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection,
+			Softs::FSolverReal MeshScale);
 		void CreateBendingConstraints(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,

@@ -793,7 +793,7 @@ void FClothConstraints::AddRules(
 	CreateSelfCollisionConstraints(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, TriangleMesh);
 
 	// Edge constraints
-	CreateStretchConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
+	CreateStretchConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData, ManagedArrayCollection, MeshScale);
 
 	// Bending constraints
 	CreateBendingConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
@@ -924,7 +924,9 @@ void FClothConstraints::CreateStretchConstraints(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 	const FTriangleMesh& TriangleMesh,
-	const FClothingPatternData* PatternData)
+	const FClothingPatternData* PatternData,
+	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection,
+	Softs::FSolverReal MeshScale)
 {
 	if (PatternData && PatternData->PatternPositions.Num() && Softs::FXPBDStretchBiasElementConstraints::IsEnabled(ConfigProperties))
 	{
@@ -1021,6 +1023,17 @@ void FClothConstraints::CreateStretchConstraints(
 	}
 	if (PatternData && PatternData->PatternPositions.Num() && Softs::FXPBDAnisotropicSpringConstraints::IsEnabled(ConfigProperties))
 	{
+		TArray<FVector3f> PreResizedPositions;
+		if (ManagedArrayCollection)
+		{
+			if (const TManagedArray<FVector3f>* PreResizedAttr =
+				ManagedArrayCollection->FindAttributeTyped<FVector3f>(
+					TEXT("PreResizedSimPosition3D"),
+					TEXT("SimVertices3D")))
+			{
+				PreResizedPositions = PreResizedAttr->GetConstArray();
+			}
+		}
 		if (Evolution)
 		{
 			XAnisoSpringConstraints = MakeShared<Softs::FXPBDAnisotropicSpringConstraints>(
@@ -1028,7 +1041,9 @@ void FClothConstraints::CreateStretchConstraints(
 				TriangleMesh,
 				PatternData->WeldedFaceVertexPatternPositions,
 				WeightMaps,
-				ConfigProperties);
+				ConfigProperties,
+				PreResizedPositions,
+				MeshScale);
 			++NumUpdateLinearSystemRules;
 		}
 		else
@@ -1040,7 +1055,9 @@ void FClothConstraints::CreateStretchConstraints(
 				TriangleMesh,
 				PatternData->WeldedFaceVertexPatternPositions,
 				WeightMaps,
-				ConfigProperties);
+				ConfigProperties,
+				PreResizedPositions,
+				MeshScale);
 		}
 
 		++NumConstraintInits;  // Uses init to update the property tables

@@ -213,6 +213,7 @@ namespace UE::Chaos::ClothAsset
 
 		//~ Sim Vertices 3D Group
 		const TManagedArray<FVector3f>* GetSimPosition3D() const { return SimPosition3D; }
+		const TManagedArray<FVector3f>* GetPreResizedSimPosition3D() const { return PreResizedSimPosition3D; }
 		const TManagedArray<FVector3f>* GetSimNormal() const { return SimNormal; }
 		const TManagedArray<TArray<int32>>* GetSimBoneIndices() const { return SimBoneIndices; }
 		const TManagedArray<TArray<float>>* GetSimBoneWeights() const { return SimBoneWeights; }
@@ -311,6 +312,7 @@ namespace UE::Chaos::ClothAsset
 
 		//~ Sim Vertices 3D Group
 		TManagedArray<FVector3f>* GetSimPosition3D() { return SimPosition3D; }
+		TManagedArray<FVector3f>* GetPreResizedSimPosition3D() { return PreResizedSimPosition3D; }
 		TManagedArray<FVector3f>* GetSimNormal() { return SimNormal; }
 		TManagedArray<TArray<int32>>* GetSimBoneIndices() { return SimBoneIndices; }
 		TManagedArray<TArray<float>>* GetSimBoneWeights() { return SimBoneWeights; }
@@ -421,6 +423,7 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<int32>>* SimVertex2DLookup; // Lookup into corresponding 2D vertices
 		TManagedArray<TArray<int32>>* SeamStitchLookup; // Lookup into any seam stitches which weld this vertex
 		TManagedArray<float>* SimCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing sim mesh resizing
+		TManagedArray<FVector3f>* PreResizedSimPosition3D;
 
 		//~ Sim Morph Targets Group
 		TManagedArray<FString>* SimMorphTargetName;

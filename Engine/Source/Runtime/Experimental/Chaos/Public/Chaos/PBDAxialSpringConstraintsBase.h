@@ -82,6 +82,12 @@ public:
 	const TArray<FSolverReal>& GetBarys() const { return Barys; }
 
 protected:
+	template<typename VectorType>
+	inline VectorType GetSpringDiff(const VectorType& P1, const VectorType& P2, const VectorType& P3, const FSolverReal Bary) const
+	{
+		return P1 - ((P2 - P3) * Bary + P3);
+	}
+
 	template<typename SolverParticlesOrRange>
 	inline FSolverVec3 GetDelta(const SolverParticlesOrRange& Particles, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const
 	{
@@ -97,8 +103,7 @@ protected:
 		const FSolverVec3& P1 = Particles.P(i1);
 		const FSolverVec3& P2 = Particles.P(i2);
 		const FSolverVec3& P3 = Particles.P(i3);
-		const FSolverVec3 P = (P2 - P3) * Barys[ConstraintIndex] + P3;
-		const FSolverVec3 Difference = P1 - P;
+		const FSolverVec3 Difference = GetSpringDiff(P1, P2, P3, Barys[ConstraintIndex]);
 		const FSolverReal Distance = Difference.Size();
 		if (UNLIKELY(Distance <= (FSolverReal)UE_SMALL_NUMBER))
 		{

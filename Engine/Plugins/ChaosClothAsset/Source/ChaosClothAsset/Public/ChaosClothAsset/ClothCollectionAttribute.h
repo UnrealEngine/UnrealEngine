@@ -66,6 +66,7 @@ namespace UE::Chaos::ClothAsset
 
 		// Sim Vertices 3D Group
 		inline const FName SimPosition3D(TEXT("SimPosition3D"));
+		inline const FName PreResizedSimPosition3D(TEXT("PreResizedSimPosition3D"));
 		inline const FName SimNormal(TEXT("SimNormal"));
 		inline const FName SimBoneIndices(TEXT("SimBoneIndices"));
 		inline const FName SimBoneWeights(TEXT("SimBoneWeights"));

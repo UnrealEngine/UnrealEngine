@@ -48,6 +48,9 @@ FXPBDAnisotropicEdgeSpringConstraints::FXPBDAnisotropicEdgeSpringConstraints(
 	const FTriangleMesh& TriangleMesh,
 	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 	bool bUse3dRestLengths,
+	bool SavePreResizedSimPosition3D,
+	const TArray<FVector3f>& PreResizedSimPosition3D,
+	FSolverReal MeshScale,
 	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
 	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
 	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
@@ -101,7 +104,138 @@ FXPBDAnisotropicEdgeSpringConstraints::FXPBDAnisotropicEdgeSpringConstraints(
 		ParticleCount)
 {
 	Init(); // Lambda initialization
-	InitFromPatternData(bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh);
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, SavePreResizedSimPosition3D, PreResizedSimPosition3D, MeshScale);
+	InitColor(Particles);
+}
+
+FXPBDAnisotropicEdgeSpringConstraints::FXPBDAnisotropicEdgeSpringConstraints(
+	const FSolverParticles& Particles,
+	int32 InParticleOffset,
+	int32 InParticleCount,
+	const FTriangleMesh& TriangleMesh,
+	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+	bool bUse3dRestLengths,
+	bool SavePreResizedSimPosition3D,
+	const TArray<FVector3f>& PreResizedSimPosition3D,
+	FSolverReal MeshScale,
+	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+	const TConstArrayView<FRealSingle>& DampingMultipliers,
+	const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+	const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+	const FSolverVec2& InStiffnessWarp,
+	const FSolverVec2& InStiffnessWeft,
+	const FSolverVec2& InStiffnessBias,
+	const FSolverVec2& InDampingRatio,
+	const FSolverVec2& InWarpScale,
+	const FSolverVec2& InWeftScale)
+	: Base(Particles,
+		InParticleOffset,
+		InParticleCount,
+		TriangleMesh.GetElements(),
+		TConstArrayView<FRealSingle>(), // We don't use base stiffness maps
+		InStiffnessWarp,
+		true /*bTrimKinematicConstraints*/,
+		MaxStiffness)
+	, StiffnessWarp(InStiffnessWarp.ClampAxes(0, MaxStiffness),
+		StiffnessWarpMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessWeft(InStiffnessWeft.ClampAxes(0, MaxStiffness),
+		StiffnessWeftMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessBias(InStiffnessBias.ClampAxes(0, MaxStiffness),
+		StiffnessBiasMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, DampingRatio(
+		InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio),
+		DampingMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WarpScale(
+		InWarpScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WarpScaleMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WeftScale(
+		InWeftScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WeftScaleMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+{
+	Init(); // Lambda initialization
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, SavePreResizedSimPosition3D, PreResizedSimPosition3D, MeshScale);
+	InitColor(Particles);
+}
+
+FXPBDAnisotropicEdgeSpringConstraints::FXPBDAnisotropicEdgeSpringConstraints(
+	const FSolverParticlesRange& Particles,
+	const FTriangleMesh& TriangleMesh,
+	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+	bool bUse3dRestLengths,
+	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+	const TConstArrayView<FRealSingle>& DampingMultipliers,
+	const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+	const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+	const FSolverVec2& InStiffnessWarp,
+	const FSolverVec2& InStiffnessWeft,
+	const FSolverVec2& InStiffnessBias,
+	const FSolverVec2& InDampingRatio,
+	const FSolverVec2& InWarpScale,
+	const FSolverVec2& InWeftScale)
+	: Base(Particles,
+		TriangleMesh.GetElements(),
+		TConstArrayView<FRealSingle>(), // We don't use base stiffness maps
+		InStiffnessWarp,
+		true /*bTrimKinematicConstraints*/,
+		MaxStiffness)
+	, StiffnessWarp(InStiffnessWarp.ClampAxes(0, MaxStiffness),
+		StiffnessWarpMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessWeft(InStiffnessWeft.ClampAxes(0, MaxStiffness),
+		StiffnessWeftMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessBias(InStiffnessBias.ClampAxes(0, MaxStiffness),
+		StiffnessBiasMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, DampingRatio(
+		InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio),
+		DampingMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WarpScale(
+		InWarpScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WarpScaleMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WeftScale(
+		InWeftScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WeftScaleMultipliers,
+		TConstArrayView<TVec2<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+{
+	Init(); // Lambda initialization
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, /*SavePreResizedSimPosition3D = */false, /*PreResizedSimPosition3D = */TArray<FVector3f>(), /*MeshScale = */ (FSolverReal)1.);
 	InitColor(Particles);
 }
 
@@ -167,11 +301,11 @@ FXPBDAnisotropicEdgeSpringConstraints::FXPBDAnisotropicEdgeSpringConstraints(
 		ParticleCount)
 {
 	Init(); // Lambda initialization
-	InitFromPatternData(bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh);
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, /*SavePreResizedSimPosition3D = */false, /*PreResizedSimPosition3D = */TArray<FVector3f>(), /*MeshScale = */ (FSolverReal)1.);
 	InitColor(Particles);
 }
 
-void FXPBDAnisotropicEdgeSpringConstraints::InitFromPatternData(bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh)
+void FXPBDAnisotropicEdgeSpringConstraints::InitFromPatternData(int32 ParticlesSize, bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh, bool SavePreResizedSimPosition3D, const TArray<FVector3f>& PreResizedSimPosition3D, FSolverReal MeshScale)
 {
 	// Calculate multipliers per face. Average the multipliers for faces that share the same edge.
 	struct FMultipliers
@@ -248,6 +382,12 @@ void FXPBDAnisotropicEdgeSpringConstraints::InitFromPatternData(bool bUse3dRestL
 		WarpWeftScaleBaseMultipliers[ConstraintIdx].Normalize();
 		if (!bUse3dRestLengths)
 		{
+			if (SavePreResizedSimPosition3D && (ParticlesSize == PreResizedSimPosition3D.Num()))
+			{
+				const FSolverReal Denom = MeshScale * (PreResizedSimPosition3D[Constraints[ConstraintIdx][0]] - PreResizedSimPosition3D[Constraints[ConstraintIdx][1]]).Size();
+				const FSolverReal Scale = Denom > UE_SMALL_NUMBER ? Dists[ConstraintIdx] / Denom : 1;
+				BaseDists[ConstraintIdx] *= Scale;
+			}
 			BaseDists[ConstraintIdx] /= (FSolverReal)EdgeMultipliers.Num();
 			Dists[ConstraintIdx] = BaseDists[ConstraintIdx];
 		}
@@ -940,6 +1080,9 @@ FXPBDAnisotropicAxialSpringConstraints::FXPBDAnisotropicAxialSpringConstraints(
 	const FTriangleMesh& TriangleMesh,
 	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 	bool bUse3dRestLengths,
+	bool SavePreResizedSimPosition3D,
+	const TArray<FVector3f>& PreResizedSimPosition3D,
+	FSolverReal MeshScale,
 	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
 	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
 	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
@@ -993,7 +1136,138 @@ FXPBDAnisotropicAxialSpringConstraints::FXPBDAnisotropicAxialSpringConstraints(
 		ParticleCount)
 {
 	Init(); // Lambda initialization
-	InitFromPatternData(bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh);
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, SavePreResizedSimPosition3D, PreResizedSimPosition3D, MeshScale);
+	InitColor(Particles);
+}
+
+FXPBDAnisotropicAxialSpringConstraints::FXPBDAnisotropicAxialSpringConstraints(
+	const FSolverParticles& Particles,
+	int32 InParticleOffset,
+	int32 InParticleCount,
+	const FTriangleMesh& TriangleMesh,
+	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+	bool bUse3dRestLengths,
+	bool SavePreResizedSimPosition3D,
+	const TArray<FVector3f>& PreResizedSimPosition3D,
+	FSolverReal MeshScale,
+	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+	const TConstArrayView<FRealSingle>& DampingMultipliers,
+	const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+	const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+	const FSolverVec2& InStiffnessWarp,
+	const FSolverVec2& InStiffnessWeft,
+	const FSolverVec2& InStiffnessBias,
+	const FSolverVec2& InDampingRatio,
+	const FSolverVec2& InWarpScale,
+	const FSolverVec2& InWeftScale)
+	: Base(Particles,
+		InParticleOffset,
+		InParticleCount,
+		TriangleMesh.GetElements(),
+		TConstArrayView<FRealSingle>(), // We don't use base stiffness maps
+		InStiffnessWarp,
+		true /*bTrimKinematicConstraints*/,
+		MaxStiffness)
+	, StiffnessWarp(InStiffnessWarp.ClampAxes(0, MaxStiffness),
+		StiffnessWarpMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessWeft(InStiffnessWeft.ClampAxes(0, MaxStiffness),
+		StiffnessWeftMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessBias(InStiffnessBias.ClampAxes(0, MaxStiffness),
+		StiffnessBiasMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, DampingRatio(
+		InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio),
+		DampingMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WarpScale(
+		InWarpScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WarpScaleMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WeftScale(
+		InWeftScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WeftScaleMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+{
+	Init(); // Lambda initialization
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, SavePreResizedSimPosition3D, PreResizedSimPosition3D, MeshScale);
+	InitColor(Particles);
+}
+
+FXPBDAnisotropicAxialSpringConstraints::FXPBDAnisotropicAxialSpringConstraints(
+	const FSolverParticlesRange& Particles,
+	const FTriangleMesh& TriangleMesh,
+	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+	bool bUse3dRestLengths,
+	const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
+	const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
+	const TConstArrayView<FRealSingle>& DampingMultipliers,
+	const TConstArrayView<FRealSingle>& WarpScaleMultipliers,
+	const TConstArrayView<FRealSingle>& WeftScaleMultipliers,
+	const FSolverVec2& InStiffnessWarp,
+	const FSolverVec2& InStiffnessWeft,
+	const FSolverVec2& InStiffnessBias,
+	const FSolverVec2& InDampingRatio,
+	const FSolverVec2& InWarpScale,
+	const FSolverVec2& InWeftScale)
+	: Base(Particles,
+		TriangleMesh.GetElements(),
+		TConstArrayView<FRealSingle>(), // We don't use base stiffness maps
+		InStiffnessWarp,
+		true /*bTrimKinematicConstraints*/,
+		MaxStiffness)
+	, StiffnessWarp(InStiffnessWarp.ClampAxes(0, MaxStiffness),
+		StiffnessWarpMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessWeft(InStiffnessWeft.ClampAxes(0, MaxStiffness),
+		StiffnessWeftMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, StiffnessBias(InStiffnessBias.ClampAxes(0, MaxStiffness),
+		StiffnessBiasMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, DampingRatio(
+		InDampingRatio.ClampAxes(MinDampingRatio, MaxDampingRatio),
+		DampingMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WarpScale(
+		InWarpScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WarpScaleMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WeftScale(
+		InWeftScale.ClampAxes(MinWarpWeftScale, MaxWarpWeftScale),
+		WeftScaleMultipliers,
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+{
+	Init(); // Lambda initialization
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, /*SavePreResizedSimPosition3D = */false, /*PreResizedSimPosition3D = */TArray<FVector3f>(), /*MeshScale = */ (FSolverReal)1.);
 	InitColor(Particles);
 }
 
@@ -1059,11 +1333,11 @@ FXPBDAnisotropicAxialSpringConstraints::FXPBDAnisotropicAxialSpringConstraints(
 		ParticleCount)
 {
 	Init(); // Lambda initialization
-	InitFromPatternData(bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh);
+	InitFromPatternData(Particles.Size(), bUse3dRestLengths, FaceVertexPatternPositions, TriangleMesh, /*SavePreResizedSimPosition3D = */false, /*PreResizedSimPosition3D = */TArray<FVector3f>(), /*MeshScale = */ (FSolverReal)1.);
 	InitColor(Particles);
 }
 
-void FXPBDAnisotropicAxialSpringConstraints::InitFromPatternData(bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh)
+void FXPBDAnisotropicAxialSpringConstraints::InitFromPatternData(int32 ParticlesSize, bool bUse3dRestLengths, const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh, bool SavePreResizedSimPosition3D, const TArray<FVector3f>& PreResizedSimPosition3D, FSolverReal MeshScale)
 {
 	if (bUse3dRestLengths)
 	{
@@ -1115,8 +1389,7 @@ void FXPBDAnisotropicAxialSpringConstraints::InitFromPatternData(bool bUse3dRest
 		const FVec2f& UV2 = FaceVertexPatternPositions[TriangleIndex][FaceIndex2];
 		const FVec2f& UV3 = FaceVertexPatternPositions[TriangleIndex][FaceIndex3];
 
-		const FVec2f UV = (UV2 - UV3) * Barys[ConstraintIdx] + UV3;
-		const FSolverVec2 UVDiff = UV - UV1;
+		const FSolverVec2 UVDiff = GetSpringDiff(UV1, UV2, UV3, Barys[ConstraintIdx]);
 		const FSolverVec2 UVDiffAbs = UVDiff.GetAbs();
 		FSolverVec3 UVDiffTransformed;
 		if (UVDiffAbs.X > UVDiffAbs.Y)
@@ -1137,7 +1410,17 @@ void FXPBDAnisotropicAxialSpringConstraints::InitFromPatternData(bool bUse3dRest
 		if (!bUse3dRestLengths)
 		{
 			BaseDists[ConstraintIdx] = UVLength;
-			Dists[ConstraintIdx] = UVLength;
+			if (SavePreResizedSimPosition3D && (ParticlesSize == PreResizedSimPosition3D.Num()))
+			{
+				const FSolverReal Denom = MeshScale * GetSpringDiff(
+					PreResizedSimPosition3D[Constraint[0]], 
+					PreResizedSimPosition3D[Constraint[1]], 
+					PreResizedSimPosition3D[Constraint[2]], 
+					Barys[ConstraintIdx]).Size();
+				const FSolverReal Scale = Denom > UE_SMALL_NUMBER ? Dists[ConstraintIdx] / Denom : 1;
+				BaseDists[ConstraintIdx] *= Scale;
+			}
+			Dists[ConstraintIdx] = BaseDists[ConstraintIdx];
 		}
 	}
 }

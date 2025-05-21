@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ApplyResizingNode.h"
+#include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
@@ -12,7 +13,7 @@
 #define LOCTEXT_NAMESPACE "ChaosClothAssetApplyResizingNode"
 
 FChaosClothAssetApplyResizingNode::FChaosClothAssetApplyResizingNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowNode(InParam, InGuid)
+	: FChaosClothAssetSimulationBaseConfigNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
 	RegisterOutputConnection(&Collection, &Collection);
@@ -30,79 +31,95 @@ FChaosClothAssetApplyResizingNode::FChaosClothAssetApplyResizingNode(const UE::D
 	RegisterInputConnection(&bSkipCustomRegionResizing)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
+	RegisterInputConnection(&bSavePreResizedSimPosition3D)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
 }
 
-void FChaosClothAssetApplyResizingNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection) const
 {
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	using namespace UE::Chaos::ClothAsset;
+	FCollectionClothFacade ClothFacade(ClothCollection);
+	if (ClothFacade.IsValid())
 	{
-		using namespace UE::Chaos::ClothAsset;
-		// Evaluate in collection
-		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
-		FCollectionClothFacade ClothFacade(ClothCollection);
-		if (ClothFacade.IsValid())
+		if (TObjectPtr<const USkeletalMesh> InTargetSKM = GetValue(Context, &TargetSkeletalMesh))
 		{
-			if (TObjectPtr<const USkeletalMesh> InTargetSKM = GetValue(Context, &TargetSkeletalMesh))
+			const int32 InLODIndex = GetValue(Context, &SkeletalMeshLODIndex);
+			if (InTargetSKM->IsValidLODIndex(InLODIndex) && InTargetSKM->HasMeshDescription(InLODIndex))
 			{
-				const int32 InLODIndex = GetValue(Context, &SkeletalMeshLODIndex);
-				if (InTargetSKM->IsValidLODIndex(InLODIndex) && InTargetSKM->HasMeshDescription(InLODIndex))
+				if (const FMeshDescription* const TargetMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
 				{
-					if (const FMeshDescription* const TargetMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
+					const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
+					if (InInterpolationData.SampleIndices.Num())
 					{
-						const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
-						if (InInterpolationData.SampleIndices.Num())
+						if (!GetValue(Context, &bForceApplyToRenderMesh) && ClothFacade.HasValidSimulationData())
 						{
-							if (!GetValue(Context, &bForceApplyToRenderMesh) && ClothFacade.HasValidSimulationData())
+							if (bSavePreResizedSimPosition3D)
 							{
-								TArray<FMeshResizingCustomRegion> ResizingGroupData;
-								if (!GetValue(Context, &bSkipCustomRegionResizing))
+								if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::Resizing))
 								{
-									if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
-									{
-										if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
-										{
-											FClothGeometryTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
-										}
-									}
+									ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::Resizing);
 								}
+								TArrayView<FVector3f> PreResizedView = ClothFacade.GetPreResizedSimPosition3D();
+								const TConstArrayView<FVector3f> SimPosView = ClothFacade.GetSimPosition3D();
 
-								UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal());
-
-								if (!ResizingGroupData.IsEmpty())
+								if (ensure(PreResizedView.Num() == SimPosView.Num()))
 								{
-									FClothGeometryTools::ApplySimGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
+									for (int32 i = 0; i < SimPosView.Num(); ++i)
+									{
+										PreResizedView[i] = SimPosView[i];
+									}
 								}
 							}
-							else if (ClothFacade.HasValidRenderData())
+							TArray<FMeshResizingCustomRegion> ResizingGroupData;
+							if (!GetValue(Context, &bSkipCustomRegionResizing))
 							{
-								TArray<FMeshResizingCustomRegion> ResizingGroupData;
-								if (!GetValue(Context, &bSkipCustomRegionResizing))
+								if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
 								{
-									if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
+									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
 									{
-										if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
-										{
-											FClothGeometryTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
-										}
+										FClothGeometryTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
 									}
 								}
+							}
 
-								UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetRenderPosition(), ClothFacade.GetRenderNormal(), ClothFacade.GetRenderTangentU(), ClothFacade.GetRenderTangentV());
+							UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal());
 
-								if (!ResizingGroupData.IsEmpty())
+							if (!ResizingGroupData.IsEmpty())
+							{
+								FClothGeometryTools::ApplySimGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
+							}
+						}
+						else if (ClothFacade.HasValidRenderData())
+						{
+							TArray<FMeshResizingCustomRegion> ResizingGroupData;
+							if (!GetValue(Context, &bSkipCustomRegionResizing))
+							{
+								if (TObjectPtr<const USkeletalMesh> InSourceSKM = GetValue(Context, &SourceSkeletalMesh))
 								{
-									FClothGeometryTools::ApplyRenderGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
+									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
+									{
+										FClothGeometryTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
+									}
 								}
+							}
+
+							UE::MeshResizing::FRBFInterpolation::DeformPoints(*TargetMeshDescription, InInterpolationData, ClothFacade.GetRenderPosition(), ClothFacade.GetRenderNormal(), ClothFacade.GetRenderTangentU(), ClothFacade.GetRenderTangentV());
+
+							if (!ResizingGroupData.IsEmpty())
+							{
+								FClothGeometryTools::ApplyRenderGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
 							}
 						}
 					}
 				}
 			}
 		}
-
-		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}
 }
 
+void FChaosClothAssetApplyResizingNode::AddProperties(FPropertyHelper& PropertyHelper) const
+{
+	PropertyHelper.SetPropertyBool(this, &bSavePreResizedSimPosition3D);
+}
 #undef LOCTEXT_NAMESPACE

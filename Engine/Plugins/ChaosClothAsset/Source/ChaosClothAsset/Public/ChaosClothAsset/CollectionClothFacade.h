@@ -96,6 +96,7 @@ namespace UE::Chaos::ClothAsset
 		/** Return the total number of 3D simulation vertices for this collection. */
 		UE_API int32 GetNumSimVertices3D() const;
 		UE_API TConstArrayView<FVector3f> GetSimPosition3D() const;
+		UE_API TConstArrayView<FVector3f> GetPreResizedSimPosition3D() const;
 		UE_API TConstArrayView<FVector3f> GetSimNormal() const;
 		UE_API TConstArrayView<TArray<int32>> GetSimBoneIndices() const;
 		UE_API TConstArrayView<TArray<float>> GetSimBoneWeights() const;
@@ -283,6 +284,7 @@ namespace UE::Chaos::ClothAsset
 
 		//~ Pattern Sim Vertices 3D Group
 		UE_API TArrayView<FVector3f> GetSimPosition3D();
+		UE_API TArrayView<FVector3f> GetPreResizedSimPosition3D();
 		UE_API TArrayView<FVector3f> GetSimNormal();
 		UE_API TArrayView<TArray<int32>> GetSimBoneIndices();
 		UE_API TArrayView<TArray<float>> GetSimBoneWeights();

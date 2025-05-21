@@ -2,7 +2,7 @@
 
 #pragma once 
 
-#include "Dataflow/DataflowNode.h"
+#include "ChaosClothAsset/SimulationBaseConfigNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "MeshResizing/RBFInterpolation.h"
 #include "ApplyResizingNode.generated.h"
@@ -11,7 +11,7 @@ class USkeletalMesh;
 
 /** Apply resizing for a given Target Mesh.*/
 USTRUCT(Meta = (DataflowCloth, Experimental))
-struct FChaosClothAssetApplyResizingNode final : public FDataflowNode
+struct FChaosClothAssetApplyResizingNode final : public FChaosClothAssetSimulationBaseConfigNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetApplyResizingNode, "ApplyResizing", "Cloth", "Apply Cloth Outfit Resizing")
@@ -21,12 +21,9 @@ public:
 	FChaosClothAssetApplyResizingNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	//~ Begin FDataflowNode interface
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-	//~ End FDataflowNode interface
+	virtual void EvaluateClothCollection(UE::Dataflow::FContext& Context, const TSharedRef<FManagedArrayCollection>& ClothCollection) const override;
 
-	UPROPERTY(Meta = (Dataflowinput, DataflowOutput, DataflowPassthrough = "Collection"))
-	FManagedArrayCollection Collection;
+	virtual void AddProperties(FPropertyHelper& PropertyHelper) const override;
 
 	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
 	UPROPERTY(meta = (DataflowInput))
@@ -51,4 +48,12 @@ private:
 	/** Skip applying Custom Region Resizing data. */
 	UPROPERTY(EditAnywhere, Category = "Resizing", meta = (DataflowInput))
 	bool bSkipCustomRegionResizing = false;
+
+	/** Save pre-resized sim 3d vertices for scaling 2D rest length in XPBD anisotropic stretch constraints.
+	* IMPORTANT: Using Save Pre-Resized Sim Position 3D requires the following settings in SimulationStretchConfig node:
+	* Stretch Use 3d Rest Lengths: false
+	* Solver Type: XPBD
+	* Distribution Type: Anisotropic */
+	UPROPERTY(EditAnywhere, Category = "Resizing", meta = (DataflowInput, DisplayName = "Save Pre-Resized Sim Position 3D"))
+	bool bSavePreResizedSimPosition3D = false;
 };
