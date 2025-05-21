@@ -42,7 +42,7 @@ public class UVAtlas : ModuleRules
 
             // Construct the OpenVDB directory name
             string LibDirName = ModuleDirectory + "/Deploy/";
-            LibDirName += "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/lib/x64/";
+            LibDirName += "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/lib/" + Target.Architecture.WindowsLibDir + "/";
 
             bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
