@@ -9,7 +9,7 @@ public class Perforce : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
+		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 		{
 			// SDK downloaded at http://ftp.perforce.com/perforce/r21.2/bin.ntx64/p4api_vs2015_dyn_openssl1.1.1.zip
 			string Windows_P4APIPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2021.2/";
@@ -22,6 +22,26 @@ public class Perforce : ModuleRules
 
 			string ConfigPath = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT) ? "Debug" : "Release";
 			string LibFolder = Path.Combine(Windows_P4APIPath, "Lib", PlatformSubdir, VisualStudioVersionFolder, ConfigPath);
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libclient.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "librpc.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libsupp.lib"));
+			
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4api.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_c.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_curl.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_sqlite.lib"));
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64)
+		{
+			string Windows_P4APIPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2025.1/";
+
+			string PlatformSubdir = Target.Platform.ToString();
+
+			string IncludeFolder = Path.Combine(Windows_P4APIPath, PlatformSubdir, "Include");
+			PublicSystemIncludePaths.Add(IncludeFolder);
+
+			string LibFolder = Path.Combine(Windows_P4APIPath, PlatformSubdir, "Lib", Target.Architecture.WindowsLibDir);
 			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libclient.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "librpc.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libsupp.lib"));
