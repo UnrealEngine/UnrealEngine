@@ -250,6 +250,7 @@ namespace DetailedCookStats
 	std::atomic<int32> NumDetectedLoads{ 0 };
 	int32 NumRequestedLoads = 0;
 	uint32 NumPackagesIncrementallySkipped = 0;
+	TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 	FCookStatsManager::FAutoRegisterCallback RegisterCookOnTheFlyServerStats([](FCookStatsManager::AddStatFuncRef AddStat)
 		{
 			AddStat(TEXT("Package.Load"), FCookStatsManager::CreateKeyValueArray(
@@ -1129,5 +1130,39 @@ void SendLogCookStats(ECookMode::Type CookMode)
 	}
 }
 
+} // namespace DetailedCookStats
+
+void OutputIncrementalCookStats()
+{
+	using namespace DetailedCookStats;
+
+	uint32 NumPackagesIncrementallyModifiedByClassSum = 0;
+	TArray<TPair<FTopLevelAssetPath, uint32>> ClassAndNums = NumPackagesIncrementallyModifiedByClass.Array();
+	ClassAndNums.RemoveAllSwap(
+		[&NumPackagesIncrementallyModifiedByClassSum](const TPair<FTopLevelAssetPath, uint32>& Pair)
+		{
+			NumPackagesIncrementallyModifiedByClassSum += Pair.Value;
+			return Pair.Value == 0;
+		});
+	if (NumPackagesIncrementallyModifiedByClassSum > 0)
+	{
+		Algo::Sort(ClassAndNums,
+			[](const TPair<FTopLevelAssetPath, uint32>& A, const TPair<FTopLevelAssetPath, uint32>& B)
+			{
+				if (A.Value != B.Value)
+				{
+					return A.Value > B.Value;
+				}
+				return A.Key.Compare(B.Key) < 0;
+			});
+
+		UE_LOG(LogCookStats, Display, TEXT("Incrementally Modified Counts for Each Class:"));
+		UE_LOG(LogCookStats, Display, TEXT("\tTotal, %u"), NumPackagesIncrementallyModifiedByClassSum);
+		for (const TPair<FTopLevelAssetPath, uint32>& Pair : ClassAndNums)
+		{
+			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"), *Pair.Key.ToString(), Pair.Value);
+		}
+	}
 }
-#endif
+
+#endif // ENABLE_COOK_STATS

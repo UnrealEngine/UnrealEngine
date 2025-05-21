@@ -59,7 +59,7 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 // FPackageData
 FPackagePlatformData::FPackagePlatformData()
 	: Reachability((uint8)EReachability::None), ReachabilityVisitedByCluster((uint8)EReachability::None)
-	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , bIncrementallyUnmodified(0)
+	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , IncrementallyUnmodified(0)
 	, bIncrementallySkipped(0), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
 	, CookResults((uint8)ECookResult::NotAttempted)
 {

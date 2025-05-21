@@ -2229,7 +2229,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						true /* bIncrementallySkipped */);
 				}
-				if (CookResult == ECookResult::Succeeded && PlatformIndex == FirstSessionPlatformIndex)
+				if (PlatformIndex == FirstSessionPlatformIndex && CookResult == ECookResult::Succeeded)
 				{
 					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 				}
@@ -2273,6 +2273,28 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						false /* bIncrementallySkipped */);
 				}
+
+#if ENABLE_COOK_STATS
+				if (PlatformIndex == FirstSessionPlatformIndex &&
+					QueryPlatformData.bIncrementallyModifiedInstigated &&
+					(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
+						|| QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error))
+				{
+					FTopLevelAssetPath AssetClassPath;
+					FARFilter PackageNameFilter;
+					PackageNameFilter.PackageNames.Add(PackageData->GetPackageName());
+					Cluster.AssetRegistry.EnumerateAssets(PackageNameFilter, [&AssetClassPath](const FAssetData& AssetData)
+						{
+							AssetClassPath = AssetData.AssetClassPath;
+							return false;
+						});
+
+					if (AssetClassPath.IsValid())
+					{
+						++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
+					}
+				}
+#endif
 			}
 		}
 	}
@@ -2307,10 +2329,16 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyUnmodified(int32 PlatformIndex,
 	bool bIncrementallyUnmodified, FPackagePlatformData& PackagePlatformData)
 {
-	Vertex->GetPlatformData()[PlatformIndex].bIncrementallyUnmodified.Emplace(bIncrementallyUnmodified);
+	FQueryPlatformData& ClusterPlatformData = Vertex->GetPlatformData()[PlatformIndex];
+	ClusterPlatformData.bIncrementallyUnmodified.Emplace(bIncrementallyUnmodified);
 	if (bIncrementallyUnmodified)
 	{
 		PackagePlatformData.SetIncrementallyUnmodified(true);
+	}
+	else if (!PackagePlatformData.IsIncrementallyUnmodifiedSet())
+	{
+		ClusterPlatformData.bIncrementallyModifiedInstigated = true;
+		PackagePlatformData.SetIncrementallyUnmodified(false);
 	}
 }
 

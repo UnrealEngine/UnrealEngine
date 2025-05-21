@@ -13,6 +13,11 @@
 #define OUTPUT_COOKTIMING ENABLE_COOK_STATS
 #define PROFILE_NETWORK 0
 
+#if ENABLE_COOK_STATS
+#include "Containers/Map.h"
+#include "UObject/TopLevelAssetPath.h"
+#endif
+
 #if OUTPUT_COOKTIMING
 #include "Trace/Trace.inl"
 #include "ProfilingDebugging/FormatArgsTrace.h"
@@ -24,6 +29,7 @@ struct FWeakObjectPtr;
 #if OUTPUT_COOKTIMING
 
 void OutputHierarchyTimers();
+void OutputIncrementalCookStats();
 void ClearHierarchyTimers();
 
 struct FHierarchicalTimerInfo;
@@ -160,6 +166,7 @@ extern bool IsUnversioned;
 extern std::atomic<int32> NumDetectedLoads;
 extern int32 NumRequestedLoads;
 extern uint32 NumPackagesIncrementallySkipped;
+extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 extern int32 PeakRequestQueueSize;
 extern int32 PeakLoadQueueSize;
 extern int32 PeakSaveQueueSize;

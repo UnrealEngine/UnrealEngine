@@ -256,9 +256,19 @@ struct FPackagePlatformData
 	/** Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Director. */
 	void MarkCommittableForWorker(EReachability InReachability, FCookWorkerClient& CookWorkerClient);
 
-	/** The package was found to be unmodified in the current incremental cook. */
+	/**
+	 * Returns whether SetIncrementallyUnmodified has been called in the current cook session.
+	 * IncrementallyUnmodified like a TOptional tracks an unset state in addition to its value if set.
+	 */
+	bool IsIncrementallyUnmodifiedSet() const;
+	/**
+	 * The package was found to be unmodified in the current incremental cook.
+	 * Returns false if !IsIncrementallyUnmodifiedSet().
+	 */
 	bool IsIncrementallyUnmodified() const;
 	void SetIncrementallyUnmodified(bool bValue);
+	/** Restore the value to its unset state (e.g. beginning a new cook session). */
+	void ClearIncrementallyUnmodified();
 
 	/**
 	 * The package was skipped in the current incremental cook. This might not be equal to IncrementallyUnmodified,
@@ -296,7 +306,7 @@ private:
 	uint32 bCookable : 1;
 	uint32 bExplorable : 1;
 	uint32 bExplorableOverride : 1;
-	uint32 bIncrementallyUnmodified : 1;
+	uint32 IncrementallyUnmodified : 2;
 	uint32 bIncrementallySkipped : 1;
 	uint32 bRegisteredForCachedObjectsInOuter : 1;
 	uint32 bReportedToDirector : 1;
@@ -1570,14 +1580,24 @@ inline void FPackagePlatformData::SetExplorableOverride(bool bValue)
 	bExplorableOverride = (uint32)bValue;
 }
 
+inline bool FPackagePlatformData::IsIncrementallyUnmodifiedSet() const
+{
+	return IncrementallyUnmodified != 0;
+}
+
 inline bool FPackagePlatformData::IsIncrementallyUnmodified() const
 {
-	return bIncrementallyUnmodified != 0;
+	return IncrementallyUnmodified == 2;
 }
 
 inline void FPackagePlatformData::SetIncrementallyUnmodified(bool bValue)
 {
-	bIncrementallyUnmodified = (uint32)bValue;
+	IncrementallyUnmodified = bValue ? 2 : 1;
+}
+
+inline void FPackagePlatformData::ClearIncrementallyUnmodified()
+{
+	IncrementallyUnmodified = 0;
 }
 
 inline bool FPackagePlatformData::IsIncrementallySkipped() const

@@ -7687,6 +7687,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 	// have to check whether each one is already cooked.
 	bool bFirstPlatform = true;
 	COOK_STAT(DetailedCookStats::NumPackagesIncrementallySkipped = 0);
+	COOK_STAT(DetailedCookStats::NumPackagesIncrementallyModifiedByClass.Empty());
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		FAssetRegistryGenerator& PlatformAssetRegistry = *(PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator);
@@ -9917,6 +9918,11 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 
 		PrintFinishStats();
 		OutputHierarchyTimers();
+		if (PlatformManager->GetSessionPlatforms().Num() > 0 &&
+			PlatformManager->GetPlatformData(PlatformManager->GetSessionPlatforms()[0])->bAllowIncrementalResults)
+		{
+			OutputIncrementalCookStats();
+		}
 		PrintDetailedCookStats();
 
 		// BroadcastCookFinished needs to be called before clearing the session data, so that subscribers
@@ -10654,6 +10660,8 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 		{
 			// Set the NumPackagesIncrementallySkipped field to include all of the already CookedPackages
 			COOK_STAT(DetailedCookStats::NumPackagesIncrementallySkipped = 0);
+			// TODO: Initializing NumPackagesIncrementallyModifiedByClass is not yet implemented in this path (cooking
+			// multiple times in editor process) because we plan to deprecate this path soon.
 			const ITargetPlatform* TargetPlatform = AlreadyCookedPlatforms[0];
 			PackageDatas->LockAndEnumeratePackageDatas([TargetPlatform](UE::Cook::FPackageData* PackageData)
 			{
