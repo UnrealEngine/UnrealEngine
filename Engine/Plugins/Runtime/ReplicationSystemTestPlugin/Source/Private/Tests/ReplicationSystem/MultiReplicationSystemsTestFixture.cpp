@@ -65,6 +65,21 @@ FReplicationSystemTestServer* FMultiReplicationSystemsTestFixture::CreateServer(
 	return Server;
 }
 
+void FMultiReplicationSystemsTestFixture::DestroyServer(FReplicationSystemTestServer* Server)
+{
+	if (TMap<FReplicationSystemTestServer*, TArray<FReplicationSystemTestClient*>>::ValueType* Clients = ServerClients.Find(Server))
+	{
+		for (FReplicationSystemTestClient* Client : *Clients)
+		{
+			delete Client;
+		}
+	}
+	ServerClients.Remove(Server);
+
+	Servers.RemoveSingle(Server);
+	delete Server;
+}
+
 FReplicationSystemTestClient* FMultiReplicationSystemsTestFixture::CreateClientForServer(FReplicationSystemTestServer* Server)
 {
 	if (TMap<FReplicationSystemTestServer*, TArray<FReplicationSystemTestClient*>>::ValueType* Clients = ServerClients.Find(Server))

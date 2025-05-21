@@ -2084,8 +2084,7 @@ FReplicationSystemDestroyedDelegate& FReplicationSystemFactory::GetReplicationSy
 }
 
 // FReplicationSystemFactory
-UReplicationSystem* FReplicationSystemFactory::ReplicationSystems[MaxReplicationSystemCount];
-uint32 FReplicationSystemFactory::MaxReplicationSystemId = 0;
+FReplicationSystemFactory::FReplicationSystemArray FReplicationSystemFactory::ReplicationSystems;
 
 UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const UReplicationSystem::FReplicationSystemParams& Params)
 {
@@ -2097,22 +2096,19 @@ UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const URe
 		return nullptr;
 	}
 
-	for (uint32 It = 0, EndIt = MaxReplicationSystemCount; It != EndIt; ++It)
+	if (static_cast<uint32>(ReplicationSystems.Num()) < FNetRefHandle::MaxReplicationSystemCount)
 	{
-		if (ReplicationSystems[It] != nullptr)
+		int32 NewSystemIndex = ReplicationSystems.Find(nullptr);
+		if (NewSystemIndex == INDEX_NONE)
 		{
-			continue;
+			NewSystemIndex = ReplicationSystems.Add(nullptr);
 		}
 
 		UReplicationSystem* ReplicationSystem = NewObject<UReplicationSystem>();
-		ReplicationSystems[It] = ReplicationSystem;
+		ReplicationSystems[NewSystemIndex] = ReplicationSystem;
 		ReplicationSystem->AddToRoot();
 
-		const uint32 ReplicationSystemId = It;
-		if (ReplicationSystemId > MaxReplicationSystemId)
-		{
-			MaxReplicationSystemId = ReplicationSystemId;
-		}
+		const uint32 ReplicationSystemId = static_cast<uint32>(NewSystemIndex);
 
 		UE_LOG(LogIris, Display, TEXT("Iris ReplicationSystem[%i]: %s (0x%p) is created"), ReplicationSystemId, *ReplicationSystem->GetName(), ReplicationSystem);
 
@@ -2126,7 +2122,7 @@ UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const URe
 		return ReplicationSystem;
 	}
 
-	LowLevelFatalError(TEXT("Too many ReplicationSystems have already been created (%u)"), MaxReplicationSystemCount);
+	LowLevelFatalError(TEXT("Too many ReplicationSystems have already been created (%u)"), FNetRefHandle::MaxReplicationSystemCount);
 	return nullptr;
 }
 
@@ -2141,19 +2137,18 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 
 	UE_LOG(LogIris, Display, TEXT("Iris ReplicationSystem[%i]: %s (0x%p) is about to be destroyed"), Id, *System->GetName(), System);
 
-	if (Id < MaxReplicationSystemCount)
+	if (Id < static_cast<uint32>(ReplicationSystems.Num()))
 	{
 		ReplicationSystems[Id] = nullptr;
 
-		uint32 NewMaxReplicationSystemId = 0;
-		for (uint32 It = 0, EndIt = MaxReplicationSystemCount; It != EndIt; ++It)
+		// Remove all null entries from the end of the array
+		const int32 LastValidIndex = ReplicationSystems.FindLastByPredicate([](const UReplicationSystem* It)
 		{
-			if (ReplicationSystems[It] != nullptr)
-			{
-				NewMaxReplicationSystemId = Id;
-			}
-		}
-		MaxReplicationSystemId = NewMaxReplicationSystemId;
+			return It != nullptr;
+		});
+
+		const int32 MaxValidSystemNum = LastValidIndex == INDEX_NONE ? 0 : LastValidIndex + 1;
+		ReplicationSystems.SetNum(MaxValidSystemNum, EAllowShrinking::No);
 	}
 
 	if (GetReplicationSystemDestroyedDelegate().IsBound())
@@ -2168,7 +2163,7 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 
 TArrayView<UReplicationSystem*> FReplicationSystemFactory::GetAllReplicationSystems()
 {
-	return MakeArrayView(ReplicationSystems, MaxReplicationSystemId + 1);
+	return TArrayView<UReplicationSystem*>(ReplicationSystems);
 }
 
 } //end namespace UE::Net

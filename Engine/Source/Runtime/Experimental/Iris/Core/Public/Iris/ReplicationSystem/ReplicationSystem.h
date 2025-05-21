@@ -15,6 +15,12 @@
 
 #include "ReplicationSystem.generated.h"
 
+// The number of inline elements the TInlineAllocator for ReplicationSystems can store.
+// Projects may define this to a value best suited for their needs.
+#ifndef UE_NUM_INLINE_REPLICATIONSYSTEMS
+	#define UE_NUM_INLINE_REPLICATIONSYSTEMS 8
+#endif
+
 class UDataStreamManager;
 class UDataStream;
 class UFunction;
@@ -806,22 +812,17 @@ public:
 	/** Static delegate that is triggered before we destroy a replication system. */
 	IRISCORE_API static FReplicationSystemDestroyedDelegate& GetReplicationSystemDestroyedDelegate();
 
-	enum ReplicationSystemConstants : uint32
-	{
-		MaxReplicationSystemCount = 16,
-	};
-
 private:
 
 	friend UReplicationSystem* GetReplicationSystem(uint32 Id);
 
-	IRISCORE_API static UReplicationSystem* ReplicationSystems[];
-	static uint32 MaxReplicationSystemId;
+	using FReplicationSystemArray = TArray<UReplicationSystem*, TInlineAllocator<UE_NUM_INLINE_REPLICATIONSYSTEMS>>;
+	IRISCORE_API static FReplicationSystemArray ReplicationSystems;
 };
 
 inline UReplicationSystem* GetReplicationSystem(uint32 Id)
 {
-	return Id >= FReplicationSystemFactory::MaxReplicationSystemCount ? nullptr : FReplicationSystemFactory::ReplicationSystems[Id];
+	return Id >= static_cast<uint32>(FReplicationSystemFactory::ReplicationSystems.Num()) ? nullptr : FReplicationSystemFactory::ReplicationSystems[Id];
 }
 
 } // end namespace UE::Net

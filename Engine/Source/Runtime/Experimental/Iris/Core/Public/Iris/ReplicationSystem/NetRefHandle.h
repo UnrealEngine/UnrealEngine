@@ -29,10 +29,13 @@ public:
 
 private:
 	enum { InvalidValue = 0 };
-	enum { IdBits = 60 };
-	enum { ReplicationSystemIdBits = 4 };
+	enum { IdBits = 54 };
+	enum { ReplicationSystemIdBits = 10 };
 
 public:
+
+	static constexpr uint64 MaxReplicationSystemId = (1ULL << ReplicationSystemIdBits) - 1;
+	static constexpr uint64 MaxReplicationSystemCount = MaxReplicationSystemId + 1;
 
 	FNetRefHandle() : Value(InvalidValue) {}
 
@@ -63,7 +66,6 @@ private:
 
 	static constexpr uint64 StaticIdMask = 1;
 	static constexpr uint64 IdMask = (1ULL << IdBits) - 1;
-	static constexpr uint64 MaxReplicationSystemId = (1ULL << ReplicationSystemIdBits) - 1;
 
 	union 
 	{

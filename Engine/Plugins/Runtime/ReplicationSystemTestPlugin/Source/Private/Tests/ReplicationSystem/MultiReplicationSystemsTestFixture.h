@@ -43,6 +43,9 @@ protected:
 	/** Creates a server and returns it. */
 	FReplicationSystemTestServer* CreateServer();
 
+	/** Destroys a server and all of its clients */
+	void DestroyServer(FReplicationSystemTestServer* Server);
+
 	/** Creates a client that is connected to a specific server. */
 	FReplicationSystemTestClient* CreateClientForServer(FReplicationSystemTestServer*);
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tests/ReplicationSystem/MultiReplicationSystemsTestFixture.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Containers/StaticArray.h"
 
@@ -25,6 +26,92 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, CanCreateMultipleReplic
 	}
 
 	UE_NET_ASSERT_EQ(ValidReplicationSystemCount, ExpectedReplicationSystemCount);
+}
+
+UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, CanCreateMaxReplicationSystemCount)
+{
+	CreateServers(FNetRefHandle::MaxReplicationSystemCount);
+
+	TArrayView<FReplicationSystemTestServer*> ServersView = GetAllServers();
+	UE_NET_ASSERT_EQ(unsigned(ServersView.Num()), unsigned(FNetRefHandle::MaxReplicationSystemCount));
+
+	const unsigned ExpectedReplicationSystemCount = FNetRefHandle::MaxReplicationSystemCount;
+	unsigned ValidReplicationSystemCount = 0U;
+	for (FReplicationSystemTestServer* Server : ServersView)
+	{
+		if (UReplicationSystem* ReplicationSystem = Server->GetReplicationSystem())
+		{
+			++ValidReplicationSystemCount;
+		}
+	}
+
+	UE_NET_ASSERT_EQ(ValidReplicationSystemCount, ExpectedReplicationSystemCount);
+}
+
+UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, ReplicationSystemIdsAreStable)
+{
+	constexpr uint32 InitialNumServers = 5;
+	TStaticArray<FReplicationSystemTestServer*, InitialNumServers> TestServers;
+	
+	for (uint32 i = 0; i < InitialNumServers; ++i)
+	{
+		TestServers[i] = CreateServer();
+		UE_NET_ASSERT_NE(TestServers[i]->GetReplicationSystem(), nullptr);
+	}
+
+	TArrayView<UReplicationSystem*> ReplicationSystemsView = FReplicationSystemFactory::GetAllReplicationSystems();
+	UE_NET_ASSERT_EQ(unsigned(ReplicationSystemsView.Num()), unsigned(InitialNumServers));
+
+	// Destroy some replication systems in the middle of the array
+	DestroyServer(TestServers[1]);
+	TestServers[1] = nullptr;
+
+	DestroyServer(TestServers[3]);
+	TestServers[3] = nullptr;
+
+	// Remaining replication systems should maintain their IDs
+	UReplicationSystem* System0 = UE::Net::GetReplicationSystem(TestServers[0]->GetReplicationSystem()->GetId());
+	UE_NET_ASSERT_EQ(System0, TestServers[0]->GetReplicationSystem());
+
+	UReplicationSystem* System2 = UE::Net::GetReplicationSystem(TestServers[2]->GetReplicationSystem()->GetId());
+	UE_NET_ASSERT_EQ(System2, TestServers[2]->GetReplicationSystem());
+
+	UReplicationSystem* System4 = UE::Net::GetReplicationSystem(TestServers[4]->GetReplicationSystem()->GetId());
+	UE_NET_ASSERT_EQ(System4, TestServers[4]->GetReplicationSystem());
+}
+
+UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, ReplicationSystemArrayMaintainsMinimumSize)
+{
+	constexpr uint32 InitialNumServers = 5;
+	TStaticArray<FReplicationSystemTestServer*, InitialNumServers> TestServers;
+
+	for (uint32 i = 0; i < InitialNumServers; ++i)
+	{
+		TestServers[i] = CreateServer();
+		UE_NET_ASSERT_NE(TestServers[i]->GetReplicationSystem(), nullptr);
+	}
+
+	TArrayView<UReplicationSystem*> ReplicationSystemsView = FReplicationSystemFactory::GetAllReplicationSystems();
+	UE_NET_ASSERT_EQ(unsigned(ReplicationSystemsView.Num()), unsigned(InitialNumServers));
+
+	// Destroy some replication systems in the middle of the array
+	DestroyServer(TestServers[2]);
+	TestServers[2] = nullptr;
+
+	DestroyServer(TestServers[3]);
+	TestServers[3] = nullptr;
+
+	// View should still be the same size because the last ReplicationSystem still exists
+	TArrayView<UReplicationSystem*> ReplicationSystemsView2 = FReplicationSystemFactory::GetAllReplicationSystems();
+	UE_NET_ASSERT_EQ(unsigned(ReplicationSystemsView2.Num()), unsigned(InitialNumServers));
+
+	// Destroy the last replication system, leaving the only valid ones at indices 0 and 1
+	DestroyServer(TestServers[4]);
+	TestServers[4] = nullptr;
+
+	// View should shrink as all the null entries at the end are removed
+	TArrayView<UReplicationSystem*> ReplicationSystemsView3 = FReplicationSystemFactory::GetAllReplicationSystems();
+	UE_NET_ASSERT_EQ(unsigned(ReplicationSystemsView3.Num()), 2);
 }
 
 UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, CanReplicateObjectOnMultipleReplicationSystems)

@@ -217,9 +217,8 @@ void SetIrisDebugInternalNetRefIndexViaObject(UObject* Instance)
 	}
 
 	// See if we can find the instance in any replication system
-	for (uint32 RepSystemIt = 0; RepSystemIt < FReplicationSystemFactory::MaxReplicationSystemCount; ++RepSystemIt)
+	for (const UReplicationSystem* ReplicationSystem : FReplicationSystemFactory::GetAllReplicationSystems())
 	{
-		const UReplicationSystem* ReplicationSystem = GetReplicationSystemForDebug(RepSystemIt);
 		if (ReplicationSystem)
 		{
 			if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
@@ -359,9 +358,8 @@ FNetReplicatedObjectDebugInfo DebugNetObject(UObject* Instance)
 	FNetReplicatedObjectDebugInfo Info = {};
 
 	// See if we can find the instance in any replication system
-	for (uint32 RepSystemIt = 0; RepSystemIt < FReplicationSystemFactory::MaxReplicationSystemCount; ++RepSystemIt)
+	for (const UReplicationSystem* ReplicationSystem : FReplicationSystemFactory::GetAllReplicationSystems())
 	{
-		const UReplicationSystem* ReplicationSystem = GetReplicationSystemForDebug(RepSystemIt);
 		if (ReplicationSystem)
 		{
 			if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>())
