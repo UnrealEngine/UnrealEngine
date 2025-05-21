@@ -4093,7 +4093,7 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy)
 	if (SceneProxy->GetPrimitiveSceneInfo())
 	{
 		const int32 PrimitiveIndex = SceneProxy->GetPrimitiveSceneInfo()->GetIndex();
-		if (ensure(PrimitiveIndex != INDEX_NONE))
+		if (PrimitiveIndex != INDEX_NONE)
 		{
 			PrimitiveRayTracingDatas[PrimitiveIndex].bCachedRaytracingDataDirty = true;
 		}
