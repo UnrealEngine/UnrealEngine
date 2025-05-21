@@ -2,27 +2,23 @@
 
 #pragma once
 
-#include "IPixelStreaming2RTCModule.h"
 #include "EpicRtcConferenceUtils.h"
 #include "EpicRtcStatsCollector.h"
 #include "EpicRtcStreamer.h"
+#include "IMediaPlayerFactory.h"
+#include "IPixelStreaming2RTCModule.h"
 
 #include "epic_rtc/core/platform.h"
 #include "epic_rtc/plugins/signalling/signalling_type.h"
 
-class UPixelStreaming2Input;
-class SWindow;
-
 namespace UE::PixelStreaming2
 {
-	class FVideoInputBackBuffer;
-	class FVideoSourceGroup;
 	class FEpicRtcWebsocketFactory;
 
 	/**
 	 * This plugin allows the back buffer to be sent as a compressed video across a network.
 	 */
-	class FPixelStreaming2RTCModule : public IPixelStreaming2RTCModule
+	class FPixelStreaming2RTCModule : public IPixelStreaming2RTCModule, public IMediaPlayerFactory
 	{
 	public:
 		static FPixelStreaming2RTCModule* GetModule();
@@ -34,9 +30,19 @@ namespace UE::PixelStreaming2
 		virtual bool		 IsReady() override;
 		// End IPixelStreaming2RTCModule
 
-		TSharedPtr<class FEpicRtcAudioCapturer>	 GetAudioCapturer();
+		// Begin IMediaPlayerFactory
+		virtual TSharedPtr<IMediaPlayer> CreatePlayer(IMediaEventSink& EventSink) override;
+		virtual FName					 GetPlayerName() const override;
+		virtual FText					 GetDisplayName() const override;
+		virtual bool					 CanPlayUrl(const FString& Url, const IMediaOptions* Options, TArray<FText>* OutWarnings, TArray<FText>* OutErrors) const override;
+		virtual bool					 SupportsFeature(EMediaFeature Feature) const override;
+		virtual FGuid					 GetPlayerPluginGUID() const override;
+		virtual const TArray<FString>&	 GetSupportedPlatforms() const override;
+		// End IMediaPlayerFactory
+
+		TSharedPtr<class FEpicRtcAudioCapturer>	  GetAudioCapturer();
 		TRefCountPtr<EpicRtcConferenceInterface>& GetEpicRtcConference() { return EpicRtcConference; }
-		TRefCountPtr<FEpicRtcStatsCollector>&	 GetStatsCollector() { return StatsCollector; }
+		TRefCountPtr<FEpicRtcStatsCollector>&	  GetStatsCollector() { return StatsCollector; }
 
 	private:
 		// Begin IModuleInterface

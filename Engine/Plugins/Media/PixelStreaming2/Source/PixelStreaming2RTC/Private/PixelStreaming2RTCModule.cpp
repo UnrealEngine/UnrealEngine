@@ -2,63 +2,7 @@
 
 #include "PixelStreaming2RTCModule.h"
 
-#include "UtilsCoder.h"
 #include "CoreMinimal.h"
-#include "UtilsCore.h"
-#include "Engine/GameViewportClient.h"
-#include "Engine/Texture2D.h"
-#include "IPixelStreaming2Module.h"
-#include "IPixelStreaming2InputModule.h"
-#include "Logging.h"
-#include "Modules/ModuleManager.h"
-#include "PixelStreaming2Delegates.h"
-#include "PixelStreaming2Utils.h"
-#include "PixelStreaming2PluginSettings.h"
-#include "Slate/SceneViewport.h"
-#include "EpicRtcStreamer.h"
-#include "UObject/UObjectIterator.h"
-#include "UtilsCommon.h"
-
-#if PLATFORM_LINUX
-	#include "CudaModule.h"
-#endif
-
-#if PLATFORM_WINDOWS
-	#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-	#include <VersionHelpers.h>
-THIRD_PARTY_INCLUDES_END
-	#include "Windows/HideWindowsPlatformTypes.h"
-#endif
-
-#include "AudioDeviceManager.h"
-#include "RenderingThread.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
-#include "RendererInterface.h"
-#include "Rendering/SlateRenderer.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Misc/ConfigCacheIni.h"
-#include "GameFramework/GameModeBase.h"
-#include "Dom/JsonObject.h"
-#include "Misc/App.h"
-#include "Misc/MessageDialog.h"
-#include "Async/Async.h"
-#include "Engine/Engine.h"
-#include "WebSocketsModule.h"
-
-#include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
-#include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
-
-#if !UE_BUILD_SHIPPING
-	#include "DrawDebugHelpers.h"
-#endif
-
-#include "VideoProducerBackBuffer.h"
-#include "VideoProducerMediaCapture.h"
-#include "Engine/GameEngine.h"
-#include "Stats.h"
-#include "UtilsString.h"
 
 #include "EpicRtcAllocator.h"
 #include "EpicRtcAudioCapturer.h"
@@ -66,6 +10,23 @@ THIRD_PARTY_INCLUDES_END
 #include "EpicRtcVideoEncoderInitializer.h"
 #include "EpicRtcVideoDecoderInitializer.h"
 #include "EpicRtcWebsocketFactory.h"
+#include "IMediaModule.h"
+#include "IPixelStreaming2Module.h"
+#include "Logging.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "PixelStreaming2Delegates.h"
+#include "PixelStreaming2PluginSettings.h"
+#include "PixelStreaming2RTCPlayer.h"
+#include "PixelStreaming2Utils.h"
+#include "RendererInterface.h"
+#include "Stats.h"
+#include "UtilsCommon.h"
+#include "UtilsCoder.h"
+#include "UtilsCore.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
+#include "WebSocketsModule.h"
 
 namespace UE::PixelStreaming2
 {
@@ -185,6 +146,11 @@ namespace UE::PixelStreaming2
 			});
 		}
 
+		if (IMediaModule* MediaModulePtr = FModuleManager::LoadModulePtr<IMediaModule>("Media"); MediaModulePtr != nullptr)
+		{
+			MediaModulePtr->RegisterPlayerFactory(*this);
+		}
+
 		bStartupCompleted = true;
 	}
 
@@ -198,6 +164,11 @@ namespace UE::PixelStreaming2
 		if (!bStartupCompleted)
 		{
 			return;
+		}
+
+		if (IMediaModule* MediaModulePtr = FModuleManager::LoadModulePtr<IMediaModule>("Media"); MediaModulePtr != nullptr)
+		{
+			MediaModulePtr->UnregisterPlayerFactory(*this);
 		}
 
 		AudioMixingCapturer.Reset();
@@ -245,6 +216,49 @@ namespace UE::PixelStreaming2
 	}
 	/**
 	 * End IPixelStreaming2RTCModule implementation
+	 */
+
+	/**
+	 * IMediaPlayerFactory implementation
+	 */
+	TSharedPtr<IMediaPlayer> FPixelStreaming2RTCModule::CreatePlayer(IMediaEventSink& EventSink)
+	{
+		return MakeShared<FPixelStreaming2RTCStreamPlayer>();
+	}
+
+	FName FPixelStreaming2RTCModule::GetPlayerName() const
+	{
+		return "PixelStreaming2RTC";
+	}
+
+	FText FPixelStreaming2RTCModule::GetDisplayName() const
+	{
+		return NSLOCTEXT("PixelStreaming2", "MediaPlayerFactory", "PixelStreaming2 RTC Stream Player");
+	}
+
+	bool FPixelStreaming2RTCModule::CanPlayUrl(const FString& Url, const IMediaOptions* Options, TArray<FText>* OutWarnings, TArray<FText>* OutErrors) const
+	{
+		return Url.StartsWith(TEXT("ws://")) || Url.StartsWith(TEXT("wss://"));
+	}
+
+	bool FPixelStreaming2RTCModule::SupportsFeature(EMediaFeature Feature) const
+	{
+		return Feature == EMediaFeature::VideoSamples || Feature == EMediaFeature::AudioSamples;
+	}
+
+	FGuid FPixelStreaming2RTCModule::GetPlayerPluginGUID() const
+	{
+		static FGuid PlayerPluginGUID = FGuid::NewGuid();
+		return PlayerPluginGUID;
+	}
+
+	const TArray<FString>& FPixelStreaming2RTCModule::GetSupportedPlatforms() const
+	{
+		static TArray<FString> SupportedPlatforms = { TEXT("Windows"), TEXT("Linux"), TEXT("Mac") };
+		return SupportedPlatforms;
+	}
+	/**
+	 * End IMediaPlayerFactory implementation
 	 */
 
 	TSharedPtr<FEpicRtcAudioCapturer> FPixelStreaming2RTCModule::GetAudioCapturer()
