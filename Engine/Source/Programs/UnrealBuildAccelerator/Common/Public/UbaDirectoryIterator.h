@@ -270,19 +270,30 @@ namespace uba
 			strcpy(dirPath2 + dirPathLen, fileName);
 
 			struct stat attr;
-			int res = stat(dirPath2, &attr);
-			if (res == -1)
-			{
-				// In the case of symlinks we may need to try lstat
-				// just in case.
-				if (errno == ENOENT) {
-					res = lstat(dirPath2, &attr);
-				}
+			bool skipEntry = false;
 
-				if (errno == ENODEV || errno == EACCES || errno == EPERM)
+			while (true)
+			{
+				int res = stat(dirPath2, &attr);
+				if (res == 0)
+					break;
+
+				// In the case of symlinks we may need to try lstat just in case.
+				if (errno == ENOENT)
+					res = lstat(dirPath2, &attr);
+				if (res == 0)
+					break;
+
+				if (errno == EAGAIN)
 					continue;
-				UBA_ASSERTF(res == 0, "TraverseDir:stat error handling not added for file %s (error %s)", dirPath2, strerror(errno));
+
+				skipEntry = true;
+				UBA_ASSERTF(errno != ENODEV && errno != EACCES && errno != EPERM, "TraverseDir:stat error handling not added for file %s (error %s)", dirPath2, strerror(errno));
+				break;
 			}
+
+			if (skipEntry)
+				continue;
 
 			DirectoryEntry entry;
 			entry.name = fileName;
