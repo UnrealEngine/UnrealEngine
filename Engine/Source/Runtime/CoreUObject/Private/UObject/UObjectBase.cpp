@@ -858,6 +858,41 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 				OutAllNewClasses.Add(&Class);
 			}); 
 
+		// Sort classes by depth to allow creating CDOs by parent type first. Otherwise, complex PostCDOConstruct calls 
+		// might rely on their parent having been initialized already, which might not be possible if there is a cycle in 
+		// the GetDefaultObject -> PostCDOConstruct loading graph.
+		{
+			TMap<const UClass*, int32> DepthMemo;
+			auto SortByClassDepth = [&DepthMemo](TArray<UClass*>& Classes)
+				{
+					Algo::StableSort(Classes, [&DepthMemo](const UClass* A, const UClass* B)
+						{
+							int32& ADepth = DepthMemo.FindOrAdd(A);
+							if (ADepth == 0)
+							{
+								do
+								{
+									ADepth++;
+									A = A->GetSuperClass();
+								} while (A);
+							}
+							int32& BDepth = DepthMemo.FindOrAdd(B);
+							if (BDepth == 0)
+							{
+								do
+								{
+									BDepth++;
+									B = B->GetSuperClass();
+								} while (B);
+							}
+							return ADepth < BDepth;
+						});
+				};
+			SortByClassDepth(NewClassesInCoreUObject);
+			SortByClassDepth(NewClassesInEngine);
+			SortByClassDepth(NewClasses);
+		}
+
 		auto NotifyClassFinishedRegistrationEvents = [](TArray<UClass*>& Classes)
 		{
 			for (UClass* Class : Classes)
