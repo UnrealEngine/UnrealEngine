@@ -287,7 +287,8 @@ void FAndroidMisc::RequestExit( bool Force, const TCHAR* CallSite)
 #if USE_ANDROID_JNI
 		AndroidThunkCpp_ForceQuit();
 #else
-		exit(1);
+		// for Android we should not exit with 1 when forcing exit
+		exit(0);
 #endif
 	}
 	else
