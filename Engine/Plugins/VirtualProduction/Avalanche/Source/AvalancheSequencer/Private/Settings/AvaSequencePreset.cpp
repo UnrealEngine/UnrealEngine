@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaSequencePreset.h"
+#include "Settings/AvaSequencePreset.h"
 #include "AvaSequence.h"
 
 bool FAvaSequencePreset::ShouldModifySequence() const

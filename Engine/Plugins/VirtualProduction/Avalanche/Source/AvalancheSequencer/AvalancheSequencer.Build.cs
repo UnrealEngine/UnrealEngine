@@ -50,7 +50,6 @@ public class AvalancheSequencer : ModuleRules
 				"Projects",
 				"SceneOutliner",
 				"SequencerCore",
-				"SequenceNavigator",
 				"Settings",
 				"Slate",
 				"StateTreeEditorModule",

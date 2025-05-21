@@ -59,4 +59,4 @@ protected:
 	//~End FNavigationToolItem
 };
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator

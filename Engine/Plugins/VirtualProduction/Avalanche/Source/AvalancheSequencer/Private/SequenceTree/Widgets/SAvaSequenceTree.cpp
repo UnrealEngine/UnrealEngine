@@ -324,7 +324,7 @@ FReply SAvaSequenceTree::OnNewSequenceClicked()
 {
 	if (SequencerWeak.IsValid())
 	{
-		SequencerWeak.Pin()->AddSequence();
+		SequencerWeak.Pin()->AddSequence_Execute();
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();

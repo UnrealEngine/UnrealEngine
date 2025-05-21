@@ -28,10 +28,16 @@ public:
 
 	TSharedPtr<IAvaSequencer> GetSequencer() const { return SequencerWeak.Pin(); }
 
+	/** A delegate that gets executed then a sequencer is created */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAvaSequencerCreated, TSharedRef<IAvaSequencer>);
+	FOnAvaSequencerCreated& OnSequencerCreated() { return OnSequencerCreatedDelegate; }
+
 	//~ Begin UWorldSubsystem
 	virtual bool DoesSupportWorldType(const EWorldType::Type InWorldType) const override;
 	//~ End UWorldSubsystem
 
 private:
 	TWeakPtr<IAvaSequencer> SequencerWeak;
+
+	FOnAvaSequencerCreated OnSequencerCreatedDelegate;
 };

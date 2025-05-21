@@ -3,7 +3,6 @@
 #include "NavigationToolAvaSequence.h"
 #include "AvaEditorCoreStyle.h"
 #include "AvaSequence.h"
-#include "AvaSequencer.h"
 #include "AvaSequencerUtils.h"
 #include "IAvaSequencer.h"
 #include "INavigationTool.h"
@@ -217,7 +216,7 @@ bool FNavigationToolAvaSequence::Delete()
 		return false;
 	}
 
-	const TSharedPtr<FAvaSequencer> AvaSequencer = StaticCastSharedPtr<FAvaSequencer>(FAvaSequencerUtils::GetAvaSequencer(Sequencer.ToSharedRef()));
+	const TSharedPtr<IAvaSequencer> AvaSequencer = FAvaSequencerUtils::GetAvaSequencer(Sequencer.ToSharedRef());
 	if (!AvaSequencer.IsValid())
 	{
 		return false;
@@ -312,6 +311,6 @@ void FNavigationToolAvaSequence::SetColor(const TOptional<FColor>& InColor)
 	Tool.SetItemColor(SharedThis(this), InColor.Get(FColor()));
 }
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

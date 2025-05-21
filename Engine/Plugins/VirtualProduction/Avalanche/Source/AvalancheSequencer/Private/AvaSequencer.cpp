@@ -7,6 +7,7 @@
 #include "AvaSequencePlaybackObject.h"
 #include "AvaSequencePlayer.h"
 #include "AvaSequencerArgs.h"
+#include "AvaSequencerSubsystem.h"
 #include "AvaSequencerUtils.h"
 #include "Clipboard/AvaSequenceExporter.h"
 #include "Clipboard/AvaSequenceImporter.h"
@@ -27,10 +28,8 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "IAvaSequenceProvider.h"
 #include "IContentBrowserSingleton.h"
-#include "INavigationTool.h"
 #include "ISequencer.h"
 #include "ISequencerModule.h"
 #include "ISequencerTrackEditor.h"
@@ -41,9 +40,6 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/NotifyHook.h"
 #include "MovieScene.h"
-#include "NavigationToolDefines.h"
-#include "NavigationTool/AvaNavigationToolProvider.h"
-#include "NavigationTool/NavigationToolAvaSequence.h"
 #include "Playback/AvaSequencerCleanView.h"
 #include "Playback/AvaSequencerController.h"
 #include "PropertyHandle.h"
@@ -61,7 +57,6 @@
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "StaggerTool/AvaStaggerTool.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Views/SHeaderRow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAvaSequencer, Log, All);
@@ -297,8 +292,6 @@ FAvaSequencer::~FAvaSequencer()
 			SidebarExtender.Reset();
 		}
 	}
-
-	UnregisterNavigationTool();
 }
 
 void FAvaSequencer::BindCommands()
@@ -958,9 +951,9 @@ void FAvaSequencer::ApplyDefaultPresetToSelection(FName InPresetName)
 		return;
 	}
 
-	TConstArrayView<FAvaSequencePreset> DefaultSequencePresets = SequencerSettings->GetDefaultSequencePresets();
+	const TConstArrayView<FAvaSequencePreset> DefaultSequencePresets = SequencerSettings->GetDefaultSequencePresets();
 
-	int32 PresetIndex = DefaultSequencePresets.Find(FAvaSequencePreset(InPresetName));
+	const int32 PresetIndex = DefaultSequencePresets.Find(FAvaSequencePreset(InPresetName));
 	if (PresetIndex == INDEX_NONE)
 	{
 		return;
@@ -988,33 +981,19 @@ void FAvaSequencer::ApplyCustomPresetToSelection(FName InPresetName)
 
 void FAvaSequencer::ApplyPresetToSelection(const FAvaSequencePreset& InPreset)
 {
-	using namespace UE::SequenceNavigator;
-
-	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
-	if (!Tool.IsValid())
-	{
-		return;
-	}
-
-	const TArray<FNavigationToolItemPtr> SelectedItems = Tool->GetSelectedItems();
-	if (SelectedItems.IsEmpty())
+	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
+	if (SelectedSequences.IsEmpty())
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ApplySequencePreset", "Apply Sequence Preset"));
 
-	for (const FNavigationToolItemPtr& Item : SelectedItems)
+	for (UAvaSequence* const AvaSequence : SelectedSequences)
 	{
-		if (FNavigationToolAvaSequence* const AvaSequenceItem = Item->CastTo<FNavigationToolAvaSequence>())
+		if (AvaSequence)
 		{
-			InPreset.ApplyPreset(AvaSequenceItem->GetAvaSequence());
+			InPreset.ApplyPreset(AvaSequence);
 		}
 	}
 }
@@ -1333,139 +1312,6 @@ UAvaSequence* FAvaSequencer::AddSequence(UAvaSequence* const InParentSequence)
 	return NewSequence;
 }
 
-bool FAvaSequencer::CanDuplicateSequences() const
-{
-	return GetProvider().CanEditOrPlaySequences();
-}
-
-void FAvaSequencer::DuplicateSequences()
-{
-	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
-	if (SelectedSequences.IsEmpty())
-	{
-		return;
-	}
-
-	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
-	if (!SequenceProvider)
-	{
-		return;
-	}
-
-	UObject* const Outer = SequenceProvider->ToUObject();
-	if (!Outer)
-	{
-		return;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("DuplicateSequenceTransaction", "Duplicate Sequence"));
-
-	Outer->Modify();
-
-	for (UAvaSequence* const TemplateSequence : SelectedSequences)
-	{
-		if (TemplateSequence)
-		{
-			UAvaSequence* const DupedSequence = DuplicateObject<UAvaSequence>(TemplateSequence, Outer);
-			SequenceProvider->AddSequence(DupedSequence);
-		}
-	}
-}
-
-bool FAvaSequencer::CanExportSequences() const
-{
-	return GetSelectedSequenceItems().Num() > 0;
-}
-
-void FAvaSequencer::ExportSequences()
-{
-	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
-
-	TArray<TWeakObjectPtr<>> WeakSelectedObjects;
-	Algo::Transform(SelectedSequences, WeakSelectedObjects, [](UAvaSequence* const InSequence)
-		{
-			return InSequence;
-		});
-
-	Provider.ExportSequences(SelectedSequences);
-
-	FNotificationInfo Info(LOCTEXT("ExportSuccess", "Sequence Exported Successfully!"));
-	Info.bUseLargeFont = false;
-	Info.bUseSuccessFailIcons = false;
-	Info.ExpireDuration = 5.0f;
-	Info.HyperlinkText = LOCTEXT("ShowNewAssetsInContentBrowser", "Show in content browser");
-	Info.Hyperlink = FSimpleDelegate::CreateLambda([WeakSelectedObjects]()
-		{
-			TArray<UObject*> SyncObjects;
-
-			for (const TWeakObjectPtr<> WeakObject : WeakSelectedObjects)
-			{
-				if (UObject* const SyncObject = WeakObject.Get())
-				{
-					SyncObjects.Add(SyncObject);
-				}
-			}
-
-			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-			ContentBrowserModule.Get().SyncBrowserToAssets(SyncObjects);
-		});
-
-	FSlateNotificationManager::Get().AddNotification(Info);
-}
-
-bool FAvaSequencer::CanSpawnPlayers() const
-{
-	return GetSelectedSequenceItems().Num() > 0;
-}
-
-void FAvaSequencer::SpawnPlayers()
-{
-	if (!GEditor)
-	{
-		return;
-	}
-
-	UWorld* World = Provider.GetPlaybackContext()->GetWorld();
-	if (!World)
-	{
-		return;
-	}
-
-	UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(AAvaSequenceActor::StaticClass());
-	if (!ensure(ActorFactory))
-	{
-		return;
-	}
-
-	TArray<UAvaSequence*> Sequences = GetSelectedSequences();
-
-	FScopedTransaction Transaction(LOCTEXT("SpawnSequencePlayers", "Spawn Sequence Players"));
-
-	for (UAvaSequence* Sequence : Sequences)
-	{
-		check(Sequence);
-		GEditor->UseActorFactory(ActorFactory, FAssetData(Sequence), &FTransform::Identity);
-	}
-
-	const FText NotifyText = FText::Format(LOCTEXT("SpawnPlayerSuccess", "{0} Sequence Players Spawned Successfully!")
-		, FText::FromString(FString::FromInt(Sequences.Num())));
-
-	FNotificationInfo Info(NotifyText);
-	Info.bUseLargeFont = false;
-	Info.bUseSuccessFailIcons = false;
-	FSlateNotificationManager::Get().AddNotification(Info);
-}
-
-bool FAvaSequencer::CanDeleteSequence() const
-{
-	return GetProvider().CanEditOrPlaySequences();
-}
-
-void FAvaSequencer::DeleteSequence()
-{
-	DeleteSequences(TSet<UAvaSequence*> { GetSelectedSequences() });
-}
-
 void FAvaSequencer::DeleteSequences(const TSet<UAvaSequence*>& InSequences)
 {
 	if (InSequences.IsEmpty())
@@ -1517,83 +1363,6 @@ void FAvaSequencer::DeleteSequences(const TSet<UAvaSequence*>& InSequences)
 	if (UBlueprint* const Blueprint = Cast<UBlueprint>(Outer))
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-	}
-}
-
-bool FAvaSequencer::CanRelabelSequence() const
-{
-	const bool bCanEditSequences = GetProvider().CanEditOrPlaySequences();
-	return bCanEditSequences && SequenceTreeView->GetNumItemsSelected() == 1;
-}
-
-void FAvaSequencer::RelabelSequence()
-{
-	TArray<FAvaSequenceItemPtr> SelectedItems = SequenceTreeView->GetSelectedItems();
-	check(SelectedItems.Num() == 1);
-
-	const FAvaSequenceItemPtr& SelectedItem = SelectedItems[0];
-	SelectedItem->RequestRelabel();
-}
-
-bool FAvaSequencer::CanPlaySequences() const
-{
-	const bool bCanEditSequences = GetProvider().CanEditOrPlaySequences();
-	return bCanEditSequences && GetSelectedSequenceItems().Num() > 0;
-}
-
-void FAvaSequencer::PlaySequences()
-{
-	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
-
-	FAvaSequencePlayParams PlaySettings;
-	PlaySettings.AdvancedSettings.bRestoreState = true;
-
-	for (UAvaSequence* const Sequence : SelectedSequences)
-	{
-		IAvaSequencePlaybackObject* const PlaybackObject = Provider.GetPlaybackObject();
-		if (Sequence && PlaybackObject)
-		{
-			PlaybackObject->PlaySequence(Sequence, PlaySettings);
-		}
-	}
-}
-
-bool FAvaSequencer::CanContinueSequences() const
-{
-	const bool bCanEditSequences = GetProvider().CanEditOrPlaySequences();
-	return bCanEditSequences && GetSelectedSequenceItems().Num() > 0;
-}
-
-void FAvaSequencer::ContinueSequences()
-{
-	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
-
-	for (UAvaSequence* const Sequence : SelectedSequences)
-	{
-		IAvaSequencePlaybackObject* const PlaybackObject = Provider.GetPlaybackObject();
-		if (Sequence && PlaybackObject)
-		{
-			PlaybackObject->ContinueSequence(Sequence);
-		}
-	}
-}
-
-bool FAvaSequencer::CanStopSequences() const
-{
-	return GetSelectedSequenceItems().Num() > 0;
-}
-
-void FAvaSequencer::StopSequences()
-{
-	const TArray<UAvaSequence*> SelectedSequences = GetSelectedSequences();
-
-	for (UAvaSequence* const Sequence : SelectedSequences)
-	{
-		IAvaSequencePlaybackObject* const PlaybackObject = Provider.GetPlaybackObject();
-		if (Sequence && PlaybackObject)
-		{
-			PlaybackObject->StopSequence(Sequence);
-		}
 	}
 }
 
@@ -2040,7 +1809,16 @@ TSharedRef<SWidget> FAvaSequencer::CreateSequenceWidget()
 		Sequencer->RegisterDrawerSection(SidebarDrawerId, MakeShared<FAvaSequenceSettingsDetails>(ThisSequencerRef));
 	}
 
-	RegisterNavigationTool();
+	if (UObject* const PlaybackContextObject = Provider.GetPlaybackContext())
+	{
+		if (UWorld* const World = PlaybackContextObject->GetWorld())
+		{
+			if (UAvaSequencerSubsystem* const SequencerSubsystem = World->GetSubsystem<UAvaSequencerSubsystem>())
+			{
+				SequencerSubsystem->OnSequencerCreated().Broadcast(SharedThis(this));
+			}
+		}
+	}
 
 	return Sequencer->GetSequencerWidget();
 }
@@ -2113,13 +1891,6 @@ void FAvaSequencer::OnEditorSelectionChanged(const FAvaEditorSelection& InEditor
 
 void FAvaSequencer::NotifyOnSequenceTreeChanged()
 {
-	using namespace UE::SequenceNavigator;
-
-	if (const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(GetSequencer()))
-	{
-		Tool->RequestRefresh();
-	}
-
 	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
 	if (!SequenceTreeView.IsValid() || !SequenceProvider)
 	{
@@ -2206,47 +1977,9 @@ void FAvaSequencer::PostRedo(const bool bInSuccess)
 	PostUndo(bInSuccess);
 }
 
-TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> FAvaSequencer::GetSelectedSequenceItems() const
-{
-	using namespace UE::SequenceNavigator;
-
-	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return {};
-	}
-
-	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
-	if (!Tool.IsValid())
-	{
-		return {};
-	}
-
-	const TArray<FNavigationToolItemPtr> SelectedItems = Tool->GetSelectedItems();
-	if (SelectedItems.IsEmpty())
-	{
-		return {};
-	}
-
-	TArray<TSharedPtr<FNavigationToolAvaSequence>> SelectedSequenceItems;
-	SelectedSequenceItems.Reserve(SelectedItems.Num());
-
-	for (const FNavigationToolItemPtr& Item : SelectedItems)
-	{
-		if (FNavigationToolAvaSequence* const AvaSequenceItem = Item->CastTo<FNavigationToolAvaSequence>())
-		{
-			SelectedSequenceItems.Add(SharedThis(AvaSequenceItem));
-		}
-	}
-
-	return SelectedSequenceItems;
-}
-
 TArray<UAvaSequence*> FAvaSequencer::GetSelectedSequences() const
 {
-	using namespace UE::SequenceNavigator;
-
-	const TArray<TSharedPtr<FNavigationToolAvaSequence>> SelectedItems = GetSelectedSequenceItems();
+	const TArray<TSharedPtr<IAvaSequenceItem>> SelectedItems = SequenceTreeView->GetSelectedItems();
 	if (SelectedItems.IsEmpty())
 	{
 		return {};
@@ -2255,9 +1988,9 @@ TArray<UAvaSequence*> FAvaSequencer::GetSelectedSequences() const
 	TArray<UAvaSequence*> SelectedAvaSequences;
 	SelectedAvaSequences.Reserve(SelectedItems.Num());
 
-	for (const TSharedPtr<FNavigationToolAvaSequence>& SequenceItem : SelectedItems)
+	for (const TSharedPtr<IAvaSequenceItem>& SequenceItem : SelectedItems)
 	{
-		if (UAvaSequence* const AvaSequence = SequenceItem->GetAvaSequence())
+		if (UAvaSequence* const AvaSequence = SequenceItem->GetSequence())
 		{
 			SelectedAvaSequences.Add(AvaSequence);
 		}
@@ -2440,54 +2173,6 @@ const TArray<TWeakObjectPtr<UAvaSequence>>& FAvaSequencer::GetRootSequences() co
 	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
 	check(SequenceProvider);
 	return SequenceProvider->GetRootSequences();
-}
-
-void FAvaSequencer::RegisterNavigationTool()
-{
-	using namespace UE::SequenceNavigator;
-
-	if (!SequencerWeak.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<ISequencer> Sequencer = SequencerWeak.Pin().ToSharedRef();
-	const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
-
-	const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId
-		, UE::AvaSequencer::FAvaNavigationToolProvider::Identifier);
-	if (!FoundProvider.IsValid())
-	{
-		NavigationToolProvider = MakeShared<UE::AvaSequencer::FAvaNavigationToolProvider>(SharedThis(this));
-		FNavigationToolExtender::RegisterToolProvider(Sequencer, NavigationToolProvider.ToSharedRef());
-	}
-}
-
-void FAvaSequencer::UnregisterNavigationTool()
-{
-	using namespace UE::SequenceNavigator;
-
-	if (!NavigationToolProvider.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
-	if (!Tool.IsValid())
-	{
-		return;
-	}
-
-	const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
-	FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());
-
-	NavigationToolProvider.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -48,4 +48,4 @@ private:
 	bool bSequenceInProgress = false;
 };
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator

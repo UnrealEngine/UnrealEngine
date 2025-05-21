@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaNavigationToolStatusColumn.h"
+#include "Columns/SAvaNavigationToolStatus.h"
 #include "ISequencer.h"
-#include "NavigationTool/NavigationToolAvaSequence.h"
-#include "NavigationTool/Columns/SAvaNavigationToolStatus.h"
+#include "Items/NavigationToolAvaSequence.h"
 #include "Styling/AppStyle.h"
 #include "INavigationTool.h"
 #include "INavigationToolView.h"
@@ -61,6 +61,6 @@ TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNa
 	return SNew(SAvaNavigationToolStatus, InItem, InView, InRow, Sequencer.ToSharedRef());
 }
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

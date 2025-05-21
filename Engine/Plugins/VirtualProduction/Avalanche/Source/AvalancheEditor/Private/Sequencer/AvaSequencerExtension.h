@@ -24,8 +24,6 @@ public:
 
 	explicit FAvaSequencerExtension(FName InSequencerTabId, bool bInSupportsDrawerWidget);
 
-	TSharedPtr<IAvaSequencer> GetAvaSequencer() const { return AvaSequencer; }
-
 	TSharedPtr<ISequencer> GetSequencer() const;
 
 	void OnObjectRenamed(UObject* InRenamedObject, const FText& InDisplayNameText);
@@ -35,6 +33,7 @@ public:
 	virtual FAvaSequencerArgs MakeSequencerArgs() const;
 
 	//~ Begin IAvaEditorExtension
+	virtual TSharedPtr<IAvaSequencer> GetAvaSequencer() const override { return AvaSequencer; }
 	virtual void Activate() override;
 	virtual void Deactivate() override;
 	virtual void Cleanup() override;

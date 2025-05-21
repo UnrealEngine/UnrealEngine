@@ -28,4 +28,4 @@ protected:
 	//~ End INavigationToolColumn
 };
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator

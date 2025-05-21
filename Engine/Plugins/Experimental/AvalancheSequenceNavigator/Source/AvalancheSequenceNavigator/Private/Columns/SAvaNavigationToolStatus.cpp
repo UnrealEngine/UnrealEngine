@@ -8,7 +8,7 @@
 #include "IAvaSequencerProvider.h"
 #include "INavigationToolView.h"
 #include "ISequencer.h"
-#include "NavigationTool/NavigationToolAvaSequence.h"
+#include "Items/NavigationToolAvaSequence.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SNavigationToolTreeRow.h"
@@ -141,6 +141,6 @@ TOptional<float> SAvaNavigationToolStatus::GetProgressPercent() const
 	return Progress;
 }
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

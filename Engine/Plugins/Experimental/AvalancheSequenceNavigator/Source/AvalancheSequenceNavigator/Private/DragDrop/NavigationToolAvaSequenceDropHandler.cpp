@@ -8,8 +8,8 @@
 #include "INavigationTool.h"
 #include "ItemActions/NavigationToolAddItem.h"
 #include "ItemActions/NavigationToolRemoveItem.h"
+#include "Items/NavigationToolAvaSequence.h"
 #include "Misc/Optional.h"
-#include "NavigationTool/NavigationToolAvaSequence.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolAvaSequenceDropHandler"
@@ -209,6 +209,6 @@ void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigat
 	}
 }
 
-} // UE::SequenceNavigator
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

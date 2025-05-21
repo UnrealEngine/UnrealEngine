@@ -18,6 +18,7 @@ class IAvaSequencerProvider;
 class IPropertyHandle;
 class ISequencer;
 class SWidget;
+class UAvaSequence;
 class UObject;
 class USequencerSettings;
 
@@ -69,4 +70,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSequenceRemoved, UAvaSequence*);
 	virtual FOnSequenceRemoved& OnSequenceRemoved() = 0;
+
+	virtual bool CanAddSequence() const = 0;
+	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr) = 0;
+
+	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences) = 0;
 };

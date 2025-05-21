@@ -14,9 +14,10 @@ struct FAvaSequencePreset
 {
 	GENERATED_BODY()
 
-	FAvaSequencePreset() = default;
+	AVALANCHESEQUENCER_API FAvaSequencePreset() = default;
+	AVALANCHESEQUENCER_API virtual ~FAvaSequencePreset() = default;
 
-	explicit FAvaSequencePreset(FName InPresetName)
+	AVALANCHESEQUENCER_API explicit FAvaSequencePreset(FName InPresetName)
 		: PresetName(InPresetName)
 	{
 	}
@@ -25,7 +26,7 @@ struct FAvaSequencePreset
 
 	bool ShouldModifyMovieScene() const;
 
-	void ApplyPreset(UAvaSequence* InSequence) const;
+	AVALANCHESEQUENCER_API void ApplyPreset(UAvaSequence* InSequence) const;
 
 	bool operator==(const FAvaSequencePreset& InOther) const
 	{

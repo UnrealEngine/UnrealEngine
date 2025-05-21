@@ -43,15 +43,9 @@ namespace UE
 		class SOutlinerView;
 	}
 
-	namespace AvaSequencer
-	{
-		class FAvaNavigationToolProvider;
-	}
-
 	namespace SequenceNavigator
 	{
 		class FNavigationToolAvaSequence;
-		class FNavigationToolProvider;
 	}
 }
 
@@ -196,36 +190,14 @@ public:
 	virtual void NotifyOnSequenceTreeChanged() override;
 	virtual const TArray<TWeakObjectPtr<UAvaSequence>>& GetRootSequences() const override;
 
+	virtual bool CanAddSequence() const override;
+	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr) override;
+
+	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences) override;
+
 	//~ End IAvaSequencer
 
-	virtual bool CanAddSequence() const;
-	virtual UAvaSequence* AddSequence(UAvaSequence* const InParentSequence = nullptr);
-
-	virtual bool CanDuplicateSequences() const;
-	virtual void DuplicateSequences();
-
-	virtual bool CanExportSequences() const;
-	virtual void ExportSequences();
-
-	virtual bool CanSpawnPlayers() const;
-	virtual void SpawnPlayers();
-
-	virtual bool CanDeleteSequence() const;
-	virtual void DeleteSequence();
-	virtual void DeleteSequences(const TSet<UAvaSequence*>& InSequences);
-
-	virtual bool CanRelabelSequence() const;
-	virtual void RelabelSequence();
-
-	virtual bool CanPlaySequences() const;
-	virtual void PlaySequences();
-
-	virtual bool CanContinueSequences() const;
-	virtual void ContinueSequences();
-
-	virtual bool CanStopSequences() const;
-	virtual void StopSequences();
-
+	// BEGIN REMOVE AFTER OLD TREE VIEW REMOVAL
 	bool AddSequence_CanExecute() const;
 	void AddSequence_Execute();
 
@@ -252,6 +224,7 @@ public:
 
 	bool StopSequences_CanExecute() const;
 	void StopSequences_Execute();
+	// END REMOVE AFTER OLD TREE VIEW REMOVAL
 
 	/** Called when PostUndo has been called for the given sequence */
 	void OnSequenceEditUndo(UAvaSequence* InSequence);
@@ -262,8 +235,6 @@ public:
 	// End of FEditorUndoClient
 
 private:
-	TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> GetSelectedSequenceItems() const;
-
 	TArray<UAvaSequence*> GetSelectedSequences() const;
 
 	TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerView() const;
@@ -280,9 +251,6 @@ private:
 	void ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder);
 
 	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer);
-
-	void RegisterNavigationTool();
-	void UnregisterNavigationTool();
 
 	FOnViewedSequenceChanged OnViewedSequenceChanged;
 
@@ -349,6 +317,4 @@ private:
 	TSharedPtr<FExtender> SidebarExtender;
 
 	FDelegateHandle SidebarSelectionExtenderHandle;
-
-	TSharedPtr<UE::AvaSequencer::FAvaNavigationToolProvider> NavigationToolProvider;
 };

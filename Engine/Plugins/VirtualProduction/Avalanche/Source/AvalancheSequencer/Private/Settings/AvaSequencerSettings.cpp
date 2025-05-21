@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaSequencerSettings.h"
+#include "Settings/AvaSequencerSettings.h"
 #include "AvaSequenceDefaultTags.h"
 #include "Misc/FrameRate.h"
 

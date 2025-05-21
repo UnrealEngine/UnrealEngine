@@ -15,7 +15,6 @@ class ISequencer;
 class UAvaSceneSubsystem;
 class UAvaSequencerSubsystem;
 class UWorld;
-enum class EMovieSceneTransformChannel : uint32;
 
 struct FAvaSequencerUtils
 {
@@ -47,11 +46,11 @@ struct FAvaSequencerUtils
 	static UAvaSceneSubsystem* GetSceneSubsystem(const TSharedRef<ISequencer>& InSequencer);
 
 	/** @return Motion Design Scene Interface from an ISequencer */
-	static IAvaSceneInterface* GetSceneInterface(const TSharedRef<ISequencer>& InSequencer);
+	AVALANCHESEQUENCER_API static IAvaSceneInterface* GetSceneInterface(const TSharedRef<ISequencer>& InSequencer);
 
 	/** @return Motion Design Sequence Provider from an ISequencer */
-	static IAvaSequenceProvider* GetSequenceProvider(const TSharedRef<ISequencer>& InSequencer);
+	AVALANCHESEQUENCER_API static IAvaSequenceProvider* GetSequenceProvider(const TSharedRef<ISequencer>& InSequencer);
 
 	/** @return Motion Design Sequencer from an ISequencer */
-	static TSharedPtr<IAvaSequencer> GetAvaSequencer(const TSharedRef<ISequencer>& InSequencer);
+	AVALANCHESEQUENCER_API static TSharedPtr<IAvaSequencer> GetAvaSequencer(const TSharedRef<ISequencer>& InSequencer);
 };

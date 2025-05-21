@@ -9,6 +9,7 @@
 
 class FEditorModeTools;
 class FEditorViewportClient;
+class IAvaSequencer;
 class IAvaSequencePlaybackObject;
 class IAvaSequenceProvider;
 class ISequencer;
@@ -21,6 +22,8 @@ class IAvaSequencerProvider
 {
 public:
     virtual ~IAvaSequencerProvider() = default;
+
+	virtual TSharedPtr<IAvaSequencer> GetAvaSequencer() const = 0;
 
 	/** Option for FAvaSequencer to use an externally instanced ISequencer instead of instancing its own */
 	virtual TSharedPtr<ISequencer> GetExternalSequencer() const { return nullptr; };

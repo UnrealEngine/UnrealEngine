@@ -35,7 +35,7 @@ public:
 		return EndTime;
 	}
 
-	TConstArrayView<FAvaSequencePreset> GetDefaultSequencePresets() const;
+	AVALANCHESEQUENCER_API TConstArrayView<FAvaSequencePreset> GetDefaultSequencePresets() const;
 
 	const TSet<FAvaSequencePreset>& GetCustomSequencePresets() const
 	{
