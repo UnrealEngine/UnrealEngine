@@ -90,7 +90,7 @@ uint GetRadiosityTileCount(uint ViewIndex)
 uint2 GetProbeJitter(uint IndirectLightingTemporalIndex)
 {
 	uint TemporalIndex = (FixedJitterIndex < 0 ? IndirectLightingTemporalIndex : FixedJitterIndex);
-	return Hammersley16(TemporalIndex % MaxFramesAccumulated, MaxFramesAccumulated, 0) * ProbeSpacingInCardTexels;
+	return Hammersley16(TemporalIndex % MaxFramesAccumulated, MaxFramesAccumulated, uint2(0x4ae4, 0x9bdb)) * ProbeSpacingInCardTexels;
 }
 
 FRadiosityTileData GetRadiosityTile(uint TileIndex)
