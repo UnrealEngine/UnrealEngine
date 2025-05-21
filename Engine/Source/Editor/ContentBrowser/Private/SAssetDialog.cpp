@@ -1182,13 +1182,14 @@ void SAssetDialog::SetCurrentlySelectedPath(const FString& NewPath, const EConte
 	// Update Navigation Bar
 	if (NavigationBar && AssetPicker && PathPicker)
 	{
+		// Calling this function will invalidate the const-ref parameter NewPath
 		ContentBrowserUtils::UpdateNavigationBar(NavigationBar, AssetPicker->GetAssetView(), PathPicker->GetPathView());
 	}
 	
 	UpdateInputValidity();
 
 	HistoryManager.AddHistoryData();
-	RecentDirectories.AddUnique(InPathType == EContentBrowserPathType::Virtual ? NewPath : NewVirtualPath.ToString());
+	RecentDirectories.AddUnique(InPathType == EContentBrowserPathType::Virtual ? CurrentlySelectedPath : NewVirtualPath.ToString());
 
 	OnPathSelected.ExecuteIfBound(NewPath);
 }
