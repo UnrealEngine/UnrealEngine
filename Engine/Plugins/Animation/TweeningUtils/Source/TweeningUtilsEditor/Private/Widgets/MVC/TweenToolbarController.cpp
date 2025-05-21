@@ -136,7 +136,7 @@ void FTweenToolbarController::SetSelectedTweenModel(FTweenModel& InTweenModel)
 
 TSharedRef<SWidget> FTweenToolbarController::MakeTweenModeMenu() const
 {
-	FMenuBuilder MenuBuilder(true, CommandList);
+	FMenuBuilder MenuBuilder(false, CommandList);
 
 	TweenModels->ForEachModel([this, &MenuBuilder](const FTweenModel& InTweenModel)
 	{

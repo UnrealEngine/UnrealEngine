@@ -8,6 +8,7 @@
 
 namespace UE::TweeningUtilsEditor
 {
+	
 static FVector2D ComputeButtonSize(const FTweenWidgetArgs& InWidgetArgs)
 {
 	const FSlateBrush* SliderIconBrush = InWidgetArgs.SliderIconAttr.Get();
@@ -21,11 +22,24 @@ static FVector2D ComputeBarOffset(const FTweenWidgetArgs& InWidgetArgs)
 	const FVector2D HalfButtonOffset { ComputeButtonSize(InWidgetArgs).X / 2.0, 0.0 };
 	return HalfButtonOffset;
 }
+
+static FVector2D GetBarDimensions(const FGeometry& AllottedGeometry, const FTweenWidgetArgs& InWidgetArgs)
+{
+	const FVector2D& Dimensions = InWidgetArgs.Style->BarDimensions;
+	
+	// This handles widgets slots set to Auto and Filled. At least take the amount of space defined by the style.
+	// If there is more horizontal space available, fill that space out.
+	// Do not fill vertically because it looks broken: use the style value.
+	const FVector2D BarSize = FVector2D{ FMath::Max(Dimensions.X, AllottedGeometry.GetLocalSize().X), Dimensions.Y };
+	
+	return BarSize
+		// Account for the offset (left) and inset (right); there needs to be enough space to fully drag the button to the left and right.
+		- 2 * ComputeBarOffset(InWidgetArgs);
+}
 	
 void GetBarGeometry(const FGeometry& AllottedGeometry, const FTweenWidgetArgs& InWidgetArgs, FGeometry& OutBarArea)
 {
-	const FVector2D& Dimensions = InWidgetArgs.Style->BarDimensions;
-	const FVector2D BarSize = FVector2D{ Dimensions.X, Dimensions.Y };
+	const FVector2D BarSize = GetBarDimensions(AllottedGeometry, InWidgetArgs);
 	OutBarArea = AllottedGeometry.MakeChild(
 		BarSize, FSlateLayoutTransform(ComputeBarOffset(InWidgetArgs) + FVector2D{ 0.f, AllottedGeometry.Size.Y / 2.f - BarSize.Y / 2.f })
 		);
@@ -35,7 +49,7 @@ static FGeometry MakeGeometryOnBar(
 	float InNormalizedBarPos, const FTweenWidgetArgs& InWidgetArgs, const FVector2D& InSize, const FGeometry& InAllottedGeometry
 	)
 {
-	const FVector2D& Dimensions = InWidgetArgs.Style->BarDimensions;
+	const FVector2D Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
 	const float HorizontalOffset = Dimensions.X * InNormalizedBarPos - (InSize.X / 2.f);
 	return InAllottedGeometry.MakeChild(
 		InSize,
@@ -49,7 +63,7 @@ static FGeometry MakeGeometryOnBar(
 	
 void GetDragValueIndicationGeometry(const FGeometry& InAllottedGeometry, const FTweenWidgetArgs& InWidgetArgs, float InSliderPosition, FGeometry& OutDragValueIndication)
 {
-	const FVector2D& Dimensions = InWidgetArgs.Style->BarDimensions;
+	const FVector2D Dimensions = GetBarDimensions(InAllottedGeometry, InWidgetArgs);
 	
 	const float RelativeWidth = InSliderPosition - 0.5f;
 	const float AbsoluteWidth = FMath::Abs(RelativeWidth) * Dimensions.X;

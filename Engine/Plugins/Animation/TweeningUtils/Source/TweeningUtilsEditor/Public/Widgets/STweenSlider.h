@@ -113,6 +113,8 @@ private:
 	bool IsMouseDown() const;
 	bool IsDragging() const;
 
+	void OnStartDragOp() const;
+
 	/** If the user is currently hovering a point, set the blend value to that point's value.  */
 	void HandlePickValueOfCurrentlyHoveredPoint(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) const;
 
