@@ -27,6 +27,13 @@ TAutoConsoleVariable<bool> CVarHttpCurlAllowHTTP2(
 	ECVF_Default
 );
 
+TAutoConsoleVariable<bool> CVarHttpAlwaysSetContentLengthEnabled(
+	TEXT("http.AlwaysSetContentLengthEnabled"),
+	false,
+	TEXT("Always set Content-Length header even if there is no content to upload when do the http request"),
+	ECVF_SaveForNextBoot
+);
+
 #if WITH_SSL
 static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 {
@@ -821,7 +828,10 @@ bool FCurlHttpRequest::SetupRequest()
 	// content-length should be present http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
 	if (GetHeader(TEXT("Content-Length")).IsEmpty())
 	{
-		SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), RequestPayload->GetContentLength()));
+		if (RequestPayload->GetContentLength() != 0 || CVarHttpAlwaysSetContentLengthEnabled.GetValueOnAnyThread())
+		{
+			SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), RequestPayload->GetContentLength()));
+		}
 	}
 
 	// Remove "Expect: 100-continue" since this is supposed to cause problematic behavior on Amazon ELB (and WinInet doesn't send that either)
