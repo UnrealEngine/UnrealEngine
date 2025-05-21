@@ -235,6 +235,8 @@ private:
 
 	void FixupHLODSetup(FRuntimePartitionDesc& RuntimePartition);
 
+	void RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData);
+
 	/** Array of runtime partition descriptors */
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (TitleProperty = "Name"))
 	TArray<FRuntimePartitionDesc> RuntimePartitions;

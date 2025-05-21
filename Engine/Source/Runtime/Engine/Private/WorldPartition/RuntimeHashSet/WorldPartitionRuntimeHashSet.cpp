@@ -242,8 +242,7 @@ void UWorldPartitionRuntimeHashSet::OnBeginPlay()
 		{
 #if !WITH_EDITOR
 			FRuntimePartitionStreamingData& NonConstStreamingData = (const_cast<FRuntimePartitionStreamingData&>(StreamingData));		
-			NonConstStreamingData.SpatiallyLoadedCells.SetNum(Algo::RemoveIf(NonConstStreamingData.SpatiallyLoadedCells, [this](UWorldPartitionRuntimeCell* Cell) { return !IsCellRelevantFor(Cell->GetClientOnlyVisible()); }));
-			NonConstStreamingData.NonSpatiallyLoadedCells.SetNum(Algo::RemoveIf(NonConstStreamingData.NonSpatiallyLoadedCells, [this](UWorldPartitionRuntimeCell* Cell) { return !IsCellRelevantFor(Cell->GetClientOnlyVisible()); }));
+			RemoveIrrelevantCells(NonConstStreamingData);
 #endif
 			StreamingData.CreatePartitionsSpatialIndex();
 			return true;
@@ -505,6 +504,17 @@ bool UWorldPartitionRuntimeHashSet::InjectExternalStreamingObject(URuntimeHashEx
 	if (Super::InjectExternalStreamingObject(ExternalStreamingObject))
 	{
 		URuntimeHashSetExternalStreamingObject* HashSetExternalStreamingObject = CastChecked<URuntimeHashSetExternalStreamingObject>(ExternalStreamingObject);
+
+#if !WITH_EDITOR
+		if (UWorld* OuterWorld = GetTypedOuter<UWorld>(); OuterWorld && OuterWorld->HasBegunPlay())
+		{
+			for (FRuntimePartitionStreamingData& StreamingData : HashSetExternalStreamingObject->RuntimeStreamingData)
+			{
+				RemoveIrrelevantCells(StreamingData);
+			}
+		}
+#endif
+
 		HashSetExternalStreamingObject->CreatePartitionsSpatialIndex();
 		UpdateRuntimeDataGridMap();
 		return true;
@@ -1283,6 +1293,12 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingData(TFunctionRef<bool(const
 			}
 		}
 	}
+}
+
+void UWorldPartitionRuntimeHashSet::RemoveIrrelevantCells(FRuntimePartitionStreamingData& StreamingData)
+{
+	StreamingData.SpatiallyLoadedCells.SetNum(Algo::RemoveIf(StreamingData.SpatiallyLoadedCells, [this](UWorldPartitionRuntimeCell* Cell) { return !IsCellRelevantFor(Cell->GetClientOnlyVisible()); }));
+	StreamingData.NonSpatiallyLoadedCells.SetNum(Algo::RemoveIf(StreamingData.NonSpatiallyLoadedCells, [this](UWorldPartitionRuntimeCell* Cell) { return !IsCellRelevantFor(Cell->GetClientOnlyVisible()); }));
 }
 
 void UWorldPartitionRuntimeHashSet::UpdateRuntimeDataGridMap()
