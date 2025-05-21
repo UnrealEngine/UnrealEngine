@@ -292,18 +292,29 @@ namespace Audio
 		if (Buffer->DecompressionState && Buffer->DecompressionState->StreamCompressedInfo(InWave, &QualityInfo))
 		{
 			// Refresh the wave data
-			const int64 NumFrames = QualityInfo.NumChannels && QualityInfo.SampleDataSize > 0 ?
-				QualityInfo.SampleDataSize / sizeof(int16) / QualityInfo.NumChannels : 0;
-			
-			InWave->SetNumFrames(IntCastChecked<uint32>(NumFrames));
-			InWave->SetSampleRate(QualityInfo.SampleRate, /* bFromDecoders */ true);
-			InWave->NumChannels = QualityInfo.NumChannels;
+			if (QualityInfo.SampleRate != 0)
+			{
+				InWave->SetSampleRate(QualityInfo.SampleRate, /* bFromDecoders */ true);
+			}
+			if (QualityInfo.NumChannels != 0)
+			{
+				ensure(QualityInfo.NumChannels <= AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+				InWave->NumChannels = QualityInfo.NumChannels;
+			}
 			if (QualityInfo.SampleDataSize != 0)
 			{
+				if (QualityInfo.NumChannels > 0)
+				{
+					// Update the NumFrames *if* the decoders have returned how big the sample data is.
+					// Some decoder implementations don't do this because of how they organise the bit-stream for streaming.
+					const int64 NumFrames = QualityInfo.SampleDataSize / sizeof(int16) / QualityInfo.NumChannels;
+					InWave->SetNumFrames(IntCastChecked<uint32>(NumFrames));
+				}
 				InWave->RawPCMDataSize = QualityInfo.SampleDataSize;
 			}
 			if (QualityInfo.Duration != 0.0f)
 			{
+				ensure(QualityInfo.Duration > 0.0f);
 				InWave->Duration = QualityInfo.Duration;
 			}
 		}

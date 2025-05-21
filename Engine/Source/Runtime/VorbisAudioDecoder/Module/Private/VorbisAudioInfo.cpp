@@ -674,7 +674,7 @@ const uint8* FVorbisAudioInfo::GetLoadedChunk(FSoundWaveProxyPtr InSoundWave, ui
 		}
 		else
 		{
-			CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, false, true);
+			CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, /* bBlockForLoad */ true, true);
 			OutChunkSize = CurCompressedChunkHandle.Num();
 			return CurCompressedChunkHandle.GetData();
 		}
