@@ -791,7 +791,7 @@ namespace UnrealBuildTool
 
 			foreach (ModuleDescriptor ModuleInfo in Descriptors)
 			{
-				if (!ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, Name, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, out string? InvalidReason))
+				if (!ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, out string? InvalidReason))
 				{
 					invalidReasons.Add(InvalidReason);
 				}
