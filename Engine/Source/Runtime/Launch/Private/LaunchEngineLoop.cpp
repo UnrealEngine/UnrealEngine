@@ -2729,7 +2729,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		SCOPED_BOOT_TIMING("InitIoDispatcher");
 		FIoDispatcher::InitializePostSettings();
 	}
-#endif
+
+	FModuleManager::Get().LoadModule("IoStoreOnDemandCore");
+#if UE_WITH_IOSTOREONDEMAND
+	FModuleManager::Get().LoadModule("IoStoreOnDemand");
+#endif // UE_WITH_IOSTOREONDEMAND
+
+#endif // USE_IO_DISPATCHER
 
 	// Let LogConsole know what ini file it should use to save its setting on exit.
 	// We can't use GGameIni inside log console because it's destroyed in the global
@@ -6227,13 +6233,6 @@ bool FEngineLoop::AppInit( )
 		// Apply boot hotfixes
 		UE::ConfigUtilities::ApplyCVarsFromBootHotfix();
 	}
-
-#if USE_IO_DISPATCHER
-	FModuleManager::Get().LoadModule("IoStoreOnDemandCore");
-#if UE_WITH_IOSTOREONDEMAND
-	FModuleManager::Get().LoadModule("IoStoreOnDemand");
-#endif
-#endif
 
 	// Apply config driven presets
 	FTraceAuxiliary::InitializePresets(FCommandLine::Get());
