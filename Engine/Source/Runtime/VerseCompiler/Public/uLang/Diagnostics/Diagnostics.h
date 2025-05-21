@@ -11,7 +11,7 @@ namespace uLang
 {
 enum class EBuildEvent
 {
-    ExperimentalDefinition,
+    UseOfExperimentalDefinition,
     PersistentWeakMapDefinition,
     FunctionDefinition,
     ClassDefinition,
@@ -32,7 +32,7 @@ struct SBuildEventInfo
 /// Various statistics for a given build that can be used in analytics.
 struct SBuildStatistics
 {
-    uint32_t NumExperimentalDefinitions = 0;
+    uint32_t NumUsesOfExperimentalDefinitions = 0;
     uint32_t NumPersistentWeakMaps = 0;
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
@@ -58,8 +58,7 @@ public:
     ULANG_FORCEINLINE const TSRefArray<SGlitch>& GetGlitches() const { return _Glitches; }
     ULANG_FORCEINLINE bool                            IsGlitchWithId(uintptr_t VstIdentifier) const { return _Glitches.ContainsByPredicate([VstIdentifier](const SGlitch* Glitch) -> bool { return Glitch->_Locus._VstIdentifier == VstIdentifier; }); }
 
-    // Experimental definition metrics.
-    ULANG_FORCEINLINE bool HasUseOfExperimentalDefinition() const { return _bUsesExperimentalDefinition; }
+    ULANG_FORCEINLINE bool HasUseOfExperimentalDefinition() const { return _Statistics.NumUsesOfExperimentalDefinitions > 0; }
     ULANG_FORCEINLINE const SBuildStatistics& GetStatistics() const
     {
         return _Statistics;
@@ -116,13 +115,12 @@ public:
         _Statistics.NumClasses += Other._Statistics.NumClasses;
         _Statistics.NumFunctions += Other._Statistics.NumFunctions;
         _Statistics.NumTopLevelDefinitions += Other._Statistics.NumTopLevelDefinitions;
-        _Statistics.NumExperimentalDefinitions += Other._Statistics.NumExperimentalDefinitions;
+        _Statistics.NumUsesOfExperimentalDefinitions += Other._Statistics.NumUsesOfExperimentalDefinitions;
 
-        for (uint32_t I = Other._Statistics.NumExperimentalDefinitions; I != 0; --I)
+        for (uint32_t I = Other._Statistics.NumUsesOfExperimentalDefinitions; I != 0; --I)
         {
-            _OnBuildStatisticEvent.Broadcast({.Count = 1, .Type = EBuildEvent::ExperimentalDefinition});
+            _OnBuildStatisticEvent.Broadcast({.Count = 1, .Type = EBuildEvent::UseOfExperimentalDefinition});
         }
-        _bUsesExperimentalDefinition |= Other._bUsesExperimentalDefinition;
     }
 
     ULANG_FORCEINLINE void AppendPersistentWeakMap()
@@ -151,8 +149,8 @@ public:
 
     ULANG_FORCEINLINE void AppendUseOfExperimentalDefinition()
     {
-        _bUsesExperimentalDefinition = true;
-        _OnBuildStatisticEvent.Broadcast({.Count = 1, .Type = EBuildEvent::ExperimentalDefinition});
+        _Statistics.NumUsesOfExperimentalDefinitions += 1;
+        _OnBuildStatisticEvent.Broadcast({.Count = 1, .Type = EBuildEvent::UseOfExperimentalDefinition});
     }
 
     using COnGlitchEvent = TEvent<const TSRef<SGlitch>&>;
@@ -167,14 +165,12 @@ protected:
     TSRefArray<SGlitch> _Glitches;
  
     SBuildStatistics _Statistics{
-        .NumExperimentalDefinitions = 0,
+        .NumUsesOfExperimentalDefinitions = 0,
         .NumPersistentWeakMaps = 0,
         .NumFunctions = 0,
         .NumClasses = 0,
         .NumTopLevelDefinitions = 0
     };
-    
-    bool _bUsesExperimentalDefinition{false};
 
     COnGlitchEvent _OnGlitchEvent;
     COnBuildStatisticEvent _OnBuildStatisticEvent;
