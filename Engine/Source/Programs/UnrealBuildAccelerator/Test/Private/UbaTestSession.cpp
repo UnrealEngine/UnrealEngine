@@ -714,4 +714,19 @@ namespace uba
 		return true;
 #endif
 	}
+
+	#if PLATFORM_MAC
+	bool RunXCodeSelect(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+	{
+		return RunTestApp(logger, workingDir, runProcess, TC("-xcode-select"));
+	}
+	bool TestXcodeSelect(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, RunXCodeSelect);
+	}
+	bool TestRemoteXcodeSelect(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, RunXCodeSelect);
+	}
+	#endif
 }

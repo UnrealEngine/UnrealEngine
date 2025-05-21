@@ -1363,7 +1363,7 @@ UBA_EXPORT dirent* UBA_WRAPPER(readdir)(DIR* dirp)
 			++dirInfo.it;
 			if (dirInfo.it >= dirInfo.fileTableOffsets.size())
 			{
-				DEBUG_LOG_DETOURED("readdir", "(%p) -> nullptr", dirp);
+				DEBUG_LOG_DETOURED("readdir", "(%p) -> nullptr (found %u entries)", dirp, dirInfo.fileTableOffsets.size());
 				return nullptr;
 			}
 			u32 fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
@@ -1373,17 +1373,22 @@ UBA_EXPORT dirent* UBA_WRAPPER(readdir)(DIR* dirp)
 			if (info.attributes == 0) // File was deleted
 				continue;
 
+			auto nameLen = u16(strlen(dirInfo.ent.d_name));
+			bool isDir = S_ISDIR(info.attributes);
+
 			dirInfo.ent.d_ino = info.fileIndex;
+			dirInfo.ent.d_reclen = offsetof(struct dirent, d_name) + nameLen + 1;
+			dirInfo.ent.d_type = isDir ? DT_DIR : DT_REG;
+
 			#if PLATFORM_LINUX
 			dirInfo.ent.d_off = 0;
+			#else
+			dirInfo.ent.d_namlen = nameLen;
 			#endif
-			dirInfo.ent.d_reclen = sizeof(dirent);
-			dirInfo.ent.d_type = S_ISDIR(info.attributes) ? DT_DIR : DT_REG;
+
+			//DEBUG_LOG_DETOURED("readdir", "(%p) -> %p (%s)%s", dirp, &dirInfo.ent, dirInfo.ent.d_name, (isDir?" (Dir)":""));
 			return &dirInfo.ent;
 		}
-
-		DEBUG_LOG_DETOURED("readdir", "(%p) -> %p", dirp, &dirInfo.ent);
-		return &dirInfo.ent;
 	}
 
 	auto res = TRUE_WRAPPER(readdir)(dirp);
@@ -1957,7 +1962,7 @@ int SpawnEcho(char* str, pid_t* pid, const posix_spawn_file_actions_t* file_acti
 #else
 	char* const env[] = { nullptr };
 	char cmd[] = "/bin/echo"; 
-	char* const argv2[] = { str, nullptr };
+	char* const argv2[] = { cmd, str, nullptr };
 	int res = TRUE_WRAPPER(posix_spawn)(pid, cmd, file_actions, attrp, argv2, env);
 	DEBUG_LOG_TRUE("posix_spawn", "(ECHO) %s (pid: %u) -> %i", str, *pid, res);
 #endif

@@ -84,7 +84,9 @@ namespace uba
 
 
 #define UBA_MAC_TESTS \
-		UBA_POSIX_TESTS
+		UBA_POSIX_TESTS \
+		UBA_TEST(TestXcodeSelect) \
+		UBA_TEST(TestRemoteXcodeSelect) \
 
 
 
