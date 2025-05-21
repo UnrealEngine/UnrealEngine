@@ -1133,8 +1133,6 @@ void UChaosOutfit::Merge(
 {
 	using namespace UE::Chaos::OutfitAsset;
 
-	check(InSkeletalMeshRenderData);
-
 	// Filter the body size pieces to merge, or select all pieces
 	TArray<FGuid> AssetGuidsFilter;
 

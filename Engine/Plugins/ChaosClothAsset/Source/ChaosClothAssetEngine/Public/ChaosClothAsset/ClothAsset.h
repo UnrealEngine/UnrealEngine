@@ -164,7 +164,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API virtual bool HasValidClothSimulationModels() const override;
 	virtual int32 GetNumClothSimulationModels() const override
 	{
-		return 1;
+		return ClothSimulationModel.IsValid() ? 1 : 0;
 	}
 	virtual FName GetClothSimulationModelName(int32 /*ModelIndex*/) const override
 	{
