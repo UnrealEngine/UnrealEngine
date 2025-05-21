@@ -286,7 +286,7 @@ public:
 	 * @param LongName Package name to convert.
 	 * @return Short package name.
 	 */
-	static COREUOBJECT_API FString GetShortName(const FString& LongName);
+	static COREUOBJECT_API FString GetShortName(FStringView LongName);
 	static COREUOBJECT_API FString GetShortName(const FName& LongName);
 	static COREUOBJECT_API FString GetShortName(const TCHAR* LongName);
 
@@ -296,7 +296,7 @@ public:
 	 * @param LongName Package name to convert.
 	 * @return Short package name.
 	 */
-	static COREUOBJECT_API FName GetShortFName(const FString& LongName);
+	static COREUOBJECT_API FName GetShortFName(FStringView LongName);
 	static COREUOBJECT_API FName GetShortFName(const FName& LongName);
 	static COREUOBJECT_API FName GetShortFName(const TCHAR* LongName);
 
