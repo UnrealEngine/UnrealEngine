@@ -189,24 +189,6 @@ static void EnumerateHeaders(FAnsiStringView Headers, LambdaType&& Lambda)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static int32 FindMessageTerminal(const char* Data, uint32 Length)
-{
-	for (uint32 i = 4; i <= Length; ++i)
-	{
-		uint32 Candidate;
-		::memcpy(&Candidate, Data + i - 4, sizeof(Candidate));
-		if (Candidate == 0x0a0d0a0d)
-		{
-			return i;
-		}
-
-		i += (Data[i - 1] > 0x0d) ? 3 : 0;
-	}
-
-	return -1;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 template <uint32 Base=10>
 static int64 CrudeToInt(FAnsiStringView View)
 {

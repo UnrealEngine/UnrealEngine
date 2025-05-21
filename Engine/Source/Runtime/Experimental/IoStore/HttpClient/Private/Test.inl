@@ -16,6 +16,7 @@ namespace UE::IoStore::HTTP
 static void MiscTest()
 {
 #define CRLF "\r\n"
+#if 0
 	struct {
 		FAnsiStringView Input;
 		int32 Output;
@@ -31,6 +32,7 @@ static void MiscTest()
 	{
 		check(FindMessageTerminal(Input.GetData(), Input.Len()) == Output);
 	}
+#endif // 0
 
 	FMessageOffsets MsgOut;
 	check(ParseMessage("", MsgOut) == -1);
