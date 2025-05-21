@@ -531,7 +531,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		bool bReadResponse = (bUseListen && !bConnected);
 		Agent->Poll(bReadResponse || UbaCoordinatorHordeModule::bHordeForwardAgentLogs, bReadResponse ? &Response : nullptr);
 
-		if (!bUseListen)
+		if (!bUseListen || bConnected)
 		{
 			continue;
 		}
