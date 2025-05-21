@@ -103,54 +103,22 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	Activity->Stopwatch.RecvStart();
 #endif
 
-	FBuffer& Buffer = Activity->Buffer;
+	auto& Buffer = Activity->Buffer;
 
-	const char* MessageRight;
-	while (true)
+	FOutcome Outcome = Buffer.TryRecvResponse(Peer);
+	if (Outcome.IsError())
 	{
-		static const uint32 PageSize = 256;
-		auto [Dest, DestSize] = Buffer.GetMutableFree(0, PageSize);
-		FOutcome Outcome = Peer.Recv(Dest, DestSize);
-
-		if (Outcome.IsError())
-		{
-			Activity_SetError(Activity, Outcome);
-			return Outcome;
-		}
-
-		if (Outcome.IsWaiting())
-		{
-			return Outcome;
-		}
-
-		check(Outcome.IsOk());
-
-		int32 Result = Outcome.GetResult();
-		Buffer.AdvanceUsed(Result);
-
-		// Rewind a little to cover cases where the terminal is fragmented across
-		// recv() calls
-		uint32 DestBias = 0;
-		if (Dest - 3 >= Buffer.GetData() + Activity->StateParam)
-		{
-			Dest -= (DestBias = 3);
-		}
-
-		int32 MessageEnd = FindMessageTerminal(Dest, Result + DestBias);
-		if (MessageEnd < 0)
-		{
-			if (Buffer.GetSize() > (8 << 10))
-			{
-				Activity_SetError(Activity, "Headers have grown larger than expected");
-				return FOutcome::Error(Activity->ErrorReason);
-			}
-
-			continue;
-		}
-
-		MessageRight = Dest + MessageEnd;
-		break;
+		Activity_SetError(Activity, Outcome);
+		return Outcome;
 	}
+
+	if (Outcome.IsWaiting())
+	{
+		return Outcome;
+	}
+
+	check(Outcome.IsOk());
+	const char* MessageRight = Buffer.TEMP_GetMessageRight();
 
 	// Fill out the internal response object
 	FResponseInternal& Internal = Activity->Response;
