@@ -32,7 +32,16 @@ namespace UE::MetaHuman::Private
 	{
 		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
 		{
+			FProperty* SkelMeshProperty = USkeletalMeshComponent::StaticClass()->FindPropertyByName(SkelMeshComponent->GetSkeletalMeshAssetPropertyNameChecked());
+			check(SkelMeshProperty);
+			FPropertyChangedEvent SkelMeshChangedEvent{ SkelMeshProperty, EPropertyChangeType::ValueSet };
+
 			SkelMeshComponent->SetSkeletalMeshAsset(InSkelMesh);
+
+			// Empty the override materials since PostEditChangeProperty will recreate the slots in the component
+			SkelMeshComponent->OverrideMaterials.Empty();
+			SkelMeshComponent->PostEditChangeProperty(SkelMeshChangedEvent);
+			
 
 			// Update any instances of this component with the new mesh 
 			TArray<UObject*> Instances;
@@ -43,6 +52,10 @@ namespace UE::MetaHuman::Private
 				if (USkeletalMeshComponent* SkelMeshCompInstance = Cast<USkeletalMeshComponent>(Instance))
 				{
 					SkelMeshCompInstance->SetSkeletalMeshAsset(InSkelMesh);
+
+					// Empty the override materials since PostEditChangeProperty will recreate the slots in the component
+					SkelMeshCompInstance->OverrideMaterials.Empty();
+					SkelMeshCompInstance->PostEditChangeProperty(SkelMeshChangedEvent);
 				}
 			}
 
