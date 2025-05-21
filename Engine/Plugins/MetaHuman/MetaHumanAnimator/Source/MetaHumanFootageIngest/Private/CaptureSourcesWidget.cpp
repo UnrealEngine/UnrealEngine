@@ -494,9 +494,15 @@ void SCaptureSourcesWidget::OnAssetReload(EPackageReloadPhase InPhase, FPackageR
 	if (InPhase == EPackageReloadPhase::PostPackageFixup)
 	{
 		const UPackage* OldPackage = InPackageEvent->GetOldPackage();
+		if (!OldPackage)
+		{
+			return;
+		}
+		
 		UObject* OldAsset = OldPackage->FindAssetInPackage();
 
-		if (UMetaHumanCaptureSource::StaticClass()->IsChildOf(OldAsset->GetClass()))
+		if (OldAsset && 
+			UMetaHumanCaptureSource::StaticClass()->IsChildOf(OldAsset->GetClass()))
 		{
 			bool bShouldUpdate = false;
 
@@ -768,6 +774,16 @@ void SCaptureSourcesWidget::OnClose()
 			CaptureSource->GetIngester().Shutdown();
 		}
 	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	// Remove Footage Ingest asset delegates when window is closed
+	AssetRegistryModule.Get().OnAssetAdded().RemoveAll(this);
+	AssetRegistryModule.Get().OnAssetRemoved().RemoveAll(this);
+	AssetRegistryModule.Get().OnAssetRenamed().RemoveAll(this);
+	AssetRegistryModule.Get().OnAssetUpdated().RemoveAll(this);
+
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 bool SCaptureSourcesWidget::IsShowingDevelopersContent() const
