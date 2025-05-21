@@ -36,10 +36,12 @@ enum class ERigElementType : uint8
 	Reference = 0x020,
 	Connector = 0x040,
 	Socket = 0x080,
-	
+
+	// All is used in iterations, it has to be after the last valid type
+	All = Bone | Null | Control | Curve | Reference | Connector | Socket,
+
 	First = Bone UMETA(Hidden), 
 	Last = Socket UMETA(Hidden), 
-	All = Bone | Null | Control | Curve | Reference | Connector | Socket,
 	ToResetAfterConstructionEvent = Bone | Control | Curve | Socket UMETA(Hidden),
 };
 
