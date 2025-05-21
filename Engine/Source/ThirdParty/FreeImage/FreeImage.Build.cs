@@ -16,9 +16,14 @@ public class FreeImage : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			LibraryFileName = "FreeImage.dll";
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				BinaryLibraryFolder = Path.Combine(BinaryLibraryFolder, "arm64");
+			}			
 			string DynLibPath = Path.Combine(BinaryLibraryFolder, LibraryFileName);
 
-			string LibPath = Path.Combine(ModuleDirectory, "lib", Target.Platform.ToString());
+			string LibArchPath = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
+			string LibPath = Path.Combine(ModuleDirectory, "lib", LibArchPath);
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, "FreeImage.lib"));
 
 			PublicDelayLoadDLLs.Add(LibraryFileName);

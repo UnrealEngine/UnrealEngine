@@ -45,6 +45,7 @@
 #include "Iex.h"
 #include <string.h>
 #include <map>
+#include <functional> // @epic: compile fix for binary_function
 
 #include "ImfNamespace.h"
 
