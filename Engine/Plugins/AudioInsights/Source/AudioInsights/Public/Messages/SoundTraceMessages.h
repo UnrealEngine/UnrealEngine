@@ -47,6 +47,10 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		ESoundDashboardEntryType EntryType;
+
+#if WITH_EDITOR
+		FString OwnerActorName;
+#endif // WITH_EDITOR
 	};
 
 	struct FSoundWaveStartMessage : public FSoundStartMessage
@@ -170,6 +174,7 @@ namespace UE::Audio::Insights
 		double Timestamp = 0.0;
 		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FString Name;
+		FText CategoryName;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
 		bool bIsCategory = false;
@@ -182,5 +187,9 @@ namespace UE::Audio::Insights
 		::Audio::TCircularAudioBuffer<FDataPoint> VolumeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
+
+#if WITH_EDITOR
+		FText OwnerActorName;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights

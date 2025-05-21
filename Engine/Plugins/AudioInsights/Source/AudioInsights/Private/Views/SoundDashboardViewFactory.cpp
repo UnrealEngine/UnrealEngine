@@ -1343,6 +1343,30 @@ namespace UE::Audio::Insights
 					.FillWidth = 0.1f,
 					.Alignment = EHorizontalAlignment::HAlign_Left
 				}
+			},
+#if WITH_EDITOR
+			{
+				"Actor",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_ActorColumnDisplayName", "Actor"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
+			},
+#endif // WITH_EDITOR
+			{
+				"Category",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_CategoryColumnDisplayName", "Category"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
 			}
 		};
 
@@ -1507,6 +1531,30 @@ namespace UE::Audio::Insights
 						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.RelativeRenderCostDataPoints), FSlateStyle::Get().GetRelativeRenderCostFormat());
 					}
 				}
+			},
+#if WITH_EDITOR
+			{
+				"Actor",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.OwnerActorName;
+					}
+				}
+			},
+#endif // WITH_EDITOR
+			{
+				"Category",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+
+						return SoundDashboardEntry.CategoryName;
+					}
+				}
 			}
 		};
 
@@ -1601,6 +1649,30 @@ namespace UE::Audio::Insights
 			return ComparisonDiff < 0.0f;
 		};
 
+#if WITH_EDITOR
+		auto SortByActor = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.OwnerActorName.CompareToCaseIgnored(Second.OwnerActorName);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+			
+			return Comparison < 0;
+		};
+#endif // WITH_EDITOR
+
+		auto SortByCategory = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const int32 Comparison = First.CategoryName.CompareToCaseIgnored(Second.CategoryName);
+			if (Comparison == 0)
+			{
+				return SortByPlayOrder(First, Second);
+			}
+			
+			return Comparison < 0;
+		};
+
 		if (SortByColumn == "Name")
 		{
 			SortByPredicate(SortByName);
@@ -1628,6 +1700,16 @@ namespace UE::Audio::Insights
 		else if (SortByColumn == "RelativeRenderCost")
 		{
 			SortByPredicate(SortByRelativeRenderCost);
+		}
+#if WITH_EDITOR
+		else if (SortByColumn == "Actor")
+		{
+			SortByPredicate(SortByActor);
+		}
+#endif // WITH_EDITOR
+		else if (SortByColumn == "Category")
+		{
+			SortByPredicate(SortByCategory);
 		}
 
 		FullTree.Reset();

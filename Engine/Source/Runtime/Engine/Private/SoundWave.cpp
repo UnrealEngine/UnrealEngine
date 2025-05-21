@@ -116,6 +116,7 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
 	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, OwnerActorName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundPriority)
@@ -3879,13 +3880,22 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 			{
 				const FString SoundWaveBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
 
+				FString OwnerActorName;
+#if WITH_EDITOR
+				if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(ActiveSound.GetAudioComponentID()))
+				{
+					OwnerActorName = AudioComponent->GetOwner()->GetActorLabel(false);
+				}
+#endif // WITH_EDITOR
+
 				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
 					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
 					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
 					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
 					<< SoundWaveStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
 					<< SoundWaveStart.Name(*SoundWaveObjectPtr->GetPathName())
-					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName);
+					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
+					<< SoundWaveStart.OwnerActorName(*OwnerActorName);
 			}
 		}
 

@@ -368,7 +368,12 @@ namespace UE::Audio::Insights
 			FSoundDashboardEntry& ActiveSoundEntryRef = *OutActiveSoundEntry->Get();
 			ActiveSoundEntryRef.Name = *Msg.Name;
 			ActiveSoundEntryRef.EntryType = Msg.EntryType;
+			ActiveSoundEntryRef.CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			ActiveSoundEntryRef.bShouldForceExpandChildren = false;
+
+#if WITH_EDITOR
+			ActiveSoundEntryRef.OwnerActorName = FText::FromString(*Msg.OwnerActorName);
+#endif // WITH_EDITOR
 		});
 
 		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, GetActiveSoundEntryFromSoundWaveStartMessage,
@@ -397,8 +402,13 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->Timestamp = Msg.Timestamp;
 			SoundWaveEntry->Name = *Msg.Name;
 			SoundWaveEntry->EntryType = Msg.EntryType;
+			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
 			SoundWaveEntry->bShouldForceExpandChildren = false;
+
+#if WITH_EDITOR
+			SoundWaveEntry->OwnerActorName = FText::FromString(*Msg.OwnerActorName);
+#endif // WITH_EDITOR
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		});
