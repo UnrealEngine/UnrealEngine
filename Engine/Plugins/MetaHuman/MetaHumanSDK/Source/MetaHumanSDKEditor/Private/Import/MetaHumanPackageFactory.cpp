@@ -126,7 +126,15 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			UnProcessedFiles.Empty();
 			break;
 		}
-		else if (SourceDescription.AssetType == EMetaHumanAssetType::OutfitClothing && !FModuleManager::Get().IsModuleLoaded(TEXT("ChaosOutfitAssetEditor")))
+
+		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly && !FModuleManager::Get().IsModuleLoaded(TEXT("LiveLink")))
+		{
+			Report->AddError({LOCTEXT("AssemblyPluginsNotLoaded", "MetaHuman Assemblies can not be imported without the Live Link plugin enabled. Open the Plugin Editor and enable the \"Live Link\" plugin to allow the import of this asset.")});
+			UnProcessedFiles.Empty();
+			break;
+		}
+
+		if (SourceDescription.AssetType == EMetaHumanAssetType::OutfitClothing && !FModuleManager::Get().IsModuleLoaded(TEXT("ChaosOutfitAssetEditor")))
 		{
 			Report->AddError({LOCTEXT("OutfitPluginsNotLoaded", "Outfit Assets can not be imported without the Chaos Outfit Asset plugin enabled. Open the Plugin Editor and enable the \"Chaos Outfit Asset\" plugin to allow the import of this asset.")});
 			UnProcessedFiles.Empty();
