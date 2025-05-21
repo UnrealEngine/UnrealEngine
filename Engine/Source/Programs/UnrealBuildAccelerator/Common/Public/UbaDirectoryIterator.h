@@ -288,7 +288,7 @@ namespace uba
 					continue;
 
 				skipEntry = true;
-				UBA_ASSERTF(errno != ENODEV && errno != EACCES && errno != EPERM, "TraverseDir:stat error handling not added for file %s (error %s)", dirPath2, strerror(errno));
+				UBA_ASSERTF(errno == ENODEV || errno == EACCES || errno == EPERM, "TraverseDir:stat error handling not added for file %s (error %s)", dirPath2, strerror(errno));
 				break;
 			}
 
