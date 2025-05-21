@@ -2251,16 +2251,29 @@ private:
 
 void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/)
 {
+	FBuiltInPluginAdditionalFilters_Copyable NullCopyable;
+	LoadBuiltInGameFeaturePluginsInternal(AdditionalFilter, NullCopyable, 0, InCompleteDelegate);
+}
+
+void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins_Amortized(const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/)
+{
+	LoadBuiltInGameFeaturePluginsInternal(AdditionalFilter_Copyable, AdditionalFilter_Copyable, AmortizeRate, InCompleteDelegate);
+}
+
+void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins");
 
 	struct FLoadContext
 	{
 		FScopeLogTime ScopeLogTime{TEXT("BuiltInGameFeaturePlugins loaded."), nullptr, FConditionalScopeLogTime::ScopeLog_Seconds};
 
+		TArray<TSharedRef<IPlugin>> AmortizedPluginsRemaining;
 		TMap<FString, UE::GameFeatures::FResult> Results;
 		FBuiltInGameFeaturePluginsLoaded CompleteDelegate;
 
 		int32 NumPluginsLoaded = 0;
+		int32 PluginAmortizeRate = 0;
 		bool bPushedTagsBroadcast = false;
 		bool bPushedAssetBulkScanning = false;
 
@@ -2331,7 +2344,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 	}
 
 	const int32 NumPluginsToLoad = EnabledPlugins.Num();
-	UE_LOG(LogGameFeatures, Log, TEXT("Loading %i builtins"), NumPluginsToLoad);
+	UE_LOG(LogGameFeatures, Log, TEXT("Loading %i builtins. %s"), NumPluginsToLoad, AmortizeRate > 0 ? TEXT("Amortized") : TEXT("Not Amortized"));
 
 	// Sort the plugins so we can more accurately track how long it takes to load rather than have inconsistent dependency timings.
 	TArray<TSharedRef<IPlugin>> Dependencies;
@@ -2357,15 +2370,46 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 
 	Algo::TopologicalSort(EnabledPlugins, GetPluginDependencies);
 
-	for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
+	auto ProcessGameFeaturePlugin = [this](const TSharedRef<IPlugin>& PluginToProcess, const TSharedRef<FLoadContext>& LoadContextToProcess, const FBuiltInPluginAdditionalFilters& AdditionalFilterForProcess)
 	{
-		FBuiltInPluginLoadTimeTrackerScope TrackerScope(PluginLoadTimeTracker, Plugin);
-		LoadBuiltInGameFeaturePlugin(Plugin, AdditionalFilter, FGameFeaturePluginLoadComplete::CreateLambda([LoadContext, Plugin](const UE::GameFeatures::FResult& Result)
+		LoadBuiltInGameFeaturePlugin(PluginToProcess, AdditionalFilterForProcess, FGameFeaturePluginLoadComplete::CreateLambda([LoadContextToProcess, PluginToProcess](const UE::GameFeatures::FResult& Result)
 		{
-			LoadContext->Results.Add(Plugin->GetName(), Result);
-			++LoadContext->NumPluginsLoaded;
-			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Finished Loading %i builtins"), LoadContext->NumPluginsLoaded);
+			LoadContextToProcess->Results.Add(PluginToProcess->GetName(), Result);
+			++LoadContextToProcess->NumPluginsLoaded;
+			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Finished Loading %i builtins"), LoadContextToProcess->NumPluginsLoaded);
 		}));
+	};
+
+	if (AmortizeRate > 0)
+	{
+		LoadContext->PluginAmortizeRate = AmortizeRate;
+		LoadContext->AmortizedPluginsRemaining = EnabledPlugins;
+		// Note that we are using AdditionalFilter_Copyable here. We need to make a copy of thus function so that the captured properties in lambdas are not destroyed
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, LoadContext, AdditionalFilter_Copyable, ProcessGameFeaturePlugin](float)
+		{
+			if (GameSpecificPolicies)
+			{
+				int32 NumPluginsThisFrame = FMath::Min(LoadContext->PluginAmortizeRate, LoadContext->AmortizedPluginsRemaining.Num());
+				
+				for (int32 PluginIdx = 0; PluginIdx < NumPluginsThisFrame; ++PluginIdx)
+				{
+					const TSharedRef<IPlugin>& Plugin = LoadContext->AmortizedPluginsRemaining[PluginIdx];
+					ProcessGameFeaturePlugin(Plugin, LoadContext, AdditionalFilter_Copyable);
+					
+				}
+
+				LoadContext->AmortizedPluginsRemaining.RemoveAt(0, NumPluginsThisFrame);
+			}
+			return GameSpecificPolicies && LoadContext->AmortizedPluginsRemaining.Num() > 0;
+		}));
+	}
+	else
+	{
+		for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
+		{
+			FBuiltInPluginLoadTimeTrackerScope TrackerScope(PluginLoadTimeTracker, Plugin);
+			ProcessGameFeaturePlugin(Plugin, LoadContext, AdditionalFilter);
+		}
 	}
 }
 
