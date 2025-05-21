@@ -946,8 +946,10 @@ void FCurveTableEditor::RefreshCachedCurveTable()
 
 void FCurveTableEditor::OnCurveTreeViewScrolled(double InScrollOffset)
 {
-	// Synchronize the list views
-	if (TableView)
+	const UCurveTable* CurveTable = GetCurveTable();
+
+	// Synchronize the list views if the table has data in it
+	if (TableView && ((CurveTable && CurveTable->HasRichCurves()) || AvailableColumns.Num() > 0))
 	{
 		TableView->SetScrollOffset(InScrollOffset);
 	}
