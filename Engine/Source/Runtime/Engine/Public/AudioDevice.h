@@ -4,6 +4,7 @@
 
 #include "AudioDeviceHandle.h"
 #include "AudioDynamicParameter.h"
+#include "AudioMixerTrace.h"
 #include "AudioVirtualLoop.h"
 #include "Components/AudioComponent.h"
 #include "HAL/LowLevelMemStats.h"
@@ -147,6 +148,13 @@ namespace ESortedActiveWaveGetType
 		QueryOnly,
 	};
 }
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+namespace AudioProfilerTrace
+{
+	FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass);
+}
+#endif // #if UE_AUDIO_PROFILERTRACE_ENABLED
 
 /**
  * Defines the properties of the listener

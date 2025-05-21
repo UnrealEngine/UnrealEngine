@@ -28,10 +28,8 @@ namespace UE::Audio::Insights
 		EventData.GetString("Name", Name);
 
 		FString SoundClassName;
-		FString SoundSuperClassName;
 
 		EventData.GetString("SoundClassName", SoundClassName);
-		EventData.GetString("SoundSuperClassName", SoundSuperClassName);
 
 		if (SoundClassName == SoundClassNames::SoundCue)
 		{
@@ -45,13 +43,11 @@ namespace UE::Audio::Insights
 		{
 			EntryType = ESoundDashboardEntryType::MetaSound;
 		}
-		else if (SoundClassName == SoundClassNames::SoundWaveProcedural
-			|| SoundSuperClassName == SoundClassNames::SoundWaveProcedural)
+		else if (SoundClassName == SoundClassNames::SoundWaveProcedural)
 		{
 			EntryType = ESoundDashboardEntryType::ProceduralSource;
 		}
-		else if (SoundClassName == SoundClassNames::SoundCueTemplate
-			|| SoundSuperClassName == SoundClassNames::SoundCueTemplate)
+		else if (SoundClassName == SoundClassNames::SoundCueTemplate)
 		{
 			EntryType = ESoundDashboardEntryType::SoundCueTemplate;
 		}

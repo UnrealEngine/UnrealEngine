@@ -5,7 +5,6 @@
 #include "AudioCompressionSettingsUtils.h"
 #include "AudioDecompress.h"
 #include "AudioEffect.h"
-#include "AudioMixerTrace.h"
 #include "AudioPluginUtilities.h"
 #include "Audio/AudioDebug.h"
 #include "GameFramework/GameUserSettings.h"
@@ -246,7 +245,6 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundStart)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundSuperClassName)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
@@ -5033,6 +5031,42 @@ void FAudioDevice::UpdateAudioEngineSubsystems()
 }
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+namespace AudioProfilerTrace
+{
+	const FString MetaSoundSource = TEXT("MetaSoundSource");
+	const FString SoundWaveProcedural = TEXT("SoundWaveProcedural");
+	const FString SoundCue = TEXT("SoundCue");
+	const FString SoundWave = TEXT("SoundWave");
+	const FString SoundCueTemplate = TEXT("SoundCueTemplate");
+
+	bool NameMatchesBaseAudioAsset(const FString& SoundClassName)
+	{
+		return SoundClassName == MetaSoundSource
+			|| SoundClassName == SoundWaveProcedural
+			|| SoundClassName == SoundCue
+			|| SoundClassName == SoundWave
+			|| SoundClassName == SoundCueTemplate;
+	}
+
+	FString GetSoundBaseAssetName(const TObjectPtr<UClass> SoundClass)
+	{
+		if (SoundClass == nullptr)
+		{
+			return FString();
+		}
+
+		TObjectPtr<UClass> SoundSuperClass = SoundClass->GetSuperClass();
+		FString SoundClassName = SoundClass->GetName();
+		while (!NameMatchesBaseAudioAsset(SoundClassName) && !SoundClassName.IsEmpty())
+		{
+			SoundClassName = SoundSuperClass ? SoundSuperClass->GetName() : FString();
+			SoundSuperClass = SoundSuperClass ? SoundSuperClass->GetSuperClass() : nullptr;
+		}
+
+		return SoundClassName;
+	}
+}
+
 void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const
 {
 	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
@@ -5046,18 +5080,14 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 			return;
 		}
 
-		const FString SoundClassName = SoundObjectPtr->GetClass()->GetName();
-
-		const TObjectPtr<UClass> SoundSuperClass = SoundObjectPtr->GetClass()->GetSuperClass();
-		const FString SuperClassName = SoundSuperClass ? SoundSuperClass->GetName() : FString();
+		const FString SoundBaseAssetName = AudioProfilerTrace::GetSoundBaseAssetName(SoundObjectPtr->GetClass());
 
 		UE_TRACE_LOG(Audio, SoundStart, AudioMixerChannel)
 			<< SoundStart.DeviceId(InActiveSound.AudioDevice->DeviceID)
 			<< SoundStart.Timestamp(FPlatformTime::Cycles64())
 			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
 			<< SoundStart.Name(*SoundObjectPtr->GetPathName())
-			<< SoundStart.SoundClassName(*SoundClassName)
-			<< SoundStart.SoundSuperClassName(*SuperClassName);
+			<< SoundStart.SoundClassName(*SoundBaseAssetName);
 	}
 }
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
