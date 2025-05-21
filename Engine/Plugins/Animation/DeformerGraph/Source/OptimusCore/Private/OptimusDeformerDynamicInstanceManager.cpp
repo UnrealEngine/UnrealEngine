@@ -177,7 +177,10 @@ void UOptimusDeformerDynamicInstanceManager::OnObjectBeginDestroy(IMeshDeformerP
 		{
 			if (TObjectPtr<UOptimusDeformerInstance>* InstancePtr = GuidToInstanceMap.Find(Guid))
 			{
-				(*InstancePtr)->ReleaseResources();
+				if (*InstancePtr)
+				{
+					(*InstancePtr)->ReleaseResources();
+				}
 			}
 
 			GuidToInstanceMap.Remove(Guid);
