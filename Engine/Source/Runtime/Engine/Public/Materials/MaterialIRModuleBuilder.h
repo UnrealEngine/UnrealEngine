@@ -13,6 +13,7 @@ struct FMaterialIRModuleBuilder
 	const ITargetPlatform* TargetPlatform;
 	const FStaticParameterSet& StaticParameters;
 	FMaterialInsights* TargetInsights{};
+	UMaterialExpression* PreviewExpression;
 
 	bool Build(FMaterialIRModule* TargetModule);
 };

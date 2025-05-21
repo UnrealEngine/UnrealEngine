@@ -217,8 +217,7 @@ static bool IsOperatorInfix(MIR::EOperator Op)
 		case MIR::BO_Subtract:
 		case MIR::BO_Multiply:
 		case MIR::BO_Divide:
-		case MIR::BO_Max:
-		case MIR::BO_Min:
+		case MIR::BO_Modulo:
 			return true;
 		default: return false;
 	}

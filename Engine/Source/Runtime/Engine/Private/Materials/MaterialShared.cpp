@@ -3343,6 +3343,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 		.TargetPlatform = InTargetPlatform,
 		.StaticParameters = InStaticParameters,
 		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
+		.PreviewExpression = GetMaterialGraphNodePreviewExpression()
 	};
 
 	if (!Builder.Build(&Module))

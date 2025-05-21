@@ -84,6 +84,7 @@ struct FMaterialIRModuleBuilderImpl
 	MIR::FEmitter* Emitter;
 	TArray<FAnalysisContext> AnalysisContextStack;
 	FMaterialIRValueAnalyzer ValueAnalyzer;
+	FColorMaterialInput PreviewInput;
 
 	void Step_Initialize()
 	{
@@ -92,6 +93,8 @@ struct FMaterialIRModuleBuilderImpl
 		
 		Emitter->Initialize();
 		AnalysisContextStack.Emplace();
+
+		PreviewInput.Expression = Builder->PreviewExpression;
 	}
 
 	void Step_GenerateOutputInstructions()
@@ -117,10 +120,24 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 
+	bool GetExpressionInputDescription(EMaterialProperty Property, FMaterialInputDescription& Input)
+	{
+		if (PreviewInput.IsConnected() && Property == MP_EmissiveColor)
+		{
+			Input.Type = UE::Shader::EValueType::Float3;
+			Input.Input = &PreviewInput;
+			return true;
+		}
+		else
+		{
+			return Builder->Material->GetExpressionInputDescription(Property, Input);
+		}
+	}
+
 	void PrepareSingleMaterialAttribute(EMaterialProperty Property)
 	{
 		FMaterialInputDescription Input;
-		Builder->Material->GetExpressionInputDescription(Property, Input);
+		GetExpressionInputDescription(Property, Input);
 
 		MIR::FSetMaterialOutput* Output = Emitter->SetMaterialOutput(Property, nullptr);
 
@@ -328,7 +345,7 @@ struct FMaterialIRModuleBuilderImpl
 			for (MIR::FSetMaterialOutput* Output : Module->Outputs[StageIndex])
 			{
 				FMaterialInputDescription Input;
-				ensure(Builder->Material->GetExpressionInputDescription(Output->Property, Input));
+				ensure(GetExpressionInputDescription(Output->Property, Input));
 
 				// Connect output properties with substrate parameter if a FrontMaterial property is provided
 				if (Output->Property == MP_FrontMaterial && Output->Arg)
@@ -346,11 +363,26 @@ struct FMaterialIRModuleBuilderImpl
 				{
 					MIR::FValue** ValuePtr = Context.OutputValues.Find(Input.Input->GetConnectedOutput());
 					check(ValuePtr && *ValuePtr);
+					MIR::FValue* Value = *ValuePtr;
 
-					MIR::Internal::BindValueToExpressionInput(this, Input.Input, *ValuePtr);
+					if (PreviewInput.IsConnected() && Output->Property == MP_EmissiveColor)
+					{
+						MIR::FValue* Zero = Emitter->ConstantZero(MIR::EScalarKind::ScalarKind_Float);
+
+						// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
+						Value = Emitter->Operator(MIR::EOperator::BO_Pow, Emitter->Max(Value, Zero), Emitter->ConstantFloat(1.f / 2.2f));
+
+						// Preview should display scalars as red, so if this is a scalar, create a vector padded with zeroes
+						if (Value->IsScalar())
+						{
+							Value = Emitter->Vector3(Value, Zero, Zero);
+						}
+					}
+					
+					MIR::Internal::BindValueToExpressionInput(this, Input.Input, Value);
 
 					const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
-					Output->Arg = Emitter->Cast(*ValuePtr, OutputArgType);
+					Output->Arg = Emitter->Cast(Value, OutputArgType);
 				}
 
 				// Push this connection insight
