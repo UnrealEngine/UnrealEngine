@@ -1380,6 +1380,8 @@ public:
 	ENGINE_API virtual void NativePostEvaluateAnimation();
 	// Native Uninitialize override point
 	ENGINE_API virtual void NativeUninitializeAnimation();
+	// Native override point executed when all Linked Animation Layers are initialized
+	ENGINE_API virtual void NativeLinkedAnimationLayersInitialized();
 
 	// Enable / Disable animation update. This is provided as an optimization to disable linked instances that aren't relevant. Disabling an instance whose graph is still evaluated will assert and causes issues.
 	void EnableUpdateAnimation(bool bEnable) { bUpdateAnimationEnabled = bEnable; }

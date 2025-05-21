@@ -324,6 +324,7 @@ void UAnimInstance::InitializeAnimation(bool bInDeferRootNodeInitialization)
 
 	InitializeGroupedLayers(bInDeferRootNodeInitialization);
 
+	NativeLinkedAnimationLayersInitialized();
 	BlueprintLinkedAnimationLayersInitialized();
 }
 
@@ -931,6 +932,10 @@ void UAnimInstance::PostEvaluateAnimation()
 }
 
 void UAnimInstance::NativeInitializeAnimation()
+{
+}
+
+void UAnimInstance::NativeLinkedAnimationLayersInitialized()
 {
 }
 
