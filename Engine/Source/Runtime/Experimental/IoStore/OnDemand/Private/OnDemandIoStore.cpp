@@ -1727,7 +1727,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 					{
 						if (Refs.Indices[EntryIndex])
 						{
-							ReferencedBytesByHandle += ChunkEntry.EncodedSize;
+							ReferencedBytesByHandle += ChunkEntry.GetDiskSize();
 						}
 						EntryIndex++;
 					}

@@ -2291,7 +2291,7 @@ FIoStatus FOnDemandInstallCache::Verify()
 		const FIoChunkId& ChunkId					= Container->ChunkIds[EntryIndex];
 		const FOnDemandChunkEntry& ChunkEntry		= Container->ChunkEntries[EntryIndex];
 		FSharedFileHandle FileHandle				= OpenResult.GetValue();
-		const int64 ChunkSize						= Align(int64(ChunkEntry.EncodedSize), FAES::AESBlockSize);
+		const int64 ChunkSize						= ChunkEntry.GetDiskSize();
 		TotalVerifiedBytes							+= ChunkSize;
 
 		if (int64(Chunk.GetSize()) < ChunkSize)
@@ -2508,7 +2508,7 @@ uint64 FOnDemandInstallCache::AddReferencesToBlocks(
 			const bool bToInstall = ChunksToInstall.Contains(Entry.Hash);
 			const bool bIsReferenced = IsReferenced[EntryIndex];
 
-			uint64 ChunkDiskSize = Align(int64(Entry.EncodedSize), FAES::AESBlockSize);
+			const uint64 ChunkDiskSize = Entry.GetDiskSize();
 
 			if (bIsReferenced)
 			{
@@ -2642,7 +2642,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 	struct FDefragBlockReferencedChunk
 	{
 		uint32 BlockOffset = 0;
-		uint32 EncodedSize = 0;
+		uint32 DiskSize = 0;
 		FIoHash Hash;
 	};
 
@@ -2779,7 +2779,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 					DefragBlock->ReferencedChunks.Add(FDefragBlockReferencedChunk
 					{
 						.BlockOffset = Loc.BlockOffset,
-						.EncodedSize = Entry.EncodedSize,
+						.DiskSize = Entry.GetDiskSize(),
 						.Hash = Entry.Hash,
 					});
 				}
@@ -2811,8 +2811,7 @@ FIoStatus FOnDemandInstallCache::Defrag(
 			{
 				FileHandle->Seek(ReffedChunk.BlockOffset);
 
-				const int64 ChunkDiskSize = Align(int64(ReffedChunk.EncodedSize), FAES::AESBlockSize);
-				FIoBuffer Buffer(ChunkDiskSize);
+				FIoBuffer Buffer(ReffedChunk.DiskSize);
 				const bool bOk = FileHandle->Read(Buffer.GetData(), Buffer.GetSize());
 				if (!bOk)
 				{

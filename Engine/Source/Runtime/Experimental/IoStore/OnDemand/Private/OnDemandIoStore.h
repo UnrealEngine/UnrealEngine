@@ -61,6 +61,8 @@ struct FOnDemandChunkEntry
 	uint32	BlockOffset = ~uint32(0);
 	uint32	BlockCount = 0;
 	uint8	CompressionFormatIndex = 0;
+
+	uint32	GetDiskSize() const { return Align(EncodedSize, FAES::AESBlockSize); }
 };
 static_assert(sizeof(FOnDemandChunkEntry) == 40);
 

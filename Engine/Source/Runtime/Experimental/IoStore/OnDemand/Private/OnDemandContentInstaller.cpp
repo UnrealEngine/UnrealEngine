@@ -137,7 +137,7 @@ void ResolveChunksToInstall(
 				case EIoChunkType::ShaderCode:
 				{
 					ResolvedChunks.EntryIndices.Emplace(EntryIndex); 
-					ResolvedChunks.TotalSize += Container->ChunkEntries[EntryIndex].EncodedSize;
+					ResolvedChunks.TotalSize += Container->ChunkEntries[EntryIndex].GetDiskSize();
 				}
 				default:
 					break;
@@ -182,7 +182,7 @@ void ResolveChunksToInstall(
 		FOnDemandContainer& Container	= *ResolvedChunks->Container; 
 
 		ResolvedChunks->EntryIndices.Emplace(EntryIndex); 
-		ResolvedChunks->TotalSize += Container.ChunkEntries[EntryIndex].EncodedSize;
+		ResolvedChunks->TotalSize += Container.ChunkEntries[EntryIndex].GetDiskSize();
 
 		// TODO: Installing optional bulkdata should probably be an install argument
 		const EIoChunkType AdditionalPackageChunkTypes[] =
@@ -201,7 +201,7 @@ void ResolveChunksToInstall(
 				check(EntryIndex != INDEX_NONE);
 				FOnDemandContainer& OtherContainer = *ResolvedChunks->Container;
 				ResolvedChunks->EntryIndices.Emplace(EntryIndex);
-				ResolvedChunks->TotalSize += OtherContainer.ChunkEntries[EntryIndex].EncodedSize;
+				ResolvedChunks->TotalSize += OtherContainer.ChunkEntries[EntryIndex].GetDiskSize();
 			}
 		}
 	}
@@ -553,10 +553,10 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 						.ContainerIndex = ContainerIndex,
 						.EntryIndex		= EntryIndex
 					});
-					TotalInstallSize += Entry.EncodedSize;
+					TotalInstallSize += Entry.GetDiskSize();
 				}
 				++InstallRequest.ResolvedChunkCount;
-				TotalContentSize += Entry.EncodedSize;
+				TotalContentSize += Entry.GetDiskSize();
 			}
 
 			// Add references to existing chunk(s)
@@ -641,7 +641,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request, bool bR
 
 					if (IoStore.InstallCache->IsChunkCached(ChunkEntry.Hash))
 					{
-						InstallRequest.Progress.TotalInstallSize -= ChunkEntry.EncodedSize;
+						InstallRequest.Progress.TotalInstallSize -= ChunkEntry.GetDiskSize();
 						return true;
 					}
 
@@ -806,11 +806,11 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	const FOnDemandChunkEntry& ChunkEntry		= Container->ChunkEntries[HttpRequest.EntryIndex];
 	const FIoChunkId& ChunkId					= Container->ChunkIds[HttpRequest.EntryIndex];
 
-	InstallRequest.Progress.CurrentInstallSize	+= ChunkEntry.EncodedSize;
+	InstallRequest.Progress.CurrentInstallSize	+= ChunkEntry.GetDiskSize();
 
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install progress %.2lf/%.2lf MiB, SeqNo=%u, Priority=%d, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, HttpStatus=%u"),
 		double(InstallRequest.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0,
-		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.EncodedSize) / 1024.0, HttpStatusCode);
+		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.GetDiskSize()) / 1024.0, HttpStatusCode);
 
 	if (Request.ErrorCode == EIoErrorCode::Unknown)
 	{
