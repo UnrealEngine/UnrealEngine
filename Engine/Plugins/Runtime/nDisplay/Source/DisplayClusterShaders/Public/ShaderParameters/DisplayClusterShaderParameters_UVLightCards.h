@@ -13,11 +13,5 @@ struct FDisplayClusterShaderParameters_UVLightCards
 	TArray<FPrimitiveSceneProxy*> PrimitivesToRender;
 
 	/** The size of the plane in world units to project the UV space onto */
-	float ProjectionPlaneSize;
-
-	/** The gamma to apply to the light cards when gamma correcting them */
-	float LightCardGamma = 1.0;
-
-	/** Indicates whether to render the final color of the light cards or not */
-	bool bRenderFinalColor;
+	float ProjectionPlaneSize = 200.0f;
 };

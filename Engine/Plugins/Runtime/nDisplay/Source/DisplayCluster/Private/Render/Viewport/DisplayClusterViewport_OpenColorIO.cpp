@@ -55,24 +55,19 @@ bool FDisplayClusterViewport_OpenColorIO::IsConversionSettingsEqual(const FOpenC
 
 float FDisplayClusterViewport_OpenColorIO::GetGammaCorrection(const struct FDisplayClusterColorEncoding& InColorEncoding)
 {
-	// Convert input to the sRGB: default DisplayGamma is 2.2 which corresponds to SRGB
-	const EDisplayClusterColorEncoding EqualEncoding = InColorEncoding.GetEqualEncoding();
-	switch (EqualEncoding)
+	// OCIO shader applies gamma correction BEFORE unpremult
+	// do not do gamma correction for pre-multiplied textures
+	if (InColorEncoding.Premultiply == EDisplayClusterColorPremultiply::None)
 	{
-	case EDisplayClusterColorEncoding::Linear: // Linear -> DefaultGamma/sRGB
-		return UTextureRenderTarget::GetDefaultDisplayGamma();
+		const EDisplayClusterColorEncoding EqualEncoding = InColorEncoding.GetEqualEncoding();
+		if (EqualEncoding == EDisplayClusterColorEncoding::Gamma)
+		{
+			// Get gamma correction value
+			return UTextureRenderTarget::GetDefaultDisplayGamma() / InColorEncoding.GammaValue;
+		}
+	}
 
-	case EDisplayClusterColorEncoding::Gamma: // CustomGamma -> DefaultGamma/sRGB
-		return UTextureRenderTarget::GetDefaultDisplayGamma() / InColorEncoding.GammaValue;
-
-	case EDisplayClusterColorEncoding::sRGB: // DefaultGamma/sRGB
-		return 1.f;
-
-	default:
-		break;
-}
-
-	// Unsupported input encoding, but we'll return 1 anyway, meaning we'll use the input as is.	
+	// No gamma correction
 	return 1.f;
 }
 

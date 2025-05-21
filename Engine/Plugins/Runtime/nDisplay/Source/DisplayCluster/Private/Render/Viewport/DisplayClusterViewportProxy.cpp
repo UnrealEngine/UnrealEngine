@@ -126,12 +126,26 @@ const FDisplayClusterViewportProxy& FDisplayClusterViewportProxy::GetRenderingVi
 	return *this;
 }
 
+bool FDisplayClusterViewportProxy::IsPostProcessDisabled() const
+{
+	if (ConfigurationProxy->GetRenderFrameSettings().IsPostProcessDisabled())
+	{
+		return true;
+	}
+
+	if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::Chromakey))
+	{
+		return true;
+	}
+
+	return false;
+}
+
 EDisplayClusterViewportOpenColorIOMode FDisplayClusterViewportProxy::GetOpenColorIOMode() const
 {
 	if (OpenColorIO.IsValid() && OpenColorIO->IsValid_RenderThread())
 	{
-		if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::Chromakey)
-			|| ConfigurationProxy->GetRenderFrameSettings().IsPostProcessDisabled())
+		if (IsPostProcessDisabled())
 		{
 			// Rendering without post-processing, OCIO is applied last, to the RTT texture of the viewport
 			return EDisplayClusterViewportOpenColorIOMode::Resolved;
@@ -467,24 +481,17 @@ void FDisplayClusterViewportProxy::ReleaseTextures_RenderThread()
 
 FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncoding_RenderThread(const EDisplayClusterViewportResourceType InResourceType) const
 {
-	// Color modifiers:
-	EDisplayClusterColorPremultiply Premultiply = EDisplayClusterColorPremultiply::None;
-	if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard))
-	{
-		// All LightCard textures are premultiplied with inverted alpha.
-		Premultiply = EDisplayClusterColorPremultiply::InvertPremultiply;
-	}
-		
 	const EDisplayClusterViewportResourceType ResourceType = GetResourceType_RenderThread(InResourceType);
 	switch (ResourceType)
 	{
 	case EDisplayClusterViewportResourceType::InternalRenderTargetEntireRectResource:
 	case EDisplayClusterViewportResourceType::InternalRenderTargetResource:
-		if (EnumHasAllFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
+
+		if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard))
 		{
-			// The UVLightCard viewport is not actually rendered, so dont use context data
-			// This external texture will always be in linear color space.
-			return { EDisplayClusterColorEncoding::Linear, Premultiply };
+			// The LightCard viewport should always be rendered in linear color space with inverted alpha.
+			// ICVFX expects all lightcards in linear color space (blending purpose)
+			return { EDisplayClusterColorEncoding::Linear, EDisplayClusterColorPremultiply::InvertPremultiply };
 		}
 
 		if (!Contexts.IsEmpty())
@@ -493,46 +500,45 @@ FDisplayClusterColorEncoding FDisplayClusterViewportProxy::GetResourceColorEncod
 			const FEngineShowFlags& EngineShowFlags = Contexts[0].RenderThreadData.EngineShowFlags;
 			if (EngineShowFlags.Tonemapper == 0 || EngineShowFlags.PostProcessing == 0)
 			{
-				return { EDisplayClusterColorEncoding::Linear, Premultiply };
+				return { EDisplayClusterColorEncoding::Linear };
 			}
 
 			const float DefaultDisplayGamma = UTextureRenderTarget::GetDefaultDisplayGamma();
 			const float DisplayGamma = Contexts[0].RenderThreadData.EngineDisplayGamma;
 			if (DisplayGamma == DefaultDisplayGamma)
 			{
-				return { EDisplayClusterColorEncoding::Gamma,Premultiply };
+				return { EDisplayClusterColorEncoding::Gamma };
 			}
 
 			// Custom gamma value is different from default
-			return { DisplayGamma, Premultiply };
+			return { DisplayGamma };
 		}
 
 		break;
 
-	case EDisplayClusterViewportResourceType::InputShaderResource:
-	case EDisplayClusterViewportResourceType::MipsShaderResource:
-		if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard))
-		{
-			// ICVFX expects all lightcards in linear color space
-			return { EDisplayClusterColorEncoding::Linear, Premultiply };
-		}
-		break;
-
-		// Preview Output
+	// Preview Output
 	case EDisplayClusterViewportResourceType::OutputPreviewTargetableResource:
 		if (ConfigurationProxy->GetRenderFrameSettings().ShouldUseHoldout())
 		{
 			// The HoldoutComposite plugin expects the input in linear gamma.
-			return { EDisplayClusterColorEncoding::Linear, Premultiply };
+			return { EDisplayClusterColorEncoding::Linear };
 		}
+		break;
 
+	default:
 		break;
 	}
 
-	if (ConfigurationProxy->GetRenderFrameSettings().IsPostProcessDisabled())
+	if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard | EDisplayClusterViewportRuntimeICVFXFlags::Lightcard))
 	{
-		return { EDisplayClusterColorEncoding::Linear, Premultiply };
+		// after the OCIO color space isn't linear anymore for LightCards.
+		return { EDisplayClusterColorEncoding::Gamma, EDisplayClusterColorPremultiply::InvertPremultiply };
 	}
 
-	return { EDisplayClusterColorEncoding::Gamma, Premultiply };
+	if (IsPostProcessDisabled())
+	{
+		return { EDisplayClusterColorEncoding::Linear };
+	}
+
+	return { EDisplayClusterColorEncoding::Gamma };
 }

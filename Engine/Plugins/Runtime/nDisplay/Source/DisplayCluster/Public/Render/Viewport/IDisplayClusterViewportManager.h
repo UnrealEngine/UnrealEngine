@@ -107,6 +107,9 @@ public:
 	/** This function sets the engine flags corresponding to the rendering mode. */
 	static void SetupEngineShowFlags(const EDisplayClusterViewportCaptureMode InMode, FEngineShowFlags& InOutEngineShowFlags);
 
+	/** Sets the ViewFamily and SceneView properties correspond to the rendering mode. */
+	static void SetupSceneView(const EDisplayClusterViewportCaptureMode InMode, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView);
+
 	/**
 	* Initialize view family, using rules
 	* [Game thread func]

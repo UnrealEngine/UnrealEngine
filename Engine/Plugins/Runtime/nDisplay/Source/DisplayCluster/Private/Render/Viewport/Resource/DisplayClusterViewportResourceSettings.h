@@ -33,6 +33,10 @@ enum class EDisplayClusterViewportResourceSettingsFlags : uint8
 	// This is the texture that is used to render the DCRA preview
 	// (contains the UTexture that is used for UMaterialInstanceDynamic).
 	PreviewTargetableTexture = 1 << 5,
+
+	// This texture is in linear color space
+	// DisplayGamma should be set to 1.0f
+	LinearColorSpace = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportResourceSettingsFlags);
 

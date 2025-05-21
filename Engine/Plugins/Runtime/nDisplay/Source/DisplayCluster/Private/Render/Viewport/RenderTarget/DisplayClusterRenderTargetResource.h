@@ -108,7 +108,7 @@ public:
 		return GetResourceSettings().GetSizeXY();
 	}
 
-	virtual float GetDisplayGamma() const 
+	virtual float GetDisplayGamma() const override
 	{
 		return GetResourceSettings().GetDisplayGamma();
 	}

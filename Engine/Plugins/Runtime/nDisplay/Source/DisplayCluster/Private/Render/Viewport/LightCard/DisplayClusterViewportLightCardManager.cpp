@@ -300,19 +300,6 @@ void FDisplayClusterViewportLightCardManager::RenderUVLightCard(const EDisplayCl
 		{
 			FDisplayClusterShaderParameters_UVLightCards UVLightCardParameters;
 			UVLightCardParameters.ProjectionPlaneSize = ADisplayClusterLightCardActor::UVPlaneDefaultSize;
-			if (!ViewportManager->ShouldRenderFinalColor())
-			{
-				// SceneCaptureSource = ESceneCaptureSource::SCS_SceneColorHDR
-				// Output gamma is linear
-				UVLightCardParameters.bRenderFinalColor = false;
-				UVLightCardParameters.LightCardGamma = 1;
-			}
-			else
-			{
-				// Output gamma is sRGB, have to convert to linear
-				UVLightCardParameters.bRenderFinalColor = true;
-				UVLightCardParameters.LightCardGamma = 2.2;
-			}
 
 			// Store any components that were invisible but forced to be visible so they can be set back to invisible after the render
 			TArray<UPrimitiveComponent*> ComponentsToUnload;

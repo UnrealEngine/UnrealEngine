@@ -40,16 +40,9 @@ float3 ComposeOverlayColor(float4 InColor, float4 InOverlayColor)
 /** Apply final gamma for LightCard color. */
 float4 GetFinalLightcardColor(float4 InColor)
 {
-    // Lightcard color is premultiplied. Unpremultiply before gamma correction.
-	float4 OutColor = InvertedUnpremultiply(InColor);
-
-	// Apply gamma conversion for unpremultiplied color
-	OutColor.rgb = DisplayGammaCorrection(OutColor.rgb, LightCardGamma);
-
-	// And finally premultiply it back
-	OutColor = InvertedPremultiply(OutColor);
-	
-	return OutColor;
+	// ICVFX expects all lightcards in final color space (with OCIO applied)
+	// Gamma should not be converted after OCIO.
+	return InColor;
 }
 
 // Additive render pass with 2 overlays

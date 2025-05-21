@@ -181,7 +181,6 @@ class FGammaCorrectionPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-		SHADER_PARAMETER(float, InverseGamma)
 		RENDER_TARGET_BINDING_SLOTS()
 		END_SHADER_PARAMETER_STRUCT()
 };
@@ -211,6 +210,7 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 		InRenderTarget,
 		InScene,
 		EngineShowFlags)
+		.SetResolveScene(true)
 		.SetTime(FGameTime::GetTimeSinceAppStart()));
 
 	FScenePrimitiveRenderingContextScopeHelper ScenePrimitiveRenderingContextScopeHelper(GetRendererModule().BeginScenePrimitiveRendering(GraphBuilder, &ViewFamily));
@@ -258,15 +258,10 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	GetRendererModule().CreateAndInitSingleView(RHICmdList, &ViewFamily, &ViewInitOptions);
 	FSceneView* View = (FSceneView*)ViewFamily.Views[0];
 
-	if (!InParameters.bRenderFinalColor)
-	{
-		ViewFamily.SceneCaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
-	}
+	ViewFamily.SceneCaptureCompositeMode = ESceneCaptureCompositeMode::SCCM_Overwrite;
 
-	ViewFamily.EngineShowFlags.SetToneCurve(false);
-	// This flags sets tonemapper to output to ETonemapperOutputDevice::LinearNoToneCurve
-	View->FinalPostProcessSettings.bOverride_ToneCurveAmount = 1;
-	View->FinalPostProcessSettings.ToneCurveAmount = 0.0;
+	// Use the same render settings as for the 3D LC.
+	IDisplayClusterViewportManager::SetupSceneView(EDisplayClusterViewportCaptureMode::Lightcard, ViewFamily, *View);
 
 	FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InRenderTarget->GetRenderTargetTexture(), TEXT("UVLightCardRenderTarget")));
 	FRenderTargetBinding OutputRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::EClear);
@@ -310,7 +305,6 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	FGammaCorrectionPS::FParameters* GammaCorrectionParameters = GraphBuilder.AllocParameters<FGammaCorrectionPS::FParameters>();
 	GammaCorrectionParameters->InputTexture = ColorTexture;
 	GammaCorrectionParameters->InputSampler = TStaticSamplerState<>::GetRHI();
-	GammaCorrectionParameters->InverseGamma = 1.0 / InParameters.LightCardGamma;
 	GammaCorrectionParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);

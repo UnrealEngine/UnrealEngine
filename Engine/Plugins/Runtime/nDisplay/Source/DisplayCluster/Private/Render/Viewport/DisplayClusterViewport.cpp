@@ -339,6 +339,9 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	check(IsInGameThread());
 	check(Contexts.IsValidIndex(ContextNum));
 
+	// Configure the capture mode to be used.
+	IDisplayClusterViewportManager::SetupSceneView(RenderSettings.CaptureMode, InOutViewFamily, InOutView);
+
 	// MRQ only uses viewport visibility settings
 	if(RenderSettings.CaptureMode == EDisplayClusterViewportCaptureMode::MoviePipeline)
 	{
@@ -372,18 +375,6 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	{
 		// Disable native cross-GPU transfers inside Renderer.
 		InOutView.bAllowCrossGPUTransfer = false;
-	}
-
-	// Disable raytracing for lightcard and chromakey
-	switch (RenderSettings.CaptureMode)
-	{
-	case EDisplayClusterViewportCaptureMode::Chromakey:
-	case EDisplayClusterViewportCaptureMode::Lightcard:
-		InOutView.bAllowRayTracing = false;
-		break;
-
-	default:
-		break;
 	}
 
 	// Apply visibility settigns to view

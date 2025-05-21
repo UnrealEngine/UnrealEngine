@@ -58,4 +58,10 @@ FDisplayClusterViewportResourceSettings::FDisplayClusterViewportResourceSettings
 	, ResourceFlags(InBaseSettings.ResourceFlags)
 {
 	EnumAddFlags(ResourceFlags, InResourceFlags);
+
+	// For a texture in linear color space, set Gamma to 1.0f
+	if (EnumHasAnyFlags(InResourceFlags, EDisplayClusterViewportResourceSettingsFlags::LinearColorSpace))
+	{
+		DisplayGamma = 1.0f;
+	}
 }

@@ -148,6 +148,30 @@ TSharedRef<IDisplayClusterViewportManager, ESPMode::ThreadSafe> IDisplayClusterV
 	return ViewportManager;
 }
 
+void IDisplayClusterViewportManager::SetupSceneView(const EDisplayClusterViewportCaptureMode InMode, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView)
+{
+	if (InMode == EDisplayClusterViewportCaptureMode::Lightcard)
+	{
+		// The UVLC texture is shared and can be used for any kind of viewport (with or without OCIO).
+		// Because of UVLC texture sharing, always render any kind of LightCard viewports as for OCIO.
+		// This will result in the same rendering result, and as a result the LC and UVLC colors will match.
+		FOpenColorIORendering::PrepareView(InOutViewFamily, InOutView);
+	}
+
+	// Disable raytracing for lightcard and chromakey
+	switch (InMode)
+	{
+	case EDisplayClusterViewportCaptureMode::Chromakey:
+	case EDisplayClusterViewportCaptureMode::Lightcard:
+
+		InOutView.bAllowRayTracing = false;
+		break;
+
+	default:
+		break;
+	}
+}
+
 void IDisplayClusterViewportManager::SetupEngineShowFlags(const EDisplayClusterViewportCaptureMode InMode, FEngineShowFlags& InOutEngineShowFlags)
 {
 	// Control NaniteMeshes for ChromaKey and Lightcards:
@@ -754,6 +778,10 @@ FSceneViewFamily::ConstructionValues FDisplayClusterViewportManager::CreateViewF
 	{
 	case EDisplayClusterViewportCaptureMode::Chromakey:
 	case EDisplayClusterViewportCaptureMode::Lightcard:
+
+		// Disable postprocess for LightCard & CK
+		InEngineShowFlags.PostProcessing = 0;
+
 		switch (RenderFrameSettings.AlphaChannelCaptureMode)
 		{
 		case EDisplayClusterRenderFrameAlphaChannelCaptureMode::Copy:
@@ -801,7 +829,7 @@ void FDisplayClusterViewportManager::ConfigureViewFamily(
 {
 	// Note: EngineShowFlags should have already been configured in CreateViewFamilyConstructionValues.
 	ViewFamily.SceneCaptureCompositeMode = ESceneCaptureCompositeMode::SCCM_Overwrite;
-	if (!ShouldRenderFinalColor())
+	if (!ShouldRenderFinalColor() || InFrameTarget.CaptureMode == EDisplayClusterViewportCaptureMode::Lightcard)
 	{
 		ViewFamily.SceneCaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
 	}

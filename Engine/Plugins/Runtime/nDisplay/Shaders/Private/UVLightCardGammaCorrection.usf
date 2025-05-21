@@ -5,19 +5,14 @@
 
 Texture2D InputTexture;
 SamplerState InputSampler;
-float InverseGamma = 1.0;
 
 
 float4 GammaCorrectionPS(noperspective float4 UVAndScreenPos : TEXCOORD0) : SV_Target0
 {
 	float4 OutColor = Texture2DSample(InputTexture, InputSampler, UVAndScreenPos.xy);
+
+	// Always render UVLC in linear color space.
 	
-	// LightCard textures are premultiplied, so we need to unpremultiply before any gamma correction
-	OutColor = Unpremultiply(OutColor);
-
-	OutColor.rgb = DisplayGammaCorrection(OutColor.rgb, InverseGamma);
-
-	OutColor = Premultiply(OutColor);
-
+	// Invert alpha.
 	return float4(OutColor.rgb, 1.0 - OutColor.a);
 }

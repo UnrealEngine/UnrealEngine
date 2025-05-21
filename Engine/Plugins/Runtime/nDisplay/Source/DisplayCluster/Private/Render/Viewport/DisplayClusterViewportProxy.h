@@ -324,6 +324,9 @@ private:
 
 	/** Check if there is an RTT source (internal or external) in this viewport proxy. */
 	bool IsInputRenderTargetResourceExists() const;
+	
+	/** Return true if postprocess is disbled for this viewport. */
+	bool IsPostProcessDisabled() const;
 
 public:
 	// Configuration for proxy
