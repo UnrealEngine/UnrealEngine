@@ -2,12 +2,12 @@
 
 #include "DMAlphaOneMinusPS.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DynamicMaterialShadersEditorModule.h"
+#include "DynamicMaterialShadersModule.h"
 #include "RenderGraphBuilder.h"
 #include "RHIStaticStates.h"
 #include "UObject/Package.h"
 
-const FString FDMAlphaOneMinusPS::ShaderPath = FString(UE::DynamicMaterialShadersEditor::Internal::VirtualShaderMountPoint) + TEXT("/DMAlphaOneMinusPS.usf");
+const FString FDMAlphaOneMinusPS::ShaderPath = FString(UE::DynamicMaterialShaders::Internal::VirtualShaderMountPoint) + TEXT("/DMAlphaOneMinusPS.usf");
 
 bool FDMAlphaOneMinusPS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters)
 {

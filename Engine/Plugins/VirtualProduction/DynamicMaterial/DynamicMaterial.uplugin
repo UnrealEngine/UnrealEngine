@@ -36,8 +36,8 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "DynamicMaterialShadersEditor",
-			"Type": "Editor",
+			"Name": "DynamicMaterialShaders",
+			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit"
 		}
 	],

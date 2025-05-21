@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class DynamicMaterialShadersEditor : ModuleRules
+public class DynamicMaterialShaders : ModuleRules
 {
-	public DynamicMaterialShadersEditor(ReadOnlyTargetRules Target) : base(Target)
+	public DynamicMaterialShaders(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

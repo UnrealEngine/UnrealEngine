@@ -11,7 +11,7 @@ using FRDGTextureRef = class FRDGTexture*;
 
 class FDMAlphaOneMinusPS : public FGlobalShader
 {
-	DECLARE_EXPORTED_GLOBAL_SHADER(FDMAlphaOneMinusPS, DYNAMICMATERIALSHADERSEDITOR_API);
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDMAlphaOneMinusPS, DYNAMICMATERIALSHADERS_API);
 	SHADER_USE_PARAMETER_STRUCT(FDMAlphaOneMinusPS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -23,7 +23,7 @@ class FDMAlphaOneMinusPS : public FGlobalShader
 public:
 	static const FString ShaderPath;
 
-	static DYNAMICMATERIALSHADERSEDITOR_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static DYNAMICMATERIALSHADERS_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
 
-	DYNAMICMATERIALSHADERSEDITOR_API FParameters* AllocateAndSetParameters(FRDGBuilder& InGraphBuilder, FRDGTextureRef InRGBATexture, FRDGTextureRef InOutputTexture);
+	DYNAMICMATERIALSHADERS_API FParameters* AllocateAndSetParameters(FRDGBuilder& InGraphBuilder, FRDGTextureRef InRGBATexture, FRDGTextureRef InOutputTexture);
 };

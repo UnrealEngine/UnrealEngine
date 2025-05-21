@@ -4,12 +4,12 @@
 
 #include "Modules/ModuleInterface.h"
 
-namespace UE::DynamicMaterialShadersEditor::Internal
+namespace UE::DynamicMaterialShaders::Internal
 {
 	static inline const TCHAR* VirtualShaderMountPoint = TEXT("/Plugin/MaterialDesigner");
 }
 
-class FDynamicMaterialShadersEditorModule : public IModuleInterface
+class FDynamicMaterialShadersModule : public IModuleInterface
 {
 	//~ Begin IModuleInterface interface
 	virtual void StartupModule() override;

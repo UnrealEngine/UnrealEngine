@@ -30,7 +30,7 @@ public class DynamicMaterialEditor : ModuleRules
 				"ContentBrowserData",
 				"CustomDetailsView",
 				"DeveloperSettings",
-				"DynamicMaterialShadersEditor",
+				"DynamicMaterialShaders",
 				"DynamicMaterialTextureSet",
 				"DynamicMaterialTextureSetEditor",
 				"EditorSubsystem",
