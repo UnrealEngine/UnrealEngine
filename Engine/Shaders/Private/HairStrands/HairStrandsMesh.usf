@@ -11,9 +11,11 @@
 
 uint VertexCount;
 uint MaxSampleCount;
+uint RBFLocalSpace;
 
 StructuredBuffer<float4> RestSamplePositionsBuffer;
 StructuredBuffer<float4> MeshSampleWeightsBuffer;
+StructuredBuffer<float4> DeformedSamplePositionsBuffer;
 
 Buffer<float4> RestPositionBuffer;
 RWBuffer<float4> OutDeformedPositionBuffer;
@@ -26,7 +28,7 @@ void MainHairMeshesCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 
 	const float3 RestPosition = RestPositionBuffer[VertexIndex].xyz;
-	const float3 DeformedPosition = ApplyRBF(RestPosition, MaxSampleCount, RestSamplePositionsBuffer, MeshSampleWeightsBuffer);
+	const float3 DeformedPosition = ApplyRBF(RestPosition, MaxSampleCount, RestSamplePositionsBuffer, MeshSampleWeightsBuffer, DeformedSamplePositionsBuffer, RBFLocalSpace);
 	OutDeformedPositionBuffer[VertexIndex] = float4(DeformedPosition,1);
 }
 
@@ -97,6 +99,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #include "../Common.ush"
 
 uint MaxSampleCount;
+uint RBFLocalSpace;
 StructuredBuffer<float> InterpolationWeightsBuffer;
 
 StructuredBuffer<float4> SampleRestPositionsBuffer;
@@ -113,12 +116,17 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
+	const bool bEnableLocalSpace = (MaxSampleCount > 0) && (RBFLocalSpace == 1);
+	const float4 RestSampleOffset = bEnableLocalSpace ? SampleRestPositionsBuffer[0] : float4(0,0,0,0);
+	const float4 DeformedSampleOffset = bEnableLocalSpace ? SampleDeformedPositionsBuffer[0] : float4(0,0,0,0);
+
 	uint WeightsBaseOffset = SampleIndex * HAIR_RBF_ENTRY_COUNT(MaxSampleCount);
 	float3 SampleDeformation = float3(0,0,0);
 	for(uint i = 0; i < MaxSampleCount; ++i)
 	{
 		//@todo-laura.hermanns - Incrementing '++WeightsBaseOffset' instead of using primary iterator '+i' results in visual artifacts with Metal backend
-		SampleDeformation += InterpolationWeightsBuffer[WeightsBaseOffset + i] * (SampleDeformedPositionsBuffer[i] - SampleRestPositionsBuffer[i]).xyz;
+		SampleDeformation += InterpolationWeightsBuffer[WeightsBaseOffset + i] * ((SampleDeformedPositionsBuffer[i]-DeformedSampleOffset) -
+			(SampleRestPositionsBuffer[i]-RestSampleOffset)).xyz;
 	}
 
 	OutSampleDeformationsBuffer[SampleIndex] = float4(SampleDeformation,1);

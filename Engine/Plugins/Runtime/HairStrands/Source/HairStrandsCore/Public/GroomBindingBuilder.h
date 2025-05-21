@@ -16,6 +16,11 @@
 class ITargetPlatform;
 class UGroomBindingAsset;
 
+namespace UE::Groom
+{
+	UE_API bool IsRBFLocalSpaceEnabled();
+}
+
 struct FGroomBindingBuilder
 {
 	struct FInput
@@ -91,7 +96,7 @@ namespace GroomBinding_RBFWeighting
 	struct FWeightsBuilder
 	{
 		UE_API FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
-			const FVector3f* SourcePositions, const FVector3f* TargetPositions);
+			const FVector3f* SourcePositions, const FVector3f* TargetPositions, const bool bLocalSpace = false);
 
 		/** Compute the weights by inverting the matrix*/
 		UE_API void ComputeWeights(const uint32 NumRows, const uint32 NumColumns);

@@ -23,6 +23,7 @@
 
 #include "GroomComponent.h"
 #include "GroomAsset.h"
+#include "GroomBindingBuilder.h"
 #include "SystemTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceHairStrands)
@@ -58,9 +59,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters,)
 	SHADER_PARAMETER(uint32,							RestUpdate)
 	SHADER_PARAMETER(uint32,							LocalSimulation)
 	SHADER_PARAMETER(int,								SampleCount)
+	SHADER_PARAMETER(int,								RBFLocalSpace)
 	SHADER_PARAMETER(FIntVector4,						BoundingBoxOffsets)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, RestSamplePositionsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, MeshSampleWeightsBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, DeformedSamplePositionsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>,		ParamsScaleBuffer)
 	SHADER_PARAMETER(FVector3f,							BoneLinearVelocity)
 	SHADER_PARAMETER(FVector3f,							BoneAngularVelocity)
@@ -295,6 +298,7 @@ struct FHairGroupInstanceRDG
 	// RBF
 	FRDGBufferSRVRef RestSamplePositionsBuffer = nullptr;
 	FRDGBufferSRVRef MeshSampleWeightsBuffer = nullptr;
+	FRDGBufferSRVRef DeformedSamplePositionsBuffer = nullptr;
 
 	bool IsValid() const 		{ return bIsValid && GeometryType != EHairGeometryType::NoneGeometry; }
 	bool IsDeformedValid() const{ return bIsDeformedValid && GeometryType != EHairGeometryType::NoneGeometry; }
@@ -355,6 +359,7 @@ static FHairGroupInstanceRDG Convert(FRDGBuilder& GraphBuilder, const TRefCountP
 			{
 				Out.DeformedTrianglePositionBuffer	= RegisterAsSRV(GraphBuilder, RootResource->GetDeformedUniqueTrianglePositionBuffer(FHairStrandsLODDeformedRootResource::Current));
 				Out.MeshSampleWeightsBuffer			= RegisterAsSRV(GraphBuilder, RootResource->GetMeshSampleWeightsBuffer((FHairStrandsLODDeformedRootResource::Current)));
+				Out.DeformedSamplePositionsBuffer	= RegisterAsSRV(GraphBuilder, RootResource->GetDeformedSamplePositionsBuffer((FHairStrandsLODDeformedRootResource::Current)));
 				Out.bIsRootValid					= Out.BindingType == EHairBindingType::Skinning;
 			}
 		}
@@ -384,7 +389,7 @@ static FHairGroupInstanceRDG Convert(FRDGBuilder& GraphBuilder, const TRefCountP
 	if (!Out.RootToUniqueTriangleIndexBuffer)	{ Out.RootToUniqueTriangleIndexBuffer 	= DummyVertexBuffer4byte; };
 	if (!Out.RestSamplePositionsBuffer)			{ Out.RestSamplePositionsBuffer 		= DummyStructuredBuffer; };
 	if (!Out.MeshSampleWeightsBuffer)			{ Out.MeshSampleWeightsBuffer 			= DummyStructuredBuffer; };
-
+	if (!Out.DeformedSamplePositionsBuffer)		{ Out.DeformedSamplePositionsBuffer 	= DummyStructuredBuffer; };
 	return Out;
 }
 
@@ -3564,6 +3569,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 		ShaderParameters->DeformedRootOffset = FVector3f::ZeroVector;
 		ShaderParameters->RestPositionOffset = InstanceRDG.RestPositionOffsetValue;
 		ShaderParameters->SampleCount = InstanceRDG.SampleCount;
+		ShaderParameters->RBFLocalSpace = UE::Groom::IsRBFLocalSpaceEnabled();
 
 		ShaderParameters->DeformedPositionBuffer = InstanceRDG.DeformedPositionBufferUAV;
 		ShaderParameters->CurvesOffsetsBuffer = InstanceRDG.CurvesOffsetsBuffer;
@@ -3573,6 +3579,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 		ShaderParameters->DeformedTrianglePositionBuffer = InstanceRDG.DeformedTrianglePositionBuffer;
 		ShaderParameters->RestSamplePositionsBuffer = InstanceRDG.RestSamplePositionsBuffer;
 		ShaderParameters->MeshSampleWeightsBuffer = InstanceRDG.MeshSampleWeightsBuffer;
+		ShaderParameters->DeformedSamplePositionsBuffer = InstanceRDG.DeformedSamplePositionsBuffer;
 		ShaderParameters->RootBarycentricCoordinatesBuffer = InstanceRDG.RootBarycentricCoordinatesBuffer;
 		ShaderParameters->RootToUniqueTriangleIndexBuffer = InstanceRDG.RootToUniqueTriangleIndexBuffer;
 
@@ -3607,6 +3614,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 		ShaderParameters->DeformedRootOffset = FVector3f::ZeroVector;
 		ShaderParameters->RestPositionOffset = FVector3f::ZeroVector;
 		ShaderParameters->SampleCount = 0;
+		ShaderParameters->RBFLocalSpace = 0;
 
 		ShaderParameters->DeformedPositionBuffer = InstanceRDG.DeformedPositionBufferUAV;
 		ShaderParameters->CurvesOffsetsBuffer = InstanceRDG.CurvesOffsetsBuffer;
@@ -3616,6 +3624,7 @@ void UNiagaraDataInterfaceHairStrands::SetShaderParameters(const FNiagaraDataInt
 		ShaderParameters->DeformedTrianglePositionBuffer = InstanceRDG.DeformedTrianglePositionBuffer;
 		ShaderParameters->RestSamplePositionsBuffer = InstanceRDG.RestSamplePositionsBuffer;
 		ShaderParameters->MeshSampleWeightsBuffer = InstanceRDG.MeshSampleWeightsBuffer;
+		ShaderParameters->DeformedSamplePositionsBuffer = InstanceRDG.DeformedSamplePositionsBuffer;
 		ShaderParameters->RootBarycentricCoordinatesBuffer = InstanceRDG.RootBarycentricCoordinatesBuffer;
 		ShaderParameters->RootToUniqueTriangleIndexBuffer = InstanceRDG.RootToUniqueTriangleIndexBuffer;
 

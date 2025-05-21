@@ -54,7 +54,9 @@ Buffer<float4>  BoneDeformedPositionBuffer;
 
 #if PERMUTATION_DEFORMATION == DEFORMATION_OFFSET_GUIDE_GLOBAL
 uint SampleCount;
+uint RBFLocalSpace;
 StructuredBuffer<float4>  RestSamplePositionsBuffer;
+StructuredBuffer<float4>  DeformedSamplePositionsBuffer;
 StructuredBuffer<float4>  MeshSampleWeightsBuffer;
 #endif
 
@@ -84,7 +86,7 @@ float3 DisplacePosition(uint VertexIndex, float3 Pos)
 
 #if PERMUTATION_DEFORMATION == DEFORMATION_OFFSET_GUIDE_GLOBAL
 	const float3 RestControlPoint = Pos + SimRestOffset;
-	const float3 ControlPoint = ApplyRBF(RestControlPoint, SampleCount, RestSamplePositionsBuffer, MeshSampleWeightsBuffer);
+	const float3 ControlPoint = ApplyRBF(RestControlPoint, SampleCount, RestSamplePositionsBuffer, MeshSampleWeightsBuffer, DeformedSamplePositionsBuffer, RBFLocalSpace);
 	return ControlPoint - OutSimHairPositionOffset;
 #endif
 

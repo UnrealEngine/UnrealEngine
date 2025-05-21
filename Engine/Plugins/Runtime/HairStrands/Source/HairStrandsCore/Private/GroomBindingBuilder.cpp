@@ -56,6 +56,20 @@ DEFINE_LOG_CATEGORY_STATIC(LogGroomBindingBuilder, Log, All);
 static int32 GHairStrandsBindingBuilderWarningEnable = 1;
 static FAutoConsoleVariableRef CVarHairStrandsBindingBuilderWarningEnable(TEXT("r.HairStrands.Log.BindingBuilderWarning"), GHairStrandsBindingBuilderWarningEnable, TEXT("Enable/disable warning during groom binding builder"));
 
+static TAutoConsoleVariable<int32> CVarHairStrandsBFLocalSpace(
+	TEXT("r.HairStrands.RBFLocalSpace"),
+	1,
+	TEXT("Enable/disable rbf computation in local space."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+namespace UE::Groom
+{
+	bool IsRBFLocalSpaceEnabled()
+	{
+		return CVarHairStrandsBFLocalSpace.GetValueOnAnyThread() > 0;
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGroomBindingBuilder::FInput::FInput(UGroomBindingAsset* BindingAsset, const ITargetPlatform* TargetPlatform, int32 InSourceMeshLOD, int32 InTargetMeshMinLOD)
@@ -78,7 +92,7 @@ FGroomBindingBuilder::FInput::FInput(UGroomBindingAsset* BindingAsset, const ITa
 FString FGroomBindingBuilder::GetVersion()
 {
 	// Important to update the version when groom building changes
-	return TEXT("6a");
+	return TEXT("6c");
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -856,7 +870,7 @@ namespace GroomBinding_RBFWeighting
 {
 
 	FWeightsBuilder::FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
-		const FVector3f* SourcePositions, const FVector3f* TargetPositions)
+		const FVector3f* SourcePositions, const FVector3f* TargetPositions, const bool bLocalSpace)
 	{
 		const uint32 PolyRows 	 = FGroomRBFDeformer::GetEntryCount(NumRows);
 		const uint32 PolyColumns = FGroomRBFDeformer::GetEntryCount(NumColumns);
@@ -881,9 +895,11 @@ namespace GroomBinding_RBFWeighting
 				PolyColumns,
 				SourcePositions,
 				TargetPositions,
-				&LocalEntries
+				&LocalEntries,
+				bLocalSpace
 			] (uint32 RowIndex)
 			{
+				const FVector3f PositionOffset = (bLocalSpace && (NumRows > 0))? SourcePositions[0] : FVector3f::Zero();
 				int32 EntryIndex = RowIndex * PolyColumns;
 				for (uint32 j = 0; j < NumColumns; ++j)
 				{
@@ -891,23 +907,23 @@ namespace GroomBinding_RBFWeighting
 					LocalEntries[EntryIndex++] = FMath::Sqrt(FunctionScale * FunctionScale + 1.0);
 				}
 				LocalEntries[EntryIndex++] = 1.0;
-				LocalEntries[EntryIndex++] = SourcePositions[RowIndex].X;
-				LocalEntries[EntryIndex++] = SourcePositions[RowIndex].Y;
-				LocalEntries[EntryIndex++] = SourcePositions[RowIndex].Z;
+				LocalEntries[EntryIndex++] = (SourcePositions[RowIndex].X-PositionOffset.X);
+				LocalEntries[EntryIndex++] = (SourcePositions[RowIndex].Y-PositionOffset.Y);
+				LocalEntries[EntryIndex++] = (SourcePositions[RowIndex].Z-PositionOffset.Z);
 
 				EntryIndex = NumRows * PolyColumns + RowIndex;
 				LocalEntries[EntryIndex] = 1.0;
 
 				EntryIndex += PolyColumns;
-				LocalEntries[EntryIndex] = SourcePositions[RowIndex].X;
+				LocalEntries[EntryIndex] = (SourcePositions[RowIndex].X-PositionOffset.X);
 
 				EntryIndex += PolyColumns;
-				LocalEntries[EntryIndex] = SourcePositions[RowIndex].Y;
+				LocalEntries[EntryIndex] = (SourcePositions[RowIndex].Y-PositionOffset.Y);
 
 				EntryIndex += PolyColumns;
-				LocalEntries[EntryIndex] = SourcePositions[RowIndex].Z;
+				LocalEntries[EntryIndex] = (SourcePositions[RowIndex].Z-PositionOffset.Z);
 			});
-		const float REGUL_VALUE = 1e-4;
+		static constexpr float REGUL_VALUE = 1e-4;
 		int32 EntryIndex = NumRows * PolyColumns + NumColumns;
 		LocalEntries[EntryIndex] = REGUL_VALUE;
 
@@ -1071,7 +1087,7 @@ namespace GroomBinding_RBFWeighting
 					FPointsSampler PointsSampler(ValidPoints, PositionsPointer, MaxSamples);
 					const uint32 SampleCount = PointsSampler.SamplePositions.Num();
 
-					FWeightsBuilder InterpolationWeights(SampleCount, SampleCount, PointsSampler.SamplePositions.GetData(), PointsSampler.SamplePositions.GetData());
+					FWeightsBuilder InterpolationWeights(SampleCount, SampleCount, PointsSampler.SamplePositions.GetData(), PointsSampler.SamplePositions.GetData(), UE::Groom::IsRBFLocalSpaceEnabled());
 
 					// Guides
 					UpdateInterpolationWeights(InterpolationWeights, PointsSampler, MeshLODData, Out.SimRootDatas[MeshLODIndex]);
@@ -1093,7 +1109,7 @@ namespace GroomBinding_RBFWeighting
 				FPointsSampler PointsSampler(ValidPoints, PositionsPointer, MaxSamples);
 				const uint32 SampleCount = PointsSampler.SamplePositions.Num();
 
-				FWeightsBuilder InterpolationWeights(SampleCount, SampleCount, PointsSampler.SamplePositions.GetData(), PointsSampler.SamplePositions.GetData());
+				FWeightsBuilder InterpolationWeights(SampleCount, SampleCount, PointsSampler.SamplePositions.GetData(), PointsSampler.SamplePositions.GetData(), UE::Groom::IsRBFLocalSpaceEnabled());
 
 				// Guides
 				UpdateInterpolationWeights(InterpolationWeights, PointsSampler, MeshLODData, Out.SimRootDatas[MeshLODIndex]);

@@ -172,9 +172,15 @@ float3 ApplyRBF(
 	float3 RestControlPoint,
 	int InMaxSampleCount,
 	StructuredBuffer<float4> InRestSamplePositionsBuffer,
-	StructuredBuffer<float4> InMeshSampleWeightsBuffer)
+	StructuredBuffer<float4> InMeshSampleWeightsBuffer,
+	StructuredBuffer<float4> InDeformedSamplePositionsBuffer,
+	uint RBFLocalSpace)
 {
-	float3 ControlPoint = RestControlPoint;
+	const bool bEnableLocalSpace = (InMaxSampleCount > 0) && (RBFLocalSpace == 1);
+	const float4 RestSampleOffset = bEnableLocalSpace ? InRestSamplePositionsBuffer[0] : float4(0,0,0,0);
+	const float4 DeformedSampleOffset = bEnableLocalSpace ? InDeformedSamplePositionsBuffer[0] : float4(0,0,0,0);
+	
+	float3 ControlPoint = RestControlPoint-RestSampleOffset;
 	// Apply rbf interpolation from the samples set
 	for (int i = 0; i < InMaxSampleCount; ++i)
 	{
@@ -183,8 +189,10 @@ float3 ApplyRBF(
 		ControlPoint += FunctionValue * InMeshSampleWeightsBuffer[i].xyz;
 	}
 	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount].xyz;
-	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 1].xyz * RestControlPoint.x;
-	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 2].xyz * RestControlPoint.y;
-	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 3].xyz * RestControlPoint.z;
+	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 1].xyz * (RestControlPoint.x-RestSampleOffset.x);
+	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 2].xyz * (RestControlPoint.y-RestSampleOffset.y);
+	ControlPoint += InMeshSampleWeightsBuffer[InMaxSampleCount + 3].xyz * (RestControlPoint.z-RestSampleOffset.z);
+
+	ControlPoint += DeformedSampleOffset;
 	return ControlPoint;
 }

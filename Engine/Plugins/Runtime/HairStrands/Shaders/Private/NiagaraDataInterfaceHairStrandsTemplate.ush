@@ -30,9 +30,11 @@ uint				{ParameterName}_ResetSimulation;
 uint				{ParameterName}_RestUpdate;
 uint				{ParameterName}_LocalSimulation;
 int					{ParameterName}_SampleCount;
+uint				{ParameterName}_RBFLocalSpace;
 int4				{ParameterName}_BoundingBoxOffsets;
 StructuredBuffer<float4> {ParameterName}_RestSamplePositionsBuffer;
 StructuredBuffer<float4> {ParameterName}_MeshSampleWeightsBuffer;
+StructuredBuffer<float4> {ParameterName}_DeformedSamplePositionsBuffer;
 Buffer<float>		{ParameterName}_ParamsScaleBuffer;
 float3				{ParameterName}_BoneLinearVelocity;
 float3				{ParameterName}_BoneAngularVelocity;
@@ -857,7 +859,9 @@ float3 ApplyRBF_{ParameterName}(in float3 RestControlPoint)
 		RestControlPoint, 
 		{ParameterName}_SampleCount, 
 		{ParameterName}_RestSamplePositionsBuffer,
-		{ParameterName}_MeshSampleWeightsBuffer);
+		{ParameterName}_MeshSampleWeightsBuffer,
+		{ParameterName}_DeformedSamplePositionsBuffer,
+		{ParameterName}_RBFLocalSpace);
 }
 
  // Compute the global position
