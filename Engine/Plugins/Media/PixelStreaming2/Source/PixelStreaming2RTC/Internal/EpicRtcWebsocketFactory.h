@@ -13,11 +13,11 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2RTC_API FEpicRtcWebsocketFactory : public EpicRtcWebsocketFactoryInterface
 	{
 	public:
-		FEpicRtcWebsocketFactory(bool bInSendKeepAlive = true, TFunction<void(void)> OnMaxReconnectAttemptsExceeded = []() {})
+		FEpicRtcWebsocketFactory(bool bInSendKeepAlive = true)
 			: bSendKeepAlive(bInSendKeepAlive)
-			, OnMaxReconnectAttemptsExceeded(OnMaxReconnectAttemptsExceeded)
 		{
 		}
+
 		virtual ~FEpicRtcWebsocketFactory() = default;
 
 		virtual EpicRtcErrorCode CreateWebsocket(EpicRtcWebsocketInterface** OutWebsocket) override;
@@ -29,8 +29,6 @@ namespace UE::PixelStreaming2
 
 	private:
 		bool bSendKeepAlive;
-
-		TFunction<void(void)> OnMaxReconnectAttemptsExceeded;
 	};
 
 } // namespace UE::PixelStreaming2

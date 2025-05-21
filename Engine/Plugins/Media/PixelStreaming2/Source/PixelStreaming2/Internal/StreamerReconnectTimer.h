@@ -10,7 +10,6 @@ namespace UE::PixelStreaming2
 {
 	/**
 	 * An interval timer that triggers reconnects when `IPixelStreaming2Streamer` has it session disconnect.
-	 * This is different than a websocket error reconnect because in this case we were already connected.
 	 * Timer takes a `TWeakPtr<IPixelStreaming2Streamer>`, meaning the streamer object must exist for the timer to do anything.
 	 * Note: this timer runs on the game thread and its reconnect interval is controlled by the CVar
 	 * UPixelStreaming2PluginSettings::CVarSignalingReconnectInterval
@@ -18,10 +17,11 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2_API FStreamerReconnectTimer : public FTickableGameObject
 	{
 	public:
-		FStreamerReconnectTimer();
+		FStreamerReconnectTimer() = default;
 		virtual ~FStreamerReconnectTimer() = default;
 		void Start(TWeakPtr<IPixelStreaming2Streamer> InWeakStreamer);
 		void Stop();
+		void Reset();
 
 		// Begin FTickableGameObject
 		virtual void		Tick(float DeltaTime) override;
@@ -35,6 +35,7 @@ namespace UE::PixelStreaming2
 
 	private:
 		TWeakPtr<IPixelStreaming2Streamer> WeakStreamer;
+
 		bool							   bEnabled = false;
 		uint64							   NumReconnectAttempts = 0;
 		uint64							   LastReconnectCycles = 0;

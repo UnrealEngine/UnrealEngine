@@ -7,7 +7,7 @@ namespace UE::PixelStreaming2
 
 	EpicRtcErrorCode FEpicRtcWebsocketFactory::CreateWebsocket(EpicRtcWebsocketInterface** OutWebsocket)
 	{
-		EpicRtcWebsocketInterface* Websocket = new FEpicRtcWebsocket(bSendKeepAlive, nullptr, OnMaxReconnectAttemptsExceeded);
+		EpicRtcWebsocketInterface* Websocket = new FEpicRtcWebsocket(bSendKeepAlive, nullptr);
 		// Because the ptr was created with new, we need to call AddRef ourself (ms spec compliant)
 		Websocket->AddRef();
 

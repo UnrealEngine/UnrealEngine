@@ -1182,22 +1182,23 @@ namespace UE::PixelStreaming2
 			{
 				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Disconnected");
 
+				bool bBroadcastDelegates = StreamState != EStreamState::Connecting;
+
 				// If the session unexpectedly disconnects (ie signalling server goes away), we should try and reconnect
-				if (StreamState == EStreamState::Connected)
+				if (StreamState == EStreamState::Connected || StreamState == EStreamState::Connecting)
 				{
-					// Call stop streaming first. This will remove the room
+					// Call stop streaming first
 					StopStreaming();
+
+					if (TRefCountPtr<EpicRtcSessionInterface> PinnedSession = EpicRtcSession; EpicRtcRoom && PinnedSession)
+					{
+						FUtf8String Utf8StreamerId(StreamerId);
+						PinnedSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
+						EpicRtcRoom = nullptr;
+					}
+
 					ReconnectTimer->Start(AsShared());
 				}
-				DoOnGameThread([StreamerId = this->StreamerId]() {
-					if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
-					{
-						Delegates->OnDisconnectedFromSignallingServer.Broadcast(StreamerId);
-						Delegates->OnDisconnectedFromSignallingServerNative.Broadcast(StreamerId);
-					}
-				});
-
-				OnStreamingStopped().Broadcast(this);
 
 				// The session has been disconnected (either through a call to StopStreaming or by an error)
 				// so remove it
@@ -1206,6 +1207,19 @@ namespace UE::PixelStreaming2
 					FUtf8String Utf8StreamerId(StreamerId);
 					EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
 					EpicRtcSession = nullptr;
+				}
+
+				if (bBroadcastDelegates)
+				{
+					DoOnGameThread([StreamerId = this->StreamerId]() {
+						if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+						{
+							Delegates->OnDisconnectedFromSignallingServer.Broadcast(StreamerId);
+							Delegates->OnDisconnectedFromSignallingServerNative.Broadcast(StreamerId);
+						}
+					});
+
+					OnStreamingStopped().Broadcast(this);
 				}
 
 				// We are fully disconnect at this point so we update the state so we can StartStreaming again
@@ -1263,6 +1277,8 @@ namespace UE::PixelStreaming2
 				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Joined");
 
 				StreamState = EStreamState::Connected;
+				ReconnectTimer->Reset();
+
 				OnStreamingStarted().Broadcast(this);
 				break;
 			}

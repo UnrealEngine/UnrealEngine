@@ -7,21 +7,20 @@
 
 namespace UE::PixelStreaming2
 {
-
-	FStreamerReconnectTimer::FStreamerReconnectTimer()
-	{
-	}
-
 	void FStreamerReconnectTimer::Start(TWeakPtr<IPixelStreaming2Streamer> InWeakStreamer)
 	{
 		WeakStreamer = InWeakStreamer;
-		NumReconnectAttempts = 0;
 		bEnabled = true;
 	}
 
 	void FStreamerReconnectTimer::Stop()
 	{
 		bEnabled = false;
+	}
+
+	void FStreamerReconnectTimer::Reset()
+	{
+		NumReconnectAttempts = 0;
 	}
 
 	void FStreamerReconnectTimer::Tick(float DeltaTime)
@@ -68,6 +67,7 @@ namespace UE::PixelStreaming2
 			{
 				// Maxmimum exceeded so don't attempt it and instead stop the timer
 				Stop();
+				UE_LOGFMT(LogPixelStreaming2, Log, "Exceeded maximum reconnect attempts!", NumReconnectAttempts);
 				OnExceededMaxReconnectAttempts.Broadcast();
 				return;
 			}

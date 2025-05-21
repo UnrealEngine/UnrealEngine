@@ -15,7 +15,7 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2RTC_API FEpicRtcWebsocket : public EpicRtcWebsocketInterface, public FTickableGameObject
 	{
 	public:
-		FEpicRtcWebsocket(bool bKeepAlive = true, TSharedPtr<IWebSocket> WebSocket = nullptr, TFunction<void(void)> OnMaxReconnectAttemptsExceeded = []() {});
+		FEpicRtcWebsocket(bool bKeepAlive = true, TSharedPtr<IWebSocket> WebSocket = nullptr);
 		virtual ~FEpicRtcWebsocket() = default;
 
 		// Begin EpicRtcWebsocketInterface
@@ -37,7 +37,6 @@ namespace UE::PixelStreaming2
 		void OnClosed(int32 StatusCode, const FString& Reason, bool bWasClean);
 		void OnMessage(const FString& Msg);
 		void OnBinaryMessage(const uint8* Data, int32 Length, bool bIsLastFragment);
-		void Reconnect();
 		void KeepAlive();
 
 	private:
@@ -53,12 +52,8 @@ namespace UE::PixelStreaming2
 		TSharedPtr<IWebSocket>							WebSocket;
 		TRefCountPtr<EpicRtcWebsocketObserverInterface> Observer;
 		uint64											LastKeepAliveCycles = 0;
-		uint64											LastReconnectCycles = 0;
-		uint64											NumReconnectAttempts = 0;
 		bool											bSendKeepAlive = false;
-		bool											bReconnectOnError = false;
 		bool											bCloseRequested = false;
-		TFunction<void(void)>							OnMaxReconnectAttemptsExceeded;
 
 	public:
 		// Begin EpicRtcRefCountInterface
