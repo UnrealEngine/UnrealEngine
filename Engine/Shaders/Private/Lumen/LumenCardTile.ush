@@ -129,14 +129,14 @@ FDFVector3 GetPreViewTranslation(uint ViewIndex)
 
 uint GetCardViewIndex(FLumenCardPageData CardPage, FLumenCardData Card, float2 UVMin, float2 UVMax, float2 CardTileDepthRange, uint NumViews, bool bPrioritizeWhenInFrustum)
 {
-	float3 CardPageLocalCenter;
-	float3 CardPageLocalExtent;
-	GetCardLocalBBox(CardPage, Card, UVMin, UVMax, CardTileDepthRange, CardPageLocalCenter, CardPageLocalExtent);
-
 	uint ViewIndex = 0;
 	
 	if (NumViews > 1)
 	{
+		float3 CardPageLocalCenter;
+		float3 CardPageLocalExtent;
+		GetCardLocalBBox(CardPage, Card, UVMin, UVMax, CardTileDepthRange, CardPageLocalCenter, CardPageLocalExtent);
+
 		FDFVector3 PreViewTranslation0 = GetPreViewTranslation(0);
 		FDFVector3 PreViewTranslation1 = GetPreViewTranslation(1);
 		float3 CardTranslatedWorldOrigin0 = DFFastToTranslatedWorld(Card.Origin, PreViewTranslation0);

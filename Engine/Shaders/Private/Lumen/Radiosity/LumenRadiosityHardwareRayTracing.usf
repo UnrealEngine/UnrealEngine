@@ -55,14 +55,16 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 	GlobalThreadIndex = GlobalThreadIndex * INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X + DispatchGroupIndex;
 #endif
 
-	if (GlobalThreadIndex < CardTileAllocator[ViewIndex] * NumTracesPerProbe * RadiosityTileSize * RadiosityTileSize)
-	{
-		uint CardTileIndex;
-		uint2 CoordInCardTile;
-		uint2 TraceTexelCoord;
-		UnswizzleTexelTraceCoords(GlobalThreadIndex, CardTileIndex, CoordInCardTile, TraceTexelCoord);
+	uint NumTracesPerRadiosityTile = RadiosityTileSizeInProbes * RadiosityTileSizeInProbes * NumTracesPerProbe;
 
-		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromCardTile(CardTileIndex, CoordInCardTile);
+	if (GlobalThreadIndex < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
+	{
+		uint RadiosityTileIndex;
+		uint2 CoordInRadiosityTile;
+		uint2 TraceTexelCoord;
+		UnswizzleTexelTraceCoords(GlobalThreadIndex, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
+
+		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
 		if (RadiosityTexel.bInsideAtlas)
 		{
@@ -77,7 +79,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 				float3 WorldRayDirection;
 				float ConeHalfAngle;
 				float PDF;
-				GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord / ProbeSpacingInRadiosityTexels, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
+				GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord / ProbeSpacingInCardTexels, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
 
 				float ReceiverBias = 0.0f;
 				if (RadiosityTexel.bHeightfield)
@@ -94,11 +96,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 				FRayCone RayCone = (FRayCone)0;
 				RayCone = PropagateRayCone(RayCone, ConeHalfAngle, 0.0);
 
-				const uint LinearCoord = CoordInCardTile.y * CARD_TILE_SIZE + CoordInCardTile.x;
+				const uint RadiosityTileSize = RadiosityTileSizeInProbes * ProbeSpacingInCardTexels;
+				const uint LinearCoord = CoordInRadiosityTile.y * RadiosityTileSize + CoordInRadiosityTile.x;
 
 				FRayTracedLightingContext Context = CreateRayTracedLightingContext(
 					RayCone,
-					CoordInCardTile,
+					CoordInRadiosityTile,
 					LinearCoord,
 					/*CullingMode*/ RAY_FLAG_CULL_BACK_FACING_TRIANGLES,
 					MaxTraversalIterations,
@@ -136,9 +139,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 				}
 			}
 
-			FCardTileData CardTile = GetCardTile(CardTileIndex);
-			FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-			uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile) * HemisphereProbeResolution + TraceTexelCoord;
+			FRadiosityTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+			FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
+			uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, RadiosityTile, CoordInRadiosityTile) * HemisphereProbeResolution + TraceTexelCoord;
 			RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
 
 			#if PROBE_OCCLUSION

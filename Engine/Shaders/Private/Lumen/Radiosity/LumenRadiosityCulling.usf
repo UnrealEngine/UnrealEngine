@@ -7,6 +7,8 @@
 #include "../../Common.ush"
 #include "../LumenCardCommon.ush"
 #include "../LumenCardTile.ush"
+#include "../SurfaceCache/LumenSurfaceCache.ush"
+#include "LumenRadiosity.ush"
 
 StructuredBuffer<uint> CardPageIndexAllocator;
 StructuredBuffer<uint> CardPageIndexData;
@@ -14,8 +16,8 @@ StructuredBuffer<uint> CardPageIndexData;
 RWStructuredBuffer<uint> RWCardTileAllocator;
 RWStructuredBuffer<uint> RWCardTileData;
 
-uint NumViews;
-uint MaxCardTiles;
+RWStructuredBuffer<uint> RWRadiosityTileAllocator;
+RWStructuredBuffer<uint> RWRadiosityTileData;
 
 /**
  * Build a list of radiosity tiles
@@ -60,8 +62,46 @@ void BuildRadiosityTilesCS(
 				CardTile.TileCoord = TileCoord;
 
 				uint NextTileIndex = 0;
-				InterlockedAdd(RWCardTileAllocator[ViewIndex], 1, NextTileIndex);
-				RWCardTileData[ViewIndex * MaxCardTiles + NextTileIndex] = PackCardTileData(CardTile);
+				InterlockedAdd(RWCardTileAllocator[0], 1, NextTileIndex);
+				RWCardTileData[NextTileIndex] = PackCardTileData(CardTile);
+
+				if (RadiosityTileSizeInProbes == 1)
+				{
+					// Indirection data per probe
+					for (uint ProbeY = 0; ProbeY < CardTileSizeInProbes; ++ProbeY)
+					{
+						for (uint ProbeX = 0; ProbeX < CardTileSizeInProbes; ++ProbeX)
+						{
+							uint2 ProbeCoord = uint2(ProbeX, ProbeY);
+							uint2 CoordInTile = ProbeCoord * ProbeSpacingInCardTexels + GetProbeJitter(CardPage.IndirectLightingTemporalIndex);
+							uint2 CoordInPage = TileCoord * CARD_TILE_SIZE + CoordInTile;
+
+							FRadiosityTexel RadiosityTexel = GetRadiosityTexel(CardPage, CoordInPage);
+
+							if (RadiosityTexel.bInsideAtlas && RadiosityTexel.bValid)
+							{
+								InterlockedAdd(RWRadiosityTileAllocator[ViewIndex], 1, NextTileIndex);
+
+								FRadiosityTileData RadiosityTile;
+								RadiosityTile.CardPageIndex = CardPageIndex;
+								RadiosityTile.TileCoord = TileCoord * CardTileSizeInProbes + ProbeCoord;
+
+								RWRadiosityTileData[ViewIndex * MaxRadiosityTiles + NextTileIndex] = PackRadiosityTileData(RadiosityTile);
+							}
+						}
+					}
+				}
+				else
+				{
+					// Indirection data per card tile
+					InterlockedAdd(RWRadiosityTileAllocator[ViewIndex], 1, NextTileIndex);
+
+					FRadiosityTileData RadiosityTile;
+					RadiosityTile.CardPageIndex = CardPageIndex;
+					RadiosityTile.TileCoord = TileCoord;
+
+					RWRadiosityTileData[ViewIndex * MaxRadiosityTiles + NextTileIndex] = PackRadiosityTileData(RadiosityTile);
+				}
 			}
 		}
 	}

@@ -15,47 +15,50 @@
 	#define THREADGROUP_SIZE 1
 #endif
 
-RWBuffer<uint> RWIndirectArgs;	
+RWBuffer<uint> RWDispatchCardTilesIndirectArgs;
+RWBuffer<uint> RWDispatchRadiosityTilesIndirectArgs;
 uint HardwareRayTracingThreadGroupSize;
-
-void SetIndirectArgs(uint ArgIndex, uint NumThreads, uint ThreadGroupSize)
-{
-	WriteDispatchIndirectArgs(RWIndirectArgs, ArgIndex, (NumThreads + ThreadGroupSize - 1) / ThreadGroupSize, 1, 1);
-}
 
 void SetHardwareRayTracingIndirectArgs(uint ArgIndex, uint NumThreads, uint ThreadGroupSize)
 {
 	uint NumGroups = (NumThreads + HardwareRayTracingThreadGroupSize - 1) / HardwareRayTracingThreadGroupSize;
 	int3 DispatchDimension = GetRayTracingThreadCountWrapped(NumGroups, ThreadGroupSize);
-	WriteDispatchIndirectArgs(RWIndirectArgs, ArgIndex, DispatchDimension);
+	WriteDispatchIndirectArgs(RWDispatchRadiosityTilesIndirectArgs, ArgIndex, DispatchDimension);
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void LumenRadiosityIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint ViewIndex = DispatchThreadId.x;
+	if (DispatchThreadId.x == 0)
+	{
+		uint NumCardTiles = CardTileAllocator[0];
 
-	if (ViewIndex < NumViews)
+		// One thread per card tile
+		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 0, DivideAndRoundUp64(NumCardTiles), 1, 1);
+
+		// One thread group per card tile
+		WriteDispatchIndirectArgs(RWDispatchCardTilesIndirectArgs, 1, NumCardTiles, 1, 1);
+	}
+
+	if (DispatchThreadId.x < NumViews)
 	{
 		// View offset
-		uint BaseOffset = ViewIndex * 5;
-
-		uint NumTraces = CardTileAllocator[ViewIndex] * RadiosityTileSize * RadiosityTileSize * NumTracesPerProbe;
+		uint ViewIndex = DispatchThreadId.x;
+		uint BaseOffset = ViewIndex * 4;
+		uint NumProbes = GetRadiosityTileCount(ViewIndex) * RadiosityTileSizeInProbes * RadiosityTileSizeInProbes;
+		uint NumTraces = NumProbes * NumTracesPerProbe;
 
 		// ERadiosityIndirectArgs::NumTracesDiv64
-		SetIndirectArgs(BaseOffset + 0, NumTraces, /*ThreadGroupSize*/ 64);
+		WriteDispatchIndirectArgs(RWDispatchRadiosityTilesIndirectArgs, BaseOffset + 0, DivideAndRoundUp64(NumTraces), 1, 1);
 
 		// ERadiosityIndirectArgs::NumTracesDiv32
-		SetIndirectArgs(BaseOffset + 1, NumTraces, /*ThreadGroupSize*/ 32);
+		WriteDispatchIndirectArgs(RWDispatchRadiosityTilesIndirectArgs, BaseOffset + 1, DivideAndRoundUp32(NumTraces), 1, 1);
 
 		// ERadiosityIndirectArgs::ThreadPerProbe
-		SetIndirectArgs(BaseOffset + 2, CardTileAllocator[ViewIndex] * RadiosityTileSize * RadiosityTileSize, /*ThreadGroupSize*/ 64);
-
-		// ERadiosityIndirectArgs::ThreadPerRadiosityTexel
-		SetIndirectArgs(BaseOffset + 3, CardTileAllocator[ViewIndex] * CARD_TILE_SIZE * CARD_TILE_SIZE, /*ThreadGroupSize*/ 64);
+		WriteDispatchIndirectArgs(RWDispatchRadiosityTilesIndirectArgs, BaseOffset + 2, DivideAndRoundUp64(NumProbes), 1, 1);
 
 		// ERadiosityIndirectArgs::HardwareRayTracingThreadPerTrace
-		SetHardwareRayTracingIndirectArgs(BaseOffset + 4, NumTraces, /*ThreadGroupSize*/ 64);
+		SetHardwareRayTracingIndirectArgs(BaseOffset + 3, NumTraces, /*ThreadGroupSize*/ 64);
 	}
 }
 
@@ -79,85 +82,90 @@ float CachedLightingPreExposure;
 void LumenRadiosityDistanceFieldTracingCS(
 	uint DispatchThreadId : SV_DispatchThreadID)
 {
-	uint CardTileIndex;
-	uint2 CoordInCardTile;
-	uint2 TraceTexelCoord;
-	UnswizzleTexelTraceCoords(DispatchThreadId, CardTileIndex, CoordInCardTile, TraceTexelCoord);
+	uint NumTracesPerRadiosityTile = RadiosityTileSizeInProbes * RadiosityTileSizeInProbes * NumTracesPerProbe;
 
-	FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromCardTile(CardTileIndex, CoordInCardTile);
-
-	if (RadiosityTexel.bInsideAtlas)
+	if (DispatchThreadId < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
 	{
-		float3 Radiance = 0.0f;
-		float TraceHitDistance = MaxTraceDistance;
+		uint RadiosityTileIndex;
+		uint2 CoordInRadiosityTile;
+		uint2 TraceTexelCoord;
+		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
 
-		if (RadiosityTexel.bValid)
+		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
+
+		if (RadiosityTexel.bInsideAtlas)
 		{
-			float3 WorldPosition = RadiosityTexel.WorldPosition;
-			float3 WorldNormal = RadiosityTexel.WorldNormal;
+			float3 Radiance = 0.0f;
+			float TraceHitDistance = MaxTraceDistance;
 
-			float3 WorldRayDirection;
-			float ConeHalfAngle;
-			float PDF;
-			GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord >> ProbeSpacingInRadiosityTexelsDivideShift, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
-
-			//#lumen_todo: derive bias from texel world size
-			WorldPosition += WorldNormal * SurfaceBias;
-
-			float VoxelTraceStartDistance = CalculateVoxelTraceStartDistance(MinTraceDistance, MaxTraceDistance, MaxMeshSDFTraceDistance, false);
-
-			//#lumen_todo: derive bias from texel world size
-			float3 SamplePosition = WorldPosition + SurfaceBias * WorldRayDirection;
-
-			float3 TranslatedSamplePosition = SamplePosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
-
-			FConeTraceInput TraceInput;
-			TraceInput.Setup(SamplePosition, TranslatedSamplePosition, WorldRayDirection, ConeHalfAngle, 0, MinTraceDistance, MaxTraceDistance, 1);
-			TraceInput.VoxelTraceStartDistance = VoxelTraceStartDistance;
-			TraceInput.SDFStepFactor = 1;
-			TraceInput.DitherScreenCoord = (RadiosityTexel.CardCoord >> ProbeSpacingInRadiosityTexelsDivideShift) + TraceTexelCoord;
-
-			FConeTraceResult TraceResult = (FConeTraceResult)0;
-			TraceResult.Transparency = 1;
-
-			#if TRACE_GLOBAL_SDF
+			if (RadiosityTexel.bValid)
 			{
-				RayTraceGlobalDistanceField(TraceInput, TraceResult);
+				float3 WorldPosition = RadiosityTexel.WorldPosition;
+				float3 WorldNormal = RadiosityTexel.WorldNormal;
+
+				float3 WorldRayDirection;
+				float ConeHalfAngle;
+				float PDF;
+				GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord >> ProbeSpacingInCardTexelsDivideShift, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
+
+				//#lumen_todo: derive bias from texel world size
+				WorldPosition += WorldNormal * SurfaceBias;
+
+				float VoxelTraceStartDistance = CalculateVoxelTraceStartDistance(MinTraceDistance, MaxTraceDistance, MaxMeshSDFTraceDistance, false);
+
+				//#lumen_todo: derive bias from texel world size
+				float3 SamplePosition = WorldPosition + SurfaceBias * WorldRayDirection;
+
+				float3 TranslatedSamplePosition = SamplePosition + DFHackToFloat(PrimaryView.PreViewTranslation); // LUMEN_LWC_TODO
+
+				FConeTraceInput TraceInput;
+				TraceInput.Setup(SamplePosition, TranslatedSamplePosition, WorldRayDirection, ConeHalfAngle, 0, MinTraceDistance, MaxTraceDistance, 1);
+				TraceInput.VoxelTraceStartDistance = VoxelTraceStartDistance;
+				TraceInput.SDFStepFactor = 1;
+				TraceInput.DitherScreenCoord = (RadiosityTexel.CardCoord >> ProbeSpacingInCardTexelsDivideShift) + TraceTexelCoord;
+
+				FConeTraceResult TraceResult = (FConeTraceResult)0;
+				TraceResult.Transparency = 1;
+
+				#if TRACE_GLOBAL_SDF
+				{
+					RayTraceGlobalDistanceField(TraceInput, TraceResult);
+				}
+				#endif
+
+				if (TraceResult.Transparency < 0.5f)
+				{
+					Radiance = TraceResult.Lighting;
+
+					// Recalculate TraceHitDistance to incorporate biases
+					//@todo - Self intersection from grazing angle traces breaks probe occlusion
+					float3 HitPosition = SamplePosition + WorldRayDirection * (TraceResult.OpaqueHitDistance + TraceResult.ExpandSurfaceAmount);
+					TraceHitDistance = length(RadiosityTexel.WorldPosition - HitPosition);
+				}
+				else
+				{
+					Radiance = EvaluateSkyRadiance(WorldRayDirection);
+				}
+
+				float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);
+
+				if (MaxLighting > MaxRayIntensity * View.OneOverPreExposure)
+				{
+					Radiance *= MaxRayIntensity * View.OneOverPreExposure / MaxLighting;
+				}
+			}
+
+			FCardTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+			FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
+			uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, RadiosityTile, CoordInRadiosityTile) * HemisphereProbeResolution + TraceTexelCoord;
+			RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
+
+			#if PROBE_OCCLUSION
+			{
+				RWTraceHitDistanceAtlas[RadiosityProbeTracingAtlasCoord] = TraceHitDistance;
 			}
 			#endif
-
-			if (TraceResult.Transparency < 0.5f)
-			{
-				Radiance = TraceResult.Lighting;
-
-				// Recalculate TraceHitDistance to incorporate biases
-				//@todo - Self intersection from grazing angle traces breaks probe occlusion
-				float3 HitPosition = SamplePosition + WorldRayDirection * (TraceResult.OpaqueHitDistance + TraceResult.ExpandSurfaceAmount);
-				TraceHitDistance = length(RadiosityTexel.WorldPosition - HitPosition);
-			}
-			else
-			{
-				Radiance = EvaluateSkyRadiance(WorldRayDirection);
-			}
-
-			float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);
-
-			if (MaxLighting > MaxRayIntensity * View.OneOverPreExposure)
-			{
-				Radiance *= MaxRayIntensity * View.OneOverPreExposure / MaxLighting;
-			}
 		}
-
-		FCardTileData CardTile = GetCardTile(CardTileIndex);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-		uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile) * HemisphereProbeResolution + TraceTexelCoord;
-		RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
-
-		#if PROBE_OCCLUSION
-		{
-			RWTraceHitDistanceAtlas[RadiosityProbeTracingAtlasCoord] = TraceHitDistance;
-		}
-		#endif
 	}
 }
 
@@ -186,8 +194,8 @@ void SampleTraceRadianceAtlas(
 {
 	if (all(ProbeCoordInCard >= 0))
 	{
-		uint2 ResLevelSizeInPages = (ResLevelSizeInProbes * ProbeSpacingInRadiosityTexels) / PHYSICAL_PAGE_SIZE;
-		uint2 CoordInCard = ProbeCoordInCard * ProbeSpacingInRadiosityTexels;
+		uint2 ResLevelSizeInPages = (ResLevelSizeInProbes * ProbeSpacingInCardTexels) / PHYSICAL_PAGE_SIZE;
+		uint2 CoordInCard = ProbeCoordInCard * ProbeSpacingInCardTexels;
 		// First find page to sample from
 		uint2 PageCoordInCard = CoordInCard / PHYSICAL_PAGE_SIZE;
 
@@ -201,14 +209,14 @@ void SampleTraceRadianceAtlas(
 			if (CardPage.bMapped && CardPage.LastIndirectLightingUpdateFrameIndex != 0)
 			{
 				// Then tile and probe coordinates
-				uint2 CoordInCardPage = CoordInCard - (PageCoordInCard * PHYSICAL_PAGE_SIZE);
-				uint2 ProbeAtlasCoord = ((uint2)CardPage.PhysicalAtlasCoord + CoordInCardPage) >> ProbeSpacingInRadiosityTexelsDivideShift;
+				uint2 CoordInCardPage = CoordInCard - (PageCoordInCard * PHYSICAL_PAGE_SIZE) + GetProbeJitter(CardPage.IndirectLightingTemporalIndex);
+				uint2 ProbeAtlasCoord = ((uint2)CardPage.PhysicalAtlasCoord + CoordInCardPage) >> ProbeSpacingInCardTexelsDivideShift;
 
 				FRadiosityTexel ProbeTexel = GetRadiosityTexel(CardPage, CoordInCardPage);
 
-				if (ProbeTexel.bInsideAtlas)
+				if (ProbeTexel.bInsideAtlas && ProbeTexel.bValid)
 				{
-					float Weight = ProbeTexel.bValid ? InterpolationWeight : 0.0f;
+					float Weight = InterpolationWeight;
 
 					#if FILTERING_PLANE_WEIGHTING
 					{
@@ -242,77 +250,82 @@ void SampleTraceRadianceAtlas(
 void LumenRadiositySpatialFilterProbeRadiance(
 	uint DispatchThreadId : SV_DispatchThreadID)
 {
-	uint CardTileIndex;
-	uint2 CoordInCardTile;
-	uint2 TraceTexelCoord;
-	UnswizzleTexelTraceCoords(DispatchThreadId, CardTileIndex, CoordInCardTile, TraceTexelCoord);
+	uint NumTracesPerRadiosityTile = RadiosityTileSizeInProbes * RadiosityTileSizeInProbes * NumTracesPerProbe;
 
-	FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromCardTile(CardTileIndex, CoordInCardTile);
-
-	if (RadiosityTexel.bInsideAtlas)
+	if (DispatchThreadId < GetRadiosityTileCount(ViewIndex) * NumTracesPerRadiosityTile)
 	{
-		FCardTileData CardTile = GetCardTile(CardTileIndex);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-		uint2 ProbeAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile);
-		uint2 RadiosityProbeTracingAtlasCoord = ProbeAtlasCoord * HemisphereProbeResolution + TraceTexelCoord;
+		uint RadiosityTileIndex;
+		uint2 CoordInRadiosityTile;
+		uint2 TraceTexelCoord;
+		UnswizzleTexelTraceCoords(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile, TraceTexelCoord);
 
-		float CenterWeight = 2.0f;
-		float3 Radiance = TraceRadianceAtlas[RadiosityProbeTracingAtlasCoord];
+		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
-		if (RadiosityTexel.bValid)
+		if (RadiosityTexel.bInsideAtlas)
 		{
-			const float E = BlueNoiseScalar(RadiosityProbeTracingAtlasCoord, RadiosityTexel.IndirectLightingTemporalIndex + 1);
-			Radiance *= CenterWeight;
-			float TotalWeight = CenterWeight;
+			FRadiosityTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+			FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
+			uint2 ProbeAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, RadiosityTile, CoordInRadiosityTile);
+			uint2 RadiosityProbeTracingAtlasCoord = ProbeAtlasCoord * HemisphereProbeResolution + TraceTexelCoord;
 
-			uint2 ResLevelSizeInProbes = CardPage.ResLevelSizeInTiles * RadiosityTileSize;
-			uint2 CardPageProbeCoord = CardPage.CardUVRect.xy * ResLevelSizeInProbes;
-			int2 ProbeCoordInCard = CardPageProbeCoord + CardTile.TileCoord * RadiosityTileSize + (CoordInCardTile >> ProbeSpacingInRadiosityTexelsDivideShift);
+			float CenterWeight = 2.0f;
+			float3 Radiance = TraceRadianceAtlas[RadiosityProbeTracingAtlasCoord];
 
-#if FILTERING_KERNEL_SIZE == 1
-			const uint NumSamples = 4;
-			int2 NeighborOffsets[NumSamples];
-			NeighborOffsets[0] = int2(0, 1);
-			NeighborOffsets[1] = int2(1, 0);
-			NeighborOffsets[2] = int2(0, -1);
-			NeighborOffsets[3] = int2(-1, 0);
-#else 
-			const uint NumSamples = 13;
-			int2 NeighborOffsets[NumSamples];
-			NeighborOffsets[0] = int2(0, 2);
-			NeighborOffsets[1] = int2(-1, 1);
-			NeighborOffsets[2] = int2(0, 1);
-			NeighborOffsets[3] = int2(1, 1);
-			NeighborOffsets[4] = int2(-2, 0);
-			NeighborOffsets[5] = int2(-1, 0);
-			NeighborOffsets[6] = int2(0, 0);
-			NeighborOffsets[7] = int2(1, 0);
-			NeighborOffsets[8] = int2(2, 0);
-			NeighborOffsets[9] = int2(-1, -1);
-			NeighborOffsets[10] = int2(0, -1);
-			NeighborOffsets[11] = int2(1, -1);
-			NeighborOffsets[12] = int2(0, -2);
-#endif
-
-			UNROLL
-			for (uint i = 0; i < NumSamples; i++)
+			if (RadiosityTexel.bValid)
 			{
-				SampleTraceRadianceAtlas(
-					RadiosityTexel,
-					ProbeAtlasCoord,
-					CardPage.ResLevelPageTableOffset, 
-					ResLevelSizeInProbes, 
-					ProbeCoordInCard + NeighborOffsets[i], 
-					TraceTexelCoord,
-					1.0f,
-					Radiance,
-					TotalWeight);
+				const float E = BlueNoiseScalar(RadiosityProbeTracingAtlasCoord, RadiosityTexel.IndirectLightingTemporalIndex + 1);
+				Radiance *= CenterWeight;
+				float TotalWeight = CenterWeight;
+
+				uint2 ResLevelSizeInProbes = CardPage.ResLevelSizeInTiles * CardTileSizeInProbes;
+				uint2 CardPageProbeCoord = CardPage.CardUVRect.xy * ResLevelSizeInProbes;
+				int2 ProbeCoordInCard = CardPageProbeCoord + RadiosityTile.TileCoord * RadiosityTileSizeInProbes + (CoordInRadiosityTile >> ProbeSpacingInCardTexelsDivideShift);
+
+	#if FILTERING_KERNEL_SIZE == 1
+				const uint NumSamples = 4;
+				int2 NeighborOffsets[NumSamples];
+				NeighborOffsets[0] = int2(0, 1);
+				NeighborOffsets[1] = int2(1, 0);
+				NeighborOffsets[2] = int2(0, -1);
+				NeighborOffsets[3] = int2(-1, 0);
+	#else 
+				const uint NumSamples = 13;
+				int2 NeighborOffsets[NumSamples];
+				NeighborOffsets[0] = int2(0, 2);
+				NeighborOffsets[1] = int2(-1, 1);
+				NeighborOffsets[2] = int2(0, 1);
+				NeighborOffsets[3] = int2(1, 1);
+				NeighborOffsets[4] = int2(-2, 0);
+				NeighborOffsets[5] = int2(-1, 0);
+				NeighborOffsets[6] = int2(0, 0);
+				NeighborOffsets[7] = int2(1, 0);
+				NeighborOffsets[8] = int2(2, 0);
+				NeighborOffsets[9] = int2(-1, -1);
+				NeighborOffsets[10] = int2(0, -1);
+				NeighborOffsets[11] = int2(1, -1);
+				NeighborOffsets[12] = int2(0, -2);
+	#endif
+
+				UNROLL
+				for (uint i = 0; i < NumSamples; i++)
+				{
+					SampleTraceRadianceAtlas(
+						RadiosityTexel,
+						ProbeAtlasCoord,
+						CardPage.ResLevelPageTableOffset, 
+						ResLevelSizeInProbes, 
+						ProbeCoordInCard + NeighborOffsets[i], 
+						TraceTexelCoord,
+						1.0f,
+						Radiance,
+						TotalWeight);
+				}
+
+				Radiance = QuantizeForFloatRenderTarget(Radiance / TotalWeight, E);
 			}
 
-			Radiance = QuantizeForFloatRenderTarget(Radiance / TotalWeight, E);
+			RWFilteredTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance;
 		}
-
-		RWFilteredTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance;
 	}
 }
 
@@ -324,18 +337,18 @@ RWTexture2D<float4> RWRadiosityProbeSHBlueAtlas;
 void LumenRadiosityConvertToSH(
 	uint DispatchThreadId : SV_DispatchThreadID)
 {
-	uint CardTileIndex;
-	uint2 CoordInCardTile;
-	UnswizzleCardTileIndex(DispatchThreadId, CardTileIndex, CoordInCardTile);
+	uint RadiosityTileIndex;
+	uint2 CoordInRadiosityTile;
+	UnswizzleRadiosityTileIndex(DispatchThreadId, RadiosityTileIndex, CoordInRadiosityTile);
 	
-	if (CardTileIndex < CardTileAllocator[ViewIndex])
+	if (RadiosityTileIndex < GetRadiosityTileCount(ViewIndex))
 	{
-		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromCardTile(CardTileIndex, CoordInCardTile);
+		FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromRadiosityTile(RadiosityTileIndex, CoordInRadiosityTile);
 
-		FCardTileData CardTile = GetCardTile(CardTileIndex);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
+		FRadiosityTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+		FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
 
-		uint2 RadiosityProbeAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile);
+		uint2 RadiosityProbeAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, RadiosityTile, CoordInRadiosityTile);
 
 		FTwoBandSHVectorRGB IrradianceSH = (FTwoBandSHVectorRGB)0;
 		float NumValidSamples = 0.0f;
@@ -352,7 +365,7 @@ void LumenRadiosityConvertToSH(
 					float3 WorldRayDirection;
 					float ConeHalfAngle;
 					float PDF;
-					GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord >> ProbeSpacingInRadiosityTexelsDivideShift, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
+					GetRadiosityRay(RadiosityTexel, RadiosityTexel.CardCoord >> ProbeSpacingInCardTexelsDivideShift, TraceTexelCoord, WorldRayDirection, ConeHalfAngle, PDF);
 
 					IrradianceSH = AddSH(IrradianceSH, MulSH(SHBasisFunction(WorldRayDirection), TraceRadiance / PDF));
 					NumValidSamples += 1.0f;
@@ -403,10 +416,10 @@ void SampleRadiositySH(
 {
 	if (all(ProbeCoordInCard < ResLevelSizeInProbes))
 	{
-		uint2 ResLevelSizeInPages = (ResLevelSizeInProbes * ProbeSpacingInRadiosityTexels) / PHYSICAL_PAGE_SIZE;
+		uint2 ResLevelSizeInPages = (ResLevelSizeInProbes * ProbeSpacingInCardTexels) / PHYSICAL_PAGE_SIZE;
 
 		// First find page to sample from
-		uint2 PageCoordInCard = (ProbeCoordInCard * ProbeSpacingInRadiosityTexels) / PHYSICAL_PAGE_SIZE;
+		uint2 PageCoordInCard = (ProbeCoordInCard * ProbeSpacingInCardTexels) / PHYSICAL_PAGE_SIZE;
 		uint LinearCardPageIndex = PageCoordInCard.x + PageCoordInCard.y * ResLevelSizeInPages.x;
 		FLumenCardPageData CardPage = GetLumenCardPageData(ResLevelPageTableOffset + LinearCardPageIndex);
 
@@ -414,34 +427,37 @@ void SampleRadiositySH(
 		if (CardPage.bMapped && CardPage.LastIndirectLightingUpdateFrameIndex != 0)
 		{
 			// Then tile and probe coordinates
-			uint2 CoordInCardPage = ProbeCoordInCard * ProbeSpacingInRadiosityTexels - (PageCoordInCard * PHYSICAL_PAGE_SIZE);
-			uint2 ProbeAtlasCoord = ((uint2)CardPage.PhysicalAtlasCoord + CoordInCardPage) >> ProbeSpacingInRadiosityTexelsDivideShift;
+			uint2 CoordInCardPage = ProbeCoordInCard * ProbeSpacingInCardTexels - (PageCoordInCard * PHYSICAL_PAGE_SIZE) + GetProbeJitter(CardPage.IndirectLightingTemporalIndex);
+			uint2 ProbeAtlasCoord = ((uint2)CardPage.PhysicalAtlasCoord + CoordInCardPage) >> ProbeSpacingInCardTexelsDivideShift;
 
 			if (all(CoordInCardPage < CardPage.SizeInTexels))
 			{
 				FRadiosityTexel NeighborProbeTexel = GetRadiosityTexel(CardPage, CoordInCardPage);
 
-				float Weight = NeighborProbeTexel.bValid ? InterpolationWeight : 0.0f;
-
-				#if INTERPOLATION_PLANE_WEIGHTING
+				if (NeighborProbeTexel.bInsideAtlas && NeighborProbeTexel.bValid)
 				{
-					float PlaneWeight = CalculatePlaneWeight(TexelWorldPosition, TexelNormal, NeighborProbeTexel.WorldPosition);
-					Weight = min(Weight, PlaneWeight);
-				}
-				#endif
+					float Weight = InterpolationWeight;
 
-				#if INTERPOLATION_PROBE_OCCLUSION
-				{
-					float VisibilityWeight = CalculateProbeVisibility(TexelWorldPosition, NeighborProbeTexel, ProbeAtlasCoord);
-					Weight = min(Weight, VisibilityWeight);
-				}
-				#endif
+					#if INTERPOLATION_PLANE_WEIGHTING
+					{
+						float PlaneWeight = CalculatePlaneWeight(TexelWorldPosition, TexelNormal, NeighborProbeTexel.WorldPosition);
+						Weight = min(Weight, PlaneWeight);
+					}
+					#endif
 
-				if (Weight > 0.0f)
-				{
-					FTwoBandSHVectorRGB ProbeSH = GetRadiosityProbeSH(ProbeAtlasCoord);
-					IrradianceSH = AddSH(IrradianceSH, MulSH(ProbeSH, Weight));
-					WeightSum += Weight;
+					#if INTERPOLATION_PROBE_OCCLUSION
+					{
+						float VisibilityWeight = CalculateProbeVisibility(TexelWorldPosition, NeighborProbeTexel, ProbeAtlasCoord);
+						Weight = min(Weight, VisibilityWeight);
+					}
+					#endif
+
+					if (Weight > 0.0f)
+					{
+						FTwoBandSHVectorRGB ProbeSH = GetRadiosityProbeSH(ProbeAtlasCoord);
+						IrradianceSH = AddSH(IrradianceSH, MulSH(ProbeSH, Weight));
+						WeightSum += Weight;
+					}
 				}
 			}
 		}
@@ -451,42 +467,40 @@ void SampleRadiositySH(
 RWTexture2D<float3> RWRadiosityAtlas;
 RWTexture2D<UNORM float> RWRadiosityNumFramesAccumulatedAtlas;
 
-[numthreads(THREADGROUP_SIZE, 1, 1)]
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void LumenRadiosityIntegrateCS(
-	uint3 DispatchThreadId : SV_DispatchThreadID)
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupId : SV_GroupID,
+	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint LinearTexelIndex = DispatchThreadId.x;
-
-	uint NumTexelsPerTile = CARD_TILE_SIZE * CARD_TILE_SIZE;
-	uint CardTileIndex = LinearTexelIndex / NumTexelsPerTile;
-	const uint LinearIndexInCardTile = LinearTexelIndex - CardTileIndex * NumTexelsPerTile;
-	uint2 CoordInCardTile = uint2(LinearIndexInCardTile % CARD_TILE_SIZE, LinearIndexInCardTile / CARD_TILE_SIZE);
+	uint CardTileIndex = GroupId.x;
+	uint2 CoordInCardTile = GroupThreadId.xy;
 
 	float3 TexelRadiance = float3(0.0f, 0.0f, 0.0f);
 	float3 Debug = 0;
 	float WeightSum = 0.0f;
 	float NewNumFramesAccumulated = 0;
 
-	FRadiosityTexel RadiosityTexel = GetRadiosityTexelFromCardTile(CardTileIndex, CoordInCardTile);
+	FCardTileData CardTile = UnpackCardTileData(CardTileData[CardTileIndex]);
+	FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
+
+	uint2 CoordInCardPage = CardTile.TileCoord * CARD_TILE_SIZE + CoordInCardTile;
+	FRadiosityTexel RadiosityTexel = GetRadiosityTexel(CardPage, CoordInCardPage);
 
 	if (RadiosityTexel.bInsideAtlas && RadiosityTexel.bValid)
 	{
-		FCardTileData CardTile = GetCardTile(CardTileIndex);
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-		FLumenCardData Card = GetLumenCardData(CardPage.CardIndex);
-
 		//@todo - seam if CardPage.IndirectLightingTemporalIndex different
 		uint2 CoordInCard = (CardPage.CardUVRect.xy * CardPage.ResLevelSizeInTiles + CardTile.TileCoord) * CARD_TILE_SIZE + CoordInCardTile;
 
 		uint2 ProbeFullResCoord = max((float2)CoordInCard - GetProbeJitter(CardPage.IndirectLightingTemporalIndex), 0.0f);
-		uint2 ProbeCoord00 = ProbeFullResCoord >> ProbeSpacingInRadiosityTexelsDivideShift;
+		uint2 ProbeCoord00 = ProbeFullResCoord >> ProbeSpacingInCardTexelsDivideShift;
 		uint2 ProbeCoord10 = ProbeCoord00 + uint2(1, 0);
 		uint2 ProbeCoord01 = ProbeCoord00 + uint2(0, 1);
 		uint2 ProbeCoord11 = ProbeCoord00 + uint2(1, 1);
 
 		// Guarantee that no probe will have a bilinear weight of zero, when other probes might be discarded due to occlusion
 		float BilinearExpand = 1;
-		float2 BilinearWeights = ((float2)ProbeFullResCoord - ProbeCoord00 * ProbeSpacingInRadiosityTexels + BilinearExpand) / (float)(ProbeSpacingInRadiosityTexels + 2 * BilinearExpand);
+		float2 BilinearWeights = ((float2)ProbeFullResCoord - ProbeCoord00 * ProbeSpacingInCardTexels + BilinearExpand) / (float)(ProbeSpacingInCardTexels + 2 * BilinearExpand);
 
 		float4 Weights = float4(
 			(1.0f - BilinearWeights.x) * (1.0f - BilinearWeights.y),
@@ -496,7 +510,7 @@ void LumenRadiosityIntegrateCS(
 
 		FTwoBandSHVectorRGB IrradianceSHWeighted = (FTwoBandSHVectorRGB)0;
 
-		uint2 ResLevelSizeInProbes = CardPage.ResLevelSizeInTiles * RadiosityTileSize;
+		uint2 ResLevelSizeInProbes = CardPage.ResLevelSizeInTiles * CardTileSizeInProbes;
 		SampleRadiositySH(CoordInCard, RadiosityTexel.WorldPosition, RadiosityTexel.WorldNormal, CardPage.ResLevelPageTableOffset, ResLevelSizeInProbes, ProbeCoord00, Weights.x, IrradianceSHWeighted, WeightSum, Debug);
 		SampleRadiositySH(CoordInCard, RadiosityTexel.WorldPosition, RadiosityTexel.WorldNormal, CardPage.ResLevelPageTableOffset, ResLevelSizeInProbes, ProbeCoord10, Weights.y, IrradianceSHWeighted, WeightSum, Debug);
 		SampleRadiositySH(CoordInCard, RadiosityTexel.WorldPosition, RadiosityTexel.WorldNormal, CardPage.ResLevelPageTableOffset, ResLevelSizeInProbes, ProbeCoord01, Weights.z, IrradianceSHWeighted, WeightSum, Debug);
@@ -529,7 +543,7 @@ void LumenRadiosityIntegrateCS(
 #define DEBUG_VISUALIZE_PROBE_PLACEMENT 0
 #if DEBUG_VISUALIZE_PROBE_PLACEMENT
 
-		if (all(CoordInCard == ProbeCoord00 * ProbeSpacingInRadiosityTexels + GetProbeJitter(CardPage.IndirectLightingTemporalIndex)))
+		if (all(CoordInCard == ProbeCoord00 * ProbeSpacingInCardTexels + GetProbeJitter(CardPage.IndirectLightingTemporalIndex)))
 		{
 			TexelRadiance = float3(10, 0, 10);
 		}

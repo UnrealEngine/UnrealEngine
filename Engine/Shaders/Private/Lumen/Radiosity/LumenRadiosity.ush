@@ -15,6 +15,9 @@
 StructuredBuffer<uint> CardTileAllocator;
 StructuredBuffer<uint> CardTileData;
 
+StructuredBuffer<uint> RadiosityTileAllocator;
+StructuredBuffer<uint> RadiosityTileData;
+
 // Probe trace radiance in hemisphere layout
 Texture2D<float3> TraceRadianceAtlas;
 
@@ -22,13 +25,16 @@ Texture2D<float3> TraceRadianceAtlas;
 Texture2D<float> TraceHitDistanceAtlas;
 
 // Number of texels between Radiosity probes, always a power of two
-uint ProbeSpacingInRadiosityTexels;
+uint ProbeSpacingInCardTexels;
 
-// Shift to apply to divide by ProbeSpacingInRadiosityTexels
-uint ProbeSpacingInRadiosityTexelsDivideShift;
+// Shift to apply to divide by ProbeSpacingInCardTexels
+uint ProbeSpacingInCardTexelsDivideShift;
 
-// CARD_TILE_SIZE / ProbeSpacingInRadiosityTexels
-uint RadiosityTileSize;
+// CARD_TILE_SIZE / ProbeSpacingInCardTexels
+uint CardTileSizeInProbes;
+
+// CardTileSizeInProbes <= 2 ? 1 : CardTileSizeInProbes
+uint RadiosityTileSizeInProbes;
 
 // Resolution of the hemisphere trace layout in one dimension
 uint HemisphereProbeResolution;
@@ -53,45 +59,69 @@ uint NumViews;
 // Index of the current view for the dispatch
 uint ViewIndex;
 
-// Maximum number of card tiles for one view
-uint MaxCardTiles;
+// Maximum number of radiosity tiles for one view
+uint MaxRadiosityTiles;
+
+typedef FCardTileData FRadiosityTileData;
+
+uint PackRadiosityTileData(FRadiosityTileData TileData)
+{
+	uint Packed = TileData.CardPageIndex;
+	Packed |= (TileData.TileCoord.x << 22u);
+	Packed |= (TileData.TileCoord.y << 27u);
+	return Packed;
+}
+
+FRadiosityTileData UnpackRadiosityTileData(uint Packed)
+{
+	FRadiosityTileData TileData;
+	TileData.CardPageIndex = Packed & 0x003FFFFF;
+	TileData.TileCoord.x = BitFieldExtractU32(Packed, 5, 22);
+	TileData.TileCoord.y = BitFieldExtractU32(Packed, 5, 27);
+	return TileData;
+}
+
+uint GetRadiosityTileCount(uint ViewIndex)
+{
+	return RadiosityTileAllocator[ViewIndex];
+}
 
 // Returns the jitter offset in the range [0, ProbeSpacingInRadiosityTexels - 1]
 uint2 GetProbeJitter(uint IndirectLightingTemporalIndex)
 {
 	uint TemporalIndex = (FixedJitterIndex < 0 ? IndirectLightingTemporalIndex : FixedJitterIndex);
-	return Hammersley16(TemporalIndex % MaxFramesAccumulated, MaxFramesAccumulated, 0) * ProbeSpacingInRadiosityTexels;
+	return Hammersley16(TemporalIndex % MaxFramesAccumulated, MaxFramesAccumulated, 0) * ProbeSpacingInCardTexels;
 }
 
-FCardTileData GetCardTile(uint CardTileIndex)
+FRadiosityTileData GetRadiosityTile(uint TileIndex)
 {
-	return UnpackCardTileData(CardTileData[ViewIndex * MaxCardTiles + CardTileIndex]);
+	return UnpackRadiosityTileData(RadiosityTileData[ViewIndex * MaxRadiosityTiles + TileIndex]);
 }
 
-void UnswizzleCardTileIndex(
+void UnswizzleRadiosityTileIndex(
 	uint RadiosityProbeIndex,
-	inout uint CardTileIndex,
-	inout uint2 CoordInCardTile)
+	inout uint RadiosityTileIndex,
+	inout uint2 CoordInRadiosityTile)
 {
-	uint NumProbesPerTile = RadiosityTileSize * RadiosityTileSize;
-	CardTileIndex = RadiosityProbeIndex / NumProbesPerTile;
-	uint LinearIndexInCardTile = RadiosityProbeIndex - CardTileIndex * NumProbesPerTile;
-	uint2 ProbeCoord = uint2(LinearIndexInCardTile % RadiosityTileSize, LinearIndexInCardTile / RadiosityTileSize);
+	uint NumProbesPerTile = RadiosityTileSizeInProbes * RadiosityTileSizeInProbes;
+	RadiosityTileIndex = RadiosityProbeIndex / NumProbesPerTile;
+	uint LinearIndexInRadiosityTile = RadiosityProbeIndex - RadiosityTileIndex * NumProbesPerTile;
+	uint2 ProbeCoord = uint2(LinearIndexInRadiosityTile % RadiosityTileSizeInProbes, LinearIndexInRadiosityTile / RadiosityTileSizeInProbes);
 
-	FCardTileData CardTile = GetCardTile(CardTileIndex);
-	FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
-	CoordInCardTile = ProbeCoord * ProbeSpacingInRadiosityTexels + GetProbeJitter(CardPage.IndirectLightingTemporalIndex);
+	FRadiosityTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+	FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
+	CoordInRadiosityTile = ProbeCoord * ProbeSpacingInCardTexels + GetProbeJitter(CardPage.IndirectLightingTemporalIndex);
 }
 
 void UnswizzleTexelTraceCoords(
 	uint DispatchThreadId,
-	inout uint CardTileIndex,
-	inout uint2 CoordInCardTile,
+	inout uint RadiosityTileIndex,
+	inout uint2 CoordInRadiosityTile,
 	inout uint2 TraceTexelCoord)
 {
 	uint RadiosityProbeIndex = DispatchThreadId / NumTracesPerProbe;
 
-	UnswizzleCardTileIndex(RadiosityProbeIndex, CardTileIndex, CoordInCardTile);
+	UnswizzleRadiosityTileIndex(RadiosityProbeIndex, RadiosityTileIndex, CoordInRadiosityTile);
 
 	uint LinearTexelIndex = DispatchThreadId - RadiosityProbeIndex * NumTracesPerProbe;
 	TraceTexelCoord = uint2(LinearTexelIndex % HemisphereProbeResolution, LinearTexelIndex / HemisphereProbeResolution);
@@ -177,17 +207,18 @@ FRadiosityTexel GetRadiosityTexel(FLumenCardPageData CardPage, uint2 CoordInCard
 	return RadiosityTexel;
 }
 
-FRadiosityTexel GetRadiosityTexelFromCardTile(uint CardTileIndex, uint2 CoordInCardTile)
+FRadiosityTexel GetRadiosityTexelFromRadiosityTile(uint RadiosityTileIndex, uint2 CoordInRadiosityTile)
 {
 	FRadiosityTexel RadiosityTexel = (FRadiosityTexel)0;
 	RadiosityTexel.bInsideAtlas = false;
 
-	if (CardTileIndex < CardTileAllocator[ViewIndex])
+	if (RadiosityTileIndex < GetRadiosityTileCount(ViewIndex))
 	{
-		FCardTileData CardTile = GetCardTile(CardTileIndex);
-		uint2 CoordInCardPage = CardTile.TileCoord * CARD_TILE_SIZE + CoordInCardTile;
+		FRadiosityTileData RadiosityTile = GetRadiosityTile(RadiosityTileIndex);
+		uint RadiosityTileSize = RadiosityTileSizeInProbes * ProbeSpacingInCardTexels;
+		uint2 CoordInCardPage = RadiosityTile.TileCoord * RadiosityTileSize + CoordInRadiosityTile;
 
-		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
+		FLumenCardPageData CardPage = GetLumenCardPageData(RadiosityTile.CardPageIndex);
 		RadiosityTexel = GetRadiosityTexel(CardPage, CoordInCardPage);
 	}
 
@@ -195,10 +226,11 @@ FRadiosityTexel GetRadiosityTexelFromCardTile(uint CardTileIndex, uint2 CoordInC
 }
 
 // Coord in persistent radiosity probe atlas
-uint2 GetRadiosityProbeAtlasCoord(FLumenCardPageData CardPage, FCardTileData CardTile, uint2 CoordInCardTile)
+uint2 GetRadiosityProbeAtlasCoord(FLumenCardPageData CardPage, FRadiosityTileData RadiosityTile, uint2 CoordInRadiosityTile)
 {
-	uint2 AtlasCoord = CardPage.PhysicalAtlasCoord + CardTile.TileCoord * uint2(CARD_TILE_SIZE, CARD_TILE_SIZE) + CoordInCardTile;
-	return AtlasCoord >> ProbeSpacingInRadiosityTexelsDivideShift;
+	uint RadiosityTileSize = RadiosityTileSizeInProbes * ProbeSpacingInCardTexels;
+	uint2 AtlasCoord = CardPage.PhysicalAtlasCoord + RadiosityTile.TileCoord * RadiosityTileSize + CoordInRadiosityTile;
+	return AtlasCoord >> ProbeSpacingInCardTexelsDivideShift;
 }
 
 float2 GetProbeTexelCenter(uint IndirectLightingTemporalIndex, uint2 ProbeTileCoord)
