@@ -512,7 +512,8 @@ private:
 
 	bool ProcessBakedMaterials(
 		const FString& TextureOutputFolder, 
-		FMetaHumanCharacterGeneratedAssets& GeneratedAssets, 
+		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		FMetaHumanCharacterGeneratedAssets& GeneratedAssets,
 		TNotNull<UObject*> OuterForGeneratedAssets, 
 		FCharacterPipelineData& PipelineData) const;
 

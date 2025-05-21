@@ -77,6 +77,14 @@ static FAutoConsoleCommand CVarImportDNA(
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHCRebuildMeshDescriptionAfterInterchange
+	{
+		TEXT("mh.Character.RebuildMeshDescriptionAfterInterchange"),
+		true,
+		TEXT("Set to true to force an update of the skeletal mesh description after it has been imported through the DNA interchange."),
+		ECVF_Default
+	};
+
 	void SetNormalForSoftSkinVertex(
 		const FVector3f& InPosition, 
 		const FVector3f& InNormal,
@@ -902,6 +910,13 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 		{
 			SkelMeshAsset->GetPackage()->SetFlags(RF_Transient);
 		}
+
+		if (UE::MetaHuman::CVarMHCRebuildMeshDescriptionAfterInterchange.GetValueOnAnyThread())
+		{
+			// This seems to clear any extra allocated data for blend shapes in the mesh description during the interchange calls
+			FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(SkelMeshAsset);
+		}
+
 		return SkelMeshAsset;
 	}
 
