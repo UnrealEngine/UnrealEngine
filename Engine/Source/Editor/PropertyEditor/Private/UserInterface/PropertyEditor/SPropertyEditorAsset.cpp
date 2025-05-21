@@ -630,6 +630,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailPadding = 0.f;
+			AssetThumbnailConfig.BorderPadding = FMargin(1.f);
 			AssetThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetThumbnailBorder);
 		}
 		else
@@ -653,6 +654,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 					AssetThumbnailConfig.AssetTypeColorOverride = AssetTypeActions->GetTypeColor();
 				}
 			}
+		}
+
+		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
 		}
 
 		ValueContentBox->AddSlot()
@@ -679,7 +686,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 						.WidthOverride(static_cast<float>(InArgs._ThumbnailSize.X))
 						.HeightOverride(static_cast<float>(InArgs._ThumbnailSize.Y))
 						[
-							AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig)
+							ThumbnailWidget
 						]
 					]
 				]

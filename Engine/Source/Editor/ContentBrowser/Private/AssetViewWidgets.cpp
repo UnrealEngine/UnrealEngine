@@ -1987,6 +1987,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetStatusOverlay, ThumbnailConfig.bForceGenericThumbnail);
 			ThumbnailConfig.ShowAssetColor = true;
+			ThumbnailConfig.ShowAssetBorder = true;
 			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetListItem::ShouldExpandTooltip);
 		}
 

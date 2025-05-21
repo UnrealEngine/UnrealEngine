@@ -63,10 +63,11 @@ struct UMGEDITOR_API FAssetThumbnailWidgetSettings
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance", meta = (EditCondition = "bOverrideAssetTypeColor", EditConditionHides))
 	FLinearColor AssetTypeColorOverride = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+
+	UE_DEPRECATED(5.6, "Border padding is handled by the thumbnail internally, this will no longer have any effect in future release.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance", meta = (ToolTip = "Warning: Border padding is handled by the thumbnail internally, this will no longer have any effect in future release"))
 	FMargin Padding;
-	
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
 	int32 GenericThumbnailSize = 64;
 	
@@ -74,6 +75,14 @@ struct UMGEDITOR_API FAssetThumbnailWidgetSettings
 	EThumbnailColorStripOrientation_BlueprintType ColorStripOrientation = EThumbnailColorStripOrientation_BlueprintType::HorizontalBottomEdge;
 
 	FAssetThumbnailConfig ToThumbnailConfig() const;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAssetThumbnailWidgetSettings() = default;
+	FAssetThumbnailWidgetSettings(const FAssetThumbnailWidgetSettings&) = default;
+	FAssetThumbnailWidgetSettings& operator=(const FAssetThumbnailWidgetSettings&) = default;
+	FAssetThumbnailWidgetSettings(FAssetThumbnailWidgetSettings&&) = default;
+	FAssetThumbnailWidgetSettings& operator=(FAssetThumbnailWidgetSettings&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /** This widget can be given an asset and it will render its thumbnail. Editor-only. */

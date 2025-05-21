@@ -54,6 +54,7 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "ContentBrowserUtils.h"
+#include "Widgets/Colors/SColorBlock.h"
 
 namespace AssetThumbnailPool
 {
@@ -98,6 +99,7 @@ public:
 		, _AdditionalTooltipInSmallView(SNullWidget::NullWidget)
 		, _ShowAssetColor(false)
 		, _AssetBorderImageOverride()
+		, _ShowAssetBorder(false)
 		, _AlwaysExpandTooltip(false)
 		, _ColorStripOrientation(EThumbnailColorStripOrientation::HorizontalBottomEdge)
 		{}
@@ -124,6 +126,7 @@ public:
 		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, AdditionalTooltipInSmallView)
 		SLATE_ATTRIBUTE(bool, ShowAssetColor)
 		SLATE_ATTRIBUTE(const FSlateBrush*, AssetBorderImageOverride)
+		SLATE_ARGUMENT(bool, ShowAssetBorder)
 		SLATE_ARGUMENT(bool, CanDisplayEditModePrimitiveTools)
 		SLATE_ATTRIBUTE(EVisibility, IsEditModeVisible)
 		SLATE_ATTRIBUTE(bool, AlwaysExpandTooltip)
@@ -157,8 +160,7 @@ public:
 		EditModeVisibility = InArgs._IsEditModeVisible;
 		AlwaysExpandTooltip = InArgs._AlwaysExpandTooltip;
 		AdditionalTooltipInSmallView = InArgs._AdditionalTooltipInSmallView;
-		// If the old padding was used, use that instead of the new one to avoid positioning issue
-		BorderPadding = InArgs._Padding == FMargin(0.f) ? InArgs._BorderPadding : InArgs._Padding;
+		BorderPadding = InArgs._BorderPadding;
 		AssetThumbnail->OnAssetDataChanged().AddSP(this, &SAssetThumbnail::OnAssetDataChanged);
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
 
@@ -329,17 +331,14 @@ public:
 
 		auto AddAssetColor = [&]()
 		{
-			TAttribute<FMargin> ColorStripMargin = MakeAttributeSP(this, &SAssetThumbnail::GetAssetColorPadding);
-
 			// The asset color strip
 			OverlayWidget->AddSlot()
 			.HAlign(ColorStripOrientation == EThumbnailColorStripOrientation::HorizontalBottomEdge ? HAlign_Fill : HAlign_Right)
 			.VAlign(ColorStripOrientation == EThumbnailColorStripOrientation::HorizontalBottomEdge ? VAlign_Bottom : VAlign_Fill)
 			[
-				SAssignNew(AssetColorStripWidget, SBorder)
-				.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(AssetColor)
-				.Padding(ColorStripMargin)
+				SAssignNew(AssetColorStripBlockWidget, SColorBlock)
+				.Color_Lambda([this] () { return AssetColor; })
+				.Size(2.f)
 				.Visibility(TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetAssetColorVisibility))
 			];
 		};
@@ -349,36 +348,43 @@ public:
 			if (ShowAssetColor.IsSet())
 			{
 				AddAssetColor();
-				
+			}
+		}
+		else
+		{
+			AddAssetColor();
+		}
+
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			// Default border creation
+			if (InArgs._ShowAssetBorder || AssetBorderImageOverride.IsSet())
+			{
 				// Image overlay to match the Hovered/Selected status, by design only part of the asset color should be highlighted
 				const TSharedRef<SImage> OverlayImage = SNew(SImage)
 					.Image(this, &SAssetThumbnail::GetThumbnailBorderBrush)
 					.Visibility(EVisibility::HitTestInvisible);
 
 				OverlayWidget->AddSlot()
-				.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetAssetColorMargin))
+				.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetOverlayThumbnailBorderPadding))
 				[
 					OverlayImage
 				];
 
 				// Border used to contain the Thumbnail in the ratio
-				const TSharedRef<SBorder> OverlayBorder = SNew(SBorder)
-					.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetOverlayBorderMargin))
+				const TSharedRef<SBorder> ThumbnailBorder = SNew(SBorder)
+					.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetThumbnailBorderPadding))
 					.BorderImage(this, &SAssetThumbnail::GetThumbnailBorderBrush);
 
 				if (AssetBorderImageOverride.IsSet())
 				{
 					OverlayImage->SetImage(AssetBorderImageOverride);
-					OverlayBorder->SetBorderImage(AssetBorderImageOverride);
+					ThumbnailBorder->SetBorderImage(AssetBorderImageOverride);
 				}
 
-				OverlayBorder->SetContent(OverlayWidget);
-				ContentWidget = OverlayBorder;
+				ThumbnailBorder->SetContent(OverlayWidget);
+				ContentWidget = ThumbnailBorder;
 			}
-		}
-		else
-		{
-			AddAssetColor();
 		}
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
@@ -1037,10 +1043,11 @@ private:
 
 	EVisibility GetAssetColorVisibility() const
 	{
-		return ShowAssetColor.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+		// if the new style is not enabled always show it
+		return !UE::Editor::ContentBrowser::IsNewStyleEnabled() || ShowAssetColor.Get() ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
-	FMargin GetAssetColorMargin() const
+	FMargin GetOverlayThumbnailBorderPadding() const
 	{
 		constexpr float DefaultPadding = -2.f;
 		// Need this to be negative for the Overlay so that it overlaps with the actual border which will keep the ratio correct and won't let the thumbnail over the limits.
@@ -1052,7 +1059,7 @@ private:
 		return FMargin(DefaultPadding);
 	}
 
-	FMargin GetOverlayBorderMargin() const
+	FMargin GetThumbnailBorderPadding() const
 	{
 		constexpr float DefaultPadding = 2.f;
 		// Asset strip margin
@@ -1163,7 +1170,7 @@ private:
 	float GetAssetThumbnailBorderPadding() const
 	{
 		// Already take into account Left and Right
-		constexpr float DefaultPadding = 2.f;
+		constexpr float DefaultPadding = 0.f;
 
 		// Asset strip margin
 		if (BorderPadding.IsSet())
@@ -1283,11 +1290,6 @@ private:
 			AssetColor = AssetTypeActions->GetTypeColor();
 		}
 
-		if (AssetColorStripWidget.IsValid())
-		{
-			AssetColorStripWidget->SetBorderBackgroundColor(AssetColor);	
-		}
-
 		UpdateThumbnailVisibilities();
 	}
 
@@ -1340,20 +1342,6 @@ private:
 		}
 
 		return 2.0f;
-	}
-
-	FMargin GetAssetColorPadding() const
-	{
-		if (ColorStripOrientation == EThumbnailColorStripOrientation::HorizontalBottomEdge)
-		{
-			const float Height = GetAssetColorThickness();
-			return FMargin(0, Height, 0, 0);
-		}
-		else
-		{
-			const float Width = GetAssetColorThickness();
-			return FMargin(Width, 0, 0, 0);
-		}
 	}
 
 	const FSlateBrush* GetClassThumbnailBrush() const
@@ -1644,7 +1632,7 @@ private:
 	TSharedPtr<SBorder> ClassIconWidget;
 	TSharedPtr<SBorder> RenderedThumbnailWidget;
 	TSharedPtr<SBorder> AssetBackgroundWidget;
-	TSharedPtr<SBorder> AssetColorStripWidget;
+	TSharedPtr<SColorBlock> AssetColorStripBlockWidget;
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
 	FCurveSequence ViewportFadeAnimation;
 	FCurveHandle ViewportFadeCurve;
@@ -1901,6 +1889,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.CanDisplayEditModePrimitiveTools(InConfig.bCanDisplayEditModePrimitiveTools)
 			.IsEditModeVisible(InConfig.IsEditModeVisible)
 			.AssetBorderImageOverride(InConfig.AssetBorderImageOverride)
+			.ShowAssetBorder(InConfig.ShowAssetBorder)
 			.AlwaysExpandTooltip(InConfig.AlwaysExpandTooltip)
 			.ColorStripOrientation(InConfig.ColorStripOrientation);
 	}

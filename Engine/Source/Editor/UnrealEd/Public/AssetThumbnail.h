@@ -79,6 +79,7 @@ struct FAssetThumbnailConfig
 		, AllowAssetStatusThumbnailOverlay( false )
 		, ShowAssetColor(true)
 		, AssetBorderImageOverride()
+		, ShowAssetBorder(false)
 		, bCanDisplayEditModePrimitiveTools(false)
 		, IsEditModeVisible()
 		, AlwaysExpandTooltip(false)
@@ -120,8 +121,10 @@ struct FAssetThumbnailConfig
 	TAttribute< bool > AllowAssetStatusThumbnailOverlay;
 	/** Whether to show the asset color or not */
 	TAttribute< bool > ShowAssetColor;
-	/** Border override brush needs to have an OutlineWidth of 2 if normal size or 1 if small size  */
+	/** Border override brush, will be used if set, otherwise if ShowAssetBorder is true the default border will be used, do not assign both if no border is wanted */
 	TAttribute<const FSlateBrush*> AssetBorderImageOverride;
+	/** If true will create a default border for the Thumbnail, overridden by AssetBorderImageOverride, if this is false and no override is given no border will be created */
+	bool ShowAssetBorder;
 	bool bCanDisplayEditModePrimitiveTools;
 	TAttribute<EVisibility> IsEditModeVisible;
 	TAttribute<bool> AlwaysExpandTooltip;
