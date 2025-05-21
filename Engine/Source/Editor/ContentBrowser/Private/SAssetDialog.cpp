@@ -1208,7 +1208,7 @@ bool SAssetDialog::IsConfirmButtonEnabled() const
 	switch (DialogType)
 	{
 	case EAssetDialogType::Open:
-		return CurrentlySelectedAssets.Num() > 0;
+		return GetCurrentSelectionDelegate.Execute().Num() > 0;
 	case EAssetDialogType::Save:
 		return bLastInputValidityCheckSuccessful;
 	default:
@@ -1252,8 +1252,6 @@ FReply SAssetDialog::OnCancelClicked()
 
 void SAssetDialog::OnAssetSelected(const FAssetData& AssetData)
 {
-	CurrentlySelectedAssets = GetCurrentSelectionDelegate.Execute();
-	
 	if ( AssetData.IsValid() )
 	{
 		SetCurrentlySelectedPath(AssetData.PackagePath.ToString(), EContentBrowserPathType::Internal);

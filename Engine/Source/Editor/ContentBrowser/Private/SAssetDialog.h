@@ -234,9 +234,6 @@ private:
 	/** Fired when the asset dialog is cancelled or closed */
 	FOnAssetDialogCancelled OnAssetDialogCancelled;
 
-	/** The assets that are currently selected in the asset picker */
-	TArray<FAssetData> CurrentlySelectedAssets;
-
 	/** The name box. Only used in save dialogs. */
 	TSharedPtr<SEditableTextBox> NameEditableText;
 
