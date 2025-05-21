@@ -105,7 +105,7 @@ namespace UE::Audio::Insights
 			AudioBusAssetDashboardEntry->EntryType  = EAudioBusEntryType::AssetBased;
 			AudioBusAssetDashboardEntry->Name       = InAssetData.GetObjectPathString();
 			AudioBusAssetDashboardEntry->AudioBus   = Cast<UAudioBus>(InAssetData.GetAsset());
-			AudioBusAssetDashboardEntry->AudioBusId = AudioBusAssetDashboardEntry->AudioBus->GetUniqueID();
+			AudioBusAssetDashboardEntry->AudioBusId = AudioBusAssetDashboardEntry->AudioBus.IsValid() ? AudioBusAssetDashboardEntry->AudioBus->GetUniqueID() : INDEX_NONE;
 
 			AudioBusDataViewEntries.Add(MoveTemp(AudioBusAssetDashboardEntry));
 
