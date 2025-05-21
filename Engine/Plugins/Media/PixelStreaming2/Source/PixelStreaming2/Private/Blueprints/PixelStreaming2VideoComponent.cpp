@@ -56,14 +56,16 @@ bool UPixelStreaming2VideoComponent::StreamerWatch(FString StreamerId, FString P
 
 	if (StreamerId == FString())
 	{
+		FString DefaultStreamerId = PixelStreaming2Module.GetDefaultStreamerID();
+
 		TArray<FString> StreamerIds = PixelStreaming2Module.GetStreamerIds();
-		if (StreamerIds.Num() > 0)
+		if (StreamerIds.Contains(DefaultStreamerId))
+		{
+			StreamerToWatch = DefaultStreamerId;
+		}
+		else if (StreamerIds.Num() > 0)
 		{
 			StreamerToWatch = StreamerIds[0];
-		}
-		else
-		{
-			StreamerToWatch = PixelStreaming2Module.GetDefaultStreamerID();
 		}
 	}
 	else

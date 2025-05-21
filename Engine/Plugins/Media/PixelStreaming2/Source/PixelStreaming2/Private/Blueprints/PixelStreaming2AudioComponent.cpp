@@ -78,14 +78,16 @@ bool UPixelStreaming2AudioComponent::StreamerListenTo(FString StreamerId, FStrin
 
 	if (StreamerId == FString())
 	{
+		FString DefaultStreamerId = PixelStreaming2Module.GetDefaultStreamerID();
+
 		TArray<FString> StreamerIds = PixelStreaming2Module.GetStreamerIds();
-		if (StreamerIds.Num() > 0)
+		if (StreamerIds.Contains(DefaultStreamerId))
+		{
+			StreamerToHear = DefaultStreamerId;
+		}
+		else if (StreamerIds.Num() > 0)
 		{
 			StreamerToHear = StreamerIds[0];
-		}
-		else
-		{
-			StreamerToHear = PixelStreaming2Module.GetDefaultStreamerID();
 		}
 	}
 	else
