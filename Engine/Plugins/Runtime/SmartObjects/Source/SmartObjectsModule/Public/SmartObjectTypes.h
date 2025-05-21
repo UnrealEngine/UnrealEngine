@@ -285,7 +285,10 @@ protected:
 	{
 	}
 
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
 	FSmartObjectHandle SmartObjectHandle;
+
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
 	int32 SlotIndex = INDEX_NONE;
 };
 

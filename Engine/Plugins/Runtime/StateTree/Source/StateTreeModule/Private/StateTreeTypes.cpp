@@ -58,7 +58,7 @@ const FStateTreeIndex8 FStateTreeIndex8::Invalid = FStateTreeIndex8();
 
 
 //////////////////////////////////////////////////////////////////////////
-// FStateTreeStateLink
+// FStateTreeStateHandle
 
 EStateTreeRunStatus FStateTreeStateHandle::ToCompletionStatus() const
 {
@@ -115,6 +115,9 @@ FString FStateTreeStateHandle::Describe() const
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////
+// FStateTreeStateLink
+
 bool FStateTreeStateLink::Serialize(FStructuredArchive::FSlot Slot)
 {
 	Slot.GetUnderlyingArchive().UsingCustomVersion(FStateTreeCustomVersion::GUID);
@@ -137,6 +140,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITORONLY_DATA
 }
+
+//////////////////////////////////////////////////////////////////////////
+// FStateTreeDataHandle
 
 FString FStateTreeDataHandle::Describe() const
 {
@@ -170,6 +176,9 @@ FString FStateTreeDataHandle::Describe() const
 		return TEXT("---");
 	}
 }
+
+//////////////////////////////////////////////////////////////////////////
+// FCompactEventDesc
 
 bool FCompactEventDesc::DoesEventMatchDesc(const FStateTreeEvent& Event) const
 {

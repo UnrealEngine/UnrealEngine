@@ -1096,8 +1096,31 @@ struct FStateTreeStructRef
 		return Data.GetScriptStruct();
 	}
 
+	//~ For StructOpsTypeTraits
+	bool ExportTextItem(FString& ValueStr, const FStateTreeStructRef& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+
 protected:
 	FStructView Data;
+};
+
+inline bool FStateTreeStructRef::ExportTextItem(FString& ValueStr, const FStateTreeStructRef& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+{
+	if (Data.IsValid())
+	{
+		Data.GetScriptStruct()->ExportText(ValueStr, Data.GetMemory(), Data.GetMemory(), Parent, PortFlags, ExportRootScope);
+	}
+
+	constexpr bool bSkipGenericExport = true;
+	return bSkipGenericExport;
+}
+
+template<>
+struct TStructOpsTypeTraits<FStateTreeStructRef> : TStructOpsTypeTraitsBase2<FStateTreeStructRef>
+{
+	enum
+	{
+		WithExportTextItem = true,
+	};
 };
 
 

@@ -23,10 +23,10 @@ struct FSmartObjectCandidateSlot
 	FSmartObjectCandidateSlot() = default;
 	FSmartObjectCandidateSlot(const FSmartObjectRequestResult InResult, const float InCost)	: Result(InResult), Cost(InCost) {}
 
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
 	FSmartObjectRequestResult Result;
 
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, Category = SmartObject, transient)
 	float Cost = 0.f;
 };
 
@@ -64,12 +64,36 @@ struct FMassSmartObjectCandidateSlots
 	{
 		NumSlots = 0;
 	}
-	
+
+	//~ For StructOpsTypeTraits
+	bool ExportTextItem(FString& ValueStr, const FMassSmartObjectCandidateSlots& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+
 	static constexpr uint32 MaxNumCandidates = 4;
 	TStaticArray<FSmartObjectCandidateSlot, MaxNumCandidates> Slots;
 
 	UPROPERTY(Transient)
 	uint8 NumSlots = 0;
+};
+
+inline bool FMassSmartObjectCandidateSlots::ExportTextItem(FString& ValueStr, const FMassSmartObjectCandidateSlots& DefaultValue, UObject* Parent, const int32 PortFlags, UObject* ExportRootScope) const
+{
+	for (int32 SlotIndex = 0; SlotIndex < NumSlots; SlotIndex++)
+	{
+		const FSmartObjectCandidateSlot& Slot = Slots[SlotIndex];
+		FSmartObjectCandidateSlot::StaticStruct()->ExportText(ValueStr, &Slot, &Slot, Parent, PortFlags, ExportRootScope);
+	}
+
+	constexpr bool bSkipGenericExport = false;
+	return bSkipGenericExport;
+}
+
+template<>
+struct TStructOpsTypeTraits<FMassSmartObjectCandidateSlots> : TStructOpsTypeTraitsBase2<FMassSmartObjectCandidateSlots>
+{
+	enum
+	{
+		WithExportTextItem = true,
+	};
 };
 
 /**

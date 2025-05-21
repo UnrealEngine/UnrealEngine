@@ -630,7 +630,8 @@ void SerializeDebugDataToArchive(FBufferArchive& Ar, FNodeCustomDebugData&& Cust
 		| PPF_Delimited // property data should be wrapped in quotes
 		| PPF_ExternalEditor // uses authored names instead of internal names and default values are always written out
 		| PPF_SimpleObjectText // object property values should be exported without the package or class information
-		| PPF_ForDiff; // do not emit object path
+		| PPF_ForDiff // do not emit object path
+		| PPF_IncludeTransient; // transient properties should be exported
 
 	FString TypePath;
 	FString InstanceDataAsText;

@@ -43,8 +43,10 @@ struct FMassTargetLocation
 	}
 	
 	/** Optional end of path location. */
+	UPROPERTY(VisibleAnywhere, Category = Navigation, transient)
 	TOptional<FVector> EndOfPathPosition;
 
 	/** Movement intent at the end of the path */
+	UPROPERTY(VisibleAnywhere, Category = Navigation, transient)
 	EMassMovementAction EndOfPathIntent = EMassMovementAction::Move;
 };
