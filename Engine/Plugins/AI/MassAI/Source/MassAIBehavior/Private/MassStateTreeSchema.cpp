@@ -17,12 +17,15 @@
 
 bool UMassStateTreeSchema::IsStructAllowed(const UScriptStruct* InScriptStruct) const
 {
-	// Only allow Mass evals and tasks,and common conditions.
+	// Only allow Mass and common structs.
 	return InScriptStruct->IsChildOf(FMassStateTreeEvaluatorBase::StaticStruct())
-			|| InScriptStruct->IsChildOf(FStateTreeEvaluatorCommonBase::StaticStruct())
 			|| InScriptStruct->IsChildOf(FMassStateTreeTaskBase::StaticStruct())
-			|| InScriptStruct->IsChildOf(FStateTreeConditionBase::StaticStruct())
-			|| InScriptStruct->IsChildOf(FStateTreeConsiderationBase::StaticStruct());
+			|| InScriptStruct->IsChildOf(FMassStateTreeConditionBase::StaticStruct())
+			|| InScriptStruct->IsChildOf(FMassStateTreePropertyFunctionBase::StaticStruct())
+			|| InScriptStruct->IsChildOf(FStateTreeEvaluatorCommonBase::StaticStruct())
+			|| InScriptStruct->IsChildOf(FStateTreeConditionCommonBase::StaticStruct())
+			|| InScriptStruct->IsChildOf(FStateTreeConsiderationCommonBase::StaticStruct())
+			|| InScriptStruct->IsChildOf(FStateTreePropertyFunctionCommonBase::StaticStruct());
 }
 
 bool UMassStateTreeSchema::IsExternalItemAllowed(const UStruct& InStruct) const
@@ -50,6 +53,14 @@ bool UMassStateTreeSchema::Link(FStateTreeLinker& Linker)
 				else if (const FMassStateTreeTaskBase* Task = Node.GetPtr<const FMassStateTreeTaskBase>())
 				{
 					Task->GetDependencies(Builder);
+				}
+				else if (const FMassStateTreeConditionBase* Condition = Node.GetPtr<const FMassStateTreeConditionBase>())
+				{
+					Condition->GetDependencies(Builder);
+				}
+				else if (const FMassStateTreePropertyFunctionBase* PropertyFunction = Node.GetPtr<const FMassStateTreePropertyFunctionBase>())
+				{
+					PropertyFunction->GetDependencies(Builder);
 				}
 			}
 		};

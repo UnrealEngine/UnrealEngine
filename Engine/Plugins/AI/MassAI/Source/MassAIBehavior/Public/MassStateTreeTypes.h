@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "StateTreeConditionBase.h"
 #include "StateTreeEvaluatorBase.h" 
+#include "StateTreePropertyFunctionBase.h"
 #include "StateTreeTaskBase.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
@@ -32,14 +34,14 @@ namespace UE::Mass::Signals
 /**
  * Base struct for all Mass StateTree Evaluators.
  */
-USTRUCT(meta = (DisplayName = "Mass Evaluator Base"))
+USTRUCT(meta = (Hidden, DisplayName = "Mass Evaluator Base"))
 struct FMassStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 
 	/**
 	 * Appends this evaluator's Mass dependencies to the given Builder.
-	 * This is done once once for every evaluator instance, when the state tree asset is loaded or compiled.
+	 * This is done once for every evaluator instance, when the state tree asset is loaded or compiled.
 	 */
 	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
 	{
@@ -49,14 +51,48 @@ struct FMassStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
 /**
  * Base struct for all Mass StateTree Tasks.
  */
-USTRUCT(meta = (DisplayName = "Mass Task Base"))
+USTRUCT(meta = (Hidden, DisplayName = "Mass Task Base"))
 struct FMassStateTreeTaskBase : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	/**
 	 * Appends this task's Mass dependencies to the given Builder.
-	 * This is done once once for every evaluator instance, when the state tree asset is loaded or compiled.
+	 * This is done once for every task instance, when the state tree asset is loaded or compiled.
+	 */
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+	{
+	}
+};
+
+/**
+ * Base struct for all Mass StateTree Conditions.
+ */
+USTRUCT(meta = (Hidden, DisplayName = "Mass Condition Base"))
+struct FMassStateTreeConditionBase : public FStateTreeConditionBase
+{
+	GENERATED_BODY()
+
+	/**
+	 * Appends this condition's Mass dependencies to the given Builder.
+	 * This is done once for every condition instance, when the state tree asset is loaded or compiled.
+	 */
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+	{
+	}
+};
+
+/**
+ * Base struct for all Mass StateTree Property Functions.
+ */
+USTRUCT(meta = (Hidden, DisplayName = "Mass Property Function Base"))
+struct FMassStateTreePropertyFunctionBase : public FStateTreePropertyFunctionBase
+{
+	GENERATED_BODY()
+
+	/**
+	 * Appends this property function's Mass dependencies to the given Builder.
+	 * This is done once for every property function instance, when the state tree asset is loaded or compiled.
 	 */
 	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
 	{

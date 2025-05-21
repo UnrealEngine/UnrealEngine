@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "StateTreeConditionBase.h"
+#include "MassStateTreeTypes.h"
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphTagConditions.generated.h"
 
@@ -23,7 +23,7 @@ struct FZoneGraphTagFilterConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTagFilter Compare")
-struct FZoneGraphTagFilterCondition : public FStateTreeConditionBase
+struct FZoneGraphTagFilterCondition : public FMassStateTreeConditionBase
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ struct FZoneGraphTagMaskConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTagMask Compare")
-struct FZoneGraphTagMaskCondition : public FStateTreeConditionBase
+struct FZoneGraphTagMaskCondition : public FMassStateTreeConditionBase
 {
 	GENERATED_BODY()
 
@@ -93,7 +93,7 @@ struct FZoneGraphTagConditionInstanceData
 };
 
 USTRUCT(DisplayName="ZoneGraphTag Compare")
-struct FZoneGraphTagCondition : public FStateTreeConditionBase
+struct FZoneGraphTagCondition : public FMassStateTreeConditionBase
 {
 	GENERATED_BODY()
 
