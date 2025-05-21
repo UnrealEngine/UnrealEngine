@@ -643,6 +643,9 @@ public:
 	int32 PartialToFullMeshVertexIndex(int32 PartialMeshVertexIndex) const;
 	int32 FullToPartialMeshVertexIndex(int32 FullMeshVertexIndex) const;
 
+	// returns the isolated partial mesh (if PartialMeshDescription is not null, this will return an empty DynamicMesh3)
+	const FDynamicMesh3& GetPartialMesh() const;
+
 private:
 
 	void CreatePartialMesh();
@@ -689,6 +692,9 @@ struct MESHMODELINGTOOLSEDITORONLY_API FCleanedEditMesh
 	FDynamicMesh3& GetOriginalMesh();
 	FMeshDescription& GetOriginalMeshDescription();
 
+	// returns the VertexID on the original mesh 
+	int32 GetOriginalVertexID(const int32 InCleanedVertexId) const;
+	
 private:
 	FDynamicMesh3 OriginalDynamicMesh;
 	FMeshDescription OriginalMeshDescription;
