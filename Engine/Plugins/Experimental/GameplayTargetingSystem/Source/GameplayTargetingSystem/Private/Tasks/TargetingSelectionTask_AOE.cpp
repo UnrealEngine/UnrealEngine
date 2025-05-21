@@ -64,7 +64,7 @@ void UTargetingSelectionTask_AOE::ExecuteImmediateTrace(const FTargetingRequestH
 	if (World && TargetingHandle.IsValid())
 	{
 		const FVector SourceLocation = GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
-		const FQuat SourceRotation = GetSourceRotation(TargetingHandle);
+		const FQuat SourceRotation = GetSourceRotation(TargetingHandle) * GetSourceRotationOffset(TargetingHandle).Quaternion();
 
 		TArray<FOverlapResult> OverlapResults;
 		if (ShapeType == ETargetingAOEShape::SourceComponent)
@@ -125,7 +125,7 @@ void UTargetingSelectionTask_AOE::DebugDrawBoundingVolume(const FTargetingReques
 #if ENABLE_DRAW_DEBUG
 	const UWorld* World = GetSourceContextWorld(TargetingHandle);
 	const FVector SourceLocation = OverlapDatum ? OverlapDatum->Pos : GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
-	const FQuat SourceRotation = OverlapDatum ? OverlapDatum->Rot : GetSourceRotation(TargetingHandle);
+	const FQuat SourceRotation = OverlapDatum ? OverlapDatum->Rot : GetSourceRotation(TargetingHandle) * GetSourceRotationOffset(TargetingHandle).Quaternion();
 	const FCollisionShape CollisionShape = GetCollisionShape();
 
 	const bool bPersistentLines = false;
@@ -184,7 +184,7 @@ void UTargetingSelectionTask_AOE::ExecuteAsyncTrace(const FTargetingRequestHandl
 	if (World && TargetingHandle.IsValid())
 	{
 		const FVector SourceLocation = GetSourceLocation(TargetingHandle) + GetSourceOffset(TargetingHandle);
-		const FQuat SourceRotation = GetSourceRotation(TargetingHandle);
+		const FQuat SourceRotation = GetSourceRotation(TargetingHandle) * GetSourceRotationOffset(TargetingHandle).Quaternion();
 
 		FCollisionShape CollisionShape = GetCollisionShape();
 		FCollisionQueryParams OverlapParams(TEXT("UTargetingSelectionTask_AOE"), SCENE_QUERY_STAT_ONLY(UTargetingSelectionTask_AOE_Shape), false);
@@ -335,6 +335,11 @@ FQuat UTargetingSelectionTask_AOE::GetSourceRotation_Implementation(const FTarge
 	}
 
 	return FQuat::Identity;
+}
+
+FRotator UTargetingSelectionTask_AOE::GetSourceRotationOffset_Implementation(const FTargetingRequestHandle& TargetingHandle) const
+{
+	return DefaultSourceRotationOffset;
 }
 
 FCollisionShape UTargetingSelectionTask_AOE::GetCollisionShape() const

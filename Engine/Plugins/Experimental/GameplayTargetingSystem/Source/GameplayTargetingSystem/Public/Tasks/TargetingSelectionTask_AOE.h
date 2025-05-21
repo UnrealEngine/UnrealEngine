@@ -89,6 +89,10 @@ protected:
 	/** Native event to get the source rotation for the AOE  */
 	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
 	UE_API FQuat GetSourceRotation(const FTargetingRequestHandle& TargetingHandle) const;
+
+	/** Native Event to get a source rotation offset for the AOE */
+	UFUNCTION(BlueprintNativeEvent, Category = "Target AOE Selection")
+	UE_API FRotator GetSourceRotationOffset(const FTargetingRequestHandle& TargetingHandle) const;
 	
 private:
 	/** Helper method to build the Collision Shape */
@@ -120,6 +124,10 @@ protected:
 	/** The default source location offset used by GetSourceOffset */
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Data")
 	FVector DefaultSourceOffset = FVector::ZeroVector;
+
+	/** The default source rotation offset used by GetSourceRotationOffset */
+	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Data")
+	FRotator DefaultSourceRotationOffset = FRotator::ZeroRotator;
 
 	/** Should we offset based on world or relative Source object transform? */
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Data")
