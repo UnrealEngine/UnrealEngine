@@ -21,13 +21,14 @@ FStaticLightingBuildContext::FStaticLightingBuildContext(UWorld* InWorld, ULevel
 	World = InWorld;
 	LightingScenario = InLightingScenario;
 
-	if (LightingScenario)
+	MapBuildDataRegistry = nullptr;
+	ULevel* GlobalRegistryLevel = (InLightingScenario) ? InLightingScenario : InWorld->PersistentLevel.Get();
+	
+	// If the Level already has MapBuildData only reuse it if it still has it's standlone flag 
+	// this ensures calls to GetOrCreateMapBuildData() on the Level will not create a new MapBuildData
+	if (GlobalRegistryLevel->MapBuildData && GlobalRegistryLevel->MapBuildData->HasAllFlags(RF_Standalone|RF_Public))
 	{
-		MapBuildDataRegistry = InLightingScenario->MapBuildData;
-	}
-	else
-	{
-		MapBuildDataRegistry = InWorld->PersistentLevel->MapBuildData;
+		MapBuildDataRegistry = GlobalRegistryLevel->MapBuildData;
 	}
 
 	for (int32 LevelIndex = 0; LevelIndex < World->GetNumLevels(); LevelIndex++)
@@ -114,11 +115,6 @@ bool FStaticLightingBuildContext::ShouldIncludeLevel(ULevel* Level) const
 	}
 
 	return IncludeLevel;
-}
-
-UMapBuildDataRegistry* FStaticLightingBuildContext::GetGlobalRegistry() const
-{
-	return MapBuildDataRegistry;
 }
 
 UMapBuildDataRegistry* FStaticLightingBuildContext::GetOrCreateGlobalRegistry() const

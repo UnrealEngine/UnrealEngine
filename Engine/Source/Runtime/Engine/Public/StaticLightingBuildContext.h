@@ -45,7 +45,6 @@ public:
 	ENGINE_API bool ShouldIncludeActor(AActor* Actor) const;
 	ENGINE_API bool ShouldIncludeLevel(ULevel* Level) const;
 
-	ENGINE_API UMapBuildDataRegistry* GetGlobalRegistry() const;
 	ENGINE_API UMapBuildDataRegistry* GetOrCreateGlobalRegistry() const;
 	
 	ENGINE_API UMapBuildDataRegistry* GetOrCreateRegistryForLevelGuid(const FGuid& Guid) const;

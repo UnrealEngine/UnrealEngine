@@ -3952,10 +3952,11 @@ UMapBuildDataRegistry* ULevel::GetOrCreateMapBuildData()
 		// assign to all transient Levels inside the World
 		for (ULevel* Level : GetWorld()->GetLevels())
 		{
-			if (ULevelInstanceSubsystem::GetOwningLevel(Level, true) == this)
+			ULevel* OwningLevel = ULevelInstanceSubsystem::GetOwningLevel(Level, true);
+			if (OwningLevel == this)
 			{
 				Level->MapBuildData = MapBuildData;
-				Level->bIsMapBuildDataOwner = false;
+				Level->bIsMapBuildDataOwner = (Level == OwningLevel); // MapBuilData is owned by the OwningLevel, assign flag accordingly
 			}
 		}
 		MarkPackageDirty();
