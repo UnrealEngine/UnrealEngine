@@ -471,15 +471,10 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 	}
 
 	bool bCallsSetLeaderPose = false;
-	bool bFoundARKitSetup = false;
 	bool bFoundLiveLinkSetup = false;
 	const FName LeaderPoseFunctionName = GET_FUNCTION_NAME_CHECKED(USkeletalMeshComponent, SetLeaderPoseComponent);
 	for (const TObjectPtr<UEdGraph>& Graph : MainBP->FunctionGraphs)
 	{
-		if (Graph.GetName() == TEXT("ARKitFaceSetup"))
-		{
-			bFoundARKitSetup = true;
-		}
 		if (Graph.GetName() == TEXT("LiveLinkSetup"))
 		{
 			bFoundLiveLinkSetup = true;
@@ -495,7 +490,7 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 				}
 			}
 		}
-		if (bCallsSetLeaderPose && bFoundLiveLinkSetup && bFoundARKitSetup)
+		if (bCallsSetLeaderPose && bFoundLiveLinkSetup)
 		{
 			break;
 		}
@@ -513,12 +508,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		Report->AddWarning({FText::Format(LOCTEXT("NoLiveLinkSetup", "No Live Link Setup functionality detected in the Blueprint {AssetName}."), Args), ToVerify});
 	}
 
-	// 1022	AR Kit Setup
-	if (!bFoundARKitSetup)
-	{
-		Report->AddWarning({FText::Format(LOCTEXT("NoARKitSetup", "No ARKit Setup functionality detected in the Blueprint {AssetName}."), Args), ToVerify});
-	}
-
 	FString RootFolder = FPaths::GetPath(FPaths::GetPath(ToVerify->GetPathName()));
 
 	// 1014	Head IK Control Rig - Common\Face\HeadMovementIK_Proc_CtrlRig.uasset
@@ -534,16 +523,6 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 	{
 		Args.Add(TEXT("HeadIkControlRigPath"), FText::FromString(HeadIkControlRigPath));
 		Report->AddWarning({FText::Format(LOCTEXT("NoProceduralHeadRig", "No procedural face control rig found. Expected to find \"{HeadIkControlRigPath}\"."), Args), ToVerify});
-	}
-
-	// 1016	MH Procedural Control RIg Common/Common/metahuman_proc_ControlRig.metahuman_proc_ControlRig
-	TArray<FAssetData> BodyProceduralControlRigAssets;
-	FString BodyProceduralControlRigPath = RootFolder / TEXT("Common") / TEXT("Common") / TEXT("metahuman_proc_ControlRig");
-	IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(BodyProceduralControlRigPath), BodyProceduralControlRigAssets);
-	if (BodyProceduralControlRigAssets.IsEmpty())
-	{
-		Args.Add(TEXT("BodyProceduralControlRigPath"), FText::FromString(BodyProceduralControlRigPath));
-		Report->AddWarning({FText::Format(LOCTEXT("NoProceduralBodyRig", "No procedural body control rig found. Expected to find \"{BodyProceduralControlRigPath}\"."), Args), ToVerify});
 	}
 
 	// 1019	LOD Sync component
