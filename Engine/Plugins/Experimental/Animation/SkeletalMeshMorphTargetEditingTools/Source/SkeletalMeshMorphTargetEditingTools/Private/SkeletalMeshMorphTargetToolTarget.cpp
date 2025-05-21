@@ -14,6 +14,7 @@
 #include "ConversionUtils/SkinnedMeshToDynamicMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "AnimationRuntime.h"
+#include "SkeletalMeshEditorSubsystem.h"
 
 UE::Geometry::FDynamicMesh3 USkeletalMeshMorphTargetToolTarget::GetDynamicMesh()
 {
@@ -60,6 +61,10 @@ void USkeletalMeshMorphTargetToolTarget::CommitDynamicMesh(const UE::Geometry::F
 	CommitEditedMeshDescription();
 
 	USkeletalMesh* SkeletalMesh = GetSkeletalMesh();
+	
+	// As soon as a morph is edited in engine, we want to mark it such that reimports in the future don't overwrite our edits.
+	USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(SkeletalMesh, {EditingMorphTargetName.ToString()});
+	
 	UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
 	if (AnimCurveMetaData == nullptr)
 	{

@@ -54,7 +54,8 @@ public class SkeletalMeshMorphTargetEditingTools : ModuleRules
 				"ModelingComponentsEditorOnly",
 				"UnrealEd",
 				"Persona",
-				"GeometryFramework"
+				"GeometryFramework", 
+				"SkeletalMeshEditor"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
