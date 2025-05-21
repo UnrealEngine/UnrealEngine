@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Modules/ModuleInterface.h"
+#include "CaptureDataEditorBridge.h"
 
-class FCaptureDataEditorModule : public IModuleInterface
+class FCaptureDataEditorModule : public UE::CaptureManager::ICaptureDataEditorBridge
 {
 public:
 
@@ -13,5 +13,7 @@ public:
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface interface
 
-private:
+	// ~Begin ICaptureDataEditorBridge interface
+	virtual void DeferMarkDirty(TWeakObjectPtr<UObject> InObject) override;
+	// ~End ICaptureDataEditorBridge interface
 };

@@ -27,6 +27,7 @@
 #if WITH_EDITOR
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
+#include "CaptureDataEditorBridge.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureData)
@@ -720,6 +721,8 @@ void UFootageCaptureData::PostLoad()
 		Audios_DEPRECATED.Empty();
 	}
 
+	TQueue<TWeakObjectPtr<UObject>> ObjectsToMarkDirty;
+
 #if WITH_EDITOR
 	for (FFootageCaptureView& View : Views_DEPRECATED)
 	{
@@ -727,12 +730,16 @@ void UFootageCaptureData::PostLoad()
 		{
 			UImageSequenceTimecodeUtils::SetTimecodeInfo(View.ImageTimecode, View.ImageTimecodeRate, View.ImageSequence.Get());
 		}
+
+		ObjectsToMarkDirty.Enqueue(View.ImageSequence);
 		ImageSequences.Add(MoveTemp(View.ImageSequence));
 
 		if (View.bDepthTimecodePresent)
 		{
 			UImageSequenceTimecodeUtils::SetTimecodeInfo(View.DepthTimecode, View.DepthTimecodeRate, View.DepthSequence.Get());
 		}
+
+		ObjectsToMarkDirty.Enqueue(View.DepthSequence);
 		DepthSequences.Add(MoveTemp(View.DepthSequence));
 	}
 #endif
@@ -743,7 +750,33 @@ void UFootageCaptureData::PostLoad()
 
 		USoundWaveTimecodeUtils::SetTimecodeInfo(AudioTimecode_DEPRECATED, AudioTimecodeRate_DEPRECATED, SoundWave);
 		bAudioTimecodePresent_DEPRECATED = false;
+		ObjectsToMarkDirty.Enqueue(SoundWave);
 	}
+
+#if WITH_EDITOR
+	// The calibration and capture data assets get marked dirty by the FCaptureDataCoreModule::CheckAssetMigration()
+	// function, so we need to mark the other assets we've modified here as dirty as well. Otherwise if a user closes
+	// the editor after this point they will be prompted to save only the calibration and capture data assets and not
+	// the image sequences, depth sequences etc., if that happens the timecode information we've migrated here will get
+	// lost, as those changes reside only in memory and the capture data PostLoad switches to update them won't get
+	// triggered again once the capture data asset is saved.
+	//
+	// We defer the mark until after PostLoad, to a point when the editor and relevant subsystems are known to be ready.
+
+	if (!ObjectsToMarkDirty.IsEmpty())
+	{
+		using namespace UE::CaptureManager;
+
+		ICaptureDataEditorBridge& EditorBridge = FModuleManager::LoadModuleChecked<ICaptureDataEditorBridge>("CaptureDataEditor");
+
+		TWeakObjectPtr<UObject> ObjectToMarkDirty;
+
+		while (ObjectsToMarkDirty.Dequeue(ObjectToMarkDirty))
+		{
+			EditorBridge.DeferMarkDirty(MoveTemp(ObjectToMarkDirty));
+		}
+	}
+#endif
 }
 
 void UFootageCaptureData::PopulateCameraNames(UFootageCaptureData* InFootageCaptureData, FString& InOutCamera, TArray<TSharedPtr<FString>>& OutCameraNames)
