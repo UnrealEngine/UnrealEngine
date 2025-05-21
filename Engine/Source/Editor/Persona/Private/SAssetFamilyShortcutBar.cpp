@@ -405,9 +405,14 @@ public:
 
 	void HandleAssetOpened(UObject* InAsset)
 	{
-		if (AssetFamily.IsValid() && AssetFamily->IsAssetCompatible(FAssetData(InAsset)))
+		const FAssetData InAssetData(InAsset);
+
+		if (AssetFamily.IsValid() && AssetFamily->IsAssetCompatible(InAssetData))
 		{
-			RefreshAsset();
+			if (AssetFamily->FindAssetOfType(InAsset->GetClass()) == InAssetData)
+			{
+				RefreshAsset();
+			}
 		}
 	}
 
