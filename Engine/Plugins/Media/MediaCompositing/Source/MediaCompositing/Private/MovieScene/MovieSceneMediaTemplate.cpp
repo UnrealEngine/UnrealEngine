@@ -202,12 +202,11 @@ namespace UE::MediaSectionBaseMediaUtils
 	 */
 	void SetPlayerBlockOnTimeRange(UMediaPlayer* InMediaPlayer, const FTimespan& InCurrentTime, const FMovieSceneMediaPlaybackParams& InPlaybackParams)
 	{
-		FTimespan CurrentTime = UE::MovieSceneMediaPlayerUtils::ClampTimeToPlaybackRange(InCurrentTime, InMediaPlayer, InPlaybackParams);
-		InMediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + InPlaybackParams.FrameDuration));
+		InMediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(InCurrentTime, InCurrentTime + InPlaybackParams.FrameDuration));
 	}
 
 	/** Calculate the timespan of a frame duration given the sequencer's framerate */
-	FTimespan GetFrameDuration(const FMovieSceneContext& InContext)
+	FTimespan GetFrameDuration(const FMovieSceneContext& InContext) 
 	{
 		const FFrameRate FrameRate = InContext.GetFrameRate();
 		// With zero-length frames (which can occur occasionally), we use the fixed frame time, matching previous behavior.
@@ -372,7 +371,15 @@ struct FMediaSectionExecutionToken
 				UE::MovieSceneMediaPlayerUtils::SetPlayerPlaybackTimeRange(InMediaPlayer, TRange<FTimespan>::Empty());
 			}
 
-			InMediaPlayer->Scrub(InMediaTime);
+			if (!GetBaseMediaSourceOptions().bSynchronousScrubbing)
+			{
+				InMediaPlayer->Scrub(InMediaTime);
+			}
+			else
+			{
+				// Force seek here to avoid issues with block on range.
+				InMediaPlayer->Seek(InMediaTime);
+			}
 		}
 		else
 		{
@@ -642,7 +649,22 @@ void FMovieSceneMediaSectionTemplate::Evaluate(const FMovieSceneEvaluationOperan
 		FMediaSectionBaseMediaSourceOptions Options;
 		Options.CacheSettings = Params.CacheSettings;
 		Options.bSynchronousScrubbing = MediaTrack ? MediaTrack->bSynchronousScrubbing : false;
-		const FMovieSceneMediaPlaybackParams PlaybackParams = UE::MediaSectionBaseMediaUtils::MakePlaybackParams(Context, Params, MediaSection);
+		FMovieSceneMediaPlaybackParams PlaybackParams = UE::MediaSectionBaseMediaUtils::MakePlaybackParams(Context, Params, MediaSection);
+
+		// Scrubbing or stepping outside the playback range is allowed by the sequencer,
+		// in which case we have to reset the player's playback range.
+		if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing
+			|| Context.GetStatus() == EMovieScenePlayerStatus::Stopped
+			|| Context.GetStatus() == EMovieScenePlayerStatus::Stepping)
+		{
+			if (!PlaybackParams.SectionTimeRange.IsEmpty() && !PlaybackParams.SectionTimeRange.Contains(FrameTime))
+			{
+				// Note: this only resets the playback time range for the current evaluation.
+				// It will propagate to the player, but not the persistent section data (FMovieSceneMediaData).
+				PlaybackParams.SectionTimeRange = TRange<FTimespan>::Empty();
+			}
+		}
+		
 		ExecutionTokens.Add(FMediaSectionExecutionToken(MediaSource, Options, PlaybackParams, Params.MediaSourceProxy, Params.MediaSourceProxyIndex, ProxyTextureBlend, bCanPlayerBeOpen, FrameTime));
 	}
 }

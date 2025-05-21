@@ -212,19 +212,19 @@ void FMovieSceneMediaData::HandleMediaPlayerEvent(EMediaEvent Event)
 	}
 
 	const FTimespan ClampTolerance = PlaybackParams.FrameDuration * 0.5f;
+	MediaTime = FMath::Clamp(MediaTime, FTimespan::Zero(), Duration - ClampTolerance);
 
 	if (!PlaybackParams.SectionTimeRange.IsEmpty() && MediaPlayer->SupportsPlaybackTimeRange())
 	{
 		using namespace UE::MovieSceneMediaPlayerUtils;
 		const TRange<FTimespan> AdjustedRange = AdjustPlaybackTimeRange(PlaybackParams.SectionTimeRange, MediaPlayer, PlaybackParams.FrameDuration);
-		SetPlayerPlaybackTimeRange(MediaPlayer, AdjustedRange);
 
-		// Ensure we are seeking within the specified playback range.
-		MediaTime = FMath::Clamp(MediaTime, AdjustedRange.GetLowerBoundValue(), AdjustedRange.GetUpperBoundValue() - ClampTolerance);
-	}
-	else
-	{
-		MediaTime = FMath::Clamp(MediaTime, FTimespan::Zero(), Duration - ClampTolerance);
+		// We can only set the player's playback time range if the requested seek time is contained within.
+		// It is possible the media is opened by scrubbing or stepping outside the playback range.
+		if (!AdjustedRange.IsEmpty() && AdjustedRange.Contains(MediaTime))
+		{
+			SetPlayerPlaybackTimeRange(MediaPlayer, AdjustedRange);
+		}
 	}
 
 	MediaPlayer->SetRate(0.0f);
