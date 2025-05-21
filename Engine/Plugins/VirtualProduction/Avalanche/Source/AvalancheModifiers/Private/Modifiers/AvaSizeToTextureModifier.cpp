@@ -245,6 +245,9 @@ void UAvaSizeToTextureModifier::Apply()
 		if (!Shape2D->GetSize2D().Equals(NewUnscaledShapeSize, 0.01))
 		{
 			Shape2D->SetSize2D(NewUnscaledShapeSize);
+
+			// Refresh UV after changing size, these calls are async so size and UV update will be batched together
+			Shape2D->SetMaterialUVParams(UAvaShape2DDynMeshBase::MESH_INDEX_PRIMARY, Shape2D->GetMaterialUVParams(UAvaShape2DDynMeshBase::MESH_INDEX_PRIMARY));
 		}
 	}
 	else

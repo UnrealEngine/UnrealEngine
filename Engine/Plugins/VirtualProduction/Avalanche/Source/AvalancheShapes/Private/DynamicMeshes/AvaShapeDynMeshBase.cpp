@@ -1852,8 +1852,6 @@ void UAvaShapeDynamicMeshBase::SetShapeComponentMaterial(int32 InMaterialIndex, 
 	}
 
 	ShapeComponent->SetMaterial(InMaterialIndex, InNewMaterial);
-
-	MarkMeshRenderStateDirty();
 }
 
 void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector& InScale)
@@ -1874,10 +1872,7 @@ void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector& InScale)
 			Vertex.Z *= InScale.Z;
 		}
 
-		if (MeshData->MaterialUVParams.Mode != EAvaShapeUVMode::Stretch)
-		{
-			MeshData->MaterialUVParams.bUVsDirty = true;
-		}
+		MeshData->MaterialUVParams.bUVsDirty = true;
 	}
 
 	for (FAvaSnapPoint& SnapPoint : LocalSnapPoints)

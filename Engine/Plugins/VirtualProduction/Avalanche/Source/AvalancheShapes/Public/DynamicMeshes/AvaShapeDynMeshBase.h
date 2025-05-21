@@ -155,10 +155,10 @@ public:
 	bool GetOverridePrimaryUVParams(int32 InMeshIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category="Shape")
-	void SetMaterialUVParams(int32 InMeshIndex, const FAvaShapeMaterialUVParameters& InParams);
+	AVALANCHESHAPES_API void SetMaterialUVParams(int32 InMeshIndex, const FAvaShapeMaterialUVParameters& InParams);
 
 	UFUNCTION(BlueprintPure, Category="Shape")
-	const FAvaShapeMaterialUVParameters& GetMaterialUVParams(int32 InMeshIndex) const;
+	AVALANCHESHAPES_API const FAvaShapeMaterialUVParameters& GetMaterialUVParams(int32 InMeshIndex) const;
 
 	FAvaShapeMaterialUVParameters* GetMaterialUVParamsPtr(int32 MeshIndex);
 
