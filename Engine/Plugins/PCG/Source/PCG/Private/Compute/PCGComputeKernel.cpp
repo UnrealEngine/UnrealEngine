@@ -95,10 +95,14 @@ void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource
 	auto GatherComputeSource = [&OutAdditionalSources](const FSoftObjectPath& InComputeSourcePath)
 	{
 		TSoftObjectPtr<UPCGComputeSource> ComputeSourcePtr(InComputeSourcePath);
-		UPCGComputeSource* ComputeSource = ComputeSourcePtr.LoadSynchronous();
-		check(ComputeSource);
-
-		OutAdditionalSources.Add(ComputeSource);
+		if (UPCGComputeSource* ComputeSource = ComputeSourcePtr.LoadSynchronous(); ensure(ComputeSource))
+		{
+			OutAdditionalSources.Add(ComputeSource);
+		}
+		else
+		{
+			UE_LOG(LogPCG, Error, TEXT("Compute source at '%s' could not be loaded."), *InComputeSourcePath.ToString());
+		}
 	};
 
 	GatherComputeSource(PCGComputeKernel::ShaderUtilsComputeSourcePath);
