@@ -58,6 +58,22 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 
 	// Use the Min float value as a flag to indicate the last camera yaw is not valid
 	LastCameraYaw = TNumericLimits<float>::Min();
+
+	// Register a delegate to the Effects scalability setting so that the viewport can react
+	// when it changes and enable/disable transmission if needed. The delegate is bound to the
+	// editing actor so it gets unregistered when closing the asset editor
+	static IConsoleVariable* EffectsQualityCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
+	check(EffectsQualityCVar);
+	EffectsQualityCVar->OnChangedDelegate().AddWeakLambda(
+			InEditingActor.GetObject(),
+			[this](IConsoleVariable* CVar)
+			{
+				if (WeakCharacter.IsValid())
+				{
+					const bool bShouldLightTransmissionBeEnabled = WeakCharacter->ViewportSettings.RenderingQuality != EMetaHumanCharacterRenderingQuality::Medium;
+					SetTransmissionForAllLights(bShouldLightTransmissionBeEnabled);
+				}
+			});
 }
 
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
@@ -294,8 +310,8 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 			EngineShowFlags.SetDynamicShadows(true);
 			EngineShowFlags.SetSubsurfaceScattering(true);
 			EngineShowFlags.SetGlobalIllumination(false);
-			EngineShowFlags.SetLumenGlobalIllumination(true);
-			EngineShowFlags.SetLumenReflections(true);
+			EngineShowFlags.SetLumenGlobalIllumination(false);
+			EngineShowFlags.SetLumenReflections(false);
 
 			SetPreviewingScreenPercentage(true);
 			SetPreviewScreenPercentage(70);
@@ -327,9 +343,13 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 
 void FMetaHumanCharacterViewportClient::SetTransmissionForAllLights(bool bTransmissionEnabled)
 {
-	UWorld* World = GetPreviewScene()->GetWorld();
-	if(World)
+	if (UWorld* World = GetPreviewScene()->GetWorld())
 	{
+		// Only enable transmission if Effects is set to Epic or Cinematic
+		static const TConsoleVariableData<int32>* EffectsQualityCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.EffectsQuality"));
+		check(EffectsQualityCVar);
+		const bool bIsEffectEpicOrHigher = EffectsQualityCVar->GetValueOnAnyThread() >= 3;
+
 		for(TActorIterator<ALight> LightIt(World); LightIt; ++LightIt)
 		{
 			ALight* Light = *LightIt;
@@ -337,7 +357,7 @@ void FMetaHumanCharacterViewportClient::SetTransmissionForAllLights(bool bTransm
 
 			if(LightComp)
 			{
-				LightComp->bTransmission = bTransmissionEnabled;
+				LightComp->bTransmission = bTransmissionEnabled && bIsEffectEpicOrHigher;
 				LightComp->MarkRenderStateDirty();
 			}
 		}
