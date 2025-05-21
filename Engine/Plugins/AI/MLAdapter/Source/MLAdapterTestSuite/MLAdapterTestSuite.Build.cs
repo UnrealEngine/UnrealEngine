@@ -40,6 +40,11 @@ namespace UnrealBuildTool.Rules
 			{
 				PublicDefinitions.Add("WITH_RPCLIB=1");
 				PrivateDependencyModuleNames.Add("RPCLib");
+
+				if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64)
+				{
+					PrivateDefinitions.Add("__arm64"); // expected by rpclib headers
+				}
 			}
 			else
             {
