@@ -1253,9 +1253,9 @@ public:
 	void StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData);
 
 	/**
-	 * Resets any high res body texture data for any body texture types not referenced in HighResBodyTexturesInfo
+	 * Resets the bulk data for any texture types that are missing texture infos
 	 */
-	void ResetUnreferencedHighResBodyTextureData();
+	void ResetUnreferencedHighResTextureData();
 
 	/**
 	 * Removes all textures stored in character

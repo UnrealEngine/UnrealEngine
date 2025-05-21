@@ -15,6 +15,7 @@
 #include "UObject/NameTypes.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Logging/StructuredLog.h"
+#include "TextureCompiler.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -62,11 +63,9 @@ namespace UE::MetaHuman
 	};
 	static_assert(UE_ARRAY_COUNT(MapToCompatibleTextureType) == static_cast<int32>(EFaceTextureType::Count));
 
-	static UTexture2D* CreateTexture(int32 InSizeX, int32 InSizeY, EFaceTextureType InType, EPixelFormat InPixelFormat)
+	// Set the texture properties as expected by the face material
+	void SetFaceTextureProperties(EFaceTextureType InType, TNotNull<UTexture2D*> Texture)
 	{
-		// Sanity check
-		check(InSizeX >= 0 && (InSizeX == InSizeY));
-
 		// Order should match the one in EFaceTextureType
 		static constexpr TextureCompressionSettings TextureTypeToCompressionSettings[] =
 		{
@@ -103,32 +102,18 @@ namespace UE::MetaHuman
 
 		const bool bIsAlbedoTexture = InType == EFaceTextureType::Basecolor;
 
-		// Create a sensible unique name for the texture to allow easy identification when debugging
-		const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64) InType);
-		const FString CandidateName = FString::Format(TEXT("T_Face_{0}"), { TextureName });
-		const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
+		// Set its properties
+		Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InType)];
+		Texture->AlphaCoverageThresholds.W = 1.0f;
 
-		// Create texture
-		UTexture2D* Texture = UTexture2D::CreateTransient(InSizeX, InSizeY, InPixelFormat, AssetName);
-		if (Texture)
-		{
-			// Textures properties as expected by the face material
+		// Disable MIPs for albedo
+		Texture->MipGenSettings = bIsAlbedoTexture ? TMGS_NoMipmaps : TMGS_FromTextureGroup;
 
-			// Set its properties
-			Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InType)];
-			Texture->AlphaCoverageThresholds.W = 1.0f;
+		// Set texture to the "Character" texture group (rather than the default "World")
+		Texture->LODGroup = TextureTypeToTextureGroup[static_cast<int32>(InType)];
 
-			// Disable MIPs for albedo
-			Texture->MipGenSettings = bIsAlbedoTexture ? TMGS_NoMipmaps : TMGS_FromTextureGroup;
-
-			// Set texture to the "Character" texture group (rather than the default "World")
-			Texture->LODGroup = TextureTypeToTextureGroup[static_cast<int32>(InType)];
-
-			// Set sRGB for albedo textures
-			Texture->SRGB = bIsAlbedoTexture;
-		}
-
-		return Texture;
+		// Set sRGB for albedo textures
+		Texture->SRGB = bIsAlbedoTexture;
 	}
 
 	static bool CheckMatchingImageAndTextureSize(const FImageView& InImage, TNotNull<const UTexture2D*> InTexture2D)
@@ -149,8 +134,6 @@ namespace UE::MetaHuman
 	{
 		check(InOutTexture2D);
 		check(!InSynthesizedRawData.IsEmpty());
-
-		// TODO: Legacy code, revisit to check what still makes sense
 
 		// Get Texture2DData
 		const int32 MipLevel = 0;
@@ -303,7 +286,7 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "No compatible texture info for {TextureTypeName}, using the default size", *TextureTypeName);
 				}
 
-				OutSynthesizedFaceTextures.FindOrAdd(TextureType) = CreateFaceTexture(TextureType, TextureSizeX, TextureSizeY);
+				OutSynthesizedFaceTextures.FindOrAdd(TextureType) = CreateFaceTextureEditable(TextureType, TextureSizeX, TextureSizeY);
 			}
 		}
 	}
@@ -332,9 +315,65 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 	}
 }
 
-UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTexture(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY)
+UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureEditable(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY)
 {
-	return UE::MetaHuman::CreateTexture(InSizeX, InSizeY, InTextureType, PF_B8G8R8A8);
+	// Sanity check
+	if (!(InSizeX >= 0 && (InSizeX == InSizeY)))
+	{
+		return nullptr;
+	}
+
+	// Create a sensible unique name for the texture to allow easy identification when debugging
+	const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64)InTextureType);
+	const FString CandidateName = FString::Format(TEXT("T_Face_Editable_{0}"), { TextureName });
+	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
+
+	// Create a transient texture with a single uncompressed mip and no resource
+	UTexture2D* Texture = UTexture2D::CreateTransient(InSizeX, InSizeY, PF_B8G8R8A8, AssetName);
+	if (Texture)
+	{
+		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
+	}
+
+	return Texture;
+}
+
+UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage)
+{
+	if (InTextureImage.SizeX == 0 || InTextureImage.SizeY == 0)
+	{
+		return nullptr;
+	}
+
+	// Create a sensible unique name for the texture to allow easy identification when debugging
+	const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64)InTextureType);
+	const FString CandidateName = FString::Format(TEXT("T_Face_{0}"), { TextureName });
+	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
+
+	// Create a transient texture object
+	UTexture2D* Texture = NewObject<UTexture2D>(
+		GetTransientPackage(),
+		AssetName,
+		RF_Transient
+	);
+
+	// Set the texture source from the image data and then compile the texture object so that any platform data are optimized
+	if (Texture)
+	{
+		Texture->PreEditChange(nullptr);
+
+		Texture->Source.Init(InTextureImage);
+
+		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
+		// TODO: Revisit mips generation, storing mips creates issues with textures in the MHC asset editor
+		Texture->MipGenSettings = TMGS_NoMipmaps;
+
+		Texture->UpdateResource();
+		Texture->PostEditChange();
+		FTextureCompilingManager::Get().FinishCompilation({ Texture });
+	}
+
+	return Texture;
 }
 
 void FMetaHumanCharacterTextureSynthesis::CreateSynthesizedFaceTextures(int32 InResolution,
@@ -342,7 +381,7 @@ void FMetaHumanCharacterTextureSynthesis::CreateSynthesizedFaceTextures(int32 In
 {
 	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
-		OutSynthesizedFaceTextures.Emplace(TextureType, CreateFaceTexture(TextureType, InResolution, InResolution));
+		OutSynthesizedFaceTextures.Emplace(TextureType, CreateFaceTextureEditable(TextureType, InResolution, InResolution));
 	}
 }
 

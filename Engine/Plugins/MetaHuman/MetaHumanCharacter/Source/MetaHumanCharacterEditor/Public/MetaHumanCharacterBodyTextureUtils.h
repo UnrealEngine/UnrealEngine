@@ -30,5 +30,6 @@ public:
 											  const struct FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 											  TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 
-	static UTexture2D* CreateBodyTexture(EBodyTextureType InTextureType, int32 InSizeX, int32 InSizeY);
+	// See the similar functions in FMetaHumanCharacterTextureSynthesis 
+	static UTexture2D* CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage);
 };

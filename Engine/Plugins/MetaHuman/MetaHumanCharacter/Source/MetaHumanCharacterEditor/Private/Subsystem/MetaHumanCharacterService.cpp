@@ -15,6 +15,7 @@
 #include "ImageCoreUtils.h"
 #include "Engine/Texture.h"
 #include "Logging/StructuredLog.h"
+#include "Engine/Texture.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -202,8 +203,10 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 			FImage TextureImage;
 			if (FImageUtils::DecompressImage(PngData.GetData(), PngData.Num(), TextureImage))
 			{
+				const bool bNeedsSynthesize = TextureType < EFaceTextureType::Normal;
+
 				// In the case of albedo maps, we need to synthesize the final image locally
-				if (TextureType < EFaceTextureType::Normal)
+				if (bNeedsSynthesize)
 				{
 					if (!UE::MetaHuman::SynthesizeAlbedoWithHFMap(TextureType, TextureImage, InFaceTextureSynthesizer, InCharacterData, InMetaHumanCharacter))
 					{
@@ -225,29 +228,24 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 				{
 					UTexture2D* Texture = *FoundTexture;
 
-					// If the new texture is not the same size of the stored one, create a new one and replace it in the character
-					if (Texture->GetSizeX() != TextureImage.SizeX || Texture->GetSizeY() != TextureImage.SizeY)
+					// Clear the existing texture data for transient textures
+					if (Texture->HasAnyFlags(RF_Transient))
 					{
-						Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTexture(TextureType, TextureImage.SizeX, TextureImage.SizeY);
-						if (Texture)
-						{
-							InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
-
-							FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
-							bNeedToUpdateFaceMaterial = true;
-						}
-						else
-						{
-							const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
-							UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create new Texture object for {TextureTypeName}", *TextureTypeName);
-						}
+						Texture->SetPlatformData(nullptr);
 					}
-					else
-					{
-						FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
 
-						// Texture was replaced so we need to update the face material with the new ones
-						bNeedToUpdateFaceMaterial = true;
+					// Create a new texture from the image
+					Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, TextureImage);
+					// This a preview texture so we can clear its resource
+					Texture->Source.Reset();
+
+					InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
+					bNeedToUpdateFaceMaterial = true;
+
+					if (bNeedsSynthesize)
+					{
+						// If synthesized, release the larger temp buffer used to synthesize
+						InCharacterData->CachedSynthesizedImages[TextureType].Reset();
 					}
 				}			
 			}
@@ -257,6 +255,12 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress face textures {TextureTypeName} from service", *TextureTypeName);
 			}
 		}
+	}
+
+	// Clear any temp used maps
+	for (TArray<uint8>& CachedHFAlbedoMap : InCharacterData->CachedHFAlbedoMaps)
+	{
+		CachedHFAlbedoMap.Empty();
 	}
 
 	return bNeedToUpdateFaceMaterial;
@@ -292,31 +296,21 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 				// Update the respective Texture Object if necessary
 				if (TObjectPtr<UTexture2D>* FoundTexture = InMetaHumanCharacter->BodyTextures.Find(TextureType))
 				{
+					// See FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse() for detailed comments
+
 					UTexture2D* Texture = *FoundTexture;
 
-					// If the new texture is not the same size of the stored one, create a new one and replace it in the character
-					if (Texture->GetSizeX() != TextureImage.SizeX || Texture->GetSizeY() != TextureImage.SizeY || Texture->GetPixelFormat() != PF_B8G8R8A8)
+					// Clear the existing texture data for transient textures
+					if (Texture->HasAnyFlags(RF_Transient))
 					{
-						Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(TextureType, TextureImage.SizeX, TextureImage.SizeY);
-						if (Texture)
-						{
-							InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
-							FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
-						 	bNeedToUpdateBodyMaterial = true;
-						}
-						else
-						{
-						 	const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
-						 	UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create new Texture object for {TextureTypeName}", *TextureTypeName);
-						}
+						Texture->SetPlatformData(nullptr);
 					}
-					else
-					{
-						FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
 
-						// Texture was replaced so we need to update the body material with the new ones
-						bNeedToUpdateBodyMaterial = true;
-					}
+					Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, TextureImage);
+					Texture->Source.Reset();
+
+					InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
+					bNeedToUpdateBodyMaterial = true;
 				}
 			}
 			else

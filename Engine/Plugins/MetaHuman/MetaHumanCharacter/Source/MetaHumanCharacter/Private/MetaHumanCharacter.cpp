@@ -15,9 +15,20 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "Logging/StructuredLog.h"
 #include "Engine/Texture2D.h"
+#include "ImageUtils.h"
+#include "Templates/SharedPointer.h"
+#include "HAL/IConsoleManager.h"
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHCUseTextureCompression
+	{
+		TEXT("mh.Character.UseTextureCompression"),
+		true,
+		TEXT("Set to true to store the Character face and body textures in a compressed format."),
+		ECVF_Default
+	};
+
 #if WITH_EDITOR
 	namespace ThumbnailObjectName
 	{
@@ -29,6 +40,7 @@ namespace UE::MetaHuman
 
 	/**
 	* Utility function to read and write compressed editor bulk data
+	* TODO: this not working as intended since UpdatePayload() uncompress the input compressed buffer before serializing
 	*/
 	static void CompressAndUpdateBulkData(UE::Serialization::FEditorBulkData& InBulkData, const FSharedBuffer& InBuffer, UObject* InOwner)
 	{
@@ -346,9 +358,30 @@ void UMetaHumanCharacter::StoreSynthesizedFaceTexture(EFaceTextureType InTexture
 	TextureInfo.Init(InTextureData);
 
 	UE::Serialization::FEditorBulkData& BulkData = SynthesizedFaceTexturesData[InTextureType];
+	
+	if (UE::MetaHuman::CVarMHCUseTextureCompression.GetValueOnAnyThread())
+	{
+		// Compressing the images using png
+		// Note that the asset data seem to be compressed when serialized into disk but not when loaded
+		// This allows for using compressed data even when the MHC asset is loaded in memory
+		TArray64<uint8> CompressedData;
+		if (FImageUtils::CompressImage(CompressedData, TEXT("png"), InTextureData))
+		{
+			FSharedBuffer CompressedPayLoad = FSharedBuffer::MakeView(CompressedData.GetData(), CompressedData.NumBytes());
+			BulkData.UpdatePayload(CompressedPayLoad, this);
+		}
+		else
+		{
+			FMemoryView TextureDataView(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
+			BulkData.UpdatePayload(FSharedBuffer::MakeView(TextureDataView), this);
+		}
+	}
+	else
+	{
+		FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
+		UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
+	}
 
-	FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
-	UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
 	MarkPackageDirty();
 }
 
@@ -385,13 +418,39 @@ void UMetaHumanCharacter::StoreHighResBodyTexture(EBodyTextureType InTextureType
 
 	UE::Serialization::FEditorBulkData& BulkData = HighResBodyTexturesData[InTextureType];
 
-	FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
-	UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
+	if (UE::MetaHuman::CVarMHCUseTextureCompression.GetValueOnAnyThread())
+	{
+		TArray64<uint8> CompressedData;
+		if (FImageUtils::CompressImage(CompressedData, TEXT("png"), InTextureData))
+		{
+			FSharedBuffer CompressedPayLoad = FSharedBuffer::MakeView(CompressedData.GetData(), CompressedData.NumBytes());
+			BulkData.UpdatePayload(CompressedPayLoad, this);
+		}
+		else
+		{
+			FMemoryView TextureDataView(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
+			BulkData.UpdatePayload(FSharedBuffer::MakeView(TextureDataView), this);
+		}
+	}
+	else
+	{
+		FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
+		UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
+	}
+
 	MarkPackageDirty();
 }
 
-void UMetaHumanCharacter::ResetUnreferencedHighResBodyTextureData()
+void UMetaHumanCharacter::ResetUnreferencedHighResTextureData()
 {
+	for (TPair<EFaceTextureType, UE::Serialization::FEditorBulkData>& Data : SynthesizedFaceTexturesData)
+	{
+		if (!SynthesizedFaceTexturesInfo.Contains(Data.Key))
+		{
+			Data.Value.Reset();
+		}
+	}
+
 	for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& Data : HighResBodyTexturesData)
 	{
 		if (!HighResBodyTexturesInfo.Contains(Data.Key))
@@ -431,13 +490,53 @@ FInt32Point UMetaHumanCharacter::GetSynthesizedBodyTexturesResolution(EBodyTextu
 TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const
 {
 	check(SynthesizedFaceTexturesData.Contains(InTextureType));
-	return SynthesizedFaceTexturesData[InTextureType].GetPayload();
+
+	TSharedRef<TPromise<FSharedBuffer>> Promise = MakeShared<TPromise<FSharedBuffer>>();
+
+	// Add a continuation to the bulk data async load to decompress the loaded buffer if needed
+	SynthesizedFaceTexturesData[InTextureType].GetPayload().Next(
+		[Promise](FSharedBuffer PayloadData)
+		{
+			FSharedBuffer FinalBuffer = PayloadData;
+
+			// Check if the image was compressed when stored, if not just return the loaded buffer
+			FImage DecompressedImage;
+			if (FImageUtils::DecompressImage(PayloadData.GetData(), PayloadData.GetSize(), DecompressedImage))
+			{
+				FMemoryView Data(DecompressedImage.RawData.GetData(), DecompressedImage.GetImageSizeBytes());
+				FinalBuffer = FSharedBuffer::Clone(Data);
+			}
+
+			Promise.Get().SetValue(FinalBuffer);
+		});
+
+	return Promise.Get().GetFuture();
 }
 
 TFuture<FSharedBuffer> UMetaHumanCharacter::GetHighResBodyTextureDataAsync(EBodyTextureType InTextureType) const
 {
 	check(HighResBodyTexturesData.Contains(InTextureType));
-	return HighResBodyTexturesData[InTextureType].GetPayload();
+
+	TSharedRef<TPromise<FSharedBuffer>> Promise = MakeShared<TPromise<FSharedBuffer>>();
+
+	// Add a continuation to the bulk data async load to decompress the loaded buffer if needed
+	HighResBodyTexturesData[InTextureType].GetPayload().Next(
+		[Promise](FSharedBuffer PayloadData)
+		{
+			FSharedBuffer FinalBuffer = PayloadData;
+
+			// Check if the image was compressed when stored, if not just return the loaded buffer
+			FImage DecompressedImage;
+			if (FImageUtils::DecompressImage(PayloadData.GetData(), PayloadData.GetSize(), DecompressedImage))
+			{
+				FMemoryView Data(DecompressedImage.RawData.GetData(), DecompressedImage.GetImageSizeBytes());
+				FinalBuffer = FSharedBuffer::Clone(Data);
+			}
+
+			Promise.Get().SetValue(FinalBuffer);
+		});
+
+	return Promise.Get().GetFuture();
 }
 
 TObjectPtr<UMetaHumanCollection> UMetaHumanCharacter::GetMutableInternalCollection()

@@ -433,7 +433,16 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 
 			const FSharedBuffer& PayloadData = PayloadFuture.Get();
 
-			if (!InCharacter->HasHighResolutionTextures())
+			if (InCharacter->HasHighResolutionTextures())
+			{
+				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->SynthesizedFaceTexturesInfo.Find(TextureType))
+				{
+					OutSynthesizedFaceTextures.FindOrAdd(TextureType) = 
+						FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, FImageView(
+							TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())));
+				}
+			}
+			else
 			{
 				// Update the cached image for the texture type to keep it consistent with the data that was stored in the character.
 				// This prevents uninitialized texture data from being stored in the character when applying the skin settings
@@ -441,11 +450,12 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 				{
 					FMemory::Memcpy(CachedSynthesizedImage->RawData.GetData(), PayloadData.GetData(), PayloadData.GetSize());
 				}
+
+				check(OutSynthesizedFaceTextures.Contains(TextureType));
+				FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
+																	   OutSynthesizedFaceTextures[TextureType]);
 			}
 
-			check(OutSynthesizedFaceTextures.Contains(TextureType));
-			FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
-																   OutSynthesizedFaceTextures[TextureType]);
 		}
 	}
 
@@ -482,9 +492,15 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 			const FSharedBuffer& PayloadData = PayloadFuture.Get();
 			if (!PayloadData.IsNull())
 			{
-				check(OutBodyTextures.Contains(TextureType));
-				FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
-																	   OutBodyTextures[TextureType]);
+				// Local textures are initialized in FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(), only high rez should be loaded here
+
+				// Body textures can "by pass" the HasHighResolutionTextures() check and store both downloaded and local textures
+				if (const FMetaHumanCharacterTextureInfo* TextureInfo = InCharacter->HighResBodyTexturesInfo.Find(TextureType))
+				{
+					OutBodyTextures.FindOrAdd(TextureType) =
+						FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, FImageView(
+							TextureInfo->ToImageInfo(), const_cast<void*>(PayloadData.GetData())));
+				}
 			}
 		}
 	}
@@ -553,9 +569,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 			});
 	}
 
+	// When loading texture sources, we need to ensure everything is loaded since the texture objects of the preview actor 
+	// are populated at load time only and CachedSynthesizedImages are not used
+	const bool bBlockUntilComplete = InCharacter->HasHighResolutionTextures();
+
 	const FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams =
-	{ 
-		.bBlockUntilComplete = false,
+	{
+		.bBlockUntilComplete = bBlockUntilComplete,
 		.bCreateMeshFromDNA = false,
 		.OuterForGeneratedAssets = this,
 		.PreviewMaterial = InCharacter->PreviewMaterialType,
@@ -584,6 +604,29 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	{
 		StoreSynthesizedTextures(InCharacter);
 		ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
+	}
+
+	if (InCharacter->HasHighResolutionTextures())
+	{
+		// High rez textures may have been loaded late so re-apply here
+		ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
+
+		// Remove any texture object sources since these are preview data and will not get cooked
+		for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->SynthesizedFaceTextures)
+		{
+			if (Pair.Value && Pair.Value->Source.IsValid())
+			{
+				Pair.Value->Source.Reset();
+			}
+		}
+
+		for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->BodyTextures)
+		{
+			if (Pair.Value && Pair.Value->Source.IsValid())
+			{
+				Pair.Value->Source.Reset();
+			}
+		}
 	}
 
 	return CharacterData.IsValid();
@@ -757,11 +800,14 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
 	InFaceTextureSynthesizerLoadTask.Wait();
-	FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
-																 InCharacter->SynthesizedFaceTexturesInfo,
-																 OutSynthesizedFaceTextures,
-																 CharacterData->CachedSynthesizedImages);
-
+	if (!InCharacter->HasHighResolutionTextures())
+	{
+		// Only need to initialize data for texture synthesis when the asset does not contain downloaded textures
+		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
+			InCharacter->SynthesizedFaceTexturesInfo,
+			OutSynthesizedFaceTextures,
+			CharacterData->CachedSynthesizedImages);
+	}
 	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, OutBodyTextures);
 
 	if (InCharacter->HasSynthesizedTextures())
@@ -806,6 +852,12 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 															 .Body = InCharacter->BodyTextures
 														 });
 
+	// Wait for any async tasks to complete, if requested by the caller
+	if (InParams.bBlockUntilComplete)
+	{
+		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
+	}
+
 	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
@@ -813,12 +865,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
-
-	// Wait for any async tasks to complete, if requested by the caller
-	if (InParams.bBlockUntilComplete)
-	{
-		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
-	}
 
 	return CharacterData;
 }
@@ -1198,12 +1244,17 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
 				TextureDataFuture.Wait();
 
-				// Textures generated for TextureSynthesis does not have the source data, so we need to initialize it from the original data source.
-				Pair.Value->Source.Init(FImageView(
-					const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*
-					Pair.Value->GetSizeX(),
-					Pair.Value->GetSizeY(),
-					FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+				// Textures generated for the assembly should contain the source data
+				ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
+				if (!Pair.Value->Source.IsValid())
+				{
+					// Initialize the source from the original data if needed
+					Pair.Value->Source.Init(FImageView(
+						const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*
+						Pair.Value->GetSizeX(),
+						Pair.Value->GetSizeY(),
+						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+				}
 
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
 			}
@@ -1225,12 +1276,16 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				const FSharedBuffer& Payload = PayloadData.Get();
 				if (!Payload.IsNull())
 				{
-					// Textures generated for TextureSynthesis does not have the source data, so we need to initialize it from the original data source.
-					Pair.Value->Source.Init(FImageView(
-						const_cast<void*>(Payload.GetData()), // ImageView expects non-const, but Source.Init uses const void*
-						Pair.Value->GetSizeX(),
-						Pair.Value->GetSizeY(),
-						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+					ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
+					if (!Pair.Value->Source.IsValid())
+					{
+						// Initialize the source from the original data if needed
+						Pair.Value->Source.Init(FImageView(
+							const_cast<void*>(Payload.GetData()), // ImageView expects non-const, but Source.Init uses const void*
+							Pair.Value->GetSizeX(),
+							Pair.Value->GetSizeY(),
+							FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+					}
 
 					OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Body/Textures"), TextureName);
 				}
@@ -1289,7 +1344,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 		);
 
 		const double End = FPlatformTime::Seconds();
-		UE_LOGFMT(LogTemp, Log, "Time = {Time}", End - Start);
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Log, "Time to read character preview assets = {Time}", End - Start);
 	}
 
 	return true;
@@ -2003,24 +2058,28 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 		if (OutDna.IsValid())
 		{
-			FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
-			Character->Modify();
+			// Scope for the undo transactions
+			{
+				FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
+				Character->Modify();
 
-			// Store the DNA into the character asset
-			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
-			Character->MarkPackageDirty();
+				// Store the DNA into the character asset
+				Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				Character->MarkPackageDirty();
+
+
+				TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
+					DNABuffer,
+					OriginalFaceState,
+					Character);
+
+				if (GUndo != nullptr)
+				{
+					GUndo->StoreUndo(Character, MoveTemp(Change));
+				}
+			}
 
 			RunCharacterEditorPipelineForPreview(Character);
-
-			TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
-				DNABuffer,
-				OriginalFaceState,
-				Character);
-
-			if (GUndo != nullptr)
-			{
-				GUndo->StoreUndo(Character, MoveTemp(Change));
-			}
 		}
 		else
 		{
@@ -2903,7 +2962,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	if (bTexturesHaveBeenRegenerated)
 	{
 		InCharacter->SetHasHighResolutionTextures(false);
-		InCharacter->ResetUnreferencedHighResBodyTextureData();
+		InCharacter->ResetUnreferencedHighResTextureData();
 	}
 
 	// Update the Sclera tint based on the skin tone if needed and reapply the eye settings
@@ -3018,6 +3077,9 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 	if (bNeedToRecreateTextures)
 	{
 		// Recreate the textures so that they match the size and format generated by the TS model
+		// Note that this can cause a "de-sync" between the face texture info and the texture objects but 
+		// they will be updated on the next call to commit the skin settings
+		// TODO: should/can we clear up some texture memory here?
 
 		InOutSynthesizedFaceTextures.Reset();
 		InCharacterData->CachedSynthesizedImages.Reset();

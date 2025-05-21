@@ -17,6 +17,17 @@ struct FImage;
 class FMetaHumanCharacterTextureSynthesis
 {
 public:
+
+	/*
+	 * Creates a texture from the input image so that it can be used with the MetaHuman face materials.
+	 * Sets the image data to the texture source and waits for the texture to be compiled.
+	 * 
+	 * NOTE: This texture object cannot be used with the texture synthesize APIs below
+	 */
+	static UTexture2D* CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage);
+
+
+public:
 	//
 	// Data Initialization API
 	//
@@ -35,9 +46,10 @@ public:
 										TMap<EFaceTextureType, FImage>& OutSynthesizedFaceImages);
 
 	/**
-	 * Create a Texture of the given type, size and appropriate flags depending on the type.
+	 * Create a texture of the given face type that is backed with an uncompressed buffer in main memory.
+	 * This texture can be used with the Texture Generation API functions.
 	 */
-	static UTexture2D* CreateFaceTexture(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY);
+	static UTexture2D* CreateFaceTextureEditable(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY);
 
 	/**
 	 * Create the array of Textures required by the MH Character Face material
