@@ -4,15 +4,6 @@
 #include "MetaHumanCloudServicesSettings.generated.h"
 
 UENUM()
-enum class EMetaHumanCloudServicesDdcPolicy
-{
-	NoCache,
-	UseLocalDdc,
-	UseSharedDdc,
-	UseAnyDdc,	
-};
-
-UENUM()
 enum class EMetaHumanCloudServiceEnvironment
 {
 	Production,
@@ -67,8 +58,6 @@ public:
 	float AuthPollInterval;
 	UPROPERTY(Config)
 	int32 RetryCount;
-	UPROPERTY(Config)
-	EMetaHumanCloudServicesDdcPolicy DdcPolicy;
 	UPROPERTY(Config)
 	EMetaHumanCloudServiceEnvironment ServiceEnvironment = EMetaHumanCloudServiceEnvironment::Production;
 	UPROPERTY(Config)

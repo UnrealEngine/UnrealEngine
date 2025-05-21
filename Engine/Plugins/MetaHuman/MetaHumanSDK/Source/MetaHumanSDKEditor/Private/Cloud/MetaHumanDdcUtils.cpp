@@ -18,13 +18,8 @@ namespace UE::MetaHuman
 {
 	bool CacheAvailable()
 	{
-		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-		if (Settings->DdcPolicy != EMetaHumanCloudServicesDdcPolicy::NoCache)
-		{
-			using namespace UE::DerivedData;
-			return (TryGetCache() != nullptr);
-		}
-		return false;
+		using namespace UE::DerivedData;
+		return (TryGetCache() != nullptr);
 	}
 
 	FSharedBuffer TryCacheFetch(const FString& CacheKeyString)
@@ -43,19 +38,8 @@ namespace UE::MetaHuman
 				CacheKey.Bucket = FCacheBucket(MetaHumanCacheBucketName);
 				CacheKey.Hash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(CacheKeyString)));
 
+				// query either local or remote, we don't distinguish
 				ECachePolicy QueryPolicy = ECachePolicy::Query;
-				const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-				switch (Settings->DdcPolicy)
-				{
-				case EMetaHumanCloudServicesDdcPolicy::UseLocalDdc:
-					QueryPolicy = ECachePolicy::QueryLocal;
-					break;
-				case EMetaHumanCloudServicesDdcPolicy::UseSharedDdc:
-					QueryPolicy = ECachePolicy::QueryRemote;
-					break;
-				default:;
-				}
-
 				FCacheRecordPolicyBuilder PolicyBuilder(QueryPolicy);
 				FCacheGetRequest Request;
 				Request.Name = TEXT("MetaHumanServiceRequest");
@@ -81,32 +65,29 @@ namespace UE::MetaHuman
 	void UpdateCacheAsync(const FString& CacheKeyString, FSharedString InRequestName, FSharedBuffer InOutSharedBuffer)
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-		if (Settings->DdcPolicy != EMetaHumanCloudServicesDdcPolicy::NoCache)
+		using namespace UE::DerivedData;
+		if (ICache* Cache = TryGetCache())
 		{
-			using namespace UE::DerivedData;
-			if (ICache* Cache = TryGetCache())
-			{
-				AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Cache, InOutSharedBuffer, CacheKeyString, InRequestName]()
-					{
-						const FValueId CacheKeyValueId = FValueId::FromName(CacheKeyString);
-						FCacheKey CacheKey;
-						CacheKey.Bucket = FCacheBucket(TEXT("MetaHumanCloudServices"));
-						CacheKey.Hash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(CacheKeyString)));
-						FCacheRecordBuilder RecordBuilder(CacheKey);
-						FValue Value = FValue::Compress(InOutSharedBuffer);
-						RecordBuilder.AddValue(CacheKeyValueId, Value);
+			AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Cache, InOutSharedBuffer, CacheKeyString, InRequestName]()
+				{
+					const FValueId CacheKeyValueId = FValueId::FromName(CacheKeyString);
+					FCacheKey CacheKey;
+					CacheKey.Bucket = FCacheBucket(TEXT("MetaHumanCloudServices"));
+					CacheKey.Hash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(CacheKeyString)));
+					FCacheRecordBuilder RecordBuilder(CacheKey);
+					FValue Value = FValue::Compress(InOutSharedBuffer);
+					RecordBuilder.AddValue(CacheKeyValueId, Value);
 
-						ECachePolicy StorePolicy = ECachePolicy::Default;
-						FRequestOwner PutRequestOwner = FRequestOwner(EPriority::Normal);
-						FCachePutRequest PutRequest = {
-							InRequestName,
-							RecordBuilder.Build(),
-							StorePolicy
-						};
-						Cache->Put(MakeArrayView(&PutRequest, 1), PutRequestOwner, [](FCachePutResponse&& Response) {});
-						PutRequestOwner.Wait();
-					});
-			}
+					ECachePolicy StorePolicy = ECachePolicy::Default;
+					FRequestOwner PutRequestOwner = FRequestOwner(EPriority::Normal);
+					FCachePutRequest PutRequest = {
+						InRequestName,
+						RecordBuilder.Build(),
+						StorePolicy
+					};
+					Cache->Put(MakeArrayView(&PutRequest, 1), PutRequestOwner, [](FCachePutResponse&& Response) {});
+					PutRequestOwner.Wait();
+				});
 		}
 	}
 }

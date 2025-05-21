@@ -46,6 +46,12 @@ namespace UE::MetaHuman
 		BaseImpl = MakePimpl<FImpl>();
 	}
 
+	FRequestContextBase::FRequestContextBase(TSharedRef<FMetaHumanServiceRequestBase> Owner)
+	{
+		BaseImpl = MakePimpl<FImpl>();
+		BaseImpl->RequestOwner = Owner;
+	}
+
 	namespace
 	{		
 		// we send all requests through the engine retry manager
@@ -271,7 +277,6 @@ namespace UE::MetaHuman
 		}
 		return Result;
 	}
-
 	
 	void FRequestContextBase::FImpl::CheckRequestStatus()
 	{
