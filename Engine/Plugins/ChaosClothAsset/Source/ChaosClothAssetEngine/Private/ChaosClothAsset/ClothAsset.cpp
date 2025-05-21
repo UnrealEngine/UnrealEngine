@@ -221,6 +221,7 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
@@ -237,6 +238,13 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 		Chaos::FChaosArchive ChaosArchive(Ar);
 		Private::Serialize(ChaosArchive, GetClothCollections());
 	}
+
+#if WITH_EDITOR
+	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::RecalculateClothAssetSerializedBounds)
+	{
+		CalculateBounds();
+	}
+#endif
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddClothAssetBase)
 	{
