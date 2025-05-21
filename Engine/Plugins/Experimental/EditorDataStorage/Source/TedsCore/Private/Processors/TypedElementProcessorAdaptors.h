@@ -152,7 +152,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[1];
 };
 
@@ -169,7 +168,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[2];
 };
 
@@ -186,7 +184,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[3];
 };
 
@@ -203,7 +200,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[4];
 };
 
@@ -220,8 +216,7 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[5];
+	FMassEntityQuery NativeSubqueries[5];
 };
 
 UCLASS()
@@ -237,8 +232,7 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[6];
+	FMassEntityQuery NativeSubqueries[6];
 };
 
 UCLASS()
@@ -254,8 +248,7 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[7];
+	FMassEntityQuery NativeSubqueries[7];
 };
 
 UCLASS()
@@ -271,8 +264,7 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[8];
+	FMassEntityQuery NativeSubqueries[8];
 };
 
 /**
@@ -311,7 +303,6 @@ protected:
 	virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent) const override;
 
 private:
-	UPROPERTY(transient)
 	FTypedElementQueryProcessorData Data;
 };
 
@@ -342,7 +333,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[1];
 };
 
@@ -359,7 +349,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[2];
 };
 
@@ -376,7 +365,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[3];
 };
 
@@ -393,7 +381,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[4];
 };
 
@@ -410,7 +397,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[5];
 };
 
@@ -427,7 +413,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[6];
 };
 
@@ -444,7 +429,6 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[7];
 };
 
@@ -461,6 +445,5 @@ public:
 		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
-	UPROPERTY(transient)
 	FMassEntityQuery NativeSubqueries[8];
 };

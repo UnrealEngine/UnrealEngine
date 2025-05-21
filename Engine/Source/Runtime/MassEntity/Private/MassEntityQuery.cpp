@@ -12,8 +12,6 @@
 #include "MassProcessor.h"
 #include "MassEntityTrace.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityQuery)
-
 #if WITH_MASSENTITY_DEBUG
 #include "MassRequirementAccessDetector.h"
 #include "MassDebugLogging.h"

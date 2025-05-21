@@ -156,15 +156,11 @@ private:
 /** 
  *  FMassFragmentRequirements is a structure that describes properties required of an archetype that's a subject of calculations.
  */
-USTRUCT()
 struct FMassFragmentRequirements
 {
-	GENERATED_BODY()
-
 	friend FMassDebugger;
 	friend FMassRequirementAccessDetector;
 
-public:
 	FMassFragmentRequirements() = default;
 	MASSENTITY_API explicit FMassFragmentRequirements(const TSharedPtr<FMassEntityManager>& EntityManager);
 	MASSENTITY_API explicit FMassFragmentRequirements(const TSharedRef<FMassEntityManager>& EntityManager);
