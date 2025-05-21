@@ -12,6 +12,7 @@
 #include "StateTreeReference.h"
 #include "AutoRTFM.h"
 #include "Containers/StaticArray.h"
+#include "CrashReporter/StateTreeCrashReporterHandler.h"
 #include "Debugger/StateTreeDebug.h"
 #include "Debugger/StateTreeTrace.h"
 #include "Debugger/StateTreeTraceTypes.h"
@@ -58,6 +59,10 @@ namespace Private
 		TEXT("If false, the global tasks complete the root tree execution (even for linked assets). 5.5 behavior.")
 		TEXT("You should upgrade your asset. This option is to help migrate to the new behavior.")
 	);
+
+	const FLazyName Name_Tick = "Tick";
+	const FLazyName Name_Start = "Start";
+	const FLazyName Name_Stop = "Stop";
 
 	constexpr uint32 NumEStateTreeRunStatus()
 	{
@@ -1096,6 +1101,7 @@ void FStateTreeExecutionContext::SetUpdatePhaseInExecutionState(FStateTreeExecut
 EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameters)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Start);
+	UE_STATETREE_CRASH_REPORTER_SCOPE(&Owner, &RootStateTree, UE::StateTree::ExecutionContext::Private::Name_Start.Resolve());
 
 	if (!IsValid())
 	{
@@ -1264,6 +1270,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus CompletionStatus)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Stop);
+	UE_STATETREE_CRASH_REPORTER_SCOPE(&Owner, &RootStateTree, UE::StateTree::ExecutionContext::Private::Name_Stop.Resolve());
 
 	if (!IsValid())
 	{
@@ -1395,6 +1402,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickPostlude()
 EStateTreeRunStatus FStateTreeExecutionContext::Tick(const float DeltaTime)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
+	UE_STATETREE_CRASH_REPORTER_SCOPE(&Owner, &RootStateTree, UE::StateTree::ExecutionContext::Private::Name_Tick.Resolve());
 
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
@@ -1413,6 +1421,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Tick(const float DeltaTime)
 EStateTreeRunStatus FStateTreeExecutionContext::TickUpdateTasks(const float DeltaTime)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
+	UE_STATETREE_CRASH_REPORTER_SCOPE(&Owner, &RootStateTree, UE::StateTree::ExecutionContext::Private::Name_Tick.Resolve());
 
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 
@@ -1430,6 +1439,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickUpdateTasks(const float Delt
 EStateTreeRunStatus FStateTreeExecutionContext::TickTriggerTransitions()
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
+	UE_STATETREE_CRASH_REPORTER_SCOPE(&Owner, &RootStateTree, UE::StateTree::ExecutionContext::Private::Name_Tick.Resolve());
 
 	TGuardValue<bool> ScheduledNextTickScope(bAllowedToScheduleNextTick, false);
 

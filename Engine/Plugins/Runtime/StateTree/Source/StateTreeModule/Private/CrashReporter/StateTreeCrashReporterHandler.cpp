@@ -1,0 +1,159 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CrashReporter/StateTreeCrashReporterHandler.h"
+
+#include "Misc/ScopeLock.h"
+#include "HAL/PlatformTLS.h"
+
+#include "StateTree.h"
+
+#if UE_WITH_STATETREE_CRASHREPORTER
+
+namespace UE::StateTree::Private
+{
+static bool bCrashHandlerEnabled = true;
+static FAutoConsoleVariableRef CVarCrashHandlerEnabled(
+	TEXT("StateTree.CrashHandlerEnabled"),
+	bCrashHandlerEnabled,
+	TEXT("StateTree will add context into the crash reporter."),
+	ECVF_Default);
+
+struct FCrashReporterHandlerImpl : FCrashReporterHandler
+{
+public:
+	struct FContext
+	{
+		explicit FContext(TNotNull<const UObject*> InOwner, TNotNull<const UStateTree*> InStateTree, FName InContext, uint32 InThreadID)
+			: Owner(InOwner)
+			, StateTree(InStateTree)
+			, Context(InContext)
+			, ThreadID(InThreadID)
+		{
+			static std::atomic IDGenerator = 0;
+			ID = ++IDGenerator;
+		}
+
+		TWeakObjectPtr<const UObject> Owner;
+		TWeakObjectPtr<const UStateTree> StateTree;
+		FName Context;
+		uint32 ThreadID;
+		uint32 ID;
+	};
+
+public:
+	uint32 PushInfo(TNotNull<const UObject*> InOwner, TNotNull<const UStateTree*> InStateTree, FName InContext)
+	{
+		FScopeLock LockGuard(&CriticalSection);
+		return Contexts.Emplace_GetRef(InOwner, InStateTree, InContext, FPlatformTLS::GetCurrentThreadId()).ID;
+	}
+
+	void PopInfo(uint32 ID)
+	{
+		FScopeLock LockGuard(&CriticalSection);
+		const int32 FoundIndex = Contexts.IndexOfByPredicate([ID](const FContext& Other)
+			{
+				return Other.ID == ID;
+			});
+		if (FoundIndex != INDEX_NONE)
+		{
+			Contexts.RemoveAtSwap(FoundIndex);
+		}
+	}
+
+	void DumpInfo(FCrashContextExtendedWriter& Writer)
+	{
+		// Callback from the crash reporter.Avoids memory allocation in case the crash is an OOM.
+		FScopeLock LockGuard(&CriticalSection);
+
+		for (int32 Index = 0; Index < Contexts.Num(); ++Index)
+		{
+			const FContext& Context = Contexts[Index];
+			Builder.Reset();
+
+			if (const UObject* Owner = Context.Owner.Get())
+			{
+				Owner->GetFullName(Builder);
+			}
+			else
+			{
+				Builder.Append(TEXT("<Invalid>"));
+			}
+
+			Builder << TEXT('\n');
+			if (const UStateTree* StateTree = Context.StateTree.Get())
+			{
+				StateTree->GetFullName(Builder);
+			}
+			else
+			{
+				Builder.Append(TEXT("<Invalid>"));
+			}
+
+			Builder << TEXT('\n');
+			Builder << Context.Context;
+
+			Builder << TEXT('\n');
+			Builder << Context.ThreadID;
+
+			if (Builder.Len())
+			{
+				// Avoid allocating a new name for each entry.
+				TCHAR Identifier[] = TEXT("StateTree_000");
+				constexpr int32 NumberIndex = 10;
+				Identifier[NumberIndex + 0] = (TCHAR)((Index / 100) % 10 + int32(TEXT('0')));
+				Identifier[NumberIndex + 1] = (TCHAR)((Index / 10) % 10 + int32(TEXT('0')));
+				Identifier[NumberIndex + 2] = (TCHAR)((Index / 1) % 10 + int32(TEXT('0')));
+				Writer.AddString(Identifier, Builder.ToString());
+			}
+		}
+	}
+
+private:
+	TArray<FContext, TInlineAllocator<32>> Contexts;
+	FCriticalSection CriticalSection;
+	TStringBuilder<1024> Builder;
+};
+
+
+static FCrashReporterHandlerImpl* Instance = nullptr;
+static FDelegateHandle AdditionalCrashContextDelegateHandle;
+
+} // namespace UE::StateTree::Private
+
+namespace UE::StateTree
+{
+
+void FCrashReporterHandler::Register()
+{
+	Private::Instance = new Private::FCrashReporterHandlerImpl();
+	Private::AdditionalCrashContextDelegateHandle = FGenericCrashContext::OnAdditionalCrashContextDelegate().AddRaw(Private::Instance, &Private::FCrashReporterHandlerImpl::DumpInfo);
+}
+
+void FCrashReporterHandler::Unregister()
+{
+	FGenericCrashContext::OnAdditionalCrashContextDelegate().Remove(Private::AdditionalCrashContextDelegateHandle);
+	Private::Instance = nullptr;
+}
+
+FCrashReporterScope::FCrashReporterScope(TNotNull<const UObject*> Owner, TNotNull<const UStateTree*> StateTree, FName Context)
+{
+	bWasEnabled = Private::bCrashHandlerEnabled;
+	if (bWasEnabled)
+	{
+		check(Private::Instance);
+		ID = Private::Instance->PushInfo(Owner, StateTree, Context);
+	}
+}
+
+
+FCrashReporterScope::~FCrashReporterScope()
+{
+	if (bWasEnabled)
+	{
+		Private::Instance->PopInfo(ID);
+	}
+}
+
+} //namespace UE::StateTree
+
+#endif

@@ -4,6 +4,7 @@
 #include "StateTreeModuleImpl.h"
 
 #include "StateTreeTypes.h"
+#include "CrashReporter/StateTreeCrashReporterHandler.h"
 
 #if WITH_STATETREE_TRACE
 #include "Debugger/StateTreeTrace.h"
@@ -74,6 +75,10 @@ FStateTreeModule::FStateTreeModule()
 
 void FStateTreeModule::StartupModule()
 {
+#if UE_WITH_STATETREE_CRASHREPORTER
+	UE::StateTree::FCrashReporterHandler::Register();
+#endif
+
 #if WITH_STATETREE_TRACE_DEBUGGER
 	ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
 	TraceAnalysisService = TraceServicesModule.GetAnalysisService();
@@ -145,6 +150,11 @@ void FStateTreeModule::ShutdownModule()
 
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &StateTreeTraceModule);
 #endif // WITH_STATETREE_TRACE_DEBUGGER
+
+#if UE_WITH_STATETREE_CRASHREPORTER
+	UE::StateTree::FCrashReporterHandler::Unregister();
+#endif
+
 }
 
 bool FStateTreeModule::StartTraces(int32& OutTraceId)
