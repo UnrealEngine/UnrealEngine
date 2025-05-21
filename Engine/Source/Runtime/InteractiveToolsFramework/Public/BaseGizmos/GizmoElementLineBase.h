@@ -34,12 +34,20 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetInteractLineThicknessMultiplier(float InInteractLineThicknessMultiplier);
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetInteractLineThicknessMultiplier() const;
 
+	// Multiplier applied to line thickness when selected
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSelectLineThicknessMultiplier(float InSelectLineThicknessMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual float GetSelectLineThicknessMultiplier() const;
+
+	// Multiplier applied to line thickness when subdued
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSubdueLineThicknessMultiplier(float InSubdueLineThicknessMultiplier);
+	INTERACTIVETOOLSFRAMEWORK_API virtual float GetSubdueLineThicknessMultiplier() const;
+
 	// Whether line thickness is in screen space 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetScreenSpaceLine(bool bInScreenSpaceLine);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetScreenSpaceLine() const;
 
 	//
-	// Methods for managing line state attributes: LineColor, HoverLineColor, InteractLineColor
+	// Methods for managing line state attributes: LineColor, HoverLineColor, InteractLineColor, SelectLineColor, SubdueLineColor
 	//
 	// State inheritance works as follows:
 	// - Gizmo element state that is not set inherits from the corresponding state in the current render traversal.
@@ -98,6 +106,40 @@ public:
 	// Clear line render state interact line color attribute.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearInteractLineColor();
 
+	// Set line render state Select line color attribute. 
+	//  @param InColor - Select line color to be set
+	//  @param InOverridesChildState - when true, this Select line color will override the line color of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSelectLineColor(FLinearColor InColor, bool InOverridesChildState = false);
+
+	// Get line render state interact line color attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual FLinearColor GetSelectLineColor() const;
+
+	// Returns true if line render state interact line color attribute has been set. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool HasSelectLineColor() const;
+
+	// Get line render state interact line color attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSelectLineColorOverrideChildState() const;
+
+	// Clear line render state interact line color attribute.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSelectLineColor();
+
+	// Set line render state subdue line color attribute. 
+	//  @param InColor - subdue line color to be set
+	//  @param InOverridesChildState - when true, this subdue line color will override the line color of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSubdueLineColor(FLinearColor InColor, bool InOverridesChildState = false);
+
+	// Get line render state interact line color attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual FLinearColor GetSubdueLineColor() const;
+
+	// Returns true if line render state interact line color attribute has been set. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool HasSubdueLineColor() const;
+
+	// Get line render state interact line color attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSubdueLineColorOverrideChildState() const;
+
+	// Clear line render state interact line color attribute.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSubdueLineColor();
+
 protected:
 
 	// Line render state attributes for this element
@@ -119,6 +161,14 @@ protected:
 	// Multiplier applied to line thickness when interacting
 	UPROPERTY(EditAnywhere, Category = Options)
 	float InteractLineThicknessMultiplier = 2.0f;
+
+	// Multiplier applied to line thickness when selected
+	UPROPERTY(EditAnywhere, Category = Options)
+	float SelectLineThicknessMultiplier = 2.0f;
+
+	// Multiplier applied to line thickness when subdued
+	UPROPERTY(EditAnywhere, Category = Options)
+	float SubdueLineThicknessMultiplier = 1.0f;
 
 	// Update render state during render traversal, determines the current render state for this element
 	// @return view dependent visibility, true if this element is visible in the current view.

@@ -17,17 +17,32 @@ float UGizmoElementLineBase::GetCurrentLineThickness(bool bPerspectiveView, floa
 {
 	float CurrentLineThickness;
 
-	if (ElementInteractionState == EGizmoElementInteractionState::Hovering)
+	auto GetMultipliedLineThickness = [this](float InMultiplier) -> float
 	{
-		CurrentLineThickness = (LineThickness > 0.0f ? LineThickness * HoverLineThicknessMultiplier : HoverLineThicknessMultiplier);
-	}
-	else if (ElementInteractionState == EGizmoElementInteractionState::Interacting)
+		return (LineThickness > UE_SMALL_NUMBER ? LineThickness * InMultiplier : InMultiplier);
+	};
+
+	switch (ElementInteractionState)
 	{
-		CurrentLineThickness = (LineThickness > 0.0f ? LineThickness * InteractLineThicknessMultiplier : InteractLineThicknessMultiplier);
-	}
-	else
-	{
+	case EGizmoElementInteractionState::Hovering:
+		CurrentLineThickness = GetMultipliedLineThickness(HoverLineThicknessMultiplier);
+		break;
+
+	case EGizmoElementInteractionState::Interacting:
+		CurrentLineThickness = GetMultipliedLineThickness(InteractLineThicknessMultiplier);
+		break;
+
+	case EGizmoElementInteractionState::Selected:
+		CurrentLineThickness = GetMultipliedLineThickness(SelectLineThicknessMultiplier);
+		break;
+
+	case EGizmoElementInteractionState::Subdued:
+		CurrentLineThickness = GetMultipliedLineThickness(SubdueLineThicknessMultiplier);
+		break;
+
+	default:
 		CurrentLineThickness = LineThickness;
+		break;
 	}
 
 	if (bPerspectiveView)
@@ -74,6 +89,26 @@ void UGizmoElementLineBase::SetInteractLineThicknessMultiplier(float InInteractL
 float UGizmoElementLineBase::GetInteractLineThicknessMultiplier() const
 {
 	return InteractLineThicknessMultiplier;
+}
+
+void UGizmoElementLineBase::SetSelectLineThicknessMultiplier(float InSelectLineThicknessMultiplier)
+{
+	SelectLineThicknessMultiplier = InSelectLineThicknessMultiplier;
+}
+
+float UGizmoElementLineBase::GetSelectLineThicknessMultiplier() const
+{
+	return SelectLineThicknessMultiplier;
+}
+
+void UGizmoElementLineBase::SetSubdueLineThicknessMultiplier(float InSubdueLineThicknessMultiplier)
+{
+	SubdueLineThicknessMultiplier = InSubdueLineThicknessMultiplier;
+}
+
+float UGizmoElementLineBase::GetSubdueLineThicknessMultiplier() const
+{
+	return SubdueLineThicknessMultiplier;
 }
 
 void UGizmoElementLineBase::SetScreenSpaceLine(bool bInScreenSpaceLine)
@@ -159,5 +194,52 @@ void UGizmoElementLineBase::ClearInteractLineColor()
 	LineRenderAttributes.InteractLineColor.Reset();
 }
 
+void UGizmoElementLineBase::SetSelectLineColor(FLinearColor InColor, bool InOverridesChildState)
+{
+	LineRenderAttributes.SelectLineColor.SetColor(InColor, InOverridesChildState);
+}
 
+FLinearColor UGizmoElementLineBase::GetSelectLineColor() const
+{
+	return LineRenderAttributes.SelectLineColor.GetColor();
+}
 
+bool UGizmoElementLineBase::HasSelectLineColor() const
+{
+	return LineRenderAttributes.SelectLineColor.bHasValue;
+}
+
+bool UGizmoElementLineBase::DoesSelectLineColorOverrideChildState() const
+{
+	return LineRenderAttributes.SelectLineColor.bOverridesChildState;
+}
+
+void UGizmoElementLineBase::ClearSelectLineColor()
+{
+	LineRenderAttributes.SelectLineColor.Reset();
+}
+
+void UGizmoElementLineBase::SetSubdueLineColor(FLinearColor InColor, bool InOverridesChildState)
+{
+	LineRenderAttributes.SubdueLineColor.SetColor(InColor, InOverridesChildState);
+}
+
+FLinearColor UGizmoElementLineBase::GetSubdueLineColor() const
+{
+	return LineRenderAttributes.SubdueLineColor.GetColor();
+}
+
+bool UGizmoElementLineBase::HasSubdueLineColor() const
+{
+	return LineRenderAttributes.SubdueLineColor.bHasValue;
+}
+
+bool UGizmoElementLineBase::DoesSubdueLineColorOverrideChildState() const
+{
+	return LineRenderAttributes.SubdueLineColor.bOverridesChildState;
+}
+
+void UGizmoElementLineBase::ClearSubdueLineColor()
+{
+	LineRenderAttributes.SubdueLineColor.Reset();
+}

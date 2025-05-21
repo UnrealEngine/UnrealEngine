@@ -205,6 +205,12 @@ bool UGizmoElementBase::GetEnabledForInteractionState(const EGizmoElementInterac
 
 		case EGizmoElementInteractionState::Interacting:	
 			return bEnabledForInteractingState;
+
+		case EGizmoElementInteractionState::Selected:	
+			return bEnabledForSelectedState;
+
+		case EGizmoElementInteractionState::Subdued:	
+			return bEnabledForSubduedState;
 		}
 	}
 
@@ -385,6 +391,26 @@ void UGizmoElementBase::SetEnabledForInteractingState(bool bInEnabledForInteract
 bool UGizmoElementBase::GetEnabledForInteractingState()
 {
 	return bEnabledForInteractingState;
+}
+
+void UGizmoElementBase::SetEnabledForSelectedState(bool bInEnabledForSelectedState)
+{
+	bEnabledForSelectedState = bInEnabledForSelectedState;
+}
+
+bool UGizmoElementBase::GetEnabledForSelectedState()
+{
+	return bEnabledForSelectedState;
+}
+
+void UGizmoElementBase::SetEnabledForSubduedState(bool bInEnabledForSubduedState)
+{
+	bEnabledForSubduedState = bInEnabledForSubduedState;
+}
+
+bool UGizmoElementBase::GetEnabledForSubduedState()
+{
+	return bEnabledForSubduedState;
 }
 
 void UGizmoElementBase::SetPartIdentifier(uint32 InPartIdentifier)
@@ -616,6 +642,46 @@ void UGizmoElementBase::ClearInteractMaterial()
 	MeshRenderAttributes.InteractMaterial.Reset();
 }
 
+void UGizmoElementBase::SetSelectMaterial(TWeakObjectPtr<UMaterialInterface> InSelectMaterial, bool InOverridesChildState)
+{
+	MeshRenderAttributes.SelectMaterial.SetMaterial(InSelectMaterial, InOverridesChildState);
+}
+
+const UMaterialInterface* UGizmoElementBase::GetSelectMaterial() const
+{
+	return MeshRenderAttributes.SelectMaterial.GetMaterial();
+}
+
+bool UGizmoElementBase::DoesSelectMaterialOverrideChildState() const
+{
+	return MeshRenderAttributes.SelectMaterial.bOverridesChildState;
+}
+
+void UGizmoElementBase::ClearSelectMaterial()
+{
+	MeshRenderAttributes.SelectMaterial.Reset();
+}
+
+void UGizmoElementBase::SetSubdueMaterial(TWeakObjectPtr<UMaterialInterface> InSubdueMaterial, bool InOverridesChildState)
+{
+	MeshRenderAttributes.SubdueMaterial.SetMaterial(InSubdueMaterial, InOverridesChildState);
+}
+
+const UMaterialInterface* UGizmoElementBase::GetSubdueMaterial() const
+{
+	return MeshRenderAttributes.SubdueMaterial.GetMaterial();
+}
+
+bool UGizmoElementBase::DoesSubdueMaterialOverrideChildState() const
+{
+	return MeshRenderAttributes.SubdueMaterial.bOverridesChildState;
+}
+
+void UGizmoElementBase::ClearSubdueMaterial()
+{
+	MeshRenderAttributes.SubdueMaterial.Reset();
+}
+
 void UGizmoElementBase::SetVertexColor(FLinearColor InVertexColor, bool InOverridesChildState)
 {
 	MeshRenderAttributes.VertexColor.SetColor(InVertexColor, InOverridesChildState);
@@ -686,4 +752,54 @@ bool UGizmoElementBase::DoesInteractVertexColorOverrideChildState() const
 void UGizmoElementBase::ClearInteractVertexColor()
 {
 	MeshRenderAttributes.InteractVertexColor.Reset();
+}
+
+void UGizmoElementBase::SetSelectVertexColor(FLinearColor InVertexColor, bool InOverridesChildState)
+{
+	MeshRenderAttributes.SelectVertexColor.SetColor(InVertexColor, InOverridesChildState);
+}
+
+FLinearColor UGizmoElementBase::GetSelectVertexColor() const
+{
+	return MeshRenderAttributes.SelectVertexColor.GetColor();
+}
+
+bool UGizmoElementBase::HasSelectVertexColor() const
+{
+	return MeshRenderAttributes.SelectVertexColor.bHasValue;
+}
+
+bool UGizmoElementBase::DoesSelectVertexColorOverrideChildState() const
+{
+	return MeshRenderAttributes.SelectVertexColor.bOverridesChildState;
+}
+
+void UGizmoElementBase::ClearSelectVertexColor()
+{
+	MeshRenderAttributes.SelectVertexColor.Reset();
+}
+
+void UGizmoElementBase::SetSubdueVertexColor(FLinearColor InVertexColor, bool InOverridesChildState)
+{
+	MeshRenderAttributes.SubdueVertexColor.SetColor(InVertexColor, InOverridesChildState);
+}
+
+FLinearColor UGizmoElementBase::GetSubdueVertexColor() const
+{
+	return MeshRenderAttributes.SubdueVertexColor.GetColor();
+}
+
+bool UGizmoElementBase::HasSubdueVertexColor() const
+{
+	return MeshRenderAttributes.SubdueVertexColor.bHasValue;
+}
+
+bool UGizmoElementBase::DoesSubdueVertexColorOverrideChildState() const
+{
+	return MeshRenderAttributes.SubdueVertexColor.bOverridesChildState;
+}
+
+void UGizmoElementBase::ClearSubdueVertexColor()
+{
+	MeshRenderAttributes.SubdueVertexColor.Reset();
 }

@@ -102,6 +102,14 @@ struct FGizmoElementMeshRenderStateAttributes
 	UPROPERTY()
 	FGizmoElementMaterialAttribute InteractMaterial;
 
+	// Select material
+	UPROPERTY()
+	FGizmoElementMaterialAttribute SelectMaterial;
+
+	// Subdue material
+	UPROPERTY()
+	FGizmoElementMaterialAttribute SubdueMaterial;
+
 	// Mesh vertex color
 	UPROPERTY()
 	FGizmoElementColorAttribute VertexColor;
@@ -114,14 +122,35 @@ struct FGizmoElementMeshRenderStateAttributes
 	UPROPERTY()
 	FGizmoElementColorAttribute InteractVertexColor;
 
+	// Select mesh vertex color
+	UPROPERTY()
+	FGizmoElementColorAttribute SelectVertexColor;
+
+	// Subdue mesh vertex color
+	UPROPERTY()
+	FGizmoElementColorAttribute SubdueVertexColor;
+
 	// Returns the material corresponding to the input interaction state
 	INTERACTIVETOOLSFRAMEWORK_API const UMaterialInterface* GetMaterial(EGizmoElementInteractionState InteractionState);
+
+	// Returns the material corresponding to the input interaction state
+	INTERACTIVETOOLSFRAMEWORK_API const UMaterialInterface* GetMaterial(EGizmoElementInteractionState InteractionState) const;
 
 	// Returns mesh vertex color
 	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetVertexColor(EGizmoElementInteractionState InteractionState);
 
+	// Returns mesh vertex color
+	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetVertexColor(EGizmoElementInteractionState InteractionState) const;
+
 	// Update this mesh render state based on a child mesh render state attribute.
 	INTERACTIVETOOLSFRAMEWORK_API void Update(FGizmoElementMeshRenderStateAttributes& InChildAttributes);
+
+private:
+	// Returns the material corresponding to the input interaction state
+	const UMaterialInterface* GetMaterialInternal(EGizmoElementInteractionState InteractionState) const;
+
+	// Returns mesh vertex color
+	FLinearColor GetVertexColorInternal(EGizmoElementInteractionState InteractionState) const;
 };
 
 //
@@ -143,6 +172,14 @@ struct FGizmoElementLineRenderStateAttributes
 	// Interact line color
 	UPROPERTY()
 	FGizmoElementColorAttribute InteractLineColor;
+
+	// Select line color
+	UPROPERTY()
+	FGizmoElementColorAttribute SelectLineColor;
+
+	// Subdue line color
+	UPROPERTY()
+	FGizmoElementColorAttribute SubdueLineColor;
 
 	// Returns the line color corresponding to the input interaction state
 	INTERACTIVETOOLSFRAMEWORK_API FLinearColor GetLineColor(EGizmoElementInteractionState InteractionState);

@@ -155,6 +155,14 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEnabledForInteractingState(bool bInEnabledForInteractingState);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEnabledForInteractingState();
 
+	// Whether element is enabled when element state is selected.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEnabledForSelectedState(bool bInEnabledForSelectedState);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEnabledForSelectedState();
+
+	// Whether element is enabled when element state is subdued.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEnabledForSubduedState(bool bInEnabledForSubduedState);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEnabledForSubduedState();
+
 	// For an element hierarchy representing multiple parts of a single gizmo, the part identifier establishes 
 	// a correspondence between a gizmo part and the elements that represent that part. The recognized
 	// part identifier values should be defined in the gizmo. Gizmo part identifiers must be greater than or 
@@ -167,7 +175,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetElementState(EGizmoElementState InElementState);
 	INTERACTIVETOOLSFRAMEWORK_API virtual EGizmoElementState GetElementState() const;
 
-	// Object interaction state - None, Hovering or Interacting
+	// Object interaction state - None, Hovering, Interacting, Selected or Subdued
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetElementInteractionState(EGizmoElementInteractionState InInteractionState);
 	INTERACTIVETOOLSFRAMEWORK_API virtual EGizmoElementInteractionState GetElementInteractionState() const;
 
@@ -231,7 +239,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual float GetPixelHitDistanceThreshold() const;
 
 	//
-	// Methods for managing render state attributes: Material, HoverMaterial, InteractMaterial, VertexColor 
+	// Methods for managing render state attributes: Material, HoverMaterial, InteractMaterial, SelectMaterial, SubdueMaterial, VertexColor 
 	// 
 	// State inheritance works as follows: 
 	// - Gizmo element state that is not set inherits from the corresponding state in the current render traversal.
@@ -268,7 +276,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearHoverMaterial();
 
 	// Set mesh render state interact material attribute. 
-	//  @param InHoverMaterial - interact material to be set
+	//  @param InInteractMaterial - interact material to be set
 	//  @param InOverridesChildState - when true, this interact material will override the material of all child elements.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetInteractMaterial(TWeakObjectPtr<UMaterialInterface> InInteractMaterial, bool InOverridesChildState = false);
 
@@ -280,6 +288,34 @@ public:
 
 	// Clear mesh render interact state material attribute. 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearInteractMaterial();
+
+	// Set mesh render state Select material attribute. 
+	//  @param InSelectMaterial - Select material to be set
+	//  @param InOverridesChildState - when true, this Select material will override the material of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSelectMaterial(TWeakObjectPtr<UMaterialInterface> InSelectMaterial, bool InOverridesChildState = false);
+
+	// Get mesh render state Select material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual const UMaterialInterface* GetSelectMaterial() const;
+
+	// Get mesh render state Select material attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSelectMaterialOverrideChildState() const;
+
+	// Clear mesh render Select state material attribute. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSelectMaterial();
+
+	// Set mesh render state Subdue material attribute. 
+	//  @param InSubdueMaterial - Subdue material to be set
+	//  @param InOverridesChildState - when true, this Subdue material will override the material of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSubdueMaterial(TWeakObjectPtr<UMaterialInterface> InSubdueMaterial, bool InOverridesChildState = false);
+
+	// Get mesh render state Subdue material attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual const UMaterialInterface* GetSubdueMaterial() const;
+
+	// Get mesh render state Subdue material attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSubdueMaterialOverrideChildState() const;
+
+	// Clear mesh render Subdue state material attribute. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSubdueMaterial();
 
 	// Set mesh render state vertex color attribute. 
 	//  @param InVertexColor - vertex color to be set
@@ -332,6 +368,40 @@ public:
 	// Clear mesh render state vertex color attribute.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearInteractVertexColor();
 
+	// Set mesh render state vertex color attribute. 
+	//  @param InVertexColor - vertex color to be set
+	//  @param InOverridesChildState - when true, this vertex color will override the material of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSelectVertexColor(FLinearColor InVertexColor, bool InOverridesChildState = false);
+
+	// Get mesh render state vertex color attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual FLinearColor GetSelectVertexColor() const;
+
+	// Returns true, if mesh render state vertex color attribute has been set. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool HasSelectVertexColor() const;
+
+	// Get mesh render state vertex color attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSelectVertexColorOverrideChildState() const;
+
+	// Clear mesh render state vertex color attribute.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSelectVertexColor();
+
+	// Set mesh render state vertex color attribute. 
+	//  @param InVertexColor - vertex color to be set
+	//  @param InOverridesChildState - when true, this vertex color will override the material of all child elements.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetSubdueVertexColor(FLinearColor InVertexColor, bool InOverridesChildState = false);
+
+	// Get mesh render state vertex color attribute's value. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual FLinearColor GetSubdueVertexColor() const;
+
+	// Returns true, if mesh render state vertex color attribute has been set. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool HasSubdueVertexColor() const;
+
+	// Get mesh render state vertex color attribute's override setting. 
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool DoesSubdueVertexColorOverrideChildState() const;
+
+	// Clear mesh render state vertex color attribute.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ClearSubdueVertexColor();
+
 protected:
 
 	// Whether element is enabled. Render and LineTrace only occur when bEnabled is true.
@@ -358,6 +428,14 @@ protected:
 	UPROPERTY()
 	bool bEnabledForInteractingState = true;
 
+	// Whether element is enabled when element state is selected
+	UPROPERTY()
+	bool bEnabledForSelectedState = true;
+
+	// Whether element is enabled when element state is subdued
+	UPROPERTY()
+	bool bEnabledForSubduedState = true;
+
 	// Part identifier
 	UPROPERTY()
 	uint32 PartIdentifier = DefaultPartIdentifier;
@@ -370,7 +448,7 @@ protected:
 	UPROPERTY()
 	EGizmoElementState ElementState = EGizmoElementState::VisibleAndHittable;
 
-	// Current element interaction state - None, Hovering or Interacting
+	// Current element interaction state - None, Hovering, Interacting, Selected or Subdued
 	UPROPERTY()
 	EGizmoElementInteractionState ElementInteractionState = EGizmoElementInteractionState::None;
 

@@ -28,7 +28,11 @@ enum class EGizmoElementInteractionState
 {
 	None,
 	Hovering,
-	Interacting
+	Interacting,
+	Selected,		// When an element is "Selected", it is considered to be the target of Interaction via indirect manipulation (not hit tested).
+	Subdued,		// When one or more other elements considered part of a set is active, but this one is not (ie. X Axis is Interacting, Y and Z are Subdued).
+
+	Max
 };
 
 //

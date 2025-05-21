@@ -70,13 +70,32 @@ void FGizmoElementMaterialAttribute::UpdateState(const FGizmoElementMaterialAttr
 
 const UMaterialInterface* FGizmoElementMeshRenderStateAttributes::GetMaterial(EGizmoElementInteractionState InteractionState)
 {
-	if (InteractionState == EGizmoElementInteractionState::Hovering)
+	return GetMaterialInternal(InteractionState);
+}
+
+const UMaterialInterface* FGizmoElementMeshRenderStateAttributes::GetMaterial(EGizmoElementInteractionState InteractionState) const
+{
+	return GetMaterialInternal(InteractionState);
+}
+
+const UMaterialInterface* FGizmoElementMeshRenderStateAttributes::GetMaterialInternal(EGizmoElementInteractionState InteractionState) const
+{
+	switch (InteractionState)
 	{
+	case EGizmoElementInteractionState::Hovering:
 		return HoverMaterial.GetMaterial();
-	}
-	else if (InteractionState == EGizmoElementInteractionState::Interacting)
-	{
+
+	case EGizmoElementInteractionState::Interacting:
 		return InteractMaterial.GetMaterial();
+
+	case EGizmoElementInteractionState::Selected:
+		return SelectMaterial.GetMaterial() ? SelectMaterial.GetMaterial() : InteractMaterial.GetMaterial();
+
+	case EGizmoElementInteractionState::Subdued:
+		return SubdueMaterial.GetMaterial() ? SubdueMaterial.GetMaterial() : Material.GetMaterial();
+
+	default:
+		break;
 	}
 
 	return Material.GetMaterial();
@@ -84,14 +103,34 @@ const UMaterialInterface* FGizmoElementMeshRenderStateAttributes::GetMaterial(EG
 
 FLinearColor FGizmoElementMeshRenderStateAttributes::GetVertexColor(EGizmoElementInteractionState InteractionState)
 {
-	if (InteractionState == EGizmoElementInteractionState::Hovering)
+	return GetVertexColorInternal(InteractionState);
+}
+
+FLinearColor FGizmoElementMeshRenderStateAttributes::GetVertexColor(EGizmoElementInteractionState InteractionState) const
+{
+	return GetVertexColorInternal(InteractionState);
+}
+
+FLinearColor FGizmoElementMeshRenderStateAttributes::GetVertexColorInternal(EGizmoElementInteractionState InteractionState) const
+{
+	switch (InteractionState)
 	{
+	case EGizmoElementInteractionState::Hovering:
 		return HoverVertexColor.GetColor();
-	}
-	else if (InteractionState == EGizmoElementInteractionState::Interacting)
-	{
+
+	case EGizmoElementInteractionState::Interacting:
 		return InteractVertexColor.GetColor();
+
+	case EGizmoElementInteractionState::Selected:
+		return SelectVertexColor.bHasValue ? SelectVertexColor.GetColor() : InteractVertexColor.GetColor();
+
+	case EGizmoElementInteractionState::Subdued:
+		return SubdueVertexColor.bHasValue ? SubdueVertexColor.GetColor() : VertexColor.GetColor();
+
+	default:
+		break;
 	}
+
 	return VertexColor.GetColor();
 }
 
@@ -100,20 +139,34 @@ void FGizmoElementMeshRenderStateAttributes::Update(FGizmoElementMeshRenderState
 	Material.UpdateState(InChildAttributes.Material);
 	HoverMaterial.UpdateState(InChildAttributes.HoverMaterial);
 	InteractMaterial.UpdateState(InChildAttributes.InteractMaterial);
+	SelectMaterial.UpdateState(InChildAttributes.SelectMaterial);
+	SubdueMaterial.UpdateState(InChildAttributes.SubdueMaterial);
+
 	VertexColor.UpdateState(InChildAttributes.VertexColor);
 	HoverVertexColor.UpdateState(InChildAttributes.HoverVertexColor);
 	InteractVertexColor.UpdateState(InChildAttributes.InteractVertexColor);
+	SelectVertexColor.UpdateState(InChildAttributes.SelectVertexColor);
+	SubdueVertexColor.UpdateState(InChildAttributes.SubdueVertexColor);
 }
 
 FLinearColor FGizmoElementLineRenderStateAttributes::GetLineColor(EGizmoElementInteractionState InteractionState)
 {
-	if (InteractionState == EGizmoElementInteractionState::Hovering)
+	switch (InteractionState)
 	{
+	case EGizmoElementInteractionState::Hovering:
 		return HoverLineColor.GetColor();
-	}
-	else if (InteractionState == EGizmoElementInteractionState::Interacting)
-	{
+
+	case EGizmoElementInteractionState::Interacting:
 		return InteractLineColor.GetColor();
+
+	case EGizmoElementInteractionState::Selected:
+		return SelectLineColor.bHasValue ? SelectLineColor.GetColor() : InteractLineColor.GetColor();
+
+	case EGizmoElementInteractionState::Subdued:
+		return SubdueLineColor.bHasValue ? SubdueLineColor.GetColor() : LineColor.GetColor();
+
+	default:
+		break;
 	}
 
 	return LineColor.GetColor();
@@ -124,4 +177,6 @@ void FGizmoElementLineRenderStateAttributes::Update(FGizmoElementLineRenderState
 	LineColor.UpdateState(InChildAttributes.LineColor);
 	HoverLineColor.UpdateState(InChildAttributes.HoverLineColor);
 	InteractLineColor.UpdateState(InChildAttributes.InteractLineColor);
+	SelectLineColor.UpdateState(InChildAttributes.SelectLineColor);
+	SubdueLineColor.UpdateState(InChildAttributes.SubdueLineColor);
 }
