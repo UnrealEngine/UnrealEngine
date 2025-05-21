@@ -3611,6 +3611,8 @@ void UOptimusDeformer::PostLoad()
 						}
 					}
 				, TStatId(), NULL, ENamedThreads::GameThread);	
+
+				UE_LOG(LogOptimusCore, Warning, TEXT("Deformer Graph should be recompiled and resaved to avoid issues in the packaged build, Asset: %s"),  *GetPackage()->GetName());
 			}
 		}
 
