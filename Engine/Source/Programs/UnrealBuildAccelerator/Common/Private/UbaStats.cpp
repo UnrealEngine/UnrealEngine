@@ -206,7 +206,12 @@ namespace uba
 			return;
 		}
 
-		u16 bits = reader.ReadU16();
+		u64 bits;
+		if (version < 43)
+			bits = reader.ReadU16();
+		else
+			bits = reader.Read7BitEncoded();
+
 		#define UBA_KERNEL_STAT(type, var, ver) if (bits & (1 << Bit_##var)) uba::Read(reader, var, version);
 		UBA_KERNEL_STATS
 		#undef UBA_KERNEL_STAT

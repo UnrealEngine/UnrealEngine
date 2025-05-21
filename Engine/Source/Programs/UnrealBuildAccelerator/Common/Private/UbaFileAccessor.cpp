@@ -499,13 +499,20 @@ namespace uba
 			#else
 			if (m_tempPath)
 			{
-				if (rename(realFileName, m_fileName) == -1)
+				int res;
+				{
+					ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
+					res = rename(realFileName, m_fileName);
+				}
+				if (res == -1)
 				{
 					if (errno == ENOSPC)
 						ReportSystemError(errno);
 
 					if (errno != EXDEV)
 						return m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, strerror(errno));
+
+					ExtendedTimerScope ts(KernelStats::GetCurrent().renameFileFallback);
 
 					// Need to copy, can't rename over devices
 					int targetFd = open(m_fileName, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, m_flagsAndAttributes);

@@ -285,6 +285,7 @@ namespace uba
 		bool m_mouseOverWindow = false;
 		bool m_showPopup = false;
 		bool m_locked = false;
+		bool m_handlingTimer = false;
 
 		HBITMAP m_cachedBitmap = 0;
 		RECT m_cachedBitmapRect = { INT_MIN, INT_MIN, INT_MIN, INT_MIN };

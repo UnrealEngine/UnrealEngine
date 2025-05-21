@@ -134,6 +134,11 @@ namespace uba
 			UBA_KERNEL_STAT(ExtendedTimer, traverseDir, 27) \
 			UBA_KERNEL_STAT(ExtendedTimer, virtualAlloc, 30) \
 			UBA_KERNEL_STAT(TimeAndBytes, memoryCompress, 41) \
+			UBA_KERNEL_STAT(ExtendedTimer, renameFile, 43) \
+			UBA_KERNEL_STAT(ExtendedTimer, renameFileFallback, 43) \
+			UBA_KERNEL_STAT(ExtendedTimer, copyFile, 43) \
+			UBA_KERNEL_STAT(ExtendedTimer, moveFile, 43) \
+			UBA_KERNEL_STAT(ExtendedTimer, deleteFile, 43) \
 
 		#define UBA_KERNEL_STAT(type, var, ver) type var;
 		UBA_KERNEL_STATS
@@ -155,12 +160,12 @@ namespace uba
 
 		void Write(BinaryWriter& writer)
 		{
-			u16 bits = 0;
+			u64 bits = 0;
 			#define UBA_KERNEL_STAT(type, var, ver) if (var.count) bits |= (1 << Bit_##var);
 			UBA_KERNEL_STATS
 			#undef UBA_KERNEL_STAT
 
-			writer.WriteU16(bits);
+			writer.Write7BitEncoded(bits);
 
 			#define UBA_KERNEL_STAT(type, var, ver) if (var.count) uba::Write(writer, var);
 			UBA_KERNEL_STATS
