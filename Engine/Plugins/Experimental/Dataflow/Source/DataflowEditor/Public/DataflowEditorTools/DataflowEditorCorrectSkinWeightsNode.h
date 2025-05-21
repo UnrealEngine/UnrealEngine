@@ -88,6 +88,10 @@ public:
 	/** Max number of bones to consider for the skin weights */
     UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Clamping Number", EditCondition = "CorrectionType == ESkinWeightsCorrectionType::Clamp", EditConditionHides))
     int32 ClampingNumber = 8;
+
+	/** Selection threshold to consider a neighbor skin weight */
+    UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Selection Threshold", EditCondition = "CorrectionType == ESkinWeightsCorrectionType::Hammer", EditConditionHides, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+    float SelectionThreshold = 0.5f;
 	
 	/** Get the weights attribute key to retrieve/set the bone indices values*/
 	FCollectionAttributeKey GetBoneIndicesKey(UE::Dataflow::FContext& Context) const;
