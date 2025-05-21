@@ -34,7 +34,8 @@ public class MetalShaderFormat : ModuleRules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				RuntimeDependencies.Add(Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", "Win64", "dxcompiler.dll"));
+				string ArchDir = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
+				RuntimeDependencies.Add(Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", ArchDir, "dxcompiler.dll"));
 			}
 
 			PublicSystemIncludePaths.Add(Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "External", "DirectXShaderCompiler", "include"));

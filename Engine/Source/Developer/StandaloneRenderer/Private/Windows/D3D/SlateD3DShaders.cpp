@@ -26,6 +26,8 @@ static HMODULE GetCompilerModule()
 	FString CompilerPath = FPaths::EngineDir();
 #if !PLATFORM_64BITS
 	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/x86/d3dcompiler_47.dll"));
+#elif defined(_M_ARM64)
+	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/arm64/d3dcompiler_47.dll"));
 #else
 	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll"));
 #endif

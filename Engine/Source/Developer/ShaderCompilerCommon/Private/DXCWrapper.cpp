@@ -70,7 +70,11 @@ FDllHandle::FDllHandle(const TCHAR* InFilename)
 {
 #if PLATFORM_WINDOWS
 	check(InFilename && *InFilename);
+#if defined(_M_ARM64)
+	FString ShaderConductorDir = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/ShaderConductor/WinArm64");
+#else
 	FString ShaderConductorDir = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/ShaderConductor/Win64");
+#endif
 	FString ModulePath = ShaderConductorDir / InFilename;
 	Handle = FPlatformProcess::GetDllHandle(*ModulePath);
 	checkf(Handle, TEXT("Failed to load module: %s"), *ModulePath);

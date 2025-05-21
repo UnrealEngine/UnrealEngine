@@ -597,7 +597,11 @@ static void DumpShaderAsm(FString& String, const D3D12_SHADER_BYTECODE& Shader)
 		if (D3DDisasmFunc == nullptr)
 		{
 			static HMODULE CompilerDLL = NULL;	// not nullptr as the return value of LoadLibrary remains defined as NULL
+#if defined(_M_ARM64)
+			static const TCHAR* CompilerPath = TEXT("Binaries/ThirdParty/Windows/DirectX/arm64/d3dcompiler_47.dll");
+#else
 			static const TCHAR* CompilerPath = TEXT("Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll");
+#endif
 			if (CompilerDLL == NULL)
 			{
 				CompilerDLL = LoadLibrary(*(FPaths::EngineDir() / CompilerPath));

@@ -20,11 +20,12 @@ public class ShaderConductor : ModuleRules
 		}
         else if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", "Win64");
+			string SCArchDir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+			string SCBinariesDir = Path.Combine(Target.UEThirdPartyBinariesDirectory, "ShaderConductor", SCArchDir);
 			AddDependency(SCBinariesDir, "dxcompiler.dll");
 			AddDependency(SCBinariesDir, "ShaderConductor.dll", bAddPDB: true);
 			
-			string SCLibPath = Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "lib", "Win64", "ShaderConductor.lib");
+			string SCLibPath = Path.Combine(Target.UEThirdPartySourceDirectory, "ShaderConductor", "ShaderConductor", "lib", SCArchDir, "ShaderConductor.lib");
 			PublicAdditionalLibraries.Add(SCLibPath);
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
