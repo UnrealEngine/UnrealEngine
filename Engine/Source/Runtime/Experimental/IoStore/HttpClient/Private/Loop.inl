@@ -97,6 +97,7 @@ static FOutcome DoRecvPeer(FActivity* Activity, FHttpPeer& Peer, int32& MaxRecvS
 static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvMessage);
+	Trace(Activity, ETrace::StateChange, uint32(Activity->State));
 
 	static const uint32 PageSize = 256;
 
@@ -105,8 +106,6 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	const char* MessageRight;
 	while (true)
 	{
-		Trace(Activity, ETrace::StateChange, uint32(Activity->State));
-
 #if IAS_HTTP_WITH_PERF
 		Activity->Stopwatch.RecvStart();
 #endif
