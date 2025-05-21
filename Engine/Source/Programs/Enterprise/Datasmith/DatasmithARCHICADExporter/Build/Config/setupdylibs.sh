@@ -89,8 +89,12 @@ SetUpDll() {
 }
 
 SetUpThirdPartyDll $dylibLibFreeImage "$EnginePath/Binaries/ThirdParty/FreeImage/Mac/$dylibLibFreeImage"
-SetUpThirdPartyDll $dylibtbb "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibtbb"
-SetUpThirdPartyDll $dylibtbbmalloc "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibtbbmalloc"
+
+tbbLibDir="$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib"
+dylibLibTbbFilenames=$(find "${tbbLibDir}" -name "libtbb*.dylib" -maxdepth 1 -exec basename {} \;)
+for dylibName in $dylibLibTbbFilenames; do 
+    SetUpThirdPartyDll $dylibName "${tbbLibDir}/$dylibName"
+done
 
 SetUpDll DatasmithUE4ArchiCAD.dylib
 SetUpDll DatasmithUE4ArchiCAD-Mac-Debug.dylib

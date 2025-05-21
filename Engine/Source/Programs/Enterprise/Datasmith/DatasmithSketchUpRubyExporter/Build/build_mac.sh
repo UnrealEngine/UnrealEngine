@@ -29,8 +29,8 @@ SetupIntermediateDirectory() {
     mkdir -p "$IntermediatePath"
 
     dylibLibFreeImage=libfreeimage-3.18.0.dylib
-    dylibLibTbb=libtbb.dylib
-    dylibLibTbbMalloc=libtbbmalloc.dylib
+    tbbLibDir="$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib"
+    dylibLibTbbFilenames=$(find "${tbbLibDir}" -name "libtbb*.dylib" -maxdepth 1 -exec basename {} \;)
 
     # Copy and fixup dylibs
     Dylibs="$IntermediatePath/Dylibs"
@@ -39,12 +39,13 @@ SetupIntermediateDirectory() {
 
     cp "$EnginePath/Binaries/ThirdParty/FreeImage/Mac/$dylibLibFreeImage" "$Dylibs"
     cp "$EnginePath/Binaries/Mac/DatasmithSDK/DatasmithSDK.dylib" "$Dylibs"
-    cp "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibLibTbb" "$Dylibs"
-    cp "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibLibTbbMalloc" "$Dylibs"
+
+    for dylibName in $dylibLibTbbFilenames; do 
+        cp "${tbbLibDir}/${dylibName}" "$Dylibs"
+        chmod 777 "$Dylibs/${dylibName}"
+    done
 
     chmod 777 "$Dylibs/$dylibLibFreeImage"
-    chmod 777 "$Dylibs/$dylibLibTbb"
-    chmod 777 "$Dylibs/$dylibLibTbbMalloc"
 
     install_name_tool -id @loader_path/Dylibs/DatasmithSDK.dylib "$Dylibs/DatasmithSDK.dylib" > /dev/null 2>&1
     install_name_tool -id @loader_path/Dylibs/$dylibLibFreeImage "$Dylibs/$dylibLibFreeImage" > /dev/null 2>&1
