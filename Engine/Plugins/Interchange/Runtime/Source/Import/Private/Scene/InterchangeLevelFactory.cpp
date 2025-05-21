@@ -69,7 +69,7 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 			const bool bAddToRoot = false;
 
 			constexpr bool bEnableWorldPartitionStreaming = false;
-			constexpr bool bInformEngineOfWorld = true;
+			constexpr bool bInformEngineOfWorld = false;
 			bool bIsRuntimeOrPIE = false;
 			if (UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities())
 			{
