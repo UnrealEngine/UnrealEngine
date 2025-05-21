@@ -23,7 +23,7 @@ public class SpeedTree : ModuleRules
             string SpeedTree8Path = Target.UEThirdPartySourceDirectory + "SpeedTree/SpeedTreeDataBuffer/";
             PublicSystemIncludePaths.Add(SpeedTree8Path);
 
-            if (Target.Platform == UnrealTargetPlatform.Win64)
+            if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 			{
 				if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
 				{
@@ -32,6 +32,17 @@ public class SpeedTree : ModuleRules
 				else
 				{
 					PublicAdditionalLibraries.Add(SpeedTreePath + "Lib/Windows/VC14.x64/SpeedTreeCore_Windows_v7.0_VC14_MTDLL64_Static.lib");
+				}
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64)
+			{
+				if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
+				{
+					PublicAdditionalLibraries.Add(SpeedTreePath + "Lib/Windows/VC143.arm64/SpeedTreeCore_Windows_v7.0_VC143_MTDLLarm64_Static_d.lib");
+				}
+				else
+				{
+					PublicAdditionalLibraries.Add(SpeedTreePath + "Lib/Windows/VC143.arm64/SpeedTreeCore_Windows_v7.0_VC143_MTDLLarm64_Static.lib");
 				}
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
