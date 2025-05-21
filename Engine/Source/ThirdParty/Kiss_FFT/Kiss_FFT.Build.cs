@@ -20,11 +20,11 @@ public class Kiss_FFT : ModuleRules
 			string LibDir;
 			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
 			{
-				LibDir = Kiss_FFTPath + "/lib/x64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/Debug/";
+				LibDir = Kiss_FFTPath + "/lib/" + Target.Architecture.WindowsLibDir + "/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/Debug/";
 			}
 			else
 			{
-				LibDir = Kiss_FFTPath + "/lib/x64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/Release/";
+				LibDir = Kiss_FFTPath + "/lib/" + Target.Architecture.WindowsLibDir + "/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName() + "/Release/";
 			}
 
 			PublicAdditionalLibraries.Add(LibDir + "KissFFT.lib");
