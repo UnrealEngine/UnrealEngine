@@ -366,7 +366,7 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 			FSoundDashboardEntry& ActiveSoundEntryRef = *OutActiveSoundEntry->Get();
-			ActiveSoundEntryRef.Name = *Msg.Name;
+			ActiveSoundEntryRef.SetName(*Msg.Name);
 			ActiveSoundEntryRef.EntryType = Msg.EntryType;
 			ActiveSoundEntryRef.CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			ActiveSoundEntryRef.bShouldForceExpandChildren = false;
@@ -400,7 +400,7 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->DeviceId = Msg.DeviceId;
 			SoundWaveEntry->PlayOrder = Msg.PlayOrder;
 			SoundWaveEntry->Timestamp = Msg.Timestamp;
-			SoundWaveEntry->Name = *Msg.Name;
+			SoundWaveEntry->SetName(*Msg.Name);
 			SoundWaveEntry->EntryType = Msg.EntryType;
 			SoundWaveEntry->CategoryName = FText::FromString(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
@@ -629,7 +629,7 @@ namespace UE::Audio::Insights
 				CategoryEntry = MakeShared<FSoundDashboardEntry>();
 				CategoryEntry->DeviceId = Msg.DeviceId;
 				CategoryEntry->EntryType = Msg.EntryType;
-				CategoryEntry->Name = FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType);
+				CategoryEntry->SetName(FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType));
 				CategoryEntry->bIsCategory = true;
 			}
 
@@ -892,7 +892,7 @@ namespace UE::Audio::Insights
 			}
 
 			FSoundDashboardEntry& EntryRef = *ActiveSoundEntry->Get();
-			EntryRef.Name = *StartCachedMessage.Name;
+			EntryRef.SetName(*StartCachedMessage.Name);
 			EntryRef.EntryType = StartCachedMessage.EntryType;
 		}
 
@@ -922,7 +922,7 @@ namespace UE::Audio::Insights
 			ChildEntry->DeviceId = SoundWaveStartCachedMessage.DeviceId;
 			ChildEntry->PlayOrder = SoundWaveStartCachedMessage.PlayOrder;
 			ChildEntry->Timestamp = SoundWaveStartCachedMessage.Timestamp;
-			ChildEntry->Name = *SoundWaveStartCachedMessage.Name;
+			ChildEntry->SetName(*SoundWaveStartCachedMessage.Name);
 			ChildEntry->EntryType = SoundWaveStartCachedMessage.EntryType;
 
 			ParentSoundEntryReturn->Children.Add(ChildEntry);

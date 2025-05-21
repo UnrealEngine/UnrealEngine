@@ -148,13 +148,33 @@ namespace UE::Audio::Insights
 		FSoundDashboardEntry();
 		virtual ~FSoundDashboardEntry() = default;
 
-		virtual TObjectPtr<UObject> GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
-		virtual const TObjectPtr<UObject> GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
+		virtual TObjectPtr<UObject> GetObject() override { return FSoftObjectPath(FullName).ResolveObject(); }
+		virtual const TObjectPtr<UObject> GetObject() const override { return FSoftObjectPath(FullName).ResolveObject(); }
 
-		virtual FText GetDisplayName() const override
+		void SetName(const FString& InName)
 		{
-			const FSoftObjectPath AssetPath(Name);
-			return FText::FromString(AssetPath.IsValid() ? AssetPath.GetAssetName() : Name);
+			FullName = InName;
+
+			const FSoftObjectPath AssetPath(InName);
+
+			DisplayNameStr  = AssetPath.IsValid() ? AssetPath.GetAssetName() : InName;
+			DisplayName     = AssetPath.IsValid() ? AssetPath.GetAssetFName() : FName(InName);
+			DisplayNameText = FText::FromString(AssetPath.IsValid() ? DisplayNameStr : InName);
+		}
+
+		virtual const FText& GetDisplayName() const override
+		{
+			return DisplayNameText;
+		}
+
+		const FName& GetDisplayFName() const
+		{
+			return DisplayName;
+		}
+
+		const FString& GetDisplayNameStr() const
+		{
+			return DisplayNameStr;
 		}
 
 		virtual bool IsValid() const override { return PlayOrder != INDEX_NONE; }
@@ -173,7 +193,6 @@ namespace UE::Audio::Insights
 		uint32 PlayOrder = INDEX_NONE;
 		double Timestamp = 0.0;
 		double TimeoutTimestamp = INVALID_TIMEOUT;
-		FString Name;
 		FText CategoryName;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
@@ -191,5 +210,11 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FText OwnerActorName;
 #endif // WITH_EDITOR
+
+	private:
+		FString FullName;
+		FName DisplayName;
+		FString DisplayNameStr;
+		FText DisplayNameText;
 	};
 } // namespace UE::Audio::Insights

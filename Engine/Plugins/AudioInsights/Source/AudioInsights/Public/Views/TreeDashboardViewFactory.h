@@ -25,7 +25,7 @@ namespace UE::Audio::Insights
 		virtual TObjectPtr<UObject> GetObject() = 0;
 		virtual const TObjectPtr<UObject> GetObject() const = 0;
 
-		virtual FText GetDisplayName() const = 0;
+		virtual const FText& GetDisplayName() const = 0;
 	};
 
 	/** 
