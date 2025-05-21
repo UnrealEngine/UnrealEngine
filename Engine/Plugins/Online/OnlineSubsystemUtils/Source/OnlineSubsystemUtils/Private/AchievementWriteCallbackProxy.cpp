@@ -58,10 +58,6 @@ void UAchievementWriteCallbackProxy::Activate()
 	// Fail immediately
 	OnWriteFailure.Broadcast(AchievementName, AchievementProgress, UserTag);
 	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnFailure.Broadcast(FName(AchievementName), AchievementProgress, UserTag);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	WriteObject.Reset();
 }
 
@@ -70,18 +66,10 @@ void UAchievementWriteCallbackProxy::OnAchievementWritten(const FUniqueNetId& Us
 	if (bSuccess)
 	{
 		OnWriteSuccess.Broadcast(AchievementName, AchievementProgress, UserTag);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnSuccess.Broadcast(FName(AchievementName), AchievementProgress, UserTag);	
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
 		OnWriteFailure.Broadcast(AchievementName, AchievementProgress, UserTag);
-		
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		OnFailure.Broadcast(FName(AchievementName), AchievementProgress, UserTag);	
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	WriteObject.Reset();

@@ -13,14 +13,6 @@ namespace UE::Online {
 
 class FOnlineServicesNull;
 
-class UE_DEPRECATED(5.5, "FOnlineAccountIdRegistryNull now uses TOnlineBasicAccountIdRegistry, and FOnlineAccountIdString was never exposed external to FOnlineAccountIdRegistryNull") FOnlineAccountIdString
-{
-public:
-	FString Data;
-	int32 AccountIndex;
-	FAccountId AccountId;
-};
-
 class FOnlineAccountIdRegistryNull
 	: public IOnlineAccountIdRegistry
 {

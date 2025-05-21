@@ -29,31 +29,6 @@ static TAutoConsoleVariable<bool> CVarForceDisconnectedToPartyService(
 	false,
 	TEXT("Overrides the bIsConnectedToPartyService state"));
 
-
-//////////////////////////////////////////////////////////////////////////
-// FRejoinableParty
-//////////////////////////////////////////////////////////////////////////
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-USocialManager::FRejoinableParty::FRejoinableParty(const USocialParty& SourceParty)
-	: PartyId(SourceParty.GetPartyId().AsShared()),
-	OriginalJoinMethod(SourceParty.GetOwningLocalMember().GetRepData().GetJoinMethod())
-{
-	for (UPartyMember* Member : SourceParty.GetPartyMembers())
-	{
-		// Rejoin fails if the local user's Id is in there as a member, so only include everyone else
-		if (Member != &SourceParty.GetOwningLocalMember())
-		{
-			FUniqueNetIdRepl MemberId = Member->GetPrimaryNetId();
-			if (MemberId.IsValid())
-			{
-				MemberIds.Add(MemberId->AsShared());
-			}
-		}		
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 //////////////////////////////////////////////////////////////////////////
 // FJoinPartyAttempt
 //////////////////////////////////////////////////////////////////////////
@@ -65,25 +40,14 @@ USocialManager::FJoinPartyAttempt::FJoinPartyAttempt(const USocialUser* InTarget
 	, OnJoinComplete(InOnJoinComplete)
 {}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-USocialManager::FJoinPartyAttempt::FJoinPartyAttempt(TSharedRef<const FRejoinableParty> InRejoinInfo)
-	: PartyTypeId(IOnlinePartySystem::GetPrimaryPartyTypeId())
-	, JoinMethod(InRejoinInfo->OriginalJoinMethod)
-	, RejoinInfo(InRejoinInfo)
-{}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FString USocialManager::FJoinPartyAttempt::ToDebugString() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FString::Printf(TEXT("IsRejoin (%s), TargetUser (%s), PartyId (%s), TypeId (%d), TargetUserPlatformId (%s), JoinMethod (%s)"),
-		RejoinInfo.IsValid() ? TEXT("true") : TEXT("false"),
+	return FString::Printf(TEXT("TargetUser(%s), PartyId(%s), TypeId(%d), TargetUserPlatformId(%s), JoinMethod(%s)"),
 		TargetUser.IsValid() ? *TargetUser->ToDebugString() : TEXT("invalid"),
-		JoinInfo.IsValid() ? *JoinInfo->GetPartyId()->ToDebugString() : RejoinInfo.IsValid() ? *RejoinInfo->PartyId->ToDebugString() : TEXT("unknown"),
+		JoinInfo.IsValid() ? *JoinInfo->GetPartyId()->ToDebugString() : TEXT("unknown"),
 		PartyTypeId.GetValue(),
 		*TargetUserPlatformId.ToDebugString(),
 		*JoinMethod.ToString());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const FName USocialManager::FJoinPartyAttempt::Step_FindPlatformSession = TEXT("FindPlatformSession");
@@ -254,10 +218,6 @@ void USocialManager::ShutdownSocialManager()
 
 	ShutdownPartiesFunc(JoinedPartiesByTypeId);
 	ShutdownPartiesFunc(LeavingPartiesByTypeId);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RejoinableParty.Reset();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (SocialDebugTools)
 	{
@@ -676,14 +636,6 @@ ECrossplayPreference USocialManager::GetCrossplayPreference() const
 	return ECrossplayPreference::NoSelection;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool USocialManager::ShouldTryRejoiningPersistentParty(const FRejoinableParty& InRejoinableParty) const
-{
-	// Deprecated
- 	return false;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void USocialManager::RefreshCanCreatePartyObjects()
 {
 	const bool bCanNowCreate = CanCreateNewPartyObjects();
@@ -802,19 +754,7 @@ void USocialManager::JoinPartyInternal(FJoinPartyAttempt& JoinAttempt)
 	{
 		JoinAttempt.ActionTimeTracker.BeginStep(FJoinPartyAttempt::Step_JoinParty);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (JoinAttempt.RejoinInfo.IsValid())
-		{
-			UE_LOG(LogParty, Verbose, TEXT("Attempting to rejoin party [%s] now."), *JoinAttempt.RejoinInfo->PartyId->ToDebugString());
-
-			// Rejoin attempts are initiated differently, but the handler/follow-up is identical to a normal join
-			PartyInterface->RejoinParty(*LocalUserId, *JoinAttempt.RejoinInfo->PartyId, IOnlinePartySystem::GetPrimaryPartyTypeId(), JoinAttempt.RejoinInfo->MemberIds, FOnJoinPartyComplete::CreateUObject(this, &USocialManager::HandleJoinPartyComplete, IOnlinePartySystem::GetPrimaryPartyTypeId()));
-		}
-		else
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			PartyInterface->JoinParty(*LocalUserId, *JoinAttempt.JoinInfo, FOnJoinPartyComplete::CreateUObject(this, &USocialManager::HandleJoinPartyComplete, JoinAttempt.JoinInfo->GetPartyTypeId()));
-		}
+		PartyInterface->JoinParty(*LocalUserId, *JoinAttempt.JoinInfo, FOnJoinPartyComplete::CreateUObject(this, &USocialManager::HandleJoinPartyComplete, JoinAttempt.JoinInfo->GetPartyTypeId()));
 	}
 	else
 	{
@@ -1212,38 +1152,10 @@ void USocialManager::HandlePersistentPartyStateChanged(EPartyState NewState, EPa
 				PersistentParty->LeaveParty();
 			}
 		}
-	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// If we have other members in our party, then we will try to rejoin this when we come back online
-		if (!RejoinableParty.IsValid() && PersistentParty->ShouldCacheForRejoinOnDisconnect())
-		{
-			UE_LOG(LogParty, Log, TEXT("Caching persistent party [%s] for rejoin"), *PersistentParty->GetPartyId().ToDebugString());
-			RejoinableParty = MakeShared<FRejoinableParty>(*PersistentParty);
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else if (NewState == EPartyState::Active)
 	{
 		bIsConnectedToPartyService = true;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (RejoinableParty.IsValid())
-		{
-			if (ShouldTryRejoiningPersistentParty(*RejoinableParty))
-			{
-				// Bail on the current party, we'll try to rejoin once we've left
-				UE_LOG(LogParty, Log, TEXT("Leaving current persistent party [%s] to attempt to rejoin previous party [%s]"), *PersistentParty->ToDebugString(), *RejoinableParty->PartyId->ToDebugString());
-
-				FJoinPartyAttempt& RejoinAttempt = JoinAttemptsByTypeId.Add(IOnlinePartySystem::GetPrimaryPartyTypeId(), FJoinPartyAttempt(RejoinableParty.ToSharedRef()));
-				RejoinAttempt.ActionTimeTracker.BeginStep(FJoinPartyAttempt::Step_LeaveCurrentParty);
-
-				PersistentParty->LeaveParty();
-			}
-
-			// This is the only time we would try to rejoin, and it's saved on the join attempt if initiated
-			RejoinableParty.Reset();
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -1309,9 +1221,7 @@ void USocialManager::HandlePartyLeft(EMemberExitedReason Reason, USocialParty* L
 			JoinAttempt->ActionTimeTracker.CompleteStep(FJoinPartyAttempt::Step_LeaveCurrentParty);
 
 			// We're in the process of joining another party of the same type - do we know where we're heading yet?
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (JoinAttempt->JoinInfo.IsValid() || JoinAttempt->RejoinInfo.IsValid())
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (JoinAttempt->JoinInfo.IsValid())
 			{
 				// Join the new party immediately and early out
 				JoinPartyInternal(*JoinAttempt);

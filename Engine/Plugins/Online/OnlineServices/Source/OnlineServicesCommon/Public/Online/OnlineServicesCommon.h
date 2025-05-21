@@ -26,12 +26,6 @@ class FOnlineServicesCommon
 public:
 	using Super = IOnlineServices;
 	
-	UE_DEPRECATED(5.5, "Please call the new method taking an FName InstanceConfigName")
-	FOnlineServicesCommon(const FString& InServiceConfigName, FName InInstanceName)
-		: FOnlineServicesCommon(InServiceConfigName, InInstanceName, NAME_None)
-	{
-	}
-
 	UE_API FOnlineServicesCommon(const FString& InServiceConfigName, FName InInstanceName, FName InInstanceConfigName);
 	FOnlineServicesCommon(const FOnlineServicesCommon&) = delete;
 	FOnlineServicesCommon(FOnlineServicesCommon&&) = delete;
@@ -179,8 +173,6 @@ public:
 	/**
 	 * Get the ini config name for the Subsystem
 	 */
-	UE_DEPRECATED(5.5, "GetConfigName has been renamed GetServiceConfigName")
-	const FString& GetConfigName() const { return ServiceConfigName; }
 	const FString& GetServiceConfigName() const { return ServiceConfigName; }
 
 	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHeirarchy")

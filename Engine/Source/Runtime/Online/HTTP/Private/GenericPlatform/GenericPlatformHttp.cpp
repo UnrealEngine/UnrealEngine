@@ -321,13 +321,6 @@ IHttpRequest* FGenericPlatformHttp::ConstructRequest()
 	return new FGenericPlatformHttpRequest();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FGenericPlatformHttp::UsesThreadedHttp()
-{
-	return true;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 static bool IsAllowedChar(UTF8CHAR LookupChar)
 {
 	static char AllowedChars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~";

@@ -23,22 +23,6 @@ class UAchievementWriteCallbackProxy : public UOnlineBlueprintCallProxyBase
 	UPROPERTY(BlueprintAssignable)
 	FAchievementWriteCompleteDelegate OnWriteFailure;
 
-	UE_DEPRECATED(5.5, "Use OnWriteSuccess instead.")
-	UPROPERTY(BlueprintAssignable, meta = (DeprecatedProperty, DeprecationMessage = "Use OnWriteSuccess instead."))
-	FAchievementWriteDelegate OnSuccess;
-
-	UE_DEPRECATED(5.5, "Use OnWriteFailure instead.")
-	UPROPERTY(BlueprintAssignable, meta = (DeprecatedProperty, DeprecationMessage = "Use OnWriteFailure instead."))
-	FAchievementWriteDelegate OnFailure;
-
-	// Writes progress about an achievement to the default online subsystem
-	//   AchievementName is the ID of the achievement to update progress on
-	//   Progress is the reported progress toward accomplishing the achievement
-	//   UserTag is not used internally, but it is returned on success or failure
-	UE_DEPRECATED(5.5, "Use WriteProgress instead.")
-	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly = "true", WorldContext="WorldContextObject", DeprecatedFunction, DeprecationMessage = "Use WriteProgress instead."), Category="Online|Achievements")
-	static UAchievementWriteCallbackProxy* WriteAchievementProgress(UObject* WorldContextObject, APlayerController* PlayerController, FName AchievementName, float Progress = 100.0f, int32 UserTag = 0) { return WriteProgress(WorldContextObject, PlayerController, AchievementName.ToString(), Progress, UserTag); }
-
 	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly = "true", WorldContext="WorldContextObject"), Category="Online|Achievements")
 	static UAchievementWriteCallbackProxy* WriteProgress(UObject* WorldContextObject, APlayerController* PlayerController, FString AchievementName, float Progress = 100.0f, int32 UserTag = 0);
 

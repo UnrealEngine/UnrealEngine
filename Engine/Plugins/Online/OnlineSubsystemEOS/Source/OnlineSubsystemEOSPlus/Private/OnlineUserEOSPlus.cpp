@@ -1560,10 +1560,7 @@ void FOnlineUserEOSPlus::SetPresence(const FUniqueNetId& User, const FOnlineUser
 	{
 		// Skip setting EAS presence if not mirrored or if we errored at the platform level or the EOS user isn't found
 				
-		if (!bWasSuccessful || !NetIdPlus->GetEOSNetId().IsValid()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			|| !UEOSSettings::GetSettings().bMirrorPresenceToEAS)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (!bWasSuccessful || !NetIdPlus->GetEOSNetId().IsValid())
 		{
 			IntermediateComplete.ExecuteIfBound(UserId, bWasSuccessful);
 			return;

@@ -86,14 +86,6 @@ public:
 	static HTTP_API IHttpRequest* ConstructRequest();
 
 	/**
-	 * Check if a platform uses the HTTP thread
-	 *
-	 * @return true if the platform uses threaded HTTP, false if not
-	 */
-	UE_DEPRECATED(5.5, "UsesThreadedHttp is deprecated and will be removed")
-	static HTTP_API bool UsesThreadedHttp();
-
-	/**
 	 * Returns a percent-encoded version of the passed in string
 	 *
 	 * @param UnencodedString The unencoded string to convert to percent-encoding

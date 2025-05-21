@@ -24,19 +24,6 @@ private:
 	FHttpRequestStreamDelegateV2 StreamDelegateV2;
 };
 
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS 
-bool IHttpRequest::SetContentFromStreamDelegate(FHttpRequestStreamDelegate StreamDelegate) 
-{ 
-	return SetContentFromStream(MakeShared<FArchiveWithDelegate>(StreamDelegate)); 
-}
-
-bool IHttpRequest::SetResponseBodyReceiveStreamDelegate(FHttpRequestStreamDelegate StreamDelegate) 
-{ 
-	return SetResponseBodyReceiveStream(MakeShared<FArchiveWithDelegate>(StreamDelegate)); 
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS 
-
 bool IHttpRequest::SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2 StreamDelegate) 
 { 
 	return SetResponseBodyReceiveStream(MakeShared<FArchiveWithDelegateV2>(StreamDelegate)); 

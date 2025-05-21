@@ -60,9 +60,6 @@ const TCHAR* LexToString(const EHttpFlushReason& FlushReason)
 	switch (FlushReason)
 	{
 	case EHttpFlushReason::Default:		return TEXT("Default");
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	case EHttpFlushReason::Background:	return TEXT("Background");
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	case EHttpFlushReason::Shutdown:	return TEXT("Shutdown");
 	case EHttpFlushReason::FullFlush:	return TEXT("FullFlush");
 	}

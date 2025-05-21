@@ -26,8 +26,6 @@ public:
 	 *
 	 * @return Initialized IOnlineServices instance
 	 */
-	UE_DEPRECATED(5.5, "Please use the new Create taking an additional InstanceConfigName param")
-	virtual TSharedPtr<IOnlineServices> Create(FName InstanceName) final { return Create(InstanceName, NAME_None); }
 	virtual TSharedPtr<IOnlineServices> Create(FName InstanceName, FName InstanceConfigName) = 0;
 };
 
@@ -83,8 +81,6 @@ public:
 	 * 
 	 * @return The services instance, or an invalid pointer if the OnlineServices is unavailable
 	 */
-	UE_DEPRECATED(5.5, "Please call the new GetNamedServicesInstance which takes an additional InstanceConfigName param")
-	TSharedPtr<IOnlineServices> GetNamedServicesInstance(EOnlineServices OnlineServices, FName InstanceName) { return GetNamedServicesInstance(OnlineServices, InstanceName, NAME_None); }
 	ONLINESERVICESINTERFACE_API TSharedPtr<IOnlineServices> GetNamedServicesInstance(EOnlineServices OnlineServices, FName InstanceName, FName InstanceConfigName);
 
 	/**
@@ -94,8 +90,6 @@ public:
 	 * @param InstanceName Name of the instance
 	 * @param InstanceConfigName Name of the config
 	 */
-	UE_DEPRECATED(5.5, "Please call the new DestroyNamedServicesInstance which takes an additional InstanceConfigName param")
-	void DestroyNamedServicesInstance(EOnlineServices OnlineServices, FName InstanceName) { return DestroyNamedServicesInstance(OnlineServices, InstanceName, NAME_None); }
 	ONLINESERVICESINTERFACE_API void DestroyNamedServicesInstance(EOnlineServices OnlineServices, FName InstanceName, FName InstanceConfigName);
 
 	/**
@@ -121,8 +115,6 @@ public:
 	 * 
 	 * @return The initialized IOnlineServices instance, or an invalid pointer if the OnlineServices is unavailable
 	 */
-	UE_DEPRECATED(5.5, "Please call the new CreateServices which takes an additional InstanceConfigName param")
-	TSharedPtr<IOnlineServices> CreateServices(EOnlineServices OnlineServices, FName InstanceName) { return CreateServices(OnlineServices, InstanceName, NAME_None); }
 	ONLINESERVICESINTERFACE_API TSharedPtr<IOnlineServices> CreateServices(EOnlineServices OnlineServices, FName InstanceName, FName InstanceConfigName);
 
 	/**

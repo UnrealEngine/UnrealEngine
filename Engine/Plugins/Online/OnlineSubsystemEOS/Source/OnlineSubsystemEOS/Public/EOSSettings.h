@@ -90,14 +90,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bUseEAS;
 	bool bUseEOSConnect;
 	bool bUseEOSRTC;
-	UE_DEPRECATED(5.6, "EOSPlus is deprecated, and related settings will be removed soon.")
-	bool bUseEOSSessions;
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
-	bool bMirrorStatsToEOS;
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
-	bool bMirrorAchievementsToEOS;
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon. Equivalent functionality can be accessed via the IntegratedPlatformManagementFlags config.")
-	bool bMirrorPresenceToEAS;
 	bool bUseNewLoginFlow;
 	TArray<FEOSArtifactSettings> Artifacts;
 	TArray<FString> TitleStorageTags;
@@ -174,26 +166,6 @@ public:
 	/** Whether real-time chat is initialized when creating the EOS platform */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings", DisplayName="Enable Real-Time chat")
 	bool bUseEOSRTC = true;
-
-	/** Set to true to write stats to EOS as well as the default platform */
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Crossplay Settings")
-	bool bMirrorStatsToEOS = false;
-
-	/** Set to true to write achievement data to EOS as well as the default platform */
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Crossplay Settings")
-	bool bMirrorAchievementsToEOS = false;
-
-	/** Set to true to use EOS for session registration with data mirrored to the default platform */
-	UE_DEPRECATED(5.6, "EOSPlus is deprecated, and related settings will be removed soon.")
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Crossplay Settings", DisplayName="Use Crossplay Sessions")
-	bool bUseEOSSessions = false;
-
-	/** Set to true to have Epic Accounts presence information updated when the default platform is updated */
-	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon. Equivalent functionality can be accessed via the IntegratedPlatformManagementFlags config.")
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="Crossplay Settings")
-	bool bMirrorPresenceToEAS = false;
 
 	/** Set to true to use new EOS login flow */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Login Settings", DisplayName="Use new Login flow, which doesn't rely on EOSPlus")

@@ -179,17 +179,9 @@ public:
 
 	UE_API virtual void BeginDestroy() override;
 
-	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
-	bool CanPromoteToLeader() const { return false; }
 	UE_API bool CanPromoteToLeader(const ULocalPlayer& PerformingPlayer) const;
-	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
-	bool PromoteToPartyLeader() { return false; }
 	UE_API bool PromoteToPartyLeader(const ULocalPlayer& PerformingPlayer);
-	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
-	bool CanKickFromParty() const { return false; }
 	UE_API bool CanKickFromParty(const ULocalPlayer& PerformingPlayer) const;
-	UE_DEPRECATED(5.5, "This has been deprecated to support multiple local players and now requires a performing player.")
-	bool KickFromParty() { return false; }
 	UE_API bool KickFromParty(const ULocalPlayer& PerformingPlayer);
 
 	UE_API bool IsInitialized() const;
@@ -226,11 +218,6 @@ public:
 	UE_API FString ToDebugString(bool bIncludePartyId = true) const;
 
 protected:
-	UE_DEPRECATED(5.5, "Use InitializePartyMember with an r-value delegate")
-	void InitializePartyMember(const FOnlinePartyMemberConstRef& OssMember, const FSimpleDelegate& OnInitComplete)
-	{
-		InitializePartyMember(OssMember, CopyTemp(OnInitComplete));
-	}
 	UE_API void InitializePartyMember(const FOnlinePartyMemberConstRef& OssMember, FSimpleDelegate&& OnInitComplete);
 
 	FPartyMemberRepData& GetMutableRepData() { return *MemberDataReplicator; }

@@ -20,47 +20,6 @@ public:
 	FORCEINLINE FStatsColumnArray(const FStatsColumnArray& Other) : Super(Other) {}
 	FORCEINLINE FStatsColumnArray& operator=(FStatsColumnArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
 	FORCEINLINE FStatsColumnArray& operator=(const FStatsColumnArray& Other) { Super::operator=(Other); return *this; }
-
-	UE_DEPRECATED(5.5, "FStatsColumnArray now uses FString for the key type instead of FName")
-		FStatsColumnArray(const FOnlineKeyValuePairs< FName, FVariantData >& DeprecatedValues)
-	{
-		Reserve(DeprecatedValues.Num());
-		for (const TPair< FName, FVariantData >& DeprecatedValue : DeprecatedValues)
-		{
-			Super::Emplace(DeprecatedValue.Key.ToString(), DeprecatedValue.Value);
-		}
-	}
-
-	UE_DEPRECATED(5.5, "FStatsColumnArray now uses FString for the key type instead of FName")
-		FStatsColumnArray(FOnlineKeyValuePairs< FName, FVariantData >&& DeprecatedValues)
-	{
-		Reserve(DeprecatedValues.Num());
-		for (TPair< FName, FVariantData >& DeprecatedValue : DeprecatedValues)
-		{
-			Super::Emplace(DeprecatedValue.Key.ToString(), MoveTemp(DeprecatedValue.Value));
-		}
-	}
-
-	using Super::Add;
-	UE_DEPRECATED(5.5, "FStatsColumnArray now uses FString for the key type instead of FName")
-		FVariantData& Add(const FName& InKey, const FVariantData& InValue)
-	{
-		return Super::Add(InKey.ToString(), InValue);
-	}
-
-	using Super::Emplace;
-	UE_DEPRECATED(5.5, "FStatsColumnArray now uses FString for the key type instead of FName")
-		FVariantData& Emplace(const FName& InKey, const FVariantData& InValue)
-	{
-		return Super::Emplace(InKey.ToString(), InValue);
-	}
-
-	using Super::Find;
-	UE_DEPRECATED(5.5, "FStatsColumnArray now uses FString for the key type instead of FName")
-		FVariantData* Find(const FName& InKey)
-	{
-		return Super::Find(InKey.ToString());
-	}
 };
 
 
@@ -77,47 +36,6 @@ public:
 	FORCEINLINE FStatPropertyArray(const FStatPropertyArray& Other) : Super(Other) {}
 	FORCEINLINE FStatPropertyArray& operator=(FStatPropertyArray&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
 	FORCEINLINE FStatPropertyArray& operator=(const FStatPropertyArray& Other) { Super::operator=(Other); return *this; }
-
-	UE_DEPRECATED(5.5, "FStatPropertyArray now uses FString for the key type instead of FName")
-		FStatPropertyArray(const FOnlineKeyValuePairs< FName, FVariantData >& DeprecatedValues)
-	{
-		Reserve(DeprecatedValues.Num());
-		for (const TPair< FName, FVariantData >& DeprecatedValue : DeprecatedValues)
-		{
-			Super::Emplace(DeprecatedValue.Key.ToString(), DeprecatedValue.Value);
-		}
-	}
-
-	UE_DEPRECATED(5.5, "FStatPropertyArray now uses FString for the key type instead of FName")
-		FStatPropertyArray(FOnlineKeyValuePairs< FName, FVariantData >&& DeprecatedValues)
-	{
-		Reserve(DeprecatedValues.Num());
-		for (TPair< FName, FVariantData >& DeprecatedValue : DeprecatedValues)
-		{
-			Super::Emplace(DeprecatedValue.Key.ToString(), MoveTemp(DeprecatedValue.Value));
-		}
-	}
-
-	using Super::Add;
-	UE_DEPRECATED(5.5, "FStatPropertyArray now uses FString for the key type instead of FName")
-		FVariantData& Add(const FName& InKey, const FVariantData& InValue)
-	{
-		return Super::Add(InKey.ToString(), InValue);
-	}
-
-	using Super::Emplace;
-	UE_DEPRECATED(5.5, "FStatPropertyArray now uses FString for the key type instead of FName")
-		FVariantData& Emplace(const FName& InKey, const FVariantData& InValue)
-	{
-		return Super::Emplace(InKey.ToString(), InValue);
-	}
-
-	using Super::Find;
-	UE_DEPRECATED(5.5, "FStatPropertyArray now uses FString for the key type instead of FName")
-		FVariantData* Find(const FName& InKey)
-	{
-		return Super::Find(InKey.ToString());
-	}
 };
 
 class FNameArrayDeprecationWrapper : public TArray<FString>
@@ -135,20 +53,6 @@ public:
 	FORCEINLINE FNameArrayDeprecationWrapper(const TArray<FString>& Other) : Super(Other) {}
 	FORCEINLINE FNameArrayDeprecationWrapper& operator=(TArray<FString>&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
 	FORCEINLINE FNameArrayDeprecationWrapper& operator=(const TArray<FString>& Other) { Super::operator=(Other); return *this; }
-
-	using Super::Add;
-	UE_DEPRECATED(5.5, "This variable is now a TArray<FString> instead of a TArray<FName>.")
-		int32 Add(const FName& InElement)
-	{
-		return Super::Add(InElement.ToString());
-	}
-
-	using Super::Emplace;
-	UE_DEPRECATED(5.5, "This variable is now a TArray<FString> instead of a TArray<FName>.")
-		int32 Emplace(const FName& InElement)
-	{
-		return Super::Emplace(InElement.ToString());
-	}
 };
 
 class FNameDeprecationWrapper : public FString
@@ -166,24 +70,6 @@ public:
 	FORCEINLINE FNameDeprecationWrapper(const FString& Other) : Super(Other) {}
 	FORCEINLINE FNameDeprecationWrapper& operator=(FString&& Other) { Super::operator=(MoveTemp(Other)); return *this; }
 	FORCEINLINE FNameDeprecationWrapper& operator=(const FString& Other) { Super::operator=(Other); return *this; }
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-	FORCEINLINE FNameDeprecationWrapper(FName&& DeprecatedValue) : Super(DeprecatedValue.ToString()) {}
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-		FORCEINLINE FNameDeprecationWrapper(const FName& DeprecatedValue) : Super(DeprecatedValue.ToString()) {}
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-		FORCEINLINE FNameDeprecationWrapper& operator=(FName&& DeprecatedValue) { Super::operator=(DeprecatedValue.ToString()); return *this; }
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-		FORCEINLINE FNameDeprecationWrapper& operator=(const FName& DeprecatedValue) { Super::operator=(DeprecatedValue.ToString()); return *this; }
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-		FORCEINLINE FString ToString() const { return *this; }
-
-	UE_DEPRECATED(5.5, "This variable is now an FString instead of an FName.")
-		FORCEINLINE void ToString(FString& Out) const { Out = *this; }
 };
 
 /**
@@ -256,21 +142,6 @@ public:
 	 * @param DecBy the value to decrement by
 	 */
 	UE_API virtual void DecrementIntStat(const FString& StatName, int32 DecBy = 1);
-
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	FVariantData* FindStatByName(const FName& StatName) { return FindStatByName(StatName.ToString()); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void SetFloatStat(const FName& StatName, float Value) { SetFloatStat(StatName.ToString(), Value); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void SetIntStat(const FName& StatName, int32 Value) { SetIntStat(StatName.ToString(), Value); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void IncrementFloatStat(const FName& StatName, float IncBy = 1.0f) { IncrementFloatStat(StatName.ToString(), IncBy); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void IncrementIntStat(const FName& StatName, int32 IncBy = 1) { IncrementIntStat(StatName.ToString(), IncBy); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void DecrementFloatStat(const FName& StatName, float DecBy = 1.0f) { DecrementFloatStat(StatName.ToString(), DecBy); }
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	virtual void DecrementIntStat(const FName& StatName, int32 DecBy = 1) { DecrementIntStat(StatName.ToString(), DecBy); }
 
 	/**
 	 * Destructor
@@ -353,13 +224,6 @@ public:
 	const FNameDeprecationWrapper ColumnName;
 	/** Type of data this column represents */
 	const EOnlineKeyValuePairDataType::Type DataType;
-
-	UE_DEPRECATED(5.5, "Use the FString overload instead")
-	FColumnMetaData(const FName InColumnName, EOnlineKeyValuePairDataType::Type InDataType) :
-		ColumnName(InColumnName.ToString()),
-		DataType(InDataType)
-	{
-	}
 
 	FColumnMetaData(const FString& InColumnName, EOnlineKeyValuePairDataType::Type InDataType) :
 		ColumnName(InColumnName),

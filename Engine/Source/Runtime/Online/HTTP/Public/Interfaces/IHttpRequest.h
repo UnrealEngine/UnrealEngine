@@ -229,19 +229,6 @@ public:
 	virtual bool SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream) = 0;
 
 	/**
-	 * Sets the content of the request to stream directly from an delegate.
-	 * NOTE: 
-	 *   - The delegate will be called from another thread other than the game thread, make sure 
-	 *     it's thread-safe in there
-	 *   - Make sure the delegate is safe to be called until receiving the process complete callback
-	 *     or after canceling the request
-	 * @param StreamDelegate - delegate from which the payload should be streamed.
-	 * @return True if the delegate can be used to stream the request. False otherwise.
-	 */
-	UE_DEPRECATED(5.5, "SetContentFromStreamDelegate has been deprecated and will not be supported because there is no seek support through delegate. Implement your own FArchive instead.")
-	bool SetContentFromStreamDelegate(FHttpRequestStreamDelegate StreamDelegate);
-
-	/**
 	 * Sets the stream to receive the response body. Make sure to handle the cleanup of stream when
 	 * Serialize generated error(Stream->GetError returns true after Stream->Serialize call), this
 	 * http request will fail and quit.
@@ -254,20 +241,6 @@ public:
 	 * @return True if the stream can be used. False otherwise.
 	 */
 	virtual bool SetResponseBodyReceiveStream(TSharedRef<FArchive> Stream) = 0;
-
-	/**
-	 * Sets the delegate to receive the response body. Make sure to handle the cleanup of received data when
-	 * failed to process the data(StreamDelegate return false), this http request will fail and quit.
-	 *
-	 * NOTE: Once set, the data will no longer be cached in response, IHttpResponse::GetContent() and
-	 * IHttpResponse::GetContentAsString() will return empty result. The delegate will be called from
-	 * another thread other than the game thread
-	 *
-	 * @param StreamDelegate - will be used to receive the response body
-	 * @return True if the delegate can be used. False otherwise.
-	 */
-	UE_DEPRECATED(5.5, "SetResponseBodyReceiveStreamDelegate has been deprecated, use SetResponseBodyReceiveStreamDelegateV2 instead")
-	HTTP_API bool SetResponseBodyReceiveStreamDelegate(FHttpRequestStreamDelegate StreamDelegate);
 
 	/**
 	 * Sets the delegate to receive the response body. Make sure to handle the cleanup of received data when

@@ -28,9 +28,6 @@ public:
 	virtual bool IsGenericImplementation() const override { return false; }
 	virtual bool Tick(float DeltaTime) override;
 
-	UE_DEPRECATED(5.5, "Variable deprecated") static FString BackgroundSessionIdentifier;
-	UE_DEPRECATED(5.5, "Variable deprecated") static float ActiveTimeOutSetting;
-	UE_DEPRECATED(5.5, "Variable deprecated") static int RetryResumeDataLimitSetting;
 private:
 	TArray<FBackgroundHttpRequestPtr> PendingRemoveRequests;
 	FRWLock PendingRemoveRequestLock;

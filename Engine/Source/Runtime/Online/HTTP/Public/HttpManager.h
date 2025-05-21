@@ -28,8 +28,6 @@ enum class EHttpFlushReason : uint8
 	/** Reasonable, typically higher time limits */
 	Default,
 	/** Shorter time limits depending on platform requirements */
-	Background UE_DEPRECATED(5.5, "Flush when go into background is no longer used and will be removed"),
-	/** Shorter time limits depending on platform requirements */
 	Shutdown,
 	/** Infinite wait, should only be used in non-game scenarios where longer waits are acceptable */
 	FullFlush,
@@ -89,20 +87,6 @@ struct FHttpStats
 	std::atomic<int64> HttpDurationMsAvg = 0;
 	/** The optional http stats on specific platform */
 	TOptional<FHttpStatsPlatform> PlatformStats;
-
-	UE_DEPRECATED(5.5, "operator== for FHttpStats has been deprecated and will be removed.")
-	bool operator==(const FHttpStats& Other) const
-	{
-		return RequestsInQueue == Other.RequestsInQueue
-			&& RequestsInFlight == Other.RequestsInFlight
-			&& MaxRequestsInQueue == Other.MaxRequestsInQueue
-			&& MaxRequestsInFlight == Other.MaxRequestsInFlight
-			&& TotalDownloadedBytes == Other.TotalDownloadedBytes
-			&& BandwidthMbps == Other.BandwidthMbps
-			&& HttpDurationMsAvg == Other.HttpDurationMsAvg
-			&& FMath::IsNearlyEqual(MaxTimeToConnect, Other.MaxTimeToConnect)
-			&& FMath::IsNearlyEqual(MaxTimeToWaitInQueue, Other.MaxTimeToWaitInQueue);
-	}
 
 	FHttpStats()
 	{

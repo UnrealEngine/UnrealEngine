@@ -623,7 +623,6 @@ enum class EPartyState : uint8
 	None,
 	CreatePending,
 	JoinPending,
-	RejoinPending UE_DEPRECATED(5.5, "RejoinParty is deprecated. Implement this feature via JoinParty."), 
 	LeavePending,
 	Active,
 	Disconnected,
@@ -1258,33 +1257,6 @@ public:
 	virtual void QueryPartyJoinability(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& OnlinePartyJoinInfo, const FOnQueryPartyJoinabilityCompleteEx& Delegate) = 0;
 
 	/**
-	 * DEPRECATED! Attempt to rejoin a former party. Deprecated: Implement this feature with JoinParty instead.
-	 *
-	 * @param LocalUserId - user making the request
-	 * @param PartyId - id of the party you want to rejoin
-	 * @param PartyTypeId - type id of the party you want to rejoin
-	 * @param FormerMembers - array of former member ids that we can contact to try to rejoin the party
-	 * @param Delegate - called on completion
-	 *
-	 * @return true if task was started
-	 */
-	UE_DEPRECATED(5.5, "RejoinParty is deprecated. Implement this feature via JoinParty.")
-	virtual bool ONLINESUBSYSTEM_API RejoinParty(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FOnlinePartyTypeId& PartyTypeId, const TArray<FUniqueNetIdRef>& FormerMembers, const FOnJoinPartyComplete& Delegate = FOnJoinPartyComplete());
-
-	/**
-	 * Leave an existing party
-	 * All existing party members notified of member leaving (see FOnPartyMemberLeft)
-	 *
-	 * @param LocalUserId - user making the request
-	 * @param PartyId - id of an existing party
-	 * @param Delegate - called on completion
-	 *
-	 * @return true if task was started
-	 */
-	UE_DEPRECATED(5.5, "Use LeaveParty that takes bSynchronizeLeave")
-	virtual bool ONLINESUBSYSTEM_API LeaveParty(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FOnLeavePartyComplete& Delegate = FOnLeavePartyComplete());
-
-	/**
 	 * Leave an existing party
 	 * All existing party members notified of member leaving (see FOnPartyMemberLeft)
 	 *
@@ -1888,8 +1860,6 @@ enum class EJoinPartyCompletionResult : int8
 	NoResponse,
 	/** You were logged out while attempting to join the party */
 	LoggedOut,
-	/** You were unable to rejoin the party */
-	UnableToRejoin UE_DEPRECATED(5.5, "RejoinParty is deprecated. Implement this feature via JoinParty."),
 	/** Your platform is not compatible with the party */
 	IncompatiblePlatform,
 

@@ -29,12 +29,6 @@ void FApplePlatformBackgroundHttpRequest::GetDebugText(TArray<FString>& Output)
 }
 #endif
 
-const FString& FApplePlatformBackgroundHttpRequest::GetRequestDebugID() const
-{
-	static const FString EmptyString = TEXT("");
-	return EmptyString;
-}
-
 void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 {
 	if (DownloadId == FBackgroundURLSessionHandler::InvalidDownloadId)

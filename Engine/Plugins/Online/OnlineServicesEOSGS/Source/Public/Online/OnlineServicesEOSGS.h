@@ -37,8 +37,6 @@ public:
 	ONLINESERVICESEOSGS_API IPlayerReportsPtr GetPlayerReportsInterface();
 	ONLINESERVICESEOSGS_API IPlayerSanctionsPtr GetPlayerSanctionsInterface(); 
 
-	UE_DEPRECATED(5.5, "Please call GetServiceConfigNameStatic instead")
-	static const TCHAR* GetConfigNameStatic() { return GetServiceConfigNameStatic(); }
 	static const TCHAR* GetServiceConfigNameStatic() { return TEXT("EOS"); }
 
 protected:

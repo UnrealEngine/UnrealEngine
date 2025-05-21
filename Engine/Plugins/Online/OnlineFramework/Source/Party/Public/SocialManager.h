@@ -129,26 +129,10 @@ protected:
 	DECLARE_DELEGATE_OneParam(FOnJoinPartyAttemptComplete, const FJoinPartyResult&);
 	UE_API void JoinParty(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FOnJoinPartyAttemptComplete& OnJoinPartyComplete, const FName& JoinMethod);
 
-protected:
-	struct PARTY_API UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed") FRejoinableParty : public TSharedFromThis<FRejoinableParty>
-	{
-		FRejoinableParty(const USocialParty& SourceParty);
-
-		TSharedRef<const FOnlinePartyId> PartyId;
-		TArray<FUniqueNetIdRef> MemberIds;
-		FName OriginalJoinMethod;
-	};
-
 public:
 	struct FJoinPartyAttempt
 	{
-		UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed")
-UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FJoinPartyAttempt(TSharedRef<const FRejoinableParty> InRejoinInfo);
-		FJoinPartyAttempt(const FJoinPartyAttempt&) = default;
-		FJoinPartyAttempt(FJoinPartyAttempt&&) = default;
-UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		FJoinPartyAttempt(const USocialUser* InTargetUser, const FOnlinePartyTypeId& InPartyTypeId, const FName& InJoinMethod, const FOnJoinPartyAttemptComplete& InOnJoinComplete);
+		UE_API FJoinPartyAttempt(const USocialUser* InTargetUser, const FOnlinePartyTypeId& InPartyTypeId, const FName& InJoinMethod, const FOnJoinPartyAttemptComplete& InOnJoinComplete);
 
 		UE_API FString ToDebugString() const;
 
@@ -157,10 +141,6 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FName JoinMethod = PartyJoinMethod::Unspecified;
 		FUniqueNetIdRepl TargetUserPlatformId;
 
-		UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TSharedPtr<const FRejoinableParty> RejoinInfo;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		IOnlinePartyJoinInfoConstPtr JoinInfo;
 
 		FOnJoinPartyAttemptComplete OnJoinComplete;
@@ -203,11 +183,6 @@ protected:
 	/** Up to the game to decide whether it wants to allow crossplay (generally based on a user setting of some kind) */
 	UE_API virtual ECrossplayPreference GetCrossplayPreference() const;
 
-	UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed")
-UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual bool ShouldTryRejoiningPersistentParty(const FRejoinableParty& InRejoinableParty) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	template <typename InteractionT>
 	void RegisterInteraction()
 	{
@@ -222,19 +197,10 @@ public:
 	UE_API const FJoinPartyAttempt* GetJoinAttemptInProgress(const FOnlinePartyTypeId& PartyTypeId) const;
 
 protected:
-	UE_DEPRECATED(5.5, "HandlePlatformSessionInviteAccepted is deprecated and will be removed")
-	void HandlePlatformSessionInviteAccepted(const FUniqueNetIdRef& LocalUserId, const FOnlineSessionSearchResult& InviteResult) {}
-
 	UE_API TSharedPtr<const IOnlinePartyJoinInfo> GetJoinInfoFromSession(const FOnlineSessionSearchResult& PlatformSession);
 	UE_API void FinishJoinPartyAttempt(FJoinPartyAttempt& JoinAttemptToDestroy, const FJoinPartyResult& JoinResult);
 
 	UE_API virtual TSubclassOf<USocialDebugTools> GetSocialDebugToolsClass() const;
-
-	/** Info on the persistent party we were in when losing connection to the party service and want to rejoin when it returns */
-	UE_DEPRECATED(5.5, "Rejoinable Parties is deprecated and will be removed")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedPtr<FRejoinableParty> RejoinableParty;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The desired type of SocialToolkit to create for each local player */
 	TSubclassOf<USocialToolkit> ToolkitClass;

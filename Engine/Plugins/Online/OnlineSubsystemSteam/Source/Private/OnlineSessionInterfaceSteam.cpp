@@ -775,11 +775,7 @@ uint32 FOnlineSessionSteam::FindInternetSession(const TSharedRef<FOnlineSessionS
 {
 	bool PresenceSearch = false;
 	bool LobbySearch = false;
-	if (
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		(SearchSettings->QuerySettings.Get(SEARCH_PRESENCE, PresenceSearch) && PresenceSearch)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		|| (SearchSettings->QuerySettings.Get(SEARCH_LOBBIES, LobbySearch) && LobbySearch))
+	if (SearchSettings->QuerySettings.Get(SEARCH_LOBBIES, LobbySearch) && LobbySearch)
 	{
 		FOnlineAsyncTaskSteamFindLobbies* NewTask = new FOnlineAsyncTaskSteamFindLobbies(SteamSubsystem, SearchSettings);
 		SteamSubsystem->QueueAsyncTask(NewTask);

@@ -327,20 +327,6 @@ USocialManager& USocialToolkit::GetSocialManager() const
 	return *OuterSocialManager;
 }
 
-ULocalPlayer& USocialToolkit::GetOwningLocalPlayer() const
-{
-	// This is deprecated as it is unsafe.
-	// LocalPlayerOwner is a TWeakObjectPtr and may return nullptr when the local player logs out. Please use the pointer version.
-	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayerPtr())
-	{
-		return *LocalPlayer;
-	}
-	else
-	{
-		return *NewObject<ULocalPlayer>();
-	}
-}
-
 ULocalPlayer* USocialToolkit::GetOwningLocalPlayerPtr() const
 {
 	return LocalPlayerOwner.Get();

@@ -148,12 +148,6 @@ FEOSSettings::FEOSSettings()
 	, bUseEAS(false)
 	, bUseEOSConnect(false)
 	, bUseEOSRTC(true)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, bUseEOSSessions(false)
-	, bMirrorStatsToEOS(false)
-	, bMirrorAchievementsToEOS(false)
-	, bMirrorPresenceToEAS(false)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bUseNewLoginFlow(false)
 {
 
@@ -199,12 +193,6 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEAS"), GCachedSettings->bUseEAS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSConnect"), GCachedSettings->bUseEOSConnect, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSRTC"), GCachedSettings->bUseEOSRTC, GEngineIni);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSSessions"), GCachedSettings->bUseEOSSessions, GEngineIni);
-		GConfig->GetBool(INI_SECTION, TEXT("bMirrorStatsToEOS"), GCachedSettings->bMirrorStatsToEOS, GEngineIni);
-		GConfig->GetBool(INI_SECTION, TEXT("bMirrorAchievementsToEOS"), GCachedSettings->bMirrorAchievementsToEOS, GEngineIni);
-		GConfig->GetBool(INI_SECTION, TEXT("bMirrorPresenceToEAS"), GCachedSettings->bMirrorPresenceToEAS, GEngineIni);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		GConfig->GetBool(INI_SECTION, TEXT("bUseNewLoginFlow"), GCachedSettings->bUseNewLoginFlow, GEngineIni);
 		// Artifacts explicitly skipped
 		GConfig->GetArray(INI_SECTION, TEXT("TitleStorageTags"), GCachedSettings->TitleStorageTags, GEngineIni);
@@ -235,12 +223,6 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.bUseEAS = bUseEAS;
 	Native.bUseEOSConnect = bUseEOSConnect;
 	Native.bUseEOSRTC = bUseEOSRTC;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Native.bUseEOSSessions = bUseEOSSessions;
-	Native.bMirrorStatsToEOS = bMirrorStatsToEOS;
-	Native.bMirrorAchievementsToEOS = bMirrorAchievementsToEOS;
-	Native.bMirrorPresenceToEAS = bMirrorPresenceToEAS;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Native.bUseNewLoginFlow = bUseNewLoginFlow;
 	Algo::Transform(Artifacts, Native.Artifacts, &FArtifactSettings::ToNative);
 	Native.TitleStorageTags = TitleStorageTags;
@@ -483,54 +465,6 @@ void UEOSSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChanged
 					Artifact.ClientEncryptionKey.Empty();
 				}
 			}
-		}
-	}
-
-	// Turning off EAS disables presence mirroring too
-	if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("bUseEAS")))
-	{
-		if (!bUseEAS)
-		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bMirrorPresenceToEAS = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-
-	// Turning on presence requires EAS
-	if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("bMirrorPresenceToEAS")))
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (bMirrorPresenceToEAS)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			bUseEAS = true;
-		}
-	}
-
-	// Turning off EAS disables presence mirroring too
-	if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("bUseEOSConnect")))
-	{
-		if (!bUseEOSConnect)
-		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bMirrorAchievementsToEOS = false;
-			bMirrorStatsToEOS = false;
-			bUseEOSSessions = false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-	}
-
-	// These all require EOS turned on if they are on
-	if (PropertyChangedEvent.Property->GetFName() == FName(TEXT("bMirrorAchievementsToEOS")) ||
-		PropertyChangedEvent.Property->GetFName() == FName(TEXT("bMirrorStatsToEOS")) ||
-		PropertyChangedEvent.Property->GetFName() == FName(TEXT("bUseEOSSessions")))
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (bMirrorAchievementsToEOS || bMirrorStatsToEOS || bUseEOSSessions)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			bUseEOSConnect = true;
 		}
 	}
 

@@ -82,9 +82,6 @@ public:
 	UE_DEPRECATED(5.6, "AddLocalUserOnlineProperties is deprecated, please use IOnlinePresence::SetPresence instead.")
 	UE_API void AddLocalUserOnlineProperties(FPresenceProperties OnlineProperties);
 
-	UE_DEPRECATED(5.5, "GetOwningLocalPlayer returns LocalPlayerOwner which is a TWeakObjectPtr and may return nullptr when the local player logs out. Please use the pointer version.")
-	UE_API ULocalPlayer& GetOwningLocalPlayer() const;
-
 	UE_API ULocalPlayer* GetOwningLocalPlayerPtr() const;
 	UE_API USocialManager& GetSocialManager() const;
 

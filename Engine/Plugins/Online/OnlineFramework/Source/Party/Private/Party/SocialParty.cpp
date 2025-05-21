@@ -206,13 +206,6 @@ FPartyJoinApproval USocialParty::EvaluateJoinRequest(const TArray<IOnlinePartyUs
 	return JoinApproval;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool USocialParty::ShouldCacheForRejoinOnDisconnect() const
-{
-	return bEnableAutomaticPartyRejoin && GetNumPartyMembers() > 1;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool USocialParty::IsCurrentlyLeaving() const
 {
 	return bIsLeavingParty;
@@ -1397,20 +1390,6 @@ bool USocialParty::ContainsUser(const USocialUser& User) const
 	}
 
 	return false;
-}
-
-ULocalPlayer& USocialParty::GetOwningLocalPlayer() const
-{
-	// This is deprecated as it was unsafe.
-	// The Toolkit's LocalPlayerOwner is a TWeakObjectPtr and may return nullptr when the local player logs out. Please use the pointer version.
-	if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayerPtr())
-	{
-		return *LocalPlayer;
-	}
-	else
-	{
-		return *NewObject<ULocalPlayer>();
-	}
 }
 
 ULocalPlayer* USocialParty::GetOwningLocalPlayerPtr() const

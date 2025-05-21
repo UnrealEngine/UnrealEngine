@@ -67,31 +67,6 @@ void FOnlineStatsEOSPlus::UpdateStats(const FUniqueNetIdRef LocalUserId, const T
 
 		const FEOSSettings& EOSSettings = UEOSSettings::GetSettings();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (EOSSettings.bMirrorStatsToEOS)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		{
-			// Also write the data to EOS
-			IOnlineStatsPtr EOSStats = EOSPlus->EosOSS->GetStatsInterface();
-			if (EOSStats.IsValid())
-			{
-				// We send a processed copy of the updated stats to the EOS interface, with the corresponding EOS user ids
-				TArray<FOnlineStatsUserUpdatedStats> EOSUpdatedUserStats;
-
-				for (const FOnlineStatsUserUpdatedStats& UserStat : UpdatedUserStats)
-				{
-					FUniqueNetIdEOSPlusPtr UserStatNetIdPlus = GetNetIdPlus(UserStat.Account->ToString());
-
-					if (UserStatNetIdPlus.IsValid())
-					{
-						FOnlineStatsUserUpdatedStats& EOSUpdatedStats = EOSUpdatedUserStats.Emplace_GetRef(UserStatNetIdPlus->GetEOSNetId().ToSharedRef());
-						EOSUpdatedStats.Stats = UserStat.Stats;
-					}
-				}
-
-				EOSStats->UpdateStats(NetIdPlus->GetEOSNetId().ToSharedRef(), EOSUpdatedUserStats, IgnoredStatsComplete);
-			}
-		}
 	}
 }
 

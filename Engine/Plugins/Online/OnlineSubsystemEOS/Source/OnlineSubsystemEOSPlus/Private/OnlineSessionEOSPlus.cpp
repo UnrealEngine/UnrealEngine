@@ -16,10 +16,6 @@ FOnlineSessionEOSPlus::FOnlineSessionEOSPlus(FOnlineSubsystemEOSPlus* InSubsyste
 	EOSSessionInterface = EOSPlus->EosOSS->GetSessionInterface();
 	check(BaseSessionInterface.IsValid() && EOSSessionInterface.IsValid());
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bUseEOSSessions = UEOSSettings::GetSettings().bUseEOSSessions;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	BaseSessionInterface->AddOnSessionUserInviteAcceptedDelegate_Handle(FOnSessionUserInviteAcceptedDelegate::CreateRaw(this, &FOnlineSessionEOSPlus::OnSessionUserInviteAcceptedBase));
 	BaseSessionInterface->AddOnSessionInviteReceivedDelegate_Handle(FOnSessionInviteReceivedDelegate::CreateRaw(this, &FOnlineSessionEOSPlus::OnSessionInviteReceivedBase));
 	BaseSessionInterface->AddOnCreateSessionCompleteDelegate_Handle(FOnCreateSessionCompleteDelegate::CreateRaw(this, &FOnlineSessionEOSPlus::OnCreateSessionComplete));
