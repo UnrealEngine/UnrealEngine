@@ -795,8 +795,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(FaceMesh, FaceVerticesAndVertexNormals,
 		*CharacterData->FaceState, *CharacterData->FaceDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
-	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
 
 	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
 	InFaceTextureSynthesizerLoadTask.Wait();
@@ -834,7 +832,9 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	// Apply the head model data to the character
 	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
-		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true);
+		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
+	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
+	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
 
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
@@ -2168,7 +2168,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestFailed(EMetaHumanSe
 	Character->OnRiggingStateChanged.Broadcast();
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth) const
+void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth, ELodUpdateOption InUpdateOption) const
 {
 	if (bInUpdateEyelashes)
 	{
@@ -2203,7 +2203,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceS
 	
 	// Update the actor face skel mesh to apply eyelashes and/or teeth geometry.
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, InUpdateOption);
 }
 
 
@@ -2828,7 +2828,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	if (bUpdateEyelashesVariant || bUpdateTeethVariant)
 	{
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
-		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant);
+		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant, GetUpdateOptionForEditing());
 	}
 	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant)
 	{
