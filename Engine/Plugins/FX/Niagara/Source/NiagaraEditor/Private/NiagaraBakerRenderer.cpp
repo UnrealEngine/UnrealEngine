@@ -364,13 +364,22 @@ void FNiagaraBakerRenderer::SetAbsoluteTime(float AbsoluteTime, bool bShouldTick
 	PreviewComponent->SetSeekDelta(BakerSettings->GetSeekDelta());
 	PreviewComponent->SeekToDesiredAge(AbsoluteTime);
 
+	UWorld* World = PreviewComponent->GetWorld();
+	if (ensure(World))
+	{
+		World->TimeSeconds			= AbsoluteTime;
+		World->UnpausedTimeSeconds	= AbsoluteTime;
+		World->RealTimeSeconds		= AbsoluteTime;
+		World->DeltaRealTimeSeconds	= BakerSettings->GetSeekDelta();
+		World->DeltaTimeSeconds		= BakerSettings->GetSeekDelta();
+	}
+
 	if (bShouldTickComponent)
 	{
 		PreviewComponent->TickComponent(BakerSettings->GetSeekDelta(), ELevelTick::LEVELTICK_All, nullptr);
 
 		// World should be guaranteed but let's be safe
-		UWorld* World = PreviewComponent->GetWorld();
-		if ( ensure(World) )
+		if ( World )
 		{
 			// Send EOF updates before we flush our pending ticks to ensure everything is ready for Niagara
 			World->SendAllEndOfFrameUpdates();
