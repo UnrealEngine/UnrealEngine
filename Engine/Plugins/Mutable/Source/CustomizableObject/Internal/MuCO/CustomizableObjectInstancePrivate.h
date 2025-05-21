@@ -324,9 +324,6 @@ private:
 
 	UE_API bool DoComponentsNeedUpdate(UCustomizableObjectInstance* CustomizableObjectInstance, const TSharedRef<FUpdateContextPrivate>& OperationData, bool& bOutEmptyMesh);
 
-	// TODO: Why is this a method?
-	UE_API void SetLastMeshId(FCustomizableObjectComponentIndex ObjectComponentIndex, int32 LODIndex, mu::FResourceID MeshId);
-
 public:
 	UE_API bool LoadParametersFromProfile(int32 ProfileIndex);
 	

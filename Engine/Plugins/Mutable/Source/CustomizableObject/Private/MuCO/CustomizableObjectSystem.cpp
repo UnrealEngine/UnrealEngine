@@ -3841,35 +3841,37 @@ namespace impl
 		
 		FixLODs(Operation);
 		
+		Operation->InitMeshDescriptors(Operation->NumObjectComponents);
+
+		const TMap<FName, uint8>& NumLODsAvailable = Operation->NumLODsAvailable;
+
+		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
+		{
+			FCustomizableObjectComponentIndex ObjectComponentIndex(Operation->MutableInstance->GetComponentId(InstanceComponentIndex));
+			TArray<mu::FResourceID>* MeshId = Operation->GetMeshDescriptors(ObjectComponentIndex);
+			check(MeshId);
+
+			if (!MeshId)
+			{
+				continue;
+			}
+
+			MeshId->Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+
+			const FName& ComponentName = Operation->ComponentNames[ObjectComponentIndex.GetValue()];
+
+			const int32 FirstLOD = Operation->bStreamMeshLODs ?
+				Operation->FirstLODAvailable[ComponentName] :
+				Operation->GetFirstRequestedLOD()[ComponentName];
+
+			for (int32 LODIndex = FirstLOD; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
+			{
+				(*MeshId)[LODIndex] = Operation->MutableInstance->GetMeshId(InstanceComponentIndex, LODIndex);
+			}
+		}
+
 		if (Operation->bUseMeshCache)
 		{
-			Operation->InitMeshDescriptors(Operation->NumObjectComponents);
-
-			const TMap<FName, uint8>& NumLODsAvailable = Operation->NumLODsAvailable;
-		
-			for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Operation->NumInstanceComponents; ++InstanceComponentIndex)
-			{
-				FCustomizableObjectComponentIndex ObjectComponentIndex(Operation->MutableInstance->GetComponentId(InstanceComponentIndex));
-				TArray<mu::FResourceID>* MeshId = Operation->GetMeshDescriptors(ObjectComponentIndex);
-				if (!MeshId)
-				{
-					continue;
-				}
-
-				MeshId->Init(MAX_uint64, MAX_MESH_LOD_COUNT);
-
-				const FName& ComponentName = Operation->ComponentNames[ObjectComponentIndex.GetValue()];
-
-				const int32 FirstLOD = Operation->bStreamMeshLODs ?
-					Operation->FirstLODAvailable[ComponentName] :
-					Operation->GetFirstRequestedLOD()[ComponentName];
-	
-				for (int32 LODIndex = FirstLOD; LODIndex < NumLODsAvailable[ComponentName]; ++LODIndex)
-				{
-					(*MeshId)[LODIndex] = Operation->MutableInstance->GetMeshId(InstanceComponentIndex, LODIndex);
-				}
-			}
-			
 			for (const TArray<mu::FResourceID>& MeshId : Operation->GetMeshDescriptors())
 			{
 				if (USkeletalMesh* CachedMesh = ObjectPrivate->MeshCache.Get(MeshId))
