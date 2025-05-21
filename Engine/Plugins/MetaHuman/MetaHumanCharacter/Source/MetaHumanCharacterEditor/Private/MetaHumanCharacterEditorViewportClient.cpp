@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "PreviewScene.h"
 #include "SceneView.h"
 #include "ContentStreaming.h"
@@ -519,6 +520,34 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 120;
 			DrawInfoOptions.TopCenter.Y = 20;
 			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
+		}
+
+		if(!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+		{
+			FText OptionalContentMissingText = LOCTEXT("OptionalContentMissingViewportMessage", "METAHUMAN CREATOR CORE DATA IS MISSING.");
+			FText OptionalContentMissingTextContext = LOCTEXT("OptionalContentMissingViewportContext", "Some features will be unavailable until it's added to your project.");
+			FLinearColor TextColor = FLinearColor::Red;
+			float FontScale = 1.5f;
+			UFont* Font = GEngine->GetMediumFont();
+			FVector2D ScreenSize = FVector2D(InViewport->GetSizeXY());
+			float X = ScreenSize.X / InCanvas->GetDPIScale() * 0.5f - 200.f;
+			float Y = ScreenSize.Y / InCanvas->GetDPIScale() - 50.f;
+
+			FCanvasTextItem OptionalContentTextItem(FVector2D(X, Y), OptionalContentMissingText, Font, TextColor);
+			FCanvasTextItem OptionalContentContextTextItem(FVector2D(X - 70.f, Y + 20.f), OptionalContentMissingTextContext, Font, TextColor);
+
+			OptionalContentTextItem.Scale = FVector2D(FontScale, FontScale);
+			OptionalContentTextItem.bCentreX = false;
+			OptionalContentTextItem.bCentreY = false;
+			OptionalContentTextItem.EnableShadow(FLinearColor::Black);
+			
+			OptionalContentContextTextItem.Scale = FVector2D(FontScale, FontScale);
+			OptionalContentContextTextItem.bCentreX = false;
+			OptionalContentContextTextItem.bCentreY = false;
+			OptionalContentContextTextItem.EnableShadow(FLinearColor::Black);
+
+			InCanvas->DrawItem(OptionalContentTextItem);
+			InCanvas->DrawItem(OptionalContentContextTextItem);
 		}
 	}
 }

@@ -46,7 +46,7 @@ namespace UE::MetaHuman
 		{
 			static TWeakPtr<SNotificationItem> MetaHumanContentWarningNotification;
 
-			const FText MetaHumanContentWarningText = LOCTEXT("OptionalContentMissingWarning", "The MetaHuman Creator plugin requires that the MetaHuman content be installed alongside the Engine. Its functionality will be significantly limited without it.");
+			const FText MetaHumanContentWarningText = LOCTEXT("OptionalContentMissingWarning", "The MetaHuman Creator plugin requires that the MetaHuman Creator Core Data be installed alongside the Engine. Its functionality will be significantly limited without it.");
 			const FText LoadEGLButtonText = LOCTEXT("OptionalContentMissingOpenEGLButton", "Open the Epic Games Launcher");
 
 			FNotificationInfo Info(MetaHumanContentWarningText);
