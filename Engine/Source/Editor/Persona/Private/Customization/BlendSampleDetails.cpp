@@ -193,12 +193,6 @@ void FBlendSampleDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBui
 			GET_MEMBER_NAME_CHECKED(FBlendSample, RateScale), FBlendSample::StaticStruct());
 		CategoryBuilder.AddProperty(RateScaleProperty);
 
-		TSharedPtr<IPropertyHandle> UseSingleFrameBlendingProperty = DetailBuilder.GetProperty(
-			GET_MEMBER_NAME_CHECKED(FBlendSample, FrameIndexToSample), FBlendSample::StaticStruct());
-			 
-		IDetailPropertyRow& UseSingleFrameBlendingPropertyRow = CategoryBuilder.AddProperty(UseSingleFrameBlendingProperty);
-		FBlendSampleDetails::GenerateSingleFrameBlendingWidget(UseSingleFrameBlendingPropertyRow, UseSingleFrameBlendingProperty, AnimationProperty);
-
 		TSharedPtr<IPropertyHandle> IncludeInAnalyseAllProperty = DetailBuilder.GetProperty(
 			GET_MEMBER_NAME_CHECKED(FBlendSample, bIncludeInAnalyseAll), FBlendSample::StaticStruct());
 		CategoryBuilder.AddProperty(IncludeInAnalyseAllProperty);
@@ -486,75 +480,6 @@ void FBlendSampleDetails::GenerateAnimationWidget(IDetailPropertyRow& PropertyRo
 			.OnShouldFilterAsset(FOnShouldFilterAsset::CreateStatic(&FBlendSampleDetails::ShouldFilterAssetStatic, BlendSpace))
 			.PropertyHandle(AnimationProperty)
 		];
-}
-
-void FBlendSampleDetails::GenerateSingleFrameBlendingWidget(IDetailPropertyRow& PropertyRow, TSharedPtr<IPropertyHandle> SingleFrameIndexProperty, TSharedPtr<IPropertyHandle> AnimationProperty)
-{
-	auto ValueChangedLambda = [SingleFrameIndexProperty](uint32 NewValue, bool bIsInteractive)
-	{
-		if (SingleFrameIndexProperty.IsValid())
-		{			
-			SingleFrameIndexProperty->SetValue(NewValue, bIsInteractive ? EPropertyValueSetFlags::InteractiveChange : EPropertyValueSetFlags::DefaultFlags);
-		}
-	};
-	
-	auto MaxValueLambda = [AnimationProperty]() -> TOptional<uint32>
-	{
-		if (AnimationProperty.IsValid())
-		{
-			FAssetData AssetData;
-			AnimationProperty->GetValue(AssetData);
-
-			if (UAnimSequence* BlendSampleAnimation = Cast<UAnimSequence>(AssetData.GetAsset()))
-			{
-				return BlendSampleAnimation->GetNumberOfSampledKeys() - 1;
-			}
-		}
-		
-		return TOptional<uint32>();
-	};
-
-	TSharedPtr<SWidget> DefaultNameWidget;
-	TSharedPtr<SWidget> DefaultValueWidget;
-	PropertyRow.GetDefaultWidgets(DefaultNameWidget, DefaultValueWidget);
-	
-	PropertyRow.CustomWidget()
-	.NameContent()
-	[
-		DefaultNameWidget.ToSharedRef()
-	]
-	.ValueContent()
-	[
-		SNew(SNumericEntryBox<uint32>)
-		.Font(FAppStyle::GetFontStyle("CurveEd.InfoFont"))
-		.Value_Lambda([SingleFrameIndexProperty]() -> TOptional<uint32>
-		{
-			if (SingleFrameIndexProperty.IsValid())
-			{
-				uint32 Value = 0;
-				if (SingleFrameIndexProperty->GetValue(Value) == FPropertyAccess::Success)
-				{
-					return Value;
-				}
-			}
-			
-			return TOptional<uint32>();
-		})
-		.OnValueCommitted_Lambda([ValueChangedLambda](uint32 NewValue, ETextCommit::Type CommitType)
-		{
-			ValueChangedLambda(NewValue, false);
-		})
-		.OnValueChanged_Lambda([ValueChangedLambda](uint32 NewValue)
-		{
-			ValueChangedLambda(NewValue, true);
-		})
-		.LabelVAlign(VAlign_Center)
-		.AllowSpin(true)
-		.MinValue(0)
-		.MaxValue_Lambda(MaxValueLambda)
-		.MinSliderValue(0)
-		.MaxSliderValue_Lambda(MaxValueLambda)
-	];
 }
 
 void FBlendSampleDetails::GenerateSampleGraphWidget(FDetailWidgetRow& InRow, UAnimGraphNode_BlendSpaceGraphBase* InBlendSpaceNode, int32 InSampleIndex)

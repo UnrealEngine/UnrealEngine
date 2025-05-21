@@ -176,13 +176,6 @@ struct FBlendSample
 	
 	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(UIMin="0.01", UIMax="2.0", ClampMin="0.01", ClampMax="64.0"))
 	float RateScale = 1.0f;
-	
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(InlineEditConditionToggle))
-	bool bUseSingleFrameForBlending = false;
-	
-	// Single Frame Blending: If selected, instead of using the entire animation sequence, only the specified single frame is used for sampling the animation
-	UPROPERTY(EditAnywhere, Category = BlendSample, meta=(EditCondition="bUseSingleFrameForBlending", DisplayName="Use Single Frame", UIMin="0"))
-	uint32 FrameIndexToSample = 0;
 
 #if WITH_EDITORONLY_DATA
 	// Whether or not this sample will be moved when the "analyse all" button is used. Note that, even if disabled,
@@ -207,8 +200,8 @@ struct FBlendSample
 		, bIsValid(false)
 		, CachedMarkerDataUpdateCounter(INDEX_NONE)
 #endif // WITH_EDITORONLY_DATA
-	{		
-	}
+{		
+}
 	
 	FBlendSample(class UAnimSequence* InAnim, FVector InValue, bool bInIsSnapped, bool bInIsValid) 
 		: Animation(InAnim)
@@ -224,10 +217,8 @@ struct FBlendSample
 	
 	bool operator==( const FBlendSample& Other ) const 
 	{
-		return (Other.Animation == Animation && Other.SampleValue == SampleValue && Other.bUseSingleFrameForBlending == bUseSingleFrameForBlending && Other.FrameIndexToSample == FrameIndexToSample && FMath::IsNearlyEqual(Other.RateScale, RateScale));
+		return (Other.Animation == Animation && Other.SampleValue == SampleValue && FMath::IsNearlyEqual(Other.RateScale, RateScale));
 	}
-
-	ENGINE_API float GetSamplePlayLength() const;
 };
 
 /**
@@ -472,7 +463,6 @@ public:
 	friend class FBlendSpaceDetails;
 	friend class FBlendSampleDetails;
 	friend class UAnimGraphNode_BlendSpaceGraphBase;
-	friend class SBlendSpaceGridWidget;
 
 	//~ Begin UObject Interface
 	virtual void PostLoad() override;
@@ -739,14 +729,13 @@ protected:
 	/** If around border, snap to the border to avoid empty hole of data that is not valid **/
 	virtual void SnapSamplesToClosestGridPoint();
 #endif // WITH_EDITOR
-
-	ENGINE_API static bool IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSample);
+	
 private:
 	// Internal helper function for GetAnimationPose variants
 	void GetAnimationPose_Internal(TArray<FBlendSampleData>& BlendSampleDataCache, TArrayView<FPoseLink> InPoseLinks, FAnimInstanceProxy* InProxy, bool bInExpectsAdditivePose, const FAnimExtractContext& ExtractionContext, /*out*/ FAnimationPoseData& OutAnimationPoseData) const;
 
 	// Internal helper function for UpdateBlendSamples and TickAssetPlayer
-	bool UpdateBlendSamples_Internal(const FVector& InBlendSpacePosition, float InDeltaTime, TArray<FBlendSampleData>& InOutOldSampleDataList, TArray<FBlendSampleData>& InOutSampleDataCache, int32& InOutCachedTriangulationIndex) const;	
+	bool UpdateBlendSamples_Internal(const FVector& InBlendSpacePosition, float InDeltaTime, TArray<FBlendSampleData>& InOutOldSampleDataList, TArray<FBlendSampleData>& InOutSampleDataCache, int32& InOutCachedTriangulationIndex) const;
 
 public:
 #if WITH_EDITORONLY_DATA

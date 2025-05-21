@@ -1086,10 +1086,7 @@ void SBlendSpaceGridWidget::PaintAnimationNames(const FGeometry& AllottedGeometr
 		{
 			const FBlendSample& Sample = Samples[SampleIndex];
 
-			const FText Name = !Sample.bUseSingleFrameForBlending ? 
-				FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex)) : 
-				FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex), FText::AsNumber(Sample.FrameIndexToSample));
-
+			const FText Name = FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(Sample, SampleIndex), FText::AsNumber(SampleIndex));
 			const FVector2D TextSize = FontMeasure->Measure(Name, FontInfo);
 			const FVector2D Padding = FVector2D(12.0f, 4.0f);
 
@@ -1943,9 +1940,7 @@ FText SBlendSpaceGridWidget::GetToolTipAnimationName() const
 					else if (HighlightedSampleIndex != INDEX_NONE && BlendSpace->IsValidBlendSampleIndex(HighlightedSampleIndex))
 					{
 						const FBlendSample& BlendSample = BlendSpace->GetBlendSample(HighlightedSampleIndex);
-						ToolTipText = !BlendSample.bUseSingleFrameForBlending ? 
-							FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(BlendSample, HighlightedSampleIndex), FText::AsNumber(HighlightedSampleIndex)) : 
-							FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(BlendSample, HighlightedSampleIndex), FText::AsNumber(HighlightedSampleIndex), FText::AsNumber(BlendSample.FrameIndexToSample));
+						ToolTipText = GetSampleName(BlendSample, HighlightedSampleIndex);
 					}
 					else if(TargetPosition.IsSet())
 					{
@@ -1965,9 +1960,7 @@ FText SBlendSpaceGridWidget::GetToolTipAnimationName() const
 					if (BlendSpace->IsValidBlendSampleIndex(DraggedSampleIndex))
 					{
 						const FBlendSample& BlendSample = BlendSpace->GetBlendSample(DraggedSampleIndex);
-						ToolTipText = !BlendSample.bUseSingleFrameForBlending ? 
-							FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(BlendSample, DraggedSampleIndex), FText::AsNumber(DraggedSampleIndex)) : 
-							FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(BlendSample, DraggedSampleIndex), FText::AsNumber(DraggedSampleIndex), FText::AsNumber(BlendSample.FrameIndexToSample));
+						ToolTipText = GetSampleName(BlendSample, DraggedSampleIndex);
 					}
 			
 					break;
@@ -2028,10 +2021,8 @@ FText SBlendSpaceGridWidget::GetToolTipSampleValue() const
 					if(BlendSpace->IsValidBlendSampleIndex(SampleData.SampleDataIndex))
 					{
 						const FBlendSample& BlendSample = BlendSpace->GetBlendSample(SampleData.SampleDataIndex);
-						const FText SampleNameWithWeight = !BlendSample.bUseSingleFrameForBlending ? 
-							FText::Format(LOCTEXT("SampleFormat", "{0} ({1}): {2}"), GetSampleName(BlendSample, SampleData.SampleDataIndex), FText::AsNumber(SampleData.SampleDataIndex),FText::AsNumber(SampleData.TotalWeight)) : 
-							FText::Format(LOCTEXT("FrameIndexSampleFormat", "{0} ({1}) (Frame {2}): {3}"), GetSampleName(BlendSample, SampleData.SampleDataIndex), FText::AsNumber(SampleData.SampleDataIndex), FText::AsNumber(BlendSample.FrameIndexToSample), FText::AsNumber(SampleData.TotalWeight));
-						TextBuilder.AppendLine(SampleNameWithWeight);
+						static const FTextFormat SampleFormat = LOCTEXT("SampleFormat", "{0}: {1}");
+						TextBuilder.AppendLine(FText::Format(SampleFormat, GetSampleName(BlendSample, SampleData.SampleDataIndex), FText::AsNumber(SampleData.TotalWeight)));
 					}
 				}
 			}
@@ -2190,14 +2181,6 @@ FText SBlendSpaceGridWidget::GetSampleErrorMessage(const FBlendSample &BlendSamp
 	{
 		static const FText SampleNotAtGridPoint = LOCTEXT("SampleNotAtGridPointErrorText", "Sample is not on a valid Grid Point");
 		return SampleNotAtGridPoint;
-	}
-	else if (const UBlendSpace* BlendSpaceBaseObject = BlendSpaceBase.Get())
-	{
-		if (!BlendSpaceBaseObject->IsSingleFrameBlendingIndexInBounds(BlendSample))
-		{
-			static const FText SamplingIndexOutOfBounds = LOCTEXT("SingleFrameBlendingIndexOutOfBounds", "Single frame blending index is out of bounds.");
-			return SamplingIndexOutOfBounds;
-		}
 	}
 
 	static const FText UnknownError = LOCTEXT("UnknownErrorText", "Sample is invalid for an Unknown Reason");

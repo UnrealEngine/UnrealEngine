@@ -128,7 +128,7 @@ namespace UE::AnimNext
 					NewNativeInterface.AnimSequence = CurSequence;
 
 					// Assume start position is normalized.
-					NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * BlendSamples[CurSampleIndex].GetSamplePlayLength();
+					NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
 					NewNativeInterface.Loop = SharedData->GetbLoop(Binding);
 
 					GraphPayload.AddNative(MoveTemp(NewPayload));

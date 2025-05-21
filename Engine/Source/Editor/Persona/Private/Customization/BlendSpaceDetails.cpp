@@ -23,7 +23,6 @@
 #include "PersonaBlendSpaceAnalysis.h"
 
 #include "DetailBuilderTypes.h"
-#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "BlendSpaceDetails"
 
@@ -270,19 +269,6 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 		if (BlendSpace->IsAsset())
 		{
 			IDetailCategoryBuilder& DetailCategoryBuilder = DetailBuilder.EditCategory(FName("Analysis"));
-
-			TWeakObjectPtr<const UBlendSpace> WeakBlendspace = BlendSpace;
-			auto ContainsSingleFrameBlendSampleVisibility = [WeakBlendspace](bool bExpectedValueForVisibility) -> EVisibility
-			{
-				if (const UBlendSpace* PinnedBlendspace = WeakBlendspace.Get())
-				{
-					const bool bValue = PinnedBlendspace->GetBlendSamples().ContainsByPredicate([](const FBlendSample& BlendSample) { return BlendSample.bUseSingleFrameForBlending; } );
-					return bExpectedValueForVisibility == bValue ? EVisibility::Visible : EVisibility::Collapsed;
-				}
-
-				return EVisibility::Collapsed;
-			};
-					
 			TSharedPtr<IPropertyHandle> AnalysisPropertiesHandle = DetailBuilder.GetProperty(
 				GET_MEMBER_NAME_CHECKED(UBlendSpace, AnalysisProperties), UBlendSpace::StaticClass());
 
@@ -408,26 +394,13 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 									this->HandleAnalysisFunctionChanged(AxisIndex, NewFunctionName);
 								}
 							})
-					]
-					.Visibility(TAttribute<EVisibility>::CreateLambda(ContainsSingleFrameBlendSampleVisibility, false));
+					];
 				}
 				else
 				{
 					DetailBuilder.HideProperty(AnalysisProperty);
 				}
 			}
-
-			// show incompatibility warning
-			const FText WarningText = LOCTEXT("AnalysisAndSingleFrameIncompatibilityWarning", "Analysis feature is not compatible with single frame blending. "
-																					  "\n\nPlease disable single frame blending in each blend sample to use analysis.");
-			FDetailWidgetRow& IncompatibilityWarningRow = DetailCategoryBuilder.AddCustomRow(WarningText)
-				.WholeRowContent()
-				[
-					SNew(SWarningOrErrorBox)
-						.MessageStyle(EMessageStyle::Warning)
-						.Message(WarningText)
-				]
-				.Visibility(TAttribute<EVisibility>::CreateLambda(ContainsSingleFrameBlendSampleVisibility, true));
 		}
 		
 		//==============================================================================================================
@@ -478,7 +451,6 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 				TSharedPtr<IPropertyHandle> SampleValueProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, SampleValue));
 				TSharedPtr<IPropertyHandle> RateScaleProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, RateScale));
 				TSharedPtr<IPropertyHandle> IncludeInAnalyseAllProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, bIncludeInAnalyseAll));
-				TSharedPtr<IPropertyHandle> UseSingleFrameBlendingProperty = BlendSampleProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBlendSample, FrameIndexToSample));
 
 				IDetailGroup& Group = DetailCategoryBuilder.AddGroup(FName("BlendSamples_Samples"), FText::GetEmpty());
 				Group.HeaderRow()
@@ -517,35 +489,31 @@ void FBlendSpaceDetails::CustomizeDetails(class IDetailLayoutBuilder& DetailBuil
 
 				FBlendSampleDetails::GenerateBlendSampleWidget(
 					[&Group, &SampleValueProperty]() -> IDetailPropertyRow& 
-						{ 
-							return Group.AddPropertyRow(SampleValueProperty.ToSharedRef()); 
-						}, 
-					FOnSampleMoved::CreateLambda(
+					{ 
+						return Group.AddPropertyRow(SampleValueProperty.ToSharedRef()); 
+					}, FOnSampleMoved::CreateLambda(
 						[this](const uint32 Index, const FVector& SampleValue, bool bIsInteractive) 
+				{
+					if (BlendSpace->IsValidBlendSampleIndex(Index) && BlendSpace->GetBlendSample(Index).SampleValue !=
+						SampleValue && !BlendSpace->IsTooCloseToExistingSamplePoint(SampleValue, Index))
+					{
+						BlendSpace->Modify();
+						bool bMoveSuccesful = BlendSpace->EditSampleValue(Index, SampleValue);
+						if (bMoveSuccesful)
 						{
-							if (BlendSpace->IsValidBlendSampleIndex(Index) && BlendSpace->GetBlendSample(Index).SampleValue !=
-								SampleValue && !BlendSpace->IsTooCloseToExistingSamplePoint(SampleValue, Index))
-							{
-								BlendSpace->Modify();
-								bool bMoveSuccesful = BlendSpace->EditSampleValue(Index, SampleValue);
-								if (bMoveSuccesful)
-								{
-									BlendSpace->ValidateSampleData();
-									FPropertyChangedEvent ChangedEvent(
-										nullptr, bIsInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
-									BlendSpace->PostEditChangeProperty(ChangedEvent);
-								}
-							}
-						}), 
-					BlendSpace, SampleIndex, false);
+							BlendSpace->ValidateSampleData();
+							FPropertyChangedEvent ChangedEvent(
+								nullptr, bIsInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+							BlendSpace->PostEditChangeProperty(ChangedEvent);
+						}
+					}
+				}), BlendSpace, SampleIndex, false);
 
 				if(BlendSpace->IsAsset())
 				{
 					IDetailPropertyRow& AnimationRow = Group.AddPropertyRow(AnimationProperty.ToSharedRef());
 					FBlendSampleDetails::GenerateAnimationWidget(AnimationRow, BlendSpace, AnimationProperty);
 					Group.AddPropertyRow(RateScaleProperty.ToSharedRef());
-					IDetailPropertyRow& UseSingleFrameBlendingPropertyRow = Group.AddPropertyRow(UseSingleFrameBlendingProperty.ToSharedRef());
-					FBlendSampleDetails::GenerateSingleFrameBlendingWidget(UseSingleFrameBlendingPropertyRow, UseSingleFrameBlendingProperty.ToSharedRef(), AnimationProperty.ToSharedRef());
 					Group.AddPropertyRow(IncludeInAnalyseAllProperty.ToSharedRef());
 				}
 				else if(BlendSpaceNode.Get())
