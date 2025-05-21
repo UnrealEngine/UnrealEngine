@@ -606,6 +606,11 @@ const TCHAR* FUnixPlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 Bu
 	return OutBuffer;
 }
 
+uint32 FUnixPlatformMisc::GetLastError()
+{
+	return (uint32)errno;
+}
+
 CORE_API TFunction<EAppReturnType::Type(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)> MessageBoxExtCallback;
 
 EAppReturnType::Type FUnixPlatformMisc::MessageBoxExt(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)

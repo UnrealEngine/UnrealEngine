@@ -99,6 +99,11 @@ const TCHAR* FApplePlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32 B
 	return OutBuffer;
 }
 
+uint32 FApplePlatformMisc::GetLastError()
+{
+	return (uint32)errno;
+}
+
 FString FApplePlatformMisc::GetDefaultLocale()
 {
 	CFLocaleRef Locale = CFLocaleCopyCurrent();

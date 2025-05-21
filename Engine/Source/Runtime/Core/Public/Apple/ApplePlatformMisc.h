@@ -72,6 +72,7 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 
 	static void LocalPrint(const TCHAR* Message);
 	static const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
+	static uint32 GetLastError();
 	static int32 NumberOfCores();
 	
 	/** @return Whether filehandles can be opened on one thread and read/written on another thread */
