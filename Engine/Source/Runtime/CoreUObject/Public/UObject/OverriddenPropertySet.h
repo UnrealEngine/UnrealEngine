@@ -205,21 +205,63 @@ inline FString GetOverriddenOperationString(EOverriddenPropertyOperation Operati
 }
 
 USTRUCT()
+struct FOverriddenPropertyPath
+{
+	GENERATED_BODY()
+
+	FOverriddenPropertyPath(const FName Name);
+
+	FOverriddenPropertyPath() = default;
+	FOverriddenPropertyPath(const FOverriddenPropertyPath&) = default;
+	FOverriddenPropertyPath(FOverriddenPropertyPath&&) = default;
+	FOverriddenPropertyPath& operator=(const FOverriddenPropertyPath&) = default;
+	FOverriddenPropertyPath& operator=(FOverriddenPropertyPath&&) = default;
+
+	FOverriddenPropertyPath& operator=(const FName Name);
+	FOverriddenPropertyPath operator+(const FName Name) const;
+	FOverriddenPropertyPath operator+(const FOverriddenPropertyPath& Other) const;
+	void operator+=(const FName Name);
+	void operator+=(const FOverriddenPropertyPath& Other);
+
+	bool operator==(const FOverriddenPropertyPath& Other) const
+	{
+		return CachedHash == Other.CachedHash;
+	}
+
+	bool IsEmpty() const
+	{
+		return Path.IsEmpty();
+	}
+
+	FString ToString() const;
+
+private:
+	UPROPERTY()
+	TArray<FName> Path;
+
+	UPROPERTY()
+	uint32 CachedHash = 0;
+
+	friend uint32 GetTypeHash(const FOverriddenPropertyPath& MappableString)
+	{
+		return MappableString.CachedHash;
+	}
+};
+
+USTRUCT()
 struct FOverriddenPropertyNodeID
 {
 	GENERATED_BODY()
 
-	FOverriddenPropertyNodeID(const FProperty* Property = nullptr);
+	COREUOBJECT_API FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property);
+	COREUOBJECT_API FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject);
+	COREUOBJECT_API FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& SubNodeID);
 
-	FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
-		: Object(InObject)
-	{
-		// Note: Using ObjectIndex by itself is not sufficient for an enduring unique identifier
-		// as re-instantiation can cause a reuse of the index for another object. Appending the serial solves this issue
-		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(InObject);
-		Path = *(FString::Printf(TEXT("%d%d"), ObjectIndex, GUObjectArray.AllocateSerialNumber(ObjectIndex)));
-	}
-	FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID& ParentNodeID, const FOverriddenPropertyNodeID& SubNodeID);
+	FOverriddenPropertyNodeID() = default;
+	FOverriddenPropertyNodeID(const FOverriddenPropertyNodeID&) = default;
+	FOverriddenPropertyNodeID(FOverriddenPropertyNodeID&&) = default;
+	FOverriddenPropertyNodeID& operator=(const FOverriddenPropertyNodeID&) = default;
+	FOverriddenPropertyNodeID& operator=(FOverriddenPropertyNodeID&&) = default;
 
 	static COREUOBJECT_API FOverriddenPropertyNodeID RootNodeId();
 
@@ -241,7 +283,7 @@ struct FOverriddenPropertyNodeID
 
 	bool IsValid() const
 	{
-		return !Path.IsNone();
+		return !Path.IsEmpty();
 	}
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
@@ -255,7 +297,7 @@ struct FOverriddenPropertyNodeID
 
 private:
 	UPROPERTY()
-	FName Path;
+	FOverriddenPropertyPath Path;
 
 	/* NOTE: Not always valid can point to a destroyed or can be a stale ptr. Use with cautiousness
 	 * This can happen during reinstantiation. It is only there for ptr comparison in the ==.
@@ -279,8 +321,17 @@ struct FOverriddenPropertyNode
 {
 	GENERATED_BODY()
 
-	FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID = FOverriddenPropertyNodeID())
+	FOverriddenPropertyNode() = default;
+	FOverriddenPropertyNode(const FOverriddenPropertyNode&) = default;
+	FOverriddenPropertyNode(FOverriddenPropertyNode&&) = default;
+	FOverriddenPropertyNode& operator=(const FOverriddenPropertyNode&) = default;
+	FOverriddenPropertyNode& operator=(FOverriddenPropertyNode&&) = default;
+
+	FOverriddenPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 		: NodeID(InNodeID)
+	{}
+	FOverriddenPropertyNode(FOverriddenPropertyNodeID&& InNodeID)
+		: NodeID(MoveTemp(InNodeID))
 	{}
 
 	UPROPERTY()
