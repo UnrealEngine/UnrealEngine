@@ -361,22 +361,6 @@ bool FApplePlatformMisc::IsOSAtLeastVersion(const uint32 MacOSVersion[3], const 
 	return true;
 }
 
-void FApplePlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
-{
-	UE_LOG(LogApplePlatformMisc, Log,  TEXT("FApplePlatformMisc::RequestExit(%i, %s)"), Force,
-		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
-	if( Force )
-	{
-		// effectivelly exits the application
-		_Exit(0);
-	}
-	else
-	{
-		// Tell the platform specific code we want to exit cleanly from the main loop.
-		RequestEngineExit(TEXT("ApplePlatform RequestExit"));
-	}
-}
-
 #if APPLE_PROFILING_ENABLED
 
 void FApplePlatformMisc::BeginNamedEvent(const struct FColor& Color, const TCHAR* Text)

@@ -112,6 +112,11 @@ struct FIOSPlatformProperties
 	{
 		return true;
 	}
+
+	static constexpr FORCEINLINE bool SupportsQuit()
+	{
+		return true;
+	}
 };
 
 struct FTVOSPlatformProperties : public FIOSPlatformProperties

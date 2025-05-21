@@ -62,6 +62,13 @@ namespace IOSDisplayConstants
 	// during shutdown, this can cause crashes (only non-backgrounding apps do this)
 	if (IsEngineExitRequested())
 	{
+		for( auto& NextEvent : ListeningEvents )
+		{
+			NextEvent->Trigger();
+		}
+		
+		ListeningEvents.Empty();
+
 		return;
 	};
 
