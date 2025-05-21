@@ -110,7 +110,8 @@ namespace uba
 				else if (name.StartsWith("executable_path/"))
 				{
 					auto executablePath = name.Skip(16).data;
-					UBA_ASSERT(*executablePath == 0);
+					if (*executablePath != 0)
+						loaderPaths[loaderPathsCount++] = executablePath;
 				}
 				else if (name.StartsWith("loader_path/"))
 				{
