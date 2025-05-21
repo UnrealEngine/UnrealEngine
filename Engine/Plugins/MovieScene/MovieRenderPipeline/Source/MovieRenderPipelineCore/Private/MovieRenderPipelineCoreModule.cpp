@@ -6,18 +6,27 @@
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "TimerManager.h"
 #include "MoviePipeline.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
 #include "UObject/ICookInfo.h"
 
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarAddCodeReferencedAssetsToCook(
+	TEXT("MoviePipeline.AddCodeReferencedAssetsToCook"), true,
+	TEXT("Add code-referenced-only assets to the cook.")
+	TEXT("Can be disabled for a project that restricts this plugin's usage to the Editor target."),
+	ECVF_Default);
+#endif
+
 FName IMoviePipelineBurnInExtension::ModularFeatureName = "ModularFeature_MoviePipelineBurnInExt";
 
 void FMovieRenderPipelineCoreModule::StartupModule()
 {
 #if WITH_EDITOR
-	if (IsRunningCookCommandlet())
+	if (IsRunningCookCommandlet() && CVarAddCodeReferencedAssetsToCook.GetValueOnGameThread())
 	{
 		UE::Cook::FDelegates::ModifyCook.AddLambda(
 			[](UE::Cook::ICookInfo& CookInfo, TArray<UE::Cook::FPackageCookRule>& InOutPackageCookRules)
