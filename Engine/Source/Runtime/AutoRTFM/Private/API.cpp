@@ -722,7 +722,7 @@ AUTORTFM_CORE_API void ProcessAllPendingOpenToClosedRegistrations()
 
 // The AutoRTFM public API.
 
-extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI)
+extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexcept
 {
 	AUTORTFM_ENSURE_MSG(!FContext::Get(), "AutoRTFM initialized twice");
 	AUTORTFM_ASSERT(ExternAPI);
@@ -737,7 +737,7 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI)
 
 // Each function will be forked by the compiler into an open and closed variant.
 // autortfm_is_closed() is used to branch to the closed variants declared above.
-extern "C" bool autortfm_is_transactional()
+extern "C" bool autortfm_is_transactional() noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -753,7 +753,7 @@ extern "C" bool autortfm_is_transactional()
 	return false;
 }
 
-extern "C" bool autortfm_is_committing_or_aborting()
+extern "C" bool autortfm_is_committing_or_aborting() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
@@ -801,7 +801,7 @@ extern "C" void autortfm_commit(void (*UninstrumentedWork)(void*), void (*Instru
 	AUTORTFM_FATAL_IF(Result != autortfm_committed, "Unexpected transaction result: %u", Result);
 }
 
-extern "C" void autortfm_abort()
+extern "C" void autortfm_abort() noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -812,7 +812,7 @@ extern "C" void autortfm_abort()
 	FContext::Get()->AbortByRequestAndThrow();
 }
 
-extern "C" bool autortfm_start_transaction()
+extern "C" bool autortfm_start_transaction() noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -826,7 +826,7 @@ extern "C" bool autortfm_start_transaction()
 	return true;
 }
 
-extern "C" autortfm_result autortfm_commit_transaction()
+extern "C" autortfm_result autortfm_commit_transaction() noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -838,13 +838,13 @@ extern "C" autortfm_result autortfm_commit_transaction()
 	return static_cast<autortfm_result>(FContext::Get()->CommitTransaction());
 }
 
-extern "C" void autortfm_abort_transaction()
+extern "C" void autortfm_abort_transaction() noexcept
 {
 	AUTORTFM_ASSERT(autortfm_is_closed()); // RollbackTransaction should be used when in the open.
 	RTFM_autortfm_abort_transaction();
 }
 
-extern "C" autortfm_result autortfm_rollback_transaction()
+extern "C" autortfm_result autortfm_rollback_transaction() noexcept
 {
 	AUTORTFM_ASSERT(!autortfm_is_closed()); // AbortTransaction should be used when in the closed.
 	FContext* const Context = FContext::Get();
@@ -852,7 +852,7 @@ extern "C" autortfm_result autortfm_rollback_transaction()
 	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByRequest));
 }
 
-extern "C" autortfm_result autortfm_cascading_rollback_transaction()
+extern "C" autortfm_result autortfm_cascading_rollback_transaction() noexcept
 {
 	AUTORTFM_ASSERT(!autortfm_is_closed());
 
@@ -861,7 +861,7 @@ extern "C" autortfm_result autortfm_cascading_rollback_transaction()
 	return static_cast<autortfm_result>(Context->RollbackTransaction(EContextStatus::AbortedByCascadingAbort));
 }
 
-extern "C" void autortfm_clear_transaction_status()
+extern "C" void autortfm_clear_transaction_status() noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -872,12 +872,12 @@ extern "C" void autortfm_clear_transaction_status()
 	FContext::Get()->ClearTransactionStatus();
 }
 
-extern "C" autortfm_status autortfm_get_context_status()
+extern "C" autortfm_status autortfm_get_context_status() noexcept
 {
 	return static_cast<autortfm_status>(FContext::Get()->GetStatus());
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting()
+extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting() noexcept
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
@@ -887,7 +887,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting()
 	return false;
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw()
+extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw() noexcept
 {
 	FContext::Get()->Throw();
 	return true;
@@ -954,7 +954,7 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 	return Result;
 }
 
-extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
+extern "C" void autortfm_record_open_write(void* Ptr, size_t Size) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -969,7 +969,7 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
 	}
 }
 
-extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size)
+extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -984,7 +984,7 @@ extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_
 	}
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table)
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
 {
 	Table->Next = GPendingOpenToClosedRegistrations;
 	GPendingOpenToClosedRegistrations = Table;
@@ -995,7 +995,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_to_closed_function
 	}
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table)
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functions(autortfm_open_to_closed_table* Table) noexcept
 {
 	if (Table == GPendingOpenToClosedRegistrations)
 	{
@@ -1024,7 +1024,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functi
 	// then something will need to be done here.
 }
 
-extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
+extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr) noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -1135,7 +1135,7 @@ extern "C" void autortfm_on_commit(void (*Work)(void*), void* Arg)
     Work(Arg);
 }
 
-extern "C" void autortfm_on_abort(void (*Work)(void*), void* Arg)
+extern "C" void autortfm_on_abort(void (*Work)(void*), void* Arg) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -1144,7 +1144,7 @@ extern "C" void autortfm_on_abort(void (*Work)(void*), void* Arg)
 
 }
 
-extern "C" void autortfm_push_on_abort_handler(const void* Key, void (*Work)(void*), void* Arg)
+extern "C" void autortfm_push_on_abort_handler(const void* Key, void (*Work)(void*), void* Arg) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -1153,7 +1153,7 @@ extern "C" void autortfm_push_on_abort_handler(const void* Key, void (*Work)(voi
 
 }
 
-extern "C" void autortfm_pop_on_abort_handler(const void* Key)
+extern "C" void autortfm_pop_on_abort_handler(const void* Key) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -1162,7 +1162,7 @@ extern "C" void autortfm_pop_on_abort_handler(const void* Key)
 
 }
 
-extern "C" void* autortfm_did_allocate(void* Ptr, size_t Size)
+extern "C" void* autortfm_did_allocate(void* Ptr, size_t Size) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -1172,7 +1172,7 @@ extern "C" void* autortfm_did_allocate(void* Ptr, size_t Size)
     return Ptr;
 }
 
-extern "C" void autortfm_did_free(void* Ptr)
+extern "C" void autortfm_did_free(void* Ptr) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -1200,7 +1200,7 @@ extern "C" void autortfm_did_free(void* Ptr)
 // compiler pass. Should not be called manually by the user, a call to this will
 // be injected by the compiler into a global constructor in the AutoRTFM compiled
 // code.
-extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const size_t Size)
+extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
 {
     struct FConstants final
     {

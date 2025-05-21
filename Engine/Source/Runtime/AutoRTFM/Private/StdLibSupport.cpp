@@ -595,6 +595,17 @@ int RTFM_atexit(void(*Callback)(void)) throw()
 	return 0;
 }
 
+#if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_EXCEPTIONS_ENABLED
+extern "C" void __stdcall _CxxThrowException(void* pExceptionObject, struct _ThrowInfo* pThrowInfo);
+#endif
+
+#if AUTORTFM_PLATFORM_LINUX && AUTORTFM_EXCEPTIONS_ENABLED
+extern "C" void __cxa_throw(void* thrown_exception, struct std::type_info * tinfo, void (*dest)(void*));
+extern "C" void* __cxa_allocate_exception(size_t thrown_size) throw();
+extern "C" void* __cxa_begin_catch(void* exceptionObject) throw();
+extern "C" void __cxa_end_catch();
+#endif
+
 }  // anonymous namespace
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -805,6 +816,17 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_Query_perf_counter),
 #else
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_ZNSt3__112__next_primeEm),
+#endif
+
+#if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_EXCEPTIONS_ENABLED
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(_CxxThrowException),
+#endif
+
+#if AUTORTFM_PLATFORM_LINUX && AUTORTFM_EXCEPTIONS_ENABLED
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(__cxa_allocate_exception),
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(__cxa_throw),
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(__cxa_begin_catch),
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(__cxa_end_catch),
 #endif
 
 #if AUTORTFM_PLATFORM_LINUX

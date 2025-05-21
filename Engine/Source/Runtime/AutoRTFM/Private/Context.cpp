@@ -444,6 +444,43 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	if (!CurrentTransaction)
 	{
+		// If exceptions are enabled, then ensure that the transaction is automatically committed if
+		// an exception is thrown inside the transaction and the handler is outside the transaction.
+		struct FAutoCommitter final
+		{
+			FAutoCommitter(FContext& Context) : Context{Context} {}
+			~FAutoCommitter()
+			{
+				if (bCommitOnDestruct)
+				{
+					Commit();
+				}
+			}
+
+			void Commit()
+			{
+				bCommitOnDestruct = false;
+
+				if (!Context.CurrentTransaction->IsDone())
+				{
+					Context.CurrentTransaction->SetDone();
+				}
+
+				Context.PopCallNest();
+				Context.PopTransaction();
+				Context.ClearTransactionStatus();
+
+				AUTORTFM_ASSERT(Context.CurrentNest == nullptr);
+				AUTORTFM_ASSERT(Context.CurrentTransaction == nullptr);
+
+				Context.Reset();
+			}
+		private:
+			FContext& Context;
+			bool bCommitOnDestruct = true;
+		};
+		FAutoCommitter AutoCommitter(*this);
+
 		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
 
 		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
@@ -574,23 +611,52 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 			break;
 		}
 
-		if (!NewTransaction->IsDone())
-		{
-			NewTransaction->SetDone();
-		}
-
-		PopCallNest();
-		PopTransaction();
-		ClearTransactionStatus();
-
-		AUTORTFM_ASSERT(CurrentNest == nullptr);
-		AUTORTFM_ASSERT(CurrentTransaction == nullptr);
-
-        Reset();
+		AutoCommitter.Commit();
 	}
-    else
-    {
+	else
+	{
 		// This transaction is within another transaction
+
+		// If exceptions are enabled, then ensure that the transaction is automatically committed if
+		// an exception is thrown inside the transaction and the handler is outside the transaction.
+		struct FAutoCommitter final
+		{
+			FAutoCommitter(FContext& Context) : Context{Context} {}
+			~FAutoCommitter()
+			{
+				if (bCommitOnDestruct)
+				{
+					Apply();
+				}
+			}
+
+			ETransactionResult Apply()
+			{
+				bCommitOnDestruct = false;
+
+				ETransactionResult Result = Context.ResolveNestedTransaction(Context.CurrentTransaction);
+				
+				Context.PopCallNest();
+				Context.PopTransaction();
+
+				AUTORTFM_ASSERT(Context.CurrentNest != nullptr);
+				AUTORTFM_ASSERT(Context.CurrentTransaction != nullptr);
+
+				// Cascading aborts should cause all transactions to abort!
+				if (Result == ETransactionResult::AbortedByCascade)
+				{
+					Context.CurrentTransaction->AbortAndThrow();
+				}
+
+				Context.ClearTransactionStatus();
+				return Result;
+			}
+		private:
+			FContext& Context;
+			bool bCommitOnDestruct = true;
+		};
+		FAutoCommitter AutoCommitter(*this);
+
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
 		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::GetCurrent());
@@ -629,27 +695,10 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				}
 			}
 
-			Result = ResolveNestedTransaction(NewTransaction);
 			break;
 		}
 
-		PopCallNest();
-		PopTransaction();
-
-		AUTORTFM_ASSERT(CurrentNest != nullptr);
-		AUTORTFM_ASSERT(CurrentTransaction != nullptr);
-
-		// Cascading aborts should cause all transactions to abort!
-		switch (Result)
-		{
-		default:
-			break;
-		case ETransactionResult::AbortedByCascade:
-			CurrentTransaction->AbortAndThrow();
-			break;
-		}
-
-		ClearTransactionStatus();
+		Result = AutoCommitter.Apply();
 	}
 
 	return Result;

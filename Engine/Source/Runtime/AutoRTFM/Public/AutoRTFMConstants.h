@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include <cstdint>
-
 // WARNING: Any change in these constants will require a re-patch and re-build of LLVM!
 
 #ifdef __cplusplus
+#include <cstdint>
+
 extern "C"
 {
 #endif
