@@ -1364,6 +1364,22 @@ FString UStateTree::DebugInternalLayoutAsString() const
 		}
 	}
 
+	// Shared Instance InstanceData data (e.g. conditions/evaluators)
+	DebugString.Appendf(TEXT("\nShared Instance Data(%d)\n"), SharedInstanceData.Num());
+	for (int32 Index = 0; Index < SharedInstanceData.Num(); Index++)
+	{
+		if (SharedInstanceData.IsObject(Index))
+		{
+			const UObject* Data = SharedInstanceData.GetObject(Index);
+			PrintObjectNameSafe(Index, Data);
+		}
+		else
+		{
+			const FConstStructView Data = SharedInstanceData.GetStruct(Index);
+			PrintViewNameSafe(Index, Data);
+		}
+	}
+
 	// External data (e.g. fragments, subsystems)
 	DebugString.Appendf(TEXT("\nExternal Data(%d)\n"), ExternalDataDescs.Num());
 	if (ExternalDataDescs.Num())
@@ -1430,12 +1446,12 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	DebugString.Appendf(TEXT("\nEvaluators(%d)\n"), EvaluatorsNum);
 	if (EvaluatorsNum)
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-30s | %8s | %10s ]\n"),
+		DebugString.Appendf(TEXT("  [ (Idx) | %-30s | %8s | %14s ]\n"),
 			TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
 		for (int32 EvalIndex = EvaluatorsBegin; EvalIndex < (EvaluatorsBegin + EvaluatorsNum); EvalIndex++)
 		{
 			const FStateTreeEvaluatorBase& Eval = Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-			DebugString.Appendf(TEXT("  | (%3d) | %-30s | %8d | %10s |\n"),
+			DebugString.Appendf(TEXT("  | (%3d) | %-30s | %8d | %14s |\n"),
 				EvalIndex,
 				*Eval.Name.ToString(),
 				Eval.BindingsBatch.Get(),
@@ -1444,7 +1460,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	}
 
 	// Tasks
-	DebugString.Appendf(TEXT("\nTasks\n  [ (Idx) | %-30s | %-30s | %8s | %10s ]\n"),
+	DebugString.Appendf(TEXT("\nTasks\n  [ (Idx) | %-30s | %-30s | %8s | %14s ]\n"),
 		TEXT("State"), TEXT("Name"), TEXT("Bindings"), TEXT("Struct Idx"));
 	for (const FCompactStateTreeState& State : States)
 	{
@@ -1453,7 +1469,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 			for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
 			{
 				const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %10s |\n"),
+				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %14s |\n"),
 					TaskIndex,
 					*State.Name.ToString(),
 					*Task.Name.ToString(),
@@ -1465,7 +1481,7 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	for (int32 TaskIndex = GlobalTasksBegin; TaskIndex < (GlobalTasksBegin + GlobalTasksNum); TaskIndex++)
 	{
 		const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %10s |\n"),
+		DebugString.Appendf(TEXT("  | (%3d) | %-30s | %-30s | %8d | %14s |\n"),
 			TaskIndex,
 			TEXT("Global"),
 			*Task.Name.ToString(),
@@ -1474,14 +1490,14 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	}
 
 	// Conditions
-	DebugString.Appendf(TEXT("\nConditions\n  [ (Idx) | %-30s | %8s | %12s | %10s ]\n"),
+	DebugString.Appendf(TEXT("\nConditions\n  [ (Idx) | %-30s | %8s | %12s | %14s ]\n"),
 		TEXT("Name"), TEXT("Operand"), TEXT("Evaluation"), TEXT("Struct Idx"));
 	{
 		for (int32 Index = 0; Index < Nodes.Num(); ++Index)
 		{
 			if(const FStateTreeConditionBase* Cond = Nodes[Index].GetPtr<const FStateTreeConditionBase>())
 			{
-				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %8s | %12s | %10s |\n"),
+				DebugString.Appendf(TEXT("  | (%3d) | %-30s | %8s | %12s | %14s |\n"),
 					Index,
 					*Cond->Name.ToString(),
 					*UEnum::GetDisplayValueAsText(Cond->Operand).ToString(),

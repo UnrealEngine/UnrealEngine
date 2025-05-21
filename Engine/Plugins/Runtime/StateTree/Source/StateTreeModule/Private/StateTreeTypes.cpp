@@ -147,15 +147,15 @@ FString FStateTreeDataHandle::Describe() const
 	case EStateTreeDataSourceType::GlobalInstanceData:
 		return FString::Printf(TEXT("Global[%d]"), Index);
 	case EStateTreeDataSourceType::GlobalInstanceDataObject:
-		return FString::Printf(TEXT("GlobalO[%d]"), Index);
+		return FString::Printf(TEXT("GlobalObj[%d]"), Index);
 	case EStateTreeDataSourceType::ActiveInstanceData:
 		return FString::Printf(TEXT("Active[%d]"), Index);
 	case EStateTreeDataSourceType::ActiveInstanceDataObject:
-		return FString::Printf(TEXT("ActiveO[%d]"), Index);
+		return FString::Printf(TEXT("ActiveObj[%d]"), Index);
 	case EStateTreeDataSourceType::SharedInstanceData:
 		return FString::Printf(TEXT("Shared[%d]"), Index);
 	case EStateTreeDataSourceType::SharedInstanceDataObject:
-		return FString::Printf(TEXT("SharedO[%d]"), Index);
+		return FString::Printf(TEXT("SharedObj[%d]"), Index);
 	case EStateTreeDataSourceType::ContextData:
 		return FString::Printf(TEXT("Context[%d]"), Index);
 	case EStateTreeDataSourceType::GlobalParameterData:

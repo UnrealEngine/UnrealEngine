@@ -1265,7 +1265,7 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 	DebugString.Appendf(TEXT("\nSourceStructs (%d)\n"), GetNumBindableStructDescriptors());
 	if (GetNumBindableStructDescriptors())
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | % -40s | % -55s ]\n"), TEXT("Type"), TEXT("DataSource"), TEXT("Name"));
+		DebugString.Appendf(TEXT("  [ (Idx) | %-45s | % -80s ]\n"), TEXT("Type"), TEXT("DataSource"));
 		int32 Index = 0;
 		VisitSourceStructDescriptorInternal([&Index, &DebugString](const FPropertyBindingBindableStructDescriptor& Descriptor)
 		{
@@ -1321,10 +1321,10 @@ FString FPropertyBindingBindingCollection::DebugAsString() const
 	DebugString.Appendf(TEXT("\nPropertyCopies (%d)\n"), PropertyCopies.Num());
 	if (PropertyCopies.Num())
 	{
-		DebugString.Appendf(TEXT("  [ (Idx) | %-7s | %-4s | %-7s | %-10s | %-7s | %-4s | %-7s | %-10s | %-15s | %-20s | %-4s ]\n"),
+		DebugString.Appendf(TEXT("  [ (Idx) | %-7s | %-4s | %-7s | %-10s | %-7s | %-4s | %-7s | %-10s | %-20s | %-4s ]\n"),
 			TEXT("Src Idx"), TEXT("Off."), TEXT("Next"), TEXT("Type"),
 			TEXT("Tgt Idx"), TEXT("Off."), TEXT("Next"), TEXT("Type"),
-			TEXT("Source"), TEXT("Copy Type"), TEXT("Size"));
+			TEXT("Copy Type"), TEXT("Size"));
 		for (int32 Index = 0; Index < PropertyCopies.Num(); ++Index)
 		{
 			const FPropertyBindingCopyInfo& PropertyCopy = PropertyCopies[Index];
