@@ -789,6 +789,20 @@ void FD3D12DynamicRHI::RHIFlushResourceBarriers(FRHICommandListBase& RHICmdList,
 	FD3D12CommandContext::Get(RHICmdList, InGPUIndex).FlushResourceBarriers();
 }
 
+void FD3D12DynamicRHI::RHIUpdateResourceResidency(FRHICommandListBase& RHICmdList, uint32 InGPUIndex, FRHIResource* InResource)
+{
+	if (InResource->GetType() == RRT_Buffer)
+	{
+		FD3D12Buffer* D3D12Buffer = ResourceCast(static_cast<FRHIBuffer*>(InResource), InGPUIndex);
+		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Buffer->GetResource());
+	}
+	else if (InResource->GetType() == RRT_Texture || InResource->GetType() == RRT_TextureReference)
+	{
+		FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(static_cast<FRHITexture*>(InResource), InGPUIndex);
+		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Texture->GetResource());
+	}
+}
+
 void* FD3D12DynamicRHI::RHIGetNativeDevice()
 {
 	return (void*)GetAdapter().GetD3DDevice();
