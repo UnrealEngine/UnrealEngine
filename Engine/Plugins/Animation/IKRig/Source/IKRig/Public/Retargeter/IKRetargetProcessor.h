@@ -97,12 +97,6 @@ struct FRetargetSkeleton
 	
 	UE_API void Reset();
 
-	UE_API void GenerateRetargetPose(
-		const FName InRetargetPoseName,
-		const FIKRetargetPose* InRetargetPose,
-		const FName PelvisBoneName,
-		const double ScaleFactor);
-
 	UE_API int32 FindBoneIndexByName(const FName InName) const;
 
 	UE_API int32 GetParentIndex(const int32 BoneIndex) const;
@@ -124,12 +118,16 @@ struct FRetargetSkeleton
 	
 	UE_API void UpdateGlobalTransformOfSingleBone(
 		const int32 BoneIndex,
-		const TArray<FTransform>& InLocalPose,
+		const FTransform& InLocalTransform,
 		TArray<FTransform>& OutGlobalPose) const;
 	
 	UE_API void UpdateLocalTransformOfSingleBone(
 		const int32 BoneIndex,
 		TArray<FTransform>& OutLocalPose,
+		const TArray<FTransform>& InGlobalPose) const;
+
+	UE_API FTransform GetLocalTransformOfSingleBone(
+		const int32 BoneIndex,
 		const TArray<FTransform>& InGlobalPose) const;
 
 	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
@@ -163,11 +161,6 @@ struct FTargetSkeleton : public FRetargetSkeleton
 		const FName RetargetRootBone);
 
 	void Reset();
-
-	void UpdateGlobalTransformsWithMask(
-		const TArray<bool>& InBoneMask,
-		const TArray<FTransform>& InLocalPose,
-		TArray<FTransform>& InOutGlobalPose) const;
 
 	void SetRetargetedBones(const TSet<int32>& InRetargetedBones);
 
@@ -417,7 +410,7 @@ public:
 
 	/** Does a partial reinitialization (at runtime) whenever the retarget pose is swapped to a different or if the
 	 * pose has been modified. Does nothing if the pose has not changed. */
-	UE_API void UpdateRetargetPoseAtRuntime(const FName NewRetargetPoseName, ERetargetSourceOrTarget SourceOrTarget);
+	UE_API void UpdateRetargetPoseAtRuntime(const FName RetargetPoseToUseName, ERetargetSourceOrTarget SourceOrTarget);
 
 	/** Get read-only access to either source or target skeleton. */
 	UE_API const FRetargetSkeleton& GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const;

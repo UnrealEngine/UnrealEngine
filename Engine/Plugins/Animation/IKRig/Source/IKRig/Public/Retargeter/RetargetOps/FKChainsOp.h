@@ -38,6 +38,10 @@ struct FChainDecoderFK
 		const int32 InRetargetRootBoneIndex,
 		const int32 InChainRootBoneIndex,
 		const FTargetSkeleton& InTargetSkeleton);
+
+	void UpdateIntermediateLocalTransforms(
+		const FTargetSkeleton& TargetSkeleton,
+		const TArray<FTransform> &InOutGlobalPose);
 	
 	void DecodePose(
 		const FIKRetargetPelvisMotionOp* PelvisMotionOp,
@@ -71,6 +75,7 @@ private:
 	
 	TArray<FTransform> CurrentGlobalTransforms;
 	TArray<int32> IntermediateParentIndices;
+	TArray<FTransform> IntermediateLocalTransforms;
 	const FResolvedBoneChain* BoneChain;
 };
 
@@ -277,6 +282,10 @@ private:
 	
 	/** The Source/Target pairs of Bone Chains retargeted using the FK algorithm */
 	TArray<FChainPairFK> ChainPairsFK;
+
+	/** Children of the FK chains that need updated after the chains are retargeted */
+	TArray<int32> NonRetargetedChildrenToUpdate;
+	TArray<FTransform> ChildrenToUpdateLocalTransforms;
 };
 
 /* The blueprint/python API for editing a FK Chains Op */

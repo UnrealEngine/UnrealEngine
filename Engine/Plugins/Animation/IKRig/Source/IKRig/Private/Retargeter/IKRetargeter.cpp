@@ -604,6 +604,12 @@ void UIKRetargeter::CleanOpStack()
 		}
 		return INDEX_NONE;
 	};
+
+	// remove null ops (could happen if op is in plugin that is not loaded)
+	RetargetOps.RemoveAll([](const FInstancedStruct& InOp)
+	{
+		return !InOp.IsValid();
+	});
 	
 	// enforce unique non-None names on all ops
 	for (int32 OpIndex=0; OpIndex<RetargetOps.Num(); ++OpIndex)

@@ -225,12 +225,12 @@ public:
 // Retarget Pose Op Customization
 //
 
-class FRetargetPoseOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+class FAdditivePoseOpCustomization : public FIKRetargetOpBaseSettingsCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
 	{
-		return MakeShared<FRetargetPoseOpCustomization>();
+		return MakeShared<FAdditivePoseOpCustomization>();
 	}
 
 	// IPropertyTypeCustomization
@@ -244,8 +244,7 @@ private:
 	
 	void UpdatePoseNameOptions();
 
-	TSharedPtr<IPropertyHandle> SourceOrTargetProperty;
-	TSharedPtr<IPropertyHandle> CurrentPoseProperty;
+	TSharedPtr<IPropertyHandle> PoseToApplyProperty;
 	
 	TSharedPtr<FName> CurrentPoseOption;
 	TArray<TSharedPtr<FName>> PoseNameOptions;
@@ -257,5 +256,5 @@ class URetargetPoseOpSettingsWrapper : public UIKRigStructWrapperBase
 	GENERATED_BODY()
 public:
 	UPROPERTY(EditAnywhere, Category = "Retarget Pose Settings")
-	FIKRetargetPoseOpSettings Settings;
+	FIKRetargetAdditivePoseOpSettings Settings;
 };

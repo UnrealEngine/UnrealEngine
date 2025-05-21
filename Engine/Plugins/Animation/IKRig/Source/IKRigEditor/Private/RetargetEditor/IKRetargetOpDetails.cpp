@@ -541,7 +541,7 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 	];
 }
 
-void FRetargetPoseOpCustomization::CustomizeChildren(
+void FAdditivePoseOpCustomization::CustomizeChildren(
 	TSharedRef<IPropertyHandle> StructPropertyHandle,
 	IDetailChildrenBuilder& ChildBuilder,
 	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -552,29 +552,15 @@ void FRetargetPoseOpCustomization::CustomizeChildren(
 	}
 
 	// store property handles for callbacks
-	SourceOrTargetProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, SourceOrTarget));
-	CurrentPoseProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, CurrentPose));
+	PoseToApplyProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetAdditivePoseOpSettings, PoseToApply));
 
-	// add the source/target property
-	ChildBuilder.AddProperty(SourceOrTargetProperty.ToSharedRef());
-
-	// add the mode property
-	TSharedPtr<IPropertyHandle> ModeProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetPoseOpSettings, Mode));
-	ChildBuilder.AddProperty(ModeProperty.ToSharedRef());
-
-	// add a callback to update the pose name list when switching source/target
-	SourceOrTargetProperty->SetOnPropertyValueChanged((FSimpleDelegate::CreateLambda([this]()
-	{
-		UpdatePoseNameOptions();
-	})));
-	
 	UpdatePoseNameOptions();
 
 	// add dropdown menu to select retarget pose
-	ChildBuilder.AddCustomRow(LOCTEXT("CurrentPoseLabel", "Current Pose"))
+	ChildBuilder.AddCustomRow(LOCTEXT("CurrentPoseLabel", "Pose To Apply"))
 	.NameContent()
 	[
-		CurrentPoseProperty->CreatePropertyNameWidget()
+		PoseToApplyProperty->CreatePropertyNameWidget()
 	]
 	.ValueContent()
 	.MinDesiredWidth(200)
@@ -590,31 +576,32 @@ void FRetargetPoseOpCustomization::CustomizeChildren(
 		{
 			if (NewSelection.IsValid())
 			{
-				CurrentPoseProperty->SetValue(*NewSelection);
+				PoseToApplyProperty->SetValue(*NewSelection);
 			}
 		})
 		[
 			SNew(STextBlock)
 			.Text_Lambda([this]() {
 				FName Value;
-				CurrentPoseProperty->GetValue(Value);
+				PoseToApplyProperty->GetValue(Value);
 				return FText::FromName(Value);
 			})
 		]
 	];
+
+	// add the alpha property
+	TSharedPtr<IPropertyHandle> AlphaProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetAdditivePoseOpSettings, Alpha));
+	ChildBuilder.AddProperty(AlphaProperty.ToSharedRef());
 }
 
-void FRetargetPoseOpCustomization::UpdatePoseNameOptions()
+void FAdditivePoseOpCustomization::UpdatePoseNameOptions()
 {
 	// determine currently selected pose
 	FName CurrentPoseName;
-	CurrentPoseProperty->GetValue(CurrentPoseName);
+	PoseToApplyProperty->GetValue(CurrentPoseName);
 	
 	// get all the retarget poses
-	int64 EnumValueInt;
-	SourceOrTargetProperty->GetValue(EnumValueInt);
-	ERetargetSourceOrTarget SourceOrTarget = static_cast<ERetargetSourceOrTarget>(EnumValueInt);
-	const TMap<FName, FIKRetargetPose>& RetargetPoses = AssetController->GetRetargetPoses(SourceOrTarget);
+	const TMap<FName, FIKRetargetPose>& RetargetPoses = AssetController->GetRetargetPoses(ERetargetSourceOrTarget::Target);
 	TArray<FName> PoseNames;
 	RetargetPoses.GetKeys(PoseNames);
 

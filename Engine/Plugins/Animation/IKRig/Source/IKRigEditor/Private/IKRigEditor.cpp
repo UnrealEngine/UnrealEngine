@@ -102,8 +102,8 @@ void FIKRigEditor::StartupModule()
 		"IKRetargetAlignPoleVectorOpSettings",
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPoleVectorOpCustomization::MakeInstance));
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
-			"IKRetargetPoseOpSettings",
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRetargetPoseOpCustomization::MakeInstance));
+			"IKRetargetAdditivePoseOpSettings",
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAdditivePoseOpCustomization::MakeInstance));
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());

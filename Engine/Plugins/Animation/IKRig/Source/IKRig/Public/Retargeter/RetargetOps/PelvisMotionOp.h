@@ -176,7 +176,7 @@ private:
 	
 	void EncodePose(const TArray<FTransform> &SourceGlobalPose);
 	
-	void DecodePose(TArray<FTransform> &OutTargetGlobalPose);
+	void DecodePose(FTransform& OutPelvisGlobalPose);
 
 	// transient work data
 	FPelvisSource Source;

@@ -31,7 +31,7 @@ FResolvedRetargetPose& FResolvedRetargetPoseSet::AddOrUpdateRetargetPose(
 	// add retarget pose if it doesn't already exist
 	FResolvedRetargetPose& RetargetPose = FindOrAddRetargetPose(InRetargetPoseName);
 	
-	// record the name of the retarget pose (prevents re-initialization if profile swaps it)
+	// record the version of the retarget pose (prevents re-initialization if profile swaps it)
 	RetargetPose.Version = InRetargetPose->GetVersion();
 	RetargetPose.Scale = ScaleFactor;
 	
@@ -111,13 +111,12 @@ const FResolvedRetargetPose* FResolvedRetargetPoseSet::FindRetargetPoseByName(co
 {
 	for (const FResolvedRetargetPose& Pose : RetargetPoses)
 	{
-		if (Pose.Name == CurrentRetargetPoseName)
+		if (Pose.Name == InRetargetPoseName)
 		{
 			return &Pose;
 		}
 	}
-
-	ensureMsgf(false, TEXT("Specified retarget pose was not found. Calling code should check existence of pose."));
+	
 	return nullptr;
 }
 
@@ -230,11 +229,14 @@ void FRetargetSkeleton::UpdateGlobalTransformsBelowBone(
 	
 	for (int32 BoneIndex=StartBoneIndex+1; BoneIndex<OutGlobalPose.Num(); ++BoneIndex)
 	{
-		UpdateGlobalTransformOfSingleBone(BoneIndex,InLocalPose,OutGlobalPose);
+		UpdateGlobalTransformOfSingleBone(BoneIndex, InLocalPose[BoneIndex],OutGlobalPose);
 	}
 }
 
-void FRetargetSkeleton::SetGlobalTransformAndUpdateChildren(const int32 InBoneToSetIndex, const FTransform& InNewTransform, TArray<FTransform>& InOutGlobalPose) const
+void FRetargetSkeleton::SetGlobalTransformAndUpdateChildren(
+	const int32 InBoneToSetIndex,
+	const FTransform& InNewTransform,
+	TArray<FTransform>& InOutGlobalPose) const
 {
 	check(BoneNames.Num() == InOutGlobalPose.Num());
 	check(InOutGlobalPose.IsValidIndex(InBoneToSetIndex));
@@ -268,17 +270,17 @@ void FRetargetSkeleton::UpdateLocalTransformsBelowBone(
 
 void FRetargetSkeleton::UpdateGlobalTransformOfSingleBone(
 	const int32 BoneIndex,
-	const TArray<FTransform>& InLocalPose,
+	const FTransform& InLocalTransform,
 	TArray<FTransform>& OutGlobalPose) const
 {
 	const int32 ParentIndex = ParentIndices[BoneIndex];
 	if (ParentIndex == INDEX_NONE)
 	{
 		// root always in global space already, no conversion required
-		OutGlobalPose[BoneIndex] = InLocalPose[BoneIndex];
+		OutGlobalPose[BoneIndex] = InLocalTransform;
 		return; 
 	}
-	const FTransform& ChildLocalTransform = InLocalPose[BoneIndex];
+	const FTransform& ChildLocalTransform = InLocalTransform;
 	const FTransform& ParentGlobalTransform = OutGlobalPose[ParentIndex];
 	OutGlobalPose[BoneIndex] = ChildLocalTransform * ParentGlobalTransform;
 }
@@ -298,6 +300,22 @@ void FRetargetSkeleton::UpdateLocalTransformOfSingleBone(
 	const FTransform& ChildGlobalTransform = InGlobalPose[BoneIndex];
 	const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
 	OutLocalPose[BoneIndex] = ChildGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
+}
+
+FTransform FRetargetSkeleton::GetLocalTransformOfSingleBone(
+	const int32 BoneIndex,
+	const TArray<FTransform>& InGlobalPose) const
+{
+	const FTransform& GlobalTransform = InGlobalPose[BoneIndex];
+	const int32 ParentIndex = ParentIndices[BoneIndex];
+	if (ParentIndex == INDEX_NONE)
+	{
+		// root bone, so local transform is same as global
+		return GlobalTransform;
+	}
+	
+	const FTransform& ParentGlobalTransform = InGlobalPose[ParentIndex];
+	return GlobalTransform.GetRelativeTransform(ParentGlobalTransform);
 }
 
 int32 FRetargetSkeleton::GetCachedEndOfBranchIndex(const int32 InBoneIndex) const
@@ -434,22 +452,6 @@ void FTargetSkeleton::Reset()
 {
 	FRetargetSkeleton::Reset();
 	OutputGlobalPose.Reset();
-}
-
-void FTargetSkeleton::UpdateGlobalTransformsWithMask(
-	const TArray<bool>& InBoneMask,
-	const TArray<FTransform>& InLocalPose,
-	TArray<FTransform>& InOutGlobalPose) const
-{
-	check(InBoneMask.Num() == InOutGlobalPose.Num());
-	
-	for (int32 BoneIndex=0; BoneIndex<InOutGlobalPose.Num(); ++BoneIndex)
-	{
-		if (!InBoneMask[BoneIndex])
-		{
-			UpdateGlobalTransformOfSingleBone(BoneIndex, InLocalPose, InOutGlobalPose);
-		}
-	}
 }
 
 void FTargetSkeleton::SetRetargetedBones(const TSet<int32>& InRetargetedBones)
@@ -1780,64 +1782,66 @@ void FIKRetargetProcessor::ApplyProfileAtRuntime(const FRetargetProfile& Profile
 }
 
 void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
-	const FName NewRetargetPoseName,
+	const FName RetargetPoseToUseName,
 	ERetargetSourceOrTarget SourceOrTarget)
 {
-	const FIKRetargetPose* NewRetargetPose = RetargeterAsset->GetRetargetPoseByName(SourceOrTarget, NewRetargetPoseName);
-	if (!NewRetargetPose)
+	auto LoadRetargetPoseFromAsset = [this, RetargetPoseToUseName, SourceOrTarget](const FIKRetargetPose* PoseToLoad)
 	{
-		return; // retarget pose not found
-	}
-	
-	auto AddOrUpdateNewRetargetPose = [this, NewRetargetPoseName, NewRetargetPose, SourceOrTarget]()
-	{
+		// load the pose and resolve it onto the current skeleton
 		const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::ProcessorOps);
 		const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetSourceScaleFactor() : 1.0;
 		const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 		FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
-		return RetargetSkeleton.RetargetPoses.AddOrUpdateRetargetPose(
+		FResolvedRetargetPose& ResolvedPose = RetargetSkeleton.RetargetPoses.AddOrUpdateRetargetPose(
 			RetargetSkeleton,
-			NewRetargetPoseName,
-			NewRetargetPose,
+			RetargetPoseToUseName,
+			PoseToLoad,
 			PelvisBoneName,
 			ScaleFactor);
+
+		// set this as the current pose to use
+		RetargetSkeleton.RetargetPoses.CurrentRetargetPoseName = RetargetPoseToUseName;
+
+		// re-load the updated pose into the bone chains
+		AllBoneChains.UpdatePoseFromSkeleton(RetargetSkeleton, SourceOrTarget);
+	
+		// re-initialize the op stack (ops sometimes cache retarget poses)
+		InitializeRetargetOps();
+		
+		return &ResolvedPose;
 	};
 
-	const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
-	FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
-	const FResolvedRetargetPose* NewResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(NewRetargetPoseName);
-	if (!NewResolvedPose)
+	// verify that retarget pose exists in the retarget asset
+	const FIKRetargetPose* UnresolvedPoseFromAsset = RetargeterAsset->GetRetargetPoseByName(SourceOrTarget, RetargetPoseToUseName);
+	if (!UnresolvedPoseFromAsset)
 	{
-		// trying to switch to a retarget pose that hasn't been loaded yet, so load it
-		AddOrUpdateNewRetargetPose();
-		NewResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(NewRetargetPoseName);
-		if (!NewResolvedPose)
-		{
-			// could not load the new pose
-			return;
-		}
+		return; // retarget pose not found
 	}
 
+	// load pose out of asset if it hasn't been loaded yet
+	const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
+	FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
+	const FResolvedRetargetPose* ResolvedPoseToUse = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(RetargetPoseToUseName);
+	if (!ResolvedPoseToUse)
+	{
+		// trying to switch to a retarget pose that hasn't been loaded yet, so load it
+		ResolvedPoseToUse = LoadRetargetPoseFromAsset(UnresolvedPoseFromAsset);
+	}
+	
 	// verify if pose needs rebuilding
 	const FName CurrentRetargetPoseName = RetargetSkeleton.RetargetPoses.CurrentRetargetPoseName;
-	const FResolvedRetargetPose* CurrentResolvedPose = RetargetSkeleton.RetargetPoses.FindRetargetPoseByName(CurrentRetargetPoseName);
-	const bool bSameRetargetPose = NewResolvedPose->Name == CurrentResolvedPose->Name;
-	const bool bSameVersion = CurrentResolvedPose->Version == NewRetargetPose->GetVersion();
+	const FResolvedRetargetPose& CurrentResolvedPose = RetargetSkeleton.RetargetPoses.FindOrAddRetargetPose(CurrentRetargetPoseName);
+	const bool bSameRetargetPose = CurrentResolvedPose.Name == ResolvedPoseToUse->Name;
+	const bool bSameVersion = CurrentResolvedPose.Version == UnresolvedPoseFromAsset->GetVersion();
 	const double SourceScaleFactor = GetSourceScaleFactor();
-	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(CurrentResolvedPose->Scale, SourceScaleFactor) : true;
+	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(CurrentResolvedPose.Scale, SourceScaleFactor) : true;
 	if (bSameRetargetPose && bSameVersion && bSameGlobalScale)
 	{
 		return; // retarget pose has not changed since it was initialized
 	}
 	
-	// re-generate the retarget pose
-	AddOrUpdateNewRetargetPose();
-
-	// re-load the updated pose into the bone chains
-	AllBoneChains.UpdatePoseFromSkeleton(RetargetSkeleton, SourceOrTarget);
-	
-	// re-initialize the op stack (ops sometimes cache retarget poses)
-	InitializeRetargetOps();
+	// reload/update the retarget pose
+	LoadRetargetPoseFromAsset(UnresolvedPoseFromAsset);
 }
 
 FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget, ERetargetOpsToSearch InOpsToSearch) const

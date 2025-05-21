@@ -506,9 +506,23 @@ void FChainDecoderFK::UpdateIntermediateParents(
 	const FTargetSkeleton& TargetSkeleton,
 	TArray<FTransform>& InOutGlobalPose)
 {
+	for (int32 IntermediateIndex=0; IntermediateIndex<IntermediateParentIndices.Num(); ++IntermediateIndex)
+	{
+		const int32 ParentIndex = IntermediateParentIndices[IntermediateIndex];
+		const FTransform& ParentLocalTransform = IntermediateLocalTransforms[IntermediateIndex];
+		TargetSkeleton.UpdateGlobalTransformOfSingleBone(ParentIndex, ParentLocalTransform, InOutGlobalPose);
+	}
+}
+
+void FChainDecoderFK::UpdateIntermediateLocalTransforms(
+	const FTargetSkeleton& TargetSkeleton,
+	const TArray<FTransform>& InOutGlobalPose)
+{
+	IntermediateLocalTransforms.Reset(IntermediateParentIndices.Num());
 	for (const int32& ParentIndex : IntermediateParentIndices)
 	{
-		TargetSkeleton.UpdateGlobalTransformOfSingleBone(ParentIndex, TargetSkeleton.InputLocalPose, InOutGlobalPose);
+		const FTransform LocalTransform = TargetSkeleton.GetLocalTransformOfSingleBone(ParentIndex, InOutGlobalPose);
+		IntermediateLocalTransforms.Add(LocalTransform);
 	}
 }
 
@@ -644,6 +658,36 @@ bool FIKRetargetFKChainsOp::Initialize(
 	};
 	ChainPairsFK.Sort(ChainsSorter);
 
+	// gather all children bones that need updating after FK chains are retargeted
+	auto IsBoneInAnyChain = [this](const int32 InBoneIndex)
+	{
+		for (const FChainPairFK& ChainPair : ChainPairsFK)
+		{
+			if (ChainPair.TargetBoneChain->BoneIndices.Contains(InBoneIndex))
+			{
+				return true;
+			}
+		}
+		
+		return false;
+	};
+	NonRetargetedChildrenToUpdate.Reset();
+	for (const FChainPairFK& ChainPair : ChainPairsFK)
+	{
+		for (int32 ChainBone : ChainPair.TargetBoneChain->BoneIndices)
+		{
+			TArray<int32> AllChildren;
+			InTargetSkeleton.GetChildrenIndicesRecursive(ChainBone, AllChildren);
+			for (int32 ChildBoneIndex : AllChildren)
+			{
+				if (!IsBoneInAnyChain(ChildBoneIndex))
+				{
+					NonRetargetedChildrenToUpdate.AddUnique(ChildBoneIndex);
+				}
+			}
+		}
+	}
+
 	// consider initialized if at least 1 pair of bone chains were initialized
 	bIsInitialized = !ChainPairsFK.IsEmpty();
 	return bIsInitialized;
@@ -655,11 +699,25 @@ void FIKRetargetFKChainsOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	const FIKRetargetPelvisMotionOp* PelvisMotionOp = Processor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>();
-	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	FTargetSkeleton& TargetSkeleton = Processor.GetTargetSkeleton();
+
+	// update the local transforms of intermediate joints (in case prior op modified them)
+	for (FChainPairFK& ChainPair : ChainPairsFK)
+	{
+		ChainPair.FKDecoder.UpdateIntermediateLocalTransforms(TargetSkeleton, OutTargetGlobalPose);
+	}
+
+	// update local transforms of all the non-retargeted children to update (in case prior op modified them)
+	ChildrenToUpdateLocalTransforms.Reset();
+	for (int32 NonRetargetedChildBoneIndex : NonRetargetedChildrenToUpdate)
+	{
+		const FTransform ChildLocalTransform = TargetSkeleton.GetLocalTransformOfSingleBone(NonRetargetedChildBoneIndex, OutTargetGlobalPose);
+		ChildrenToUpdateLocalTransforms.Add(ChildLocalTransform);
+	}
 	
 	// spin through chains and encode/decode them all using the input pose
+	const FIKRetargetPelvisMotionOp* PelvisMotionOp = Processor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>();
+	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	for (FChainPairFK& ChainPair : ChainPairsFK)
 	{
 		ChainPair.FKEncoder.EncodePose(
@@ -676,10 +734,13 @@ void FIKRetargetFKChainsOp::Run(
 			OutTargetGlobalPose);
 	}
 
-	TargetSkeleton.UpdateGlobalTransformsWithMask(
-		TargetSkeleton.GetRetargetedBonesMask(),
-		TargetSkeleton.InputLocalPose,
-		TargetSkeleton.OutputGlobalPose);
+	// update non-retargeted children
+	for (int32 ChildIndex=0; ChildIndex<NonRetargetedChildrenToUpdate.Num(); ++ChildIndex)
+	{
+		int32 ChildBoneIndex = NonRetargetedChildrenToUpdate[ChildIndex];
+		const FTransform& ChildLocalTransform = ChildrenToUpdateLocalTransforms[ChildIndex];
+		TargetSkeleton.UpdateGlobalTransformOfSingleBone(ChildBoneIndex, ChildLocalTransform, TargetSkeleton.OutputGlobalPose);
+	}
 
 #if WITH_EDITOR
 	SaveDebugData(OutTargetGlobalPose);

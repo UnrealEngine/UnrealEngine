@@ -95,12 +95,14 @@ void FIKRetargetPelvisMotionOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
+	FTransform NewPelvisGlobalTransform;
+	
 	EncodePose(InSourceGlobalPose);
-	DecodePose(OutTargetGlobalPose);
+	DecodePose(NewPelvisGlobalTransform);
 	
 	// update global transforms below root
 	FTargetSkeleton& TargetSkeleton = Processor.GetTargetSkeleton();
-	TargetSkeleton.UpdateGlobalTransformsBelowBone(Target.BoneIndex, TargetSkeleton.InputLocalPose, TargetSkeleton.OutputGlobalPose);
+	TargetSkeleton.SetGlobalTransformAndUpdateChildren(Target.BoneIndex, NewPelvisGlobalTransform, TargetSkeleton.OutputGlobalPose);
 
 #if WITH_EDITOR
 	FScopeLock ScopeLock(&DebugDataMutex);
@@ -248,7 +250,7 @@ void FIKRetargetPelvisMotionOp::EncodePose(const TArray<FTransform>& SourceGloba
 	Source.CurrentRotation = SourceTransform.GetRotation();	
 }
 
-void FIKRetargetPelvisMotionOp::DecodePose(TArray<FTransform>& OutTargetGlobalPose)
+void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
 {
 	// retarget position
 	FVector Position;
@@ -296,9 +298,8 @@ void FIKRetargetPelvisMotionOp::DecodePose(TArray<FTransform>& OutTargetGlobalPo
 	}
 
 	// apply to target
-	FTransform& TargetRootTransform = OutTargetGlobalPose[Target.BoneIndex];
-	TargetRootTransform.SetTranslation(Position);
-	TargetRootTransform.SetRotation(Rotation);
+	OutPelvisGlobalPose.SetTranslation(Position);
+	OutPelvisGlobalPose.SetRotation(Rotation);
 }
 
 #if WITH_EDITOR
