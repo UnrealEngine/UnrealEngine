@@ -13,4 +13,4 @@ enum class EFindObjectFlags
 };
 ENUM_CLASS_FLAGS(EFindObjectFlags)
 
-#define UE_EXACTCLASS_BOOL_DEPRECATED(FunctionName) //UE_DEPRECATED(5.7, FunctionName " with a boolean ExactClass has been deprecated - please use the EFindObjectFlags enum instead")
+#define UE_EXACTCLASS_BOOL_DEPRECATED(FunctionName) UE_DEPRECATED(5.7, FunctionName " with a boolean ExactClass has been deprecated - please use the EFindObjectFlags enum instead")
