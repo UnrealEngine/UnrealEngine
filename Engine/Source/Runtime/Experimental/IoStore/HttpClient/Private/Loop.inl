@@ -99,15 +99,15 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvMessage);
 	Trace(Activity, ETrace::StateChange, uint32(Activity->State));
 
+#if IAS_HTTP_WITH_PERF
+	Activity->Stopwatch.RecvStart();
+#endif
+
 	FBuffer& Buffer = Activity->Buffer;
 
 	const char* MessageRight;
 	while (true)
 	{
-#if IAS_HTTP_WITH_PERF
-		Activity->Stopwatch.RecvStart();
-#endif
-
 		static const uint32 PageSize = 256;
 		auto [Dest, DestSize] = Buffer.GetMutableFree(0, PageSize);
 		FOutcome Outcome = Peer.Recv(Dest, DestSize);
