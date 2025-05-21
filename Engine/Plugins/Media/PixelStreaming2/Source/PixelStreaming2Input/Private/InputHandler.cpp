@@ -21,7 +21,7 @@
 #include "IPixelStreaming2HMDModule.h"
 #include "PixelStreaming2InputEnums.h"
 #include "Widgets/Input/SEditableText.h"
-#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "InputDevice.h"
 #include "DefaultDataProtocol.h"
 #include "Logging.h"

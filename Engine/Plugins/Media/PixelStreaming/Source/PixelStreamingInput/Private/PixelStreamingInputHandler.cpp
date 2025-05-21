@@ -23,7 +23,7 @@
 #include "PixelStreamingInputEnums.h"
 #include "PixelStreamingInputConversion.h"
 #include "Widgets/Input/SEditableText.h"
-#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Text/SMultiLineEditableText.h"
 #include "PixelStreamingInputDevice.h"
 
 #if WITH_EDITOR
@@ -1261,7 +1261,7 @@ namespace UE::PixelStreamingInput
 				}
 				else if (bIsMultiLineEditableTextType)
 				{
-					SMultiLineEditableTextBox* TextBox = static_cast<SMultiLineEditableTextBox*>(FocusedWidget.Get());
+					SMultiLineEditableText* TextBox = static_cast<SMultiLineEditableText*>(FocusedWidget.Get());
 					TextBox->SetText(FText::FromString(Text));
 				}
 
