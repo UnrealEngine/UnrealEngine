@@ -2,6 +2,7 @@
 
 #include "SubtitlesSubsystem.h"
 
+#include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
