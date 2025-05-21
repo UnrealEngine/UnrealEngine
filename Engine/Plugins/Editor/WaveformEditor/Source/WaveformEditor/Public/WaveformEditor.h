@@ -26,7 +26,7 @@ class WAVEFORMEDITOR_API FWaveformEditor
 {
 public:
 	static TSharedPtr<FWaveformEditor> CreateIfAble();
-	bool Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit);
+	bool Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit, bool bIsAutomationTest = false);
 	virtual ~FWaveformEditor();
 
 	/** FAssetEditorToolkit interface */
