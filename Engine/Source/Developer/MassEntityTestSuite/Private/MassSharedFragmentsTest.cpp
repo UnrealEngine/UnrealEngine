@@ -864,6 +864,24 @@ struct FSharedFragmentValues_GetOrCreateNoArgs : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateNoArgs, "System.Mass.SharedFragments.GetOrCreate.NoArgs");
 
+struct FSharedFragmentValues_GetOrCreateArray : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct SharedFragment1 = EntityManager->GetOrCreateSharedFragment<FTestSharedFragment_Array>(TArray<int32>{ 1, 2, 3 });
+		const FSharedStruct SharedFragment2 = EntityManager->GetOrCreateSharedFragment<FTestSharedFragment_Array>(TArray<int32>{ 1, 2, 3 });
+		FTestSharedFragment_Array TestFragment;
+		TestFragment.Value = { 1,2,3 };
+		const FSharedStruct SharedFragment3 = EntityManager->GetOrCreateSharedFragment(TestFragment);
+
+		AITEST_EQUAL("Shared fragments created for same struct type using same TArray contents should share memory", SharedFragment1, SharedFragment2);
+		AITEST_EQUAL("Shared fragments created for same struct type using same TArray contents should share memory", SharedFragment1, SharedFragment3);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateArray, "System.Mass.SharedFragments.GetOrCreate.WithArray");
+
 struct FSharedFragmentValues_GetOrCreateConstNoArgs : FEntityTestBase
 {
 	virtual bool InstantTest() override

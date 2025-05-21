@@ -123,6 +123,20 @@ struct FTestSharedFragment_Int : public FMassSharedFragment
 	FTestSharedFragment_Int(const int32 InValue = 0) : Value(InValue) {}
 };
 
+USTRUCT()
+struct FTestSharedFragment_Array : public FMassSharedFragment
+{
+	using FValueType = TArray<int32>;
+
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<int32> Value;
+
+	FTestSharedFragment_Array() = default;
+	FTestSharedFragment_Array(const TArray<int32>&& InValue) : Value(InValue) {}
+};
+
 template<>
 struct TMassSharedFragmentTraits<FTestSharedFragment_Int> final
 {

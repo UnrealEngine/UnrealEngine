@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+ // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -1164,22 +1164,41 @@ private:
 
 		TSharedStructType& FindOrAdd(const uint32 Hash, const UScriptStruct* Type, const uint8* Data)
 		{
-			int32& Index = HashToInstanceIndexMap.FindOrAddByHash(Hash, Hash, INDEX_NONE);
-			if (Index == INDEX_NONE)
+			for (TMultiMap<uint32, int32>::TConstKeyIterator It = HashToInstanceIndexMap.CreateConstKeyIterator(Hash); It; ++It)
 			{
-				Index = Add(TSharedStructType::Make(Type, Data));
+				TSharedStructType& Instance = Instances[It.Value()];
+
+				if (Instance.GetScriptStruct() == Type
+					&& Type->CompareScriptStruct(Instance.GetMemory(), Data, PPF_None))
+				{
+					return Instance;
+				}
 			}
+
+			int32 Index = Add(TSharedStructType::Make(Type, Data));
+			HashToInstanceIndexMap.Add(Hash, Index);
 			return Instances[Index];
 		}
 
 		template<typename T, typename... TArgs>
 		TSharedStructType& FindOrAdd(const uint32 Hash, TArgs&&... InArgs)
 		{
-			int32& Index = HashToInstanceIndexMap.FindOrAddByHash(Hash, Hash, INDEX_NONE);
-			if (Index == INDEX_NONE)
+			// Need to actually construct the struct to make proper comparison to possible existing instance
+			TSharedStructType TempInstance = Make<T>(Forward<TArgs>(InArgs)...);
+
+			for (TMultiMap<uint32, int32>::TConstKeyIterator It = HashToInstanceIndexMap.CreateConstKeyIterator(Hash); It; ++It)
 			{
-				Index = Add(TSharedStructType::template Make<T>(Forward<TArgs>(InArgs)...));
+				TSharedStructType& Instance = Instances[It.Value()];
+
+				if (Instance.GetScriptStruct() == T::StaticStruct()
+					&& T::StaticStruct()->CompareScriptStruct(Instance.GetMemory(), TempInstance.GetMemory(), PPF_None))
+				{
+					return Instance;
+				}
 			}
+
+			int32 Index = Add(MoveTemp(TempInstance));
+			HashToInstanceIndexMap.Add(Hash, Index);
 			return Instances[Index];
 		}
 
@@ -1206,7 +1225,7 @@ private:
 
 		TArray<TSharedStructType> Instances;
 		// Hash/Index in array pair
-		TMap<uint32, int32> HashToInstanceIndexMap;
+		TMultiMap<uint32, int32> HashToInstanceIndexMap;
 		// Maps specific struct type to a collection of FSharedStruct instances of that type
 		TMap<const UScriptStruct*, TArray<TSharedStructType>> TypeToInstanceMap;
 	};
