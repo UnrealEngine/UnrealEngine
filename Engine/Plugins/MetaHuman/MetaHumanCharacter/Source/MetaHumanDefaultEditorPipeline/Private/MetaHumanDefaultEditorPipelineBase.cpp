@@ -1216,7 +1216,16 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						if (OutfitEditorPipeline->BodyHiddenFaceMap
 							&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
 						{
-							Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
+							// TODO: Limiting BodyHiddenFaceMaps to one item since StripLODGeometry will crash when we use
+							// multiple face removal maps that applies to overlapping indices.
+							if (Pair.Value.BodyHiddenFaceMaps.IsEmpty())
+							{
+								Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
+							}
+							else
+							{
+								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Currently only one body hidden face map is allowed, ignoring {WardrobeItem}", GetFullNameSafe(Item.WardrobeItem));
+							}
 						}
 					}
 				}

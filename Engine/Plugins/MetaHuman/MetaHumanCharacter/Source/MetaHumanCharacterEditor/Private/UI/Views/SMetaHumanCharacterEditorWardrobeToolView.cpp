@@ -350,6 +350,15 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 		return Items;
 	}
 
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!Collection)
+	{
+		return Items;
+	}
+
+	const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = Collection->GetItems();
+
 	for (TSoftObjectPtr<UMetaHumanWardrobeItem> Item : IndividualAssets->Items)
 	{
 		if (!Item.IsValid())
@@ -358,7 +367,24 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 		}
 
 		const FAssetData AssetData = FAssetData(Item.Get());
-		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, SlotName, FMetaHumanPaletteItemKey(), nullptr);
+		FMetaHumanPaletteItemKey PaletteItemKey;
+
+		const FMetaHumanCharacterPaletteItem* FoundItem = PaletteItems.FindByPredicate(
+			[&AssetData, SlotName](const FMetaHumanCharacterPaletteItem& Item)
+			{
+				return
+					Item.SlotName == SlotName &&
+					Item.WardrobeItem &&
+					Item.WardrobeItem->IsExternal() &&
+					FSoftObjectPath(Item.WardrobeItem) == AssetData.ToSoftObjectPath();
+			});
+
+		if (FoundItem)
+		{
+			PaletteItemKey = FoundItem->GetItemKey();
+		}
+
+		const FMetaHumanCharacterAssetViewItem AssetItem(AssetData, SlotName, PaletteItemKey, nullptr);
 		Items.Add(AssetItem);
 	}
 
@@ -489,21 +515,15 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked(TSharedPtr<FMetaHu
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemActive(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	bool bIsItemActive = false;
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
 	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
 	if (!Collection || !Item.IsValid())
 	{
-		return bIsItemActive;
+		return false;
 	}
 
-	FMetaHumanPaletteItemKey CurrentSelectionItemKey;
-	if (Collection->GetMutableDefaultInstance()->TryGetAnySlotSelection(Item->SlotName, CurrentSelectionItemKey))
-	{
-		bIsItemActive = CurrentSelectionItemKey == Item->PaletteItemKey;
-	}
-
-	return bIsItemActive;
+	const FMetaHumanPipelineSlotSelection Selection(Item->SlotName, Item->PaletteItemKey);
+	return Collection->GetMutableDefaultInstance()->ContainsSlotSelection(Selection);
 }
 
 FName SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName(const FName& SlotName)
