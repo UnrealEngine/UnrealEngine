@@ -271,6 +271,17 @@ namespace mu
 						SourceBuf += SourceElemSize;
 					}
 				}
+				else if (ResultChannel.Format == SourceFormat && ResultComponents > SourceComponents)
+				{
+					const int32 ResultFormatSize = GetMeshFormatData(ResultChannel.Format).SizeInBytes;
+					for (int32 v = 0; v < SourceElementCount; ++v)
+					{
+						FMemory::Memzero(ResultBuf, ResultFormatSize * ResultComponents);
+						FMemory::Memcpy(ResultBuf, SourceBuf, ResultFormatSize * SourceComponents);
+						ResultBuf += ResultElemSize;
+						SourceBuf += SourceElemSize;
+					}
+				}
 				else if (ResultChannel.Format == EMeshBufferFormat::PackedDir8_W_TangentSign
 					||
 					ResultChannel.Format == EMeshBufferFormat::PackedDirS8_W_TangentSign)
@@ -613,11 +624,6 @@ namespace mu
 							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
 						}
 						else if (HighestBoneIndexInUse > 0xff && BoneIndexFormat == EMeshBufferFormat::UInt8)
-						{
-							BoneIndexFormat = EMeshBufferFormat::UInt16;
-							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
-						}
-						else if (HighestBoneIndexInUse > 0x7f && BoneIndexFormat == EMeshBufferFormat::UInt8)
 						{
 							BoneIndexFormat = EMeshBufferFormat::UInt16;
 							InOutFormatBufferSet.UpdateOffsets(ResultBuf);

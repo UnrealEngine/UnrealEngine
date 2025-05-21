@@ -2483,7 +2483,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		{
 			MeshData.bHasVertexColors = SkeletalMesh->GetHasVertexColors();
 			MeshData.NumTexCoordChannels = ImportedModel->LODModels[Source.LODIndex].NumTexCoords;
-			MeshData.MaxBoneIndexTypeSizeBytes = ImportedModel->LODModels[Source.LODIndex].RequiredBones.Num() > 256 ? 2 : 1;
+			MeshData.MaxBoneIndexTypeSizeBytes = MutableMesh->BoneMap.Num() > 256 ? 2 : 1;
 			MeshData.MaxNumBonesPerVertex = ImportedModel->LODModels[Source.LODIndex].GetMaxBoneInfluences();
 			MeshData.bHasRealTimeMorphs = Context.Options.bRealTimeMorphTargetsEnabled && SkeletalMesh->GetMorphTargets().Num();
 			MeshData.bHasClothing = Context.Options.bClothingEnabled && ImportedModel->LODModels[Source.LODIndex].HasClothData();
