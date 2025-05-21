@@ -19,6 +19,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(STableViewBase)
 
+int32 MaxNumberOfDeltaTimes = 20;
+FAutoConsoleVariableRef CVarMaxNumberOfDeltaTimes(
+	TEXT("Slate.InertialScrolling.MaxNumberOfDeltaTimes"),
+	MaxNumberOfDeltaTimes,
+	TEXT("The number of DeltaTimes used to calculate the smooth DeltaTime used for animated scrolling."),
+	ECVF_Default);
+
+float RatioOfOutliers = 0.4f;
+FAutoConsoleVariableRef CVarRatioOfOutliers(
+	TEXT("Slate.InertialScrolling.RatioOfOutliers"),
+	RatioOfOutliers,
+	TEXT("The ratio of outliers to remove from DeltaTimeQueue for the smooth DeltaTime calculation."),
+	ECVF_Default);
+
 namespace ListConstants
 {
 	static const float OvershootMax = 150.0f;
@@ -236,7 +250,8 @@ EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime
 		}
 		else
 		{
-			InertialScrollManager.UpdateScrollVelocity(InDeltaTime);
+			const float CurrentSmoothDeltaTime = GetSmoothDeltaTime(InDeltaTime);
+			InertialScrollManager.UpdateScrollVelocity(CurrentSmoothDeltaTime);
 			const float ScrollVelocity = InertialScrollManager.GetScrollVelocity();
 
 			if (ScrollVelocity != 0.f)
@@ -244,7 +259,7 @@ EActiveTimerReturnType STableViewBase::UpdateInertialScroll(double InCurrentTime
 				if (CanUseInertialScroll(ScrollVelocity))
 				{
 					bKeepTicking = true;
-					ScrollBy(GetTickSpaceGeometry(), ScrollVelocity * InDeltaTime, AllowOverscroll);
+					ScrollBy(GetTickSpaceGeometry(), ScrollVelocity * CurrentSmoothDeltaTime, AllowOverscroll);
 				}
 				else
 				{
@@ -291,6 +306,8 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 		
 		if ( bItemsNeedRefresh || bPanelGeometryChanged)
 		{
+			UpdateSmoothDeltaTime(InDeltaTime);
+
 			PanelGeometryLastTick = PanelGeometry;
 			
 			const int32 NumItemsPerLine = GetNumItemsPerLine();
@@ -307,7 +324,7 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			bool bEndScroll = true;
 			if ((bStartedTouchInteraction && bEnableTouchAnimatedScrolling) || (!bStartedTouchInteraction && bEnableAnimatedScrolling))
 			{
-				CurrentScrollOffset = FMath::FInterpTo(CurrentScrollOffset, TargetScrollOffset, (double)InDeltaTime, ScrollingAnimationInterpolationSpeed);
+				CurrentScrollOffset = FMath::FInterpTo(CurrentScrollOffset, TargetScrollOffset, (double)GetSmoothDeltaTime(InDeltaTime), ScrollingAnimationInterpolationSpeed);
 				// We may need to wait until a new target scroll offset is recalculated at 0 velocity before we can end the scroll
 				const bool bWaitForZeroVelocityAutoScroll = ShouldScrollToFixedLineOffsetAtZeroVelocity() && InertialScrollManager.GetScrollVelocity() != 0.f;
 				bEndScroll = !bWaitForZeroVelocityAutoScroll && FMath::IsNearlyEqual(CurrentScrollOffset, TargetScrollOffset, 0.01);
@@ -864,6 +881,46 @@ double STableViewBase::GetTargetScrollOffset() const
 bool STableViewBase::ShouldScrollToFixedLineOffsetAtZeroVelocity() const
 {
 	return !bWasAtEndOfList && FixedLineScrollOffset.IsSet() && !IsRightClickScrolling();
+}
+
+float STableViewBase::GetSmoothDeltaTime(float InDeltaTime)
+{
+	// This is to be sure we have an initial value.
+	return SmoothDeltaTime >= 0 ? SmoothDeltaTime : InDeltaTime;
+}
+
+void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
+{
+	if (DeltaTimeQueue.IsValidIndex(DeltaTimeCircularIndex))
+	{
+		DeltaTimeQueue[DeltaTimeCircularIndex] = InDeltaTime;
+	}
+	else
+	{
+		DeltaTimeQueue.Add(InDeltaTime);
+	}
+	DeltaTimeCircularIndex = ++DeltaTimeCircularIndex % MaxNumberOfDeltaTimes;
+	
+	SortedDeltaTimes.Empty(MaxNumberOfDeltaTimes);
+	SortedDeltaTimes.Append(DeltaTimeQueue);
+	SortedDeltaTimes.Sort();
+
+	float SumOfDeltaTimes = 0.0f;
+
+	const int32 NumberOfOutliers = FMath::RoundFromZero(SortedDeltaTimes.Num() * FMath::Abs(RatioOfOutliers));
+	const int32 HalfNumberOfOutliers = NumberOfOutliers / 2;
+	
+	const int32 StartIndex = HalfNumberOfOutliers;
+	const int32 EndIndex = SortedDeltaTimes.Num() - HalfNumberOfOutliers;
+
+	ensure(EndIndex - StartIndex > 0);
+
+	for (int32 i = StartIndex; i < EndIndex; ++i)
+	{
+		SumOfDeltaTimes += SortedDeltaTimes[i];
+	}
+
+	SmoothDeltaTime = SumOfDeltaTimes / (EndIndex - StartIndex);
 }
 
 float STableViewBase::ScrollBy(const FGeometry& MyGeometry, float ScrollByAmountInSlateUnits, EAllowOverscroll InAllowOverscroll)

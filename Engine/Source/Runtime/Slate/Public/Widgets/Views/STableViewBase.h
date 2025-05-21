@@ -573,6 +573,9 @@ protected:
 	/** How we should handle scrolling with the mouse wheel */
 	EConsumeMouseWheel ConsumeMouseWheel;
 
+	float GetSmoothDeltaTime(float InDeltaTime);
+	void UpdateSmoothDeltaTime(float InDeltaTime);
+
 private:
 	/** When true, a refresh should occur the next tick */
 	bool bItemsNeedRefresh = false;
@@ -582,6 +585,13 @@ private:
 
 	/** Whether or not the current scroll is inertial */
 	bool bIsInertialScroll = false;
+
+	TArray<float> DeltaTimeQueue;
+	int32 DeltaTimeCircularIndex = 0;
+	TArray<float> SortedDeltaTimes;
+
+	// Initialized at -1.0f to detect if the variable has been set and is usable since DeltaTimes cannot be negative.
+	float SmoothDeltaTime = -1.0f;
 
 	union
 	{
