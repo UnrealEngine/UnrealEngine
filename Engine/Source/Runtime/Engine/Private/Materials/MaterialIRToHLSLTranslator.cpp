@@ -429,7 +429,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				}
 				else
 				{
-					Printer.Buffer.Appendf(TEXT("%.8f"), Constant->Float);
+					Printer.Buffer.Appendf(TEXT("%.9g"), Constant->Float);
 				}
 				break;
 		}

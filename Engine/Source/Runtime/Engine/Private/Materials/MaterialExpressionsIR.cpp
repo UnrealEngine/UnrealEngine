@@ -562,9 +562,9 @@ void UMaterialExpressionArctangent::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.ATan(Em.Input(&Input)));
 }
 
-void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 {
-	FValueRef Value = Emitter.Input(&Input);
+	FValueRef Value = Em.Input(&Input);
 
 	MIR::FSwizzleMask Mask;
 	if (R)
@@ -584,9 +584,30 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Emitter)
 		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::W;
 	}
 
-	Emitter.Output(0, Emitter.Swizzle(Value, Mask));
+	Em.Output(0, Em.Swizzle(Value, Mask));
 }
 
+static FValueRef PositiveClampedPow(MIR::FEmitter& Em, FValueRef Base, FValueRef Exponent)
+{
+	FValueRef PrimitiveBase = Em.CheckIsPrimitive(Base);
+	if (!PrimitiveBase.IsValid())
+	{
+		return PrimitiveBase.ToPoison();
+	}
+
+	const MIR::FPrimitiveType* ValuePrimitiveType = Base->Type->AsPrimitive();
+	return Em.Select(
+				Em.LessThanOrEquals(Base, Em.ConstantFloat(2.980233e-8f)),
+				Em.ConstantZero(ValuePrimitiveType->ScalarKind),
+				Em.Pow(Base, Exponent));
+}
+
+void UMaterialExpressionPower::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, PositiveClampedPow(Em, 
+					 				Em.Input(&Base),
+					 				Em.InputDefaultFloat(&Exponent, ConstExponent)));
+}
 
 static FValueRef GetTrigonometricInputWithPeriod(MIR::FEmitter& Em, const FExpressionInput* Input, float Period)
 {

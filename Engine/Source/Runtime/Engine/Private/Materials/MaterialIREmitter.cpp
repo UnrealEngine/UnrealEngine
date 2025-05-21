@@ -1089,11 +1089,18 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 		case BO_Pow:
 			if (A->AreAllNearlyZero())
 			{
+				// If the base is 0.
 				return A;
 			}
 			else if (B->AreAllNearlyZero())
 			{
+				// If the exponent is 0.
 				return Emitter.ConstantOne(A->Type->AsPrimitive()->ScalarKind);
+			}
+			else if (B->AreAllExactlyOne())
+			{
+				// If the exponent is 1.
+				return A;
 			}
 			break;
 
