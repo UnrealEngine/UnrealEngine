@@ -45,7 +45,6 @@ void CopySceneColorDepthTexturePS(FScreenVertexOutput Input, out float4 OutColor
 
 #ifdef DOWNSAMPLECOLORCS
 
-uint SrcMipIndex;
 int2 SrcMipResolution;
 int2 DstMipResolution;
 SamplerState SourceSampler;
@@ -59,9 +58,9 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 	{
 		return;
 	}
-	float2 ScaledUVs = (float2(ThreadId.xy) + 0.5f) / float2(DstMipResolution);
 
-	float4 OutColor = SourceTexture.SampleLevel(SourceSampler, ScaledUVs, SrcMipIndex);
+	float2 ScaledUVs = (float2(ThreadId.xy) * 2.0 + 1.0f) / float2(SrcMipResolution);
+	float4 OutColor = SourceTexture.Sample(SourceSampler, ScaledUVs, 0); // No need to specify mip index, the SRV is created for the acual mip level.
 
 	OutTextureMipColor[uint2(ThreadId.xy)] = OutColor;
 }
@@ -73,8 +72,8 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 #ifdef FILTERCOLORCS
 
 uint SampleCount;
-uint SrcMipIndex;
-int2 MipResolution;
+int2 SrcMipResolution;
+int2 DstMipResolution;
 float4 BlurDirection;
 SamplerState SourceSampler;
 Texture2D<float4> SourceTexture;
@@ -87,11 +86,11 @@ float4 SampleOffsetsWeights[MAX_FILTER_SAMPLE_COUNT];
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void FilterColorCS(uint3 ThreadId : SV_DispatchThreadID)
 {
-	if (any(ThreadId.xy >= uint2(MipResolution)))
+	if (any(ThreadId.xy >= uint2(DstMipResolution)))
 	{
 		return;
 	}
-	float2 ScaledUVs = (float2(ThreadId.xy) + 0.5f) / float2(MipResolution);
+	float2 ScaledUVs = (float2(ThreadId.xy) * 2.0 + 1.0f) / float2(SrcMipResolution);
 
 	float4 OutColor = 0;
 	
@@ -99,7 +98,7 @@ void FilterColorCS(uint3 ThreadId : SV_DispatchThreadID)
 	{
 		float2 SampleOffsetWeight = SampleOffsetsWeights[i].xy;
 
-		float4 Sample = SourceTexture.SampleLevel(SourceSampler, ScaledUVs + SampleOffsetWeight.xx * BlurDirection.xy, SrcMipIndex);
+		float4 Sample = SourceTexture.SampleLevel(SourceSampler, ScaledUVs + SampleOffsetWeight.xx * BlurDirection.xy, 0); // No need to specify mip index, the SRV is created for the acual mip level.
 
 		OutColor += Sample * SampleOffsetWeight.y;
 	}
