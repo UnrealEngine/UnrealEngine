@@ -27,6 +27,7 @@ namespace PCGUtils
 class IPCGGraphExecutionState
 {
 public:
+	virtual ~IPCGGraphExecutionState() = default;
 
 	/** Returns a UPCGData representation of the ExecutionState. */
 	virtual UPCGData* GetSelfData() const = 0;
