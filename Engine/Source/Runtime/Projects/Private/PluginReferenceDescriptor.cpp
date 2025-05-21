@@ -32,6 +32,7 @@ FPluginReferenceDescriptor::FPluginReferenceDescriptor( const FString& InName, b
 	: Name(InName)
 	, bEnabled(bInEnabled)
 	, bOptional(false)
+	, bActivate(false)
 	, bHasExplicitPlatforms(false)
 { }
 
@@ -156,6 +157,8 @@ bool FPluginReferenceDescriptor::Read(const FJsonObject& Object, FText* OutFailR
 	// Read the optional field
 	Object.TryGetBoolField(TEXT("Optional"), bOptional);
 
+	Object.TryGetBoolField(TEXT("Activate"), bActivate);
+
 	// Read the metadata for users that don't have the plugin installed
 	Object.TryGetStringField(TEXT("Description"), Description);
 	Object.TryGetStringField(TEXT("MarketplaceURL"), MarketplaceURL);
@@ -252,6 +255,15 @@ void FPluginReferenceDescriptor::UpdateJson(FJsonObject& JsonObject) const
 {
 	JsonObject.SetStringField(TEXT("Name"), Name);
 	JsonObject.SetBoolField(TEXT("Enabled"), bEnabled);
+
+	if (bActivate)
+	{
+		JsonObject.SetBoolField(TEXT("Activate"), bActivate);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("Activate"));
+	}
 
 	if (bEnabled && bOptional)
 	{
