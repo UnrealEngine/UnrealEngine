@@ -18,9 +18,12 @@ public class IntelISPCTexComp : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			string LibArchPath = (Target.Architecture == UnrealArch.Arm64) ? "arm64/" : "x64/";
+			string DLLArchPrefix = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64-" : "Win64-";
+
             string configName = bUseDebugBuild ? "Debug" : "Release";
-    		string LibraryPath = SourcePath + "ISPC Texture Compressor/x64/" + configName + "/";
-            string DLLFolder = BinaryFolder + "Win64-" + configName;
+    		string LibraryPath = SourcePath + "ISPC Texture Compressor/" + LibArchPath + configName + "/";
+            string DLLFolder = BinaryFolder + DLLArchPrefix + configName;
             string DLLFilePath = DLLFolder + "/ispc_texcomp.dll";
             PublicAdditionalLibraries.Add(LibraryPath + "ispc_texcomp.lib");
 			PublicDelayLoadDLLs.Add("ispc_texcomp.dll");
