@@ -498,6 +498,85 @@ void WaterTileClassificationBuildListsCS(
 	#endif
 	}
 
+#if WAVE_OPS
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// ZOrder tiles to maximize screen locality after converting to 1d for compaction
+	// The tile locality ultimately affects trace coherency, since trace compaction pulls from neighboring tiles
+	uint2 ThreadOffset = ZOrder2D(LinearThreadIndex, log2(THREADGROUP_SIZE));
+	uint2 TileCoordinate = GroupId * THREADGROUP_SIZE + ThreadOffset;
+
+	if (all(TileCoordinate < TiledViewRes))
+	{
+		uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+		bool bTileUsed = false;
+
+		for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
+		{
+			uint2 FullTileCoord = FullTileCoord00 + uint2(0, OffsetY);
+
+			if (FullTileCoord.y < FullTiledViewRes.y)
+			{
+				uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
+				uint Mask = 1u << (MaskLinearIndex % 32u);
+				uint MaskDword = TileMaskBuffer[MaskLinearIndex / 32u];
+			#if DOWNSAMPLE_FACTOR_X == 2
+				Mask |= select(FullTileCoord.x + 1 < FullTiledViewRes.x, Mask << 1u, Mask);
+			#endif
+				bTileUsed |= (MaskDword & Mask) != 0;
+
+				if (bTileUsed)
+				{
+					break;
+				}
+			}
+		}
+
+		// Active tiles
+		{
+			uint NumTilesInWave = WaveActiveCountBits(bTileUsed);
+			uint GlobalTileOffset = 0;
+			if (WaveIsFirstLane() && NumTilesInWave > 0)
+			{
+			#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
+				InterlockedAdd(DrawIndirectDataUAV[1], NumTilesInWave);
+			#endif
+				InterlockedAdd(DispatchIndirectDataUAV[0], NumTilesInWave, GlobalTileOffset);
+			}
+
+			GlobalTileOffset = WaveReadLaneFirst(GlobalTileOffset);
+
+			if (bTileUsed)
+			{
+				// Encoding needs to match Lumen reflection tile encoding (see LumenReflection.usf)
+				WaterTileListDataUAV[GlobalTileOffset + WavePrefixCountBits(true)] = PackTileCoord12bits(TileCoordinate);
+			}
+		}
+
+		// Unused tiles
+		#if OUTPUT_CLEAR_TILES
+		{
+			uint NumTilesInWave = WaveActiveCountBits(!bTileUsed);
+			uint GlobalTileOffset = 0;
+			if (WaveIsFirstLane() && NumTilesInWave > 0)
+			{
+				InterlockedAdd(DispatchClearIndirectDataUAV[0], NumTilesInWave, GlobalTileOffset);
+			}
+
+			GlobalTileOffset = WaveReadLaneFirst(GlobalTileOffset);
+
+			if (!bTileUsed)
+			{
+				// Note: Must match encoding in WaterTileCatergorisationBuildListsCS
+				ClearTileListDataUAV[GlobalTileOffset + WavePrefixCountBits(true)] = PackTileCoord12bits(TileCoordinate);
+			}
+		}
+		#endif
+	}
+
+#else // !WAVE_OPS
+
 	if (LinearThreadIndex == 0)
 	{
 		SharedNumTiles = 0;
@@ -604,6 +683,7 @@ void WaterTileClassificationBuildListsCS(
 		}
 	#endif
 	}
+#endif
 }
 
 #endif //WaterTileClassificationBuildListsCS

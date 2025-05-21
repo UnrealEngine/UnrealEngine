@@ -954,6 +954,26 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FMarkRadianceProbesUsedByHairStrandsCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "MarkRadianceProbesUsedByHairStrandsCS", SF_Compute);
 
+class FInitScreenProbeTileIndirectArgsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FInitScreenProbeTileIndirectArgsCS)
+	SHADER_USE_PARAMETER_STRUCT(FInitScreenProbeTileIndirectArgsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIntegrateIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClearUnusedIntegrateTileIndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FInitScreenProbeTileIndirectArgsCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "InitScreenProbeTileIndirectArgsCS", SF_Compute);
+
+
 // Must match usf INTEGRATE_TILE_SIZE
 const int32 GScreenProbeIntegrateTileSize = 8;
 
@@ -963,13 +983,8 @@ class FScreenProbeTileClassificationMarkCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FScreenProbeTileClassificationMarkCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWDiffuseIndirect)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWLightIsMoving)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWBackfaceDiffuseIndirect)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWRoughSpecularIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledSceneWorldNormal)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIntegrateIndirectArgs)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWTileClassificationModes)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
@@ -1030,7 +1045,9 @@ class FScreenProbeTileClassificationBuildListsCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIntegrateIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWIntegrateTileData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWIntegrateTileData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClearUnusedIntegrateTileIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWClearUnusedIntegrateTileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, TileClassificationModes)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -1040,32 +1057,73 @@ class FScreenProbeTileClassificationBuildListsCS : public FGlobalShader
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
+	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
+	using FPermutationDomain = TShaderPermutationDomain<FWaveOps, FOverflowTile>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FWaveOps>() && !RHISupportsWaveOperations(Parameters.Platform))
+		{
+			return false;
+		}
+
 		if (PermutationVector.Get<FOverflowTile>() && !Substrate::IsSubstrateEnabled())
 		{
 			return false;
 		}
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	using FPermutationDomain = TShaderPermutationDomain<FOverflowTile>;
 
-	static int32 GetGroupSize()
-	{
-		return 64;
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FWaveOps>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 64;
 	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeTileClassificationBuildListsCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeTileClassificationBuildListsCS", SF_Compute);
 
+class FScreenProbeIntegrateClearUnusedTileDataCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FScreenProbeIntegrateClearUnusedTileDataCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeIntegrateClearUnusedTileDataCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWLightIsMoving)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWBackfaceDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWRoughSpecularIndirect)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeIntegrateParameters, ScreenProbeIntegrateParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ClearUnusedIntegrateTileData)
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FIntegrateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTEGRATE_DOWNSAMPLE_FACTOR", 1, 2);
+	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
+	using FPermutationDomain = TShaderPermutationDomain<FIntegrateDownsampleFactor, FSupportBackfaceDiffuse>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeIntegrateClearUnusedTileDataCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeIntegrateClearUnusedTileDataCS", SF_Compute);
 
 class FScreenProbeIntegrateCS : public FGlobalShader
 {
@@ -1469,9 +1527,22 @@ void InterpolateAndIntegrate(
 
 		const uint32 ClassificationScaleFactor = Substrate::IsSubstrateEnabled() ? 2u : 1u;
 		FRDGBufferRef IntegrateIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(ClassificationScaleFactor * (uint32)EScreenProbeIntegrateTileClassification::Num), TEXT("Lumen.ScreenProbeGather.IntegrateIndirectArgs"));
-		if (Substrate::IsSubstrateEnabled())
+		FRDGBufferRef ClearUnusedIntegrateTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.ScreenProbeGather.ClearUnusedIntegrateTileIndirectArgs"));
+
 		{
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(IntegrateIndirectArgs, PF_R32_UINT), 0u);
+			FInitScreenProbeTileIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitScreenProbeTileIndirectArgsCS::FParameters>();
+			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->RWIntegrateIndirectArgs = GraphBuilder.CreateUAV(IntegrateIndirectArgs, PF_R32_UINT);
+			PassParameters->RWClearUnusedIntegrateTileIndirectArgs = GraphBuilder.CreateUAV(ClearUnusedIntegrateTileIndirectArgs, PF_R32_UINT);
+			auto ComputeShader = View.ShaderMap->GetShader<FInitScreenProbeTileIndirectArgsCS>(0);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitScreenProbeTileIndirectArgs"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				FIntVector(1, 1, 1));
 		}
 
 		checkf(ViewportIntegrateTileDimensions.X > 0 && ViewportIntegrateTileDimensions.Y > 0, TEXT("Compute shader needs non-zero dispatch to clear next pass's indirect args"));
@@ -1498,11 +1569,6 @@ void InterpolateAndIntegrate(
 			auto ScreenProbeTileClassificationMark = [&](bool bOverflow)
 			{
 				FScreenProbeTileClassificationMarkCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTileClassificationMarkCS::FParameters>();
-				PassParameters->RWDiffuseIndirect = RWDiffuseIndirect;
-				PassParameters->RWLightIsMoving = RWLightIsMoving;
-				PassParameters->RWBackfaceDiffuseIndirect = RWBackfaceDiffuseIndirect;
-				PassParameters->RWRoughSpecularIndirect = RWRoughSpecularIndirect;
-				PassParameters->RWIntegrateIndirectArgs = RWIntegrateIndirectArgs;
 				PassParameters->RWTileClassificationModes = RWTileClassificationModes;
 				PassParameters->RWDownsampledSceneDepth = DownsampledSceneDepthUAV;
 				PassParameters->RWDownsampledSceneWorldNormal = DownsampledSceneWorldNormalUAV;
@@ -1558,18 +1624,30 @@ void InterpolateAndIntegrate(
 		// * Closures 1-N are optional. The number of tiles dependent on the max. closure count per pixel, and are multiplied by TileClassificationDimensions.X x TileClassificationDimensions.Y.
 		// For each integration techniques, we preallocate a convervative number of tile count, to ensure there is no overflow.
 		const uint32 MaxClosurePerPixel = Substrate::GetSubstrateMaxClosureCount(View);
-		const uint32 TileDataCount_Closure0  = TileClassificationBufferDimensions.X * TileClassificationBufferDimensions.Y * (uint32)EScreenProbeIntegrateTileClassification::Num;
-		const uint32 TileDataCount_Closure1N = TileClassificationBufferDimensions.X * TileClassificationBufferDimensions.Y * (uint32)EScreenProbeIntegrateTileClassification::Num * (MaxClosurePerPixel-1u);
-		FRDGBufferRef IntegrateTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataCount_Closure0 + TileDataCount_Closure1N), TEXT("Lumen.ScreenProbeGather.IntegrateTileData"));
+		const uint32 TileDataCount_Closure0  = TileClassificationBufferDimensions.X * TileClassificationBufferDimensions.Y;
+		const uint32 TileDataCount_Closure1N = TileClassificationBufferDimensions.X * TileClassificationBufferDimensions.Y * (MaxClosurePerPixel-1u);
+
+		FRDGBufferRef IntegrateTileData = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), (TileDataCount_Closure0 + TileDataCount_Closure1N) * (uint32)EScreenProbeIntegrateTileClassification::Num),
+			TEXT("Lumen.ScreenProbeGather.IntegrateTileData"));
+
+		FRDGBufferRef ClearUnusedIntegrateTileData = GraphBuilder.CreateBuffer(
+			FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), TileDataCount_Closure0 + TileDataCount_Closure1N),
+			TEXT("Lumen.ScreenProbeGather.ClearUnusedIntegrateTileData"));
+
 		{
 			FRDGBufferUAVRef RWIntegrateIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(IntegrateIndirectArgs, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier );
-			FRDGBufferUAVRef RWIntegrateTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(IntegrateTileData), ERDGUnorderedAccessViewFlags::SkipBarrier);
+			FRDGBufferUAVRef RWIntegrateTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(IntegrateTileData, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier);
+			FRDGBufferUAVRef RWClearUnusedIntegrateTileIndirectArgs = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ClearUnusedIntegrateTileIndirectArgs, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier);
+			FRDGBufferUAVRef RWClearUnusedIntegrateTileData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ClearUnusedIntegrateTileData, PF_R32_UINT), ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 			auto ScreenProbeTileClassificationBuildLists = [&](bool bOverflow)
 			{
 				FScreenProbeTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTileClassificationBuildListsCS::FParameters>();
 				PassParameters->RWIntegrateIndirectArgs = RWIntegrateIndirectArgs;
 				PassParameters->RWIntegrateTileData = RWIntegrateTileData;
+				PassParameters->RWClearUnusedIntegrateTileIndirectArgs = RWClearUnusedIntegrateTileIndirectArgs;
+				PassParameters->RWClearUnusedIntegrateTileData = RWClearUnusedIntegrateTileData;
 				PassParameters->TileClassificationModes = TileClassificationModes;
 				PassParameters->View = View.ViewUniformBuffer;
 				PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
@@ -1578,6 +1656,7 @@ void InterpolateAndIntegrate(
 				PassParameters->MaxClosurePerPixel = MaxClosurePerPixel;
 
 				FScreenProbeTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FScreenProbeTileClassificationBuildListsCS::FWaveOps>(LumenScreenProbeGather::UseWaveOps(View.GetShaderPlatform()));
 				PermutationVector.Set<FScreenProbeTileClassificationBuildListsCS::FOverflowTile>(bOverflow);
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeTileClassificationBuildListsCS>(PermutationVector);
 
@@ -1616,6 +1695,32 @@ void InterpolateAndIntegrate(
 		FRDGTextureUAVRef LightIsMovingUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightIsMoving), ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGTextureUAVRef BackfaceDiffuseIndirectUAV = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BackfaceDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 		FRDGTextureUAVRef RoughSpecularIndirectUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+		// Clear tiles which won't be processed by FScreenProbeIntegrateCS
+		{
+			FScreenProbeIntegrateClearUnusedTileDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeIntegrateClearUnusedTileDataCS::FParameters>();
+			PassParameters->RWDiffuseIndirect = DiffuseIndirectUAV;
+			PassParameters->RWLightIsMoving = LightIsMovingUAV;
+			PassParameters->RWBackfaceDiffuseIndirect = BackfaceDiffuseIndirectUAV;
+			PassParameters->RWRoughSpecularIndirect = RoughSpecularIndirectUAV;
+			PassParameters->ClearUnusedIntegrateTileData = GraphBuilder.CreateSRV(ClearUnusedIntegrateTileData, PF_R32_UINT);
+			PassParameters->ScreenProbeIntegrateParameters = IntegrateParameters;
+			PassParameters->IndirectArgs = ClearUnusedIntegrateTileIndirectArgs;
+
+			FScreenProbeIntegrateClearUnusedTileDataCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FScreenProbeIntegrateClearUnusedTileDataCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
+			PermutationVector.Set<FScreenProbeIntegrateClearUnusedTileDataCS::FSupportBackfaceDiffuse>(bSupportBackfaceDiffuse);
+			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateClearUnusedTileDataCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ScreenProbeIntegrateClearUnusedTileData"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				ClearUnusedIntegrateTileIndirectArgs,
+				0);
+		}
 
 		for (uint32 ClassificationMode = 0; ClassificationMode < (uint32)EScreenProbeIntegrateTileClassification::Num; ClassificationMode++)
 		{

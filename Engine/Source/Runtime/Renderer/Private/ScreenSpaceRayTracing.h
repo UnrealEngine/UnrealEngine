@@ -30,9 +30,11 @@ struct FTiledReflection
 	FRDGBufferRef DispatchIndirectParametersBuffer;
 	FRDGBufferRef DispatchClearIndirectParametersBuffer;
 	FRDGBufferRef DispatchDownsampledIndirectParametersBuffer;
+	FRDGBufferRef DispatchDownsampledClearIndirectParametersBuffer;
 	FRDGBufferSRVRef TileListDataBufferSRV;
 	FRDGBufferSRVRef ClearTileListDataBufferSRV;
 	FRDGBufferSRVRef DownsampledTileListDataBufferSRV;
+	FRDGBufferSRVRef DownsampledClearTileListDataBufferSRV;
 	uint32 TileSize;
 };
 

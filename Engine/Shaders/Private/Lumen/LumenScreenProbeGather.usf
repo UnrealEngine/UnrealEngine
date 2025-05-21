@@ -556,6 +556,29 @@ FScreenProbeIntegrateTileData UnpackScreenProbeIntegrateTileData(uint In)
 // Return the indirect args offset depending on the permutation type (i.e., primary/overflow)
 #define TILE_CLASSIFICATION_ARGS_OFFSET (PERMUTATION_OVERFLOW_TILE * TILE_CLASSIFICATION_NUM * DISPATCH_INDIRECT_UINT_COUNT)
 
+RWBuffer<uint> RWClearUnusedIntegrateTileIndirectArgs;
+RWBuffer<uint> RWClearUnusedIntegrateTileData;
+
+[numthreads(32, 1, 1)] 
+void InitScreenProbeTileIndirectArgsCS(
+	uint2 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint2 GroupThreadId : SV_GroupThreadID)
+{
+	uint LinearThreadIndex = DispatchThreadId.x;
+	const uint3 ClearValue = uint3(0, 1, 1);
+
+	if (LinearThreadIndex == 0)
+	{
+		WriteDispatchIndirectArgs(RWClearUnusedIntegrateTileIndirectArgs, 0, ClearValue);
+	}	
+
+	if (LinearThreadIndex < TILE_CLASSIFICATION_NUM)
+	{
+		WriteDispatchIndirectArgs(RWIntegrateIndirectArgs, LinearThreadIndex, ClearValue);
+	}
+}
+
 #ifdef ScreenProbeTileClassificationMarkCS
 
 #if OUTPUT_DOWNSAMPLED_DEPTH
@@ -569,11 +592,6 @@ void ScreenProbeTileClassificationMarkCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID,
 	uint2 GroupThreadId : SV_GroupThreadID)
 {
-	if (DispatchThreadId.x < TILE_CLASSIFICATION_NUM * DISPATCH_INDIRECT_UINT_COUNT)
-	{
-		RWIntegrateIndirectArgs[TILE_CLASSIFICATION_ARGS_OFFSET + DispatchThreadId.x] = (DispatchThreadId.x % DISPATCH_INDIRECT_UINT_COUNT == 1 || DispatchThreadId.x % DISPATCH_INDIRECT_UINT_COUNT == 2) ? 1 : 0;
-	}
-
 	if (GroupThreadId.x < TILE_CLASSIFICATION_NUM)
 	{
 		SharedTileClassification[GroupThreadId.x] = 0;
@@ -644,17 +662,6 @@ void ScreenProbeTileClassificationMarkCS(
 	{
 		RWTileClassificationModes[FlattenTileCoord] = MaxTileClassification;
 	}
-
-	// Clear DiffuseIndirect values the integration shader won't run on, as those values may get later read by GetFilteredNeighborhoodLighting or ClampHistory in ScreenProbeTemporalReprojectionCS
-	if (MaxTileClassification == 0xFF && Coord.bIsValid)
-	{
-		RWDiffuseIndirect[IntegrateCoord] = 0.0f;
-		RWLightIsMoving[IntegrateCoord] = 0.0f;
-		RWRoughSpecularIndirect[IntegrateCoord] = 0.0f;
-#if SUPPORT_BACKFACE_DIFFUSE
-		RWBackfaceDiffuseIndirect[IntegrateCoord] = 0.0f;
-#endif
-	}
 }
 
 #endif
@@ -666,8 +673,10 @@ uint2 ViewportTileDimensions;
 uint2 ViewportTileDimensionsWithOverflow;
 uint MaxClosurePerPixel;
 
+groupshared uint SharedNumClearTiles;
 groupshared uint SharedNumTiles[TILE_CLASSIFICATION_NUM];
 groupshared uint SharedIntegrateTileData[TILE_CLASSIFICATION_NUM * THREADGROUP_SIZE];
+groupshared uint SharedGlobalClearTileOffset;
 groupshared uint SharedGlobalTileOffset[TILE_CLASSIFICATION_NUM];
 
 uint GetTileDataOffset(uint2 InViewportIntegrateTileDimensions, uint InMode, bool bOverflow)
@@ -696,6 +705,80 @@ void ScreenProbeTileClassificationBuildListsCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadId : SV_GroupThreadID)
 {
+#if WAVE_OPS
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
+	const uint TileCount = Substrate.ClosureTileCountBuffer[0];
+#endif
+
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
+	const uint LinearIndex = GroupId.x * THREADGROUP_SIZE + GroupThreadId;
+	const bool bIsTileValid = LinearIndex < Substrate.ClosureTileCountBuffer[0];
+	FScreenProbeIntegrateTileData TileData = (FScreenProbeIntegrateTileData)0;
+	if (bIsTileValid)
+	{
+		const FSubstrateClosureTile Tile = UnpackClosureTile(Substrate.ClosureTileBuffer[LinearIndex]);
+		TileData.Coord = Tile.TileCoord;
+		TileData.ClosureIndex = Tile.ClosureIndex;
+	}
+	const bool bIsValid = bIsTileValid && all(TileData.Coord < ViewportTileDimensions);
+#else
+	const uint2 ThreadOffset = ZOrder2D(GroupThreadId, log2(8));
+	FScreenProbeIntegrateTileData TileData;
+	TileData.Coord = GroupId * 8 + ThreadOffset;
+	TileData.ClosureIndex = 0;
+	const bool bIsValid = all(TileData.Coord < ViewportTileDimensions);
+#endif
+
+	if (bIsValid)
+	{
+		uint Mode = TileClassificationModes[uint3(TileData.Coord, TileData.ClosureIndex)];
+
+		// Hierarchical view of RWIntegrateIndirectArgs and RWIntegrateTileData layout
+		//  [              Primary space              ] [              Overflow space             ]
+		//  [     Viewport0     ] [     Viewport1     ] [     Viewport0     ] [     Viewport1     ]
+		//  [Mode0][Mode1][Mode2] [Mode0][Mode1][Mode2] [Mode0][Mode1][Mode2] [Mode0][Mode1][Mode2]
+		//  [][][] [][][] [][][]  [][][] [][][] [][][]  [][][] [][][] [][][]  [][][] [][][] [][][] 
+
+		// Active tiles
+		for (uint ModeIndex = 0; ModeIndex < TILE_CLASSIFICATION_NUM; ++ModeIndex)
+		{
+			uint NumTilesInWave = WaveActiveCountBits(Mode == ModeIndex);
+			uint GlobalTileOffset = 0;
+			if (WaveIsFirstLane() && NumTilesInWave > 0)
+			{
+				InterlockedAdd(RWIntegrateIndirectArgs[TILE_CLASSIFICATION_ARGS_OFFSET + ModeIndex * DISPATCH_INDIRECT_UINT_COUNT], NumTilesInWave, GlobalTileOffset);
+			}
+
+			GlobalTileOffset = WaveReadLaneFirst(GlobalTileOffset);
+
+			if (Mode == ModeIndex)
+			{
+				const uint ArgsOffset = GetTileDataOffset(ViewportTileDimensionsWithOverflow, ModeIndex, PERMUTATION_OVERFLOW_TILE);
+				RWIntegrateTileData[ArgsOffset + GlobalTileOffset + WavePrefixCountBits(true)] = PackScreenProbeIntegrateTileData(TileData);
+			}
+		}
+
+		// Unused tiles
+		{
+			uint NumTilesInWave = WaveActiveCountBits(Mode == 0xFF);
+			uint GlobalTileOffset = 0;
+			if (WaveIsFirstLane() && NumTilesInWave > 0)
+			{
+				InterlockedAdd(RWClearUnusedIntegrateTileIndirectArgs[0], NumTilesInWave, GlobalTileOffset);
+			}
+
+			GlobalTileOffset = WaveReadLaneFirst(GlobalTileOffset);
+
+			if (Mode == 0xFF)
+			{
+				RWClearUnusedIntegrateTileData[GlobalTileOffset + WavePrefixCountBits(true)] = PackScreenProbeIntegrateTileData(TileData);
+			}
+		}
+	}
+
+#else // !WAVE_OPS
+
 	//@todo - parallel version
 	if (GroupThreadId == 0)
 	{
@@ -708,6 +791,8 @@ void ScreenProbeTileClassificationBuildListsCS(
 		{
 			SharedNumTiles[i] = 0;
 		}
+
+		SharedNumClearTiles = 0;
 
 		for (uint x = 0; x < THREADGROUP_SIZE; x++)
 		{
@@ -740,6 +825,13 @@ void ScreenProbeTileClassificationBuildListsCS(
 					SharedIntegrateTileData[Mode * THREADGROUP_SIZE + TileOffset] = PackScreenProbeIntegrateTileData(TileData);
 					SharedNumTiles[Mode] = TileOffset + 1;
 				}
+				else
+				{
+					// Pack clear tiles from the other end
+					uint TileOffset = SharedNumClearTiles;
+					SharedIntegrateTileData[THREADGROUP_SIZE - 1 - TileOffset] = PackScreenProbeIntegrateTileData(TileData);
+					SharedNumClearTiles = TileOffset + 1;				
+				}
 			}
 		}
 	}
@@ -758,6 +850,11 @@ void ScreenProbeTileClassificationBuildListsCS(
 		InterlockedAdd(RWIntegrateIndirectArgs[TILE_CLASSIFICATION_ARGS_OFFSET + Mode * DISPATCH_INDIRECT_UINT_COUNT], SharedNumTiles[Mode], SharedGlobalTileOffset[Mode]);
 	}
 
+	if (GroupThreadId == 0)
+	{
+		InterlockedAdd(RWClearUnusedIntegrateTileIndirectArgs[0], SharedNumClearTiles, SharedGlobalClearTileOffset);
+	}
+
 	GroupMemoryBarrierWithGroupSync();
 
 	for (uint ModeIndex = 0; ModeIndex < TILE_CLASSIFICATION_NUM; ModeIndex++)
@@ -768,6 +865,12 @@ void ScreenProbeTileClassificationBuildListsCS(
 			RWIntegrateTileData[ArgsOffset + SharedGlobalTileOffset[ModeIndex] + GroupThreadId] = SharedIntegrateTileData[ModeIndex * THREADGROUP_SIZE + GroupThreadId];
 		}
 	}
+
+	if (GroupThreadId < SharedNumClearTiles)
+	{
+		RWClearUnusedIntegrateTileData[SharedGlobalClearTileOffset + GroupThreadId] = SharedIntegrateTileData[THREADGROUP_SIZE - 1 - GroupThreadId];
+	}
+#endif // !WAVE_OPS
 }
 
 #endif
@@ -1050,6 +1153,45 @@ float3 InverseTonemapLighting(float3 TonemappedLighting)
 }
 
 #define TILE_CLASSIFICATION_DISABLED TILE_CLASSIFICATION_NUM
+
+#ifdef ScreenProbeIntegrateClearUnusedTileDataCS
+
+Buffer<uint> ClearUnusedIntegrateTileData;
+
+/*
+ * Clear integrate tile data for tiles which will be skipped due to tile classification, but still may be read by upsampling or ClampHistory in ScreenProbeTemporalReprojectionCS
+ */
+[numthreads(INTEGRATE_TILE_SIZE, INTEGRATE_TILE_SIZE, 1)]
+void ScreenProbeIntegrateClearUnusedTileDataCS(
+	uint2 DispatchThreadId : SV_DispatchThreadID,
+	uint GroupId : SV_GroupID,
+	uint2 GroupThreadId : SV_GroupThreadID)
+{
+	const FScreenProbeIntegrateTileData TileData = UnpackScreenProbeIntegrateTileData(ClearUnusedIntegrateTileData[GroupId]);
+
+	FLumenMaterialCoord ScreenCoord;
+	ScreenCoord.SvPosition = (TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId) * INTEGRATE_DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + GetDownsampledCoordJitter(TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId, INTEGRATE_DOWNSAMPLE_FACTOR);
+	// When downsampling fill last row and column even if jitter pushes it out of bounds
+	ScreenCoord.SvPosition.xy = min(ScreenCoord.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
+	ScreenCoord.ClosureIndex = SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE ? TileData.ClosureIndex : 0;
+	ScreenCoord.SvPositionFlatten = uint3(ScreenCoord.SvPosition, ScreenCoord.ClosureIndex);
+
+	uint3 IntegrateCoord;
+	IntegrateCoord.xy = TileData.Coord * INTEGRATE_TILE_SIZE + GroupThreadId + IntegrateViewMin;
+	IntegrateCoord.z = ScreenCoord.ClosureIndex;
+
+	if (and(all(IntegrateCoord.xy >= IntegrateViewMin), all(IntegrateCoord.xy < IntegrateViewMin + IntegrateViewSize)))
+	{
+		RWDiffuseIndirect[IntegrateCoord] = 0.0f;
+		RWLightIsMoving[IntegrateCoord] = 0.0f;
+		RWRoughSpecularIndirect[IntegrateCoord] = 0.0f;
+	#if SUPPORT_BACKFACE_DIFFUSE
+		RWBackfaceDiffuseIndirect[IntegrateCoord] = 0.0f;
+	#endif
+	}
+}
+
+#endif
 
 StructuredBuffer<uint> IntegrateTileData;
 

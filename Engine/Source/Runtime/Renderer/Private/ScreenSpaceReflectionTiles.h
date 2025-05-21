@@ -13,7 +13,7 @@ class FViewInfo;
 
 struct FScreenSpaceReflectionTileClassification
 {
-	FTiledReflection TiledReflection = FTiledReflection{ nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, SSR_TILE_SIZE_XY};
+	FTiledReflection TiledReflection = FTiledReflection{ nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, SSR_TILE_SIZE_XY};
 	FRDGBufferRef TileMaskBuffer = nullptr;
 	FIntPoint TiledViewRes = FIntPoint{ 0, 0 };
 };

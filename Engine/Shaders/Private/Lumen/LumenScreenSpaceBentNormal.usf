@@ -53,6 +53,9 @@ void ScreenSpaceShortRangeAOCS(
 		const float DummyMaxRoughnessToTrace = 0.5f;
 		const FLumenMaterialData Material = ReadMaterialData(Coord, DummyMaxRoughnessToTrace);
 
+		float3 BentNormal = Material.WorldNormal;
+		float AmbientOcclusion = 1.0f;
+
 		if (IsValid(Material))
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
@@ -62,8 +65,8 @@ void ScreenSpaceShortRangeAOCS(
 			uint NumPixelSamples = NUM_PIXEL_RAYS;
 
 			float3 UnoccludedSum = 0;
-			float3 BentNormal = 0;
-			float AmbientOcclusion = 0.0f;
+			BentNormal = 0;
+			AmbientOcclusion = 0.0f;
 
 			UNROLL
 			for (uint PixelRayIndex = 0; PixelRayIndex < NumPixelSamples; PixelRayIndex++)
@@ -192,20 +195,20 @@ void ScreenSpaceShortRangeAOCS(
 
 			// Debug passthrough
 			//BentNormal = Material.WorldNormal;
-
-			#if OUTPUT_BENT_NORMAL
-				RWShortRangeAO[ShortRangeAOCoord] = PackScreenBentNormal(BentNormal);
-			#else
-				RWShortRangeAO[ShortRangeAOCoord] = AmbientOcclusion;
-			#endif
-
-			#if DOWNSAMPLE_FACTOR != 1
-			if (ShortRangeAOCoord.z == 0)
-			{
-				RWDownsampledSceneDepth[ShortRangeAOCoord.xy] = Material.SceneDepth;
-				RWDownsampledSceneWorldNormal[ShortRangeAOCoord.xy] = EncodeNormal(Material.WorldNormal);
-			}
-			#endif
 		}
+
+	#if OUTPUT_BENT_NORMAL
+		RWShortRangeAO[ShortRangeAOCoord] = PackScreenBentNormal(BentNormal);
+	#else
+		RWShortRangeAO[ShortRangeAOCoord] = AmbientOcclusion;
+	#endif
+
+		#if DOWNSAMPLE_FACTOR != 1
+		if (ShortRangeAOCoord.z == 0)
+		{
+			RWDownsampledSceneDepth[ShortRangeAOCoord.xy] = Material.SceneDepth;
+			RWDownsampledSceneWorldNormal[ShortRangeAOCoord.xy] = EncodeNormal(Material.WorldNormal);
+		}
+		#endif
 	}
 }
