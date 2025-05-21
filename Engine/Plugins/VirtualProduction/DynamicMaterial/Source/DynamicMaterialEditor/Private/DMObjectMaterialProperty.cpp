@@ -115,8 +115,21 @@ UMaterialInterface* FDMObjectMaterialProperty::GetMaterialInterface() const
 	return nullptr;
 }
 
+DYNAMICMATERIALEDITOR_API void FDMObjectMaterialProperty::SetMaterialSetterDelegate(const FDMSetMaterialObjectProperty& InDelegate)
+{
+	MaterialSetterDelegate = InDelegate;
+}
+
 void FDMObjectMaterialProperty::SetMaterial(UDynamicMaterialInstance* InDynamicMaterial)
 {
+	if (MaterialSetterDelegate.IsBound())
+	{
+		if (MaterialSetterDelegate.Execute(*this, InDynamicMaterial))
+		{
+			return;
+		}
+	}
+
 	UObject* Outer = OuterWeak.Get();
 
 	if (!Outer)

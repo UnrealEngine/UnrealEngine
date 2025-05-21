@@ -17,6 +17,12 @@ class UObject;
 class UPrimitiveComponent;
 
 /**
+ * Overrides the material setter algorithm.
+ * @returns true means that the material was set. False if it was not. If false is returned, the normal material setting algorithm is used.
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(bool /* Set Material */, FDMSetMaterialObjectProperty, const FDMObjectMaterialProperty& /* Object Property */, UDynamicMaterialInstance* /* Material to set */)
+
+/**
  * Defines a material property slot that can be a Material Designer Material.
  */
 USTRUCT()
@@ -74,6 +80,9 @@ struct FDMObjectMaterialProperty
 		return nullptr;
 	}
 
+	/* The delegate can be used to override (or preprocess) the material setter function */
+	DYNAMICMATERIALEDITOR_API void SetMaterialSetterDelegate(const FDMSetMaterialObjectProperty& InDelegate);
+
 protected:
 	UPROPERTY()
 	TWeakObjectPtr<UObject> OuterWeak = nullptr;
@@ -83,6 +92,8 @@ protected:
 
 	/** Component or array property index. */
 	int32 Index = INDEX_NONE;
+
+	FDMSetMaterialObjectProperty MaterialSetterDelegate;
 
 	void SetMaterial(UDynamicMaterialInstance* InDynamicMaterial);
 };
