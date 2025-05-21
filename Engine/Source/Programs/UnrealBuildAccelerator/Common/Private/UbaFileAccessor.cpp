@@ -501,6 +501,9 @@ namespace uba
 			{
 				if (rename(realFileName, m_fileName) == -1)
 				{
+					if (errno == ENOSPC)
+						ReportSystemError(errno);
+
 					if (errno != EXDEV)
 						return m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, strerror(errno));
 

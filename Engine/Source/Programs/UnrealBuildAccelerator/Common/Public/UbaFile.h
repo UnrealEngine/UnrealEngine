@@ -91,6 +91,8 @@ namespace uba
 	bool GetCurrentDirectoryW(StringBufferBase& out);
 	bool GetAlternativeUbaPath(Logger& logger, StringBufferBase& out, StringView firstPath, bool isWindowsArm);
 
+	void ReportSystemError(u32 error);
+	void SetSystemErrorCallback(const Function<void(u32)>& callback);
 
 	class DirectoryCache
 	{

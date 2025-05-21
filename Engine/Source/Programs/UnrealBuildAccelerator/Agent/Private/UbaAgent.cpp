@@ -1319,8 +1319,13 @@ namespace uba
 
 			g_sessionClient = sessionClient;
 
+			u32 systemError = 0;
+			SetSystemErrorCallback([&](u32 error) { systemError = error; wakeupSessionWait.Set(); });
+
 			auto disconnectAndStopLoggingThread = MakeGuard([&]()
 			{
+				SetSystemErrorCallback({});
+
 				g_exitLock->Enter();
 				g_sessionClient = nullptr;
 				g_exitLock->Leave();
@@ -1409,6 +1414,12 @@ namespace uba
 						else
 							logger.Warning(TC("Failed to connect secondary connection number %u"), connectionCount);
 					}
+				}
+
+				if (systemError)
+				{
+					isTerminating = true;
+					sessionClient->SetIsTerminating(TStrdup(LastErrorToText(systemError).data), 0); // Leak allocation
 				}
 
 				if (sessionClient->Wait(sessionWaitTimeout, &wakeupSessionWait))

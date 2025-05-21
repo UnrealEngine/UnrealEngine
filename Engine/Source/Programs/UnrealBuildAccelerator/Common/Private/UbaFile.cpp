@@ -1032,6 +1032,19 @@ namespace uba
 		return true;
 	};
 
+	Function<void(u32)> g_systemErrorCallback;
+
+	void ReportSystemError(u32 error)
+	{
+		if (g_systemErrorCallback)
+			g_systemErrorCallback(error);
+	}
+
+	void SetSystemErrorCallback(const Function<void(u32)>& callback)
+	{
+		g_systemErrorCallback = callback;
+	}
+
 	VolumeCache::~VolumeCache()
 	{
 		#if PLATFORM_WINDOWS
