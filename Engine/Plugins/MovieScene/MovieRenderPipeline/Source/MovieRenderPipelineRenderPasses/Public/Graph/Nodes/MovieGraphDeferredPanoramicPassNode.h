@@ -6,8 +6,8 @@
 #include "MoviePipelinePanoramicBlenderBase.h"
 #include "MovieGraphDeferredPanoramicPassNode.generated.h"
 
-UCLASS(BlueprintType, MinimalAPI)
-class UMovieGraphDeferredPanoramicNode : public UMovieGraphImagePassBaseNode
+UCLASS(BlueprintType)
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphDeferredPanoramicNode final : public UMovieGraphImagePassBaseNode
 {
 	GENERATED_BODY()
 

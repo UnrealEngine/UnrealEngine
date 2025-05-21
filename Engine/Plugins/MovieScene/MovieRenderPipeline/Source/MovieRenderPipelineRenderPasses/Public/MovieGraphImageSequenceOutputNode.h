@@ -93,7 +93,7 @@ protected:
  * Image sequence output node that can write single-layer EXR files.
  */
 UCLASS()
-class UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_EXR : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -177,7 +177,7 @@ protected:
  * Image sequence output node that can write multi-layer EXR files.
  */
 UCLASS()
-class UMovieGraphImageSequenceOutputNode_MultiLayerEXR : public UMovieGraphImageSequenceOutputNode_EXR
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_MultiLayerEXR : public UMovieGraphImageSequenceOutputNode_EXR
 {
 	GENERATED_BODY()
 
@@ -280,7 +280,7 @@ public:
 * No metadata is supported.
 */
 UCLASS()
-class UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_BMP : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -329,7 +329,7 @@ public:
 * No metadata is supported.
 */
 UCLASS()
-class UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_JPG : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 
@@ -377,7 +377,7 @@ public:
 * No metadata is supported.
 */
 UCLASS()
-class UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode_PNG : public UMovieGraphImageSequenceOutputNode
 {
 	GENERATED_BODY()
 

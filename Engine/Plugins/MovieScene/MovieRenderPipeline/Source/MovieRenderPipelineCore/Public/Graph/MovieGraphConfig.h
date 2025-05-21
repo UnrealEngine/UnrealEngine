@@ -568,7 +568,7 @@ class UMovieGraphTraversableObject : public UInterface
  * Provides a way for objects, which would otherwise not be mergeable during a traversal, to merge in a well-defined way.
  * Also allows objects to expose which properties have been affected by the merge.
  */
-class IMovieGraphTraversableObject
+class MOVIERENDERPIPELINECORE_API IMovieGraphTraversableObject
 {
 	GENERATED_BODY()
 

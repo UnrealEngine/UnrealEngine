@@ -9,7 +9,7 @@
 class FMoviePipelineMP4Encoder;
 
 UCLASS(BlueprintType)
-class UMoviePipelineMP4EncoderOutput : public UMoviePipelineVideoOutputBase
+class MOVIERENDERPIPELINEMP4ENCODER_API UMoviePipelineMP4EncoderOutput final : public UMoviePipelineVideoOutputBase
 {
 	GENERATED_BODY()
 

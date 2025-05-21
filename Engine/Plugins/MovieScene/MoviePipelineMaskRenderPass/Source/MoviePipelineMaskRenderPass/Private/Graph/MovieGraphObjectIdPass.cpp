@@ -2,7 +2,7 @@
 
 #include "MovieGraphObjectIdPass.h"
 
-#include "MovieGraphObjectIdNode.h"
+#include "Graph/MovieGraphObjectIdNode.h"
 #include "MoviePipelineHashUtils.h"
 #include "MoviePipelineObjectIdUtils.h"
 #include "MoviePipelineQueue.h"

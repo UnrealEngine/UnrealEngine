@@ -11,7 +11,7 @@
  * A node which outputs .wav audio after all renders have completed.
  */
 UCLASS()
-class UMovieGraphAudioOutputNode : public UMovieGraphFileOutputNode
+class MOVIERENDERPIPELINECORE_API UMovieGraphAudioOutputNode : public UMovieGraphFileOutputNode
 {
 	GENERATED_BODY()
 	

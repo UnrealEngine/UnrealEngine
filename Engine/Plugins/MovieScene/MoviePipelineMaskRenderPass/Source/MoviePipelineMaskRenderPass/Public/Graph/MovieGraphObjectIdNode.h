@@ -11,7 +11,7 @@ enum class EMoviePipelineObjectIdPassIdType : uint8;
 
 /** A node which outputs layers compatible with the Cryptomatte standard. */
 UCLASS(BlueprintType)
-class UMovieGraphObjectIdNode : public UMovieGraphImagePassBaseNode
+class MOVIEPIPELINEMASKRENDERPASS_API UMovieGraphObjectIdNode final : public UMovieGraphImagePassBaseNode
 {
 	GENERATED_BODY()
 

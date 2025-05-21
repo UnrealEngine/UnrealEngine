@@ -1062,7 +1062,7 @@ public:
  * Provides a means of assembling modifiers together to generate a desired view of a scene. 
  */
 UCLASS(BlueprintType)
-class UMovieGraphRenderLayer : public UObject
+class MOVIERENDERPIPELINECORE_API UMovieGraphRenderLayer : public UObject
 {
 	GENERATED_BODY()
 

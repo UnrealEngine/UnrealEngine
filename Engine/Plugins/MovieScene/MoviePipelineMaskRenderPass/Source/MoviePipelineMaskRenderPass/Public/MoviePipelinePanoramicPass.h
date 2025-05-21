@@ -62,7 +62,7 @@ struct FPanoramicImagePixelDataPayload : public FImagePixelDataPayload
 * many vertical steps. Each of these renders is called a 'Pane' to avoid confusion with the High Resolution 'Tiles' which only apply to 2D.
 */
 UCLASS(BlueprintType)
-class UMoviePipelinePanoramicPass : public UMoviePipelineImagePassBase
+class MOVIEPIPELINEMASKRENDERPASS_API UMoviePipelinePanoramicPass final : public UMoviePipelineImagePassBase
 {
 	GENERATED_BODY()
 

@@ -10,7 +10,7 @@
 
 /** A node which can output H264 mp4 files. */
 UCLASS(BlueprintType)
-class UMovieGraphMP4EncoderNode : public UMovieGraphVideoOutputNode
+class MOVIERENDERPIPELINEMP4ENCODER_API UMovieGraphMP4EncoderNode final : public UMovieGraphVideoOutputNode
 {
 	GENERATED_BODY()
 

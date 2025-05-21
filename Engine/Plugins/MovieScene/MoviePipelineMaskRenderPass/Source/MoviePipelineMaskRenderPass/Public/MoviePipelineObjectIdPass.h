@@ -7,7 +7,7 @@
 enum class EMoviePipelineObjectIdPassIdType : uint8;
 
 UCLASS(BlueprintType)
-class UMoviePipelineObjectIdRenderPass : public UMoviePipelineImagePassBase
+class MOVIEPIPELINEMASKRENDERPASS_API UMoviePipelineObjectIdRenderPass final : public UMoviePipelineImagePassBase
 {
 	GENERATED_BODY()
 
