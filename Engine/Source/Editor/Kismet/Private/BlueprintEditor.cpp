@@ -4624,9 +4624,8 @@ void FBlueprintEditor::JumpToNode(const UEdGraphNode* Node, bool bRequestRename)
 	}
 	else
 	{
-		// Ensure that the node is owned by this Blueprint before attempting to open its outer graph.
-		const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNode(Node);
-		if (Blueprint && Blueprint == GetBlueprintObj())
+		// Ensure that the node is owned by a Blueprint before attempting to open its outer graph, which requires this.
+		if (FBlueprintEditorUtils::FindBlueprintForNode(Node) != nullptr)
 		{
 			// Open a graph editor and jump to the node
 			GraphEditor = OpenGraphAndBringToFront(Node->GetGraph());
