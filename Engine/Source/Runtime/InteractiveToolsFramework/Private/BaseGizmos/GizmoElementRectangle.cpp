@@ -12,6 +12,11 @@
 
 void UGizmoElementRectangle::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
 {
+	if (!ensure(RenderAPI))
+	{
+		return;
+	}
+	
 	FRenderTraversalState CurrentRenderState(RenderState);
 	bool bVisibleViewDependent = UpdateRenderState(RenderAPI, Center, CurrentRenderState);
 
@@ -33,15 +38,22 @@ void UGizmoElementRectangle::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 				DrawRectangleMesh(PDI, WorldCenter, WorldUpAxis, WorldSideAxis, VertexColor, WorldWidth, WorldHeight, UseMaterial->GetRenderProxy(), SDPG_Foreground);
 			}
 		}
+
 		if (bDrawLine)
 		{
-			check(RenderAPI);
 			const FSceneView* View = RenderAPI->GetSceneView();
-			check(View);
+			if (!ensure(View))
+			{
+				return;
+			}
+
 			float CurrentLineThickness = GetCurrentLineThickness(View->IsPerspectiveProjection(), View->FOV);
 
+			// Boost depth bias for lines to avoid z-fighting with the fill (of this or other elements)
+			const float LineDepthBias = 1.0f + CurrentLineThickness;
+
 			FColor LineColor = CurrentRenderState.GetCurrentLineColor().ToFColor(false);
-			DrawRectangle(PDI, WorldCenter, WorldUpAxis, WorldSideAxis, LineColor, WorldWidth, WorldHeight, SDPG_Foreground, CurrentLineThickness, 0.0, bScreenSpaceLine);
+			DrawRectangle(PDI, WorldCenter, WorldUpAxis, WorldSideAxis, LineColor, WorldWidth, WorldHeight, SDPG_Foreground, CurrentLineThickness, LineDepthBias, bScreenSpaceLine);
 		}
 	}
 }

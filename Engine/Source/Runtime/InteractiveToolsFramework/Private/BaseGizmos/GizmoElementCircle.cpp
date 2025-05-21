@@ -12,6 +12,11 @@
 
 void UGizmoElementCircle::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
 {
+	if (!ensure(RenderAPI))
+	{
+		return;
+	}
+	
 	FRenderTraversalState CurrentRenderState(RenderState);
 	bool bVisibleViewDependent = UpdateRenderState(RenderAPI, Center, CurrentRenderState);
 
@@ -35,12 +40,18 @@ void UGizmoElementCircle::Render(IToolsContextRenderAPI* RenderAPI, const FRende
 
 		if (bDrawLine)
 		{
-			check(RenderAPI);
 			const FSceneView* View = RenderAPI->GetSceneView();
-			check(View);
+			if (!ensure(View))
+			{
+				return;
+			}
+
 			float CurrentLineThickness = GetCurrentLineThickness(View->IsPerspectiveProjection(), View->FOV);
 
-			DrawCircle(PDI, WorldCenter, WorldAxis0, WorldAxis1, CurrentRenderState.GetCurrentLineColor(), WorldRadius, NumSegments, SDPG_Foreground, CurrentLineThickness, 0.0, bScreenSpaceLine);
+			// Boost depth bias for lines to avoid z-fighting with the fill (of this or other elements)
+			const float LineDepthBias = 1.0f + CurrentLineThickness;
+
+			DrawCircle(PDI, WorldCenter, WorldAxis0, WorldAxis1, CurrentRenderState.GetCurrentLineColor(), WorldRadius, NumSegments, SDPG_Foreground, CurrentLineThickness, LineDepthBias, bScreenSpaceLine);
 		}
 	}
 }
