@@ -37,12 +37,16 @@ public:
 	UStaticMesh* GetStaticMesh() const;
 	bool HasValidNaniteData() const;
 	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
+	bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const;
 	virtual UObject const* AdditionalStatObject() const override { return GetStaticMesh(); }
 	bool IsReverseCulling() const;
 	bool IsDisallowNanite() const;
 	bool IsForceDisableNanite() const;
 	bool IsForceNaniteForMasked() const;
 	int32 GetForcedLodModel() const;
+	bool GetOverrideMinLOD() const;
+	int32 GetMinLOD() const;
+	bool GetForceNaniteForMasked() const;
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const;
 #endif
@@ -87,7 +91,7 @@ protected:
 
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() = 0;
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const = 0;
-	virtual FPrimitiveSceneProxy* CreateSceneProxyImpl();
+	virtual FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite);
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 	bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING

@@ -131,21 +131,6 @@ namespace Nanite
 	);
 }
 
-int32 GNaniteProxyRenderMode = 0;
-FAutoConsoleVariableRef CVarNaniteProxyRenderMode(
-	TEXT("r.Nanite.ProxyRenderMode"),
-	GNaniteProxyRenderMode,
-	TEXT("Render proxy meshes if Nanite is unsupported.\n")
-	TEXT(" 0: Fall back to rendering Nanite proxy meshes if Nanite is unsupported. (default)\n")
-	TEXT(" 1: Disable rendering if Nanite is enabled on a mesh but is unsupported.\n")
-	TEXT(" 2: Disable rendering if Nanite is enabled on a mesh but is unsupported, except for static mesh editor toggle."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-		FGlobalComponentRecreateRenderStateContext Context;
-	}),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 bool GForceDefaultMaterial = false;
 
 static void ToggleForceDefaultMaterial()
@@ -2887,99 +2872,7 @@ FPrimitiveSceneProxy* UStaticMeshComponent::CreateStaticMeshSceneProxy(Nanite::F
 
 FPrimitiveSceneProxy* UStaticMeshComponent::CreateSceneProxy()
 {
-	if (GetStaticMesh() == nullptr)
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is null)"), *GetFullName());
-		return nullptr;
-	}
-
-	// Prevent accessing the RenderData during async compilation. The RenderState will be recreated when compilation finishes.
-	if (GetStaticMesh()->IsCompiling())
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is not ready)"), *GetFullName());
-		return nullptr;
-	}
-
-	if (GetStaticMesh()->GetRenderData() == nullptr)
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is null)"), *GetFullName());
-		return nullptr;
-	}
-
-	if (!GetStaticMesh()->GetRenderData()->IsInitialized())
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is not initialized)"), *GetFullName());
-		return nullptr;
-	}
-
-	EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
-	if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (Static mesh component PSOs are still compiling)"), *GetFullName());
-		return nullptr;
-	}
-
-	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), bForceNaniteForMasked);
-
-	Nanite::FMaterialAudit NaniteMaterials{};
-
-	// Is Nanite supported, and is there built Nanite data for this static mesh?
-	const bool bUseNanite = ShouldCreateNaniteProxy(&NaniteMaterials);
-
-	if (bUseNanite)
-	{
-		// Nanite is fully supported
-		return CreateStaticMeshSceneProxy(NaniteMaterials, true);
-	}
-
-	// If we didn't get a proxy, but Nanite was enabled on the asset when it was built, evaluate proxy creation
-	if (HasValidNaniteData())
-	{
-		if (NaniteMaterials.IsValid(bIsMaskingAllowed))
-		{
-			const bool bAllowProxyRender = GNaniteProxyRenderMode == 0
-#if WITH_EDITORONLY_DATA
-				// Check for specific case of static mesh editor "proxy toggle"
-				|| (bDisplayNaniteFallbackMesh && GNaniteProxyRenderMode == 2)
-#endif
-				;
-
-			if (!bAllowProxyRender) // Never render proxies
-			{
-				// We don't want to fall back to Nanite proxy rendering, so just make the mesh invisible instead.
-				return nullptr;
-			}
-		}
-
-		// Fall back to rendering Nanite proxy meshes with traditional static mesh scene proxies
-
-		FSceneInterface* Scene = GetScene();
-		const EShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
-
-		// TODO: handle Nanite representation being overriden using OnGetNaniteResources
-		// for now need to check UStaticMesh::HasValidNaniteData() directly here
-		const bool bFallbackGenerated = !GetStaticMesh()->HasValidNaniteData() || GetStaticMesh()->HasNaniteFallbackMesh(ShaderPlatform);
-
-		if (!bFallbackGenerated)
-		{
-			// TODO: automatically enable fallback on the static mesh asset?
-
-			UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *GetFullName());
-			return nullptr;
-		}
-	}
-
-	// Validate the LOD resources here
-	const FStaticMeshLODResourcesArray& LODResources = GetStaticMesh()->GetRenderData()->LODResources;
-	const int32 SMCurrentMinLOD = GetStaticMesh()->GetMinLODIdx();
-	const int32 EffectiveMinLOD = bOverrideMinLOD ? FMath::Max(MinLOD, SMCurrentMinLOD) : SMCurrentMinLOD;
-	if (LODResources.Num() == 0 || LODResources[FMath::Clamp<int32>(EffectiveMinLOD, 0, LODResources.Num()-1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
-	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *GetFullName());
-		return nullptr;
-	}
-
-	return CreateStaticMeshSceneProxy(NaniteMaterials, false);
+	return FStaticMeshComponentHelper::CreateSceneProxy(*this);
 }
 
 bool UStaticMeshComponent::ShouldRecreateProxyOnUpdateTransform() const

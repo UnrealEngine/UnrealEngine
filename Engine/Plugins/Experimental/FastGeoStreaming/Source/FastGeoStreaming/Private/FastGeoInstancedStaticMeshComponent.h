@@ -51,7 +51,7 @@ protected:
 	//~ Begin FFastGeoStaticMeshComponentBase interface
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const override { return SceneProxyDesc; }
-	virtual FPrimitiveSceneProxy* CreateSceneProxyImpl() override;
+	virtual FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite) override;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 #endif

@@ -117,6 +117,7 @@ public:
 	void MarkRenderStateDirty();
 	void MarkPrecachePSOsRequired();
 	void PrecachePSOs();
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	void UpdateVisibility();
@@ -216,7 +217,6 @@ public:
 	void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 
 protected:
-	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
 	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}

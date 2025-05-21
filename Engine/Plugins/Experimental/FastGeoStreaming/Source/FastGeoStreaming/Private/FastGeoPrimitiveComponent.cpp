@@ -695,9 +695,9 @@ bool FFastGeoPrimitiveComponent::ShouldRenderProxyFallbackToDefaultMaterial() co
 #endif
 }
 
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 bool FFastGeoPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
 {
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	bool bPrecacheStillRunning = IsPSOPrecaching();
 
 	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled || bPSOPrecacheRequired);
@@ -713,8 +713,11 @@ bool FFastGeoPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecache
 		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
 	}
 	return bPrecacheStillRunning;
-}
+#else
+	return false;
 #endif
+}
+
 
 void FFastGeoPrimitiveComponent::MarkPrecachePSOsRequired()
 {

@@ -114,6 +114,11 @@ bool FFastGeoStaticMeshComponentBase::UseNaniteOverrideMaterials(bool bDoingMate
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
 }
 
+bool FFastGeoStaticMeshComponentBase::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const
+{
+	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(GetStaticMeshSceneProxyDesc(), OutNaniteMaterials);
+}
+
 UMaterialInterface* FFastGeoStaticMeshComponentBase::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
@@ -223,19 +228,6 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 		*OutError = ESceneProxyCreationError::None;
 	}
 
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	const EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
-	if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && (GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached))
-	{
-		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for Component of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
-		if (OutError)
-		{
-			*OutError = ESceneProxyCreationError::WaitingPSOs;
-		}
-		return nullptr;
-	}
-#endif
-
 	InitializeSceneProxyDescDynamicProperties();
 
 	const FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
@@ -245,30 +237,35 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	check(SceneProxyDesc.FeatureLevel == Scene->GetFeatureLevel());
 	check(SceneProxyDesc.ComponentId == GetPrimitiveSceneId());
 
-	// Verify that the mesh is valid before using it.
-	const bool bIsMeshValid = StaticMesh->HasValidRenderData() || StaticMesh->HasValidNaniteData();
-	if (!bIsMeshValid)
+	FStaticMeshComponentHelper::ESceneProxyCreationError SceneProxyCreationError;
+	FPrimitiveSceneProxy* SceneProxy = FStaticMeshComponentHelper::CreateSceneProxy<FFastGeoStaticMeshComponentBase, /*bRenderDataReady=*/true>(*this, &SceneProxyCreationError);
+
+	if (SceneProxy == nullptr && OutError)
 	{
-		if (OutError)
+		switch (SceneProxyCreationError)
 		{
+		case FStaticMeshComponentHelper::ESceneProxyCreationError::WaitingPSOs:
+			*OutError = ESceneProxyCreationError::WaitingPSOs;
+			break;
+
+		default:
 			*OutError = ESceneProxyCreationError::InvalidMesh;
+			break;
 		}
-		return nullptr;
 	}
 
-	return CreateSceneProxyImpl();
+	return SceneProxy;
 }
 
-FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxyImpl()
+FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
 {
 	check(GetWorld());
 	const FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	check(SceneProxyDesc.Scene);
 
-	Nanite::FMaterialAudit MaterialAudit;
-	if (SceneProxyDesc.ShouldCreateNaniteProxy(&MaterialAudit))
+	if (bCreateNanite)
 	{
-		PrimitiveSceneData.SceneProxy = ::new Nanite::FSceneProxy(MaterialAudit, SceneProxyDesc);
+		PrimitiveSceneData.SceneProxy = ::new Nanite::FSceneProxy(NaniteMaterials, SceneProxyDesc);
 	}
 	else
 	{
@@ -334,6 +331,21 @@ bool FFastGeoStaticMeshComponentBase::IsForceNaniteForMasked() const
 int32 FFastGeoStaticMeshComponentBase::GetForcedLodModel() const
 {
 	return GetStaticMeshSceneProxyDesc().GetForcedLodModel();
+}
+
+bool FFastGeoStaticMeshComponentBase::GetOverrideMinLOD() const
+{
+	return GetStaticMeshSceneProxyDesc().bOverrideMinLOD;
+}
+
+int32 FFastGeoStaticMeshComponentBase::GetMinLOD() const
+{
+	return GetStaticMeshSceneProxyDesc().MinLOD;
+}
+
+bool FFastGeoStaticMeshComponentBase::GetForceNaniteForMasked() const
+{
+	return GetStaticMeshSceneProxyDesc().bForceNaniteForMasked;
 }
 
 #if WITH_EDITORONLY_DATA

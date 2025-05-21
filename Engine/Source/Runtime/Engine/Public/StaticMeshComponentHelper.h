@@ -8,6 +8,7 @@
 #include "AI/NavigationSystemHelpers.h"
 #include "MeshComponentHelper.h"
 #include "StaticMeshResources.h"
+#include "StaticMeshSceneProxy.h"
 #include "NaniteVertexFactory.h"
 #include "VertexFactory.h"
 #include "PSOPrecacheFwd.h"
@@ -15,11 +16,21 @@
 #include "RenderUtils.h"
 #include "Engine/MaterialOverlayHelper.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 
 /** Helper class used to share implementation for different StaticMeshComponent types */
 class FStaticMeshComponentHelper
 {
 	using GetPSOVertexElementsFn = TFunctionRef<void(const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)>;
+
+public:
+	enum class ESceneProxyCreationError
+	{
+		None,
+		WaitingPSOs,
+		MeshCompiling,
+		InvalidMesh
+	};
 
 public:
 	template<class T>
@@ -48,6 +59,9 @@ public:
 
 	template<class T>
 	static bool DoCustomNavigableGeometryExport(const T& Component, FNavigableGeometryExport& GeomExport);
+
+	template<class T, bool bAssumeRenderDataIsReady = false>
+	static FPrimitiveSceneProxy* CreateSceneProxy(T& Component, FStaticMeshComponentHelper::ESceneProxyCreationError* OutError = nullptr);
 };
 
 template<typename T>
@@ -396,4 +410,129 @@ bool FStaticMeshComponentHelper::DoCustomNavigableGeometryExport(const T& Compon
 	}
 
 	return true;
+}
+
+template<class T, bool bAssumeRenderDataIsReady>
+FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component, FStaticMeshComponentHelper::ESceneProxyCreationError* OutError)
+{
+	UStaticMesh* StaticMesh = Component.GetStaticMesh();
+
+	auto SetError = [OutError](FStaticMeshComponentHelper::ESceneProxyCreationError InError)
+	{
+		if (OutError)
+		{
+			*OutError = InError;
+		}
+	};
+
+	if constexpr (!bAssumeRenderDataIsReady)
+	{
+		if (StaticMesh == nullptr)
+		{
+			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			SetError(ESceneProxyCreationError::InvalidMesh);
+			return nullptr;
+		}
+
+		// Prevent accessing the RenderData during async compilation. The RenderState will be recreated when compilation finishes.
+		if (StaticMesh->IsCompiling())
+		{
+			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is not ready)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			SetError(ESceneProxyCreationError::MeshCompiling);
+			return nullptr;
+		}
+
+		if (StaticMesh->GetRenderData() == nullptr)
+		{
+			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			SetError(ESceneProxyCreationError::InvalidMesh);
+			return nullptr;
+		}
+
+		if (!StaticMesh->GetRenderData()->IsInitialized())
+		{
+			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is not initialized)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			SetError(ESceneProxyCreationError::InvalidMesh);
+			return nullptr;
+		}
+	}
+	else
+	{
+		check(StaticMesh);
+		check(!StaticMesh->IsCompiling());
+		check(StaticMesh->GetRenderData());
+		check(StaticMesh->GetRenderData()->IsInitialized());		
+	}
+
+	EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
+	if (Component.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (Static mesh component PSOs are still compiling)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		SetError(ESceneProxyCreationError::WaitingPSOs);
+		return nullptr;
+	}
+
+	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Component.GetWorld(), Component.GetForceNaniteForMasked());
+
+	Nanite::FMaterialAudit NaniteMaterials{};
+
+	// Is Nanite supported, and is there built Nanite data for this static mesh?
+	const bool bUseNanite = Component.ShouldCreateNaniteProxy(&NaniteMaterials);
+
+	if (bUseNanite)
+	{
+		// Nanite is fully supported
+		return Component.CreateStaticMeshSceneProxy(NaniteMaterials, true);
+	}
+
+	// If we didn't get a proxy, but Nanite was enabled on the asset when it was built, evaluate proxy creation
+	if (Component.HasValidNaniteData())
+	{
+		if (NaniteMaterials.IsValid(bIsMaskingAllowed))
+		{
+			const bool bAllowProxyRender = Nanite::GetProxyRenderMode() == Nanite::EProxyRenderMode::Allow
+#if WITH_EDITORONLY_DATA
+				// Check for specific case of static mesh editor "proxy toggle"
+				|| (Component.IsDisplayNaniteFallbackMesh() && Nanite::GetProxyRenderMode() == Nanite::EProxyRenderMode::AllowForDebugging)
+#endif
+				;
+
+			if (!bAllowProxyRender) // Never render proxies
+			{
+				// We don't want to fall back to Nanite proxy rendering, so just make the mesh invisible instead.
+				return nullptr;
+			}
+		}
+
+		// Fall back to rendering Nanite proxy meshes with traditional static mesh scene proxies
+
+		FSceneInterface* Scene = Component.GetScene();
+		const EShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+
+		// TODO: handle Nanite representation being overriden using OnGetNaniteResources
+		// for now need to check UStaticMesh::HasValidNaniteData() directly here
+		const bool bFallbackGenerated = !StaticMesh->HasValidNaniteData() || StaticMesh->HasNaniteFallbackMesh(ShaderPlatform);
+
+		if (!bFallbackGenerated)
+		{
+			// TODO: automatically enable fallback on the static mesh asset?
+
+			UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *UObjectHelper::GetFullNameIfAvailable(Component));
+			SetError(ESceneProxyCreationError::InvalidMesh);
+			return nullptr;
+		}
+	}
+
+	// Validate the LOD resources here
+	const FStaticMeshLODResourcesArray& LODResources = StaticMesh->GetRenderData()->LODResources;
+	const int32 SMCurrentMinLOD = StaticMesh->GetMinLODIdx();
+	const int32 EffectiveMinLOD = Component.GetOverrideMinLOD() ? FMath::Max(Component.GetMinLOD(), SMCurrentMinLOD) : SMCurrentMinLOD;
+	if (LODResources.Num() == 0 || LODResources[FMath::Clamp<int32>(EffectiveMinLOD, 0, LODResources.Num() - 1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
+	{
+		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		SetError(ESceneProxyCreationError::InvalidMesh);
+		return nullptr;
+	}
+
+	return Component.CreateStaticMeshSceneProxy(NaniteMaterials, false);
 }

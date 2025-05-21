@@ -803,6 +803,10 @@ public:
 	FORCEINLINE bool IsForceDisableNanite() const { return bForceDisableNanite; }
 	FORCEINLINE bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
 	FORCEINLINE int32 GetForcedLodModel() const { return ForcedLodModel; }
+	FORCEINLINE bool GetOverrideMinLOD() const { return bOverrideMinLOD; }
+	FORCEINLINE int32 GetMinLOD() const { return MinLOD; }
+	FORCEINLINE bool GetForceNaniteForMasked() const { return bForceNaniteForMasked; }
+
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }
 #endif

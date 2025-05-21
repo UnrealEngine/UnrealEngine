@@ -166,6 +166,21 @@ static FAutoConsoleVariableRef CVarNaniteCustomDepthStencil(
 	ECVF_RenderThreadSafe
 );
 
+int32 GNaniteProxyRenderMode = 0;
+FAutoConsoleVariableRef CVarNaniteProxyRenderMode(
+	TEXT("r.Nanite.ProxyRenderMode"),
+	GNaniteProxyRenderMode,
+	TEXT("Render proxy meshes if Nanite is unsupported.\n")
+	TEXT(" 0: Fall back to rendering Nanite proxy meshes if Nanite is unsupported. (default)\n")
+	TEXT(" 1: Disable rendering if Nanite is enabled on a mesh but is unsupported.\n")
+	TEXT(" 2: Disable rendering if Nanite is enabled on a mesh but is unsupported, except for static mesh editor toggle."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+		{
+			FGlobalComponentRecreateRenderStateContext Context;
+		}),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 extern TAutoConsoleVariable<int32> CVarDebugDrawSimpleBones;
@@ -3165,6 +3180,11 @@ bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked)
 	}
 	
 	return (GNaniteAllowMaskedMaterials != 0) && (bAllowedByWorld || bForceNaniteForMasked);
+}
+
+EProxyRenderMode GetProxyRenderMode()
+{
+	return (EProxyRenderMode)GNaniteProxyRenderMode;
 }
 
 void FVertexFactoryResource::InitRHI(FRHICommandListBase& RHICmdList)

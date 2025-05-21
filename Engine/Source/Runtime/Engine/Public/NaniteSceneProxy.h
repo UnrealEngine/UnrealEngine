@@ -149,6 +149,15 @@ ENGINE_API bool IsSupportedShadingModel(FMaterialShadingModelField ShadingModelF
 
 ENGINE_API bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked);
 
+enum EProxyRenderMode
+{
+	Allow,				//!< Fall back to rendering Nanite proxy meshes if Nanite is unsupported. (default)
+	AllowForDebugging,	//!< Disable rendering if Nanite is enabled on a mesh but is unsupported, except for debug purpose
+	Disallow			//!< Disable rendering if Nanite is enabled on a mesh but is unsupported.
+};
+
+ENGINE_API EProxyRenderMode GetProxyRenderMode();
+
 struct FResourceMeshInfo
 {
 	TArray<uint32> SegmentMapping;

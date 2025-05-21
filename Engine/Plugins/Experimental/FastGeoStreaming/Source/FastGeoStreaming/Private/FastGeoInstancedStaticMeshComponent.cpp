@@ -159,17 +159,16 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoInstancedStati
 	return DataProxy;
 }
 
-FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateSceneProxyImpl()
+FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
 {
 	check(GetWorld());
 	check(SceneProxyDesc.Scene);
 	check(PerInstanceSMData.Num() > 0);
 
 	SceneProxyDesc.InstanceDataSceneProxy = BuildInstanceData();
-	Nanite::FMaterialAudit MaterialAudit;
-	if (SceneProxyDesc.ShouldCreateNaniteProxy(&MaterialAudit))
+	if (bCreateNanite)
 	{
-		PrimitiveSceneData.SceneProxy = ::new Nanite::FSceneProxy(MaterialAudit, SceneProxyDesc);
+		PrimitiveSceneData.SceneProxy = ::new Nanite::FSceneProxy(NaniteMaterials, SceneProxyDesc);
 	}
 	else
 	{
