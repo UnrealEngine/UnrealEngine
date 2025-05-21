@@ -466,7 +466,7 @@ void UText3DDefaultLayoutExtension::OnLayoutOptionsChanged()
 	EText3DRendererFlags Flags = EText3DRendererFlags::Material;
 	EnumAddFlags(Flags, EText3DRendererFlags::Layout);
 
-	if (MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale)
+	if (MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale && ShapedText.IsValid())
 	{
 		for (const TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
 		{

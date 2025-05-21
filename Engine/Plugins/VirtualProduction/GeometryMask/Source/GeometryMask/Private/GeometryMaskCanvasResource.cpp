@@ -20,8 +20,6 @@
 
 namespace UE::GeometryMask::Private
 {
-	static constexpr ETextureRenderTargetSampleCount RenderTargetSampleCount = ETextureRenderTargetSampleCount::RTSC_4;
-	
 	void OverscanProjectionMatrix(FMatrix& InOutMatrix, const FIntPoint& InSize, const int32 InPadding)
 	{
 		const FVector2f Multiplier(
@@ -353,10 +351,8 @@ void UGeometryMaskCanvasResource::UpdateRenderParameters(
 	bApplyBlur = BlurParameters.bPerChannelApplyBlur.CountSetBits(0) > 0; // if any channels have blur
 	bApplyDF = DFParameters.bPerChannelCalculateDF.CountSetBits(0) > 0; // if any channels have DF
 
-	if (UCanvasRenderTarget2D* Texture = GetRenderTargetTexture())
-	{
-		Texture->SetSampleCount(GetSampleCount());
-	}
+	// create render target
+	GetRenderTargetTexture();
 
 	// Effects may have changed viewport padding
     UpdateViewportSize();
@@ -442,7 +438,7 @@ void UGeometryMaskCanvasResource::Update(
 ETextureRenderTargetSampleCount UGeometryMaskCanvasResource::GetSampleCount() const
 {
 	// MSAA not supported for these effects (they need UAV access)
-	return bApplyBlur || bApplyDF ? ETextureRenderTargetSampleCount::RTSC_1 : UE::GeometryMask::Private::RenderTargetSampleCount;
+	return ETextureRenderTargetSampleCount::RTSC_1;
 }
 
 void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)

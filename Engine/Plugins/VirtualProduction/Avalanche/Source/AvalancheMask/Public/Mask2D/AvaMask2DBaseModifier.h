@@ -50,10 +50,6 @@ struct FAvaMask2DActorData
 	/** Original assigned materials, used to create instances from, and restore to when modifier removed. */
 	UPROPERTY()
 	TMap<FAvaMask2DComponentMaterialPath, TObjectPtr<UMaterialInterface>> OriginalMaterials;
-
-	/** Instantiated materials corresponding to the above. */
-	UPROPERTY()
-	TMap<FAvaMask2DComponentMaterialPath, TObjectPtr<UMaterialInstanceDynamic>> GeneratedMaterialInstances;
 };
 
 /** Uses scene actors to create a mask texture and applies it to attached actors */
@@ -123,7 +119,7 @@ protected:
 	//~ End IAvaRenderStateUpdateExtension
 
 	virtual void SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
-	virtual void RestoreActorPreState(AActor* InActor, const FAvaMask2DActorData& InActorData);
+	virtual void RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
 
 	void OnUseParentChannelChanged();
 	void OnChannelChanged();

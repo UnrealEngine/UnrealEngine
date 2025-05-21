@@ -113,22 +113,42 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterial(
 
 	if (UText3DComponent* TextComponent = GetComponent())
 	{
+		bool bRefresh = false;
+
 		switch (InSlotIdx)
 		{
 		case 0:
-			TextComponent->SetFrontMaterial(InMaterial);
-
+			{
+				TextComponent->SetFrontMaterial(InMaterial);
+				bRefresh = true;
+			}
+		break;
 		case 1:
-			TextComponent->SetBevelMaterial(InMaterial);
-
+			{
+				TextComponent->SetBevelMaterial(InMaterial);
+				bRefresh = true;
+			}
+		break;
 		case 2:
-			TextComponent->SetExtrudeMaterial(InMaterial);
-
+			{
+				TextComponent->SetExtrudeMaterial(InMaterial);
+				bRefresh = true;
+			}
+		break;
 		case 3:
-			TextComponent->SetBackMaterial(InMaterial);
-
+			{
+				TextComponent->SetBackMaterial(InMaterial);
+				bRefresh = true;
+			}
+		break;
 		default:
-			return;
+		break;
+		}
+
+		if (bRefresh)
+		{
+			constexpr bool bImmediate = true;
+			TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediate);
 		}
 	}
 }
@@ -151,24 +171,36 @@ void FAvaMaskText3DActorMaterialCollectionHandle::SetMaterials(
 
 	if (UText3DComponent* TextComponent = GetComponent())
 	{
+		bool bRefresh = false;
+
 		if (InSetToggle[0])
 		{
-			TextComponent->SetFrontMaterial(InMaterials[0]);	
+			TextComponent->SetFrontMaterial(InMaterials[0]);
+			bRefresh = true;
 		}
 
 		if (InSetToggle[1])
 		{
-			TextComponent->SetBevelMaterial(InMaterials[1]);	
+			TextComponent->SetBevelMaterial(InMaterials[1]);
+			bRefresh = true;
 		}
 
 		if (InSetToggle[2])
 		{
-			TextComponent->SetExtrudeMaterial(InMaterials[2]);	
+			TextComponent->SetExtrudeMaterial(InMaterials[2]);
+			bRefresh = true;
 		}
 
 		if (InSetToggle[3])
 		{
-			TextComponent->SetBackMaterial(InMaterials[3]);	
+			TextComponent->SetBackMaterial(InMaterials[3]);
+			bRefresh = true;
+		}
+
+		if (bRefresh)
+		{
+			constexpr bool bImmediate = true;
+			TextComponent->RequestUpdate(EText3DRendererFlags::Material, bImmediate);
 		}
 	}
 }

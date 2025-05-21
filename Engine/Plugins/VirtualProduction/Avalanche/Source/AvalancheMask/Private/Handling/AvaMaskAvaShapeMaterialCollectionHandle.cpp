@@ -311,7 +311,7 @@ UAvaShapeDynamicMeshBase* FAvaMaskAvaShapeMaterialCollectionHandle::GetComponent
 void FAvaMaskAvaShapeMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrimitiveComponent* InPrimitiveComponent, const int32 InPrevSlotNum, const int32 InNewSlotNum, const TArray<int32>& InChangedMaterialSlots)
 {
 	check(InPrimitiveComponent);
-	
+
 	RefreshMaterials();
 
 	if (UAvaShapeDynamicMeshBase* ShapeComponent = GetComponent())
@@ -323,7 +323,7 @@ void FAvaMaskAvaShapeMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrim
 		{
 			if (!MaterialHandles.Contains(ChangedMaterialIdx))
 			{
-				UE_LOG(LogAvaMask, Error, TEXT("No MaterialHandle found slot: %i"), ChangedMaterialIdx);
+				UE_LOG(LogAvaMask, Verbose, TEXT("No MaterialHandle found slot: %i"), ChangedMaterialIdx);
 				ChangedHandles.Emplace(nullptr); // Still need something at this index
 			}
 			else
