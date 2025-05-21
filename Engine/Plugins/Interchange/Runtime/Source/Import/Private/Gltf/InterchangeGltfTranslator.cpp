@@ -621,6 +621,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		{
 			AddTextureIndex(GltfMaterial.Normal.TextureIndex);
 			AddTextureIndex(GltfMaterial.ClearCoat.NormalMap.TextureIndex);
+			AddTextureIndex(GltfMaterial.Packing.NormalMap.TextureIndex);
 		}
 	}
 

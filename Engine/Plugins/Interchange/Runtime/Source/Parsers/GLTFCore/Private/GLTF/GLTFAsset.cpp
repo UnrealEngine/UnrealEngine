@@ -55,6 +55,67 @@ namespace GLTF
 		}
 	}
 
+	// Prefixes
+	FString GLTFNodePrefixStaticHelper::GetScenePrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_scene_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetNodePrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_node_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetJointPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_joint_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetTexturePrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_texture_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetCameraPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_camera_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetLightPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_light_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetMaterialPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_material_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetSkinPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_skin_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetAnimationPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_animation_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetImagePrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_image_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetMeshPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_mesh_");
+	}
+
+	FString GLTFNodePrefixStaticHelper::GetIESPrefix(const FString& AssetName)
+	{
+		return AssetName + TEXT("_IES_");
+	}
+
 	const FMetadata::FExtraData* FMetadata::GetExtraData(const FString& Name) const
 	{
 		return Extras.FindByPredicate([&Name](const FMetadata::FExtraData& Data) { return Data.Name == Name; });
@@ -102,7 +163,7 @@ namespace GLTF
 	void FAsset::GenerateNames()
 	{
 		{
-			const FString ScenePrefix = Name + TEXT("_scene_");
+			const FString ScenePrefix = GLTFNodePrefixStaticHelper::GetScenePrefix(Name);
 			for (size_t SceneIndex = 0; SceneIndex < Scenes.Num(); SceneIndex++)
 			{
 				FScene& Scene = Scenes[SceneIndex];
@@ -125,8 +186,8 @@ namespace GLTF
 
 			TSet<FString> Names;
 
-			const FString NodePrefix = Name + TEXT("_node_");
-			const FString JointPrefix = Name + TEXT("_joint_");
+			const FString NodePrefix = GLTFNodePrefixStaticHelper::GetNodePrefix(Name);
+			const FString JointPrefix = GLTFNodePrefixStaticHelper::GetJointPrefix(Name);
 			for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
 			{
 				FNode& Node = Nodes[NodeIndex];
@@ -155,7 +216,7 @@ namespace GLTF
 		}
 
 		{
-			const FString TexPrefix = Name + TEXT("_texture_");
+			const FString TexPrefix = GLTFNodePrefixStaticHelper::GetTexturePrefix(Name);
 			for (int32 TextureIndex = 0; TextureIndex < Textures.Num(); ++TextureIndex)
 			{
 				FTexture& Tex = Textures[TextureIndex];
@@ -192,7 +253,7 @@ namespace GLTF
 		}
 
 		{
-			const FString CameraPrefix = Name + TEXT("_camera_");
+			const FString CameraPrefix = GLTFNodePrefixStaticHelper::GetCameraPrefix(Name);
 			for (int32 CameraIndex = 0; CameraIndex < Cameras.Num(); ++CameraIndex)
 			{
 				FCamera& Camera = Cameras[CameraIndex];
@@ -216,7 +277,7 @@ namespace GLTF
 		}
 
 		{
-			const FString LightPrefix = Name + TEXT("_light_");
+			const FString LightPrefix = GLTFNodePrefixStaticHelper::GetLightPrefix(Name);
 			for (int32 LightIndex = 0; LightIndex < Lights.Num(); ++LightIndex)
 			{
 				FLight& Light = Lights[LightIndex];
@@ -244,12 +305,12 @@ namespace GLTF
 		// UniqueId will consist of: [Prefix]+[_ElementType_]+[ElementIndex]
 		// Name will be the provided GLTF object.name, if present,
 		// if Name is not present the UniqueId will be used as the Name.
-		GLTF::GenerateNames(Name + TEXT("_material_"), Materials);
-		GLTF::GenerateNames(Name + TEXT("_skin_"), Skins);
-		GLTF::GenerateNames(Name + TEXT("_animation_"), Animations);
-		GLTF::GenerateNames(Name + TEXT("_image_"), Images);
-		GLTF::GenerateNames(Name + TEXT("_mesh_"), Meshes);
-		GLTF::GenerateNames(Name + TEXT("_IES_"), LightsIES);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetMaterialPrefix(Name), Materials);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetSkinPrefix(Name), Skins);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetAnimationPrefix(Name), Animations);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetImagePrefix(Name), Images);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetMeshPrefix(Name), Meshes);
+		GLTF::GenerateNames(GLTFNodePrefixStaticHelper::GetIESPrefix(Name), LightsIES);
 
 		// Validate FName criteria for Materials Textures Meshes Animations (assets)
 		GLTF::ValidateFNameCriteria(TEXT("Material_"), Materials);

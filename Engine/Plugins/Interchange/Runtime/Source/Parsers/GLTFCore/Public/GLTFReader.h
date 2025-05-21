@@ -73,6 +73,7 @@ namespace GLTF
 		int32 FindRootJointIndex(int32 CurrentNodeIndex) const;
 		void BuildRootJoints() const;
 
+		void ResolveConflictingTextures();
 	private:
 		bool CheckForErrors(int32 StartIndex = 0) const;
 

@@ -165,4 +165,20 @@ namespace GLTF
 
 	GLTFCORE_API const TCHAR* ToString(EExtension Extension);
 
+	struct GLTFNodePrefixStaticHelper
+	{
+		GLTFCORE_API static FString GetScenePrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetNodePrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetJointPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetTexturePrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetCameraPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetLightPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetMaterialPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetSkinPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetAnimationPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetImagePrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetMeshPrefix(const FString& AssetName);
+		GLTFCORE_API static FString GetIESPrefix(const FString& AssetName);
+	};
+
 }  // namespace GLTF

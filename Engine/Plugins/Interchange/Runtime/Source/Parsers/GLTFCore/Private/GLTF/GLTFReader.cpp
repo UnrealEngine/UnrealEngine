@@ -980,6 +980,8 @@ namespace GLTF
 			}
 		}
 		OutAsset.GenerateNames();
+		
+		ResolveConflictingTextures();
 
 		if (OutAsset.ValidationCheck() != FAsset::Valid)
 		{
@@ -1704,6 +1706,100 @@ namespace GLTF
 			{
 				Asset->Nodes[Index].RootJointIndex = FindRootJointIndex(Index);
 			}
+		}
+	}
+
+	void FFileReader::ResolveConflictingTextures()
+	{
+		TSet<int32> DuplicateTexturesForNormalMap;
+
+		struct FAffectedTextureMaps
+		{
+			TArray<FTextureMap*> TextureMaps;
+		};
+
+		TMap<int32, FAffectedTextureMaps> TextureMapsRequiringUpdate;
+
+		auto AddTextureIndex = [&](TSet<int32>& IndicesSet, int32 TextureIndex)
+		{
+			if (Asset->Textures.IsValidIndex(TextureIndex))
+			{
+				IndicesSet.Add(TextureIndex);
+			}
+		};
+
+		auto AddTextureIndexToMap = [&](TMap<int32, GLTF::FTextureMap*>& IndexToTextureMap, GLTF::FTextureMap* TextureMap)
+		{
+			if (TextureMap && Asset->Textures.IsValidIndex(TextureMap->TextureIndex))
+			{
+				IndexToTextureMap.Emplace(TextureMap->TextureIndex, TextureMap);
+			}
+		};
+
+		for (GLTF::FMaterial& Material : Asset->Materials)
+		{
+			TSet<int32> NormalMapTextureIndices;
+			TSet<int32> ColoredTextureIndices;
+			TMap<int32, GLTF::FTextureMap*> IdToTextureMap;
+
+			// Textures that are used as normal maps
+			AddTextureIndex(NormalMapTextureIndices, Material.Normal.TextureIndex);
+			AddTextureIndex(NormalMapTextureIndices, Material.ClearCoat.NormalMap.TextureIndex);
+			AddTextureIndex(NormalMapTextureIndices, Material.Packing.NormalMap.TextureIndex);
+
+			// To quickly identify the FTextureMaps from the Texture Index
+			AddTextureIndexToMap(IdToTextureMap, &Material.Normal);
+			AddTextureIndexToMap(IdToTextureMap, &Material.ClearCoat.NormalMap);
+			AddTextureIndexToMap(IdToTextureMap, &Material.Packing.NormalMap);
+
+			// Textures that are not used as normal maps
+			AddTextureIndex(ColoredTextureIndices, Material.BaseColor.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.MetallicRoughness.Map.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.SpecularGlossiness.Map.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.ClearCoat.ClearCoatMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.ClearCoat.RoughnessMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Transmission.TransmissionMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Sheen.SheenColorMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Sheen.SheenRoughnessMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Specular.SpecularMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Specular.SpecularColorMap.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Packing.Map.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Iridescence.Texture.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Iridescence.Thickness.Texture.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Anisotropy.Texture.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Occlusion.TextureIndex);
+			AddTextureIndex(ColoredTextureIndices, Material.Emissive.TextureIndex);
+
+			TSet<int32> ConflictingTextureIndices = NormalMapTextureIndices.Intersect(ColoredTextureIndices);
+			if (!ConflictingTextureIndices.IsEmpty())
+			{
+				for (const int32& ConflictingTextureIndex : ConflictingTextureIndices)
+				{
+					if (!TextureMapsRequiringUpdate.Contains(ConflictingTextureIndex))
+					{
+						TextureMapsRequiringUpdate.Emplace(ConflictingTextureIndex, FAffectedTextureMaps());
+					}
+
+					DuplicateTexturesForNormalMap.Add(ConflictingTextureIndex);
+					TextureMapsRequiringUpdate[ConflictingTextureIndex].TextureMaps.Add(IdToTextureMap[ConflictingTextureIndex]);
+				}
+			}
+		}
+
+		// Add the Duplicate textures for normal maps.
+		int32 TextureIndex = Asset->Textures.Num();
+		for (const int32& NormalMapIndex : DuplicateTexturesForNormalMap)
+		{
+			FTexture DuplicateTexture = Asset->Textures[NormalMapIndex];
+			DuplicateTexture.Name += TEXT("_greenFlipped");
+			DuplicateTexture.UniqueId = GLTFNodePrefixStaticHelper::GetTexturePrefix(Asset->Name) + FString::FromInt(TextureIndex);
+			Asset->Textures.Add(DuplicateTexture);
+			FAffectedTextureMaps& AffectedTextureMaps = TextureMapsRequiringUpdate.FindChecked(NormalMapIndex);
+			for (FTextureMap* AffectedTextureMap : AffectedTextureMaps.TextureMaps)
+			{
+				AffectedTextureMap->TextureIndex = TextureIndex;
+			}
+			TextureIndex++;
 		}
 	}
 
