@@ -83,6 +83,7 @@ namespace UE::Audio::Insights
 	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceEnvelopeMessage, FMixerSourceParameterMessage, Envelope, float, 0.0f)
 	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourcePitchMessage, FMixerSourceParameterMessage, Pitch, float, 1.0f)
 	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceVolumeMessage, FMixerSourceParameterMessage, Volume, float, 1.0f)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceRelativeRenderCostMessage, FMixerSourceParameterMessage, RelativeRenderCost, float, 0.0f)
 #undef DEFINE_MIXERSOURCE_PARAM_MESSAGE
 
 	using FDataPoint = TPair<double, float>; // (Timestamp, Value)
@@ -112,6 +113,7 @@ namespace UE::Audio::Insights
 		::Audio::TCircularAudioBuffer<FDataPoint> HPFFreqDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> EnvelopeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceAttenuationDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
 	};
 
 	class FMixerSourceMessages
@@ -125,6 +127,7 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FMixerSourceStartMessage> StartMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourceStopMessage> StopMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourceVolumeMessage> VolumeMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostMessages { 0.1 };
 	};
 
 #if !WITH_EDITOR
@@ -139,6 +142,7 @@ namespace UE::Audio::Insights
 			, StartCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, VolumeCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, RelativeRenderCostCachedMessages(InSession.GetLinearAllocator(), 16384)
 		{
 
 		}
@@ -151,6 +155,7 @@ namespace UE::Audio::Insights
 		TraceServices::TPagedArray<FMixerSourceStartMessage> StartCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceStopMessage> StopCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
 
 		TMap<uint32, FMixerSourceStartMessage> PlayOrderToStartMessageMap;
 	};

@@ -77,6 +77,16 @@ namespace UE::Audio::Insights
 			return &FloatFormat;
 		};
 
+		const FNumberFormattingOptions* GetRelativeRenderCostFormat() const
+		{
+			static FNumberFormattingOptions FloatFormat;
+			FloatFormat.MinimumIntegralDigits = 1;
+			FloatFormat.MaximumIntegralDigits = 3;
+			FloatFormat.MinimumFractionalDigits = 2;
+			FloatFormat.MaximumFractionalDigits = 2;
+			return &FloatFormat;
+		};
+
 		FText FormatSecondsAsTime(float InTimeSec) const
 		{
 			return FText::Format(LOCTEXT("TimeInSecondsFormat", "{0}s"), FText::AsNumber(InTimeSec, GetTimeFormat()));

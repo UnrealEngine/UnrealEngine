@@ -66,5 +66,6 @@ namespace UE::Audio::Insights
 		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
 		VolumeDataPoints.SetCapacity(DataPointsCapacity);
 		PitchDataPoints.SetCapacity(DataPointsCapacity);
+		RelativeRenderCostDataPoints.SetCapacity(DataPointsCapacity);
 	}
 }

@@ -38,6 +38,14 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceStop)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
 UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, MixerSourceRelativeRenderCost)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(float, RelativeRenderCost)
+UE_TRACE_EVENT_END()
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 
@@ -1818,6 +1826,19 @@ namespace Audio
 				DebugInfo->RelativeRenderCost = RelativeRenderCost;
 			}
 #endif // if ENABLE_AUDIO_DEBUG
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			if (bChannelEnabled && WaveInstance->ActiveSound != nullptr)
+			{
+				UE_TRACE_LOG(Audio, MixerSourceRelativeRenderCost, AudioMixerChannel)
+					<< MixerSourceRelativeRenderCost.DeviceId(MixerDevice->DeviceID)
+					<< MixerSourceRelativeRenderCost.Timestamp(FPlatformTime::Cycles64())
+					<< MixerSourceRelativeRenderCost.PlayOrder(WaveInstance->GetPlayOrder())
+					<< MixerSourceRelativeRenderCost.ActiveSoundPlayOrder(WaveInstance->ActiveSound->GetPlayOrder())
+					<< MixerSourceRelativeRenderCost.RelativeRenderCost(RelativeRenderCost);
+			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}
 	}
 

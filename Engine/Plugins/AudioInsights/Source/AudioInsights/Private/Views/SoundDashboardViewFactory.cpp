@@ -422,6 +422,7 @@ namespace UE::Audio::Insights
 			AddLastValueInBuffer(PinnedEntry.AmplitudeDataPoints, OriginalEntry.AmplitudeDataPoints);
 			AddLastValueInBuffer(PinnedEntry.VolumeDataPoints, OriginalEntry.VolumeDataPoints);
 			AddLastValueInBuffer(PinnedEntry.PitchDataPoints, OriginalEntry.PitchDataPoints);
+			AddLastValueInBuffer(PinnedEntry.RelativeRenderCostDataPoints, OriginalEntry.RelativeRenderCostDataPoints);
 		};
 	} // namespace FPinnedSoundEntryWrapperPrivate
 
@@ -1331,6 +1332,17 @@ namespace UE::Audio::Insights
 					.FillWidth        = 0.1f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
+			},
+			{
+				"RelativeRenderCost",
+				{
+					.DisplayName = LOCTEXT("SoundDashboard_RelativeRenderCostColumnDisplayName", "Rel. Render Cost"),
+					.IconName = NAME_None,
+					.bShowDisplayName = true,
+					.bDefaultHidden = true,
+					.FillWidth = 0.1f,
+					.Alignment = EHorizontalAlignment::HAlign_Left
+				}
 			}
 		};
 
@@ -1480,6 +1492,21 @@ namespace UE::Audio::Insights
 						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.PitchDataPoints), FSlateStyle::Get().GetPitchFloatFormat());
 					}
 				}
+			},
+			{
+				"RelativeRenderCost",
+				{
+					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.bIsCategory)
+						{
+							return FText::GetEmpty();
+						}
+
+						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.RelativeRenderCostDataPoints), FSlateStyle::Get().GetRelativeRenderCostFormat());
+					}
+				}
 			}
 		};
 
@@ -1563,6 +1590,17 @@ namespace UE::Audio::Insights
 			return ComparisonDiff < 0.0f;
 		};
 
+		auto SortByRelativeRenderCost = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
+		{
+			const float ComparisonDiff = GetLastEntryArrayValue(First.RelativeRenderCostDataPoints) - GetLastEntryArrayValue(Second.RelativeRenderCostDataPoints);
+			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
+			{
+				return SortByPlayOrder(First, Second);
+			}
+
+			return ComparisonDiff < 0.0f;
+		};
+
 		if (SortByColumn == "Name")
 		{
 			SortByPredicate(SortByName);
@@ -1586,6 +1624,10 @@ namespace UE::Audio::Insights
 		else if (SortByColumn == "Pitch")
 		{
 			SortByPredicate(SortByPitch);
+		}
+		else if (SortByColumn == "RelativeRenderCost")
+		{
+			SortByPredicate(SortByRelativeRenderCost);
 		}
 
 		FullTree.Reset();

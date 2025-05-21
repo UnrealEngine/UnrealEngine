@@ -198,6 +198,7 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Amplitude,			"Audio", "MixerSourceEnvelope");
 				Builder.RouteEvent(RouteId_Volume,				"Audio", "MixerSourceVolume");
 				Builder.RouteEvent(RouteId_Pitch,				"Audio", "MixerSourcePitch");
+				Builder.RouteEvent(RouteId_RelativeRenderCost,	"Audio", "MixerSourceRelativeRenderCost");
 			}
 
 			virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -256,6 +257,12 @@ namespace UE::Audio::Insights
 						break;
 					}
 
+					case RouteId_RelativeRenderCost:
+					{
+						Messages.RelativeRenderCostMessages.Enqueue(FMixerSourceRelativeRenderCostMessage{ Context });
+						break;
+					}
+
 					default:
 					{
 						return OnEventFailure(RouteId, Style, Context);
@@ -282,7 +289,8 @@ namespace UE::Audio::Insights
 				RouteId_Distance,
 				RouteId_Amplitude,
 				RouteId_Volume,
-				RouteId_Pitch
+				RouteId_Pitch,
+				RouteId_RelativeRenderCost
 			};
 
 			TraceServices::IAnalysisSession& Session;
@@ -494,6 +502,25 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.Pitch, SoundEntry->PitchDataPoints, EntriesWithPoppedDataPoints);
+		});
+
+		ProcessMessageQueue<FMixerSourceRelativeRenderCostMessage>(TraceMessages.RelativeRenderCostMessages, GetActiveSoundEntryFromParameterMessage,
+		[this, &EntriesWithPoppedDataPoints](const FMixerSourceRelativeRenderCostMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
+		{
+			FSoundDashboardEntry* SoundEntry = FSoundTraceProviderPrivate::FindSoundEntryForActiveSound(Msg.PlayOrder, OutActiveSoundEntry);
+			if (SoundEntry == nullptr)
+			{
+				return;
+			}
+
+#if !WITH_EDITOR
+			if (SessionCachedMessages.IsValid())
+			{
+				SessionCachedMessages->RelativeRenderCostCachedMessages.EmplaceBack(Msg);
+			}
+#endif // !WITH_EDITOR
+
+			FSoundTraceProviderPrivate::UpdateParameterEntry(Msg, Msg.RelativeRenderCost, SoundEntry->RelativeRenderCostDataPoints, EntriesWithPoppedDataPoints);
 		});
 
 		ProcessMessageQueue<FSoundStopMessage>(TraceMessages.StopMessages, GetSoundEntryFromStopMessage,
@@ -768,6 +795,8 @@ namespace UE::Audio::Insights
 		FDataPoint AveragePitch { 0.0, 0.0f };
 		FDataPoint CumulativePitch { 0.0, 0.0f };
 
+		FDataPoint CumulativeRelativeRenderCost { 0.0, 0.0f };
+
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& WaveInstanceEntry : ActiveSoundEntry.Children)
 		{
 			const FSoundDashboardEntry& WaveSoundEntry = CastEntry(*WaveInstanceEntry);
@@ -778,6 +807,7 @@ namespace UE::Audio::Insights
 
 			CumulativePeakAmplitude = AccumulateDataPoints(CumulativePeakAmplitude, PeekLastValue(WaveSoundEntry.AmplitudeDataPoints));
 			CumulativePitch = AccumulateDataPoints(CumulativePitch, PeekLastValue(WaveSoundEntry.PitchDataPoints));
+			CumulativeRelativeRenderCost = AccumulateDataPoints(CumulativeRelativeRenderCost, PeekLastValue(WaveSoundEntry.RelativeRenderCostDataPoints));
 		}
 
 		AveragePeakAmp = AverageDataPoints(CumulativePeakAmplitude, NumWaveInstances);
@@ -788,6 +818,7 @@ namespace UE::Audio::Insights
 		AddSingleValueToBuffer(ActiveSoundEntry.PriorityDataPoints, MaxPriority);
 		AddSingleValueToBuffer(ActiveSoundEntry.AmplitudeDataPoints, AveragePeakAmp);
 		AddSingleValueToBuffer(ActiveSoundEntry.PitchDataPoints, AveragePitch);
+		AddSingleValueToBuffer(ActiveSoundEntry.RelativeRenderCostDataPoints, CumulativeRelativeRenderCost);
 	}
 
 #if !WITH_EDITOR
@@ -931,6 +962,7 @@ namespace UE::Audio::Insights
 				FMixerSourceEnvelopeMessage AmplitudeMessage;
 				FMixerSourceVolumeMessage VolumeMessage;
 				FMixerSourcePitchMessage PitchMessage;
+				FMixerSourceRelativeRenderCostMessage RelativeRenderCostMessage;
 			};
 
 			TArray<uint32> PlayOrderArray;
@@ -979,6 +1011,13 @@ namespace UE::Audio::Insights
 				{
 					CachedEntryInfos[Index].PitchMessage = *FoundPitchCachedMessage;
 				}
+
+				// Relative Render Cost
+				const FMixerSourceRelativeRenderCostMessage* FoundRelativeRenderCostCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->RelativeRenderCostCachedMessages, TimeMarker, PlayOrder);
+				if (FoundRelativeRenderCostCachedMessage)
+				{
+					CachedEntryInfos[Index].RelativeRenderCostMessage = *FoundRelativeRenderCostCachedMessage;
+				}
 			});
 
 			// Update the device entries with the collected info
@@ -1002,6 +1041,7 @@ namespace UE::Audio::Insights
 				SoundEntry->AmplitudeDataPoints.Push({ CachedEntryInfo.AmplitudeMessage.Timestamp, CachedEntryInfo.AmplitudeMessage.Envelope });
 				SoundEntry->VolumeDataPoints.Push({ CachedEntryInfo.VolumeMessage.Timestamp, CachedEntryInfo.VolumeMessage.Volume });
 				SoundEntry->PitchDataPoints.Push({ CachedEntryInfo.PitchMessage.Timestamp, CachedEntryInfo.PitchMessage.Pitch });
+				SoundEntry->RelativeRenderCostDataPoints.Push({ CachedEntryInfo.RelativeRenderCostMessage.Timestamp, CachedEntryInfo.RelativeRenderCostMessage.RelativeRenderCost });
 
 				SoundEntry->Timestamp = CachedEntryInfo.PriorityMessage.Timestamp;
 			}

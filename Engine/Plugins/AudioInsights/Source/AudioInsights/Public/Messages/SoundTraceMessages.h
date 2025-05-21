@@ -101,6 +101,7 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FMixerSourceEnvelopeMessage> AmplitudeMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourceVolumeMessage> VolumeMessages { 0.1 };
 		TAnalyzerMessageQueue<FMixerSourcePitchMessage> PitchMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages { 0.1 };
 	};
 
@@ -115,6 +116,7 @@ namespace UE::Audio::Insights
 			, AmplitudeCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, VolumeCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, PitchCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, RelativeRenderCostCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
 		{
 
@@ -127,6 +129,7 @@ namespace UE::Audio::Insights
 		TraceServices::TPagedArray<FMixerSourceEnvelopeMessage> AmplitudeCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
 		TraceServices::TPagedArray<FMixerSourcePitchMessage> PitchCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceRelativeRenderCostMessage> RelativeRenderCostCachedMessages;
 		TraceServices::TPagedArray<FSoundStopMessage> StopCachedMessages;
 	};
 #endif // !WITH_EDITOR
@@ -178,5 +181,6 @@ namespace UE::Audio::Insights
 		::Audio::TCircularAudioBuffer<FDataPoint> AmplitudeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> VolumeDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
 	};
 } // namespace UE::Audio::Insights
