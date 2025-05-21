@@ -105,6 +105,17 @@ struct FIntervalTree final
         } while (!ToProcess.IsEmpty());
     }
 
+	// Calls Callback with each interval in the tree, in order of address.
+	// Callback must have the signature: Callback(uintptr_t Start, uintptr_t End)
+	template<typename CALLBACK>
+	void ForEach(CALLBACK&& Callback) const
+	{
+		if (Root != IntervalTreeNodeIndexNone)
+		{
+			ForEach(Root, Callback);
+		}
+	}
+
 private:
 	static constexpr size_t InlineArraySize = 8;
 	template<typename T> using StackType = TStack<T, InlineArraySize, EContainerValidation::Disabled>;
@@ -137,6 +148,20 @@ private:
 	BitStackType NodeColors;
 
 	static constexpr bool bExtraDebugging = false;
+
+	template<typename CALLBACK>
+	void ForEach(FIntervalTreeNodeIndex Index, CALLBACK&& Callback) const
+	{
+		if (FIntervalTreeNodeIndex Left = NodeLefts[Index]; Left != IntervalTreeNodeIndexNone)
+		{
+			ForEach(Left, Callback);
+		}
+		Callback(NodeRanges[Index].Start, NodeRanges[Index].End);
+		if (FIntervalTreeNodeIndex Right = NodeRights[Index]; Right != IntervalTreeNodeIndexNone)
+		{
+			ForEach(Right, Callback);
+		}
+	}
 
 	UE_AUTORTFM_FORCEINLINE FIntervalTreeNodeIndex AddNode(FRange&& NewRange)
 	{
