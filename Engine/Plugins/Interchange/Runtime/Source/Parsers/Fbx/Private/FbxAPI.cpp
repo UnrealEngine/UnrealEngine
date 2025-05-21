@@ -141,7 +141,7 @@ namespace UE
 
 				//We always convert scene to UE axis and units
 				FbxAMatrix AxisConversionInverseMatrix;
-				FFbxConvert::ConvertScene(SDKScene, bConvertScene, bForceFrontXAxis, bConvertSceneUnit, FileDetails.AxisDirection, FileDetails.UnitSystem, AxisConversionInverseMatrix);
+				FFbxConvert::ConvertScene(SDKScene, bConvertScene, bForceFrontXAxis, bConvertSceneUnit, FileDetails.AxisDirection, FileDetails.UnitSystem, AxisConversionInverseMatrix, JointOrientationMatrix);
 
 				//Save the AxisConversionInverseTransform into InterchangeSourceNode (so that socket transport can use it accordingly).
 				FTransform AxisConversionInverseTransform = FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(AxisConversionInverseMatrix);

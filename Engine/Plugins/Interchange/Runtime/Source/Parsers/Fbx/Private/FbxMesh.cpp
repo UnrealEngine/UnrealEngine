@@ -2116,7 +2116,7 @@ bool RetrievePoseFromBindPose(FbxNode* Joint, FbxAMatrix& GlobalBindPoseJointMat
 
 bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDKScene, FbxNode* Joint, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator,
 	FbxAMatrix& GlobalBindPoseJointMatrix, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap, TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap, 
-	bool& bBadBindPoseMessageDisplay)
+	bool& bBadBindPoseMessageDisplay, const FbxAMatrix& JointOrientationMatrix)
 {
 	FbxManager* SDKManager = SDKScene->GetFbxManager();
 	
@@ -2156,6 +2156,12 @@ bool FFbxMesh::GetGlobalJointBindPoseTransform(FFbxParser* Parser, FbxScene* SDK
 		SDKManager->CreateMissingBindPoses(SDKScene);
 		bRetrieveBindPoseResult = RetrievePoseFromBindPose(Joint, GlobalBindPoseJointMatrix);
 	}
+
+	if (bRetrieveBindPoseResult)
+	{
+		GlobalBindPoseJointMatrix = GlobalBindPoseJointMatrix * JointOrientationMatrix;
+	}
+
 	return bRetrieveBindPoseResult;
 }
 
@@ -2292,6 +2298,7 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 				{
 					Cluster->GetTransformLinkMatrix(GlobalBindPoseJointMatrixPerGeo);
 				}
+				GlobalBindPoseJointMatrixPerGeo = GlobalBindPoseJointMatrixPerGeo * Parser.JointOrientationMatrix;
 
 				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Joint);
 				MeshIdToGlobalBindPoseJointMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseJointMatrixPerGeo));
@@ -2303,6 +2310,7 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 
 				FbxAMatrix GlobalBindPoseReferenceMatrix;
 				Cluster->GetTransformMatrix(GlobalBindPoseReferenceMatrix);
+				GlobalBindPoseReferenceMatrix = GlobalBindPoseReferenceMatrix * Parser.JointOrientationMatrix;
 
 				TMap<FString, FMatrix>& MeshIdToGlobalBindPoseReferenceMap = JointToMeshIdToGlobalBindPoseReferenceMap.FindOrAdd(Joint);
 				MeshIdToGlobalBindPoseReferenceMap.Add(MeshUniqueID, FFbxConvert::ConvertMatrix<FMatrix>(GlobalBindPoseReferenceMatrix));

@@ -55,7 +55,10 @@ namespace UE
 				return AxisDirection;
 			}
 
-			void FFbxConvert::ConvertScene(FbxScene* SDKScene, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, FString& FileSystemDirection, FString& FileUnitSystem, FbxAMatrix& AxisConversionInverseMatrix)
+			void FFbxConvert::ConvertScene(FbxScene* SDKScene, 
+				const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, 
+				FString& FileSystemDirection, FString& FileUnitSystem, 
+				FbxAMatrix& AxisConversionInverseMatrix, FbxAMatrix& JointOrientationMatrix)
 			{
 				if (!ensure(SDKScene))
 				{
@@ -74,6 +77,9 @@ namespace UE
 
 				FbxAxisSystem FileAxisSystem = SDKScene->GetGlobalSettings().GetAxisSystem();
 				FileSystemDirection = GetFileAxisDirection(FileAxisSystem);
+
+				AxisConversionInverseMatrix.SetIdentity();
+				JointOrientationMatrix.SetIdentity();
 
 				if (bConvertScene)
 				{
@@ -96,6 +102,11 @@ namespace UE
 						FbxAMatrix AxisConversionMatrix;
 						AxisConversionMatrix = SourceMatrix.Inverse() * UnrealMatrix;
 						AxisConversionInverseMatrix = AxisConversionMatrix.Inverse();
+
+						if (bForceFrontXAxis)
+						{
+							JointOrientationMatrix.SetR(FbxVector4(-90.0, -90.0, 0.0));
+						}
 					}
 				}
 

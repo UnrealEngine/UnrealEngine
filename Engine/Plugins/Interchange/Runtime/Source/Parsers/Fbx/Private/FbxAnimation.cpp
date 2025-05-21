@@ -513,6 +513,8 @@ namespace UE::Interchange::Private
 		if (ParentNode)
 		{
 			FbxAMatrix NodeTransform = FetchPayloadData.Node->EvaluateGlobalTransform(Currenttime);
+			NodeTransform = NodeTransform * Parser.JointOrientationMatrix;
+
 			FTransform GlobalTransform = UE::Interchange::Private::FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(NodeTransform);
 			if (GlobalTransform.ContainsNaN())
 			{
@@ -521,6 +523,11 @@ namespace UE::Interchange::Private
 			}
 
 			FbxAMatrix ParentTransform = ParentNode->EvaluateGlobalTransform(Currenttime);
+			if (!FetchPayloadData.bIsRootJoint)
+			{
+				ParentTransform = ParentTransform * Parser.JointOrientationMatrix;
+			}
+
 			FTransform ParentGlobalTransform = UE::Interchange::Private::FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(ParentTransform);
 			if (ParentGlobalTransform.ContainsNaN())
 			{
@@ -532,7 +539,9 @@ namespace UE::Interchange::Private
 		}
 		else
 		{
-			FbxAMatrix& LocalMatrix = FetchPayloadData.Node->EvaluateLocalTransform(Currenttime);
+			FbxAMatrix LocalMatrix = FetchPayloadData.Node->EvaluateLocalTransform(Currenttime);
+			LocalMatrix = LocalMatrix * Parser.JointOrientationMatrix;
+
 			FbxVector4 NewLocalT = LocalMatrix.GetT();
 			FbxVector4 NewLocalS = LocalMatrix.GetS();
 			FbxQuaternion NewLocalQ = LocalMatrix.GetQ();
@@ -807,7 +816,8 @@ namespace UE::Interchange::Private
 		, UInterchangeSceneNode* SceneNode
 		, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 		, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode
-		, const int32& AnimationIndex)
+		, const int32& AnimationIndex
+		, bool bIsRootJoint)
 	{
 		FGetFbxTransformCurvesParameters Parameters(SDKScene, Node);
 		GetFbxTransformCurves(Parameters, AnimationIndex);
@@ -845,6 +855,7 @@ namespace UE::Interchange::Private
 				FNodeTransformFetchPayloadData FetchPayloadData;
 				FetchPayloadData.Node = Node;
 				FetchPayloadData.CurrentAnimStack = Parameters.CurrentAnimStack;
+				FetchPayloadData.bIsRootJoint = bIsRootJoint;
 
 				AnimPayload->NodeTransformFetchPayloadData = FetchPayloadData;
 				PayloadContexts.Add(PayLoadKey, AnimPayload);

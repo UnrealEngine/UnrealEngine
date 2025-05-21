@@ -29,6 +29,7 @@ namespace UE::Interchange::Private
 	{
 		FbxNode* Node = nullptr;
 		FbxAnimStack* CurrentAnimStack = nullptr;
+		bool bIsRootJoint = false;
 	};
 
 	//User defined animations:
@@ -106,7 +107,8 @@ namespace UE::Interchange::Private
 			, UInterchangeSceneNode* UnrealNode
 			, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 			, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode
-			, const int32& AnimationIndex);
+			, const int32& AnimationIndex
+			, bool bIsRootJoint);
 
 		/** This function add the payload key for an animated node user attribute. */
 		static void AddNodeAttributeCurvesAnimation(FFbxParser& Parser

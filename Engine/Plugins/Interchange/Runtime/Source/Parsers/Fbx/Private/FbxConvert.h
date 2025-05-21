@@ -162,7 +162,10 @@ namespace UE
 				/**
 				 * Convert a fbx scene 
 				 */
-				static void ConvertScene(FbxScene* SDKScene, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, FString& FileSystemDirection, FString& FileUnitSystem, FbxAMatrix& AxisConversionInverseMatrix);
+				static void ConvertScene(FbxScene* SDKScene, 
+					const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, 
+					FString& FileSystemDirection, FString& FileUnitSystem, 
+					FbxAMatrix& AxisConversionInverseMatrix, FbxAMatrix& JointOrientationMatrix);
 				
 				/** Scene Conversion API End */
 				//////////////////////////////////////////////////////////////////////////
