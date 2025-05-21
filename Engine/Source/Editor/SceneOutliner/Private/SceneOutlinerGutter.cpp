@@ -325,7 +325,7 @@ SHeaderRow::FColumn::FArguments FSceneOutlinerGutter::ConstructHeaderRowColumn()
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
-		.DefaultTooltip(FText::FromName(GetColumnID()))
+		.DefaultTooltip(GetDisplayName())
 		.HeaderContentPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
 		[
 			SNew(SImage)

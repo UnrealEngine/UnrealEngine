@@ -35,7 +35,7 @@ SHeaderRow::FColumn::FArguments FSceneOutlinerSourceControlColumn::ConstructHead
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
-		.DefaultTooltip(FText::FromName(GetColumnID()))
+		.DefaultTooltip(GetDisplayName())
 		[
 			HeaderRowIcon
 		];

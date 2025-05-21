@@ -22,6 +22,8 @@ public:
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::SourceControl(); }
 
+	static FText GetDisplayName() { return FSceneOutlinerBuiltInColumnTypes::SourceControl_Localized(); }
+
 	//////////////////////////////////////////////////////////////////////////
 	// Begin ISceneOutlinerColumn Implementation
 

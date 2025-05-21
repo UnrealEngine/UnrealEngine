@@ -170,7 +170,7 @@ SHeaderRow::FColumn::FArguments FSceneOutlinerActorUnsavedColumn::ConstructHeade
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
-		.DefaultTooltip(FText::FromName(GetColumnID()))
+		.DefaultTooltip(GetDisplayName())
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush("Icons.DirtyBadge"))

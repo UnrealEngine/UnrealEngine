@@ -19,6 +19,7 @@ public:
 	virtual ~FSceneOutlinerActorUnsavedColumn() = default;
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Unsaved(); }
+	static FText GetDisplayName() { return FSceneOutlinerBuiltInColumnTypes::Unsaved_Localized(); }
 
 	//////////////////////////////////////////////////////////////////////////
 	// Begin ISceneOutlinerColumn Implementation

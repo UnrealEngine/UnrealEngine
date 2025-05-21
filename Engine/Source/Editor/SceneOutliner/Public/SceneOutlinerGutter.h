@@ -28,6 +28,8 @@ public:
 
 	static FName GetID() { return FSceneOutlinerBuiltInColumnTypes::Gutter(); }
 
+	static FText GetDisplayName() { return FSceneOutlinerBuiltInColumnTypes::Gutter_Localized(); }
+
 	// -----------------------------------------
 	// ISceneOutlinerColumn Implementation
 	virtual FName GetColumnID() override;
