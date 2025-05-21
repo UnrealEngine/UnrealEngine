@@ -122,7 +122,7 @@ public:
 	* @param ComponentClass		The component class to add on the new instance
 	* @param AdditionFlags (optional)	Set of flags to considered at component creation
 	* 
-	* @return Returns a handle that will keep the request "alive" until it is destructed, at which point the request is removed. Will return null if there is already an active request with same Receiver & Component classes.
+	* @return Returns a handle that will keep the request "alive" until all handles for the request are destructed, at which point the request is removed.
 	*/
 	UE_API TSharedPtr<FComponentRequestHandle> AddComponentRequest(const TSoftClassPtr<AActor>& ReceiverClass, TSubclassOf<UActorComponent> ComponentClass, const EGameFrameworkAddComponentFlags AdditionFlags = EGameFrameworkAddComponentFlags::None);
 

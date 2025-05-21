@@ -295,11 +295,9 @@ TSharedPtr<FComponentRequestHandle> UGameFrameworkComponentManager::AddComponent
 		{
 			// Actor class is not in memory, there will be no actor instances
 		}
-
-		return MakeShared<FComponentRequestHandle>(this, ReceiverClass, ComponentClass);
 	}
 
-	return nullptr;
+	return MakeShared<FComponentRequestHandle>(this, ReceiverClass, ComponentClass);
 }
 
 void UGameFrameworkComponentManager::RemoveComponentRequest(const TSoftClassPtr<AActor>& ReceiverClass, TSubclassOf<UActorComponent> ComponentClass)
