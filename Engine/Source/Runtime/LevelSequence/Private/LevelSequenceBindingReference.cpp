@@ -69,7 +69,7 @@ UObject* FLevelSequenceBindingReference::Resolve(UObject* InContext, const FReso
 				return nullptr;
 			}
 
-			return FindObject<UObject>(InContext, *ObjectPath, false);
+			return FindObject<UObject>(InContext, *ObjectPath, EFindObjectFlags::None);
 		}
 	}
 	else if (InContext && InContext->IsA<ULevel>() && InResolveBindingParams.StreamedLevelAssetPath.IsValid() && ExternalObjectPath.GetAssetPath() == InResolveBindingParams.StreamedLevelAssetPath)

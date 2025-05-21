@@ -459,9 +459,7 @@ TSoftObjectPtr<UObject> URemoteControlLevelDependantBinding::ResolveForCurrentWo
 					FString ActorName = UE::RemoteControlBinding::ExtractObjectFromPath(ObjectPtr->ToSoftObjectPath());
 					if (!ActorName.IsEmpty())
 					{
-						constexpr bool bExactClass = false;
-						
-						if (UObject* SimWorldObject = FindObject<UObject>(World->PersistentLevel, *ActorName, bExactClass))
+						if (UObject* SimWorldObject = FindObject<UObject>(World->PersistentLevel, *ActorName, EFindObjectFlags::None))
 						{
 							if ((SimWorldObject->IsA<AActor>() && GEditor->ObjectsThatExistInEditorWorld.Get(SimWorldObject))
 								|| (GEditor->ObjectsThatExistInEditorWorld.Get(SimWorldObject->GetTypedOuter<AActor>())))

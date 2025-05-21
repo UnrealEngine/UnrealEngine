@@ -68,7 +68,7 @@ namespace UE::DisplayClusterConfiguratorClusterUtils
 		}
 	
 		// If there is already an in-memory object connected to the parent cluster with our generated name, we need to use a globally unique object name.
-		if (StaticFindObject(nullptr, Parent, *NewName, true))
+		if (StaticFindObject(nullptr, Parent, *NewName, EFindObjectFlags::ExactClass))
 		{
 			NewName = MakeUniqueObjectName(Parent, Class, *NewName).ToString();
 		}

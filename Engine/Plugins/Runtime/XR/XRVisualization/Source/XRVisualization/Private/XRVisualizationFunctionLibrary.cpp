@@ -206,7 +206,7 @@ void UXRVisualizationFunctionLibrary::RenderHandTracking(const FXRHandTrackingSt
 				FName ActorName(*FString::Printf(TEXT("XR_hand_mesh_%s_%x_%d"), *XRHandTrackingState.DeviceName.ToString(), (PTRINT)&XRHandTrackingState, HandIndex));
 				ULevel* CurrentLevel = GWorld->GetCurrentLevel();
 
-				AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, true);
+				AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, EFindObjectFlags::ExactClass);
 				UProceduralMeshComponent* ProceduralMeshComponent = nullptr;
 				TArray<FLinearColor> Colors(&FLinearColor::White, Vertices.Num());
 
@@ -316,7 +316,7 @@ void UXRVisualizationFunctionLibrary::RenderGenericMesh(const FName& ActorName, 
 {
 	ULevel* CurrentLevel = GWorld->GetCurrentLevel();
 
-	AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, true);
+	AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, EFindObjectFlags::ExactClass);
 	UStaticMeshComponent* StaticMeshComponent = nullptr;
 	if (!IsValid(FoundActor))
 	{
@@ -386,7 +386,7 @@ void UXRVisualizationFunctionLibrary::RenderHandMesh(const FXRMotionControllerDa
 				FName ActorName(*FString::Printf(TEXT("XR_hand_mesh_%s_%x_%d"), *XRControllerData.DeviceName.ToString(), (PTRINT)&XRControllerData, XRControllerData.HandIndex));
 				ULevel* CurrentLevel = GWorld->GetCurrentLevel();
 
-				AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, true);
+				AActor* FoundActor = FindObjectFast<AActor>(CurrentLevel, ActorName, EFindObjectFlags::ExactClass);
 				UProceduralMeshComponent* ProceduralMeshComponent = nullptr;
 				TArray<FLinearColor> Colors(&FLinearColor::White, Vertices.Num());
 				

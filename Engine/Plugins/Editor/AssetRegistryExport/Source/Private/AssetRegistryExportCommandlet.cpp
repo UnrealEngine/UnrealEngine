@@ -235,7 +235,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		// function to try to find a base class that makes sense for the given asset.
 		auto GetRootClassToPrint = [](FTopLevelAssetPath AssetClassPath)
 		{
-			UClass* AssetClass = FindObject<UClass>(AssetClassPath, true);
+			UClass* AssetClass = FindObject<UClass>(AssetClassPath, EFindObjectFlags::ExactClass);
 			if (AssetClass == nullptr)
 			{
 				return FString("Unknown");

@@ -1607,8 +1607,7 @@ UObject* FAvaSequencer::FindObjectToPossess(UObject* InParentObject, const FMovi
 	UClass* const PossessableClass = const_cast<UClass*>(InPossessable.GetPossessedObjectClass());
 
 	// Try to find the Object that matches BOTH the Possessable Name and Possessed Object Class
-	constexpr bool bExactClass = true;
-	if (UObject* const FoundObject = StaticFindObject(PossessableClass, InParentObject, *InPossessable.GetName(), bExactClass))
+	if (UObject* const FoundObject = StaticFindObject(PossessableClass, InParentObject, *InPossessable.GetName(), EFindObjectFlags::ExactClass))
 	{
 		return FoundObject;
 	}

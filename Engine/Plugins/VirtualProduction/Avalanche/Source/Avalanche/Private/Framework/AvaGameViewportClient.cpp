@@ -37,7 +37,7 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 	UCanvas** FoundCanvas = CanvasMap.Find(CanvasName);
 	if (!FoundCanvas)
 	{
-		UCanvas* CanvasObject = FindObject<UCanvas>(GetTransientPackage(), *CanvasName.ToString(), false);
+		UCanvas* CanvasObject = FindObject<UCanvas>(GetTransientPackage(), *CanvasName.ToString(), EFindObjectFlags::None);
 		if (!CanvasObject)
 		{
 			CanvasObject = NewObject<UCanvas>(GetTransientPackage(), CanvasName);

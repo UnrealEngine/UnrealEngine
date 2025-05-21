@@ -1420,7 +1420,7 @@ ULidarPointCloud* ULidarPointCloud::CreateFromFile(const FString& Filename, cons
 	bool bOldPointCloudExists = false;
 
 	// See if Point Cloud already exists
-	ULidarPointCloud* OldPointCloud = Cast<ULidarPointCloud>(StaticFindObjectFast(nullptr, InParent, InName, true));
+	ULidarPointCloud* OldPointCloud = Cast<ULidarPointCloud>(StaticFindObjectFast(nullptr, InParent, InName, EFindObjectFlags::ExactClass));
 	if (OldPointCloud)
 	{
 		bOldPointCloudExists = true;

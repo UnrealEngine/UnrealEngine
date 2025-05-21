@@ -49,7 +49,7 @@ public:
 	 */
 	FString ArucoDictionaryAsString() const
 	{
-		const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/OpenCVHelper.EArucoDictionary"), true);
+		const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/OpenCVHelper.EArucoDictionary"), EFindObjectFlags::ExactClass);
 		check(EnumPtr);
 
 #if WITH_EDITOR

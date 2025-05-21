@@ -5040,8 +5040,7 @@ namespace ObjectTools
 				FString AssetPackageName = FEditorFileUtils::ExtractPackageName(ObjectPath);
 				if ( AssetPackageName.Len() > 0 )
 				{
-					UPackage* AssetPackage = FindObjectSafe<UPackage>(NULL, *AssetPackageName, true);
-					if ( AssetPackage != NULL )
+					if ( UPackage* AssetPackage = FindObjectSafe<UPackage>(nullptr, *AssetPackageName, EFindObjectFlags::ExactClass) )
 					{
 						// so it's loaded - make sure it is the current map
 						TArray<UWorld*> CurrentMapWorlds;
@@ -5049,7 +5048,7 @@ namespace ObjectTools
 						for ( int32 WorldIndex = 0; WorldIndex < CurrentMapWorlds.Num(); WorldIndex++ )
 						{
 							UWorld* World = CurrentMapWorlds[WorldIndex];
-							if ( World != NULL && World->GetOutermost() == AssetPackage )
+							if ( World && World->GetOutermost() == AssetPackage )
 							{
 								bResult = true;
 								break;

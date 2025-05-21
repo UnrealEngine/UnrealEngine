@@ -50,7 +50,7 @@ struct FAvaSceneItem
 		{
 			return nullptr;
 		}
-		return FindObject<InObjectType>(InOuter, *Id, false);
+		return FindObject<InObjectType>(InOuter, *Id, EFindObjectFlags::None);
 	}
 
 	bool IsValid() const { return !Id.IsEmpty(); }

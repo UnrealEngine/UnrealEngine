@@ -918,7 +918,7 @@ void SControlRigBaseListWidget::UpdateInputValidity()
 	const bool bAllowExistingAsset = true;
 
 	FName AssetClassName = AssetClassNames.Num() == 1 ? AssetClassNames[0] : NAME_None;
-	UClass* AssetClass = AssetClassName != NAME_None ? FindObject<UClass>(nullptr, *AssetClassName.ToString(), true) : nullptr;
+	UClass* AssetClass = AssetClassName != NAME_None ? FindObject<UClass>(nullptr, *AssetClassName.ToString(), EFindObjectFlags::ExactClass) : nullptr;
 
 	if (!ContentBrowserUtils::IsValidObjectPathForCreate(ObjectPath, AssetClass, ErrorMessage, bAllowExistingAsset))
 	{

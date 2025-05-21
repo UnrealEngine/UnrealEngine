@@ -42,7 +42,7 @@
 FString EnumToString(const FString EnumName, const int32 EnumValue)
 {
 	const FString EnumPath = "/Script/DisplayClusterLaunchEditor." + EnumName;
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, *EnumPath, true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, *EnumPath, EFindObjectFlags::ExactClass);
 	
 	if (!EnumPtr)
 	{

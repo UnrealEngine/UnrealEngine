@@ -142,7 +142,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		return FInstantiateResult();
 	}
 
-	UObject* ArcheType = StaticFindObject(UObject::StaticClass(), nullptr, *Header->ArchetypeName, false);
+	UObject* ArcheType = StaticFindObject(UObject::StaticClass(), nullptr, *Header->ArchetypeName, EFindObjectFlags::None);
 	check(ArcheType);
 
 	FStaticConstructObjectParameters ConstructObjectParameters(ArcheType->GetClass());

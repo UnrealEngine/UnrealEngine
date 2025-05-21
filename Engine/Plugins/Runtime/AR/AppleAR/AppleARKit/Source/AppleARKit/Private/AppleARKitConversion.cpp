@@ -13,7 +13,7 @@
 template<typename TEnum>
 static FString GetEnumValueAsString(const TCHAR* PathName, TEnum Value)
 {
-	if (const UEnum* EnumClass = FindObject<UEnum>(nullptr, PathName, true))
+	if (const UEnum* EnumClass = FindObject<UEnum>(nullptr, PathName, EFindObjectFlags::ExactClass))
 	{
 		return EnumClass->GetNameByValue((int64)Value).ToString();
 	}

@@ -612,7 +612,7 @@ TArray<FGuid> FRemoteControlPresetRebindingManager::RebindAllEntitiesUnderSameAc
 		// If the binding is targeting a component rather than an actor
 		if (!EntityBinding->BindingContext.ComponentName.IsNone())
 		{
-			if (UObject* ResolvedComponent = StaticFindObject(UObject::StaticClass(), NewActor, *EntityBinding->Name, false))
+			if (UObject* ResolvedComponent = StaticFindObject(UObject::StaticClass(), NewActor, *EntityBinding->Name, EFindObjectFlags::None))
 			{
 				RebindTarget = ResolvedComponent;
 			}
@@ -726,7 +726,7 @@ TArray<FGuid> FRemoteControlPresetRebindingManager::RebindAllEntitiesUnderSameAc
 		// If the binding is targetting a component rather than an actor
 		if (ActorName != EntityBinding->Name)
 		{
-			if (UObject* ResolvedComponent = StaticFindObject(UObject::StaticClass(), NewActor, *EntityBinding->Name, false))
+			if (UObject* ResolvedComponent = StaticFindObject(UObject::StaticClass(), NewActor, *EntityBinding->Name, EFindObjectFlags::None))
 			{
 				RebindTarget = ResolvedComponent;
 			}

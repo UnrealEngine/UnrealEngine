@@ -317,7 +317,7 @@ void FOpenXRHandTracking::BuildMotionSourceToKeypointMap()
 	// We also have the option of using more specific motion sources of the form HandTracking[Left|Right][Keypoint]
 	// this is useful if one wishes to use hand tracking and controllers simultaneously.
 	// We also may support more generic legacy motion sources, by default we do support this.
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/HeadMountedDisplay.EHandKeypoint"), true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/HeadMountedDisplay.EHandKeypoint"), EFindObjectFlags::ExactClass);
 	check(EnumPtr != nullptr);
 
 	check(IsInGameThread());
@@ -417,7 +417,7 @@ void FOpenXRHandTracking::EnumerateSources(TArray<FMotionControllerSource>& Sour
 
 	SourcesOut.Reserve(SourcesOut.Num() + (EHandKeypointCount * 2));
 
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/HeadMountedDisplay.EHandKeypoint"), true);
+	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/HeadMountedDisplay.EHandKeypoint"), EFindObjectFlags::ExactClass);
 	check(EnumPtr != nullptr);
 	const FString Left(bUseMoreSpecificMotionSourceNames ? TEXT("HandTrackingLeft") : TEXT("Left"));
 	const FString Right(bUseMoreSpecificMotionSourceNames ? TEXT("HandTrackingRight") : TEXT("Right"));

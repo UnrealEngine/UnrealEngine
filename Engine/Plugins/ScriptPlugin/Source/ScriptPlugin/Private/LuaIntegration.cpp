@@ -66,8 +66,8 @@ struct FLuaUObject
 		UClass* Class = (UClass*)lua_touserdata(LuaState, 1);
 		UObject* Package = (UObject*)lua_touserdata(LuaState, 2);
 		FString Name = ANSI_TO_TCHAR(luaL_checkstring(LuaState, 3));
-		bool bExactClass = !!(lua_toboolean(LuaState, 4));
-		UObject* Result = StaticFindObject(Class, Package, *Name, bExactClass);
+		EFindObjectFlags SearchFlags = !!(lua_toboolean(LuaState, 4)) ? EFindObjectFlags::ExactClass : EFindObjectFlags::None;
+		UObject* Result = StaticFindObject(Class, Package, *Name, SearchFlags);
 		lua_pushlightuserdata(LuaState, Result);
 		return 1;
 	}
@@ -85,8 +85,8 @@ struct FLuaUObject
 		UClass* Class = (UClass*)lua_touserdata(LuaState, 1);
 		UObject* Package = (UObject*)lua_touserdata(LuaState, 2);
 		FString Name = ANSI_TO_TCHAR(luaL_checkstring(LuaState, 3));
-		bool bExactClass = !!(lua_toboolean(LuaState, 4));
-		UObject* Result = StaticFindObjectFast(Class, Package, *Name, bExactClass);
+		EFindObjectFlags SearchFlags = !!(lua_toboolean(LuaState, 4)) ? EFindObjectFlags::ExactClass : EFindObjectFlags::None;
+		UObject* Result = StaticFindObjectFast(Class, Package, *Name, SearchFlags);
 		lua_pushlightuserdata(LuaState, Result);
 		return 1;
 	}

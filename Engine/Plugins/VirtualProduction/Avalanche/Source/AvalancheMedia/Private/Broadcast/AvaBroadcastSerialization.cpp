@@ -74,7 +74,7 @@ namespace UE::AvaMedia::BroadcastSerialization::Private
 		const FString OriginalObjectName = InReferenceObject->GetStringField(TEXT("Name"));
 
 		// Try to find the object, it may exist already.
-		//UObject* NestedObject = StaticFindObject(ObjectClass, InRootObject, *OriginalObjectName, /*bExactClass*/ true );
+		//UObject* NestedObject = StaticFindObject(ObjectClass, InRootObject, *OriginalObjectName, EFindObjectFlags::ExactClass );
 		UObject* NestedObject = static_cast<UObject*>(FindObjectWithOuter(InRootObject, ObjectClass, FName(OriginalObjectName)));
 
 		if (!NestedObject)
