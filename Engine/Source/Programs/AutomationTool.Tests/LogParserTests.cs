@@ -823,6 +823,29 @@ namespace AutomationTool.Tests
 		}
 
 		[TestMethod]
+		public void ThreadSanitizerErrorMatcher_SummaryWithSourceFileFromLibrary_NoSymbolInformation()
+		{
+			string[] lines =
+			{
+				@"==================",
+				@"WARNING: ThreadSanitizer: data race (pid=66092)",
+				@"SUMMARY: ThreadSanitizer: data race (/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0x192eee5) (BuildId: 96384c78bbd771b5)",
+				@"=================="
+			};
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(4, logEvents[0].LineCount);
+			CheckEventGroup(logEvents, 0, 4, LogLevel.Warning, KnownLogEvents.Sanitizer_Thread);
+
+			// Summary
+			const int SummaryIndex = 2;
+			Assert.IsTrue(logEvents[SummaryIndex].Message.StartsWith("SUMMARY: ThreadSanitizer"));
+			Assert.AreEqual("/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0x192eee5", logEvents[SummaryIndex].GetProperty("SummarySourceFile").ToString());
+			Assert.AreEqual("", logEvents[SummaryIndex].GetProperty("Symbol").ToString());
+			Assert.AreEqual("data race", logEvents[SummaryIndex].GetProperty("SummaryReason").ToString());
+		}
+
+		[TestMethod]
 		public void AddressSanitizerErrorMatcher()
 		{
 			string[] lines =
