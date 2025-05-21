@@ -14,6 +14,8 @@ namespace UE::Math
 
 /**
  * Structure for integer rectangles in 2-d space.
+ * 
+ * Represented as half-open bounds [min, max)
  *
  * @todo Docs: The operators need better documentation, i.e. what does it mean to divide a rectangle?
  */
@@ -48,10 +50,12 @@ struct TIntRect
 	/**
 	 * Constructor
 	 *
-	 * @param X0 Minimum X coordinate.
-	 * @param Y0 Minimum Y coordinate.
-	 * @param X1 Maximum X coordinate.
-	 * @param Y1 Maximum Y coordinate.
+	 * @param X0 Minimum X coordinate (inclusive)
+	 * @param Y0 Minimum Y coordinate (inclusive)
+	 * @param X1 Maximum X coordinate (exclusive)
+	 * @param Y1 Maximum Y coordinate (exclusive)
+	 * 
+	 * @note  
 	 */
 	[[nodiscard]] TIntRect(IntType X0, IntType Y0, IntType X1, IntType Y1)
 		: Min(X0, Y0)
@@ -62,8 +66,8 @@ struct TIntRect
 	/**
 	 * Constructor
 	 *
-	 * @param InMin Minimum Point
-	 * @param InMax Maximum Point
+	 * @param InMin Minimum Point (inclusive)
+	 * @param InMax Maximum Point (exclusive)
 	 */
 	[[nodiscard]] TIntRect(IntPointType InMin, IntPointType InMax)
 		: Min(InMin)
@@ -299,7 +303,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Max.Y = FMath::Max<IntType>(Min.Y, Max.Y);
 	}
 
-	/** Combines the two rectanges. */
+	/** Combines the two rectangles. */
 	void Union(const TIntRect& R)
 	{
 		Min.X = FMath::Min<IntType>(Min.X, R.Min.X);
@@ -319,7 +323,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	[[nodiscard]] bool Intersect(const TIntRect& Other) const
 	{
-		return Other.Min.X < Max.X&& Other.Max.X > Min.X && Other.Min.Y < Max.Y&& Other.Max.Y > Min.Y;
+		return Other.Min.X < Max.X && Other.Max.X > Min.X && Other.Min.Y < Max.Y && Other.Max.Y > Min.Y;
 	}
 
 	/**
@@ -334,6 +338,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	[[nodiscard]] bool Contains(IntPointType P) const
 	{
 		return P.X >= Min.X && P.X < Max.X&& P.Y >= Min.Y && P.Y < Max.Y;
+	}
+
+	/**
+	 * Test whether this rectangle fully contains other rectangle.
+	 */
+	[[nodiscard]] bool Contains(const FIntRect& Other) const
+	{
+		return Other.Min.X >= Min.X && Other.Max.X <= Max.X &&
+			   Other.Min.Y >= Min.Y && Other.Max.Y <= Max.Y;
 	}
 
 	/**
@@ -490,7 +503,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *
 	 * @return Number of points in the Rectangle.
 	 */
-	[[nodiscard]] static int32 Num()
+	[[nodiscard]] static constexpr int32 Num()
 	{
 		return 2;
 	}
