@@ -1029,7 +1029,7 @@ void LumenRadiosity::AddRadiosityPass(
 
 	{
 		FLumenRadiosityIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityIntegrateCS::FParameters>();
-		PassParameters->IndirectArgs = RadiosityIndirectArgs;
+		PassParameters->IndirectArgs = DispatchCardTilesIndirectArgs;
 		PassParameters->RadiosityCommonParameters = RadiosityCommonParameters;
 		PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
