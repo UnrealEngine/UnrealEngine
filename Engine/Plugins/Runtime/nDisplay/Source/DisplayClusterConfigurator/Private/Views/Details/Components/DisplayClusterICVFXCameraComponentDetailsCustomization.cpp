@@ -127,6 +127,29 @@ void FDisplayClusterICVFXCameraComponentDetailsCustomization::CustomizeDetails(I
 		CameraCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UDisplayClusterICVFXCameraComponent, CurrentAperture), UCineCameraComponent::StaticClass());
 	}
 
+	if (EditedObject.IsValid())
+	{
+		const FName UpscaleMethodName = EditedObject->CameraSettings.UpscalerSettings.MethodName;
+		bool bIsCustomUpscaleMethod = UpscaleMethodName != NAME_None;
+	
+		if (const UEnum* EnumClass = StaticEnum<EDisplayClusterConfigurationUpscalingMethod>())
+		{
+			for (int32 EnumElementIndex = 0; EnumElementIndex < EnumClass->NumEnums(); ++EnumElementIndex)
+			{
+				if (EnumClass->GetNameStringByIndex(EnumElementIndex) == UpscaleMethodName && !EnumClass->HasMetaData(TEXT("Hidden"), EnumElementIndex))
+				{
+					bIsCustomUpscaleMethod = false;
+				}
+			}
+		}
+	
+		if (bIsCustomUpscaleMethod)
+		{
+			// If the upscale method is a custom upscale method, hide the screen percentage
+			InLayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UDisplayClusterICVFXCameraComponent, BufferRatioRef))->MarkHiddenByCustomization();
+		}
+	}
+
 	InLayoutBuilder.SortCategories(DisplayClusterICVFXCameraComponentDetailsCustomizationUtils::SortCategories);
 
 	// Most of the properties in the camera settings are exposed through property references, so hide the camera settings property.

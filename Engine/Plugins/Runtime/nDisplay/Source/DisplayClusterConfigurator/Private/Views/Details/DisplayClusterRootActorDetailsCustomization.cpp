@@ -202,6 +202,38 @@ void FDisplayClusterRootActorDetailsCustomization::CustomizeDetails(IDetailLayou
 				];
 		}
 	}
+
+	if (UDisplayClusterConfigurationData* ConfigData = GetConfigData())
+	{
+		const FName UpscaleMethodName = ConfigData->StageSettings.OuterViewportUpscalerSettings.MethodName;
+		bool bIsCustomUpscaleMethod = UpscaleMethodName != NAME_None;
+
+		if (const UEnum* EnumClass = StaticEnum<EDisplayClusterConfigurationUpscalingMethod>())
+		{
+			for (int32 EnumElementIndex = 0; EnumElementIndex < EnumClass->NumEnums(); ++EnumElementIndex)
+			{
+				if (EnumClass->GetNameStringByIndex(EnumElementIndex) == UpscaleMethodName && !EnumClass->HasMetaData(TEXT("Hidden"), EnumElementIndex))
+				{
+					bIsCustomUpscaleMethod = false;
+				}
+			}
+		}
+
+		if (!bIsCustomUpscaleMethod)
+		{
+			// If the upscale method is not a custom upscale method, hide the per-viewport upscaler settings list
+			InLayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportUpscalerSettingsRef))->MarkHiddenByCustomization();
+		}
+		else
+		{
+			// Otherwise, hide the screen percentage properties
+			InLayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportScreenPercentageMultiplierRef))->MarkHiddenByCustomization();
+			InLayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportScreenPercentageRef))->MarkHiddenByCustomization();
+
+			InLayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, ViewportUpscalerSettingsRef))->SetPropertyDisplayName(
+				FText::Format(LOCTEXT("PerViewportUpscalerSettingOverrides", "Per-Viewport {0} Setting Overrides"), FText::FromName(UpscaleMethodName)));
+		}
+	}
 }
 
 TSharedRef<SWidget> FDisplayClusterRootActorDetailsCustomization::CreateCustomNodeIdWidget()

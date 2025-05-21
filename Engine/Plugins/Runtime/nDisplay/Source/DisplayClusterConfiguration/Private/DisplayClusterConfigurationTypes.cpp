@@ -598,3 +598,67 @@ UDisplayClusterConfigurationData* UDisplayClusterConfigurationData::CreateNewCon
 
 	return NewConfigData;
 }
+
+#if WITH_EDITOR
+void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	auto ChainContainsProperty = [&PropertyChangedEvent](const FName& InPropertyName)
+	{
+		TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* CurrentNode = PropertyChangedEvent.PropertyChain.GetActiveNode();
+		while (CurrentNode)
+		{
+			if (FProperty* Property = CurrentNode->GetValue())
+			{
+				if (Property->GetFName() == InPropertyName)
+				{
+					return  true;
+				}
+			}
+
+			CurrentNode = CurrentNode->GetPrevNode();
+		}
+
+		return false;
+	};
+	
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationUpscalerSettings, MethodName)
+		&& ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, OuterViewportUpscalerSettings)))
+	{
+		Modify();
+		
+		// All viewport upscaling methods should match the global outer viewport upscaling method
+		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
+		{
+			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
+			{
+				Viewport.Value->Modify();
+				
+				Viewport.Value->RenderSettings.UpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
+				Viewport.Value->RenderSettings.UpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
+				Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids.Empty();
+			}
+		}
+	}
+	else if (ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationUpscalerSettings, EditingData))
+		&& ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, OuterViewportUpscalerSettings)))
+	{
+		Modify();
+		
+		// A property in the upscaler settings property bag has changed. Propagate the global property bag values to the viewports, considering viewport overrides
+		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
+		{
+			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
+			{
+				Viewport.Value->Modify();
+				
+				Viewport.Value->RenderSettings.UpscalerSettings.EditingData.MigrateToNewBagInstanceWithOverrides(
+					StageSettings.OuterViewportUpscalerSettings.EditingData,
+					Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids);
+			}
+		}
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif

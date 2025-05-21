@@ -65,6 +65,12 @@ bool FDisplayClusterConfigurationUpscalerSettings::GetUpscalerSettings(
 				// Custom upscaler not used.
 				OutUpscalerSettings.CustomUpscalerName = NAME_None;
 				GetConfigurationData(*this, OutUpscalerSettings.CustomUpscalerSettings);
+				
+				// Migrate any data from the default upscaler settings that isn't explicitly overridden in the parameter overrides
+				if (InDefaultUpscalerSettings)
+				{
+					OutUpscalerSettings.CustomUpscalerSettings.MigrateToNewBagInstanceWithOverrides(InDefaultUpscalerSettings->EditingData, ParameterOverrideGuids);
+				}
 
 				return true;
 			}
@@ -79,6 +85,12 @@ bool FDisplayClusterConfigurationUpscalerSettings::GetUpscalerSettings(
 		// Set custom upscaler name and PropertyBag with settings.
 		OutUpscalerSettings.CustomUpscalerName = MethodName;
 		GetConfigurationData(*this, OutUpscalerSettings.CustomUpscalerSettings);
+
+		// Migrate any data from the default upscaler settings that isn't explicitly overridden in the parameter overrides
+		if (InDefaultUpscalerSettings)
+		{
+			OutUpscalerSettings.CustomUpscalerSettings.MigrateToNewBagInstanceWithOverrides(InDefaultUpscalerSettings->EditingData, ParameterOverrideGuids);
+		}
 	}
 
 	return MethodName != NAME_None;

@@ -667,4 +667,11 @@ private:
 	FDisplayClusterEditorPropertyReference DefaultFrameSizeRef;
 
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+public:
+	// UObject interface
+	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	// End of UObject interface
+#endif
 };

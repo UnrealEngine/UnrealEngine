@@ -44,4 +44,12 @@ public:
 	/** Upscaling method settings. */
 	UPROPERTY(EditAnywhere, Category = "Upscaler", meta = (DisplayName = "Upscaling Settings"))
 	FInstancedPropertyBag EditingData;
+
+	/**
+	 * In cases where these upscaler settings are overriding global upscaler settings, this list stores the IDs of the properties
+	 * that will override the global settings. These are exposed and utilized when the owner of the UpscalerSettings struct uses
+	 * the WithOverrides metadata specifier
+	 */
+	UPROPERTY()
+	TArray<FGuid> ParameterOverrideGuids;
 };
