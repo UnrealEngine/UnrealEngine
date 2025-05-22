@@ -35,10 +35,10 @@ void FGameplayAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_PropertiesEnd, "Object", "PropertiesEnd");
 	Builder.RouteEvent(RouteId_PropertyValue2, "Object", "PropertyValue2");
 	Builder.RouteEvent(RouteId_PropertyValue3, "Object", "PropertyValue3");
-	Builder.RouteEvent(RouteId_ChildElement, "Object", "ObjectChildElement");
-	Builder.RouteEvent(RouteId_ChildElementLifetimeBegin, "Object", "ObjectChildElementLifetimeBegin");
-	Builder.RouteEvent(RouteId_ChildElementLifetimeEnd, "Object", "ObjectChildElementLifetimeEnd");
-	Builder.RouteEvent(RouteId_ChildElementEvent, "Object", "ObjectChildElementEvent");
+	Builder.RouteEvent(RouteId_ChildElement, "Object", "ChildElement");
+	Builder.RouteEvent(RouteId_ChildElementLifetimeBegin, "Object", "ChildElementLifetimeBegin");
+	Builder.RouteEvent(RouteId_ChildElementLifetimeEnd, "Object", "ChildElementLifetimeEnd");
+	Builder.RouteEvent(RouteId_ChildElementEvent, "Object", "ChildElementEvent");
 }
 
 bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)

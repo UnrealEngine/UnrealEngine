@@ -758,7 +758,7 @@ void OutputInstanceLifetimeEvent(
 			const uint64 ChildId(InstanceId.ToUint64());
 			if (EventType == EStateTreeTraceEventType::Push)
 			{
-				TRACE_CHILD_ELEMENT_WITH_OUTER_LIFETIME_BEGIN(Owner, ChildId, Owner, INDEX_NONE);
+				TRACE_CHILD_ELEMENT_LIFETIME_BEGIN(Owner, ChildId);
 			}
 			else if (EventType == EStateTreeTraceEventType::Pop)
 			{

@@ -601,7 +601,7 @@ void FObjectTrace::OutputChildElement(const UObject* InObject, const uint64 InCh
 		return;
 	}
 
-	if (InOuterChildElementId == INDEX_NONE)
+	if (InOuterChildElementId == InvalidObjectId)
 	{
 		OutputObject(InOuterObject);
 	}
