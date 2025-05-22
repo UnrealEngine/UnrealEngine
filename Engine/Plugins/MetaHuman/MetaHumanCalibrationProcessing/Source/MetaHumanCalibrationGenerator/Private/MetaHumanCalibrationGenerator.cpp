@@ -92,30 +92,24 @@ private:
 	TSharedPtr<SNotificationItem> CurrentNotification;
 };
 
-template<typename T>
-T* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)
+UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackagePath, const FString& InDesiredAssetName)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 
-	TArray<FAssetData> AssetData;
-	AssetRegistry.GetAssetsByPackageName(*(InTargetPackagePath / InAssetName), AssetData);
+	FString AssetName = InDesiredAssetName;
+	FString ObjectPathToCheck = InTargetPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
 
-	return !AssetData.IsEmpty() ? Cast<T>(AssetData[0].GetAsset()) : nullptr;
-}
-
-template<typename T>
-T* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName)
-{
-	UClass* Class = T::StaticClass();
-	if (UObject* FoundAsset = GetAssetIfExists<T>(InTargetPackagePath, InAssetName))
+	int32 Counter = 1;
+	while (AssetData.IsValid())
 	{
-		return Cast<T>(FoundAsset);
+		AssetName = InDesiredAssetName + TEXT("_") + FString::FromInt(Counter++);
+		ObjectPathToCheck = InTargetPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
+		AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
 	}
-	else
-	{
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		return Cast<T>(AssetTools.CreateAsset(InAssetName, InTargetPackagePath, Class, nullptr));
-	}
+	
+	return Cast<UCameraCalibration>(AssetTools.CreateAsset(AssetName, InTargetPackagePath, UCameraCalibration::StaticClass(), nullptr));
 }
 
 TArray64<uint8> GetGrayscaleImage(const FString& InFullImagePath)
@@ -190,9 +184,8 @@ void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibra
 					CameraCalibrations = MoveTemp(InCameraCalibrations),
 					NotificationManager = MoveTemp(InNotificationManager)]()
 	{
-		const FString CalibrationName = TEXT("Calibration");
 		TObjectPtr<UCameraCalibration> CalibrationAsset = 
-			UE::MetaHuman::Private::GetOrCreateAsset<UCameraCalibration>(Options->PackagePath.Path, CalibrationName);
+			UE::MetaHuman::Private::CreateCameraCalibrationAsset(Options->PackagePath.Path, Options->AssetName);
 		CalibrationAsset->CameraCalibrations.Reset();
 		CalibrationAsset->StereoPairs.Reset();
 		CalibrationAsset->ConvertFromTrackerNodeCameraModels(CameraCalibrations, false);

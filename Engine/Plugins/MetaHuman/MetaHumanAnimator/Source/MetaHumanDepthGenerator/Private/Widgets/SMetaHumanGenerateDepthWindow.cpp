@@ -157,7 +157,7 @@ TSharedRef<SWidget> SMetaHumanGenerateDepthWindow::GenerateWarningMessageIfNeede
 	}
 
 	FText DepthSequenceWarningMessage = 
-		LOCTEXT("DepthSequenceOverride", "The Generate Depth process will override the existing depth sequence in the Capture Data.");
+		LOCTEXT("DepthSequenceReplace", "The Generate Depth process will replace the existing depth sequence in the Capture Data.");
 
 	TSharedRef<SWidget> MessageBox =
 		SNew(SWarningOrErrorBox)

@@ -19,6 +19,10 @@ public:
 
 	GENERATED_BODY()
 
+	/** Name of the Camera Calibration asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (ContentDir))
+	FString AssetName = TEXT("CC_Calibration");
+
 	/** Content Browser path where the Lens Files and Camera Calibration assets will be created. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (ContentDir))
 	FDirectoryPath PackagePath;

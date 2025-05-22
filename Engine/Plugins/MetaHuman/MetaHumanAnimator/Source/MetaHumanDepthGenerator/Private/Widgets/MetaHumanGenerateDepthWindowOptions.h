@@ -40,10 +40,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TObjectPtr<UCameraCalibration> ReferenceCameraCalibration = nullptr;
 
-	/* Suffix that will be appended to the Reference Camera Calibration asset name for the UCameraCalibration asset created as a result of depth generation */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	FString GeneratedCameraCalibrationSuffix = TEXT("_Generated");
-
 	/* 
 	The minimum cm from the camera expected for valid depth information.
 	Depth information closer than this will be ignored to help filter out noise.

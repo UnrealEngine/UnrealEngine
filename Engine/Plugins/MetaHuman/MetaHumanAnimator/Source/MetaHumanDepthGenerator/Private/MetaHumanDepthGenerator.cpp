@@ -32,6 +32,7 @@
 
 #include "PackageTools.h"
 #include "HAL/FileManager.h"
+#include "Internationalization/Regex.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDepthGenerator"
 
@@ -297,20 +298,50 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	return MakeValue(MoveTemp(DepthCameraCalibration));
 }
 
-TObjectPtr<UCameraCalibration> DuplicateReferenceAsset(TObjectPtr<UCameraCalibration> InReferenceAsset, const FString& InPackagePath, const FString& InSuffix)
+FString CreateUniqueAssetName(const FString& InOriginalName, const FString& InPackagePath)
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+
+	FString AssetName = InOriginalName;
+	FString ObjectPathToCheck = InPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
+	FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
+
+	int32 Counter = 1;
+	while (AssetData.IsValid())
+	{
+		AssetName = InOriginalName + TEXT("_") + FString::FromInt(Counter++);
+		ObjectPathToCheck = InPackagePath / (AssetName + FString(TEXT(".")) + AssetName);
+		AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPathToCheck));
+	}
+
+	return AssetName;
+}
+
+FString CreateUniqueFolderName(const FString& InDesiredFolderPath)
+{
+	IFileManager& FileManager = IFileManager::Get();
+
+	uint32 Counter = 1;
+	FString FolderPath = InDesiredFolderPath;
+
+	static constexpr FStringView Delimiter = TEXT("_");
+	while (FileManager.DirectoryExists(*FolderPath))
+	{
+		FolderPath = InDesiredFolderPath + Delimiter + FString::FromInt(Counter++);
+	}
+
+	return FolderPath;
+}
+
+TObjectPtr<UCameraCalibration> DuplicateReferenceAsset(TObjectPtr<UCameraCalibration> InReferenceAsset, const FString& InPackagePath)
 {
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-	FString OriginalName = InReferenceAsset->GetOutermost()->GetName();
-	FString TargetName;
-	FString TargetPackageName;
-
-	FString Suffix = OriginalName.EndsWith(InSuffix) ? TEXT("") : InSuffix;
-
-	AssetTools.CreateUniqueAssetName(OriginalName, Suffix, TargetPackageName, TargetName);
+	FString AssetName = CreateUniqueAssetName(InReferenceAsset->GetName(), InPackagePath);
 
 	// Duplicate the asset.
-	return static_cast<UCameraCalibration*>(AssetTools.DuplicateAsset(TargetName, InPackagePath, InReferenceAsset.Get()));
+	return static_cast<UCameraCalibration*>(AssetTools.DuplicateAsset(AssetName, InPackagePath, InReferenceAsset.Get()));
 }
 
 bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const FString& InPackagePath, TObjectPtr<UCameraCalibration> OutCalibrationAsset)
@@ -531,7 +562,8 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	EMetaHumanCaptureDepthResolutionType DepthResolution = InOptions->DepthResolution;
 	TRange<float> DepthDistance = TRange<float>(InOptions->MinDistance, InOptions->MaxDistance);
 
-	FString DepthDirectory = InOptions->ImageSequenceRootPath.Path;
+	FString DepthDirectory = UE::MetaHuman::Private::CreateUniqueFolderName(InOptions->ImageSequenceRootPath.Path);
+
 	if (FPackagePath PackagePath = FPackagePath::FromLocalPath(InOptions->ImageSequenceRootPath.Path); 
 		PackagePath.HasPackageName() && InOptions->bShouldExcludeDepthFilesFromImport)
 	{
@@ -568,7 +600,11 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	InFootageCaptureData->DepthSequences.Empty();
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(DepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
+
+	FString UniqueDepthAssetName = 
+		UE::MetaHuman::Private::CreateUniqueAssetName(DepthAssetName, PackagePath);
+
+	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(UniqueDepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
 	if (!DepthImageSequence)
 	{
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to create image sequence asset for depth"));
@@ -583,7 +619,7 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 
-	TObjectPtr<UCameraCalibration> DuplicatedCameraCalibration = DuplicateReferenceAsset(ReferenceCameraCalibration, PackagePath, InOptions->GeneratedCameraCalibrationSuffix);
+	TObjectPtr<UCameraCalibration> DuplicatedCameraCalibration = DuplicateReferenceAsset(ReferenceCameraCalibration, PackagePath);
 
 	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, PackagePath, DuplicatedCameraCalibration);
 	if (!bCreateCalibrationAssetResult)
