@@ -297,7 +297,10 @@ private:
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_Inertialization : public FAnimNode_Base, public IBoneReferenceSkeletonProvider
+struct FAnimNode_Inertialization : public FAnimNode_Base
+#if CPP
+	, public IBoneReferenceSkeletonProvider
+#endif
 {
 	GENERATED_BODY()
 

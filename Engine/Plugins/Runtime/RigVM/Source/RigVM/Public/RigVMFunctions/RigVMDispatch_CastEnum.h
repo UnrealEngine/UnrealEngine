@@ -12,7 +12,10 @@ struct FRigVMDispatch_CastEnumBase
 };
 
 USTRUCT(meta=(DisplayName = "Cast", Category = "Enum", Keywords = "As", NodeColor = "1,1,1,1"))
-struct FRigVMDispatch_CastEnumToInt : public FRigVMDispatchFactory, public FRigVMDispatch_CastEnumBase
+struct FRigVMDispatch_CastEnumToInt : public FRigVMDispatchFactory
+#if CPP
+	, public FRigVMDispatch_CastEnumBase
+#endif
 {
 	GENERATED_BODY()
 
@@ -36,7 +39,10 @@ protected:
 };
 
 USTRUCT(meta=(DisplayName = "Cast", Category = "Enum", Keywords = "As", NodeColor = "1,1,1,1"))
-struct FRigVMDispatch_CastIntToEnum : public FRigVMDispatchFactory, public FRigVMDispatch_CastEnumBase
+struct FRigVMDispatch_CastIntToEnum : public FRigVMDispatchFactory
+#if CPP
+	, public FRigVMDispatch_CastEnumBase
+#endif
 {
 	GENERATED_BODY()
 

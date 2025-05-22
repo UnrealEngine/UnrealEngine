@@ -8,7 +8,10 @@
 #include "AvaTransitionTask.generated.h"
 
 USTRUCT(meta=(Hidden))
-struct FAvaTransitionTask : public FStateTreeTaskBase, public FAvaTransitionNode
+struct FAvaTransitionTask : public FStateTreeTaskBase
+#if CPP
+	, public FAvaTransitionNode
+#endif
 {
 	GENERATED_BODY()
 

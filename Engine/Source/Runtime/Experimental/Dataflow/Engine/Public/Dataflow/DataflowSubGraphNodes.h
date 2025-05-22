@@ -33,7 +33,9 @@ namespace UE::Dataflow
 USTRUCT(meta=(Icon="GraphEditor.Function_16x"))
 struct FDataflowSubGraphInputNode
 	: public FDataflowNode
+#if CPP
 	, public FDataflowDynamicConnections::IOwnerInterface
+#endif
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -71,7 +73,9 @@ private:
 USTRUCT(meta = (Icon = "GraphEditor.Function_16x"))
 struct FDataflowSubGraphOutputNode 
 	: public FDataflowNode
+#if CPP
 	, public FDataflowDynamicConnections::IOwnerInterface
+#endif
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -135,8 +139,10 @@ private:
 USTRUCT(meta = (Icon = "GraphEditor.Function_16x"))
 struct FDataflowCallSubGraphNode
 	: public FDataflowNode
+#if CPP
 	, public FDataflowDynamicConnections::IOwnerInterface
 	, public UE::Dataflow::ISubGraphContextCallback
+#endif
 {
 	GENERATED_USTRUCT_BODY()
 

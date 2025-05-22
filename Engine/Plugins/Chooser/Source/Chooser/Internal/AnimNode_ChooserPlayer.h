@@ -22,7 +22,10 @@ enum class EChooserEvaluationFrequency
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_ChooserPlayer : public FAnimNode_BlendStack_Standalone, public IHasContextClass
+struct FAnimNode_ChooserPlayer : public FAnimNode_BlendStack_Standalone
+#if CPP
+	, public IHasContextClass
+#endif
 {
 	GENERATED_BODY()
 

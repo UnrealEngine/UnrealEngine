@@ -57,7 +57,10 @@ struct FGroomSolverSettings
 
 /** Dataflow groom solver proxy used in dataflow simulation */ 
 USTRUCT(BlueprintType)
-struct FDataflowGroomSolverProxy : public FDataflowPhysicsSolverProxy, public Chaos::FPhysicsSolverEvents
+struct FDataflowGroomSolverProxy : public FDataflowPhysicsSolverProxy
+#if CPP
+	, public Chaos::FPhysicsSolverEvents
+#endif
 {
 	GENERATED_USTRUCT_BODY()
 

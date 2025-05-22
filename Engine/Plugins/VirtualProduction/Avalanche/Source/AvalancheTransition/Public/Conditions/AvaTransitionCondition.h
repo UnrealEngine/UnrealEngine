@@ -8,7 +8,10 @@
 #include "AvaTransitionCondition.generated.h"
 
 USTRUCT(Category="Transition Logic", meta=(Hidden))
-struct FAvaTransitionCondition : public FStateTreeConditionBase, public FAvaTransitionNode
+struct FAvaTransitionCondition : public FStateTreeConditionBase
+#if CPP
+	, public FAvaTransitionNode
+#endif
 {
 	GENERATED_BODY()
 

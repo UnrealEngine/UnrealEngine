@@ -28,7 +28,10 @@
  * More specifically they specify the "half-life" - or how it takes for the velocities to be decayed by half.
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_DeadBlending : public FAnimNode_Base, public IBoneReferenceSkeletonProvider
+struct FAnimNode_DeadBlending : public FAnimNode_Base
+#if CPP
+	, public IBoneReferenceSkeletonProvider
+#endif
 {
 	GENERATED_BODY()
 

@@ -22,7 +22,10 @@ struct FPCGInstancesAndWeights
 };
 
 USTRUCT(BlueprintType)
-struct FPCGStaticMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
+struct FPCGStaticMeshSpawnerContext : public FPCGContext
+#if CPP
+	, public IPCGAsyncLoadingContext
+#endif
 {
 	GENERATED_BODY()
 
