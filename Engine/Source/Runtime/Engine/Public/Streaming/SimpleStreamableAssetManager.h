@@ -274,7 +274,7 @@ private:
 		
 		void Reset(int32 Index)
 		{
-			if (UsedElements[Index])
+			if (UsedElements.Num() > Index && UsedElements[Index])
 			{
 				UsedElements[Index] = false;
 				FreeElementIndexHint = FMath::Min(FreeElementIndexHint, Index);
