@@ -19,10 +19,6 @@
 		{
 			"Name": "LiveLinkDevice",
 			"Enabled": true
-		},
-		{
-			"Name": "OSC",
-			"Enabled": true
 		}
 	],
 	"Modules": [
