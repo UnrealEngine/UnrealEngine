@@ -6,6 +6,7 @@
 #include "CADKernelEngine.h"
 #if PLATFORM_DESKTOP
 
+#include "hoops_license.h"
 #include "TechSoftUniqueObjectImpl.h"
 
 #include "CADKernelEngineLog.h"
@@ -436,7 +437,6 @@ namespace UE::CADKernel
 		LoadOptions.m_sLoadData.m_sGeneral.m_bReadFeature = A3D_FALSE;
 
 		LoadOptions.m_sLoadData.m_sGeneral.m_bReadConstraints = A3D_FALSE;
-		LoadOptions.m_sLoadData.m_sGeneral.m_iNbMultiProcess = 1;
 
 
 		A3DAsmModelFile* ModelFile = nullptr;

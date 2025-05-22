@@ -3,6 +3,9 @@
 #define INITIALIZE_A3D_API
 
 #include "TechSoftInterface.h"
+#ifdef USE_TECHSOFT_SDK
+#include "hoops_license.h"
+#endif
 
 #include "TUniqueTechSoftObj.h"
 
@@ -178,7 +181,7 @@ A3DEntity* GetPointerFromIndex(const uint32 Index, const A3DEEntityType Type)
 
 A3DStatus GetSurfaceAsNurbs(const A3DSurfBase* SurfacePtr, A3DSurfNurbsData* OutDataPtr, A3DDouble Tolerance, A3DBool bUseSameParameterization)
 {
-	return A3DSurfBaseGetAsNurbs(SurfacePtr, Tolerance, bUseSameParameterization, OutDataPtr);
+	return A3DSurfBaseWithDomainGetAsNurbs(SurfacePtr, nullptr, Tolerance, bUseSameParameterization, OutDataPtr);
 }
 
 A3DStatus GetSurfaceDomain(const A3DSurfBase* SurfacePtr, A3DDomainData& OutDomain)

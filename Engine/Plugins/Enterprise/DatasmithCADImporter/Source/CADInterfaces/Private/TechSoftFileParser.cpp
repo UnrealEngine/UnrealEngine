@@ -11,10 +11,13 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 
-#ifndef CADKERNEL_DEV
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Tasks/Task.h"
+
+#if WITH_EDITOR
+#include "Async/Async.h"
+#include "Misc/FeedbackContext.h"
 #endif
 
 #include "Templates/UnrealTemplate.h"
@@ -67,6 +70,58 @@ A3DAsmProductOccurrence* GetReference(const A3DAsmProductOccurrenceData& Occurre
 
 namespace TechSoftFileParserImpl
 {
+#if WITH_EDITOR
+	bool bGEnableProgressUpdate = true;
+	FAutoConsoleVariableRef GCVarEnableProgressUpdate(
+		TEXT("CADImport.Experimental.ProgressUpdate"),
+		bGEnableProgressUpdate,
+		TEXT("Experimental: If true, enables the display of progress for non-automated CAD import in the editor"),
+		ECVF_Default);
+
+	constexpr int32 MaxCounter = 200;
+	static const double UpdateFrequency = 1. / 30.;
+	class FTaskProgressUpdate
+	{
+	public:
+		FTaskProgressUpdate(const FText& Text)
+		: bIsValid(bGEnableProgressUpdate && GWarn && !GIsAutomationTesting)
+		{
+			if (bIsValid)
+			{
+				GWarn->BeginSlowTask(Text, true);
+			}
+		}
+
+		~FTaskProgressUpdate()
+		{
+			if (bIsValid)
+			{
+				GWarn->EndSlowTask();
+			}
+		}
+
+		void SetProgressText(const FText& Text)
+		{
+			if (bIsValid)
+			{
+				GWarn->StatusForceUpdate(static_cast<int32>(Counter++), MaxCounter, Text);
+				Counter %= MaxCounter;
+			}
+		}
+
+		void SetComplete(const FText& Text, const FText& Empty, bool bTaskSucceeded)
+		{
+			if (bIsValid)
+			{
+				GWarn->StatusForceUpdate(MaxCounter, MaxCounter, Text);
+			}
+		}
+
+	private:
+		int64 Counter = 0;
+		bool bIsValid = false;
+	};
+#endif
 
 // This code is a duplication code of CADFileReader::FindFile 
 // This is done in 5.0.3 to avoid public header modification. 
@@ -230,7 +285,6 @@ void SetIOOption(A3DImport& Importer)
 	Importer.m_sLoadData.m_sGeneral.m_bReadFeature = A3D_FALSE;
 
 	Importer.m_sLoadData.m_sGeneral.m_bReadConstraints = A3D_FALSE;
-	Importer.m_sLoadData.m_sGeneral.m_iNbMultiProcess = 1;
 
 	Importer.m_sLoadData.m_sIncremental.m_bLoadNoDependencies = FImportParameters::bGEnableCADCache && GMaxImportThreads != 1;
 	Importer.m_sLoadData.m_sIncremental.m_bLoadStructureOnly = false;
@@ -331,13 +385,12 @@ FTechSoftFileParser::FTechSoftFileParser(FCADFileData& InCADData, const FString&
 ECADParsingResult FTechSoftFileParser::Process()
 {
 	bProcessIsRunning = true;
-#ifndef CADKERNEL_DEV
+
 	TArray<UE::Tasks::FTask> Checkers;
 	if(FImportParameters::bValidationProcess)
 	{
 		Checkers.Emplace(UE::Tasks::Launch(TEXT("MemoryChecker"), [&]() { CheckMemory(); }));
 	}
-#endif
 
 	//FPlatformMemoryStats StartMem = FPlatformMemory::GetStats();
 	uint64 StartTime = FPlatformTime::Cycles64();
@@ -358,8 +411,63 @@ ECADParsingResult FTechSoftFileParser::Process()
 	Format = File.GetFileFormat();
 	TechSoftFileParserImpl::UpdateIOOptionAccordingToFormat(Format, Import, bForceSew);
 
+#if WITH_EDITOR
+	TSharedPtr<TechSoftFileParserImpl::FTaskProgressUpdate> ProgressUpdate;
+
+	auto UpdateNotification = [&ProgressUpdate](const FText& Text)
+		{
+			if (ProgressUpdate.IsValid())
+			{
+				ProgressUpdate->SetProgressText(Text);
+			}
+			else
+			{
+				ProgressUpdate = MakeShared<TechSoftFileParserImpl::FTaskProgressUpdate>(Text);
+			}
+		};
+#endif
+
 	A3DStatus LoadStatus = A3DStatus::A3D_SUCCESS;
+#if WITH_EDITOR
+	UpdateNotification(NSLOCTEXT("DatasmithCAD", "LoadModelFileFromFile_Started", "Loading Model"));
+
+	TFuture<bool> LoadResult = Async(
+		EAsyncExecution::LargeThreadPool,
+		[this, &Import, &LoadStatus]() -> bool
+		{
+			ModelFile = TechSoftInterface::LoadModelFileFromFile(Import, LoadStatus);
+			return true;
+		}
+	);
+
+	while (!LoadResult.WaitFor(FTimespan::FromSeconds(TechSoftFileParserImpl::UpdateFrequency)))
+	{
+		UpdateNotification(NSLOCTEXT("DatasmithCAD", "LoadModelFileFromFile_InProgress", "Loading In Progress..."));
+	}
+
+	if (ProgressUpdate.IsValid())
+	{
+		FText ResultText;
+		{
+			if (ModelFile.IsValid())
+			{
+				ResultText = NSLOCTEXT("DatasmithCAD", "LoadModelFileFromFile_Done", "Loading Done");
+			}
+			else
+			{
+				ResultText = NSLOCTEXT("DatasmithCAD", "LoadModelFileFromFile_Failed", "Loading Failed. See log for details");
+			}
+
+			ProgressUpdate->SetProgressText(NSLOCTEXT("DatasmithCAD", "LoadModelFileFromFile_Completed", "Loading Completed"));
+		}
+
+		ProgressUpdate->SetComplete(ResultText, FText::GetEmpty(), ModelFile.IsValid());
+		ProgressUpdate = nullptr;
+	}
+#else
 	ModelFile = TechSoftInterface::LoadModelFileFromFile(Import, LoadStatus);
+#endif
+
 	ProcessReport.ImportTime += FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTime);
 
 	if (!ModelFile.IsValid())
@@ -425,10 +533,53 @@ ECADParsingResult FTechSoftFileParser::Process()
 	// Adapt BRep to UE::CADKernel
 	{
 		uint64 StartAdaptTime = FPlatformTime::Cycles64();
+#if WITH_EDITOR
+		UpdateNotification(NSLOCTEXT("DatasmithCAD", "AdaptBRepModel_Started", "Converting Model"));
+
+		TFuture<bool> AdaptResult = Async(
+			EAsyncExecution::LargeThreadPool,
+			[this]() -> bool
+			{
+				return AdaptBRepModel() == A3D_SUCCESS;
+			}
+		);
+
+		while (!AdaptResult.WaitFor(FTimespan::FromSeconds(TechSoftFileParserImpl::UpdateFrequency)))
+		{
+			UpdateNotification(NSLOCTEXT("DatasmithCAD", "AdaptBRepModel_InProgress", "Conversion In Progress..."));
+		}
+
+		bool bAdaptationSucceeded = AdaptResult.Get();
+		if (ProgressUpdate.IsValid())
+		{
+			FText ResultText;
+			{
+				if (bAdaptationSucceeded)
+				{
+					ResultText = NSLOCTEXT("DatasmithCAD", "AdaptBRepModel_Done", "Conversion Done");
+				}
+				else
+				{
+					ResultText = NSLOCTEXT("DatasmithCAD", "AdaptBRepModel_Failed", "Conversion Failed. See log for details");
+				}
+
+				ProgressUpdate->SetProgressText(NSLOCTEXT("DatasmithCAD", "AdaptBRepModel_Completed", "Conversion Completed"));
+			}
+
+			ProgressUpdate->SetComplete(ResultText, FText::GetEmpty(), ModelFile.IsValid());
+			ProgressUpdate = nullptr;
+
+			if (!bAdaptationSucceeded)
+			{
+				return ECADParsingResult::ProcessFailed;
+			}
+		}
+#else
 		if (AdaptBRepModel() != A3D_SUCCESS)
 		{
 			return ECADParsingResult::ProcessFailed;
 		}
+#endif
 		ProcessReport.AdaptBRepTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartAdaptTime);
 	}
 
@@ -436,7 +587,32 @@ ECADParsingResult FTechSoftFileParser::Process()
 	if (bForceSew || CADFileData.GetImportParameters().GetStitchingTechnique() == StitchingSew)
 	{
 		uint64 StartSewTime = FPlatformTime::Cycles64();
+#if WITH_EDITOR
+		UpdateNotification(NSLOCTEXT("DatasmithCAD", "Sewing_Started", "Sewing Model"));
+
+		TFuture<bool> SewResult = Async(
+			EAsyncExecution::LargeThreadPool,
+			[this]() -> bool
+			{
+				SewModel();
+				return true;
+			}
+		);
+
+		while (!SewResult.WaitFor(FTimespan::FromSeconds(TechSoftFileParserImpl::UpdateFrequency)))
+		{
+			UpdateNotification(NSLOCTEXT("DatasmithCAD", "Sewing_InProgress", "Sewing In Progress..."));
+		}
+
+		if (ProgressUpdate.IsValid())
+		{
+			ProgressUpdate->SetProgressText(NSLOCTEXT("DatasmithCAD", "Sewing_Completed", "Sewing Completed"));
+			ProgressUpdate->SetComplete(NSLOCTEXT("DatasmithCAD", "Sewing_Done", "Sewing Done"), FText::GetEmpty(), true);
+			ProgressUpdate = nullptr;
+		}
+#else
 		SewModel();
+#endif
 		ProcessReport.SewTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartSewTime);
 	}
 
@@ -450,7 +626,45 @@ ECADParsingResult FTechSoftFileParser::Process()
 
 	if (Result == ECADParsingResult::ProcessOk)
 	{
+#if WITH_EDITOR
+		UpdateNotification(NSLOCTEXT("DatasmithCAD", "MeshingBRepModel_Started", "Generating Meshes"));
+
+		TFuture<bool> MeshingResult = Async(
+			EAsyncExecution::LargeThreadPool,
+			[this]() -> bool
+			{
+				GenerateBodyMeshes();
+				return true;
+			}
+		);
+
+		while (!MeshingResult.WaitFor(FTimespan::FromSeconds(TechSoftFileParserImpl::UpdateFrequency)))
+		{
+			UpdateNotification(NSLOCTEXT("DatasmithCAD", "MeshingBRepModel_InProgress", "Generation In Progress..."));
+		}
+
+		if (ProgressUpdate.IsValid())
+		{
+			FText ResultText;
+			{
+				if (bConvertionFailed)
+				{
+					ResultText = NSLOCTEXT("DatasmithCAD", "MeshingBRepModel_Done", "Generation Done");
+				}
+				else
+				{
+					ResultText = NSLOCTEXT("DatasmithCAD", "MeshingBRepModel_Failed", "Generation Failed. See log for details");
+				}
+
+				ProgressUpdate->SetProgressText(NSLOCTEXT("DatasmithCAD", "MeshingBRepModel_Completed", "Generation Completed"));
+			}
+
+			ProgressUpdate->SetComplete(ResultText, FText::GetEmpty(), ModelFile.IsValid());
+			ProgressUpdate = nullptr;
+		}
+#else
 		GenerateBodyMeshes();
+#endif
 		if (bConvertionFailed)
 		{
 			Result = ECADParsingResult::ProcessFailed;
@@ -473,9 +687,7 @@ ECADParsingResult FTechSoftFileParser::Process()
 
 	bProcessIsRunning = false;
 
-#ifndef CADKERNEL_DEV
 	UE::Tasks::Wait(Checkers);
-#endif
 
 	return Result;
 }
@@ -590,7 +802,6 @@ void FTechSoftFileParser::GenerateBodyMesh(A3DRiRepresentationItem* Representati
 
 	if (Type == kA3DTypeRiBrepModel)
 	{
-#ifndef CADKERNEL_DEV
 		FString FilePath = CADFileData.GetBodyCachePath(Body.MeshActorUId);
 		if (!FilePath.IsEmpty())
 		{
@@ -615,7 +826,6 @@ void FTechSoftFileParser::GenerateBodyMesh(A3DRiRepresentationItem* Representati
 			FJsonSerializer::Serialize(JsonObject.ToSharedRef(), JsonWriter);
 			TechSoftUtils::SaveBodiesToPrcFile(&Representation, 1, FilePath, JsonString);
 		}
-#endif
 	}
 }
 
@@ -2091,7 +2301,6 @@ void FTechSoftFileParser::ReadMaterialsAndColors()
 	}
 }
 
-#ifndef CADKERNEL_DEV
 void FTechSoftFileParser::CheckMemory()
 {
 	CADFileData.GetRecord().StartMemoryUsed = FPlatformMemory::GetStats().UsedPhysical;
@@ -2106,7 +2315,6 @@ void FTechSoftFileParser::CheckMemory()
 		}
 	}
 }
-#endif  
 
 #endif  
 

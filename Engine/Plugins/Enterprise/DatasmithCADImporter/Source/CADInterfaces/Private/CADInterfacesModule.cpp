@@ -56,8 +56,7 @@ void FCADInterfacesModule::StartupModule()
 	check(TechSoftLibHandle == nullptr);
 
 	// determine directory paths
-	FString CADImporterDllPath = FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Enterprise/DatasmithCADImporter"), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
-	FString TechSoftDllPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(CADImporterDllPath, "TechSoft"));
+	FString TechSoftDllPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/ThirdParty/TechSoft"), FPlatformProcess::GetBinariesSubdirectory());
 	FPlatformProcess::PushDllDirectory(*TechSoftDllPath);
 
 #if PLATFORM_WINDOWS

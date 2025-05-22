@@ -155,7 +155,7 @@ template<typename... InArgTypes>
 A3DStatus GetSurfaceAsNurbs(const A3DSurfBase* A3DSurface, A3DSurfNurbsData* DataPtr, InArgTypes&&... Args)
 {
 	auto [Tolerance, bUseSameParameterization] = TTuple<InArgTypes...>(Args...);
-	return A3DSurfBaseGetAsNurbs(A3DSurface, Tolerance, bUseSameParameterization, DataPtr);
+	return A3DSurfBaseWithDomainGetAsNurbs(A3DSurface, nullptr, Tolerance, bUseSameParameterization, DataPtr);
 };
 
 FMatrixH CreateCoordinateSystem(const A3DMiscCartesianTransformationData& Transformation, double UnitScale = 1.0)
