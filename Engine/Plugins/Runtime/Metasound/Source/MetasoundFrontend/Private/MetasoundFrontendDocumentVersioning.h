@@ -19,6 +19,8 @@ namespace Metasound::Frontend
 		return FMetasoundFrontendVersionNumber { 1, 14 };
 	}
 
+	bool ChangeIDComparisonEnabledInAutoUpdate();
+
 	// Versions Frontend Document. Passed as AssetBase for backward compat to
 	// version asset documents predating the IMetaSoundDocumentInterface
 	bool VersionDocument(FMetaSoundFrontendDocumentBuilder& Builder);

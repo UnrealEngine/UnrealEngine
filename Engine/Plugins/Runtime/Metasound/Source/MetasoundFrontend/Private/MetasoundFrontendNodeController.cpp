@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "HAL/IConsoleManager.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendInputController.h"
 #include "MetasoundFrontendInvalidController.h"
 #include "MetasoundFrontendOutputController.h"
@@ -1226,6 +1227,7 @@ namespace Metasound
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(BaseNodeController::CanAutoUpdate);
 
+#if WITH_EDITORONLY_DATA
 			OutInterfaceUpdates = { };
 
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
@@ -1251,28 +1253,31 @@ namespace Metasound
 			// to ensure a change wasn't created that didn't contain a version change.
 			if (RegistryClass.Metadata.GetVersion() == NodeClassMetadata.GetVersion())
 			{
-				// TODO: Merge these paths.  Shouldn't use different logic to
-				// define changes in native vs asset class definitions. Need to
-				// hash a changeID from natively defined node classes in order to
-				// merge branches.
-				
-				const bool bIsAssetClass = AssetManager.IsAssetClass(RegistryClass.Metadata);
-				if (bIsAssetClass)
+				if (Frontend::ChangeIDComparisonEnabledInAutoUpdate())
 				{
-					if (RegistryClass.Metadata.GetChangeID() == NodeClassMetadata.GetChangeID())
+					// WIP: Merging these paths.  Should no longer require using different
+					// logic to determine changes in native vs asset class definitions.
+					// Its less performant to ignore ChangeIDs, but auto-update is no longer
+					// called at runtime and the editor now avoids running on mass numbers of
+					// assets at once due to the utilization of AssetTag data for querying class info.
+					const bool bIsAssetClass = AssetManager.IsAssetClass(RegistryClass.Metadata);
+					if (bIsAssetClass)
 					{
-						const FGuid& NodeClassInterfaceChangeID = GetClassInterface().GetChangeID();
-						if (RegistryClass.GetDefaultInterface().GetChangeID() == NodeClassInterfaceChangeID)
+						if (RegistryClass.Metadata.GetChangeID() == NodeClassMetadata.GetChangeID())
+						{
+							const FGuid& NodeClassInterfaceChangeID = GetClassInterface().GetChangeID();
+							if (RegistryClass.GetDefaultInterface().GetChangeID() == NodeClassInterfaceChangeID)
+							{
+								return false;
+							}
+						}
+					}
+					else
+					{
+						if (!MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar)
 						{
 							return false;
 						}
-					}
-				}
-				else
-				{
-					if (!MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar)
-					{
-						return false;
 					}
 				}
 
@@ -1295,6 +1300,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			DiffAgainstRegistryInterface(OutInterfaceUpdates, bUseHighestMinorVersion, bForceRegenerateClassInterfaceOverride);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return true;
+
+#else // !WITH_EDITORONLY_DATA
+			return false; // Auto-Update is now never permitted in builds without non-editoronly data
+#endif // !WITH_EDITORONLY_DATA
+
 		}
 #endif // WITH_EDITORONLY_DATA
 

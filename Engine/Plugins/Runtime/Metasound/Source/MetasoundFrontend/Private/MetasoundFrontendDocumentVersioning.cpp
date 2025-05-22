@@ -4,6 +4,7 @@
 #if WITH_EDITORONLY_DATA
 #include "Algo/Transform.h"
 #include "CoreGlobals.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAccessPtr.h"
@@ -24,6 +25,15 @@ namespace Metasound::Frontend
 
 	namespace VersioningPrivate
 	{
+		static int32 MetaSoundAutoUpdateUseAssetChangeIDsCVar = 0;
+
+		FAutoConsoleVariableRef CVarMetaSoundAutoUpdateUseAssetChangeIDs(
+			TEXT("au.MetaSound.AutoUpdate.UseChangeIDs"),
+			MetaSoundAutoUpdateUseAssetChangeIDsCVar,
+			TEXT("If true, use soft-deprecated Change ID system to speed up diffing interface or metadata changes during auto-update. If false, ignore change IDs and always do \"deep check\" for changes. \n")
+			TEXT("0: Don't use Change Ids (default), !0: Use ChangeIDs"),
+			ECVF_Default);
+
 		class FMigratePagePropertiesTransform : public FMetaSoundFrontendDocumentBuilder::IPropertyVersionTransform
 		{
 		public:
@@ -765,6 +775,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return bWasUpdated;
 		}
 	} // namespace VersioningPrivate
+
+	bool ChangeIDComparisonEnabledInAutoUpdate()
+	{
+		return VersioningPrivate::MetaSoundAutoUpdateUseAssetChangeIDsCVar != 0;
+	}
 
 	bool VersionDocument(FMetaSoundFrontendDocumentBuilder& Builder)
 	{
