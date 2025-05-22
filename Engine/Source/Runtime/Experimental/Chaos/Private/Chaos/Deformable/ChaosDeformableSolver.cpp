@@ -2017,11 +2017,14 @@ namespace Chaos::Softs
 		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(Rest);
 		if (MuscleActivationFacade.IsValid())
 		{
-			int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
-			// Only supports Gauss Seidel for now because we are using AllElements
-			int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
-			MuscleIndexOffset.Add(Proxy.GetOwner(), MuscleActivationConstraints->NumMuscles()); 
-			MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
+			if (AllElements)
+			{
+				int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
+				// Only supports Gauss Seidel for now because we are using AllElements
+				int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
+				MuscleIndexOffset.Add(Proxy.GetOwner(), MuscleActivationConstraints->NumMuscles());
+				MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
+			}
 		}
 	}
 
