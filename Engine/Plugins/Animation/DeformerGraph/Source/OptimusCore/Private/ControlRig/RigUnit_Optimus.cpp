@@ -209,7 +209,12 @@ TArray<FRigVMUserWorkflow> FRigUnit_AddOptimusDeformer::GetSupportedWorkflows(co
 						
 						Controller->SetPinExpansion(Node->FindTrait(TraitName)->GetPinPath(), true, true);
 						const FString& DefaultValueString = Variable->DefaultValueStruct.GetValueAsString();
-						Controller->SetPinDefaultValue(Node->FindTrait(TraitName, FRigVMTrait_OptimusVariableBase::GetValuePinName())->GetPinPath(), DefaultValueString);
+						// Array pin's value string from DefaultValueStruct can be empty if it is empty, but control rig expects "()" instead of empty default value,
+						// better to simply use control rig supplied default value in this case
+						if (!DefaultValueString.IsEmpty())
+						{
+							Controller->SetPinDefaultValue(Node->FindTrait(TraitName, FRigVMTrait_OptimusVariableBase::GetValuePinName())->GetPinPath(), DefaultValueString);
+						}
 					}
 				}
 
