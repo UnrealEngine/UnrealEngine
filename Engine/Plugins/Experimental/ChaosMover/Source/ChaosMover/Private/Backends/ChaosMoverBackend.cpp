@@ -455,7 +455,7 @@ void UChaosMoverBackendComponent::FinalizeFrame(float ResultsTimeInMs)
 
 	FMoverTimeStep TimeStep;
 	UE::ChaosMover::FSimulationOutputData InterpolatedOutput;
-	SimOutputRecord.GetInterpolated(ResultsTimeInMs, TimeStep, InterpolatedOutput);
+	SimOutputRecord.CreateInterpolatedResult(ResultsTimeInMs, TimeStep, InterpolatedOutput);
 
 	// Physics interactions in the last frame may have caused a change in position or velocity that's different from what a simple lerp would predict,
 	// so stomp the lerped sync state's transform data with that of the actual particle after the last sim frame
@@ -466,6 +466,8 @@ void UChaosMoverBackendComponent::FinalizeFrame(float ResultsTimeInMs)
 
 		// Make sure the move direction intent is in base space (the base quat is identity if there's no base, effectively making this a no-op)
 		TransformSyncState.MoveDirectionIntent = TransformSyncState.GetCapturedMovementBaseQuat().UnrotateVector(TransformSyncState.MoveDirectionIntent);
+	
+		check(Chaos::FVec3::IsNearlyEqual(Chaos::FVec3(TransformSyncState.GetLocation_WorldSpace()), Particle->GetX(), UE_KINDA_SMALL_NUMBER));
 	}
 
 	MoverComp.SetSimulationOutput(TimeStep, InterpolatedOutput);

@@ -115,6 +115,9 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 			{
 				AsyncInput->PhysicsSolver = Solver;
 
+				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f;
+				TimeStep.ServerFrame = Solver->GetCurrentFrame() + NetPhysicsTickOffset;
+
 				if (Solver->IsUsingAsyncResults())
 				{
 					TimeStep.StepMs = Solver->GetAsyncDeltaTime() * 1000.0f;
@@ -123,14 +126,11 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 				{
 					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
 				}
-
-				TimeStep.ServerFrame = Solver->GetCurrentFrame() + NetPhysicsTickOffset;
-				TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f + NetPhysicsTickOffset * TimeStep.StepMs;
 			}
 		}
 	}
 
-	auto LambdaParallelUpdate = [NetPhysicsTickOffset, PhysicsStep, NumSteps, AsyncInput, &TimeStep, this](int32 Idx) {
+	auto LambdaParallelUpdate = [PhysicsStep, NumSteps, AsyncInput, &TimeStep, this](int32 Idx) {
 		Backends[Idx]->ProduceInputData(PhysicsStep, NumSteps, TimeStep, AsyncInput->InputData[Idx]);
 	};
 
@@ -148,8 +148,6 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
 	// Pop each async output
-	float LastDtInMs = 0.0f;
-
 	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopFutureOutputData_External())
 	{
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
@@ -159,11 +157,6 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 			}
 		};
 
-		if (AsyncOutput->TimeStep.Num() > 0)
-		{
-			LastDtInMs = AsyncOutput->TimeStep[0].StepMs;
-		}
-
 		Chaos::PhysicsParallelFor(AsyncOutput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 	}
 
@@ -172,13 +165,12 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	{
 		if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 		{
-			// Want the base time at the start of the frame
-			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0f - LastDtInMs;
+			ResultsTimeInMs = Solver->GetPhysicsResultsTime_External() * 1000.0f;
 		}
 	}
 
 	// Call finalize frame
-	auto LambdaParallelUpdate = [this, &ResultsTimeInMs](int32 Idx) {
+	auto LambdaParallelUpdate = [this, ResultsTimeInMs](int32 Idx) {
 		if (UChaosMoverBackendComponent* Backend = Backends[Idx].Get())
 		{
 			Backend->FinalizeFrame(ResultsTimeInMs);

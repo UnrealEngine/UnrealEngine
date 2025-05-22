@@ -23,27 +23,6 @@ namespace UE::Mover
 		SyncState.Interpolate(&From.SyncState, &To.SyncState, Alpha);
 		LastUsedInputCmd.Interpolate(&From.LastUsedInputCmd, &To.LastUsedInputCmd, Alpha);
 		AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
-
-		for (const TSharedPtr<FMoverSimulationEventData>& EventData : From.Events)
-		{
-			if (const FMoverSimulationEventData* DataPtr = EventData.Get())
-			{
-				if (DataPtr->EventTimeMs <= SimTimeMs)
-				{
-					Events.Add(EventData);
-				}
-			}
-		}
-		for (const TSharedPtr<FMoverSimulationEventData>& EventData : To.Events)
-		{
-			if (const FMoverSimulationEventData* DataPtr = EventData.Get())
-			{
-				if (DataPtr->EventTimeMs <= SimTimeMs)
-				{
-					Events.Add(EventData);
-				}
-			}
-		}
 	}
 
 	void FSimulationOutputRecord::FData::Reset()
@@ -56,6 +35,30 @@ namespace UE::Mover
 	{
 		CurrentIndex = (CurrentIndex + 1) % 2;
 		Data[CurrentIndex] = { InTimeStep, InData };
+
+		// When we're resimulating we can be adding data that is at an earlier time to
+		// the currently stored data, so fix up if necessary
+		if (InTimeStep.bIsResimulating)
+		{
+			// Remove previous result if it is ahead in time of this latest result
+			const uint8 PrevIndex = (CurrentIndex + 1) % 2;
+			if (Data[PrevIndex].TimeStep.BaseSimTimeMs > InTimeStep.BaseSimTimeMs)
+			{
+				Data[PrevIndex] = Data[CurrentIndex];
+			}
+
+			// If resimulating find any events stored after the time step and remove
+			Events.RemoveAllSwap([&InTimeStep](const TSharedPtr<FMoverSimulationEventData> Event) {
+				return !Event.IsValid() || (Event->EventTimeMs >= InTimeStep.BaseSimTimeMs);
+				});
+		}
+
+		// Transfer events to local Events array
+		for (TSharedPtr<FMoverSimulationEventData>& Event : Data[CurrentIndex].SimOutputData.Events)
+		{
+			Events.Add(Event);
+		}
+		Data[CurrentIndex].SimOutputData.Events.Empty();
 	}
 
 	const FSimulationOutputData& FSimulationOutputRecord::GetLatest() const
@@ -63,7 +66,7 @@ namespace UE::Mover
 		return Data[CurrentIndex].SimOutputData;
 	}
 
-	void FSimulationOutputRecord::GetInterpolated(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData) const
+	void FSimulationOutputRecord::CreateInterpolatedResult(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData)
 	{
 		const uint8 PrevIndex = (CurrentIndex + 1) % 2;
 		const float PrevTimeMs = Data[PrevIndex].TimeStep.BaseSimTimeMs;
@@ -87,6 +90,18 @@ namespace UE::Mover
 		}
 
 		OutTimeStep.BaseSimTimeMs = AtBaseTimeMs;
+
+		for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
+		{
+			if (Event->EventTimeMs <= AtBaseTimeMs)
+			{
+				OutData.Events.Add(MoveTemp(Event));
+			}
+		}
+
+		Events.RemoveAllSwap([](const TSharedPtr<FMoverSimulationEventData> Event) {
+			return !Event.IsValid();
+			});
 	}
 
 	void FSimulationOutputRecord::Clear()
@@ -94,6 +109,7 @@ namespace UE::Mover
 		CurrentIndex = 1;
 		Data[0].Reset();
 		Data[1].Reset();
+		Events.Empty();
 	}
 
 } // namespace UE::Mover

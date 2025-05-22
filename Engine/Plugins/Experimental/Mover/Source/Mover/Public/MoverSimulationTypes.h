@@ -488,12 +488,17 @@ namespace UE::Mover
 		};
 
 		MOVER_API void Add(const FMoverTimeStep& InTimeStep, const FSimulationOutputData& InData);
+
 		MOVER_API const FSimulationOutputData& GetLatest() const;
-		MOVER_API void GetInterpolated(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData) const;
+
+		/** This will create an interpolated output and extract events from the stored data with time stamps up until the input time */
+		MOVER_API void CreateInterpolatedResult(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData);
+
 		MOVER_API void Clear();
 
 	private:
 		FData Data[2];
+		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 		uint8 CurrentIndex = 1;
 	};
 
