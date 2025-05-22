@@ -19,6 +19,7 @@
 #include "PostProcess/TemporalAA.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "BlueNoise.h"
 
 DECLARE_GPU_DRAWCALL_STAT(Distortion);
 
@@ -31,7 +32,7 @@ static TAutoConsoleVariable<int32> CVarDisableDistortion(
 static TAutoConsoleVariable<int32> CVarRefractionBlur(
 	TEXT("r.Refraction.Blur"),
 	1,
-	TEXT("Enables rough refractions, i.e. blurring of the background."),
+	TEXT("Enables rough refractions, i.e. blurring of the background. Only enabled when Substrate is enabled."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRefractionOffsetQuality(
@@ -56,6 +57,12 @@ static TAutoConsoleVariable<float> CVarRefractionBlurMaxExposedLuminance(
 	TEXT("r.Refraction.Blur.MaxExposedLuminance"),
 	10.0f,
 	TEXT("Clamp scene pre-exposed luminance to this maximum value. It helps to reduce bright specular highlight flickering, even when r.Refraction.Blur.TemporalAA=1."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarRefractionBlurDitheringScaleFactor(
+	TEXT("r.Refraction.Blur.DitheringScaleFactor"),
+	0.3f,
+	TEXT("Represents the radius scale factor of the dithered noise applied on the rough refraction UV sample. A value of 1 means that the UV offset will be rotated on circle of radius = pixel standard deviation. A large value can confuse TAA/TSR and result on color splotches. Disabled when 0, accept [0,1] range."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRefractionUseAVSM(
@@ -135,9 +142,9 @@ TRDGUniformBufferRef<FDistortionPassUniformParameters> CreateDistortionPassUnifo
 	return GraphBuilder.CreateUniformBuffer(Parameters);
 }
 
-static bool GetUseRoughRefraction()
+bool GetSubstrateEnabledUseRoughRefraction()
 {
-	return Substrate::IsSubstrateEnabled() && CVarRefractionBlur.GetValueOnAnyThread() > 0; // Any thread since it can be called when creating the PassProcessor
+	return Substrate::IsSubstrateEnabled() && !CVarDisableDistortion.GetValueOnAnyThread() && CVarRefractionBlur.GetValueOnAnyThread() > 0; // Any thread since it can be called when creating the PassProcessor
 }
 
 class FDistortionScreenPS : public FGlobalShader
@@ -150,6 +157,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, RefractionVarianceCoverageMSAATexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, RefractionClosestDepthMeterMSAATexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, DistortionMSAATexture)
@@ -173,6 +181,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, StandardTranslucentTransmittanceTextureSampler)
 		SHADER_PARAMETER(float, RefractionMaxMipLevel)
 		SHADER_PARAMETER(float, StandardDevInPixelForMip0)
+		SHADER_PARAMETER(float, BlurDitheringScaleFactor)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -532,7 +541,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	TArray<FRDGTextureRef> ViewsSceneDepthMeterMipchain;
 	ViewsSceneColorMipchain.SetNum(Views.Num());
 	ViewsSceneDepthMeterMipchain.SetNum(Views.Num());
-	const bool bUseRoughRefraction = GetUseRoughRefraction();
+	const bool bUseRoughRefraction = GetSubstrateEnabledUseRoughRefraction();
 	if(bUseRoughRefraction)
 	{
 		FVector2D OffsetAndWeight[MAX_FILTER_SAMPLE_COUNT];
@@ -830,7 +839,10 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	CommonParameters.StandardTranslucentColorAlphaTextureSampler = TStaticSamplerState<>::GetRHI();
 	CommonParameters.StandardTranslucentTransmittanceTextureSampler = TStaticSamplerState<>::GetRHI();
 	CommonParameters.StandardDevInPixelForMip0 = FilterSigmaPixel;
+	CommonParameters.BlurDitheringScaleFactor = FMath::Clamp(CVarRefractionBlurDitheringScaleFactor.GetValueOnRenderThread(), 0.0f, 1.0f);
 
+	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+	CommonParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 	const bool bAllowStandardTranslucencySeparated = ViewFamily.AllowStandardTranslucencySeparated();
 	FDistortionScreenPS::FPermutationDomain PermutationVector;
@@ -1033,7 +1045,7 @@ void FDistortionMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
 	AddRenderTargetInfo(GetRefractionOffsetQuality(SceneTexturesConfig.ShaderPlatform) > 0 ? PF_FloatRGBA : PF_B8G8R8A8, GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
-	if (GetUseRoughRefraction())
+	if (GetSubstrateEnabledUseRoughRefraction())
 	{
 		AddRenderTargetInfo(PF_R16F, GFastVRamConfig.Distortion | TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 	}
@@ -1152,7 +1164,7 @@ FMeshPassProcessor* CreateDistortionPassProcessor(ERHIFeatureLevel::Type Feature
 
 	DistortionPassState.SetStencilRef(DISTORTION_STENCIL_MASK_BIT);
 
-	if (GetUseRoughRefraction())
+	if (GetSubstrateEnabledUseRoughRefraction())
 	{
 		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 															CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
@@ -1182,7 +1194,7 @@ FMeshPassProcessor* CreateMobileDistortionPassProcessor(ERHIFeatureLevel::Type F
 	// We don't have depth, render all pixels, pixel shader will sample SceneDepth from SceneColor.A and discard if occluded
 	DistortionPassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
 
-	if (GetUseRoughRefraction())
+	if (GetSubstrateEnabledUseRoughRefraction())
 	{
 		DistortionPassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 															CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
