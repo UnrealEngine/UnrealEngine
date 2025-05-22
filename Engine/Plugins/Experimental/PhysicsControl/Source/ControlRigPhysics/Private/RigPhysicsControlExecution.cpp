@@ -92,6 +92,35 @@ FRigUnit_HierarchySetControlData_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetControlMultiplier_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlMultiplier = ControlMultiplier;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetControlDataAndMultiplier_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData = ControlData;
+			Component->ControlMultiplier = ControlMultiplier;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlTarget_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -120,20 +149,6 @@ FRigUnit_HierarchyUpdateControlTarget_Execute()
 				TargetOrientation.Quaternion(), Component->ControlTarget.TargetOrientation.Quaternion(), DeltaTime);
 			Component->ControlTarget.TargetPosition = TargetPosition;
 			Component->ControlTarget.TargetOrientation = TargetOrientation;
-		}
-	}
-}
-
-//======================================================================================================================
-FRigUnit_HierarchySetControlMultiplier_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (ExecuteContext.Hierarchy)
-	{
-		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
-		{
-			Component->ControlMultiplier = ControlMultiplier;
 		}
 	}
 }

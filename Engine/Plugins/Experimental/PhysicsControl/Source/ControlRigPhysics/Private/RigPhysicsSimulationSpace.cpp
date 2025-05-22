@@ -324,7 +324,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		if (bAngularAccelerationTrigger)
 		{
 			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport in %s"),
-				SimulationSpaceData.AngularAcceleration.Length(),
+				FMath::RadiansToDegrees(SimulationSpaceData.AngularAcceleration.Length()),
 				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport,
 				*OwningControlRig->GetName());
 		}

@@ -130,6 +130,53 @@ struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlData ControlData;
 };
 
+// Sets the multipliers for a physics control
+USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
+struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlMultiplier()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+		UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FPhysicsControlMultiplier ControlMultiplier;
+};
+
+// Sets the control data and multiplier for a physics control
+USTRUCT(meta = (DisplayName = "Set Physics Control Data And Multiplier", Varying))
+struct FRigUnit_HierarchySetControlDataAndMultiplier : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlDataAndMultiplier()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+		UE_API virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	FPhysicsControlData ControlData;
+
+	UPROPERTY(meta = (Input))
+	FPhysicsControlMultiplier ControlMultiplier;
+};
+
 // Sets the target for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Target", Varying))
 struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
@@ -184,26 +231,5 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyUpdateControlTarget : public FRig
 	float DeltaTime = 0.0f;
 };
 
-// Sets the multipliers for a physics control
-USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
-struct FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable
-{
-	GENERATED_BODY()
-
-	FRigUnit_HierarchySetControlMultiplier()
-	{
-		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
-		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
-	}
-
-	RIGVM_METHOD()
-	UE_API virtual void Execute() override;
-
-	UPROPERTY(meta = (Input))
-	FRigComponentKey PhysicsControlComponentKey;
-
-	UPROPERTY(meta = (Input))
-	FPhysicsControlMultiplier ControlMultiplier;
-};
 
 #undef UE_API
