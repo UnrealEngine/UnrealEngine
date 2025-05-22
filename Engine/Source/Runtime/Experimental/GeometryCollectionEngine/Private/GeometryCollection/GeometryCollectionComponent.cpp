@@ -1793,12 +1793,11 @@ void UGeometryCollectionComponent::RestTransformsChanged()
 	{
 		OnTransformsDirty();
 
-#if WITH_EDITOR
-		// We need to do this in case we're controlled by Sequencer in editor, which doesn't invoke PostEditChangeProperty
+		// This is needed to make sure geometry Collections driven by a Chaos Cache in Static Pose renders and replay properly
 		UpdateCachedBounds();
-		SendRenderTransform_Concurrent();
-#endif
+		MarkRenderTransformDirty();
 
+		// force update the dynamic data 
 		SendDynamicDataToSceneProxy();
 	}
 	else
