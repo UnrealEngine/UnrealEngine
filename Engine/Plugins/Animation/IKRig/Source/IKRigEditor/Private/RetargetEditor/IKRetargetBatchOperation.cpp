@@ -473,6 +473,9 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			FRetargetProfile SettingsProfile;
 			SettingsProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
 
+			// give processor the pose to apply source scaling (if needed)
+			Processor.ScaleSourcePose(SourceComponentPose);
+
 			// run the retargeter
 			const TArray<FTransform>& TargetComponentPose = Processor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
 
