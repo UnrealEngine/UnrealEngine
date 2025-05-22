@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMeshMorphTargetToolTarget.h"
+#include "SKMMorphTargetToolTarget.h"
 
 #include "DynamicMeshToMeshDescription.h"
 #include "MeshDescriptionToDynamicMesh.h"

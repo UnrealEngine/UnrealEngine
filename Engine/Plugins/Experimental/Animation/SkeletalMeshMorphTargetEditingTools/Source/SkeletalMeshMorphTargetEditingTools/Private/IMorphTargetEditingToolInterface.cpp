@@ -9,7 +9,7 @@
 #include "MorphTargetEditingToolProperties.h"
 #include "PersonaModule.h"
 #include "SingleSelectionTool.h"
-#include "SkeletalMeshMorphTargetBackedTarget.h"
+#include "SKMMorphTargetBackedTarget.h"
 #include "SkeletalMesh/SkeletalMeshEditionInterface.h"
 
 void IMorphTargetEditingToolInterface::SetupMorphEditingToolCommon()

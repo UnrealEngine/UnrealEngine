@@ -15,7 +15,7 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "IPersonaEditorModeManager.h"
 #include "PersonaModule.h"
-#include "SkeletalMeshMorphTargetBackedTarget.h"
+#include "SKMMorphTargetBackedTarget.h"
 #include "SkeletalMeshOperations.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"

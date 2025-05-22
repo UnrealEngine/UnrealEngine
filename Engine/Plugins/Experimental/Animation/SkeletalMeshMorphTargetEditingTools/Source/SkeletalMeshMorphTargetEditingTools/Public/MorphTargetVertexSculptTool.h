@@ -7,7 +7,7 @@
 #include "SkeletalMesh/SkeletalMeshEditionInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
 #include "MorphTargetEditingToolProperties.h"
-#include "SkeletalMeshMorphTargetBackedTarget.h"
+#include "SKMMorphTargetBackedTarget.h"
 #include "MeshDescription.h"
 
 #include "MorphTargetVertexSculptTool.generated.h"

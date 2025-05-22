@@ -5,11 +5,11 @@
 #include "CoreMinimal.h"
 
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
-#include "SkeletalMeshMorphTargetBackedTarget.h"
+#include "SKMMorphTargetBackedTarget.h"
 #include "ToolTargets/ToolTarget.h"
 #include "MeshDescription.h"
 
-#include "SkeletalMeshMorphTargetToolTarget.generated.h"
+#include "SKMMorphTargetToolTarget.generated.h"
 
 /**
  * A tool target backed by a skeletal mesh component that can provide and take a mesh

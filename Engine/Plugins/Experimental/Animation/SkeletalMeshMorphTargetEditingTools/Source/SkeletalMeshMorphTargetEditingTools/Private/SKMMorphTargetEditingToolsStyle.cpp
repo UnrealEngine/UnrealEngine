@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMeshMorphTargetEditingToolsStyle.h"
+#include "SKMMorphTargetEditingToolsStyle.h"
 
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -33,8 +33,13 @@ FSkeletalMeshMorphTargetEditingToolsStyle::FSkeletalMeshMorphTargetEditingToolsS
 
 	static const FSlateColor DefaultForeground(FLinearColor(0.72f, 0.72f, 0.72f, 1.f));
 
-	FSlateStyleSet::SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Animation/SkeletalMeshMorphTargetEditingTools/Resources"));
 	{
+		FSlateStyleSet::SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Animation/SkeletalMeshMorphTargetEditingTools/Resources"));
 		Set("SkeletalMeshMorphTargetEditingToolsCommands.BeginMorphTargetTool", new IMAGE_BRUSH("Icon128", IconSize20x20));
+	}
+
+	{
+		FSlateStyleSet::SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Editor/ModelingToolsEditorMode/Content"));
+		Set("SkeletalMeshMorphTargetEditingToolsCommands.BeginMorphTargetSculptTool", new IMAGE_BRUSH("Icons/Sculpt_40x", IconSize20x20));	
 	}
 }

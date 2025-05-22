@@ -12,8 +12,7 @@ public:
 
 
 	TSharedPtr<FUICommandInfo> BeginMorphTargetTool;
-	TSharedPtr<FUICommandInfo> BeginMorphTargetEditorTool;
-	TSharedPtr<FUICommandInfo> BeginMorphTargetManagerTool;
+	TSharedPtr<FUICommandInfo> BeginMorphTargetSculptTool;
 
 	virtual void RegisterCommands() override;
 };

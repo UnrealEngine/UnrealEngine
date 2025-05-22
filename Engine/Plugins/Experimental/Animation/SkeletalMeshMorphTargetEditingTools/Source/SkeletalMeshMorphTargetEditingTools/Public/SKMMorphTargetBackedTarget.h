@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
 
-#include "SkeletalMeshMorphTargetBackedTarget.generated.h"
+#include "SKMMorphTargetBackedTarget.generated.h"
 
 struct FMeshDescription;
 

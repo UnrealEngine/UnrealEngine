@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMeshMorphTargetEditingToolsCommands.h"
-#include "SkeletalMeshMorphTargetEditingToolsStyle.h"
+#include "SKMMorphTargetEditingToolsCommands.h"
+#include "SKMMorphTargetEditingToolsStyle.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshMorphTargetEditingToolsCommands"
 
@@ -21,7 +21,7 @@ void FSkeletalMeshMorphTargetEditingToolsCommands::RegisterCommands()
 {
 	UI_COMMAND(BeginMorphTargetTool, "Morph", "Edit Morph Targets", EUserInterfaceActionType::ToggleButton, FInputChord());
 	
-	UI_COMMAND(BeginMorphTargetEditorTool, "Sculpt Morph Target", "MorphTarget Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BeginMorphTargetSculptTool, "Sculpt Morph Target", "MorphTarget Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

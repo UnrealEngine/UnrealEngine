@@ -1,11 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMeshMorphTargetEditingToolsModule.h"
+#include "SKMMorphTargetEditingToolsModule.h"
 
 #include "MorphTargetVertexSculptTool.h"
-#include "SkeletalMeshMorphTargetEditingToolsCommands.h"
-#include "SkeletalMeshMorphTargetEditingToolsStyle.h"
-#include "SkeletalMeshMorphTargetToolTarget.h"
+#include "SKMMorphTargetEditingToolsCommands.h"
+#include "SKMMorphTargetEditingToolsStyle.h"
+#include "SKMMorphTargetToolTarget.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/Commands.h"
 
@@ -34,8 +34,8 @@ void FSkeletalMeshMorphTargetEditingToolsModule::GetExtensionTools(const FExtens
 	const FSkeletalMeshMorphTargetEditingToolsCommands& Commands = FSkeletalMeshMorphTargetEditingToolsCommands::Get();
 	{
 		FExtensionToolDescription ToolDesc;
-		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetEditorTool", "Sculpt Morph Target");
-		ToolDesc.ToolCommand = Commands.BeginMorphTargetEditorTool;
+		ToolDesc.ToolName = LOCTEXT("SkeletalMeshMorphTargetSculptTool", "Sculpt Morph Target");
+		ToolDesc.ToolCommand = Commands.BeginMorphTargetSculptTool;
 		ToolDesc.ToolBuilder = NewObject<UMorphTargetVertexSculptToolBuilder>();
 		OutTools.Add(ToolDesc);
 	}
