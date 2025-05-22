@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSPlatformFile.h"
+#include "Apple/ApplePlatformMisc.h"
 #include "HAL/PlatformTLS.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformTime.h"
@@ -832,6 +833,8 @@ bool FIOSPlatformFile::DeleteDirectory(const TCHAR* Directory)
 
 bool FIOSPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor)
 {
+	SCOPED_AUTORELEASE_POOL;
+
 	const FString DirectoryStr = Directory;
 	return IterateDirectoryCommon(Directory, [&](struct dirent* InEntry) -> bool
 	{
@@ -845,6 +848,8 @@ bool FIOSPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisito
 
 bool FIOSPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
 {
+	SCOPED_AUTORELEASE_POOL;
+
 	const FString DirectoryStr = Directory;
 	const FString NormalizedDirectoryStr = NormalizeFilename(Directory);
 

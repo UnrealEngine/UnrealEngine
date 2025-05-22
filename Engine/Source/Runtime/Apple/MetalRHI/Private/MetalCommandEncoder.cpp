@@ -262,6 +262,8 @@ void FMetalCommandEncoder::StartCommandBuffer(void)
 	
 void FMetalCommandEncoder::EndCommandBuffer(FMetalRHICommandContext* Context)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	check(CommandBuffer);
 	check(IsRenderCommandEncoderActive() == false
 		  && IsComputeCommandEncoderActive() == false
@@ -513,6 +515,8 @@ MTLParallelRenderCommandEncoderPtr FMetalCommandEncoder::BeginParallelRenderComm
 
 void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType DispatchType, FMetalCounterSampler* Sampler)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	check(CommandBuffer);
 
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
@@ -557,6 +561,8 @@ void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType Dispatc
 
 void FMetalCommandEncoder::BeginBlitCommandEncoding(FMetalCounterSampler* Sampler)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	check(CommandBuffer);
 	check(IsRenderCommandEncoderActive() == false && IsComputeCommandEncoderActive() == false && IsBlitCommandEncoderActive() == false
 #if METAL_RHI_RAYTRACING

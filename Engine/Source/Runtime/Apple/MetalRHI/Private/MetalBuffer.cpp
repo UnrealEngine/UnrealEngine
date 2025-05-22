@@ -937,6 +937,7 @@ FMetalRingBufferRef::FMetalRingBufferRef(FMetalDevice& InDevice, FMetalBufferPtr
 , Buffer(Buf)
 , LastRead(Buffer->GetLength())
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
     Buffer->GetMTLBuffer()->setLabel(NS::String::string("Ring Buffer", NS::UTF8StringEncoding));
 }
 

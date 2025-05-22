@@ -276,6 +276,8 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 		}
 		else
 		{
+			MTL_SCOPED_AUTORELEASE_POOL;
+			
 			METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewLibrarySource: %d_%d"), SourceLen, SourceCRC)));
 			NS::String* ShaderString = ((OfflineCompiledFlag == 0) ? NS::String::string(SourceCode, NS::UTF8StringEncoding) : GlslCodeNSString);
 
@@ -406,6 +408,8 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Destroy()
 template<typename BaseResourceType, int32 ShaderType>
 inline NS::String* TMetalBaseShader<BaseResourceType, ShaderType>::GetSourceCode()
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	if (!GlslCodeNSString && CodeSize && CompressedSource.Num())
 	{
 		GlslCodeNSString = DecodeMetalSourceCode(CodeSize, CompressedSource);
@@ -422,6 +426,8 @@ inline NS::String* TMetalBaseShader<BaseResourceType, ShaderType>::GetSourceCode
 template<typename BaseResourceType, int32 ShaderType>
 MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFunction(bool const bAsync, const int32 FunctionIndex)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	MTLFunctionPtr Func = Function;
 
 	bool bNeedToRecreateFunction = (LibraryFunctionIndex != FunctionIndex);

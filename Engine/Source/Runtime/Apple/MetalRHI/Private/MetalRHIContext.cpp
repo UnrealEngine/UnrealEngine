@@ -112,6 +112,8 @@ static uint32_t MAX_COLOR_RENDER_TARGETS_PER_DESC = 8;
 
 void FMetalRHICommandContext::BeginComputeEncoder()
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	SCOPE_CYCLE_COUNTER(STAT_MetalSwitchToComputeTime);
 	
 	check(!bWithinRenderPass);
@@ -159,6 +161,8 @@ void FMetalRHICommandContext::EndComputeEncoder()
 
 void FMetalRHICommandContext::BeginBlitEncoder()
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	SCOPE_CYCLE_COUNTER(STAT_MetalSwitchToBlitTime);
 	check(!bWithinRenderPass);
 	

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "IOS/IOSPlatformMisc.h"
+#include "Apple/ApplePlatformMisc.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Apple/ApplePlatformCrashContext.h"
 #include "HAL/ExceptionHandling.h"
@@ -1015,6 +1016,8 @@ FString FIOSPlatformMisc::GetOSVersion()
 
 bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes, bool IncludeFreeable)
 {
+    SCOPED_AUTORELEASE_POOL;
+
     //On iOS 11 use new method to return disk space available for important usages
 #if !PLATFORM_TVOS
     bool GetValueSuccess = false;
