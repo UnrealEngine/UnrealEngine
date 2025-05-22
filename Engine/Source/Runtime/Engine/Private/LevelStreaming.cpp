@@ -591,9 +591,7 @@ void ULevelStreaming::OnLevelRemoved()
 
 void ULevelStreaming::SetCurrentState(ELevelStreamingState NewState)
 {
-	ELevelStreamingState OldState = CurrentState;
-	CurrentState = NewState;
-
+	ELevelStreamingState OldState = CurrentState.Exchange(NewState);
 	if (OldState != NewState)
 	{
 		OnCurrentStateChanged(OldState, NewState);
