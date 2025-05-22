@@ -127,40 +127,45 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		else
 		{
 			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
-			V_DIE_UNLESS(ImportedType);
-			Class = &ImportedType->StaticCast<VClass>();
+			if (ImportedType)
+			{
+				Class = &ImportedType->StaticCast<VClass>();
+			}
 		}
 
-		if (Class->IsNativeStruct())
+		if (Class)
 		{
-			VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
-			VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-			StructProperty->CopyCompleteValue(NativeStruct.GetStruct(), NativeValue);
-			V_RETURN(NativeStruct);
-		}
+			if (Class->IsNativeStruct())
+			{
+				VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+				VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
+				StructProperty->CopyCompleteValue(NativeStruct.GetStruct(), NativeValue);
+				V_RETURN(NativeStruct);
+			}
 
-		V_DIE_UNLESS(Shape); // Must have a shape at this point
-		TArray<VArchetype::VEntry> ArchetypeEntries;
-		ArchetypeEntries.Reserve(Shape->GetNumFields());
-		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-		{
-			ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+			V_DIE_UNLESS(Shape); // Must have a shape at this point
+			TArray<VArchetype::VEntry> ArchetypeEntries;
+			ArchetypeEntries.Reserve(Shape->GetNumFields());
+			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+			{
+				ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+			}
+			VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
+			Archetype.Class.Set(Context, *Class);
+			Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+			VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
+			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+			{
+				bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
+				V_DIE_UNLESS(bCreated);
+				V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
+				FOpResult Value = VNativeRef::Get(Context, NativeValue, ShapeEntry->Value.UProperty);
+				V_DIE_UNLESS(Value.IsReturn());
+				FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
+				V_DIE_UNLESS(Result.IsReturn());
+			}
+			V_RETURN(ValueStruct);
 		}
-		VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
-		Archetype.Class.Set(Context, *Class);
-		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
-		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
-		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-		{
-			bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
-			V_DIE_UNLESS(bCreated);
-			V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
-			FOpResult Value = Get(Context, NativeValue, ShapeEntry->Value.UProperty);
-			V_DIE_UNLESS(Value.IsReturn());
-			FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
-			V_DIE_UNLESS(Result.IsReturn());
-		}
-		V_RETURN(ValueStruct);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -209,10 +214,11 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			V_RETURN(GlobalFalse());
 		}
 	}
-	else
-	{
-		VERSE_UNREACHABLE();
-	}
+
+	// Unknown type - see if it's a legacy type
+	VValue LegacyResult = FVRestValueProperty::ConvertToVValueLegacy(Context, Container, Property);
+	V_DIE_UNLESS(LegacyResult);
+	V_RETURN(LegacyResult);
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
@@ -352,6 +358,8 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		V_REQUIRE_CONCRETE(Value);
 
+		void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
+
 		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
 			if ((VerseStruct->VerseClassFlags & VCLASS_Tuple) != 0)
@@ -372,21 +380,21 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 					OP_RESULT_HELPER(ElemResult);
 				}
 				// Upon success, copy temporary storage to final destination
-				return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, AlignedTempStorage] {
-					void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
+				return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, AlignedTempStorage] {
 					StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
 					StructProperty->DestroyValue(AlignedTempStorage);
 				});
 			}
 		}
 
-		VNativeStruct& Struct = Value.StaticCast<VNativeStruct>();
-		checkSlow(VNativeStruct::GetUScriptStruct(*Struct.GetEmergentType()) == StructProperty->Struct);
+		if (VNativeStruct* Struct = Value.DynamicCast<VNativeStruct>())
+		{
+			checkSlow(VNativeStruct::GetUScriptStruct(*Struct->GetEmergentType()) == StructProperty->Struct);
 
-		return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, &Struct] {
-			void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-			StructProperty->CopyCompleteValue(ValuePtr, Struct.GetStruct());
-		});
+			return WriteImpl<bTransactional>(Context, Base, [StructProperty, ValuePtr, Struct] {
+				StructProperty->CopyCompleteValue(ValuePtr, Struct->GetStruct());
+			});
+		}
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -463,10 +471,14 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 			});
 		}
 	}
-	else
-	{
-		VERSE_UNREACHABLE();
-	}
+
+	// Unknown type - see if it's a legacy type
+	return WriteImpl<bTransactional>(Context, Base, [Context, Container, Property, Value] {
+		if (!FVRestValueProperty::ConvertFromVValueLegacy(Context, Container, Property, Value))
+		{
+			V_DIE_UNLESS(false);
+		}
+	});
 }
 
 #undef OP_RESULT_HELPER

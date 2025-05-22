@@ -63,6 +63,62 @@ FVRestValueProperty::~FVRestValueProperty()
 	}
 }
 
+Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
+{
+	// Special processing of VerseRational legacy BPVM representation for rationals
+	static const FName NAME_VerseRational{ "VerseRational" };
+	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		UScriptStruct* Struct = StructProperty->Struct;
+		if (Struct->GetFName() == NAME_VerseRational)
+		{
+			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
+				&& Struct->ChildProperties
+				&& Struct->ChildProperties->IsA<FInt64Property>()
+				&& Struct->ChildProperties->Next
+				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
+				&& !Struct->ChildProperties->Next->Next);
+			const TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
+			return Verse::VValue(Verse::VRational::New(Context, Verse::VInt(Context, VerseRational.Get<0>()), Verse::VInt(Context, VerseRational.Get<1>())));
+		}
+	}
+
+	return Verse::VValue();
+}
+
+bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value)
+{
+	// Special processing of VerseRational legacy BPVM representation for rationals
+	static const FName NAME_VerseRational{ "VerseRational" };
+	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		UScriptStruct* Struct = StructProperty->Struct;
+		if (Struct->GetFName() == NAME_VerseRational)
+		{
+			check(Struct->GetPropertiesSize() == 2 * sizeof(int64)
+				&& Struct->ChildProperties
+				&& Struct->ChildProperties->IsA<FInt64Property>()
+				&& Struct->ChildProperties->Next
+				&& Struct->ChildProperties->Next->IsA<FInt64Property>()
+				&& !Struct->ChildProperties->Next->Next);
+			TPair<int64, int64>& VerseRational = *Property->ContainerPtrToValuePtr<TPair<int64, int64>>(Container);
+			if (Value.IsInt())
+			{
+				VerseRational = TPair<int64, int64>(Value.AsInt().AsInt64(), 1);
+			}
+			else
+			{
+				Verse::VRational& Rational = Value.StaticCast<Verse::VRational>();
+				VerseRational = TPair<int64, int64>(Rational.Numerator.Get().AsInt64(), Rational.Denominator.Get().AsInt64());
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
 EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults)
 {
 	// Is this a native tag and do we know how to deserialize it?
@@ -74,42 +130,43 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		// Deserialize native value
 		V_DIE_UNLESS(NativeProperty->GetElementSize() > 0 && NativeProperty->GetElementSize() <= 1024);
 		void* DeserializedData = FMemory_Alloca_Aligned(NativeProperty->GetElementSize(), NativeProperty->GetMinAlignment());
-		if (NativeProperty->IsA<FStructProperty>())
+
+		if (Defaults
+			&& NativeProperty->IsA<FStructProperty>()
+			&& !static_cast<FStructProperty*>(NativeProperty)->Struct->UseNativeSerialization())
 		{
 			// We treat structs differently as not all member fields might be present in the serialized data
 			// So we need to initialize them with defaults before we deserialize
-			Verse::VRestValue& DefaultValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
-			Verse::VValueObject* DefaultStruct = DefaultValue.Get(Context).DynamicCast<Verse::VValueObject>();
-			if (!DefaultStruct)
+			Verse::VValue DefaultValue = GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex)->Get(Context);
+			if (Verse::VVar* DefaultVar = DefaultValue.DynamicCast<Verse::VVar>())
 			{
-				Verse::VVar* DefaultVar = DefaultValue.Get(Context).DynamicCast<Verse::VVar>();
-				if (DefaultVar)
-				{
-					DefaultStruct = DefaultVar->Get(Context).DynamicCast<Verse::VValueObject>();
-				}
+				DefaultValue = DefaultVar->Get(Context);
 			}
-			V_DIE_UNLESS(DefaultStruct);
-			UVerseStruct* UeStruct = CastChecked<UVerseStruct>(static_cast<FStructProperty*>(NativeProperty)->Struct);
-			Verse::VShape* Shape = UeStruct->Shape.Get();
-			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-			{
-				V_DIE_UNLESS(ShapeEntry->Value.Type == Verse::EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
-				Verse::FOpResult DefaultEntry = DefaultStruct->LoadField(Context, *ShapeEntry->Key);
-				V_DIE_UNLESS(DefaultEntry.IsReturn() && !DefaultEntry.Value.IsUninitialized());
-				ShapeEntry->Value.UProperty->ContainerPtrToValuePtr<Verse::VRestValue>(DeserializedData)->Set(Context, DefaultEntry.Value);
-			}
+
+			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, NativeProperty, DefaultValue);
+			V_DIE_UNLESS(Result.IsReturn());
 		}
 		else
 		{
 			// Non-struct properties are guaranteed to be completely contained in the serialized data, so default initialization suffices
 			NativeProperty->InitializeValue(DeserializedData);
 		}
-		NativeProperty->SerializeItem(Slot, DeserializedData);
+
+		// Now, deserialize
+		if (Tag.Type == NAME_BoolProperty)
+		{
+			// Bool properties are stored directly in the tag and serialize no extra data
+			check(NativeProperty->GetElementSize() == 1);
+			*(bool*)DeserializedData = !!Tag.BoolVal;
+		}
+		else
+		{
+			NativeProperty->SerializeItem(Slot, DeserializedData);
+		}
 
 		// Convert native to VValue
 		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, NativeProperty);
 		V_DIE_UNLESS(Result.IsReturn());
-		Verse::VValue ConvertedValue = Result.Value;
 
 		// Clean up
 		NativeProperty->DestroyValue(DeserializedData);
@@ -120,18 +177,18 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		{
 			if (Verse::VVar* ExistingVar = RestValue.Get(Context).DynamicCast<Verse::VVar>())
 			{
-				ExistingVar->SetNonTransactionally(Context, ConvertedValue);
+				ExistingVar->SetNonTransactionally(Context, Result.Value);
 			}
 			else
 			{
 				Verse::VVar& NewVar = Verse::VVar::New(Context);
-				NewVar.SetNonTransactionally(Context, ConvertedValue);
+				NewVar.SetNonTransactionally(Context, Result.Value);
 				RestValue.Set(Context, NewVar);
 			}
 		}
 		else
 		{
-			RestValue.Set(Context, ConvertedValue);
+			RestValue.Set(Context, Result.Value);
 		}
 
 		return EConvertFromTypeResult::Converted;
