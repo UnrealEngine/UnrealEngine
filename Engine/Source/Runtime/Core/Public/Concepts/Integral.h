@@ -4,8 +4,11 @@
 
 #include <type_traits>
 
-/**
- * Concept which describes an integral type.  We use this instead of std::integral because <concepts> isn't a well supported header yet.
- */
-template <typename T>
-concept CIntegral = std::is_integral_v<T>;
+namespace UE
+{
+	/**
+	 * Concept which describes an integral type.  We use this instead of std::integral because <concepts> isn't a well supported header yet.
+	 */
+	template <typename T>
+	concept CIntegral = std::is_integral_v<T>;
+}

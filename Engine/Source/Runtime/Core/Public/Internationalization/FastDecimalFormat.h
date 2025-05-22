@@ -78,7 +78,7 @@ struct FDecimalNumberIntegralLimits
 	uint64 NumericLimitMax;
 	bool bIsNumericSigned;
 
-	template <CIntegral IntegralType>
+	template <UE::CIntegral IntegralType>
 	static FDecimalNumberIntegralLimits FromNumericLimits()
 	{
 		return FDecimalNumberIntegralLimits(TNumericLimits<IntegralType>::Lowest(), TNumericLimits<IntegralType>::Max(), std::is_signed_v<IntegralType>);

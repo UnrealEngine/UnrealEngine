@@ -535,7 +535,7 @@ public:
 	 * Converts an integral type to a nearest less or equal integer.
 	 * Unlike std::floor, it returns an IntegralType.
 	 */
-	template <CIntegral IntegralType>
+	template <UE::CIntegral IntegralType>
 	[[nodiscard]] static constexpr FORCEINLINE IntegralType Floor(IntegralType I)
 	{
 		return I;
@@ -657,7 +657,7 @@ public:
 	}
 
 	/** Wraps X to be between Min and Max, exclusive. Will never return Max. */
-	template <CIntegral T>
+	template <UE::CIntegral T>
 	[[nodiscard]] static constexpr FORCEINLINE T WrapExclusive(const T X, const T Min, const T Max)
 	{
 		// Use unsigned type allow for large ranges which don't overflow on subtraction.

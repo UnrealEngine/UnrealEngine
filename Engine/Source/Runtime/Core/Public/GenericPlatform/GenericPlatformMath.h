@@ -1182,7 +1182,7 @@ struct FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the addition is written to OutResult.
 	 */
-	template <CIntegral IntType>
+	template <UE::CIntegral IntType>
 	[[nodiscard]] static FORCEINLINE bool AddAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// This follows Hacker's Delight, Chapter 2-12
@@ -1229,7 +1229,7 @@ struct FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the subtraction is written to OutResult.
 	 */
-	template <CIntegral IntType>
+	template <UE::CIntegral IntType>
 	[[nodiscard]] static FORCEINLINE bool SubtractAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// This follows Hacker's Delight, Chapter 2-12
@@ -1270,7 +1270,7 @@ struct FGenericPlatformMath
 	 * If there was overflow, it returns false, and OutResult may or may not be written.
 	 * If there wasn't overflow, it returns true, and the result of the multiplication is written to OutResult.
 	 */
-	template <CIntegral IntType>
+	template <UE::CIntegral IntType>
 	[[nodiscard]] static FORCEINLINE bool MultiplyAndCheckForOverflow(IntType A, IntType B, IntType& OutResult)
 	{
 		// Handle the case where the second factor is 0 specially (why will become clear in a minute).

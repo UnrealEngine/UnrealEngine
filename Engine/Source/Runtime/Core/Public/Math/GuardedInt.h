@@ -51,7 +51,7 @@
  * As-is, the current approach is not the fastest, but it's not presently intended to be used in contexts
  * where speed of arithmetic operations is a major concern.
  */
-template<CIntegral IntType>
+template<UE::CIntegral IntType>
 class TGuardedInt
 {
 private:
@@ -70,7 +70,7 @@ public:
 	[[nodiscard]] TGuardedInt() = default;
 
 	/** Construct a TGuardedInt from a regular signed integer value. If it's out of range, it results in an invalid value. */
-	template<CIntegral ValueType>
+	template<UE::CIntegral ValueType>
 	[[nodiscard]] explicit TGuardedInt(ValueType InValue)
 		: Value((IntType)InValue), bIsValid(false)
 	{
