@@ -899,7 +899,7 @@ void STableViewBase::UpdateSmoothDeltaTime(float InDeltaTime)
 	{
 		DeltaTimeQueue.Add(InDeltaTime);
 	}
-	DeltaTimeCircularIndex = ++DeltaTimeCircularIndex % MaxNumberOfDeltaTimes;
+	DeltaTimeCircularIndex = (DeltaTimeCircularIndex + 1) % MaxNumberOfDeltaTimes;
 	
 	SortedDeltaTimes.Empty(MaxNumberOfDeltaTimes);
 	SortedDeltaTimes.Append(DeltaTimeQueue);
