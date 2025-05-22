@@ -22,7 +22,7 @@ template<typename PredicateType>
 static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, const PredicateType& InPredicate)
 {
 	FAnimNextModuleInstance& ModuleInstance = InContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();
-	TArray<const FRigVMTrait_ModuleEventDependency*> Dependencies;
+	TArray<TInstancedStruct<FRigVMTrait_ModuleEventDependency>> Dependencies;
 	Dependencies.Reserve(InContext.GetTraits().Num());
 	for(const FRigVMTraitScope& TraitScope : InContext.GetTraits())
 	{
@@ -32,7 +32,12 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 			continue;
 		}
 
-		Dependencies.Add(DependencyTrait);
+		// Copy the state as the memory is re-used by RigVM and we might get called again with a different value for the
+		// same memory location
+		TInstancedStruct<FRigVMTrait_ModuleEventDependency> Dependency;
+		Dependency.InitializeAsScriptStruct(TraitScope.GetScriptStruct(), reinterpret_cast<const uint8*>(DependencyTrait));
+
+		Dependencies.Add(MoveTemp(Dependency));
 	}
 
 	if(Dependencies.Num() == 0)
@@ -44,9 +49,9 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 	TArray<FTickFunction*> TickFunctions;
 	TickFunctions.Reserve(Dependencies.Num());
 	bool bTickFunctionFound = false; 
-	for(const FRigVMTrait_ModuleEventDependency* Dependency : Dependencies)
+	for(const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& Dependency : Dependencies)
 	{
-		FTickFunction* TickFunction = ModuleInstance.FindTickFunctionByName(Dependency->EventName);
+		FTickFunction* TickFunction = ModuleInstance.FindTickFunctionByName(Dependency.Get<FRigVMTrait_ModuleEventDependency>().EventName);
 		TickFunctions.Add(TickFunction);
 		bTickFunctionFound |= (TickFunction != nullptr);
 	}
@@ -76,8 +81,8 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 			}
 			
 			FModuleDependencyContext Context(Object, *TickFunction);
-			const FRigVMTrait_ModuleEventDependency* Dependency = Dependencies[DependencyIndex];
-			InPredicate(Context, *Dependency);
+			const FRigVMTrait_ModuleEventDependency& Dependency = Dependencies[DependencyIndex].Get<FRigVMTrait_ModuleEventDependency>();
+			InPredicate(Context, Dependency);
 		}
 	});
 }
