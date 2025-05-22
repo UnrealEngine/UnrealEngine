@@ -8,6 +8,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "Misc/CommandLine.h"
 #include "Net/DataChannel.h"
+#include "Net/Core/Misc/NetSubObjectRegistry.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetProxy, Log, All);
 
@@ -730,7 +731,7 @@ void UProxyNetDriver::RemoveNetworkActor(AActor* Actor)
 	// servers but will still maintain the same netguid (derived from a remote id). For this reason,
 	// it's important to remove an object from the proxy netguid cache when it's being removed from
 	// the replication system to avoid any conflicts in the cache which trigger checks/ensures.
-	GuidCache->RemoveNetGUID(Actor);
+	GuidCache->RemoveActorNetGUIDs(Actor);
 }
 
 bool UProxyNetDriver::ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const
@@ -771,6 +772,8 @@ void UProxyNetDriver::InternalProcessRemoteFunction(
 
 int32 UProxyNetDriver::ServerReplicateActors(float DeltaSeconds)
 {
+	PrepareStateForRelevancy();
+
 	return Super::ServerReplicateActors(DeltaSeconds);
 }
 
@@ -1112,4 +1115,109 @@ FMultiServerProxyInternalConnectionRoute* UProxyNetDriver::GetRouteWithClientHan
 	}
 
 	return RoutePtr;
+}
+
+void UProxyNetDriver::PrepareStateForRelevancy()
+{
+	for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetAllObjects())
+	{
+		APlayerController* PlayerController = Cast<APlayerController>(ObjectInfo->Actor);
+		if (!PlayerController)
+		{
+			continue;
+		}
+
+		// The view target is used by the replication system to determine if an object is relevant to a given connection. The view
+		// target used by the game server is not replicated to the proxy so it must be manually set on the proxy in order to only
+		// replicate relevant objects to the proxy connections.
+		// 
+		// It's assumed, for now, that the view target for a player controller is the possessed pawn of the player controller that
+		// belongs to the route with the same proxy connection but is a route to the primary game server.
+		if (APawn* ViewTargetPawn = SetViewTargetUsingPrimaryPlayerController(PlayerController))
+		{
+			// Connections to non-primary game servers don't have an pawn so the view target must be manually set on the game server
+			// to ensure it replicates state nearby the pawn's position from another server.
+			if (ANoPawnPlayerController* NoPawnPlayerController = Cast<ANoPawnPlayerController>(PlayerController))
+			{
+				UpdateNoPawnPlayerControllerViewTarget(NoPawnPlayerController, ViewTargetPawn->GetReplicatedMovement().Location);
+			}
+		}
+	}
+
+	// Relevancy calcluations are made using the position returned by AActor::GetActorLocation(). Since the proxy is not simulating
+	// player movement the actor's location must be manually set to the location in AActor::ReplicatedMovement.
+	for (const TSharedPtr<FNetworkObjectInfo>& ObjectInfo : GetNetworkObjectList().GetAllObjects())
+	{
+		APawn* Pawn = Cast<APawn>(ObjectInfo->Actor);
+		if (!Pawn)
+		{
+			continue;
+		}
+
+		Pawn->SetActorLocation(Pawn->GetReplicatedMovement().Location);
+	}
+}
+
+APawn* UProxyNetDriver::SetViewTargetUsingPrimaryPlayerController(APlayerController* PlayerController)
+{
+	FMultiServerProxyInternalConnectionRoute* PlayerControllerRoute = GetRouteWithPlayerController(PlayerController);
+	if (PlayerControllerRoute == nullptr)
+	{
+		return nullptr;
+	}
+
+	// Find the player controller for a route that shares the same proxy connection but is considered the primary game server route.
+	TObjectPtr<const APlayerController> PrimaryPlayerController;
+	for (FMultiServerProxyInternalConnectionRoute& Route : InternalRoutes)
+	{
+		if (Route.ProxyConnection == PlayerControllerRoute->ProxyConnection && Route.State == EProxyConnectionState::ConnectedPrimary)
+		{
+			PrimaryPlayerController = Route.PlayerController;
+			break;
+		}
+	}
+
+	if (!PrimaryPlayerController)
+	{
+		UE_LOG(LogNetProxy, Verbose, TEXT("Cannot find a route for player controller %s that is connected to a primary game server."), *PlayerController->GetName());
+		return nullptr;
+	}
+
+	if (APawn* Pawn = PrimaryPlayerController->GetPawn())
+	{
+		UE_LOG(LogNetProxy, VeryVerbose, TEXT("Setting the view target of %s to %s using primary controller %s."),
+			*GetNameSafe(PlayerController),
+			*GetNameSafe(Pawn),
+			*GetNameSafe(PrimaryPlayerController));
+
+		PlayerController->SetViewTarget(Pawn);
+		return Pawn;
+	}
+
+	UE_LOG(LogNetProxy, Verbose, TEXT("Couldn't find a pawn for player controller %s using primary player controller %s."),
+		   *GetNameSafe(PlayerController),
+		   *GetNameSafe(PrimaryPlayerController));
+
+	return nullptr;
+}
+
+void UProxyNetDriver::UpdateNoPawnPlayerControllerViewTarget(ANoPawnPlayerController* PlayerController, FVector ViewTargetPos)
+{
+	FMultiServerProxyInternalConnectionRoute* PlayerControllerRoute = GetRouteWithPlayerController(PlayerController);
+	if (!ensure(PlayerControllerRoute))
+	{
+		return;
+	}
+
+	ensure(PlayerControllerRoute->State == EProxyConnectionState::Connected);
+	
+	UNetConnection* GameServerConnection = PlayerControllerRoute->GameServerConnection;
+
+	UE_LOG(LogNetProxy, VeryVerbose, TEXT("Updating view target position for %s to %s on connection %s."), 
+		   *PlayerController->GetName(), 
+		   *ViewTargetPos.ToString(),
+		   *GetNameSafe(GameServerConnection));
+
+	UFunction* Function = ANoPawnPlayerController::StaticClass()->FindFunctionByName(TEXT("ServerSetViewTargetPosition"));
+	GameServerConnection->Driver->ProcessRemoteFunction(PlayerController, Function, &ViewTargetPos, nullptr, nullptr);
 }

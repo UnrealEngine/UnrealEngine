@@ -252,6 +252,9 @@ public:
 
 	ENGINE_API bool 		RemoveNetGUID(const UObject* Object);
 
+	/** Remove an actor, it's components and all sub-object NetGUIDs from the NetGUID cache. */
+	ENGINE_API void 		RemoveActorNetGUIDs(const AActor* Actor);
+
 	ENGINE_API void			AsyncPackageCallback(const FName& PackageName, UPackage * Package, EAsyncLoadingResult::Type Result);
 
 	ENGINE_API void			ResetCacheForDemo();

@@ -20,14 +20,14 @@ public:
 
 	using FSubObjectRegistry = UE::Net::FSubObjectRegistry;
 
-	static const FSubObjectRegistry& GetSubObjects(AActor* InActor)
+	static const FSubObjectRegistry& GetSubObjects(const AActor* InActor)
 	{
 		return InActor->ReplicatedSubObjects;
 	}
 
-	static const FSubObjectRegistry* GetSubObjectsOfActorComponent(AActor* InActor, UActorComponent* InActorComp)
+	static const FSubObjectRegistry* GetSubObjectsOfActorComponent(const AActor* InActor, UActorComponent* InActorComp)
 	{
-		UE::Net::FReplicatedComponentInfo* ComponentInfo = InActor->ReplicatedComponentsInfo.FindByKey(InActorComp);
+		const UE::Net::FReplicatedComponentInfo* ComponentInfo = InActor->ReplicatedComponentsInfo.FindByKey(InActorComp);
 		return ComponentInfo ? &(ComponentInfo->SubObjects) : nullptr;
 	}
 

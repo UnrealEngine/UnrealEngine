@@ -225,6 +225,9 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleErrorWithArray, 33, UE::Net::ENet
 //	* Spawns ANoPawnPlayerController instead of using the class in AGameMode::PlayerControllerClass.
 //	* Network relevency will be based on the location of ANoPawnPlayerController.
 //
+// Relevancy: Since network relevancy will be based on the location of ANoPawnPlayerController, it's important to set the location of
+//			  the actor using the RPC ANoPawnPlayerController::SetViewTargetPosition(), either from the server or client using this connection.
+//
 // These messages are only intended to be used when called from one game server to another game server. For this reason it is disabled
 // by default and must be explicitly enabled on the receiving server using the cvar net.EnableSupportForNoPawnConnection or calling
 // UNetDriver::SetSupportForNoPawnConnection() directly.

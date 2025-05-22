@@ -2346,4 +2346,12 @@ class ANoPawnPlayerController : public APlayerController
 public:
 
 	GENERATED_BODY()
+
+	virtual void PostInitializeComponents() override;
+	virtual class AActor* GetViewTarget() const override;
+	virtual class UNetConnection* GetNetConnection() const override;
+
+	/** Set a view target position for use in replication relevancy. */
+	UFUNCTION(Server, Unreliable)
+	void ServerSetViewTargetPosition(FVector ViewTargetPos);
 };

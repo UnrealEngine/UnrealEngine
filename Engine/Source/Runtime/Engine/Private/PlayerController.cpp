@@ -6643,5 +6643,29 @@ void APlayerController::ClientAckTimeDilation_Implementation(float TimeDilation,
 	}
 }
 
+void ANoPawnPlayerController::PostInitializeComponents()
+{
+	// Don't call APlayerController::PostInitializeComponents() because it will spawn an instance of APlayerState
+	// which doesn't make sense in ANoPawnPlayerController because it doesn't have an associated pawn.
+
+	AController::PostInitializeComponents();
+}
+
+AActor* ANoPawnPlayerController::GetViewTarget() const
+{
+	return const_cast<ANoPawnPlayerController*>(this);
+}
+
+class UNetConnection* ANoPawnPlayerController::GetNetConnection() const
+{
+	return NetConnection;
+}
+
+void ANoPawnPlayerController::ServerSetViewTargetPosition_Implementation(FVector ViewTargetPos)
+{
+	// Set the value of FRepMovement because SetActorLocation() is marked as private.
+	GetReplicatedMovement_Mutable().Location = ViewTargetPos;
+}
+
 #undef LOCTEXT_NAMESPACE
 

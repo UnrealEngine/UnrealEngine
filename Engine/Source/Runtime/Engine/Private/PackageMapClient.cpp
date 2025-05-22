@@ -21,6 +21,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Net/NetworkGranularMemoryLogging.h"
 #include "Misc/CommandLine.h"
+#include "Net/NetSubObjectRegistryGetter.h"
 
 #if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/NetTokenStore.h"
@@ -4199,6 +4200,31 @@ bool FNetGUIDCache::RemoveNetGUID(const UObject* Object)
 	}
 
 	return false;
+}
+
+void FNetGUIDCache::RemoveActorNetGUIDs(const AActor* Actor)
+{
+	using namespace UE::Net;
+
+	auto RemoveSubObjectsFromGuidCache = [this](const FSubObjectRegistry* SubObjectRegistry)
+	{
+		if (SubObjectRegistry)
+		{
+			for (const FSubObjectRegistry::FEntry& SubObjectInfo : SubObjectRegistry->GetRegistryList())
+			{
+				RemoveNetGUID(SubObjectInfo.GetSubObject());
+			}
+		}
+	};
+
+	RemoveNetGUID(Actor);
+	RemoveSubObjectsFromGuidCache(&FSubObjectRegistryGetter::GetSubObjects(Actor));
+
+	for (UActorComponent* Component : Actor->GetComponents())
+	{
+		RemoveNetGUID(Component);
+		RemoveSubObjectsFromGuidCache(FSubObjectRegistryGetter::GetSubObjectsOfActorComponent(Actor, Component));
+	}
 }
 
 void FNetGUIDCache::GenerateFullNetGUIDPath_r( const FNetworkGUID& NetGUID, FString& FullPath ) const

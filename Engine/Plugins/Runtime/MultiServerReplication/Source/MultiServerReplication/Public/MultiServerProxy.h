@@ -366,6 +366,15 @@ private:
 	/** Send any split join requests that have been queued up to the game server. */
 	void FlushSplitJoinRequests(FGameServerConnectionState* GameServerConnectionState);
 
+	/** Prepare state on the proxy to be used for relevancy when replicating to proxy connections. */
+	void PrepareStateForRelevancy();
+
+	/** Set the view target of a player controller. */
+	APawn* SetViewTargetUsingPrimaryPlayerController(APlayerController* PlayerController);
+
+	/** Update the view target position of a ANoPawnPlayerController on the game server. */
+	void UpdateNoPawnPlayerControllerViewTarget(class ANoPawnPlayerController* PlayerController, FVector ViewTargetPos);
+
 	/** Return a proxy connection from a primary player (a player on a primary game server). */
 	UNetConnection* GetProxyConnectionFromPrimaryPlayer(ULocalPlayer* Player);
 	
@@ -376,6 +385,7 @@ private:
 	FMultiServerProxyInternalConnectionRoute* GetRouteWithClientHandshakeId(uint32 ClientHandshakeId);
 
 	/** All of the routes for connections to game servers. */
+	UPROPERTY()
 	TArray<FMultiServerProxyInternalConnectionRoute> InternalRoutes;
 
 	/** Map a player to it's primary game server player controller. */
