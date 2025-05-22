@@ -42,7 +42,6 @@ namespace uba
 				clientRootDir.Append("Agent").AppendValue(info.index);
 
 			StorageClientCreateInfo storageClientInfo(*networkClient, clientRootDir.data);
-			storageClientInfo.workManager = networkClient;
 			storageClientInfo.zone = info.zone;
 			storageClientInfo.getProxyBackendCallback = [](void* ud, const tchar* h) -> NetworkBackend& { return ((Client*)ud)->GetProxyBackend(h); };
 			storageClientInfo.getProxyBackendUserData = this;

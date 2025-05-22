@@ -30,13 +30,13 @@ namespace uba
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
-		StorageCreateInfo storageInfo(rootDir.data, logWriter);
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, { logWriter });
+
+		StorageCreateInfo storageInfo(rootDir.data, logWriter, server);
 		storageInfo.casCapacityBytes = 1024ull * 1024 * 1024;
 		storageInfo.Apply(config);
 		StorageImpl storage(storageInfo);
-
-		bool ctorSuccess = true;
-		NetworkServer server(ctorSuccess, { logWriter });
 
 		SessionServerCreateInfo sessionServerInfo(storage, server, logWriter);
 		sessionServerInfo.checkMemory = false;

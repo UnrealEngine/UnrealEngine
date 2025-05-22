@@ -9,7 +9,7 @@ namespace uba
 {
 	struct StorageServerCreateInfo : StorageCreateInfo
 	{
-		StorageServerCreateInfo(NetworkServer& s, const tchar* rootDir_, LogWriter& writer) : StorageCreateInfo(rootDir_, writer), server(s) { workManager = &server; }
+		StorageServerCreateInfo(NetworkServer& s, const tchar* rootDir_, LogWriter& writer) : StorageCreateInfo(rootDir_, writer, s), server(s) {}
 
 		void Apply(const Config& config);
 

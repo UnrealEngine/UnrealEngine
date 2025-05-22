@@ -14,9 +14,10 @@ namespace uba
 			return true;
 		#endif
 
+		WorkManagerImpl workManager(1);
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer);
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
 		storageInfo.casCapacityBytes = 1024ull * 1024 * 1024;
 		StorageImpl storage(storageInfo);
 

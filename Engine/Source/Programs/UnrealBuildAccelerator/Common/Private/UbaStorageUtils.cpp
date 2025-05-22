@@ -808,5 +808,311 @@ namespace uba
 		return true;
 	}
 
+	CompressWriter::CompressWriter(Logger& l, BufferSlots& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
+	:	m_logger(l)
+	,	m_bufferSlots(bs)
+	,	m_workManager(wm)
+	,	m_stats(s)
+	,	m_casCompressor(cc)
+	,	m_casCompressionLevel(ccl)
+	,	m_asyncUnmapViewOfFile(avof)
+	{
+	}
 
+	bool CompressWriter::CompressToFile(CompressWriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath)
+	{
+		FileAccessor destinationFile(m_logger, toFile);
+		if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, tempPath))
+			return false;
+		if (headerSize)
+			if (!destinationFile.Write(header, headerSize))
+				return false;
+
+		LinearWriterFile destination(destinationFile);
+		if (!CompressFromMemOrFile(out, destination, from, readHandle, readMem, fileSize))
+			return false;
+		if (lastWriteTime)
+			if (!SetFileLastWriteTime(destinationFile.GetHandle(), lastWriteTime))
+				return m_logger.Error(TC("Failed to set file time on filehandle for %s"), toFile);
+		if (!destinationFile.Close())
+			return false;
+		return true;
+	}
+
+	bool CompressWriter::CompressedToMapping(CompressWriteResult& out, u8* readMem, u64 fileSize, const tchar* hint)
+	{
+		u64 mappingSize = fileSize + 1024;
+		FileMappingHandle destMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, mappingSize, nullptr, hint);
+		if (!destMapping.IsValid())
+			return false;
+		auto destGuard = MakeGuard([&]() { CloseFileMapping(m_logger, destMapping, hint); });
+
+		u8* compressedData = MapViewOfFile(m_logger, destMapping, FILE_MAP_WRITE, 0, mappingSize);
+		if (!compressedData)
+			return false;
+		auto unmapGuard = MakeGuard([&]() { UnmapViewOfFile(m_logger, compressedData, mappingSize, hint); });
+
+		LinearWriterMem destination(compressedData, mappingSize);
+		if (!CompressFromMemOrFile(out, destination, hint, InvalidFileHandle, readMem, fileSize))
+			return false;
+		destGuard.Cancel();
+		out.mappingHandle = destMapping;
+		out.offset = 0;
+		return true;
+	}
+
+	bool CompressWriter::CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten)
+	{
+		constexpr u32 MaxWorkItemsPerAction = 128; // Cap this to not starve other things
+
+		#ifndef __clang_analyzer__
+
+		struct WorkRec
+		{
+			WorkRec() = delete;
+			WorkRec(const WorkRec&) = delete;
+			WorkRec(u32 wc)
+			{
+				workCount = wc;
+
+				// For some very unknown reason ASAN on linux triggers on the "new[]" call when doing delete[]
+				// while doing it manually works properly. Will stop investigating this and move on
+				#if PLATFORM_WINDOWS
+				events = new Event[workCount];
+				#else
+				events = (Event*)aligned_alloc(alignof(Event), sizeof(Event)*workCount);
+				for (auto i=0;i!=workCount; ++i)
+					new (events + i) Event();
+				#endif
+			}
+			~WorkRec()
+			{
+				#if PLATFORM_WINDOWS
+				delete[] events;
+				#else
+				for (auto i=0;i!=workCount; ++i)
+					events[i].~Event();
+				aligned_free(events);
+				#endif
+			}
+			LinearWriter* destination;
+			Atomic<u64> refCount;
+			Atomic<u64> compressCounter;
+			Event* events;
+			const u8* uncompressedData = nullptr;
+			u64 written = 0;
+			u64 workCount = 0;
+			u64 maxUncompressedBlock = 0;
+			u64 fileSize = 0;
+			bool error = false;
+		};
+
+		WorkRec* recPtr = new WorkRec(workCount);
+		WorkRec& rec = *recPtr;
+		rec.destination = &destination;
+		rec.uncompressedData = uncompressedData;
+		rec.maxUncompressedBlock = maxUncompressedBlock;
+		rec.fileSize = fileSize;
+
+		for (u32 i=0; i!=workCount; ++i)
+			rec.events[i].Create(true);
+
+		TimerScope cts(m_stats.compressWrite);
+
+		auto& kernelStats = KernelStats::GetCurrent();
+
+		auto work = [recPtr, this, &kernelStats](const WorkContext&)
+		{
+			auto& rec = *recPtr;
+			KernelStatsScope kss(kernelStats);
+
+			u8* slot = m_bufferSlots.Pop();
+			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
+			u8* compressSlotBuffer = slot + BufferSlotHalfSize;
+			while (true)
+			{
+				u64 index = rec.compressCounter++;
+				if (index >= rec.workCount)
+				{
+					if (!--rec.refCount)
+						delete recPtr;
+					return;
+				}
+				u64 startOffset = rec.maxUncompressedBlock*index;
+				const u8* uncompressedDataSlot = rec.uncompressedData + startOffset;
+				OO_SINTa uncompressedBlockSize = (OO_SINTa)Min(rec.maxUncompressedBlock, rec.fileSize - startOffset);
+				OO_SINTa compressedBlockSize;
+				{
+					void* scratchMem = slot;
+					u64 scratchSize = BufferSlotHalfSize;
+					TimerScope kts(kernelStats.memoryCompress);
+					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedDataSlot, uncompressedBlockSize, compressSlotBuffer + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
+					if (compressedBlockSize == OODLELZ_FAILED)
+					{
+						m_logger.Error(TC("Failed to compress %llu bytes for %s"), u64(uncompressedBlockSize), rec.destination->GetHint());
+						rec.error = true;
+						return;
+					}
+					kernelStats.memoryCompress.bytes += compressedBlockSize;
+				}
+				*(u32*)compressSlotBuffer =  u32(compressedBlockSize);
+				*(u32*)(compressSlotBuffer+4) =  u32(uncompressedBlockSize);
+
+				if (index)
+					rec.events[index-1].IsSet();
+
+				u32 writeBytes = u32(compressedBlockSize) + 8;
+
+				if (!rec.destination->Write(compressSlotBuffer, writeBytes))
+					rec.error = true;
+
+				rec.written += writeBytes;
+				if (index < rec.workCount)
+					rec.events[index].Set();
+			}
+		};
+
+		u32 workerCount = Min(workCount, m_workManager.GetWorkerCount());
+		workerCount = Min(workerCount, MaxWorkItemsPerAction);
+
+		rec.refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
+		m_workManager.AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
+		{
+			TrackWorkScope tws;
+			work({tws});
+		}
+		rec.events[rec.workCount - 1].IsSet();
+
+		totalWritten += rec.written;
+		bool error = rec.error;
+
+		if (!--rec.refCount)
+			delete recPtr;
+
+		if (error)
+			return false;
+		#endif // __clang_analyzer__
+		return true;
+	}
+
+	bool CompressWriter::CompressFromMemOrFile(CompressWriteResult& result, LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize)
+	{
+		if (!destination.Write(&fileSize, sizeof(u64))) // Store file size first in compressed file
+			return false;
+		u64 totalWritten = sizeof(u64);
+
+		StorageStats& stats = m_stats;
+
+		u64 diff = (u64)OodleLZ_GetCompressedBufferSizeNeeded((OodleLZ_Compressor)m_casCompressor, BufferSlotHalfSize) - BufferSlotHalfSize;
+		u64 maxUncompressedBlock = BufferSlotHalfSize - diff - 8; // 8 bytes for the little header
+		u32 workCount = u32((fileSize + maxUncompressedBlock - 1) / maxUncompressedBlock);
+
+		u64 left = fileSize;
+
+		if (workCount > 1)
+		{
+			if (!readMem)
+			{
+				FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, fileSize, from);
+				if (!fileMapping.IsValid())
+					return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), from, LastErrorToText().data);
+
+				auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, from); });
+				u8* uncompressedData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
+				if (!uncompressedData)
+					return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), from, LastErrorToText().data);
+
+				auto udg = MakeGuard([&]()
+					{
+						if (m_asyncUnmapViewOfFile)
+							m_workManager.AddWork([this, uncompressedData, fileSize, f = TString(from)](const WorkContext&) { UnmapViewOfFile(m_logger, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
+						else
+							UnmapViewOfFile(m_logger, uncompressedData, fileSize, from);
+					});
+
+				if (!CompressFromMem(destination, workCount, uncompressedData, fileSize, maxUncompressedBlock, totalWritten))
+					return false;
+			}
+			else
+			{
+				if (!CompressFromMem(destination, workCount, readMem, fileSize, maxUncompressedBlock, totalWritten))
+					return false;
+			}
+		}
+		else
+		{
+			u8* slot = m_bufferSlots.Pop();
+			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
+			u8* uncompressedData = slot;
+			u8* compressBuffer = slot + BufferSlotHalfSize;
+
+			auto& memoryCompressTime = KernelStats::GetCurrent().memoryCompress;
+
+			TimerScope cts(stats.compressWrite);
+			while (left)
+			{
+				u64 uncompressedBlockSize = Min(left, maxUncompressedBlock);
+				
+				void* scratchMem = nullptr;
+				u64 scratchSize = 0;
+
+				if (readMem)
+				{
+					scratchMem = uncompressedData;
+					scratchSize = BufferSlotHalfSize;
+					uncompressedData = readMem + fileSize - left;
+				}
+				else
+				{
+					if (!ReadFile(m_logger, from, readHandle, uncompressedData, uncompressedBlockSize))
+						return false;
+					scratchMem = uncompressedData + uncompressedBlockSize;
+					scratchSize = BufferSlotHalfSize - uncompressedBlockSize;
+				}
+				u8* destBuf = compressBuffer;
+				OO_SINTa compressedBlockSize;
+				{
+					TimerScope kts(memoryCompressTime);
+					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedData, (OO_SINTa)uncompressedBlockSize, destBuf + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
+					if (compressedBlockSize == OODLELZ_FAILED)
+						return m_logger.Error(TC("Failed to compress %llu bytes for %s"), uncompressedBlockSize, from);
+					memoryCompressTime.bytes += compressedBlockSize;
+				}
+
+				*(u32*)destBuf =  u32(compressedBlockSize);
+				*(u32*)(destBuf+4) =  u32(uncompressedBlockSize);
+
+				u32 writeBytes = u32(compressedBlockSize) + 8;
+				if (!destination.Write(destBuf, writeBytes))
+					return false;
+
+				totalWritten += writeBytes;
+
+				left -= uncompressedBlockSize;
+			}
+		}
+
+		stats.createCasBytesRaw += fileSize;
+		stats.createCasBytesComp += totalWritten;
+
+		result.size = totalWritten;
+		return true;
+	}
+
+	LinearWriterFile::LinearWriterFile(FileAccessor& f) : file(f) {}
+	bool LinearWriterFile::Write(const void* data, u64 dataLen) { return file.Write(data, dataLen); }
+	const tchar* LinearWriterFile::GetHint() { return file.GetFileName(); }
+
+	LinearWriterMem::LinearWriterMem(u8* d, u64 c) : pos(d), size(0), capacity(c) {}
+	bool LinearWriterMem::Write(const void* data, u64 dataLen)
+	{
+		u64 newSize = size + dataLen;
+		if (newSize > capacity)
+			return false;
+		memcpy(pos, data, dataLen);
+		pos += dataLen;
+		size = newSize;
+		return true;
+	}
+	const tchar* LinearWriterMem::GetHint() { return TC(""); }
 }

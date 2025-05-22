@@ -799,7 +799,7 @@ namespace uba
 				if (!casKeyOffsets.empty())
 				{
 					Atomic<bool> fetchSuccess = true;
-					m_storage.m_workManager->ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](const WorkContext&, auto& it)
+					m_storage.m_workManager.ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](const WorkContext&, auto& it)
 						{
 							u32 casKeyOffset = *it;
 							if (!FetchCasTable(tws, bucket, cacheStats, casKeyOffset))

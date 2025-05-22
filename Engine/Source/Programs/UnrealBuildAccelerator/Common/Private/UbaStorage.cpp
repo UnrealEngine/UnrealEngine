@@ -71,8 +71,9 @@ namespace uba
 #endif
 	}
 
-	StorageCreateInfo::StorageCreateInfo(const tchar* rootDir_, LogWriter& w)
+	StorageCreateInfo::StorageCreateInfo(const tchar* rootDir_, LogWriter& w, WorkManager& wm)
 	:	writer(w)
+	,	workManager(wm)
 	,	rootDir(rootDir_)
 	,	casCompressor(DefaultCompressor)
 	,	casCompressionLevel(DefaultCompressionLevel)
@@ -323,257 +324,13 @@ namespace uba
 		m_externalFileMappingsProvider = std::move(provider);
 	}
 
-	bool StorageImpl::WriteCompressed(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
+	bool StorageImpl::WriteCompressedFile(CompressWriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
 	{
-		StorageStats& stats = Stats();
-
-		u64 totalWritten = 0;
-
-		u64 diff = (u64)OodleLZ_GetCompressedBufferSizeNeeded((OodleLZ_Compressor)m_casCompressor, BufferSlotHalfSize) - BufferSlotHalfSize;
-		u64 maxUncompressedBlock = BufferSlotHalfSize - diff - 8; // 8 bytes for the little header
-		u32 workCount = u32((fileSize + maxUncompressedBlock - 1) / maxUncompressedBlock);
-
-		FileAccessor destinationFile(m_logger, to);
-		if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
-			return false;
-		if (headerSize)
-			if (!destinationFile.Write(header, headerSize))
-				return false;
-		if (!destinationFile.Write(&fileSize, sizeof(u64))) // Store file size first in compressed file
-			return false;
-
-		totalWritten += sizeof(u64);
-
-		u64 left = fileSize;
-
-		if (m_workManager && workCount > 1)
-		{
-			if (!readMem)
-			{
-				FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, fileSize, from);
-				if (!fileMapping.IsValid())
-					return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), from, LastErrorToText().data);
-
-				auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, from); });
-				u8* uncompressedData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
-				if (!uncompressedData)
-					return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), from, LastErrorToText().data);
-
-				auto udg = MakeGuard([&]()
-					{
-						if (m_asyncUnmapViewOfFile)
-							m_workManager->AddWork([this, uncompressedData, fileSize, f = TString(from)](const WorkContext&) { UnmapViewOfFile(m_logger, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
-						else
-							UnmapViewOfFile(m_logger, uncompressedData, fileSize, from);
-					});
-
-				if (!WriteMemToCompressedFile(destinationFile, workCount, uncompressedData, fileSize, maxUncompressedBlock, totalWritten))
-					return false;
-			}
-			else
-			{
-				if (!WriteMemToCompressedFile(destinationFile, workCount, readMem, fileSize, maxUncompressedBlock, totalWritten))
-					return false;
-			}
-		}
-		else
-		{
-			u8* slot = m_bufferSlots.Pop();
-			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
-			u8* uncompressedData = slot;
-			u8* compressBuffer = slot + BufferSlotHalfSize;
-
-			auto& memoryCompressTime = KernelStats::GetCurrent().memoryCompress;
-
-			TimerScope cts(stats.compressWrite);
-			while (left)
-			{
-				u64 uncompressedBlockSize = Min(left, maxUncompressedBlock);
-				
-				void* scratchMem = nullptr;
-				u64 scratchSize = 0;
-
-				if (readMem)
-				{
-					scratchMem = uncompressedData;
-					scratchSize = BufferSlotHalfSize;
-					uncompressedData = readMem + fileSize - left;
-				}
-				else
-				{
-					if (!ReadFile(m_logger, from, readHandle, uncompressedData, uncompressedBlockSize))
-						return false;
-					scratchMem = uncompressedData + uncompressedBlockSize;
-					scratchSize = BufferSlotHalfSize - uncompressedBlockSize;
-				}
-				u8* destBuf = compressBuffer;
-				OO_SINTa compressedBlockSize;
-				{
-					TimerScope kts(memoryCompressTime);
-					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedData, (OO_SINTa)uncompressedBlockSize, destBuf + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
-					if (compressedBlockSize == OODLELZ_FAILED)
-						return m_logger.Error(TC("Failed to compress %llu bytes for %s"), uncompressedBlockSize, from);
-					memoryCompressTime.bytes += compressedBlockSize;
-				}
-
-				*(u32*)destBuf =  u32(compressedBlockSize);
-				*(u32*)(destBuf+4) =  u32(uncompressedBlockSize);
-
-				u32 writeBytes = u32(compressedBlockSize) + 8;
-				if (!destinationFile.Write(destBuf, writeBytes))
-					return false;
-
-				totalWritten += writeBytes;
-
-				left -= uncompressedBlockSize;
-			}
-		}
-
-		if (lastWriteTime)
-			if (!SetFileLastWriteTime(destinationFile.GetHandle(), lastWriteTime))
-				return m_logger.Error(TC("Failed to set file time on filehandle for %s"), to);
-		if (!destinationFile.Close())
-			return false;
-
-		stats.createCasBytesRaw += fileSize;
-		stats.createCasBytesComp += totalWritten;
-
-		out.size = totalWritten;
-		return true;
+		CompressWriter w(m_logger, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
+		return w.CompressToFile(out, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
-	bool StorageImpl::WriteMemToCompressedFile(FileAccessor& destination, u32 workCount, const u8* uncompressedData, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten)
-	{
-		#ifndef __clang_analyzer__
-
-		struct WorkRec
-		{
-			WorkRec() = delete;
-			WorkRec(const WorkRec&) = delete;
-			WorkRec(u32 wc)
-			{
-				workCount = wc;
-
-				// For some very unknown reason ASAN on linux triggers on the "new[]" call when doing delete[]
-				// while doing it manually works properly. Will stop investigating this and move on
-				#if PLATFORM_WINDOWS
-				events = new Event[workCount];
-				#else
-				events = (Event*)aligned_alloc(alignof(Event), sizeof(Event)*workCount);
-				for (auto i=0;i!=workCount; ++i)
-					new (events + i) Event();
-				#endif
-			}
-			~WorkRec()
-			{
-				#if PLATFORM_WINDOWS
-				delete[] events;
-				#else
-				for (auto i=0;i!=workCount; ++i)
-					events[i].~Event();
-				aligned_free(events);
-				#endif
-			}
-			Atomic<u64> refCount;
-			Atomic<u64> compressCounter;
-			Event* events;
-			const u8* uncompressedData = nullptr;
-			FileAccessor* destination = nullptr;
-			u64 written = 0;
-			u64 workCount = 0;
-			u64 maxUncompressedBlock = 0;
-			u64 fileSize = 0;
-			bool error = false;
-		};
-
-		WorkRec* rec = new WorkRec(workCount);
-		rec->uncompressedData = uncompressedData;
-		rec->maxUncompressedBlock = maxUncompressedBlock;
-		rec->fileSize = fileSize;
-		rec->destination = &destination;
-
-		for (u32 i=0; i!=workCount; ++i)
-			rec->events[i].Create(true);
-
-		StorageStats& stats = Stats();
-		TimerScope cts(stats.compressWrite);
-
-		auto& kernelStats = KernelStats::GetCurrent();
-
-		auto work = [this, rec, &stats, &kernelStats](const WorkContext&)
-		{
-			KernelStatsScope kss(kernelStats);
-
-			u8* slot = m_bufferSlots.Pop();
-			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
-			u8* compressSlotBuffer = slot + BufferSlotHalfSize;
-			while (true)
-			{
-				u64 index = rec->compressCounter++;
-				if (index >= rec->workCount)
-				{
-					if (!--rec->refCount)
-						delete rec;
-					return;
-				}
-				u64 startOffset = rec->maxUncompressedBlock*index;
-				const u8* uncompressedDataSlot = rec->uncompressedData + startOffset;
-				OO_SINTa uncompressedBlockSize = (OO_SINTa)Min(rec->maxUncompressedBlock, rec->fileSize - startOffset);
-				OO_SINTa compressedBlockSize;
-				{
-					void* scratchMem = slot;
-					u64 scratchSize = BufferSlotHalfSize;
-					TimerScope kts(kernelStats.memoryCompress);
-					compressedBlockSize = OodleLZ_Compress((OodleLZ_Compressor)m_casCompressor, uncompressedDataSlot, uncompressedBlockSize, compressSlotBuffer + 8, (OodleLZ_CompressionLevel)m_casCompressionLevel, NULL, NULL, NULL, scratchMem, scratchSize);
-					if (compressedBlockSize == OODLELZ_FAILED)
-					{
-						m_logger.Error(TC("Failed to compress %llu bytes for %s"), u64(uncompressedBlockSize), rec->destination->GetFileName());
-						rec->error = true;
-						return;
-					}
-					kernelStats.memoryCompress.bytes += compressedBlockSize;
-				}
-				*(u32*)compressSlotBuffer =  u32(compressedBlockSize);
-				*(u32*)(compressSlotBuffer+4) =  u32(uncompressedBlockSize);
-
-				if (index)
-					rec->events[index-1].IsSet();
-
-				u32 writeBytes = u32(compressedBlockSize) + 8;
-
-				if (!rec->destination->Write(compressSlotBuffer, writeBytes))
-					rec->error = true;
-
-				rec->written += writeBytes;
-				if (index < rec->workCount)
-					rec->events[index].Set();
-			}
-		};
-
-		u32 workerCount = Min(workCount, m_workManager->GetWorkerCount());
-		workerCount = Min(workerCount, MaxWorkItemsPerAction);
-
-		rec->refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
-		m_workManager->AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
-		{
-			TrackWorkScope tws;
-			work({tws});
-		}
-		rec->events[rec->workCount - 1].IsSet();
-
-		totalWritten += rec->written;
-		bool error = rec->error;
-
-		if (!--rec->refCount)
-			delete rec;
-
-		if (error)
-			return false;
-		#endif // __clang_analyzer__
-		return true;
-	}
-
-	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
+	bool StorageImpl::WriteCasFileNoCheck(CompressWriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
@@ -588,7 +345,7 @@ namespace uba
 				if (!fileMem)
 					return false;
 				out.readSize = externalMapping.writtenSize;
-				return StorageImpl::WriteCompressed(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
+				return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
 			}
 		}
 
@@ -623,7 +380,7 @@ namespace uba
 		}
 
 		if (!readIsCompressed && storeCompressed)
-			return WriteCompressed(out, fileName, readHandle, 0, readFileSize, casFile, nullptr, 0);
+			return WriteCompressedFile(out, fileName, readHandle, 0, readFileSize, casFile, nullptr, 0);
 
 		if (readIsCompressed && !storeCompressed)
 			return m_logger.Error(TC("[WriteCasFileNoCheck] Writing compressed file to non-compressed storage not supported (%s)"), fileName);
@@ -654,7 +411,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFile(WriteResult& out, const tchar* fileName, const CasKey& casKey)
+	bool StorageImpl::WriteCasFile(CompressWriteResult& out, const tchar* fileName, const CasKey& casKey)
 	{
 		UBA_ASSERT(IsCompressed(casKey) == m_storeCompressed);
 		StringBuffer<> casFile;
@@ -777,14 +534,11 @@ namespace uba
 					}
 				};
 
-			if (m_workManager)
-			{
-				u32 workCount = u32(decompressedSize / BufferSlotSize) + 1;
-				u32 workerCount = Min(workCount, m_workManager->GetWorkerCount() - 1); // We are a worker ourselves
-				workerCount = Min(workerCount, MaxWorkItemsPerAction); // Cap this to not starve other things
-				rec->refCount += workerCount;
-				m_workManager->AddWork(work, workerCount, TC("DecompressMemToMem"));
-			}
+			u32 workCount = u32(decompressedSize / BufferSlotSize) + 1;
+			u32 workerCount = Min(workCount, m_workManager.GetWorkerCount() - 1); // We are a worker ourselves
+			workerCount = Min(workerCount, MaxWorkItemsPerAction); // Cap this to not starve other things
+			rec->refCount += workerCount;
+			m_workManager.AddWork(work, workerCount, TC("DecompressMemToMem"));
 
 			TimerScope ts(stats.decompressToMem);
 			{
@@ -953,7 +707,7 @@ namespace uba
 
 		if (casEntry.beingWritten)
 		{
-			m_logger.Warning(TC("Cas %s is being written from network while being added by host (%s)"), CasKeyString(casKey).str, fileName);
+			m_logger.Info(TC("Cas %s is being written from network while being added by host (%s)"), CasKeyString(casKey).str, fileName);
 			int waitCount = 0;
 			while (casEntry.beingWritten)
 			{
@@ -1012,7 +766,7 @@ namespace uba
 		casEntry.verified = true;
 		casEntry.exists = false;
 
-		WriteResult res;
+		CompressWriteResult res;
 		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey)))
 			return false;
 
@@ -1048,9 +802,9 @@ namespace uba
 				fullPath.EnsureEndsWithSlash().Append(e.name);
 				++workLeft;
 
-				if (allowParallel && m_workManager)
+				if (allowParallel)
 				{
-					m_workManager->AddWork([&traverseCasFileDir, p = fullPath.ToString()](const WorkContext&) { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
+					m_workManager.AddWork([&traverseCasFileDir, p = fullPath.ToString()](const WorkContext&) { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
 				}
 				else
 				{
@@ -1059,7 +813,7 @@ namespace uba
 			});
 
 		while (workLeft)
-			m_workManager->DoWork();
+			m_workManager.DoWork();
 	}
 
 	void StorageImpl::TraverseAllCasFiles(const Function<void(const CasKey& key, u64 size)>& func, bool allowParallel)
@@ -1275,12 +1029,12 @@ namespace uba
 	:	m_workManager(info.workManager)
 	,	m_logger(info.writer, logPrefix)
 	,	m_maxParallelCopyOrLinkBottleneck(info.maxParallelCopyOrLink)
-	,	m_casDataBuffer(m_logger, info.workManager)
+	,	m_casDataBuffer(m_logger, &info.workManager)
 	{
 		m_casCapacityBytes = info.casCapacityBytes;
 		m_storeCompressed = info.storeCompressed;
 		m_manuallyHandleOverflow = info.manuallyHandleOverflow;
-		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile && m_workManager;
+		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
 		m_allowDeleteVerified = info.allowDeleteVerified;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
@@ -2228,7 +1982,7 @@ namespace uba
 
 		casEntry.verified = true;
 		deferredLock.Leave();
-		WriteResult res;
+		CompressWriteResult res;
 		if (!WriteCasFile(res, deferredCreation.data, casKey))
 			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 
@@ -2280,7 +2034,7 @@ namespace uba
 		casEntry.verified = true;
 		if (!fileName)
 			return false;
-		WriteResult res;
+		CompressWriteResult res;
 		if (!WriteCasFile(res, fileName, casKey))
 			return false;
 		casEntry.exists = true;
@@ -2784,7 +2538,7 @@ namespace uba
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.calculateCasKey);
-		return uba::CalculateCasKey(fileMem, fileSize, storeCompressed, m_workManager, nullptr);
+		return uba::CalculateCasKey(fileMem, fileSize, storeCompressed, &m_workManager, nullptr);
 	}
 
 
@@ -2810,12 +2564,12 @@ namespace uba
 			}
 			auto udg = MakeGuard([&]() { 
 					if (m_asyncUnmapViewOfFile)
-						m_workManager->AddWork([this, fileData, fileSize, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
+						m_workManager.AddWork([this, fileData, fileSize, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
 					else
 						UnmapViewOfFile(m_logger, fileData, fileSize, fileName);
 				});
 
-			return uba::CalculateCasKey(fileData, fileSize, storeCompressed, m_workManager, fileName);
+			return uba::CalculateCasKey(fileData, fileSize, storeCompressed, &m_workManager, fileName);
 		}
 
 		CasKeyHasher hasher;
@@ -2836,7 +2590,7 @@ namespace uba
 
 	bool StorageImpl::DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset)
 	{
-		if (m_workManager && decompressedSize > BufferSlotSize*4) // Arbitrary size threshold. We want to at least catch the pch here
+		if (decompressedSize > BufferSlotSize*4) // Arbitrary size threshold. We want to at least catch the pch here
 		{
 			u64 compressedSize;
 			if (!uba::GetFileSizeEx(compressedSize, fileHandle))

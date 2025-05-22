@@ -14,7 +14,7 @@ namespace uba
 
 	struct StorageClientCreateInfo : StorageCreateInfo
 	{
-		StorageClientCreateInfo(NetworkClient& c, const tchar* rootDir_) : StorageCreateInfo(rootDir_, c.GetLogWriter()), client(c) {}
+		StorageClientCreateInfo(NetworkClient& c, const tchar* rootDir_) : StorageCreateInfo(rootDir_, c.GetLogWriter(), c), client(c) {}
 
 		void Apply(const Config& config);
 

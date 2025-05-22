@@ -546,19 +546,21 @@ namespace uba
 		bool exit = false;
 		if (deleteCas)
 		{
-			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter)).DeleteAllCas();
+			WorkManagerImpl workManager(0);
+			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
 			for (u32 i=0; i!=agentCount; ++i)
 			{
 				StringBuffer<> clientRootDir;
 				clientRootDir.Append(g_rootDir).Append("Agent").AppendValue(i);
-				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter)).DeleteAllCas();
+				StorageImpl(StorageCreateInfo(clientRootDir.data, logWriter, workManager)).DeleteAllCas();
 			}
 			exit = true;
 		}
 
 		if (!addCas.empty())
 		{
-			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			WorkManagerImpl workManager(0);
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
@@ -570,7 +572,8 @@ namespace uba
 
 		if (checkCas)
 		{
-			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			WorkManagerImpl workManager(0);
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
@@ -581,7 +584,8 @@ namespace uba
 
 		if (!checkFileTable.empty())
 		{
-			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			WorkManagerImpl workManager(0);
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
@@ -679,10 +683,9 @@ namespace uba
 
 			testCompressOriginalSize = fileSize;
 
-			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
-			storageInfo.workManager = &workManager;
 			StorageImpl storage(storageInfo);
 
 			Storage::WriteResult res;
@@ -690,7 +693,7 @@ namespace uba
 
 			StringBuffer<> dest;
 			dest.Append(storage.GetTempPath()).Append(TCV("TestCompress.tmp"));
-			if (!storage.WriteCompressed(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, dest.data, &header, sizeof(header), 0))
+			if (!storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, dest.data, &header, sizeof(header), 0))
 				return false;
 			if (testDecompress.empty())
 				return true;
@@ -711,10 +714,9 @@ namespace uba
 			if (fileSize < 16)
 				return logger.Error(TC("File %s is too small to be compressed. Requires at least 16 bytes"), testDecompress.c_str());
 
-			StorageCreateInfo storageInfo(g_rootDir.data, logWriter);
+			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
-			storageInfo.workManager = &workManager;
 			StorageImpl storage(storageInfo);
 
 			BinaryReader reader(mem, 0, fileSize);

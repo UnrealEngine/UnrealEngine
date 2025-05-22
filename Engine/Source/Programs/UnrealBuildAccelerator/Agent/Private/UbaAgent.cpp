@@ -858,7 +858,8 @@ namespace uba
 		if (command.empty() && useStorage)
 		{
 			// Create a uba storage quickly just to fix non-graceful shutdowns
-			StorageCreateInfo info(g_rootDir.data, logWriter);
+			WorkManagerImpl workManager(maxProcessCount);
+			StorageCreateInfo info(g_rootDir.data, logWriter, workManager);
 			info.Apply(config);
 			info.rootDir = g_rootDir.data;
 			info.casCapacityBytes = storageCapacity;
@@ -1242,7 +1243,6 @@ namespace uba
 			storageInfo.storeCompressed = storeCompressed;
 			storageInfo.sendCompressed = sendCompressed;
 			storageInfo.resendCas = resendCas;
-			storageInfo.workManager = client;
 			storageInfo.getProxyBackendCallback = getProxyBackend;
 			storageInfo.getProxyBackendUserData = &backends;
 			storageInfo.allowProxy = allowProxy;
