@@ -6,7 +6,10 @@
 #include "GameFramework/GameModeBase.h"
 #include "TP_FirstPersonGameMode.generated.h"
 
-UCLASS(minimalapi)
+/**
+ *  Simple GameMode for a first person game
+ */
+UCLASS(abstract)
 class ATP_FirstPersonGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
