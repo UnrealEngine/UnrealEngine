@@ -9,7 +9,8 @@
 class UUserWidget;
 class UListViewBase;
 class IObjectTableRow;
-
+enum class EItemDropZone;
+enum class EUMGItemDropZone : uint8;
 /**
  * Required interface for any UUserWidget class to be usable as entry widget in a UListViewBase
  * Provides access to getters and events for changes to the status of the widget as an entry that represents an item in a list.
@@ -26,7 +27,6 @@ class UUserListEntry : public UInterface
 class IUserListEntry : public IInterface
 {
 	GENERATED_IINTERFACE_BODY()
-
 public:
 	/** Returns true if the item represented by this entry is currently selected in the owning list view. */
 	UMG_API bool IsListItemSelected() const;
@@ -49,6 +49,11 @@ public:
 	static UMG_API void ReleaseEntry(UUserWidget& ListEntryWidget);
 	static UMG_API void UpdateItemSelection(UUserWidget& ListEntryWidget, bool bIsSelected);
 	static UMG_API void UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsExpanded);
+	static UMG_API void UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, EItemDropZone DropZone);
+	static UMG_API void UpdateEntryDragOverState(UUserWidget& ListEntryWidget, bool bIsDraggingOver);
+	static UMG_API void EndEntryDropOperation(UUserWidget& ListEntryWidget, bool bSuccess);
+	static UMG_API void HandleEntryDropped(UUserWidget& ListEntryWidget, UDragDropOperation* Operation);
+	static UMG_API void HandleEntryDragged(UUserWidget& ListEntryWidget, UDragDropOperation* Operation);
 
 protected:
 	/** 
@@ -70,6 +75,27 @@ protected:
 	/** Called when this entry is released from the owning table and no longer represents any list item */
 	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Released"))
 	UMG_API void BP_OnEntryReleased();
+
+	/** Called when the drop zone indicator is changed for this entry */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Update Entry Drop Indicator"))
+	UMG_API void BP_OnUpdateEntryDropIndicator(EUMGItemDropZone DropZone);
+
+	/** Called when the the entry is dragged over */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Drag Over Changed"))
+	UMG_API void BP_OnEntryDragOverChanged(bool bIsDraggingOver);
+
+	/** Called when this entry accepts a drag and drop operation */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Accept Drop"))
+	UMG_API void BP_OnEndEntryDropOperation(bool bSuccess);
+
+	/** Called when this entry is dropped */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Dropped"))
+	UMG_API void BP_OnEntryDropped(UDragDropOperation* Operation);
+
+	/** Called when this entry is dragged */
+	UFUNCTION(BlueprintImplementableEvent, Category = UserListEntry, meta = (DisplayName = "On Entry Dragged"))
+	UMG_API void BP_OnEntryDragged(UDragDropOperation* Operation);
+	
 };
 
 /** Static library to supply "for free" functionality to widgets that implement IUserListEntry */

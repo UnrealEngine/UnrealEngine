@@ -3,7 +3,7 @@
 #include "Blueprint/IUserListEntry.h"
 #include "Slate/SObjectTableRow.h"
 #include "Blueprint/UserWidget.h"
-
+#include "Blueprint/DragDropOperation.h"
 #include "Components/ListViewBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IUserListEntry)
@@ -48,6 +48,46 @@ void IUserListEntry::UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsE
 	else if (ListEntryWidget.Implements<UUserListEntry>())
 	{
 		Execute_BP_OnItemExpansionChanged(&ListEntryWidget, bIsExpanded);
+	}
+}
+
+UMG_API void IUserListEntry::UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, EItemDropZone DropZone)
+{
+	if (ListEntryWidget.Implements<UUserListEntry>())
+	{
+		Execute_BP_OnUpdateEntryDropIndicator(&ListEntryWidget, UDragDropOperation::ConvertSlateDropZoneToUMG(DropZone));
+	}
+}
+
+UMG_API void IUserListEntry::UpdateEntryDragOverState(UUserWidget& ListEntryWidget, bool bIsDraggingOver)
+{
+	if (ListEntryWidget.Implements<UUserListEntry>())
+	{
+		Execute_BP_OnEntryDragOverChanged(&ListEntryWidget, bIsDraggingOver);
+	}
+}
+
+UMG_API void IUserListEntry::EndEntryDropOperation(UUserWidget& ListEntryWidget, bool bSuccess)
+{
+	if (ListEntryWidget.Implements<UUserListEntry>())
+	{
+		Execute_BP_OnEndEntryDropOperation(&ListEntryWidget, bSuccess);
+	}
+}
+
+UMG_API void IUserListEntry::HandleEntryDragged(UUserWidget& ListEntryWidget, UDragDropOperation* Operation)
+{
+	if (ListEntryWidget.Implements<UUserListEntry>())
+	{
+		Execute_BP_OnEntryDragged(&ListEntryWidget, Operation);
+	}
+}
+
+UMG_API void IUserListEntry::HandleEntryDropped(UUserWidget& ListEntryWidget, UDragDropOperation* Operation)
+{
+	if (ListEntryWidget.Implements<UUserListEntry>())
+	{
+		Execute_BP_OnEntryDropped(&ListEntryWidget, Operation);
 	}
 }
 

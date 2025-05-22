@@ -4,11 +4,15 @@
 
 #include "Slate/SObjectWidget.h"
 #include "Blueprint/IUserObjectListEntry.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Blueprint/DragDropOperation.h"
 #include "Types/ReflectionMetadata.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Slate/UMGDragDropOp.h"
+
 
 class IObjectTableRow : public ITableRow
 {
@@ -33,6 +37,12 @@ protected:
 };
 
 DECLARE_DELEGATE_OneParam(FOnRowHovered, UUserWidget&);
+DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FOnObjectRowCanAcceptDrop, const FDragDropEvent&, EItemDropZone, UUserWidget&);
+DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FOnObjectRowAcceptDrop, const FDragDropEvent&, EItemDropZone, UUserWidget&);
+DECLARE_DELEGATE_RetVal_ThreeParams(UDragDropOperation*, FOnObjectRowDragDetected, const FGeometry&, const FPointerEvent&, UUserWidget&);
+DECLARE_DELEGATE_TwoParams(FOnObjectRowDragEnter, FDragDropEvent const&, UUserWidget&);
+DECLARE_DELEGATE_TwoParams(FOnObjectRowDragLeave, FDragDropEvent const&, UUserWidget&);
+DECLARE_DELEGATE_OneParam(FOnObjectRowDragCancelled, const FDragDropEvent&);
 
 class UListViewBase;
 
@@ -42,7 +52,7 @@ class UListViewBase;
  * By using UUserWidget::TakeDerivedWidget<T>(), this class allows UMG to fully leverage the robust Slate list view widgets.
  * The major gain from this is item virtualization, which is an even bigger deal when unnecessary widgets come with a boatload of additional UObject allocations.
  * 
- * The owning UUserWidget is expected to implement the IUserListItem UInterface, which allows the row widget to respond to various list-related events.
+ * The owning UUserWidget is expected to implement the IUserListEntry UInterface, which allows the row widget to respond to various list-related events.
  *
  * Note: Much of the implementation here matches STableRow<T> exactly, so refer there if looking for additional information.
  */
@@ -52,11 +62,21 @@ class SObjectTableRow : public SObjectWidget, public IObjectTableRow
 public:
 	SLATE_BEGIN_ARGS(SObjectTableRow<ItemType>)
 		:_bAllowDragging(true)
+		,_bAllowDragDrop(false)
 	{}
 		SLATE_ARGUMENT(bool, bAllowDragging)
+		SLATE_ARGUMENT(bool, bAllowDragDrop)
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_EVENT(FOnRowHovered, OnHovered)
 		SLATE_EVENT(FOnRowHovered, OnUnhovered)
+		//	Drag and Drop functionality
+		SLATE_EVENT(FOnObjectRowCanAcceptDrop, OnRowCanAcceptDrop)
+		SLATE_EVENT(FOnObjectRowAcceptDrop, OnRowAcceptDrop)
+		SLATE_EVENT(FOnObjectRowDragDetected, OnRowDragDetected)
+		SLATE_EVENT(FOnObjectRowDragEnter, OnRowDragEnter)
+		SLATE_EVENT(FOnObjectRowDragLeave, OnRowDragLeave)
+		SLATE_EVENT(FOnObjectRowDragCancelled, OnRowDragCancelled)
+		//	End Drag and Drop
 	SLATE_END_ARGS()
 
 public:
@@ -72,8 +92,15 @@ public:
 			OwnerTablePtr = StaticCastSharedRef<SListView<ItemType>>(InOwnerTableView);
 
 			bAllowDragging = InArgs._bAllowDragging;
+			bAllowDragDrop = InArgs._bAllowDragDrop;
 			OnHovered = InArgs._OnHovered;
 			OnUnhovered = InArgs._OnUnhovered;
+			OnRowCanAcceptDrop = InArgs._OnRowCanAcceptDrop;
+			OnRowAcceptDrop = InArgs._OnRowAcceptDrop;
+			OnRowDragDetected = InArgs._OnRowDragDetected;
+			OnRowDragLeave = InArgs._OnRowDragLeave;
+			OnRowDragEnter = InArgs._OnRowDragEnter;
+			OnRowDragCancelled = InArgs._OnRowDragCancelled;
 			ContentWidget = InArgs._Content.Widget;
 		}
 		else
@@ -335,7 +362,9 @@ public:
 
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
-		if (bAllowDragging)
+		FReply Reply = FReply::Unhandled();
+
+		if (bAllowDragging || bAllowDragDrop)
 		{
 			TSharedPtr<ITypedTableView<ItemType>> OwnerTable = OwnerTablePtr.Pin();
 
@@ -347,22 +376,222 @@ public:
 			//@todo DanH TableRow: does this potentially trigger twice? If not, why does an unhandled drag detection result in not calling mouse up?
 			else if (HasMouseCapture() && bChangedSelectionOnMouseDown)
 			{
+				// Do not change the selection on mouse up if we are dragging
+				bDragWasDetected = true;
+
 				if (OwnerTable)
 				{
 					OwnerTable->Private_SignalSelectionChanged(ESelectInfo::OnMouseClick);
 				}
 			}
 
-			return SObjectWidget::OnDragDetected(MyGeometry, MouseEvent);
+			Reply = SObjectWidget::OnDragDetected(MyGeometry, MouseEvent);
+			if (!Reply.IsEventHandled() && bAllowDragDrop)
+			{
+				if (OnRowDragDetected.IsBound() && WidgetObject)
+				{
+					// Allow the view to create and pass back a UMG drag drop operation using config data
+					UDragDropOperation* Operation = OnRowDragDetected.Execute(MyGeometry, MouseEvent, *WidgetObject);
+					if (Operation)
+					{
+						// Only update the entry drag over state if a valid operation was created
+						IUserListEntry::UpdateEntryDragOverState(*WidgetObject, true);
+
+						FVector2D ScreenCursorPos = MouseEvent.GetScreenSpacePosition();
+						FVector2D ScreenDragPosition = MyGeometry.GetAbsolutePosition();
+						float DPIScale = UWidgetLayoutLibrary::GetViewportScale(WidgetObject);
+						uint32 PointerIndex = MouseEvent.GetPointerIndex();
+
+						TSharedRef<FUMGDragDropOp> DragDropOp = FUMGDragDropOp::New(Operation, PointerIndex, ScreenCursorPos, ScreenDragPosition, DPIScale, SharedThis(this));
+
+						// Set the item value of the row to the drag drop visual.  
+						// If the drag visual is not a UUserWidget this will have to be done manually by binding to the list OnDragDetected delegate.
+						UUserWidget* DragVisualWidget = Cast<UUserWidget>(Operation->DefaultDragVisual.Get());
+						if (DragVisualWidget && DragVisualWidget->Implements<UUserObjectListEntry>())
+						{
+							IUserObjectListEntry::SetListItemObject(*DragVisualWidget, Operation->Payload);
+						}
+
+						return FReply::Handled().BeginDragDrop(DragDropOp);
+					}
+					return FReply::Unhandled();
+				}
+			}
+		}
+		bProcessingSelectionTouch = false;
+		return Reply;
+	}
+
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+	{
+		SObjectWidget::OnDragEnter(MyGeometry, DragDropEvent);
+
+		if (WidgetObject && OnRowDragEnter.IsBound())
+		{
+			IUserListEntry::UpdateEntryDragOverState(*WidgetObject, true);
+			OnRowDragEnter.Execute(DragDropEvent, *WidgetObject);
+		}
+	}
+
+	virtual void OnDragLeave(FDragDropEvent const& DragDropEvent) override
+	{
+		SObjectWidget::OnDragLeave(DragDropEvent);
+
+		// Clear out the current drop zone when we leave the drag area
+		ItemDropZone = NullOpt;
+
+		if (WidgetObject && OnRowDragLeave.IsBound())
+		{
+			IUserListEntry::UpdateEntryDragOverState(*WidgetObject, false);
+			OnRowDragLeave.Execute(DragDropEvent, *WidgetObject);
+		}
+	}
+
+	/** @return the zone (above, onto, below) based on where the user is hovering over within the row */
+	EItemDropZone ZoneFromPointerPosition(UE::Slate::FDeprecateVector2DParameter LocalPointerPos, UE::Slate::FDeprecateVector2DParameter LocalSize, EOrientation Orientation)
+	{
+		const float PointerPos = Orientation == EOrientation::Orient_Horizontal ? LocalPointerPos.X : LocalPointerPos.Y;
+		const float Size = Orientation == EOrientation::Orient_Horizontal ? LocalSize.X : LocalSize.Y;
+
+		const float ZoneBoundarySu = FMath::Clamp(Size * 0.25f, 3.0f, 10.0f);
+		if (PointerPos < ZoneBoundarySu)
+		{
+			return EItemDropZone::AboveItem;
+		}
+		else if (PointerPos > Size - ZoneBoundarySu)
+		{
+			return EItemDropZone::BelowItem;
+		}
+		else
+		{
+			return EItemDropZone::OntoItem;
+		}
+	}
+
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+	{
+		FReply Reply = SObjectWidget::OnDragOver(MyGeometry, DragDropEvent);
+
+		if (OnRowCanAcceptDrop.IsBound() && !Reply.IsEventHandled())
+		{
+			const TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
+			const FVector2f LocalPointerPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+			const EItemDropZone ItemHoverZone = ZoneFromPointerPosition(LocalPointerPos, MyGeometry.GetLocalSize(), OwnerTable->Private_GetOrientation());
+
+			ItemDropZone = [ItemHoverZone, DragDropEvent, this]()
+				{
+					if (WidgetObject)
+					{
+						return OnRowCanAcceptDrop.Execute(DragDropEvent, ItemHoverZone, *WidgetObject);
+					}
+					return TOptional<EItemDropZone>();
+				}();
+
+			if (WidgetObject)
+			{
+				IUserListEntry::UpdateEntryDropIndicator(*WidgetObject, ItemDropZone.GetValue());
+			}
 		}
 
-		bProcessingSelectionTouch = false;
-		return FReply::Unhandled();
+		return Reply;
+	}
+
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+	{
+		FReply Reply = SObjectWidget::OnDrop(MyGeometry, DragDropEvent);
+
+		if (OnRowAcceptDrop.IsBound() && !Reply.IsEventHandled())
+		{
+			const TSharedRef< ITypedTableView<ItemType> > OwnerTable = OwnerTablePtr.Pin().ToSharedRef();
+
+			// A drop finishes the drag/drop operation, so we are no longer providing any feedback.
+			ItemDropZone = TOptional<EItemDropZone>();
+
+			// Find item associated with this widget.
+			if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = GetItemForThis(OwnerTable))
+			{
+				// Which physical drop zone is the drop about to be performed onto?
+				const FVector2f LocalPointerPos = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
+				EItemDropZone HoveredZone = ZoneFromPointerPosition(LocalPointerPos, MyGeometry.GetLocalSize(), OwnerTable->Private_GetOrientation());
+				 
+				// The row gets final say over which zone to drop onto regardless of physical location.
+				TOptional<EItemDropZone> ReportedZone;
+				if (WidgetObject && OnRowCanAcceptDrop.IsBound())
+				{
+					ReportedZone = OnRowCanAcceptDrop.Execute(DragDropEvent, HoveredZone, *WidgetObject);
+				}
+				else
+				{
+					ReportedZone = HoveredZone;
+				}
+				 
+				if (ReportedZone.IsSet())
+				{
+					Reply = FReply::Unhandled();
+					if (WidgetObject)
+					{
+						Reply = OnRowAcceptDrop.Execute(DragDropEvent, ReportedZone.GetValue(), *WidgetObject);
+						bool DropReplyHandled = false;
+						if (Reply.IsEventHandled())
+						{
+							DropReplyHandled = true;
+						}
+						IUserListEntry::EndEntryDropOperation(*WidgetObject, DropReplyHandled);
+					}
+
+					if (Reply.IsEventHandled() && ReportedZone.GetValue() == EItemDropZone::OntoItem)
+					{
+						// Expand the drop target just in case, so that what we dropped is visible.
+						OwnerTable->Private_SetItemExpansion(*MyItemPtr, true);
+					}
+
+					return Reply;
+				}
+				else
+				{
+					// If CanAcceptDrop returned a negative result, handle and cancel the drop event.
+					OnDragCancelled(DragDropEvent, nullptr);
+					return FReply::Handled().EndDragDrop();
+				}
+			}
+			// If there is not an item associated with this widget, the drop is unhandled
+			return FReply::Unhandled();
+		}
+		// If there is no listener bound|dragging disabled|reply already handled - return the reply
+		return Reply;
+	}
+
+	void OnDragCancelled(const FDragDropEvent& DragDropEvent, UDragDropOperation* Operation) override
+	{
+		SObjectWidget::OnDragCancelled(DragDropEvent, Operation);
+
+		if (WidgetObject && OnRowDragCancelled.IsBound())
+		{
+			IUserListEntry::EndEntryDropOperation(*WidgetObject, false);
+			OnRowDragCancelled.Execute(DragDropEvent);
+		}
+	}
+
+	virtual void HandleEntryDropped(UDragDropOperation* Operation)
+	{
+		if (WidgetObject)
+		{
+			IUserListEntry::HandleEntryDropped(*WidgetObject, Operation);
+		}
+	}
+
+	virtual void HandleEntryDragged(UDragDropOperation* Operation)
+	{
+		if (WidgetObject)
+		{
+			IUserListEntry::HandleEntryDragged(*WidgetObject, Operation);
+		}
 	}
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		bChangedSelectionOnMouseDown = false;
+		bDragWasDetected = false;
 
 		FReply Reply = SObjectWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
 		if (!Reply.IsEventHandled())
@@ -419,11 +648,13 @@ public:
 			if (MyItemPtr)
 			{
 				const ESelectionMode::Type SelectionMode = GetSelectionMode();
+				
 				if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && HasMouseCapture())
 				{
 					bool bSignalSelectionChanged = bChangedSelectionOnMouseDown;
-					// Don't change selection on mouse up if it already changed on mouse down
-					if (!bChangedSelectionOnMouseDown && IsItemSelectable() && MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+
+					// Don't change selection on mouse up if it already changed on mouse down.  Don't change the selection if we are dragging.
+					if (!bChangedSelectionOnMouseDown && IsItemSelectable() && MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) && !bDragWasDetected)
 					{
 						if (SelectionMode == ESelectionMode::SingleToggle)
 						{
@@ -475,7 +706,6 @@ public:
 				}
 			}
 		}
-
 		return Reply;
 	}
 	// ~SWidget interface
@@ -555,6 +785,12 @@ protected:
 
 	FOnRowHovered OnHovered;
 	FOnRowHovered OnUnhovered;
+	FOnObjectRowCanAcceptDrop OnRowCanAcceptDrop;
+	FOnObjectRowAcceptDrop OnRowAcceptDrop;
+	FOnObjectRowDragDetected OnRowDragDetected;
+	FOnObjectRowDragEnter OnRowDragEnter;
+	FOnObjectRowDragLeave OnRowDragLeave;
+	FOnObjectRowDragCancelled OnRowDragCancelled;
 
 	TWeakObjectPtr<UListViewBase> OwnerListView;
 	TWeakPtr<ITypedTableView<ItemType>> OwnerTablePtr;
@@ -570,6 +806,15 @@ private:
 
 	/** Whether to allow dragging of this item */
 	bool bAllowDragging;
+
+	/** Whether to allow drag drop operations to be performed on the list */
+	bool bAllowDragDrop;
+
+	/** Whether or not drag was detected */
+	bool bDragWasDetected = false;
+
+	/** Are we currently dragging/dropping over this item? */
+	TOptional<EItemDropZone> ItemDropZone;
 };
 
 template <>

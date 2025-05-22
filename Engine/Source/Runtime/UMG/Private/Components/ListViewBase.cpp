@@ -6,6 +6,8 @@
 #include "TimerManager.h"
 #include "Engine/Blueprint.h"
 #include "Editor/WidgetCompilerLog.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/DragDropOperation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ListViewBase)
 
@@ -47,6 +49,8 @@ void UListViewBase::RegenerateAllEntries()
 	{
 		MyTableViewBase->RebuildList();
 	}
+
+	CancelListViewDragDrop();
 }
 
 void UListViewBase::ScrollToTop()
@@ -114,6 +118,42 @@ UMG_API void UListViewBase::SetIsGamepadScrollingEnabled(bool bInIsGamepadScroll
 	{
 		MyTableViewBase->SetIsGamepadScrollingEnabled(bInIsGamepadScrollingEnabled);
 	}
+}
+
+UMG_API void UListViewBase::CancelListViewDragDrop()
+{
+	if (bIsDragging)
+	{
+		bIsDragging = false;
+		if (FSlateApplication::Get().IsDragDropping())
+		{
+			FSlateApplication::Get().CancelDragDrop();
+		}
+	}
+}
+
+UDragDropOperation* UListViewBase::CreateDragDropOperation(UObject* Item)
+{
+	if (DragDropOperationClass)
+	{
+		UDragDropOperation* Operation = UWidgetBlueprintLibrary::CreateDragDropOperation(DragDropOperationClass);
+		Operation->Pivot = DragDropVisualPivot;
+		Operation->Offset = DragDropVisualOffset;
+		Operation->Payload = Item;
+
+		if (DragVisualWidget)
+		{
+			Operation->DefaultDragVisual = DragVisualWidget;
+		}
+		else
+		{
+			TSubclassOf<UUserWidget> DragVisualClass = (DragDropVisualEntryClass) ? DragDropVisualEntryClass : EntryWidgetClass;
+			Operation->DefaultDragVisual = CreateWidget<UUserWidget>(GetWorld(), DragVisualClass);
+		}
+		return Operation;
+	}
+
+	return nullptr;
 }
 
 const TArray<UUserWidget*>& UListViewBase::GetDisplayedEntryWidgets() const
@@ -226,6 +266,8 @@ void UListViewBase::RequestRefresh()
 	{
 		MyTableViewBase->RequestListRefresh();
 	}
+
+	CancelListViewDragDrop();
 }
 
 void UListViewBase::HandleRowReleased(const TSharedRef<ITableRow>& Row)

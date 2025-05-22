@@ -2,9 +2,11 @@
 
 #include "Components/ListView.h"
 #include "Widgets/Views/SListView.h"
+#include "Slate/SObjectTableRow.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Blueprint/ListViewDesignerPreviewItem.h"
+#include "Slate/UMGDragDropOp.h"
 #include "Styling/DefaultStyleCache.h"
 #include "Styling/UMGCoreStyle.h"
 #include "UMGPrivate.h"
@@ -299,6 +301,116 @@ void UListView::HandleListEntryUnhovered(UUserWidget& EntryWidget)
 	{
 		OnItemIsHoveredChanged().Broadcast(*ListItem, false);
  		BP_OnItemIsHoveredChanged.Broadcast(*ListItem, false);
+	}
+}
+
+UDragDropOperation* UListView::HandleListEntryDragDetected(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, UUserWidget& EntryWidget)
+{
+	if (bAllowDragging)
+	{
+		
+		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
+		{
+			if (OnItemDragDetected().IsBound())
+			{
+				OnItemDragDetected().Broadcast(*ListItem);
+				BP_OnItemDragDetected.Broadcast(*ListItem, MyGeometry);
+			}
+
+			bIsDragging = true;
+			BP_OnListViewDraggingStateChanged.Broadcast(bIsDragging);
+			return CreateDragDropOperation(*ListItem);
+		}
+	}
+
+	return nullptr;
+}
+
+TOptional<EItemDropZone> UListView::HandleListEntryCanAcceptDrop(const FDragDropEvent& DropEvent, EItemDropZone DropZone, UUserWidget& EntryWidget)
+{
+	TSharedPtr<FUMGDragDropOp> NativeOp = DropEvent.GetOperationAs<FUMGDragDropOp>();
+	if (NativeOp.IsValid())
+	{
+		if (OnItemCanAcceptDrop().IsBound())
+		{
+			if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
+			{
+				OnItemCanAcceptDrop().Broadcast(*ListItem, true);
+			}
+		}
+		return DropZone;
+	}
+	return NullOpt;
+}
+
+FReply UListView::HandleListEntryAcceptDrop(const FDragDropEvent& DropEvent, EItemDropZone DropZone, UUserWidget& EntryWidget)
+{
+	bIsDragging = false;
+	BP_OnListViewDraggingStateChanged.Broadcast(bIsDragging);
+
+	TSharedPtr<FUMGDragDropOp> NativeOp = DropEvent.GetOperationAs<FUMGDragDropOp>();
+	const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget);
+	if (NativeOp.IsValid())
+	{
+		if (ListItem)
+		{
+			BP_OnItemAcceptDrop.Broadcast(*ListItem, UDragDropOperation::ConvertSlateDropZoneToUMG(DropZone), NativeOp.Get()->GetOperation());
+			if (OnItemAcceptDrop().IsBound())
+			{
+				OnItemAcceptDrop().Broadcast(*ListItem);
+			}
+		}
+		return FReply::Handled().EndDragDrop();
+	}
+	return FReply::Unhandled();
+}
+
+void UListView::HandleListEntryDragEnter(const FDragDropEvent& DragDropEvent, UUserWidget& EntryWidget)
+{
+	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
+	if (NativeOp.IsValid())
+	{
+		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
+		{
+			BP_OnItemDragEnter.Broadcast(*ListItem, NativeOp->GetOperation());
+			if (OnItemDragEnter().IsBound())
+			{
+				OnItemDragEnter().Broadcast(*ListItem);
+			}
+		}
+	}
+}
+
+void UListView::HandleListEntryDragLeave(const FDragDropEvent& DragDropEvent, UUserWidget& EntryWidget)
+{
+	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
+	if (NativeOp.IsValid())
+	{
+		if (const TObjectPtrWrapTypeOf<UObject*>* ListItem = ItemFromEntryWidget(EntryWidget))
+		{
+			BP_OnItemDragLeave.Broadcast(*ListItem, NativeOp->GetOperation());
+			if (OnItemDragLeave().IsBound())
+			{
+					OnItemDragLeave().Broadcast(*ListItem);
+			}
+		}
+	}
+}
+
+void UListView::HandleListEntryDragCancelled(const FDragDropEvent& DragDropEvent)
+{
+	bIsDragging = false;
+	BP_OnListViewDraggingStateChanged.Broadcast(bIsDragging);
+
+	TSharedPtr<FUMGDragDropOp> NativeOp = DragDropEvent.GetOperationAs<FUMGDragDropOp>();
+	if (NativeOp.IsValid())
+	{
+		if (OnItemDragCancelled().IsBound())
+		{
+			OnItemDragCancelled().Broadcast(DragDropEvent);
+		}
+
+		BP_OnItemDragCancelled.Broadcast(NativeOp->GetOperation());
 	}
 }
 

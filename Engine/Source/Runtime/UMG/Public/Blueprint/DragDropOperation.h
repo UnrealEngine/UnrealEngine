@@ -7,12 +7,25 @@
 #include "UObject/Object.h"
 #include "UObject/ScriptMacros.h"
 #include "Input/Events.h"
+#include "Widgets/Views/STableRow.h"
 #include "DragDropOperation.generated.h"
 
 class UDragDropOperation;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDragDropMulticast, UDragDropOperation*, Operation);
 
+/**
+ * A drop zone enum that can be passed through blueprint implementable events and sent through multicast delegates.
+ */
+UENUM(BlueprintType)
+enum class EUMGItemDropZone : uint8
+{
+	AboveItem,
+	OntoItem,
+	BelowItem,
+	None
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDragDropMulticast, UDragDropOperation*, Operation);
 
 /**
  * Controls where the drag widget visual will appear when dragged relative to the pointer performing
@@ -43,6 +56,9 @@ class UDragDropOperation : public UObject
 	GENERATED_UCLASS_BODY()
 	
 public:
+
+	static EUMGItemDropZone ConvertSlateDropZoneToUMG(TOptional<EItemDropZone> DropZone);
+
 	/** A simple string tag you can optionally use to provide extra metadata about the operation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drag and Drop", meta=( ExposeOnSpawn="true" ))
 	FString Tag;

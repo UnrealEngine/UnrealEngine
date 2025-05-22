@@ -13,6 +13,28 @@ UDragDropOperation::UDragDropOperation(const FObjectInitializer& ObjectInitializ
 	Pivot = EDragPivot::CenterCenter;
 }
 
+EUMGItemDropZone UDragDropOperation::ConvertSlateDropZoneToUMG(TOptional<EItemDropZone> DropZone)
+{
+	if (DropZone != NullOpt)
+	{
+		switch (DropZone.GetValue())
+		{
+		case EItemDropZone::AboveItem:
+			return EUMGItemDropZone::AboveItem;
+		case EItemDropZone::OntoItem:
+			return EUMGItemDropZone::OntoItem;
+		case EItemDropZone::BelowItem:
+			return EUMGItemDropZone::BelowItem;
+		default:
+			return EUMGItemDropZone::None;
+		}
+	}
+	else
+	{
+		return EUMGItemDropZone::None;
+	}
+}
+
 /// @cond DOXYGEN_WARNINGS
 
 void UDragDropOperation::Drop_Implementation(const FPointerEvent& PointerEvent)

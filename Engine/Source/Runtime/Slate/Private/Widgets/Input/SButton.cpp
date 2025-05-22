@@ -87,6 +87,7 @@ void SButton::Construct( const FArguments& InArgs )
 {
 	bIsPressed = false;
 	bIsFocusable = InArgs._IsFocusable;
+	bAllowDragDrop = InArgs._AllowDragDrop;
 
 	BorderForegroundColorAttribute.Assign(*this, InArgs._ForegroundColor);
 
@@ -107,6 +108,12 @@ void SButton::Construct( const FArguments& InArgs )
 	OnReleased = InArgs._OnReleased;
 	OnHovered = InArgs._OnHovered;
 	OnUnhovered = InArgs._OnUnhovered;
+
+	OnSlateButtonDragDetected = InArgs._OnSlateButtonDragDetected;
+	OnSlateButtonDragEnter = InArgs._OnSlateButtonDragEnter;
+	OnSlateButtonDragLeave = InArgs._OnSlateButtonDragLeave;
+	OnSlateButtonDragOver = InArgs._OnSlateButtonDragOver;
+	OnSlateButtonDrop = InArgs._OnSlateButtonDrop;
 
 	ClickMethod = InArgs._ClickMethod;
 	TouchMethod = InArgs._TouchMethod;
@@ -357,7 +364,12 @@ FReply SButton::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEv
 		else
 		{
 			//we need to capture the mouse for MouseUp events
-			Reply = FReply::Handled().CaptureMouse( AsShared() );
+			Reply = FReply::Handled().CaptureMouse(AsShared());
+
+			if (bAllowDragDrop)
+			{
+				Reply.DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+			}
 		}
 	}
 
@@ -461,6 +473,62 @@ void SButton::OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& Mo
 		ExecuteHoverStateChanged(true);
 	}
 }
+/**/
+SLATE_API FReply SButton::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	//	If the drag detected handler is bound, we want to use the response up the chain
+	if (OnSlateButtonDragDetected.IsBound())
+	{
+		return OnSlateButtonDragDetected.Execute(MyGeometry, MouseEvent);
+	}
+	else
+	{
+		return SBorder::OnDragDetected(MyGeometry, MouseEvent);
+	}
+}
+
+SLATE_API void SButton::OnDragEnter(FGeometry const& MyGeometry, FDragDropEvent const& DragDropEvent)
+{
+	if (OnSlateButtonDragEnter.IsBound())
+	{
+		OnSlateButtonDragEnter.Execute(MyGeometry, DragDropEvent);
+	}
+	SBorder::OnDragEnter(MyGeometry, DragDropEvent);
+}
+
+SLATE_API void SButton::OnDragLeave(FDragDropEvent const& DragDropEvent)
+{
+	if (OnSlateButtonDragLeave.IsBound())
+	{
+			OnSlateButtonDragLeave.Execute(DragDropEvent);
+	}
+	SBorder::OnDragLeave(DragDropEvent);
+}
+
+SLATE_API FReply SButton::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnSlateButtonDragOver.IsBound())
+	{
+		return OnSlateButtonDragOver.Execute(MyGeometry, DragDropEvent);
+	}
+	else
+	{
+		return SBorder::OnDragOver(MyGeometry, DragDropEvent);
+	}
+}
+
+SLATE_API FReply SButton::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnSlateButtonDrop.IsBound())
+	{
+		return OnSlateButtonDrop.Execute(MyGeometry, DragDropEvent);
+	}
+	else
+	{
+		return SBorder::OnDrop(MyGeometry, DragDropEvent);
+	}
+}
+
 
 void SButton::OnMouseLeave( const FPointerEvent& MouseEvent )
 {
@@ -686,6 +754,11 @@ void SButton::SetTouchMethod(EButtonTouchMethod::Type InTouchMethod)
 void SButton::SetPressMethod(EButtonPressMethod::Type InPressMethod)
 {
 	PressMethod = InPressMethod;
+}
+
+SLATE_API void SButton::SetAllowDragDrop(bool bInAllowDragDrop)
+{
+	bAllowDragDrop = bInAllowDragDrop;
 }
 
 #if !UE_BUILD_SHIPPING

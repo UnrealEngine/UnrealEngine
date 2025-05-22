@@ -42,6 +42,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClickMethod = EButtonClickMethod::DownAndUp;
 	TouchMethod = EButtonTouchMethod::DownAndUp;
 
+	// Buttons default to not being draggable
+	bAllowDragDrop = false;
+
 	IsFocusable = true;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -60,18 +63,24 @@ void UButton::ReleaseSlateResources(bool bReleaseChildren)
 
 TSharedRef<SWidget> UButton::RebuildWidget()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MyButton = SNew(SButton)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MyButton = SNew(SButton)
 		.OnClicked(BIND_UOBJECT_DELEGATE(FOnClicked, SlateHandleClicked))
 		.OnPressed(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandlePressed))
 		.OnReleased(BIND_UOBJECT_DELEGATE(FSimpleDelegate, SlateHandleReleased))
-		.OnHovered_UObject( this, &ThisClass::SlateHandleHovered )
-		.OnUnhovered_UObject( this, &ThisClass::SlateHandleUnhovered )
+		.OnHovered_UObject(this, &ThisClass::SlateHandleHovered)
+		.OnUnhovered_UObject(this, &ThisClass::SlateHandleUnhovered)
+		.OnSlateButtonDragDetected(BIND_UOBJECT_DELEGATE(FOnDragDetected, SlateHandleDragDetected))
+		.OnSlateButtonDragEnter(BIND_UOBJECT_DELEGATE(FOnDragEnter, SlateHandleDragEnter))
+		.OnSlateButtonDragLeave(BIND_UOBJECT_DELEGATE(FOnDragLeave, SlateHandleDragLeave))
+		.OnSlateButtonDragOver(BIND_UOBJECT_DELEGATE(FOnDragOver, SlateHandleDragOver))
+		.OnSlateButtonDrop(BIND_UOBJECT_DELEGATE(FOnDrop, SlateHandleDrop))
 		.ButtonStyle(&WidgetStyle)
 		.ClickMethod(ClickMethod)
 		.TouchMethod(TouchMethod)
 		.PressMethod(PressMethod)
 		.IsFocusable(IsFocusable)
+		.AllowDragDrop(bAllowDragDrop);
 		;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if ( GetChildrenCount() > 0 )
@@ -98,6 +107,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MyButton->SetClickMethod(ClickMethod);
 	MyButton->SetTouchMethod(TouchMethod);
 	MyButton->SetPressMethod(PressMethod);
+	MyButton->SetAllowDragDrop(bAllowDragDrop);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -226,6 +236,15 @@ bool UButton::GetIsFocusable() const
 	return IsFocusable;
 }
 
+UMG_API void UButton::SetAllowDragDrop(bool bInAllowDragDrop)
+{
+	bAllowDragDrop = bInAllowDragDrop;
+	if (MyButton->IsParentValid())
+	{
+		MyButton->SetAllowDragDrop(bAllowDragDrop);
+	}
+}
+
 void UButton::InitIsFocusable(bool InIsFocusable)
 {
 	IsFocusable = InIsFocusable;
@@ -265,8 +284,6 @@ void UButton::SlateHandlePressed()
 {
 	OnPressed.Broadcast();
 	BroadcastBinaryPostStateChange(UWidgetPressedStateRegistration::Bit, true);
-
-
 }
 
 void UButton::SlateHandleReleased()
@@ -285,6 +302,49 @@ void UButton::SlateHandleUnhovered()
 {
 	OnUnhovered.Broadcast();
 	BroadcastBinaryPostStateChange(UWidgetHoveredStateRegistration::Bit, false);
+}
+
+FReply UButton::SlateHandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (OnButtonDragDetected.IsBound())
+	{
+		return OnButtonDragDetected.Execute(MyGeometry, MouseEvent);
+	}
+	return FReply::Unhandled();
+}
+
+void UButton::SlateHandleDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnButtonDragEnter.IsBound())
+	{
+		OnButtonDragEnter.Execute(MyGeometry, DragDropEvent);
+	}
+}
+
+void UButton::SlateHandleDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	if (OnButtonDragLeave.IsBound())
+	{
+		OnButtonDragLeave.Execute(DragDropEvent);
+	}
+}
+
+FReply UButton::SlateHandleDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnButtonDragOver.IsBound())
+	{
+		return OnButtonDragOver.Execute(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
+}
+
+FReply UButton::SlateHandleDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnButtonDrop.IsBound())
+	{
+		return OnButtonDrop.Execute(MyGeometry, DragDropEvent);
+	}
+	return FReply::Unhandled();
 }
 
 #if WITH_ACCESSIBILITY

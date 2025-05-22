@@ -8,6 +8,7 @@
 #include "Styling/SlateTypes.h"
 #include "Widgets/SWidget.h"
 #include "Components/ContentWidget.h"
+#include "Framework/SlateDelegates.h"
 
 #include "Button.generated.h"
 
@@ -88,6 +89,21 @@ public:
 	UPROPERTY( BlueprintAssignable, Category = "Button|Event" )
 	FOnButtonHoverEvent OnUnhovered;
 
+	/** Delegate triggered when a user starts to drag a button */
+	FOnDragDetected OnButtonDragDetected;
+
+	/** Delegate triggered when a user's drag enters the bounds of this button*/
+	FOnDragEnter OnButtonDragEnter;
+
+	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	FOnDragLeave OnButtonDragLeave;
+
+	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	FOnDragOver OnButtonDragOver;
+
+	/** Delegate triggered when a user's drag is dropped in the bounds of this button */
+	FOnDrop OnButtonDrop;
+
 public:
 	
 	/** Sets the color multiplier for the button background */
@@ -133,6 +149,9 @@ public:
 
 	UMG_API bool GetIsFocusable() const;
 
+	UFUNCTION(BlueprintCallable, Category="Button")
+	UMG_API void SetAllowDragDrop(bool bInAllowDragDrop);
+
 public:
 
 	//~ Begin UWidget Interface
@@ -167,6 +186,14 @@ protected:
 	UMG_API void SlateHandleHovered();
 	UMG_API void SlateHandleUnhovered();
 
+	// Drag and Drop
+	UMG_API FReply SlateHandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UMG_API void SlateHandleDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UMG_API void SlateHandleDragLeave(const FDragDropEvent& DragDropEvent);
+	UMG_API FReply SlateHandleDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	UMG_API FReply SlateHandleDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	// End Drag and Drop
+
 	// Initialize IsFocusable in the constructor before the SWidget is constructed.
 	UMG_API void InitIsFocusable(bool InIsFocusable);
 protected:
@@ -184,4 +211,8 @@ protected:
 protected:
 	/** Cached pointer to the underlying slate button owned by this UWidget */
 	TSharedPtr<SButton> MyButton;
+
+	/** True if this button can be dragged */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	bool bAllowDragDrop;
 };

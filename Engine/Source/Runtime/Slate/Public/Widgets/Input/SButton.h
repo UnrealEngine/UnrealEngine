@@ -41,6 +41,11 @@ public:
 		, _VAlign( VAlign_Fill )
 		, _ContentPadding(FMargin(4.0, 2.0))
 		, _Text()
+		, _OnSlateButtonDragDetected()
+		, _OnSlateButtonDragEnter()
+		, _OnSlateButtonDragLeave()
+		, _OnSlateButtonDragOver()
+		, _OnSlateButtonDrop()
 		, _ClickMethod( EButtonClickMethod::DownAndUp )
 		, _TouchMethod( EButtonTouchMethod::DownAndUp )
 		, _PressMethod( EButtonPressMethod::DownAndUp )
@@ -49,6 +54,7 @@ public:
 		, _ButtonColorAndOpacity(FLinearColor::White)
 		, _ForegroundColor(FSlateColor::UseStyle())
 		, _IsFocusable( true )
+		, _AllowDragDrop( false )
 		{
 		}
 
@@ -92,6 +98,18 @@ public:
 
 		SLATE_EVENT( FSimpleDelegate, OnUnhovered )
 
+		// Drag and Drop
+		SLATE_EVENT(FOnDragDetected, OnSlateButtonDragDetected)
+
+		SLATE_EVENT(FOnDragEnter, OnSlateButtonDragEnter)
+
+		SLATE_EVENT(FOnDragLeave, OnSlateButtonDragLeave)
+
+		SLATE_EVENT(FOnDragOver, OnSlateButtonDragOver)
+
+		SLATE_EVENT(FOnDrop, OnSlateButtonDrop)
+		// End Drag and Drop
+
 		/** Sets the rules to use for determining whether the button was clicked.  This is an advanced setting and generally should be left as the default. */
 		SLATE_ARGUMENT( EButtonClickMethod::Type, ClickMethod )
 
@@ -111,6 +129,9 @@ public:
 
 		/** Sometimes a button should only be mouse-clickable and never keyboard focusable. */
 		SLATE_ARGUMENT( bool, IsFocusable )
+
+		/** True if the button should detect drag on mouse down. */
+		SLATE_ARGUMENT(bool, AllowDragDrop)
 
 		/** The sound to play when the button is pressed */
 		SLATE_ARGUMENT( TOptional<FSlateSound>, PressedSoundOverride )
@@ -190,6 +211,9 @@ public:
 	SLATE_API void SetTouchMethod(EButtonTouchMethod::Type InTouchMethod);
 	SLATE_API void SetPressMethod(EButtonPressMethod::Type InPressMethod);
 
+	/** Set if this button can be dragged */
+	SLATE_API void SetAllowDragDrop(bool bAllowDragDrop);
+
 #if !UE_BUILD_SHIPPING
 	SLATE_API void SimulateClick();
 #endif // !UE_BUILD_SHIPPING
@@ -207,9 +231,15 @@ public:
 	SLATE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	SLATE_API virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	SLATE_API virtual void OnDragEnter(FGeometry const& MyGeometry, FDragDropEvent const& DragDropEvent) override;
+	SLATE_API virtual void OnDragLeave(FDragDropEvent const& DragDropEvent) override;
+	SLATE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	SLATE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	SLATE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	SLATE_API virtual bool IsInteractable() const override;
+
 #if WITH_ACCESSIBILITY
 	SLATE_API virtual TSharedRef<FSlateAccessibleWidget> CreateAccessibleWidget() override;
 #endif
@@ -302,6 +332,21 @@ private:
 	/** The delegate to execute when the button exit the hovered state */
 	FSimpleDelegate OnUnhovered;
 
+	/** Delegate triggered when a user starts to drag a button */
+	FOnDragDetected OnSlateButtonDragDetected;
+
+	/** Delegate triggered when a user's drag enters the bounds of this button*/ 
+	FOnDragEnter OnSlateButtonDragEnter;
+
+	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	FOnDragLeave OnSlateButtonDragLeave;
+
+	/** Delegate triggered when a user's drag leaves the bounds of this button */
+	FOnDragOver OnSlateButtonDragOver;
+
+	/** Delegate triggered when a user's drag is dropped in the bounds of this button */
+	FOnDrop OnSlateButtonDrop;
+
 	/** The Sound to play when the button is hovered  */
 	FSlateSound HoveredSound;
 
@@ -319,6 +364,9 @@ private:
 
 	/** How should the button be clicked with keyboard/controller button events? */
 	TEnumAsByte<EButtonPressMethod::Type> PressMethod;
+
+	/** True if this button can be dragged */
+	bool bAllowDragDrop = false;
 
 	/** Can this button be focused? */
 	uint8 bIsFocusable:1;

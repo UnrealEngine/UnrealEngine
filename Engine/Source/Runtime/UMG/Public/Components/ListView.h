@@ -4,6 +4,9 @@
 
 #include "Components/ListViewBase.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Input/DragAndDrop.h"
 
 #include "ListView.generated.h"
 
@@ -16,7 +19,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnListViewScrolledDynamic, float, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnListViewFinishedScrollingDynamic);
 DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(bool, FOnIsItemSelectableOrNavigableDynamic, UObject*, Item);
 
-/**
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemDragDropMulticastDynamic, UObject*, Item, UDragDropOperation*, Operation);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemGeometryMulticastDynamic, UObject*, Item, const FGeometry&, MyGeometry);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnItemZoneMulticastDynamic, UObject*, Item, EUMGItemDropZone, DropZone, UDragDropOperation*, Operation);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnItemDragCancelledDynamic, UDragDropOperation*, Operation);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListViewDraggingStateChangedDynamic, bool, bIsDragging);
+
+/*
  * A virtualized list that allows up to thousands of items to be displayed.
  * 
  * An important distinction to keep in mind here is "Item" vs. "Entry"
@@ -147,6 +156,14 @@ protected:
 	UMG_API virtual TSharedRef<STableViewBase> RebuildListWidget() override;
 	UMG_API virtual void HandleListEntryHovered(UUserWidget& EntryWidget) override;
 	UMG_API virtual void HandleListEntryUnhovered(UUserWidget& EntryWidget) override;
+	// Drag Drop handlers
+	UMG_API virtual UDragDropOperation* HandleListEntryDragDetected(const FGeometry& MyGeometry, const FPointerEvent& PointerEvent, UUserWidget& EntryWidget) override;
+	UMG_API virtual TOptional<EItemDropZone> HandleListEntryCanAcceptDrop(const FDragDropEvent& DropEvent, EItemDropZone DropZone, UUserWidget& EntryWidget) override;
+	UMG_API virtual FReply HandleListEntryAcceptDrop(const FDragDropEvent& DropEvent, EItemDropZone DropZone, UUserWidget& EntryWidget) override;
+	UMG_API virtual void HandleListEntryDragEnter(const FDragDropEvent& DropEvent, UUserWidget& EntryWidget) override;
+	UMG_API virtual void HandleListEntryDragLeave(const FDragDropEvent& DropEvent, UUserWidget& EntryWidget) override;
+	UMG_API virtual void HandleListEntryDragCancelled(const FDragDropEvent& DropEvent) override;
+	//End Drag Drop
 	
 #if WITH_EDITOR
 	UMG_API virtual void OnRefreshDesignerItems() override;
@@ -249,6 +266,7 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = ListView, meta = (AllowPrivateAccess = "true", DisplayAfter="ScrollBarStyle"))
 	FMargin ScrollBarPadding;
 
+
 public:
 	/** Get the horizontal spacing between entries. */
 	UFUNCTION(BlueprintCallable, Category = ListView)
@@ -332,6 +350,24 @@ private:
 
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Double Clicked"))
 	FSimpleListItemEventDynamic BP_OnItemDoubleClicked;
+	
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Drag Detected"))
+	FOnItemGeometryMulticastDynamic BP_OnItemDragDetected;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Drag Enter"))
+	FOnItemDragDropMulticastDynamic BP_OnItemDragEnter;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Drag Leave"))
+	FOnItemDragDropMulticastDynamic BP_OnItemDragLeave;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Accept Drop"))
+	FOnItemZoneMulticastDynamic BP_OnItemAcceptDrop;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Drag Cancelled"))
+	FOnItemDragCancelledDynamic BP_OnItemDragCancelled;
+
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On List View Dragging State Changed"))
+	FOnListViewDraggingStateChangedDynamic BP_OnListViewDraggingStateChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Item Is Hovered Changed"))
 	FOnItemIsHoveredChangedDynamic BP_OnItemIsHoveredChanged;
