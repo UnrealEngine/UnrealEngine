@@ -1355,9 +1355,10 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 		PreviewActor->SetHairVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanHairVisibilityState::Hidden : EMetaHumanHairVisibilityState::Shown);		
 	});
 
-	SceneDescription->OnClothingHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
+	SceneDescription->OnClothingHiddenChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanPreviewAssemblyVisibility InValue)
 	{
-		PreviewActor->SetClothingVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanClothingVisibilityState::Hidden : EMetaHumanClothingVisibilityState::Shown);
+		EMetaHumanClothingVisibilityState ClothingVisibilityState = InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanClothingVisibilityState::Hidden : EMetaHumanClothingVisibilityState::Shown;
+		MetaHumanCharacterSubsystem->SetClothingVisibilityState(MetaHumanCharacter, ClothingVisibilityState, true);
 	});
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)

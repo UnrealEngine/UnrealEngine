@@ -7,7 +7,6 @@
 #include "Algo/Transform.h"
 #include "Engine/World.h"
 #include "MetaHumanCharacterEditorActor.h"
-#include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
@@ -27,6 +26,7 @@
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanDefaultPipelineBase.h"
 
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
@@ -102,6 +102,14 @@ namespace UE::MetaHuman
 		TEXT("mh.Character.LoadFaceFromDNA"),
 		false,
 		TEXT("If enabled, Skeletal Meshes will be created from the DNA files when opening MHC asset editor."),
+		ECVF_Default
+	};
+
+	static TAutoConsoleVariable<bool> CVarMHCharacterPreviewHiddenFaces
+	{
+		TEXT("mh.Character.PreviewHiddenFaces"),
+		true,
+		TEXT("If enabled, hidden faces will be applied to the editor preview."),
 		ECVF_Default
 	};
 
@@ -986,6 +994,12 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	ActorInterface->SetForcedLOD((int32)InCharacter->ViewportSettings.LevelOfDetail);
 
 	CharacterData->CharacterActorList.Add(ActorInterface);
+
+	Collection->GetDefaultInstance()->OnInstanceUpdatedNative.Remove(CharacterInstanceUpdatedDelegateHandle);
+	CharacterInstanceUpdatedDelegateHandle = Collection->GetDefaultInstance()->OnInstanceUpdatedNative.AddWeakLambda(this, [this, InCharacter]
+	{
+		OnCharacterInstanceUpdated(InCharacter);
+	});
 
 	return ActorInterface;
 }
@@ -2405,6 +2419,8 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
+
+	UpdateCharacterPreviewMaterialBodyHiddenFacesMask(InCharacter);
 }
 
 void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const
@@ -3975,6 +3991,49 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePhysicsAssetFromBodyState(TNotNul
 			ConstraintSetup->Modify();
 			ConstraintSetup->DefaultInstance.SnapTransformsToDefault(EConstraintTransformComponentFlags::AllPosition, InPhysicsAsset);
 		}
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanClothingVisibilityState InState, bool bUpdateMaterialHiddenFaces)
+{
+	ForEachCharacterActor(InCharacter,
+		[InState](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+		{
+			Actor->SetClothingVisibilityState(InState);
+		});
+
+	CharacterDataMap[InCharacter]->bClothingVisible = (InState == EMetaHumanClothingVisibilityState::Shown);
+
+	if (bUpdateMaterialHiddenFaces)
+	{
+		UpdateCharacterPreviewMaterialBodyHiddenFacesMask(InCharacter);
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacter->GetInternalCollection()->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+
+	TObjectPtr<UTexture2D> BodyHiddenFacesMask = nullptr;
+	if (AssemblyStruct->ClothData.Num() > 0)
+	{
+		BodyHiddenFacesMask = AssemblyStruct->ClothData[0].BodyHiddenFaceMap;
+	}
+	CharacterDataMap[InCharacter]->BodyHiddenFaceMap = BodyHiddenFacesMask;
+
+	UpdateCharacterPreviewMaterialBodyHiddenFacesMask(InCharacter);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	bool bApplyHiddenFaces = UE::MetaHuman::CVarMHCharacterPreviewHiddenFaces.GetValueOnAnyThread();
+	if (bApplyHiddenFaces && CharacterDataMap[InCharacter]->bClothingVisible)
+	{
+		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(CharacterDataMap[InCharacter]->BodyMaterial, CharacterDataMap[InCharacter]->BodyHiddenFaceMap);
+	}
+	else
+	{
+		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(CharacterDataMap[InCharacter]->BodyMaterial);
 	}
 }
 

@@ -47,7 +47,7 @@ protected:
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> SavedPreviewMaterial;
 
 	/** Helper to update the visibility of the input character if needed */
-	void UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, EMetaHumanClothingVisibilityState InVisibilityState);
+	void UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, EMetaHumanClothingVisibilityState InVisibilityState, bool bUpdateMaterialHiddenFaces = true);
 };
 
 UCLASS(Abstract)

@@ -107,6 +107,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	FMetaHumanOutfitPipelineAssemblyOutput& OutfitAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanOutfitPipelineAssemblyOutput>();
 	OutfitAssemblyOutput.Outfit = SelectedCharacterOutfit->Outfit;
 	OutfitAssemblyOutput.OutfitMesh = SelectedCharacterOutfit->OutfitMesh;
+	OutfitAssemblyOutput.BodyHiddenFaceMap = SelectedCharacterOutfit->BodyHiddenFaceMap;
 
 	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
 	// TODO: Could initialize this only if there are parameters

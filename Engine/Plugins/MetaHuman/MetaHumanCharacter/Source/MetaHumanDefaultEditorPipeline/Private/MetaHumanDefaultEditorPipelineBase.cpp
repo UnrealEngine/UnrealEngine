@@ -1221,6 +1221,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 							if (Pair.Value.BodyHiddenFaceMaps.IsEmpty())
 							{
 								Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
+								OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMap;
 							}
 							else
 							{

@@ -17,6 +17,7 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
 #include "Subsystem/MetaHumanCharacterService.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Misc/Change.h"
@@ -187,6 +188,12 @@ struct FMetaHumanCharacterEditorData
 	FMetaHumanCharacterFaceMaterialSet HeadMaterials;
 	UPROPERTY()
 	TObjectPtr<class UMaterialInstanceDynamic> BodyMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+
+	UPROPERTY()
+	bool bClothingVisible = true;
 
 	// The latest skin settings to be used for generating textures and setting material parameters
 	TOptional<FMetaHumanCharacterSkinSettings> SkinSettings;
@@ -558,6 +565,9 @@ public:
 
 	/** Returns the material to apply to clothing when it should be translucent */
 	class UMaterialInterface* GetTranslucentClothingMaterial() const;
+
+	/* Sets the clothing visibility state on any character actor and optionally updates the body material with character data hidden face map */
+	void SetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanClothingVisibilityState InState, bool bUpdateMaterialHiddenFaces);
 
 	/**
 	 * Returns true when the input Character has an outfit selected in the collection
@@ -1275,6 +1285,16 @@ private:
 	 */
 	static void UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InPhysicsAsset, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
 
+	/**
+	 * Called on character instance updated. Updates body hidden faces map and body material
+	 */
+	void OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Updates hidden faces map on body material
+	 */
+	void UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
 private:
 
 	static ELodUpdateOption GetUpdateOptionForEditing();
@@ -1295,6 +1315,9 @@ private:
 
 	// Skin Tone Texture created from FaceTextureSynthesizer used in UI skin tone picker
 	TWeakObjectPtr<class UTexture2D> SkinToneTexture;
+
+	// Delegate handle for character instance update
+	FDelegateHandle CharacterInstanceUpdatedDelegateHandle;
 
 public:
 	/**

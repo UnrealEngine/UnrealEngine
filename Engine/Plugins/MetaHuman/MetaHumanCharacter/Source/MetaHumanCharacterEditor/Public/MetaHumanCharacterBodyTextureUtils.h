@@ -30,6 +30,10 @@ public:
 											  const struct FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 											  TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 
+	static void SetMaterialHiddenFacesTexture(TNotNull<UMaterialInstanceDynamic*> InBodyMID, const TObjectPtr<class UTexture2D>& InHiddenFacesTexture);
+
+	static void SetMaterialHiddenFacesTextureNoOp(TNotNull<UMaterialInstanceDynamic*> InBodyMID);
+
 	// See the similar functions in FMetaHumanCharacterTextureSynthesis 
 	static UTexture2D* CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage);
 };

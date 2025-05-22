@@ -26,6 +26,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> CombinedBodyMesh;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 };
 
 USTRUCT()
@@ -68,6 +71,9 @@ public:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
 };
 
 USTRUCT()
