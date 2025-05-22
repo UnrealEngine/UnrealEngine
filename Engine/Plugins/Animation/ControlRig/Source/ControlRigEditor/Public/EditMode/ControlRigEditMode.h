@@ -502,7 +502,7 @@ protected:
 	bool bSuspendHierarchyNotifs;
 
 	/** Shape actors */
-	TMap<UControlRig*,TArray<TObjectPtr<AControlRigShapeActor>>> ControlRigShapeActors;
+	TMap<TWeakObjectPtr<UControlRig>,TArray<TObjectPtr<AControlRigShapeActor>>> ControlRigShapeActors;
 
 	/** Manager for anim details proxies */
 	TObjectPtr<UAnimDetailsProxyManager> AnimDetailsProxyManager;
@@ -563,7 +563,7 @@ private:
 	void SetRigElementSelectionInternal(UControlRig* ControlRig, ERigElementType Type, const FName& InRigElementName, bool bSelected);
 
 	/** Set multiple RigElements' selection states. */
-	void SetRigElementsSelectionInternal(const TMap<UControlRig*, TArray<FRigElementKey>>& InRigElementsToSelect, const bool bSelected);
+	void SetRigElementsSelectionInternal(const TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& InRigElementsToSelect, bool bSelected);
 
 	/** Whether or not Pivot Transforms have changed, in which case we need to redraw viewport. */
 	bool HasPivotTransformsChanged() const;

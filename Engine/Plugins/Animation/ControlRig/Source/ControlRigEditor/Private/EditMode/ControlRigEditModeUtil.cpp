@@ -117,8 +117,8 @@ void FExplicitRotationInteraction::Apply(
 
 FSelectionHelper::FSelectionHelper(
 	FEditorViewportClient* InViewportClient,
-	const TMap<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors,
-	TMap<UControlRig*, TArray<FRigElementKey>>& OutElements)
+	const TMap<TWeakObjectPtr<UControlRig>, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors,
+	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& OutElements)
 	: ViewportClient(InViewportClient)
 	, ControlRigShapeActors(InControlRigShapeActors)
 	, Elements(OutElements)
@@ -162,24 +162,27 @@ void FSelectionHelper::GetFromFrustum(const FConvexVolume& InFrustum) const
 
 	if (bTransparentBoxSelection)
 	{
-		for (const auto& [ControlRig, ShapeActors]: ControlRigShapeActors)
+		for (const auto& [WeakControlRig, ShapeActors]: ControlRigShapeActors)
 		{
-			if (ControlRig && ControlRig->GetControlsVisible())
+			if (TStrongObjectPtr<UControlRig> ControlRig = WeakControlRig.Pin())
 			{
-				for (AControlRigShapeActor* ShapeActor : ShapeActors)
+				if (ControlRig && ControlRig->GetControlsVisible())
 				{
-					const bool bTreatShape = ShapeActor && ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor();
-					if (bTreatShape)
+					for (AControlRigShapeActor* ShapeActor : ShapeActors)
 					{
-						for (UActorComponent* Component : ShapeActor->GetComponents())
+						const bool bTreatShape = ShapeActor && ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor();
+						if (bTreatShape)
 						{
-							UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-							if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
+							for (UActorComponent* Component : ShapeActor->GetComponents())
 							{
-								if (PrimitiveComponent->IsShown(ViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, false /*only bsp*/, false/*encompass entire*/))
+								UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
+								if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
 								{
-									TArray<FRigElementKey>& Controls = Elements.FindOrAdd(ControlRig);
-									Controls.Add(ShapeActor->GetElementKey());
+									if (PrimitiveComponent->IsShown(ViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, false /*only bsp*/, false/*encompass entire*/))
+									{
+										TArray<FRigElementKey>& Controls = Elements.FindOrAdd(ControlRig.Get());
+										Controls.Add(ShapeActor->GetElementKey());
+									}
 								}
 							}
 						}

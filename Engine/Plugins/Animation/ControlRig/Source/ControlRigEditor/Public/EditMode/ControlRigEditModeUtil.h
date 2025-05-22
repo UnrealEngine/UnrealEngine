@@ -157,8 +157,8 @@ struct FSelectionHelper
 {
 	FSelectionHelper(
 		FEditorViewportClient* InViewportClient,
-		const TMap<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors,
-		TMap<UControlRig*, TArray<FRigElementKey>>& OutElements);
+		const TMap<TWeakObjectPtr<UControlRig>, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors,
+		TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& OutElements);
 
 	/**
 	 * Gets the elements contained in the frustum.
@@ -181,10 +181,10 @@ private:
 	FEditorViewportClient* ViewportClient = nullptr;
 
 	/** A reference to the edit mode's control shapes. */
-	const TMap<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& ControlRigShapeActors;
+	const TMap<TWeakObjectPtr<UControlRig>, TArray<TObjectPtr<AControlRigShapeActor>>>& ControlRigShapeActors;
 
 	/** The elements to be selected. */
-	TMap<UControlRig*, TArray<FRigElementKey>>& Elements;
+	TMap<TWeakObjectPtr<UControlRig>, TArray<FRigElementKey>>& Elements;
 
 	/** Current viewport settings. (used for strict box & transparent selection) */
 	const ULevelEditorViewportSettings* LevelEditorViewportSettings = nullptr;
