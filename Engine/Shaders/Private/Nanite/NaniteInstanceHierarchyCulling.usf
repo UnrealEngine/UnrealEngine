@@ -125,6 +125,13 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 	}
 #endif
 
+	// Early out if nothing is farfield & that is all we're interested in.
+	if ((RenderFlags & NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD) && (ChunkAttributes.AnyFlags & PCAF_ANY_RAYTRACING_FAR_FIELD) == 0u)
+	{
+		return;
+	}
+
+
 	FAabb CellRelativeBounds = ChunkAttributes.Aabb;
 	float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
 	float3 LocalBoundsCenter = (CellRelativeBounds.Min + CellRelativeBounds.Max) * 0.5f + ImplicitBoundsMin;
@@ -159,7 +166,7 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 		// TODO: Move out of the loop, logically all views in a group should share the preview translation
 		// TODO: Make the view compaction pull this data out of the view and store with the group?
 		float4x4 LocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PreViewTranslation));
-		float4x4 PrevLocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PrevPreViewTranslation));
+		float4x4 PrevLocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PrevPreViewTranslationHZB));
 
 		FBoxCull Cull;
 		Cull.Init(NaniteView, LocalBoundsCenter, LocalBoundsExtent, float4(1.0f, 1.0f, 1.0f, 1.0f), LocalToTranslatedWorld, PrevLocalToTranslatedWorld);

@@ -23,8 +23,10 @@ static TAutoConsoleVariable<int32> CVarHZBBuildUseCompute(
 BEGIN_SHADER_PARAMETER_STRUCT(FSharedHZBParameters, )
 	SHADER_PARAMETER(FVector4f, DispatchThreadIdToBufferUV)
 	SHADER_PARAMETER(FIntVector4, PixelViewPortMinMax)
+	SHADER_PARAMETER(FVector4f, InvDeviceZToWorldZTransform)
 	SHADER_PARAMETER(FVector2f, InputViewportMaxBound)
 	SHADER_PARAMETER(FVector2f, InvSize)
+	SHADER_PARAMETER(float, SceneDepthBias)
 
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ParentTextureMip)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ParentTextureMipSampler)
@@ -65,7 +67,7 @@ class FHZBBuildCS : public FGlobalShader
 
 	static constexpr int32 kMaxMipBatchSize = 4;
 
-	class FDimVisBufferFormat : SHADER_PERMUTATION_INT("VIS_BUFFER_FORMAT", 4);
+	class FDimVisBufferFormat : SHADER_PERMUTATION_INT("VIS_BUFFER_FORMAT", 5);
 	class FDimFurthest : SHADER_PERMUTATION_BOOL("DIM_FURTHEST");
 	class FDimClosest : SHADER_PERMUTATION_BOOL("DIM_CLOSEST");
 	class FDimFroxels : SHADER_PERMUTATION_BOOL("DIM_FROXELS");
@@ -88,7 +90,7 @@ class FHZBBuildCS : public FGlobalShader
 		{
 			return false;
 		}
-		// Necessarily reduce at least closest of furthest.
+		// Necessarily reduce at least closest or furthest.
 		if (!PermutationVector.Get<FDimFurthest>() && !PermutationVector.Get<FDimClosest>())
 		{
 			return false;
@@ -126,14 +128,21 @@ void BuildHZB(
 	FRDGTextureRef* OutFurthestHZBTexture,
 	EPixelFormat Format,
 	const FBuildHZBAsyncComputeParams* AsyncComputeParams,
-	const Froxel::FViewData* OutFroxelViewData)
+	const Froxel::FViewData* OutFroxelViewData,
+	FExtraParameters ExtraParameters)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "BuildHZB");
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BuildHZB);
 
+	uint32 SizeShift = 1u;
+	if (ExtraParameters.bLevel0Unscaled)
+	{
+		SizeShift = 0u;
+	}
+
 	FIntPoint HZBSize;
-	HZBSize.X = FMath::Max( FPlatformMath::RoundUpToPowerOfTwo( ViewRect.Width() ) >> 1, 1u );
-	HZBSize.Y = FMath::Max( FPlatformMath::RoundUpToPowerOfTwo( ViewRect.Height() ) >> 1, 1u );
+	HZBSize.X = FMath::Max( FPlatformMath::RoundUpToPowerOfTwo( ViewRect.Width() ) >> SizeShift, 1u );
+	HZBSize.Y = FMath::Max( FPlatformMath::RoundUpToPowerOfTwo( ViewRect.Height() ) >> SizeShift, 1u );
 
 	int32 NumMips = FMath::Max(FMath::FloorToInt(FMath::Log2(FMath::Max<float>(HZBSize.X, HZBSize.Y))), 1);
 
@@ -177,7 +186,7 @@ void BuildHZB(
 		FVector4f DispatchThreadIdToBufferUV, 
 		FVector2D InputViewportMaxBound,
 		FIntVector4 PixelViewPortMinMax, 
-		bool bOutputClosest, bool bOutputFurthest, bool bProduceFroxelData)
+		bool bOutputClosest, bool bOutputFurthest, bool bProduceFroxelData, bool bLevel0Copy)
 	{
 
 		FSharedHZBParameters ShaderParameters;
@@ -188,6 +197,8 @@ void BuildHZB(
 		ShaderParameters.VisBufferTexture = VisBufferTexture;
 		ShaderParameters.ParentTextureMip = ParentTextureMip;
 		ShaderParameters.ParentTextureMipSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		ShaderParameters.SceneDepthBias = ExtraParameters.SceneDepthBias;
+		ShaderParameters.InvDeviceZToWorldZTransform = ExtraParameters.InvDeviceZToWorldZTransform;
 
 		FIntPoint DstSize = FIntPoint::DivideAndRoundUp(HZBSize, 1 << StartDestMip);
 
@@ -216,10 +227,11 @@ void BuildHZB(
 				const int32 VisBufferFormatR32G32 = 1;
 				const int32 VisBufferFormatR32 = 2;
 				const int32 VisBufferFormatR64 = 3;
+				const int32 VisBufferFormatR32Copy = 4;
 
 				if (VisBufferTexture->Desc.Format == PF_R32_UINT)
 				{
-					VisBufferFormat = VisBufferFormatR32;
+					VisBufferFormat = bLevel0Copy ? VisBufferFormatR32Copy : VisBufferFormatR32;
 				}
 				else if (VisBufferTexture->Desc.Format == PF_R64_UINT)
 				{
@@ -297,7 +309,7 @@ void BuildHZB(
 	// Reduce first mips Closest and furtherest are done at same time.
 	{
 		FRDGTextureSRVRef ParentTextureMip = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SceneDepth));
-		FIntPoint SrcSize = VisBufferTexture ? VisBufferTexture->Desc.Extent : ParentTextureMip->Desc.Texture->Desc.Extent;
+		FIntPoint SrcSize = (VisBufferTexture && !ExtraParameters.bLevel0Unscaled) ? VisBufferTexture->Desc.Extent : ParentTextureMip->Desc.Texture->Desc.Extent;
 		
 		FVector4f DispatchThreadIdToBufferUV;
 		DispatchThreadIdToBufferUV.X = 2.0f / float(SrcSize.X);
@@ -317,7 +329,8 @@ void BuildHZB(
 			MaxMipBatchSizeFirstPass, /* StartDestMip = */ 0, 
 			DispatchThreadIdToBufferUV, InputViewportMaxBound, PixelViewPortMinMax,
 			/* bOutputClosest = */ bReduceClosestDepth, /* bOutputFurthest = */ true,
-			OutFroxelViewData != nullptr);
+			OutFroxelViewData != nullptr,
+			ExtraParameters.bLevel0Unscaled);
 	}
 
 	// Reduce the next mips
@@ -339,7 +352,7 @@ void BuildHZB(
 			ReduceMips(ParentTextureMip, SrcSize,
 				MaxMipBatchSize, StartDestMip, 
 				DispatchThreadIdToBufferUV, InputViewportMaxBound, PixelViewPortMinMax,
-				/* bOutputClosest = */ false, /* bOutputFurthest = */ true, false);
+				/* bOutputClosest = */ false, /* bOutputFurthest = */ true, false, false);
 		}
 
 		if (bReduceClosestDepth)
@@ -349,7 +362,7 @@ void BuildHZB(
 			ReduceMips(ParentTextureMip, SrcSize,
 				MaxMipBatchSize, StartDestMip, 
 				DispatchThreadIdToBufferUV, InputViewportMaxBound, PixelViewPortMinMax,
-				/* bOutputClosest = */ true, /* bOutputFurthest = */ false, false);
+				/* bOutputClosest = */ true, /* bOutputFurthest = */ false, false, false);
 		}
 	}
 
@@ -372,7 +385,8 @@ void BuildHZBFurthest(
 	const TCHAR* FurthestHZBName,
 	FRDGTextureRef* OutFurthestHZBTexture,
 	EPixelFormat Format,
-	const FBuildHZBAsyncComputeParams* AsyncComputeParams
+	const FBuildHZBAsyncComputeParams* AsyncComputeParams,
+	FExtraParameters ExtraParameters
 )
 {
 	BuildHZB(
@@ -387,5 +401,7 @@ void BuildHZBFurthest(
 		FurthestHZBName,
 		OutFurthestHZBTexture,
 		Format,
-		AsyncComputeParams);
+		AsyncComputeParams,
+		nullptr,
+		ExtraParameters);
 }

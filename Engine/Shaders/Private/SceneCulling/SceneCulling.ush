@@ -110,8 +110,9 @@ FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
 	return Aabb;
 }
 
-#define PCAF_ANY_CAST_SHADOW	(1u << 0u)
-#define PCAF_ANY_SKINNED_MESH	(1u << 1u)
+#define PCAF_ANY_CAST_SHADOW			(1u << 0u)
+#define PCAF_ANY_SKINNED_MESH			(1u << 1u)
+#define PCAF_ANY_RAYTRACING_FAR_FIELD	(1u << 2u)
 
 struct FInstanceChunkAttributes
 {

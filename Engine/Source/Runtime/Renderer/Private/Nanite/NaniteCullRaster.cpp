@@ -3163,7 +3163,7 @@ public:
 		const FRasterContext&	InRasterContext,
 		const FConfiguration&	InConfiguration,
 		const FIntRect&			InViewRect,
-		const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
+		const FRDGTextureRef	InPrevHZB,
 		FVirtualShadowMapArray*	InVirtualShadowMapArray );
 
 	friend class FInstanceHierarchyDriver;
@@ -3624,7 +3624,7 @@ private:
 	uint32			NumInstancesPreCull;
 	bool			bMultiView			= false;
 
-	TRefCountPtr<IPooledRenderTarget> PrevHZB; // If non-null, HZB culling is enabled
+	FRDGTextureRef	PrevHZB; // If non-null, HZB culling is enabled
 	FIntRect		HZBBuildViewRect;
 
 	FIntVector4		PageConstants;
@@ -3760,7 +3760,7 @@ TUniquePtr< IRenderer > IRenderer::Create(
 	const FRasterContext&	RasterContext,
 	const FConfiguration&	Configuration,
 	const FIntRect&			ViewRect,
-	const TRefCountPtr<IPooledRenderTarget>& PrevHZB,
+	const FRDGTextureRef	PrevHZB,
 	FVirtualShadowMapArray*	VirtualShadowMapArray )
 {
 	return MakeUnique< FRenderer >(
@@ -3785,7 +3785,7 @@ FRenderer::FRenderer(
 	const FRasterContext&	InRasterContext,
 	const FConfiguration&	InConfiguration,
 	const FIntRect&			InViewRect,
-	const TRefCountPtr<IPooledRenderTarget>& InPrevHZB,
+	const FRDGTextureRef	InPrevHZB,
 	FVirtualShadowMapArray*	InVirtualShadowMapArray
 )
 	: GraphBuilder( InGraphBuilder )
@@ -3825,20 +3825,21 @@ FRenderer::FRenderer(
 		Configuration.bDisableProgrammable = true;
 	}
 
-	RenderFlags |= Configuration.bDisableProgrammable	? NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE : 0u;
-	RenderFlags |= Configuration.bForceHWRaster			? NANITE_RENDER_FLAG_FORCE_HW_RASTER : 0u;
-	RenderFlags |= Configuration.bUpdateStreaming		? NANITE_RENDER_FLAG_OUTPUT_STREAMING_REQUESTS : 0u;
-	RenderFlags |= Configuration.bIsShadowPass			? NANITE_RENDER_FLAG_IS_SHADOW_PASS : 0u;
-	RenderFlags |= Configuration.bIsSceneCapture		? NANITE_RENDER_FLAG_IS_SCENE_CAPTURE : 0u;
-	RenderFlags |= Configuration.bIsReflectionCapture	? NANITE_RENDER_FLAG_IS_REFLECTION_CAPTURE : 0u;
-	RenderFlags |= Configuration.bIsLumenCapture		? NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE : 0u;
-	RenderFlags |= Configuration.bIsMaterialCache       ? NANITE_RENDER_FLAG_IS_MATERIAL_CACHE : 0u;
-	RenderFlags |= Configuration.bIsGameView			? NANITE_RENDER_FLAG_IS_GAME_VIEW : 0u;
-	RenderFlags |= Configuration.bGameShowFlag			? NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED : 0u;
+	RenderFlags |= Configuration.bDrawOnlyRayTracingFarField	? NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD : 0u;
+	RenderFlags |= Configuration.bDisableProgrammable			? NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE : 0u;
+	RenderFlags |= Configuration.bForceHWRaster					? NANITE_RENDER_FLAG_FORCE_HW_RASTER : 0u;
+	RenderFlags |= Configuration.bUpdateStreaming				? NANITE_RENDER_FLAG_OUTPUT_STREAMING_REQUESTS : 0u;
+	RenderFlags |= Configuration.bIsShadowPass					? NANITE_RENDER_FLAG_IS_SHADOW_PASS : 0u;
+	RenderFlags |= Configuration.bIsSceneCapture				? NANITE_RENDER_FLAG_IS_SCENE_CAPTURE : 0u;
+	RenderFlags |= Configuration.bIsReflectionCapture			? NANITE_RENDER_FLAG_IS_REFLECTION_CAPTURE : 0u;
+	RenderFlags |= Configuration.bIsLumenCapture				? NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE : 0u;
+	RenderFlags |= Configuration.bIsMaterialCache				? NANITE_RENDER_FLAG_IS_MATERIAL_CACHE : 0u;
+	RenderFlags |= Configuration.bIsGameView					? NANITE_RENDER_FLAG_IS_GAME_VIEW : 0u;
+	RenderFlags |= Configuration.bGameShowFlag					? NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED : 0u;
 #if WITH_EDITOR
-	RenderFlags |= Configuration.bEditorShowFlag		? NANITE_RENDER_FLAG_EDITOR_SHOW_FLAG_ENABLED : 0u;
+	RenderFlags |= Configuration.bEditorShowFlag				? NANITE_RENDER_FLAG_EDITOR_SHOW_FLAG_ENABLED : 0u;
 #endif
-	RenderFlags |= GNaniteShowStats != 0				? NANITE_RENDER_FLAG_WRITE_STATS : 0u;
+	RenderFlags |= GNaniteShowStats != 0						? NANITE_RENDER_FLAG_WRITE_STATS : 0u;
 
 	if (UseMeshShader(ShaderPlatform, SharedContext.Pipeline))
 	{
@@ -6231,8 +6232,8 @@ void FRenderer::DrawGeometry(
 	{
 		CullingParameters.InViews						= GraphBuilder.CreateSRV(ViewsBuffer);
 		CullingParameters.NumViews						= NumViews;		// See above - not used in most paths
-		CullingParameters.HZBTexture					= RegisterExternalTextureWithFallback(GraphBuilder, PrevHZB, GSystemTextures.BlackDummy);
-		CullingParameters.HZBSize						= PrevHZB ? PrevHZB->GetDesc().Extent : FVector2f(0.0f);
+		CullingParameters.HZBTexture					= PrevHZB ? PrevHZB : GSystemTextures.GetBlackDummy(GraphBuilder);
+		CullingParameters.HZBSize						= PrevHZB ? PrevHZB->Desc.Extent : FVector2f(0.0f);
 		CullingParameters.HZBSampler					= TStaticSamplerState< SF_Point, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
 		CullingParameters.PageConstants					= PageConstants;
 		CullingParameters.MaxCandidateClusters			= Nanite::FGlobalResources::GetMaxCandidateClusters();
@@ -6259,7 +6260,7 @@ void FRenderer::DrawGeometry(
 			HZBPageRectBoundsRDG	= GraphBuilder.RegisterExternalBuffer( PrevBuffers.UncachedPageRectBounds,	TEXT("Shadow.Virtual.HZBPageRectBounds") );
 			HZBPageFlagsRDG			= GraphBuilder.RegisterExternalTexture( PrevBuffers.PageFlags,				TEXT("Shadow.Virtual.HZBPageFlags") );
 		}
-		CullingParameters.HZBTextureArray = RegisterExternalTextureWithFallback(GraphBuilder, PrevHZB, GSystemTextures.BlackArrayDummy);
+		CullingParameters.HZBTextureArray			= PrevHZB ? PrevHZB : GSystemTextures.GetBlackArrayDummy(GraphBuilder);
 		VirtualTargetParameters.HZBPageTable		= HZBPageTableRDG;
 		VirtualTargetParameters.HZBPageRectBounds	= GraphBuilder.CreateSRV( HZBPageRectBoundsRDG );
 		VirtualTargetParameters.HZBPageFlags		= HZBPageFlagsRDG;

@@ -122,6 +122,48 @@ extern int32 GNanitePickingDomain;
 
 extern DynamicRenderScaling::FBudget GDynamicNaniteScalingPrimary;
 
+static TAutoConsoleVariable<int32> CVarNanitePrimeHZBMode(
+	TEXT("r.Nanite.PrimeHZB"),
+	0,
+	TEXT("If enabled, a separate pass is rendered to prime the HZB before Nanite visbuffer if there is no HZB present.\n")
+	TEXT("   0 == off (default)\n")
+	TEXT("   1 == run if no HZB available.")
+	TEXT("   2 == Force on, mainly for testing / debugging purposes."),
+	ECVF_RenderThreadSafe
+);
+static TAutoConsoleVariable<bool> CVarNanitePrimeHZBOnlyRTFarField(
+	TEXT("r.Nanite.PrimeHZB.DrawOnlyRTFarField"),
+	true,
+	TEXT("If enabled, draw only geometry marked as ray tracing far field in the HZB priming pass."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarNanitePrimeHZBRenderSizeBias(
+	TEXT("r.Nanite.PrimeHZB.RenderSizeBias"),
+	2,
+	TEXT("Log2 scale factor by which to downsize the rendered HZB."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNanitePrimeHZBDepthBias(
+	TEXT("r.Nanite.PrimeHZB.SceneDepthBias"),
+	150.0f,
+	TEXT("Bias in world units by which to shift the HZB depth to avoid self occlusion from coarse representations drawn into the HZB."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarNanitePrimeHZBMPPE(
+	TEXT("r.Nanite.PrimeHZB.MaxPixelsPerEdgeMultiplier"),
+	32.0f,
+	TEXT("Max pixel per edge scale factor used to aggressively reduce the rendered geometrical detail."),
+	ECVF_RenderThreadSafe
+);
+static TAutoConsoleVariable<bool> CVarNanitePrimeHZBSampleNonNanite(
+	TEXT("r.Nanite.PrimeHZB.SampleNonNanite"),
+	false,
+	TEXT("Sample the scene depth buffer if available."),
+	ECVF_RenderThreadSafe
+);
 static TAutoConsoleVariable<int32> CVarClearCoatNormal(
 	TEXT("r.ClearCoatNormal"),
 	0,
@@ -155,6 +197,12 @@ static FAutoConsoleVariableRef CVarCaptureNextRenderFrame(
 	TEXT("0 to capture the immideately next frame using e.g. RenderDoc or PIX.\n")
 	TEXT(" > 0: N frames delay\n")
 	TEXT(" < 0: disabled"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarDebugDrawOnlyRTFarField(
+	TEXT("r.Nanite.Debug.RenderOnlyRayTracingFarField"),
+	false,
+	TEXT("Debug utility to render on the geometry marked as ray tracing far field into the visbuffer."),
 	ECVF_RenderThreadSafe);
 
 #endif
@@ -312,6 +360,7 @@ DEFINE_GPU_STAT(CustomRenderPasses);
 DECLARE_GPU_STAT(Substrate);
 
 DECLARE_GPU_STAT_NAMED(NaniteVisBuffer, TEXT("Nanite VisBuffer"));
+DECLARE_GPU_STAT_NAMED(NanitePrimeHZB, TEXT("Nanite PrimeHZB"));
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BasePass Total Raster Bins"), STAT_NaniteBasePassTotalRasterBins, STATGROUP_Nanite);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BasePass Visible Raster Bins"), STAT_NaniteBasePassVisibleRasterBins, STATGROUP_Nanite);
@@ -1285,14 +1334,16 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 		CullingConfig.bTwoPassOcclusion = true;
 		CullingConfig.bUpdateStreaming = true;
 		CullingConfig.bPrimaryContext = true;
-
+#if !UE_BUILD_SHIPPING
+		CullingConfig.bDrawOnlyRayTracingFarField = CVarDebugDrawOnlyRTFarField.GetValueOnRenderThread();
+#endif
 		static FString EmptyFilterName = TEXT(""); // Empty filter represents primary view.
 		CullingConfig.bExtractStats = Nanite::IsStatFilterActive(EmptyFilterName);
 
 		const bool bDrawSceneViewsInOneNanitePass = InViews.Num() > 1 && Nanite::ShouldDrawSceneViewsInOneNanitePass(InViews[0]);
 
 		// creates one or more Nanite views (normally one per view unless drawing multiple views together - e.g. Stereo ISR views)
-		auto CreateNaniteViews = [bDrawSceneViewsInOneNanitePass, &InViews, &PrimaryNaniteViews, &GraphBuilder](const FViewInfo& View, int32 ViewIndex, const FIntPoint& RasterTextureSize, float MaxPixelsPerEdgeMultipler, TArray<FConvexVolume> &OutViewsCullingVolumes) -> Nanite::FPackedViewArray*
+		auto CreateNaniteViews = [bDrawSceneViewsInOneNanitePass, &InViews, &PrimaryNaniteViews, &GraphBuilder](const FViewInfo& View, int32 ViewIndex, const FIntPoint& RasterTextureSize, FIntRect InHZBTestRect, float MaxPixelsPerEdgeMultipler, bool bUseCurrentAsPreviousForHZb, TArray<FConvexVolume> &OutViewsCullingVolumes) -> Nanite::FPackedViewArray*
 		{
 			Nanite::FPackedViewArray::ArrayType OutViews;
 
@@ -1300,7 +1351,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			// to account for a rare case when the primary view doesn't start from 0, 0 (maybe can happen in splitscreen?)
 			FIntRect HZBTestRect = bDrawSceneViewsInOneNanitePass ?
 				View.PrevViewInfo.ViewRect :
-				FIntRect(0, 0, View.PrevViewInfo.ViewRect.Width(), View.PrevViewInfo.ViewRect.Height());
+				InHZBTestRect;
 
 			Nanite::FPackedView PackedView = Nanite::CreatePackedViewFromViewInfo(
 				View,
@@ -1309,7 +1360,8 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				/* StreamingPriorityCategory = */ 3,
 				/* MinBoundsRadius = */ 0.0f,
 				MaxPixelsPerEdgeMultipler,
-				&HZBTestRect
+				&HZBTestRect,
+				bUseCurrentAsPreviousForHZb
 			);
 			OutViewsCullingVolumes.Add(View.ViewFrustum);
 			OutViews.Add(PackedView);
@@ -1381,8 +1433,100 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			}
 			MaxPixelsPerEdgeMultipler /= QualityScale;
 
+			TRefCountPtr<IPooledRenderTarget> HZBToUseResource = !bIsEarlyDepthComplete ? View.PrevViewInfo.NaniteHZB : View.PrevViewInfo.HZB;
+
+			FRDGTextureRef HZBToUse = HZBToUseResource.IsValid() ? GraphBuilder.RegisterExternalTexture(HZBToUseResource) : nullptr;
+
+			// We don't support he multi-view render here.
+			const bool bRenderNanitePrimeHZBPass = !bDrawSceneViewsInOneNanitePass
+			 && ((CVarNanitePrimeHZBMode.GetValueOnRenderThread() != 0 && HZBToUse == nullptr) || CVarNanitePrimeHZBMode.GetValueOnRenderThread() == 2);
+
+			FIntRect HZBTestRect = FIntRect(0, 0, View.PrevViewInfo.ViewRect.Width(), View.PrevViewInfo.ViewRect.Height());
+
+			// Draw extra low detail pass to prime the HZB
+			if (bRenderNanitePrimeHZBPass)
+			{
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, NanitePrimeHZB, "Nanite::PrimeHZB");
+				RDG_GPU_STAT_SCOPE(GraphBuilder, NanitePrimeHZB);
+
+				// 1. Figure out the correct down-sampled view rect.
+				uint32 RenderSizeBias = 1u + FMath::Max(0, CVarNanitePrimeHZBRenderSizeBias.GetValueOnRenderThread());
+				FIntPoint HZBRenderSize = FIntPoint(
+					FMath::Max(1, View.ViewRect.Width() >> RenderSizeBias),
+					FMath::Max(1, View.ViewRect.Height() >> RenderSizeBias));
+
+				Nanite::FRasterContext HzbRasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, HZBRenderSize, RasterTextureRect, Nanite::EOutputBufferMode::DepthOnly);
+				Nanite::FConfiguration HzbCullingConfig = { 0 };
+				HzbCullingConfig.bTwoPassOcclusion = false;
+				HzbCullingConfig.bPrimaryContext = false;
+				HzbCullingConfig.bDrawOnlyRayTracingFarField = CVarNanitePrimeHZBOnlyRTFarField.GetValueOnRenderThread();
+
+
+				FIntRect HZBRenderViewRect = FIntRect(0, 0, HZBRenderSize.X, HZBRenderSize.Y);
+				
+				// Set up the HZB test rect for nanite render.
+				HZBTestRect = HZBRenderViewRect * 2;
+
+				Nanite::FPackedViewParams PackedViewParams = Nanite::CreateViewParamsFromViewInfo(
+					View,
+					HZBRenderSize,
+					NANITE_VIEW_FLAG_HZBTEST | NANITE_VIEW_FLAG_NEAR_CLIP,
+					/* StreamingPriorityCategory = */ 3,
+					/* MinBoundsRadius = */ 0.0f,
+					MaxPixelsPerEdgeMultipler * CVarNanitePrimeHZBMPPE.GetValueOnRenderThread(),
+					&HZBRenderViewRect);
+
+				PackedViewParams.ViewRect = HZBRenderViewRect;
+				PackedViewParams.RasterContextSize = HZBRenderSize;
+
+				Nanite::FPackedViewArray* NaniteViewsToRenderHZB = Nanite::FPackedViewArray::Create(GraphBuilder, Nanite::CreatePackedView(PackedViewParams));
+				// TODO: there's really no need for a separate query, it also doesn't really do anything anymore for the broad cases, just grabs all the chunks.
+				TArray<FConvexVolume> ViewsToRenderCullingVolumesHZB;
+				ViewsToRenderCullingVolumesHZB.Add(View.ViewFrustum);
+				FSceneInstanceCullingQuery* SceneInstanceCullQueryHZB = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumesHZB);
+
+				TUniquePtr< Nanite::IRenderer > NaniteHLODRenderer = Nanite::IRenderer::Create(
+					GraphBuilder,
+					*Scene,
+					View,
+					GetSceneUniforms(),
+					SharedContext,
+					HzbRasterContext,
+					HzbCullingConfig,
+					HZBRenderViewRect,
+					nullptr
+				);
+
+				NaniteHLODRenderer->DrawGeometry(
+					Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+					nullptr,
+					*NaniteViewsToRenderHZB,
+					SceneInstanceCullQueryHZB
+				);
+
+				FRDGTextureRef FurthestHZBTexture;
+				BuildHZBFurthest(
+					GraphBuilder,
+					(SceneTextures.Depth.Resolve && CVarNanitePrimeHZBSampleNonNanite.GetValueOnRenderThread()) 
+						? SceneTextures.Depth.Resolve
+						: GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy),
+					HzbRasterContext.DepthBuffer,
+					HZBRenderViewRect,
+					FeatureLevel,
+					ShaderPlatform,
+					TEXT("NanitePrimedHZB"),
+					/* OutFurthestHZBTexture = */ &FurthestHZBTexture,
+					BuildHZBDefaultPixelFormat,
+					nullptr,
+					// Configure HZB build to use bias & not rescale the base level.
+					{ View.InvDeviceZToWorldZTransform, CVarNanitePrimeHZBDepthBias.GetValueOnRenderThread(), true });
+
+					HZBToUse = FurthestHZBTexture;
+				
+			}
+
 			TArray<FConvexVolume> ViewsToRenderCullingVolumes;
-			Nanite::FPackedViewArray* NaniteViewsToRender = CreateNaniteViews(View, ViewIndex, RasterTextureSize, MaxPixelsPerEdgeMultipler, ViewsToRenderCullingVolumes);
+			Nanite::FPackedViewArray* NaniteViewsToRender = CreateNaniteViews(View, ViewIndex, RasterTextureSize, HZBTestRect, MaxPixelsPerEdgeMultipler, bRenderNanitePrimeHZBPass, ViewsToRenderCullingVolumes);
 
 			TUniquePtr< Nanite::IRenderer > NaniteRenderer;
 
@@ -1402,10 +1546,10 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					RasterContext,
 					CullingConfig,
 					ViewRect,
-					!bIsEarlyDepthComplete ? View.PrevViewInfo.NaniteHZB : View.PrevViewInfo.HZB
+					HZBToUse
 				);
 
-				FSceneInstanceCullingQuery *SceneInstanceCullQuery = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
+				FSceneInstanceCullingQuery* SceneInstanceCullQuery = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
 				NaniteRenderer->DrawGeometry(
 					Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
 					RasterResults.VisibilityQuery,

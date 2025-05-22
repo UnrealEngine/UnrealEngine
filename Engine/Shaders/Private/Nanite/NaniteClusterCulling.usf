@@ -413,7 +413,7 @@ struct FNaniteTraversalClusterCullCallback
 		BRANCH
 		if (bVisible)
 		{
-			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 			FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 			FNodeCullingBounds NodeBounds = InitNodeCullingBounds(HierarchyNodeSlice);
 
@@ -664,7 +664,7 @@ struct FNaniteTraversalClusterCullCallback
 		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster.InstanceId);
 		FNaniteView NaniteView = GetNaniteView(VisibleCluster.ViewId);
 		FCluster Cluster = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
-		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 		const uint HWClusterCounterIndex = GetHWClusterCounterIndex(RenderFlags);
 		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 		FNodeCullingBounds ClusterBounds = InitNodeCullingBounds(InstanceData, VisibleCluster, Cluster);

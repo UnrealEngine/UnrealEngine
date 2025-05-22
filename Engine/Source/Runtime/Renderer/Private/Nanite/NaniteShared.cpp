@@ -157,6 +157,17 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.PrevPreViewTranslationHigh	= PrevPreViewTranslation.High;
 	PackedView.PrevPreViewTranslationLow	= PrevPreViewTranslation.Low;
 
+	if (Params.bUseCurrentPreTranslationForHZB)
+	{
+		PackedView.PrevPreViewTranslationHZBHigh	= AbsolutePreViewTranslation.High;
+		PackedView.PrevPreViewTranslationHZBLow		= AbsolutePreViewTranslation.Low;
+	}
+	else
+	{
+		PackedView.PrevPreViewTranslationHZBHigh	= PrevPreViewTranslation.High;
+		PackedView.PrevPreViewTranslationHZBLow		= PrevPreViewTranslation.Low;
+	}
+
 	PackedView.ViewRect = FIntVector4(ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 	PackedView.ViewSizeAndInvSize = ViewSizeAndInvSize;
 
@@ -241,7 +252,7 @@ FPackedViewArray* FPackedViewArray::CreateWithSetupTask(FRDGBuilder& GraphBuilde
 	return ViewArray;
 }
 
-FPackedView CreatePackedViewFromViewInfo
+FPackedViewParams CreateViewParamsFromViewInfo
 (
 	const FViewInfo& View,
 	FIntPoint RasterContextSize,
@@ -252,7 +263,6 @@ FPackedView CreatePackedViewFromViewInfo
 	const FIntRect* InHZBTestViewRect
 )
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(CreatePackedViewFromViewInfo);
 	FPackedViewParams Params;
 	Params.ViewMatrices = View.ViewMatrices;
 	Params.PrevViewMatrices = View.PrevViewInfo.ViewMatrices;
@@ -268,6 +278,26 @@ FPackedView CreatePackedViewFromViewInfo
 	Params.GlobalClippingPlane = View.GlobalClippingPlane;
 	Params.SceneRendererPrimaryViewId = View.SceneRendererPrimaryViewId;
 
+	return Params;
+}
+
+FPackedView CreatePackedViewFromViewInfo
+(
+	const FViewInfo& View,
+	FIntPoint RasterContextSize,
+	uint32 Flags,
+	uint32 StreamingPriorityCategory,
+	float MinBoundsRadius,
+	float MaxPixelsPerEdgeMultipler,
+	const FIntRect* InHZBTestViewRect,
+	bool bUseCurrentPreTranslationForHZB
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreatePackedViewFromViewInfo);
+
+	FPackedViewParams Params = CreateViewParamsFromViewInfo(View, RasterContextSize, Flags, StreamingPriorityCategory, MinBoundsRadius, MaxPixelsPerEdgeMultipler, InHZBTestViewRect);
+
+	Params.bUseCurrentPreTranslationForHZB = bUseCurrentPreTranslationForHZB;
 	return CreatePackedView(Params);
 }
 

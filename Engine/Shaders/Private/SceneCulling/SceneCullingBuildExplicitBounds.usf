@@ -124,6 +124,10 @@ void ProcessInstance(uint InstanceId, FDFVector3 WorldToBlockRelativeTranslation
 			// Only relevant for skinned meshes
 			InOutAttributes.MinAnimationMinScreenSize = min(InOutAttributes.MinAnimationMinScreenSize, PrimitiveData.AnimationMinScreenSize);
 		}	
+		if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_FAR_FIELD) != 0u)
+		{
+			InOutAttributes.AnyFlags |= PCAF_ANY_RAYTRACING_FAR_FIELD;
+		}	
 	}
 }
 

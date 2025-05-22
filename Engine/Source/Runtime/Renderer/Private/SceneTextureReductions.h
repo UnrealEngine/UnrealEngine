@@ -5,6 +5,7 @@
 #include "PixelFormat.h"
 #include "RenderGraphFwd.h"
 #include "RHIFwd.h"
+#include "Math/Vector4.h"
 
 namespace Froxel
 {
@@ -17,6 +18,13 @@ struct FBuildHZBAsyncComputeParams
 };
 
 static constexpr EPixelFormat BuildHZBDefaultPixelFormat = PF_R16F;
+
+struct FExtraParameters
+{
+	FVector4f InvDeviceZToWorldZTransform = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
+	float SceneDepthBias = 0.0f;
+	bool bLevel0Unscaled = false;
+};
 
 void BuildHZB(
 	FRDGBuilder& GraphBuilder,
@@ -31,7 +39,9 @@ void BuildHZB(
 	FRDGTextureRef* OutFurthestHZBTexture,
 	EPixelFormat Format = BuildHZBDefaultPixelFormat,
 	const FBuildHZBAsyncComputeParams* AsyncComputeParams = nullptr,
-	const Froxel::FViewData* OutFroxelData = nullptr);
+	const Froxel::FViewData* OutFroxelData = nullptr,
+	FExtraParameters ExtraParameters = {});
+
 
 // Build only the furthest HZB
 void BuildHZBFurthest(
@@ -44,4 +54,5 @@ void BuildHZBFurthest(
 	const TCHAR* FurthestHZBName,
 	FRDGTextureRef* OutFurthestHZBTexture,
 	EPixelFormat Format = BuildHZBDefaultPixelFormat,
-	const FBuildHZBAsyncComputeParams* AsyncComputeParams = nullptr);
+	const FBuildHZBAsyncComputeParams* AsyncComputeParams = nullptr,
+	FExtraParameters ExtraParameters = {});

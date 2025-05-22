@@ -83,10 +83,8 @@ struct FPackedView
 	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
 	uint32			Padding1;
 	FVector2f		DynamicDepthCullRange;
-	uint32			Padding2[2];
-	
-
-	
+	FVector3f		PrevPreViewTranslationHZBHigh;
+	FVector3f		PrevPreViewTranslationHZBLow;
 
 	/**
 	 * Calculates the LOD scales assuming view size and projection is already set up.
@@ -175,6 +173,7 @@ struct FPackedViewParams
 	uint32 InstanceOcclusionQueryMask = 0;
 	uint32 LightingChannelMask = 0b111; // All channels are visible by default
 	bool bUseLightingChannelMask = false;
+	bool bUseCurrentPreTranslationForHZB = false;
 
 	int32 SceneRendererPrimaryViewId = -1;
 	// clip-space Far/Near extra culling range for dynamic geometry (for VSM)
@@ -190,6 +189,18 @@ void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedView
 FPackedView CreatePackedView(const FPackedViewParams& Params);
 
 // Convenience function to pull relevant packed view parameters out of a FViewInfo
+FPackedViewParams CreateViewParamsFromViewInfo
+(
+	const FViewInfo& View,
+	FIntPoint RasterContextSize,
+	uint32 Flags,
+	uint32 StreamingPriorityCategory,
+	float MinBoundsRadius,
+	float MaxPixelsPerEdgeMultipler,
+	const FIntRect* InHZBTestViewRect
+);
+
+// Convenience function to pull relevant packed view parameters out of a FViewInfo and create a packed view
 FPackedView CreatePackedViewFromViewInfo(
 	const FViewInfo& View,
 	FIntPoint RasterContextSize,
@@ -198,7 +209,8 @@ FPackedView CreatePackedViewFromViewInfo(
 	float MinBoundsRadius = 0.0f,
 	float MaxPixelsPerEdgeMultipler = 1.0f,
 	/** Note: this rect should be in HZB space. */
-	const FIntRect* InHZBTestViewRect = nullptr
+	const FIntRect* InHZBTestViewRect = nullptr,
+	bool bUseCurrentPreTranslationForHZB = false
 );
 
 /** Whether to draw multiple FSceneView in one Nanite pass (as opposed to view by view). */

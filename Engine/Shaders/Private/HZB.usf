@@ -14,6 +14,8 @@ float4 DispatchThreadIdToBufferUV;
 float2 InvSize;
 float2 InputViewportMaxBound;
 uint4 PixelViewPortMinMax;	// Max is inclusive
+float SceneDepthBias;
+float4 InvDeviceZToWorldZTransform;
 
 Texture2D		ParentTextureMip;
 SamplerState	ParentTextureMipSampler;
@@ -54,6 +56,22 @@ RWTexture2D<float> ClosestHZBOutput_3;
 
 groupshared uint SharedMinDeviceZ[GROUP_TILE_SIZE * GROUP_TILE_SIZE];
 groupshared float SharedMaxDeviceZ[GROUP_TILE_SIZE * GROUP_TILE_SIZE];
+
+float ConvertFromDeviceZ(float DeviceZ, float4 InvDeviceZToWorldZTransform)
+{
+	// Supports ortho and perspective, see CreateInvDeviceZToWorldZTransform()
+	return DeviceZ * InvDeviceZToWorldZTransform[0] + InvDeviceZToWorldZTransform[1] + 1.0f / (DeviceZ * InvDeviceZToWorldZTransform[2] - InvDeviceZToWorldZTransform[3]);
+}
+
+float ConvertToDeviceZ(float SceneDepth, float4 InvDeviceZToWorldZTransform)
+{
+	// Ortho (no access to View here).
+	if (InvDeviceZToWorldZTransform[0] != 0.0f)
+	{
+		return (SceneDepth - InvDeviceZToWorldZTransform[1] + 1.0f) / InvDeviceZToWorldZTransform[0];
+	}
+	return 1.0f / ((SceneDepth + InvDeviceZToWorldZTransform[3]) * InvDeviceZToWorldZTransform[2]);
+}
 
 float RoundUpF16(float DeviceZ)
 {
@@ -144,6 +162,9 @@ float4 Gather4VisZ(float2 BufferUV, uint2 PixelCoord)
 // 32b depth only version
 Texture2D<uint> VisBufferTexture;
 
+
+#if VIS_BUFFER_FORMAT == 2
+
 float4 Gather4VisZ(float2 BufferUV, uint2 PixelCoord)
 {
 #if COMPILER_SUPPORTS_GATHER_UINT
@@ -160,6 +181,17 @@ float4 Gather4VisZ(float2 BufferUV, uint2 PixelCoord)
 	return asfloat(Out);
 #endif
 }
+
+#else
+
+float SampleVisZ(uint2 PixelCoord)
+{
+	uint2 ClampedPixelCoord = min(PixelCoord.xy, PixelViewPortMinMax.zw - 1);
+	uint Out = VisBufferTexture[ClampedPixelCoord.xy].r;	// (-, -)
+	return asfloat(Out);
+}
+
+#endif
 
 #endif
 
@@ -199,6 +231,19 @@ void HZBBuildCS(
 	bool bValidGroup = all(MinPixelCoord < PixelViewPortMinMax.zw);
 
 	float2 BufferUV = (DispatchThreadId + 0.5) * DispatchThreadIdToBufferUV.xy + DispatchThreadIdToBufferUV.zw;
+
+#if VIS_BUFFER_FORMAT == 4
+
+	// In this case, this is the regular depth buffer (non-nanite) and we must sample using the original coordinates.
+	// Note that when we sample with a stride (in case the HZB is smaller, which is the usual case), this is not conservative.
+	float4 DeviceZx4 = Gather4(ParentTextureMip, ParentTextureMipSampler, BufferUV * 0.5f);
+
+	uint2 SrcPixelCoord = DispatchThreadId;
+	float DeviceZ = SampleVisZ(SrcPixelCoord);
+	DeviceZ = saturate(ConvertToDeviceZ(ConvertFromDeviceZ(DeviceZ, InvDeviceZToWorldZTransform) + SceneDepthBias, InvDeviceZToWorldZTransform));
+	float MinDeviceZ = max(DeviceZ, min(min3(DeviceZx4.x, DeviceZx4.y, DeviceZx4.z), DeviceZx4.w));
+	float MaxDeviceZ = DeviceZ;
+#else
 	float4 DeviceZ = Gather4(ParentTextureMip, ParentTextureMipSampler, BufferUV);
 
 	uint2 SrcPixelCoord = (DispatchThreadId << 1) + PixelViewPortMinMax.xy;
@@ -223,6 +268,7 @@ void HZBBuildCS(
 	{
 		HashBuildFroxelsFromDeviceZ(DeviceZ, GroupThreadIndex, LocalLinearTileId, GroupTileOffset);
 	}
+#endif
 #endif
 	
 	uint2 OutputPixelPos = DispatchThreadId;

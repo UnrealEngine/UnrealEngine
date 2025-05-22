@@ -192,6 +192,7 @@ struct FNaniteView
 	float4      MaterialCachePageAdvanceAndInvCount;
 	FDFVector3	PreViewTranslation;
 	FDFVector3	PrevPreViewTranslation;
+	FDFVector3	PrevPreViewTranslationHZB;
 	FDFVector3	WorldCameraOrigin;
 	float3		CullingViewOriginTranslatedWorld;
 	float3		ViewForward;
@@ -918,6 +919,7 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 	NaniteView.MaterialCachePageAdvanceAndInvCount = PackedView.MaterialCachePageAdvanceAndInvCount;
 	NaniteView.PreViewTranslation			= MakeDFVector3(PackedView.PreViewTranslationHigh, PackedView.PreViewTranslationLow);
 	NaniteView.PrevPreViewTranslation		= MakeDFVector3(PackedView.PrevPreViewTranslationHigh, PackedView.PrevPreViewTranslationLow);
+	NaniteView.PrevPreViewTranslationHZB	= MakeDFVector3(PackedView.PrevPreViewTranslationHZBHigh, PackedView.PrevPreViewTranslationHZBLow);
 	NaniteView.WorldCameraOrigin			= MakeDFVector3(ViewOriginHigh, PackedView.ViewOriginLow);
 	NaniteView.CullingViewOriginTranslatedWorld = PackedView.CullingViewOriginTranslatedWorld;
 	NaniteView.ViewForward					= PackedView.ViewForward;

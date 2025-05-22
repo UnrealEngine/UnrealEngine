@@ -3553,7 +3553,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			RasterContext,
 			CullingConfig,
 			VirtualShadowViewRect,
-			bPrevHZBValid ? HZBPhysicalArray : nullptr,
+			bPrevHZBValid ? GraphBuilder.RegisterExternalTexture(HZBPhysicalArray) : nullptr,
 			this
 		);
 

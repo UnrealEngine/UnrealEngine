@@ -152,7 +152,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 	if (ViewDataIndex < NumCullingViews)
 	{
 		FNaniteView NaniteView = GetNaniteView(ViewDataIndex);
-		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+		FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 
 		FBoxCull Cull;
 		Cull.Init(

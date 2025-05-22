@@ -113,6 +113,11 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 	const bool bGameShowFlag					= (RenderFlags & NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED) != 0u;
 	const bool bIsLumenCapture					= (RenderFlags & NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE) != 0u;
 
+	if (RenderFlags & NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD)
+	{
+		return (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_FAR_FIELD);
+	}
+
 	if (bForceHidden)
 	{
 		// Primitive is forcibly hidden
@@ -376,7 +381,7 @@ void InstanceCull(
 			uint ViewId = ViewDrawGroup.FirstView + ViewIndex;
 
 			FNaniteView NaniteView = GetNaniteView(ViewId);
-			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 
 			const bool bLightingChannelMismatch = NaniteView.bUseLightingChannelMask && ((NaniteView.LightingChannelMask & PrimLightingChannelMask) == 0u);
 

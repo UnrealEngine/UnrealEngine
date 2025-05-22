@@ -229,7 +229,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			uint CullingFlags = INSTANCE_CULLING_FLAGS_DEFAULT;
 			bool bEnableWPO = DrawCommandDesc.bMaterialUsesWorldPositionOffset;
 		
-			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
+			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData, true);
 
 			FBoxCull Cull;
 			Cull.Init(

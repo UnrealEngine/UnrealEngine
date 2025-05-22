@@ -55,5 +55,6 @@ struct FPackedNaniteView
 	int			SceneRendererPrimaryViewId;
 	uint		Padding1;
 	float2		DynamicDepthCullRange;
-	uint2		Padding2;
+	float3		PrevPreViewTranslationHZBHigh;
+	float3		PrevPreViewTranslationHZBLow;
 };

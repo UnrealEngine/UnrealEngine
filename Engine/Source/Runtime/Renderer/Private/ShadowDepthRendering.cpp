@@ -1465,8 +1465,8 @@ static void RenderShadowDepthAtlasNanite(
 			// NOTE: Rendering into an atlas like this is not going to work properly with HZB, but we are not currently using HZB here.
 			// It might be worthwhile going through the virtual SM rendering path even for "dense" cases even just for proper handling of all the details.
 			FIntRect FullAtlasViewRect(FIntPoint(0, 0), AtlasSize);
-			TRefCountPtr<IPooledRenderTarget> PrevAtlasHZB = bUseHZB ? PrevAtlasHZBs[AtlasIndex] : nullptr;
-	
+			FRDGTextureRef PrevAtlasHZB = (bUseHZB && PrevAtlasHZBs[AtlasIndex]) ? GraphBuilder.RegisterExternalTexture(PrevAtlasHZBs[AtlasIndex]) : nullptr;
+
 			Nanite::FConfiguration CullingConfig = { 0 };
 			CullingConfig.bIsShadowPass = true;
 			CullingConfig.bTwoPassOcclusion = true;
@@ -1807,7 +1807,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
 					SharedContext.Pipeline = Nanite::EPipeline::Shadows;
 					
-					TRefCountPtr<IPooledRenderTarget> PrevHZB = (PrevShadowState && bUseHZB) ? PrevShadowState->HZB : nullptr;
+					FRDGTextureRef PrevHZB = (bUseHZB && PrevShadowState && PrevShadowState->HZB) ? GraphBuilder.RegisterExternalTexture(PrevShadowState->HZB) : nullptr;
 
 					Nanite::FConfiguration CullingConfig = { 0 };
 					CullingConfig.bIsShadowPass	= true;

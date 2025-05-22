@@ -28,14 +28,19 @@ FInstanceSceneData GetInstanceSceneDataUnchecked(inout FVisibleCluster VisibleCl
 	return InstanceData;
 }
 
-FInstanceDynamicData CalculateInstanceDynamicData( FNaniteView NaniteView, FInstanceSceneData InstanceData )
+FInstanceDynamicData CalculateInstanceDynamicData( FNaniteView NaniteView, FInstanceSceneData InstanceData, bool bSetUpForCulling  = false)
 {
-	float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
-	float4x4 PrevLocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.PrevLocalToWorld, NaniteView.PrevPreViewTranslation);
-
 	FInstanceDynamicData DynamicData;
-	DynamicData.LocalToTranslatedWorld = LocalToTranslatedWorld;
-	DynamicData.PrevLocalToTranslatedWorld = PrevLocalToTranslatedWorld;
+	DynamicData.LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.LocalToWorld, NaniteView.PreViewTranslation);
+	if (bSetUpForCulling)
+	{
+		DynamicData.PrevLocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.PrevLocalToWorld, NaniteView.PrevPreViewTranslationHZB);
+	}
+	else
+	{
+		DynamicData.PrevLocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceData.PrevLocalToWorld, NaniteView.PrevPreViewTranslation);
+	}
+
 	DynamicData.bHasMoved = GetSceneData().FrameNumber == InstanceData.LastUpdateSceneFrameNumber;
 
 	return DynamicData;

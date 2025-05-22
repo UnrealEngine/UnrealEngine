@@ -141,6 +141,7 @@ struct FConfiguration
 {
 	uint32 bTwoPassOcclusion : 1;
 	uint32 bUpdateStreaming : 1;
+	uint32 bDrawOnlyRayTracingFarField : 1;
 	uint32 bSupportsMultiplePasses : 1;
 	uint32 bForceHWRaster : 1;
 	uint32 bPrimaryContext : 1;
@@ -173,7 +174,7 @@ public:
 		const FRasterContext&	RasterContext,
 		const FConfiguration&	Configuration,
 		const FIntRect&			ViewRect,
-		const TRefCountPtr<IPooledRenderTarget>& PrevHZB,
+		const FRDGTextureRef	PrevHZB,
 		FVirtualShadowMapArray*	VirtualShadowMapArray = nullptr );
 
 	IRenderer() = default;
