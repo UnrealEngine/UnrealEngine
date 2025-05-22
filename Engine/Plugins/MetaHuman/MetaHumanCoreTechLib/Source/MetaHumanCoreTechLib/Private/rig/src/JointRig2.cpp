@@ -199,6 +199,7 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
 
     int numVerticesNotFullyInfluenced = 0;
     std::vector<int> verticesToConnectToRoot;
+	const T totalVertInfluenceTolerance = T(2e-3);
     for (int vID = 0; vID < static_cast<int>(totalVertexInfluence.size()); ++vID)
     {
         if (totalVertexInfluence[vID] == T(0))
@@ -206,8 +207,8 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
             LOG_WARNING("Vertex {} is not influenced by any rig joint. Connecting vertex to the root.", vID);
             verticesToConnectToRoot.push_back(vID);
         }
-        else if (fabs(totalVertexInfluence[vID] - T(1)) > T(1e-3))
-        {
+		else if (fabs(totalVertexInfluence[vID] - T(1)) > totalVertInfluenceTolerance)
+		{
             LOG_WARNING("Vertex {} is not fully influenced, total weight is {}.", vID, totalVertexInfluence[vID]);
             numVerticesNotFullyInfluenced++;
             if (errorInfo) errorInfo->unnormalizedVertices.push_back(vID);
