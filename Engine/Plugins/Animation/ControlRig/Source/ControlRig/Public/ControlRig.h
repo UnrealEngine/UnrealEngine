@@ -663,6 +663,7 @@ public:
 protected:
 	bool bCopyHierarchyBeforeConstruction;
 	bool bResetInitialTransformsBeforeConstruction;
+	bool bHierarchyInitializedThisFrame;
 	bool bResetCurrentTransformsAfterConstruction;
 	bool bManipulationEnabled;
 

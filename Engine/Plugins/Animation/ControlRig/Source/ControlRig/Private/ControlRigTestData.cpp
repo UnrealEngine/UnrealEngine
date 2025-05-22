@@ -581,7 +581,7 @@ bool UControlRigTestData::PerformTest(UControlRig* InSubject, TFunction<void(EMe
 	bool bSuccess = true;
 
 	// initialize
-	InSubject->RequestInit();
+	InSubject->Initialize();
 	Initial.Restore(InSubject, true);
 
 	// run the construction event
