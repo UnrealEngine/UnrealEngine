@@ -118,57 +118,10 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	}
 
 	check(Outcome.IsOk());
-	const char* MessageRight = Buffer.TEMP_GetMessageRight();
 
-	// Fill out the internal response object
-	FResponseInternal& Internal = Activity->Response;
-	const char* MessageData = Buffer.GetData() + Activity->StateParam;
-	Internal.MessageLength = uint16(ptrdiff_t(MessageRight - MessageData));
-
-	FAnsiStringView ResponseView(MessageData, Internal.MessageLength);
-	if (ParseMessage(ResponseView, Internal.Offsets) < 0)
-	{
-		Activity_SetError(Activity, "Failed to parse message status");
-		return FOutcome::Error(Activity->ErrorReason);
-	}
-
-	// Parse headers
-	FAnsiStringView Headers = ResponseView.Mid(
-		Internal.Offsets.Headers,
-		Internal.MessageLength - Internal.Offsets.Headers - 2 // "-2" trims off '\r\n' that signals end of headers
-	);
-
-	int32 Count = 3;
-	bool bChunked = false;
-	bool IsKeepAlive = true;
-	int32 ContentLength = Activity->NoContent ? 0 : -1;
-	EnumerateHeaders(
-		Headers,
-		[&ContentLength, &bChunked, &IsKeepAlive, &Count] (FAnsiStringView Name, FAnsiStringView Value)
-		{
-			// todo; may need smarter value handling; ;/, separated options & key-value pairs (ex. in rfc2068)
-
-			if (Name.Equals("Content-Length", ESearchCase::IgnoreCase))
-			{
-				ContentLength = int32(CrudeToInt(Value));
-				Count--;
-			}
-
-			else if (Name.Equals("Transfer-Encoding", ESearchCase::IgnoreCase))
-			{
-				bChunked = Value.Equals("chunked", ESearchCase::IgnoreCase);
-				Count--;
-			}
-
-			else if (Name.Equals("Connection", ESearchCase::IgnoreCase))
-			{
-				IsKeepAlive = !Value.Equals("close");
-				Count--;
-			}
-
-			return Count > 0;
-		}
-	);
+	bool bChunked = Buffer.IsChunked();
+	bool IsKeepAlive = Buffer.IsKeepAlive();
+	int64 ContentLength = Activity->NoContent ? 0 : Buffer.GetContentLength();
 
 	Activity->IsKeepAlive &= IsKeepAlive;
 
@@ -191,8 +144,6 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 
 	// Call out to the sink to get a content destination
 	FIoBuffer* PriorDest = Activity->Dest; // to retain unioned Host ptr (redirect uses it in sink)
-	Internal.Code = -1;
-	Internal.ContentLength = ContentLength;
 	Activity_CallSink(Activity);
 	Activity->NoContent |= (ContentLength == 0);
 
@@ -210,7 +161,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 		if (int32 DestSize = int32(Dest.GetSize()); DestSize == 0)
 		{
 			static const uint32 DefaultChunkSize = 4 << 10;
-			uint32 Size = bChunked ? DefaultChunkSize : ContentLength;
+			uint32 Size = bChunked ? DefaultChunkSize : uint32(ContentLength);
 			Dest = FIoBuffer(Size);
 		}
 		else if (!bChunked && DestSize < ContentLength)
@@ -226,6 +177,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	}
 
 	// Perhaps we have some of the content already?
+	const char* MessageRight = Buffer.TEMP_GetMessageRight();
 	const char* BufferRight = Buffer.GetData() + Buffer.GetSize();
 	uint32 AlreadyReceived = uint32(ptrdiff_t(BufferRight - MessageRight));
 	if (AlreadyReceived > uint32(ContentLength))
@@ -279,8 +231,8 @@ static FOutcome DoRecvContent(FActivity* Activity, FHttpPeer& Peer, int32& MaxRe
 
 	while (true)
 	{
-		const FResponseInternal& Response = Activity->Response;
-		int32 Size = (Response.ContentLength - Activity->StateParam);
+		const auto& Response = Activity->Buffer;
+		int32 Size = (int32(Response.GetContentLength()) - Activity->StateParam);
 		if (Size == 0)
 		{
 			break;

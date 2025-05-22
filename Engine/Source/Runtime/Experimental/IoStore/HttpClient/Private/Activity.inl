@@ -82,13 +82,72 @@ class FResponseCloak
 public:
 	using FRequestCloak::FRequestCloak;
 
-	FOutcome	TryRecvResponse(FHttpPeer& Peer);
-	const char*	TEMP_GetMessageRight() const;
+	FOutcome		TryRecvResponse(FHttpPeer& Peer);
+	bool			IsKeepAlive() const;
+	uint32			GetStatusCode() const;
+	FAnsiStringView	GetStatusMessage() const;
+	int64			GetContentLength() const;
+	bool			IsChunked() const;
+	void			ReadHeaders(FResponse::FHeaderSink Sink) const;
+	const char*		TEMP_GetMessageRight() const;
 
 private:
-	int16		MessageLeft = -1;
-	int16		MessageRight = -1;
+	FOutcome		Parse();
+	int64			ContentLength = -1;
+	FMessageOffsets	Offsets = {};
+	int16			MessageLeft = -1;
+	int16			MessageRight = -1;
+	uint16			StatusCode = 0;
+	uint8			bKeepAlive : 1;
+	uint8			bChunked : 1;
+	uint8			_Unused : 6;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+bool FResponseCloak::IsKeepAlive() const
+{
+	check(MessageRight > 0);
+	return bKeepAlive;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FResponseCloak::GetStatusCode() const
+{
+	check(StatusCode >= 100);
+	return StatusCode;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FAnsiStringView	FResponseCloak::GetStatusMessage() const
+{
+	check(Offsets.Message > 0);
+	const char* Cursor = GetData() + MessageLeft;
+	return FAnsiStringView(Cursor + Offsets.Message, Offsets.Headers - Offsets.Message);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int64 FResponseCloak::GetContentLength() const
+{
+	check(Offsets.Headers > 0);
+	return ContentLength;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FResponseCloak::IsChunked() const
+{
+	check(MessageRight > 0);
+	return bChunked;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FResponseCloak::ReadHeaders(FResponse::FHeaderSink Sink) const
+{
+	uint32 Offset = MessageLeft + Offsets.Headers;
+	uint32 Length = MessageRight - Offset - 2; // "-2" trims off '\r\n' that signals end of headers
+	const char* Cursor = GetData() + Offset;
+	FAnsiStringView Headers(Cursor, Length);
+	UE::IoStore::HTTP::EnumerateHeaders(Headers, Sink);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 const char* FResponseCloak::TEMP_GetMessageRight() const
@@ -119,6 +178,8 @@ FOutcome FResponseCloak::TryRecvResponse(FHttpPeer& Peer)
 	if (MessageLeft < 0)
 	{
 		MessageLeft = int16(GetSize());
+		bKeepAlive = true;
+		bChunked = false;
 	}
 
 	while (true)
@@ -156,8 +217,65 @@ FOutcome FResponseCloak::TryRecvResponse(FHttpPeer& Peer)
 		}
 
 		MessageRight = int16(ptrdiff_t(Dest + MessageEnd - GetData()));
-		return FOutcome::Ok();
+		return Parse();
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FResponseCloak::Parse()
+{
+	const char* Cursor = GetData() + MessageLeft;
+	FAnsiStringView MessageView(Cursor, MessageRight - MessageLeft);
+
+	if (ParseMessage(MessageView, Offsets) < 0)
+	{
+		return FOutcome::Error("Failed to parse message status");
+	}
+
+	FAnsiStringView StatusCodeView(
+		Cursor + Offsets.StatusCode,
+		Offsets.Message - Offsets.StatusCode
+	);
+	StatusCode = uint16(CrudeToInt(StatusCodeView));
+	if (uint32(StatusCode - 100) > 899)
+	{
+		return FOutcome::Error("Invalid status code", StatusCode);
+	}
+
+	static const uint32 Flag_Length		= 1 << 0;
+	static const uint32 Flag_XferEnc	= 1 << 1;
+	static const uint32 Flag_Connection = 1 << 2;
+	static const uint32 Flag_All		= 0x07;
+	uint32 Flags = 0;
+
+	ReadHeaders(
+		[this, &Flags] (FAnsiStringView Name, FAnsiStringView Value) mutable
+		{
+			// todo; may need smarter value handling; ;/, separated options & key-value pairs (ex. in rfc2068)
+
+			if (Name.Equals("Content-Length", ESearchCase::IgnoreCase))
+			{
+				ContentLength = int32(CrudeToInt(Value));
+				Flags |= Flag_Length;
+			}
+
+			else if (Name.Equals("Transfer-Encoding", ESearchCase::IgnoreCase))
+			{
+				bChunked = Value.Equals("chunked", ESearchCase::IgnoreCase);
+				Flags |= Flag_XferEnc;
+			}
+
+			else if (Name.Equals("Connection", ESearchCase::IgnoreCase))
+			{
+				bKeepAlive = !Value.Equals("close");
+				Flags |= Flag_Connection;
+			}
+
+			return Flags != Flag_All;
+		}
+	);
+
+	return FOutcome::Ok();
 }
 
 
@@ -213,14 +331,6 @@ static FLaneEstate* GActivityTraceEstate = LaneEstate_New({
 });
 
 
-////////////////////////////////////////////////////////////////////////////////
-struct FResponseInternal
-{
-	FMessageOffsets Offsets;
-	int32			ContentLength = 0;
-	uint16			MessageLength;
-	mutable int16	Code;
-};
 
 ////////////////////////////////////////////////////////////////////////////////
 struct alignas(16) FActivity
@@ -260,7 +370,6 @@ struct alignas(16) FActivity
 	};
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
-	FResponseInternal	Response;
 	FResponseCloak		Buffer;
 };
 
@@ -301,7 +410,7 @@ static uint32 Activity_RemainingKiB(FActivity* Activity)
 	if (Activity->State <= FActivity::EState::RecvStream)  return MAX_uint32;
 	if (Activity->State >  FActivity::EState::RecvContent) return 0;
 
-	uint32 ContentLength = uint32(Activity->Response.ContentLength);
+	uint32 ContentLength = uint32(Activity->Buffer.GetContentLength());
 	check(Activity->StateParam <= ContentLength);
 	return (ContentLength - Activity->StateParam) >> 10;
 }

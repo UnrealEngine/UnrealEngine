@@ -76,37 +76,21 @@ EStatusCodeClass FResponse::GetStatus() const
 uint32 FResponse::GetStatusCode() const
 {
 	const auto* Activity = (const FActivity*)this;
-	const FResponseInternal& Internal = Activity->Response;
-
-	const char* MessageData = Activity->Buffer.GetData() + Activity->StateParam;
-	if (Internal.Code < 0)
-	{
-		const char* CodePtr = MessageData + Internal.Offsets.StatusCode;
-		Internal.Code = uint16(CrudeToInt(FAnsiStringView(CodePtr, 3)));
-	}
-
-	return Internal.Code;
+	return Activity->Buffer.GetStatusCode();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FAnsiStringView FResponse::GetStatusMessage() const
 {
 	const auto* Activity = (const FActivity*)this;
-	const FResponseInternal& Internal = Activity->Response;
-
-	const char* MessageData = Activity->Buffer.GetData() + Activity->StateParam;
-	return FAnsiStringView(
-		MessageData + Internal.Offsets.Message,
-		Internal.Offsets.Headers - Internal.Offsets.Message
-	);
+	return Activity->Buffer.GetStatusMessage();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 int64 FResponse::GetContentLength() const
 {
 	const auto* Activity = (const FActivity*)this;
-	const FResponseInternal& Internal = Activity->Response;
-	return Internal.ContentLength;
+	return Activity->Buffer.GetContentLength();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -159,15 +143,7 @@ FAnsiStringView FResponse::GetHeader(FAnsiStringView Name) const
 void FResponse::ReadHeaders(FHeaderSink Sink) const
 {
 	const auto* Activity = (const FActivity*)this;
-	const FResponseInternal& Internal = Activity->Response;
-
-	const char* MessageData = Activity->Buffer.GetData() + Activity->StateParam;
-	FAnsiStringView Result, Headers(
-		MessageData + Internal.Offsets.Headers,
-		Internal.MessageLength - Internal.Offsets.Headers
-	);
-
-	EnumerateHeaders(Headers, Sink);
+	Activity->Buffer.ReadHeaders(Sink);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -231,7 +207,7 @@ uint32 FTicketStatus::GetContentLength() const
 {
 	check(GetId() <= EId::Content);
 	const auto* Activity = (FActivity*)this;
-	return Activity->Response.ContentLength;
+	return uint32(Activity->Buffer.GetContentLength());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -288,7 +264,7 @@ FTicketPerf::FSample FTicketPerf::GetSample() const
 	uint32 Bps = ~0u;
 	if (Sample.RecvMs)
 	{
-		Bps = uint32((Activity.Response.ContentLength * 1000ull) / Sample.RecvMs);
+		Bps = uint32((Activity.Buffer.GetContentLength() * 1000ull) / Sample.RecvMs);
 	}
 	Sample.RecvKiBps = Clamp(Bps >> 10);
 
