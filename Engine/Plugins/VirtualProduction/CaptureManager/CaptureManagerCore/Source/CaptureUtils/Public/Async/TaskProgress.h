@@ -42,6 +42,7 @@ public:
 	};
 
 	FTaskProgress(uint32 InAmountOfWork, FProgressReporter InReport);
+	void SetReportThreshold(double InReportThresholdPercent);
 
 	FTask StartTask();
 
@@ -50,11 +51,14 @@ public:
 private:
 
 	void Update(int32 InTaskToUpdate, double InProgress);
-	void Report() const;
+	void Report();
 
 	FProgressReporter Reporter;
 
 	std::atomic<int32> CurrentTask;
+	double ReportThreshold = 0.0;
+
+	std::atomic<double> LastReportedValue = 0.0;
 
 	mutable FMonitor<TArray<double>> CurrentProgressValues;
 };

@@ -167,6 +167,7 @@ bool FLiveLinkHubImportWorker::HandleTakeDownload(FUploadDataHeader InHeader, TS
 			{
 				PublishProgressEvent(SharedMessenger, CaptureSourceId, TakeUploadId, InTotalProgress);
 			}));
+	TaskProgress->SetReportThreshold(3.0);
 
 	FTaskProgress::FTask Task = TaskProgress->StartTask();
 
