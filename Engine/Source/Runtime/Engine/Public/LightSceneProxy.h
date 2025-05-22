@@ -57,6 +57,9 @@ public:
 		return true;
 	}
 
+	ENGINE_API void SetLightFunctionMaterial_GameThread(const ULightComponent* Component);
+	ENGINE_API void SetTransmission_GameThread(const ULightComponent* Component);
+
 	ENGINE_API virtual FSphere GetBoundingSphere() const;
 
 	/** @return radius of the light */

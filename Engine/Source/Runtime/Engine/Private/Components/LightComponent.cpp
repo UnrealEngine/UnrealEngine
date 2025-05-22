@@ -1112,7 +1112,10 @@ void ULightComponent::SetLightFunctionMaterial(UMaterialInterface* NewLightFunct
 		StashedLightFunctionMaterial = nullptr;
 #endif
 		LightFunctionMaterial = NewLightFunctionMaterial;
-		MarkRenderStateDirty();
+		if (SceneProxy)
+		{
+			SceneProxy->SetLightFunctionMaterial_GameThread(this);
+		}
 	}
 }
 
@@ -1163,17 +1166,19 @@ void ULightComponent::SetAffectTranslucentLighting(bool bNewValue)
 		MarkRenderStateDirty();
 	}
 }
+
 void ULightComponent::SetTransmission(bool bNewValue)
 {
 	if (AreDynamicDataChangesAllowed()
 		&& bTransmission != bNewValue)
 	{
 		bTransmission = bNewValue;
-		MarkRenderStateDirty();
+		if (SceneProxy)
+		{
+			SceneProxy->SetTransmission_GameThread(this);
+		}
 	}
 }
-
-
 
 void ULightComponent::SetEnableLightShaftBloom(bool bNewValue)
 {
