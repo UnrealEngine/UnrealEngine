@@ -505,7 +505,7 @@ FDataflowInstance::~FDataflowInstance()
 #if WITH_EDITOR
 void FDataflowInstance::OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (InObject == Owner)
+	if (Owner != nullptr && Owner == InObject)
 	{
 		VariableOverrides.OnOwnerPostEditChangeProperty(InPropertyChangedEvent);
 

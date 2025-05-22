@@ -271,7 +271,7 @@ private:
 
 	// Owning Object
 	UPROPERTY()
-	TObjectPtr<UObject> Owner;
+	TObjectPtr<UObject> Owner = nullptr;
 };
 
 UINTERFACE(MinimalAPI)
