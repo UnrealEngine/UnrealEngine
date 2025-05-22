@@ -734,13 +734,7 @@ namespace RHIInternal
 			{
 				if (TypeFilter == RRT_Texture)
 				{
-					if (ResourceInfo.Type != RRT_Texture2D &&
-						ResourceInfo.Type != RRT_Texture2DArray &&
-						ResourceInfo.Type != RRT_Texture3D &&
-						ResourceInfo.Type != RRT_TextureCube)
-					{
-						return false;
-					}
+					return false;
 				}
 				else if (TypeFilter != ResourceInfo.Type)
 				{
@@ -806,12 +800,7 @@ namespace RHIInternal
 		Flags.bMarkedForDelete = !Resource.ResourceInfo.bValid;
 		Flags.bTransient = Resource.ResourceInfo.IsTransient;
 
-		bool bIsTexture = Resource.ResourceInfo.Type == RRT_Texture ||
-			Resource.ResourceInfo.Type == RRT_Texture2D ||
-			Resource.ResourceInfo.Type == RRT_Texture2DArray ||
-			Resource.ResourceInfo.Type == RRT_Texture3D ||
-			Resource.ResourceInfo.Type == RRT_TextureCube;
-		if (bIsTexture)
+		if (Resource.ResourceInfo.Type == RRT_Texture)
 		{
 			FRHITexture* Texture = (FRHITexture*)Resource.Resource;
 			Flags.bRT = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_RenderTargetable);

@@ -1030,12 +1030,10 @@ enum ERHIResourceType : uint8
 	RRT_UniformBuffer,
 	RRT_Buffer,
 	RRT_Texture,
-	// @todo: texture type unification - remove these
-	RRT_Texture2D,
-	RRT_Texture2DArray,
-	RRT_Texture3D,
-	RRT_TextureCube,
-	// @todo: texture type unification - remove these
+	RRT_Texture2D      UE_DEPRECATED(5.7,      "RRT_Texture2D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
+	RRT_Texture2DArray UE_DEPRECATED(5.7, "RRT_Texture2DArray is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
+	RRT_Texture3D      UE_DEPRECATED(5.7,      "RRT_Texture3D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
+	RRT_TextureCube    UE_DEPRECATED(5.7,    "RRT_TextureCube is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureReference,
 	RRT_TimestampCalibrationQuery,
 	RRT_GPUFence,
@@ -1646,21 +1644,10 @@ inline bool IsWorkGraphShaderFrequency(EShaderFrequency Frequency)
 	}
 }
 
-inline ERHIResourceType GetRHIResourceType(ETextureDimension Dimension)
+UE_DEPRECATED(5.7, "GetRHIResourceType(ETextureDimension Dimension) is deprecated. There is a single RHI texture type which always uses RRT_Texture now, which makes this function pointless. Remove any remaining uses of this function.")
+inline ERHIResourceType GetRHIResourceType(ETextureDimension /*Dimension*/)
 {
-	switch (Dimension)
-	{
-	case ETextureDimension::Texture2D:
-		return ERHIResourceType::RRT_Texture2D;
-	case ETextureDimension::Texture2DArray:
-		return ERHIResourceType::RRT_Texture2DArray;
-	case ETextureDimension::Texture3D:
-		return ERHIResourceType::RRT_Texture3D;
-	case ETextureDimension::TextureCube:
-	case ETextureDimension::TextureCubeArray:
-		return ERHIResourceType::RRT_TextureCube;
-	}
-	return ERHIResourceType::RRT_None;
+	return ERHIResourceType::RRT_Texture;
 }
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
