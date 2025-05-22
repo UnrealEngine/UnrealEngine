@@ -252,9 +252,9 @@ bool FUsdMaterialXShaderGraph::IsGeomColor(const pxr::UsdShadeShader& GeomPropVa
 {
 	if (pxr::UsdShadeInput GeomPropInput = GeomPropValueShader.GetInput(pxr::TfToken{"geomprop"}))
 	{
-		if (std::string Value; GeomPropInput.Get<std::string>(&Value))
+		if (TUsdStore<std::string> Value; GeomPropInput.Get<std::string>(&Value.Get()))
 		{
-			if (Value == "displayColor" || Value == "displayOpacity")
+			if (*Value == "displayColor" || *Value == "displayOpacity")
 			{
 				return true;
 			}
