@@ -79,6 +79,8 @@ protected:
 
 	bool CanAcceptAssets(TConstArrayView<FAssetData> InAssetData) const;
 	void OnAssetsDropped(TConstArrayView<FAssetData> InAssetData);
+
+	const FSlateBrush* GetThumbnail() const;
 };
 
 } // UE::MediaViewer::Private

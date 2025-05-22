@@ -74,7 +74,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		.VAlign(VAlign_Center)
 		[
 			SNew(SImage)
-			.Image(ThumbnailBrush.IsValid() ? ThumbnailBrush.Get() : nullptr)
+			.Image(this, &SMediaViewerLibraryItem::GetThumbnail)
 			.DesiredSizeOverride(FVector2D(24.f))
 		] 
 		+ SHorizontalBox::Slot()
@@ -531,6 +531,16 @@ void SMediaViewerLibraryItem::OnAssetsDropped(TConstArrayView<FAssetData> InAsse
 			}
 		}
 	}
+}
+
+const FSlateBrush* SMediaViewerLibraryItem::GetThumbnail() const
+{
+	if (ThumbnailBrush.IsValid() && IsValid(ThumbnailBrush->GetResourceObject()))
+	{
+		return ThumbnailBrush.Get();
+	}
+
+	return FAppStyle::Get().GetBrush("SourceControl.StatusIcon.Unknown");
 }
 
 } // UE::MediaViewer::Private
