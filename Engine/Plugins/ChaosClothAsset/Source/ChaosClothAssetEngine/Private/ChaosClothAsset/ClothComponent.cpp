@@ -290,7 +290,15 @@ void UChaosClothComponent::OnUnregister()
 
 bool UChaosClothComponent::IsComponentTickEnabled() const
 {
-	return bEnableSimulation && Super::IsComponentTickEnabled();
+	bool bLeaderClothComponentTickEnabled = false;
+	if (bBindToLeaderComponent)
+	{
+		if (UChaosClothComponent* const LeaderComponent = Cast<UChaosClothComponent>(LeaderPoseComponent.Get()))
+		{
+			bLeaderClothComponentTickEnabled = LeaderComponent->IsComponentTickEnabled();
+		}
+	}
+	return (bEnableSimulation || bLeaderClothComponentTickEnabled) && Super::IsComponentTickEnabled();
 }
 
 void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -339,6 +347,13 @@ bool UChaosClothComponent::RequiresPreEndOfFrameSync() const
 		// If we have cloth and have no game-thread dependencies on the cloth output, 
 		// then we will wait for the cloth task in SendAllEndOfFrameUpdates.
 		return true;
+	}
+	if (bBindToLeaderComponent)
+	{
+		if (UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
+		{
+			return LeaderComponent->RequiresPreEndOfFrameSync();
+		}
 	}
 	return Super::RequiresPreEndOfFrameSync();
 }
@@ -438,6 +453,11 @@ void UChaosClothComponent::OnAttachmentChanged()
 	if (bUseAttachedParentAsPoseComponent)
 	{
 		USkinnedMeshComponent* const AttachParentComponent = Cast<USkinnedMeshComponent>(GetAttachParent());
+		if (UChaosClothComponent* const AttachClothComponent = Cast<UChaosClothComponent>(AttachParentComponent))
+		{
+			LeaderClothComponent = AttachClothComponent;
+		}
+
 		SetLeaderPoseComponent(AttachParentComponent);  // If the cast fail, remove the current leader
 
 		// When parented to a skeletal mesh, the anim setup needs re-initializing in order to use the follower's bones requirement
@@ -448,6 +468,11 @@ void UChaosClothComponent::OnAttachmentChanged()
 	}
 
 	Super::OnAttachmentChanged();
+}
+
+bool UChaosClothComponent::IsVisible() const
+{
+	return bHasValidRenderDataForVisibility && Super::IsVisible();
 }
 
 void UChaosClothComponent::RefreshBoneTransforms(FActorComponentTickFunction* /*TickFunction*/)
@@ -464,7 +489,7 @@ void UChaosClothComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FC
 {
 	OutLocalToWorld = GetComponentToWorld().ToMatrixWithScale();
 
-	const UChaosClothComponent* const LeaderPoseClothComponent = Cast<UChaosClothComponent>(LeaderPoseComponent.Get());
+	const UChaosClothComponent* const LeaderPoseClothComponent = LeaderClothComponent.Get();
 	if (LeaderPoseClothComponent && LeaderPoseClothComponent->ClothSimulationProxy && bBindToLeaderComponent)
 	{
 		OutBlendWeight = BlendWeight;
@@ -672,7 +697,7 @@ void UChaosClothComponent::HandleExistingParallelSimulation()
 {
 	if (bBindToLeaderComponent)
 	{
-		if (UChaosClothComponent* const LeaderComponent = Cast<UChaosClothComponent>(LeaderPoseComponent.Get()))
+		if (UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
 		{
 			LeaderComponent->HandleExistingParallelSimulation();
 		}
@@ -713,11 +738,11 @@ void UChaosClothComponent::UpdateVisibility()
 	{
 		const FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetAsset()->GetResourceForRendering();
 		const int32 FirstValidLODIdx = SkeletalMeshRenderData ? SkeletalMeshRenderData->GetFirstValidLODIdx(0) : INDEX_NONE;
-		SetVisibility(FirstValidLODIdx != INDEX_NONE);
+		bHasValidRenderDataForVisibility = FirstValidLODIdx != INDEX_NONE;
 	}
 	else
 	{
-		SetVisibility(false);
+		bHasValidRenderDataForVisibility = false;
 	}
 }
 

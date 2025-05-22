@@ -237,6 +237,16 @@ public:
 	UFUNCTION(BlueprintGetter, Category = ClothComponent)
 	UE_API float GetTeleportRotationThreshold() const;
 
+	void SetBindToLeaderComponent(bool bValue)
+	{
+		bBindToLeaderComponent = bValue;
+	}
+
+	bool GetBindToLeaderComponent() const
+	{
+		return bBindToLeaderComponent;
+	}
+
 	/**
 	* Sets the teleportation rotation threshold.
 	*
@@ -287,6 +297,7 @@ protected:
 	//~ Begin USceneComponent Interface.
 	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	UE_API virtual void OnAttachmentChanged() override;
+	UE_API virtual bool IsVisible() const override;
 	//~ End USceneComponent Interface
 
 	//~ Begin USkinnedMeshComponent Interface
@@ -357,8 +368,14 @@ private:
 	UPROPERTY(Interp, Category = ClothComponent)
 	uint8 bSuspendSimulation : 1;
 
-	/** Whether to use the leader component pose. */
-	UPROPERTY()
+	/** Whether to use the leader component simulation result. 
+	 * Currently only supported when using UseAttachedParentAsPoseComponent
+	 * 
+	 * If this component has a valid LeaderPoseComponent then this makes cloth items on the follower component
+	 * take the transforms of the cloth items on the leader component instead of simulating separately.
+	 * @Note The meshes used in the components must be identical for the cloth to bind correctly
+	 */
+	UPROPERTY(EditAnywhere, Category = ClothComponent)
 	uint8 bBindToLeaderComponent : 1;
 
 	/** Whether to teleport the cloth prior to advancing the simulation. */
@@ -383,6 +400,10 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Setter = SetAsset, BlueprintSetter = SetAsset, Getter = GetAsset, BlueprintGetter = GetAsset, Category = ClothComponent)
 	TObjectPtr<UChaosClothAssetBase> Asset;
 #endif
+
+	/** Cloth leader component used to drive simulation. This may have its own leader component */
+	UPROPERTY()
+	TWeakObjectPtr<UChaosClothComponent> LeaderClothComponent;
 
 	/**
 	* Conduct teleportation if the character's movement is greater than this threshold in 1 frame.
@@ -417,6 +438,8 @@ private:
 
 	/** Like bReset, but cleared every frame */
 	bool bResetOnce = false;
+
+	bool bHasValidRenderDataForVisibility = false;
 
 	/**
 	 * Simulation properties per cloth model. 
