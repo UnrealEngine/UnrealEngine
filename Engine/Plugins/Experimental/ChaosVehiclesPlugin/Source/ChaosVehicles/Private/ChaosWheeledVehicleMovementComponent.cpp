@@ -1491,7 +1491,7 @@ void UChaosWheeledVehicleMovementComponent::SetupVehicle(TUniquePtr<Chaos::FSimp
 		{
 			ActorName = GetOwner()->GetName();
 		}
-		UE_LOG(LogVehicle, Warning, TEXT("Vehicle %s has no torque curve defined, disabling mechanical simulation."), *ActorName);
+		UE_LOG(LogVehicle, Log, TEXT("Vehicle %s has no torque curve defined, disabling mechanical simulation."), *ActorName);
 
 		bMechanicalSimEnabled = false;
 	}
