@@ -637,5 +637,8 @@ FORTNITE_MAIN_VERSION(PCGChangedSurfaceSamplerDefaultGridCreationMode, 207)
 // Media plate overlay composite technique replacement with holdout composite
 FORTNITE_MAIN_VERSION(MediaPlateOverlayTechniqueRemoval, 208)
 
+// Added particle flag to allow/disallow partial island sleeping in the island the particle is in
+FORTNITE_MAIN_VERSION(PerParticleFlagToAllowPartialIslandSleepInConnectedIsland, 209)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

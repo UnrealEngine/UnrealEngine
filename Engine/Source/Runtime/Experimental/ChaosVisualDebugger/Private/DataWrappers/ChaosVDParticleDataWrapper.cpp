@@ -43,6 +43,11 @@ bool FChaosVDFRigidParticleControlFlags::Serialize(FArchive& Ar)
 		Ar << bGyroscopicTorqueEnabled;
 	}
 
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::PerParticleFlagToAllowPartialIslandSleepInConnectedIsland)
+	{
+		Ar << bPartialIslandSleepAllowed;
+	}
+
 	return !Ar.IsError();
 }
 
