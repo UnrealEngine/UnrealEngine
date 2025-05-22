@@ -349,6 +349,8 @@ void UMetaHumanCharacterEditorFaceMoveTool::Setup()
 		CurrentDragTransform.Reset();
 		BeginDragTransform.Reset();
 	});
+
+	SetGizmoType(MoveProperties->GizmoType);
 }
 
 void UMetaHumanCharacterEditorFaceMoveTool::Shutdown(EToolShutdownType InShutdownType)
