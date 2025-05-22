@@ -84,6 +84,8 @@ public:
 
 private:
 
+	void PrintPeriodicLogging();
+
 #if IAS_WITH_STATISTICS
 	const FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS
