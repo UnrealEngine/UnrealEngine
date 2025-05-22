@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/NamedSlotInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/SSearchBox.h"
 
@@ -297,7 +298,24 @@ void SReadOnlyHierarchyView::BuildWidgetChildren(const UWidget* Widget, TSharedP
 		Parent = WidgetItem;
 	}
 
-	// even if we didn't create an item for this widget, we still want to iterate over its children
+	// Search for content within a named slot that we need to recurse into.
+	// We still want to iterate over its children even if we didn't create an item for this widget.
+	if (const INamedSlotInterface* NamedSlotHost = Cast<INamedSlotInterface>(Widget))
+	{
+		TArray<FName> SlotNames;
+		NamedSlotHost->GetSlotNames(SlotNames);
+
+		for (FName SlotName : SlotNames)
+		{
+			if (UWidget* SlotContent = NamedSlotHost->GetContentForSlot(SlotName))
+			{
+				BuildWidgetChildren(SlotContent, Parent);
+			}
+		}
+	}
+
+	// If the current widget is a panel, then we want to iterate through its children.
+	// We still want to iterate over its children even if we didn't create an item for this widget.
 	if (const UPanelWidget* PanelWidget = Cast<UPanelWidget>(Widget))
 	{
 		for (const UWidget* Child : PanelWidget->GetAllChildren())
