@@ -172,6 +172,10 @@ namespace ProjectLauncher
 		 */
 		inline TSharedRef<FModel> GetModel() const { return Model; }
 
+		/**
+		 * Get the name of the platform to launch on
+		 */
+		FName GetLaunchPlatformName() const;
 
 		/** 
 		* Enumeration to choose where a value should be stored

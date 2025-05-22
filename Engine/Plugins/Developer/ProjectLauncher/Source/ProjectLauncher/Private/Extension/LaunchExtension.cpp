@@ -11,6 +11,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "ILauncherServicesModule.h"
+#include "PlatformInfo.h"
 
 #define LOCTEXT_NAMESPACE "FLaunchExtensionInstance"
 
@@ -382,8 +383,10 @@ namespace ProjectLauncher
 		TreeBuilder->OnPropertyChanged();
 	}
 
-
-
+	FName FLaunchExtensionInstance::GetLaunchPlatformName() const
+	{
+		return GetModel()->GetPlatformInfo(GetProfile())->IniPlatformName;
+	}
 
 	FString FLaunchExtensionInstance::GetConfigString( EConfig Config, const TCHAR* Name, const TCHAR* DefaultValue ) const
 	{
