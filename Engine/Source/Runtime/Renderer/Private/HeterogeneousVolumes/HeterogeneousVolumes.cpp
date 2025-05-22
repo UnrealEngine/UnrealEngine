@@ -1086,7 +1086,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 			HeterogeneousVolumeBeerShadowMap = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolume.BeerShadowMap"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeBeerShadowMap), FVector4d(HeterogeneousVolumes::GetMaxTraceDistance(), 0.0, 1.0, 1.0));
 		}
-
+#if 0
 		// Create velocity texture if it doesn't already exist
 		if (!HasBeenProduced(HeterogeneousVolumeVelocity))
 		{
@@ -1095,6 +1095,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 			HeterogeneousVolumeVelocity = GraphBuilder.CreateTexture(VelocityDesc, TEXT("HeterogeneousVolume.Velocity"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeVelocity), FLinearColor::Black);
 		}
+#endif
 	}
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

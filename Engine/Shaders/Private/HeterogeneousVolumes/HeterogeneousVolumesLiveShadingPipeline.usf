@@ -32,6 +32,10 @@
 #define USE_ANALYTIC_DERIVATIVES 0
 #endif //
 
+#ifndef DIM_WRITE_VELOCITY
+#define DIM_WRITE_VELOCITY 0
+#endif //DIM_WRITE_VELOCITY
+
 #define USE_CAMERA_AVSM (DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP && (SUPPORT_OVERLAPPING_VOLUMES != 0))
 
 #if SUPPORT_OVERLAPPING_VOLUMES
@@ -383,7 +387,7 @@ int GetIndirectLightingMode()
 bool ShouldWriteVelocity()
 {
 #if HV_SCALABILITY_MODE == HV_SCALABILITY_MODE_CINEMATIC
-	return bWriteVelocity;
+	return DIM_WRITE_VELOCITY == 1;
 #else
 	return false;
 #endif
