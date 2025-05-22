@@ -381,6 +381,14 @@ FSceneViewState::~FSceneViewState()
 	{
 		Scene->RemoveViewState_RenderThread(this);
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (ExposureCompensationCurveLUT.Curve_GameThread != nullptr)
+	{
+		ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.Remove(ExposureCompensationCurveLUT.CurveUpdateDelegateHandle);
+		ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.Reset();
+	}
+#endif
 }
 
 void FSceneViewState::ReleaseRHI()

@@ -926,6 +926,16 @@ private:
 
 	} EyeAdaptationManager;
 
+	struct {
+		FTextureRHIRef Texture;
+		UCurveFloat* Curve = nullptr;
+#if WITH_EDITORONLY_DATA
+		UCurveFloat* Curve_GameThread = nullptr;
+		FDelegateHandle CurveUpdateDelegateHandle;
+		uint32 Version = 0;
+#endif
+	} ExposureCompensationCurveLUT;
+
 	FSubstrateViewDebugData SubstrateViewDebugData;
 
 	// The LUT used by tonemapping.  In stereo this is only computed and stored by the Left Eye.
@@ -1319,6 +1329,15 @@ public:
 	{
 		return EyeAdaptationManager.GetLastAverageSceneLuminance();
 	}
+
+	FRHITexture* GetExposureCompensationCurveLUT() const
+	{
+		return ExposureCompensationCurveLUT.Texture;
+	}
+
+	virtual void SetExposureCompensationCurve(UCurveFloat* NewCurve) override;
+
+	void UpdateExposureCompensationCurveLUT(FRHICommandList& RHICmdList, UCurveFloat* Curve);
 
 	bool HasValidTonemappingLUT() const
 	{

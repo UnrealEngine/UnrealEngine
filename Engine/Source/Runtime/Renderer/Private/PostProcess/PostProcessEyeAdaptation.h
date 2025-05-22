@@ -48,6 +48,8 @@ int32 GetAutoExposureIlluminanceDownscaleFactor();
 // Returns the auto exposure method enabled by the view (including CVar override).
 EAutoExposureMethod GetAutoExposureMethod(const FViewInfo& View);
 
+void SetupExposureCompensationCurveLUT(FRHICommandListImmediate& RHICmdList, const FViewInfo& View);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
 	SHADER_PARAMETER(float, ExposureLowPercent)
 	SHADER_PARAMETER(float, ExposureHighPercent)
@@ -74,6 +76,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
 	SHADER_PARAMETER(uint32, IgnoreMaterialsReconstructFromSceneColor)
 	SHADER_PARAMETER(float, ForceTarget)
 	SHADER_PARAMETER(int, VisualizeDebugType)
+	SHADER_PARAMETER(FVector2f, EV100ToExposureCompensationCurveLUTScaleBias)
+	SHADER_PARAMETER_TEXTURE(Texture2D, ExposureCompensationCurveLUT)
+	SHADER_PARAMETER_SAMPLER(SamplerState, ExposureCompensationCurveSampler)
 	SHADER_PARAMETER_TEXTURE(Texture2D, MeterMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, MeterMaskSampler)
 END_SHADER_PARAMETER_STRUCT()

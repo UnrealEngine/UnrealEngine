@@ -206,6 +206,8 @@ public:
 	/** Returns the eye adaptation exposure. */
 	virtual float GetLastEyeAdaptationExposure() const = 0;
 
+	virtual void SetExposureCompensationCurve(class UCurveFloat* NewCurve) {}
+
 	virtual void SetSequencerState(ESequencerState InSequencerState) = 0;
 
 	virtual ESequencerState GetSequencerState() = 0;

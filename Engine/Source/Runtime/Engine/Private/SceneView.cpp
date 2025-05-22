@@ -2363,6 +2363,11 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 	}
 #endif // WITH_EDITOR
 
+	if (State != nullptr)
+	{
+		State->SetExposureCompensationCurve(FinalPostProcessSettings.AutoExposureBiasCurve);
+	}
+
 #if DO_CHECK || USING_CODE_ANALYSIS
 	check(VerifyMembersChecks());
 #endif

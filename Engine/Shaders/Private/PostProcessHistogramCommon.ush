@@ -31,6 +31,9 @@ float EyeAdaptation_StartDistance;
 float EyeAdaptation_LuminanceMax;
 float EyeAdaptation_ForceTarget;
 int EyeAdaptation_VisualizeDebugType;
+float2 EyeAdaptation_EV100ToExposureCompensationCurveLUTScaleBias;
+Texture2D EyeAdaptation_ExposureCompensationCurveLUT;
+SamplerState EyeAdaptation_ExposureCompensationCurveSampler;
 Texture2D EyeAdaptation_MeterMaskTexture;
 SamplerState EyeAdaptation_MeterMaskSampler;
 
