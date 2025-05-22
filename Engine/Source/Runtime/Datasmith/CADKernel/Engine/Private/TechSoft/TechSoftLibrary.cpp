@@ -6,7 +6,9 @@
 #include "CADKernelEngine.h"
 #if PLATFORM_DESKTOP
 
+#ifdef WITH_HOOPS
 #include "hoops_license.h"
+#endif
 #include "TechSoftUniqueObjectImpl.h"
 
 #include "CADKernelEngineLog.h"
