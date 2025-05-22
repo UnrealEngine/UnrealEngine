@@ -20,7 +20,7 @@ struct FTextureRenderTarget2DImageViewerSettings
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
+	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 };
 
 namespace UE::MediaViewer::Private

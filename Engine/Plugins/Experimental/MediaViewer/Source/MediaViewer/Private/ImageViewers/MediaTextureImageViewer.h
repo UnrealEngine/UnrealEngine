@@ -23,7 +23,7 @@ struct FMediaTextureImageViewerSettings
 	bool bRealTime = true;
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
-	TObjectPtr<UMediaTexture> MediaTexture;
+	TObjectPtr<UMediaTexture> MediaTexture = nullptr;
 };
 
 namespace UE::MediaViewer::Private

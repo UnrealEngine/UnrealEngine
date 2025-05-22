@@ -25,7 +25,7 @@ struct FMediaSourceImageViewerSettings
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
-	TObjectPtr<UMediaSource> MediaSource;
+	TObjectPtr<UMediaSource> MediaSource = nullptr;
 };
 
 namespace UE::MediaViewer::Private

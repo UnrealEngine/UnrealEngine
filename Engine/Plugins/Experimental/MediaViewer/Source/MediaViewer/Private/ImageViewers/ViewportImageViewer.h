@@ -6,6 +6,7 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "UObject/GCObject.h"
 
+#include "Delegates/IDelegateInstance.h"
 #include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
@@ -21,11 +22,11 @@ struct FViewportImageViewerSettings
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Material")
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
+	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
 	/** Will render the material every frame. */
 	UPROPERTY(EditAnywhere, Category = "Material")
-	bool bRealTime;
+	bool bRealTime = true;
 };
 
 namespace UE::MediaViewer::Private
@@ -50,16 +51,32 @@ public:
 	//~ End FGCObject
 
 protected:
-	static void RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, bool bResizeTargetToViewport = true);
+	enum class ERenderState : uint8
+	{
+		NotRendered,
+		RenderQueued,
+		Invalidated
+	};
 
-	FViewportImageViewerSettings ViweportSettings;
+	DECLARE_DELEGATE_OneParam(FRenderComplete, bool /* Was succsesfully rendered */)
+	static void RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, 
+		FRenderComplete InRenderComplete, bool bResizeTargetToViewport = true);
+
+	FViewportImageViewerSettings ViewportSettings;
 	mutable FTextureSampleCache SampleCache;
+	FDelegateHandle OnEndFrameRTHandle;
+	ERenderState RenderState;
+	bool bResizeTargetToViewport;
 
 	virtual FViewport* GetViewport() const = 0;
 
 	void CreateBrush();
 
-	void RenderViewport();
+	void RequestRender(bool bInResizeTargetToViewport);
+	
+	void ConditionallyRequestRender();
+
+	void OnRenderComplete(bool bInSuccess);
 
 	//~ Begin FMediaImageViewer
 	virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry) override;

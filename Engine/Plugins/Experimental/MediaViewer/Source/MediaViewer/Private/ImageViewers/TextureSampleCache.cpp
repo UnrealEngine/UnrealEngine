@@ -4,6 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "ImageViewers/TextureMipCache.h"
+#include "Misc/ScopeLock.h"
 #include "PixelFormat.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
@@ -35,6 +36,7 @@ FTextureSampleCache::FTextureSampleCache()
 FTextureSampleCache::FTextureSampleCache(TNotNull<UTexture*> InTexture, EPixelFormat InPixelFormat)
 	: Texture(InTexture)
 	, PixelFormat(InPixelFormat)
+	, SampleCS(FCriticalSection())
 {
 	if (!CanCopyTextureWithRHICommand(PixelFormat))
 	{
@@ -47,6 +49,13 @@ bool FTextureSampleCache::IsValid() const
 	return ::IsValid(Texture);
 }
 
+bool FTextureSampleCache::NeedsUpdate(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime) const
+{
+	FScopeLock Lock(&SampleCS);
+	return bDirty || !PixelColorSample.IsSet() || InPixelCoordinates != PixelColorSample->Coordinates
+		|| (InTime.IsSet() && (PixelColorSample->Time != InTime.GetValue()));
+}
+
 const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
 {
 	if (!Texture)
@@ -54,8 +63,7 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 		return nullptr;
 	}
 
-	const bool bNeedsUpdate = bDirty || !PixelColorSample.IsSet() || InPixelCoordinates != PixelColorSample->Coordinates
-		|| (InTime.IsSet() && (PixelColorSample->Time != InTime.GetValue()));
+	const bool bNeedsUpdate = NeedsUpdate(InPixelCoordinates, InTime);
 
 	if (bNeedsUpdate)
 	{
@@ -69,9 +77,13 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 		}
 	}
 
-	if (PixelColorSample.IsSet())
 	{
-		return &PixelColorSample->Color;
+		FScopeLock Lock(&SampleCS);
+
+		if (PixelColorSample.IsSet())
+		{
+			return &PixelColorSample->Color;
+		}
 	}
 
 	return nullptr;
@@ -79,17 +91,35 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 
 void FTextureSampleCache::MarkDirty()
 {
+	FScopeLock Lock(&SampleCS);
 	bDirty = true;
 }
 
 void FTextureSampleCache::Invalidate()
 {
-	PixelColorSample.Reset();
+	{
+		FScopeLock Lock(&SampleCS);
+		PixelColorSample.Reset();
+	}
 
 	if (MipCache.IsValid())
 	{
 		MipCache->Invalidate();
 	}
+}
+
+FTextureSampleCache& FTextureSampleCache::operator=(const FTextureSampleCache& InOther)
+{
+	FScopeLock MyLock(&SampleCS);
+	FScopeLock OtherLock(&InOther.SampleCS);
+
+	Texture = InOther.Texture;
+	PixelFormat = InOther.PixelFormat;
+	bDirty = InOther.bDirty;
+	PixelColorSample = InOther.PixelColorSample;
+	MipCache = InOther.MipCache;
+	
+	return *this;
 }
 
 void FTextureSampleCache::SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime)
@@ -98,26 +128,37 @@ void FTextureSampleCache::SetPixelColor_RHI(const FIntPoint& InPixelCoordinates,
 	(
 		[this, InPixelCoordinates, InTime](FRHICommandListImmediate& RHICmdList)
 		{
-			if (FTextureResource* TextureResource = Texture->GetResource())
+			if (IsValid())
 			{
-				const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
-				TArray<FLinearColor> Data;
-				FIntRect Rect(InPixelCoordinates.X, InPixelCoordinates.Y, InPixelCoordinates.X + 1, InPixelCoordinates.Y + 1);
-				RHICmdList.ReadSurfaceData(TextureResource->TextureRHI, Rect, Data, FReadSurfaceDataFlags());
-
-				if (!Data.IsEmpty())
+				if (FTextureResource* TextureResource = Texture->GetResource())
 				{
-					PixelColorSample = {
-						InPixelCoordinates,
-						InTime,
-						Data[0]
-					};
-					bDirty = false;
-					return;
+					const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
+					TArray<FLinearColor> Data;
+					FIntRect Rect(InPixelCoordinates.X, InPixelCoordinates.Y, InPixelCoordinates.X + 1, InPixelCoordinates.Y + 1);
+					RHICmdList.ReadSurfaceData(TextureResource->TextureRHI, Rect, Data, FReadSurfaceDataFlags());
+
+					if (!Data.IsEmpty())
+					{
+						{
+							FScopeLock Lock(&SampleCS);
+
+							PixelColorSample = {
+								InPixelCoordinates,
+								InTime,
+								Data[0]
+							};
+
+							bDirty = false;
+						}
+						return;
+					}
 				}
 			}
 
-			PixelColorSample.Reset();
+			{
+				FScopeLock Lock(&SampleCS);
+				PixelColorSample.Reset();
+			}
 		}
 	);
 }
@@ -129,22 +170,26 @@ void FTextureSampleCache::SetPixelColor_Mip(const FIntPoint& InPixelCoordinates,
 		return;
 	}
 
-	PixelColorSample.Reset();
-
 	const FImage* Mip = MipCache->GetMipImage(/* Mip level */ 0);
 
 	if (!Mip)
 	{
+		FScopeLock Lock(&SampleCS);
+		PixelColorSample.Reset();
 		return;
 	}
 
-	PixelColorSample = {
-		InPixelCoordinates,
-		InTime,
-		Mip->GetOnePixelLinear(InPixelCoordinates.X, InPixelCoordinates.Y)
-	};
+	{
+		FScopeLock Lock(&SampleCS);
 
-	bDirty = false;
+		PixelColorSample = {
+			InPixelCoordinates,
+			InTime,
+			Mip->GetOnePixelLinear(InPixelCoordinates.X, InPixelCoordinates.Y)
+		};
+
+		bDirty = false;
+	}
 }
 
 } // UE::MediaViewer::Private

@@ -159,7 +159,12 @@ TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail(
 	const FIntPoint RenderTargetSize = {32, 32};
 	RenderTarget = FMediaViewerUtils::CreateRenderTarget(RenderTargetSize, /* Transparent */ false);
 
-	RenderViewport(TNotNull<FViewport*>(Viewport.Get()), TNotNull<UTextureRenderTarget2D*>(RenderTarget), /* Resize render target */ false);
+	RenderViewport(
+		TNotNull<FViewport*>(Viewport.Get()), 
+		TNotNull<UTextureRenderTarget2D*>(RenderTarget), 
+		FRenderComplete(),
+		/* Resize render target */ false
+	);
 
 	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
@@ -223,7 +228,7 @@ TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::CreateLibra
 
 void FLevelEditorViewportImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
 {
-	if (ViweportSettings.bRealTime && !ViewportWeak.IsValid())
+	if (ViewportSettings.bRealTime && !ViewportWeak.IsValid())
 	{
 		if (StringValue.IsEmpty())
 		{

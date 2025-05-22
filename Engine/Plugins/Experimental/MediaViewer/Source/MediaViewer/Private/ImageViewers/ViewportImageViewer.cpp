@@ -19,12 +19,16 @@ namespace UE::MediaViewer::Private
 
 FViewportImageViewer::FViewportImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: FMediaImageViewer(InImageInfo)
+	, RenderState(ERenderState::NotRendered)
+	, bResizeTargetToViewport(false)
 {
 	DrawEffects |= ESlateDrawEffect::InvertAlpha | ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
 }
 
 FViewportImageViewer::~FViewportImageViewer()
 {
+	// Not removing bind to FCoreDelegates::OnEndFrameRT here because it can cause threading issues.
+	// It will be compacted and removed automatically by the delegate.
 }
 
 bool FViewportImageViewer::IsValid() const
@@ -55,6 +59,7 @@ TOptional<TVariant<FColor, FLinearColor>> FViewportImageViewer::GetPixelColor(co
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
 		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+		PixelColorVariant.Get<FLinearColor>().A = 1.f - PixelColorVariant.Get<FLinearColor>().A;
 
 		return PixelColorVariant;
 	}
@@ -66,15 +71,15 @@ TSharedPtr<FStructOnScope> FViewportImageViewer::GetCustomSettingsOnScope() cons
 {
 	return MakeShared<FStructOnScope>(
 		FViewportImageViewerSettings::StaticStruct(), 
-		reinterpret_cast<uint8*>(&const_cast<FViewportImageViewerSettings&>(ViweportSettings))
+		reinterpret_cast<uint8*>(&const_cast<FViewportImageViewerSettings&>(ViewportSettings))
 	);
 }
 
 void FViewportImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
 {
-	if (ViweportSettings.bRealTime)
+	if (RenderState == ERenderState::NotRendered || ViewportSettings.bRealTime)
 	{
-		RenderViewport();
+		RequestRender(/* Update render target size */ false);
 	}
 
 	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
@@ -90,7 +95,7 @@ void FViewportImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddPropertyReferencesWithStructARO(
 		FViewportImageViewerSettings::StaticStruct(),
-		&ViweportSettings
+		&ViewportSettings
 	);
 }
 
@@ -106,15 +111,15 @@ void FViewportImageViewer::CreateBrush()
 	ImageInfo.Size = Viewport->GetSizeXY();
 
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(ImageInfo.Size, /* Transparent */ false);
-	ViweportSettings.RenderTarget = RenderTarget;
+	ViewportSettings.RenderTarget = RenderTarget;
 
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
 	SampleCache = FTextureSampleCache(RenderTarget, RenderTarget->GetFormat());
 }
 
-void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, 
-	bool bResizeTargetToViewport)
+void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget,
+	FRenderComplete InRenderComplete, bool bResizeTargetToViewport)
 {
 	if (bResizeTargetToViewport)
 	{
@@ -128,12 +133,13 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 	}
 
 	ENQUEUE_RENDER_COMMAND(CopyViewportRenderTarget)(
-		[Viewport = InViewport, RenderTarget = InRenderTarget](FRHICommandListImmediate& InRHICmdList)
+		[Viewport = InViewport, RenderTarget = InRenderTarget, InRenderComplete](FRHICommandListImmediate& InRHICmdList)
 		{
 			FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GetRenderTargetResource();
 
 			if (!RenderTargetResource)
 			{
+				InRenderComplete.ExecuteIfBound(false);
 				return;
 			}
 
@@ -143,6 +149,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 
 			if (!InputTexture)
 			{
+				InRenderComplete.ExecuteIfBound(false);
 				return;
 			}
 
@@ -150,6 +157,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 
 			if (!OutputTexture)
 			{
+				InRenderComplete.ExecuteIfBound(false);
 				return;
 			}
 
@@ -158,24 +166,56 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 			AddDrawTexturePass(GraphBuilder, GlobalShaderMap, InputTexture, OutputTexture, FRDGDrawTextureInfo());
 
 			GraphBuilder.Execute();
+
+			InRenderComplete.ExecuteIfBound(true);
 		}
 	);
 }
 
-void FViewportImageViewer::RenderViewport()
+void FViewportImageViewer::RequestRender(bool bInResizeTargetToViewport)
 {
+	RenderState = ERenderState::Invalidated;
+	bResizeTargetToViewport = bResizeTargetToViewport || bInResizeTargetToViewport;
+
+	if (!OnEndFrameRTHandle.IsValid())
+	{
+		OnEndFrameRTHandle = FCoreDelegates::OnEndFrameRT.AddSP(
+			this,
+			&FViewportImageViewer::ConditionallyRequestRender
+		);
+	}
+}
+
+void FViewportImageViewer::ConditionallyRequestRender()
+{
+	if (RenderState == ERenderState::RenderQueued)
+	{
+		return;
+	}
+
 	FViewport* Viewport = GetViewport();
 
-	if (!Viewport || !::IsValid(ViweportSettings.RenderTarget))
+	if (!Viewport || !::IsValid(ViewportSettings.RenderTarget))
 	{
 		return;
 	}
 
 	ImageInfo.Size = Viewport->GetSizeXY();
 
-	RenderViewport(TNotNull<FViewport*>(Viewport), TNotNull<UTextureRenderTarget2D*>(ViweportSettings.RenderTarget));
+	RenderViewport(
+		TNotNull<FViewport*>(Viewport), 
+		TNotNull<UTextureRenderTarget2D*>(ViewportSettings.RenderTarget),
+		FRenderComplete::CreateSP(this, &FViewportImageViewer::OnRenderComplete),
+		bResizeTargetToViewport
+	);
 
-	if (SampleCache.IsValid())
+	RenderState = ERenderState::RenderQueued;
+	bResizeTargetToViewport = false;
+}
+
+void FViewportImageViewer::OnRenderComplete(bool bInSuccess)
+{
+	if (bInSuccess)
 	{
 		SampleCache.MarkDirty();
 	}

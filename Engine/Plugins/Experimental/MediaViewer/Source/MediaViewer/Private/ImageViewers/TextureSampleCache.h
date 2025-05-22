@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 
+#include "HAL/CriticalSection.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Misc/NotNull.h"
@@ -32,6 +33,8 @@ public:
 
 	void Invalidate();
 
+	FTextureSampleCache& operator=(const FTextureSampleCache& InOther);
+
 protected:
 	struct FPixelColorSample
 	{
@@ -45,10 +48,13 @@ protected:
 	bool bDirty = true;
 	TOptional<FPixelColorSample> PixelColorSample;
 	TSharedPtr<FTextureMipCache> MipCache;
+	mutable FCriticalSection SampleCS;
 
 	void SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
 
 	void SetPixelColor_Mip(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
+
+	bool NeedsUpdate(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime) const;
 };
 
 } // UE::MediaViewer::Private

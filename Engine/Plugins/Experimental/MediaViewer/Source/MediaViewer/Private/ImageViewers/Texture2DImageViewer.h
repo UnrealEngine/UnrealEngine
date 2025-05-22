@@ -22,7 +22,7 @@ struct FTexture2DImageViewerSettings
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
-	TObjectPtr<UTexture2D> Texture;
+	TObjectPtr<UTexture2D> Texture = nullptr;
 };
 
 namespace UE::MediaViewer::Private

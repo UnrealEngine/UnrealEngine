@@ -22,14 +22,14 @@ struct FMaterialInterfaceImageViewerSettings
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Material")
-	TObjectPtr<UMaterialInterface> MaterialInterface;
+	TObjectPtr<UMaterialInterface> MaterialInterface = nullptr;
 
 	UPROPERTY(VisibleAnywhere, Category = "Material")
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
+	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
 	/** Will render the material every frame. */
 	UPROPERTY(EditAnywhere, Category = "Material")
-	bool bRealTime;
+	bool bRealTime = false;
 
 	UPROPERTY(EditAnywhere, Category = "Material", meta = (ClampMin = 32, UIMin = 32, ClampMax = 2048, UIMax = 2048))
 	int32 RenderTargetSize = 256;
