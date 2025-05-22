@@ -1007,7 +1007,7 @@ private:
 			.Padding(0, 0, 4, 0)
 			[
 				SNew(SBox)
-				.Visibility(Icon.IsSet()? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility(Icon.IsSet() && Icon.Get() != nullptr? EVisibility::Visible : EVisibility::Collapsed)
 				.WidthOverride(16.f)
 				.HeightOverride(16.f)
 				[

@@ -179,7 +179,7 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 
 		// Restriction Info
 		FAssetDisplayInfo RestrictionInfo = FAssetDisplayInfo();
-		RestrictionInfo.IsVisible = PublicStateIcon && bIsPublicAssetUIEnabled && !PublicStateText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+		RestrictionInfo.IsVisible = bIsPublicAssetUIEnabled && !PublicStateText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 		RestrictionInfo.StatusIcon = PublicStateIcon;
 		RestrictionInfo.StatusTitle = LOCTEXT("Restriction", "Restriction");
 		RestrictionInfo.StatusDescription = PublicStateText;
