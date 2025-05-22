@@ -4,6 +4,7 @@
 
 #include "Cache/MovieSceneCurveCachePool.h"
 #include "CurveEditorScreenSpace.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -68,8 +69,8 @@ namespace UE::MovieSceneTools
 		/** The (possibly not yet fully interpolated) interpolating points */
 		TArray<FVector2D> InterpolatingPoints;
 
-		/** True while work is performed in this task. Useful to prevent from concurrency by design. */
-		std::atomic<bool> bWorking = false;
+		/** Critical section to enter when accessing curve points */
+		FCriticalSection AccessCurvePointsMutex;
 
 		/** True if the task needs to iterate again */
 		std::atomic<ECurvePainterTaskStateFlags> StateFlags = ECurvePainterTaskStateFlags::None;

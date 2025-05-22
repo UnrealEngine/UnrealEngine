@@ -103,9 +103,6 @@ namespace UE::MovieSceneTools
 		/** Updates the cached input display offset */
 		void UpdateInputDisplayOffset(const double NewInputDisplayOffset);
 
-		/** Updates cached indices of key in the times and values array */
-		void UpdateIndices(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData, const FFrameNumber& StartFrame, const FFrameNumber& EndFrame);
-
 		/** Updates the cached selection */
 		void UpdateSelection(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData);
 
@@ -113,7 +110,7 @@ namespace UE::MovieSceneTools
 		void UpdateTangentVisibility(const ECurveEditorTangentVisibility NewTangentVisibility);
 
 		/** Updates cached curve data such as keys, values, key handles and key attributes */
-		void UpdateCurveData(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData);
+		void UpdateCurveData(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData, const FFrameNumber& StartFrame, const FFrameNumber& EndFrame);
 
 		/** Updates the cached pre and post inifinity extrapolation */
 		void UpdatePrePostInfinityExtrapolation(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData, const FFrameNumber& StartFrame, const FFrameNumber& EndFrame);
@@ -266,9 +263,8 @@ namespace UE::MovieSceneTools
 		UpdateTickResolution(UpdateData.TickResolution);
 		UpdateTangentVisibility(UpdateData.CurveEditor.GetSettings()->GetTangentVisibility());
 		UpdateInputDisplayOffset(UpdateData.CurveModel.GetInputDisplayOffset());
-		UpdateIndices(UpdateData, StartFrame, EndFrame);
 		UpdateSelection(UpdateData);
-		UpdateCurveData(UpdateData);
+		UpdateCurveData(UpdateData, StartFrame, EndFrame);
 		UpdatePrePostInfinityExtrapolation(UpdateData, StartFrame, EndFrame);
 
 		// Update depending on above data
@@ -354,22 +350,6 @@ namespace UE::MovieSceneTools
 	}
 
 	template <typename ChannelType>
-	void FMovieSceneCachedCurve<ChannelType>::UpdateIndices(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData, const FFrameNumber& StartFrame, const FFrameNumber& EndFrame)
-	{
-		const int32 NewStartingIndex = Algo::LowerBound(UpdateData.Times, StartFrame);
-		const int32 NewEndingIndex = Algo::UpperBound(UpdateData.Times, EndFrame) - 1;
-
-		if (StartingIndex != NewStartingIndex ||
-			EndingIndex != NewEndingIndex)
-		{
-			StartingIndex = NewStartingIndex;
-			EndingIndex = NewEndingIndex;
-
-			Flags.store(Flags.load() | EMovieSceneCurveCacheChangeFlags::ChangedKeyIndices);
-		}
-	}
-
-	template <typename ChannelType>
 	void FMovieSceneCachedCurve<ChannelType>::UpdateSelection(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData)
 	{
 		const FKeyHandleSet* SelectionPtr = UpdateData.CurveEditor.GetSelection().FindForCurve(CurveModelID);
@@ -397,7 +377,7 @@ namespace UE::MovieSceneTools
 	}
 
 	template <typename ChannelType>
-	void FMovieSceneCachedCurve<ChannelType>::UpdateCurveData(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData)
+	void FMovieSceneCachedCurve<ChannelType>::UpdateCurveData(const FMovieSceneUpdateCachedCurveData<ChannelType>& UpdateData, const FFrameNumber& StartFrame, const FFrameNumber& EndFrame)
 	{
 		// DefaultValue
 		const double NewDefaultValue = UpdateData.Channel.GetDefault().IsSet() ? UpdateData.Channel.GetDefault().GetValue() : 0.0;
@@ -448,6 +428,28 @@ namespace UE::MovieSceneTools
 
 			Flags.store(Flags.load() | EMovieSceneCurveCacheChangeFlags::ChangedCurveData);
 		}
+
+		// Indices
+		const int32 NewStartingIndex = UpdateData.Times.IsEmpty() ? INDEX_NONE : Algo::LowerBound(UpdateData.Times, StartFrame);
+		const int32 NewEndingIndex = [&UpdateData, &EndFrame, this]()
+			{
+				int32 UpperBoundIndex = UpdateData.Times.IsEmpty() ? INDEX_NONE : Algo::UpperBound(UpdateData.Times, EndFrame) - 1;
+				UpperBoundIndex = FMath::Min(UpperBoundIndex, Times.Num() - 1);
+				UpperBoundIndex = FMath::Min(UpperBoundIndex, Values.Num() - 1);
+				UpperBoundIndex = FMath::Min(UpperBoundIndex, KeyHandles.Num() - 1);
+				UpperBoundIndex = FMath::Min(UpperBoundIndex, KeyAttributes.Num() - 1);
+				
+				return UpperBoundIndex;
+			}();
+
+		if (StartingIndex != NewStartingIndex ||
+			EndingIndex != NewEndingIndex)
+		{
+			StartingIndex = NewStartingIndex;
+			EndingIndex = NewEndingIndex;
+
+			Flags.store(Flags.load() | EMovieSceneCurveCacheChangeFlags::ChangedKeyIndices);
+		}
 	}
 
 	template <typename ChannelType>
@@ -485,16 +487,19 @@ namespace UE::MovieSceneTools
 
 				// Tangent draw info
 				const FKeyAttributes* KeyAttributesPtr = nullptr;
-				if (TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys)
+				if (KeyAttributes.IsValidIndex(DataIndex))
 				{
-					if (Selection.Contains(KeyHandle, ECurvePointType::Any))
+					if (TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys)
+					{
+						if (Selection.Contains(KeyHandle, ECurvePointType::Any))
+						{
+							KeyAttributesPtr = &KeyAttributes[DataIndex];
+						}
+					}
+					else if (TangentVisibility == ECurveEditorTangentVisibility::AllTangents)
 					{
 						KeyAttributesPtr = &KeyAttributes[DataIndex];
 					}
-				}
-				else if (TangentVisibility == ECurveEditorTangentVisibility::AllTangents)
-				{
-					KeyAttributesPtr = &KeyAttributes[DataIndex];
 				}
 
 				TOptional<FKeyDrawInfo> ArriveTangentDrawInfo;
@@ -543,7 +548,7 @@ namespace UE::MovieSceneTools
 		// Optimization: If there's less than two keys there's nothing to interpolate. 
 		// FMovieSceneInterpolatingPointsDrawTask ensures no such tasks are created to avoid needless overhead. 
 		// Adopt this principle here.
-		if (Times.IsEmpty())
+		if (Times.IsEmpty() || Values.IsEmpty())
 		{
 			FullRangeInterpolation.KeyOffsets.Reset();
 			FullRangeInterpolation.Points.Reset();
@@ -551,7 +556,7 @@ namespace UE::MovieSceneTools
 
 			return;
 		}
-		else if (Times.Num() == 1)
+		else if (Times.Num() == 1 || Values.Num() == 1)
 		{
 			FullRangeInterpolation.KeyOffsets = { 0 };
 
@@ -633,6 +638,22 @@ namespace UE::MovieSceneTools
 			DrawPreInfinityInterpolatingPoints();
 			DrawPostInfinityInterpolatingPoints();
 		}
+		else if (!FullRangeInterpolation.KeyOffsets.IsValidIndex(StartingIndex) &&
+			!FullRangeInterpolation.KeyOffsets.IsValidIndex(EndingIndex))
+		{
+			const bool bHasKeyBefore = FullRangeInterpolation.KeyOffsets.IsValidIndex(StartingIndex - 1);
+			if (!bHasKeyBefore)
+			{
+				DrawPreInfinityInterpolatingPoints();
+			}
+
+			const bool bHasKeyAfter = FullRangeInterpolation.KeyOffsets.IsValidIndex(EndingIndex + 1);
+
+			if (!bHasKeyAfter)
+			{
+				DrawPostInfinityInterpolatingPoints();
+			}
+		}
 		else
 		{
 			const bool bHasKeyBefore = FullRangeInterpolation.KeyOffsets.IsValidIndex(StartingIndex - 1);
@@ -644,25 +665,29 @@ namespace UE::MovieSceneTools
 				DrawPreInfinityInterpolatingPoints();
 			}
 
-			// Overdraw to the previous key if possible
-			const int32 DataIndex = bHasKeyBefore ?
-				FullRangeInterpolation.KeyOffsets[StartingIndex - 1] :
-				FullRangeInterpolation.KeyOffsets[StartingIndex];
-
-			// Overdraw to the next key if possible
-			const int32 InterpolatingPointsDataSize = bHasKeyAfter ?
-				FullRangeInterpolation.KeyOffsets[EndingIndex + 1] - DataIndex + 1 :
-				FullRangeInterpolation.KeyOffsets[EndingIndex] - DataIndex + 1;
-
-			// Add points in between
-			check(FullRangeInterpolation.Points.IsValidIndex(DataIndex) && FullRangeInterpolation.Points.Num() >= DataIndex + InterpolatingPointsDataSize);
-
-			const TArrayView<FVector2D> InterpolatingPointsView(FullRangeInterpolation.Points.GetData() + DataIndex, InterpolatingPointsDataSize);
-			for (const FVector2D& InterpolatingPoint : InterpolatingPointsView)
+			if (FullRangeInterpolation.KeyOffsets.IsValidIndex(StartingIndex) && 
+				FullRangeInterpolation.KeyOffsets.IsValidIndex(EndingIndex))
 			{
-				CachedDrawParams.InterpolatingPoints.Emplace(
-					ScreenSpace.SecondsToScreen(InterpolatingPoint.X + InputDisplayOffset),
-					ScreenSpace.ValueToScreen(InterpolatingPoint.Y));
+				// Overdraw to the previous key if possible
+				const int32 DataIndex = bHasKeyBefore ?
+					FullRangeInterpolation.KeyOffsets[StartingIndex - 1] :
+					FullRangeInterpolation.KeyOffsets[StartingIndex];
+
+				// Overdraw to the next key if possible
+				const int32 InterpolatingPointsDataSize = bHasKeyAfter ?
+					FullRangeInterpolation.KeyOffsets[EndingIndex + 1] - DataIndex + 1 :
+					FullRangeInterpolation.KeyOffsets[EndingIndex] - DataIndex + 1;
+
+				// Add points in between
+				check(FullRangeInterpolation.Points.IsValidIndex(DataIndex) && FullRangeInterpolation.Points.Num() >= DataIndex + InterpolatingPointsDataSize);
+
+				const TArrayView<FVector2D> InterpolatingPointsView(FullRangeInterpolation.Points.GetData() + DataIndex, InterpolatingPointsDataSize);
+				for (const FVector2D& InterpolatingPoint : InterpolatingPointsView)
+				{
+					CachedDrawParams.InterpolatingPoints.Emplace(
+						ScreenSpace.SecondsToScreen(InterpolatingPoint.X + InputDisplayOffset),
+						ScreenSpace.ValueToScreen(InterpolatingPoint.Y));
+				}
 			}
 
 			// Add the upper bound of the visible space if there is no key after
@@ -682,6 +707,11 @@ namespace UE::MovieSceneTools
 		}
 
 		const FScopeLock Lock(&LockInterpolatingPoints);
+
+		if (FullRangeInterpolation.Points.IsEmpty())
+		{
+			return;
+		}
 
 		if (FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Cycle ||
 			FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
@@ -703,7 +733,7 @@ namespace UE::MovieSceneTools
 					ScreenSpace.ValueToScreen(FullRangeInterpolation.Points[0].Y));
 
 				CachedDrawParams.InterpolatingPoints.Emplace(
-					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMax()),
+					ScreenSpace.SecondsToScreen(FullRangeInterpolation.Points[0].X),
 					ScreenSpace.ValueToScreen(FullRangeInterpolation.Points[0].Y));
 			}
 			else
@@ -757,10 +787,14 @@ namespace UE::MovieSceneTools
 
 		const FScopeLock Lock(&LockInterpolatingPoints);
 
-		if (FullRangeInterpolation.Points.Num() > 1 &&
-			(FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Cycle ||
-				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
-				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate))
+		if (FullRangeInterpolation.Points.IsEmpty())
+		{
+			return;
+		}
+
+		if (FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Cycle ||
+			FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
+			FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate)
 		{
 			const double InfinityOffset = ScreenSpace.GetInputMax() + InputDisplayOffset - FullRangeInterpolation.Points.Last().X;
 
@@ -775,7 +809,7 @@ namespace UE::MovieSceneTools
 			{
 				// Draw a single line in the odd case where there are many keys with a nearly zero duration.
 				CachedDrawParams.InterpolatingPoints.Emplace(
-					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()),
+					ScreenSpace.SecondsToScreen(FullRangeInterpolation.Points.Last().X),
 					ScreenSpace.ValueToScreen(FullRangeInterpolation.Points.Last().Y));
 
 				CachedDrawParams.InterpolatingPoints.Emplace(
@@ -826,7 +860,7 @@ namespace UE::MovieSceneTools
 	template <typename ChannelType>
 	bool FMovieSceneCachedCurve<ChannelType>::TryDrawPreInfinityExtentFast()
 	{
-		if (Values.IsEmpty())
+		if (Times.IsEmpty() || Values.IsEmpty())
 		{
 			CachedDrawParams.InterpolatingPoints.Emplace(
 				ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()), 
@@ -834,7 +868,7 @@ namespace UE::MovieSceneTools
 
 			return true;
 		}
-		else if (Values.Num() == 1)
+		else if (Times.Num() == 1 || Values.Num() == 1)
 		{
 			const double SingleValue = Values[0].Value;
 			CachedDrawParams.InterpolatingPoints.Emplace(
@@ -846,14 +880,18 @@ namespace UE::MovieSceneTools
 		else
 		{
 			const bool bPreinfinityVisible = Times[0].Value > ScreenSpace.GetInputMin() * TickResolution;
+			const bool bLinearWithoutArriveTangent =
+				FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Linear &&
+				(KeyAttributes.IsEmpty() || !KeyAttributes[0].HasArriveTangent());
+
 			if (bPreinfinityVisible &&
 				(FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_None ||
 				FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Constant ||
-				!KeyAttributes[0].HasArriveTangent()))
+				bLinearWithoutArriveTangent))
 			{
 				const double ExtentValue = Values[0].Value;
 				CachedDrawParams.InterpolatingPoints.Emplace(
-					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()), 
+					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()),
 					ScreenSpace.ValueToScreen(ExtentValue));
 
 				return true;
@@ -861,9 +899,9 @@ namespace UE::MovieSceneTools
 			else if (bPreinfinityVisible &&
 				FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Linear)
 			{
-				const double ExtentValue = Values[0].Value + KeyAttributes[0].GetArriveTangent() * (ScreenSpace.GetInputMin() - Times[0].Value);
+				const double ExtentValue = Values[0].Value + KeyAttributes[0].GetArriveTangent() * (ScreenSpace.GetInputMin() - Times[0] / TickResolution);
 				CachedDrawParams.InterpolatingPoints.Emplace(
-					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()), 
+					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMin()),
 					ScreenSpace.ValueToScreen(ExtentValue));
 
 				return true;
@@ -876,7 +914,7 @@ namespace UE::MovieSceneTools
 	template <typename ChannelType>
 	bool FMovieSceneCachedCurve<ChannelType>::TryDrawPostInfinityExtentFast()
 	{
-		if (Values.IsEmpty())
+		if (Times.IsEmpty() || Values.IsEmpty())
 		{
 			CachedDrawParams.InterpolatingPoints.Emplace(
 				ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMax()), 
@@ -884,7 +922,7 @@ namespace UE::MovieSceneTools
 
 			return true;
 		}
-		else if (Values.Num() == 1)
+		else if (Times.Num() == 1 || Values.Num() == 1)
 		{
 			const double SingleValue = Values[0].Value;
 			CachedDrawParams.InterpolatingPoints.Emplace(
@@ -896,10 +934,14 @@ namespace UE::MovieSceneTools
 		else
 		{
 			const bool bPostinfinityVisible = Times.Last().Value < ScreenSpace.GetInputMax() * TickResolution;
+			const bool bLinearWithoutLeaveTangent =
+				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Linear &&
+				(KeyAttributes.IsEmpty() || !KeyAttributes.Last().HasLeaveTangent());
+
 			if (bPostinfinityVisible &&
 				(FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_None ||
 				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Constant ||
-				!KeyAttributes.Last().HasLeaveTangent()))
+				bLinearWithoutLeaveTangent))
 			{
 				const double ExtentValue = Values.Last().Value;
 				CachedDrawParams.InterpolatingPoints.Emplace(
@@ -911,7 +953,7 @@ namespace UE::MovieSceneTools
 			else if (bPostinfinityVisible &&
 				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Linear)
 			{
-				const double ExtentValue = Values.Last().Value + KeyAttributes.Last().GetLeaveTangent() * (ScreenSpace.GetInputMax() - Times.Last().Value);
+				const double ExtentValue = Values.Last().Value + KeyAttributes.Last().GetLeaveTangent() * (ScreenSpace.GetInputMax() - Times.Last() / TickResolution);
 				CachedDrawParams.InterpolatingPoints.Emplace(
 					ScreenSpace.SecondsToScreen(ScreenSpace.GetInputMax()),
 					ScreenSpace.ValueToScreen(ExtentValue));
@@ -926,6 +968,21 @@ namespace UE::MovieSceneTools
 	template <typename ChannelType>
 	void FMovieSceneCachedCurve<ChannelType>::DrawKeys()
 	{
+		if (!Times.IsValidIndex(StartingIndex) ||
+			!Times.IsValidIndex(EndingIndex) ||
+			!Values.IsValidIndex(StartingIndex) ||
+			!Values.IsValidIndex(EndingIndex) ||
+			!KeyHandles.IsValidIndex(StartingIndex) ||
+			!KeyHandles.IsValidIndex(EndingIndex) ||
+			!KeyAttributes.IsValidIndex(StartingIndex) ||
+			!KeyAttributes.IsValidIndex(EndingIndex) ||
+			!KeyDrawInfos.IsValidIndex(StartingIndex) ||
+			!KeyDrawInfos.IsValidIndex(EndingIndex))
+		{
+			CachedDrawParams.Points.Reset();
+			return;
+		}
+
 		const int32 DataSize = EndingIndex - StartingIndex + 1;
 		CachedDrawParams.Points.Reset(DataSize);
 
@@ -949,7 +1006,8 @@ namespace UE::MovieSceneTools
 
 			// Arrive Tangent
 			{
-				if (KeyDrawInfos[DataIndex].template Get<1>().IsSet())
+				if (KeyAttribute.HasArriveTangent() &&
+					KeyDrawInfos[DataIndex].template Get<1>().IsSet())
 				{
 					FCurvePointInfo ArriveTangentInfo(KeyHandle);
 
@@ -981,7 +1039,8 @@ namespace UE::MovieSceneTools
 
 			// Leave Tangent
 			{
-				if (KeyDrawInfos[DataIndex].template Get<2>().IsSet())
+				if (KeyAttribute.HasLeaveTangent() &&
+					KeyDrawInfos[DataIndex].template Get<2>().IsSet())
 				{
 					FCurvePointInfo LeaveTangentInfo(KeyHandle);
 

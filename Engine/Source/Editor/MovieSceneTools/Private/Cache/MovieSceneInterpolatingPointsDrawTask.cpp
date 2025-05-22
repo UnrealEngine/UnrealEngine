@@ -43,10 +43,12 @@ namespace UE::MovieSceneTools
 
 	template <typename ChannelType>
 	void FMovieSceneInterpolatingPointsDrawTask<ChannelType>::RefineFullRangeInterpolatingPoints()
-	{
+	{		
 		// Make sure there's no concurrency
-		check(!bWorking);
-		bWorking = true;
+		if (!AccessCurvePointsMutex.TryLock())
+		{
+			return;
+		}
 
 		const int32 OldSize = InterpolatingPoints.Num();
 		RefineFullRangeInterpolatingPointsInternal();
@@ -54,31 +56,11 @@ namespace UE::MovieSceneTools
 		const int32 NewSize = InterpolatingPoints.Num();
 		if (OldSize == NewSize)
 		{
-			// Remove straight lines to reduce slate elements needed to draw the curve
-			const float PixelArea = FMath::Pow(FMath::Min(TimeThreshold, ValueThreshold), 2.f);
-			
-			for (int32 PointIndex = 0; PointIndex < InterpolatingPoints.Num() - 3;)
-			{
-				const FVector2D& First = InterpolatingPoints[0];
-				const FVector2D& Second = InterpolatingPoints[1];
-				const FVector2D& Third = InterpolatingPoints[2];
-
-				const float LineArea = FMath::Abs(First.X * (Second.Y - Third.Y) + Second.X * (Third.Y - First.Y) + Third.X * (First.Y - Third.Y));
-				if (LineArea < PixelArea)
-				{
-					InterpolatingPoints.RemoveAt(PointIndex + 1);
-				}
-				else
-				{
-					PointIndex++;
-				}
-			}
-
 			InvokeCallback();
 			SetFlags(ECurvePainterTaskStateFlags::Completed);
 		}
 
-		bWorking = false;
+		AccessCurvePointsMutex.Unlock();
 	}
 
 	template <typename ChannelType>
@@ -137,23 +119,19 @@ namespace UE::MovieSceneTools
 	void FMovieSceneInterpolatingPointsDrawTask<ChannelType>::InvokeCallback()
 	{
 		TArray<int32> KeyOffsets;
-		int32 InterpolatingPointIndex = 0;
-		for (const FVector2D& KeyPoint : KeyPoints)
-		{
-			while (
-				InterpolatingPoints.IsValidIndex(InterpolatingPointIndex) &&
-				KeyPoint.X > InterpolatingPoints[InterpolatingPointIndex].X)
-			{
-				InterpolatingPointIndex++;
-			}
 
-			if (InterpolatingPoints.IsValidIndex(InterpolatingPointIndex))
+		int32 Offset = 0;
+		for (int32 InterpPointIndex = 0; InterpPointIndex < InterpolatingPoints.Num(); InterpPointIndex++)
+		{
+			if (KeyPoints.Num() <= Offset)
 			{
-				KeyOffsets.Add(InterpolatingPointIndex);
+				KeyOffsets.Add(InterpPointIndex);
+				break;
 			}
-			else if (!InterpolatingPoints.IsEmpty())
+			else if (InterpolatingPoints[InterpPointIndex].X >= KeyPoints[Offset].X)
 			{
-				KeyOffsets.Add(InterpolatingPoints.Num() - 1);
+				KeyOffsets.Add(InterpPointIndex);
+				Offset++;
 			}
 		}
 
