@@ -10,9 +10,12 @@
 
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
+#include "GroomRBFDeformer.h"
+#include "AssetCompilingManager.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
 
 
 namespace UE::MetaHuman
@@ -129,9 +132,6 @@ namespace UE::MetaHuman
 
 				return false;
 			});
-
-		FPropertyChangedEvent HairGroupCardsChanged(UGroomAsset::StaticClass()->FindPropertyByName(UGroomAsset::GetHairGroupsCardsMemberName()));
-		GroomAsset->PostEditChangeProperty(HairGroupCardsChanged);
 	}
 
 	// Downsize the Groom textures, creating new texture assets as needed
@@ -209,6 +209,133 @@ namespace UE::MetaHuman
 			}
 		}
 	}
+
+static void ProcessSkeletalMeshes(
+	const UGroomBindingAsset* GroomBinding,
+	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
+	TNotNull<UObject*> OuterForGeneratedObjects,
+	FMetaHumanPipelineBuiltData& GroomBuiltData)
+{
+	// TODO: this is temporary to determine an overall optimization based on the cloud MHC export implementation
+	// Groom optimization should be configurable by data driven properties in the GroomBuildInput
+	const EMetaHumanQualityLevel GroomQuality = UE::MetaHuman::QualityFromFaceLODs(GroomBuildInput.FaceLODs);
+
+	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
+	{
+		// For production quality, create a new Groom 
+		for (const TObjectPtr<USkeletalMesh>& Mesh : GroomBuildInput.BindingMeshes)
+		{
+			if (Mesh)
+			{
+				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
+				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
+
+				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();
+				GroomBuildOutput.Bindings.Add(CharacterBinding);
+
+				CharacterBinding->SetTargetSkeletalMesh(Mesh);
+
+				FOnGroomBindingAssetBuildCompleteNative Callback;
+				Callback.BindLambda(
+					[&CharacterBinding, &GroomBuiltData, GroomBinding, OuterForGeneratedObjects, GroomQuality, TargetPlatform](UGroomBindingAsset* Asset, EGroomBindingAssetBuildResult Result)
+					{
+						UGroomAsset* NewGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), OuterForGeneratedObjects);
+						GroomBuiltData.Metadata.Emplace(NewGroom, TEXT("Grooms"), NewGroom->GetName());
+						NewGroom->PostLoad();
+
+						// Cards - Duplicate all cards static meshes (prior to deformation)
+						for (FHairGroupsCardsSourceDescription& Desc : NewGroom->GetHairGroupsCards())
+						{
+							if (Desc.ImportedMesh)
+							{
+								Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+								GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
+							}
+						}
+
+						// Meshes - Duplicate all cards static meshes (prior to deformation)
+						for (FHairGroupsMeshesSourceDescription& Desc : NewGroom->GetHairGroupsMeshes())
+						{
+							if (Desc.ImportedMesh)
+							{
+								Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+								GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
+							}
+						}
+
+						// Bake RBF transforms. This needs to happen before decimation to match the mesh vertices
+						{
+							// Mask modulation not used atm
+							FTextureSource* MaskSource = nullptr;
+							float MaskScale = 0.0f;
+
+							// Bake the RBF transformation within the groom asset
+							FGroomRBFDeformer().GetRBFDeformedGroomAsset(
+								GroomBinding->GetGroom(),
+								CharacterBinding,
+								MaskSource,
+								MaskScale,
+								NewGroom,
+								TargetPlatform);
+						}
+
+						// Need to optimize the Groom before downsizing to have final Groom data and avoid creating textures that will not be used later on
+						if (GroomQuality != EMetaHumanQualityLevel::Cinematic)
+						{
+							OptimizeGroom(NewGroom, GroomQuality);
+							DownsizeGroomTextures(NewGroom, TargetPlatform, OuterForGeneratedObjects, GroomBuiltData);
+						}
+
+						// Need to call PostEditChangeProperty for the hair cards after any changes
+						FPropertyChangedEvent HairGroupCardsChanged(UGroomAsset::StaticClass()->FindPropertyByName(UGroomAsset::GetHairGroupsCardsMemberName()));
+						NewGroom->PostEditChangeProperty(HairGroupCardsChanged);
+
+						CharacterBinding->SetGroom(NewGroom);
+
+						// Need to reset the source mesh now that the groom was baked into the target mesh
+						// NOTE: we encountered issues with the UEFN cooker hanging when the source mesh was set
+						CharacterBinding->SetSourceSkeletalMesh(nullptr);
+					});
+
+				// Kick the build of the groom binding
+				CharacterBinding->Build(Callback);
+
+				// Force the groom to compile and wait for it; this seems to resolve async issues with the above callback
+				// TODO: Revisit to make the groom pipeline fully async at this point
+				FAssetCompilingManager::Get().FinishCompilationForObjects({ CharacterBinding });
+			}
+		}
+	}
+	else
+	{
+		for (const TObjectPtr<USkeletalMesh>& Mesh : GroomBuildInput.BindingMeshes)
+		{
+			if (Mesh)
+			{
+				UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
+				CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
+				GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
+
+				FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.GetMutable<FMetaHumanGroomPipelineBuildOutput>();
+				GroomBuildOutput.Bindings.Add(CharacterBinding);
+
+				CharacterBinding->SetTargetSkeletalMesh(Mesh);
+
+				// Kick off the async binding build for preview builds
+				// 
+				// Currently there's no reason to wait until this completes, as the 
+				// binding asset can still be set on a Groom Component while it's 
+				// building. The groom just won't appear on any actors using it until
+				// the build is finished.
+				CharacterBinding->Build();
+			}
+		}
+	}
+}
+
 }
 
 UMetaHumanGroomEditorPipeline::UMetaHumanGroomEditorPipeline()
@@ -278,54 +405,12 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 	FMetaHumanPipelineBuiltData& GroomBuiltData = BuiltDataResult.ItemBuiltData.Add(ItemPath);
 	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = GroomBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
 
-	for (const TObjectPtr<USkeletalMesh>& Mesh : GroomBuildInput.BindingMeshes)
-	{
-		if (Mesh)
-		{
-			// TODO: Read/write build cache here
-
-			UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
-			CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
-
-			GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
-
-			// Create a new optimized Groom if needed
-			if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
-			{
-				// TODO: this is temporary to determine an overall optimization based on the cloud MHC export implementation
-				// Groom optimization should be configurable by data driven properties in the GroomBuildInput
-				EMetaHumanQualityLevel GroomQuality = UE::MetaHuman::QualityFromFaceLODs(GroomBuildInput.FaceLODs);
-
-				if (GroomQuality != EMetaHumanQualityLevel::Cinematic)
-				{
-					UGroomAsset* OptimizedGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), OuterForGeneratedObjects);
-					GroomBuiltData.Metadata.Emplace(OptimizedGroom, TEXT("Grooms"), OptimizedGroom->GetName());
-					
-					// Need to optimize the Groom before downsizing to have final Groom data and avoid creating textures that will not be used later on
-					UE::MetaHuman::OptimizeGroom(OptimizedGroom, GroomQuality);
-					UE::MetaHuman::DownsizeGroomTextures(OptimizedGroom, TargetPlatform, OuterForGeneratedObjects, GroomBuiltData);
-
-					OptimizedGroom->PostLoad();
-
-					CharacterBinding->SetGroom(OptimizedGroom);
-				}
-			}
-
-			CharacterBinding->SetTargetSkeletalMesh(Mesh);
-
-			GroomBuildOutput.Bindings.Add(CharacterBinding);
-
-			// Kick off the async binding build for preview builds
-			if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-			{
-				// Currently there's no reason to wait until this completes, as the 
-				// binding asset can still be set on a Groom Component while it's 
-				// building. The groom just won't appear on any actors using it until
-				// the build is finished.
-				CharacterBinding->Build();
-			}
-		}
-	}
+	UE::MetaHuman::ProcessSkeletalMeshes(GroomBinding,
+										GroomBuildInput,
+										Quality,
+										TargetPlatform,
+										OuterForGeneratedObjects,
+										GroomBuiltData);
 
 	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
 }

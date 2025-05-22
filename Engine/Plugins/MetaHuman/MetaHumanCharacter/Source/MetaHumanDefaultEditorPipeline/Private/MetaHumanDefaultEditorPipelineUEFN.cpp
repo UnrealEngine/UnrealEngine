@@ -39,6 +39,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/AssetGuideline.h"
 #include "SkinnedAssetCompiler.h"
+#include "StaticMeshCompiler.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -267,6 +268,32 @@ namespace UE::MetaHuman::Private
 
 		OutFailReason = FText::Format(LOCTEXT("PluginFileNotFound", "Can't find plugin file for plugin '{0}'"), FText::FromString(FoundPluginName));
 		return false;
+	}
+
+	static void SaveObjectForUEFNProject(TNotNull<UObject*> TargetObject)
+	{
+		if (UTexture2D* Texture = Cast<UTexture2D>(TargetObject))
+		{
+			UE::MetaHuman::Private::ResizeTexture(Texture);
+		}
+		else if (UMaterialInterface* Material = Cast<UMaterialInterface>(TargetObject))
+		{
+			// Trying the solution from UE-23902
+			// Call PostEditChange to regenerate material proxies
+			Material->PostEditChange();
+		}
+		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TargetObject))
+		{
+			FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
+		}
+		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(TargetObject))
+		{
+			FStaticMeshCompilingManager::Get().FinishCompilation({ StaticMesh });
+		}
+
+		UE::MetaHuman::Private::RemoveAssetGuidelines(TargetObject);
+		UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
+		UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 	}
 }
 
@@ -635,20 +662,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 
 		if (UObject* TargetObject = It.Value)
 		{
-			if (UTexture2D* Texture = Cast<UTexture2D>(TargetObject))
-			{
-				UE::MetaHuman::Private::ResizeTexture(Texture);
-			}
-			else if (UMaterialInterface* Material = Cast<UMaterialInterface>(TargetObject))
-			{
-				// Trying the solution from UE-23902
-				// Call PostEditChange to regenerate material proxies
-				Material->PostEditChange();
-			}
-
-			UE::MetaHuman::Private::RemoveAssetGuidelines(TargetObject);
-			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
-			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
+			UE::MetaHuman::Private::SaveObjectForUEFNProject(TargetObject);
 		}
 	}
 }
@@ -735,25 +749,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 	{
 		if (Object)
 		{
-			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
-
-			if (UTexture2D* Texture = Cast<UTexture2D>(Object))
-			{
-				UE::MetaHuman::Private::ResizeTexture(Texture);
-			}
-			else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-			{
-				// Trying the solution from UE-23902
-				// Call PostEditChange to regenerate material proxies
-				Material->PostEditChange();
-			}
-			else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
-			{
-				FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkeletalMesh });
-			}
-
-			UE::MetaHuman::Private::RemoveAssetGuidelines(Object);
-			UE::MetaHuman::Private::SavePackageDirect(Object);
+			UE::MetaHuman::Private::SaveObjectForUEFNProject(Object);
 		}
 	}
 }
