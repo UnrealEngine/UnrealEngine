@@ -9,7 +9,6 @@
 #include "ModelingToolTargetUtil.h"
 #include "Parameterization/UVTransfer.h"
 #include "Properties/MeshMaterialProperties.h"
-#include "Properties/MeshUVChannelProperties.h"
 #include "Selections/GeometrySelectionUtil.h" // EnumerateSelectionTriangles
 #include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/DynamicMeshProvider.h"
@@ -35,7 +34,8 @@ namespace UVTransferToolLocals
 		TSharedPtr<const FDynamicMesh3> DestinationMesh;
 		TOptional<TSet<int32>> SourceSelectionTids;
 		TOptional<TSet<int32>> DestinationSelectionTids;
-		int UVLayerIndex = 0;
+		int32 SourceUVLayerIndex = 0;
+		int32 DestUVLayerIndex = 0;
 		bool bTransferSeamsOnly = false;
 		bool bClearExistingSeams = true;
 
@@ -53,9 +53,12 @@ namespace UVTransferToolLocals
 			if (Progress && Progress->Cancelled()) { return; }
 
 			if (!DestinationMesh || !SourceMesh
-				|| UVLayerIndex < 0 || UVLayerIndex > 7
+				|| SourceUVLayerIndex < 0 || SourceUVLayerIndex > 7
+				|| DestUVLayerIndex < 0 || DestUVLayerIndex > 7
 				|| !SourceMesh->HasAttributes()
-				|| SourceMesh->Attributes()->NumUVLayers() <= UVLayerIndex)
+				|| SourceMesh->Attributes()->NumUVLayers() <= SourceUVLayerIndex
+				|| !DestinationMesh->HasAttributes()
+				|| DestinationMesh->Attributes()->NumUVLayers() <= DestUVLayerIndex)
 			{
 				ensure(false);
 				return;
@@ -65,7 +68,8 @@ namespace UVTransferToolLocals
 
 			if (Progress && Progress->Cancelled()) { return; }
 
-			UE::Geometry::FDynamicMeshUVTransfer Transferer(SourceMesh.Get(), ResultMesh.Get(), UVLayerIndex);
+			UE::Geometry::FDynamicMeshUVTransfer Transferer(SourceMesh.Get(), ResultMesh.Get(), 
+				SourceUVLayerIndex, DestUVLayerIndex);
 
 			Transferer.VertexSearchDistance = VertexSearchDistance;
 			Transferer.VertexSearchCellSize = VertexSearchCellSize;
@@ -99,7 +103,6 @@ void UUVTransferTool::OnShutdown(EToolShutdownType ShutdownType)
 
 	Settings->SaveProperties(this);
 	DestinationMaterialSettings->SaveProperties(this, CacheIdentifier);
-	UVChannelProperties->SaveProperties(this);
 
 	SourceSeamVisualizer->Disconnect();
 	DestinationSeamVisualizer->Disconnect();
@@ -118,7 +121,6 @@ void UUVTransferTool::OnShutdown(EToolShutdownType ShutdownType)
 	SourcePreview->Disconnect();
 
 	Settings = nullptr;
-	UVChannelProperties = nullptr;
 	DestinationMaterialSettings = nullptr;
 	DestinationPreview = nullptr;
 	SourcePreview = nullptr;
@@ -147,11 +149,6 @@ void UUVTransferTool::Setup()
 	DestinationMaterialSettings = NewObject<UExistingMeshMaterialProperties>(this);
 	DestinationMaterialSettings->RestoreProperties(this, CacheIdentifier);
 	AddToolPropertySource(DestinationMaterialSettings);
-
-	UVChannelProperties = NewObject<UMeshUVChannelProperties>(this);
-	UVChannelProperties->RestoreProperties(this);
-	AddToolPropertySource(UVChannelProperties);
-	UVChannelProperties->ValidateSelection(true);
 
 	// Hide inputs
 	for (TObjectPtr<UToolTarget> Target : Targets)
@@ -206,11 +203,19 @@ void UUVTransferTool::Setup()
 	
 	ReinitializePreviews();
 
-	UVChannelProperties->WatchProperty(UVChannelProperties->UVChannel, [this](const FString& NewValue)
+	Settings->WatchProperty(Settings->SourceUVChannel, [this](const FString& NewValue)
 	{
-		DestinationMaterialSettings->UpdateUVChannels(
-			UVChannelProperties->UVChannelNamesList.IndexOfByKey(UVChannelProperties->UVChannel),
-			UVChannelProperties->UVChannelNamesList);
+		InvalidatePreview();
+	});
+	Settings->WatchProperty(Settings->bSameDestinationChannel, [this](bool NewValue)
+	{
+		ReinitializeUVChannelOptions();
+		InvalidatePreview();
+	});
+	Settings->WatchProperty(Settings->DestUVChannel, [this](const FString& NewValue)
+	{
+		DestinationMaterialSettings->UpdateUVChannels(Settings->GetDestUVChannel(),
+			Settings->GetDestUVChannelNames());
 		InvalidatePreview();
 	});
 
@@ -252,7 +257,6 @@ void UUVTransferTool::Setup()
 	Settings->WatchProperty(Settings->bShowSeams, [this](bool) { UpdateVisualizations(); });
 
 	Settings->SilentUpdateWatched();
-	UVChannelProperties->SilentUpdateWatched();
 	DestinationMaterialSettings->SilentUpdateWatched();
 
 	SetToolDisplayName(LOCTEXT("ToolName", "UV Transfer"));
@@ -264,6 +268,8 @@ void UUVTransferTool::Setup()
 
 void UUVTransferTool::ReinitializePreviews()
 {
+	ReinitializeUVChannelOptions();
+
 	int SourceIndex = Settings->bReverseDirection ? 1 : 0;
 	int DestinationIndex = Settings->bReverseDirection ? 0 : 1;
 
@@ -280,13 +286,9 @@ void UUVTransferTool::ReinitializePreviews()
 	SourcePreview->UpdatePreview(Meshes[SourceIndex].Get());
 	SourcePreview->SetTransform((FTransform)UE::ToolTarget::GetLocalToWorldTransform(Targets[SourceIndex]));
 
-	UVChannelProperties->Initialize(FMath::Min(
-		Meshes[SourceIndex] && Meshes[SourceIndex]->HasAttributes() ? Meshes[SourceIndex]->Attributes()->NumUVLayers() : 0,
-		Meshes[DestinationIndex] && Meshes[DestinationIndex]->HasAttributes() ? Meshes[DestinationIndex]->Attributes()->NumUVLayers() : 0), true);
-	UVChannelProperties->ValidateSelection(true);
 	DestinationMaterialSettings->UpdateUVChannels(
-		UVChannelProperties->GetSelectedChannelIndex(),
-		UVChannelProperties->UVChannelNamesList);
+		Settings->GetDestUVChannel(),
+		Settings->GetDestUVChannelNames());
 
 	DestinationMaterialSettings->UpdateMaterials();
 	DestinationPreview->OverrideMaterial = DestinationMaterialSettings->GetActiveOverrideMaterial();
@@ -318,6 +320,26 @@ void UUVTransferTool::UpdateVisualizations()
 		DestinationSeamVisualizer->Settings->bShowWireframe = Settings->bShowWireframes;
 		DestinationSeamVisualizer->Settings->bShowUVSeams = Settings->bShowSeams;
 		DestinationSeamVisualizer->Settings->CheckAndUpdateWatched();
+	}
+}
+
+void UUVTransferTool::ReinitializeUVChannelOptions()
+{
+	if (!ensure(Settings && Meshes[0] && Meshes[1] && Meshes[0]->HasAttributes() && Meshes[1]->HasAttributes()))
+	{
+		return;
+	}
+
+	if (Settings->bSameDestinationChannel)
+	{
+		int32 NumChannels = FMath::Min(Meshes[0]->Attributes()->NumUVLayers(), Meshes[1]->Attributes()->NumUVLayers());
+		Settings->ReinitializeChannelOptions(NumChannels, NumChannels);
+	}
+	else
+	{
+		int SourceIndex = Settings->bReverseDirection ? 1 : 0;
+		int DestinationIndex = Settings->bReverseDirection ? 0 : 1;
+		Settings->ReinitializeChannelOptions(Meshes[SourceIndex]->Attributes()->NumUVLayers(), Meshes[DestinationIndex]->Attributes()->NumUVLayers());
 	}
 }
 
@@ -374,7 +396,8 @@ TUniquePtr<UE::Geometry::FDynamicMeshOperator> UUVTransferTool::MakeNewOperator(
 	//	Op->DestinationSelectionTids = SelectionTidSets[DestinationIndex];
 	//}
 
-	Op->UVLayerIndex = UVChannelProperties->GetSelectedChannelIndex(true);
+	Op->SourceUVLayerIndex = Settings->GetSourceUVChannel();
+	Op->DestUVLayerIndex = Settings->GetDestUVChannel();
 	Op->bTransferSeamsOnly = Settings->bTransferSeamsOnly;
 	Op->bClearExistingSeams = Settings->bClearExistingSeams;
 
@@ -423,6 +446,57 @@ const FToolTargetTypeRequirements& UUVTransferToolBuilder::GetTargetRequirements
 		UDynamicMeshCommitter::StaticClass()
 		});
 	return TypeRequirements;
+}
+
+void UUVTransferToolProperties::ReinitializeChannelOptions(int32 NumSourceChannels, int32 NumDestChannels)
+{
+	SourceUVChannels.Reset();
+	DestUVChannels.Reset();
+
+	auto InitializeChannelNames = [](int32 NumChannelsIn, TArray<FString>& ChannelsOut)
+	{
+		for (int32 i = 0; i < NumChannelsIn; ++i)
+		{
+			ChannelsOut.Add(FString::Printf(TEXT("UV %d"), i));
+		}
+	};
+	InitializeChannelNames(NumSourceChannels, SourceUVChannels);
+	InitializeChannelNames(NumDestChannels, DestUVChannels);
+
+	auto GetUpdatedCurrentChannel = [](const TArray<FString>& Channels, const FString& CurrentChannelIn) -> FString
+	{
+		if (Channels.IsEmpty())
+		{
+			return TEXT("");
+		}
+
+		if (CurrentChannelIn.IsEmpty())
+		{
+			return Channels[0];
+		}
+
+		int32 FoundIndex = Channels.IndexOfByKey(CurrentChannelIn);
+		if (FoundIndex < 0)
+		{
+			// Probably a UV layer past the one we have, so use last layer
+			return Channels.Last();
+		}
+
+		return Channels[FoundIndex];
+	};
+
+	SourceUVChannel = GetUpdatedCurrentChannel(SourceUVChannels, SourceUVChannel);
+	DestUVChannel = GetUpdatedCurrentChannel(DestUVChannels, DestUVChannel);
+}
+
+int32 UUVTransferToolProperties::GetSourceUVChannel()
+{
+	return SourceUVChannels.IndexOfByKey(SourceUVChannel);
+}
+
+int32 UUVTransferToolProperties::GetDestUVChannel()
+{
+	return bSameDestinationChannel ? GetSourceUVChannel() : DestUVChannels.IndexOfByKey(DestUVChannel);
 }
 
 #undef LOCTEXT_NAMESPACE

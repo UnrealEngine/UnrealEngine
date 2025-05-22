@@ -11,10 +11,11 @@
 #include "Util/ProgressCancel.h"
 
 UE::Geometry::FDynamicMeshUVTransfer::FDynamicMeshUVTransfer(
-	const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* DestinationMeshIn, int32 UVLayerIndexIn)
+	const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* DestinationMeshIn, int32 SourceUVLayerIndexIn, int32 DestUVLayerIndexIn)
 : SourceMesh(SourceMeshIn)
 , DestinationMesh(DestinationMeshIn)
-, UVLayerIndex(FMath::Clamp(UVLayerIndexIn, 0, 7))
+, UVLayerIndex(FMath::Clamp(SourceUVLayerIndexIn, 0, 7))
+, DestUVLayerIndex(FMath::Clamp(DestUVLayerIndexIn, 0, 7))
 {}
 
 bool UE::Geometry::FDynamicMeshUVTransfer::TransferSeams(FProgressCancel* Progress)
@@ -22,7 +23,10 @@ bool UE::Geometry::FDynamicMeshUVTransfer::TransferSeams(FProgressCancel* Progre
 	if (!DestinationMesh || !SourceMesh
 		|| UVLayerIndex < 0 || UVLayerIndex > 7
 		|| !SourceMesh->HasAttributes()
-		|| SourceMesh->Attributes()->NumUVLayers() <= UVLayerIndex)
+		|| SourceMesh->Attributes()->NumUVLayers() <= UVLayerIndex
+		|| DestUVLayerIndex < 0 || DestUVLayerIndex > 7
+		|| !DestinationMesh->HasAttributes()
+		|| DestinationMesh->Attributes()->NumUVLayers() <= DestUVLayerIndex)
 	{
 		return ensure(false);
 	}
@@ -33,7 +37,7 @@ bool UE::Geometry::FDynamicMeshUVTransfer::TransferSeams(FProgressCancel* Progre
 		return false;
 	}
 
-	DestOverlay = DestinationMesh->Attributes()->GetUVLayer(UVLayerIndex);
+	DestOverlay = DestinationMesh->Attributes()->GetUVLayer(DestUVLayerIndex);
 	if (!ensure(DestOverlay))
 	{
 		return false;
@@ -335,6 +339,12 @@ bool UE::Geometry::FDynamicMeshUVTransfer::PerformSeamTransfer(FProgressCancel* 
 
 bool UE::Geometry::FDynamicMeshUVTransfer::PerformElementsTransfer(FProgressCancel* Progress)
 {
+	if (!SourceOverlay || !DestOverlay)
+	{
+		// Must have had invalid parameters
+		return false;
+	}
+
 	// We'll check Progress->Cancelled every 512 elements.
 	uint32 Count = 0;
 	uint32 IntervalCheckMask = (1 << 9) - 1;

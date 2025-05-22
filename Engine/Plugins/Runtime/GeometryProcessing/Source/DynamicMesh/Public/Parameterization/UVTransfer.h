@@ -22,12 +22,18 @@ class FDynamicMesh3;
 class FDynamicMeshUVTransfer
 {
 public:
+	FDynamicMeshUVTransfer(const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* DestinationMeshIn,
+		int32 UVLayerIndexIn)
+		: FDynamicMeshUVTransfer(SourceMeshIn, DestinationMeshIn, UVLayerIndexIn, UVLayerIndexIn)
+	{}
+
 	DYNAMICMESH_API FDynamicMeshUVTransfer(const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* DestinationMeshIn,
-		int32 UVLayerIndexIn);
+		int32 SourceUVLayerIndex, int32 DestUVLayerIndex);
 
 	const FDynamicMesh3* SourceMesh = nullptr;
 	FDynamicMesh3* DestinationMesh = nullptr;
-	int UVLayerIndex = 0;
+	int UVLayerIndex = 0; // source UV layer index
+	int DestUVLayerIndex = 0;
 
 	/** How far to search for a matching vertex on the destination mesh. */
 	double VertexSearchDistance = KINDA_SMALL_NUMBER;

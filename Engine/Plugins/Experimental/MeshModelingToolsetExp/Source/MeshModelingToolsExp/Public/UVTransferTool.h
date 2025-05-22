@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BaseTools/MultiTargetWithSelectionTool.h" 
+#include "Containers/UnrealString.h"
 #include "GeometryBase.h"
 #include "InteractiveToolBuilder.h"
 #include "Misc/Optional.h"
@@ -13,7 +14,6 @@
 #define UE_API MESHMODELINGTOOLSEXP_API
 
 struct FDynamicMeshOpResult;
-class UMeshUVChannelProperties;
 class UExistingMeshMaterialProperties;
 class UMeshElementsVisualizer;
 class UMeshOpPreviewWithBackgroundCompute;
@@ -83,6 +83,39 @@ public:
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (
 		ClampMin = 0.0001, ClampMax = 10000, UIMax = 1.0))
 	double VertexSearchDistance = 0.0001;
+
+private:
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DisplayName = "Source UV Channel", 
+		GetOptions = GetSourceUVChannelNames, NoResetToDefault))
+	FString SourceUVChannel;
+
+	/** 
+	 * When true, the source channel is the same index in the source and destination, and options
+	 *  are limited to channels that exist on both meshes.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bSameDestinationChannel = true;
+	
+	/** UV Channel to use as destination, if Same Destination Channel is false. */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DisplayName = "Destination UV Channel", 
+		GetOptions = GetDestUVChannelNames, NoResetToDefault,
+		EditCondition = "!bSameDestinationChannel", EditConditionHides))
+	FString DestUVChannel;
+
+	UFUNCTION()
+	const TArray<FString>& GetSourceUVChannelNames() const { return SourceUVChannels; }
+
+	UFUNCTION()
+	const TArray<FString>& GetDestUVChannelNames() const { return DestUVChannels; }
+	
+	void ReinitializeChannelOptions(int32 NumSourceChannels, int32 NumDestChannels);
+	int32 GetSourceUVChannel();
+	int32 GetDestUVChannel();
+
+	TArray<FString> SourceUVChannels;
+	TArray<FString> DestUVChannels;
+
+	friend class UUVTransferTool;
 };
 
 
@@ -127,9 +160,6 @@ private:
 	TObjectPtr<UUVTransferToolProperties> Settings = nullptr;
 
 	UPROPERTY()
-	TObjectPtr<UMeshUVChannelProperties> UVChannelProperties = nullptr;
-
-	UPROPERTY()
 	TObjectPtr<UExistingMeshMaterialProperties> DestinationMaterialSettings = nullptr;
 
 	UPROPERTY()
@@ -148,11 +178,12 @@ private:
 	TSharedPtr<UE::Geometry::FDynamicMesh3> Meshes[2];
 	TOptional<TSet<int32>> SelectionTidSets[2];
 	
-	UE_API void ReinitializePreviews();
-	UE_API void UpdateVisualizations();
+	void ReinitializePreviews();
+	void UpdateVisualizations();
+	void ReinitializeUVChannelOptions();
 	
-	UE_API void InvalidatePreview();
-	UE_API void GenerateAsset(const FDynamicMeshOpResult& Result);
+	void InvalidatePreview();
+	void GenerateAsset(const FDynamicMeshOpResult& Result);
 };
 
 #undef UE_API
