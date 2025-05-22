@@ -163,6 +163,13 @@ struct FTestOp
 	struct Result {};
 };
 
+struct FTestOp2
+{
+	static constexpr TCHAR Name[] = TEXT("TestOp2");
+	struct Params {};
+	struct Result {};
+};
+
 inline void TestAsyncOpContinuationSyntax(FOnlineServicesCommon& Services)
 {
 	TSharedRef<TOnlineAsyncOp<FTestOp>> SharedOp = MakeShared<TOnlineAsyncOp<FTestOp>>(Services, FTestOp::Params());
@@ -194,6 +201,10 @@ inline void TestAsyncOpContinuationSyntax(FOnlineServicesCommon& Services)
 		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { return TArray<int>(Value); })
 		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value, TPromise<TArray<int>>&& Promise) { return Promise.SetValue(TArray<int>(Value)); })
 		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { return MakeFulfilledPromise<TArray<int>>(Value).GetFuture(); })
+		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { return 1; })
+		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { return MakeFulfilledPromise<int>(1).GetFuture(); })
+		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value, TPromise<int>&& Promise) { Promise.SetValue(1); })
+		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { TArray<int> IntArray = { 1, 2 }; return TArray<int>(IntArray); })
 		.Then([](TOnlineAsyncOp<FTestOp>&, const TArray<int>&) { return 1; })
 		.Then([](TOnlineAsyncOp<FTestOp>&, int) {})
 		.Then([](TOnlineAsyncOp<FTestOp>&) { return TContinuationResult<int>::Complete(1); })
@@ -202,6 +213,7 @@ inline void TestAsyncOpContinuationSyntax(FOnlineServicesCommon& Services)
 		.Then([](TOnlineAsyncOp<FTestOp>&) { return TContinuationResult<void>::Complete(); })
 		.Enqueue(Services.GetParallelQueue());
 	Op.GetHandle();
+	Op.GetWrappedHandle<FTestOp2>([](const TOnlineResult<FTestOp>& Result) { return TOnlineResult<FTestOp2>(FTestOp2::Result()); });
 }
 
 /* UE::Online */ }

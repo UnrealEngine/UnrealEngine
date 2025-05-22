@@ -202,11 +202,10 @@ ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp continuation forms comp
  		{
  			return MakeFulfilledPromise<TArray<int32>>(Value).GetFuture();
  		})
-		// TODO: Fix this test
- 		/*.ForEachN(3, [](FOnlineAsyncOp&, TArrayView<int32> Value, TPromise<TArray<int32>>&& Promise)
+ 		.ForEachN(3, [](FOnlineAsyncOp&, TArrayView<int32> Value, TPromise<TArray<int32>>&& Promise)
  		{
  			Promise.SetValue(TArray<int32>(Value));
- 		})*/
+ 		})
 		.Then([AsyncResultPtr](TOnlineAsyncOp<FTestOp>& InOp, const TArray<int32>&)
 		{
 			InOp.SetResult(FTestOp::Result());
@@ -246,15 +245,14 @@ ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp continuation forms comp
 		{
 			return Async(EAsyncExecution::Thread, [Result = TArray<int32>(Value)]() { return Result; });
 		})
-		// TODO: Fix this test: 
-		/*.ForEachN(3, [](FOnlineAsyncOp&, TArrayView<int32> Value, TPromise<TArray<int32>>&& Promise)
+		.ForEachN(3, [](FOnlineAsyncOp&, TArrayView<int32> Value, TPromise<TArray<int32>>&& Promise)
 		{
 			Async(EAsyncExecution::Thread, [] { return 1; })
 			.Next([MovedPromise = MoveTemp(Promise), Result = TArray<int32>(Value)](int32) mutable
 			{
 				MovedPromise.SetValue(Result);
 			});
-		})*/
+		})
 		.Then([AsyncResultPtr](TOnlineAsyncOp<FTestOp>& Op, const TArray<int32>& Results)
 		{
 			Op.SetResult(FTestOp::Result());
@@ -448,3 +446,87 @@ ASYNCOP_TEST_CASE("Verify that the cache expires once complete)")
 
 	RunToCompletion();
 }
+
+ASYNCOP_TEST_CASE("Verify that wrapped handle completion delegate is called")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult AsyncResultPtr, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOpWithParams> Op = ServicesCommon.GetOp<FTestOpWithParams>(FTestOpWithParams::Params({1}));
+		Op->Then([](TOnlineAsyncOp<FTestOpWithParams>& Op) { Op.SetResult(FTestOpWithParams::Result()); })
+		.Enqueue(ServicesCommon.GetParallelQueue());
+
+		Op->GetWrappedHandle<FTestOp>([](const TOnlineResult<FTestOpWithParams>& Result)
+			{
+				if (Result.IsOk())
+				{
+					return TOnlineResult<FTestOp>(FTestOp::Result());
+				}
+				else
+				{
+					return TOnlineResult<FTestOp>(Result.GetErrorValue());
+				}
+			}).OnComplete([AsyncResultPtr](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(Result.IsOk());
+				AsyncResultPtr->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
+ASYNCOP_TEST_CASE("Verify that wrapped handle completion delegate is called in error case")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult AsyncResultPtr, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOpWithParams> Op = ServicesCommon.GetOp<FTestOpWithParams>(FTestOpWithParams::Params({1}));
+		Op->Then([](TOnlineAsyncOp<FTestOpWithParams>& Op) { Op.SetError(UE::Online::Errors::Unknown()); })
+		.Enqueue(ServicesCommon.GetParallelQueue());
+
+		Op->GetWrappedHandle<FTestOp>([](const TOnlineResult<FTestOpWithParams>& Result)
+			{
+				if (Result.IsOk())
+				{
+					return TOnlineResult<FTestOp>(FTestOp::Result());
+				}
+				else
+				{
+					return TOnlineResult<FTestOp>(Result.GetErrorValue());
+				}
+			}).OnComplete([AsyncResultPtr](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(Result.IsError());
+				AsyncResultPtr->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+
+ASYNCOP_TEST_CASE("Verify that wrapped handle completion delegate is called with error in transformed error case")
+{
+	FTestPipeline& TestPipeline = GetPipeline();
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult AsyncResultPtr, const IOnlineServicesPtr& Services)
+	{
+		FOnlineServicesCommon& ServicesCommon = static_cast<FOnlineServicesCommon&>(*Services);
+		TOnlineAsyncOpRef<FTestOpWithParams> Op = ServicesCommon.GetOp<FTestOpWithParams>(FTestOpWithParams::Params({1}));
+		Op->Then([](TOnlineAsyncOp<FTestOpWithParams>& Op) { Op.SetResult(FTestOpWithParams::Result()); })
+		.Enqueue(ServicesCommon.GetParallelQueue());
+
+		Op->GetWrappedHandle<FTestOp>([](const TOnlineResult<FTestOpWithParams>& Result)
+			{
+				return TOnlineResult<FTestOp>(UE::Online::Errors::Unknown());
+			}).OnComplete([AsyncResultPtr](const TOnlineResult<FTestOp>& Result)
+			{
+				CHECK(Result.IsError());
+				AsyncResultPtr->SetValue(true);
+			});
+	});
+
+	RunToCompletion();
+}
+

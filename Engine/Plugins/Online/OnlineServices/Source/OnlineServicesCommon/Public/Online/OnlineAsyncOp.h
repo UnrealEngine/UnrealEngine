@@ -1084,11 +1084,6 @@ public:
 									}
 
 									MoveConstructItems(&this->GetResultRef()[Index], GetData(BatchResult), GetNum(BatchResult));
-
-									if ((this->NumResultsSet += NumElementsInBatch) == this->GetResultRef().Num())
-									{
-										PinnedOperation2->ExecuteNextStep();
-									}
 								}
 								else
 								{
@@ -1414,6 +1409,12 @@ public:
 		return TOnlineAsyncOpHandle<OpType>(CreateSharedState());
 	}
 
+	template<typename OtherOpType>
+	TOnlineAsyncOpHandle<OtherOpType> GetWrappedHandle(TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)> ResultConversionFunction)
+	{
+		return TOnlineAsyncOpHandle<OtherOpType>(WrapSharedState<OtherOpType>(MoveTemp(ResultConversionFunction)));
+	}
+
 	virtual void ClearCallback() override
 	{
 		UE_LOG(LogOnlineServices, Log, TEXT("%p %s clear complete callbacks while in state %s"), this, OpType::Name, LexToString(SharedState->State));
@@ -1695,6 +1696,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
+		void TriggerOnProgress(const FAsyncProgress& Progress)
+		{
+			OnProgressFn.ExecuteIfBound(Progress);
+		}
+
+		void TriggerOnWillRetry(const FWillRetry& RetryDetails)
+		{
+			if (OnWillRetryFn.IsBound())
+			{
+				TSharedRef<TOnlineAsyncOpHandle<OpType>> Handle = TOnlineAsyncOpHandle<OpType>(StaticCastSharedRef<Private::IOnlineAsyncOpSharedState<OpType>>(this->AsShared()));
+				OnWillRetryFn.ExecuteIfBound(Handle, RetryDetails);
+			}
+		}
+
 		void TriggerOnComplete(const TOnlineResult<OpType>& Result)
 		{
 			// TODO: Execute OnCompleteFn next tick on game thread
@@ -1726,6 +1741,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TWeakPtr<TOnlineAsyncOp<OpType>> AsyncOp;
 	};
 
+	template <typename OtherOpType>	class TWrappedAsyncOpSharedHandleStateContainer;
+
+	template <typename OtherOpType>
+	class TWrappedAsyncOpSharedHandleState : public Private::IOnlineAsyncOpSharedState<OtherOpType>
+	{
+	public:
+		TWrappedAsyncOpSharedHandleState(TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>& InSharedHandleState, TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)>&& InResultConversionFunction);
+		virtual void Cancel(const FOnlineError& Reason) override;
+		virtual EAsyncOpState GetState() const override;
+		virtual void SetOnProgress(TDelegate<void(const FAsyncProgress&)>&& Function) override;
+		virtual void SetOnWillRetry(TDelegate<void(TOnlineAsyncOpHandle<OtherOpType>&, const FWillRetry&)>&& WillRetryFunction) override;
+		virtual void SetOnComplete(TDelegate<void(const TOnlineResult<OtherOpType>&)>&& OnCompleteFunction) override;
+
+	protected:
+		TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>& SharedHandleState;
+		TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)> ResultConversionFunction;
+	};
+
+	template <typename OtherOpType>
+	class TWrappedAsyncOpSharedHandleStateContainer : public FAsyncOpSharedHandleState
+	{
+	public:
+		TWrappedAsyncOpSharedHandleStateContainer(const TSharedRef<TOnlineAsyncOp<OpType>>& InAsyncOp, TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)>&& InResultConversionFunction);
+		TSharedRef<TWrappedAsyncOpSharedHandleState<OtherOpType>> GetWrappedState();
+
+	private:
+		TWrappedAsyncOpSharedHandleState<OtherOpType> WrappedState;
+	};
+
 	void Detach(const TSharedRef<FAsyncOpSharedHandleState>& SharedHandleState)
 	{
 		SharedHandleStates.Remove(SharedHandleState);
@@ -1736,6 +1780,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSharedRef<FAsyncOpSharedHandleState> SharedHandleState = MakeShared<FAsyncOpSharedHandleState>(this->AsShared());
 		SharedHandleStates.Add(SharedHandleState);
 		return StaticCastSharedRef<Private::IOnlineAsyncOpSharedState<OpType>>(SharedHandleState);
+	}
+
+	template <typename OtherOpType>
+	TSharedRef<Private::IOnlineAsyncOpSharedState<OtherOpType>> WrapSharedState(TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)>&& ResultConversionFunction)
+	{
+		TSharedRef<TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>> SharedHandleState = MakeShared<TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>>(this->AsShared(), MoveTemp(ResultConversionFunction));
+		SharedHandleStates.Add(SharedHandleState);
+		return SharedHandleState->GetWrappedState();
 	}
 
 	TSharedRef<FAsyncOpSharedState> SharedState;
@@ -1750,6 +1802,82 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FOnlineEventDelegateHandle OpCacheHandle; // Delegate handle for FOnlineAsyncOpCache internal usage
 	FString InterfaceName;
 };
+
+template <typename OpType>
+template <typename OtherOpType>
+TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::TWrappedAsyncOpSharedHandleState(TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>& InSharedHandleState, TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)>&& InResultConversionFunction)
+	: SharedHandleState(InSharedHandleState)
+	, ResultConversionFunction(MoveTemp(InResultConversionFunction))
+{
+	check(ResultConversionFunction.IsSet())
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+void TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::Cancel(const FOnlineError& Reason)
+{
+	SharedHandleState.Cancel(Reason);
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+EAsyncOpState TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::GetState() const
+{
+	return SharedHandleState.GetState();
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+void TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::SetOnProgress(TDelegate<void(const FAsyncProgress&)>&& Function)
+{
+	SharedHandleState.SetOnProgress(MoveTemp(Function));
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+void TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::SetOnWillRetry(TDelegate<void(TOnlineAsyncOpHandle<OtherOpType>&, const FWillRetry&)>&& WillRetryFunction)
+{
+	SharedHandleState.SetOnWillRetry(TDelegate<void(TOnlineAsyncOpHandle<OpType>&, const FWillRetry&)>::CreateLambda(
+		[this, WillRetryFunction](TOnlineAsyncOpHandle<OpType>& Handle, const FWillRetry& RetryDetails)
+		{
+			if (WillRetryFunction.IsBound())
+			{
+				TOnlineAsyncOpHandle<OtherOpType> WrappedHandle = TOnlineAsyncOpHandle<OtherOpType>(StaticCastSharedRef<Private::IOnlineAsyncOpSharedState<OtherOpType>>(SharedHandleState.GetWrappedState()));
+				WillRetryFunction.Execute(WrappedHandle, RetryDetails);
+			}
+		}));
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+void TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleState<OtherOpType>::SetOnComplete(TDelegate<void(const TOnlineResult<OtherOpType>&)>&& OnCompleteFunction)
+{
+	SharedHandleState.SetOnComplete(TDelegate<void(const TOnlineResult<OpType>&)>::CreateLambda(
+		[this, OnCompleteFunction](const TOnlineResult<OpType>& Result)
+		{
+			if (OnCompleteFunction.IsBound())
+			{
+				TOnlineResult<OtherOpType> ConvertedResult = ResultConversionFunction(Result);
+				OnCompleteFunction.Execute(ConvertedResult);
+			}
+		}));
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>::TWrappedAsyncOpSharedHandleStateContainer(const TSharedRef<TOnlineAsyncOp<OpType>>& InAsyncOp, TFunction<TOnlineResult<OtherOpType>(const TOnlineResult<OpType>&)>&& InResultConversionFunction)
+	: FAsyncOpSharedHandleState(InAsyncOp)
+	, WrappedState(*this, MoveTemp(InResultConversionFunction))
+{
+}
+
+template <typename OpType>
+template <typename OtherOpType>
+TSharedRef<typename TOnlineAsyncOp<OpType>::template TWrappedAsyncOpSharedHandleState<OtherOpType>> TOnlineAsyncOp<OpType>::TWrappedAsyncOpSharedHandleStateContainer<OtherOpType>::GetWrappedState()
+{
+	// Use the aliasing constructor so the lifetime of the shared handle state is tied to the container's lifetime
+	return TSharedPtr<TWrappedAsyncOpSharedHandleState<OtherOpType>>(this->AsShared(), &WrappedState).ToSharedRef();
+}
 
 template <typename OpType>
 using TOnlineAsyncOpRef = TSharedRef<TOnlineAsyncOp<OpType>>;
