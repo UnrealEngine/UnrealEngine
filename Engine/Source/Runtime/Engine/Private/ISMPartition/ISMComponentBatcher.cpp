@@ -98,37 +98,39 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 			}
 			
 			FTransform InstanceTransformWS;
-			ISMC->GetInstanceTransform(InstanceIdx, InstanceTransformWS, /*bWorldSpace*/ true);
-			if (InTransformFunc.IsSet())
+			if (ISMC->GetInstanceTransform(InstanceIdx, InstanceTransformWS, /*bWorldSpace*/ true))
 			{
-				InstanceTransformWS = InTransformFunc.GetValue()(InstanceTransformWS);
-			}
-
-			if (InFilterFunc.IsSet())
-			{
-				bool bFilterPass = InFilterFunc.GetValue()(StaticMeshBox.TransformBy(InstanceTransformWS));
-				if (!bFilterPass)
+				if (InTransformFunc.IsSet())
 				{
-					RemappedInstanceIdx--;
-					continue;
-				}
-			}
-
-			NumInstances++;
-
-			// Add instance transform
-			InstancesTransformsWS.Add(InstanceTransformWS);
-
-			// Add per instance custom data, if any
-			if (NumCustomDataFloats > 0)
-			{
-				if (ISMC->NumCustomDataFloats > 0)
-				{
-					TConstArrayView<float> InstanceCustomData(&ISMC->PerInstanceSMCustomData[InstanceIdx * ISMC->NumCustomDataFloats], ISMC->NumCustomDataFloats);
-					InstancesCustomData.Append(InstanceCustomData);
+					InstanceTransformWS = InTransformFunc.GetValue()(InstanceTransformWS);
 				}
 
-				InstancesCustomData.AddDefaulted(NumCustomDataFloats - ISMC->NumCustomDataFloats);
+				if (InFilterFunc.IsSet())
+				{
+					bool bFilterPass = InFilterFunc.GetValue()(StaticMeshBox.TransformBy(InstanceTransformWS));
+					if (!bFilterPass)
+					{
+						RemappedInstanceIdx--;
+						continue;
+					}
+				}
+
+				NumInstances++;
+
+				// Add instance transform
+				InstancesTransformsWS.Add(InstanceTransformWS);
+
+				// Add per instance custom data, if any
+				if (NumCustomDataFloats > 0)
+				{
+					if (ISMC->NumCustomDataFloats > 0)
+					{
+						TConstArrayView<float> InstanceCustomData(&ISMC->PerInstanceSMCustomData[InstanceIdx * ISMC->NumCustomDataFloats], ISMC->NumCustomDataFloats);
+						InstancesCustomData.Append(InstanceCustomData);
+					}
+
+					InstancesCustomData.AddDefaulted(NumCustomDataFloats - ISMC->NumCustomDataFloats);
+				}
 			}
 		}
 	}
@@ -171,24 +173,26 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 			// Add instance transform
 			FTransform InstanceTransformWS;
 
-			ISKMC->GetInstanceTransform(InstanceId, InstanceTransformWS, /*bWorldSpace*/ true);
-			if (InTransformFunc.IsSet())
+			if (ISKMC->GetInstanceTransform(InstanceId, InstanceTransformWS, /*bWorldSpace*/ true))
 			{
-				InstanceTransformWS = InTransformFunc.GetValue()(InstanceTransformWS);
-			}
-			InstancesTransformsWS.Add(InstanceTransformWS);
-
-			ISKMC->GetInstanceBankIndex(InstanceId, BankIndices.AddZeroed_GetRef());
-			
-			// Add per instance custom data, if any
-			if (NumCustomDataFloats > 0)
-			{
-				int32 StartIndex = InstancesCustomData.Num(); // Get the current end index
-				InstancesCustomData.AddDefaulted(NumCustomDataFloats); // Append new elements
-
-				if (ISKMC->GetNumCustomDataFloats() > 0)
+				if (InTransformFunc.IsSet())
 				{
-					ISKMC->GetCustomData(InstanceId, TArrayView<float>(InstancesCustomData.GetData() + StartIndex, NumCustomDataFloats));
+					InstanceTransformWS = InTransformFunc.GetValue()(InstanceTransformWS);
+				}
+				InstancesTransformsWS.Add(InstanceTransformWS);
+
+				ISKMC->GetInstanceBankIndex(InstanceId, BankIndices.AddZeroed_GetRef());
+
+				// Add per instance custom data, if any
+				if (NumCustomDataFloats > 0)
+				{
+					int32 StartIndex = InstancesCustomData.Num(); // Get the current end index
+					InstancesCustomData.AddDefaulted(NumCustomDataFloats); // Append new elements
+
+					if (ISKMC->GetNumCustomDataFloats() > 0)
+					{
+						ISKMC->GetCustomData(InstanceId, TArrayView<float>(InstancesCustomData.GetData() + StartIndex, NumCustomDataFloats));
+					}
 				}
 			}
 		}
