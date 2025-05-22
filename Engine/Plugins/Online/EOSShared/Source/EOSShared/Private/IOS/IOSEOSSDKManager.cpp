@@ -16,6 +16,8 @@ FIOSEOSSDKManager::FIOSEOSSDKManager()
 {
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddRaw(this, &FIOSEOSSDKManager::OnApplicationStatusChanged, EOS_EApplicationStatus::EOS_AS_Foreground);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddRaw(this, &FIOSEOSSDKManager::OnApplicationStatusChanged, EOS_EApplicationStatus::EOS_AS_BackgroundSuspended);
+	FCoreDelegates::AudioInterruptionDelegate.AddRaw(this, &FIOSEOSSDKManager::OnAudioInterruptedNotification);
+	FCoreDelegates::ApplicationHasReactivatedDelegate.AddRaw(this, &FIOSEOSSDKManager::OnApplicationStatusChanged, EOS_EApplicationStatus::EOS_AS_Foreground);
 	FIOSCoreDelegates::OnOpenURL.AddStatic(&OnUrlOpened);
 }
 
@@ -23,6 +25,8 @@ FIOSEOSSDKManager::~FIOSEOSSDKManager()
 {	
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.RemoveAll(this);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.RemoveAll(this);
+	FCoreDelegates::AudioInterruptionDelegate.RemoveAll(this);
+	FCoreDelegates::ApplicationHasReactivatedDelegate.RemoveAll(this);
 }
 
 FString FIOSEOSSDKManager::GetCacheDirBase() const
@@ -34,5 +38,13 @@ FString FIOSEOSSDKManager::GetCacheDirBase() const
 	const char* CStrCacheDirectory = [CacheDirectory UTF8String];
 	return FString(UTF8_TO_TCHAR(CStrCacheDirectory));
 };
+
+void FIOSEOSSDKManager::OnAudioInterruptedNotification(bool bInterrupted)
+{
+	if (bInterrupted)
+	{
+		OnApplicationStatusChanged(EOS_EApplicationStatus::EOS_AS_BackgroundSuspended);
+	}
+}
 
 #endif // WITH_EOS_SDK

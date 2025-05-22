@@ -13,6 +13,8 @@ public:
 	~FIOSEOSSDKManager();
 
 	virtual FString GetCacheDirBase() const override;
+private:
+	void OnAudioInterruptedNotification(bool bInterrupted);
 };
 
 using FPlatformEOSSDKManager = FIOSEOSSDKManager;
