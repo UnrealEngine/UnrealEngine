@@ -732,7 +732,7 @@ struct FAsyncPackageDesc2
 	// A unique request id for each external call to LoadPackage
 	int32 RequestID;
 	// Package priority
-	int32 Priority;
+	TSAN_ATOMIC(int32) Priority;
 	/** The flags that should be applied to the package */
 	EPackageFlags PackageFlags;
 #if WITH_EDITOR

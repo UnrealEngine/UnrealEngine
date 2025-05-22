@@ -31,7 +31,7 @@ public:
 	/** Read options. */
 	FIoReadOptions Options;
 	/** I/O dispatcher priority (EIoDispatcherPriority). */
-	int32 Priority = 0;
+	TSAN_ATOMIC(int32) Priority = 0;
 
 	FIoRequestImpl(class FIoRequestAllocator& InAllocator)
 		: Allocator(InAllocator)

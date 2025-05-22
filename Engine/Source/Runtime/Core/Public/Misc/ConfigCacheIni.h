@@ -1203,7 +1203,7 @@ private:
 	friend class FConfigCacheIni;
 	
 	// when we last Found the branch to pull data from it, this is used to unload after it's been unused for some time
-	double InactiveTimer;
+	TSAN_ATOMIC(double) InactiveTimer;
 };
 
 

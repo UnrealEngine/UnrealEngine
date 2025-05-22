@@ -124,7 +124,7 @@ FOnProcessEvent AActor::ProcessEventDelegate;
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
 /** Count of total actors created */
-int32 CSVActorTotalCount = 0;
+TSAN_ATOMIC(int32) CSVActorTotalCount = 0;
 /** Map of Actor class names to count */
 TMap<FName, int32> CSVActorClassNameToCountMap;
 /** Critical section to control access to map */

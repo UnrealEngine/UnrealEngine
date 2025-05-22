@@ -1402,7 +1402,7 @@ static TAutoConsoleVariable<int32> CVarRecordActorCountsToCSVThreshold(
 
 extern FCriticalSection CSVActorClassNameToCountMapLock;
 extern TMap<FName, int32> CSVActorClassNameToCountMap;
-extern int32 CSVActorTotalCount;
+extern TSAN_ATOMIC(int32) CSVActorTotalCount;
 
 /** Add additional stats to CSV profile for tick and actor counts */
 static void RecordWorldCountsToCSV(UWorld* World, bool bDoingActorTicks)
