@@ -133,10 +133,9 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 	const int32 TargetLODLevel = TargetRefPose->GetSourceLODLevel();
 
 	const bool bIsAdditive = SourcePose.IsAdditive();
-	if (OutTargetPose.ShouldPrepareForLOD(*TargetRefPose, TargetLODLevel, bIsAdditive))
-	{
-		OutTargetPose.PrepareForLOD(*TargetRefPose, TargetLODLevel, /*bSetRefPose=*/true, bIsAdditive);
-	}
+
+	// Always prepare for LOD as we may not be copying in all of the target bones and it is just cheaper to copy them all in
+	OutTargetPose.PrepareForLOD(*TargetRefPose, TargetLODLevel, /*bSetRefPose=*/true, bIsAdditive);
 
 	OutTargetPose.Flags = SourcePose.Flags;
 
