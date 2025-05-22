@@ -609,21 +609,84 @@ namespace mu
 
 		using FMeshOptionsTask = UE::Tasks::TTask<CodeGenerator::FMeshGenerationDynamicOptions>;
 
-		struct FSharedMeshOptions
+		struct FBaseMeshResultOptions
 		{
-			/** Use this mutex to control acces to the SharedMeshOptionsMap attribute from any thread.
+			/** Use this mutex to control access to the BaseMeshOptions attribute from any thread.
 			* The task dependency will make sure that the actual order for data insert and retrieval is correct, but unrelated data can be added while
 			* unrelated data is being retrieved so we need the mutex.
 			*/
 			UE::FMutex Mutex;
 
-			/** Store the mesh generation data for surfaces that we intend to share across LODs.
-			* The key is the SharedSurfaceId.
+			/** Store the mesh generation data for edits that we intend to share across LODs.
+			* The key is the combination of the SharedSurfaceGuid of the surface.
 			*/
-			TMap<int32, FMeshGenerationResult> Map;
+			TMap<FGuid, FMeshGenerationResult> Map;
+		};
+		FBaseMeshResultOptions BaseMeshOptions;
+
+		struct FExtraLayoutsResultOptions
+		{
+			/** Use this mutex to control access to the ExtraLayoutsOptions attribute from any thread.
+			* The task dependency will make sure that the actual order for data insert and retrieval is correct, but unrelated data can be added while
+			* unrelated data is being retrieved so we need the mutex.
+			*/
+			UE::FMutex Mutex;
+
+			struct FExtraLayoutsKey
+			{
+				FGuid BaseSurfaceGuid;
+				FGuid EditGuid;
+
+				friend FORCEINLINE uint32 GetTypeHash(const FExtraLayoutsKey& InKey)
+				{
+					return HashCombineFast(GetTypeHash(InKey.BaseSurfaceGuid), GetTypeHash(InKey.EditGuid));
+				}
+
+				FORCEINLINE bool operator==(const FExtraLayoutsKey& Other) const = default;
+			};
+
+			/** Store the mesh generation data for edits that we intend to share across LODs.
+			* The key is the combination of the BaseSurfaceGuid and the ModifierGuid.
+			*/
+			TMap<FExtraLayoutsKey, FMeshGenerationResult::FExtraLayouts> Map;
 		};
 
-		FSharedMeshOptions SharedMeshOptions;
+		FExtraLayoutsResultOptions ExtraLayoutsOptions;
+
+		struct FSharedSurfaceResultOptions
+		{
+			/** Use this mutex to control access to the SharedSurfaceOptions attribute from any thread.
+			* The task dependency will make sure that the actual order for data insert and retrieval is correct, but unrelated data can be added while
+			* unrelated data is being retrieved so we need the mutex.
+			*/
+			UE::FMutex Mutex;
+
+			struct FSharedSurfaceResult
+			{
+				TArray<Ptr<ASTOp>> LayoutOps;
+			};
+
+			struct FSharedSurfaceResultKey
+			{
+				FGuid BaseSurfaceGuid;
+				FGuid CombinedGuid;
+
+				friend FORCEINLINE uint32 GetTypeHash(const FSharedSurfaceResultKey& InKey)
+				{
+					return HashCombineFast(GetTypeHash(InKey.BaseSurfaceGuid), GetTypeHash(InKey.CombinedGuid));
+				}
+
+				FORCEINLINE bool operator==(const FSharedSurfaceResultKey& Other) const = default;
+			};
+
+			/** Store the generated layout operations that we intend to share across LODs.
+			* The key is the combination of the BaseSurfaceGuid and the combination of all ModifierGuids 
+			* affecting this surface.
+			*/
+			TMap<FSharedSurfaceResultKey, FSharedSurfaceResult> Map;
+		};
+
+		FSharedSurfaceResultOptions SharedSurfaceOptions;
 
 		/** This struct contains the generation state that can only be accessed when generating constant layouts.
 		* It should only be accessed after locking the included mutex.
@@ -868,7 +931,7 @@ namespace mu
 			const FMeshGenerationStaticOptions&,
 			FMeshOptionsTask DynamicOptionsTask,
 			FMeshTask BaseTask,
-			int32 SharedSurfaceId,
+			FGuid SharedSurfaceId,
 			const void* ErrorContext,
 			const NodeMeshConstant* OriginalMeshNode);
 

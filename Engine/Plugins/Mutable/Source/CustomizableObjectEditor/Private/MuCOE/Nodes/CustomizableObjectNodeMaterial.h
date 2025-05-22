@@ -137,7 +137,6 @@ public:
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const override;
 	virtual UEdGraphPin* OutputPin() const override;
 	virtual UMaterialInterface* GetMaterial() const override;
-	virtual bool IsReuseMaterialBetweenLODs() const override;
 	virtual int32 GetNumParameters(EMaterialParameterType Type) const override;
 	virtual FNodeMaterialParameterId GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const override;
 	virtual FName GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const override;
@@ -190,9 +189,6 @@ public:
 	FName MeshComponentName_DEPRECATED;
 
 private:
-	/** Materials will be reused between LODs when possible unless explicitly disabled. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bReuseMaterialBetweenLODs = true;
 
 	/** Last static or skeletal mesh connected. Used to remove the callback once disconnected. */
 	TWeakObjectPtr<UCustomizableObjectNode> LastMeshNodeConnected;

@@ -5840,7 +5840,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				}
 
 				// Reuse MaterialSlot from the previous LOD.
-				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface.SurfaceId); MaterialIndex != INDEX_NONE)
+				if (const int32 MaterialIndex = SurfaceIdToMaterialIndex.Find(Surface.SharedSurfaceId); MaterialIndex != INDEX_NONE)
 				{
 					if (!bUseOverrideMaterialsOnly)
 					{
@@ -5862,7 +5862,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				}
 
 				// This section will require a new slot
-				SurfaceIdToMaterialIndex.Add(Surface.SurfaceId);
+				SurfaceIdToMaterialIndex.Add(Surface.SharedSurfaceId);
 
 				// Add and set up the material data for this slot
 				const int32 MaterialSlotIndex = Materials.Num();
@@ -5872,7 +5872,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				uint32 UsedSurfaceMetadataId = Surface.SurfaceMetadataId;
 				
 				// If the surface metadata is invalid, check if any of the mesh fragments has metadata. 
-				// For now use the fisrt found, an aggregate may be needed. 
+				// For now use the first found, an aggregate may be needed. 
 				if (Surface.SurfaceMetadataId == 0 && LOD.Mesh)
 				{
 					int32 MeshSurfaceIndex = LOD.Mesh->Surfaces.IndexOfByPredicate([SurfaceId = Surface.SurfaceId](const mu::FMeshSurface& Surface)

@@ -262,19 +262,6 @@ UMaterialInterface* UCustomizableObjectNodeCopyMaterial::GetMaterial() const
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::IsReuseMaterialBetweenLODs() const
-{
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
-	{
-		return NodeMaterial->IsReuseMaterialBetweenLODs();
-	}
-	else
-	{
-		return false;
-	}
-}
-
-
 TArray<FString> UCustomizableObjectNodeCopyMaterial::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 {
 	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())

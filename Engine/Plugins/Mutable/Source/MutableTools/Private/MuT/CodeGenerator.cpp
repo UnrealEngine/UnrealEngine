@@ -980,36 +980,26 @@ namespace mu
 
 		// The options depenend on the shared surface being generated, so we need to add the previous lod dependency
 		FMeshOptionsTask MeshOptionsTask = LocalPipe.Launch(TEXT("MutableSurfaceMeshOptions"),
-			[MeshDynamicOptions, SharedSurfaceId=SurfaceNode->SharedSurfaceId, this]() mutable
-			{
-				// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
-				bool bIsBaseForSharedSurface = SharedSurfaceId != INDEX_NONE;
-				if (bIsBaseForSharedSurface)
+			[MeshDynamicOptions, BaseSurfaceGuid = SurfaceNode->SurfaceGuid, this]() mutable
+			{	
+				// This assumes that the lods are processed in order.
+
+				UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
+
+				check(BaseSurfaceGuid.IsValid());
+				const FMeshGenerationResult* BaseMeshResult = BaseMeshOptions.Map.Find(BaseSurfaceGuid);
+
+				// If this is true, we will reuse the surface properties from a higher LOD, so we can skip the generation of material properties and images.
+				if (BaseMeshResult)
 				{
-					UE::TUniqueLock Lock(SharedMeshOptions.Mutex);
-					bIsBaseForSharedSurface = !SharedMeshOptions.Map.Contains(SharedSurfaceId);
-				}
-
-				// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-				const bool bShareSurface = SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
-
-				const FMeshGenerationResult* SharedMeshResults = nullptr;
-				if (bShareSurface)
-				{
-					UE::TUniqueLock Lock(SharedMeshOptions.Mutex);
-
-					// Do we have the surface we need to share it with?
-					SharedMeshResults = SharedMeshOptions.Map.Find(SharedSurfaceId);
-					check(SharedMeshResults);
-
 					// Override the layouts with the ones from the surface we share
-					MeshDynamicOptions.OverrideLayouts = SharedMeshResults->GeneratedLayouts;
+					MeshDynamicOptions.OverrideLayouts = BaseMeshResult->GeneratedLayouts;
 				}
 
 				// Ensure UV islands remain within their main layout block on lower LODs to avoid unexpected reordering 
 				// of the layout blocks when reusing a surface between LODs. Used to fix small displacements on vertices
 				// that may cause them to fall on a different block.
-				MeshDynamicOptions.bClampUVIslands = bShareSurface;
+				MeshDynamicOptions.bClampUVIslands = BaseMeshResult != nullptr;
 
 				return MeshDynamicOptions;
 			},
@@ -1021,7 +1011,7 @@ namespace mu
 		// Apply the modifier for the post-normal operations stage.
 		MeshTask = ApplyMeshModifiers(Modifiers,
 			MeshStaticOptions, MeshOptionsTask,
-			MeshTask, SurfaceNode->SharedSurfaceId, SurfaceNode->GetMessageContext(), nullptr);
+			MeshTask, SurfaceNode->SurfaceGuid, SurfaceNode->GetMessageContext(), nullptr);
 
 		FSurfaceTask SurfaceTask = LocalPipe.Launch(TEXT("MutableSurface"),
 			[
@@ -1042,10 +1032,27 @@ namespace mu
 				TArray<FGeneratedLayout> SurfaceReferenceLayouts;
 				TArray<Ptr<ASTOp>> SurfaceLayoutOps;
 
+				{	// This assumes that the lods are processed in order.
+
+					UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
+
+					// Store the base mesh layouts to reuse them in higher LODs.
+					check(SurfaceNode->SurfaceGuid.IsValid());
+					if (!BaseMeshOptions.Map.Contains(SurfaceNode->SurfaceGuid))
+					{
+						FMeshGenerationResult BaseMeshResults;
+						BaseMeshResults.GeneratedLayouts = MeshResults.GeneratedLayouts;
+						BaseMeshOptions.Map.Add(SurfaceNode->SurfaceGuid, MoveTemp(BaseMeshResults));
+					}
+				}
+
+				FGuid SharedSurfaceGuid = SurfaceNode->SurfaceGuid;
+
 				int32 MaxLayoutNum = MeshResults.GeneratedLayouts.Num();
 				for (const FMeshGenerationResult::FExtraLayouts& ExtraLayoutData : MeshResults.ExtraMeshLayouts)
 				{
 					MaxLayoutNum = FMath::Max(MaxLayoutNum, ExtraLayoutData.GeneratedLayouts.Num());
+					SharedSurfaceGuid = FGuid::Combine(SharedSurfaceGuid, ExtraLayoutData.EditGuid);
 				}
 
 				SurfaceReferenceLayouts.SetNum(MaxLayoutNum);
@@ -1056,28 +1063,18 @@ namespace mu
 
 				// Scope for access control to shared data
 				bool bIsBaseForSharedSurface = false;
-				bool bShareSurface = false;
-				TArray<Ptr<ASTOp>> SharedResultLayoutOps;
+				const FSharedSurfaceResultOptions::FSharedSurfaceResult* SharedSurfaceResults = nullptr;
+
 				{
-					UE::TUniqueLock Lock(SharedMeshOptions.Mutex);
+					UE::TUniqueLock Lock(SharedSurfaceOptions.Mutex);
 
-					bIsBaseForSharedSurface = SurfaceNode->SharedSurfaceId!=INDEX_NONE 
-						&& 
-						!SharedMeshOptions.Map.Contains(SurfaceNode->SharedSurfaceId);
+					FSharedSurfaceResultOptions::FSharedSurfaceResultKey SharedResultKey;
+					SharedResultKey.BaseSurfaceGuid = SurfaceNode->SurfaceGuid;
+					SharedResultKey.CombinedGuid = SharedSurfaceGuid;
 
-					// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-					bShareSurface = SurfaceNode->SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
-
-					const FMeshGenerationResult* SharedMeshResults = nullptr;
-					if (bShareSurface)
-					{
-						// Do we have the surface we need to share it with?
-						SharedMeshResults = SharedMeshOptions.Map.Find(SurfaceNode->SharedSurfaceId);
-						check(SharedMeshResults);
-
-						SharedResultLayoutOps = SharedMeshResults->LayoutOps;
-
-					}
+					// Do we have the surface we need to share it with?
+					SharedSurfaceResults = SharedSurfaceOptions.Map.Find(SharedResultKey);
+					bIsBaseForSharedSurface = SharedSurfaceResults == nullptr;
 
 					// Add layouts form the base mesh.	
 					for (int32 LayoutIndex = 0; LayoutIndex < MeshResults.GeneratedLayouts.Num(); ++LayoutIndex)
@@ -1089,15 +1086,15 @@ namespace mu
 
 						SurfaceReferenceLayouts[LayoutIndex] = MeshResults.GeneratedLayouts[LayoutIndex];
 
-						bool bSharedHasThisLayout = SharedMeshResults
+						bool bSharedHasThisLayout = SharedSurfaceResults
 							&&
-							SharedMeshResults->LayoutOps.IsValidIndex(LayoutIndex)
+							SharedSurfaceResults->LayoutOps.IsValidIndex(LayoutIndex)
 							&&
-							SharedMeshResults->LayoutOps[LayoutIndex];
+							SharedSurfaceResults->LayoutOps[LayoutIndex];
 
 						if (bSharedHasThisLayout)
 						{
-							SurfaceLayoutOps[LayoutIndex] = SharedMeshResults->LayoutOps[LayoutIndex];
+							SurfaceLayoutOps[LayoutIndex] = SharedSurfaceResults->LayoutOps[LayoutIndex];
 						}
 						else
 						{
@@ -1141,12 +1138,12 @@ namespace mu
 							LayoutFromExtension[LayoutIndex] = bLayoutSetByThisExtension;
 						}
 
-						if (bShareSurface)
+						if (SharedSurfaceResults)
 						{
 							if (!SurfaceLayoutOps[LayoutIndex] && bLayoutSetByThisExtension)
 							{
-								check(SharedResultLayoutOps.IsValidIndex(LayoutIndex));
-								SurfaceLayoutOps[LayoutIndex] = SharedResultLayoutOps[LayoutIndex];
+								check(SharedSurfaceResults->LayoutOps.IsValidIndex(LayoutIndex));
+								SurfaceLayoutOps[LayoutIndex] = SharedSurfaceResults->LayoutOps[LayoutIndex];
 							}
 						}
 						else
@@ -1198,7 +1195,7 @@ namespace mu
 					}
 
 					// Add layout packing instructions
-					if (!bShareSurface)
+					if (!SharedSurfaceResults)
 					{
 						// Make sure we removed unnecessary blocks
 						Ptr<ASTOpLayoutFromMesh> ExtractOp = new ASTOpLayoutFromMesh();
@@ -1242,7 +1239,7 @@ namespace mu
 
 				// Create the expression for each texture, if we are not reusing the surface from another LOD.
 				//------------------------------------------------------------------------
-				if (!bShareSurface)
+				if (!SharedSurfaceResults)
 				{
 					for (int32 ImageIndex = 0; ImageIndex < SurfaceNode->Images.Num(); ++ImageIndex)
 					{
@@ -1674,14 +1671,42 @@ namespace mu
 
 				FSurfaceGenerationResult SurfaceResult;
 				SurfaceResult.SurfaceOp = LastSurfOp;
+				SurfaceResult.SharedSurfaceGuid = SharedSurfaceGuid;
 
 				// If we are going to share this surface properties, remember it.
 				if (bIsBaseForSharedSurface)
 				{
-					UE::TUniqueLock Lock(SharedMeshOptions.Mutex);
+					{
+						FSharedSurfaceResultOptions::FSharedSurfaceResult SharedResult;
+						SharedResult.LayoutOps = MeshResults.LayoutOps;
 
-					check(!SharedMeshOptions.Map.Contains(SurfaceNode->SharedSurfaceId));
-					SharedMeshOptions.Map.Add(SurfaceNode->SharedSurfaceId, MeshResults);
+						UE::TUniqueLock Lock(SharedSurfaceOptions.Mutex);
+
+						FSharedSurfaceResultOptions::FSharedSurfaceResultKey SharedResultKey;
+						SharedResultKey.BaseSurfaceGuid = SurfaceNode->SurfaceGuid;
+						SharedResultKey.CombinedGuid = SharedSurfaceGuid;
+						
+						check(!SharedSurfaceOptions.Map.Contains(SharedResultKey));
+						SharedSurfaceOptions.Map.Add(SharedResultKey, SharedResult);
+					}
+
+					{
+						UE::TUniqueLock Lock(ExtraLayoutsOptions.Mutex);
+
+						FExtraLayoutsResultOptions::FExtraLayoutsKey ExtraMeshLayoutKey;
+						ExtraMeshLayoutKey.BaseSurfaceGuid = SurfaceNode->SurfaceGuid;
+						
+						for (const FMeshGenerationResult::FExtraLayouts& ExtraMeshLayout : MeshResults.ExtraMeshLayouts)
+						{
+							ExtraMeshLayoutKey.EditGuid = ExtraMeshLayout.EditGuid;
+
+							// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
+							if (!ExtraLayoutsOptions.Map.Contains(ExtraMeshLayoutKey))
+							{
+								ExtraLayoutsOptions.Map.Add(ExtraMeshLayoutKey, ExtraMeshLayout);
+							}
+						}
+					}
 				}
 
 				return SurfaceResult;
@@ -1777,7 +1802,7 @@ namespace mu
 					SurfaceOp->value = SurfaceGenerationResult.SurfaceOp;
 					SurfaceOp->id = surfaceID;
 					SurfaceOp->ExternalId = SurfaceData.Node->ExternalId;
-					SurfaceOp->SharedSurfaceId = SurfaceData.Node->SharedSurfaceId;
+					SurfaceOp->SharedSurfaceId = GetTypeHash(SurfaceGenerationResult.SharedSurfaceGuid);
 
 					Ptr<ASTOp> SurfaceConditionOp = SurfaceData.FinalCondition;
 
@@ -2153,7 +2178,7 @@ namespace mu
 		const FMeshGenerationStaticOptions& StaticOptions, 
 		FMeshOptionsTask Options,
 		FMeshTask BaseTask,
-		int32 SharedSurfaceId,
+		FGuid BaseSurfaceGuid,
 		const void* ErrorContext,
 		const NodeMeshConstant* OriginalMeshNode)
 	{
@@ -2188,31 +2213,28 @@ namespace mu
 					MergedMeshStaticOptions.ModifiersToIgnore.Add(Modifier);
 
 					FMeshOptionsTask MergedMeshOptionsTask = UE::Tasks::Launch(TEXT("MutableMergedMeshOptions"),
-						[Options, SharedSurfaceId, EditIndex, MergedMeshStaticOptions, this]() mutable
-						{
+						[Options, BaseSurfaceGuid, EditGuid = Edit->ModifierGuid, MergedMeshStaticOptions, this]() mutable
+						{	
+							// This assumes that the lods are processed in order.
+
 							FMeshGenerationDynamicOptions Result = Options.GetResult();
 							Result.bEnsureAllVerticesHaveLayoutBlock = false;
 
-							UE::TUniqueLock Lock(SharedMeshOptions.Mutex);
+							UE::TUniqueLock Lock(ExtraLayoutsOptions.Mutex);
+							
+							check(BaseSurfaceGuid.IsValid() && EditGuid.IsValid());
+							FExtraLayoutsResultOptions::FExtraLayoutsKey ExtraLayoutKey;
+							ExtraLayoutKey.BaseSurfaceGuid = BaseSurfaceGuid;
+							ExtraLayoutKey.EditGuid = EditGuid;
 
-							// This assumes that the lods are processed in order. It checks it this way because some platforms may have empty lods at the top.
-							const bool bIsBaseForSharedSurface = SharedSurfaceId != INDEX_NONE && !SharedMeshOptions.Map.Contains(SharedSurfaceId);
-
-							// If this is true, we will reuse the surface properties from a higher LOD, se we can skip the generation of material properties and images.
-							const bool bShareSurface = SharedSurfaceId != INDEX_NONE && !bIsBaseForSharedSurface;
-
-							const FMeshGenerationResult* SharedMeshResults = nullptr;
-							if (bShareSurface)
+							// Reuse layouts from previous LODs if possible.
+							if (const FMeshGenerationResult::FExtraLayouts* ExtraLayouts = ExtraLayoutsOptions.Map.Find(ExtraLayoutKey))
 							{
-								// Do we have the surface we need to share it with?
-								SharedMeshResults = SharedMeshOptions.Map.Find(SharedSurfaceId);
-								check(SharedMeshResults);
-
-								if (SharedMeshResults)
-								{
-									check(SharedMeshResults->ExtraMeshLayouts.IsValidIndex(EditIndex));
-									Result.OverrideLayouts = SharedMeshResults->ExtraMeshLayouts[EditIndex].GeneratedLayouts;
-								}
+								Result.OverrideLayouts = ExtraLayouts->GeneratedLayouts;
+							}
+							else
+							{
+								Result.OverrideLayouts.Empty();
 							}
 
 							return Result;
@@ -2232,7 +2254,7 @@ namespace mu
 							{
 								if (BaseMeshResult.GeneratedLayouts.Num() != AddResults.GeneratedLayouts.Num())
 								{
-									// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+									// When extending a mesh section the added mesh section will use the layout strategy of the base one
 									FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
 									ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
 								}
@@ -2286,10 +2308,10 @@ namespace mu
 					constexpr bool bModifiersForBeforeOperations = false;
 					GetModifiersFor(StaticOptions.ComponentId, ModifierOptions.ActiveTags, bModifiersForBeforeOperations, ChildModifiers);
 
-					FMeshTask AddWithModifiersTask = ApplyMeshModifiers(ChildModifiers, ModifierOptions, Options, AddTask, SharedSurfaceId, ErrorContext, nullptr);
+					FMeshTask AddWithModifiersTask = ApplyMeshModifiers(ChildModifiers, ModifierOptions, Options, AddTask, BaseSurfaceGuid, ErrorContext, nullptr);
 
 					LastMeshTask = UE::Tasks::Launch(TEXT("MutableMeshMergeModifier"),
-						[AddBaseTask, AddWithModifiersTask, LastMeshTask, Modifier, EditIndex]() mutable
+						[AddBaseTask, AddWithModifiersTask, LastMeshTask, Modifier, EditIndex, EditGuid = Edit->ModifierGuid]() mutable
 						{
 							FMeshGenerationResult AddResults = AddBaseTask.GetResult();
 							FMeshGenerationResult AddFinalResults = AddWithModifiersTask.GetResult();
@@ -2299,6 +2321,7 @@ namespace mu
 							Data.GeneratedLayouts = AddResults.GeneratedLayouts;
 							Data.Condition = Modifier.FinalCondition;
 							Data.MeshFragment = AddFinalResults.MeshOp;
+							Data.EditGuid = EditGuid;
 							if (LastMeshResults.ExtraMeshLayouts.Num() <= EditIndex)
 							{
 								LastMeshResults.ExtraMeshLayouts.SetNum(EditIndex+1);

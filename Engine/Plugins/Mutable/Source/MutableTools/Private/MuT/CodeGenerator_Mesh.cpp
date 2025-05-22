@@ -895,7 +895,7 @@ namespace mu
 		this->GetModifiersFor(StaticOptions.ComponentId, StaticOptions.ActiveTags, bModifiersForBeforeOperations, Modifiers);
 
 		// This task does the necessary processing of the mesh when it is available
-		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, INDEX_NONE, Node->GetMessageContext(), Node);
+		FMeshTask ApplyModifiersTask = ApplyMeshModifiers(Modifiers, StaticOptions, InOptions, MeshProcessingTask, FGuid(), Node->GetMessageContext(), Node);
 
 		return ApplyModifiersTask;
     }

@@ -83,13 +83,13 @@ namespace mu
 		//! \param SharedSurfaceId - Id of the surface to look for (as returned by GetSharedSurfaceId).
 		//! \param OutSurfaceIndex - Index of the surface in the OutLODIndex lod. 
 		//! \param OutLODIndex - Index of the first LOD where the surface can be found. 
-		UE_API void FindBaseSurfaceBySharedId(int32 ComponentIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const;
+		UE_API void FindBaseSurfaceBySharedId(int32 ComponentIndex, uint32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const;
 
 		//! Get an id that can be used to find the same surface on other LODs
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param lod Index of the level of detail, from 0 to GetLODCount()-1
 		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-		UE_API int32 GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
+		UE_API uint32 GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
         //! Get an optional, opaque application-defined identifier for this surface. The meaning of
         //! this ID depends on each application, and it is specified when creating the source data

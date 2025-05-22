@@ -2543,7 +2543,7 @@ namespace impl
 
 		const mu::FInstance* MutableInstance = OperationData->MutableInstance.Get();
 
-		TArray<int32> SurfacesSharedId;
+		TArray<uint32> SurfacesSharedId;
 
 		const TSharedRef<TArray<FGetImageData>> GetImagesData = MakeShared<TArray<FGetImageData>>();
 		
@@ -2575,30 +2575,27 @@ namespace impl
 						OperationData->InstanceUpdateData.Surfaces.Push({});
 						FInstanceUpdateData::FSurface& Surface = OperationData->InstanceUpdateData.Surfaces.Last();
 						++LOD.SurfaceCount;
-
-						// Now Surface.MaterialIndex is decoded from a parameter at the end of this if()
-						Surface.SurfaceId = SurfaceId;
-						Surface.SurfaceMetadataId = SurfaceMetadataId;
-
-						const int32 SharedSurfaceId = MutableInstance->GetSharedSurfaceId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+						
+						const uint32 SharedSurfaceId = MutableInstance->GetSharedSurfaceId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 						const int32 SharedSurfaceIndex = SurfacesSharedId.Find(SharedSurfaceId);
-
 						SurfacesSharedId.Add(SharedSurfaceId);
 
-						if (SharedSurfaceId != INDEX_NONE)
+						if (SharedSurfaceIndex != INDEX_NONE)
 						{
-							if (SharedSurfaceIndex >= 0)
-							{
-								Surface = OperationData->InstanceUpdateData.Surfaces[SharedSurfaceIndex];
-								return;
-							}
-
-							// Find the first LOD where this surface can be found
-							MutableInstance->FindBaseSurfaceBySharedId(InstanceComponentIndex, SharedSurfaceId, BaseSurfaceIndex, BaseLODIndex);
-
-							Surface.SurfaceId = MutableInstance->GetSurfaceId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
-							Surface.SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+							Surface = OperationData->InstanceUpdateData.Surfaces[SharedSurfaceIndex];
+							return;
 						}
+
+						// New Surface.MaterialIndex is decoded from a parameter at the end of this if()
+						Surface.SurfaceId = SurfaceId;
+						Surface.SurfaceMetadataId = SurfaceMetadataId;
+						Surface.SharedSurfaceId = SharedSurfaceId;
+
+						// Find the first LOD where this surface can be found
+						MutableInstance->FindBaseSurfaceBySharedId(InstanceComponentIndex, Surface.SharedSurfaceId, BaseSurfaceIndex, BaseLODIndex);
+
+						Surface.SurfaceId = MutableInstance->GetSurfaceId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
+						Surface.SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, BaseLODIndex, BaseSurfaceIndex);
 
 						// Vectors
 						Surface.FirstVector = OperationData->InstanceUpdateData.Vectors.Num();

@@ -782,8 +782,6 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 	mu::Ptr<mu::NodeObject> MutableRoot = GenerateMutableSource(RootNodeObject->OutputPin(), GenerationContext);
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] GenerateMutableSource end."), FPlatformTime::Seconds());
 
-	GenerationContext.GenerateSharedSurfacesUniqueIds();
-
 	// Generate ReferenceSkeletalMeshes data;
 	PopulateReferenceSkeletalMeshesData(GenerationContext);
 

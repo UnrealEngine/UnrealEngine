@@ -551,6 +551,18 @@ struct FGeneratedMutableDataTableKey
 
 uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key);
 
+struct FSharedSurfaceKey
+{
+	FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& CurrentMacroContext);
+
+	bool operator==(const FSharedSurfaceKey& o) const = default;
+
+	FGuid MaterialGuid;
+	FGuid MacroContextGuid;
+};
+
+uint32 GetTypeHash(const FSharedSurfaceKey& Key);
+
 
 /** This structure stores the information that is used only during the graph generation stage of the CustomizableObject compilation. 
 * Data needed for node graph processing goes here.
@@ -746,10 +758,6 @@ struct FMutableGraphGenerationContext
 	*/
 	const FGuid GetNodeIdUnchecked(const UCustomizableObjectNode* Node);
 
-	/** Generates shared surface IDs for all surface nodes. If one or more nodes are equal, they will use the same SharedSurfaceId */
-	void GenerateSharedSurfacesUniqueIds();
-
-
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
 	FMutableComponentInfo* GetCurrentComponentInfo();
 
@@ -848,22 +856,8 @@ struct FMutableGraphGenerationContext
 	// Current material parameter id to find the corresponding column in a mutable table
 	FString CurrentMaterialTableParameterId;
 
-	struct FSharedSurface
-	{
-		FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew, TArray<const UCustomizableObjectNodeMacroInstance*> CurrentMacroContext);
-
-		bool operator==(const FSharedSurface& o) const;
-
-		uint8 LOD = 0;
-		mu::Ptr<mu::NodeSurfaceNew> NodeSurfaceNew;
-
-		bool bMakeUnique = false;
-		TArray<SIZE_T> NodeModifierIDs;
-		TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
-	};
-
 	// Material to SharedSurfaceId
-	TMap<UCustomizableObjectNodeMaterialBase*, TArray<FSharedSurface>> SharedSurfaceIds;
+	TMap<FSharedSurfaceKey, FGuid> SurfaceGuids;
 
 	/** Resource Data constants */
 	TMap<uint32, int32> StreamedResourceIndices;

@@ -72,6 +72,9 @@ namespace mu
 		/** Factor of the morph to apply. */
 		Ptr<NodeScalar> MorphFactor;
 
+		/** Source modifier guid, used to share resources between LODs and generate a deterministic surface guid. */
+		FGuid ModifierGuid;
+
 	public:
 
 		NodeModifierSurfaceEdit() 

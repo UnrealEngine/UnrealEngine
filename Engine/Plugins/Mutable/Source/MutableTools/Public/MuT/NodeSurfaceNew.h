@@ -12,6 +12,8 @@
 #include "MuT/NodeString.h"
 #include "MuT/NodeColour.h"
 
+#include "Misc/Guid.h"
+
 namespace mu
 {
 
@@ -27,8 +29,8 @@ namespace mu
 		*/
 		uint32 ExternalId = 0;
 
-		/** Add an id that will be used to identify the same surface in other LODs. */
-		int32 SharedSurfaceId = INDEX_NONE;
+		/** Source surface Guid, used to share layouts between LODs and generate a deterministic SharedSurfaceId. */
+		FGuid SurfaceGuid;
 
 		Ptr<NodeMesh> Mesh;
 

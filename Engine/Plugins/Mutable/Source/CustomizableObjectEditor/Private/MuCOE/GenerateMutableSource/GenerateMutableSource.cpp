@@ -340,7 +340,13 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnique(const UCustomizableO
 		return NodeID;
 	}
 
-	ArrayResult->Add(Node);
+	ArrayResult->AddUnique(Node);
+
+	if (ArrayResult->Num() == 1)
+	{
+		return NodeID;
+	}
+
 	return FGuid::NewGuid();
 }
 
@@ -360,58 +366,6 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnchecked(const UCustomizab
 	}
 
 	return NodeID;
-}
-
-
-void FMutableGraphGenerationContext::GenerateSharedSurfacesUniqueIds()
-{
-	int32 UniqueId = 0;
-
-	TArray<TArray<FSharedSurface>> NodeToSharedSurfaces;
-	SharedSurfaceIds.GenerateValueArray(NodeToSharedSurfaces);
-
-	TArray<bool> VisitedSurfaces;
-	for (TArray<FSharedSurface>& SharedSurfaces : NodeToSharedSurfaces)
-	{
-		const int32 NumSurfaces = SharedSurfaces.Num();
-		VisitedSurfaces.Init(false, NumSurfaces);
-		
-		// Iterate all surfaces for a given NodeMaterial and set the same SharedSurfaceId to those that are equal.
-		for (int32 SurfaceIndex = 0; SurfaceIndex < NumSurfaces; ++SurfaceIndex)
-		{
-			if (VisitedSurfaces[SurfaceIndex])
-			{
-				continue;
-			}
-
-			FSharedSurface& CurrentSharedSurface = SharedSurfaces[SurfaceIndex];
-			CurrentSharedSurface.NodeSurfaceNew->SharedSurfaceId = UniqueId;
-			VisitedSurfaces[SurfaceIndex] = true;
-
-			for (int32 AuxSurfaceIndex = SurfaceIndex; AuxSurfaceIndex < NumSurfaces && !CurrentSharedSurface.bMakeUnique; ++AuxSurfaceIndex)
-			{
-				if (VisitedSurfaces[AuxSurfaceIndex])
-				{
-					continue;
-				}
-
-				if (SharedSurfaces[AuxSurfaceIndex].NodeModifierIDs != CurrentSharedSurface.NodeModifierIDs)
-				{
-					continue;
-				}
-
-				if (SharedSurfaces[AuxSurfaceIndex].MacroContext != CurrentSharedSurface.MacroContext)
-				{
-					continue;
-				}
-
-				SharedSurfaces[AuxSurfaceIndex].NodeSurfaceNew->SharedSurfaceId = UniqueId;
-				VisitedSurfaces[AuxSurfaceIndex] = true;
-			}
-
-			++UniqueId;
-		}
-	}
 }
 
 
@@ -1955,19 +1909,6 @@ void FMutableComponentInfo::AccumulateBonesToRemovePerLOD(const TArray<FLODReduc
 
 #undef LOCTEXT_NAMESPACE
 
-FMutableGraphGenerationContext::FSharedSurface::FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew, TArray<const UCustomizableObjectNodeMacroInstance*> CurrentMacroContext)
-{
-	LOD = InLOD;
-	NodeSurfaceNew = InNodeSurfaceNew;
-	MacroContext = CurrentMacroContext;
-}
-
-
-bool FMutableGraphGenerationContext::FSharedSurface::operator==(const FSharedSurface& o) const
-{
-	return NodeModifierIDs == o.NodeModifierIDs;
-}
-
 
 FGeneratedMutableDataTableKey::FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, const TArray<FTableNodeCompilationFilter>& CompilationFilterOptions)
 	: TableName(TableName), VersionColumn(VersionColumn), CompilationFilterOptions(CompilationFilterOptions)
@@ -1994,3 +1935,25 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 	return Hash;
 }
 
+
+FSharedSurfaceKey::FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
+{
+	check(NodeMaterial);
+
+	MaterialGuid = NodeMaterial->NodeGuid;
+
+	MacroContextGuid = FGuid();
+	for (const UCustomizableObjectNodeMacroInstance* Macro : MacroContext)
+	{
+		if (ensure(Macro))
+		{
+			MacroContextGuid = FGuid::Combine(MacroContextGuid, Macro->NodeGuid);
+		}
+	}
+}
+
+
+uint32 GetTypeHash(const FSharedSurfaceKey& Key)
+{
+	return HashCombine(GetTypeHash(Key.MaterialGuid), GetTypeHash(Key.MacroContextGuid));
+}

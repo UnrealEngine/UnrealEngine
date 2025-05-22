@@ -1257,12 +1257,6 @@ UMaterialInterface* UCustomizableObjectNodeMaterial::GetMaterial() const
 }
 
 
-bool UCustomizableObjectNodeMaterial::IsReuseMaterialBetweenLODs() const
-{
-	return bReuseMaterialBetweenLODs;	
-}
-
-
 TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 {
 	// Getting tags from linked pin

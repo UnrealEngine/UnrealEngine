@@ -158,7 +158,7 @@ namespace mu
 
 	
 	//---------------------------------------------------------------------------------------------
-	void FInstance::FindBaseSurfaceBySharedId(int32 CompIndex, int32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const
+	void FInstance::FindBaseSurfaceBySharedId(int32 CompIndex, uint32 SharedId, int32& OutSurfaceIndex, int32& OutLODIndex) const
 	{
 		if (m_pD->Components.IsValidIndex(CompIndex))
 		{
@@ -184,7 +184,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	int32 FInstance::GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
+	uint32 FInstance::GetSharedSurfaceId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
 		if (m_pD->Components.IsValidIndex(ComponentIndex) &&
 			m_pD->Components[ComponentIndex].LODs.IsValidIndex(LODIndex) &&

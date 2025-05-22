@@ -124,11 +124,13 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		mu::Ptr<mu::NodeSurfaceNew> SurfNode = new mu::NodeSurfaceNew();
 		Result = SurfNode;
 
-		// Add to the list of surfaces that could be reused between LODs for this NodeMaterial.
-		// TODO(Max)
-		TArray<FMutableGraphGenerationContext::FSharedSurface>& SharedSurfaces = GenerationContext.SharedSurfaceIds.FindOrAdd(TypedNodeMat, {});
-		FMutableGraphGenerationContext::FSharedSurface& SharedSurface = SharedSurfaces.Add_GetRef(FMutableGraphGenerationContext::FSharedSurface(GenerationContext.CurrentLOD, SurfNode, GenerationContext.MacroNodesStack));
-		SharedSurface.bMakeUnique = !TypedNodeMat->IsReuseMaterialBetweenLODs();
+		FGuid& SurfaceGuid = GenerationContext.SurfaceGuids.FindOrAdd(FSharedSurfaceKey(TypedNodeMat, GenerationContext.MacroNodesStack));
+		if (!SurfaceGuid.IsValid())
+		{
+			SurfaceGuid = GenerationContext.GetNodeIdUnique(TypedNodeMat);
+		}
+
+		SurfNode->SurfaceGuid = SurfaceGuid;
 
 		GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
 

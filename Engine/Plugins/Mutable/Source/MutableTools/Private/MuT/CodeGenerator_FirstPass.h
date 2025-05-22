@@ -63,12 +63,14 @@ namespace mu
 
 		struct FExtraLayouts
 		{
+			FGuid EditGuid;
+
 			/** Source node layouts to use with these extra mesh. They don't have block ids. */
 			TArray<FGeneratedLayout> GeneratedLayouts;
 			Ptr<ASTOp> Condition;
 			Ptr<ASTOp> MeshFragment;
 		};
-		TArray< FExtraLayouts > ExtraMeshLayouts;
+		TArray<FExtraLayouts> ExtraMeshLayouts;
 	};
 
 	using FMeshTask = UE::Tasks::TTask<FMeshGenerationResult>;
@@ -76,6 +78,7 @@ namespace mu
 	struct FSurfaceGenerationResult
 	{
 		Ptr<ASTOp> SurfaceOp;
+		FGuid SharedSurfaceGuid;
 	};
 
 	using FSurfaceTask = UE::Tasks::TTask<FSurfaceGenerationResult>;
