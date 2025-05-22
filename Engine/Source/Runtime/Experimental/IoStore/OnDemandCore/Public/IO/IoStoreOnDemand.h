@@ -174,11 +174,13 @@ using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
 enum class EOnDemandInstallOptions
 {
 	/** No additional options. */
-	None				 = 0,
+	None					= 0,
 	/** Trigger callback on game thread. */
-	CallbackOnGameThread = 1 << 0,
-	/** Follow soft references when gathering packages to install */
-	InstallSoftReferences = 1 << 1,
+	CallbackOnGameThread	= 1 << 0,
+	/** Follow soft references when gathering packages to install. */
+	InstallSoftReferences	= 1 << 1,
+	/** Install optional bulk data. */
+	InstallOptionalBulkData = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
@@ -373,9 +375,11 @@ using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 enum class EOnDemandGetInstallSizeOptions
 {
 	/** No additional options. */
-	None = 0,
-	/** Follow soft references when gathering packages to install */
-	IncludeSoftReferences = 1 << 0,
+	None					= 0,
+	/** Follow soft references when gathering packages to install. */
+	IncludeSoftReferences	= 1 << 0,
+	/** Include optional bulk data. */ 
+	IncludeOptionalBulkData	= 1 << 1
 };
 ENUM_CLASS_FLAGS(EOnDemandGetInstallSizeOptions);
 

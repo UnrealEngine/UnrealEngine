@@ -48,6 +48,7 @@ void ResolveChunksToInstall(
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
+	bool bIncludeOptionalBulkData,
 	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
 	TSet<FPackageId>& OutMissing);
 

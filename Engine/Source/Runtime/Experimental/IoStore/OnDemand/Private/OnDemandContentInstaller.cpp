@@ -117,6 +117,7 @@ void ResolveChunksToInstall(
 	const TSet<FSharedOnDemandContainer>& Containers,
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
+	bool bIncludeOptionalBulkData,
 	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
 	TSet<FPackageId>& OutMissing)
 {
@@ -184,15 +185,24 @@ void ResolveChunksToInstall(
 		ResolvedChunks->EntryIndices.Emplace(EntryIndex); 
 		ResolvedChunks->TotalSize += Container.ChunkEntries[EntryIndex].GetDiskSize();
 
-		// TODO: Installing optional bulkdata should probably be an install argument
-		const EIoChunkType AdditionalPackageChunkTypes[] =
+		static constexpr const EIoChunkType RequiredChunkTypes[] =
+		{
+			EIoChunkType::BulkData,
+			EIoChunkType::MemoryMappedBulkData 
+		};
+
+		static constexpr const EIoChunkType RequiredAndOptionalChunkTypes[] =
 		{
 			EIoChunkType::BulkData,
 			EIoChunkType::OptionalBulkData,
 			EIoChunkType::MemoryMappedBulkData 
 		};
 
-		for (EIoChunkType ChunkType : AdditionalPackageChunkTypes)
+		TConstArrayView<EIoChunkType> AdditionalChunkTypes = bIncludeOptionalBulkData
+			? MakeArrayView<const EIoChunkType>(RequiredAndOptionalChunkTypes, UE_ARRAY_COUNT(RequiredAndOptionalChunkTypes))
+			: MakeArrayView<const EIoChunkType>(RequiredChunkTypes, UE_ARRAY_COUNT(RequiredChunkTypes));
+
+		for (EIoChunkType ChunkType : AdditionalChunkTypes)
 		{
 			// TODO: For Mutable we need to traverse all possible bulk data chunk indices?
 			const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId.Value(), 0, 0, ChunkType);
@@ -487,11 +497,13 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	}
 
 	TSet<FPackageId> Missing;
-	const bool bIncludeSoftReferences = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
+	const bool bIncludeSoftReferences	= EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallSoftReferences);
+	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::InstallOptionalBulkData);
 	Private::ResolveChunksToInstall(
 		ContainersForInstallation,
 		PackageIdsToInstall,
 		bIncludeSoftReferences,
+		bIncludeOptionalBulkData,
 		InstallRequest.ResolvedChunks,
 		Missing);
 
