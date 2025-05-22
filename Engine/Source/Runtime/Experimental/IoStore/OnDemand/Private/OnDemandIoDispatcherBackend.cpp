@@ -1360,7 +1360,7 @@ FOnDemandStreamingCacheUsage FOnDemandIoBackend::GetCacheUsage() const
 	FOnDemandStreamingCacheUsage Usage;
 	if (Cache.IsValid())
 	{
-		Cache->GetCacheUsage(Usage.TotalSize, Usage.MaxSize);
+		Stats.GetIasCacheStats(Usage.TotalSize, Usage.MaxSize);
 	}
 
 	return Usage; 

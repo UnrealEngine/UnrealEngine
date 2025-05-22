@@ -49,9 +49,6 @@ public:
 	/** Insert a new chunk into the cache. */
 	virtual FIoStatus Put(const FIoHash& Key, FIoBuffer& Data) = 0;
 
-	/** Get cache usage information. */
-	virtual void GetCacheUsage(uint64& OutDiskSize, uint64& OutMaxDiskSize) const = 0;
-
 	/** Evict an item from the cache. For example it might be corrupt */
 	virtual FIoStatus Evict(const FIoHash& Key) = 0;
 };

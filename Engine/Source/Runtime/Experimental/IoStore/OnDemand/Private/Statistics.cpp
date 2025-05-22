@@ -1011,6 +1011,12 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording
 #endif // UE_ENABLE_ANALYTICS_RECORDING
 }
 
+void FOnDemandIoBackendStats::GetIasCacheStats(uint64& OutUsed, uint64& OutMaxSize) const
+{
+	OutUsed = GCacheCachedBytes.Get();
+	OutMaxSize = GCacheMaxBytes;
+}
+
 void FOnDemandIoBackendStats::OnIoRequestEnqueue()
 {
 	GIoRequestCount.Increment();

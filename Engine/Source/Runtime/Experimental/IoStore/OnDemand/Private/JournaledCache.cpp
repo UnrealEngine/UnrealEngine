@@ -621,7 +621,6 @@ public:
 	void					Drop();
 	uint64					RemainingUntilWrap();
 	uint32					DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
-	void					Usage(uint64& OutMappedBytes, uint64& OutMaxSize);
 
 private:
 	struct FMapEntry
@@ -987,15 +986,6 @@ uint32 FDiskCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	return DataMap.Num();
 }
 
-////////////////////////////////////////////////////////////////////////////////
-void FDiskCache::Usage(uint64& OutMappedBytes, uint64& OutMaxSize)
-{
-	FReadScopeLock _(Lock);
-
-	OutMappedBytes	= MappedBytes;
-	OutMaxSize		= MaxDataSize;
-}
-
 // {{{1 loader .................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1300,7 +1290,6 @@ public:
 	uint32			Flush();
 	uint32			WriteMemToDisk(int32 Allowance);
 	uint32			DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
-	void			GetDiskUsage(uint64& OutDiskUsage, uint64& OutMaxDiskSize);
 
 private:
 	struct FPartial
@@ -1584,11 +1573,6 @@ uint32 FCache::DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback)
 	return Count;
 }
 
-////////////////////////////////////////////////////////////////////////////////
-void FCache::GetDiskUsage(uint64& OutDiskUsage, uint64& OutMaxDiskSize)
-{
-	DiskCache.Usage(OutDiskUsage, OutMaxDiskSize);
-}
 
 
 // {{{1 governor ...............................................................
@@ -2262,7 +2246,6 @@ public:
 	virtual void				Materialize(const FIoHash& Key, FIoBuffer& Dest, EIoErrorCode& Status, UE::Tasks::FTaskEvent DoneEvent) override;
 	virtual void				Cancel(FIoBuffer& GivenDest) override;
 	virtual FIoStatus			Put(const FIoHash& Key, FIoBuffer& Data) override;
-	virtual void				GetCacheUsage(uint64& OutDiskSize, uint64& OutMaxDiskSize) const override;
 	virtual FIoStatus			Evict(const FIoHash& Key) override;
 
 private:
@@ -2430,12 +2413,6 @@ FIoStatus FJournaledCache::Put(const FIoHash& Key, FIoBuffer& Data)
 	uint64 InnerKey = ReduceKey(Key);
 	bool Ok = Cache->Put(InnerKey, Data);
 	return Ok ? FIoStatus::Ok : FIoStatus(EIoErrorCode::Unknown);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FJournaledCache::GetCacheUsage(uint64& OutDiskSize, uint64& OutMaxDiskSize) const
-{
-	Cache->GetDiskUsage(OutDiskSize, OutMaxDiskSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
