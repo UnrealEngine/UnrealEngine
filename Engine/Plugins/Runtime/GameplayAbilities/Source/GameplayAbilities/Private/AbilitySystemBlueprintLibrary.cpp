@@ -1480,7 +1480,7 @@ bool UAbilitySystemBlueprintLibrary::HasAnyAbilitiesByPredicate(
 
 		TArray<UGameplayAbility*> AbilitiesToCheck;
 
-		if (Spec.Ability->IsInstantiated() && !bOnlyRunPredicateOnAbilityCDOs)
+		if (!bOnlyRunPredicateOnAbilityCDOs && Spec.Ability->GetInstancingPolicy() != EGameplayAbilityInstancingPolicy::NonInstanced)
 		{
 			AbilitiesToCheck.Append(Spec.GetAbilityInstances());
 		}
