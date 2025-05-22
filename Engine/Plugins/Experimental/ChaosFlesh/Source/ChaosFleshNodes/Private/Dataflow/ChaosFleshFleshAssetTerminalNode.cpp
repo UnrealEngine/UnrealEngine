@@ -47,6 +47,14 @@ void FCurveSamplingAnimationAssetTerminalNode::SetAssetValue(TObjectPtr<UObject>
 #if WITH_EDITOR
 		if (AssetToSet)
 		{
+			if (!InSkeletalMesh->GetSkeleton())
+			{
+				Context.Error(FString::Printf(
+					TEXT("Input skeletal Mesh [%s] has no skeleton."),
+					*InSkeletalMesh->GetName()),
+					this);
+				return;
+			}
 			static bool bTransactRecording = false;
 
 			// set skeleton
