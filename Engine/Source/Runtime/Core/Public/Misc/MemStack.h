@@ -49,7 +49,7 @@ public:
 	static CORE_API FPageAllocator& Get();
 
 	CORE_API ~FPageAllocator();
-	CORE_API void* Alloc();
+	CORE_API void* Alloc(int32 Alignment = MIN_ALIGNMENT);
 	CORE_API void Free(void* Mem);
 	CORE_API void* AllocSmall();
 	CORE_API void FreeSmall(void* Mem);

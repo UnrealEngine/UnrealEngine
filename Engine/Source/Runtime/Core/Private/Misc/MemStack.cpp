@@ -119,7 +119,7 @@ int32 FrameIndex()
 	return int32(CurrentFrame % FRAMES_TO_WAIT);
 }
 
-void *FPageAllocator::Alloc()
+void *FPageAllocator::Alloc(int32 /*Alignment*/)
 {
 	check(GMemStackProtectionLatched); // attempt to allocate a page before we know if we are doing protected mode or not
 	void *Result;
@@ -233,13 +233,13 @@ uint64 FPageAllocator::BytesFree()
 
 #define MEMSTACK_PUGATORY_COMPILED_IN (0)
 
-void *FPageAllocator::Alloc()
+void *FPageAllocator::Alloc(int32 Alignment)
 {
 #if USING_ADDRESS_SANITISER
-	return FMemory::Malloc(FPageAllocator::PageSize);
+	return FMemory::Malloc(FPageAllocator::PageSize, Alignment);
 #else
 	LLM_SCOPE_BY_BOOTSTRAP_TAG(MemStack);
-	void *Result = TheAllocator.Allocate();
+	void *Result = TheAllocator.Allocate(Alignment);
 	STAT(UpdateStats());
 	return Result;
 #endif

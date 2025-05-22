@@ -217,7 +217,7 @@ public:
 	 * @return Pointer to the allocated memory.
 	 * @see Free
 	 */
-	void* Allocate()
+	void* Allocate(int32 Alignment = MIN_ALIGNMENT)
 	{
 		void* Memory = nullptr;
 
@@ -227,14 +227,18 @@ public:
 		UE_AUTORTFM_OPEN
 		{
 			NumUsed.Increment();
-			Memory = FreeList.Pop();
-			if (Memory)
+			if (Alignment <= 4096)
 			{
-				NumFree.Decrement();
+				// Pop from a free list only if Alignment is not large than a memory page size
+				Memory = FreeList.Pop();
+				if (Memory)
+				{
+					NumFree.Decrement();
+				}
 			}
-			else
+			if (!Memory)
 			{
-				Memory = FMemory::Malloc(SIZE);
+				Memory = FMemory::Malloc(SIZE, Alignment);
 			}
 		};
 
