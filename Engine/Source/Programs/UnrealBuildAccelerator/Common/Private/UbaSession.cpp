@@ -453,6 +453,7 @@ namespace uba
 			entry.canBeFreed = true;
 			entry.usedCount = 0;
 			entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(file.name);
+			entry.writtenSize = writtenSize;
 
 			#if UBA_DEBUG_TRACK_MAPPING
 			entry.name = file.name;
@@ -1694,6 +1695,7 @@ namespace uba
 				out.offset = entry.mappingOffset;
 				out.size = entry.size;
 				out.lastWriteTime = entry.lastWriteTime;
+				out.writtenSize = entry.writtenSize;
 				return true;
 			});
 

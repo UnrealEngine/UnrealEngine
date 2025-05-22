@@ -1,9 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTestAll.h"
+#include "UbaFileAccessor.h"
 
 namespace uba
 {
+	bool CreateTestFile(LoggerWithWriter& logger, StringView testRootDir, StringView fileName, StringView content)
+	{
+		StringBuffer<> testFileName;
+		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
+
+		if (fileName.Contains(PathSeparator) || fileName.Contains(NonPathSeparator))
+		{
+			StringBuffer<> testFileDir;
+			testFileDir.AppendDir(testFileName);
+			DirectoryCache().CreateDirectory(logger, testFileDir.data);
+		}
+
+		FileAccessor file(logger, testFileName.data);
+		if (!file.CreateMemoryWrite(false, DefaultAttributes(), content.count))
+			return logger.Error(TC("Failed to create file for write"));
+		memcpy(file.GetData(), content.data, content.count);
+		return file.Close();
+	}
+
+	bool DeleteTestFile(LoggerWithWriter& logger, StringView testRootDir, StringView fileName)
+	{
+		StringBuffer<> testFileName;
+		testFileName.Append(testRootDir).EnsureEndsWithSlash().Append(fileName).FixPathSeparators();
+		return DeleteFileW(testFileName.data);
+	}
+
 	bool WrappedMain(int argc, tchar* argv[])
 	{
 		AddExceptionHandler();

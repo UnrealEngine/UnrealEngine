@@ -264,6 +264,7 @@ namespace uba
 			u64 mappingOffset = 0;
 			u64 size = 0;
 			u64 lastWriteTime = 0;
+			u64 writtenSize = InvalidValue;
 			u16 refCount = 0;
 			u8 usedCount = 0;
 			u8 usedCountBeforeFree = 0;

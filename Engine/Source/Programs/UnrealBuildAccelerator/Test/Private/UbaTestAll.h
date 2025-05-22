@@ -74,6 +74,7 @@ namespace uba
 		UBA_TEST(TestStdOutViaCmd) \
 		UBA_TEST(TestVolumeCache) \
 		UBA_TEST(TestDependencyCrawler) \
+		UBA_TEST(TestRemoteProcessSpecialCase1) \
 
 
 #define UBA_LINUX_TESTS \

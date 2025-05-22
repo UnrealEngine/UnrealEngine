@@ -17,6 +17,30 @@ int LogError(const wchar_t* format, ...)
 	return -1;
 }
 
+int ReadTestFile(void* outData, int capacity, const wchar_t* fileName)
+{
+	HANDLE fh = CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (fh == INVALID_HANDLE_VALUE)
+		return LogError(L"Failed to open %s for read", fileName);
+	DWORD bytesRead;
+	if (!ReadFile(fh, outData, capacity, &bytesRead, NULL))
+		return LogError(L"Failed to read from file %s", fileName);
+	CloseHandle(fh);
+	return bytesRead;
+}
+
+int WriteTestFile(const void* data, int size, const wchar_t* fileName)
+{
+	HANDLE fh = CreateFileW(fileName, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+	if (fh == INVALID_HANDLE_VALUE)
+		return LogError(L"Failed to open %s for write", fileName);
+	DWORD bytesWritten;
+	if (!WriteFile(fh, data, size, &bytesWritten, NULL) || size != int(bytesWritten))
+		return LogError(L"Failed to write %i bytes to file %s", size, fileName);
+	CloseHandle(fh);
+	return 0;
+}
+
 int wmain(int argc, wchar_t* argv[])
 {
 	HMODULE detoursHandle = GetModuleHandleW(L"UbaDetours.dll");
@@ -297,6 +321,23 @@ int wmain(int argc, wchar_t* argv[])
 			CloseHandle(pi.hProcess);
 		}
 		wprintf(L"%s\n", str);
+	}
+	else if (wcsncmp(argv[1], L"-readwrite=", 11) == 0)
+	{
+		int callIndex = _wtoi(argv[1] + 11);(void)callIndex;
+
+		wchar_t buf[32];
+		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
+		if (read == -1)
+			return -1;
+		buf[read*2] = 0;
+
+		int readIndex = _wtoi(buf);
+		if (callIndex != readIndex)
+			return LogError(L"callIndex different from readIndex");
+
+		buf[0] = wchar_t('1' + readIndex);
+		return WriteTestFile(buf, 2, L"SpecialFile1");
 	}
 	else
 	{

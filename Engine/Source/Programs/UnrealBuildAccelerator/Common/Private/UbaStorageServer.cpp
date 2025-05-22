@@ -91,8 +91,10 @@ namespace uba
 		out.size = InvalidValue;
 
 		CasKey actualKey = casKey;
-		//if (m_storeCompressed)
-		//	actualKey = AsCompressed(casKey, true);
+
+		// This must be true because code handling storing files from remotes does not have decompression support
+		// .. causing mix of compressed and non-compressed cas files with too many permutations
+		UBA_ASSERT(m_storeCompressed);
 
 		SCOPED_FUTEX(m_waitEntriesLock, waitLock);
 		WaitEntry& waitEntry = m_waitEntries[actualKey];

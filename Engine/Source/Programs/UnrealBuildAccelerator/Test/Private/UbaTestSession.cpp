@@ -101,8 +101,8 @@ namespace uba
 		return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
 	}
 
-	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
-	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc)
+	using TestServerSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)>;
+	bool SetupServerSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerSessionFunction& testFunc)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcpCreateInfo tcpInfo{logWriter};
@@ -111,11 +111,14 @@ namespace uba
 
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, { logWriter });
-		NetworkClient client(ctorSuccess, { logWriter });
 
 		StringBuffer<MaxPath> rootDir;
 		rootDir.Append(testRootDir).Append(TCV("Uba"));
-		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
+
+		StringBuffer<MaxPath> toDelete(rootDir);
+		if (!deleteAll)
+			toDelete.Append(PathSeparator).Append(TCV("sessions"));
+		if (!DeleteAllFiles(logger, toDelete.data))
 			return false;
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
@@ -127,6 +130,7 @@ namespace uba
 		SessionServerCreateInfo sessionServerInfo(storageServer, server, logWriter);
 		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
+		sessionServerInfo.useUniqueId = false;
 
 		#if UBA_DEBUG
 		sessionServerInfo.logToFile = true;
@@ -145,12 +149,37 @@ namespace uba
 		clientConfig.AddTable(TC("Storage")).AddValue(TC("CheckExistsOnServer"), true);
 		server.SetClientsConfig(clientConfig);
 
-		u16 port = 1356;
+		StringBuffer<MaxPath> workingDir;
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
+		if (deleteAll && !DeleteAllFiles(logger, workingDir.data))
+			return false;
+		if (!storageServer.CreateDirectory(workingDir.data))
+			return false;
+		if (deleteAll && !DeleteAllFiles(logger, workingDir.data, false))
+			return false;
+
+		workingDir.EnsureEndsWithSlash();
+		return testFunc(logger, workingDir, sessionServer);
+	}
+
+	using TestClientSessionFunction = Function<bool(LoggerWithWriter& logger, SessionClient& sessionClient)>;
+	bool SetupClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, NetworkServer& server, u16 port, const TestClientSessionFunction& testFunc)
+	{
+		Config serverConfig;
+
+
+		LogWriter& logWriter = logger.m_writer;
+		NetworkBackendTcpCreateInfo tcpInfo{logWriter};
+		tcpInfo.Apply(serverConfig);
+		NetworkBackendTcp tcpBackend(tcpInfo);
+
+		bool ctorSuccess = true;
+		NetworkClient client(ctorSuccess, { logWriter });
 
 		if (serverShouldListen)
 		{
 			if (!server.StartListen(tcpBackend, port))
-				return logger.Error(TC("Failed to listen"));
+				return false;
 			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
 				return logger.Error(TC("Failed to connect"));
 			if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
@@ -165,15 +194,19 @@ namespace uba
 			while (server.HasConnectInProgress())
 				Sleep(1);
 		}
-
-		auto disconnectGuard = MakeGuard([&]() { client.Disconnect(); });
+		auto disconnectGuard = MakeGuard([&]() { tcpBackend.StopListen(); client.Disconnect(); server.RemoveDisconnectedConnections(); });
 
 		Config config;
 		if (!client.FetchConfig(config))
 			return false;
 
-		rootDir.Append(TCV("Client"));
-		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
+		StringBuffer<MaxPath> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaClient")).AppendValue(port);
+
+		StringBuffer<MaxPath> toDelete(rootDir);
+		if (!deleteAll)
+			toDelete.Append(PathSeparator).Append(TCV("sessions"));
+		if (!DeleteAllFiles(logger, toDelete.data))
 			return false;
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
@@ -183,6 +216,7 @@ namespace uba
 
 		SessionClientCreateInfo sessionClientInfo(storageClient, client, logWriter);
 		sessionClientInfo.rootDir = rootDir.data;
+		sessionClientInfo.useUniqueId = false;
 		//sessionClientInfo.allowKeepFilesInMemory = false;
 
 		#if UBA_DEBUG
@@ -194,21 +228,21 @@ namespace uba
 
 		auto cg = MakeGuard([&]() { sessionClient.Stop(); disconnectGuard.Execute(); });
 
-		StringBuffer<MaxPath> workingDir;
-		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
-		if (deleteAll && !DeleteAllFiles(logger, workingDir.data))
-			return false;
-		if (!storageServer.CreateDirectory(workingDir.data))
-			return false;
-		if (deleteAll && !DeleteAllFiles(logger, workingDir.data, false))
-			return false;
-
 		storageClient.Start();
 		sessionClient.Start();
+		return testFunc(logger, sessionClient);
+	}
 
-
-		workingDir.EnsureEndsWithSlash();
-		return testFunc(logger, workingDir, sessionServer, sessionClient);
+	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
+	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc)
+	{
+		return SetupServerSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
+			{
+				return SetupClientSession(logger, testRootDir, deleteAll, serverShouldListen, sessionServer.GetServer(), 1356, [&](LoggerWithWriter& logger, SessionClient& sessionClient)
+					{
+						return testFunc(logger, workingDir, sessionServer, sessionClient);
+					});
+			});
 	}
 
 	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& serverConfig, const TestSessionFunction& testFunc, bool deleteAll = true, bool serverShouldListen = true)
@@ -346,7 +380,7 @@ namespace uba
 		processInfo.workingDir = workingDir;
 		//processInfo.logFile = TC("/mnt/e/temp/ttt/RunClang.log");
 		ProcessHandle process = runProcess(processInfo);
-		if (!process.WaitForExit(40000))
+		if (!process.WaitForExit(GetTimeoutTime()))
 			return logger.Error(TC("clang++ timed out"));
 		u32 exitCode = process.GetExitCode();
 		if (exitCode != 0)
@@ -732,4 +766,40 @@ namespace uba
 		return RunRemote(logger, testRootDir, RunXCodeSelect);
 	}
 	#endif
+
+	bool TestRemoteProcessSpecialCase1(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		return SetupServerSession(logger, testRootDir, true, true, config,
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
+			{
+				auto runProcess = [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); };
+				if (!CreateTestFile(logger, workingDir, TCV("SpecialFile1"), TCV("0")))
+					return false;
+
+				const StringView casFile(TCV("UbaClient1357/cas/4d/4d067153ac729a4a7e8220c97935ffba67487800"));
+
+				if (!SetupClientSession(logger, testRootDir, true, false, sessionServer.GetServer(), 1357, [&](LoggerWithWriter& logger, SessionClient& sessionClient)
+					{
+						if (!CreateTestFile(logger, testRootDir, casFile, TCV("0")))
+							return false;
+						return RunTestApp(logger, workingDir.data, runProcess, TC("-readwrite=0"));
+					}))
+					return false;
+
+				if (!DeleteTestFile(logger, testRootDir, casFile))
+					return false;
+
+				if (!SetupClientSession(logger, testRootDir, false, false, sessionServer.GetServer(), 1357, [&](LoggerWithWriter& logger, SessionClient& sessionClient)
+					{
+						if (!RunTestApp(logger, workingDir.data, runProcess, TC("-readwrite=1")))
+							return false;
+						return true;
+					}))
+					return false;
+
+
+				return true;
+			});
+	}
 }

@@ -376,6 +376,7 @@ namespace uba
 
 	class ApplicationRulesClangClExe : public ApplicationRulesClangPlusPlusExe
 	{
+		using Super = ApplicationRulesClangPlusPlusExe;
 	public:
 		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
 		{
@@ -384,7 +385,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TCV("response-")); // file used by internally spawned clang-cl.exe. Note this is only generated when command line is very long
+			return Super::IsOutputFile(fileName) || fileName.Contains(TCV("response-")); // file used by internally spawned clang-cl.exe. Note this is only generated when command line is very long
 		}
 
 		virtual bool KeepInMemory(StringView fileName, StringView systemTemp, bool isRunningRemote, bool isWrite) const override
