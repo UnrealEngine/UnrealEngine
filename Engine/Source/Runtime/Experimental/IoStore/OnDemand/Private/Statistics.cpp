@@ -61,6 +61,8 @@ static FAutoConsoleVariableRef CVar_DisplayOnScreenStatistics(
 
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 
+extern int32 GIasHttpRateLimitKiBPerSecond;
+
 ////////////////////////////////////////////////////////////////////////////////
 static int32 BytesToApproxMB(uint64 Bytes) { return int32(Bytes >> 20); }
 static int32 BytesToApproxKB(uint64 Bytes) { return int32(Bytes >> 10); }
@@ -305,6 +307,7 @@ UE_IAX_COUNTER(HttpBandwidthMbps, FCounterInt);
 double GHttpDurationMsAvg[(uint8)EHttpRequestType::NUM_SOURCES] = { 0.0 };
 int32 GHttpDurationMsMax[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
 int64 GHttpDurationMsSum[(uint8)EHttpRequestType::NUM_SOURCES] = { 0 };
+int32 GHttpNumConcurrentRequests = 0;
 
 struct FHttpRecentHistoryStatistics
 {
@@ -615,29 +618,11 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 			});
 
 			{
-				TStringBuilder<256> CachingText;
-				CachingText << TEXT("IAS Cache Stats: ");
-				if (BackendStatus.IsCacheEnabled())
-				{
-					CachingText << TEXT("Cached: ") << FText::AsMemory(GCacheCachedBytes.Get()).ToString();
-					CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
-					CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
-					CachingText << TEXT(" (") << GCacheGetCount.Get() << TEXT(")");
-				}
-				else
-				{
-					CachingText << TEXTVIEW("Caching Disabled");
-				}
-
-				Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(CachingText.ToView()));
-			}
-
-			{
 				auto HttpStats = [&Out](const TCHAR* Title, EHttpRequestType Type)
 				{
 					TStringBuilder<256> Builder;
 					Builder.Appendf(
-						TEXT("%s Backend Stats: Downloaded: %s (%d) Avg %d ms | Retries: %d | Pending: %d"),
+						TEXT("%s Http: Downloaded: %s (%d) Avg %d ms | Retries: %d | Pending: %d"),
 						Title,
 						*FText::AsMemory(GHttpDownloadedBytes[(uint8)Type].Get()).ToString(),
 						GHttpGetCount[(uint8)Type].Get(),
@@ -648,6 +633,28 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 					Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
 				};
+
+				{
+					TStringBuilder<256> Builder;
+					Builder << TEXT("IAX Http:");
+					if (GIasHttpRateLimitKiBPerSecond > 0)
+					{
+						Builder << TEXT(" DataRate Cap: ") << GIasHttpRateLimitKiBPerSecond << TEXT("KiB/s");
+					}
+					else
+					{
+						Builder << TEXT(" DataRate Cap: None");
+					}
+
+					const int32 MaxNumRequests = 8;
+					Builder << TEXT(" ConcurrentRequests: ") << GHttpNumConcurrentRequests << TEXT("/") << MaxNumRequests;
+					if (GHttpNumConcurrentRequests >= MaxNumRequests)
+					{
+						Builder << TEXT( "(saturated)");
+					}
+
+					Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
+				}
 
 				HttpStats(TEXT("IAS"), EHttpRequestType::Streaming);
 				HttpStats(TEXT("IAD"), EHttpRequestType::Installed);
@@ -671,6 +678,24 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 				}
 
 				Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(Builder.ToView()));
+			}
+
+			{
+				TStringBuilder<256> CachingText;
+				CachingText << TEXT("IAS Cache Stats: ");
+				if (BackendStatus.IsCacheEnabled())
+				{
+					CachingText << TEXT("Cached: ") << FText::AsMemory(GCacheCachedBytes.Get()).ToString();
+					CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
+					CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
+					CachingText << TEXT(" (") << GCacheGetCount.Get() << TEXT(")");
+				}
+				else
+				{
+					CachingText << TEXTVIEW("Caching Disabled");
+				}
+
+				Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(CachingText.ToView()));
 			}
 
 			if (GHttpDecodeErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0 || GCacheDecodeErrorCount.Get() > 0 || GHttpErrorCount[(uint8)EHttpRequestType::Streaming].Get() > 0)
@@ -1109,6 +1134,16 @@ void FOnDemandIoBackendStats::OnHttpCdnCacheReply(EHttpRequestType Type, int32 R
 	case 0:		GHttpCdnCacheMiss += 1;		break;
 	default:	GHttpCdnCacheHit += 1;		break;
 	}
+}
+
+void FOnDemandIoBackendStats::OnHttpRequestStarted()
+{
+	++GHttpNumConcurrentRequests;
+}
+
+void FOnDemandIoBackendStats::OnHttpRequestCompleted()
+{
+	--GHttpNumConcurrentRequests;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

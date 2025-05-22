@@ -367,6 +367,8 @@ void FOnDemandHttpThread::TickRequests()
 					}
 #endif // UE_ALLOW_INVALID_URL_DEBUGGING
 
+					FOnDemandIoBackendStats::Get()->OnHttpRequestStarted();
+
 					HttpClient->Get(HttpRequest->HostGroup().GetUnderlyingHostGroup(), ChunkUrl, HttpRequest->ChunkRange,
 						[this, HttpRequest, &NumConcurrentRequests]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
@@ -374,6 +376,7 @@ void FOnDemandHttpThread::TickRequests()
 							TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::RequestCallback);
 
 							NumConcurrentRequests--;
+							FOnDemandIoBackendStats::Get()->OnHttpRequestCompleted();
 
 							if (HttpResponse.RetryCount > 0)
 							{
