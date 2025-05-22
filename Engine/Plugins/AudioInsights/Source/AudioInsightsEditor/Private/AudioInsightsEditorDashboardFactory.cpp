@@ -312,7 +312,7 @@ namespace UE::Audio::Insights
 
 					MenuBuilder.AddMenuEntry(Factory->GetDisplayName(),
 						FText::GetEmpty(),
-						FSlateStyle::Get().CreateIcon(Factory->GetIcon().GetStyleName()),
+						Factory->GetIcon(),
 						FUIAction(FExecuteAction::CreateLambda([this, FactoryName]()
 						{
 							if (DashboardTabManager.IsValid())
