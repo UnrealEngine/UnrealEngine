@@ -57,25 +57,25 @@ public:
 	FPCGAttributePropertyOutputNoSourceSelector ClusterAttribute;
 
 	/** A limit on the number of iterations to run on each algorithm, if it doesn't otherwise converge. A higher number can offer more accuracy at the cost of processing time. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (ClampMin = "1", PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (ClampMin = "1", PCG_Overridable))
 	int32 MaxIterations = 100;
 
 	/** For EM, the maximum allowed difference between the last two iterations' "Log Likelihood"--which converges from positive infinity to 0 in relation to point-to-cluster probabilities.
 	 * It is exponential, so raising this number can offer faster iteration if exact precision isn't needed.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (ClampMin = "0.0001", EditCondition = "Algorithm == EPCGClusterAlgorithm::EM", EditConditionHides, PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (ClampMin = "0.0001", EditCondition = "Algorithm == EPCGClusterAlgorithm::EM", EditConditionHides, PCG_Overridable))
 	double Tolerance = UE_DOUBLE_KINDA_SMALL_NUMBER;
 
 	/** Output the final location of the centroids or gaussians. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay)
 	bool bOutputFinalCentroids = false;
 
 	/** Output the element count for each of the final centroids. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (EditCondition = "bOutputFinalCentroids", EditConditionHides, PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (EditCondition = "bOutputFinalCentroids", EditConditionHides, PCG_Overridable))
 	bool bOutputFinalCentroidElementCount = false;
 
 	/** Final centroid element count will be written to this attribute on the Final Centroid output. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (EditCondition = "bOutputFinalCentroidElementCount", EditConditionHides, PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, AdvancedDisplay, meta = (EditCondition = "bOutputFinalCentroidElementCount", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyOutputNoSourceSelector FinalCentroidElementCountAttribute;
 };
 

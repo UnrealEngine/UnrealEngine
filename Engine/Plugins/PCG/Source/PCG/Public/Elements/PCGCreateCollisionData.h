@@ -41,7 +41,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverrideAliases="bUseComplexCollision"))
 	EPCGCollisionQueryFlag CollisionQueryFlag = EPCGCollisionQueryFlag::Simple;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnIfAttributeCouldNotBeUsed = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")

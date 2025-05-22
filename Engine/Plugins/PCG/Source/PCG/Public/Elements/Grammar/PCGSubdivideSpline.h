@@ -68,7 +68,7 @@ public:
 	FName IsFinalAttributeName = TEXT("IsFinal");
 
 	/** Maximum acceptable distance tolerance between placed modules (overlap or gap) - a smaller number is more precise. Affects performance if the number is very small. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta = (PCG_Overridable, ClampMin="0.000001"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable, ClampMin="0.000001"))
 	double ModulePlacementTolerance = 0.01; 
 };
 

@@ -106,15 +106,15 @@ public:
 	bool bSynchronousLoad = false;
 
 	/** Controls whether instances stemming from different data can end up in the same ISM. Performance warning if set to false. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta = (PCG_Overridable))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
 	bool bAllowMergeDifferentDataInSameInstancedComponents = true;
 
 	/** Opt-in option to silence errors when the property override attributes are not found. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bSilenceOverrideAttributeNotFoundErrors = false;
 
 	/** Adds a warning to the node on repeated spawning with identical conditions (ie. same mesh descriptor at same spawn location, etc). */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnOnIdenticalSpawn = true;
 
 protected:

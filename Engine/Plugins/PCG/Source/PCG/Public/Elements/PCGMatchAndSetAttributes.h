@@ -118,10 +118,10 @@ public:
 	FPCGAttributePropertyInputSelector WeightAttribute;
 
 	/** Controls whether we will emit a warning and return nothing if there is no provided attribute set. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnIfNoMatchData = true;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bWarnOnAttributeCast = true;
 };
 

@@ -56,7 +56,7 @@ public:
 	TArray<FName> PostProcessFunctionNames;
 
 	/** Opt-in option to silence errors when the path is Empty or nothing to extract. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bSilenceErrorOnEmptyObjectPath = false;
 
 	/** By default, object loading is asynchronous, can force it synchronous if needed. */

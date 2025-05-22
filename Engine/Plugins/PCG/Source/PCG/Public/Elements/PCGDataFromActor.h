@@ -128,11 +128,11 @@ public:
 	bool bAlwaysRequeryActors = false;
 
 	/** Silence warnings that attribute names were sanitized to replace invalid characters. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", AdvancedDisplay)
 	bool bSilenceSanitizedAttributeNameWarnings = false;
 
 	/** Silence warnings that attribute names were rejected because they clash with reserved names. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings|Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings", AdvancedDisplay)
 	bool bSilenceReservedAttributeNameWarnings = false;
 
 #if WITH_EDITORONLY_DATA

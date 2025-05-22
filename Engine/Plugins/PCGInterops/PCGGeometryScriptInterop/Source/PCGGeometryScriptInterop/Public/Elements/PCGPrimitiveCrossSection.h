@@ -50,7 +50,7 @@ public:
 	int32 MinimumCoplanarVertices = 3;
 
 	/** A safeguard to prevent finding features on an overly complex mesh. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced", meta = (PCG_Overridable, EditCondition = "GenerateCrossSectionMode != EPCGGenerateCrossSectionMode::TierSlicing", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable, EditCondition = "GenerateCrossSectionMode != EPCGGenerateCrossSectionMode::TierSlicing", EditConditionHides))
 	int32 MaxMeshVertexCount = 2048;
 
 	/** Cull tiers that are within a specified threshold. */
