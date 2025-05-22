@@ -288,7 +288,7 @@ public:
 	 *	@param	Infos			The output array of vertices associated with each bone.
 	 *	@param	bOnlyDominant	Controls whether a vertex is added to the info for a bone if it is most controlled by that bone, or if that bone has ANY influence on that vert.
 	 */
-	virtual void CalcBoneVertInfos( USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant) = 0;
+	virtual void CalcBoneVertInfos( USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant, int32 LodIndex = 0) = 0;
 
 	/**
 	 * Convert a set of mesh components in their current pose to a static mesh. 

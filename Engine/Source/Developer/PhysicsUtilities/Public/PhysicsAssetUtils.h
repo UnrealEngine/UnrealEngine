@@ -57,6 +57,7 @@ struct FPhysAssetCreateParams
 		MaxHullVerts = 16;
 		LevelSetResolution = 8;
 		LatticeResolution = 8;
+		LodIndex = 0;
 	}
 
 	/** Bones that are shorter than this value will be ignored for body creation */
@@ -98,6 +99,10 @@ struct FPhysAssetCreateParams
 	/** The type of angular constraint to create between bodies */
 	UPROPERTY(EditAnywhere, Category = "Constraint Creation", meta=(EditCondition="bCreateConstraints"))
 	TEnumAsByte<EAngularConstraintMotion> AngularConstraintMode;
+
+	/** The LOD index use to create the physics asset.*/
+	UPROPERTY(EditAnywhere, Category = "Body Creation")
+	int32								LodIndex;
 
 	/** When creating multiple convex hulls, the maximum number that will be created. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Body Creation", meta = (EditCondition = "GeomType == EPhysAssetFitGeomType::EFG_MultiConvexHull", EditConditionHides))

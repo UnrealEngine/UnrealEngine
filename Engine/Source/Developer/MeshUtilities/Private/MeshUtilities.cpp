@@ -262,9 +262,9 @@ void FMeshUtilities::CalculateTriangleTangent(const FSoftSkinVertex& VertexA, co
 									 , OutTangents, CompareThreshold);
 }
 
-void FMeshUtilities::CalcBoneVertInfos(USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant)
+void FMeshUtilities::CalcBoneVertInfos(USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant, int32 LodIndex/* = 0*/)
 {
-	FMeshUtilitiesEngine::CalcBoneVertInfos(SkeletalMesh, Infos, bOnlyDominant);
+	FMeshUtilitiesEngine::CalcBoneVertInfos(SkeletalMesh, Infos, bOnlyDominant, LodIndex);
 }
 
 // Helper function for ConvertMeshesToStaticMesh

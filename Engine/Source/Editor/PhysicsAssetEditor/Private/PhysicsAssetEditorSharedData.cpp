@@ -3563,7 +3563,10 @@ TSharedRef<SWidget> FPhysicsAssetEditorSharedData::CreateGenerateBodiesWidget(co
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
-	GetMutableDefault<UPhysicsAssetGenerationSettings>()->LoadConfig();
+	UPhysicsAssetGenerationSettings* PhysicsAssetGenerationSettings = GetMutableDefault<UPhysicsAssetGenerationSettings>();
+	PhysicsAssetGenerationSettings->LoadConfig();
+	// LodIndex value must be reset to zero when opening the dialog
+	PhysicsAssetGenerationSettings->CreateParams.LodIndex = 0;
 	DetailsView->SetObject(GetMutableDefault<UPhysicsAssetGenerationSettings>());
 	DetailsView->OnFinishedChangingProperties().AddLambda([](const FPropertyChangedEvent& InEvent){ GetMutableDefault<UPhysicsAssetGenerationSettings>()->SaveConfig(); });
 

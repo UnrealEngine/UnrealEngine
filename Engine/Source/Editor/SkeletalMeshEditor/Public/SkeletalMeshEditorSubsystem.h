@@ -292,9 +292,11 @@ public:
 	 * This function creates a PhysicsAsset for the given SkeletalMesh with the same settings as if it were created through FBX import
 	 *
 	 * @Param SkeletalMesh: The SkeletalMesh we want to create the PhysicsAsset for
+	 * @Param bSetToMesh: If true the created physics asset will be used by the skeletal mesh.
+	 * @Param LodIndex: Use the specified LOD to create the physics asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
-	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh);
+	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh, bool bSetToMesh = true, int32 LodIndex = 0);
 
 	/**
 	 * Checks whether a physics asset is compatible with the given SkeletalMesh

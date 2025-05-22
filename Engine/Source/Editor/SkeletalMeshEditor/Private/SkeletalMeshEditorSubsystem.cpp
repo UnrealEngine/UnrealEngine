@@ -932,7 +932,7 @@ void USkeletalMeshEditorSubsystem::SetLodBuildSettings(USkeletalMesh* SkeletalMe
 	}
 }
 
-UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* SkeletalMesh)
+UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* SkeletalMesh, bool bSetToMesh /*= true*/, int32 LodIndex /*= 0*/)
 {
 	if (!SkeletalMesh)
 	{
@@ -969,9 +969,9 @@ UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* S
 		NewPhysicsAsset->MarkPackageDirty();
 
 		FPhysAssetCreateParams NewBodyData;
+		NewBodyData.LodIndex = LodIndex;
 		FText CreationErrorMessage;
-
-		bool bSuccess = FPhysicsAssetUtils::CreateFromSkeletalMesh(NewPhysicsAsset, SkeletalMesh, NewBodyData, CreationErrorMessage);
+		bool bSuccess = FPhysicsAssetUtils::CreateFromSkeletalMesh(NewPhysicsAsset, SkeletalMesh, NewBodyData, CreationErrorMessage, bSetToMesh);
 		if (!bSuccess)
 		{
 			UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("CreatePhysicsAsset failed: Couldn't create PhysicsAsset for the SkeletalMesh."));

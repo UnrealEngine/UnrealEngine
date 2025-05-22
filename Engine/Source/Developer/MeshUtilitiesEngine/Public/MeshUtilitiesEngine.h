@@ -17,6 +17,7 @@ public:
 	 *	@param	SkeletalMesh	The target skeletal mesh.
 	 *	@param	Infos			The output array of vertices associated with each bone.
 	 *	@param	bOnlyDominant	Controls whether a vertex is added to the info for a bone if it is most controlled by that bone, or if that bone has ANY influence on that vert.
+	 *	@param	SourceLodIndex	Use the specified LOD index to query the bone vert info.
 	 */
-	static void CalcBoneVertInfos(USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant);
+	static void CalcBoneVertInfos(USkeletalMesh* SkeletalMesh, TArray<FBoneVertInfo>& Infos, bool bOnlyDominant, int32 SourceLodIndex);
 };
