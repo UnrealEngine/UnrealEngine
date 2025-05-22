@@ -116,8 +116,14 @@ FString UMovieGraphImageSequenceOutputNode::GetFrameTemplatedFileName(
 	{
 		FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number_shot_rel}"), *FramePlaceholder);
 	}
+
+	// If time dilation is being used, the parameters will ask ResolveFilenameFormatArguments to warn the user if there's no _rel frame number
+	// found, but we're intentionally overriding them above to be able to replace them with a completely unrelated token, so we don't actually
+	// want that warning to be produced.
+	FMovieGraphFilenameResolveParams ParamsCopy = InParams;
+	ParamsCopy.bForceRelativeFrameNumbers = false;
 	
-	return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FrameTemplatedFormatString, InParams, OutMergedFormatArgs);
+	return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FrameTemplatedFormatString, ParamsCopy, OutMergedFormatArgs);
 }
 
 void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask)
