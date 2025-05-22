@@ -69,12 +69,21 @@ static FAutoConsoleVariableRef CVarNaniteStreamingMaxPendingRequests(
 	ECVF_ReadOnly
 );
 
-static int32 GRayTracingResidentGeometryMemoryPoolSizeInMB = 256;
+static int32 GRayTracingResidentGeometryMemoryPoolSizeInMB = 400;
 static FAutoConsoleVariableRef CVarRayTracingResidentGeometryMemoryPoolSizeInMB(
 	TEXT("r.RayTracing.ResidentGeometryMemoryPoolSizeInMB"),
 	GRayTracingResidentGeometryMemoryPoolSizeInMB,
 	TEXT("Size of the ray tracing geometry pool.\n")
 	TEXT("If pool size is larger than the requested geometry size, some unreferenced geometries will stay resident to reduce build overhead when they are requested again."),
+	ECVF_RenderThreadSafe
+);
+
+static float GRayTracingApproximateCompactionRatio = 0.5f;
+static FAutoConsoleVariableRef CVarRayTracingApproximateCompactionRatio(
+	TEXT("r.RayTracing.ApproximateCompactionRatio"),
+	GRayTracingApproximateCompactionRatio,
+	TEXT("Ratio used by Ray Tracing Geometry Manager to approximate the ray tracing geometry size after compaction.\n")
+	TEXT("This will be removed in a future version once Ray Tracing Geometry Manager tracks the actual compacted sizes."),
 	ECVF_RenderThreadSafe
 );
 
@@ -452,6 +461,15 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 	Group.CurrentFirstLODIdx = NewCurrentFirstLODIdx;
 }
 
+static bool ShouldCompactAfterBuild(const FRayTracingGeometryInitializer& Initializer)
+{
+	return Initializer.bAllowCompaction
+		&& !Initializer.bFastBuild
+		&& !Initializer.bAllowUpdate
+		&& !Initializer.OfflineDataHeader.IsValid()
+		&& GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction;
+}
+
 void FRayTracingGeometryManager::RefreshRegisteredGeometry(FGeometryHandle Handle)
 {
 	FScopeLock ScopeLock(&MainCS);
@@ -474,7 +492,19 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(FGeometryHandle Handl
 				}
 			}
 
-			RegisteredGeometry.Size = bAllSegmentsAreValid ? RHICalcRayTracingGeometrySize(RegisteredGeometry.Geometry->Initializer).ResultSize : 0;
+			if (bAllSegmentsAreValid)
+			{
+				RegisteredGeometry.Size = RHICalcRayTracingGeometrySize(RegisteredGeometry.Geometry->Initializer).ResultSize;
+
+				if (ShouldCompactAfterBuild(RegisteredGeometry.Geometry->Initializer))
+				{
+					RegisteredGeometry.Size = uint32(RegisteredGeometry.Size * GRayTracingApproximateCompactionRatio);
+				}
+			}
+			else
+			{
+				RegisteredGeometry.Size = 0;
+			}
 		}
 
 		RegisteredGeometry.bEvicted = RegisteredGeometry.Geometry->IsEvicted();
