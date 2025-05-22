@@ -17,6 +17,21 @@ namespace CrossCompiler
 
 #if PLATFORM_MAC || PLATFORM_WINDOWS || PLATFORM_LINUX
 
+	void FShaderConductorOptions::ApplyCommonCompilerFlags(const FShaderCompilerFlags& InCompilerFlags)
+	{
+		// Treat all warnings as errors
+		bWarningsAsErrors = InCompilerFlags.Contains(CFLAG_WarningsAsErrors);
+
+		// Include shader source code in the shader debug info. This allows source code correlation in shader profiling tools.
+		bEnableDebugInfo = InCompilerFlags.Contains(CFLAG_ForceSpirvDebugInfo);
+
+		// Enable HLSL 2021 if specified
+		if (InCompilerFlags.Contains(CFLAG_HLSL2021))
+		{
+			HlslVersion = 2021;
+		}
+	}
+
 	static void ScRewriteWrapper(
 		const ShaderConductor::Compiler::SourceDesc& InSourceDesc,
 		const ShaderConductor::Compiler::Options& InOptions,

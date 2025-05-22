@@ -64,6 +64,14 @@ namespace CrossCompiler
 	/** Wrapper structure to pass options descriptor to ShaderConductor. This is mapped to <struct ShaderConductor::Compiler::Options>. */
 	struct FShaderConductorOptions
 	{
+		FShaderConductorOptions() = default;
+
+		/** Initializes the options with a call to ApplyCommonCompilerFlags(). */
+		FORCEINLINE FShaderConductorOptions(const FShaderCompilerFlags& InCompilerFlags)
+		{
+			ApplyCommonCompilerFlags(InCompilerFlags);
+		}
+
 		/** Removes unused global variables and resources. This can only be used in the HLSL rewrite pass, i.e. 'RewriteHlslSource'. */
 		bool bRemoveUnusedGlobals = false;
 
@@ -121,6 +129,12 @@ namespace CrossCompiler
 		 * Use "preset(relax-nested-expr)" for pre-defined set of optimization passes to relax nested expressions.
 		 */
 		FString SpirvCustomOptimizationPasses;
+
+		/**
+		 * Applies common compiler flags to this options struct: WarningsAsErrors, ForceSpirvDebugInfo, and HLSL2021.
+		 * Other flags must be individually applied depending on the shader backend.
+		 */
+		UE_API void ApplyCommonCompilerFlags(const FShaderCompilerFlags& InCompilerFlags);
 	};
 
 	/** Target high level languages for ShaderConductor output. */

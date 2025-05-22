@@ -2808,17 +2808,10 @@ static bool CompileToGlslWithShaderConductor(
 	const bool bDumpDebugInfo = Input.DumpDebugInfoEnabled();
 
 	// Initialize compilation options for ShaderConductor
-	CrossCompiler::FShaderConductorOptions Options;
+	CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
 	Options.bDisableScalarBlockLayout = true;
 	Options.bForceStorageImageFormat = true;
-	Options.bWarningsAsErrors = Input.Environment.CompilerFlags.Contains(CFLAG_WarningsAsErrors);
 	
-	// Enable HLSL 2021 if specified
-	if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
-	{
-		Options.HlslVersion = 2021;
-	}
-
 	// Convert input strings from FString to ANSI strings
 	std::string SourceData(TCHAR_TO_UTF8(*PreprocessedShader));
 	std::string FileName(TCHAR_TO_UTF8(*Input.VirtualSourceFilePath));

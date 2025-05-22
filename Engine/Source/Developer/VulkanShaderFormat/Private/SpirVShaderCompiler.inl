@@ -1327,9 +1327,8 @@ static bool CompileWithShaderConductor(
 	CompilerContext.LoadSource(PreprocessedShader, Input.VirtualSourceFilePath, InternalState.GetEntryPointName(), InternalState.GetShaderFrequency(), &AdditionalDefines, &ExtraDxcArgs);
 
 	// Initialize compilation options for ShaderConductor
-	CrossCompiler::FShaderConductorOptions Options;
+	CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
 	Options.TargetEnvironment = InternalState.GetMinimumTargetEnvironment();
-	Options.bWarningsAsErrors = Input.Environment.CompilerFlags.Contains(CFLAG_WarningsAsErrors);
 
 	// VK_EXT_scalar_block_layout is required by raytracing and by Nanite (so expect it to be present in SM6/Vulkan_1_3)
 	Options.bDisableScalarBlockLayout = !(InternalState.IsRayTracingShader() || InternalState.IsSM6());
@@ -1344,12 +1343,6 @@ static bool CompileWithShaderConductor(
 	if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
 	{
 		Options.bEnable16bitTypes = true;
-	}
-
-	// Enable HLSL 2021 if specified
-	if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
-	{
-		Options.HlslVersion = 2021;
 	}
 
 	if (InternalState.bDebugDump)

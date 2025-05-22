@@ -597,18 +597,12 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		CrossCompiler::FShaderConductorContext CompilerContext;
 
 		// Initialize compilation options for ShaderConductor
-		CrossCompiler::FShaderConductorOptions Options;
+		CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
 
 		Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_2;
 
-		// Enable HLSL 2021 if specified
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
-		{
-			Options.HlslVersion = 2021;
-		}
-		
 		Options.bEnable16bitTypes = true;
-		
+
 		FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration;
 		FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
 		if (!ShaderParameterParser.ParseAndModify(Input, Output.Errors, PreprocessedShader))

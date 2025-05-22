@@ -227,16 +227,9 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		CrossCompiler::FShaderConductorContext CompilerContext;
 
 		// Initialize compilation options for ShaderConductor
-		CrossCompiler::FShaderConductorOptions Options;
+		CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
 
 		Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_1;
-		Options.bWarningsAsErrors = Input.Environment.CompilerFlags.Contains(CFLAG_WarningsAsErrors);
-
-		// Enable HLSL 2021 if specified
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_HLSL2021))
-		{
-			Options.HlslVersion = 2021;
-		}
 
 		// Always disable FMA pass for Pixel and Compute shader,
 		// otherwise determine whether [[position, invariant]] qualifier is available in Metal or not.
