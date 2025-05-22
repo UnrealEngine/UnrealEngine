@@ -285,6 +285,8 @@ public:
 	
 	UE_API FMetasoundAssetProxy(const FMetasoundAssetProxy& Other);
 
+	UE_API const Metasound::Frontend::FGraphRegistryKey& GetGraphRegistryKey() const;
+
 	UE_API const Metasound::IGraph* GetGraph() const;
 	
 	UE_API const TSet<FMetasoundFrontendVersion>& GetInterfaces() const;
@@ -293,8 +295,6 @@ private:
 	
 	TSet<FMetasoundFrontendVersion> Interfaces;
 	Metasound::Frontend::FGraphRegistryKey GraphRegistryKey;
-	// mutable so we can cache it when calling GetGraph
-	mutable TSharedPtr<const Metasound::IGraph> Graph;
 };
 
 #undef UE_API

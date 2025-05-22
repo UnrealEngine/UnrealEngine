@@ -268,15 +268,37 @@ bool FMetasoundAssetBase::ConformObjectDataToInterfaces()
 
 TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
 {
+	using namespace Metasound::Frontend;
+	
+	if (!IsRegistered())
+	{
+		UpdateAndRegisterForExecution();
+	}
+	const FGraphRegistryKey& Key = GetGraphRegistryKey();
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+
+	// check if graph key has changed
+	if (Proxy)
+	{
+		if (Proxy->GetGraphRegistryKey() != Key)
+		{
+			Proxy = nullptr;
+		}
+	}
+
+	// check interfaces have changed
+	if (Proxy)
+	{
+		int32 Num = Proxy->GetInterfaces().Num();
+		if (Num != Proxy->GetInterfaces().Union(DocInterface->GetConstDocument().Interfaces).Num())
+		{
+			Proxy = nullptr;
+		}
+	}
+
+	// recreate the proxy if necessary
 	if (!Proxy)
 	{
-		using namespace Metasound::Frontend;
-		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
-		if (!IsRegistered())
-		{
-			UpdateAndRegisterForExecution();
-		}
-		const FGraphRegistryKey& Key = GetGraphRegistryKey();
 		if (ensure(Key.IsValid()))
 		{
 			FMetasoundAssetProxy::FParameters Args;
@@ -1006,18 +1028,21 @@ FMetasoundAssetProxy::FMetasoundAssetProxy(const FMetasoundAssetProxy& Other)
 {
 	Interfaces = Other.Interfaces;
 	GraphRegistryKey = Other.GraphRegistryKey;
-	Graph = Other.Graph;
+}
+
+const Metasound::Frontend::FGraphRegistryKey& FMetasoundAssetProxy::GetGraphRegistryKey() const
+{
+	return GraphRegistryKey;
 }
 
 const Metasound::IGraph* FMetasoundAssetProxy::GetGraph() const
 {
 	using namespace Metasound::Frontend;
-	if (!Graph.IsValid())
+	if (GraphRegistryKey.IsValid())
 	{
-		check(GraphRegistryKey.IsValid());
-		Graph = INodeClassRegistry::Get()->GetGraph(GraphRegistryKey);
+		return INodeClassRegistry::Get()->GetGraph(GraphRegistryKey).Get();
 	}
-	return Graph.Get();
+	return nullptr;
 }
 
 const TSet<FMetasoundFrontendVersion>& FMetasoundAssetProxy::GetInterfaces() const
