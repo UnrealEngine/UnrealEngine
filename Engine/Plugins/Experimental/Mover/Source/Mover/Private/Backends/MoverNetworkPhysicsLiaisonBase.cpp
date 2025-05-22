@@ -700,15 +700,15 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformProcessInputs_Internal(int
 	const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_Internal() : GetCurrentMoverTimeStep(DeltaTime);
 	FMoverAuxStateContext UnusedAuxState;
 
-	if (GetMoverComponent().OnPreMovement.IsBound())
-	{
-		GetMoverComponent().OnPreMovement.Broadcast(MoverTimeStep, Input.InputCmd, Input.SyncState, UnusedAuxState);
-	}
-
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 	{
 		FMoverDefaultSyncState& InputSyncState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		InputSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+	}
+
+	if (GetMoverComponent().OnPreMovement.IsBound())
+	{
+		GetMoverComponent().OnPreMovement.Broadcast(MoverTimeStep, Input.InputCmd, Input.SyncState, UnusedAuxState);
 	}
 }
 
