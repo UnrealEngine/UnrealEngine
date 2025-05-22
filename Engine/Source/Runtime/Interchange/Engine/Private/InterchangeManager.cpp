@@ -2988,34 +2988,44 @@ void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandida
 		AssetRegistry.GetDerivedClassNames(BaseNames, Excluded, DerivedNames);
 	}
 
+	// Iterate over retrieved blueprint and python pipeline assets
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
+	Filter.ClassPaths.Add(UInterchangePythonPipelineAsset::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
 	Filter.bRecursivePaths = true;
 
 	TArray< FAssetData > AssetList;
 	AssetRegistry.GetAssets(Filter, AssetList);
 
-	// Iterate over retrieved blueprint assets
 	for (const FAssetData& Asset : AssetList)
 	{
-		//Only get the asset with the native parent class using UInterchangePipelineBase
-		FAssetDataTagMapSharedView::FFindTagResult GeneratedClassPath = Asset.TagsAndValues.FindTag(TEXT("GeneratedClass"));
-		if (GeneratedClassPath.IsSet())
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset()))
 		{
-			// Convert path to just the name part
-			const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(*GeneratedClassPath.GetValue()));
-
-			// Check if this class is in the derived set
-			if (!DerivedNames.Contains(ClassObjectPath))
+			//Only get the asset with the native parent class using UInterchangePipelineBase
+			FAssetDataTagMapSharedView::FFindTagResult GeneratedClassPath = Asset.TagsAndValues.FindTag(TEXT("GeneratedClass"));
+			if (GeneratedClassPath.IsSet())
 			{
-				continue;
+				// Convert path to just the name part
+				const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(*GeneratedClassPath.GetValue()));
+
+				// Check if this class is in the derived set
+				if (!DerivedNames.Contains(ClassObjectPath))
+				{
+					continue;
+				}
+
+				if (ensure(Blueprint->ParentClass->IsChildOf<UInterchangePipelineBase>()))
+				{
+					PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
+				}
 			}
-
-			UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset());
-			if (ensure(Blueprint) && ensure(Blueprint->ParentClass->IsChildOf<UInterchangePipelineBase>()))
+		}
+		else if (UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(Asset.GetAsset()))
+		{
+			if (PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
 			{
-				PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
+				PipelineCandidates.AddUnique(PythonPipeline->GetClass());
 			}
 		}
 	}

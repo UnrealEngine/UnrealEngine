@@ -6,6 +6,7 @@
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
 #include "InterchangePipelineBase.h"
+#include "InterchangePythonPipelineBase.h"
 #include "InterchangeProjectSettings.h"
 #include "JsonObjectConverter.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -104,7 +105,8 @@ FString SerializeTranslatorSettings(UObject* TranslatorSettings)
 
 UObject* DeSerializePipeline(const FString& PipelineStr, UClass* PipelineClass)
 {
-	UInterchangePipelineBase* GeneratedPipeline = NewObject<UInterchangePipelineBase>(GetTransientPackage(), PipelineClass);
+	// Note: PipelineClass can be a child of either UInterchangePipelineBase or UInterchangePythonPipelineAsset
+	UObject* GeneratedPipeline = NewObject<UObject>(GetTransientPackage(), PipelineClass);
 
 	TSharedPtr<FJsonObject> RootObject;
 	TSharedRef< TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(PipelineStr);
@@ -114,7 +116,14 @@ UObject* DeSerializePipeline(const FString& PipelineStr, UClass* PipelineClass)
 		FJsonObjectConverter::JsonObjectToUStruct(JsonPipelineProperties.ToSharedRef(), PipelineClass, GeneratedPipeline, 0, 0);
 	}
 
-	GeneratedPipeline->UpdateWeakObjectPtrs();
+	if (UInterchangePipelineBase* InterchangePipelineBase = Cast<UInterchangePipelineBase>(GeneratedPipeline))
+	{
+		InterchangePipelineBase->UpdateWeakObjectPtrs();
+	}
+	else if (UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(GeneratedPipeline))
+	{
+		PythonPipelineAsset->GeneratePipeline();
+	}
 
 	return GeneratedPipeline;
 }
