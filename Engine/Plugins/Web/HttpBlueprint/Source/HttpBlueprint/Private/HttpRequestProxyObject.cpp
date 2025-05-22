@@ -37,5 +37,8 @@ void UHttpRequestProxyObject::ProcessRequest(
 
 void UHttpRequestProxyObject::ProcessComplete(FHttpRequestPtr InRequest, FHttpResponsePtr InResponse, bool bInSuccessful)
 {
-	OnRequestComplete.Broadcast(InResponse->GetContentAsString(), bInSuccessful, MoveTemp(CachedHeader));
+	if (ensure(InRequest))
+	{
+		OnRequestComplete.Broadcast(InResponse ? InResponse->GetContentAsString() : LexToString(InRequest->GetFailureReason()), InResponse && bInSuccessful, MoveTemp(CachedHeader));
+	}
 }
