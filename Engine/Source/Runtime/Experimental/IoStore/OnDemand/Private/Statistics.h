@@ -84,9 +84,11 @@ public:
 
 private:
 
+#if IAS_WITH_STATISTICS
+
+	void UpdateCSVValues();
 	void PrintPeriodicLogging();
 
-#if IAS_WITH_STATISTICS
 	const FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS
 };
