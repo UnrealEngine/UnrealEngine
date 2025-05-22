@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "/Plugin/FX/Niagara/Private/NiagaraCommon.ush"
 #include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
 
 struct FNiagaraTransform
