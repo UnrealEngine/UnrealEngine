@@ -6,19 +6,19 @@
 #include "Debugger/IStateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceTypes.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeModule.h"
+#include "Trace/Analysis.h"
+#include "Trace/Analyzer.h"
 #include "Trace/StoreClient.h"
 #include "TraceServices/AnalysisService.h"
 #include "TraceServices/ITraceServicesModule.h"
 #include "TraceServices/Model/AnalysisSession.h"
-#include "TraceServices/Model/Frames.h"
-#include "Trace/Analyzer.h"
-#include "Trace/Analysis.h"
 #include "TraceServices/Model/Diagnostics.h"
-#include "GenericPlatform/GenericPlatformMisc.h"
+#include "TraceServices/Model/Frames.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeDebugger"
 
@@ -49,8 +49,8 @@ namespace UE::StateTreeDebugger
 					EventData.GetString("Branch", SessionInfo.Branch);
 					EventData.GetString("BuildVersion", SessionInfo.BuildVersion);
 					SessionInfo.Changelist = EventData.GetValue<uint32>("Changelist", 0);
-					SessionInfo.ConfigurationType = (EBuildConfiguration) EventData.GetValue<uint8>("ConfigurationType");
-					SessionInfo.TargetType = (EBuildTargetType) EventData.GetValue<uint8>("TargetType");
+					SessionInfo.ConfigurationType = static_cast<EBuildConfiguration>(EventData.GetValue<uint8>("ConfigurationType"));
+					SessionInfo.TargetType = static_cast<EBuildTargetType>(EventData.GetValue<uint8>("TargetType"));
 
 					return false;
 				}
@@ -149,7 +149,7 @@ void FStateTreeDebugger::SyncToCurrentSessionDuration()
 	}
 }
 
-const UE::StateTreeDebugger::FInstanceDescriptor* FStateTreeDebugger::GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
+TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FStateTreeDebugger::GetDescriptor(const FStateTreeInstanceDebugId InstanceId) const
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
@@ -157,7 +157,7 @@ const UE::StateTreeDebugger::FInstanceDescriptor* FStateTreeDebugger::GetInstanc
 
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
-			return Provider->GetInstanceDescriptor(InstanceId).Get();
+			return Provider->GetInstanceDescriptor(InstanceId);
 		}
 	}
 
@@ -166,13 +166,13 @@ const UE::StateTreeDebugger::FInstanceDescriptor* FStateTreeDebugger::GetInstanc
 
 FText FStateTreeDebugger::GetInstanceName(const FStateTreeInstanceDebugId InstanceId) const
 {
-	const UE::StateTreeDebugger::FInstanceDescriptor* FoundDescriptor = GetInstanceDescriptor(InstanceId);
+	const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FoundDescriptor = GetDescriptor(InstanceId);
 	return (FoundDescriptor != nullptr) ? FText::FromString(FoundDescriptor->Name) : LOCTEXT("InstanceNotFound","Instance not found");
 }
 
 FText FStateTreeDebugger::GetInstanceDescription(const FStateTreeInstanceDebugId InstanceId) const
 {
-	const UE::StateTreeDebugger::FInstanceDescriptor* FoundDescriptor = GetInstanceDescriptor(InstanceId);
+	const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FoundDescriptor = GetDescriptor(InstanceId);
 	return (FoundDescriptor != nullptr) ? DescribeInstance(*FoundDescriptor) : LOCTEXT("InstanceNotFound","Instance not found");
 }
 
@@ -182,7 +182,7 @@ void FStateTreeDebugger::SelectInstance(const FStateTreeInstanceDebugId Instance
 	{
 		SelectedInstanceId = InstanceId;
 
-		// Notify so listener can cleanup anything related to previous instance
+		// Notify so listener can clean up anything related to previous instance
 		OnSelectedInstanceCleared.ExecuteIfBound();
 
 		// Update event collection index for newly debugged instance
@@ -235,9 +235,9 @@ bool FStateTreeDebugger::RequestAnalysisOfEditorSession()
 	constexpr int32 InvalidTraceId = 0;
 	int32 ActiveTraceId = InvalidTraceId;
 
-	// StartTraces returns true if a new connection was created. In this case we will receive OnTracingStateChanged
-	// and we'll try to start an analysis on that new connection as soon as possible.
-	// Otherwise it might have been able to use an active connection in which case it was returned in the output parameter.
+	// StartTraces returns true if a new connection was created.
+	// In this case we will receive OnTracingStateChanged and try to start an analysis on that new connection as soon as possible.
+	// Otherwise, it might have been able to use an active connection in which case it was returned in the output parameter.
 	if (StateTreeModule.StartTraces(ActiveTraceId))
 	{
 		return true;
@@ -596,7 +596,7 @@ void FStateTreeDebugger::StepForwardToNextStateChange()
 
 bool FStateTreeDebugger::HasStateBreakpoint(const FStateTreeStateHandle StateHandle, const EStateTreeBreakpointType BreakpointType) const
 {
-	return Breakpoints.ContainsByPredicate([StateHandle, BreakpointType](const FStateTreeDebuggerBreakpoint Breakpoint)
+	return Breakpoints.ContainsByPredicate([StateHandle, BreakpointType](const FStateTreeDebuggerBreakpoint& Breakpoint)
 		{
 			if (Breakpoint.BreakpointType == BreakpointType)
 			{
@@ -609,7 +609,7 @@ bool FStateTreeDebugger::HasStateBreakpoint(const FStateTreeStateHandle StateHan
 
 bool FStateTreeDebugger::HasTaskBreakpoint(const FStateTreeIndex16 Index, const EStateTreeBreakpointType BreakpointType) const
 {
-	return Breakpoints.ContainsByPredicate([Index, BreakpointType](const FStateTreeDebuggerBreakpoint Breakpoint)
+	return Breakpoints.ContainsByPredicate([Index, BreakpointType](const FStateTreeDebuggerBreakpoint& Breakpoint)
 	{
 		if (Breakpoint.BreakpointType == BreakpointType)
 		{
@@ -622,7 +622,7 @@ bool FStateTreeDebugger::HasTaskBreakpoint(const FStateTreeIndex16 Index, const 
 
 bool FStateTreeDebugger::HasTransitionBreakpoint(const FStateTreeIndex16 Index, const EStateTreeBreakpointType BreakpointType) const
 {
-	return Breakpoints.ContainsByPredicate([Index, BreakpointType](const FStateTreeDebuggerBreakpoint Breakpoint)
+	return Breakpoints.ContainsByPredicate([Index, BreakpointType](const FStateTreeDebuggerBreakpoint& Breakpoint)
 	{
 		if (Breakpoint.BreakpointType == BreakpointType)
 		{
@@ -726,11 +726,16 @@ void FStateTreeDebugger::ReadTrace(const uint64 FrameIndex)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
-		const TraceServices::IFrameProvider& FrameProvider = ReadFrameProvider(*Session);
+		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
 
 		if (const TraceServices::FFrame* TargetFrame = FrameProvider.GetFrame(TraceFrameType_Game, FrameIndex))
 		{
-			ReadTrace(*Session, FrameProvider, *TargetFrame);
+			UE::StateTreeDebugger::ReadTrace(*Session
+				, FrameProvider
+				, *TargetFrame
+				, /*ITraceReader*/this
+				, UE::StateTreeDebugger::FTraceFilter(StateTreeAsset.Get())
+				, LastTraceReadTime);
 		}
 	}
 
@@ -742,30 +747,15 @@ void FStateTreeDebugger::ReadTrace(const double ScrubTime)
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+		UE::StateTreeDebugger::ReadTrace(
+			*Session
+			, ScrubTime
+			, this
+			, UE::StateTreeDebugger::FTraceFilter(StateTreeAsset.Get())
+			, LastTraceReadTime);
 
-		const TraceServices::IFrameProvider& FrameProvider = ReadFrameProvider(*Session);
-
-		TraceServices::FFrame TargetFrame;
-		if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, ScrubTime, TargetFrame))
-		{
-			// Process only completed frames 
-			if (TargetFrame.EndTime == std::numeric_limits<double>::infinity())
-			{
-				if (const TraceServices::FFrame* PreviousCompleteFrame = FrameProvider.GetFrame(TraceFrameType_Game, TargetFrame.Index - 1))
-				{
-					ReadTrace(*Session, FrameProvider, *PreviousCompleteFrame);
-				}
-			}
-			else
-			{
-				ReadTrace(*Session, FrameProvider, TargetFrame);
-			}
-		}
+		SendNotifications();
 	}
-
-	// Notify outside session read scope
-	SendNotifications();
 }
 
 void FStateTreeDebugger::SendNotifications()
@@ -800,24 +790,6 @@ void FStateTreeDebugger::SendNotifications()
 	}
 }
 
-void FStateTreeDebugger::ReadTrace(
-	const TraceServices::IAnalysisSession& Session,
-	const TraceServices::IFrameProvider& FrameProvider,
-	const TraceServices::FFrame& Frame
-	)
-{
-	TraceServices::FFrame LastReadFrame;
-	const bool bValidLastReadFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, LastTraceReadTime, LastReadFrame);
-	if (LastTraceReadTime == 0 || (bValidLastReadFrame && Frame.Index > LastReadFrame.Index))
-	{
-		if (const IStateTreeTraceProvider* Provider = Session.ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
-		{
-			AddEvents(LastTraceReadTime, Frame.EndTime, FrameProvider, *Provider);
-			LastTraceReadTime = Frame.EndTime;
-		}
-	}
-}
-
 bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event)
 {
 	if (StateTreeAsset == nullptr // asset is required to properly match state handles
@@ -834,15 +806,15 @@ bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId Ins
 		if (Breakpoint.IsMatchingEvent(Event))
 		{
 			HitBreakpoint.Index = BreakpointIndex;
-            HitBreakpoint.InstanceId = InstanceId;
-            HitBreakpoint.Time = RecordingDuration;
+			HitBreakpoint.InstanceId = InstanceId;
+			HitBreakpoint.Time = RecordingDuration;
 		}
 	}
 
 	return HitBreakpoint.IsSet();
 }
 
-bool FStateTreeDebugger::ProcessEvent(const FStateTreeInstanceDebugId InstanceId, const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event)
+UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId)
 {
 	UE::StateTreeDebugger::FInstanceEventCollection* ExistingCollection = EventCollections.FindByPredicate(
 		[InstanceId](const UE::StateTreeDebugger::FInstanceEventCollection& Entry)
@@ -862,92 +834,23 @@ bool FStateTreeDebugger::ProcessEvent(const FStateTreeInstanceDebugId InstanceId
 		// Otherwise (i.e. EventCollection already exists) it is updated when switching instance (i.e. SelectInstance)
 		if (SelectedInstanceId == InstanceId && ScrubState.GetEventCollectionIndex() == INDEX_NONE)
 		{
-			SetScrubStateCollectionIndex(EventCollections.Num()-1);
+			SetScrubStateCollectionIndex(EventCollections.Num() - 1);
 		}
 	}
-
-	check(ExistingCollection);
-	TArray<FStateTreeTraceEventVariantType>& Events = ExistingCollection->Events;
-
-	TraceServices::FFrame FrameToAddInSpans = Frame;
-	bool bShouldAddFrameToSpans = false;
-
-	double RecordingWorldTime = 0;
-	Visit([&RecordingWorldTime](auto& TypedEvent)
-		{
-			RecordingWorldTime = TypedEvent.RecordingWorldTime;
-		}, Event);
-
-	// Add new frame span if none added yet
-	if (ExistingCollection->FrameSpans.IsEmpty())
-	{
-		bShouldAddFrameToSpans = true;
-	}
-	else
-	{
-		const UE::StateTreeDebugger::FFrameSpan& LastSpan = ExistingCollection->FrameSpans.Last();
-		const TraceServices::FFrame& LastFrame = LastSpan.Frame;
-		const uint64 FrameIndexOffset = ExistingCollection->ContiguousTracesData.IsEmpty()
-			? 0
-			: (ExistingCollection->FrameSpans[ExistingCollection->ContiguousTracesData.Last().LastSpanIndex].Frame.Index + 1);
-
-		// Add new frame span for new larger frame index
-		if (Frame.Index + FrameIndexOffset > LastFrame.Index)
-		{
-			bShouldAddFrameToSpans = true;
-
-			// Apply current offset to the frame index
-			FrameToAddInSpans.Index += FrameIndexOffset;
-		}
-		else if (Frame.Index < LastFrame.Index && Frame.StartTime > LastFrame.StartTime)
-		{
-			// Frame index will restart at 0 if a new session is started,
-			// in that case we offset the frame we store to append to existing data
-			bShouldAddFrameToSpans = true;
-
-			const UE::StateTreeDebugger::FInstanceEventCollection::FContiguousTraceInfo& TraceInfo =
-				ExistingCollection->ContiguousTracesData.Emplace_GetRef(
-					UE::StateTreeDebugger::FInstanceEventCollection::FContiguousTraceInfo(ExistingCollection->FrameSpans.Num()-1));
-			FrameToAddInSpans.Index += ExistingCollection->FrameSpans[TraceInfo.LastSpanIndex].Frame.Index + 1;
-		}
-	}
-
-	if (bShouldAddFrameToSpans)
-	{
-		// Update global recording duration
-		RecordingDuration = RecordingWorldTime;
-		ExistingCollection->FrameSpans.Add(UE::StateTreeDebugger::FFrameSpan(FrameToAddInSpans, RecordingWorldTime, Events.Num()));
-	}
-
-	// Add activate states change info
-	if (Event.IsType<FStateTreeTraceActiveStatesEvent>())
-	{
-		checkf(ExistingCollection->FrameSpans.Num() > 0, TEXT("Expecting to always be in a frame span at this point."));
-		const int32 FrameSpanIndex = ExistingCollection->FrameSpans.Num()-1;
-
-		// Add new entry for the first event or if the last event is for a different frame
-		if (ExistingCollection->ActiveStatesChanges.IsEmpty()
-			|| ExistingCollection->ActiveStatesChanges.Last().SpanIndex != FrameSpanIndex)
-		{
-			ExistingCollection->ActiveStatesChanges.Push({FrameSpanIndex, Events.Num()});
-		}
-		else
-		{
-			// Multiple events for change of active states in the same frame, keep the last one until we implement scrubbing within a frame
-			ExistingCollection->ActiveStatesChanges.Last().EventIndex = Events.Num();
-		}
-	}
-
-	// Store event in the collection
-	Events.Emplace(Event);
-
-	// Process at the end so RecordingDuration is up to date and we can associate it to a hit breakpoint if necessary.
-	EvaluateBreakpoints(InstanceId, Event);
-
-	return /*bKeepProcessing*/true;
+	return ExistingCollection;
 }
 
-const UE::StateTreeDebugger::FInstanceEventCollection& FStateTreeDebugger::GetEventCollection(FStateTreeInstanceDebugId InstanceId) const\
+void FStateTreeDebugger::OnTraceEventProcessed(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event)
+{
+	Visit([&RecordingDuration = RecordingDuration](auto& TypedEvent)
+		{
+			RecordingDuration = TypedEvent.RecordingWorldTime;
+		}, Event);
+
+	EvaluateBreakpoints(InstanceId, Event);
+}
+
+const UE::StateTreeDebugger::FInstanceEventCollection& FStateTreeDebugger::GetEventCollection(FStateTreeInstanceDebugId InstanceId) const
 {
 	using namespace UE::StateTreeDebugger;
 	const FInstanceEventCollection* ExistingCollection = EventCollections.FindByPredicate([InstanceId](const FInstanceEventCollection& Entry)
@@ -965,53 +868,223 @@ void FStateTreeDebugger::ResetEventCollections()
 	RecordingDuration = 0;
 }
 
-void FStateTreeDebugger::AddEvents(const double StartTime, const double EndTime, const TraceServices::IFrameProvider& FrameProvider, const IStateTreeTraceProvider& StateTreeTraceProvider)
+//----------------------------------------------------------------//
+// UE::StateTreeDebugger
+//----------------------------------------------------------------//
+namespace UE::StateTreeDebugger
 {
-	check(StateTreeAsset.IsValid());
-	StateTreeTraceProvider.ReadTimelines(*StateTreeAsset,
-		[this, StartTime, EndTime, &FrameProvider](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
+
+bool ProcessEvent(
+	FInstanceEventCollection& InEventCollection,
+	const TraceServices::FFrame& InFrame,
+	const FStateTreeTraceEventVariantType& InEvent,
+	TNotNull<ITraceReader*> TraceReader)
+{
+	TArray<FStateTreeTraceEventVariantType>& Events = InEventCollection.Events;
+
+	TraceServices::FFrame FrameToAddInSpans = InFrame;
+	bool bShouldAddFrameToSpans = false;
+
+	// Add new frame span if none added yet
+	if (InEventCollection.FrameSpans.IsEmpty())
+	{
+		bShouldAddFrameToSpans = true;
+	}
+	else
+	{
+		const FFrameSpan& LastSpan = InEventCollection.FrameSpans.Last();
+		const TraceServices::FFrame& LastFrame = LastSpan.Frame;
+		const uint64 FrameIndexOffset = InEventCollection.ContiguousTracesData.IsEmpty()
+			? 0
+			: (InEventCollection.FrameSpans[InEventCollection.ContiguousTracesData.Last().LastSpanIndex].Frame.Index + 1);
+
+		// Add new frame span for new larger frame index
+		if (InFrame.Index + FrameIndexOffset > LastFrame.Index)
 		{
-			// Keep track of the frames containing events. Starting with an invalid frame.
-			TraceServices::FFrame Frame;
-			Frame.Index = INDEX_NONE;
+			bShouldAddFrameToSpans = true;
 
-			TimelineData.EnumerateEvents(StartTime,	EndTime,
-				[this, InstanceId, &FrameProvider, &Frame](const double EventStartTime, const double EventEndTime, uint32 InDepth, const FStateTreeTraceEventVariantType& Event)
+			// Apply current offset to the frame index
+			FrameToAddInSpans.Index += FrameIndexOffset;
+		}
+		else if (InFrame.Index < LastFrame.Index && InFrame.StartTime > LastFrame.StartTime)
+		{
+			// Frame index will restart at 0 if a new session is started,
+			// in that case we offset the frame we store to append to existing data
+			bShouldAddFrameToSpans = true;
+
+			const FInstanceEventCollection::FContiguousTraceInfo& TraceInfo =
+				InEventCollection.ContiguousTracesData.Emplace_GetRef(
+					FInstanceEventCollection::FContiguousTraceInfo(InEventCollection.FrameSpans.Num() - 1));
+			FrameToAddInSpans.Index += InEventCollection.FrameSpans[TraceInfo.LastSpanIndex].Frame.Index + 1;
+		}
+	}
+
+	if (bShouldAddFrameToSpans)
+	{
+		double RecordingWorldTime = 0;
+		Visit([&RecordingWorldTime](auto& TypedEvent)
+			{
+				RecordingWorldTime = TypedEvent.RecordingWorldTime;
+			}, InEvent);
+
+		InEventCollection.FrameSpans.Add(FFrameSpan(FrameToAddInSpans, RecordingWorldTime, Events.Num()));
+	}
+
+	// Add activate states change info
+	if (InEvent.IsType<FStateTreeTraceActiveStatesEvent>())
+	{
+		checkf(InEventCollection.FrameSpans.Num() > 0, TEXT("Expecting to always be in a frame span at this point."));
+		const int32 FrameSpanIndex = InEventCollection.FrameSpans.Num() - 1;
+
+		// Add new entry for the first event or if the last event is for a different frame
+		if (InEventCollection.ActiveStatesChanges.IsEmpty()
+			|| InEventCollection.ActiveStatesChanges.Last().SpanIndex != FrameSpanIndex)
+		{
+			InEventCollection.ActiveStatesChanges.Push({ FrameSpanIndex, Events.Num() });
+		}
+		else
+		{
+			// Multiple events for change of active states in the same frame, keep the last one until we implement scrubbing within a frame
+			InEventCollection.ActiveStatesChanges.Last().EventIndex = Events.Num();
+		}
+	}
+
+	// Store event in the collection
+	Events.Emplace(InEvent);
+
+	// Notify the reader
+	TraceReader->OnTraceEventProcessed(InEventCollection.InstanceId, InEvent);
+
+	return /*bKeepProcessing*/true;
+}
+
+void AddEvents(
+	const double InStartTime,
+	const double InEndTime,
+	const TraceServices::IFrameProvider& InFrameProvider,
+	const FStateTreeInstanceDebugId InInstanceId,
+	const IStateTreeTraceProvider::FEventsTimeline& TimelineData,
+	TNotNull<ITraceReader*> TraceReader)
+{
+	FInstanceEventCollection* EventCollection = TraceReader->GetOrCreateEventCollection(InInstanceId);
+	if (EventCollection == nullptr)
+	{
+		return;
+	}
+
+	// Keep track of the frames containing events. Starting with an invalid frame.
+	TraceServices::FFrame Frame;
+	Frame.Index = INDEX_NONE;
+
+	TimelineData.EnumerateEvents(InStartTime, InEndTime,
+		[&InFrameProvider, &Frame, EventCollection, TraceReader](const double EventStartTime, const double EventEndTime, uint32 InDepth, const FStateTreeTraceEventVariantType& Event)
+		{
+			bool bValidFrame = true;
+
+			// Fetch frame when not set yet or if events no longer part of the current one
+			if (Frame.Index == INDEX_NONE ||
+				(EventEndTime < Frame.StartTime || Frame.EndTime < EventStartTime))
+			{
+				bValidFrame = InFrameProvider.GetFrameFromTime(TraceFrameType_Game, EventStartTime, Frame);
+
+				if (bValidFrame == false)
 				{
-					bool bValidFrame = true;
-
-					// Fetch frame when not set yet or if events no longer part of the current one
-					if (Frame.Index == INDEX_NONE ||
-						(EventEndTime < Frame.StartTime || Frame.EndTime < EventStartTime))
+					// Edge case for events from a missing first complete frame.
+					// (i.e. FrameProvider didn't get BeginFrame event but StateTreeEvent were sent in that frame)
+					// Doing this will merge our two first frames of state tree events using the same recording world time
+					// but this should happen only for late start recording.
+					const TraceServices::FFrame* FirstFrame = InFrameProvider.GetFrame(TraceFrameType_Game, 0);
+					if (FirstFrame != nullptr && EventEndTime < FirstFrame->StartTime)
 					{
-						bValidFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, EventStartTime, Frame);
-
-						if (bValidFrame == false)
-						{
-							// Edge case for events from a missing first complete frame.
-							// (i.e. FrameProvider didn't get BeginFrame event but StateTreeEvent were sent in that frame)
-							// Doing this will merge our two first frames of state tree events using the same recording world time
-							// but this should happen only for late start recording.
-							const TraceServices::FFrame* FirstFrame = FrameProvider.GetFrame(TraceFrameType_Game, 0);
-							if (FirstFrame != nullptr && EventEndTime < FirstFrame->StartTime)
-							{
-								Frame = *FirstFrame;
-								bValidFrame = true;
-							}
-						}
+						Frame = *FirstFrame;
+						bValidFrame = true;
 					}
+				}
+			}
 
-					if (bValidFrame)
-					{
-						const bool bKeepProcessing = ProcessEvent(InstanceId, Frame, Event);
-						return bKeepProcessing ? TraceServices::EEventEnumerate::Continue : TraceServices::EEventEnumerate::Stop;
-					}
+			if (bValidFrame)
+			{
+				const bool bKeepProcessing = ProcessEvent(*EventCollection, Frame, Event, TraceReader);
+				return bKeepProcessing ? TraceServices::EEventEnumerate::Continue : TraceServices::EEventEnumerate::Stop;
+			}
 
-					// Skip events outside of game frames
-					return TraceServices::EEventEnumerate::Continue;
-				});
+			// Skip events outside of game frames
+			return TraceServices::EEventEnumerate::Continue;
 		});
 }
+
+void ReadTrace(
+	const TraceServices::IAnalysisSession& Session,
+	const double ScrubTime,
+	const TNotNull<ITraceReader*> TraceReader,
+	const FTraceFilter& Filter,
+	double& OutLastTraceReadTime)
+{
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(Session);
+
+	TraceServices::FFrame TargetFrame;
+	if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, ScrubTime, TargetFrame))
+	{
+		// Process only completed frames
+		bool bValidFrame = true;
+		if (TargetFrame.EndTime == std::numeric_limits<double>::infinity())
+		{
+			if (const TraceServices::FFrame* PreviousCompleteFrame = FrameProvider.GetFrame(TraceFrameType_Game, TargetFrame.Index - 1))
+			{
+				TargetFrame = *PreviousCompleteFrame;
+			}
+			else
+			{
+				bValidFrame = false;
+			}
+		}
+
+		if (bValidFrame)
+		{
+			ReadTrace(Session, FrameProvider, TargetFrame, TraceReader, Filter, OutLastTraceReadTime);
+		}
+	}
+}
+
+void ReadTrace(
+	const TraceServices::IAnalysisSession& Session,
+	const TraceServices::IFrameProvider& FrameProvider,
+	const TraceServices::FFrame& Frame,
+	TNotNull<ITraceReader*> TraceReader,
+	const FTraceFilter& Filter,
+	double& OutLastTraceReadTime)
+{
+	TraceServices::FFrame LastReadFrame;
+	const bool bValidLastReadFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, OutLastTraceReadTime, LastReadFrame);
+	if (OutLastTraceReadTime == 0 || (bValidLastReadFrame && Frame.Index > LastReadFrame.Index))
+	{
+		if (const IStateTreeTraceProvider* Provider = Session.ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
+		{
+			if (Filter.Instance.IsValid())
+			{
+				Provider->ReadTimelines(Filter.Instance,
+					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
+					{
+						AddEvents(StartTime, EndTime, FrameProvider, InstanceId, TimelineData, TraceReader);
+					});
+			}
+			else if (Filter.Asset)
+			{
+				Provider->ReadTimelines(*Filter.Asset,
+					[StartTime = OutLastTraceReadTime, EndTime = Frame.EndTime, &FrameProvider, TraceReader](const FStateTreeInstanceDebugId InstanceId, const IStateTreeTraceProvider::FEventsTimeline& TimelineData)
+					{
+						AddEvents(StartTime, EndTime, FrameProvider, InstanceId, TimelineData, TraceReader);
+					});
+			}
+
+			OutLastTraceReadTime = Frame.EndTime;
+		}
+	}
+}
+
+} // UE::StateTreeDebugger
 
 #undef LOCTEXT_NAMESPACE
 

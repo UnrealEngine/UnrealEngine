@@ -27,6 +27,49 @@ class IStateTreeModule;
 class UStateTreeState;
 class UStateTree;
 
+namespace UE::StateTreeDebugger
+{
+	struct ITraceReader
+	{
+		virtual ~ITraceReader() = default;
+		virtual FInstanceEventCollection* GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId) = 0;
+		virtual void OnTraceEventProcessed(FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event)
+		{
+		}
+	};
+
+	struct FTraceFilter
+	{
+		FTraceFilter() = delete;
+		explicit FTraceFilter(const TNotNull<const UStateTree*>& Asset)
+			: Asset(Asset)
+		{
+		}
+		explicit FTraceFilter(const FStateTreeInstanceDebugId& Instance)
+			: Instance(Instance)
+		{
+		}
+
+		TObjectPtr<const UStateTree> Asset = nullptr;
+		FStateTreeInstanceDebugId Instance;
+	};
+
+	UE_API void ReadTrace(
+		const TraceServices::IAnalysisSession& Session,
+		const double ScrubTime,
+		TNotNull<ITraceReader*> TraceReader,
+		const FTraceFilter& Filter,
+		double& OutLastTraceReadTime);
+
+	UE_API void ReadTrace(
+		const TraceServices::IAnalysisSession& Session,
+		const TraceServices::IFrameProvider& FrameProvider,
+		const TraceServices::FFrame& Frame,
+		TNotNull<ITraceReader*> TraceReader,
+		const FTraceFilter& Filter,
+		double& OutLastTraceReadTime);
+}
+
 DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerScrubStateChanged, const UE::StateTreeDebugger::FScrubState& ScrubState);
 DECLARE_DELEGATE_TwoParams(FOnStateTreeDebuggerBreakpointHit, FStateTreeInstanceDebugId InstanceId, const FStateTreeDebuggerBreakpoint Breakpoint);
 DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerActiveStatesChanges, const FStateTreeTraceActiveStates& ActiveStates);
@@ -34,7 +77,7 @@ DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerNewInstance, FStateTreeInstanceDeb
 DECLARE_DELEGATE(FOnStateTreeDebuggerNewSession);
 DECLARE_DELEGATE(FOnStateTreeDebuggerDebuggedInstanceSet);
 
-struct FStateTreeDebugger : FTickableGameObject
+struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceReader
 {
 	struct FTraceDescriptor
 	{
@@ -98,9 +141,9 @@ struct FStateTreeDebugger : FTickableGameObject
 		return StateTreeAsset.Get();
 	}
 
-	void SetAsset(const UStateTree* InStateTreeAsset)
+	void SetAsset(const UStateTree* Asset)
 	{
-		StateTreeAsset = InStateTreeAsset;
+		StateTreeAsset = Asset;
 	}
 	
 	/** Forces a single refresh to latest state. Useful when simulation is paused. */
@@ -135,10 +178,21 @@ struct FStateTreeDebugger : FTickableGameObject
 		return SelectedInstanceId;
 	}
 
-	UE_API const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const ;
+	UE_API TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> GetDescriptor(const FStateTreeInstanceDebugId InstanceId) const;
+	TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> GetSelectedDescriptor() const
+	{
+		return GetDescriptor(SelectedInstanceId);
+	}
+
+	UE_DEPRECATED(5.7, "Use GetDescriptor instead")
+	UE_API const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
+	{
+		return GetDescriptor(InstanceId).Get();
+	}
+	UE_DEPRECATED(5.7, "Use GetSelectedDescriptor instead")
 	const UE::StateTreeDebugger::FInstanceDescriptor* GetSelectedInstanceDescriptor() const
 	{
-		return GetInstanceDescriptor(SelectedInstanceId);
+		return GetDescriptor(SelectedInstanceId).Get();
 	}
 
 	UE_API bool HasStateBreakpoint(FStateTreeStateHandle StateHandle, EStateTreeBreakpointType BreakpointType) const;
@@ -313,11 +367,11 @@ private:
 	
 	void ReadTrace(double ScrubTime);
 	void ReadTrace(uint64 FrameIndex);
-	void ReadTrace(
-		const TraceServices::IAnalysisSession& Session,
-		const TraceServices::IFrameProvider& FrameProvider,
-		const TraceServices::FFrame& Frame
-		);
+
+	//~ Begin UE::StateTreeDebugger::ITraceReader interface
+	virtual UE::StateTreeDebugger::FInstanceEventCollection* GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId) override;
+	virtual void OnTraceEventProcessed(FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event) override;
+	//~ End UE::StateTreeDebugger::ITraceReader interface
 
 	/**
 	 * Tests event for given instance id against breakpoints.
@@ -357,8 +411,6 @@ private:
 
 	UE::Trace::FStoreClient* GetStoreClient() const;
 
-	bool ProcessEvent(const FStateTreeInstanceDebugId InstanceId, const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event);
-	void AddEvents(double StartTime, double EndTime, const TraceServices::IFrameProvider& FrameProvider, const IStateTreeTraceProvider& StateTreeTraceProvider);
 	void UpdateMetadata(FTraceDescriptor& TraceDescriptor) const;
 
 	/** Module used to access the store client and analysis sessions .*/

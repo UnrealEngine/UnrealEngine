@@ -10,7 +10,7 @@ namespace UE::StateTreeDebugger
 //----------------------------------------------------------------//
 // FInstanceDescriptor
 //----------------------------------------------------------------//
-FInstanceDescriptor::FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double> InLifetime)
+FInstanceDescriptor::FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double>& InLifetime)
 	: Lifetime(InLifetime)
 	, StateTree(InStateTree)
 	, Name(InName)
@@ -99,7 +99,7 @@ void FScrubState::SetFrameSpanIndex(const int32 NewFrameSpanIndex)
 	checkf(EventCollections.IsValidIndex(EventCollectionIndex), TEXT("Internal method expecting validity checks before getting called."));
 	const FInstanceEventCollection& EventCollection = EventCollections[EventCollectionIndex];
 
-	checkf(EventCollections[EventCollectionIndex].FrameSpans.IsValidIndex(FrameSpanIndex), TEXT("Internal method expecting validity checks before getting called."));
+	checkf(EventCollection.FrameSpans.IsValidIndex(FrameSpanIndex), TEXT("Internal method expecting validity checks before getting called."));
 	ScrubTime = EventCollection.FrameSpans[FrameSpanIndex].GetWorldTimeStart();
 	TraceFrameIndex = EventCollection.FrameSpans[FrameSpanIndex].Frame.Index;
 	ScrubTimeBoundState = EScrubTimeBoundState::InBounds;

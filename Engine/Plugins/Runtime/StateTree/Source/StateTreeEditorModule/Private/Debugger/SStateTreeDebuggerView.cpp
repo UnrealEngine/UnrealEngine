@@ -3,7 +3,6 @@
 #if WITH_STATETREE_TRACE_DEBUGGER
 
 #include "SStateTreeDebuggerView.h"
-#include "SStateTreeDebuggerViewRow.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "DetailsViewArgs.h"
 #include "Editor.h"
@@ -14,6 +13,7 @@
 #include "PropertyEditorModule.h"
 #include "SStateTreeDebuggerInstanceTree.h"
 #include "SStateTreeDebuggerTimelines.h"
+#include "SStateTreeDebuggerViewRow.h"
 #include "StateTree.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeDebuggerCommands.h"
@@ -120,9 +120,9 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 		ScriptStruct = LoadObject<UScriptStruct>(nullptr, TypeAsText);
 	}
 
-	FInstancedStruct NodeDataStruct;
 	if (ScriptStruct != nullptr)
 	{
+		FInstancedStruct NodeDataStruct;
 		NodeDataStruct.InitializeAs(ScriptStruct);
 
 		ScriptStruct->ImportText(ValueAsText, NodeDataStruct.GetMutableMemory(), /*OwnerObject*/nullptr, PPF_None, GLog, ScriptStruct->GetName());
@@ -137,7 +137,6 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 		Class = LoadObject<UClass>(nullptr, TypeAsText);
 	}
 
-	TWeakObjectPtr<> NodeDataObject;
 	if (Class != nullptr)
 	{
 		FTraceTextObjectFactory ObjectFactory;
@@ -146,6 +145,7 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 			ObjectFactory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ValueAsText);
 			if (ObjectFactory.NodeInstanceObject)
 			{
+				TWeakObjectPtr<> NodeDataObject;
 				NodeDataObject = ObjectFactory.NodeInstanceObject;
 				NodeDataObject->AddToRoot();
 
@@ -161,7 +161,7 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 		{
 			const FProperty* const Property = PropertyIt.Key();
 			check(Property);
-			const EStateTreePropertyUsage Usage = UE::StateTree::GetUsageFromMetaData(Property);
+			const EStateTreePropertyUsage Usage = StateTree::GetUsageFromMetaData(Property);
 
 			// If the property is set to one of these usages, display it even if it is not edit on instance.
 			// It is a common mistake to forget to set the "eye" on these properties it and wonder why it does not show up.
@@ -447,7 +447,7 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs, const UStateTre
 	}
 	RightToolbar.EndSection();
 
-	// Place holder toolbar for now but the intent to add more functionalities (e.g. Search)
+	// Placeholder toolbar for now but the intent to add more functionalities (e.g. Search)
 	FSlimHorizontalToolBarBuilder FrameDetailsToolbar(nullptr, FMultiBoxCustomization::None);
 	FrameDetailsToolbar.BeginSection("FrameDetails");
 	{
@@ -619,7 +619,7 @@ void SStateTreeDebuggerView::Construct(const FArguments& InArgs, const UStateTre
 								[
 									InstanceTimelinesTreeView.ToSharedRef()
 								]
-								+ SOverlay::Slot().HAlign(EHorizontalAlignment::HAlign_Right)
+								+ SOverlay::Slot().HAlign(HAlign_Right)
 								[
 									ScrollBar.ToSharedRef()
 								]
@@ -1014,14 +1014,14 @@ void SStateTreeDebuggerView::GenerateElementsForProperties(const FStateTreeTrace
 
 	if (!InstanceDataAsString.IsEmpty())
 	{
-		auto CreatePropertyElement = [ParentElement, &CreateTreeElement](const FStringView Line, const int32 NestedCount = 0)
+		auto CreatePropertyElement = [&CreateTreeElement](const FStringView Line, const int32 NestedCount = 0)
 			{
 				constexpr int32 Indent = 4;
 				FString ConvertedString = FString::Printf(TEXT("%*s"), NestedCount * Indent, TEXT(""));
 				ConvertedString.Append(Line);
 				ConvertedString.ReplaceInline(TEXT("="), TEXT(" = "));
 				ConvertedString.ReplaceInline(TEXT("\""), TEXT(""));
-				CreateTreeElement.template operator()<FStateTreeTracePropertyEvent>(ConvertedString);
+				CreateTreeElement.operator()<FStateTreeTracePropertyEvent>(ConvertedString);
 			};
 
 		// Try to parse Struct for which properties are exported between '(' and ')' 
@@ -1081,7 +1081,7 @@ void SStateTreeDebuggerView::GenerateElementsForProperties(const FStateTreeTrace
 
 	if (!DebugText.IsEmpty())
 	{
-		CreateTreeElement.template operator()<FStateTreeTraceLogEvent>(DebugText);
+		CreateTreeElement.operator()<FStateTreeTraceLogEvent>(DebugText);
 	}
 }
 
@@ -1167,7 +1167,7 @@ void SStateTreeDebuggerView::OnNewSession()
 	{
 		ResetTracks();
 	}
-	else if (Debugger->GetSelectedInstanceDescriptor() == nullptr)
+	else if (Debugger->GetSelectedInstanceId().IsInvalid())
 	{
 		// In PIE it is possible to stop/start the recording multiple times during the same game session,
 		// in this case we try to reselect the currently selected instance in case it can be reactivated.
@@ -1184,7 +1184,7 @@ void SStateTreeDebuggerView::OnNewSession()
 void SStateTreeDebuggerView::OnNewInstance(FStateTreeInstanceDebugId InstanceId)
 {
 	check(Debugger);
-	const UE::StateTreeDebugger::FInstanceDescriptor* FoundDescriptor = Debugger->GetInstanceDescriptor(InstanceId);
+	const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FoundDescriptor = Debugger->GetDescriptor(InstanceId);
 	if (!ensureMsgf(FoundDescriptor != nullptr, TEXT("This callback is from the Debugger so we expect to be able to find matching descriptor.")))
 	{
 		return;
@@ -1204,7 +1204,7 @@ void SStateTreeDebuggerView::OnNewInstance(FStateTreeInstanceDebugId InstanceId)
 	if (FStateTreeDebuggerOwnerTrack* OwnerTrack = static_cast<FStateTreeDebuggerOwnerTrack*>(ExistingOwnerTrack->Get()))
 	{
 		const FString TrackName = FString::Printf(TEXT("Execution #%d"), OwnerTrack->NumSubTracks()+1);
-		const TSharedPtr<FStateTreeDebuggerInstanceTrack> SubTrack = MakeShared<FStateTreeDebuggerInstanceTrack>(Debugger, InstanceId, FText::FromString(TrackName), ViewRange);
+		const TSharedPtr<FStateTreeDebuggerInstanceTrack> SubTrack = MakeShared<FStateTreeDebuggerInstanceTrack>(Debugger.ToSharedRef(), InstanceId, FText::FromString(TrackName), ViewRange);
 		OwnerTrack->AddSubTrack(SubTrack);
 
 		// Look at current selection; if nothing selected or stale track then select new track

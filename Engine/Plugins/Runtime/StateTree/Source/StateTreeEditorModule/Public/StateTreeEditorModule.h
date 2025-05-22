@@ -19,6 +19,7 @@ namespace UE::StateTreeDebugger
 {
 	class FRewindDebuggerExtension;
 	class FRewindDebuggerRuntimeExtension;
+	struct FRewindDebuggerTrackCreator;
 }
 
 STATETREEEDITORMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogStateTreeEditor, Log, All);
@@ -76,6 +77,7 @@ protected:
 #if WITH_STATETREE_TRACE_DEBUGGER
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerExtension> RewindDebuggerExtension;
 	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerRuntimeExtension> RewindDebuggerRuntimeExtension;
+	TPimplPtr<UE::StateTreeDebugger::FRewindDebuggerTrackCreator> RewindDebuggerTrackCreator;
 #endif  // WITH_STATETREE_TRACE_DEBUGGER
 
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;

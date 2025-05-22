@@ -5,36 +5,36 @@
 #include "Blueprint/StateTreeConsiderationBlueprintBase.h"
 #include "Blueprint/StateTreeEvaluatorBlueprintBase.h"
 #include "Blueprint/StateTreeTaskBlueprintBase.h"
-#include "StateTreePropertyFunctionBase.h"
 #include "Customizations/StateTreeAnyEnumDetails.h"
-#include "Customizations/StateTreeEnumValueScorePairsDetails.h"
+#include "Customizations/StateTreeBindingExtension.h"
+#include "Customizations/StateTreeBlueprintPropertyRefDetails.h"
 #include "Customizations/StateTreeEditorColorDetails.h"
 #include "Customizations/StateTreeEditorDataDetails.h"
 #include "Customizations/StateTreeEditorNodeDetails.h"
+#include "Customizations/StateTreeEnumValueScorePairsDetails.h"
+#include "Customizations/StateTreeEventDescDetails.h"
 #include "Customizations/StateTreeReferenceDetails.h"
 #include "Customizations/StateTreeReferenceOverridesDetails.h"
 #include "Customizations/StateTreeStateDetails.h"
 #include "Customizations/StateTreeStateLinkDetails.h"
 #include "Customizations/StateTreeStateParametersDetails.h"
 #include "Customizations/StateTreeTransitionDetails.h"
-#include "Customizations/StateTreeEventDescDetails.h"
-#include "Customizations/StateTreeBindingExtension.h"
-#include "Customizations/StateTreeBlueprintPropertyRefDetails.h"
-#include "IRewindDebuggerExtension.h"
-#include "PropertyEditorModule.h"
-#include "StateTree.h"
-#include "StateTreeCompiler.h"
-#include "StateTreeCompilerLog.h"
-#include "StateTreeEditorData.h"
 #include "Debugger/StateTreeDebuggerCommands.h"
 #include "Debugger/StateTreeRewindDebuggerExtensions.h"
+#include "Debugger/StateTreeRewindDebuggerTrack.h"
+#include "IRewindDebuggerExtension.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "StateTree.h"
+#include "StateTreeCompilerLog.h"
 #include "StateTreeDelegates.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorCommands.h"
+#include "StateTreeEditorData.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeNodeClassCache.h"
-#include "Modules/ModuleManager.h"
+#include "StateTreePropertyFunctionBase.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -70,10 +70,15 @@ void FStateTreeEditorModule::StartupModule()
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	FStateTreeDebuggerCommands::Register();
+
 	RewindDebuggerExtension = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerExtension>();
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
+
 	RewindDebuggerRuntimeExtension = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerRuntimeExtension>();
 	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRuntimeExtension.Get());
+
+	RewindDebuggerTrackCreator = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerTrackCreator>();
+	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 	MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
@@ -109,6 +114,7 @@ void FStateTreeEditorModule::ShutdownModule()
 #if WITH_STATETREE_TRACE_DEBUGGER
 	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerRuntimeExtension.Get());
 	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
 	FStateTreeDebuggerCommands::Unregister();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 	
