@@ -579,12 +579,32 @@ void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>&
 		FObjectDependencyFinder(const TSet<FString>& InAllowedMountPoints)
 			: AllowedMountPoints(InAllowedMountPoints)
 		{
-			// TODO: check the archive properties, the values below are from FPackageReferenceFinder and they seem to work in our case
+			// Skip transient references, as these won't be duplicated.
 			SetIsPersistent(true);
+
+			// Serialization code should write to this archive rather than read from it
 			SetIsSaving(true);
+
+			// Serialize all properties, even ones that are the same as their defaults
 			ArNoDelta = true;
+
+			// Signal to custom serialize functions that we're only interested in object references.
+			// This allows them to skip potentially time consuming serialization of other data.
 			ArIsObjectReferenceCollector = true;
+
+			// Bulk data never contains object references, so it can safely be skipped.
 			ArShouldSkipBulkData = true;
+
+			// We only want to find dependencies that will still be referenced after the object is 
+			// duplicated.
+			//
+			// DuplicateTransient references are not copied during duplication, so any objects that 
+			// are only referenced by DuplicateTransient properties would end up unreferenced after
+			// being copied.
+			//
+			// Setting PPF_Duplicate here prevents the archive from following DuplicateTransient
+			// references, so they won't be reported as dependencies.
+			ArPortFlags = PPF_Duplicate;
 		}
 
 		virtual FArchive& operator<<(UObject*& ObjRef) override
