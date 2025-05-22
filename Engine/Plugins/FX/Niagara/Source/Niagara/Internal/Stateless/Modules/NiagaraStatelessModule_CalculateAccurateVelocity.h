@@ -13,12 +13,9 @@ class UNiagaraStatelessModule_CalculateAccurateVelocity : public UNiagaraStatele
 	GENERATED_BODY()
 
 public:
+	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
+
 #if WITH_EDITORONLY_DATA
-	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override
-	{
-		const FNiagaraStatelessGlobals& StatelessGlobals = FNiagaraStatelessGlobals::Get();
-		OutVariables.AddUnique(StatelessGlobals.VelocityVariable);
-		OutVariables.AddUnique(StatelessGlobals.PreviousVelocityVariable);
-	}
+	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override;
 #endif
 };
