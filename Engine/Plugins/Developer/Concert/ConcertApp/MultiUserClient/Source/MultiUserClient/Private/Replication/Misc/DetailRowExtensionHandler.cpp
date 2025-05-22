@@ -140,6 +140,36 @@ namespace UE::MultiUserClient::Replication::DetailRowExtensionHandler
 		const bool bIsConnected = NewState == EMultiUserReplicationConnectionState::Connected;
 		SetMinimumRightColumnWidth(bIsConnected);
 	}
+
+	static TArray<UObject*> GetObjects(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
+	{
+		TArray<UObject*> Result;
+
+		if (InPropertyHandle)
+		{
+			InPropertyHandle->GetOuterObjects(Result);
+		}
+		
+		return Result;
+	}
+
+	static bool IsObjectHierarchyReplicated(
+		const TWeakPtr<FMultiUserReplicationManager>& InWeakReplicationManager, TConstArrayView<UObject*> InObjects)
+	{
+		const TSharedPtr<FMultiUserReplicationManager> ReplicationManager = InWeakReplicationManager.Pin();
+		const FOnlineClientManager* OnlineClientManager = ReplicationManager ? ReplicationManager->GetOnlineClientManager() : nullptr;
+		if (!OnlineClientManager // Unset when not in any replicated session.
+			|| InObjects.IsEmpty()) 
+		{
+			return false;
+		}
+
+		return Algo::AnyOf(InObjects, [OnlineClientManager](UObject* Object)
+		{
+			AActor* OwningActor = Object->IsA<AActor>() ? Cast<AActor>(Object) : Object->GetTypedOuter<AActor>();
+			return OwningActor && OnlineClientManager->GetAuthorityCache().IsObjectOrChildReferenced(OwningActor);
+		});
+	}
 }
 
 namespace UE::MultiUserClient::Replication
@@ -185,6 +215,16 @@ namespace UE::MultiUserClient::Replication
 	{
 		const TSharedPtr<IPropertyHandle> PropertyHandle = Args.PropertyHandle;
 		if (!PropertyHandle.IsValid())
+		{
+			return;
+		}
+
+		// Only add the buttons if the object or one of its outers is being replicated. 
+		// Adding them to more than that is overkill and can even interfere with details panels where it is inappropriate (Blueprint Editor, etc.).
+		const bool bIsReplicated = DetailRowExtensionHandler::IsObjectHierarchyReplicated(
+			WeakReplicationManager, DetailRowExtensionHandler::GetObjects(Args.PropertyHandle)
+			);
+		if (!bIsReplicated)
 		{
 			return;
 		}

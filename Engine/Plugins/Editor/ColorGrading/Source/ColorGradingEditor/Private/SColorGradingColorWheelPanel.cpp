@@ -408,14 +408,13 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorWheelHeaderWidget(c
 				[
 					NodeWidgets.NameWidget.ToSharedRef()
 				];
-
 			PropertyNameBox->AddSlot()
 				.HAlign(HAlign_Right)
 				.VAlign(VAlign_Center)
 				.FillWidth(1.0f)
 				[
 					SNew(SBox)
-					.WidthOverride(22.0f)
+					.MinDesiredWidth(22.0f)
 					[
 						CreateColorPropertyExtensions(ColorPropertyHandle, TreeNode, ResetToDefaultOverride)
 					]
@@ -432,12 +431,10 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(
 	const TSharedPtr<IDetailTreeNode>& DetailTreeNode,
 	const TOptional<FResetToDefaultOverride>& ResetToDefaultOverride)
 {
-	TArray<FPropertyRowExtensionButton> ExtensionButtons;
-
 	// Use a weak pointer to pass into delegates
 	TWeakPtr<IPropertyHandle> WeakColorPropertyHandle = ColorPropertyHandle;
 
-	FPropertyRowExtensionButton& ResetToDefaultButton = ExtensionButtons.AddDefaulted_GetRef();
+	FPropertyRowExtensionButton ResetToDefaultButton;
 	ResetToDefaultButton.Label = NSLOCTEXT("PropertyEditor", "ResetToDefault", "Reset to Default");
 	ResetToDefaultButton.UIAction = FUIAction(
 		FExecuteAction::CreateLambda([WeakColorPropertyHandle, ResetToDefaultOverride]
@@ -485,6 +482,7 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(
 	Args.OwnerTreeNode = DetailTreeNode;
 	Args.PropertyHandle = ColorPropertyHandle;
 
+	TArray<FPropertyRowExtensionButton> ExtensionButtons;
 	PropertyEditorModule.GetGlobalRowExtensionDelegate().Broadcast(Args, ExtensionButtons);
 
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<FUICommandList>(), FMultiBoxCustomization::None);
@@ -492,10 +490,21 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(
 	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "DetailsView.ExtensionToolBar");
 	ToolbarBuilder.SetIsFocusable(false);
 
+	// Always show reset to default. The other button are shown if there is enough space.
 	for (const FPropertyRowExtensionButton& Extension : ExtensionButtons)
 	{
-		ToolbarBuilder.AddToolBarButton(Extension.UIAction, NAME_None, Extension.Label, Extension.ToolTip, Extension.Icon);
+		ToolbarBuilder.AddToolBarButton(
+			Extension.UIAction, NAME_None, Extension.Label, Extension.ToolTip, Extension.Icon,
+			EUserInterfaceActionType::Button, NAME_None, {}, {},
+			FMenuEntryResizeParams{ .AllowClipping = true }
+			);
 	}
+	// Add the reset button last so it's always the right-most widget.
+	ToolbarBuilder.AddToolBarButton(
+		ResetToDefaultButton.UIAction, NAME_None, ResetToDefaultButton.Label, ResetToDefaultButton.ToolTip, ResetToDefaultButton.Icon,
+		EUserInterfaceActionType::Button, NAME_None, {}, {},
+		FMenuEntryResizeParams{ .AllowClipping = false }
+		);
 
 	return ToolbarBuilder.MakeWidget();
 }
