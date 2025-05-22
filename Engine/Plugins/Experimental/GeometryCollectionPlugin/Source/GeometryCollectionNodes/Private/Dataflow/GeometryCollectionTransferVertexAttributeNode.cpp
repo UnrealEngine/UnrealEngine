@@ -581,17 +581,10 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 			TransformNameSuffix
 		};
 
-		if (Target.IsValid() && Source.IsValid())
+		if (TransferMethod != EDataflowTransferVertexAttributeNodeTransferMethod::None
+			&& Target.IsValid() && Source.IsValid())
 		{
 			TArray<FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties, TransferMethod);
-			if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Global)
-			{
-				Context.Warning(TEXT("Transfer method: global transfer"), this, Out);
-			}
-			else if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::None)
-			{
-				Context.Warning(TEXT("Transfer failed"), this, Out);
-			}
 			if (const TManagedArray<float>* SourceAttributeFloatArray = Source.GetAttributeArray<float>(Key.Attribute, Key.Group))
 			{
 				TManagedArray<float>* TargetAttributeArray = Target.GetAttributeArray<float>(Key.Attribute, Key.Group);
@@ -628,6 +621,7 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 			}
 			else
 			{
+				Context.Error(TEXT("Source attribute is not found"), this, Out);
 				UE_LOG(LogChaosDataflow, Warning, TEXT("TransferVertexAttribute: attribute[%s] of group[%s] has type that is not float or FLinearColor, transfer failed."), *Key.Attribute, *Key.Group);
 			}
 		}
@@ -659,7 +653,8 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 			TransformNameSuffix
 		};
 
-		if (Target.IsValid() && Source.IsValid())
+		if (TransferMethod != EDataflowTransferVertexAttributeNodeTransferMethod::None
+			&& Target.IsValid() && Source.IsValid())
 		{
 			TArray<FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties, TransferMethod);
 			GeometryCollection::Facades::FVertexBoneWeightsFacade SourceVertexBoneWeightsFacade(SourceCollection);
@@ -717,6 +712,10 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 						TargetVertexBoneWeightsFacade.ModifyBoneWeight(VertexIndex, VertexBoneIndex, VertexBoneWeight);
 					}
 				}
+			}
+			else
+			{
+				Context.Error(TEXT("Source skin weight is not found"), this, Out);
 			}
 		}
 		SetValue(Context, MoveTemp(TargetCollection), &Collection);

@@ -74,7 +74,7 @@ enum class EDataflowTransferVertexAttributeNodeTransferMethod : uint8
 	/** Transfers vertex attribute globally. Warning: attributes on one geometry might bleed over to neighbor geometries.*/
 	Global UMETA(DisplayName = "Global Transfer"),
 
-	/** No distance falloff */
+	/** No transfer */
 	None UMETA(DisplayName = "None"),
 	//~~~
 	//256th entry
@@ -113,7 +113,7 @@ public:
 	
 	/* Transfer method [default: Paired Geometry Transfer] */
 	UPROPERTY(EditAnywhere, Category = "Method")
-	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Component;
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Global;
 
 	/* Bounding volume type for source assets[default: Triangle] */
 	UPROPERTY(EditAnywhere, Category = "Thresholds")
@@ -193,7 +193,7 @@ public:
 
 	/* Transfer method [default: Paired Geometry Transfer] */
 	UPROPERTY(EditAnywhere, Category = "Method")
-	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Component;
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Global;
 
 	/* Bounding volume type for source assets[default: Triangle] */
 	UPROPERTY(EditAnywhere, Category = "Thresholds")
