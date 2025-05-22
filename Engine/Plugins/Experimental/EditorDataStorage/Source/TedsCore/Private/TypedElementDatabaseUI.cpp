@@ -10,6 +10,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
@@ -66,6 +67,48 @@ void UEditorDataStorageUi::Initialize(
 	StorageCompatibility = StorageCompatibilityInterface;
 	CreateStandardArchetypes();
 	RegisterQueries();
+}
+
+void UEditorDataStorageUi::PostInitialize(UE::Editor::DataStorage::ICoreProvider* StorageInterface,
+	UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibilityInterface)
+{
+	// Now that all the default widget purposes have been fully initialized, we can try to resolve the parenting information manually
+	// to ensure it is available for any tools that restored from the layout, which happens before TEDS has a chance to tick and resolve the
+	// information through a processor
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FQueryDescription PurposesQueryDescription =
+		Select()
+		.Where(TColumn<FWidgetPurposeColumn>() && TColumn<FUnresolvedTableRowParentColumn>())
+		.Compile();
+	
+	QueryHandle PurposesQuery = StorageInterface->RegisterQuery(MoveTemp(PurposesQueryDescription));
+
+	FRowHandleArray Rows;
+	StorageInterface->RunQuery(PurposesQuery, CreateDirectQueryCallbackBinding(
+		[&Rows](IDirectQueryContext& Context, RowHandle Row)
+		{
+			Rows.Add(Row);
+		}));
+
+	for (RowHandle Row : Rows.GetRows())
+	{
+		FUnresolvedTableRowParentColumn* UnresolvedParent = Storage->GetColumn<FUnresolvedTableRowParentColumn>(Row);
+
+		if (ensureMsgf(UnresolvedParent, TEXT("Expected valid parent for row in query with TColumn<FUnresolvedTableRowParentColumn>()")))
+		{
+			RowHandle ParentRow = StorageInterface->LookupMappedRow(UnresolvedParent->ParentIdKey);
+			
+			if (Storage->IsRowAvailable(ParentRow))
+			{
+				StorageInterface->RemoveColumns<FUnresolvedTableRowParentColumn>(Row);
+				StorageInterface->AddColumn(Row, FTableRowParentColumn{ .Parent = ParentRow });
+			}
+		}
+	}
+
+	// Post Init, there is a processer run to resolve parent rows automatically so we don't need this query anymore
+	StorageInterface->UnregisterQuery(PurposesQuery);
 }
 
 void UEditorDataStorageUi::Deinitialize()

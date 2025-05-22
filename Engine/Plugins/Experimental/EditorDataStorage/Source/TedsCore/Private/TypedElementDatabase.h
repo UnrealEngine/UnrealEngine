@@ -58,6 +58,7 @@ public:
 	~UEditorDataStorage() override = default;
 	
 	void Initialize();
+	void PostInitialize();
 	
 	void SetFactories(TConstArrayView<UClass*> InFactories);
 	void ResetFactories();

@@ -92,6 +92,10 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	ActorOuterChangedDelegateHandle = GEngine->OnLevelActorOuterChanged().AddUObject(this, &UEditorDataStorageCompatibility::OnActorOuterChanged);
 }
 
+void UEditorDataStorageCompatibility::PostInitialize(UEditorDataStorage* InStorage)
+{
+}
+
 void UEditorDataStorageCompatibility::Deinitialize()
 {
 	using namespace UE::Editor::DataStorage;

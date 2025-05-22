@@ -140,6 +140,10 @@ void FEditorDataStorageModule::StartupModule()
 				UE_LOG(LogEditorDataStorage, Log, TEXT("Initialized"));
 
 				bInitialized = true;
+				
+				DataStorage->PostInitialize();
+				DataStorageCompatibility->PostInitialize(DataStorage);
+				DataStorageUi->PostInitialize(DataStorage, DataStorageCompatibility);
 			}
 		});
 	FCoreDelegates::OnExit.AddRaw(this, &FEditorDataStorageModule::ShutdownModule);

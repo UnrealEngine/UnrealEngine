@@ -42,6 +42,7 @@ public:
 	~UEditorDataStorageCompatibility() override = default;
 
 	void Initialize(UEditorDataStorage* InStorage);
+	void PostInitialize(UEditorDataStorage* InStorage);
 	void Deinitialize();
 
 	void RegisterRegistrationFilter(ObjectRegistrationFilter Filter) override;

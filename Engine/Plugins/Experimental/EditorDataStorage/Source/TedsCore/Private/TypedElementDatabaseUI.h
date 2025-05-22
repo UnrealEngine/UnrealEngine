@@ -33,6 +33,9 @@ public:
 	void Initialize(
 		UE::Editor::DataStorage::ICoreProvider* StorageInterface, 
 		UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibilityInterface);
+	void PostInitialize(
+		UE::Editor::DataStorage::ICoreProvider* StorageInterface, 
+		UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibilityInterface);
 	void Deinitialize();
 
 	virtual UE::Editor::DataStorage::RowHandle RegisterWidgetPurpose(const FPurposeID& PurposeID, const FPurposeInfo& InPurposeInfo) override;

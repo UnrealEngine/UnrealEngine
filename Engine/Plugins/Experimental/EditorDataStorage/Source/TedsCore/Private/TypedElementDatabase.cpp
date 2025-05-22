@@ -167,6 +167,10 @@ void UEditorDataStorage::Initialize()
 	}
 }
 
+void UEditorDataStorage::PostInitialize()
+{
+}
+
 void UEditorDataStorage::SetFactories(TConstArrayView<UClass*> FactoryClasses)
 {
 	Factories.Reserve(FactoryClasses.Num());
