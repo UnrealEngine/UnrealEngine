@@ -17,7 +17,7 @@ class TSparseSpanArray
 public:
 	int32 Num() const
 	{
-		return Elements.Num();
+		return SpanAllocator.GetMaxSize();
 	}
 
 	void Reserve(int32 NumElements)
@@ -69,7 +69,7 @@ public:
 	{
 		SpanAllocator.Consolidate();
 
-		if (Elements.Num() > SpanAllocator.GetMaxSize())
+		if (Elements.Num() > SpanAllocator.GetMaxSize() * ShrinkThreshold)
 		{
 			Elements.SetNum(SpanAllocator.GetMaxSize());
 			AllocatedElementsBitArray.SetNumUninitialized(SpanAllocator.GetMaxSize());
@@ -97,7 +97,7 @@ public:
 
 	bool IsAllocated(int32 ElementIndex) const
 	{
-		if (ElementIndex < AllocatedElementsBitArray.Num())
+		if (ElementIndex < Num())
 		{
 			return AllocatedElementsBitArray[ElementIndex];
 		}
@@ -118,7 +118,7 @@ public:
 			, ElementIndex(InElementIndex)
 		{
 			// Scan for the first valid element.
-			while (ElementIndex < Array.Elements.Num() && !Array.AllocatedElementsBitArray[ElementIndex])
+			while (ElementIndex < Array.Num() && !Array.AllocatedElementsBitArray[ElementIndex])
 			{
 				++ElementIndex;
 			} 
@@ -130,7 +130,7 @@ public:
 			do
 			{
 				++ElementIndex;
-			} while (ElementIndex < Array.Elements.Num() && !Array.AllocatedElementsBitArray[ElementIndex]);
+			} while (ElementIndex < Array.Num() && !Array.AllocatedElementsBitArray[ElementIndex]);
 
 			return *this;
 		}
@@ -158,7 +158,7 @@ public:
 			, ElementIndex(InElementIndex)
 		{
 			// Scan for the first valid element.
-			while (ElementIndex < Array.Elements.Num() && !Array.AllocatedElementsBitArray[ElementIndex])
+			while (ElementIndex < Array.Num() && !Array.AllocatedElementsBitArray[ElementIndex])
 			{
 				++ElementIndex;
 			}
@@ -170,7 +170,7 @@ public:
 			do
 			{
 				++ElementIndex;
-			} while (ElementIndex < Array.Elements.Num() && !Array.AllocatedElementsBitArray[ElementIndex]);
+			} while (ElementIndex < Array.Num() && !Array.AllocatedElementsBitArray[ElementIndex]);
 
 			return *this;
 		}
@@ -192,11 +192,13 @@ public:
 
 	// Iterate over all allocated elements (skip free ones)
 	TRangedForIterator begin() { return TRangedForIterator(*this, 0); }
-	TRangedForIterator end() { return TRangedForIterator(*this, Elements.Num()); }
+	TRangedForIterator end() { return TRangedForIterator(*this, Num()); }
 	TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, 0); }
-	TRangedForConstIterator end() const { return TRangedForConstIterator(*this, Elements.Num()); }
+	TRangedForConstIterator end() const { return TRangedForConstIterator(*this, Num()); }
 
 private:
+	// Allocated size needs to be this much bigger than used size before we shrink this array
+	static constexpr int32 ShrinkThreshold = 2;
 
 	TArray<ElementType> Elements;
 	TBitArray<> AllocatedElementsBitArray;

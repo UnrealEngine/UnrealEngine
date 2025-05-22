@@ -905,45 +905,47 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 					}
 				}
 
-				PrimitiveGroupsToRemove.Add(PrimitiveGroupIndex);
-			}
-		}
-
-		// Delete empty Primitive Groups
-		for (int32 PrimitiveGroupIndex : PrimitiveGroupsToRemove.Array)
-		{
-			FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
-
-			LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
-
-			if (PrimitiveGroup.RayTracingGroupMapElementId.IsValid())
-			{
-				if (PrimitiveGroup.Primitives.Num() == 0)
+				if (PrimitiveGroup.RayTracingGroupMapElementId.IsValid())
 				{
-					LumenSceneData->RayTracingGroups.RemoveByElementId(PrimitiveGroup.RayTracingGroupMapElementId);
-					PrimitiveGroup.RayTracingGroupMapElementId = Experimental::FHashElementId();
+					// Removal of multi-component primitive groups are deferred because they may not be empty after the removal
+					PrimitiveGroupsToRemove.Add(PrimitiveGroupIndex);
 				}
 				else
 				{
-					// Update bounds
-					FBox WorldSpaceBoundingBox;
-					WorldSpaceBoundingBox.Init();
-					for (const FPrimitiveSceneInfo* Primitive : PrimitiveGroup.Primitives)
-					{
-						WorldSpaceBoundingBox += Primitive->Proxy->GetBounds().GetBox();
-					}
-					LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
+					check(PrimitiveGroup.Primitives.Num() == 0);
+					LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
+					LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
+					LumenSceneData->PrimitiveGroups.RemoveSpan(PrimitiveGroupIndex, 1);
+					LumenSceneData->PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
 				}
 			}
-			else
-			{
-				check(PrimitiveGroup.Primitives.Num() == 0);
-			}
+		}
+
+		// Update multi-component primitive groups or remove them if they are empty
+		for (int32 PrimitiveGroupIndex : PrimitiveGroupsToRemove.Array)
+		{
+			FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
+			check(PrimitiveGroup.RayTracingGroupMapElementId.IsValid());
+
+			LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
 
 			if (PrimitiveGroup.Primitives.Num() == 0)
 			{
+				LumenSceneData->RayTracingGroups.RemoveByElementId(PrimitiveGroup.RayTracingGroupMapElementId);
+				PrimitiveGroup.RayTracingGroupMapElementId = Experimental::FHashElementId();
 				LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
 				LumenSceneData->PrimitiveGroups.RemoveSpan(PrimitiveGroupIndex, 1);
+			}
+			else
+			{
+				// Update bounds
+				FBox WorldSpaceBoundingBox;
+				WorldSpaceBoundingBox.Init();
+				for (const FPrimitiveSceneInfo* Primitive : PrimitiveGroup.Primitives)
+				{
+					WorldSpaceBoundingBox += Primitive->Proxy->GetBounds().GetBox();
+				}
+				LumenSceneData->UpdatePrimitiveGroupCullingInfo(PrimitiveGroup, WorldSpaceBoundingBox);
 			}
 
 			LumenSceneData->PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
