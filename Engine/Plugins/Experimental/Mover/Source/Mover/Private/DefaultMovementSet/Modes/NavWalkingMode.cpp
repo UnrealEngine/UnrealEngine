@@ -228,11 +228,20 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		{
 			if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
 			{
-				bHasNavigationData = NavDataInterface->FindMoveAlongSurface(CachedNavLocation, AdjustedDest, OUT DestNavLocation);
-
-				if (bHasNavigationData)
+				bool bHasValidCachedNavLocation = NavDataInterface->IsNodeRefValid(CachedNavLocation.NodeRef);
+				if (!bHasValidCachedNavLocation)
 				{
-					AdjustedDest = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(AdjustedDest, UpDirection);
+					bHasValidCachedNavLocation = FindNavFloor(AdjustedDest, OUT CachedNavLocation, NavDataInterface.Get());
+				}
+
+				if (bHasValidCachedNavLocation)
+				{
+					bHasNavigationData = NavDataInterface->FindMoveAlongSurface(CachedNavLocation, AdjustedDest, OUT DestNavLocation);
+
+					if (bHasNavigationData)
+					{
+						AdjustedDest = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(AdjustedDest, UpDirection);
+					}
 				}
 			}
 			else
