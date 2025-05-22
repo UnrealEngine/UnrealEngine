@@ -276,7 +276,7 @@ void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulati
 			}
 		};
 
-	switch (InActiveSound.ModulationRouting.VolumeRouting)
+	switch (InActiveSound.ModulationRouting.GetRoutingForDestination(InDestination))
 	{
 	case EModulationRouting::Union:
 	{
