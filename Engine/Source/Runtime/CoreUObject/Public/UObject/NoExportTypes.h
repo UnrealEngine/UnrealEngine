@@ -3046,24 +3046,6 @@ public:
 };
 
 /**
- * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\Interface.h
- */
-
-UCLASS(abstract, noexport, intrinsic, interface, Config = Engine)
-class UInterface : public UObject
-{
-	GENERATED_BODY()
-public:
-	UInterface(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-};
-
-class IInterface
-{
-	GENERATED_BODY()
-};
-
-
-/**
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\Package.h
  */
 

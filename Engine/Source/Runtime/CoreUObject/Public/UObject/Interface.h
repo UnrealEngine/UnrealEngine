@@ -7,23 +7,20 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "Interface.generated.h"
+
 /**
  * Base class for all interfaces
  *
  */
-
+UINTERFACE(MinimalAPI, meta=(IsBlueprintBase="true", CannotImplementInterfaceInBlueprint))
 class UInterface : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UInterface, UObject, CLASS_Interface | CLASS_Abstract, TEXT("/Script/CoreUObject"), CASTCLASS_None, COREUOBJECT_API)
+	GENERATED_BODY()
+public:
 };
 
 class IInterface
 {
-protected:
-
-	virtual ~IInterface() {}
-
-public:
-
-	typedef UInterface UClassType;
+	GENERATED_BODY()
 };
