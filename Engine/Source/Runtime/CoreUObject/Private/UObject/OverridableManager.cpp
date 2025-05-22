@@ -111,7 +111,7 @@ const FOverriddenPropertySet* FOverridableManager::GetOverriddenPropertiesIntern
 }
 
 
-FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation)
+FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation, const bool bDontClearOverrides)
 {
 	// When sub property overrides are going to be restored, it will turn this object back to modified, so let's not restore that operation.
 	// This allows cleanup of the modified state if we end up not overriding any sub properties
@@ -122,7 +122,10 @@ FOverriddenPropertySet* FOverridableManager::RestoreOverrideOperation(TNotNull<U
 
 #if WITH_EDITORONLY_DATA
 	FOverriddenPropertySet& ObjectOverriddenProperties = FindOrAdd(Object);
-	ObjectOverriddenProperties.Reset();
+	if (!bDontClearOverrides)
+	{
+		ObjectOverriddenProperties.Reset();
+	}
 	ObjectOverriddenProperties.SetOverriddenPropertyOperation(Operation, /*CurrentPropertyChain*/nullptr, /*Property*/nullptr);
 	ObjectOverriddenProperties.bNeedsSubobjectTemplateInstantiation = bNeedsSubobjectTemplateInstantiation;
 	return &ObjectOverriddenProperties;

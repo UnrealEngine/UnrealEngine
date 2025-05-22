@@ -432,6 +432,7 @@ public:
 	 * @param CurrentPropertyChain leading to the property being serialized if any, null or empty it will return the node of the object itself
 	 * @return the node containing the information of the overridden property */
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
+	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(FOverriddenPropertyNodeID NodeID) const;
 
 	/**
 	 * Retrieve the overridable operation given the property key
@@ -499,7 +500,7 @@ protected:
 
 	UE_API void RemoveOverriddenSubProperties(FOverriddenPropertyNode& PropertyIterator);
 
-	UE_API UObject* TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, void* ValuePtr) const;
+	UE_API UObject* TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, const void* ValuePtr) const;
 
 private:
 	UPROPERTY()

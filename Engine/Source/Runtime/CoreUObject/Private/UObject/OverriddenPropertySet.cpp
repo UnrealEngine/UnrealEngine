@@ -8,6 +8,7 @@
 #include "UObject/PropertyOptional.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/UObjectThreadContext.h"
 
@@ -348,9 +349,18 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNo
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
 : Object(NotNullGet(InObject))
 {
+	const UObject* KeyObject = InObject;
+#if WITH_EDITORONLY_DATA
+	// subobject pointers inside IDOs never point to another IDO so to keep that consistent, we'll always redirect IDO pointers here to the instance counterpart
+	if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InObject))
+	{
+		KeyObject = Instance;
+	}
+#endif
+
 	// Note: Using ObjectIndex by itself is not sufficient for an enduring unique identifier
 	// as re-instantiation can cause a reuse of the index for another object. Appending the serial solves this issue
-	const int32 ObjectIndex = GUObjectArray.ObjectToIndex(InObject);
+	const int32 ObjectIndex = GUObjectArray.ObjectToIndex(KeyObject);
 	Path = FName(FString::Printf(TEXT("ID_%d_%d"), ObjectIndex, GUObjectArray.AllocateSerialNumber(ObjectIndex)));
 }
 
@@ -520,7 +530,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 			if (NextPropertyIterator)
 			{
 				// Forward any sub queries to the subobject
-				if (UObject* SubObject = ObjectProperty->GetObjectPropertyValue(SubValuePtr))
+				if (UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr))
 				{
 					// This should not be needed in the property grid, as it should already been called on the subobject.
 					return OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation);
@@ -669,7 +679,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 		FPropertyVisitorPath::Iterator NextPropertyIterator = PropertyIterator+1;
 		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(CurrentProperty))
 		{
-			if (UObject* SubObject = ObjectProperty->GetObjectPropertyValue(SubValuePtr))
+			if (UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr))
 			{
 				if (NextPropertyIterator)
 				{
@@ -846,7 +856,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 {
 	checkf(IsValid(Owner), TEXT("Expecting a valid overridable owner"));
 
-	if (ChangeType == EPropertyChangeType::ResetToDefault)
+	if (ChangeType & EPropertyChangeType::ResetToDefault)
 	{
 		if (ParentPropertyNode && Notification == EPropertyNotificationType::PostEdit)
 		{
@@ -979,7 +989,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					PreEditArrayHelper.EmptyAndAddValues(ArrayHelper.Num());
 					for (int32 i = 0; i < ArrayHelper.Num(); i++)
 					{
-						InnerObjectProperty->SetObjectPropertyValue(PreEditArrayHelper.GetElementPtr(i), InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)));
+						InnerObjectProperty->SetObjectPropertyValue(PreEditArrayHelper.GetElementPtr(i), TryGetInstancedSubObjectValue(InnerObjectProperty, ArrayHelper.GetElementPtr(i)));
 					}
 					return;
 				}
@@ -1015,7 +1025,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				auto ArrayAddImpl = [&]()
 				{
 					checkf(ArrayHelper.IsValidIndex(ArrayIndex), TEXT("ArrayAdd change type expected to have an valid index"));
-					if (UObject* AddedSubObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(ArrayIndex)))
+					if (UObject* AddedSubObject = TryGetInstancedSubObjectValue(InnerObjectProperty, ArrayHelper.GetElementPtr(ArrayIndex)))
 					{
 						if(SubPropertyNode)
 						{
@@ -1035,7 +1045,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				auto ArrayRemoveImpl = [&]()
 				{
 					checkf(PreEditArrayHelper.IsValidIndex(ArrayIndex), TEXT("ArrayRemove change type expected to have an valid index"));
-					if (UObject* RemovedSubObject = InnerObjectProperty->GetObjectPropertyValue(PreEditArrayHelper.GetElementPtr(ArrayIndex)))
+					if (UObject* RemovedSubObject = TryGetInstancedSubObjectValue(InnerObjectProperty, PreEditArrayHelper.GetElementPtr(ArrayIndex)))
 					{
 						if(SubPropertyNode)
 						{
@@ -1164,7 +1174,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			// Can only forward to subobject if we have a valid index
 			else if (ArrayHelper.IsValidIndex(ArrayIndex))
 			{
-				if (UObject* SubObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(ArrayIndex)))
+				if (UObject* SubObject = TryGetInstancedSubObjectValue(InnerObjectProperty, ArrayHelper.GetElementPtr(ArrayIndex)))
 				{
 					// This should not be needed in the property grid, as it should already been called on the subobject itself.
 					OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
@@ -1409,7 +1419,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				SubPropertyNode->Operation = EOverriddenPropertyOperation::Replace;
 			}
 		}
-		else if (UObject* SubObject = ObjectProperty->GetObjectPropertyValue(SubValuePtr))
+		else if (UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr))
 		{
 			// This should not be needed in the property grid, as it should already been called on the subobject.
 			OverridableManager.NotifyPropertyChange(Notification, SubObject, NextPropertyIterator, ChangeType);
@@ -1456,7 +1466,7 @@ void FOverriddenPropertySet::RemoveOverriddenSubProperties(FOverriddenPropertyNo
 	PropertyNode.SubPropertyNodeKeys.Empty();
 }
 
-UObject* FOverriddenPropertySet::TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, void* ValuePtr) const
+UObject* FOverriddenPropertySet::TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, const void* ValuePtr) const
 {
 	// Property can be NULL - in that case there is no value.
 	if (!FromProperty)
@@ -1551,6 +1561,11 @@ const FOverriddenPropertyNode* FOverriddenPropertySet::GetOverriddenPropertyNode
 	return nullptr;
 }
 
+const FOverriddenPropertyNode* FOverriddenPropertySet::GetOverriddenPropertyNode(FOverriddenPropertyNodeID NodeID) const
+{
+	return OverriddenPropertyNodes.Find(NodeID);
+}
+
 EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property) const
 {
 	// No need to look further
@@ -1602,7 +1617,7 @@ FOverriddenPropertyNode* FOverriddenPropertySet::SetOverriddenPropertyOperation(
 	// No need to look further
 	// if it is the entire property is replaced or
 	// if it is the FOverriddenPropertySet struct which is always Overridden
-	if (ParentPropertyNode.Operation == EOverriddenPropertyOperation::Replace)
+	if (ParentPropertyNode.Operation == EOverriddenPropertyOperation::Replace && Property)
 	{
 		return nullptr;
 	}

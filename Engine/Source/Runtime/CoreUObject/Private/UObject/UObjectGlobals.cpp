@@ -35,7 +35,6 @@
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/FastReferenceCollector.h"
-#include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectIterator.h"
@@ -3331,15 +3330,6 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 			}
 		}
 	}
-
-#if WITH_EDITORONLY_DATA
-	// if Source has an IDO, make one for Dest and copy it
-	if (UE::IsInstanceDataObjectSupportEnabled(Parameters.SourceObject) && UE::IsInstanceDataObjectImpersonationEnabledOnSave())
-	{
-		UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
-		PropertyBagRepository.DuplicateInstanceDataObject(Parameters.SourceObject, DupRootObject);
-	}
-#endif
 	
 	return DupRootObject;
 }

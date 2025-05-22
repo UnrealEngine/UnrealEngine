@@ -1939,7 +1939,7 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 
 		// When migrating remote objects the only instance where we serialize a CDO is when resetting an object to its archetype state in which case
 		// we want to serialize against the actual object class to get the right delta
-		UStruct* DiffClass = (HasAnyFlags(RF_ClassDefaultObject) && !UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)) ? ObjClass->GetSuperClass() : ObjClass;
+		UClass* DiffClass = (HasAnyFlags(RF_ClassDefaultObject) && !UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)) ? ObjClass->GetSuperClass() : ObjClass;
 
 		// Query if this object data is being impersonated 
 		const UObject* ThisObject = this;
@@ -1949,14 +1949,15 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 			ThisObject = Impersonator;
 			ObjClass = ThisObject->GetClass();
 
-			//@todo FH: Support for Default Object needs to be added when using impersonators
-			const UObject* DiffImpersonator = nullptr; //UE::Private::GetDataImpersonator(DiffObject);
-			DiffObject = DiffImpersonator ? const_cast<UObject*>(DiffImpersonator) : ObjClass->GetDefaultObject(false);
-			if (DiffObject)
+			// Find (or create) an impersonator for the archetype that matches the same class so it's serializable
+			DiffObject = UE::GetTemplateForInstanceDataObject(this, DiffObject, Impersonator->GetClass());
+			if (!DiffObject || !ThisObject->IsA(DiffObject->GetClass()))
 			{
-				DiffClass = DiffObject->GetClass();
+				DiffObject = ObjClass->GetDefaultObject();
 			}
-			ensureAlwaysMsgf(DiffClass == ObjClass, TEXT("Impersonation of '%s' using a different default class not appropriately supported at the moment. Class: '%s', DefaultClass: '%s'")
+			DiffClass = DiffObject ? DiffObject->GetClass() : nullptr;
+
+			ensureAlwaysMsgf(ThisObject->IsA(DiffClass), TEXT("Impersonation of '%s' using a different default class not appropriately supported at the moment. Class: '%s', DefaultClass: '%s'")
 				, *ThisObject->GetPathName(), *ObjClass->GetPathName(), *DiffClass->GetPathName());
 		}
 #endif

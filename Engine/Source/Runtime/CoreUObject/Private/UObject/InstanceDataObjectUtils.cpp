@@ -357,6 +357,20 @@ namespace UE
 		ECVF_Default
 	);
 
+	bool bEnableFullIDOInherritance = true;
+	FAutoConsoleVariableRef EnableFullIDOInherritanceCVar(
+		TEXT("IDO.EnableFullInherritance"),
+		bEnableFullIDOInherritance,
+		TEXT("When enabled, IDO classes will inherrit from an IDO class of the template's super")
+	);
+
+	bool bEnableIDOOuterChain = true;
+	FAutoConsoleVariableRef EnableIDOOuterChainCVar(
+		TEXT("IDO.EnableOuterChain"),
+		bEnableIDOOuterChain,
+		TEXT("When enabled, IDOs of subobjects will be outered to the parent object's IDO")
+	);
+
 	FAutoConsoleCommand EnableIDOUnknownsCommand(
 		TEXT("IDO.Unknowns.Enable"),
 		TEXT("Use this command to toggle IDO.Unknowns.* on or off, or to report their current state."),
@@ -387,6 +401,8 @@ namespace UE
 		EnableIDOsForBlueprintInstancesCVar->Set(bEnabled);
 		EnableIDOArchetypeChainCVar->Set(bEnabled);
 		EnableIDOPlaceholderObjectsCVar->Set(bEnabled);
+		EnableFullIDOInherritanceCVar->Set(bEnabled);
+		EnableIDOOuterChainCVar->Set(bEnabled);
 	}
 
 	static bool AreAllIDOFeaturesEnabled()
@@ -401,7 +417,9 @@ namespace UE
 			bEnableIDOsForBlueprintArchetypes &&
 			bEnableIDOsForBlueprintInstances &&
 			bEnableIDOArchetypeChain &&
-			bEnableIDOPlaceholderObjects;
+			bEnableIDOPlaceholderObjects &&
+			bEnableFullIDOInherritance &&
+			bEnableIDOOuterChain;
 	}
 
 	FAutoConsoleCommand EnableAllIDOFeaturesCommand(
@@ -551,6 +569,11 @@ namespace UE
 	bool IsInstanceDataObjectPlaceholderObjectSupportEnabled()
 	{
 		return bEnableIDOPlaceholderObjects;
+	}
+
+	bool IsInstanceDataObjectOuterChainEnabled()
+	{
+		return bEnableIDOOuterChain;
 	}
 
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
@@ -1032,8 +1055,21 @@ namespace UE
 	{
 		TSet<FPropertyPathName> SuperPropertyPathsFromTree;
 
-		// UClass is required to inherit from UObject
-		UStruct* Super = StructClass->IsChildOf<UClass>() ? UObject::StaticClass() : nullptr;
+		UStruct* Super = nullptr;
+		if (StructClass->IsChildOf<UClass>())
+		{
+			// classes should inherrit from an ido created out of the template super. This way they can be used as archetypes during serialization
+			UClass* TemplateSuper = Cast<UClass>(TemplateStruct->GetSuperStruct()); 
+			if (bEnableFullIDOInherritance && TemplateSuper && TemplateSuper != UObject::StaticClass())
+			{
+				Super = CreateInstanceDataObjectClass(nullptr, nullptr, TemplateSuper, Outer);
+			}
+			else
+			{
+				Super = UObject::StaticClass();
+			}
+		}
+
 
 		if (TemplateStruct)
 		{
@@ -1048,7 +1084,8 @@ namespace UE
 
 			// Gather properties for Super Struct
 			TArray<FProperty*> SuperProperties;
-			for (const FProperty* TemplateProperty : TFieldRange<FProperty>(TemplateStruct))
+			EFieldIterationFlags ExcludeSuperFlags = (EFieldIterationFlags)((uint8)EFieldIterationFlags::Default & ~(uint8)EFieldIterationFlags::IncludeSuper);
+			for (const FProperty* TemplateProperty : TFieldRange<FProperty>(TemplateStruct, ExcludeSuperFlags))
 			{
 				FProperty* SuperProperty = CastFieldChecked<FProperty>(FField::Duplicate(TemplateProperty, Super));
 				SuperProperties.Add(SuperProperty);
@@ -1257,6 +1294,38 @@ namespace UE
 	void CopyTaggedProperties(const UObject* Source, UObject* Dest)
 	{
 		LoadTaggedProperties(SaveTaggedProperties(Source), Dest);
+	}
+
+	UObject* GetTemplateForInstanceDataObject(const UObject* Instance, const UObject* InstanceArchetype, const UClass* InstanceDataObjectClass)
+	{
+		if (IsInstanceDataObjectArchetypeChainEnabled() && Instance && InstanceArchetype && InstanceDataObjectClass)
+		{
+			if (InstanceArchetype == Instance->GetClass()->GetDefaultObject(false))
+			{
+				// if the archetype is a CDO, we can simply use the IDO's CDO because it's data should match.
+				return InstanceDataObjectClass->GetDefaultObject(false);
+			}
+			else
+			{
+				// attempt to find/create an IDO for the archetype. Unfortunately if there's unkown properties involved, the types may not match.
+				UObject* ArchetypeIdo = UE::CreateInstanceDataObject(const_cast<UObject*>(InstanceArchetype));
+				if (ArchetypeIdo && ArchetypeIdo->GetClass() && ArchetypeIdo->IsA(InstanceDataObjectClass))
+				{
+					return ArchetypeIdo;
+				}
+				else if (InstanceArchetype->GetArchetype())
+				{
+					// we need a archetype that is the same type as the IDO but has the same data as the owner's archetype
+					FStaticConstructObjectParameters TemplateParams(InstanceDataObjectClass);
+					TemplateParams.SetFlags |= EObjectFlags::RF_ArchetypeObject;
+					TemplateParams.Outer = GetTransientPackage();
+					UObject* Result = StaticConstructObject_Internal(TemplateParams);
+					CopyTaggedProperties(InstanceArchetype, Result);
+					return Result;
+				}
+			}
+		}
+		return nullptr;
 	}
 
 	static void SetClassFlags(UClass* IDOClass, const UClass* OwnerClass)

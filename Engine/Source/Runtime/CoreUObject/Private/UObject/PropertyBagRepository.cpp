@@ -639,33 +639,6 @@ void FPropertyBagRepository::PostEditChangeChainProperty(const UObject* Object, 
 #endif
 }
 
-UObject* FPropertyBagRepository::DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner)
-{
-	FPropertyBagRepositoryLock LockRepo(this);
-	if (FPropertyBagAssociationData* SourceData = AssociatedData.Find(SourceOwner))
-	{
-		check(SourceData->InstanceDataObject);
-		FPropertyBagAssociationData& DestData = AssociatedData.FindOrAdd(DestOwner);
-		ensure(!DestData.InstanceDataObject);
-
-		UObject* Outer = GetTransientPackage();
-
-		// construct InstanceDataObject
-		FStaticConstructObjectParameters Params(SourceData->InstanceDataObject->GetClass());
-		Params.SetFlags |= EObjectFlags::RF_Transactional;
-		Params.Name = MakeUniqueObjectName(Outer, Params.Class, DestOwner->GetFName(), EUniqueObjectNameOptions::UniversallyUnique);
-		Params.Outer = Outer;
-		DestData.InstanceDataObject = StaticConstructObject_Internal(Params);
-		InstanceDataObjectToOwner.Add(DestData.InstanceDataObject, DestOwner);
-
-		CopyTaggedProperties(SourceData->InstanceDataObject, DestData.InstanceDataObject);
-
-		DestData.bNeedsFixup = SourceData->bNeedsFixup;
-		return DestData.InstanceDataObject;
-	}
-	return nullptr;
-}
-
 void FPropertyBagRepository::PostLoadInstanceDataObject(const UObject* Owner)
 {
 	// fixups may have been applied to the instance during PostLoad and they need to be copied to its IDO
@@ -824,46 +797,35 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 		return BagData->InstanceDataObject;
 	}
 
-	// TODO: Should the IDO or its class be in another package?
-	UObject* Outer = GetTransientPackage();
+	// use the IDO of the outer as the new outer if there is one, otherwise use the transient package
+	UObject* Outer = nullptr;
+	if (IsInstanceDataObjectOuterChainEnabled())
+	{
+		if (const FPropertyBagAssociationData* OuterData = AssociatedData.Find(Owner->GetOuter()))
+		{
+			Outer = OuterData->InstanceDataObject;
+		}
+	}
+	if (!Outer)
+	{
+		Outer = GetTransientPackage();
+	}
 
 	// Construct the class for the IDO.
 	TSharedPtr<FPropertyPathNameTree> PropertyTree = FUnknownPropertyTree(Owner).Find();
 	const FUnknownEnumNames EnumNames(Owner);
 	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
-	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), Outer);
+	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), GetTransientPackage());
 
 	// Find the template for the IDO.
-	UObject* Template = nullptr;
-	if (IsInstanceDataObjectArchetypeChainEnabled())
+
+	//@todoio GetArchetype is pathological for blueprint classes and the event driven loader; the EDL already knows what the archetype is; just calling this->GetArchetype() tries to load some other stuff.
+	UObject* OwnerArchetype = Archive.GetArchetypeFromLoader(Owner);
+	if (!OwnerArchetype)
 	{
-		if (UObject* OwnerArchetype = Owner->GetArchetype())
-		{
-			if (OwnerArchetype == Owner->GetClass()->GetDefaultObject(false))
-			{
-				// if the archetype is a CDO, we can simply use the IDO's CDO because it's data should match.
-				Template = InstanceDataObjectClass->GetDefaultObject(false);
-			}
-			else
-			{
-				// attempt to find/create an IDO for the archetype. Unfortunately if there's unkown properties involved, the types may not match.
-				UObject* ArchetypeIdo = UE::CreateInstanceDataObject(OwnerArchetype);
-				if (ArchetypeIdo && ArchetypeIdo->GetClass() && ArchetypeIdo->IsA(InstanceDataObjectClass))
-				{
-					Template = ArchetypeIdo;
-				}
-				else if (OwnerArchetype->GetArchetype())
-				{
-					// we need a archetype that is the same type as the IDO but has the same data as the owner's archetype
-					FStaticConstructObjectParameters TemplateParams(InstanceDataObjectClass);
-					TemplateParams.SetFlags |= EObjectFlags::RF_ArchetypeObject;
-					TemplateParams.Outer = GetTransientPackage();
-					Template = StaticConstructObject_Internal(TemplateParams);
-					CopyTaggedProperties(OwnerArchetype, Template);
-				}
-			}
-		}
+		OwnerArchetype = Owner->GetArchetype();
 	}
+	UObject* Template = GetTemplateForInstanceDataObject(Owner, OwnerArchetype, InstanceDataObjectClass);
 
 	// Construct the IDO.
 	FStaticConstructObjectParameters Params(InstanceDataObjectClass);

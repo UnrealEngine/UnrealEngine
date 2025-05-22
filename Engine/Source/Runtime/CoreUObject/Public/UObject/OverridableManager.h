@@ -139,8 +139,9 @@ public:
 	 * @param Object to set the override operation on
 	 * @param Operation the override operation to set on the object
 	 * @param bNeedsSubobjectTemplateInstantiation set to true if it will need a sub object template instantiation during postload, false will not do it.
+	 * @param bDontClearOverrides set to true if you don't want to stomp any overrides that currently exist
 	 * @return the overridden properties of the object */
-	COREUOBJECT_API FOverriddenPropertySet* RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation);
+	COREUOBJECT_API FOverriddenPropertySet* RestoreOverrideOperation(TNotNull<UObject*> Object, EOverriddenPropertyOperation Operation, const bool bNeedsSubobjectTemplateInstantiation, const bool bDontClearOverrides = false);
 
 	/**
 	 * Restore some of the overridden state that is not necessarily restored by the CPFUO

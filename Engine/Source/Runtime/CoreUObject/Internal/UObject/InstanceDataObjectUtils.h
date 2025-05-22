@@ -37,6 +37,8 @@ UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave();
 UE_API bool IsInstanceDataObjectArchetypeChainEnabled();
 /** Query if InstanceDataObjects should impose placeholder objects for missing types. */
 UE_API bool IsInstanceDataObjectPlaceholderObjectSupportEnabled();
+/** Query if InstanceDataObjects of subobjects should be outered to the parent object's IDO */
+UE_API bool IsInstanceDataObjectOuterChainEnabled();
 
 UE_API bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
@@ -48,6 +50,9 @@ bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportType)
 
 /** Helper to check if a class is an IDO class. */
 UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
+
+/** When Archetype chains are enabled, find or construct an object of a matching InstanceDataObjectClass with the data in InstanceArchetype */
+UE_API UObject* GetTemplateForInstanceDataObject(const UObject* Instance, const UObject* InstanceArchetype, const UClass* InstanceDataObjectClass);
 
 /** Generate a UClass that contains the union of the properties of PropertyTree and OwnerClass. */
 UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, UClass* OwnerClass, UObject* Outer);
