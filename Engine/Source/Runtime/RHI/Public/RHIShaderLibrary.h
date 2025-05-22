@@ -49,15 +49,3 @@ protected:
 	FString LibraryName;
 	uint32 LibraryId;
 };
-
-class FRHIPipelineBinaryLibrary : public FRHIResource
-{
-public:
-	FRHIPipelineBinaryLibrary(EShaderPlatform InPlatform, FString const& FilePath) : FRHIResource(RRT_PipelineBinaryLibrary), Platform(InPlatform) {}
-	virtual ~FRHIPipelineBinaryLibrary() {}
-
-	FORCEINLINE EShaderPlatform GetPlatform(void) const { return Platform; }
-
-protected:
-	EShaderPlatform Platform;
-};

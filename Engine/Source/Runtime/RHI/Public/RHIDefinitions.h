@@ -1049,7 +1049,6 @@ enum ERHIResourceType : uint8
 	RRT_StagingBuffer,
 	RRT_CustomPresent,
 	RRT_ShaderLibrary,
-	RRT_PipelineBinaryLibrary,
 	RRT_ShaderBundle,
 	RRT_WorkGraphShader,
 	RRT_WorkGraphPipelineState,

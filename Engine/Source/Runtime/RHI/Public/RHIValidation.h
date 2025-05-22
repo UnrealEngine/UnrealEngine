@@ -383,22 +383,6 @@ public:
 		return RHI->RHICreateComputePipelineState(Initializer);
 	}
 
-	virtual FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, FRHIPipelineBinaryLibrary* PipelineBinary) override final
-	{
-		ValidatePipeline(Initializer);
-		FGraphicsPipelineStateRHIRef PSO = RHI->RHICreateGraphicsPipelineState(Initializer);
-		if (PSO.IsValid())
-		{
-			PSO->DSMode = Initializer.DepthStencilState->ActualDSMode;
-		}
-		return PSO;
-	}
-
-	virtual TRefCountPtr<FRHIComputePipelineState> RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer, FRHIPipelineBinaryLibrary* PipelineBinary) override final
-	{
-		return RHI->RHICreateComputePipelineState(Initializer, PipelineBinary);
-	}
-
 	/**
 	* Creates a uniform buffer.  The contents of the uniform buffer are provided in a parameter, and are immutable.
 	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. Thus is need not be threadsafe on platforms that do not support or aren't using an RHIThread
