@@ -163,14 +163,13 @@ public:
 		TArray<FDependsNode*> PointerDependencies;
 		TArray<int32> SortIndexes;
 	};
+	template <bool bLatestVersion>
 	void SerializeLoad(FArchive& Ar,
-		const TUniqueFunction<FDependsNode*(int32)>& GetNodeFromSerializeIndex, FLoadScratch& Scratch);
+		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
+		FLoadScratch& Scratch, FAssetRegistryVersion::Type Version);
 
-	void SerializeLoad_BeforeFlags(FArchive& Ar, FAssetRegistryVersion::Type Version,
-		FDependsNode* PreallocatedDependsNodeDataBuffer, int32 NumDependsNodes, bool bSerializeDependencies,
-		uint32 HardBits, uint32 SoftBits, uint32 HardManageBits, uint32 SoftManageBits);
-	static void GetPropertySetBits_BeforeFlags(uint32& HardBits, uint32& SoftBits,
-		uint32& HardManageBits, uint32& SoftManageBits);
+	void LegacySerializeLoad_BeforeFlags(FArchive& Ar, FAssetRegistryVersion::Type Version,
+		FDependsNode* PreallocatedDependsNodeDataBuffer, int32 NumDependsNodes, bool bSerializeDependencies);
 
 	bool IsDependencyListSorted(UE::AssetRegistry::EDependencyCategory Category) const;
 	void SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory Category, bool bValue);
@@ -193,6 +192,23 @@ private:
 	void PrintReferencersRecursive(const FString& Indent, TSet<const FDependsNode*>& VisitedNodes) const;
 
 	void ConstructFlags();
+
+	template <bool bLatestVersion>
+	void SerializeLoad_PackageDependencies(FArchive& Ar,
+		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
+		FLoadScratch& Scratch, FAssetRegistryVersion::Type Version);
+	template <bool bLatestVersion>
+	void SerializeLoad_NameDependencies(FArchive& Ar,
+		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
+		FLoadScratch& Scratch, FAssetRegistryVersion::Type Version);
+	template <bool bLatestVersion>
+	void SerializeLoad_ManageDependencies(FArchive& Ar,
+		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
+		FLoadScratch& Scratch, FAssetRegistryVersion::Type Version);
+	template <bool bLatestVersion>
+	void SerializeLoad_Referencers(FArchive& Ar,
+		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
+		FLoadScratch& Scratch, FAssetRegistryVersion::Type Version);
 
 	/** The name of the package/object this node represents */
 	FAssetIdentifier Identifier;

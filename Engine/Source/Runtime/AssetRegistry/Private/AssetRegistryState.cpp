@@ -2107,30 +2107,7 @@ void FAssetRegistryState::Load(Archive&& Ar, const FAssetRegistryHeader& Header,
 
 	SetAssetDatas(PreallocatedAssetDataBuffer, Options);
 
-	if (Version < FAssetRegistryVersion::AddedDependencyFlags)
-	{
-		LoadDependencies_BeforeFlags(Ar, Options.bLoadDependencies, Version);
-	}
-	else
-	{
-		int64 DependencySectionSize;
-		Ar << DependencySectionSize;
-		int64 DependencySectionEnd = Ar.Tell() + DependencySectionSize;
-
-#if ASSET_REGISTRY_ALLOW_DEPENDENCY_SERIALIZATION
-		if (Options.bLoadDependencies)
-		{
-			LoadDependencies(Ar);
-		}
-			
-		if (!Options.bLoadDependencies || Ar.IsError())
-		{
-			Ar.Seek(DependencySectionEnd);
-		}
-#else
-		Ar.Seek(DependencySectionEnd);
-#endif
-	}
+	LoadDependencies(Ar, Options, Version);
 
 	int32 LocalNumPackageData = 0;
 	Ar << LocalNumPackageData;
@@ -2172,7 +2149,44 @@ void FAssetRegistryState::Load(Archive&& Ar, const FAssetRegistryHeader& Header,
 	}
 }
 
-void FAssetRegistryState::LoadDependencies(FArchive& Ar)
+void FAssetRegistryState::LoadDependencies(FArchive& Ar, const FAssetRegistryLoadOptions& Options,
+	FAssetRegistryVersion::Type Version)
+{
+	if (Version < FAssetRegistryVersion::AddedDependencyFlags)
+	{
+		LegacyLoadDependencies_BeforeFlags(Ar, Options.bLoadDependencies, Version);
+	}
+	else
+	{
+		int64 DependencySectionSize;
+		Ar << DependencySectionSize;
+		int64 DependencySectionEnd = Ar.Tell() + DependencySectionSize;
+
+#if ASSET_REGISTRY_ALLOW_DEPENDENCY_SERIALIZATION
+		if (Options.bLoadDependencies)
+		{
+			if (Version == FAssetRegistryVersion::LatestVersion)
+			{
+				LoadDependenciesImpl<true>(Ar, Version);
+			}
+			else
+			{
+				LoadDependenciesImpl<false>(Ar, Version);
+			}
+		}
+
+		if (!Options.bLoadDependencies || Ar.IsError())
+		{
+			Ar.Seek(DependencySectionEnd);
+		}
+#else
+		Ar.Seek(DependencySectionEnd);
+#endif
+	}
+}
+
+template <bool bLatestVersion>
+void FAssetRegistryState::LoadDependenciesImpl(FArchive& Ar, FAssetRegistryVersion::Type Version)
 {
 	int32 LocalNumDependsNodes = 0;
 	Ar << LocalNumDependsNodes;
@@ -2200,12 +2214,12 @@ void FAssetRegistryState::LoadDependencies(FArchive& Ar)
 	for (int32 DependsNodeIndex = 0; DependsNodeIndex < LocalNumDependsNodes; DependsNodeIndex++)
 	{
 		FDependsNode* DependsNode = &PreallocatedDependsNodeDataBuffer[DependsNodeIndex];
-		DependsNode->SerializeLoad(Ar, GetNodeFromSerializeIndex, Scratch);
+		DependsNode->SerializeLoad<bLatestVersion>(Ar, GetNodeFromSerializeIndex, Scratch, Version);
 		CachedDependsNodes.Add(DependsNode->GetIdentifier(), DependsNode);
 	}
 }
 
-void FAssetRegistryState::LoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies,
+void FAssetRegistryState::LegacyLoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies,
 	FAssetRegistryVersion::Type Version)
 {
 	int32 LocalNumDependsNodes = 0;
@@ -2229,9 +2243,6 @@ void FAssetRegistryState::LoadDependencies_BeforeFlags(FArchive& Ar, bool bSeria
 		return &PreallocatedDependsNodeDataBuffer[Index];
 	};
 
-	uint32 HardBits, SoftBits, HardManageBits, SoftManageBits;
-	FDependsNode::GetPropertySetBits_BeforeFlags(HardBits, SoftBits, HardManageBits, SoftManageBits);
-
 	TArray<FDependsNode*> DependsNodes;
 	for (int32 DependsNodeIndex = 0; DependsNodeIndex < LocalNumDependsNodes; DependsNodeIndex++)
 	{
@@ -2247,8 +2258,8 @@ void FAssetRegistryState::LoadDependencies_BeforeFlags(FArchive& Ar, bool bSeria
 		}
 
 		// Call the DependsNode legacy serialization function
-		DependsNode->SerializeLoad_BeforeFlags(Ar, Version, PreallocatedDependsNodeDataBuffer, LocalNumDependsNodes,
-			bSerializeDependencies, HardBits, SoftBits, HardManageBits, SoftManageBits);
+		DependsNode->LegacySerializeLoad_BeforeFlags(Ar, Version, PreallocatedDependsNodeDataBuffer,
+			LocalNumDependsNodes, bSerializeDependencies);
 
 		// Register the DependsNode with its AssetIdentifier
 		if (bSerializeDependencies)

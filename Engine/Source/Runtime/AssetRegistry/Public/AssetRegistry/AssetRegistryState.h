@@ -680,8 +680,10 @@ private:
 	static TSharedPtr<FAssetBundleData> FilterBundles(const TSharedPtr<FAssetBundleData>& InAssetBundles,
 		const FAssetRegistrySerializationOptions& Options);
 
-	void LoadDependencies(FArchive& Ar);
-	void LoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies, FAssetRegistryVersion::Type Version);
+	void LoadDependencies(FArchive& Ar, const FAssetRegistryLoadOptions& Options, FAssetRegistryVersion::Type Version);
+	template <bool bLatestVersion>
+	void LoadDependenciesImpl(FArchive& Ar, FAssetRegistryVersion::Type Version);
+	void LegacyLoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies, FAssetRegistryVersion::Type Version);
 
 	void SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDataTagMap&& NewTags);
 

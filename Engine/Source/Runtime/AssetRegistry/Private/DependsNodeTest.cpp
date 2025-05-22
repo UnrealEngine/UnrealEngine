@@ -1130,10 +1130,10 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 
 				{
 					FMemoryReader Reader(Bytes);
-					LoadedA.SerializeLoad(Reader, GetNodeFromSerializeIndex, LoadScratch);
+					LoadedA.SerializeLoad<true>(Reader, GetNodeFromSerializeIndex, LoadScratch, FAssetRegistryVersion::LatestVersion);
 					if (KeepNode2 == EKeepNode2::KeepAlways)
 					{
-						LoadedB.SerializeLoad(Reader, GetNodeFromSerializeIndex, LoadScratch);
+						LoadedB.SerializeLoad<true>(Reader, GetNodeFromSerializeIndex, LoadScratch, FAssetRegistryVersion::LatestVersion);
 					}
 				}
 
