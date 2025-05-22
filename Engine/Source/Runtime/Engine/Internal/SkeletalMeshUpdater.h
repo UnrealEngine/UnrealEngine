@@ -187,7 +187,7 @@ public:
 			if (NumFreeItemBytes > 0)
 			{
 				NumFreeBytes.fetch_sub(NumFreeItemBytes, std::memory_order_relaxed);
-				PoolBucketIndex = PoolBucketIndex++ % NumPoolBuckets;
+				PoolBucketIndex = (PoolBucketIndex + 1) % NumPoolBuckets;
 			}
 		}
 	}
