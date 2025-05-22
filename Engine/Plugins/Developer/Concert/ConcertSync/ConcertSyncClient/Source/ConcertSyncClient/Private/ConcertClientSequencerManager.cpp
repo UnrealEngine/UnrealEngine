@@ -97,6 +97,12 @@ public:
 		return true;
 	}
 
+	void Reset()
+	{
+		bIsFirstEvent = true;
+		CurrentStateEvent.Reset();
+	}
+
 	void AddStateEvent(TSharedPtr<IConcertClientSession>& Session, FConcertSequencerStateEvent InEvent, FConcertClientSequencerManager::EPlaybackMode Mode)
 	{
 		if (!ShouldIncludeMessageForSend(Mode))
@@ -791,6 +797,7 @@ void FConcertClientSequencerManager::OnSequencerTimeChanged(TWeakPtr<ISequencer>
 			}
 			else
 			{
+				OpenSequencer->StateEventPacer->Reset();
 				OpenSequencer->PlaybackMode = EPlaybackMode::Undefined;
 			}
 		}
