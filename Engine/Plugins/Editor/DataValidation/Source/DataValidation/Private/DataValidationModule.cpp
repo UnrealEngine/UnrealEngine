@@ -103,7 +103,7 @@ void FDataValidationModule::RegisterMenus()
 
 	{
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Tools");
-		FToolMenuSection& Section = Menu->AddSection("DataValidation", LOCTEXT("DataValidation", "DataValidation"));
+		FToolMenuSection& Section = Menu->AddSection("DataValidation", LOCTEXT("DataValidation", "Data Validation"));
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(
 			"ValidateData",
 			TAttribute<FText>::Create(&Menu_ValidateDataGetTitle),
