@@ -215,10 +215,15 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		}
 	}
 
-	// Unknown type - see if it's a legacy type
+	// We couldn't handle this type
+#if WITH_EDITORONLY_DATA
+	// See if it's a legacy type
 	VValue LegacyResult = FVRestValueProperty::ConvertToVValueLegacy(Context, Container, Property);
 	V_DIE_UNLESS(LegacyResult);
 	V_RETURN(LegacyResult);
+#else
+	VERSE_UNREACHABLE();
+#endif
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
@@ -472,13 +477,18 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		}
 	}
 
-	// Unknown type - see if it's a legacy type
+	// We couldn't handle this type
+#if WITH_EDITORONLY_DATA
+	// See if it's a legacy type
 	return WriteImpl<bTransactional>(Context, Base, [Context, Container, Property, Value] {
 		if (!FVRestValueProperty::ConvertFromVValueLegacy(Context, Container, Property, Value))
 		{
 			V_DIE_UNLESS(false);
 		}
 	});
+#else
+	VERSE_UNREACHABLE();
+#endif
 }
 
 #undef OP_RESULT_HELPER

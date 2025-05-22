@@ -154,10 +154,10 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FVRestValueProperty();
-#endif
 
 	COREUOBJECT_API static Verse::VValue ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property);
 	COREUOBJECT_API static bool ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value);
+#endif
 
 private:
 
