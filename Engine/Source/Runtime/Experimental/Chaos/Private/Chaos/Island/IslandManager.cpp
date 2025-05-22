@@ -466,6 +466,7 @@ namespace Chaos::Private
 	void FPBDIsland::Reuse()
 	{
 		Flags.bIsSleepAllowed = true;
+		Flags.bIsPartialSleepAllowed = true;
 		Flags.bIsSleeping = true;
 	}
 
@@ -810,6 +811,7 @@ namespace Chaos::Private
 			{
 				// This is a dynamic particle and we know its island
 				EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+				UpdateIslandPartialSleepAllowed(Node->Island, Particle);
 			}
 			else
 			{
@@ -817,6 +819,7 @@ namespace Chaos::Private
 				for (const FPBDIslandConstraint* Edge : Node->Edges)
 				{
 					EnqueueIslandCheckSleep(Edge->Island, bIsSleepAllowed);
+					UpdateIslandPartialSleepAllowed(Edge->Island, Particle);
 				}
 			}
 		}
@@ -1290,6 +1293,8 @@ namespace Chaos::Private
 		Node->Flags.bIsSleeping = bIsSleeping;
 		Node->Flags.bNeedsResim = bNeedsResim;
 
+		UpdateIslandPartialSleepAllowed(Node->Island, Node->Particle);
+
 		// Did we change between dynamic and kinematic?
 		if (bIsDynamic != bWasDynamic)
 		{
@@ -1447,6 +1452,7 @@ namespace Chaos::Private
 
 			const bool bIsSleepAllowed = true;
 			EnqueueIslandCheckSleep(Island, bIsSleepAllowed);
+			UpdateIslandPartialSleepAllowed(Island, Node->Particle);
 		}
 	}
 
@@ -1546,12 +1552,14 @@ namespace Chaos::Private
 		if (Node->Flags.bIsDynamic)
 		{
 			EnqueueIslandCheckSleep(Node->Island, bIsSleepAllowed);
+			UpdateIslandPartialSleepAllowed(Node->Island, Node->Particle);
 		}
 		else
 		{
 			for (FPBDIslandConstraint* Edge : Node->Edges)
 			{
 				EnqueueIslandCheckSleep(Edge->Island, bIsSleepAllowed);
+				UpdateIslandPartialSleepAllowed(Edge->Island, Node->Particle);
 			}
 		}
 	}
@@ -1565,9 +1573,19 @@ namespace Chaos::Private
 		}
 	}
 
+	void FPBDIslandManager::UpdateIslandPartialSleepAllowed(FPBDIsland* Island, const FGeometryParticleHandle* Particle)
+	{
+		// All particles in the island need to allow partial sleep for the island to allow partial sleep.
+		const FPBDRigidParticleHandle* Rigid = Particle->CastToRigidParticle();
+		if (Island != nullptr && Rigid != nullptr)
+		{
+			Island->Flags.bIsPartialSleepAllowed = (Island->Flags.bIsPartialSleepAllowed != 0) && Rigid->PartialIslandSleepAllowed();
+		}
+	}
+
 	FPBDIsland* FPBDIslandManager::MergeNodeIslands(FPBDIslandParticle* Node0, FPBDIslandParticle* Node1)
 	{
-		// NOTE: We only regsiter the islands for merging here. The actual merge takes place later in ProcessMerges.
+		// NOTE: We only register the islands for merging here. The actual merge takes place later in ProcessMerges.
 
 		FPBDIsland* Island0 = (Node0 != nullptr) ? Node0->Island : nullptr;
 		FPBDIsland* Island1 = (Node1 != nullptr) ? Node1->Island : nullptr;
@@ -1825,6 +1843,7 @@ namespace Chaos::Private
 			ParentIsland->Flags.bItemsAdded = true;
 			ParentIsland->Flags.bItemsRemoved = !!ParentIsland->Flags.bItemsRemoved || !!ChildIsland->Flags.bItemsRemoved;
 			ParentIsland->Flags.bIsSleepAllowed = !!ParentIsland->Flags.bIsSleepAllowed && !!ChildIsland->Flags.bIsSleepAllowed;
+			ParentIsland->Flags.bIsPartialSleepAllowed = !!ParentIsland->Flags.bIsPartialSleepAllowed && !!ChildIsland->Flags.bIsPartialSleepAllowed;
 			ParentIsland->Flags.bIsSleeping = !!ParentIsland->Flags.bIsSleeping && !!ChildIsland->Flags.bIsSleeping;
 			ParentIsland->Flags.bWasSleeping = !!ParentIsland->Flags.bWasSleeping || !!ChildIsland->Flags.bWasSleeping;
 			ParentIsland->Flags.bCheckSleep = !!ParentIsland->Flags.bCheckSleep || !!ChildIsland->Flags.bCheckSleep;
@@ -1919,6 +1938,10 @@ namespace Chaos::Private
 		// The next island to add nodes/edges to
 		FPBDIsland* CurrentIsland = Island;
 
+		// Reset partial sleep allowed flag
+		// Will be updated when the island is repopulated (call to EnqueueIslandPartialSleepAllowed) 
+		CurrentIsland->Flags.bIsPartialSleepAllowed = true;
+
 		// Visit all nodes and put connected nodes into an island
 		TArray<FPBDIslandParticle*> NodeQueue;
 		NodeQueue.Reserve(Island->Nodes.Num());
@@ -1940,6 +1963,7 @@ namespace Chaos::Private
 
 				// Add the root node to the island and visit all connected nodes
 				AddNodeToIsland(RootNode, CurrentIsland);
+				UpdateIslandPartialSleepAllowed(CurrentIsland, RootNode->Particle);
 				NodeQueue.Add(RootNode);
 				RootNode->VisitEpoch = VisitEpoch;
 
@@ -1962,6 +1986,7 @@ namespace Chaos::Private
 							if ((EdgeOtherNode != nullptr) && EdgeOtherNode->Flags.bIsDynamic && (EdgeOtherNode->VisitEpoch != VisitEpoch))
 							{
 								AddNodeToIsland(EdgeOtherNode, CurrentIsland);
+								UpdateIslandPartialSleepAllowed(CurrentIsland, EdgeOtherNode->Particle);
 								NodeQueue.Add(EdgeOtherNode);
 								EdgeOtherNode->VisitEpoch = VisitEpoch;
 							}
@@ -2152,7 +2177,7 @@ namespace Chaos::Private
 			// @todo(chaos) : (island sleeping only) we should only need to do this when the state changes... ?
 			if (!Island->Flags.bIsSleeping || (Island->Flags.bIsSleeping != Island->Flags.bWasSleeping) || !!Island->Flags.bCheckSleep)
 			{
-				if (CVars::bChaosSolverPartialIslandSleep && !!Island->Flags.bIsSleepAllowed)
+				if (CVars::bChaosSolverPartialIslandSleep && !!Island->Flags.bIsSleepAllowed && !!Island->Flags.bIsPartialSleepAllowed)
 				{
 					if (!Island->Flags.bIsSleeping)
 					{
@@ -2292,7 +2317,7 @@ namespace Chaos::Private
 		{
 			if (!Island->Flags.bIsSleeping && !!Island->Flags.bIsSleepAllowed && !Island->Flags.bIsUsingCache)
 			{
-				if (!CVars::bChaosSolverPartialIslandSleep)
+				if (!CVars::bChaosSolverPartialIslandSleep || !Island->Flags.bIsPartialSleepAllowed)
 				{
 					// Update the sleep state based on particle movement etc
 					ProcessIslandSleep(Island, Dt);
@@ -2313,6 +2338,7 @@ namespace Chaos::Private
 
 			// This gets set to false again next tick if there are moving kinematics in the island
 			Island->Flags.bIsSleepAllowed = true;
+			Island->Flags.bIsPartialSleepAllowed = true;
 		}
 	}
 

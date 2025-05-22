@@ -177,6 +177,18 @@ namespace ChaosTest
 			}
 		}
 
+		void MakeQueueOfCubes(const int32 Num, const FReal Size = 200)
+		{
+			MakeFloor();
+			const FReal InitialHeight = Size / 2.0f;
+			for (int32 Id = 0; Id < Num; ++Id)
+			{
+				const FReal Y = Size * Id;
+				const FReal Z = InitialHeight;
+				MakeCube(FVec3(0, Y, Z), Size);
+			}
+		}
+
 		void MakeStackOfSpheres(const int32 Num, const FReal Radius = 100)
 		{
 			MakeFloor();
@@ -466,7 +478,7 @@ namespace ChaosTest
 			}
 		}
 		else
-		{			
+		{
 			// The stack wakes up only above the level of where the impulse is applied.
 			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
 			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
@@ -654,6 +666,61 @@ namespace ChaosTest
 			EXPECT_TRUE(Test.ParticleHandles[12]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[13]->ObjectState() == EObjectStateType::Dynamic);
 			EXPECT_TRUE(Test.ParticleHandles[14]->ObjectState() == EObjectStateType::Sleeping);
+		}
+	}
+
+	TEST_P(SleepingTests, CollideWithQueueOfCubes)
+	{
+		const int32 NumOfStackedObjects = 5;
+		const FReal Dimension = 200;
+		const bool bPartialSleepEnabled = true;
+		const bool bAllowPartialSleep = GetParam();
+
+		// Create a stack of cubes
+		FSleepingTest Test(bPartialSleepEnabled);
+		Test.MakeQueueOfCubes(NumOfStackedObjects, /*Size=*/Dimension);
+
+		// Simulate until all particles are sleeping
+		Test.AdvanceUntilSleeping();
+
+		// Check that everything is sleeping
+		for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+		{
+			EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Sleeping);
+		}
+
+		// Create another particle which will collide with the queue
+		FRigidBodyHandle_External* CollidingCube = Test.MakeCube(FVec3(0, -200, 100), 200);
+		CollidingCube->SetV(FVec3(0, 200, 0), true);
+		CollidingCube->SetPartialIslandSleepAllowed(bAllowPartialSleep);
+
+		Test.Advance();
+
+		//// Debug print of all particle positions
+		//for (int32 Id = 0; Id < Test.ParticleHandles.Num(); ++Id)
+		//{
+		//	FRigidBodyHandle_External* ParticleHandle = Test.ParticleHandles[Id];
+		//	printf("Particle Id: %d, State: %d, Position: %f, %f, %f\n", Id,
+		//		ParticleHandle->ObjectState(), ParticleHandle->GetX().X, ParticleHandle->GetX().Y, ParticleHandle->GetX().Z);
+		//}
+
+		if (!bAllowPartialSleep)
+		{
+			// Check that everything is awake
+			for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
+			{
+				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
+			}
+		}
+		else
+		{
+			// Only the colliding cube and first particle in the queue wake up
+			EXPECT_TRUE(Test.ParticleHandles[5]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Sleeping);
 		}
 	}
 
