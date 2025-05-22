@@ -134,9 +134,17 @@ void UMetaHumanCollection::Build(
 	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections = PinnedSlotSelections;
 	SortedPinnedSlotSelections.Sort([](const FMetaHumanPinnedSlotSelection& A, const FMetaHumanPinnedSlotSelection& B) { return A.Selection < B.Selection; });
 
+	UObject* OuterForGeneratedObjects = this;
+	// we use the transient package for the outer in preview builds, to avoid dirtying the collection
+	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+	{
+		OuterForGeneratedObjects = GetTransientPackage();
+	}
+
+
 	Pipeline->GetEditorPipeline()->BuildCollection(
 		this,
-		this,
+		OuterForGeneratedObjects,
 		SortedPinnedSlotSelections,
 		LocalItemsToExclude,
 		BuildInput,

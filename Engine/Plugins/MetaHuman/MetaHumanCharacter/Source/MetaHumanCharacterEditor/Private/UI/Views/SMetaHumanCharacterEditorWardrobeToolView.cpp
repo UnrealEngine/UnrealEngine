@@ -1188,7 +1188,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 	}
 
 	FInstancedStruct BuildInput;
-	if (const UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+	if (UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
 	{
 		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
 		if (BuildInputStruct
@@ -1202,15 +1202,18 @@ void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 
 			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
 			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
+
+
+			Collection->Build(
+				BuildInput,
+				EMetaHumanCharacterPaletteBuildQuality::Preview,
+				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+				UMetaHumanCollection::FOnBuildComplete(),
+				Collection->GetDefaultInstance()->ToPinnedSlotSelections());
+
+			MetaHumanCharacter->MarkPackageDirty();
 		}
 	}
-
-	Collection->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete(),
-		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)

@@ -10,6 +10,7 @@
 
 #include "Algo/Find.h"
 #include "Logging/StructuredLog.h"
+#include "UObject/Package.h"
 
 void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
 {
@@ -41,12 +42,19 @@ void UMetaHumanCharacterInstance::Assemble(
 	// Not used yet
 	const FInstancedStruct AssemblyInput;
 
+	UObject* OuterForGeneratedObjects = this;
+	// we use the transient package for the outer in preview builds, to avoid dirtying the collection
+	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+	{
+		OuterForGeneratedObjects = GetTransientPackage();
+	}
+
 	Collection->GetPipeline()->AssembleCollection(
 		Collection,
 		Quality,
 		RealSlotSelections,
 		FInstancedStruct(),
-		this,
+		OuterForGeneratedObjects,
 		UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
 			this,
 			[this, OnAssembled, OnAssembledNative](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
