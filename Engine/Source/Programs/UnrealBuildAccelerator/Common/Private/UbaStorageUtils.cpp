@@ -819,7 +819,7 @@ namespace uba
 	{
 	}
 
-	bool CompressWriter::CompressToFile(CompressWriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath)
+	bool CompressWriter::CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath)
 	{
 		FileAccessor destinationFile(m_logger, toFile);
 		if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, tempPath))
@@ -829,17 +829,18 @@ namespace uba
 				return false;
 
 		LinearWriterFile destination(destinationFile);
-		if (!CompressFromMemOrFile(out, destination, from, readHandle, readMem, fileSize))
+		if (!CompressFromMemOrFile(destination, from, readHandle, readMem, fileSize))
 			return false;
 		if (lastWriteTime)
 			if (!SetFileLastWriteTime(destinationFile.GetHandle(), lastWriteTime))
 				return m_logger.Error(TC("Failed to set file time on filehandle for %s"), toFile);
 		if (!destinationFile.Close())
 			return false;
+		outCompressedSize = destination.GetWritten();
 		return true;
 	}
 
-	bool CompressWriter::CompressedToMapping(CompressWriteResult& out, u8* readMem, u64 fileSize, const tchar* hint)
+	bool CompressWriter::CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
 	{
 		u64 mappingSize = fileSize + 1024;
 		FileMappingHandle destMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, mappingSize, nullptr, hint);
@@ -853,11 +854,11 @@ namespace uba
 		auto unmapGuard = MakeGuard([&]() { UnmapViewOfFile(m_logger, compressedData, mappingSize, hint); });
 
 		LinearWriterMem destination(compressedData, mappingSize);
-		if (!CompressFromMemOrFile(out, destination, hint, InvalidFileHandle, readMem, fileSize))
+		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize))
 			return false;
 		destGuard.Cancel();
-		out.mappingHandle = destMapping;
-		out.offset = 0;
+		outMappingHandle = destMapping;
+		outMappingSize = destination.GetWritten();
 		return true;
 	}
 
@@ -995,7 +996,7 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressFromMemOrFile(CompressWriteResult& result, LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize)
+	bool CompressWriter::CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize)
 	{
 		if (!destination.Write(&fileSize, sizeof(u64))) // Store file size first in compressed file
 			return false;
@@ -1094,16 +1095,16 @@ namespace uba
 
 		stats.createCasBytesRaw += fileSize;
 		stats.createCasBytesComp += totalWritten;
-
-		result.size = totalWritten;
 		return true;
 	}
 
 	LinearWriterFile::LinearWriterFile(FileAccessor& f) : file(f) {}
-	bool LinearWriterFile::Write(const void* data, u64 dataLen) { return file.Write(data, dataLen); }
+	bool LinearWriterFile::Write(const void* data, u64 dataLen) { written += dataLen; return file.Write(data, dataLen); }
+	u64 LinearWriterFile::GetWritten() { return written; }
 	const tchar* LinearWriterFile::GetHint() { return file.GetFileName(); }
 
 	LinearWriterMem::LinearWriterMem(u8* d, u64 c) : pos(d), size(0), capacity(c) {}
+	u64 LinearWriterMem::GetWritten() { return size; }
 	bool LinearWriterMem::Write(const void* data, u64 dataLen)
 	{
 		u64 newSize = size + dataLen;

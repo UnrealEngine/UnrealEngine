@@ -336,7 +336,7 @@ namespace uba
 
 			if (storeCompressed)
 			{
-				CompressWriteResult res;
+				Storage::WriteResult res;
 				CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
 
 				if (!m_storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, file.name.c_str(), &header, sizeof(header), file.lastWriteTime))

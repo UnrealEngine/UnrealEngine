@@ -55,25 +55,18 @@ namespace uba
 	struct LinearWriter
 	{
 		virtual bool Write(const void* data, u64 dataLen) = 0;
+		virtual u64 GetWritten() = 0;
 		virtual const tchar* GetHint() = 0;
-	};
-
-	struct CompressWriteResult
-	{
-		FileMappingHandle mappingHandle;
-		u64 readSize = InvalidValue;
-		u64 size = InvalidValue;
-		u64 offset = InvalidValue;
 	};
 
 	struct CompressWriter
 	{
 		CompressWriter(Logger& l, BufferSlots& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
 
-		bool CompressToFile(CompressWriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath);
-		bool CompressedToMapping(CompressWriteResult& out, u8* readMem, u64 fileSize, const tchar* hint);
+		bool CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath);
+		bool CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint);
 		bool CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten);
-		bool CompressFromMemOrFile(CompressWriteResult& result, LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize);
+		bool CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize);
 
 		Logger& m_logger;
 		BufferSlots& m_bufferSlots;
@@ -84,18 +77,21 @@ namespace uba
 		bool m_asyncUnmapViewOfFile;
 	};
 
-	struct LinearWriterFile : public LinearWriter
+	struct LinearWriterFile final : public LinearWriter
 	{
 		LinearWriterFile(FileAccessor& f);
 		virtual bool Write(const void* data, u64 dataLen) override;
+		virtual u64 GetWritten() override;
 		virtual const tchar* GetHint() override;
 		FileAccessor& file;
+		u64 written = 0;
 	};
 
-	struct LinearWriterMem : public LinearWriter
+	struct LinearWriterMem final : public LinearWriter
 	{
 		LinearWriterMem(u8* d, u64 c);
 		virtual bool Write(const void* data, u64 dataLen) override;
+		virtual u64 GetWritten() override;
 		virtual const tchar* GetHint() override;
 		u8* pos;
 		u64 size;

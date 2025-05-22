@@ -324,13 +324,13 @@ namespace uba
 		m_externalFileMappingsProvider = std::move(provider);
 	}
 
-	bool StorageImpl::WriteCompressedFile(CompressWriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
+	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
 	{
 		CompressWriter w(m_logger, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
-		return w.CompressToFile(out, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
+		return w.CompressToFile(out.size, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
-	bool StorageImpl::WriteCasFileNoCheck(CompressWriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
+	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
@@ -411,7 +411,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFile(CompressWriteResult& out, const tchar* fileName, const CasKey& casKey)
+	bool StorageImpl::WriteCasFile(WriteResult& out, const tchar* fileName, const CasKey& casKey)
 	{
 		UBA_ASSERT(IsCompressed(casKey) == m_storeCompressed);
 		StringBuffer<> casFile;
@@ -766,7 +766,7 @@ namespace uba
 		casEntry.verified = true;
 		casEntry.exists = false;
 
-		CompressWriteResult res;
+		WriteResult res;
 		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey)))
 			return false;
 
@@ -1982,7 +1982,7 @@ namespace uba
 
 		casEntry.verified = true;
 		deferredLock.Leave();
-		CompressWriteResult res;
+		WriteResult res;
 		if (!WriteCasFile(res, deferredCreation.data, casKey))
 			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 
@@ -2034,7 +2034,7 @@ namespace uba
 		casEntry.verified = true;
 		if (!fileName)
 			return false;
-		CompressWriteResult res;
+		WriteResult res;
 		if (!WriteCasFile(res, fileName, casKey))
 			return false;
 		casEntry.exists = true;
