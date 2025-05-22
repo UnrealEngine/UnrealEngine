@@ -148,6 +148,8 @@ private:
 	/** These values are recomputed and cached during compute desired size, as they may have changed since the previous frame. */
 	mutable int32 NumColumns;
 	mutable int32 NumRows;
+	mutable TSet<int32> CollapsedColumns;
+	mutable TSet<int32> CollapsedRows;
 
 	TSlateAttribute<float, EInvalidateWidgetReason::Layout> MinDesiredSlotWidth;
 	TSlateAttribute<float, EInvalidateWidgetReason::Layout> MinDesiredSlotHeight;
