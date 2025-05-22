@@ -119,7 +119,7 @@ public class Python3 : ModuleRules
 		// todo: This isn't correct for cross-compilation, we need to consider the host platform too
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			var PlatformDir = "Win64";
+			var PlatformDir = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
 
 			PotentialSDKs.AddRange(
 				new PythonSDKPaths[] {
@@ -180,7 +180,14 @@ public class Python3 : ModuleRules
 		// the executable we can guarantee it will be found and loaded
 		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.LinkType == TargetLinkType.Monolithic && IsEnginePython)
 		{
-			RuntimeDependencies.Add("$(TargetOutputDir)/python311.dll", "$(EngineDir)/Binaries/ThirdParty/Python3/Win64/python311.dll", StagedFileType.NonUFS);
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				RuntimeDependencies.Add("$(TargetOutputDir)/arm64/python311.dll", "$(EngineDir)/Binaries/ThirdParty/Python3/WinArm64/python311.dll", StagedFileType.NonUFS);
+			}
+			else
+			{
+				RuntimeDependencies.Add("$(TargetOutputDir)/python311.dll", "$(EngineDir)/Binaries/ThirdParty/Python3/Win64/python311.dll", StagedFileType.NonUFS);
+			}
 		}
 	}
 

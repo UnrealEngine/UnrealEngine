@@ -2,7 +2,11 @@
 REM Run from root of engine installation as CWD. First argument is path to the python installation
 SETLOCAL ENABLEEXTENSIONS
 
-SET python_arch_name=Win64
+IF /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
+	SET python_arch_name=WinArm64
+) ELSE (
+	SET python_arch_name=Win64
+)
 SET python_lib_dest_name=.\Engine\Source\ThirdParty\Python3\%python_arch_name%
 SET python_bin_dest_name=.\Engine\Binaries\ThirdParty\Python3\%python_arch_name%
 
