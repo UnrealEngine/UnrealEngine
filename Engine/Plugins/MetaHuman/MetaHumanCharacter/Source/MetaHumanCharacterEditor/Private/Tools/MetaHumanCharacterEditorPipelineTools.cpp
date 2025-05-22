@@ -224,12 +224,14 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 
 	AddToolPropertySource(PropertyObject);
 
-	PropertyObject->RestoreProperties(this);
+	PropertyObject->RestoreProperties(this, Character->GetName());
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	PropertyObject->SaveProperties(this);
+	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	PropertyObject->SaveProperties(this, Character->GetName());
 
 	PropertyObject->OnPipelineSelectionChanged.Unbind();
 }
