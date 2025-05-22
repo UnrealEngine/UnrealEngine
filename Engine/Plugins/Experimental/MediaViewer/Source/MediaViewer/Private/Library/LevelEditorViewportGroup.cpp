@@ -45,6 +45,9 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FLevelEditorViewportGroup::GetLevelE
 	}
 
 	TArray<TSharedPtr<SLevelViewport>> Viewports = LevelEditor->GetViewports();
+	
+	TSet<FGuid> AddedViewportIds;
+	AddedViewportIds.Reserve(Viewports.Num());
 
 	for (int32 Index = 0; Index < Viewports.Num(); ++Index)
 	{
@@ -63,10 +66,19 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FLevelEditorViewportGroup::GetLevelE
 		}
 
 		const FString ConfigKey = Viewports[Index]->GetConfigKey().ToString();
+
 		const FGuid ViewportId = FLevelEditorViewportImageViewer::FItem::GetIdForViewport(
 			ConfigKey,
 			/* Create id if invalid */ false
 		);
+
+		bool bAlreadyInSet = false;
+		AddedViewportIds.Add(ViewportId, &bAlreadyInSet);
+
+		if (bAlreadyInSet)
+		{
+			continue;
+		}
 
 		if (ViewportId.IsValid())
 		{
