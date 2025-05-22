@@ -113,7 +113,7 @@ public:
 
 	virtual ~FSteamController()
 	{
-		if (SteamInput() != nullptr)
+		if (FSteamSharedModule::IsAvailable() && FSteamSharedModule::Get().AreSteamDllsLoaded() && SteamInput() != nullptr)
 		{
 			SteamInput()->Shutdown();
 		}
