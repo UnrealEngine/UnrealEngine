@@ -57,7 +57,7 @@
 	],
 	"AdditionalFeaturePacks": [
 		{
-			"MountName": "FPWeapon",
+			"MountName": "Weapons",
 			"DetailLevels": [
 				"Standard"
 			]
@@ -69,9 +69,9 @@
 			]
 		},
 		{
-			"MountName": "FirstPersonArms",
+			"MountName": "Characters",
 			"DetailLevels": [
-				"Standard"
+				"High"
 			]
 		}
 	]
