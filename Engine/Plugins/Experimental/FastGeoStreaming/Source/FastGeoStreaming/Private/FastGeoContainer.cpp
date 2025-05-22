@@ -291,12 +291,14 @@ bool UFastGeoContainer::HasAnyPendingTasks() const
 
 bool UFastGeoContainer::HasAnyPendingCreateTasks() const
 {
-	return PendingCreate.HasAnyPendingState();
+	// Physics state can have no PendingState but OnAsyncCreatePhysicsStateEnd_GameThread has not been called yet
+	return (PhysicsStateCreation == EPhysicsStateCreation::Creating) || PendingCreate.HasAnyPendingState();
 }
 
 bool UFastGeoContainer::HasAnyPendingDestroyTasks() const
 {
-	return PendingDestroy.HasAnyPendingState();
+	// Physics state can have no PendingState but OnAsyncDestroyPhysicsStateEnd_GameThread has not been called yet
+	return (PhysicsStateCreation == EPhysicsStateCreation::Destroying) || PendingDestroy.HasAnyPendingState();
 }
 
 FFastGeoComponentCluster* UFastGeoContainer::GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex)
@@ -735,22 +737,22 @@ void UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread);
 
+	PendingCreate.PhysicsState.ComponentsToProcess = &CollisionComponents;
+	check(PendingCreate.PhysicsState.TotalNumProcessed == 0);
+
 	UWorld* World = GetWorld();
 	check(World);
 	FPhysScene* PhysScene = World->GetPhysicsScene();
 	check(PhysScene);
 	PhysScene->PushAsyncCreatePhysicsStateJob(this);
-
-	check(!PendingCreate.bPhysicsState);
-	PendingCreate.bPhysicsState = true;
 }
 
 void UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread);
 
-	check(!PendingDestroy.bPhysicsState);
-	PendingDestroy.bPhysicsState = true;
+	PendingDestroy.PhysicsState.ComponentsToProcess = &CollisionComponents;
+	check(PendingDestroy.PhysicsState.TotalNumProcessed == 0);
 
 	UWorld* World = GetWorld();
 	check(World);
@@ -781,27 +783,36 @@ UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
 	return const_cast<UFastGeoContainer*>(this);
 }
 
-void UFastGeoContainer::OnAsyncCreatePhysicsState()
+bool UFastGeoContainer::OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsState);
-	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
+	check((PhysicsStateCreation == EPhysicsStateCreation::NotCreated) || 
+		  ((PhysicsStateCreation == EPhysicsStateCreation::Creating) && (PendingCreate.PhysicsState.TotalNumProcessed > 0) && !PendingCreate.PhysicsState.IsCompleted()));
 	PhysicsStateCreation = EPhysicsStateCreation::Creating;
 
-	for (FFastGeoComponent* Component : CollisionComponents)
+	check(PendingCreate.PhysicsState.ComponentsToProcess);
+	for (int Index = PendingCreate.PhysicsState.TotalNumProcessed; Index < PendingCreate.PhysicsState.ComponentsToProcess->Num(); ++Index)
 	{
+		FFastGeoComponent* Component = (*PendingCreate.PhysicsState.ComponentsToProcess)[Index];
 		Component->OnAsyncCreatePhysicsState();
+		++PendingCreate.PhysicsState.TotalNumProcessed;
+		if (!PendingCreate.PhysicsState.IsCompleted() && Timeout.IsExpired())
+		{
+			return false;
+		}
 	}
+
+	return true;
 }
 
 void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread);
+	check(PendingCreate.PhysicsState.ComponentsToProcess && PendingCreate.PhysicsState.IsCompleted());
+	PendingCreate.PhysicsState.Reset();
 	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
 	PhysicsStateCreation = EPhysicsStateCreation::Created;
-
-	check(PendingCreate.bPhysicsState);
-	PendingCreate.bPhysicsState = false;
-
+	
 	// This loop could be removed if component's PhysicsStateCreation was removed
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
@@ -821,23 +832,32 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	}
 }
 
-void UFastGeoContainer::OnAsyncDestroyPhysicsState()
+bool UFastGeoContainer::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsState);
-	for (FFastGeoComponent* Component : CollisionComponents)
+
+	//for (FFastGeoComponent* Component : CollisionComponents)
+	check(PendingDestroy.PhysicsState.ComponentsToProcess);
+	for (int Index = PendingDestroy.PhysicsState.TotalNumProcessed; Index < PendingDestroy.PhysicsState.ComponentsToProcess->Num(); ++Index)
 	{
+		FFastGeoComponent* Component = (*PendingDestroy.PhysicsState.ComponentsToProcess)[Index];
 		Component->OnAsyncDestroyPhysicsState();
+		++PendingDestroy.PhysicsState.TotalNumProcessed;
+		if (!PendingDestroy.PhysicsState.IsCompleted() && Timeout.IsExpired())
+		{
+			return false;
+		}
 	}
+	return true;
 }
 
 void UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread);
+	check(PendingDestroy.PhysicsState.ComponentsToProcess && PendingDestroy.PhysicsState.IsCompleted());
+	PendingDestroy.PhysicsState.Reset();
 	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
 	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
-
-	check(PendingDestroy.bPhysicsState);
-	PendingDestroy.bPhysicsState = false;
 
 	// This loop could be removed if component's PhysicsStateCreation was removed
 	for (FFastGeoComponent* Component : CollisionComponents)

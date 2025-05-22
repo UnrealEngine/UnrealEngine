@@ -1881,10 +1881,6 @@ void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs(bool bWaitForCompletion)
 	if (AsyncPhysicsStateJobQueue.IsValid())
 	{
 		AsyncPhysicsStateJobQueue->Tick(bWaitForCompletion);
-		if (AsyncPhysicsStateJobQueue->IsCompleted())
-		{
-			AsyncPhysicsStateJobQueue.Reset();
-		}
 	}
 }
 

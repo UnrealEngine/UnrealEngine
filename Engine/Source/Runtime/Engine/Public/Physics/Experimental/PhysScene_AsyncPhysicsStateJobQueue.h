@@ -31,7 +31,8 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		{
 			return Processor && ::IsValid(Processor->GetAsyncPhysicsStateObject());
 		}
-		void Execute() const;
+
+		bool Execute(UE::FTimeout& Timeout) const;
 		void OnPreExecute_GameThread() const;
 		void OnPostExecute_GameThread() const;
 
@@ -49,31 +50,6 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		EJobType Type;
 	};
 
-	struct FJobSet
-	{
-		void Add(const FJob& Job)
-		{
-			Jobs.Add(Job);
-		}
-
-		int32 Remove(const FJob& Job)
-		{
-			return Jobs.Remove(Job);
-		}
-
-		bool IsEmpty() const
-		{
-			return Jobs.IsEmpty();
-		}
-
-		void OnPreExecute_GameThread() const;
-		void Execute() const;
-		void OnPostExecute_GameThread() const;
-
-	private:
-		TSet<FJob> Jobs;
-	};
-
 	void Tick(bool bWaitForCompletion = false);
 	void AddJob(const FJob& Job);
 	void RemoveJob(const FJob& Job);
@@ -81,18 +57,24 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 
 private:
 
-	void Launch();
-	void WaitForAsyncTasksExecution();
-	bool AreAsyncTasksExecuted() const;
-	void OnAsyncTasksExecuted();
+	void LaunchAsyncJobTask();
+	void ExecuteJobsAsync(double TimeBudgetSeconds);
 	void OnUpdateLevelStreamingDone();
-	void TriggerIsReadyToRunAsyncTasksEvent();
 
-	FPhysScene* PhysScene;
-	using FJobs = TUniquePtr<FJobSet>;
-	FJobs PendingJobs;
-	TArray<FJobs> PipedJobs;
-	TArray<UE::Tasks::FTask> PipeTasks;
-	TOptional<UE::Tasks::FTaskEvent> IsReadyToRunAsyncTasksEvent;
-	UE::Tasks::FPipe Pipe{ TEXT("FPhysScene::AsyncCreatePhysicStateQueue") };
+	// GameThread variables
+	FPhysScene* PhysScene = nullptr; // The Physics scene
+	UE::Tasks::FTask AsyncJobTask; // The async task
+
+	// Async Task variables
+	int32 TaskEpoch = 0; // Last epoch used by the async task
+	double UsedAsyncTaskTimeBudgetSec = 0; // Time used in the async task since the last epoch update
+
+	// Variables access/modified by both the GameThread and the async task
+	mutable FRWLock JobsLock; // Lock used to protect jobs to execute, executing and completed
+	TArray<FJob> JobsToExecute;
+	TOptional<FJob> ExecutingJob;
+	TArray<FJob> CompletedJobs;
+
+	std::atomic<bool> bIsBlocking = false; // Notifies to the async task that we are block waiting for the task to complete
+	std::atomic<int32> GameThreadEpoch = 0; // Epoch updated by the GameThread at every frame and used by the async task to reset UsedAsyncTaskTimeBudgetSec
 };

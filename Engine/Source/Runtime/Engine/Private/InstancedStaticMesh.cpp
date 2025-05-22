@@ -2788,7 +2788,6 @@ void UInstancedStaticMeshComponent::OnDestroyPhysicsState()
 
 void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
 
 	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
@@ -2798,10 +2797,10 @@ void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	bNavigationRelevant = IsNavigationRelevant();
 }
 
-void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
+bool UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState);
-	USceneComponent::OnAsyncDestroyPhysicsState();
+	USceneComponent::OnAsyncDestroyPhysicsState(Timeout);
 
 	check(InstanceBodies.IsEmpty());
 	for (FBodyInstance*& Instance : AsyncDestroyPhysicsStatePayload)
@@ -2813,6 +2812,7 @@ void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
 		}
 	}
 	AsyncDestroyPhysicsStatePayload.Empty();
+	return true;
 }
 
 Chaos::FPhysicsObject* UInstancedStaticMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const

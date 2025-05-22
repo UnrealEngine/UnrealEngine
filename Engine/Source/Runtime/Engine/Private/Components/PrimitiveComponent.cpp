@@ -1044,7 +1044,6 @@ void UPrimitiveComponent::SendPhysicsTransform(ETeleportType Teleport)
 
 void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 	check(AllowsAsyncPhysicsStateDestruction());
 
 	// we remove welding related to this component
@@ -1062,7 +1061,7 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
 }
 
-void UPrimitiveComponent::OnAsyncDestroyPhysicsState()
+bool UPrimitiveComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::OnAsyncDestroyPhysicsState);
 	
@@ -1073,7 +1072,7 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsState()
 		AsyncTermBodyPayload.Reset();
 	}
 
-	Super::OnAsyncDestroyPhysicsState();
+	return Super::OnAsyncDestroyPhysicsState(Timeout);
 }
 
 void UPrimitiveComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()

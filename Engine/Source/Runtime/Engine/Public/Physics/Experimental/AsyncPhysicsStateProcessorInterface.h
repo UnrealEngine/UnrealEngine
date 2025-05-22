@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "Misc/Timeout.h"
 
 // Interface used by FPhysScene_AsyncPhysicsStateJobQueue
 
@@ -28,7 +29,7 @@ public:
 	virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const {}
 
 	/** Used to create any physics engine information for this component outside of the GameThread. */
-	virtual void OnAsyncCreatePhysicsState() {}
+	virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut) { return true; }
 
 	/** Called on the GameThread once the component's physic engine information is created. */
 	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() {}
@@ -37,7 +38,7 @@ public:
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() {}
 
 	/** Used to destroy any physics engine information for this component outside of the GameThread. */
-	virtual void OnAsyncDestroyPhysicsState() {}
+	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& TimeOut) { return true; }
 
 	/** Called on the GameThread once the component's physic engine information is destroyed. */
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() {}

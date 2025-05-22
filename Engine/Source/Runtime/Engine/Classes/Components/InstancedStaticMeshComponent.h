@@ -522,7 +522,7 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override;
+	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
 
 public:

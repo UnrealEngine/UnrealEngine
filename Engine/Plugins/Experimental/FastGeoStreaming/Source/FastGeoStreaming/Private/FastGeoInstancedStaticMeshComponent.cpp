@@ -197,8 +197,6 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsState()
 
 void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
-
 	FFastGeoComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
 
 	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload

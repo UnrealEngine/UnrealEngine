@@ -2200,11 +2200,12 @@ UObject* UActorComponent::GetAsyncPhysicsStateObject() const
 	return const_cast<UActorComponent*>(this);
 }
 
-void UActorComponent::OnAsyncCreatePhysicsState()
+bool UActorComponent::OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncCreatePhysicsState);
 	check(AllowsAsyncPhysicsStateCreation());
 	OnCreatePhysicsState();
+	return true;
 }
 
 void UActorComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
@@ -2225,7 +2226,6 @@ void UActorComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 
 void UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 	GlobalDestroyPhysicsDelegate.Broadcast(this);
 	ensureMsgf(bRegistered, TEXT("Component has physics state when not registered (%s)"), *GetFullName()); // should not have physics state unless we are registered
 }

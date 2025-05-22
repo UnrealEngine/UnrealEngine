@@ -29,6 +29,24 @@ struct FFastGeoComponentClusterPendingState
 {
 	struct FRenderState
 	{
+		FRenderState()
+		{
+			Reset();
+		}
+
+		void Reset()
+		{
+			ComponentsToProcess.Reset();
+			NumToProcess = 0;
+			NumProcessed = 0;
+			TotalNumProcessed = 0;
+		}
+
+		bool IsCompleted() const
+		{
+			return TotalNumProcessed >= ComponentsToProcess.Num();
+		}
+
 		TArray<FFastGeoPrimitiveComponent*> ComponentsToProcess;
 
 		int32 NumToProcess;
@@ -36,7 +54,27 @@ struct FFastGeoComponentClusterPendingState
 		int32 TotalNumProcessed;
 	} RenderState;
 
-	bool bPhysicsState;
+	struct FPhysicsState
+	{
+		FPhysicsState()
+		{
+			Reset();
+		}
+
+		void Reset()
+		{
+			ComponentsToProcess = nullptr;
+			TotalNumProcessed = 0;
+		}
+
+		bool IsCompleted() const
+		{
+			return !ComponentsToProcess || (TotalNumProcessed >= ComponentsToProcess->Num());
+		}
+
+		TArray<FFastGeoComponent*>* ComponentsToProcess;
+		std::atomic<int32> TotalNumProcessed;
+	} PhysicsState;
 
 	bool bIsInBlockingWait;
 	
@@ -47,15 +85,15 @@ struct FFastGeoComponentClusterPendingState
 
 	void Reset()
 	{
-		RenderState.ComponentsToProcess.Reset();
-		RenderState.NumToProcess = 0;
-		RenderState.NumProcessed = 0;
-		RenderState.TotalNumProcessed = 0;
+		RenderState.Reset();
+		PhysicsState.Reset();
 		bIsInBlockingWait = false;
-		bPhysicsState = false;
 	}
 
-	bool HasAnyPendingState() const { return RenderState.TotalNumProcessed < RenderState.ComponentsToProcess.Num() || bPhysicsState; }
+	bool HasAnyPendingState() const
+	{ 
+		return !RenderState.IsCompleted() || !PhysicsState.IsCompleted();
+	}
 };
 
 UCLASS(Within = Level)
@@ -111,10 +149,10 @@ public:
 	virtual bool AllowsAsyncPhysicsStateDestruction() const override final;
 	virtual bool IsAsyncPhysicsStateCreated() const override final;
 	virtual UObject* GetAsyncPhysicsStateObject() const override final;
-	virtual void OnAsyncCreatePhysicsState() override;
+	virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout) override;
 	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
-	virtual void OnAsyncDestroyPhysicsState() override;
+	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
 	//~ End IAsyncPhysicsStateProcessor

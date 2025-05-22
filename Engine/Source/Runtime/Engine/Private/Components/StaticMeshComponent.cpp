@@ -971,7 +971,6 @@ void UStaticMeshComponent::OnDestroyPhysicsState()
 
 void UStaticMeshComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnAsyncDestroyPhysicsStateEnd_GameThread);
 	Super::OnAsyncDestroyPhysicsStateEnd_GameThread();
 
 	bNavigationRelevant = IsNavigationRelevant();
