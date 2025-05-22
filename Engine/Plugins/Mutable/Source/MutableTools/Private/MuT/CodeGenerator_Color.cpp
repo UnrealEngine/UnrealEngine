@@ -334,7 +334,7 @@ namespace mu
 			// This argument is required
 			base = GenerateMissingImageCode(TEXT("Sample image"), EImageFormat::RGB_UByte, Typed->GetMessageContext(), ImageOptions);
 		}
-		base = GenerateImageFormat(base, EImageFormat::RGB_UByte);
+		base = GenerateImageFormat(base, EImageFormat::RGBA_UByte);
 		op->Image = base;
 
 		FScalarGenerationResult ChildResult;
