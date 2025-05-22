@@ -5087,7 +5087,10 @@ void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSoun
 #if WITH_EDITOR
 		if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(InActiveSound.GetAudioComponentID()))
 		{
-			OwnerActorName = AudioComponent->GetOwner()->GetActorLabel(false);
+			if (const AActor* OwnerActor = AudioComponent->GetOwner())
+			{
+				OwnerActorName = OwnerActor->GetActorLabel(false);
+			}
 		}
 #endif // WITH_EDITOR
 

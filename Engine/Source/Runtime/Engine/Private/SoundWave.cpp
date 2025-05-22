@@ -3884,7 +3884,10 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 #if WITH_EDITOR
 				if (const TObjectPtr<UAudioComponent> AudioComponent = UAudioComponent::GetAudioComponentFromID(ActiveSound.GetAudioComponentID()))
 				{
-					OwnerActorName = AudioComponent->GetOwner()->GetActorLabel(false);
+					if (const AActor* OwnerActor = AudioComponent->GetOwner())
+					{
+						OwnerActorName = OwnerActor->GetActorLabel(false);
+					}
 				}
 #endif // WITH_EDITOR
 
