@@ -5,12 +5,14 @@
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "UObject/Package.h"
 #include "Widgets/Images/SImage.h"
 #include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IStructureDataProvider.h"
@@ -414,6 +416,8 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddSP(this, &FInstancedStructDetails::OnObjectsReinstanced);
 
 	HeaderRow
+		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnCopyInstancedStruct)))
+		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnPasteInstancedStruct), FCanExecuteAction::CreateSP(this, &FInstancedStructDetails::CanPasteInstancedStruct)))
 		.NameContent()
 		[
 			StructPropertyHandle->CreatePropertyNameWidget()
@@ -425,6 +429,68 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 			SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
 		]
 		.IsEnabled(StructProperty->IsEditable());
+}
+
+void FInstancedStructDetails::OnCopyInstancedStruct() const
+{
+	FString Value;
+	StructProperty->GetValueAsFormattedString(Value, PPF_Copy);
+
+	FPlatformApplicationMisc::ClipboardCopy(*Value);
+}
+
+bool FInstancedStructDetails::CanPasteInstancedStruct() const
+{
+	FString Value;
+	FPlatformApplicationMisc::ClipboardPaste(Value);
+
+	if (StructProperty && StructPicker && !Value.IsEmpty())
+	{
+		bool bCanPasteValue = true;
+		FInstancedStruct TempInstancedStructValue;
+
+		// This value actually a valid instanced struct?
+		{
+			const TCHAR* Buffer = *Value;
+			bCanPasteValue = TempInstancedStructValue.ImportTextItem(Buffer, PPF_Copy, nullptr, nullptr);
+		}
+
+		// Is this value compatible with our property type?
+		if (bCanPasteValue)
+		{
+			if (!StructPicker->CanChangeStructType())
+			{
+				// Can only apply the value if the new struct type matches the existing struct type of every instance
+				StructProperty->EnumerateConstRawData([&bCanPasteValue, &TempInstancedStructValue](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+				{
+					const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(RawData);
+					bCanPasteValue = InstancedStruct && InstancedStruct->GetScriptStruct() == TempInstancedStructValue.GetScriptStruct();
+					return bCanPasteValue;
+				});
+			}
+			else if (const UScriptStruct* BaseScriptStruct = StructPicker->GetBaseScriptStruct())
+			{
+				// Can only apply the value if the new struct type is compatible with our base struct type, or the new struct type is null
+				if (const UScriptStruct* TempInstancedScriptStruct = TempInstancedStructValue.GetScriptStruct())
+				{
+					bCanPasteValue = TempInstancedScriptStruct->IsChildOf(BaseScriptStruct);
+				}
+			}
+		}
+
+		return bCanPasteValue;
+	}
+
+	return false;
+}
+
+void FInstancedStructDetails::OnPasteInstancedStruct()
+{
+	FString Value;
+	FPlatformApplicationMisc::ClipboardPaste(Value);
+
+	FScopedTransaction Transaction(LOCTEXT("Paste", "Paste Property"));
+	StructProperty->SetValueFromFormattedString(*Value, PPF_Copy);
 }
 
 void FInstancedStructDetails::OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap)

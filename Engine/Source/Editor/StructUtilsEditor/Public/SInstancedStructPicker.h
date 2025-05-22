@@ -50,6 +50,16 @@ public:
 
 	void Construct(const FArguments& InArgs, TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyUtilities> InPropertyUtils);
 
+	const UScriptStruct* GetBaseScriptStruct() const
+	{
+		return BaseScriptStruct.Get();
+	}
+
+	bool CanChangeStructType() const
+	{
+		return bCanChangeStructType;
+	}
+
 	FOnStructPicked OnStructPicked;
 
 private:
@@ -59,6 +69,9 @@ private:
 
 	/** The base struct that we're allowing to be picked (controlled by the "BaseStruct" meta-data) */
 	TWeakObjectPtr<UScriptStruct> BaseScriptStruct = nullptr;
+
+	/** Can we change the struct type at all? (controlled by the "StructTypeConst" meta-data) */
+	bool bCanChangeStructType = true;
 
 	/** The array of allowed structs (additionally to the meta-data) */
 	TArray<TSoftObjectPtr<const UScriptStruct>> AllowedStructs;

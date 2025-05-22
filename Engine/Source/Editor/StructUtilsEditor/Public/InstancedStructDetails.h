@@ -33,6 +33,11 @@ public:
 
 private:
 
+	void OnCopyInstancedStruct() const;
+
+	bool CanPasteInstancedStruct() const;
+	void OnPasteInstancedStruct();
+
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
 	void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 

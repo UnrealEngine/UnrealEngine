@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "StructUtils/InstancedStruct.h"
+
+#include "Misc/PackageName.h"
 #include "StructUtils/StructView.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/Linker.h"
@@ -282,6 +285,12 @@ bool FInstancedStruct::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UOb
 		{
 			StructPathName.Reset();
 			StructPathName.Append(NewName.ToString());
+		}
+
+		// Extra validation when pasting, as we may be importing random data from the clipboard and this avoids LoadObject warning log spam
+		if ((PortFlags & PPF_Copy) && !FPackageName::IsValidObjectPath(StructPathName.ToView()))
+		{
+			return false;
 		}
 
 		// Make sure the struct is actually loaded before trying to import the text (this boils down to FindObject if the struct is already loaded).

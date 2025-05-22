@@ -159,12 +159,14 @@ void SInstancedStructPicker::Construct(const FArguments& InArgs, TSharedPtr<IPro
 		}
 	}
 
+	bCanChangeStructType = !StructProperty->HasMetaData(NAME_StructTypeConst);
+
 	ChildSlot
 	[
 		SAssignNew(ComboButton, SComboButton)
 		.OnGetMenuContent(this, &SInstancedStructPicker::GenerateStructPicker)
 		.ContentPadding(0)
-		.IsEnabled(StructProperty->IsEditable() && !StructProperty->HasMetaData(NAME_StructTypeConst))
+		.IsEnabled(StructProperty->IsEditable() && bCanChangeStructType)
 		.ButtonContent()
 		[
 			SNew(SHorizontalBox)
