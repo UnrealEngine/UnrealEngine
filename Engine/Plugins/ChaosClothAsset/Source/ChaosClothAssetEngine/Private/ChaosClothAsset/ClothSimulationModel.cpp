@@ -288,10 +288,8 @@ FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<c
 		LodModel.WeightMaps.Reserve(WeightMapNames.Num());
 		for (const FName& WeightMapName : WeightMapNames)
 		{
-			if (IsNameUsedInProperties(WeightMapName) || IsNameReserved(WeightMapName))  // Only copy weight map used by properties - TODO: Add a switch or flag to disable this behavior when enabling runtime weightmap switching
-			{
-				LodModel.WeightMaps.Add(WeightMapName) = Cloth.GetWeightMap(WeightMapName);
-			}
+			// Keep all weight maps to allow runtime switching.
+			LodModel.WeightMaps.Add(WeightMapName) = Cloth.GetWeightMap(WeightMapName);
 		}
 
 		// Copy vertex and face sets
