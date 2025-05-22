@@ -182,6 +182,7 @@ private:
 	void SetGraphicsPreset(EGraphicsPreset InGraphicsPreset);
 	EGraphicsPreset GetGraphicsPreset() const { return SelectedGraphicsPreset; }
 
+	void ResetVariants();
 	EVisibility GetVariantsVisibility() const;
 	TSharedRef< SWidget > GetVariantsDropdownContent();
 	FText GetVariantsButtonText() const;
