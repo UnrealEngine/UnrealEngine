@@ -65,6 +65,8 @@ namespace uba
 		bool RefreshDirectory(const tchar* dirName, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
+		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize);
+		bool DeleteVirtualFile(const tchar* filePath);
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
 		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
 
@@ -75,6 +77,11 @@ namespace uba
 
 		using GetNextProcessFunction = Function<bool(Process& handle, NextProcessInfo& outNextProcess, u32 prevExitCode)>;
 		void RegisterGetNextProcess(GetNextProcessFunction&& function); // Register a custom service (that can be communicated with from the remote agents)
+
+		bool GetOutputFileSize(u64& outSize, const tchar* filePath); // Available if ShouldWriteToDisk is false
+		bool GetOutputFileData(void* outData, const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
+		bool WriteOutputFile(const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
+
 
 		const tchar* GetId(); // Id for session. Will be "yymmdd_hhmmss" unless SessionCreateInfo.useUniqueId is set to false
 		u32 GetActiveProcessCount(); // Current active processes running inside session
@@ -136,8 +143,8 @@ namespace uba
 		
 		struct MemoryMap { StringBuffer<128> name; u64 size = 0; };
 		struct FileMappingEntry;
-		bool CreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
-		bool CreateMemoryMapFromView(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
+		bool GetOrCreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
+		bool GetOrCreateMemoryMapFromStorage(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
 
 		bool RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize = 0, u64 lastWriteTime = 0, bool invalidateStorage = true);
 		u32 RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName);
@@ -147,6 +154,11 @@ namespace uba
 		virtual void PrintSessionStats(Logger& logger);
 
 		virtual bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
+		virtual bool CreateVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const void* memory, u64 memorySize);
+		virtual bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, FileMappingHandle mappingHandle, u64 mappingSize, u64 mappingOffset);
+		virtual bool GetOutputFileSizeInternal(u64& outSize, const StringKey& fileNameKey, StringView filePath);
+		virtual bool GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
+		virtual bool WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 
 		virtual bool ProcessThreadStart(ProcessImpl& process);
 		virtual bool GetInitResponse(InitResponse& out, const InitMessage& msg);
@@ -180,6 +192,8 @@ namespace uba
 
 		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
 		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
+		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize);
+		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(const tchar* key, const tchar* value);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
@@ -268,10 +282,13 @@ namespace uba
 			u16 refCount = 0;
 			u8 usedCount = 0;
 			u8 usedCountBeforeFree = 0;
-			bool isDir = false;
-			bool handled = false;
-			bool success = false;
-			bool canBeFreed = false;
+
+			u8 isDir:1 = false;
+			u8 handled:1 = false;
+			u8 success:1 = false;
+			u8 canBeFreed:1 = false;
+			u8 createIndependentMapping:1 = false;
+			u8 isInvisible:1 = false;
 
 			#if UBA_DEBUG_TRACK_MAPPING
 			TString name;

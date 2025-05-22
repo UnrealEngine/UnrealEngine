@@ -463,6 +463,16 @@ namespace uba
 		#endif
 	}
 
+	void ProcessImpl::TraverseOutputFiles(const Function<void(StringView file)>& func)
+	{
+		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
+		for (auto& kv : m_shared.writtenFiles)
+		{
+			WrittenFile& wf = kv.second;
+			func(wf.name);
+		}
+	}
+
 	bool ProcessImpl::WaitForRead(PipeReader& outReader, PipeReader& errReader)
 	{
 		while (true)

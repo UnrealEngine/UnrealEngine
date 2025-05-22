@@ -49,6 +49,8 @@ namespace uba
 		bool IsRemote() const;								// Returns true if process is a remote process
 		ProcessExecutionType GetExecutionType() const;		// Returns execution type
 
+		void TraverseOutputFiles(const Function<void(StringView file)>& func) const; // Traverse output files.
+
 		ProcessHandle();
 		ProcessHandle(const ProcessHandle& o);
 		ProcessHandle(ProcessHandle&& o) noexcept;

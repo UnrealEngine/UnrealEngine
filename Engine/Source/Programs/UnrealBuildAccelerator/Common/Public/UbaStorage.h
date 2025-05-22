@@ -36,6 +36,8 @@ namespace uba
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) = 0;
 		virtual bool CreateDirectory(const tchar* dir) = 0;
 		virtual bool DeleteCasForFile(const tchar* file) = 0;
+		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) = 0;
+		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) = 0;
 
 		struct RetrieveResult { CasKey casKey; u64 size = 0; MappedView view; };
 		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, u64 memoryMapAlignment = 1, bool allowProxy = true, u32 clientId = 0) = 0;
@@ -71,14 +73,14 @@ namespace uba
 		struct WriteResult
 		{
 			FileMappingHandle mappingHandle;
-			u64 readSize = InvalidValue;
+			u64 mappingOffset = InvalidValue;
 			u64 size = InvalidValue;
-			u64 offset = InvalidValue;
+			u64 readSize = InvalidValue;
 			bool isIndependent = false;
 		};
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) = 0;
 
-		struct ExternalFileMapping { FileMappingHandle handle; u64 offset = 0; u64 size = 0; u64 lastWriteTime = 0; u64 writtenSize = InvalidValue; };
+		struct ExternalFileMapping { FileMappingHandle handle; u64 offset = 0; u64 size = 0; u64 lastWriteTime = 0; u64 writtenSize = InvalidValue; bool createIndependentMapping = false; };
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
 	};
@@ -143,6 +145,8 @@ namespace uba
 		virtual bool DecompressFileToMemory(const tchar* fileName, FileHandle fileHandle, u8* dest, u64 decompressedSize, const tchar* writeHint, u64 fileStartOffset) override;
 		virtual bool CreateDirectory(const tchar* dir) override;
 		virtual bool DeleteCasForFile(const tchar* file) override;
+		virtual bool GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint) override;
+		virtual bool GetFileData(void* outData, const CasKey& casKey, const tchar* hint) override;
 		virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer = nullptr, u64 memoryMapAlignment = 1, bool allowProxy = true, u32 clientId = 0) override;
 		virtual bool VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize) override;
 		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override;
@@ -201,6 +205,7 @@ namespace uba
 		struct FileEntry;
 		FileEntry& GetOrCreateFileEntry(const StringKey& fileNameKey);
 		CasEntry& GetOrCreateCasEntry(const CasKey& casKey);
+		bool GetFileEntry(FileEntry*& out, const tchar* file);
 
 		MutableLogger m_logger;
 		WorkManager& m_workManager;
@@ -237,6 +242,7 @@ namespace uba
 			bool beingWritten = false; // This is set while file is being written (when coming from network)..
 			bool disallowed = false; // This is set if cas is created from disallowed file
 
+			bool mappingIsIndependent = false; // if true, mappingHandle is stand-alone and must be manually deleted from the outside using DropCasFile
 			FileMappingHandle mappingHandle;
 			u64 mappingOffset = 0;
 			u64 mappingSize = 0;

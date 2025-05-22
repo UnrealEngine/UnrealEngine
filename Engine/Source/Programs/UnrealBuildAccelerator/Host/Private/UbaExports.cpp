@@ -365,7 +365,7 @@ extern "C"
 		return handle->GetExecutionType();
 	}
 
-	const uba::tchar* ProcessHandle_GetExecutingHost(uba::ProcessHandle* handle)
+	const uba::tchar* ProcessHandle_GetExecutingHost(const uba::ProcessHandle* handle)
 	{
 		return handle->GetExecutingHost();
 	}
@@ -377,44 +377,49 @@ extern "C"
 		return lines[index].text.c_str();
 	}
 
-	uba::u64 ProcessHandle_GetHash(uba::ProcessHandle* handle)
+	uba::u64 ProcessHandle_GetHash(const uba::ProcessHandle* handle)
 	{
 		return handle->GetHash();
 	}
 
 	// 100ns ticks
-	uba::u64 ProcessHandle_GetTotalProcessorTime(uba::ProcessHandle* handle)
+	uba::u64 ProcessHandle_GetTotalProcessorTime(const uba::ProcessHandle* handle)
 	{
 		return uba::TimeToTick(handle->GetTotalProcessorTime());
 	}
 
 	// 100ns ticks
-	uba::u64 ProcessHandle_GetTotalWallTime(uba::ProcessHandle* handle)
+	uba::u64 ProcessHandle_GetTotalWallTime(const uba::ProcessHandle* handle)
 	{
 		return uba::TimeToTick(handle->GetTotalWallTime());
 	}
 
-	bool ProcessHandle_WaitForExit(uba::ProcessHandle* handle, uba::u32 millisecondsTimeout)
+	void ProcessHandle_TraverseOutputFiles(const uba::ProcessHandle* handle, ProcessHandle_OutputFileCallback* callback, void* userData)
+	{
+		handle->TraverseOutputFiles([&](uba::StringView file) { callback(userData, file.data); });
+	}
+
+	bool ProcessHandle_WaitForExit(const uba::ProcessHandle* handle, uba::u32 millisecondsTimeout)
 	{
 		return handle->WaitForExit(millisecondsTimeout);
 	}
 
-	void ProcessHandle_Cancel(uba::ProcessHandle* handle, bool terminate)
+	void ProcessHandle_Cancel(const uba::ProcessHandle* handle, bool terminate)
 	{
 		handle->Cancel(terminate);
 	}
 
-	void ProcessHandle_Destroy(uba::ProcessHandle* handle)
+	void ProcessHandle_Destroy(const uba::ProcessHandle* handle)
 	{
 		delete handle;
 	}
 
-	void DestroyProcessHandle(uba::ProcessHandle* handle)
+	void DestroyProcessHandle(const uba::ProcessHandle* handle)
 	{
 		delete handle;
 	}
 
-	const uba::ProcessStartInfo* Process_GetStartInfo(uba::Process& process)
+	const uba::ProcessStartInfo* Process_GetStartInfo(const uba::Process& process)
 	{
 		return &process.GetStartInfo();
 	}
@@ -482,6 +487,26 @@ extern "C"
 	bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize)
 	{
 		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);
+	}
+	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize)
+	{
+		return server->CreateVirtualFile(filename, memory, memorySize);
+	}
+	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename)
+	{
+		return server->DeleteVirtualFile(filename);
+	}
+	bool SessionServer_GetOutputFileSize(uba::SessionServer* server, uba::u64& outSize, const uba::tchar* filename)
+	{
+		return server->GetOutputFileSize(outSize, filename);
+	}
+	bool SessionServer_GetOutputFileData(uba::SessionServer* server, void* outData, const uba::tchar* filename, bool deleteInternalMapping)
+	{
+		return server->GetOutputFileData(outData, filename, deleteInternalMapping);
+	}
+	bool SessionServer_WriteOutputFile(uba::SessionServer* server, const uba::tchar* filename, bool deleteInternalMapping)
+	{
+		return server->WriteOutputFile(filename, deleteInternalMapping);
 	}
 	uba::ProcessHandle* SessionServer_RunProcess(uba::SessionServer* server, uba::ProcessStartInfo& info, bool async, bool enableDetour)
 	{

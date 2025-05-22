@@ -17,6 +17,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsBool(writeReceivedCasFilesToDisk, TC("WriteReceivedCasFilesToDisk"));
 		table.GetValueAsBool(allowHintAsFallback, TC("AllowHintAsFallback"));
+		table.GetValueAsBool(createIndependentMappings, TC("CreateIndependentMappings"));
 	}
 
 	StorageServer::StorageServer(const StorageServerCreateInfo& info)
@@ -26,6 +27,7 @@ namespace uba
 		m_zone = info.zone;
 		m_allowHintAsFallback = info.allowHintAsFallback;
 		m_writeReceivedCasFilesToDisk = info.writeReceivedCasFilesToDisk;
+		m_createIndependentMappings = info.createIndependentMappings;
 
 		if (!CreateGuid(m_uid))
 			UBA_ASSERT(false);
@@ -150,7 +152,7 @@ namespace uba
 					}, 1, TC("ActiveFetchRelease"));
 			}
 			else
-				server.m_casDataBuffer.UnmapView(mappedView, TC("OnDisconnected"));
+				server.m_casDataBuffer.UnmapView(mappedView, reason);
 		}
 		else
 		{
@@ -205,6 +207,8 @@ namespace uba
 				}
 
 				m_casDataBuffer.UnmapView(store.mappedView, TC("OnDisconnected"));
+				if (store.mappedView.isIndependent)
+					CloseFileMapping(m_logger, store.mappedView.handle, TC("StoreDone"));
 				it = m_activeStores.erase(it);
 			}
 		}
@@ -573,7 +577,7 @@ namespace uba
 				bool useFileMapping = casEntry->mappingHandle.IsValid();
 				if (useFileMapping)
 				{
-					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, CasKeyString(casKey).str);
+					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, CasKeyString(casKey).str, casEntry->mappingIsIndependent);
 					memoryBegin = mappedView.memory;
 					fileSize = casEntry->mappingSize;
 					if (!memoryBegin)
@@ -899,7 +903,7 @@ namespace uba
 				}
 				else
 				{
-					mappedView = m_casDataBuffer.AllocAndMapView(MappedView_Transient, fileSize, 1, CasKeyString(casKey).str);
+					mappedView = m_casDataBuffer.AllocAndMapView(MappedView_Transient, fileSize, 1, CasKeyString(casKey).str, false, m_createIndependentMappings);
 					if (!mappedView.memory)
 					{
 						casEntry.verified = false;
@@ -982,6 +986,7 @@ namespace uba
 						casEntry.mappingHandle = activeStore.mappedView.handle;
 						casEntry.mappingOffset = activeStore.mappedView.offset;
 						casEntry.mappingSize = totalWritten;
+						casEntry.mappingIsIndependent = activeStore.mappedView.isIndependent;
 						casEntry.exists = true;
 						casEntry.beingWritten = false;
 					}

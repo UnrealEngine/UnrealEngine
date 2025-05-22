@@ -651,7 +651,7 @@ namespace uba
 						retryEntryGuard.Execute();
 
 					MemoryMap map;
-					if (!CreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, false))
+					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, false))
 					{
 						if (!shouldRetry)
 							return false;

@@ -28,6 +28,7 @@ namespace uba
 		virtual ProcessExecutionType GetExecutionType() const { UBA_ASSERT(false); return ProcessExecutionType_Native; }
 		virtual bool IsChild() { UBA_ASSERT(false); return false; }
 		virtual bool IsArm() { UBA_ASSERT(false); return false; }
+		virtual void TraverseOutputFiles(const Function<void(StringView file)>& func) {}
 
 	protected:
 		void AddRef();
@@ -57,6 +58,7 @@ namespace uba
 		virtual ProcessExecutionType GetExecutionType() const override { return m_detourEnabled ? ProcessExecutionType_Local : ProcessExecutionType_Native; }
 		virtual bool IsChild() override { return m_parentProcess != nullptr; }
 		virtual bool IsArm() override { return m_isArmBinary; }
+		virtual void TraverseOutputFiles(const Function<void(StringView file)>& func) override;
 
 		ProcessImpl(Session& session, u32 id, ProcessImpl* parent, bool detourEnabled);
 		~ProcessImpl();

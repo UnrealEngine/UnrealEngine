@@ -787,9 +787,10 @@ namespace uba
 
 			if (getCas)
 			{
+				StringKey nameKey = CaseInsensitiveFs ? ToStringKeyLower(application) : ToStringKey(application);
 				FileAccessor fa(logger, application.c_str());
-				if (!fa.OpenMemoryRead())
-					return logger.Error(TC("Failed to open file %s"), application.c_str());
+				if (!fa.OpenMemoryRead(0, false))
+					return logger.Error(TC("Failed to open file %s (Key: %s) - %s"), application.c_str(), KeyToString(nameKey).data, LastErrorToText().data);
 				u64 fileSize = fa.GetSize();
 				u8* data = fa.GetData();
 				bool is64Bit = false;
@@ -820,7 +821,7 @@ namespace uba
 							isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
 					}
 				}
-				logger.Info(TC("%s"), application.c_str());
+				logger.Info(TC("%s (Key: %s)"), application.c_str(), KeyToString(nameKey).data);
 				logger.Info(TC("  Is64Bit: %s"), (is64Bit ? TC("true") : TC("false")));
 				logger.Info(TC("  Arch: %s"), (isX64 ? TC("x64") : (isArm64 ? TC("arm64") : (isDotnet ? TC(".net") : TC("unknown")))));
 				logger.Info(TC("  Size: %llu"), fileSize);

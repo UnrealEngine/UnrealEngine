@@ -345,7 +345,15 @@ namespace uba
 				if (!fileMem)
 					return false;
 				out.readSize = externalMapping.writtenSize;
-				return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
+				out.isIndependent = externalMapping.createIndependentMapping;
+				if (externalMapping.createIndependentMapping)
+				{
+					CompressWriter w(m_logger, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
+					out.mappingOffset = 0;
+					return w.CompressToMapping(out.mappingHandle, out.size, fileMem, externalMapping.size, casFile);
+				}
+				else
+					return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
 			}
 		}
 
@@ -1026,8 +1034,8 @@ namespace uba
 	#endif
 
 	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
-	:	m_workManager(info.workManager)
-	,	m_logger(info.writer, logPrefix)
+	:	m_logger(info.writer, logPrefix)
+	,	m_workManager(info.workManager)
 	,	m_maxParallelCopyOrLinkBottleneck(info.maxParallelCopyOrLink)
 	,	m_casDataBuffer(m_logger, &info.workManager)
 	{
@@ -1113,6 +1121,23 @@ namespace uba
 		lock.Leave();
 		SCOPED_WRITE_LOCK(m_casLookupLock, lock2);
 		return m_casLookup.try_emplace(casKey, casKey).first->second;
+	}
+
+	bool StorageImpl::GetFileEntry(FileEntry*& out, const tchar* file)
+	{
+		StringBuffer<> forKey;
+		if (!FixPath(file, nullptr, 0, forKey))
+			return m_logger.Error(TC("GetCasEntry - FixPath failed for %s"), file);
+		if (CaseInsensitiveFs)
+			forKey.MakeLower();
+		StringKey fileNameKey = ToStringKey(forKey);
+
+		SCOPED_READ_LOCK(m_fileTableLookupLock, lookupLock);
+		auto findIt = m_fileTableLookup.find(fileNameKey);
+		if (findIt == m_fileTableLookup.end())
+			return false;
+		out = &findIt->second;
+		return true;
 	}
 
 	bool StorageImpl::LoadCasTable(bool logStats, bool alwaysCheckAllFiles, bool* outWasTerminated)
@@ -1365,6 +1390,12 @@ namespace uba
 						continue;
 					if (DeleteFileW(casFileName.data))
 						++deleteCount;
+					if (casEntry.mappingIsIndependent) // Log files etc could end up here
+					{
+						CloseFileMapping(m_logger, casEntry.mappingHandle, TC("SaveCasTable"));
+						casEntry.mappingHandle = {};
+						casEntry.mappingIsIndependent = false;
+					}
 					continue;
 				}
 
@@ -1989,10 +2020,21 @@ namespace uba
 		if (res.readSize != deferredFileSize) // TODO: Should also check last written time
 			m_logger.Warning(TC("Deferred cas %s was deferred with file size %llu but was read with size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.readSize, deferredCreation.data);
 
+		bool hasMapping = false;
+		if (res.mappingHandle.IsValid())
+		{
+			casEntry.mappingHandle = res.mappingHandle;
+			casEntry.mappingOffset = res.mappingOffset;
+			casEntry.mappingSize = res.size;
+			casEntry.mappingIsIndependent = res.isIndependent;
+			hasMapping = true;
+		}
+
 		casEntry.exists = true;
 		entryLock.Leave();
 
-		CasEntryWritten(casEntry, res.size);
+		if (!hasMapping)
+			CasEntryWritten(casEntry, res.size);
 		return true;
 	}
 
@@ -2115,23 +2157,36 @@ namespace uba
 
 		if (forceDelete)
 		{
-			StringBuffer<> casFile;
-			if (!StorageImpl::GetCasFileName(casFile, casKey))
-				return false;
-
 			u64 sizeDeleted = 0;
-			if (DeleteFileW(casFile.data) == 0)
+
+			if (casEntry.mappingHandle.IsValid())
 			{
-				u32 lastError = GetLastError();
-				if (lastError != ERROR_FILE_NOT_FOUND && lastError != ERROR_PATH_NOT_FOUND)
-					return m_logger.Error(TC("Failed to drop cas %s (%s) (%s)"), casFile.data, hint, LastErrorToText(lastError).data);
+				if (casEntry.mappingIsIndependent)
+				{
+					CloseFileMapping(m_logger, casEntry.mappingHandle, TC("DropCasFile"));
+					casEntry.mappingHandle = {};
+					casEntry.mappingIsIndependent = false;
+				}
 			}
 			else
 			{
-				m_casDroppedBytes += casEntry.size;
-				m_casDroppedCount++;
-				//m_logger.Debug(TC("Evicted %s from cache (%llukb)"), casFile, casEntry.size/1024);
-				sizeDeleted = casEntry.size;
+				StringBuffer<> casFile;
+				if (!StorageImpl::GetCasFileName(casFile, casKey))
+					return false;
+
+				if (DeleteFileW(casFile.data) == 0)
+				{
+					u32 lastError = GetLastError();
+					if (lastError != ERROR_FILE_NOT_FOUND && lastError != ERROR_PATH_NOT_FOUND)
+						return m_logger.Error(TC("Failed to drop cas %s (%s) (%s)"), casFile.data, hint, LastErrorToText(lastError).data);
+				}
+				else
+				{
+					m_casDroppedBytes += casEntry.size;
+					m_casDroppedCount++;
+					//m_logger.Debug(TC("Evicted %s from cache (%llukb)"), casFile, casEntry.size/1024);
+					sizeDeleted = casEntry.size;
+				}
 			}
 			casEntry.verified = true;
 			casEntry.exists = false;
@@ -2225,7 +2280,7 @@ namespace uba
 				if (casEntry->mappingHandle.IsValid())
 				{
 					casFile.Append(CasKeyString(actualKey).str);
-					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, casFile.data);
+					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, casFile.data, casEntry->mappingIsIndependent);
 					compressedData = mappedView.memory;
 					if (!compressedData)
 						return m_logger.Error(TC("[CopyOrLink] Failed to map view of mapping %s (%s)"), casFile.data, LastErrorToText().data);
@@ -2449,6 +2504,7 @@ namespace uba
 		fileEntry.lastWritten = lastWritten;
 		fileEntry.size = size;
 		fileEntry.verified = true;
+		fileEntry.isTemp = true;
 		return true;
 	}
 
@@ -2668,23 +2724,57 @@ namespace uba
 
 	bool StorageImpl::DeleteCasForFile(const tchar* file)
 	{
-		StringBuffer<> forKey;
-		FixPath(file, nullptr, 0, forKey);
-		if (CaseInsensitiveFs)
-			forKey.MakeLower();
-		StringKey fileNameKey = ToStringKey(forKey);
-
-		SCOPED_READ_LOCK(m_fileTableLookupLock, lookupLock);
-		auto findIt = m_fileTableLookup.find(fileNameKey);
-		if (findIt == m_fileTableLookup.end())
+		FileEntry* fileEntry;
+		if (!GetFileEntry(fileEntry, file))
 			return false;
-		FileEntry& fileEntry = findIt->second;
-		lookupLock.Leave();
 
-		SCOPED_FUTEX(fileEntry.lock, entryLock);
-		fileEntry.verified = false;
-
-		return DropCasFile(fileEntry.casKey, true, file);
+		SCOPED_FUTEX(fileEntry->lock, entryLock);
+		fileEntry->verified = false;
+		return DropCasFile(fileEntry->casKey, true, file);
 	}
 
+	bool StorageImpl::GetFileSize(u64& outSize, const CasKey& casKey, const tchar* hint)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto findIt = m_casLookup.find(casKey);
+		if  (findIt == m_casLookup.end())
+			return m_logger.Error(TC("GetCasEntry - Couldn't find cas entry for %s"), hint);
+		CasEntry& casEntry = findIt->second;
+		SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+		if (!casEntry.mappingHandle.IsValid())
+			return m_logger.Error(TC("Code path only supports mapped cas entries"));
+		if (!IsCompressed(casEntry.key))
+		{
+			outSize = casEntry.mappingSize;
+			return true;
+		}
+		FileMappingScope scope(m_logger);
+		u8* fileMem = scope.MapView(TC("ReadFileSize"), casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, hint);
+		if (!fileMem)
+			return false;
+		outSize = *(u64*)fileMem;
+		return true;
+	}
+
+	bool StorageImpl::GetFileData(void* outData, const CasKey& casKey, const tchar* hint)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto findIt = m_casLookup.find(casKey);
+		if  (findIt == m_casLookup.end())
+			return m_logger.Error(TC("GetCasEntry - Couldn't find cas entry for %s"), hint);
+		CasEntry& casEntry = findIt->second;
+		SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+		FileMappingScope scope(m_logger);
+		u8* fileMem = scope.MapView(TC("ReadFileSize"), casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, hint);
+		if (!fileMem)
+			return false;
+		if (!IsCompressed(casEntry.key))
+		{
+			memcpy(outData, fileMem, casEntry.mappingSize);
+			return true;
+		}
+		u64 decompressedSize = *(u64*)fileMem;
+		fileMem += sizeof(u64);
+		return DecompressMemoryToMemory(fileMem, casEntry.mappingSize, (u8*)outData, decompressedSize, CasKeyString(casEntry.key).str, hint);
+	}
 }

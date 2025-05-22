@@ -300,6 +300,19 @@ int main(int argc, char* argv[])
 
 		return 0;
 	}
+	else if (strncmp(argv[1], "-virtualFile=", 13) == 0)
+	{
+		const char* file = argv[1]+13;
+		int rh = open(file, O_RDONLY);
+		if (rh == -1)
+			return LogError("Failed to open file %s", file);
+		char data[4] = {};
+		if (read(rh, data, 3) != 3)
+			return LogError("Failed to read 3 bytes from file %s", file);
+		close(rh);
+		if (memcmp(data, "FOO", 3) != 0)
+			return LogError("File %s has wrong content", file);
+	}
 	#if PLATFORM_MAC
 	else if (strcmp(argv[1], "-xcode-select") == 0)
 	{

@@ -668,6 +668,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".out"));
+		}
 	};
 
 	class ApplicationRulesUbaObjTool : public ApplicationRules
@@ -681,6 +686,19 @@ namespace uba
 		virtual bool CanDependOnCompressedFiles() override
 		{
 			return true;
+		}
+	};
+
+	class ApplicationRulesUbaTestApp : public ApplicationRules
+	{
+		virtual bool IsOutputFile(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".out"));
+		}
+
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".out"));
 		}
 	};
 
@@ -738,6 +756,7 @@ namespace uba
 			{ ApplicationHash(TC("ubaobjtool.exe")),			new ApplicationRulesUbaObjTool() },
 			{ ApplicationHash(TC("shadercompileworker.exe")),	new ApplicationRulesShaderCompileWorker() },
 			{ ApplicationHash(TC("instr-clang-cl.exe")),		new ApplicationRulesClangClExe() },
+			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
@@ -746,6 +765,7 @@ namespace uba
 			{ ApplicationHash(TC("ld.lld")),					new ApplicationRulesLdLLdExe() },
 			{ ApplicationHash(TC("ispc")),						new ApplicationRulesISPCExe() },
 			{ ApplicationHash(TC("shadercompileworker")),		new ApplicationRulesShaderCompileWorker() },
+			{ ApplicationHash(TC("ubatestapp")),				new ApplicationRulesUbaTestApp() },
 #endif
 			{ 0, nullptr }
 		};

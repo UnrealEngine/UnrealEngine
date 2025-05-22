@@ -322,6 +322,28 @@ int wmain(int argc, wchar_t* argv[])
 		}
 		wprintf(L"%s\n", str);
 	}
+	else if (wcsncmp(argv[1], L"-virtualFile", 12) == 0)
+	{
+		const wchar_t* file = L"VirtualFile.in";
+		HANDLE rh = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+		if (rh == INVALID_HANDLE_VALUE)
+			return LogError(L"Failed to open file %s", file);
+		char data[4] = {};
+		DWORD bytesRead;
+		if (!ReadFile(rh, data, 4, &bytesRead, NULL) || bytesRead != 3)
+			return LogError(L"Failed to read 3 bytes from file %s", file);
+		CloseHandle(rh);
+		if (memcmp(data, "FOO", 3) != 0)
+			return LogError(L"File %s has wrong content", file);
+
+		file = L"VirtualFile.out";
+		HANDLE wh = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+		if (wh == INVALID_HANDLE_VALUE)
+			return LogError(L"Failed to open file %s for write", file);
+		if (!WriteFile(wh, "BAR", 3, NULL, NULL))
+			return LogError(L"Failed to write 3 bytes to file %s", file);
+		CloseHandle(wh);
+	}
 	else if (wcsncmp(argv[1], L"-readwrite=", 11) == 0)
 	{
 		int callIndex = _wtoi(argv[1] + 11);(void)callIndex;

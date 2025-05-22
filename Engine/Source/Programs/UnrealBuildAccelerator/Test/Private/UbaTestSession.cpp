@@ -749,6 +749,72 @@ namespace uba
 #endif
 	}
 
+	bool RunVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+	{
+		StringBuffer<> inFile(workingDir);
+		inFile.Append(TCV("VirtualFile.in"));
+		if (!session.CreateVirtualFile(inFile.data, "FOO", 3))
+			return false;
+		ProcessHandle ph;
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-virtualFile"), &ph))
+			return false;
+
+		StringBuffer<> outFile(workingDir);
+		outFile.Append(TCV("VirtualFile.out"));
+
+		bool success = false;
+		ph.TraverseOutputFiles([&](StringView file) { success = file.Equals(outFile); });
+		if (!success)
+			return false;
+
+		if (!session.DeleteVirtualFile(inFile.data))
+			return false;
+
+		if (FileExists(logger, outFile.data))
+			return false;
+		u64 outSize;
+		if (!session.GetOutputFileSize(outSize, outFile.data))
+			return false;
+		if (outSize != 3)
+			return false;
+		u8 data[3];
+		if (!session.GetOutputFileData(data, outFile.data, false))
+			return false;
+		if (memcmp(data, "BAR", 3) != 0)
+			return false;
+		if (FileExists(logger, outFile.data))
+			return false;
+		if (!session.WriteOutputFile(outFile.data, true))
+			return false;
+		if (!FileExists(logger, outFile.data))
+			return false;
+
+		if (ph.IsRemote())
+			if (!session.GetStorage().DeleteCasForFile(inFile.data))
+				return false;
+
+		if (session.GetOutputFileSize(outSize, outFile.data))
+			return false;
+		if (session.GetOutputFileData(data, outFile.data, true))
+			return false;
+		return true;
+	}
+
+	bool TestVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
+		return RunLocal(logger, testRootDir, config, RunVirtualFileTest);
+	}
+
+	bool TestRemoteVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
+		config.AddTable(TC("Storage")).AddValue(TC("CreateIndependentMappings"), true);
+		return RunRemote(logger, testRootDir, config, RunVirtualFileTest);
+	}
+
 	#if PLATFORM_MAC
 	bool RunXCodeSelect(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
 	{

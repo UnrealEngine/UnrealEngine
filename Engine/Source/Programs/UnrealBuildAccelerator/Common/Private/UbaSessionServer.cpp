@@ -62,6 +62,13 @@ namespace uba
 		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Remote; }
 		virtual bool IsChild() override { return false; }
 
+		virtual void TraverseOutputFiles(const Function<void(StringView file)>& func) override
+		{
+			SCOPED_READ_LOCK(m_writtenFilesLock, lock);
+			for (auto& kv : m_writtenFiles)
+				func(kv.first);
+		}
+
 		void CallProcessExit(ProcessHandle& h)
 		{
 			SCOPED_FUTEX(m_exitedLock, lock);
@@ -96,6 +103,9 @@ namespace uba
 		KnownInput* m_knownInputs = nullptr;
 		u32 m_knownInputsCount = 0;
 		Event m_knownInputsDone;
+
+		ReaderWriterLock m_writtenFilesLock;
+		UnorderedMap<TString, CasKey> m_writtenFiles;
 	};
 
 	void SessionServerCreateInfo::Apply(const Config& config)
@@ -1092,117 +1102,119 @@ namespace uba
 		Storage::RetrieveResult res;
 		bool success = m_storage.RetrieveCasFile(res, casKey, destination.data, nullptr, 1, true, clientId);
 		casKey = res.casKey;
+
+		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
+
 		if (!success)
 		{
 			auto logType = connectionInfo.ShouldDisconnect() ? LogEntryType_Info : LogEntryType_Warning;
 			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, clientId, destination.data);
+			return true;
 		}
 
-		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
+		if (destination.StartsWith(TC("<log>")))
+		{
+			StringBuffer<> logPath;
+			logPath.Append(m_sessionLogDir).Append(destination.data + 5);
+			if (!m_storage.CopyOrLink(casKey, logPath.data, attributes))
+				m_logger.Error(TC("Failed to copy cas from %s to %s"), CasKeyString(casKey).str, logPath.data);
+			else if (!m_storage.DropCasFile(casKey, false, logPath.data))
+				m_logger.Error(TC("Failed to drop cas %s"), CasKeyString(casKey).str);
+			return true;
+		}
+
+		if (destination.StartsWith(TC("<uba>")))
+		{
+			StringBuffer<> ubaPath;
+			ubaPath.Append(m_sessionLogDir);
+
+			ClientSession* session = nullptr;
+			for (auto& s : m_clientSessions)
+				if (s->clientId == clientId)
+					session = s;
+			if (session)
+				ubaPath.Append(session->name);
+			else
+				ubaPath.Append(TCV("Connection")).AppendValue(clientId);
+
+			ubaPath.Append(TCV(".uba"));
+			m_storage.CopyOrLink(casKey, ubaPath.data, attributes);
+			m_storage.DropCasFile(casKey, false, ubaPath.data);
+			return true;
+		}
+
+		ProcessHandle h = GetProcess(processId);
+		if (!h.IsValid())
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+			success = false;
+			return false;
+		}
+
+		auto& process = *(RemoteProcess*)h.m_process;
+		auto& startInfo = process.GetStartInfo();
+		auto& rules = *startInfo.rules;
 
 		bool shouldWriteToDisk = ShouldWriteToDisk(destination);
-		if (success)
+
 		{
-			if (destination.StartsWith(TC("<log>")))
+			SCOPED_WRITE_LOCK(process.m_writtenFilesLock, lock);
+			process.m_writtenFiles.try_emplace(destination.ToString(), casKey);
+		}
+
+		// We need to report before writing to flush out potential 
+		m_storage.ReportFileWrite(destinationKey, destination.data);
+
+		if (shouldWriteToDisk)
+		{
+			bool writeCompressed = false;
+
+			RootsHandle rootsHandle = startInfo.rootsHandle;
+
+			Storage::FormattingFunc formattingFunc;
+			bool escapeSpaces;
+			if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
 			{
-				StringBuffer<> logPath;
-				logPath.Append(m_sessionLogDir).Append(destination.data + 5);
-				if (!m_storage.CopyOrLink(casKey, logPath.data, attributes))
-					m_logger.Error(TC("Failed to copy cas from %s to %s"), CasKeyString(casKey).str, logPath.data);
-				else if (!m_storage.DropCasFile(casKey, false, logPath.data))
-					m_logger.Error(TC("Failed to drop cas %s"), CasKeyString(casKey).str);
-				return true;
+				formattingFunc = [&](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+					{
+						return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
+					};
+			}
+			else if (m_storeIntermediateFilesCompressed)
+			{
+				writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 			}
 
-			if (destination.StartsWith(TC("<uba>")))
-			{
-				StringBuffer<> ubaPath;
-				ubaPath.Append(m_sessionLogDir);
-
-				ClientSession* session = nullptr;
-				for (auto& s : m_clientSessions)
-					if (s->clientId == clientId)
-						session = s;
-				if (session)
-					ubaPath.Append(session->name);
-				else
-					ubaPath.Append(TCV("Connection")).AppendValue(clientId);
-
-				ubaPath.Append(TCV(".uba"));
-				m_storage.CopyOrLink(casKey, ubaPath.data, attributes);
-				m_storage.DropCasFile(casKey, false, ubaPath.data);
-				return true;
-			}
-
-			// We need to report before writing to flush out potential 
-			m_storage.ReportFileWrite(destinationKey, destination.data);
-
-			if (shouldWriteToDisk)
-			{
-				bool writeCompressed = false;
-
-				ProcessHandle h = GetProcess(processId);
-				if (!h.IsValid())
-				{
-					success = false;
-					m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
-					return false;
-				}
-
-				RootsHandle rootsHandle = h.GetStartInfo().rootsHandle;
-
-				auto& rules = *h.GetStartInfo().rules;
-
-				Storage::FormattingFunc formattingFunc;
-				bool escapeSpaces;
-				if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
-				{
-					formattingFunc = [&](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
-						{
-							return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
-						};
-				}
-				else if (m_storeIntermediateFilesCompressed)
-				{
-					writeCompressed = g_globalRules.FileCanBeCompressed(destination);
-				}
-				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
-				if (!success)
-					m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
-				else
-					TraceWrittenFile(processId, destination);
-			}
+			success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
+			if (!success)
+				m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
 			else
+				TraceWrittenFile(processId, destination);
+		}
+		else
+		{
+			if (!rules.IsInvisible(destination))
 			{
 				success = m_storage.FakeCopy(casKey, destination.data);
 				if (!success)
 					m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
-				SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
-				m_receivedFiles.try_emplace(destinationKey, casKey);
 			}
+			SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
+			m_receivedFiles.try_emplace(destinationKey, casKey);
 		}
 
-		if (success)
+		if (success && !rules.IsInvisible(destination))
 		{
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
 			RegisterCreateFileForWrite(StringKeyZero, destination, shouldWriteToDisk, 0, 0, invalidateStorage);
 
-
-			SCOPED_FUTEX_READ(m_processesLock, lock);
-			auto findIt = m_processes.find(processId);
-			if (findIt != m_processes.end())
+			if (startInfo.trackInputs)
 			{
-				ProcessHandle h(findIt->second);
-				lock.Leave();
-				auto& process = *(RemoteProcess*)h.m_process;
-				if (process.m_startInfo.trackInputs)
-				{
-					u64 bytes = GetStringWriteSize(destination.data, destination.count);
-					u64 prevSize = process.m_trackedOutputs.size();
-					process.m_trackedOutputs.resize(prevSize + bytes);
-					BinaryWriter w2(process.m_trackedOutputs.data(), prevSize, prevSize + bytes);
-					w2.WriteString(destination);
-				}
+				u64 bytes = GetStringWriteSize(destination.data, destination.count);
+				u64 prevSize = process.m_trackedOutputs.size();
+				process.m_trackedOutputs.resize(prevSize + bytes);
+				BinaryWriter w2(process.m_trackedOutputs.data(), prevSize, prevSize + bytes);
+				w2.WriteString(destination);
 			}
 		}
 		return true;
@@ -2181,19 +2193,19 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)
+	bool SessionServer::CreateFileForRead(CreateFileResponse& out, TrackWorkScope& tws, const StringView& fileName, const StringKey& fileNameKey, ProcessImpl& process, const ApplicationRules& rules)
 	{
-		if (!m_shouldWriteToDisk && ((msg.access & FileAccess_Write) == 0))
+		if (!m_shouldWriteToDisk)
 		{
 			SCOPED_READ_LOCK(m_receivedFilesLock, lock);
-			auto findIt = m_receivedFiles.find(msg.fileNameKey);
+			auto findIt = m_receivedFiles.find(fileNameKey);
 			if (findIt != m_receivedFiles.end())
 			{
-				u64 memoryMapAlignment = GetMemoryMapAlignment(msg.fileName);
+				u64 memoryMapAlignment = GetMemoryMapAlignment(fileName);
 				if (!memoryMapAlignment)
 					memoryMapAlignment = 4096;
 				MemoryMap map;
-				if (!CreateMemoryMapFromView(map, msg.fileNameKey, msg.fileName.data, findIt->second, memoryMapAlignment))
+				if (!GetOrCreateMemoryMapFromStorage(map, fileNameKey, fileName.data, findIt->second, memoryMapAlignment))
 					return false;
 				out.directoryTableSize = GetDirectoryTableSize();
 				out.mappedFileTableSize = GetFileMappingSize();
@@ -2202,7 +2214,68 @@ namespace uba
 				return true;
 			}
 		}
-		return Session::CreateFile(out, msg);
+		return Session::CreateFileForRead(out, tws, fileName, fileNameKey, process, rules);
+	}
+
+	bool SessionServer::GetOutputFileSizeInternal(u64& outSize, const StringKey& fileNameKey, StringView filePath)
+	{
+		if (Session::GetOutputFileSizeInternal(outSize, fileNameKey, filePath))
+			return true;
+		SCOPED_READ_LOCK(m_receivedFilesLock, lock);
+		auto findIt = m_receivedFiles.find(fileNameKey);
+		if (findIt == m_receivedFiles.end())
+			return false;
+		CasKey casKey = findIt->second;
+		lock.Leave();
+		return m_storage.GetFileSize(outSize, casKey, filePath.data);
+	}
+
+	bool SessionServer::GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
+	{
+		if (Session::GetOutputFileDataInternal(outData, fileNameKey, filePath, deleteInternalMapping))
+			return true;
+		SCOPED_READ_LOCK(m_receivedFilesLock, lock);
+		auto findIt = m_receivedFiles.find(fileNameKey);
+		if (findIt == m_receivedFiles.end())
+			return false;
+		CasKey casKey = findIt->second;
+		lock.Leave();
+		if (!m_storage.GetFileData(outData, casKey, filePath.data))
+			return false;
+		if (!deleteInternalMapping)
+			return true;
+
+		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
+		m_receivedFiles.erase(findIt);
+		lock2.Leave();
+
+		m_storage.DropCasFile(casKey, true, filePath.data);
+		return true;
+	}
+
+	bool SessionServer::WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
+	{
+		if (Session::WriteOutputFileInternal(fileNameKey, filePath, deleteInternalMapping))
+			return true;
+
+		SCOPED_READ_LOCK(m_receivedFilesLock, lock);
+		auto findIt = m_receivedFiles.find(fileNameKey);
+		if (findIt == m_receivedFiles.end())
+			return false;
+		CasKey casKey = findIt->second;
+		lock.Leave();
+
+		bool res = m_storage.CopyOrLink(casKey, filePath.data, DefaultAttributes());
+
+		if (!deleteInternalMapping)
+			return res;
+
+		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
+		m_receivedFiles.erase(findIt);
+		lock2.Leave();
+
+		m_storage.DropCasFile(casKey, true, filePath.data);
+		return res;
 	}
 
 	void SessionServer::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)

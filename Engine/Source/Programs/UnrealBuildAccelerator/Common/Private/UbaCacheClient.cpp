@@ -841,6 +841,9 @@ namespace uba
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
 		fetcher.m_errorOnFail = false;
 
+		// TODO: This probably is not needed but is correct. Since there could be deferred entries of the file we are downloading and writing to
+		//m_storage.ReportFileWrite(path.data, 
+
 		if (IsNormalized(casKey))
 		{
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientNormalizedDownload"));

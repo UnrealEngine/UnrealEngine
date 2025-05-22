@@ -75,6 +75,12 @@ namespace uba
 			return false;
 		}
 
+		// Useful when sending files back that is never read by any processes spawned by uba (keep internal tables smaller)
+		virtual bool IsInvisible(const StringView& fileName) const
+		{
+			return false;
+		}
+
 		// If returns false this means that all GetFileAttribute etc will return file-not-found on this file
 		virtual bool CanExist(const tchar* file) const
 		{
