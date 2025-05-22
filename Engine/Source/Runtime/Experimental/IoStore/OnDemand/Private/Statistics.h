@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/LowLevelMemTracker.h"
+#include "Misc/CoreDelegates.h"
 #include "OnDemandBackendStatus.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -89,6 +90,8 @@ private:
 
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
+
+	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
 	const FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS
