@@ -7080,6 +7080,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					Export.ClassIndex = FPackageIndex();
 					Export.OuterIndex = FPackageIndex();
 					Export.ObjectName = NAME_None;
+					Export.bWasFiltered = true;
 #if WITH_EDITOR
 					Export.OldClassName = NameClass;
 #endif
