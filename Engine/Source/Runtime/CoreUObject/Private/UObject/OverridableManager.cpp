@@ -406,25 +406,6 @@ void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObje
 #endif // WITH_EDITORONLY_DATA
 }
 
-void FOverridableManager::AddReferencedObjects(FReferenceCollector& Collector)
-{
-#if WITH_EDITORONLY_DATA
-	// This isn't great but this object implements this FGCObject interface just to so 
-	// that the replace references archives go through this object
-	if (!GIsGarbageCollecting)
-	{
-		UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
-		for (const auto& Pair : GetAnnotationMap())
-		{
-			if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
-			{
-				OverriddenProperties->AddReferencedObjects(Collector);
-			}
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-}
-
 void FOverridableManager::HandleDeadObjectReferences(const TSet<UClass*>& DeadClasses, const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
 {
 #if WITH_EDITORONLY_DATA

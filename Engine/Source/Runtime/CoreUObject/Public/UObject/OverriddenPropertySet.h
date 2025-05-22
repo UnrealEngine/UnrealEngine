@@ -288,7 +288,6 @@ struct FOverriddenPropertyNodeID
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
-	void AddReferencedObjects(FReferenceCollector& Collector, UObject* Owner);
 
 	friend uint32 GetTypeHash(const FOverriddenPropertyNodeID& NodeID)
 	{
@@ -299,14 +298,8 @@ private:
 	UPROPERTY()
 	FOverriddenPropertyPath Path;
 
-	/* NOTE: Not always valid can point to a destroyed or can be a stale ptr. Use with cautiousness
-	 * This can happen during reinstantiation. It is only there for ptr comparison in the ==.
-	 * There is no unique id kept between old and new when an object is reinstantiated, so we are keeping the ptr here.
-	 * When it is a ptr of an archetype, there are some cases we do not patch it because we need it in the CPFUO.
-	 * Check FOverriddenPropertySet::HandleObjectsReInstantiated special exception
-	 */
 	UPROPERTY()
-	TObjectPtr<const UObject> Object;
+	TWeakObjectPtr<const UObject> Object;
 };
 
 /*
@@ -474,7 +467,6 @@ public:
 	UE_API void Reset();
 	UE_API void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	UE_API void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
-	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	/* return whether this object is considered added or not */
 	bool WasAdded() const

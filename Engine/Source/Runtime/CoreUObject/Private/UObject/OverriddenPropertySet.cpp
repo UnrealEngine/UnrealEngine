@@ -345,7 +345,8 @@ FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FOverriddenPropertyNo
 {
 }
 
-FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject): Object(InObject)
+FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const UObject*> InObject)
+: Object(NotNullGet(InObject))
 {
 	// Note: Using ObjectIndex by itself is not sufficient for an enduring unique identifier
 	// as re-instantiation can cause a reuse of the index for another object. Appending the serial solves this issue
@@ -426,7 +427,9 @@ bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Othe
 	// After reinstantiation, we do not change the path we only patch the ptr.
 	// Unfortunately we do not have a stable id that is stable through reinstantiation,
 	// so are only way if to compare ptr.
-	if (Object && Other.Object && Object == Other.Object)
+	if (Object.IsValid(/*bEvenIfGarbage*/true) && 
+		Other.Object.IsValid(/*bEvenIfGarbage*/true) && 
+		Object == Other.Object)
 	{
 		return true;
 	}
@@ -436,32 +439,23 @@ bool FOverriddenPropertyNodeID::operator==(const FOverriddenPropertyNodeID& Othe
 
 void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
-	if (!Object)
+	if (const UObject* ObjectPtr = Object.Get(/*bEvenIfGarbage*/true))
 	{
-		return;
+		if (UObject*const* ReplacedObject = Map.Find(ObjectPtr))
+		{
+			Object = *ReplacedObject;
+		}
 	}
-
-	if (UObject*const* ReplacedObject = Map.Find(Object))
-	{
-		Object = *ReplacedObject;
-	}
-}
-
-void FOverriddenPropertyNodeID::AddReferencedObjects(FReferenceCollector& Collector, UObject* Owner)
-{
-	Collector.AddReferencedObject(Object, Owner);
 }
 
 void FOverriddenPropertyNodeID::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
 {
-	if (!Object)
+	if (const UObject* ObjectPtr = Object.Get(/*bEvenIfGarbage*/true))
 	{
-		return;
-	}
-
-	if (ActiveInstances.Find(Object) || TemplateInstances.Find(Object) )
-	{
-		Object = nullptr;
+		if (ActiveInstances.Find(ObjectPtr) || TemplateInstances.Find(ObjectPtr) )
+		{
+			Object.Reset();
+		}
 	}
 }
 
@@ -1712,19 +1706,6 @@ void FOverriddenPropertySet::HandleObjectsReInstantiated(const TMap<UObject*, UO
 		{
 			Pair.Key.HandleObjectsReInstantiated(Map);
 			Pair.Value.HandleObjectsReInstantiated(Map);
-		}
-	}
-}
-
-void FOverriddenPropertySet::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	for (FOverriddenPropertyNode& Node : OverriddenPropertyNodes)
-	{
-		Node.NodeID.AddReferencedObjects(Collector, Owner);
-		for (auto& Pair : Node.SubPropertyNodeKeys)
-		{
-			Pair.Key.AddReferencedObjects(Collector, Owner);
-			Pair.Value.AddReferencedObjects(Collector, Owner);
 		}
 	}
 }
