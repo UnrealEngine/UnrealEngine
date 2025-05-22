@@ -11,6 +11,7 @@
 #include "MetaHumanComponentUE.h"
 #include "MetaHumanCharacterInstance.h"
 
+#include "Algo/RemoveIf.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
@@ -652,13 +653,37 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const TArray<UObject*>& InRootObjects, TNotNull<const UMetaHumanCollection*> InCollection) const
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObject*> InRootObjects, TNotNull<const UMetaHumanCollection*> InCollection) const
 {
 	// Similar implementation to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter
 
 	// Build a list of dependencies to check
 	TSet<UObject*> AllAssetDependencies;
 	FMetaHumanCharacterEditorBuild::CollectDependencies(InRootObjects, { MountingPoint.RightChop(1).LeftChop(1) }, AllAssetDependencies);
+
+
+	const FString AnimPresetAssetPath = TEXT("/MetaHumanCharacter/Optional/Animation/UEFNAnimPreset/AnimPreset_MetaHumanLocomotion.AnimPreset_MetaHumanLocomotion");
+	UBlueprint* AnimPreset = LoadObject<UBlueprint>(nullptr, *AnimPresetAssetPath);
+	check(AnimPreset);
+
+	// Gather the anim sequences from the anim preset by first collecting the asset dependencies and then filtering them for animations.
+	TSet<UObject*> PresetSequences;
+	FMetaHumanCharacterEditorBuild::CollectDependencies({ AnimPreset }, { MountingPoint.RightChop(1).LeftChop(1) }, PresetSequences);
+
+	for (auto It = PresetSequences.CreateIterator(); It; ++It)
+	{
+		UObject* Dependency = *It;
+
+		if (!Dependency->IsA<UAnimSequence>())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Add all animations as well as their dependencies.
+	AllAssetDependencies.Append(PresetSequences);
+
+	FMetaHumanCharacterEditorBuild::CollectDependencies(PresetSequences.Array(), { MountingPoint.RightChop(1).LeftChop(1) }, AllAssetDependencies);
 
 	TSet<UObject*> PluginDependencies;
 	TSet<UObject*> UnpackedDependencies;
