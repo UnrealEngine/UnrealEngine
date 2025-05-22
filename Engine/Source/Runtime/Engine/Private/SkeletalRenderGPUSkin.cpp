@@ -314,9 +314,9 @@ public:
 
 	// Virtual Overrides
 	void Init(const FInitializer& Initializer) override;
-	void ProcessStage_MeshDeformer(FRHICommandList& RHICmdList) override;
-	void ProcessStage_Inline(FRHICommandList& RHICmdList) override;
-	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
+	void ProcessStage_MeshDeformer(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent) override;
+	void ProcessStage_Inline(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent) override;
+	void ProcessStage_SkinCache(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent) override;
 	void ProcessStage_Upload(FRHICommandList& RHICmdList) override;
 
 private:
@@ -395,7 +395,7 @@ void FSkeletalMeshUpdatePacketGPUSkin::Init(const FInitializer& Initializer)
 	Inline.Reserve(Initializer.NumUpdates);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent)
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
@@ -403,12 +403,12 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList
 	}
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_SkinCache(FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_SkinCache(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent)
 {
 	ProcessUpdatedDynamicData(SkinCache, RHICmdList);
 }
 
-void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Inline(FRHICommandList& RHICmdList)
+void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Inline(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent)
 {
 	ProcessUpdatedDynamicData(Inline, RHICmdList);
 }
@@ -429,7 +429,7 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Upload(FRHICommandList& RHIC
 
 	for (FDynamicSkelMeshObjectDataGPUSkin* DynamicData : DynamicDatasToFree)
 	{
-		FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(DynamicData);
+		FDynamicSkelMeshObjectDataGPUSkin::Release(DynamicData);
 	}
 }
 
@@ -537,7 +537,7 @@ FSkeletalMeshObjectGPUSkin::~FSkeletalMeshObjectGPUSkin()
 {
 	if (DynamicData)
 	{
-		FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(DynamicData);
+		FDynamicSkelMeshObjectDataGPUSkin::Release(DynamicData);
 	}
 	DynamicData = nullptr;
 }
@@ -679,7 +679,7 @@ void FSkeletalMeshObjectGPUSkin::Update(
 
 	// create the new dynamic data for use by the rendering thread
 	// this data is only deleted when another update is sent
-	FDynamicSkelMeshObjectDataGPUSkin* NewDynamicData = FDynamicSkelMeshObjectDataGPUSkin::AllocDynamicSkelMeshObjectDataGPUSkin();
+	FDynamicSkelMeshObjectDataGPUSkin* NewDynamicData = FDynamicSkelMeshObjectDataGPUSkin::Acquire(InDynamicData.ComponentSpaceTransforms.Num());
 	NewDynamicData->InitDynamicSkelMeshObjectDataGPUSkin(
 		InDynamicData,
 		InSceneProxy,
@@ -760,7 +760,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 
 	if (DynamicData)
 	{
-		FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(DynamicData);
+		FDynamicSkelMeshObjectDataGPUSkin::Release(DynamicData);
 	}
 
 	DynamicData = InDynamicData;
@@ -2540,16 +2540,11 @@ int32 FSkeletalMeshObjectGPUSkin::GetDynamicBoundsStartOffset(int32 LODIndex) co
 FDynamicSkelMeshObjectDataGPUSkin
 -----------------------------------------------------------------------------*/
 
-void FDynamicSkelMeshObjectDataGPUSkin::Clear()
+int32 FDynamicSkelMeshObjectDataGPUSkin::Reset()
 {
 	bRecreating = false;
 	RevisionNumber = INDEX_NONE;
 	PreviousRevisionNumber = INDEX_NONE;
-	ReferenceToLocal.Reset();
-	ReferenceToLocalForRayTracing.Reset();
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
-	MeshComponentSpaceTransforms.Reset();
-#endif
 	LODIndex = 0;
 	ActiveMorphTargets.Reset();
 	MorphTargetWeights.Reset();
@@ -2563,86 +2558,21 @@ void FDynamicSkelMeshObjectDataGPUSkin::Clear()
 	bAnySegmentUsesWorldPositionOffset = false;
 #endif
 	LocalToWorld = FMatrix::Identity;
-}
 
-#define SKELETON_POOL_GPUSKINS 1
-#if SKELETON_POOL_GPUSKINS
-std::atomic<int64> FreeGpuSkinsCounter{0};
+	int32 Size = 0;
 
-static TLockFreePointerListFIFO<FDynamicSkelMeshObjectDataGPUSkin, 0>& GetFreeGpuSkinsFIFO()
-{
-	static TLockFreePointerListFIFO<FDynamicSkelMeshObjectDataGPUSkin, 0> Instance;
-	return Instance;
-}
+	ReferenceToLocal.Reset();
+	Size += ReferenceToLocal.Max();
 
-static int32 GPoolGpuSkins = 1;
-static const int32 GAllocationsBeforeCleanup = 1000; // number of allocations we make before we clean up the pool, this number is increased when we have to allocate not from the pool
-static FAutoConsoleVariableRef CVarPoolGpuSkins(
-	TEXT("r.GpuSkin.Pool"),
-	GPoolGpuSkins,
-	TEXT("Should we pool gpu skins.\n")
-	TEXT(" 0: Don't pool anything\n")
-	TEXT(" 1: Pool gpu skins bro (default)\n"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-	{
-		if (!GPoolGpuSkins)
-		{
-			while (FDynamicSkelMeshObjectDataGPUSkin* Skin = GetFreeGpuSkinsFIFO().Pop())
-			{
-				// Pooling is disabled, just destroys
-				FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(Skin);
-			}
+	ReferenceToLocalForRayTracing.Reset();
+	Size += ReferenceToLocalForRayTracing.Max();
 
-			FreeGpuSkinsCounter.store(0);
-		}
-	}),
-	ECVF_Default
-);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	MeshComponentSpaceTransforms.Reset();
+	Size += MeshComponentSpaceTransforms.Max();
 #endif
 
-
-FDynamicSkelMeshObjectDataGPUSkin* FDynamicSkelMeshObjectDataGPUSkin::AllocDynamicSkelMeshObjectDataGPUSkin()
-{
-#if SKELETON_POOL_GPUSKINS
-	if (GPoolGpuSkins)
-	{
-		if (FDynamicSkelMeshObjectDataGPUSkin* Skin = GetFreeGpuSkinsFIFO().Pop())
-		{
-			// Note that the counter isn't fully sync'ed with the free skins, but at most
-			// we risk undershooting it by a few entries.
-			--FreeGpuSkinsCounter;
-			
-			return Skin;
-		}
-	}
-#endif // SKELETON_POOL_GPUSKINS
-	
-	return new FDynamicSkelMeshObjectDataGPUSkin;
-}
-
-void FDynamicSkelMeshObjectDataGPUSkin::FreeDynamicSkelMeshObjectDataGPUSkin(FDynamicSkelMeshObjectDataGPUSkin* Who)
-{
-#if SKELETON_POOL_GPUSKINS
-	if (GPoolGpuSkins)
-	{
-		// If exceeded, destroy the oldest and trade with this one
-		if (++FreeGpuSkinsCounter > GAllocationsBeforeCleanup)
-		{
-			if (FDynamicSkelMeshObjectDataGPUSkin* Skin = GetFreeGpuSkinsFIFO().Pop())
-			{
-				--FreeGpuSkinsCounter;
-				delete Skin;
-			}
-		}
-
-		Who->Clear();
-	
-		GetFreeGpuSkinsFIFO().Push(Who);
-		return;
-	}
-#endif // SKELETON_POOL_GPUSKINS
-	
-	delete Who;
+	return Size;
 }
 
 void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(

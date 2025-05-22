@@ -46,23 +46,18 @@ enum class ESkeletalMeshGPUSkinTechnique : uint8
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataGPUSkin final : public FSkeletalMeshDynamicData
+class FDynamicSkelMeshObjectDataGPUSkin final : public TSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataGPUSkin>
 {
-	/**
-	* Constructor, these are recycled, so you never use a constructor
-	*/
+	friend class TSkeletalMeshDynamicDataPool<FDynamicSkelMeshObjectDataGPUSkin>;
+
 	FDynamicSkelMeshObjectDataGPUSkin()
 	{
-		Clear();
+		Reset();
 	}
 
-	void Clear();
+	int32 Reset();
 
 public:
-
-	static FDynamicSkelMeshObjectDataGPUSkin* AllocDynamicSkelMeshObjectDataGPUSkin();
-	static void FreeDynamicSkelMeshObjectDataGPUSkin(FDynamicSkelMeshObjectDataGPUSkin* Who);
-
 	/**
 	* Constructor
 	* Updates the ReferenceToLocal matrices using the new dynamic data.

@@ -26,38 +26,40 @@ class FSkeletalMeshObjectNanite;
 * Stores the updated matrices needed to skin the verts.
 * Created by the game thread and sent to the rendering thread as an update 
 */
-class FDynamicSkelMeshObjectDataNanite final : public FSkeletalMeshDynamicData
+class FDynamicSkelMeshObjectDataNanite final : public TSkeletalMeshDynamicData<FDynamicSkelMeshObjectDataNanite>
 {
+	friend class TSkeletalMeshDynamicDataPool<FDynamicSkelMeshObjectDataNanite>;
+	int32 Reset();
+
 public:
-	FDynamicSkelMeshObjectDataNanite(
+	void Init(
 		USkinnedMeshComponent* InComponent,
 		FSkeletalMeshRenderData* InRenderData,
 		int32 InLODIndex,
 		EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
-		FSkeletalMeshObjectNanite* InMeshObject
-	);
+		FSkeletalMeshObjectNanite* InMeshObject);
 
-	FDynamicSkelMeshObjectDataNanite(
+	void Init(
 		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
 		const USkinnedAsset* InSkinnedAsset,
 		FSkeletalMeshRenderData* InRenderData,
 		int32 InLODIndex,
 		EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
-		FSkeletalMeshObjectNanite* InMeshObject
-	);
-
-	virtual ~FDynamicSkelMeshObjectDataNanite();
+		FSkeletalMeshObjectNanite* InMeshObject);
 
 	// Current reference pose to local space transforms
 	TArray<FMatrix44f> ReferenceToLocal;
 	TArray<FMatrix44f> ReferenceToLocalForRayTracing;
+	TArray<FMatrix44f> PreviousReferenceToLocal;
 
 	TConstArrayView<FMatrix44f> GetReferenceToLocal() const
 	{
 		return RayTracingLODIndex != LODIndex ? ReferenceToLocalForRayTracing : ReferenceToLocal;
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) 
+	void BuildBoneTransforms(FDynamicSkelMeshObjectDataNanite* PreviousDynamicData);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	// Component space bone transforms
 	TArray<FTransform> ComponentSpaceTransforms;
 #endif
@@ -68,7 +70,10 @@ public:
 	uint32 BoneTransformFrameNumber;
 	uint32 RevisionNumber;
 	uint32 PreviousRevisionNumber;
+	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode;
 	uint8 bRecreating : 1;
+	uint8 bNeedsBoneTransformsCurrent : 1;
+	uint8 bNeedsBoneTransformsPrevious : 1;
 
 	// Current LOD for bones being updated
 	int32 LODIndex;
@@ -84,8 +89,9 @@ private:
 		Current,
 		Previous,
 	};
-	
+
 	void UpdateBonesRemovedByLOD(
+		FSkeletalMeshObjectNanite* MeshObject,
 		TArray<FMatrix44f>& PoseBuffer,
 		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
 		const USkinnedAsset* InSkinnedAsset,
@@ -166,10 +172,20 @@ public:
 		return NaniteMaterials;
 	}
 
+	TConstArrayView<FBoneReference> GetCachedBonesToRemove(const USkinnedAsset* SkinnedAsset, int32 LODIndex)
+	{
+		if (SkinnedAsset != BonesToRemoveCache.SkinnedAsset || LODIndex != BonesToRemoveCache.LODIndex)
+		{
+			BonesToRemoveCache.SkinnedAsset = SkinnedAsset;
+			BonesToRemoveCache.LODIndex = LODIndex;
+			BonesToRemoveCache.BonesToRemove = SkinnedAsset->GetLODInfo(LODIndex)->BonesToRemove;
+		}
+		return BonesToRemoveCache.BonesToRemove;
+	}
+
 private:
 	FDynamicSkelMeshObjectDataNanite* DynamicData = nullptr;
 
-	void SetDynamicData(FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache);
 	void UpdateBoneData(FRHICommandList& RHICmdList);
 
@@ -205,7 +221,13 @@ private:
 	Nanite::FMaterialAudit NaniteMaterials;
 	bool bHasValidMaterials = false;
 
-	mutable int32 CachedLOD;
+	struct
+	{
+		const USkinnedAsset* SkinnedAsset = nullptr;
+		int32 LODIndex = -1;
+		TConstArrayView<FBoneReference> BonesToRemove;
+
+	} BonesToRemoveCache; // GameThread Only
 
 	friend class FSkeletalMeshUpdatePacketNanite;
 };

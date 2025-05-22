@@ -354,15 +354,78 @@ void FSkeletalMeshObject::UpdateSkinWeightBuffer(const USkinnedMeshComponent* In
 Global functions
 -----------------------------------------------------------------------------*/
 
-void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const TArrayView<const FTransform> ComponentTransform, const TArrayView<const uint8> BoneVisibilityStates, const TArrayView<const int32>* LeaderBoneMap,
-	const TArray<FMatrix44f>* RefBasesInvMatrix, const FReferenceSkeleton& RefSkeleton, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform)
+void UpdateRefToLocalMatricesInner(
+	const TArrayView<const FTransform> ComponentTransform,
+	const TArrayView<const uint8> BoneVisibilityStates,
+	TArray<FMatrix44f>& ReferenceToLocal,
+	const FSkinnedMeshSceneProxyDynamicData& DynamicData,
+	const USkinnedAsset* SkinnedAsset,
+	const FSkeletalMeshRenderData* InSkeletalMeshRenderData,
+	int32 LODIndex,
+	const TArray<FBoneIndexType>* ExtraRequiredBoneIndices,
+	TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform)
 {
+	if (!InSkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
+	{
+		UE_LOG(LogSkeletalMesh, Error,
+			TEXT("Mesh %s : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
+			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(SkinnedAsset),
+			InSkeletalMeshRenderData->LODRenderData.Num(), LODIndex, InSkeletalMeshRenderData->bReadyForStreaming,
+			InSkeletalMeshRenderData->CurrentFirstLODIdx, InSkeletalMeshRenderData->PendingFirstLODIdx,
+			(ExtraRequiredBoneIndices) ? 1 : 0, (ExtraRequiredBoneIndices) ? ExtraRequiredBoneIndices->Num() : 0);
+
+		for (int32 Index = 0; Index < ReferenceToLocal.Num(); ++Index)
+		{
+			ReferenceToLocal[Index] = FMatrix44f::Identity;
+		}
+
+		return;
+	}
+
+	const FReferenceSkeleton& RefSkeleton                  = SkinnedAsset->GetRefSkeleton();
+	const TArray<FMatrix44f>* RefBasesInvMatrix            = &SkinnedAsset->GetRefBasesInvMatrix();
+
+	// Check if there is an override (and it's the right size)
+	if (DynamicData.GetRefPoseOverride() && DynamicData.GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num())
+	{
+		RefBasesInvMatrix = &DynamicData.GetRefPoseOverride()->RefBasesInvMatrix;
+	}
+
+	const int32 NumRefBasesInvMatrix = RefBasesInvMatrix->Num();
+
+	check(NumRefBasesInvMatrix != 0);
+
+	TBitArray<FConcurrentLinearBitArrayAllocator> BitsToReset;
+	BitsToReset.Init(true, NumRefBasesInvMatrix);
+
+	const auto SetValidReferenceToLocal = [&] (int32 Index, const FMatrix44f& Matrix)
+	{
+		ReferenceToLocal[Index] = Matrix;
+		BitsToReset[Index] = false;
+	};
+
+	const auto IsValidReferenceToLocal = [&] (int32 Index)
+	{
+		return !BitsToReset[Index];
+	};
+
+	ReferenceToLocal.Reset();
+
+	if (ReferenceToLocal.Max() < NumRefBasesInvMatrix)
+	{
+		ReferenceToLocal.Reserve(NumRefBasesInvMatrix);
+	}
+
+	ReferenceToLocal.AddUninitialized(NumRefBasesInvMatrix);
+
+	const bool bIsLeaderCompValid                          = DynamicData.HasLeaderPoseComponent() && DynamicData.GetLeaderBoneMap().Num() == SkinnedAsset->GetRefSkeleton().GetNum();
+	const TArrayView<const int32>* LeaderBoneMap           = bIsLeaderCompValid ? &DynamicData.GetLeaderBoneMap() : nullptr;
+
 	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
 
 	const TArray<FBoneIndexType>* RequiredBoneSets[3] = { &LOD.ActiveBoneIndices, ExtraRequiredBoneIndices, NULL };
 
 	const bool bBoneVisibilityStatesValid = BoneVisibilityStates.Num() == ComponentTransform.Num();
-	const bool bIsLeaderCompValid = LeaderBoneMap != nullptr;
 	
 	for (int32 RequiredBoneSetIndex = 0; RequiredBoneSets[RequiredBoneSetIndex] != NULL; RequiredBoneSetIndex++)
 	{
@@ -374,76 +437,76 @@ void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const T
 		{
 			const int32 ThisBoneIndex = RequiredBoneIndices[BoneIndex];
 
-			if ( RefBasesInvMatrix->IsValidIndex(ThisBoneIndex) )
+			if (!RefBasesInvMatrix->IsValidIndex(ThisBoneIndex))
 			{
-				// On the off chance the parent matrix isn't valid, revert to identity.
-				ReferenceToLocal[ThisBoneIndex] = FMatrix44f::Identity;
+				continue;
+			}
 
-				//if we have Leader pose component, we use LeaderBoneMap to figure out the mapping
-				if( bIsLeaderCompValid )
+			// If we have Leader pose component, we use LeaderBoneMap to figure out the mapping
+			if( bIsLeaderCompValid )
+			{
+				// If valid, use matrix from parent component.
+				const int32 LeaderBoneIndex = (*LeaderBoneMap)[ThisBoneIndex];
+				if (ComponentTransform.IsValidIndex(LeaderBoneIndex))
 				{
-					// If valid, use matrix from parent component.
-					const int32 LeaderBoneIndex = (*LeaderBoneMap)[ThisBoneIndex];
-					if (ComponentTransform.IsValidIndex(LeaderBoneIndex))
+					const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
+					bool bNeedToHideBone = BoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
+					if (bNeedToHideBone && ParentIndex != INDEX_NONE)
 					{
-						const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
-						bool bNeedToHideBone = BoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
-						if (bNeedToHideBone && ParentIndex != INDEX_NONE)
-						{
-							ReferenceToLocal[ThisBoneIndex] = ReferenceToLocal[ParentIndex].ApplyScale(0.f);
-						}
-						else
-						{
-							checkSlow(ComponentTransform[LeaderBoneIndex].IsRotationNormalized());
-							ReferenceToLocal[ThisBoneIndex] = (FMatrix44f)ComponentTransform[LeaderBoneIndex].ToMatrixWithScale();
-						}
+						SetValidReferenceToLocal(ThisBoneIndex, ReferenceToLocal[ParentIndex].ApplyScale(0.f));
 					}
 					else
 					{
-						const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
-						const FMatrix44f RefLocalPose = (FMatrix44f)RefSkeleton.GetRefBonePose()[ThisBoneIndex].ToMatrixWithScale();
-						if (ParentIndex != INDEX_NONE)
-						{
-							ReferenceToLocal[ThisBoneIndex] = RefLocalPose * ReferenceToLocal[ParentIndex];
-						}
-						else
-						{
-							ReferenceToLocal[ThisBoneIndex] = RefLocalPose;
-						}
+						checkSlow(ComponentTransform[LeaderBoneIndex].IsRotationNormalized());
+						SetValidReferenceToLocal(ThisBoneIndex, (FMatrix44f)ComponentTransform[LeaderBoneIndex].ToMatrixWithScale());
 					}
 				}
 				else
 				{
-					if (ComponentTransform.IsValidIndex(ThisBoneIndex))
+					const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
+					const FMatrix44f RefLocalPose = (FMatrix44f)RefSkeleton.GetRefBonePose()[ThisBoneIndex].ToMatrixWithScale();
+					if (ParentIndex != INDEX_NONE)
 					{
-						if (bBoneVisibilityStatesValid)
+						SetValidReferenceToLocal(ThisBoneIndex, RefLocalPose * ReferenceToLocal[ParentIndex]);
+					}
+					else
+					{
+						SetValidReferenceToLocal(ThisBoneIndex, RefLocalPose);
+					}
+				}
+			}
+			else
+			{
+				if (ComponentTransform.IsValidIndex(ThisBoneIndex))
+				{
+					if (bBoneVisibilityStatesValid)
+					{
+						// If we can't find this bone in the parent, we just use the reference pose.
+						const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
+						bool bNeedToHideBone = BoneVisibilityStates[ThisBoneIndex] != BVS_Visible;
+						if (bNeedToHideBone && ParentIndex != INDEX_NONE)
 						{
-							// If we can't find this bone in the parent, we just use the reference pose.
-							const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
-							bool bNeedToHideBone = BoneVisibilityStates[ThisBoneIndex] != BVS_Visible;
-							if (bNeedToHideBone && ParentIndex != INDEX_NONE)
-							{
-								ReferenceToLocal[ThisBoneIndex] = ReferenceToLocal[ParentIndex].ApplyScale(0.f);
-							}
-							else
-							{
-								checkSlow(ComponentTransform[ThisBoneIndex].IsRotationNormalized());
-								ReferenceToLocal[ThisBoneIndex] = (FMatrix44f)ComponentTransform[ThisBoneIndex].ToMatrixWithScale();
-							}
+							SetValidReferenceToLocal(ThisBoneIndex, ReferenceToLocal[ParentIndex].ApplyScale(0.f));
 						}
 						else
 						{
 							checkSlow(ComponentTransform[ThisBoneIndex].IsRotationNormalized());
-							ReferenceToLocal[ThisBoneIndex] = (FMatrix44f)ComponentTransform[ThisBoneIndex].ToMatrixWithScale();
+							SetValidReferenceToLocal(ThisBoneIndex, (FMatrix44f)ComponentTransform[ThisBoneIndex].ToMatrixWithScale());
 						}
+					}
+					else
+					{
+						checkSlow(ComponentTransform[ThisBoneIndex].IsRotationNormalized());
+						SetValidReferenceToLocal(ThisBoneIndex, (FMatrix44f)ComponentTransform[ThisBoneIndex].ToMatrixWithScale());
 					}
 				}
 			}
-			// removed else statement to set ReferenceToLocal[ThisBoneIndex] = FTransform::Identity;
-			// since it failed in ( ThisMesh->RefBasesInvMatrix.IsValidIndex(ThisBoneIndex) ), ReferenceToLocal is not valid either
-			// because of the initialization code line above to match both array count
-			// if(ReferenceToLocal.Num() != ThisMesh->RefBasesInvMatrix.Num())					
 		}
+	}
+
+	for (TConstSetBitIterator BitIt(BitsToReset); BitIt; ++BitIt)
+	{
+		ReferenceToLocal[BitIt.GetIndex()] = FMatrix44f::Identity;
 	}
 
 	const int32 NumReferenceToLocal = ReferenceToLocal.Num();
@@ -471,105 +534,21 @@ void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const T
  * @param	ExtraRequiredBoneIndices - any extra bones apart from those active in the LOD that we'd like to update
  * @param	LeaderBoneMappedComponentSpaceTransform - optional output of follower component space transforms.
  */
-void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* SkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, 
+void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, 
 	int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform)
 {
-	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
+	const TArrayView<const FTransform> ComponentTransforms = InDynamicData.GetComponentSpaceTransforms();
+	const TArrayView<const uint8> BoneVisibilityStates     = InDynamicData.GetBoneVisibilityStates();
 
-	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	const TArrayView<const int32> LeaderBoneMap = InDynamicData.GetLeaderBoneMap();
-	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent() && LeaderBoneMap.Num() == SkinnedAsset->GetRefSkeleton().GetNum();
-	const TArrayView<const FTransform> ComponentTransform = InDynamicData.GetComponentSpaceTransforms();
-	const TArrayView<const uint8> BoneVisibilityStates = InDynamicData.GetBoneVisibilityStates();
-	// Get inv ref pose matrices
-	const TArray<FMatrix44f>* RefBasesInvMatrix = &SkinnedAsset->GetRefBasesInvMatrix();
-
-	// Check if there is an override (and it's the right size)
-	if( InDynamicData.GetRefPoseOverride() &&  InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num() )
-	{
-		RefBasesInvMatrix = &InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix;
-	}
-
-	check( RefBasesInvMatrix->Num() != 0 );
-
-	if(ReferenceToLocal.Num() != RefBasesInvMatrix->Num())
-	{
-		ReferenceToLocal.Empty(RefBasesInvMatrix->Num());
-		ReferenceToLocal.AddUninitialized(RefBasesInvMatrix->Num());
-
-		for (int32 Index = 0; Index < ReferenceToLocal.Num(); ++Index)
-		{
-			ReferenceToLocal[Index] = FMatrix44f::Identity;
-		}
-	}
-
-	if (!InSkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
-	{
-		UE_LOG(LogSkeletalMesh, Error,
-			TEXT("Mesh %s : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
-			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(SkinnedAsset),
-			InSkeletalMeshRenderData->LODRenderData.Num(), LODIndex, InSkeletalMeshRenderData->bReadyForStreaming,
-			InSkeletalMeshRenderData->CurrentFirstLODIdx, InSkeletalMeshRenderData->PendingFirstLODIdx,
-			(ExtraRequiredBoneIndices) ? 1 : 0, (ExtraRequiredBoneIndices) ? ExtraRequiredBoneIndices->Num() : 0);
-
-		for (int32 Index = 0; Index < ReferenceToLocal.Num(); ++Index)
-		{
-			ReferenceToLocal[Index] = FMatrix44f::Identity;
-		}
-
-		return;
-	}
-
-	UpdateRefToLocalMatricesInner(ReferenceToLocal, ComponentTransform, BoneVisibilityStates, (bIsLeaderCompValid)? &LeaderBoneMap : nullptr, RefBasesInvMatrix, RefSkeleton, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, LeaderBoneMappedComponentSpaceTransform);
+	UpdateRefToLocalMatricesInner(ComponentTransforms, BoneVisibilityStates, ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, LeaderBoneMappedComponentSpaceTransform);
 }
 
 void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices)
 {
-	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
+	const TArrayView<const FTransform> ComponentTransforms = InDynamicData.GetPreviousComponentTransformsArray();
+	const TArrayView<const uint8> BoneVisibilityStates     = InDynamicData.GetPreviousBoneVisibilityStates();
 
-	const FReferenceSkeleton& RefSkeleton = InSkinnedAsset->GetRefSkeleton();
-	const TArrayView<const int32> LeaderBoneMap = InDynamicData.GetLeaderBoneMap();
-	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent() && LeaderBoneMap.Num() == InSkinnedAsset->GetRefSkeleton().GetNum();
-	const TArrayView<const FTransform> ComponentTransform = InDynamicData.GetPreviousComponentTransformsArray();
-	const TArrayView<const uint8> BoneVisibilityStates = InDynamicData.GetPreviousBoneVisibilityStates();
-	// Get inv ref pose matrices
-	const TArray<FMatrix44f>* RefBasesInvMatrix = &InSkinnedAsset->GetRefBasesInvMatrix();
-	// Check if there is an override (and it's the right size)
-	if (InDynamicData.GetRefPoseOverride() && InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num())
-	{
-		RefBasesInvMatrix = &InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix;
-	}
-
-	check(RefBasesInvMatrix->Num() != 0);
-
-	if (ReferenceToLocal.Num() != RefBasesInvMatrix->Num())
-	{
-		ReferenceToLocal.Empty(RefBasesInvMatrix->Num());
-		ReferenceToLocal.AddUninitialized(RefBasesInvMatrix->Num());
-
-		for (int32 Index = 0; Index < ReferenceToLocal.Num(); ++Index)
-		{
-			ReferenceToLocal[Index] = FMatrix44f::Identity;
-		}
-	}
-
-	if (!InSkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
-	{
-		UE_LOG(LogSkeletalMesh, Error,
-			TEXT("Mesh %s : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
-			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(InSkinnedAsset),
-			InSkeletalMeshRenderData->LODRenderData.Num(), LODIndex, InSkeletalMeshRenderData->bReadyForStreaming,
-			InSkeletalMeshRenderData->CurrentFirstLODIdx, InSkeletalMeshRenderData->PendingFirstLODIdx,
-			(ExtraRequiredBoneIndices) ? 1 : 0, (ExtraRequiredBoneIndices) ? ExtraRequiredBoneIndices->Num() : 0);
-
-		for (int32 Index = 0; Index < ReferenceToLocal.Num(); ++Index)
-		{
-			ReferenceToLocal[Index] = FMatrix44f::Identity;
-		}
-
-		return;
-	}
-	UpdateRefToLocalMatricesInner(ReferenceToLocal, ComponentTransform, BoneVisibilityStates, (bIsLeaderCompValid) ? &LeaderBoneMap : nullptr, RefBasesInvMatrix, RefSkeleton, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, nullptr);
+	UpdateRefToLocalMatricesInner(ComponentTransforms, BoneVisibilityStates, ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, nullptr);
 }
 
 bool IsSkeletalMeshClothBlendEnabled()

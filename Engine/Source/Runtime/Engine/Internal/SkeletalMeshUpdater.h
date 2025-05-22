@@ -4,6 +4,7 @@
 
 #include "Containers/ClosableMpscQueue.h"
 #include "Containers/IntrusiveDoubleLinkedList.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Tasks/Task.h"
 #include "RHICommandList.h"
 
@@ -99,7 +100,139 @@ public:
 private:
 	FSkeletalMeshDynamicData* Next = nullptr;
 	friend FSkeletalMeshUpdateChannel;
+
+	int32 PoolBucketIndex = 0;
+	int32 PoolBucketSize  = 0;
+
+	template <typename DynamicDataType>
+	friend class TSkeletalMeshDynamicDataPool;
 };
+
+class FSkeletalMeshDynamicDataPool
+{
+public:
+	static int64 GetPoolBudget();
+
+protected:
+	static constexpr int32 NumPoolBuckets = 5;
+
+	int32 GetBucketIndex(int32 NumTransforms) const;
+
+#if COUNTERSTRACE_ENABLED
+	void AddStatsMemory(int32 BucketIndex, int32 Size);
+#endif
+};
+
+template <typename DynamicDataType>
+class TSkeletalMeshDynamicDataPool : public FSkeletalMeshDynamicDataPool
+{
+public:
+	DynamicDataType* Acquire(int32 NumTransforms)
+	{
+		const int32 PoolBucketIndex  = GetBucketIndex(NumTransforms);
+		DynamicDataType* DynamicData = GetBucket(PoolBucketIndex).Pop();
+
+		if (DynamicData)
+		{
+#if COUNTERSTRACE_ENABLED
+			AddStatsMemory(PoolBucketIndex, -DynamicData->PoolBucketSize);
+#endif
+			NumFreeBytes.fetch_sub(DynamicData->PoolBucketSize, std::memory_order_relaxed);
+			return DynamicData;
+		}
+
+		DynamicData = new DynamicDataType;
+		DynamicData->PoolBucketIndex = PoolBucketIndex;
+		return DynamicData;
+	}
+
+	void Release(DynamicDataType* DynamicData)
+	{
+		if (DynamicData)
+		{
+			const int32 DynamicDataSize = DynamicData->Reset();
+			DynamicData->PoolBucketSize = DynamicDataSize;
+			NumFreeBytes.fetch_add(DynamicDataSize, std::memory_order_relaxed);
+#if COUNTERSTRACE_ENABLED
+			AddStatsMemory(DynamicData->PoolBucketIndex, DynamicDataSize);
+#endif
+			GetBucket(DynamicData->PoolBucketIndex).Push(DynamicData);
+		}
+	}
+
+	void Trim()
+	{
+		int32 PoolBucketIndex = 0;
+		bool bPoolEmpty = false;
+
+		while (!bPoolEmpty && NumFreeBytes.load(std::memory_order_relaxed) > GetPoolBudget())
+		{
+			int32 NumFreeItemBytes = 0;
+
+			// Release more of the less detailed items relative to the high detailed ones to help balance the pools.
+			const int32 NumPoolBucketItems = NumPoolBuckets - PoolBucketIndex;
+
+			for (int32 Index = 0; Index < NumPoolBucketItems; ++Index)
+			{
+				DynamicDataType* DynamicData = GetBucket(PoolBucketIndex).Pop();
+				if (!DynamicData)
+				{
+					bPoolEmpty = true;
+					break;
+				}
+				NumFreeItemBytes += DynamicData->PoolBucketSize;
+				delete DynamicData;
+			}
+
+			if (NumFreeItemBytes > 0)
+			{
+				NumFreeBytes.fetch_sub(NumFreeItemBytes, std::memory_order_relaxed);
+				PoolBucketIndex = PoolBucketIndex++ % NumPoolBuckets;
+			}
+		}
+	}
+
+private:
+	static TLockFreePointerListFIFO<DynamicDataType, 0>& GetBucket(int32 BucketIndex)
+	{
+		static TStaticArray<TLockFreePointerListFIFO<DynamicDataType, 0>, NumPoolBuckets> Buckets;
+		return Buckets[BucketIndex];
+	}
+
+	std::atomic<int64> NumFreeBytes = 0;
+};
+
+template <typename DynamicDataType>
+class TSkeletalMeshDynamicData : public FSkeletalMeshDynamicData
+{
+	friend class TSkeletalMeshDynamicDataPool<DynamicDataType>;
+	friend class FSkeletalMeshUpdater;
+
+	static TSkeletalMeshDynamicDataPool<DynamicDataType> Pool;
+
+public:
+	static void TrimPool()
+	{
+		Pool.Trim();
+	}
+
+	static DynamicDataType* Acquire(int32 LODIndex)
+	{
+		return Pool.Acquire(LODIndex);
+	}
+
+	static void Release(DynamicDataType* DynamicData)
+	{
+		Pool.Release(DynamicData);
+	}
+
+protected:
+	TSkeletalMeshDynamicData() = default;
+	void Reset() {}
+};
+
+template <typename DynamicDataType>
+TSkeletalMeshDynamicDataPool<DynamicDataType> TSkeletalMeshDynamicData<DynamicDataType>::Pool;
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -138,13 +271,13 @@ public:
 	virtual void Init(const FInitializer& Initializer) {}
 
 	// Process all enqueued commands that must be synced prior to manipulating mesh deformers.
-	virtual void ProcessStage_MeshDeformer(FRHICommandList&) {}
+	virtual void ProcessStage_MeshDeformer(FRHICommandList&, UE::Tasks::FTaskEvent& TaskEvent) {}
 
 	// Process all enqueued commands that must be synced prior to manipulating skin cache.
-	virtual void ProcessStage_SkinCache(FRHICommandList&) {}
-	
+	virtual void ProcessStage_SkinCache(FRHICommandList&, UE::Tasks::FTaskEvent& TaskEvent) {}
+
 	// Process all enqueued commands that must be synced prior to processing mesh draw commands.
-	virtual void ProcessStage_Inline(FRHICommandList&) {}
+	virtual void ProcessStage_Inline(FRHICommandList&, UE::Tasks::FTaskEvent& TaskEvent) {}
 
 	// Process all enqueued commands that must be synced prior to completing the scene render.
 	virtual void ProcessStage_Upload(FRHICommandList&) {}
@@ -176,6 +309,8 @@ private:
 	void Init(FSceneInterface* Scene, FGPUSkinCache* GPUSkinCache, ERHIPipeline GPUSkinCachePipeline, const FInitializer& Initializer);
 	void Finalize();
 
+	virtual void TrimPool() = 0;
+
 #if RHI_RAYTRACING
 	bool bSkinCacheForRayTracingSupported = false;
 	bool bInvalidatePathTracedOutput = false;
@@ -202,6 +337,11 @@ public:
 	void UpdateImmediate(FRHICommandList& RHICmdList, MeshObjectType* MeshObject, MeshDynamicDataType* MeshDynamicData) {}
 
 	///////////////////////////////////////////////////////////////////////////////
+
+	void TrimPool() override
+	{
+		TSkeletalMeshDynamicData<MeshDynamicDataType>::TrimPool();
+	}
 };
 
 ///////////////////////////////////////////////////////////////////////////////
