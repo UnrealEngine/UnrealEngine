@@ -5,6 +5,7 @@
 #include "AnimNextTest.h"
 
 #include "Misc/AutomationTest.h"
+#include "TraitInterfaces/IScopedTag.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -228,58 +229,6 @@ namespace UE::AnimNext
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FTraitWithChildren, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
-
-	struct IScopedTagInterface : IScopedTraitInterface
-	{
-		DECLARE_ANIM_TRAIT_INTERFACE(IScopedTagInterface)
-
-		virtual FName GetTag(const FExecutionContext& Context, const TTraitBinding<IScopedTagInterface>& Binding) const;
-
-		static bool IsTagInScope(const FExecutionContext& Context, FName Tag);
-	};
-
-	template<>
-	struct TTraitBinding<IScopedTagInterface> : FTraitBinding
-	{
-		FName GetTag(const FExecutionContext& Context) const
-		{
-			return GetInterface()->GetTag(Context, *this);
-		}
-
-	protected:
-		const IScopedTagInterface* GetInterface() const { return GetInterfaceTyped<IScopedTagInterface>(); }
-	};
-
-	FName IScopedTagInterface::GetTag(const FExecutionContext& Context, const TTraitBinding<IScopedTagInterface>& Binding) const
-	{
-		TTraitBinding<IScopedTagInterface> SuperBinding;
-		if (Binding.GetStackInterfaceSuper(SuperBinding))
-		{
-			return SuperBinding.GetTag(Context);
-		}
-
-		return NAME_None;
-	}
-
-	bool IScopedTagInterface::IsTagInScope(const FExecutionContext& Context, FName Tag)
-	{
-		bool bResult = false;
-
-		Context.ForEachScopedInterface<IScopedTagInterface>([&Context, Tag, &bResult](TTraitBinding<IScopedTagInterface>& InterfaceBinding)
-			{
-				if (Tag == InterfaceBinding.GetTag(Context))
-				{
-					// We found our tag, stop iterating
-					bResult = true;
-					return false;
-				}
-
-				// Keep searching
-				return true;
-			});
-
-		return bResult;
-	}
 
 	// Adds a scoped tag
 	struct FScopedTagTrait : FAdditiveTrait, IScopedTagInterface, IUpdate

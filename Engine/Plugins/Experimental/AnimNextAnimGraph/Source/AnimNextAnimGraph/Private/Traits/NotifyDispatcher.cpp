@@ -4,6 +4,7 @@
 #include "TraitInterfaces/INotifySource.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "AnimationRuntime.h"
+#include "NotifyFilterTrait.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
@@ -43,6 +44,11 @@ namespace UE::AnimNext
 		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
 		if (!bDispatchEvents)
+		{
+			return;
+		}
+
+		if (!FNotifyFilterTrait::AreNotifiesEnabledInScope(Context))
 		{
 			return;
 		}

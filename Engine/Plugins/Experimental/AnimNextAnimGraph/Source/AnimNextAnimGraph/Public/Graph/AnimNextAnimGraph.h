@@ -48,6 +48,7 @@ struct FAnimNextGraphInjectionData
 {
 	GENERATED_BODY()
 
+	bool HasValidEvaluationModifier() const { return EvaluationModifier.IsValid(); }
 private:
 	// Evaluation modifier to allow IEvaluate pass to be controlled
 	TWeakPtr<UE::AnimNext::IEvaluationModifier> EvaluationModifier;
