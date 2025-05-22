@@ -137,7 +137,7 @@ void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(const UIng
 	}
 	else
 	{
-		Context->ProcessConfig = static_cast<EIngestCapability_ProcessConfig>(Context->ProcessConfig & ~Context->CurrentStep);
+		Context->ProcessConfig = Context->ProcessConfig & ~Context->CurrentStep;
 		bShouldContinue = !Context->IsDone();
 	}
 
@@ -231,14 +231,14 @@ void ILiveLinkDeviceCapability_Ingest::RunIngestProcess(const UIngestCapability_
 
 	Context->CurrentTask = Context->TaskProgress->StartTask();
 
-	if (Context->ProcessConfig & EIngestCapability_ProcessStep::DownloadStep)
+	if (EnumHasAnyFlags(Context->ProcessConfig, EIngestCapability_ProcessConfig::DownloadStep))
 	{
-		Context->CurrentStep = EIngestCapability_ProcessStep::DownloadStep;
+		Context->CurrentStep = EIngestCapability_ProcessConfig::DownloadStep;
 		RunDownloadTake(InProcessHandle, Context->IngestOptions.Get());
 	}
-	else if (Context->ProcessConfig & EIngestCapability_ProcessStep::ConvertAndUploadStep)
+	else if (EnumHasAnyFlags(Context->ProcessConfig, EIngestCapability_ProcessConfig::ConvertAndUploadStep))
 	{
-		Context->CurrentStep = EIngestCapability_ProcessStep::ConvertAndUploadStep;
+		Context->CurrentStep = EIngestCapability_ProcessConfig::ConvertAndUploadStep;
 		RunConvertAndUploadTake(InProcessHandle, Context->IngestOptions.Get());
 	}
 }

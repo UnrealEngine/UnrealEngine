@@ -42,20 +42,18 @@ private:
 	FString Message;
 };
 
-enum EIngestCapability_ProcessStep : uint8
+UENUM(BlueprintType)
+enum class EIngestCapability_ProcessConfig : uint8
 {
-	EmptyStep = 0,
-	DownloadStep = 1<<0,
-	ConvertAndUploadStep = 1<<1
+	DownloadStep = 1 << 0 UMETA(Hidden),
+	ConvertAndUploadStep = 1 << 1 UMETA(Hidden),
+
+	None = 0 UMETA(Hidden),
+	Download = DownloadStep  UMETA(DisplayName = "Download", ToolTip = "Download only. Copies data to specified download directory\n\nA Take Archive device can be used to ingest the downloaded take at another time"),
+	Ingest = DownloadStep | ConvertAndUploadStep UMETA(DisplayName = "Ingest", ToolTip = "Ingest data to specified UE/UEFN client")
 };
 
-UENUM(BlueprintType)
-enum EIngestCapability_ProcessConfig : uint32
-{
-	Empty = EIngestCapability_ProcessStep::EmptyStep UMETA(Hidden),
-	Download = EIngestCapability_ProcessStep::DownloadStep  UMETA(DisplayName = "Download", ToolTip = "Download only. Copies data to specified download directory\n\nA Take Archive device can be used to ingest the downloaded take at another time"),
-	Ingest = EIngestCapability_ProcessStep::DownloadStep | EIngestCapability_ProcessStep::ConvertAndUploadStep UMETA(DisplayName = "Ingest", ToolTip = "Ingest data to specified UE/UEFN client")
-};
+ENUM_CLASS_FLAGS(EIngestCapability_ProcessConfig);
 
 UDELEGATE()
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FProcessFinishReporter, const UIngestCapability_ProcessHandle*, ProcessHandle, UIngestCapability_ProcessResult*, IngestProcessResult);
@@ -116,8 +114,8 @@ private:
 	TSharedPtr<UE::CaptureManager::FTaskProgress> TaskProgress;
 	UE::CaptureManager::FTaskProgress::FTask CurrentTask;
 
-	EIngestCapability_ProcessConfig ProcessConfig = EIngestCapability_ProcessConfig::Empty;
-	EIngestCapability_ProcessStep CurrentStep = EIngestCapability_ProcessStep::EmptyStep;
+	EIngestCapability_ProcessConfig ProcessConfig = EIngestCapability_ProcessConfig::None;
+	EIngestCapability_ProcessConfig CurrentStep = EIngestCapability_ProcessConfig::None;
 	int32 NumberOfSteps = 0;
 	class ILiveLinkDeviceCapability_Ingest* Owner;
 

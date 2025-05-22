@@ -14,7 +14,7 @@ static int32 GetNumberOfProcessTasks(EIngestCapability_ProcessConfig InProcessCo
 			return 2; // Download + Convert&Upload
 		case EIngestCapability_ProcessConfig::Download:
 			return 1;
-		case EIngestCapability_ProcessConfig::Empty:
+		case EIngestCapability_ProcessConfig::None:
 		default:
 			check(false);
 			return 0;
@@ -52,7 +52,7 @@ FIngestCapability_ProcessContext::FIngestCapability_ProcessContext(int32 InTakeI
 
 bool FIngestCapability_ProcessContext::IsDone() const
 {
-	return ProcessConfig == EIngestCapability_ProcessConfig::Empty; // ProcessConfig == 0
+	return ProcessConfig == EIngestCapability_ProcessConfig::None; // ProcessConfig == 0
 }
 
 UIngestCapability_ProcessHandle::UIngestCapability_ProcessHandle()
