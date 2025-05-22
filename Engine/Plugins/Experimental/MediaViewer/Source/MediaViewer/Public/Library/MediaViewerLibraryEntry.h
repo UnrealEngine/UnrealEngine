@@ -56,7 +56,7 @@ struct FMediaViewerLibraryEntry
 
 protected:
 	/** Unique id for this entry. */
-	UPROPERTY()
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	FGuid Id;
 };
 

@@ -9,10 +9,9 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "Misc/Guid.h"
 #include "Widgets/MediaViewerSettings.h"
+#include "Widgets/SMediaViewer.h"
 
 #include "MediaViewerLibraryIni.generated.h"
-
-enum class EMediaImageViewerActivePosition : uint8;
 
 namespace UE::MediaViewer::Private
 {
@@ -58,7 +57,7 @@ struct FMediaViewerState
 	FMediaViewerSettings ViewerSettings;
 
 	UPROPERTY(Config)
-	EMediaImageViewerActivePosition ActiveView;
+	EMediaImageViewerActivePosition ActiveView = EMediaImageViewerActivePosition::Single;
 
 	UPROPERTY(Config)
 	TArray<FMediaViewerImageState> Images;
