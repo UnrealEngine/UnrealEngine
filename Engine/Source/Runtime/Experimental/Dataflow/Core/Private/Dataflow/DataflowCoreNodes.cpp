@@ -107,13 +107,16 @@ TArray<UE::Dataflow::FPin> FDataflowSelectNode::AddPins()
 {
 	const int32 Index = Inputs.AddDefaulted();
 	FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
-	Input.SetTypeDependencyGroup(MainTypeGroup);
 	if (Index > 0)
 	{
 		// Set concrete type the same as Index0.
 		FDataflowInput* const Input0 = FindInput(GetConnectionReference(0));
 		check(Input0);
-		SetInputConcreteType(GetConnectionReference(Index), Input0->GetType());
+		SetConnectionConcreteType(&Input, Input0->GetType(), MainTypeGroup);
+	}
+	else
+	{
+		Input.SetTypeDependencyGroup(MainTypeGroup);
 	}
 	return { { UE::Dataflow::FPin::EDirection::INPUT, Input.GetType(), Input.GetName() } };
 }
@@ -156,8 +159,9 @@ void FDataflowSelectNode::PostSerialize(const FArchive& Ar)
 
 		for (int32 Index = NumInitialInputs; Index < Inputs.Num(); ++Index)
 		{
-			FindOrRegisterInputArrayConnection(GetConnectionReference(Index))
-				.SetTypeDependencyGroup(MainTypeGroup);
+			FDataflowInput& Input = FindOrRegisterInputArrayConnection(GetConnectionReference(Index));
+			// reset the type to allow the type group to be properly set as well 
+			SetConnectionConcreteType(&Input, Input.GetType(), MainTypeGroup);
 		}
 
 		if (Ar.IsTransacting())

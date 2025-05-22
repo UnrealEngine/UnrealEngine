@@ -189,6 +189,8 @@ protected:
 	/* Rename the connection */
 	DATAFLOWCORE_API void Rename(FName NewName);
 
+	DATAFLOWCORE_API void ForceTypeDependencyGroup(FName InTypeDependencyGroup);
+
 public:
 	FDataflowConnection() {};
 	UE_DEPRECATED(5.5, "Deprecated constructor : use FConnectionParameters to pass parameters")

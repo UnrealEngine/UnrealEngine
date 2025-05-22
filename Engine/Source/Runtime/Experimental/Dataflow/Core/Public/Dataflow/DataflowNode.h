@@ -814,7 +814,13 @@ protected:
 	* */
 	DATAFLOWCORE_API bool SetConnectionConcreteType(const UE::Dataflow::FConnectionKey& ConnectionKey, FName NewType);
 
-	DATAFLOWCORE_API bool SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType);
+	/**
+	* Set a connection to be of a specific type or optional set its type dependency group
+	* If the connection is already connected, the method prevents the connection from changing and returns false
+	* The type dependency group can only be set on anytype connections and only if the connecion does not have already a type depencency 
+	* returns true if the connection has successfully changed type 
+	* */
+	DATAFLOWCORE_API bool SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType, FName InTypeDependencyGroup = NAME_None);
 
 	// returns true if any of the types was changed successfully
 	DATAFLOWCORE_API bool SetAllConnectionConcreteType(FName NewType);

@@ -145,6 +145,14 @@ bool FDataflowConnection::SupportsType(FName InType) const
 	return (InType == GetType());
 }
 
+void FDataflowConnection::ForceTypeDependencyGroup(FName InTypeDependencyGroup)
+{
+	if (IsAnyType())
+	{
+		TypeDependencyGroup = InTypeDependencyGroup;
+	}
+}
+
 FDataflowConnection& FDataflowConnection::SetTypeDependencyGroup(FName DependencyGroupName)
 {
 	if (IsAnyType() && !HasConcreteType())

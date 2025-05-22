@@ -1586,7 +1586,7 @@ bool FDataflowNode::SetAllConnectionConcreteType(FName NewType)
 	return bChanged;
 }
 
-bool FDataflowNode::SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType)
+bool FDataflowNode::SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType, FName InTypeDependencyGroup)
 {
 	bool bSuccess = false;
 	if (Connection)
@@ -1619,6 +1619,10 @@ bool FDataflowNode::SetConnectionConcreteType(FDataflowConnection* Connection, F
 					DataflowGraph->Connect(Connection, RemoteConnection);
 				}
 			}
+		}
+		if (InTypeDependencyGroup != NAME_None && Connection->GetTypeDependencyGroup() == NAME_None)
+		{
+			Connection->ForceTypeDependencyGroup(InTypeDependencyGroup);
 		}
 	}
 	return bSuccess;
