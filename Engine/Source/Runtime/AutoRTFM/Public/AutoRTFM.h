@@ -1484,41 +1484,41 @@ namespace AutoRTFM::Private
 	struct FOpenHelper
 	{
 		template<typename FunctorType>
-		void operator+(FunctorType F)
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::Open(std::move(F));
+			AutoRTFM::Open(std::forward<FunctorType>(F));
 		}
 	};
 	struct FOpenNoMemoryValidationHelper
 	{
 		template<typename FunctorType>
-		void operator+(FunctorType F)
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(std::move(F));
+			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(std::forward<FunctorType>(F));
 		}
 	};
 	struct FOnAbortHelper
 	{
 		template<typename FunctorType>
-		void operator+(FunctorType F)
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::OnAbort(std::move(F));
+			AutoRTFM::OnAbort(std::forward<FunctorType>(F));
 		}
 	};
 	struct FOnCommitHelper
 	{
 		template<typename FunctorType>
-		void operator+(FunctorType F)
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::OnCommit(std::move(F));
+			AutoRTFM::OnCommit(std::forward<FunctorType>(F));
 		}
 	};
 	struct FTransactHelper
 	{
 		template<typename FunctorType>
-		void operator+(FunctorType F)
+		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::Transact(std::move(F));
+			AutoRTFM::Transact(std::forward<FunctorType>(F));
 		}
 	};
 	namespace /* must have internal linkage */
