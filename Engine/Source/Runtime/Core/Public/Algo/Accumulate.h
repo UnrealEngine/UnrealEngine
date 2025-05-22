@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Templates/Invoke.h"
+#include "Templates/UnrealTemplate.h"
 
 // TPlus<T> specifically takes const T& and returns T.
 // TPlus<> (empty angle brackets) is late-binding, taking whatever is passed and returning the correct result type for (A+B)
