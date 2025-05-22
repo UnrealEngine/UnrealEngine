@@ -28,6 +28,12 @@ void UDMRenderTargetUMGWidgetRenderer::SetWidgetClass(TSubclassOf<UWidget> InWid
 }
 
 #if WITH_EDITOR
+void UDMRenderTargetUMGWidgetRenderer::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMRenderTargetUMGWidgetRenderer* OtherUMGRenderer = CastChecked<UDMRenderTargetUMGWidgetRenderer>(InOther);
+	SetWidgetClass(OtherUMGRenderer->GetWidgetClass());
+}
+
 TSharedPtr<FJsonValue> UDMRenderTargetUMGWidgetRenderer::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(WidgetClass.Get());

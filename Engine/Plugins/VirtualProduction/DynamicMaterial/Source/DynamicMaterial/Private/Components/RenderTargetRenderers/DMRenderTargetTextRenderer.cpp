@@ -82,6 +82,35 @@ UDMRenderTargetTextRenderer::UDMRenderTargetTextRenderer()
 }
 
 #if WITH_EDITOR
+void UDMRenderTargetTextRenderer::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMRenderTargetTextRenderer* OtherTextRenderer = CastChecked<UDMRenderTargetTextRenderer>(InOther);
+	OtherTextRenderer->SetFontInfo(FontInfo);
+	OtherTextRenderer->SetText(Text);
+	OtherTextRenderer->SetTextColor(TextColor);
+	OtherTextRenderer->SetBackgroundColor(GetBackgroundColor());
+	OtherTextRenderer->SetHasHighlight(bHasHighlight);
+	OtherTextRenderer->SetHighlightColor(HighlightColor);
+	OtherTextRenderer->SetHasShadow(bHasShadow);
+	OtherTextRenderer->SetShadowColor(ShadowColor);
+	OtherTextRenderer->SetShadowOffset(ShadowOffset);
+	OtherTextRenderer->SetAutoWrapText(bAutoWrapText);
+	OtherTextRenderer->SetWrapTextAt(WrapTextAt);
+	OtherTextRenderer->SetWrappingPolicy(WrappingPolicy);
+	OtherTextRenderer->SetJustify(Justify);
+	OtherTextRenderer->SetTransformPolicy(TransformPolicy);
+	OtherTextRenderer->SetFlowDirection(FlowDirection);
+	OtherTextRenderer->SetShapingMethod(ShapingMethod);
+	OtherTextRenderer->SetStrikeBrush(StrikeBrush);
+	OtherTextRenderer->SetLineHeight(LineHeight);
+	OtherTextRenderer->SetPaddingLeft(PaddingLeft);
+	OtherTextRenderer->SetPaddingRight(PaddingRight);
+	OtherTextRenderer->SetPaddingTop(PaddingTop);
+	OtherTextRenderer->SetPaddingBottom(PaddingBottom);
+	OtherTextRenderer->SetOverrideRenderTargetSize(bOverrideRenderTargetSize);
+	OtherTextRenderer->SetStrikeBrush(StrikeBrush);
+}
+
 TSharedPtr<FJsonValue> UDMRenderTargetTextRenderer::JsonSerialize() const
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
@@ -263,7 +292,11 @@ void UDMRenderTargetTextRenderer::PostEditChangeProperty(FPropertyChangedEvent& 
 		|| PropertyName == FDMRenderTargetTextRenderer::AutoWrapTextName)
 	{
 		// Cause details panel refresh.
-		Update(this, EDMUpdateType::Structure);
+		Update(this, EDMUpdateType::Value | EDMUpdateType::RefreshDetailView);
+	}
+	else
+	{
+		Update(this, EDMUpdateType::Value);
 	}
 
 	if (FDMRenderTargetTextRenderer::PropertyNames.Contains(PropertyName))

@@ -3,13 +3,14 @@
 #pragma once
 
 #include "Components/RenderTargetRenderers/DMRenderTargetWidgetRendererBase.h"
+#include "IDMParameterContainer.h"
 #include "DMRenderTargetUMGWidgetRenderer.generated.h"
 
 class FWidgetRenderer;
 class UWidget;
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Render Target Widget Renderer"))
-class UDMRenderTargetUMGWidgetRenderer : public UDMRenderTargetWidgetRendererBase
+class UDMRenderTargetUMGWidgetRenderer : public UDMRenderTargetWidgetRendererBase, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -23,6 +24,10 @@ public:
 	DYNAMICMATERIAL_API void SetWidgetClass(TSubclassOf<UWidget> InWidgetClass);
 
 #if WITH_EDITOR
+	//~ Begin IDMParameterContainer
+	DYNAMICMATERIAL_API virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
+
 	//~ Begin IDMJsonSerializable
 	DYNAMICMATERIAL_API virtual TSharedPtr<FJsonValue> JsonSerialize() const override;
 	DYNAMICMATERIAL_API virtual bool JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue) override;

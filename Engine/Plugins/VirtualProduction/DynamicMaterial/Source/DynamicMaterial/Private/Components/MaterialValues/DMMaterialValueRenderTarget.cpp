@@ -164,6 +164,17 @@ void UDMMaterialValueRenderTarget::Update(UDMMaterialComponent* InSource, EDMUpd
 }
 
 #if WITH_EDITOR
+void UDMMaterialValueRenderTarget::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	// Intentionally not calling Super.
+	// The render target texture should not be copied as it's unique per instance.
+
+	UDMMaterialValueRenderTarget* OtherRenderTarget = CastChecked<UDMMaterialValueRenderTarget>(InOther);
+	OtherRenderTarget->SetTextureSize(TextureSize);
+	OtherRenderTarget->SetTextureFormat(TextureFormat);
+	OtherRenderTarget->SetClearColor(ClearColor);
+}
+
 UDMMaterialValueDynamic* UDMMaterialValueRenderTarget::ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic)
 {
 	return UDMMaterialValueDynamic::CreateValueDynamic<UDMMaterialValueRenderTargetDynamic>(InMaterialModelDynamic, this);
@@ -344,11 +355,6 @@ void UDMMaterialValueRenderTarget::UpdateRenderTarget()
 			AsyncCreateRenderTarget();
 		}
 	}
-}
-
-void UDMMaterialValueRenderTarget::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	// Overridden to do nothing
 }
 
 UDMMaterialComponent* UDMMaterialValueRenderTarget::GetSubComponentByPath(FDMComponentPath& InPath, const FDMComponentPathSegment& InPathSegment) const

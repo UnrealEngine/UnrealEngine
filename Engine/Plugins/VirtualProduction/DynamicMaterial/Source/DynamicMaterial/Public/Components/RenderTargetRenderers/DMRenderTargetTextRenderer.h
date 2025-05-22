@@ -4,6 +4,7 @@
 
 #include "Components/RenderTargetRenderers/DMRenderTargetWidgetRendererBase.h"
 #include "Delegates/IDelegateInstance.h"
+#include "IDMParameterContainer.h"
 #include "Fonts/FontCache.h"
 #include "Framework/Text/TextLayout.h"
 #include "StructUtils/InstancedStruct.h"
@@ -34,7 +35,7 @@ struct FDMTextLine
  * Renderer that renders an STextBlock widget and exposes all its parameters/properties.
  */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Render Target Text Renderer"))
-class UDMRenderTargetTextRenderer : public UDMRenderTargetWidgetRendererBase
+class UDMRenderTargetTextRenderer : public UDMRenderTargetWidgetRendererBase, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -182,6 +183,10 @@ public:
 	DYNAMICMATERIAL_API void SetOverrideRenderTargetSize(bool bInOverride);
 
 #if WITH_EDITOR
+	//~ Begin IDMParameterContainer
+	DYNAMICMATERIAL_API virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
+
 	//~ Begin IDMJsonSerializable
 	DYNAMICMATERIAL_API virtual TSharedPtr<FJsonValue> JsonSerialize() const override;
 	DYNAMICMATERIAL_API virtual bool JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue) override;

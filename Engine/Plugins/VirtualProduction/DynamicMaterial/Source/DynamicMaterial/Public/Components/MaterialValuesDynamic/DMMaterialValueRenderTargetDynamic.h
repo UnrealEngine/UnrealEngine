@@ -14,6 +14,10 @@ class UDMMaterialValueRenderTargetDynamic : public UDMMaterialValueDynamic
 public:
 	DYNAMICMATERIAL_API UDMMaterialValueRenderTargetDynamic();
 
+	//~ Begin IDMParameterContainer
+	DYNAMICMATERIAL_API virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
+
 #if WITH_EDITOR
 	//~ Begin IDMJsonSerializable
 	DYNAMICMATERIAL_API virtual TSharedPtr<FJsonValue> JsonSerialize() const override;
@@ -29,9 +33,4 @@ public:
 	DYNAMICMATERIAL_API virtual void CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const override;
 #endif
 	// ~End UDMMaterialValueDynamic
-
-protected:
-	//~ Begin IDMParameterContainer
-	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
-	//~ End IDMParameterContainer
 };

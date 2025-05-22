@@ -62,7 +62,11 @@ public:
 	/** Will trigger the end of frame update if it is currently queued or is invalid */
 	void FlushCreateRenderTarget();
 
-#if WITH_EDITOR
+#if WITH_EDITOR	
+	//~ Begin IDMParameterContainer
+	DYNAMICMATERIAL_API virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
+
 	//~ Begin IDMJsonSerializable
 	DYNAMICMATERIAL_API virtual TSharedPtr<FJsonValue> JsonSerialize() const override;
 	DYNAMICMATERIAL_API virtual bool JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue) override;
@@ -116,10 +120,6 @@ protected:
 	void CreateRenderTarget();
 
 	void UpdateRenderTarget();
-
-	//~ Begin IDMParameterContainer
-	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
-	//~ End IDMParameterContainer
 
 	//~ Begin UDMMaterialComponent
 	DYNAMICMATERIAL_API virtual UDMMaterialComponent* GetSubComponentByPath(FDMComponentPath& InPath, const FDMComponentPathSegment& InPathSegment) const override;
