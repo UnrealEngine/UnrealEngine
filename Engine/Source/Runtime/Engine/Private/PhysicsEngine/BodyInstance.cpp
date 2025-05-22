@@ -370,6 +370,7 @@ FBodyInstance::FBodyInstance()
 	, bShapeCollisionEnabledIsSet(false)
 	, bShapeCollisionResponsesIsSet(false)
 	, bUseMACD(false)
+	, bAllowPartialIslandSleep(true)
 	, bIgnoreAnalyticCollisions(false)
 	, bNotifyRigidBodyCollision(false)
 	, bContactModification(false)
@@ -1305,6 +1306,7 @@ void TInitBodiesHelperBase<InAllocatorType>::CreateActor_AssumesLocked(FBodyInst
 	{
 		FPhysicsInterface::SetCcdEnabled_AssumesLocked(ActorHandle, Instance->bUseCCD);
 		FPhysicsInterface::SetMACDEnabled_AssumesLocked(ActorHandle, Instance->IsUsingMACD());
+		FPhysicsInterface::SetPartialIslandSleepAllowed_AssumesLocked(ActorHandle, Instance->IsPartialIslandSleepAllowed());
 		FPhysicsInterface::SetIsKinematic_AssumesLocked(ActorHandle, !Instance->ShouldInstanceSimulatingPhysics());
 
 		FPhysicsInterface::SetMaxLinearVelocity_AssumesLocked(ActorHandle, TNumericLimits<float>::Max());
@@ -2555,6 +2557,7 @@ void FBodyInstance::UpdateInstanceSimulatePhysics()
 		FPhysicsInterface::SetIsKinematic_AssumesLocked(Actor, !bUseSimulate);
 		FPhysicsInterface::SetCcdEnabled_AssumesLocked(Actor, bUseCCD);
 		FPhysicsInterface::SetMACDEnabled_AssumesLocked(Actor, bUseMACD);
+		FPhysicsInterface::SetPartialIslandSleepAllowed_AssumesLocked(Actor, bAllowPartialIslandSleep);
 		FPhysicsInterface::SetOneWayInteraction_AssumesLocked(Actor, bOneWayInteraction);
 		FPhysicsInterface::SetPositionSolverIterationCount_AssumesLocked(Actor, PositionSolverIterationCount);
 		FPhysicsInterface::SetVelocitySolverIterationCount_AssumesLocked(Actor, VelocitySolverIterationCount);
@@ -3996,6 +3999,22 @@ void FBodyInstance::SetUseMACD(bool bInUseMACD)
 				if (FPhysicsInterface::IsValid(Actor) && FPhysicsInterface::IsRigidBody(Actor))
 				{
 					FPhysicsInterface::SetMACDEnabled_AssumesLocked(Actor, bInUseMACD);
+				}
+			});
+	}
+}
+
+void FBodyInstance::SetAllowPartialIslandSleep(bool bInAllowPartialIslandSleep)
+{
+	if (bAllowPartialIslandSleep != bInAllowPartialIslandSleep)
+	{
+		bAllowPartialIslandSleep = bInAllowPartialIslandSleep;
+
+		FPhysicsCommand::ExecuteWrite(GetPhysicsActor(), [this, bInAllowPartialIslandSleep](const FPhysicsActorHandle& Actor)
+			{
+				if (FPhysicsInterface::IsValid(Actor) && FPhysicsInterface::IsRigidBody(Actor))
+				{
+					FPhysicsInterface::SetPartialIslandSleepAllowed_AssumesLocked(Actor, bInAllowPartialIslandSleep);
 				}
 			});
 	}

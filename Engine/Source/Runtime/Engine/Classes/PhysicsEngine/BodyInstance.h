@@ -396,6 +396,10 @@ private:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Collision)
 	uint8 bUseMACD : 1;
 
+	/** [EXPERIMENTAL] If true Partial Island Sleeping is permitted for the entire island this body is in */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Physics)
+	uint8 bAllowPartialIslandSleep : 1;
+
 public:
 	/** If true ignore analytic collisions and treat objects as a general implicit surface */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Collision)
@@ -578,6 +582,8 @@ public:
 	float GetMassOverride() const { return MassInKgOverride; }
 
 	bool IsUsingMACD() const { return bUseMACD; }
+
+	bool IsPartialIslandSleepAllowed() const { return bAllowPartialIslandSleep; }
 
 	/** Sets the mass override */
 	ENGINE_API void SetMassOverride(float MassInKG, bool bNewOverrideMass = true);
@@ -1035,6 +1041,14 @@ public:
 	 */
 	ENGINE_API void SetUseMACD(bool bInUseMACD);
 
+	/**
+	 * [EXPERIMENTAL] Enable/disable Partial Island Sleeping for the entire island this body is in.
+	 * Partial Island Sleeping permits the solver to freeze the body's dynamics ("sleep") if it has not moved significantly
+	 * in the previous simulation frames even if connected bodies are still moving. The body will be unfrozen ("wake up")
+	 * due to several possible triggers such as the detection of new collisions, creation of new constraints, and user interactions.
+	 */
+	ENGINE_API void SetAllowPartialIslandSleep(bool bInAllowPartialIslandSleep);
+
 	ENGINE_API void SetPositionSolverIterationCount(uint8 PositionSolverIterationCountIn);
 
 	ENGINE_API void SetVelocitySolverIterationCount(uint8 VelocitySolverIterationCountIn);
@@ -1043,6 +1057,9 @@ public:
 
 	/** [EXPERIMENTAL] Whether Motion-Aware Collision Detection is enabled */
 	bool GetUseMACD() const { return bUseMACD != 0; }
+
+	/** [EXPERIMENTAL] Whether Partial Island Sleep is permitted for the island this body is in */
+	bool GetAllowPartialIslandSleep() const { return bAllowPartialIslandSleep != 0; }
 
 	uint8 GetPositionSolverIterationCount() const { return PositionSolverIterationCount; }
 	uint8 GetVelocitySolverIterationCount() const { return VelocitySolverIterationCount; }

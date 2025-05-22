@@ -553,6 +553,11 @@ void FChaosEngineInterface::SetMACDEnabled_AssumesLocked(const FPhysicsActorHand
 	InActorReference->GetGameThreadAPI().SetMACDEnabled(bIsMACDEnabled);
 }
 
+void FChaosEngineInterface::SetPartialIslandSleepAllowed_AssumesLocked(const FPhysicsActorHandle& InActorReference, bool bIsPartialIslandSleepAllowed)
+{
+	InActorReference->GetGameThreadAPI().SetPartialIslandSleepAllowed(bIsPartialIslandSleepAllowed);
+}
+
 void FChaosEngineInterface::SetPositionSolverIterationCount_AssumesLocked(const FPhysicsActorHandle& InActorReference, uint8 PositionSolverIterationCount)
 {
 	InActorReference->GetGameThreadAPI().SetPositionSolverIterationCount(PositionSolverIterationCount);

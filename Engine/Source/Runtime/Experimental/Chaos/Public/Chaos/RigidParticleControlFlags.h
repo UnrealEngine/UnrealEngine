@@ -50,6 +50,9 @@ namespace Chaos
 		bool GetMACDEnabled() const { return Flags.bMACDEnabled; }
 		FRigidParticleControlFlags& SetMACDEnabled(const bool bEnabled) { Flags.bMACDEnabled = bEnabled; return *this; }
 
+		bool GetPartialIslandSleepAllowed() const { return Flags.bPartialIslandSleepAllowed; }
+		FRigidParticleControlFlags& SetPartialIslandSleepAllowed(const bool bEnabled) { Flags.bPartialIslandSleepAllowed = bEnabled; return *this; }
+
 		bool GetOneWayInteractionEnabled() const { return Flags.bOneWayInteractionEnabled; }
 		FRigidParticleControlFlags& SetOneWayInteractionEnabled(const bool bEnabled) { Flags.bOneWayInteractionEnabled = bEnabled; return *this; }
 
@@ -84,6 +87,7 @@ namespace Chaos
 			FStorage GravityGroupIndex : 3;
 			FStorage bUpdateKinematicFromSimulation : 1;
 			FStorage bMACDEnabled : 1;
+			FStorage bPartialIslandSleepAllowed : 1;
 			FStorage bGyroscopicTorqueEnabled : 1;
 			// Add new properties above this line
 			// Change FStorage typedef if we exceed the max bits

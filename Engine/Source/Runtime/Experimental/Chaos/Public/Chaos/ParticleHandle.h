@@ -129,6 +129,7 @@ void PBDRigidParticleDefaultConstruct(FConcrete& Concrete, const FPBDRigidPartic
 	Concrete.SetGravityGroupIndex(0);
 	Concrete.SetCCDEnabled(Params.bCCDEnabled);
 	Concrete.SetMACDEnabled(false);
+	Concrete.SetPartialIslandSleepAllowed(true);
 	Concrete.SetIterationSettings(Private::FIterationSettings(INDEX_NONE, INDEX_NONE, INDEX_NONE));
 	Concrete.SetDisabled(Params.bDisabled);
 	Concrete.SetSleepType(ESleepType::MaterialSleep);
@@ -1321,6 +1322,16 @@ public:
 		PBDRigidParticles->ControlFlags(ParticleIdx).SetMACDEnabled(bEnabled);
 	}
 
+	inline bool PartialIslandSleepAllowed() const
+	{
+		return ControlFlags().GetPartialIslandSleepAllowed();
+	}
+
+	inline void SetPartialIslandSleepAllowed(bool bEnabled)
+	{
+		PBDRigidParticles->ControlFlags(ParticleIdx).SetPartialIslandSleepAllowed(bEnabled);
+	}
+
 	inline Private::FIterationSettings IterationSettings() const
 	{
 		return PBDRigidParticles->ParticleIterationCounts(ParticleIdx);
@@ -1879,6 +1890,16 @@ public:
 		if (MHandle->CastToRigidParticle())
 		{
 			return MHandle->CastToRigidParticle()->MACDEnabled();
+		}
+
+		return false;
+	}
+
+	bool PartialIslandSleepAllowed() const
+	{
+		if (MHandle->CastToRigidParticle())
+		{
+			return MHandle->CastToRigidParticle()->PartialIslandSleepAllowed();
 		}
 
 		return false;
@@ -3456,6 +3477,12 @@ public:
 	void SetMACDEnabled(bool bInEnabled)
 	{
 		MMiscData.Modify(true, MDirtyFlags, Proxy, [bInEnabled](auto& Data) { Data.SetMACDEnabled(bInEnabled); });
+	}
+
+	bool PartialIslandSleepAllowed() const { return MMiscData.Read().PartialIslandSleepAllowed(); }
+	void SetPartialIslandSleepAllowed(bool bInEnabled)
+	{
+		MMiscData.Modify(true, MDirtyFlags, Proxy, [bInEnabled](auto& Data) { Data.SetPartialIslandSleepAllowed(bInEnabled); });
 	}
 
 	Private::FIterationSettings IterationSettings() const { return MMiscData.Read().IterationSettings(); }

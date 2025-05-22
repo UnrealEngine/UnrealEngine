@@ -177,6 +177,7 @@ namespace GeometryCollectionTest
 			SimulationParams.AngularDamping = 0;
 			SimulationParams.UseCCD = false;
 			SimulationParams.UseMACD = false;
+			SimulationParams.AllowPartialIslandSleep = true;
 			SimulationParams.PositionSolverIterations = 8;
 			SimulationParams.VelocitySolverIterations = 1;
 			SimulationParams.ProjectionSolverIterations = 1;

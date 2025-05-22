@@ -212,6 +212,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, UseInertiaConditioning(true)
 		, UseCCD(false)
 		, UseMACD(false)
+		, AllowPartialIslandSleep(true)
 		, bEnableStrainOnCollision(true)
 		, bUseStaticMeshCollisionForTraces(false)
 		, bOptimizeConvexes(true)
@@ -290,6 +291,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, UseInertiaConditioning(Other.UseInertiaConditioning)
 		, UseCCD(Other.UseCCD)
 		, UseMACD(Other.UseMACD)
+		, AllowPartialIslandSleep(Other.AllowPartialIslandSleep)
 		, bEnableStrainOnCollision(Other.bEnableStrainOnCollision)
 		, bUseStaticMeshCollisionForTraces(Other.bUseStaticMeshCollisionForTraces)
 		, bOptimizeConvexes(Other.bOptimizeConvexes)
@@ -402,6 +404,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool UseInertiaConditioning : 1;
 	bool UseCCD : 1;
 	bool UseMACD : 1;
+	bool AllowPartialIslandSleep : 1;
 	bool bEnableStrainOnCollision : 1;
 	bool bUseStaticMeshCollisionForTraces : 1;
 	bool bOptimizeConvexes : 1;

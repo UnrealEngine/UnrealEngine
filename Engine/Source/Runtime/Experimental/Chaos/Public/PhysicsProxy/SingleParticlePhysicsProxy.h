@@ -520,13 +520,37 @@ public:
 			});
 	}
 
-	void SetMACDEnabled(const bool InCCDEnabled)
+	void SetMACDEnabled(const bool InMACDEnabled)
 	{
-		Write([InCCDEnabled](auto* Particle)
+		Write([InMACDEnabled](auto* Particle)
 			{
 				if (auto Rigid = Particle->CastToRigidParticle())
 				{
-					return Rigid->SetMACDEnabled(InCCDEnabled);
+					return Rigid->SetMACDEnabled(InMACDEnabled);
+				}
+			});
+	}
+
+	bool PartialIslandSleepAllowed() const
+	{
+		return Read([](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->PartialIslandSleepAllowed();
+				}
+
+				return false;
+			});
+	}
+
+	void SetPartialIslandSleepAllowed(const bool InPartialIslandSleepAllowed)
+	{
+		Write([InPartialIslandSleepAllowed](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->SetPartialIslandSleepAllowed(InPartialIslandSleepAllowed);
 				}
 			});
 	}
@@ -1381,6 +1405,26 @@ public:
 		if (const TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
 		{
 			return Rigid->MACDEnabled();
+		}
+
+		return false;
+	}
+
+	void SetPartialIslandSleepAllowed(bool bEnabled)
+	{
+		VerifyContext();
+		if (TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+		{
+			Rigid->SetPartialIslandSleepAllowed(bEnabled);
+		}
+	}
+
+	bool PartialIslandSleepAllowed() const
+	{
+		VerifyContext();
+		if (const TPBDRigidParticle<FReal, 3>*Rigid = GetParticle_LowLevel()->CastToRigidParticle())
+		{
+			return Rigid->PartialIslandSleepAllowed();
 		}
 
 		return false;

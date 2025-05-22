@@ -3891,6 +3891,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.UseInertiaConditioning = BodyInstance.IsInertiaConditioningEnabled();
 		SimulationParameters.UseCCD = BodyInstance.bUseCCD;
 		SimulationParameters.UseMACD = BodyInstance.GetUseMACD();
+		SimulationParameters.AllowPartialIslandSleep = BodyInstance.GetAllowPartialIslandSleep();
 		SimulationParameters.PositionSolverIterations = BodyInstance.GetPositionSolverIterationCount();
 		SimulationParameters.VelocitySolverIterations = BodyInstance.GetVelocitySolverIterationCount();
 		SimulationParameters.ProjectionSolverIterations = BodyInstance.GetProjectionSolverIterationCount();

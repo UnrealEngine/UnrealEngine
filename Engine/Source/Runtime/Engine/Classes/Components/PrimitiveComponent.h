@@ -2820,7 +2820,19 @@ public:
 
 	/** [EXPERIMENTAL] Set whether all bodies in this component should use Motion-Aware Collision Detection */
 	UFUNCTION(BlueprintCallable, Category = "Physics")
-	ENGINE_API virtual void SetAllUseMACD(bool InUseMACD);
+	ENGINE_API virtual void SetAllUseMACD(bool InUseMACD);	
+
+	/** [EXPERIMENTAL] Set whether this component allows Partial Island Sleeping for the island it is in.
+	Note that Partial Island Sleeping is a CPU optimization disabling non-moving bodies in the solver. 
+	This feature is useful for scenes with many rigid bodies but can affect the physics behavior.*/
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	ENGINE_API virtual void SetAllowPartialIslandSleep(bool InAllowPartialIslandSleep = true, FName BoneName = NAME_None);
+
+	/** [EXPERIMENTAL] Set whether all bodies in this component allow Partial Island Sleeping for the island they are in.
+	Note that Partial Island Sleeping is a CPU optimization disabling non-moving bodies in the solver.
+	This feature is useful for scenes with many rigid bodies but can affect the physics behavior. */
+	UFUNCTION(BlueprintCallable, Category = "Physics")
+	ENGINE_API virtual void SetAllAllowPartialIslandSleep(bool InAllowPartialIslandSleep = true);
 
 	/**
 	 *	Force all bodies in this component to sleep.

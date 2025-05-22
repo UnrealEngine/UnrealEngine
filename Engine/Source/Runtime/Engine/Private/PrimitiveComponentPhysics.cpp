@@ -797,6 +797,20 @@ void UPrimitiveComponent::SetAllUseMACD(bool bInUseMACD)
 	SetUseMACD(bInUseMACD, NAME_None);
 }
 
+void UPrimitiveComponent::SetAllowPartialIslandSleep(bool bInAllowPartialIslandSleep /* = true */, FName BoneName /* = NAME_None */)
+{
+	FBodyInstance* BI = GetBodyInstance(BoneName);
+	if (BI)
+	{
+		BI->SetAllowPartialIslandSleep(bInAllowPartialIslandSleep);
+	}
+}
+
+void UPrimitiveComponent::SetAllAllowPartialIslandSleep(bool bInAllowPartialIslandSleep /* = true */)
+{
+	SetAllowPartialIslandSleep(bInAllowPartialIslandSleep, NAME_None);
+}
+
 void UPrimitiveComponent::PutRigidBodyToSleep(FName BoneName)
 {
 	FBodyInstance* BI = GetBodyInstance(BoneName);
