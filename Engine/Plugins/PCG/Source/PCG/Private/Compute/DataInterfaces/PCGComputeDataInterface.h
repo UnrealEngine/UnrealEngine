@@ -97,6 +97,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
+private:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
 	TSoftObjectPtr<const UPCGSettings> ProducerSettings;

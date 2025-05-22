@@ -29,10 +29,11 @@ void UPCGDataProviderDataCollectionUpload::Initialize(const UComputeDataInterfac
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::Initialize);
 
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
 	const UPCGDataCollectionUploadDataInterface* DataInterface = CastChecked<UPCGDataCollectionUploadDataInterface>(InDataInterface);
 
 	Binding = CastChecked<UPCGDataBinding>(InBinding);
-	ProducerSettings = DataInterface->GetProducerSettings();
 	GraphBindingIndex = DataInterface->GraphBindingIndex;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.

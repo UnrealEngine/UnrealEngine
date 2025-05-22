@@ -277,7 +277,6 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGLandscapeDataInterface* DataInterface = CastChecked<UPCGLandscapeDataInterface>(InDataInterface);
-	ProducerSettings = DataInterface->GetProducerSettings();
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 

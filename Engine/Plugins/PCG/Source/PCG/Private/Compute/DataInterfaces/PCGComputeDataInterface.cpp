@@ -119,16 +119,18 @@ void UPCGComputeDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCo
 #if WITH_EDITOR
 void UPCGComputeDataProvider::NotifyProducerUploadedData(UPCGDataBinding* InBinding)
 {
-	if (ProducerSettings && !ProducerSettings->ShouldExecuteOnGPU())
+	const UPCGSettings* LocalProducerSettings = GetProducerSettings();
+
+	if (LocalProducerSettings && !LocalProducerSettings->ShouldExecuteOnGPU())
 	{
-		const UPCGNode* ProducerNode = Cast<UPCGNode>(ProducerSettings->GetOuter());
+		const UPCGNode* ProducerNode = Cast<UPCGNode>(LocalProducerSettings->GetOuter());
 
 		// Works around current issue where input output settings are outer'd to the graph rather than their node.
 		if (!ProducerNode)
 		{
-			if (const UPCGGraph* Graph = Cast<UPCGGraph>(ProducerSettings->GetOuter()))
+			if (const UPCGGraph* Graph = Cast<UPCGGraph>(LocalProducerSettings->GetOuter()))
 			{
-				if (Graph->GetInputNode() && Graph->GetInputNode()->GetSettings() == ProducerSettings)
+				if (Graph->GetInputNode() && Graph->GetInputNode()->GetSettings() == LocalProducerSettings)
 				{
 					ProducerNode = Graph->GetInputNode();
 				}
@@ -154,20 +156,20 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 	ExportMode = DataInterface->GetRequiresExport() ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
 #if WITH_EDITOR
-	check(ProducerSettings);
-
-	const bool bCanInspectOrDebug = !ProducerKernel || !ProducerKernel->IsPinInternal(OutputPinLabel) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread();
+	// Some exportable data providers don't support inspect/debug because their producer settings are not available (e.g. GridLinkage).
+	const UPCGSettings* LocalProducerSettings = GetProducerSettings();
+	const bool bCanInspectOrDebug = LocalProducerSettings && (!ProducerKernel || !ProducerKernel->IsPinInternal(OutputPinLabel) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread());
 
 	if (bCanInspectOrDebug)
 	{
 		const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
 
-		if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
+		if (LocalProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
 		{
 			ExportMode |= EPCGExportMode::Inspection;
 		}
 
-		if (ProducerSettings->bDebug)
+		if (LocalProducerSettings->bDebug)
 		{
 			ExportMode |= EPCGExportMode::DebugVisualization;
 		}
