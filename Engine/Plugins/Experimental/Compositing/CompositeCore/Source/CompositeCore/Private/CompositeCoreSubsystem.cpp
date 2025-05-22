@@ -6,6 +6,7 @@
 #include "CompositeCoreSceneViewExtension.h"
 
 #include "Engine/RendererSettings.h"
+#include "HAL/IConsoleManager.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
@@ -138,14 +139,13 @@ void UCompositeCoreSubsystem::ResetBuiltInRenderPassOptions()
 
 bool UCompositeCoreSubsystem::IsProjectSettingsValid()
 {
-	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
-	check(RendererSettings);
+	static const auto CVarAlphaOutput = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha"));
+	static const auto CVarSupportPrimitiveAlphaHoldout = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
+	
+	const bool bAlphaOutput = CVarAlphaOutput ? CVarAlphaOutput->GetBool() : false;
+	const bool bSupportPrimitiveAlphaHoldout = CVarSupportPrimitiveAlphaHoldout ? CVarSupportPrimitiveAlphaHoldout->GetBool() : false;
 
-	const bool bValidSettings = 
-		RendererSettings->bEnableAlphaChannelInPostProcessing
-		&& RendererSettings->bDeferredSupportPrimitiveAlphaHoldout;
-
-	return bValidSettings;
+	return bAlphaOutput && bSupportPrimitiveAlphaHoldout;
 }
 
 bool UCompositeCoreSubsystem::ValidateProjectSettings()
