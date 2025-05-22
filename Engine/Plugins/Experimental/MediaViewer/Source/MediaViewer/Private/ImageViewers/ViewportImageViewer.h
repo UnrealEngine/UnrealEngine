@@ -63,7 +63,7 @@ protected:
 		FRenderComplete InRenderComplete, bool bResizeTargetToViewport = true);
 
 	FViewportImageViewerSettings ViewportSettings;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 	FDelegateHandle OnEndFrameRTHandle;
 	ERenderState RenderState;
 	bool bResizeTargetToViewport;

@@ -96,7 +96,7 @@ public:
 
 protected:
 	FTexture2DImageViewerSettings TextureSettings;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 	bool bValidImageSize;
 
 	TOptional<FIntPoint> GetTextureSize() const;

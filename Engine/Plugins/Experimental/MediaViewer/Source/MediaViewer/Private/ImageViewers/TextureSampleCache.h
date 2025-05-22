@@ -19,7 +19,7 @@ namespace UE::MediaViewer::Private
 
 class FTextureMipCache;
 
-class FTextureSampleCache
+class FTextureSampleCache : public TSharedFromThis<FTextureSampleCache>
 {
 public:
 	FTextureSampleCache();

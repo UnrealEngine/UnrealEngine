@@ -38,24 +38,24 @@ bool FViewportImageViewer::IsValid() const
 
 TOptional<TVariant<FColor, FLinearColor>> FViewportImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
-	if (!SampleCache.IsValid())
+	if (!SampleCache.IsValid() || !SampleCache->IsValid())
 	{
 		return {};
 	}
 
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
 	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
-	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
+	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords))
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
 		PixelColorVariant.Set<FLinearColor>(*PixelColor);
@@ -115,7 +115,7 @@ void FViewportImageViewer::CreateBrush()
 
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
-	SampleCache = FTextureSampleCache(RenderTarget, RenderTarget->GetFormat());
+	SampleCache = MakeShared<FTextureSampleCache>(RenderTarget, RenderTarget->GetFormat());
 }
 
 void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget,
@@ -215,9 +215,9 @@ void FViewportImageViewer::ConditionallyRequestRender()
 
 void FViewportImageViewer::OnRenderComplete(bool bInSuccess)
 {
-	if (bInSuccess)
+	if (bInSuccess && SampleCache.IsValid())
 	{
-		SampleCache.MarkDirty();
+		SampleCache->MarkDirty();
 	}
 }
 

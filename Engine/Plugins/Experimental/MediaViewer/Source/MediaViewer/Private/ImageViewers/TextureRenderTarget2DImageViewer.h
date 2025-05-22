@@ -87,7 +87,7 @@ public:
 
 protected:
 	FTextureRenderTarget2DImageViewerSettings RenderTargetSettings;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 };
 
 } // UE::MediaViewer::Private

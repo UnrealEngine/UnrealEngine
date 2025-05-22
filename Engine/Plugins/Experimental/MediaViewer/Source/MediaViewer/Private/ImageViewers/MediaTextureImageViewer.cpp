@@ -183,7 +183,7 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 	);
 
 	// We can't know the pixel format of the media texture at this point.
-	SampleCache = FTextureSampleCache(InMediaTexture, PF_Unknown);
+	SampleCache = MakeShared<FTextureSampleCache>(InMediaTexture, PF_Unknown);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem() const
@@ -206,27 +206,27 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem(
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaTextureImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
-	if (!SampleCache.IsValid())
+	if (!SampleCache.IsValid() || !SampleCache->IsValid())
 	{
 		return {};
 	}
 
 	// Always mark the sample cache dirty. We have no control over the state of the media texture.
-	SampleCache.MarkDirty();
+	SampleCache->MarkDirty();
 
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
 	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
-	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
+	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords))
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
 		PixelColorVariant.Set<FLinearColor>(*PixelColor);

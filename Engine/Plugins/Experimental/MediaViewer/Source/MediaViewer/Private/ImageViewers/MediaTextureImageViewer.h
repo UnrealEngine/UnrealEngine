@@ -90,7 +90,7 @@ public:
 
 protected:
 	FMediaTextureImageViewerSettings MediaTextureSettings;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 };
 
 } // UE::MediaViewer::Private

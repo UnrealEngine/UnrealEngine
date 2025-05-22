@@ -126,38 +126,42 @@ void FTextureSampleCache::SetPixelColor_RHI(const FIntPoint& InPixelCoordinates,
 {
 	ENQUEUE_RENDER_COMMAND(GetPixelColors)
 	(
-		[this, InPixelCoordinates, InTime](FRHICommandListImmediate& RHICmdList)
+		[ThisWeak = SharedThis(this).ToWeakPtr(), InPixelCoordinates, InTime](FRHICommandListImmediate& RHICmdList)
 		{
-			if (IsValid())
+			TSharedPtr<FTextureSampleCache> This = ThisWeak.Pin();
+
+			if (!This.IsValid() || !This->IsValid())
 			{
-				if (FTextureResource* TextureResource = Texture->GetResource())
+				return;
+			}
+
+			if (FTextureResource* TextureResource = This->Texture->GetResource())
+			{
+				const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
+				TArray<FLinearColor> Data;
+				FIntRect Rect(InPixelCoordinates.X, InPixelCoordinates.Y, InPixelCoordinates.X + 1, InPixelCoordinates.Y + 1);
+				RHICmdList.ReadSurfaceData(TextureResource->TextureRHI, Rect, Data, FReadSurfaceDataFlags());
+
+				if (!Data.IsEmpty())
 				{
-					const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
-					TArray<FLinearColor> Data;
-					FIntRect Rect(InPixelCoordinates.X, InPixelCoordinates.Y, InPixelCoordinates.X + 1, InPixelCoordinates.Y + 1);
-					RHICmdList.ReadSurfaceData(TextureResource->TextureRHI, Rect, Data, FReadSurfaceDataFlags());
-
-					if (!Data.IsEmpty())
 					{
-						{
-							FScopeLock Lock(&SampleCS);
+						FScopeLock Lock(&This->SampleCS);
 
-							PixelColorSample = {
-								InPixelCoordinates,
-								InTime,
-								Data[0]
-							};
+						This->PixelColorSample = {
+							InPixelCoordinates,
+							InTime,
+							Data[0]
+						};
 
-							bDirty = false;
-						}
-						return;
+						This->bDirty = false;
 					}
+					return;
 				}
 			}
 
 			{
-				FScopeLock Lock(&SampleCS);
-				PixelColorSample.Reset();
+				FScopeLock Lock(&This->SampleCS);
+				This->PixelColorSample.Reset();
 			}
 		}
 	);

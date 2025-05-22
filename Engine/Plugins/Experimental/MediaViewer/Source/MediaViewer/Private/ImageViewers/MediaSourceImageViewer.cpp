@@ -117,7 +117,7 @@ FMediaSourceImageViewer::FItem::FItem(const FText& InName, const FText& InToolTi
 }
 
 FMediaSourceImageViewer::FItem::FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, const FString& InStringValue)
-	: FMediaViewerLibraryItem(InName, InToolTip, bInTransient, InStringValue)
+	: FMediaViewerLibraryItem(InId, InName, InToolTip, bInTransient, InStringValue)
 {
 
 }
@@ -294,7 +294,7 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 				MediaTexture->AddAssetUserData(NewObject<UMediaViewerUserData>(MediaTexture));
 
 				// We can't know the pixel format of the media texture at this point.
-				SampleCache = FTextureSampleCache(MediaTexture, PF_Unknown);
+				SampleCache = MakeShared<FTextureSampleCache>(MediaTexture, PF_Unknown);
 			}
 		}
 	}
@@ -346,26 +346,26 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::CreateLibraryItem()
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
-	if (!SampleCache.IsValid())
+	if (!SampleCache.IsValid() || !SampleCache->IsValid())
 	{
 		return {};
 	}
 	
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
 	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
 	if (!MediaStream)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
@@ -373,7 +373,7 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor
 
 	if (!MediaStreamPlayer)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
@@ -381,7 +381,7 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor
 	{
 		const FTimespan PlayerTime = Player->GetTime();
 
-		if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords, PlayerTime))
+		if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords, PlayerTime))
 		{
 			TVariant<FColor, FLinearColor> PixelColorVariant;
 			PixelColorVariant.Set<FLinearColor>(*PixelColor);

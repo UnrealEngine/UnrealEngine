@@ -282,24 +282,24 @@ TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::CreateLibrary
 
 TOptional<TVariant<FColor, FLinearColor>> FMaterialInterfaceImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
-	if (!SampleCache.IsValid())
+	if (!SampleCache.IsValid() || !SampleCache->IsValid())
 	{
 		return {};
 	}
 
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
 	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
-		SampleCache.Invalidate();
+		SampleCache->Invalidate();
 		return {};
 	}
 
-	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
+	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords))
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
 		PixelColorVariant.Set<FLinearColor>(*PixelColor);
@@ -362,7 +362,7 @@ void FMaterialInterfaceImageViewer::CreateBrush()
 
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y));
 
-	SampleCache = FTextureSampleCache(RenderTarget, RenderTarget->GetFormat());
+	SampleCache = MakeShared<FTextureSampleCache>(RenderTarget, RenderTarget->GetFormat());
 }
 
 void FMaterialInterfaceImageViewer::RenderMaterial()
@@ -373,7 +373,7 @@ void FMaterialInterfaceImageViewer::RenderMaterial()
 
 		if (SampleCache.IsValid())
 		{
-			SampleCache.MarkDirty();
+			SampleCache->MarkDirty();
 		}
 	}
 }

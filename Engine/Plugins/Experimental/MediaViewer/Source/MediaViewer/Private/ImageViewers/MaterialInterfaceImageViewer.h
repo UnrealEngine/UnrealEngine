@@ -113,7 +113,7 @@ public:
 
 protected:
 	FMaterialInterfaceImageViewerSettings MaterialSettings;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 
 	void CreateBrush();
 

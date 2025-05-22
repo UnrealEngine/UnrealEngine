@@ -133,7 +133,7 @@ public:
 protected:
 	FMediaSourceImageViewerSettings MediaSourceSettings;
 	TObjectPtr<UMediaStream> MediaStream;
-	mutable FTextureSampleCache SampleCache;
+	TSharedPtr<FTextureSampleCache> SampleCache;
 
 	void AddPlayerName(const TSharedRef<SHorizontalBox>& InStatusBar);
 
