@@ -35,8 +35,8 @@ ENUM_CLASS_FLAGS(EParseLinesOptions);
  * @param Options   Flags to modify the default behavior.
  */
 CORE_API void ParseLines(
-	FStringView View,
-	TFunctionRef<void (FStringView)> Visitor,
+	FWideStringView View,
+	TFunctionRef<void (FWideStringView)> Visitor,
 	EParseLinesOptions Options = EParseLinesOptions::None);
 CORE_API void ParseLines(
 	FUtf8StringView View,

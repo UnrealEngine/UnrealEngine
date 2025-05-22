@@ -8,7 +8,7 @@ namespace UE::String
 {
 
 template <typename CharType>
-void ParseLinesImpl(
+inline static void ParseLinesImpl(
 	const TStringView<CharType> View,
 	const TFunctionRef<void (TStringView<CharType>)> Visitor,
 	const EParseLinesOptions Options)
@@ -52,8 +52,8 @@ void ParseLinesImpl(
 }
 
 void ParseLines(
-	FStringView View,
-	TFunctionRef<void (FStringView)> Visitor,
+	FWideStringView View,
+	TFunctionRef<void (FWideStringView)> Visitor,
 	EParseLinesOptions Options)
 {
 	return ParseLinesImpl(View, Visitor, Options);
@@ -66,4 +66,5 @@ void ParseLines(
 {
 	return ParseLinesImpl(View, Visitor, Options);
 }
+
 } // UE::String
