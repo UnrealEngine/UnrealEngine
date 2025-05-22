@@ -293,49 +293,8 @@ bool FShaderPlatformSettings::CheckShaders(bool bIgnoreCooldown)
 						MaterialInstance->UpdateCachedData();
 					}
 
-					TMap<FName, TArray<FMaterialStatsUtils::FRepresentativeShaderInfo>> ShaderTypeNamesAndDescriptions;
-					FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(ShaderTypeNamesAndDescriptions, Instance.MaterialResourcesStats);
-
-					TArray<const FVertexFactoryType*> VFTypes;
-					TArray<const FShaderPipelineType*> PipelineTypes;
-					TArray<const FShaderType*> ShaderTypes;
-
-					for (auto& DescriptionPair : ShaderTypeNamesAndDescriptions)
-					{
-						const FVertexFactoryType* VFType = FindVertexFactoryType(DescriptionPair.Key);
-						check(VFType);
-
-						auto& DescriptionArray = DescriptionPair.Value;
-						for (const FMaterialStatsUtils::FRepresentativeShaderInfo& ShaderInfo : DescriptionArray)
-						{
-							const FShaderType* ShaderType = FindShaderTypeByName(ShaderInfo.ShaderName);
-
-							// in compile only setting we only care if derived MI's are compiling at all
-							// so we only take one shader combination not to slow down material stats window too much
-							// it's likely sufficient to treat first shader as most complex, otherwise we need to refactor FindShaderTypeByName
-							if (Instance.bOnlyCompileMostComplexShader && VFTypes.Num() >= 1)
-							{
-								break;
-							}
-
-							if (ShaderType && VFType)
-							{
-								VFTypes.Add(VFType);
-								ShaderTypes.Add(ShaderType);
-								PipelineTypes.Add(nullptr);
-							}
-						}
-					}
-
 					// Prepare the resource for compilation, but don't compile the completed shader map.
-					const bool bSuccess = Instance.MaterialResourcesStats->CacheShaders(PlatformShaderID, EMaterialShaderPrecompileMode::None);
-
-					if (bSuccess)
-					{
-						// Compile just the types we want.
-						Instance.MaterialResourcesStats->CacheGivenTypes(PlatformShaderID, VFTypes, PipelineTypes, ShaderTypes);
-					}
-
+					Instance.MaterialResourcesStats->CacheShaders(PlatformShaderID);
 					Instance.bCompilingShaders = true;
 					Instance.bUpdateShaderCode = true;
 					Instance.bNeedShaderRecompilation = false;
