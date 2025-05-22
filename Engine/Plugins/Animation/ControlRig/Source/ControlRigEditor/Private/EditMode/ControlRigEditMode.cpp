@@ -4429,6 +4429,10 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 	// we have matching controls - we should at least sync their settings.
 	// PostPoseUpdate / TickControlShape is going to take care of color, visibility etc.
 	// MeshTransform has to be handled here.
+
+	// Prevent evaluating the rig while we update the shapes. We want to especially prevent running construction during this update.
+	UE::TScopeLock EvaluateLock(InControlRig->GetEvaluateMutex());
+	
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& ShapeLibraries = InControlRig->GetShapeLibraries();
 	for (int32 ShapeActorIndex = 0; ShapeActorIndex < NumShapes; ShapeActorIndex++)
 	{

@@ -612,7 +612,7 @@ FRigControlElement* UAnimDetailsProxyBase::GetControlElement() const
 
 const FRigElementKey& UAnimDetailsProxyBase::GetControlElementKey() const
 {
-	return CachedRigElement.GetResolvedKey();
+	return CachedRigElement.GetKey();
 }
 
 const FName& UAnimDetailsProxyBase::GetControlName() const
