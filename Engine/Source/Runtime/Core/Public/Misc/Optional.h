@@ -15,35 +15,6 @@ inline constexpr FNullOpt NullOpt{0};
 
 namespace UE::Core::Private
 {
-	struct CIntrusiveUnsettable
-	{
-		template <typename T>
-		auto Requires(bool& b) -> decltype(
-			b = std::decay_t<typename T::IntrusiveUnsetOptionalStateType>::bHasIntrusiveUnsetOptionalState
-		);
-	};
-}
-
-template <typename T>
-constexpr bool HasIntrusiveUnsetOptionalState()
-{
-	if constexpr (!TModels<UE::Core::Private::CIntrusiveUnsettable, T>::Value)
-	{
-		return false;
-	}
-	// Derived types are not guaranteed to have an intrusive state, so ensure IntrusiveUnsetOptionalStateType matches the type in the optional
-	else if constexpr (!std::is_same_v<const typename T::IntrusiveUnsetOptionalStateType, const T>)
-	{
-		return false;
-	}
-	else
-	{
-		return T::bHasIntrusiveUnsetOptionalState;
-	}
-}
-
-namespace UE::Core::Private
-{
 	// Empty structure to replace bIsSet for intrusive optional types 
 	struct FEmpty {};
 

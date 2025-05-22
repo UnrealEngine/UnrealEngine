@@ -59,6 +59,8 @@
  */
 
 #include "Misc/OptionalFwd.h"
+#include "Concepts/DecaysTo.h"
+#include "Concepts/SameAs.h"
 
 namespace UE::Core::Private
 {
@@ -78,3 +80,18 @@ struct FIntrusiveUnsetOptionalState
 private:
 	explicit FIntrusiveUnsetOptionalState() = default;
 };
+
+template <typename T>
+constexpr bool HasIntrusiveUnsetOptionalState()
+{
+	// Ensure the type has a nested bHasIntrusiveUnsetOptionalState, and as derived types are not guaranteed to have
+	// an intrusive state even if the base does, ensure IntrusiveUnsetOptionalStateType matches the type in the optional.
+	if constexpr (requires{ { T::bHasIntrusiveUnsetOptionalState } -> UE::CDecaysTo<bool>; requires UE::CSameAs<const typename T::IntrusiveUnsetOptionalStateType, const T>; })
+	{
+		return T::bHasIntrusiveUnsetOptionalState;
+	}
+	else
+	{
+		return false;
+	}
+}

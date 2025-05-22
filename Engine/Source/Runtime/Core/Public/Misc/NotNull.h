@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
 #include "Traits/IsImplicitlyConstructible.h"
@@ -182,6 +183,26 @@
 			}
 #endif
 		}
+
+		/////////////////////////////////////////////////
+		// Start - intrusive TOptional<TNotNull> state //
+		/////////////////////////////////////////////////
+		static constexpr bool bHasIntrusiveUnsetOptionalState = HasIntrusiveUnsetOptionalState<T>();
+		using IntrusiveUnsetOptionalStateType = TNotNull;
+
+		UE_NODEBUG [[nodiscard]] TNotNull(FIntrusiveUnsetOptionalState Tag)
+			requires(bHasIntrusiveUnsetOptionalState)
+			: Val(Tag)
+		{
+		}
+		UE_NODEBUG [[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+			requires(bHasIntrusiveUnsetOptionalState)
+		{
+			return Val == Tag;
+		}
+		///////////////////////////////////////////////
+		// End - intrusive TOptional<TNotNull> state //
+		///////////////////////////////////////////////
 
 		// Allow conversions
 		template <
