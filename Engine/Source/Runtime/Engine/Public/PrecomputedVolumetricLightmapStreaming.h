@@ -14,6 +14,7 @@ struct FVolumetricLightMapGridDesc;
 struct FVolumetricLightMapGridCell;
 class FVolumetricLightmapGridStreamingManager;
 class UMapBuildDataRegistry;
+class FPrecomputedVolumetricLightmapData;
 
 class FVolumetricLightmapGridManager
 {	
@@ -26,19 +27,17 @@ public:
 	int32 ProcessRequests();
 	void RemoveFromScene(class FSceneInterface* InScene);
 	int32 WaitForPendingRequest(float Timelimit);
-	int32 GetNumPendingRequests();	
+	int32 GetNumPendingRequests();
 
 private:
 	
 	friend class FVolumetricLightmapGridStreamingManager;
 
-	void ReleaseCellData(FVolumetricLightMapGridCell* GridCell, FSceneInterface* InScene);	
-
 	UWorld* World = nullptr;
 	UMapBuildDataRegistry* Registry = nullptr;
 	FVolumetricLightMapGridDesc* Grid = nullptr;
 	
-	struct CellRequest
+	struct FCellRequest
 	{
 		enum EStatus
 		{
@@ -51,15 +50,26 @@ private:
 
 		EStatus Status = Created;
 		IBulkDataIORequest* IORequest = nullptr;
-		FVolumetricLightMapGridCell* Cell = nullptr;			
+		TNotNull<FVolumetricLightMapGridCell*> Cell;
+		FPrecomputedVolumetricLightmapData* Data = nullptr;
 	};	
 
-	IBulkDataIORequest* RequestVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell);
-	
-	TArray<CellRequest>	PendingCellRequests;
-	TMap<FVolumetricLightMapGridCell*, FPrecomputedVolumetricLightmap*> LoadedCells;	
+	struct FLoadedCellData
+	{
+		FPrecomputedVolumetricLightmapData* Data = nullptr;
+		TNotNull<FVolumetricLightMapGridCell*> Cell;
+		FPrecomputedVolumetricLightmap* Lightmap = nullptr;
+	};
 
+	void RequestVolumetricLightMapCell(FCellRequest& CellRequest);
+	void ReleaseCellData(FLoadedCellData* LoadedCell, FSceneInterface* InScene);
+	
+	TArray<FCellRequest>	PendingCellRequests;
+	TMap<FVolumetricLightMapGridCell*, FLoadedCellData> LoadedCells;
+	
 	FBox Bounds;
+
+	FCriticalSection PendingRequestsCriticalSection;
 
 	TUniquePtr<FVolumetricLightmapGridStreamingManager> StreamingManager;
 };

@@ -113,34 +113,48 @@ FGuid FVolumetricLightMapGridDesc::GetCellGuid(uint32 CellID) const
 
 FPrecomputedVolumetricLightmapData* FVolumetricLightMapGridDesc::GetPrecomputedVolumetricLightmapBuildData(FGuid LevelId) const
 {
+#if WITH_EDITOR	
 	if (FVolumetricLightMapGridCell* Cell = GetCell(LevelId))
 	{
-		return Cell->Data;
+		return Cell->EditorData;
 	}
+#endif
 
 	return nullptr;
 }
-	
+
+
 FPrecomputedVolumetricLightmapData* FVolumetricLightMapGridDesc::GetOrCreatePrecomputedVolumetricLightmapBuildData(FGuid LevelId)
 {
+#if WITH_EDITOR	
 	FVolumetricLightMapGridCell* Cell = GetCell(LevelId);
 	check(Cell); 
 
-	if (!Cell->Data)
+	if (!Cell->EditorData)
 	{
-		Cell->Data = new FPrecomputedVolumetricLightmapData();
+		Cell->EditorData  = new FPrecomputedVolumetricLightmapData();
 	}
 
-	return Cell->Data;
+	return Cell->EditorData;
+#else
+	return nullptr;
+#endif
 }
+
 
 TArray<FVolumetricLightMapGridCell*> FVolumetricLightMapGridDesc::GetIntersectingCells(const FBox& InBounds, bool bInWithData)
 {
 	TArray<FVolumetricLightMapGridCell*> IntersectingCells;
 
 	for (FVolumetricLightMapGridCell& Cell : Cells)
-	{
-		if (Cell.Bounds.Intersect(InBounds) && (Cell.BulkData.GetElementCount() || Cell.Data || !bInWithData) )
+	{		
+#if WITH_EDITOR
+		bool bCellHasData = Cell.BulkData.GetElementCount() || Cell.EditorData;
+#else
+		bool bCellHasData = Cell.BulkData.GetElementCount() > 0;
+#endif
+
+		if (Cell.Bounds.Intersect(InBounds) && (bCellHasData || !bInWithData) )
 		{
 			IntersectingCells.Add(&Cell);
 		}
@@ -152,9 +166,9 @@ TArray<FVolumetricLightMapGridCell*> FVolumetricLightMapGridDesc::GetIntersectin
 void FVolumetricLightMapGridDesc::SerializeBulkData(FArchive& Ar, UObject* Owner)
 {	
 	for (FVolumetricLightMapGridCell& Cell : Cells)
-	{		
-		Cell.BulkData.Serialize(Ar, Owner);		
-	}	
+	{
+		Cell.BulkData.Serialize(Ar, Owner);
+	}
 }
 
 #if WITH_EDITOR
@@ -165,24 +179,25 @@ void FVolumetricLightMapGridDesc::InitializeBulkData()
 	{
 		Cell.BulkData.SetBulkDataFlags(BULKDATA_Force_NOT_InlinePayload);
 
-		if (!Cell.Data)
+		if (!Cell.EditorData)
 		{
 			Cell.BulkData.RemoveBulkData();
 			continue;
 		}
 			
 		FVersionedBulkDataWriter Ar(Cell.BulkData, true);
-		Ar << Cell.Data;
+		FPrecomputedVolumetricLightmapData* LightmapData = Cell.EditorData;
+		Ar << LightmapData;
 	}
 }
 #endif
 
-void FVolumetricLightMapGridDesc::LoadVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell)
+void FVolumetricLightMapGridDesc::LoadVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell, FPrecomputedVolumetricLightmapData*& OutData)
 {
 	if (Cell.BulkData.GetElementCount())
 	{
 		FVersionedBulkDataReader Ar(Cell.BulkData, true);
-		Ar << Cell.Data;
+		Ar << OutData;
 	}
 }
 

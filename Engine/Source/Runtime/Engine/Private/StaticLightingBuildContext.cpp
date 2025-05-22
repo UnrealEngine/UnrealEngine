@@ -162,11 +162,11 @@ FPrecomputedVolumetricLightmapData& FStaticLightingBuildContext::GetOrCreateLeve
 	{
 		if (FVolumetricLightMapGridCell* Cell = VolumetricLightMapGridDesc->GetCell(LevelId))
 		{	
-			if (!Cell->Data)
+			if (!Cell->EditorData)
 			{
-				Cell->Data = new FPrecomputedVolumetricLightmapData();
+				Cell->EditorData = new FPrecomputedVolumetricLightmapData();
 			}
-			return *Cell->Data;
+			return *Cell->EditorData;
 		}
 	}
 

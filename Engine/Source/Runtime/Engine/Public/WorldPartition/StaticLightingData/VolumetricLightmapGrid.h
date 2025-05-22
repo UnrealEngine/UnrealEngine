@@ -19,9 +19,13 @@ struct FVolumetricLightMapGridCell
 	UPROPERTY()
 	FBox Bounds;
 
-	FPrecomputedVolumetricLightmapData* Data = nullptr;	
+	FByteBulkData BulkData;
 
-	FByteBulkData		BulkData;
+#if WITH_EDITOR
+	// ptr to the just recently built version of the FPrecomputedVolumetricLightmapData
+	// not used at runtime
+	FPrecomputedVolumetricLightmapData* EditorData = nullptr;
+#endif
 	
 	UPROPERTY()
 	uint32 CellID = -1;
@@ -60,7 +64,7 @@ struct FVolumetricLightMapGridDesc
 	
 	[[nodiscard]] ENGINE_API TArray<FVolumetricLightMapGridCell*> GetIntersectingCells(const FBox& InBounds, bool bInWithData);	
 	
-	ENGINE_API void LoadVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell);
+	ENGINE_API void LoadVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell, FPrecomputedVolumetricLightmapData*& OutData);
 
 	ENGINE_API FPrecomputedVolumetricLightmapData* GetPrecomputedVolumetricLightmapBuildData(FGuid LevelId) const;
 	ENGINE_API FPrecomputedVolumetricLightmapData* GetOrCreatePrecomputedVolumetricLightmapBuildData(FGuid LevelId);

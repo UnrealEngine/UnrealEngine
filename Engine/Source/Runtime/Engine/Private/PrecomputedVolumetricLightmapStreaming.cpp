@@ -17,6 +17,8 @@
 
 using FVersionedMemoryReaderView = TVersionedReader<FMemoryReaderView>;
 
+DEFINE_LOG_CATEGORY_STATIC(LogVolumetricLightmapStreaming, Warning, All);
+
 enum ETimedExecutionControl
 {
 	Continue, 
@@ -91,16 +93,34 @@ public:
 
 	virtual void UpdateResourceStreaming(float DeltaTime, bool bProcessEverything = false) override
 	{
-		 int32 nbViews = IStreamingManager::Get().GetNumViews();
+		 int32 NbViews = IStreamingManager::Get().GetNumViews();
+		 UWorld* ViewWorld = Owner->World;
+		 const FStreamingViewInfo* ViewInfoForWorld = nullptr;
+		 const FStreamingViewInfo* ViewInfoNoWorld = nullptr;
 
-		 //@todo_ow: Manage multiple views properly, add better render/world setting to determine extent / budget
-		 if (nbViews > 0)
-		 {			
-			FBox::FReal StreamDistance = Owner->World->GetWorldSettings()->VolumetricLightmapLoadingRange;
+		 // @todo_ow: Improve multiple views handling, add better render/world setting to determine extent / budget
+		 // Find the best ViewInfo for the OwnerWorld
+		 for (int i = 0; i < NbViews; i++)
+		 {
+			 const FStreamingViewInfo& ViewInfo = IStreamingManager::Get().GetViewInformation(i);
 
-			FStreamingViewInfo ViewInfo = IStreamingManager::Get().GetViewInformation(0);
-			FBox Bounds = FBox( ViewInfo.ViewOrigin - FVector(StreamDistance, StreamDistance, StreamDistance), ViewInfo.ViewOrigin  + FVector(StreamDistance, StreamDistance, StreamDistance));
-			Owner->UpdateBounds(Bounds);
+			 if (ViewInfo.World == ViewWorld && !ViewInfoForWorld)
+			 {
+				 ViewInfoForWorld = &ViewInfo;
+				 break;
+			 }
+			 else if (!ViewInfo.World.IsValid() && !ViewInfoNoWorld)
+			 {
+				 ViewInfoNoWorld = &ViewInfo;
+			 }
+		 }
+
+		 if (ViewInfoForWorld || ViewInfoNoWorld)
+		 {
+			 const FStreamingViewInfo& ViewInfo = ViewInfoForWorld ? *ViewInfoForWorld : *ViewInfoNoWorld;
+			 FBox::FReal StreamDistance = ViewWorld->GetWorldSettings()->VolumetricLightmapLoadingRange;
+			 FBox Bounds = FBox(ViewInfo.ViewOrigin - FVector(StreamDistance, StreamDistance, StreamDistance), ViewInfo.ViewOrigin + FVector(StreamDistance, StreamDistance, StreamDistance));
+			 Owner->UpdateBounds(Bounds);
 		 }
 	}
 
@@ -138,12 +158,13 @@ FVolumetricLightmapGridManager::~FVolumetricLightmapGridManager()
 
 int32 FVolumetricLightmapGridManager::GetNumPendingRequests()
 {
+	FScopeLock PendingRequestsLock(&PendingRequestsCriticalSection);
 	return PendingCellRequests.Num();
 }
 
 int32 FVolumetricLightmapGridManager::WaitForPendingRequest(float TimeLimit)
 {
-	bool bTimedOut = TimedExecution(PendingCellRequests, TimeLimit, [this](float TimeLimit, CellRequest& Request) -> ETimedExecutionControl
+	bool bTimedOut = TimedExecution(PendingCellRequests, TimeLimit, [this](float TimeLimit, FCellRequest& Request) -> ETimedExecutionControl
 	{		
 		if (Request.IORequest && Request.IORequest->WaitCompletion(TimeLimit))
 		{	
@@ -158,12 +179,15 @@ int32 FVolumetricLightmapGridManager::WaitForPendingRequest(float TimeLimit)
 }
 
 
-void FVolumetricLightmapGridManager::ReleaseCellData(FVolumetricLightMapGridCell* GridCell, FSceneInterface* InScene)
+void FVolumetricLightmapGridManager::ReleaseCellData(FLoadedCellData* LoadedCell, FSceneInterface* InScene)
 {
-	if (GridCell->Data)
-	{			
-		FPrecomputedVolumetricLightmapData* Data = GridCell->Data;
-		GridCell->Data = nullptr;
+	if (LoadedCell->Data)
+	{
+		FVolumetricLightMapGridCell* Cell = LoadedCell->Cell;
+		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Releasing cell data for streaming cell %i (%p, %s)"), Cell->CellID, Cell, *World->GetFullName());
+
+		FPrecomputedVolumetricLightmapData* Data = LoadedCell->Data;
+		LoadedCell->Data = nullptr;
 
 		ENQUEUE_RENDER_COMMAND(DeleteVolumetricLightDataCommand)
 			([Data] (FRHICommandListBase&)
@@ -176,17 +200,20 @@ void FVolumetricLightmapGridManager::ReleaseCellData(FVolumetricLightMapGridCell
 
 void FVolumetricLightmapGridManager::RemoveFromScene(FSceneInterface* InScene)
 {
+	// In the unlikely event we have pending requests, wait for pending requests to finish so that we can release the data properly
+	WaitForPendingRequest(0.0f);
+
 	for (auto& It : LoadedCells)
 	{
-		FPrecomputedVolumetricLightmap* Lightmap = It.Value;
+		FLoadedCellData& LoadedCell = It.Value;
 		FVolumetricLightMapGridCell* GridCell = It.Key;
 
-		if (Lightmap)
+		if (LoadedCell.Lightmap)
 		{
-			Lightmap->RemoveFromScene(InScene);
+			LoadedCell.Lightmap->RemoveFromScene(InScene);
 		}
 
-		ReleaseCellData(GridCell, InScene);
+		ReleaseCellData(&LoadedCell, InScene);
 	}
 
 	LoadedCells.Reset();
@@ -194,14 +221,21 @@ void FVolumetricLightmapGridManager::RemoveFromScene(FSceneInterface* InScene)
 	StreamingManager.Reset();	
 }
 
-IBulkDataIORequest* FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FVolumetricLightMapGridCell& Cell)
-{	
-	if (!Cell.BulkData.GetElementCount())
-	{
-		return nullptr;
-	}
+void FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FCellRequest& InCellRequest)
+{		
+	FVolumetricLightMapGridCell* Cell = InCellRequest.Cell;
+	check(Cell);
 
-	FBulkDataIORequestCallBack RequestCallback = [&Cell](bool bWasCancelled, IBulkDataIORequest* IORequest)
+	// should not be already loaded
+	check(!InCellRequest.Data);
+
+	if (!Cell->BulkData.GetElementCount())
+	{
+		InCellRequest.Status = FCellRequest::Ready;
+		return;
+	}
+		
+	FBulkDataIORequestCallBack RequestCallback = [Cell, this](bool bWasCancelled, IBulkDataIORequest* IORequest)
 	{
 		if (!bWasCancelled)
 		{
@@ -215,11 +249,18 @@ IBulkDataIORequest* FVolumetricLightmapGridManager::RequestVolumetricLightMapCel
 
 				FileDataAr << Data;
 
-				//@todo_ow: this is fine for now since the other thread checks for both IO completion and 
-				// the presence of the ptr, when we implement cancellation we'll need to have proper synchronization
-				check(Data);
-				check(!Cell.Data);
-				Cell.Data = Data;
+				{
+					FScopeLock PendingRequestsLock(&PendingRequestsCriticalSection);
+
+					FCellRequest* Request = PendingCellRequests.FindByPredicate([Cell](FCellRequest& Request) { return Request.Cell == Cell; });
+					check(Request);
+					
+					UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("IO Request Callback for streaming cell %i (%p, %s)"), Cell->CellID, Cell, *this->World->GetFullName());
+
+					check(Data);
+					check(!Request->Data); // redundant check added because this runs in the async thread
+					Request->Data = Data;
+				}
 				
 				FMemory::Free(Memory);
 			}
@@ -227,25 +268,41 @@ IBulkDataIORequest* FVolumetricLightmapGridManager::RequestVolumetricLightMapCel
 		else
 		{
 			check(!IORequest->GetReadResults());
-			check(!Cell.Data);
 		}
 	};
 
 	TRACE_IOSTORE_METADATA_SCOPE_TAG("PrecomputedVolumetricLightmap");
-	IBulkDataIORequest* IORequest = Cell.BulkData.CreateStreamingRequest(AIOP_Normal, &RequestCallback, nullptr);
 
-	if (!IORequest)
+	if (!Cell->BulkData.IsBulkDataLoaded())
 	{
-		check(Cell.BulkData.IsBulkDataLoaded());
-		// For unsaved data we can't stream it, we need to do an immediate load
-		Grid->LoadVolumetricLightMapCell(Cell);
+		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Request streaming for cell %i (%p, %s)"), Cell->CellID, Cell, *World->GetFullName());
+		InCellRequest.IORequest = Cell->BulkData.CreateStreamingRequest(AIOP_Normal, &RequestCallback, nullptr);
+		InCellRequest.Status = FCellRequest::Requested;
 	}
-
-	return IORequest;
+#if WITH_EDITOR
+	else
+	{
+		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Loading streaming cell %i (%p, %s) without streaming it"), Cell->CellID, Cell, *World->GetFullName());
+		// For unsaved data we can't stream it, we need to do an immediate load (Cell.BulkData.IsBulkDataLoaded() will always return true for unsaved data)
+		Grid->LoadVolumetricLightMapCell(*Cell, InCellRequest.Data);
+		InCellRequest.Status = FCellRequest::Ready;
+	}
+#else
+	else
+	{	
+		// We should never end up in this state in non-editor builds
+		check(false);
+		InCellRequest.Status = FCellRequest::Ready;
+	}
+#endif
 }
 
 void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 {
+	UE_LOG(LogVolumetricLightmapStreaming, Verbose, TEXT("Updating bounds: %s, for : %s"), *InBounds.ToString(), *World->GetFullName());
+
+	FScopeLock PendingRequestsLock(&PendingRequestsCriticalSection);
+
 	//@todo_ow: Make a pass on this to minimize heap allocations
 	check(Grid);	
 
@@ -260,7 +317,7 @@ void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 
 	for (FVolumetricLightMapGridCell* Cell : IntersectingCells)
 	{
-		if (FPrecomputedVolumetricLightmap** LightMap = LoadedCells.Find(Cell))
+		if (FLoadedCellData* LoadedCell = LoadedCells.Find(Cell))
 		{		
 			CellsToRemove.Remove(Cell);
 		}
@@ -273,33 +330,34 @@ void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 	// Make the necessary IO requests for new cells
 	for (FVolumetricLightMapGridCell* Cell : CellsToRequest)
 	{
-		if (!PendingCellRequests.ContainsByPredicate([Cell](CellRequest& Request) { return Request.Cell == Cell; }))
+		if (!PendingCellRequests.ContainsByPredicate([Cell](FCellRequest& Request) { return Request.Cell == Cell; }))
 		{
-			CellRequest Request;
-			Request.Cell = Cell;
-			Request.IORequest = RequestVolumetricLightMapCell(*Cell);	
-			if (Request.IORequest)
-			{
-				Request.Status = CellRequest::Requested;
-			}
-			else
-			{
-				Request.Status = CellRequest::Ready;
-			}
+			FCellRequest Request { .Cell = Cell };
+
+			RequestVolumetricLightMapCell(Request);
 
 			PendingCellRequests.Add(Request);
 		}
 	}
+
+#if DO_CHECK
+	// Since cells to remove are obtained from subtracting all IntersectingCells from the LoadedCells set, pending requested cells 
+	// should never be in CellsToRemove
+	for (FVolumetricLightMapGridCell* Cell : CellsToRemove)
+	{	
+		check(!PendingCellRequests.FindByPredicate([Cell](FCellRequest& InRequest) { return InRequest.Cell == Cell; }));
+	}
+#endif
 
 	// Since cells to remove are obtained from subtracting all IntersectingCells from the LoadedCells set, pending requested cells are never
 	// in CellsToRemove, so this bit is not useful for now. We could extract cells to remove from the pending rq
 	// @todo_ow: Handle removal of requested cells, an optimization for rarer/edgier cases so we'll do this later, plus this ones needs actual synchronization with the async request
 	/*for (FVolumetricLightMapGridCell* Cell : CellsToRemove)
 	{	
-		if (CellRequest* Request = PendingCellRequests.FindByPredicate([Cell](CellRequest& InRequest) { return InRequest.Cell == Cell; }))
+		if (FCellRequest* Request = PendingCellRequests.FindByPredicate([Cell](FCellRequest& InRequest) { return InRequest.Cell == Cell; }))
 		{
-			check(Request->Status == CellRequest::Requested);
-			Request->Status = CellRequest::Cancelled;			
+			check(Request->Status == FCellRequest::Requested);
+			Request->Status = FCellRequest::Cancelled;			
 			Request->IORequest->Cancel();
 			delete Request->IORequest;
 			Request->IORequest = nullptr;
@@ -309,15 +367,15 @@ void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 	// Remove all unnecessary cells
 	for (FVolumetricLightMapGridCell* Cell : CellsToRemove)
 	{
-		FPrecomputedVolumetricLightmap* Lightmap = LoadedCells[Cell];
-		if (Lightmap)
-		{			
-			Lightmap->RemoveFromScene(World->Scene);
+		FLoadedCellData& LoadedCell = LoadedCells[Cell];
+		if (LoadedCell.Lightmap)
+		{
+			LoadedCell.Lightmap->RemoveFromScene(World->Scene);
 		}
 
-		LoadedCells.Remove(Cell);
+		verify(LoadedCells.Remove(Cell) > 0);
 
-		ReleaseCellData(Cell, World->Scene);
+		ReleaseCellData(&LoadedCell, World->Scene);
 	}
 
 	// Update currently tracked bounds
@@ -328,29 +386,32 @@ void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 
 int32 FVolumetricLightmapGridManager::ProcessRequests()
 {	
-	TArray<FVolumetricLightMapGridCell*> CellsToAdd;
+	FScopeLock PendingRequestsLock(&PendingRequestsCriticalSection);
+	
+	TArray<FCellRequest*> CellsToAdd;
 
 	// Process pending IO requests and move to add list if ready
 	//@todo_ow: Use an inline array and just mark the requests that need to be removed
-	TArray<CellRequest> UpdatedRequests;
+	TArray<FCellRequest> UpdatedRequests;
 
-	for (CellRequest& Request : PendingCellRequests)
+	for (FCellRequest& Request : PendingCellRequests)
 	{
-		if (Request.Status == CellRequest::Ready)
+		if (Request.Status == FCellRequest::Ready)
 		{
-			check(Request.Cell->Data);
-			check(Request.IORequest == nullptr);
-			CellsToAdd.Add(Request.Cell);
+			check(Request.Data);
+			check(!Request.IORequest);
+			CellsToAdd.Add(&Request);
 		}
-		else if (Request.Status == CellRequest::Requested)
+		else if (Request.Status == FCellRequest::Requested)
 		{
-			if (Request.IORequest->PollCompletion() && Request.Cell->Data)
+			if (Request.IORequest->PollCompletion())
 			{
-				CellsToAdd.Add(Request.Cell);
+				check(Request.Data);
+				CellsToAdd.Add(&Request);
 				
 				delete Request.IORequest;
 				Request.IORequest = nullptr;
-				Request.Status = CellRequest::Ready;
+				Request.Status = FCellRequest::Ready;
 			}
 			else
 			{
@@ -363,23 +424,26 @@ int32 FVolumetricLightmapGridManager::ProcessRequests()
 		}
 	}
 
-	PendingCellRequests = MoveTemp(UpdatedRequests);
-
 	// Add all necessary cells
-	for (FVolumetricLightMapGridCell* Cell : CellsToAdd)
+	for (FCellRequest* FCellRequest : CellsToAdd)
 	{
-		FPrecomputedVolumetricLightmap* Lightmap = nullptr;
-		if (Cell->Data)
-		{	
-			Lightmap = new FPrecomputedVolumetricLightmap();
-			Lightmap->AddToScene(World->Scene, Registry, Cell->Data, false);
+		FLoadedCellData LoadedCell { .Data = FCellRequest->Data, .Cell = FCellRequest->Cell };
+
+		if (LoadedCell.Data)
+		{
+			LoadedCell.Lightmap = new FPrecomputedVolumetricLightmap();
+			LoadedCell.Lightmap->AddToScene(World->Scene, Registry, LoadedCell.Data, false);
 		}
 		else
 		{
-			check(Cell->BulkData.GetElementCount() == 0);
+			check(LoadedCell.Cell->BulkData.GetElementCount() == 0);
 		}
-		LoadedCells.Add(Cell, Lightmap);
+
+		LoadedCells.Add(LoadedCell.Cell, LoadedCell);
 	}
+
+	// We can now overwrite the pending requests array since we're not using ptrs into it anymore
+	PendingCellRequests = MoveTemp(UpdatedRequests);
 
 	return PendingCellRequests.Num();
 }
