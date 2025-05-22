@@ -716,12 +716,25 @@ namespace uba
 #endif
 	}
 
+	#if UBA_USE_MIMALLOC
+	void* Oodle_MallocAligned(OO_SINTa bytes, OO_S32 alignment)
+	{
+		return mi_malloc_aligned(bytes, alignment);
+	}
+
+	void Oodle_Free(void* ptr)
+	{
+		mi_free(ptr);
+	}
+	#endif
+
 	void InitMemory()
 	{
 		#if UBA_USE_MIMALLOC
 		mi_option_set(mi_option_purge_delay, 100);
 		//mi_option_set(mi_option_eager_commit, 1);
 		//mi_option_set(mi_option_purge_decommits, 0);
+		OodleCore_Plugins_SetAllocators(Oodle_MallocAligned, Oodle_Free);
 		#endif
 	}
 

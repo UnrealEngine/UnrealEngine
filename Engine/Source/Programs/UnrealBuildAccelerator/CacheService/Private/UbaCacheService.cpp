@@ -269,7 +269,7 @@ namespace uba
 		#endif
 		logger.Info(TC("UbaCacheService v%s(%u)%s (Workers: %u, Rootdir: \"%s\", StoreCapacity: %s, Expiration: %s)"), Version, CacheNetworkVersion, dbgStr, maxWorkerCount, g_rootDir.data, BytesToText(storageCapacity).str, TimeToText(MsToTime(expirationTimeSeconds)*1000, true).str);
 
-		u64 maintenanceReserveSizeMb = 128;
+		u64 maintenanceReserveSizeMb = 196;
 
 		if (SupportsHugePages())
 		{
@@ -419,6 +419,8 @@ namespace uba
 		#endif
 
 		logger.Info(TC(""));
+
+		InitMemory();
 
 		if (signalHandlerEnabled)
 			AddExceptionHandler();

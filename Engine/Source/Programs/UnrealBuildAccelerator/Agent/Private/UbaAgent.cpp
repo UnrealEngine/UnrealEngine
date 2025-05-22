@@ -728,6 +728,8 @@ namespace uba
 			}
 		}
 
+		InitMemory();
+
 		if (useExceptionHandler)
 			AddExceptionHandler();
 
