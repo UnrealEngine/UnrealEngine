@@ -1134,6 +1134,9 @@ namespace uba
 				return true;
 			}
 
+			// We need to report before writing to flush out potential 
+			m_storage.ReportFileWrite(destinationKey, destination.data);
+
 			if (shouldWriteToDisk)
 			{
 				bool writeCompressed = false;
