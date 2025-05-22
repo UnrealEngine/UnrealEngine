@@ -123,8 +123,6 @@ protected:
 
 	TArray<FDependentTransform> Dependents;
 
-	URigHierarchy* Hierarchy = nullptr;
-
 	bool bTransferInLocalSpace = true;
 	bool bRequiresResetPoseToInitial = true;
 	bool bEnabled = true;
