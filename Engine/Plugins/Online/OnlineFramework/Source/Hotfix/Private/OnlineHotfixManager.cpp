@@ -1420,9 +1420,6 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 	const FConfigSection* AssetHotfixConfigSection = GConfig->GetSection(TEXT("AssetHotfix"), false, GGameIni);
 	if (AssetHotfixConfigSection != nullptr)
 	{
-		// Flush async loading before modifying GConfig.
-		FlushAsyncLoading();
-
 		// These are the asset types we support patching right now
 		UClass* const PatchableAssetClasses[] = 
 		{ 
