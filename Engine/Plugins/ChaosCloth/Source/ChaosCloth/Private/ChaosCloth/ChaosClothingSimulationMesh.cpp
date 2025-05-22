@@ -180,6 +180,44 @@ bool FClothingSimulationMesh::WrapDeformLOD(
 	return true;
 }
 
+template<typename InOutVectorType>
+void ApplyMorphTargetInternal(
+	float ActiveMorphTargetWeight,
+	const TConstArrayView<FVector3f>& MorphTargetPositionDeltas,
+	const TConstArrayView<FVector3f>& MorphTargetTangentZDeltas,
+	const TConstArrayView<int32>& MorphTargetIndices,
+	const TArrayView<InOutVectorType>& InOutPositions,
+	const TArrayView<InOutVectorType>& InOutNormals)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationMesh_ApplyMorphTargetInternal);
+
+	for (int32 Index = 0; Index < MorphTargetIndices.Num(); ++Index)
+	{
+		const int32 VertexIndex = MorphTargetIndices[Index];
+		InOutPositions[VertexIndex] += ActiveMorphTargetWeight * MorphTargetPositionDeltas[Index];
+		InOutNormals[VertexIndex] = (InOutNormals[VertexIndex] + ActiveMorphTargetWeight * MorphTargetTangentZDeltas[Index]).GetSafeNormal();
+	}
+}
+
+void FClothingSimulationMesh::ApplyMorphTarget(
+	int32 LODIndex,
+	int32 ActiveMorphTargetIndex,
+	float ActiveMorphTargetWeight,
+	const TArrayView<Softs::FSolverVec3>& InOutPositions,
+	const TArrayView<Softs::FSolverVec3>& InOutNormals) const
+{
+	const TConstArrayView<FVector3f> MorphTargetPositionDeltas = GetMorphTargetPositionDeltas(LODIndex, ActiveMorphTargetIndex);
+	const TConstArrayView<FVector3f> MorphTargetTangentZDeltas = GetMorphTargetTangentZDeltas(LODIndex, ActiveMorphTargetIndex);
+	const TConstArrayView<int32> MorphTargetIndices = GetMorphTargetIndices(LODIndex, ActiveMorphTargetIndex);
+
+	if (!FMath::IsNearlyZero(ActiveMorphTargetWeight) && !MorphTargetPositionDeltas.IsEmpty() &&
+		MorphTargetPositionDeltas.Num() == MorphTargetTangentZDeltas.Num() &&
+		MorphTargetPositionDeltas.Num() == MorphTargetIndices.Num())
+	{
+		ApplyMorphTargetInternal(ActiveMorphTargetWeight, MorphTargetPositionDeltas, MorphTargetTangentZDeltas, MorphTargetIndices, InOutPositions, InOutNormals);
+	}
+}
+
 // Inline function used to force the unrolling of the skinning loop, LWC: note skinning is all done in float to match the asset data type
 FORCEINLINE static void AddInfluence(FVector3f& OutPosition, FVector3f& OutNormal, const FVector3f& RefParticle, const FVector3f& RefNormal, const FMatrix44f& BoneMatrix, const float Weight)
 {
@@ -226,14 +264,7 @@ void FClothingSimulationMesh::SkinPhysicsMesh(int32 LODIndex, int32 ActiveMorphT
 		// TODO optimize this
 		WritablePositions = Positions;
 		WritableNormals = Normals;
-
-		for (int32 Index = 0; Index < MorphTargetIndices.Num(); ++Index)
-		{
-			const int32 VertexIndex = MorphTargetIndices[Index];
-			WritablePositions[VertexIndex] += ActiveMorphTargetWeight * MorphTargetPositionDeltas[Index];
-			WritableNormals[VertexIndex] = (WritableNormals[VertexIndex] + ActiveMorphTargetWeight * MorphTargetTangentZDeltas[Index]).GetSafeNormal();
-		}
-
+		ApplyMorphTargetInternal(ActiveMorphTargetWeight, MorphTargetPositionDeltas, MorphTargetTangentZDeltas, MorphTargetIndices, TArrayView<FVector3f>(WritablePositions), TArrayView<FVector3f>(WritableNormals));
 		Positions = WritablePositions;
 		Normals = WritableNormals;
 	}

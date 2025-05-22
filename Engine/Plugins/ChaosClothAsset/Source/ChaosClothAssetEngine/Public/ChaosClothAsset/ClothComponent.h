@@ -97,11 +97,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Teleport Reset"))
 	void ForceNextUpdateTeleportAndReset() { bTeleportOnce = bResetOnce = true; }
 
+	/** Reset the cloth rest lengths with a given morph target (applied to base pose). If MorphTargetName is empty or does not exist, the rest lengths will be reset to default. */
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Reset Rest Length Morph Target"))
+	void ResetRestLengthsWithMorphTarget(const FString& MorphTargetName) { bResetRestLengthsFromMorphTarget = true; ResetRestLengthsMorphTargetName = MorphTargetName; }
+
 	/** Return whether teleport is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds. */
 	bool NeedsTeleport() const { return bTeleport || bTeleportOnce; }
 
 	/** Return whether reseting the pose is currently requested. Use GetClothTeleportMode to get teleport mode including any auto-teleport based on teleport thresholds*/
 	bool NeedsReset() const { return bReset || bResetOnce; }
+
+	bool NeedsResetRestLengths() const { return bResetRestLengthsFromMorphTarget; }
+	const FString& GetRestLengthsMorphTargetName() const { return ResetRestLengthsMorphTargetName; }
 
 	/** Get currently calculated teleport mode. */
 	EClothingTeleportMode GetClothTeleportMode() const { return ClothTeleportMode; }
@@ -440,6 +447,10 @@ private:
 	bool bResetOnce = false;
 
 	bool bHasValidRenderDataForVisibility = false;
+
+	/** Reset restlengths from morph target. */
+	bool bResetRestLengthsFromMorphTarget = false;
+	FString ResetRestLengthsMorphTargetName;
 
 	/**
 	 * Simulation properties per cloth model. 

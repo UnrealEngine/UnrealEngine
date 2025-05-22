@@ -66,7 +66,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, BucklingRatio((FSolverReal)BucklingRatioWeighted)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		CalculateRestAngles(InParticles, ParticleOffset, ParticleCount, RestAngleMap, RestAngleValue, RestAngleConstructionType);
+		CalculateRestAngles(InParticles.XArray(), ParticleOffset, ParticleCount, RestAngleMap, RestAngleValue, RestAngleConstructionType);
 	}
 
 	UE_DEPRECATED(5.5, "Use a constructor with BucklingRatioMultipliers.")
@@ -145,7 +145,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, BucklingRatio((FSolverReal)BucklingRatioWeighted)
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		CalculateRestAngles(InParticles, ParticleOffset, ParticleCount, RestAngleMap, RestAngleValue, RestAngleConstructionType);
+		CalculateRestAngles(InParticles.XArray(), ParticleOffset, ParticleCount, RestAngleMap, RestAngleValue, RestAngleConstructionType);
 	}
 
 	UE_DEPRECATED(5.5, "Use a constructor with BucklingRatioMultipliers.")
@@ -344,6 +344,13 @@ protected:
 		return Grads;
 	}
 
+	CHAOS_API void CalculateRestAngles(const TConstArrayView<FSolverVec3>& InPositions,
+		int32 InParticleOffset,
+		int32 InParticleCount,
+		const TConstArrayView<FRealSingle>& RestAngleMap,
+		const FSolverVec2& RestAngleValue,
+		ERestAngleConstructionType RestAngleConstructionType);
+
 private:
 	template<typename SolverParticlesOrRange>
 	static TArray<TVec4<int32>> TrimKinematicConstraints(const TArray<TVec4<int32>>& InConstraints, const SolverParticlesOrRange& InParticles)
@@ -371,14 +378,6 @@ private:
 		}
 		return ExtractedEdges;
 	}
-
-	template<typename SolverParticlesOrRange>
-	CHAOS_API void CalculateRestAngles(const SolverParticlesOrRange& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const TConstArrayView<FRealSingle>& RestAngleMap,
-		const FSolverVec2& RestAngleValue,
-		ERestAngleConstructionType RestAngleConstructionType);
 	
 protected:
 	TArray<TVec4<int32>> Constraints;

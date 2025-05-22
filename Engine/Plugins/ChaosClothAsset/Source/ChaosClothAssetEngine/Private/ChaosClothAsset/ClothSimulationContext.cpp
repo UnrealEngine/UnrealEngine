@@ -13,6 +13,7 @@ namespace UE::Chaos::ClothAsset
 {
 	void FClothSimulationContext::Fill(const UChaosClothComponent& ClothComponent, float InDeltaTime, float MaxDeltaTime, bool bIsInitialization, FClothingSimulationCacheData* InCacheData)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FClothSimulationContext_Fill);
 		// Set the time
 		DeltaTime = FMath::Min(InDeltaTime, MaxDeltaTime);
 
@@ -29,6 +30,12 @@ namespace UE::Chaos::ClothAsset
 		bTeleport = (InDeltaTime > MaxDeltaTime * MaxDeltaTimeTeleportMultiplier) ? true : 
 			(ComponentTeleportMode >= EClothingTeleportMode::Teleport);
 		bReset = ComponentTeleportMode == EClothingTeleportMode::TeleportAndReset;
+		
+		bResetRestLengthsWithMorphTarget = ClothComponent.NeedsResetRestLengths();
+		if (bResetRestLengthsWithMorphTarget)
+		{
+			ResetRestLengthsMorphTargetName = ClothComponent.GetRestLengthsMorphTargetName();
+		}
 
 		VelocityScale = (!bTeleport && !bReset && InDeltaTime > 0.f) ?
 			FMath::Min(InDeltaTime, MaxDeltaTime) / InDeltaTime :

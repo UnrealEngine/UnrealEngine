@@ -94,6 +94,11 @@ namespace Chaos
 		// NOTE: this only does something if using the PBDSolver. Force-based solver constraints are activated automatically
 		// when activating a particle range.
 		void Enable(bool bEnable);
+
+		void ResetRestLengths(
+			const TConstArrayView<Softs::FSolverVec3>& NewRestLengthPositions,
+			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
 		// ---- End of Cloth interface ----
 
 		// ---- Debug functions ----

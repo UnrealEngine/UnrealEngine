@@ -52,6 +52,11 @@ namespace Chaos
 
 		void Reset() { bNeedsReset = true; }
 		void Teleport() { bNeedsTeleport = true; }
+		void ResetRestLengthsWithMorphTarget(const FString& MorphTargetName) 
+		{
+			bResetRestLengthsFromMorphTarget = true; 
+			ResetRestLengthsMorphTargetName = MorphTargetName; 
+		}
 		// ---- End of the animatable property setters ----
 
 		// ---- Node property getters/setters
@@ -155,6 +160,10 @@ namespace Chaos
 		int32 LODIndexOverride = 0;
 		bool bNeedsReset = false;
 		bool bNeedsTeleport = false;
+
+		/** Reset restlengths from morph target. */
+		bool bResetRestLengthsFromMorphTarget = false;
+		FString ResetRestLengthsMorphTargetName;
 
 #if CHAOS_DEBUG_DRAW
 		FRealSingle TimeSinceLastTeleport = 0.f;

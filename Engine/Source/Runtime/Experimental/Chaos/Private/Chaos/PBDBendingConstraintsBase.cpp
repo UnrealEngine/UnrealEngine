@@ -19,26 +19,24 @@ namespace Chaos::Softs
 {
 	namespace Private
 	{
-		template<typename SolverParticlesOrRange>
 		void Calculate3DRestAngles(
-			const SolverParticlesOrRange& InParticles,
+			const TConstArrayView<FSolverVec3>& InPositions,
 			const TArray<TVec4<int32>>& Constraints,
 			TArray<FSolverReal>& RestAngles)
 		{
 			RestAngles.Reset(Constraints.Num());
 			for (const TVec4<int32>& Constraint : Constraints)
 			{
-				const FSolverVec3& P1 = InParticles.X(Constraint[0]);
-				const FSolverVec3& P2 = InParticles.X(Constraint[1]);
-				const FSolverVec3& P3 = InParticles.X(Constraint[2]);
-				const FSolverVec3& P4 = InParticles.X(Constraint[3]);
+				const FSolverVec3& P1 = InPositions[Constraint[0]];
+				const FSolverVec3& P2 = InPositions[Constraint[1]];
+				const FSolverVec3& P3 = InPositions[Constraint[2]];
+				const FSolverVec3& P4 = InPositions[Constraint[3]];
 				RestAngles.Add(FMath::Clamp(FPBDBendingConstraintsBase::CalcAngle(P1, P2, P3, P4), -UE_PI, UE_PI));
 			}
 		}
 
-		template<typename SolverParticlesOrRange>
 		void CalculateFlatnessRestAngles(
-			const SolverParticlesOrRange& InParticles,
+			const TConstArrayView<FSolverVec3>& InPositions,
 			int32 InParticleOffset,
 			int32 InParticleCount,
 			const TConstArrayView<FRealSingle>& RestAngleMap,
@@ -69,10 +67,10 @@ namespace Chaos::Softs
 			RestAngles.Reset(Constraints.Num());
 			for (const TVec4<int32>& Constraint : Constraints)
 			{
-				const FSolverVec3& P1 = InParticles.X(Constraint[0]);
-				const FSolverVec3& P2 = InParticles.X(Constraint[1]);
-				const FSolverVec3& P3 = InParticles.X(Constraint[2]);
-				const FSolverVec3& P4 = InParticles.X(Constraint[3]);
+				const FSolverVec3& P1 = InPositions[Constraint[0]];
+				const FSolverVec3& P2 = InPositions[Constraint[1]];
+				const FSolverVec3& P3 = InPositions[Constraint[2]];
+				const FSolverVec3& P4 = InPositions[Constraint[3]];
 				const FSolverReal Flatness = FMath::Clamp(FlatnessValue(Constraint), (FSolverReal)0.f, (FSolverReal)1.f);
 				RestAngles.Add(FMath::Clamp(((FSolverReal)1.f - Flatness) * FPBDBendingConstraintsBase::CalcAngle(P1, P2, P3, P4), -UE_PI, UE_PI));
 			}
@@ -111,9 +109,8 @@ namespace Chaos::Softs
 		}
 	}
 
-	template<typename SolverParticlesOrRange>
 	void FPBDBendingConstraintsBase::CalculateRestAngles(
-		const SolverParticlesOrRange& InParticles,
+		const TConstArrayView<FSolverVec3>& InPositions,
 		int32 InParticleOffset,
 		int32 InParticleCount,
 		const TConstArrayView<FRealSingle>& RestAngleMap,
@@ -124,31 +121,15 @@ namespace Chaos::Softs
 		{
 		default:
 		case ERestAngleConstructionType::Use3DRestAngles:
-			Private::Calculate3DRestAngles(InParticles, Constraints, RestAngles);
+			Private::Calculate3DRestAngles(InPositions, Constraints, RestAngles);
 			break;
 		case ERestAngleConstructionType::FlatnessRatio:
-			Private::CalculateFlatnessRestAngles(InParticles, InParticleOffset, InParticleCount, RestAngleMap, RestAngleValue, Constraints, RestAngles);
+			Private::CalculateFlatnessRestAngles(InPositions, InParticleOffset, InParticleCount, RestAngleMap, RestAngleValue, Constraints, RestAngles);
 			break;
 		case ERestAngleConstructionType::ExplicitRestAngles:
 			Private::CalculateExplicitRestAngles(InParticleOffset, InParticleCount, RestAngleMap, RestAngleValue, Constraints, RestAngles);
 		}
 	}
-
-	template CHAOS_API void FPBDBendingConstraintsBase::CalculateRestAngles(
-		const FSolverParticles& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const TConstArrayView<FRealSingle>& RestAngleMap,
-		const FSolverVec2& RestAngleValue,
-		ERestAngleConstructionType RestAngleConstructionType);
-	template CHAOS_API void FPBDBendingConstraintsBase::CalculateRestAngles(
-		const FSolverParticlesRange& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const TConstArrayView<FRealSingle>& RestAngleMap,
-		const FSolverVec2& RestAngleValue,
-		ERestAngleConstructionType RestAngleConstructionType);
-
 
 	template<typename SolverParticlesOrRange>
 	void FPBDBendingConstraintsBase::Init(const SolverParticlesOrRange& InParticles)

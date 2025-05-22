@@ -2608,4 +2608,21 @@ void FClothConstraints::Update(
 		SkinnedTriangleCollisionsConstraint->SetProperties(ConfigProperties, WeightMaps);
 	}
 }
+
+void FClothConstraints::ResetRestLengths(
+	const TConstArrayView<Softs::FSolverVec3>& NewRestLengthPositions,
+	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps
+)
+{
+	if (EdgeConstraints)
+	{
+		EdgeConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
+
+	if (BendingElementConstraints)
+	{
+		BendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
+	}
+}
 }  // End namespace Chaos

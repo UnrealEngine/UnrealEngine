@@ -371,6 +371,19 @@ void FPBDEdgeSpringConstraints::ApplyProperties(const FSolverReal Dt, const int3
 	}
 }
 
+void FPBDEdgeSpringConstraints::ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPBDSpringConstraints_ResetRestLengths);
+	
+	TArray<FSolverReal>& DistsToCompute = bWarpWeftScaleEnabled ? BaseDists : Dists;
+	for (int32 Index = 0; Index < Constraints.Num(); ++Index)
+	{
+		DistsToCompute[Index] = (Positions[Constraints[Index][0]] - Positions[Constraints[Index][1]]).Size();
+	}
+
+	UpdateDists();
+}
+
 void FPBDEdgeSpringConstraints::UpdateDists()
 {
 	if (bWarpWeftScaleEnabled)

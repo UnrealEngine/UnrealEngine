@@ -201,6 +201,14 @@ namespace Chaos
 			int32 Offset,
 			int32 ActiveMorphTargetIndex = INDEX_NONE,
 			float ActiveMorphTargetWeight = 0.f);
+
+		/** Apply a Morph Target to a given set of positions */
+		UE_API void ApplyMorphTarget(
+			int32 LODIndex,
+			int32 ActiveMorphTargetIndex,
+			float ActiveMorphTargetWeight,
+			const TArrayView<Softs::FSolverVec3>& InOutPositions,
+			const TArrayView<Softs::FSolverVec3>& InOutNormals) const;
 		// ---- End of the Cloth interface ----
 
 	private:

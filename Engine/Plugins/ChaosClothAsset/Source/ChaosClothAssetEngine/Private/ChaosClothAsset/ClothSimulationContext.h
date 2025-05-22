@@ -42,6 +42,10 @@ namespace UE::Chaos::ClothAsset
 		/** Reset. */
 		bool bReset = false;
 
+		/** Reset RestLengths (with morph target) */
+		bool bResetRestLengthsWithMorphTarget = false;
+		FString ResetRestLengthsMorphTargetName;
+
 		/** Velocity scale to compensate for time differences when the MaxPhysicsDeltaTime kicks in. */
 		float VelocityScale;
 

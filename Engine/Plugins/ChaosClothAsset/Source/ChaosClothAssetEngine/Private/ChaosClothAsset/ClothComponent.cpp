@@ -337,6 +337,7 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 		bTickOnceInEditor = false;
 	}
 #endif
+	bResetRestLengthsFromMorphTarget = false;
 }
 
 bool UChaosClothComponent::RequiresPreEndOfFrameSync() const

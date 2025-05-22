@@ -161,6 +161,8 @@ public:
 
 	CHAOS_API void ApplyProperties(const FSolverReal Dt, const int32 NumIterations);
 
+	CHAOS_API void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions);
+
 private:
 
 	void InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);

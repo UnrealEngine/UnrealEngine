@@ -282,7 +282,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FClothSimulationProxy::PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FClothSimulationProxy_PreProcess_GameThread);
 
 		// Set bIsSimulating to its default value, this will be changed in PreSimulate_GameThread if the simulation ever runs
 		bIsSimulating = false;
@@ -325,8 +325,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FClothSimulationProxy::PreSimulate_GameThread(float DeltaTime)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_TickGame);
-
 		if (!bIsPreProcessed)
 		{
 			return false;
@@ -484,6 +482,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (bNeedsTeleport)
 			{
 				Cloth->Teleport();
+			}
+			if (ClothSimulationContext->bResetRestLengthsWithMorphTarget)
+			{
+				Cloth->ResetRestLengthsWithMorphTarget(ClothSimulationContext->ResetRestLengthsMorphTargetName);
 			}
 		}
 
@@ -817,6 +819,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FClothSimulationProxy::InitializeConfigs()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FClothSimulationProxy_InitializeConfigs);
 		// Replace physics thread's configs with the game thread's configs
 		for (int32 ConfigIndex = 0; ConfigIndex < Configs.Num(); ++ConfigIndex)
 		{

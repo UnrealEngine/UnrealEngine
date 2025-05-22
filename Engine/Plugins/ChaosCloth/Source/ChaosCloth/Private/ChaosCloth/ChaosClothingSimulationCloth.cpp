@@ -955,7 +955,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 				Solver->GetParticleXs(ParticleRangeId),
 				Solver->GetParticleVs(ParticleRangeId));
 
-			if(Solver->IsLegacySolver())
+			if (Solver->IsLegacySolver())
 			{
 				// Update the wind velocity field for the new LOD mesh
 				Solver->SetWindAndPressureGeometry(GroupId, GetTriangleMesh(Solver), ConfigProperties, LODData[LODIndex]->WeightMaps);
@@ -1120,6 +1120,24 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 		}
 	}
 
+	if (bResetRestLengthsFromMorphTarget)
+	{
+		check(!Solver->IsLegacySolver()); // Otherwise need to handle particle offsets
+		for (int32 Index = 0; Index < LODData.Num(); ++Index)
+		{
+			const int32 CurrParticleRangeId = GetParticleRangeId(Solver, Index);
+			TArray<Softs::FSolverVec3> RestLengthPositions(Mesh->GetPositions(Index));
+			TArray<Softs::FSolverVec3> RestLengthNormals(Mesh->GetNormals(Index));
+			const int32 MorphTargetIndex = Mesh->FindMorphTargetByName(Index, ResetRestLengthsMorphTargetName);
+			if (MorphTargetIndex != INDEX_NONE)
+			{
+				Mesh->ApplyMorphTarget(Index, MorphTargetIndex, 1.f, RestLengthPositions, RestLengthNormals);
+			}
+			FClothConstraints& ClothConstraints = Solver->GetClothConstraints(CurrParticleRangeId);
+			ClothConstraints.ResetRestLengths(RestLengthPositions, Config->GetProperties(Index), LODData[Index]->WeightMaps);
+		}
+	}
+
 	// Reset trigger flags
 #if CHAOS_DEBUG_DRAW
 	if (bNeedsReset)
@@ -1141,6 +1159,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 #endif
 	bNeedsTeleport = false;
 	bNeedsReset = false;
+	bResetRestLengthsFromMorphTarget = false;
 }
 
 void FClothingSimulationCloth::PostUpdate(FClothingSimulationSolver* Solver)
