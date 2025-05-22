@@ -13,6 +13,8 @@ namespace UE::Editor::DataStorage
 {
 	namespace QueryStack
 	{
+		class FRowHandleSortNode;
+		class FRowQueryResultsNode;
 		class IQueryNode;
 		class FRowMonitorNode;
 		class IRowNode;
@@ -237,10 +239,13 @@ protected:
 	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
 
 	// The query stack node responsible for collecting all rows that match the composite query on FullRefresh()
-	TSharedPtr<DataStorage::QueryStack::IRowNode> RowCollectorNode;
+	TSharedPtr<DataStorage::QueryStack::FRowQueryResultsNode> RowCollectorNode;
 
 	// The query stack node responsible for tracking and row addition/removals that happen in between refreshes
 	TSharedPtr<DataStorage::QueryStack::FRowMonitorNode> RowMonitorNode;
+
+	// A query stack node that keeps a copy of our rows sorted by row handle for faster search/lookup
+	TSharedPtr<DataStorage::QueryStack::FRowHandleSortNode> RowHandleSortNode;
 
 	// Query to get all child rows
 	DataStorage::QueryHandle ChildRowHandleQuery = DataStorage::InvalidQueryHandle;

@@ -18,6 +18,8 @@
 #include "TedsOutlinerItem.h"
 #include "TedsQueryMergeNode.h"
 #include "TedsQueryNode.h"
+#include "TedsRowCopyNode.h"
+#include "TedsRowHandleSortNode.h"
 #include "TedsRowMergeNode.h"
 #include "TedsRowMonitorNode.h"
 #include "TedsRowQueryResultsNode.h"
@@ -410,9 +412,11 @@ void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& 
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// We only update the row collector node on demand, since this function is only called on a FullRefresh()
-	// Addition/Removal in between refreshes is handled by the row monitor node
-	RowCollectorNode->Update();
+	// We refresh the row collector node on demand, since this function is only called on a FullRefresh() and the node is setup to not do anything on
+	// update. Addition/Removal in between refreshes is handled by the row monitor node
+	// Technically the RowMonitorNode also handles keeping this list up to date using observers, but the monitor node is optional and it's safer
+	// to do a full clean refresh at this point anyways
+	RowCollectorNode->Refresh();
 	FRowHandleArrayView Rows = RowCollectorNode->GetRows();
 	
 	for (RowHandle Row : Rows)
@@ -549,8 +553,15 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	{
 		return DataStorage::InvalidRowHandle;
 	}
-	
+
 	if (!CanDisplayRow(ParentRowHandle))
+	{
+		return DataStorage::InvalidRowHandle;
+	}
+
+	// If the row doesn't exist in our query stack results, it doesn't match the query and should not be displayed
+	DataStorage::FRowHandleArrayView Rows = RowHandleSortNode->GetRows();
+	if (!Rows.Contains(ParentRowHandle))
 	{
 		return DataStorage::InvalidRowHandle;
 	}
@@ -583,6 +594,10 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 	// Node to collect all rows matching the composite query
 	RowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, FRowQueryResultsNode::ESyncFlags::None);
+
+	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
+	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(RowCollectorNode);
+	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
 
 	// Node to monitor row addition/removal
 	if (CreationParams.bUseDefaultObservers)
@@ -833,6 +848,8 @@ void FTedsOutlinerImpl::Tick()
 	{
 		RowMonitorNode->Update();
 	}
+
+	RowHandleSortNode->Update();
 	
 	// Update the label for any rows that might need it
 	for (DataStorage::RowHandle Row : RowsPendingLabelUpdate)
