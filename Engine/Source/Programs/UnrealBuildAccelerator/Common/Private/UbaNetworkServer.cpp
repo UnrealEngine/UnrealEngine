@@ -842,7 +842,8 @@ namespace uba
 				done.Set();
 				return 0;
 			});
-
+		
+		lock.Leave();
 		done.IsSet();
 		return success;
 	}

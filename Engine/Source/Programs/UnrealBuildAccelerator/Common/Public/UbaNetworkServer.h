@@ -108,6 +108,8 @@ namespace uba
 		bool SendResponse(const MessageInfo& info, const u8* body, u32 bodySize);
 		bool SendKeepAlive();
 
+		void RemoveDisconnectedConnections();
+
 		class Worker;
 	private:
 		struct WorkerContext;
@@ -122,8 +124,6 @@ namespace uba
 
 		bool HandleSystemMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey);
-
-		void RemoveDisconnectedConnections();
 
 		MutableLogger m_logger;
 

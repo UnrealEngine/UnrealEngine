@@ -5,11 +5,12 @@
 #include "UbaStringBuffer.h"
 #include "UbaPlatform.h"
 
+#if PLATFORM_WINDOWS
+
 namespace uba
 {
 	struct __declspec(uuid("{a1041c70-bf7c-4e94-8f8b-bacf0f31ba9a}")) DetoursPayload
 	{
-		u32 processId = 0;
 		HANDLE hostProcess = 0;
 		HANDLE cancelEvent = 0;
 		HANDLE writeEvent = 0;
@@ -34,3 +35,5 @@ namespace uba
 
 	static const _GUID DetoursPayloadGuid = __uuidof(DetoursPayload);
 }
+
+#endif

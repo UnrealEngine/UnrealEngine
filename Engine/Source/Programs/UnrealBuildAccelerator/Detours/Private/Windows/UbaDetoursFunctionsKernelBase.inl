@@ -76,14 +76,9 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 LPWSTR Detoured_GetCommandLineW()
 {
 	DETOURED_CALL(GetCommandLineW);
-	if (!g_virtualCommandLineW)
-	{
-		LPWSTR str = True_GetCommandLineW();
-		DEBUG_LOG_TRUE(L"GetCommandLineW", L"");// str);
-		return str;
-	}
-	DEBUG_LOG_DETOURED(L"GetCommandLineW", L"");
-	return (LPWSTR)g_virtualCommandLineW;
+	LPWSTR str = True_GetCommandLineW();
+	DEBUG_LOG_TRUE(L"GetCommandLineW", L"");// str);
+	return str;
 }
 
 DWORD Detoured_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)
@@ -4096,14 +4091,9 @@ BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFla
 LPSTR Detoured_GetCommandLineA()
 {
 	DETOURED_CALL(GetCommandLineA);
-	if (!g_virtualCommandLineA)
-	{
-		auto str = True_GetCommandLineA();
-		DEBUG_LOG_TRUE(L"GetCommandLineA", L"");// str);
-		return str;
-	}
-	DEBUG_LOG_DETOURED(L"GetCommandLineA", L"");
-	return g_virtualCommandLineA;
+	auto str = True_GetCommandLineA();
+	DEBUG_LOG_TRUE(L"GetCommandLineA", L"");// str);
+	return str;
 }
 
 LPWSTR* Detoured_CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)

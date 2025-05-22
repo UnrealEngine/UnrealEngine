@@ -36,6 +36,7 @@ namespace uba
 	bool g_isDetouring;
 	bool g_isInitialized;
 	bool g_isCancelled;
+	u32 g_processId;
 	pid_t g_pid;
 	void Deinit();
 }
@@ -143,6 +144,7 @@ using namespace uba;
 	DETOURED_FUNCTION(__fxstatat) \
 	DETOURED_FUNCTION(__fxstatat64) \
 	DETOURED_FUNCTION(open64) \
+	DETOURED_FUNCTION(readdir64) \
 	DETOURED_FUNCTION(fstatat64) \
 	DETOURED_FUNCTION(fpathconf) \
 	DETOURED_FUNCTION(pathconf) \
@@ -286,7 +288,6 @@ namespace uba
 	};
 
 	using FileHandles = UnorderedMap<int, DetouredHandle>;
-	VARIABLE_MEM(StringBuffer<MaxPath>, g_exeDir);
 	VARIABLE_MEM(FileHandles, g_fileHandles);
 	VARIABLE_MEM(ReaderWriterLock, g_fileHandlesLock);
 
@@ -1351,50 +1352,63 @@ UBA_EXPORT int UBA_WRAPPER(dirfd)(DIR* dirp)
 	return res;
 }
 
+dirent* Shared_readdir(const char* func, DIR* dirp)
+{
+	auto& dirInfo = *AsDirInfo(dirp);
+	while (true)
+	{
+		++dirInfo.it;
+		if (dirInfo.it >= dirInfo.fileTableOffsets.size())
+		{
+			DEBUG_LOG_DETOURED(func, "(%p) -> nullptr (found %u entries)", dirp, dirInfo.fileTableOffsets.size());
+			return nullptr;
+		}
+		u32 fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
+
+		DirectoryTable::EntryInformation info;
+		g_directoryTable.GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
+		if (info.attributes == 0) // File was deleted
+			continue;
+
+		auto nameLen = u16(strlen(dirInfo.ent.d_name));
+		bool isDir = S_ISDIR(info.attributes);
+
+		dirInfo.ent.d_ino = info.fileIndex;
+		dirInfo.ent.d_reclen = offsetof(struct dirent, d_name) + nameLen + 1;
+		dirInfo.ent.d_type = isDir ? DT_DIR : DT_REG;
+
+		#if PLATFORM_LINUX
+		dirInfo.ent.d_off = 0;
+		#else
+		dirInfo.ent.d_namlen = nameLen;
+		#endif
+
+		//DEBUG_LOG_DETOURED(func, "(%p) -> %p (%s)%s", dirp, &dirInfo.ent, dirInfo.ent.d_name, (isDir?" (Dir)":""));
+		return &dirInfo.ent;
+	}
+}
+
 UBA_EXPORT dirent* UBA_WRAPPER(readdir)(DIR* dirp)
 {
 	UBA_INIT_DETOUR(readdir, dirp);
-
 	if (IsDirInfo(dirp))
-	{
-		auto& dirInfo = *AsDirInfo(dirp);
-		while (true)
-		{
-			++dirInfo.it;
-			if (dirInfo.it >= dirInfo.fileTableOffsets.size())
-			{
-				DEBUG_LOG_DETOURED("readdir", "(%p) -> nullptr (found %u entries)", dirp, dirInfo.fileTableOffsets.size());
-				return nullptr;
-			}
-			u32 fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
-
-			DirectoryTable::EntryInformation info;
-			g_directoryTable.GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);
-			if (info.attributes == 0) // File was deleted
-				continue;
-
-			auto nameLen = u16(strlen(dirInfo.ent.d_name));
-			bool isDir = S_ISDIR(info.attributes);
-
-			dirInfo.ent.d_ino = info.fileIndex;
-			dirInfo.ent.d_reclen = offsetof(struct dirent, d_name) + nameLen + 1;
-			dirInfo.ent.d_type = isDir ? DT_DIR : DT_REG;
-
-			#if PLATFORM_LINUX
-			dirInfo.ent.d_off = 0;
-			#else
-			dirInfo.ent.d_namlen = nameLen;
-			#endif
-
-			//DEBUG_LOG_DETOURED("readdir", "(%p) -> %p (%s)%s", dirp, &dirInfo.ent, dirInfo.ent.d_name, (isDir?" (Dir)":""));
-			return &dirInfo.ent;
-		}
-	}
-
+		return Shared_readdir("readdir", dirp);
 	auto res = TRUE_WRAPPER(readdir)(dirp);
 	DEBUG_LOG_TRUE("readdir", "(%p) -> %p", dirp, res);
 	return res;
 }
+
+#if PLATFORM_LINUX
+UBA_EXPORT dirent64* UBA_WRAPPER(readdir64)(DIR* dirp)
+{
+	UBA_INIT_DETOUR(readdir64, dirp);
+	if (IsDirInfo(dirp))
+		return (dirent64*)Shared_readdir("readdir64", dirp);
+	auto res = TRUE_WRAPPER(readdir64)(dirp);
+	DEBUG_LOG_TRUE("readdir64", "(%p) -> %p", dirp, res);
+	return res;
+}
+#endif
 
 UBA_EXPORT void UBA_WRAPPER(rewinddir)(DIR* dirp)
 {
@@ -2641,7 +2655,6 @@ namespace uba
 
 	void PreInit(const char* logFile)
 	{
-		g_exeDirMem.Create();
 		g_fileHandlesMem.Create();
 		g_fileHandlesLockMem.Create();
 
@@ -2665,49 +2678,6 @@ namespace uba
 			g_debugFile = (FileHandle)open("/dev/tty", O_WRONLY);
 		else if (logFile)
 			g_debugFile = (FileHandle)open(logFile, O_CREAT | O_TRUNC | O_WRONLY, S_IRUSR | S_IWUSR);
-		if (g_debugFile != InvalidFileHandle)
-		{
-			char buf[32 * 1024];
-#if PLATFORM_LINUX
-			int fd = TRUE_WRAPPER(open)("/proc/self/cmdline", O_RDONLY);
-			if (fd != -1)
-			{
-				auto bufSize = read(fd, buf, sizeof(buf));
-				TRUE_WRAPPER(close)(fd);
-				if (bufSize != -1)
-				{
-					buf[bufSize] = 0;
-					const char* it = buf;
-					while (*it)
-					{
-						if (it == buf)
-						{
-							DEBUG_LOG("Executable: %s", it);
-						}
-						else
-						{
-							DEBUG_LOG("               %s", it);
-						}
-						it += strlen(it) + 1;
-					}
-					DEBUG_LOG("", it);
-				}
-			}
-#else
-			int ArgC = *_NSGetArgc();
-			char** ArgV = *_NSGetArgv();
-			DEBUG_LOG("Executable: %s", ArgV[0]);
-			for (int Arg = 1; Arg < ArgC; Arg++)
-			{
-				DEBUG_LOG("               %s", ArgV[Arg]);
-			}
-			DEBUG_LOG("");
-#endif
-			DEBUG_LOG("SystemTemp: %s", g_systemTemp.data);
-			if (g_runningRemote)
-				DEBUG_LOG("RunningRemote: true");
-			DEBUG_LOG("");
-		}
 		#endif
 
 		StringBuffer<> exePath;
@@ -2718,6 +2688,41 @@ namespace uba
 		exePath.Resize(lastSlash - exePath.data);
 		FixPath(g_exeDir, exePath.data);
 		g_exeDir.EnsureEndsWithSlash();
+	}
+
+	void LogHeader()
+	{
+		#if UBA_DEBUG_LOG_ENABLED
+		StringBuffer<32 * 1024> buf;
+		#if PLATFORM_LINUX
+		int fd = TRUE_WRAPPER(open)("/proc/self/cmdline", O_RDONLY);
+		if (fd != -1)
+		{
+			auto bufSize = read(fd, buf.data, buf.capacity);
+			if (bufSize != -1)
+			{
+				char* it = buf.data;
+				while (*it)
+				{
+					it += strlen(it);
+					*it = ' ';
+					++it;
+				}
+				buf.Resize(it - buf.data - 1);
+			}
+			TRUE_WRAPPER(close)(fd);
+		}
+		#else
+		char** argv = *_NSGetArgv();
+		for (int i=0, e=*_NSGetArgc(); i<e; ++i)
+		{
+			if (i != 0)
+				buf.Append(' ');
+			buf.Append(argv[i]);
+		}
+		#endif
+		LogHeader(buf);
+		#endif
 	}
 
 	void Init()
@@ -2740,6 +2745,7 @@ namespace uba
 			writer.Flush();
 			BinaryReader reader;
 
+			g_processId = reader.ReadU32();
 			bool echoOn = reader.ReadBool();
 			g_isChild = reader.ReadBool();
 
@@ -2766,10 +2772,6 @@ namespace uba
 		VirtualizePath(g_virtualWorkingDir);
 		VirtualizePath(g_exeDir);
 
-		DEBUG_LOG("Application: %s", g_virtualApplication.data);
-		DEBUG_LOG("WorkingDir: %s", g_virtualWorkingDir.data);
-		DEBUG_LOG("ExeDir: %s", g_exeDir.data);
-
 		UBA_ASSERTF(g_virtualApplicationDir.capacity > 0, "g_virtualApplicationDir.capacity > 0");
 
 		const char* lastSlash = strrchr(g_virtualApplication.data, '/');
@@ -2778,6 +2780,8 @@ namespace uba
 
 		setenv("PWD", g_virtualWorkingDir.data, 1);
 		g_virtualWorkingDir.EnsureEndsWithSlash();
+
+		LogHeader();
 
 		StringBuffer<128> mappedFileTableUidName;
 		GetMappingHandleName(mappedFileTableUidName, mappedFileTableHandle);
@@ -2868,14 +2872,14 @@ namespace uba
 	}
 
 	#if UBA_DEBUG_LOG_ENABLED
-	void WriteDebug(const char* str, u32 strLen)
+	void WriteDebug(const void* data, u32 dataLen)
 	{
 		int t = errno;
 
 		#if UBA_DETOUR_DEBUG && PLATFORM_LINUX
-		TRUE_WRAPPER(write)(g_debugFile, str, strLen);
+		TRUE_WRAPPER(write)(g_debugFile, data, dataLen);
 		#else
-		write(g_debugFile, str, strLen);
+		write(g_debugFile, data, dataLen);
 		#endif
 		//fsync(g_debugFile);
 		errno = t;
@@ -2955,6 +2959,7 @@ extern "C"
 			close(debugFile);
 			debugFile = open(g_logName.data, O_CREAT | O_TRUNC | O_WRONLY, S_IRUSR | S_IWUSR);
 			g_debugFile = (FileHandle)debugFile;
+			LogHeader(ToView(outArguments));
 			#endif
 		}
 

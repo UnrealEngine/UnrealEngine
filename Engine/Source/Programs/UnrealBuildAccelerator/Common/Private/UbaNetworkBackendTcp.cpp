@@ -831,6 +831,7 @@ namespace uba
 			Connection& c = *it;
 			if (&c != connection)
 				continue;
+			c.ready.Set();
 			it = m_connections.erase(it);
 			break;
 		}

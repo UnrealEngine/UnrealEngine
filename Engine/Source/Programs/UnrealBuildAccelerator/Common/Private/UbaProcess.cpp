@@ -762,6 +762,7 @@ namespace uba
 		InitMessage msg { *this };
 		InitResponse response;
 		m_messageSuccess = m_session.GetInitResponse(response, msg) && m_messageSuccess;
+		writer.WriteU32(m_id);
 		writer.WriteBool(m_echoOn);
 		writer.WriteBool(m_parentProcess != nullptr);
 		writer.WriteString(m_startInfo.application);
@@ -1663,7 +1664,6 @@ namespace uba
 			}
 
 			DetoursPayload payload;
-			payload.processId = m_id;
 			payload.hostProcess = hostProcess;
 			payload.cancelEvent = m_cancelEvent.GetHandle();
 			payload.writeEvent = m_writeEvent.GetHandle();

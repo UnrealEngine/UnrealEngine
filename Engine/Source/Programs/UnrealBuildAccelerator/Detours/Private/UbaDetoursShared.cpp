@@ -16,6 +16,7 @@ namespace uba
 	VARIABLE_MEM(ReaderWriterLock, g_communicationLock);
 	VARIABLE_MEM(StringBuffer<256>, g_logName);
 	VARIABLE_MEM(StringBuffer<512>, g_virtualWorkingDir);
+	VARIABLE_MEM(StringBuffer<256>, g_exeDir);
 	VARIABLE_MEM(StringBuffer<128>, g_systemRoot);
 	VARIABLE_MEM(StringBuffer<128>, g_systemTemp);
 	VARIABLE_MEM(MemoryBlock, g_memoryBlock);
@@ -41,6 +42,7 @@ namespace uba
 		g_communicationLockMem.Create();
 		g_logNameMem.Create();
 		g_virtualWorkingDirMem.Create();
+		g_exeDirMem.Create();
 		g_systemRootMem.Create();
 		g_systemTempMem.Create();
 
@@ -53,7 +55,7 @@ namespace uba
 
 #if UBA_DEBUG_LOG_ENABLED
 	FileHandle g_debugFile = InvalidFileHandle;
-	void WriteDebug(const char* str, u32 strLen);
+	void WriteDebug(const void* data, u32 dataLen);
 	constexpr const char g_emptyString[] = "                                                     ";
 	constexpr const char* g_emptyStringEnd = ((const char*)g_emptyString) + sizeof_array(g_emptyString) - 1;
 	thread_local StringBuffer<LogBufSize> t_a;
@@ -262,6 +264,52 @@ namespace uba
 			return true;
 		}
 		return false;
+	}
+
+	void LogHeader(StringView cmdLine)
+	{
+		#if UBA_DEBUG_LOG_ENABLED
+		if (g_debugFile == InvalidFileHandle)
+			return;
+		FlushDebug();
+		WriteDebugLog(TC("ProcessId: %u"), g_processId);
+		WriteDebug("CmdLine: ", 9);
+
+		#if PLATFORM_WINDOWS
+		u32 left = cmdLine.count;
+		const tchar* read = cmdLine.data;
+		while (left)
+		{
+			char buf[1024];
+			u32 written = 0;
+			while (*read && written < sizeof(buf))
+				buf[written++] = (char)*read++;
+			WriteDebug(buf, written);
+			left -= written;
+		}
+		#else
+		WriteDebug(cmdLine.data, cmdLine.count*sizeof(tchar));
+		#endif
+
+		WriteDebug("\n", 1);
+		WriteDebugLog(TC("WorkingDir: %s"), g_virtualWorkingDir.data);
+		WriteDebugLog(TC("ExeDir: %s"), g_virtualApplicationDir.data);
+		WriteDebugLog(TC("ExeDir (actual): %s"), g_exeDir.data);
+		WriteDebugLog(TC("SystemTemp: %s"), g_systemTemp.data);
+		WriteDebugLog(TC("Rules: %u (%u)"), g_rules->index, GetApplicationRules()[g_rules->index].hash);
+		if (g_runningRemote)
+		{
+			StringBuffer<256> computerName;
+			GetComputerNameW(computerName);
+			WriteDebugLog(TC("Remote: %s"), computerName.data);
+		}
+		static u32 reuseCounter;
+		if (reuseCounter)
+			WriteDebugLog(TC("ProcessReuseIndex: %u"), reuseCounter);
+		++reuseCounter;
+		WriteDebugLog(TC(""));
+		FlushDebug();
+		#endif
 	}
 
 	void LogVfsInfo()

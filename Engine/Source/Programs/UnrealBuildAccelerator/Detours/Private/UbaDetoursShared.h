@@ -28,6 +28,7 @@ namespace uba
 	bool IsVfsEnabled();
 	bool DevirtualizePath(StringBufferBase& path);
 	bool VirtualizePath(StringBufferBase& path);
+	void LogHeader(StringView cmdLine);
 	void LogVfsInfo();
 
 	#if UBA_DEBUG_LOG_ENABLED
@@ -53,6 +54,7 @@ namespace uba
 
 	extern StringBuffer<512>& g_virtualApplication;
 	extern StringBuffer<512>& g_virtualApplicationDir;
+	extern StringBuffer<256>& g_exeDir;
 	extern StringBuffer<256>& g_logName;
 
 	extern StringBuffer<512>& g_virtualWorkingDir;
@@ -92,6 +94,7 @@ namespace uba
 	inline constexpr bool g_allowFindFileDetour = true;
 	inline constexpr bool g_allowListDirectoryHandle = true;
 
+	extern u32 g_processId;
 	extern u32 g_rulesIndex;
 	extern ApplicationRules* g_rules;
 	extern bool g_runningRemote;
