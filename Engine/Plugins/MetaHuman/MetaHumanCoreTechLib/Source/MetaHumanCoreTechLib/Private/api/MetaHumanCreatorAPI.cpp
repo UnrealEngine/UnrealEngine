@@ -2510,12 +2510,12 @@ bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
 	}
 }
 
-bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAttribute Type, bool bInBlendSymmetrically)
+bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, const BlendOptions& InBlendOptions)
 {
 	try
 	{
 		TITAN_RESET_ERROR;
-		return Blend(GizmoIndex, { { alpha, m->mhcApi->m->defaultState.get() } }, Type, bInBlendSymmetrically);
+		return Blend(GizmoIndex, { { alpha, m->mhcApi->m->defaultState.get() } }, InBlendOptions);
 	}
 	catch (const std::exception& e)
 	{
@@ -2523,7 +2523,7 @@ bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAt
 	}
 }
 
-bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type, bool bInBlendSymmetrically)
+bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, const BlendOptions& InBlendOptions)
 {
 	try
 	{
@@ -2537,7 +2537,7 @@ bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<
 				alphaAndStates.push_back({ alpha, it->second.get() });
 			}
 		}
-		return Blend(GizmoIndex, alphaAndStates, Type, bInBlendSymmetrically);
+		return Blend(GizmoIndex, alphaAndStates, InBlendOptions);
 	}
 	catch (const std::exception& e)
 	{
@@ -3027,7 +3027,7 @@ bool MetaHumanCreatorAPI::State::ResetNeckExclusionMask()
 	}
 }
 
-bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type, bool bInBlendSymmetrically)
+bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string& PresetName, const BlendOptions& InBlendOptions)
 {
 	try
 	{
@@ -3039,7 +3039,7 @@ bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string&
 		}
 		else
 		{
-			return Blend(GizmoIndex, { { 1.0f, it->second.get() } }, Type, bInBlendSymmetrically);
+			return Blend(GizmoIndex, { { 1.0f, it->second.get() } }, InBlendOptions);
 		}
 	}
 	catch (const std::exception& e)
@@ -3048,7 +3048,7 @@ bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string&
 	}
 }
 
-bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& states, FaceAttribute Type, bool bInBlendSymmetrically)
+bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& states, const BlendOptions& InBlendOptions)
 {
 	try
 	{
@@ -3109,14 +3109,14 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 				coeffs += alpha * delta;
 				qs.push_back(state->m->faceState->PatchRotation(regionId));
 				qsWeights.push_back(alpha);
-				if (blendAll)
-				{
-					translation += alpha * (state->m->faceState->PatchTranslation(regionId) - faceTranslation);
-				}
-				else
+				if (InBlendOptions.bBlendRelativeTranslation)
 				{
 					const auto [patchRelativeFaceOrigin, patchRelativeFaceOffset] = relativePatchTranslation(*state->m->faceState, regionId);
 					translation += alpha * (relativeFaceOrigin + patchRelativeFaceOffset - faceTranslation);
+				}
+				else
+				{
+					translation += alpha * (state->m->faceState->PatchTranslation(regionId) - faceTranslation);
 				}
 				scale += alpha * (state->m->faceState->PatchScale(regionId) - faceScale);
 				if (state->m->faceState->HasPatchVertexDeltas(regionId))
@@ -3135,7 +3135,7 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 			}
 
 			Eigen::Quaternionf q = WeightedQuaternionAverage<float>(qs, qsWeights);
-			if ((Type == FaceAttribute::Both) || (Type == FaceAttribute::Features))
+			if ((InBlendOptions.Type == FaceAttribute::Both) || (InBlendOptions.Type == FaceAttribute::Features))
 			{
 				newFaceState->SetPatchPcaWeights(regionId, coeffs);
 				if (vertexDeltas.squaredNorm() > 0)
@@ -3147,7 +3147,7 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 					newFaceState->ResetPatchVertexDeltas(regionId);
 				}
 			}
-			if ((Type == FaceAttribute::Both) || (Type == FaceAttribute::Proportions))
+			if ((InBlendOptions.Type == FaceAttribute::Both) || (InBlendOptions.Type == FaceAttribute::Proportions))
 			{
 				newFaceState->SetPatchRotation(regionId, newFaceState->PatchRotation(regionId).slerp(totalAlpha, q));
 				newFaceState->SetPatchTranslation(regionId, translation);
@@ -3172,7 +3172,7 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 		{
 			updateNewState(GizmoIndex);
 			patchesBlended[GizmoIndex] = true;
-			if (m->dmtGizmoData->HasSymmetry() && bInBlendSymmetrically)
+			if (m->dmtGizmoData->HasSymmetry() && InBlendOptions.bBlendSymmetrically)
 			{
 				const int symmetricIndex = m->dmtGizmoData->symmetries[GizmoIndex];
 				if ((symmetricIndex >= 0) && (symmetricIndex != GizmoIndex))

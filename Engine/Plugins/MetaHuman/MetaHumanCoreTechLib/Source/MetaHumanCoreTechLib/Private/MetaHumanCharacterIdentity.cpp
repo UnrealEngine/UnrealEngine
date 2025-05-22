@@ -589,7 +589,11 @@ void FMetaHumanCharacterIdentity::FState::ResetNeckRegion()
 	int neckRegionIndex = Impl->MHCAPI->GetNeckRegionIndex();
 	if (neckRegionIndex >= 0)
 	{
-		ensure(NewMHCState->ResetRegion(neckRegionIndex, 1.0f, TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both, /*bInBlendSymmetrically*/true));
+		TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::BlendOptions BlendOptions;
+		BlendOptions.Type = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both;
+		BlendOptions.bBlendSymmetrically = true;
+		BlendOptions.bBlendRelativeTranslation = false;
+		ensure(NewMHCState->ResetRegion(neckRegionIndex, 1.0f, BlendOptions));
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 	}
@@ -625,11 +629,14 @@ void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const
 		std::vector<std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*>> InnerStates;
 		for (int32 PresetIndex = 0; PresetIndex < InStates.Num(); PresetIndex++)
 		{
-			std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*> Preset { InStates[PresetIndex].Key, InStates[PresetIndex].Value->Impl->MHCState.get() };
+			std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*> Preset{ InStates[PresetIndex].Key, InStates[PresetIndex].Value->Impl->MHCState.get() };
 			InnerStates.emplace_back(Preset);
 		}
-		TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute FaceAttribute = static_cast<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute>(static_cast<int32>(InBlendOptions));
-		ensure(NewMHCState->Blend(static_cast<int>(InGizmoIndex), InnerStates, FaceAttribute, bInBlendSymmetrically));
+		TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::BlendOptions BlendOptions;
+		BlendOptions.Type = static_cast<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute>(static_cast<int32>(InBlendOptions));
+		BlendOptions.bBlendSymmetrically = bInBlendSymmetrically;
+		BlendOptions.bBlendRelativeTranslation = (InGizmoIndex >= 0);
+		ensure(NewMHCState->Blend(static_cast<int>(InGizmoIndex), InnerStates, BlendOptions));
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 	}

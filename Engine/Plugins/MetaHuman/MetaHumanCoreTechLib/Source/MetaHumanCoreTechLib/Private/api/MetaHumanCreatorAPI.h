@@ -161,20 +161,26 @@ public:
 	//! Reset the model to the mean
 	bool Reset(bool resetBody = false);
 
+	struct BlendOptions {
+		FaceAttribute Type = FaceAttribute::Both;
+		bool bBlendSymmetrically{ true };
+		bool bBlendRelativeTranslation{ false };
+	};
+
 	//! Reset a region using @p alpha as a blend factor (1.0 will do a full reset). @p Type defines whether proportions, features, or both are reset.
-	bool ResetRegion(int GizmoIndex, float Alpha, FaceAttribute Type, bool bInBlendSymmetrically);
+	bool ResetRegion(int GizmoIndex, float Alpha, const BlendOptions& InBlendOptions);
 
 	/**
 	 *  Blend region @p GizmoIndex (all regions besides neck if -1) to @p States.
 	 * @p Type defines whether proportions, features, or both are blended.
 	 */
-	bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, FaceAttribute Type, bool bInBlendSymmetrically);
+	bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, const BlendOptions& InBlendOptions);
 
 	bool Randomize(float magnitude);
 
-	bool SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type, bool bInBlendSymmetrically);
+	bool SelectPreset(int GizmoIndex, const std::string& PresetName, const BlendOptions& InBlendOptions);
 
-	bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type, bool bInBlendSymmetrically);
+	bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, const BlendOptions& InBlendOptions);
 
 	struct FitToTargetOptions {
 		//! alignment when fitting meshes or a dna file
