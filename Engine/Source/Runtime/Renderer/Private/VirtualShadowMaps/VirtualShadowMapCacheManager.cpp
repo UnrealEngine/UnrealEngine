@@ -565,6 +565,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 		if (PrimitiveSceneInfo->Proxy->IsMeshShapeOftenMoving() && PrimitiveSceneInfo->Proxy->GetShadowCacheInvalidationBehavior() != EShadowCacheInvalidationBehavior::Static)
 		{
 			InvalidatedPrimitives[PersistentPrimitiveIndex.Index] = true;
+			Manager.CachePrimitiveAsDynamic[PersistentPrimitiveIndex.Index] = true;
 		}
 	}
 	
