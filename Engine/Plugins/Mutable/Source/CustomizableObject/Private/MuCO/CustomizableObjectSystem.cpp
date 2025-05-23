@@ -1245,6 +1245,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 	FUpdateContext ContextPublic;
 	ContextPublic.UpdateResult = Context->UpdateResult;
+	ContextPublic.Instance = Instance;
 
 #if WITH_EDITORONLY_DATA
 	// Restore the overriden system settings (bake operation)

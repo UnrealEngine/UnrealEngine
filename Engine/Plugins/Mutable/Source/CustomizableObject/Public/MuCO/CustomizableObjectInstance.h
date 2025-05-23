@@ -218,8 +218,11 @@ struct FUpdateContext
 {	
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category=UpdateResult)
+	UPROPERTY(BlueprintReadOnly, Category = UpdateResult)
 	EUpdateResult UpdateResult = EUpdateResult::Success;
+
+	UPROPERTY(BlueprintReadOnly, Category = UpdateResult)
+	TObjectPtr<UCustomizableObjectInstance> Instance;
 };
 
 
