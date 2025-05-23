@@ -4,6 +4,7 @@
 
 #include "MassEntityTypes.h"
 #include "MassProcessor.h"
+#include "UObject/ObjectKey.h"
 #include "MassObserverRegistry.generated.h"
 
 #define UE_API MASSENTITY_API
@@ -14,6 +15,7 @@ struct FMassObserverManager;
 /**
  * A wrapper type for a TArray to support having map-of-arrays UPROPERTY members in FMassEntityObserverClassesMap
  */
+//USTRUCT(meta = (Deprecated = "5.7", DepracationMessage = "FMassProcessorClassCollection is no longer being used and will be removed in the upcoming engine released"))
 USTRUCT()
 struct FMassProcessorClassCollection
 {
@@ -26,6 +28,7 @@ struct FMassProcessorClassCollection
 /**
  * A wrapper type for a TMap to support having array-of-maps UPROPERTY members in UMassObserverRegistry
  */
+//USTRUCT(meta = (Deprecated = "5.7", DepracationMessage = "FMassEntityObserverClassesMap is no longer being used and will be removed in the upcoming engine released"))
 USTRUCT()
 struct FMassEntityObserverClassesMap
 {
@@ -60,12 +63,17 @@ public:
 
 	UE_API void RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, TSubclassOf<UMassProcessor> ObserverClass);
 
+	using FObserverClassesMap = TMap<TObjectKey<const UScriptStruct>, TArray<FSoftClassPath>>;
 protected:
 	friend FMassObserverManager;
+	FObserverClassesMap FragmentObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];
+	FObserverClassesMap TagObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];
 
+	UE_DEPRECATED(5.7, "Use FragmentObserverMaps instead")
 	UPROPERTY()
 	FMassEntityObserverClassesMap FragmentObservers[(uint8)EMassObservedOperation::MAX];
 
+	UE_DEPRECATED(5.7, "Use TagObserverMaps instead")
 	UPROPERTY()
 	FMassEntityObserverClassesMap TagObservers[(uint8)EMassObservedOperation::MAX];
 };

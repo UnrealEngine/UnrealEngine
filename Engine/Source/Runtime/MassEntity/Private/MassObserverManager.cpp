@@ -34,25 +34,31 @@ namespace UE::Mass::ObserverManager
 		};
 
 		// a helper function to reduce code duplication in FMassObserverManager::Initialize
-		template<typename TBitSet, typename TPointerType>
+		template<typename TBitSet>
 		void AddRegisteredObserverProcessorInstances(FMassEntityManager& EntityManager, const EProcessorExecutionFlags WorldExecutionFlags, UObject& Owner
-			, const TMap<TPointerType, FMassProcessorClassCollection>& RegisteredObserverTypes, TBitSet& InOutObservedBitSet, FMassObserversMap& Observers)
+			, const UMassObserverRegistry::FObserverClassesMap& RegisteredObserverTypes, TBitSet& InOutObservedBitSet, FMassObserversMap& Observers)
 		{
 			for (auto It : RegisteredObserverTypes)
 			{
-				if (It.Value.ClassCollection.Num() == 0)
+				const UObject* Type = It.Key.ResolveObjectPtr();
+				
+				if (Type == nullptr || It.Value.Num() == 0)
 				{
 					continue;
 				}
 
-				InOutObservedBitSet.Add(*It.Key);
-				FMassRuntimePipeline& Pipeline = (*Observers).FindOrAdd(It.Key);
+				const UScriptStruct* StructType = CastChecked<const UScriptStruct>(Type);
+				InOutObservedBitSet.Add(*StructType);
+				FMassRuntimePipeline& Pipeline = (*Observers).FindOrAdd(StructType);
 
-				for (const TSubclassOf<UMassProcessor>& ProcessorClass : It.Value.ClassCollection)
+				for (const FSoftClassPath& SoftProcessorClass : It.Value)
 				{
-					if (ProcessorClass->GetDefaultObject<UMassProcessor>()->ShouldExecute(WorldExecutionFlags))
+					if (TSubclassOf<UMassProcessor> ProcessorClass = SoftProcessorClass.ResolveClass())
 					{
-						Pipeline.AppendProcessor(ProcessorClass, Owner);
+						if (ProcessorClass->GetDefaultObject<UMassProcessor>()->ShouldExecute(WorldExecutionFlags))
+						{
+							Pipeline.AppendProcessor(ProcessorClass, Owner);
+						}
 					}
 				}
 				Pipeline.Initialize(Owner, EntityManager.AsShared());
@@ -251,8 +257,8 @@ void FMassObserverManager::Initialize()
 	using UE::Mass::ObserverManager::Private::AddRegisteredObserverProcessorInstances;
 	for (int i = 0; i < (int)EMassObservedOperation::MAX; ++i)
 	{
-		AddRegisteredObserverProcessorInstances(EntityManager, WorldExecutionFlags, *Owner, *Registry.FragmentObservers[i], ObservedFragments[i], FragmentObservers[i]);
-		AddRegisteredObserverProcessorInstances(EntityManager, WorldExecutionFlags, *Owner, *Registry.TagObservers[i], ObservedTags[i], TagObservers[i]);
+		AddRegisteredObserverProcessorInstances(EntityManager, WorldExecutionFlags, *Owner, Registry.FragmentObserverMaps[i], ObservedFragments[i], FragmentObservers[i]);
+		AddRegisteredObserverProcessorInstances(EntityManager, WorldExecutionFlags, *Owner, Registry.TagObserverMaps[i], ObservedTags[i], TagObservers[i]);
 	}
 
 #if WITH_MASSENTITY_DEBUG
