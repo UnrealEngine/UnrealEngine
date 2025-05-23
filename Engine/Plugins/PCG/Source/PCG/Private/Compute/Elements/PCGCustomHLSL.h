@@ -10,6 +10,7 @@
 #include "PCGCustomHLSL.generated.h"
 
 class UPCGComputeKernel;
+class UPCGComputeSource;
 class UPCGPin;
 
 class UComputeSource;
@@ -49,6 +50,7 @@ public:
 	//~Begin UObject interface
 	virtual void PostLoad() override;
 	virtual void PostInitProperties() override;
+	virtual void BeginDestroy() override;
 	//~End UObject interface
 #endif
 
@@ -109,6 +111,9 @@ protected:
 	/** Enforce required pin settings and set display toggles to drive UI. */
 	void UpdatePinSettings();
 	void UpdateAttributeKeys();
+
+	/** Called when a compute source is modified to propagate graph refreshes. */
+	void OnComputeSourceModified(const UPCGComputeSource* InModifiedComputeSource);
 
 	/** List of all non-advanced input pin names. */
 	UFUNCTION()

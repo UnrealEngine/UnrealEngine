@@ -95,7 +95,8 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 		.FillHeight(1.0f)
 		[
 			SNew(SBox)
-			.HeightOverride(500)
+			.MinDesiredHeight(200)
+			.MaxDesiredHeight(800)
 			[
 				SAssignNew(SourceTextBox, SPCGNodeSourceTextBox)
 				.Text(this, &FPCGComputeSourceDetails::GetSourceText)

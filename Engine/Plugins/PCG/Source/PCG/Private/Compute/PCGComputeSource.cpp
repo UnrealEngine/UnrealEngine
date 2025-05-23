@@ -6,6 +6,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeSource)
 
+#if WITH_EDITOR
+FOnPCGComputeSourceModified UPCGComputeSource::OnModifiedDelegate;
+
+void UPCGComputeSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	OnModifiedDelegate.Broadcast(this);
+}
+
+void UPCGComputeSource::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	OnModifiedDelegate.Broadcast(this);
+}
+#endif
+
 FString UPCGComputeSource::GetSource() const
 {
 #if WITH_EDITOR
@@ -29,12 +47,15 @@ FString UPCGComputeSource::GetVirtualPath() const
 }
 
 #if WITH_EDITOR
-void UPCGComputeSource::SetSource(const FString& InSource)
+void UPCGComputeSource::SetShaderText(const FString& NewText)
 {
-	if (Source != InSource)
+	if (Source != NewText)
 	{
 		Modify();
-		Source = InSource;
+
+		Source = NewText;
+
+		OnModifiedDelegate.Broadcast(this);
 	}
 }
 #endif

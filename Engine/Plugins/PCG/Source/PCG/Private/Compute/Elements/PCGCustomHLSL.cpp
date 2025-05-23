@@ -8,6 +8,7 @@
 #include "PCGModule.h"
 #include "PCGPoint.h"
 #include "PCGSubsystem.h"
+#include "Compute/PCGComputeSource.h"
 #include "Compute/Elements/PCGCustomHLSLKernel.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -31,6 +32,16 @@ namespace PCGHLSLElement
 UPCGCustomHLSLSettings::UPCGCustomHLSLSettings()
 {
 	bExecuteOnGPU = true;
+
+#if WITH_EDITOR
+	if (!HasAnyFlags(RF_ClassDefaultObject) && !FPCGContext::IsInitializingSettings())
+	{
+		if (!UPCGComputeSource::OnModifiedDelegate.IsBoundToObject(this))
+		{
+			UPCGComputeSource::OnModifiedDelegate.AddUObject(this, &UPCGCustomHLSLSettings::OnComputeSourceModified);
+		}
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -52,6 +63,13 @@ void UPCGCustomHLSLSettings::PostInitProperties()
 	UpdatePinSettings();
 	UpdateAttributeKeys();
 	UpdateDeclarations();
+}
+
+void UPCGCustomHLSLSettings::BeginDestroy()
+{
+	UPCGComputeSource::OnModifiedDelegate.RemoveAll(this);
+
+	Super::BeginDestroy();
 }
 #endif
 
@@ -976,6 +994,46 @@ void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 				MarkPackageDirty();
 			}
 		}
+	}
+}
+
+void UPCGCustomHLSLSettings::OnComputeSourceModified(const UPCGComputeSource* InModifiedComputeSource)
+{
+	TArray<UComputeSource*> ComputeSourcesToVisit;
+	TSet<UComputeSource*> VisitedComputeSources;
+
+	ComputeSourcesToVisit.Push(KernelSourceOverride);
+	ComputeSourcesToVisit.Append(AdditionalSources);
+
+	// Visit the entire network of additional sources to see if our source depends on the modified compute source.
+	bool bAnyMatch = false;
+
+	while (!ComputeSourcesToVisit.IsEmpty())
+	{
+		if (UComputeSource* ComputeSource = ComputeSourcesToVisit.Pop())
+		{
+			if (ComputeSource == InModifiedComputeSource)
+			{
+				bAnyMatch = true;
+				break;
+			}
+
+			VisitedComputeSources.Add(ComputeSource);
+
+			for (UComputeSource* AdditionalSource : ComputeSource->AdditionalSources)
+			{
+				if (!VisitedComputeSources.Contains(AdditionalSource))
+				{
+					ComputeSourcesToVisit.Add(AdditionalSource);
+				}
+			}
+		}
+	}
+
+	if (bAnyMatch)
+	{
+		// @todo_pcg: Revisit whether we can remove Structural from this (and other) source modifications.
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::ShaderSource | EPCGChangeType::Structural);
 	}
 }
 
