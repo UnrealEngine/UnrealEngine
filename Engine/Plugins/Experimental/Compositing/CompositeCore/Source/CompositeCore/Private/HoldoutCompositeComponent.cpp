@@ -9,6 +9,8 @@
 #include "CompositeCoreSubsystem.h"
 
 #if WITH_EDITOR
+#include "CoreGlobals.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
@@ -31,8 +33,9 @@ namespace UE
 
 				if (IsValid(InParentComponent))
 				{
-					if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InParentComponent))
 					{
+						UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InParentComponent);
+						
 						if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
 						{
 							OutPrimitiveComponents.Add(PrimitiveComponent);
@@ -44,12 +47,11 @@ namespace UE
 
 					for (USceneComponent* ParentChild : ParentChildComponents)
 					{
-						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ParentChild))
+						UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ParentChild);
+						
+						if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
 						{
-							if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
-							{
-								OutPrimitiveComponents.Add(PrimitiveComponent);
-							}
+							OutPrimitiveComponents.Add(PrimitiveComponent);
 						}
 					}
 				}
@@ -120,6 +122,25 @@ void UHoldoutCompositeComponent::DetachFromComponent(const FDetachmentTransformR
 	Super::DetachFromComponent(DetachmentRules);
 }
 
+#if WITH_EDITOR
+void UHoldoutCompositeComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
+	{
+		if (bIsEnabled)
+		{
+			RegisterCompositeImpl();
+		}
+		else
+		{
+			UnregisterCompositeImpl();
+		}
+	}
+}
+#endif
+
 void UHoldoutCompositeComponent::OnAttachmentChanged()
 {
 	Super::OnAttachmentChanged();
@@ -133,11 +154,48 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 		if (ParentPrimitives.IsEmpty())
 		{
 #if WITH_EDITOR
-			FNotificationInfo Info(LOCTEXT("CompositeParentNotification",
-				"The composite component must be parented to a primitive component (or one that has primitives)."));
-			Info.ExpireDuration = 5.0f;
+			const UCompositeCorePluginSettings* PluginSettings = GetDefault<UCompositeCorePluginSettings>();
+			
+			if (!PluginSettings->IsAllowedComponentClass(SceneComponent))
+			{
+				/** Utility functions for notifications */
+				struct FSuppressDialogOptions
+				{
+					static bool ShouldSuppressModal()
+					{
+						bool bSuppressNotification = false;
+						GConfig->GetBool(TEXT("CompositeCore"), TEXT("SuppressCompositeCorePrimitiveWarning"), bSuppressNotification, GEditorPerProjectIni);
+						return bSuppressNotification;
+					}
 
-			FSlateNotificationManager::Get().AddNotification(Info);
+					static ECheckBoxState GetDontAskAgainCheckBoxState()
+					{
+						return ShouldSuppressModal() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+
+					static void OnDontAskAgainCheckBoxStateChanged(ECheckBoxState NewState)
+					{
+						// If the user selects to not show this again, set that in the config so we know about it in between sessions
+						const bool bSuppressNotification = (NewState == ECheckBoxState::Checked);
+						GConfig->SetBool(TEXT("CompositeCore"), TEXT("SuppressCompositeCorePrimitiveWarning"), bSuppressNotification, GEditorPerProjectIni);
+					}
+				};
+
+				// Skip if the user has specified to supress this pop up.
+				if (!FSuppressDialogOptions::ShouldSuppressModal())
+				{
+					FNotificationInfo Info(LOCTEXT("CompositeParentNotification",
+						"The composite component must be parented to a primitive component (or one that has primitives)."));
+					Info.ExpireDuration = 5.0f;
+
+					// Add a "Don't show this again" option
+					Info.CheckBoxState = TAttribute<ECheckBoxState>::Create(&FSuppressDialogOptions::GetDontAskAgainCheckBoxState);
+					Info.CheckBoxStateChanged = FOnCheckStateChanged::CreateStatic(&FSuppressDialogOptions::OnDontAskAgainCheckBoxStateChanged);
+					Info.CheckBoxText = LOCTEXT("DontShowThisAgainCheckBoxMessage", "Don't show this again");
+
+					FSlateNotificationManager::Get().AddNotification(Info);
+				}
+			}
 #endif
 		}
 		else

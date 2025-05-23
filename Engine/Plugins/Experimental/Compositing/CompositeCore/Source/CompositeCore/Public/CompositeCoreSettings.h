@@ -10,6 +10,7 @@
 #include "CompositeCoreSettings.generated.h"
 
 class UPrimitiveComponent;
+class USceneComponent;
 
 namespace UE
 {
@@ -43,8 +44,11 @@ public:
 	virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
-	// Ensure that the primitive class is allowed by checking against plugin settings.
+	// Ensure that the primitive component class is allowed by checking against plugin settings.
 	COMPOSITECORE_API bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;
+
+	// Ensure that the scene component class is allowed by checking against plugin settings.
+	COMPOSITECORE_API bool IsAllowedComponentClass(const USceneComponent* InComponent) const;
 
 public:
 	UPROPERTY(config, EditAnywhere, Category = CompositeCore, meta = (
@@ -63,17 +67,36 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = CompositeCore)
 	TArray<FSoftClassPath> DisabledPrimitiveClasses;
 
+	/** Allowed component classes for which users will not be warned if associated primitive cannot immediately be found. */
+	UPROPERTY(config, EditAnywhere, Category = CompositeCore)
+	TArray<FSoftClassPath> AllowedComponentClasses;
+
 	/** Composite (scene view extension) post-processing priority, which defaults to before OpenColorIO. */
 	UPROPERTY(config, EditAnywhere, Category = CompositeCore, AdvancedDisplay)
 	int32 SceneViewExtensionPriority;
 
 private:
 
-	/** Cache disable class pointers to prevent load object calls during allowed class checks. */
-	void CacheDisabledClasses();
-	
-	/** Cached list of disallowed class types. */
-	TArray<const UClass*> CachedDisabledPrimitiveClasses;
+	/** Cache primitive class pointers to prevent load object calls during allowed class checks. */
+	void CacheDisabledPrimitiveClasses() const;
+
+	/** Cache component class pointers to prevent load object calls during allowed class checks. */
+	void CacheAllowedComponentClasses() const;
+
+	/** Cached list of disallowed primitive class types. */
+	mutable TArray<const UClass*> CachedDisabledPrimitiveClasses;
+
+	/** Dirty primitive cache flag. */
+	mutable bool bIsPrimitiveCacheDirty;
+
+	/** Cached list of allowed component class types. */
+	mutable TArray<const UClass*> CachedAllowedComponentClasses;
+
+	/** Dirty component cache flag. */
+	mutable bool bIsComponentCacheDirty;
+
+	/** Mutable cache lock. */
+	mutable FCriticalSection CriticalSection;
 };
 
 

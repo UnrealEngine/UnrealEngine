@@ -28,6 +28,10 @@ public:
 	virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
 	//~ End USceneComponent Interface
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif //WITH_EDITOR
+
 	/* Get the enabled state of the component. */
 	UFUNCTION(BlueprintGetter)
 	COMPOSITECORE_API bool IsEnabled() const;

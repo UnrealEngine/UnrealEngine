@@ -4,6 +4,7 @@
 #include "CompositeCoreSubsystem.h"
 
 #include "Components/PrimitiveComponent.h"
+#include "Misc/ScopeLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeCoreSettings)
 
@@ -35,7 +36,16 @@ UCompositeCorePluginSettings::UCompositeCorePluginSettings()
 			FSoftClassPath("/Script/Engine.LineBatchComponent")
 		}
 	)
+	, AllowedComponentClasses(
+		{
+			FSoftClassPath("/Script/Text3D.Text3DComponent"),
+		}
+	)
 	, SceneViewExtensionPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
+	, CachedDisabledPrimitiveClasses()
+	, bIsPrimitiveCacheDirty(true)
+	, CachedAllowedComponentClasses()
+	, bIsComponentCacheDirty(true)
 { }
 
 
@@ -61,7 +71,11 @@ void UCompositeCorePluginSettings::PostEditChangeProperty(FPropertyChangedEvent&
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DisabledPrimitiveClasses))
 	{
-		CacheDisabledClasses();
+		bIsPrimitiveCacheDirty = true;
+	}
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, AllowedComponentClasses))
+	{
+		bIsComponentCacheDirty = true;
 	}
 
 	if (PropertyChangedEvent.Property)
@@ -81,12 +95,23 @@ void UCompositeCorePluginSettings::PostInitProperties()
 		ImportConsoleVariableValues();
 	}
 #endif // #if WITH_EDITOR
-
-	CacheDisabledClasses();
 }
 
 bool UCompositeCorePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
 {
+	if (!InPrimitiveComponent)
+	{
+		return false;
+	}
+
+	// Note: Should always be called from the game thread, but we lock the mutable cache just in case.
+	FScopeLock Lock(&CriticalSection);
+
+	if (bIsPrimitiveCacheDirty)
+	{
+		CacheDisabledPrimitiveClasses();
+	}
+
 	for (const UClass* ObjectClass : CachedDisabledPrimitiveClasses)
 	{
 		if (InPrimitiveComponent->IsA(ObjectClass))
@@ -98,7 +123,43 @@ bool UCompositeCorePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveCompo
 	return true;
 }
 
-void UCompositeCorePluginSettings::CacheDisabledClasses()
+bool UCompositeCorePluginSettings::IsAllowedComponentClass(const USceneComponent* InComponent) const
+{
+	if (!InComponent)
+	{
+		return false;
+	}
+
+	{
+		// Note: Should always be called from the game thread, but we lock the mutable cache just in case.
+		FScopeLock Lock(&CriticalSection);
+		
+		if (bIsComponentCacheDirty)
+		{
+			CacheAllowedComponentClasses();
+		}
+
+		for (const FSoftClassPath& ObjectClass : AllowedComponentClasses)
+		{
+			if (const UClass* AllowedClass = ObjectClass.TryLoadClass<UObject>())
+			{
+				if (InComponent->IsA(AllowedClass))
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	if (const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent))
+	{
+		return IsAllowedPrimitiveClass(PrimitiveComponent);
+	}
+
+	return false;
+}
+
+void UCompositeCorePluginSettings::CacheDisabledPrimitiveClasses() const
 {
 	CachedDisabledPrimitiveClasses.Reset(0);
 
@@ -109,4 +170,21 @@ void UCompositeCorePluginSettings::CacheDisabledClasses()
 			CachedDisabledPrimitiveClasses.Add(DisabledClass);
 		}
 	}
+
+	bIsPrimitiveCacheDirty = false;
+}
+
+void UCompositeCorePluginSettings::CacheAllowedComponentClasses() const
+{
+	CachedAllowedComponentClasses.Reset(0);
+
+	for (const FSoftClassPath& ObjectClass : AllowedComponentClasses)
+	{
+		if (const UClass* AllowedClass = ObjectClass.TryLoadClass<UObject>())
+		{
+			CachedAllowedComponentClasses.Add(AllowedClass);
+		}
+	}
+
+	bIsComponentCacheDirty = false;
 }
