@@ -271,9 +271,9 @@ FString FWindowsPlatformProcess::GenerateApplicationPath( const FString& AppName
 
 const TCHAR* FWindowsPlatformProcess::GetArchitectureSuffix()
 {
-#if defined(_M_ARM64EC)
+#if PLATFORM_WINDOWS_ARM64EC
 	return TEXT("arm64ec");
-#elif defined(_M_ARM64)
+#elif PLATFORM_CPU_ARM_FAMILY
 	return TEXT("arm64");
 #else
 	return nullptr;

@@ -54,11 +54,11 @@ extern "C" { _declspec(dllexport) uint32 AmdPowerXpressRequestHighPerformance = 
 #define USE_D3D12_REDIST (PLATFORM_DESKTOP && PLATFORM_64BITS && 1)
 #if USE_D3D12_REDIST
 extern "C" { _declspec(dllexport) extern const UINT D3D12SDKVersion = 614; } // D3D12_SDK_VERSION
-#if defined(_M_ARM64)
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 	extern "C" { _declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\arm64\\"; }
 #else
 	extern "C" { _declspec(dllexport) extern const char* D3D12SDKPath = ".\\D3D12\\x64\\"; }
-#endif // _M_ARM64
+#endif // PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 #endif // USE_D3D12_REDIST
 
 /** Whether we should pause before exiting. used by UCC */

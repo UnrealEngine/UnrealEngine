@@ -809,7 +809,7 @@ void LoadVorbisLibraries()
 #endif
 
 		// vorbis winarm64 libs are static for now, so no need to load anything
-#if PLATFORM_CPU_ARM_FAMILY && !defined(_M_ARM64EC)
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		FString RootOggPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Ogg/") / PlatformString / VSVersion / TEXT("arm64/");
 		FString DLLToLoad = RootOggPath + TEXT("libogg") + DLLNameStub;
 		void* LibOggHandle = FPlatformProcess::GetDllHandle(*DLLToLoad);

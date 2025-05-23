@@ -28,7 +28,7 @@ class FEvent;
 #	include <intrin.h>
 #	if defined(_M_ARM)
 #		include <armintr.h>
-#	elif defined(_M_ARM64) || defined(_M_ARM64EC)
+#	elif PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 #		include <arm64intr.h>
 #	endif
 #endif

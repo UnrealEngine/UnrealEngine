@@ -4262,7 +4262,7 @@ FString FWindowsPlatformMisc::GetOperatingSystemId()
 
 FString FWindowsPlatformMisc::GetHostArchitecture()
 {
-#if defined(_M_ARM64EC) || defined(_M_ARM64)
+#if PLATFORM_CPU_ARM_FAMILY
 
 	// these build targets can only run on arm64 (assuming there's no emulation)
 	return TEXT("arm64");

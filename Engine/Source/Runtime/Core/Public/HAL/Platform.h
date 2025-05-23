@@ -92,6 +92,13 @@
 	#endif
 #endif
 
+// Whether the platform is Arm64ec. Normal Windows Arm64 can be detected with PLATFORM_CPU_ARM_FAMILY && PLATFORM_WINDOWS
+#if defined(_M_ARM64EC)
+	#define PLATFORM_WINDOWS_ARM64EC PLATFORM_WINDOWS
+#else
+	#define PLATFORM_WINDOWS_ARM64EC 0
+#endif
+
 #if PLATFORM_APPLE
 	#include <stddef.h> // needed for size_t
 #endif

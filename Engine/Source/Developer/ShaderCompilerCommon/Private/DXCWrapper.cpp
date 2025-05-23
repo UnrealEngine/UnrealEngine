@@ -70,7 +70,7 @@ FDllHandle::FDllHandle(const TCHAR* InFilename)
 {
 #if PLATFORM_WINDOWS
 	check(InFilename && *InFilename);
-#if defined(_M_ARM64)
+#if  PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 	FString ShaderConductorDir = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/ShaderConductor/WinArm64");
 #else
 	FString ShaderConductorDir = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/ShaderConductor/Win64");

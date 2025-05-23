@@ -393,7 +393,7 @@ public:
 private:
 	FxcCompilerFunctions()
 	{
-#if defined(_M_ARM64)
+#if  PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		FString CompilerPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/DirectX/arm64/d3dcompiler_47.dll");
 #else
 		FString CompilerPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll");

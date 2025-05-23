@@ -728,7 +728,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 	WorkersBusyTime = 0;
 
 #if PLATFORM_WINDOWS
-#ifdef _M_ARM64EC
+#ifdef PLATFORM_WINDOWS_ARM64EC
 	FString ExecutableName("ShaderCompileWorkerarm64ec.exe");
 #elif PLATFORM_CPU_ARM_FAMILY
 	FString ExecutableName("ShaderCompileWorkerarm64.exe");

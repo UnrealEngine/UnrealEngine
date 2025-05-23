@@ -217,7 +217,7 @@ static int32 CaptureStackTraceExternalProcess(uint64* BackTrace, uint32 MaxDepth
 		StackFrame64.AddrStack.Mode      = AddrModeFlat;
 		StackFrame64.AddrFrame.Mode      = AddrModeFlat;
 #if PLATFORM_64BITS
-#if defined(_M_ARM64)
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		StackFrame64.AddrPC.Offset       = ContextCopy.Pc;
 		StackFrame64.AddrStack.Offset    = ContextCopy.Sp;
 		StackFrame64.AddrFrame.Offset    = ContextCopy.Fp;

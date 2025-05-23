@@ -3,6 +3,7 @@
 #include "Microsoft/MicrosoftPlatformStackWalk.h"
 
 #include "Misc/Paths.h"
+#include "CoreGlobals.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 	#include <psapi.h>
@@ -78,7 +79,7 @@ bool FMicrosoftPlatformStackWalk::ExtractInfoFromModule(void* ProcessHandle, voi
 
 int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrace, uint32 MaxDepth, void* InContext, void* InThreadHandle, uint32* OutDepth)
 {
-#if PLATFORM_CPU_X86_FAMILY || defined(_M_ARM64EC)
+#if PLATFORM_CPU_X86_FAMILY || PLATFORM_WINDOWS_ARM64EC
 	uint32 CurrentDepth = 0;
 	HANDLE ThreadHandle = reinterpret_cast<HANDLE>(InThreadHandle);
 	CONTEXT ContextCopy = *reinterpret_cast<PCONTEXT>(InContext);

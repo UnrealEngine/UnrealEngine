@@ -481,7 +481,7 @@ struct FGenericPlatformMath
 	}
 
 	// Returns e^Value
-#if PLATFORM_WINDOWS && (defined(_M_ARM64) || defined(_M_ARM64EC))
+#if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 	[[nodiscard]] static FORCEINLINE float Exp( volatile float Value ) { return expf(Value); } // #jira UE-261901 : workaround optimization bug for expf()
 #else
 	[[nodiscard]] static FORCEINLINE float Exp( float Value ) { return expf(Value); }

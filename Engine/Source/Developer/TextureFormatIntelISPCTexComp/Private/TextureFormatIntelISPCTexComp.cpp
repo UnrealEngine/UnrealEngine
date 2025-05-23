@@ -690,7 +690,7 @@ public:
 
 		FString DLLPath;
 #if PLATFORM_WINDOWS
-	#if defined(_M_ARM64)
+	#if  PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		DLLPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Intel/ISPCTexComp/WinArm64-Release/ispc_texcomp.dll");
 	#else
 		DLLPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Intel/ISPCTexComp/Win64-Release/ispc_texcomp.dll");
