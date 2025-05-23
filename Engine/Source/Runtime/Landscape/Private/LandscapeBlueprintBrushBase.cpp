@@ -329,7 +329,7 @@ void ALandscapeBlueprintBrushBase::GetRendererStateInfo(const UE::Landscape::Edi
 		InMergeContext->ForEachValidTargetLayer(
 			[InMergeContext, this, &OutSupportedTargetTypeState, &OutEnabledTargetTypeState](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 			{
-				if (CanAffectWeightmapLayer(InTargetLayerName))
+				if (CanAffectWeightmapLayer(InTargetLayerName) && InMergeContext->IsValidTargetLayerName(InTargetLayerName))
 				{
 					OutSupportedTargetTypeState.AddWeightmap(InTargetLayerIndex);
 					if (AffectsWeightmapLayer(InTargetLayerName))

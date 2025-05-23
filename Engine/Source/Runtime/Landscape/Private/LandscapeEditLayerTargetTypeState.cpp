@@ -78,7 +78,7 @@ bool FEditLayerTargetTypeState::IsActiveChecked(ELandscapeToolTargetType InTarge
 
 bool FEditLayerTargetTypeState::IsActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex) const
 {
-	check((InWeightmapLayerIndex == INDEX_NONE) || MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
+	check((InWeightmapLayerIndex == INDEX_NONE) || MergeContext->IsTargetLayerIndexValid(InWeightmapLayerIndex));
 
 	if (EnumHasAnyFlags(TargetTypeMask, GetLandscapeToolTargetTypeAsFlags(InTargetType)))
 	{
@@ -176,7 +176,7 @@ void FEditLayerTargetTypeState::AddWeightmapChecked(const FName& InWeightmapLaye
 
 void FEditLayerTargetTypeState::AddWeightmap(int32 InWeightmapLayerIndex)
 {
-	check(MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
+	check(MergeContext->IsTargetLayerIndexValid(InWeightmapLayerIndex));
 
 	checkf((InWeightmapLayerIndex != MergeContext->GetVisibilityTargetLayerIndex()) || EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility),
 		TEXT("The visibility layer may only be used for target type states that support visibility"));
@@ -202,7 +202,7 @@ void FEditLayerTargetTypeState::RemoveWeightmapChecked(const FName& InWeightmapL
 
 void FEditLayerTargetTypeState::RemoveWeightmap(int32 InWeightmapLayerIndex)
 {
-	check(MergeContext->IsValidTargetLayerIndex(InWeightmapLayerIndex));
+	check(MergeContext->IsTargetLayerIndexValid(InWeightmapLayerIndex));
 
 	checkf(!EnumHasAnyFlags(TargetTypeMask, ELandscapeToolTargetTypeFlags::Visibility) || (InWeightmapLayerIndex != MergeContext->GetVisibilityTargetLayerIndex()),
 		TEXT("Cannot remove weightmap %s from a target type state that supports visibility"), *MergeContext->GetTargetLayerNameForIndexChecked(InWeightmapLayerIndex).ToString());

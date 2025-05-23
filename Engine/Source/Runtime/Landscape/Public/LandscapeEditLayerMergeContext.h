@@ -85,10 +85,11 @@ public:
 	LANDSCAPE_API int32 IsValidTargetLayerNameChecked(const FName& InName) const;
 
 	/**
-	 * @return true if the target layer name has an associated layer info object. Asserts if the layer index isn't known to the merge context
+	 * @return true if the target layer index is valid in the list of declared target layers on the merge context. 
+	 *  Important note : it doesn't mean that it's associated with a valid layer info object, use IsValidTargetLayerName for this!
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API int32 IsValidTargetLayerIndex(int32 InIndex) const;
+	LANDSCAPE_API int32 IsTargetLayerIndexValid(int32 InIndex) const;
 
 	/**
 	 * @return the index of this target layer name in this context, INDEX_NONE if not found

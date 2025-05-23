@@ -5379,9 +5379,9 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetE
 	ELandscapeToolTargetTypeFlags LayerTargetTypeMask = EditLayer->GetEnabledTargetTypeMask();
 	// Then disable all types that are not in the layer's mask :
 	for (FEditLayerRendererState& LayerRendererState : RendererStates)
-{
+	{
 		LayerRendererState.DisableTargetTypeMask(~LayerTargetTypeMask);
-		}
+	}
 
 	return RendererStates;
 }
@@ -5453,7 +5453,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 				// Iterate through all allocated weightmaps in order to find which one we will really write to : 
 				for (const FWeightmapLayerAllocationInfo& LayerAllocationInfo : LayerData->WeightmapData.LayerAllocations)
 				{
-					if (LayerAllocationInfo.IsAllocated())
+					if (LayerAllocationInfo.IsAllocated() && InMergeContext->IsValidTargetLayerName(LayerAllocationInfo.GetLayerName()))
 					{
 						if (LayerAllocationInfo.LayerInfo == ALandscapeProxy::VisibilityLayer)
 						{
@@ -6798,10 +6798,10 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			for (const FEditLayerRenderItem& RenderItem : EditLayerRendererRenderInfo.RendererState.GetRenderer()->GetRenderItems(&MergeRenderContext))
 			{
 				checkf(RenderItem.GetTargetTypeState().Intersect(EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState()) == RenderItem.GetTargetTypeState(),
-					TEXT("One of edit layer renderer %s's render items target type state is not supported by the renderer's supported target type state. \
-					This is invalid : the renderer's supported target type state should be a superset of its render item's target type state. \n\
-					- Render item state: %s \n\
-					- Renderer supported state: %s \n"), *EditLayerRendererDebugName, *RenderItem.GetTargetTypeState().ToString(), *EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState().ToString());
+					TEXT("One of edit layer renderer %s's render items target type state is not supported by the renderer's supported target type state. "
+					"This is invalid : the renderer's supported target type state should be a superset of its render item's target type state. \n"
+					"- Render item state: %s \n"
+					"- Renderer supported state: %s \n"), *EditLayerRendererDebugName, *RenderItem.GetTargetTypeState().ToString(), *EditLayerRendererRenderInfo.RendererState.GetSupportedTargetTypeState().ToString());
 
 				// Only consider render items which intersect with the renderer's active state (e.g. one a given renderer, a render item (A) might affect heightmaps only and another one (B) weightmaps only, 
 				//  then if performing a heightmap merge, the RendererState's mask here will be ELandscapeToolTargetTypeFlags::Heightmap, so this allows to filter out item B: 

@@ -83,10 +83,9 @@ int32 FMergeContext::IsValidTargetLayerNameChecked(const FName& InName) const
 	return ValidTargetLayerBitIndices[Index];
 }
 
-int32 FMergeContext::IsValidTargetLayerIndex(int32 InIndex) const
+int32 FMergeContext::IsTargetLayerIndexValid(int32 InIndex) const
 {
-	check(AllTargetLayerNames.IsValidIndex(InIndex));
-	return ValidTargetLayerBitIndices[InIndex];
+	return AllTargetLayerNames.IsValidIndex(InIndex);
 }
 
 int32 FMergeContext::GetTargetLayerIndexForName(const FName& InName) const
