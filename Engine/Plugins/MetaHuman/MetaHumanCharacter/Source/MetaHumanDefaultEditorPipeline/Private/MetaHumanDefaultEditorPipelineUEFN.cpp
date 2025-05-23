@@ -696,6 +696,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 
 	// Add all animations as well as their dependencies.
 	AllAssetDependencies.Append(PresetSequences);
+	AllAssetDependencies.Add(AnimPreset);
 
 	FMetaHumanCharacterEditorBuild::CollectDependencies(PresetSequences.Array(), { MountingPoint.RightChop(1).LeftChop(1) }, AllAssetDependencies);
 
@@ -740,6 +741,25 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(TArray<UObjec
 
 			return true;
 		});
+
+	// If the anim preset was duplicated, replace the blueprint's parent class
+	// with the AnimPreset_BipedLocomotion that is in UEFN
+	if (UObject** DuplicatedAnimPresetObject = DuplicatedDependencies.Find(AnimPreset))
+	{
+		if (UBlueprint* DuplicatedAnimPreset = Cast<UBlueprint>(*DuplicatedAnimPresetObject))
+		{
+			UPackage* AnimPresetBipedLocomotionPackage = CreatePackage(TEXT("/AnimPresets/AnimPreset_BipedLocomotion"));
+
+			// Duplicate the parent class blueprint to the new package so it can replace the existing parent
+			UBlueprint* ParentBlueprint = CastChecked<UBlueprint>(DuplicatedAnimPreset->ParentClass->ClassGeneratedBy);
+			UBlueprint* DuplicatedParentBlueprint = DuplicateObject(ParentBlueprint, AnimPresetBipedLocomotionPackage);
+
+			DuplicatedAnimPreset->ParentClass = DuplicatedParentBlueprint->GeneratedClass;
+
+			// Compile the blueprint to register the changes before saving
+			FKismetEditorUtilities::CompileBlueprint(DuplicatedAnimPreset, EBlueprintCompileOptions::SkipGarbageCollection);
+		}
+	}
 
 	// Notify the pipeline that the common dependencies have been unpacked for further processing
 	OnCommonDependenciesUnpacked(DuplicatedDependencies);

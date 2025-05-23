@@ -763,6 +763,15 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
 		{
+			if (UBlueprint* FoundBlueprint = Cast<UBlueprint>(FoundObject))
+			{
+				// Skip any blueprints that fail to load
+				if (FoundBlueprint->GeneratedClass == nullptr)
+				{
+					continue;
+				}
+			}
+
 			const FName VersionTag("MHAssetVersion");
 			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
 			if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
