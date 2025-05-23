@@ -2942,8 +2942,6 @@ bool UInterchangeManager::IsAttended()
 	return true;
 }
 
-// #todo_interchange: TODO: Can be costly on large project. Using a cache and using the AssetRegistry to monitor addition will be more efficient.
-// This code could also be moved to a utility class.
 void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandidates)
 {
 	//Find in memory pipeline class
@@ -2973,7 +2971,7 @@ void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandida
 
 	TArray< FString > ContentPaths;
 	ContentPaths.Add(TEXT("/Game"));
-	//#todo_interchange: TODO do we have an other alternative, this call is synchronous and will wait unitl the registry database have finish the initial scan. If there is a lot of asset it can take multiple second the first time we call it.
+	//TODO do we have an other alternative, this call is synchronous and will wait unitl the registry database have finish the initial scan. If there is a lot of asset it can take multiple second the first time we call it.
 	AssetRegistry.ScanPathsSynchronous(ContentPaths);
 
 	FTopLevelAssetPath BaseClassName = UInterchangePipelineBase::StaticClass()->GetClassPathName();
@@ -2988,45 +2986,34 @@ void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandida
 		AssetRegistry.GetDerivedClassNames(BaseNames, Excluded, DerivedNames);
 	}
 
-	// Iterate over retrieved blueprint and python pipeline assets
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
-	Filter.ClassPaths.Add(UInterchangePythonPipelineAsset::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
 	Filter.bRecursivePaths = true;
 
 	TArray< FAssetData > AssetList;
 	AssetRegistry.GetAssets(Filter, AssetList);
 
+	// Iterate over retrieved blueprint assets
 	for (const FAssetData& Asset : AssetList)
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset()))
+		//Only get the asset with the native parent class using UInterchangePipelineBase
+		FAssetDataTagMapSharedView::FFindTagResult GeneratedClassPath = Asset.TagsAndValues.FindTag(TEXT("GeneratedClass"));
+		if (GeneratedClassPath.IsSet())
 		{
-			//Only get the asset with the native parent class using UInterchangePipelineBase
-			FAssetDataTagMapSharedView::FFindTagResult GeneratedClassPath = Asset.TagsAndValues.FindTag(TEXT("GeneratedClass"));
-			if (GeneratedClassPath.IsSet())
-			{
-				// Convert path to just the name part
-				const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(*GeneratedClassPath.GetValue()));
+			// Convert path to just the name part
+			const FTopLevelAssetPath ClassObjectPath(FPackageName::ExportTextPathToObjectPath(*GeneratedClassPath.GetValue()));
 
-				// Check if this class is in the derived set
-				if (!DerivedNames.Contains(ClassObjectPath))
-				{
-					continue;
-				}
-
-				if (ensure(Blueprint->ParentClass->IsChildOf<UInterchangePipelineBase>()))
-				{
-					PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
-				}
-			}
-		}
-		else if (UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(Asset.GetAsset()))
-		{
-			if (PythonPipeline->PythonClass.Get()->IsChildOf<UInterchangePipelineBase>())
+			// Check if this class is in the derived set
+			if (!DerivedNames.Contains(ClassObjectPath))
 			{
-				PipelineCandidates.AddUnique(PythonPipeline->GetClass());
+				continue;
 			}
+
+			UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset());
+			check(Blueprint);
+			check(Blueprint->ParentClass == UInterchangePipelineBase::StaticClass());
+			PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
 		}
 	}
 }

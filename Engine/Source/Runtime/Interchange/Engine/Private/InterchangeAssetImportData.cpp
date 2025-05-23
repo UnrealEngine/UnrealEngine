@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeAssetImportData.h"
-#include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
 #include "InterchangePipelineBase.h"
-#include "InterchangePythonPipelineBase.h"
 #include "InterchangeProjectSettings.h"
 #include "JsonObjectConverter.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -15,23 +13,6 @@
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAssetImportData)
-
-TMap<FString, UClass*> UInterchangeAssetImportData::GetPipelineClassPerName()
-{
-	TMap<FString, UClass*> ClassPerName;
-
-	TArray<UClass*> PipelineCandidates;
-	UInterchangeManager::GetInterchangeManager().FindPipelineCandidate(PipelineCandidates);
-
-	ClassPerName.Reserve(PipelineCandidates.NumBytes());
-
-	for (UClass* PipelineClass : PipelineCandidates)
-	{
-		ClassPerName.Add(PipelineClass->GetFullName(), PipelineClass);
-	}
-
-	return ClassPerName;
-}
 
 void UInterchangeAssetImportData::PostLoad()
 {
@@ -105,8 +86,7 @@ FString SerializeTranslatorSettings(UObject* TranslatorSettings)
 
 UObject* DeSerializePipeline(const FString& PipelineStr, UClass* PipelineClass)
 {
-	// Note: PipelineClass can be a child of either UInterchangePipelineBase or UInterchangePythonPipelineAsset
-	UObject* GeneratedPipeline = NewObject<UObject>(GetTransientPackage(), PipelineClass);
+	UInterchangePipelineBase* GeneratedPipeline = NewObject<UInterchangePipelineBase>(GetTransientPackage(), PipelineClass);
 
 	TSharedPtr<FJsonObject> RootObject;
 	TSharedRef< TJsonReader<> > JsonReader = TJsonReaderFactory<>::Create(PipelineStr);
@@ -116,14 +96,7 @@ UObject* DeSerializePipeline(const FString& PipelineStr, UClass* PipelineClass)
 		FJsonObjectConverter::JsonObjectToUStruct(JsonPipelineProperties.ToSharedRef(), PipelineClass, GeneratedPipeline, 0, 0);
 	}
 
-	if (UInterchangePipelineBase* InterchangePipelineBase = Cast<UInterchangePipelineBase>(GeneratedPipeline))
-	{
-		InterchangePipelineBase->UpdateWeakObjectPtrs();
-	}
-	else if (UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(GeneratedPipeline))
-	{
-		PythonPipelineAsset->GeneratePipeline();
-	}
+	GeneratedPipeline->UpdateWeakObjectPtrs();
 
 	return GeneratedPipeline;
 }
@@ -428,7 +401,15 @@ void UInterchangeAssetImportData::ProcessPipelinesCache() const
 		{
 			TransientPipelines.Reset(CachedPipelines.Num());
 
-			TMap<FString, UClass*> ClassPerName = GetPipelineClassPerName();
+			TMap<FString, UClass*> ClassPerName;
+			for (FThreadSafeObjectIterator It(UClass::StaticClass()); It; ++It)
+			{
+				UClass* Class = Cast<UClass>(*It);
+				if (Class->IsChildOf(UInterchangePipelineBase::StaticClass()))
+				{
+					ClassPerName.Add(Class->GetFullName(), Class);
+				}
+			}
 
 			for (const TPair<FString, FString>& CachedPipeline : CachedPipelines)
 			{
@@ -438,12 +419,10 @@ void UInterchangeAssetImportData::ProcessPipelinesCache() const
 				{
 					ClassFullName = RedirectedObjectName.ToString();
 				}
-
-				//This cannot fail to make sure we have a healthy serialization
+				//This cannot fail to make sure we have a healty serialization
 				if (!ensure(ClassPerName.Contains(ClassFullName)))
 				{
-					//We did not successfully serialize the cached pipelines
-					TransientPipelines.Empty();
+					//We did not successfully serialize the content of the file into the node container
 					return;
 				}
 

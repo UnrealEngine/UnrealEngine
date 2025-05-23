@@ -201,8 +201,6 @@ private:
 	/** Source file data describing the files that were used to import this asset. Temporary, Primary usage is for Re-import cancellations. */
 	mutable FAssetImportInfo SourceDataBackup;
 #endif
-	// #todo_interchange: TODO: Move to as a IntercnageManager utility method
-	static TMap<FString, UClass*> GetPipelineClassPerName();
 };
 
 /**
