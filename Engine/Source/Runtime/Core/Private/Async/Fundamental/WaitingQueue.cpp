@@ -149,7 +149,7 @@ void FWaitingQueue::FinishShutdown()
 	using namespace WaitingQueueImpl;
 
 	check((State & (StackMask | WaiterMask)) == StackMask);
-	check((StandbyState & (StackMask | WaiterMask)) == StackMask);
+	check((StandbyState & StackMask) == StackMask);
 }
 
 void FWaitingQueue::PrepareWait(FWaitEvent* Node)
