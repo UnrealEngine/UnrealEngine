@@ -16,7 +16,14 @@ public class coremod: ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicAdditionalLibraries.Add(LibraryPath + "/lib/Win64/VS2013/" + "coremod.lib");
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				PublicAdditionalLibraries.Add(LibraryPath + "/lib/WinArm64/VS2022/" + "coremod.lib");
+			}
+			else
+			{
+				PublicAdditionalLibraries.Add(LibraryPath + "/lib/Win64/VS2013/" + "coremod.lib");
+			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

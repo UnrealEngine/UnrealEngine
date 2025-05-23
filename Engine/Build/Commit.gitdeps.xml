@@ -108492,6 +108492,7 @@
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/lib/Linux/x86_64-unknown-linux-gnu/libcoremodLinux.a" Hash="63de15d04efe4d66e937b33cdf947f3b84134d41" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/lib/Mac/libcoremodMac.a" Hash="f493aa46da916826b915bbed97db9db1df686a28" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/lib/Win64/VS2013/coremod.lib" Hash="6c5cf19e7b3106f2465850c8736438a431d1cf78" />
+    <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/lib/WinArm64/VS2022/coremod.lib" Hash="5b8269d8b5fa13523621b28d08fa7396c7ac93a5" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/libxmp-coremod.map" Hash="f7d38a1f74101ad19c3d7ad9644cafb146f321cd" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/libxmp-coremod.pc.in" Hash="e3ae84349064ba19d3734de45ecb1c5e8b7992ad" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/projects/xcode/coremod.xcodeproj/project.pbxproj" Hash="09cc58d828ee9fe3e82405d4c2c780bafdc0a9ba" />
@@ -140519,6 +140520,7 @@
     <Blob Hash="5b815a96c3e9111227abc6ffedff6df34f8119b6" Size="34578" PackHash="8f718d56c4cba3f9fd3137667c1f6c5ac208578e" PackOffset="676756" />
     <Blob Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" Size="33332" PackHash="0cd3e1e375cfd95068cd667b672a3bcebfecce9d" PackOffset="8" />
     <Blob Hash="5b81d369f42e64c116ad584062d5d0fb79e54ffe" Size="71458" PackHash="0983910c6c8210be0ef94b3d91e90f9e7913c345" PackOffset="816396" />
+    <Blob Hash="5b8269d8b5fa13523621b28d08fa7396c7ac93a5" Size="599748" PackHash="10b91ee2bb6b60ca65f076d5f11e1d65d6b641b2" PackOffset="8" />
     <Blob Hash="5b868f63872c458046d8d891ad90e573c4e38f71" Size="27296" PackHash="ace575330c7f42dc1b1c2d4113fa2cb3ca968f8f" PackOffset="1986606" />
     <Blob Hash="5b8c86a26f845e22e0971a2716732e1930c3e87b" Size="5353" PackHash="6b61a5c2a3644e542bf61478395776dddaa4f393" PackOffset="669899" />
     <Blob Hash="5b8d566525293b49be72b52d471337a2a503dd6e" Size="3740" PackHash="a9cd19b798f333c3dfca5598f84548a68e44ddf7" PackOffset="1960352" />
@@ -187894,6 +187896,7 @@
     <Pack Hash="109e93adb8a2adfc2b76921c8fcf3cfa6869b148" Size="12746" CompressedSize="2873" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="109ff397b3360c0599b09b26e5cbe973fd3d55d9" Size="5623" CompressedSize="2056" RemotePath="UnrealEngine-31993216" />
     <Pack Hash="10a9f89f143ac8b2160554cb6f32c8afb465b976" Size="2093416" CompressedSize="1005687" RemotePath="UnrealEngine-36675510" />
+    <Pack Hash="10b91ee2bb6b60ca65f076d5f11e1d65d6b641b2" Size="599756" CompressedSize="196137" RemotePath="UnrealEngine-42917481" />
     <Pack Hash="10b9d3e1cd93d8e03f516c760f566a54c51782e9" Size="52939497" CompressedSize="8988845" RemotePath="UnrealEngine-42913657" />
     <Pack Hash="10b9e2a1678cfe06886fe14200cd2103cb13e1d0" Size="3692718" CompressedSize="3437525" RemotePath="UnrealEngine-35304625" />
     <Pack Hash="10c5a96f24da7487670f1db8df8796a4abdc570e" Size="3558896" CompressedSize="961350" RemotePath="UnrealEngine-34109003" />
