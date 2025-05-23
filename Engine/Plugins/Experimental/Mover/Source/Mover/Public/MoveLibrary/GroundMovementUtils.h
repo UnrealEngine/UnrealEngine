@@ -91,6 +91,9 @@ public:
 	/** Moves vertically to stay within range of the walkable floor. Does nothing and returns false if floor is unwalkable or if already in range. */ 
 	static UE_API bool TryMoveToAdjustHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord);
 
+	/** Moves vertically to maintain the minimum distance above the walkable floor. Does nothing and returns false if floor is unwalkable or if already far enough away. */
+	static UE_API bool TryMoveToKeepMinHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord);
+
 	/** Attempts to move a component along a surface in the walking mode. Returns the percent of time applied, with 0.0 meaning no movement occurred.
      *  Note: This modifies the normal and calls UMovementUtils::TryMoveToSlideAlongSurface
      */
@@ -122,6 +125,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord);
+
+	/** Tests potential vertical movement of a component to float a bit above a walkable floor. Intended for use while moving along ground surfaces.
+	 * Modifies InOutCurrentFloor to account for adjustments, if any was made
+     * Appends to InOutMoveRecord with any movement substeps
+	 * Returns new location, including any adjustment if it was made
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static UE_API FVector TestMoveToKeepMinHeightAboveFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord);
 
 	/** Tests potential up-and-over movement of a component to overcome a blocking obstacle hit, such as moving up steps or slope.
 	 * Sets OutFloorTestResult with final floor info (optional)

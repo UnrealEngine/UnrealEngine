@@ -136,7 +136,7 @@ void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Par
 
 		if (FloorUnderActor.IsWalkableFloor())
 		{
-			UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(MoverComp, FloorUnderActor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord);
+			UGroundMovementUtils::TryMoveToKeepMinHeightAboveFloor(MoverComp, FloorUnderActor, CommonLegacySettings->MaxWalkSlopeCosine, MoveRecord);
 		}
 	}
 

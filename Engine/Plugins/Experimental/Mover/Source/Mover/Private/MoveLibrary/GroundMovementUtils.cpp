@@ -350,7 +350,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 
 }
 
-bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord)
+static bool TryMoveToAdjustHeightAboveFloorInternal(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, bool bPushAwayOnly, FMovementRecord& MoveRecord)
 {
 	// If we have a floor check that hasn't hit anything, don't adjust height.
 	if (!CurrentFloor.IsWalkableFloor())
@@ -372,20 +372,26 @@ bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponen
 		OldFloorDist = CurrentFloor.LineDist;
 	}
 
-	USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
-
 	// Move up or down to maintain floor height.
 	if (OldFloorDist < UE::FloorQueryUtility::MIN_FLOOR_DIST || OldFloorDist > UE::FloorQueryUtility::MAX_FLOOR_DIST)
 	{
-		FHitResult AdjustHit(1.f);
-		const float InitialUp = UpdatedComponent->GetComponentLocation().Dot(UpDirection);
 		const float AvgFloorDist = (UE::FloorQueryUtility::MIN_FLOOR_DIST + UE::FloorQueryUtility::MAX_FLOOR_DIST) * 0.5f;
 		const float MoveDist = AvgFloorDist - OldFloorDist;
 
+		// Don't adjust if we're only supposed to be staying away and the adjustment would bring us closer
+		if (bPushAwayOnly && MoveDist <= 0.0)
+		{
+			return false;
+		}
+
+		USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
+		const float InitialUp = UpdatedComponent->GetComponentLocation().Dot(UpDirection);
+		FHitResult AdjustHit(1.f);
+		
 		MoveRecord.LockRelevancy(false);
 
 		UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps,
-			UpDirection * MoveDist, UpdatedComponent->GetComponentQuat(), 
+			UpDirection * MoveDist, UpdatedComponent->GetComponentQuat(),
 			true, AdjustHit, ETeleportType::None, MoveRecord);
 
 		MoveRecord.UnlockRelevancy();
@@ -415,6 +421,19 @@ bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponen
 
 	return false;
 }
+
+
+bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord)
+{
+	return TryMoveToAdjustHeightAboveFloorInternal(MovingComps, CurrentFloor, MaxWalkSlopeCosine, /*bPushAwayOnly*/false, MoveRecord);
+}
+
+
+bool UGroundMovementUtils::TryMoveToKeepMinHeightAboveFloor(const FMovingComponentSet& MovingComps, FFloorCheckResult& CurrentFloor, float MaxWalkSlopeCosine, FMovementRecord& MoveRecord)
+{
+	return TryMoveToAdjustHeightAboveFloorInternal(MovingComps, CurrentFloor, MaxWalkSlopeCosine, /*bPushAwayOnly*/true, MoveRecord);
+}
+
 
 float UGroundMovementUtils::TryWalkToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, FHitResult& Hit, bool bHandleImpact, FMovementRecord& MoveRecord, float MaxWalkSlopeCosine, float MaxStepHeight)
 {
@@ -652,8 +671,7 @@ float UGroundMovementUtils::TestGroundedMoveAlongHitSurface(const FMovingCompone
 }
 
 
-/* static */
-FVector UGroundMovementUtils::TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, FFloorCheckResult& InOutCurrentFloor, FMovementRecord& InOutMoveRecord)
+static FVector TestMoveToAdjustToFloorInternal(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, bool bPushAwayOnly, FFloorCheckResult& InOutCurrentFloor, FMovementRecord& InOutMoveRecord)
 {
 	// If we have a floor check that hasn't hit anything, don't adjust height.
 	if (!InOutCurrentFloor.IsWalkableFloor())
@@ -678,10 +696,16 @@ FVector UGroundMovementUtils::TestMoveToAdjustToFloor(const FMovingComponentSet&
 	// Move up or down to maintain floor height.
 	if (OldFloorDist < UE::FloorQueryUtility::MIN_FLOOR_DIST || OldFloorDist > UE::FloorQueryUtility::MAX_FLOOR_DIST)
 	{
-		FHitResult AdjustHit(1.f);
-		const float InitialUp = Location.Dot(UpDirection);
 		const float AvgFloorDist = (UE::FloorQueryUtility::MIN_FLOOR_DIST + UE::FloorQueryUtility::MAX_FLOOR_DIST) * 0.5f;
 		const float MoveDist = AvgFloorDist - OldFloorDist;
+
+		if (bPushAwayOnly && MoveDist <= 0.0f)
+		{
+			return Location;	// we are far enough away from the floor already, so no adjustment is needed
+		}
+
+		FHitResult AdjustHit(1.f);
+		const float InitialUp = Location.Dot(UpDirection);
 		const FVector TargetAdjustedLocation = Location + (UpDirection * MoveDist);
 
 
@@ -718,6 +742,19 @@ FVector UGroundMovementUtils::TestMoveToAdjustToFloor(const FMovingComponentSet&
 
 	return Location; // no adjustment
 }
+
+
+FVector UGroundMovementUtils::TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, FFloorCheckResult& InOutCurrentFloor, FMovementRecord& InOutMoveRecord)
+{
+	return TestMoveToAdjustToFloorInternal(MovingComps, Location, Rotation, MaxWalkSlopeCosine, /*bPushAwayOnly*/false, InOutCurrentFloor, InOutMoveRecord);
+}
+
+
+FVector UGroundMovementUtils::TestMoveToKeepMinHeightAboveFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord)
+{
+	return TestMoveToAdjustToFloorInternal(MovingComps, Location, Rotation, MaxWalkSlopeCosine, /*bPushAwayOnly*/true, InOutCurrentFloor, InOutMoveRecord);
+}
+
 
 /* static */
 bool UGroundMovementUtils::TestMoveToStepOver(const FMovingComponentSet& MovingComps, const FVector& GravDir, float MaxStepHeight, float MaxWalkSlopeCosine, float FloorSweepDistance, const FVector& MoveDelta, const FQuat& Rotation, const FHitResult& MoveHitResult, const FFloorCheckResult& CurrentFloor, bool bIsFalling, FOptionalFloorCheckResult* OutFloorTestResult, FVector& OutFinalLocation, FMovementRecord& InOutMoveRecord)
