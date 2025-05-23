@@ -41,7 +41,10 @@ namespace UE
 		~TConsumeAllMpmcQueue()
 		{
 			static_assert(std::is_trivially_destructible_v<FNode>);
-			ConsumeAllLifo([](T&&){});
+			if (Head.load(std::memory_order_acquire) != nullptr)
+			{
+				ConsumeAllLifo([](T&&) {});
+			}
 		}
 
 		//Push an Item to the Queue and 
