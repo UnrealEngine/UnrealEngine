@@ -212,6 +212,18 @@ void FMassRuntimePipeline::AppendProcessors(TArrayView<TObjectPtr<UMassProcessor
 	Processors.Append(InProcessors);
 }
 
+void FMassRuntimePipeline::AppendProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors)
+{
+	if (Processors.Num())
+	{
+		Processors.Append(MoveTemp(InProcessors));
+	}
+	else
+	{
+		Processors = MoveTemp(InProcessors);
+	}
+}
+
 bool FMassRuntimePipeline::AppendUniqueProcessor(UMassProcessor& Processor)
 {
 	const int32 PreviousCount = Processors.Num();

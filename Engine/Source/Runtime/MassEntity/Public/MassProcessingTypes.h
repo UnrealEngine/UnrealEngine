@@ -117,6 +117,7 @@ public:
 	/** Adds InProcessor(s) to Processors without any additional checks */
 	UE_API void AppendProcessor(UMassProcessor& InProcessor);
 	UE_API void AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors);
+	UE_API void AppendProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
 
 	/** @return true if the given processor has indeed been added, i.e. will return false if Processor was already part of the pipeline. */
 	UE_API bool AppendUniqueProcessor(UMassProcessor& Processor);
