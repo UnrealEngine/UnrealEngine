@@ -38,7 +38,7 @@ public:
 #endif
 
 	TSet<UPackage*> LoadedPackages;
-	UMaterialInterface* MasterMaterial;
-	UMaterialInterface* MasterBillboardMaterial;
+	UMaterialInterface* TemplateMaterial;
+	UMaterialInterface* TemplateBillboardMaterial;
 };
 
