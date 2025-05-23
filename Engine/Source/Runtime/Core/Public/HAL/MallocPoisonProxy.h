@@ -42,10 +42,20 @@ public:
 
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 	{
-		void* Result=UsedMalloc->Malloc(Size, Alignment);
+		void* Result = UsedMalloc->Malloc(Size, Alignment);
 		if (LIKELY(Result != nullptr && Size > 0))
 		{
 			FMemory::Memset(Result, UE_DEBUG_FILL_NEW, Size);
+		}
+		return Result;
+	}
+
+	virtual void* MallocZeroed(SIZE_T Size, uint32 Alignment) override
+	{
+		void* Result = UsedMalloc->Malloc(Size, Alignment);
+		if (LIKELY(Result != nullptr && Size > 0))
+		{
+			FMemory::Memset(Result, 0, Size);
 		}
 		return Result;
 	}
