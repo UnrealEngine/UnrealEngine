@@ -552,6 +552,9 @@ protected:
 	FDelegateHandle PropertyPermissionListChangedDelegate;
 	FDelegateHandle PropertyPermissionListEnabledDelegate;
 
+	/** Used to refresh the tree when the language changes */
+	FDelegateHandle OnCultureChangedDelegate;
+
 	/** Delegate for overriding the show modified filter */
 	FSimpleDelegate CustomFilterDelegate;
 	FText CustomFilterLabel;

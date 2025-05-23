@@ -169,6 +169,8 @@ void SPropertyTreeViewImpl::Construct(const FArguments& InArgs)
 	
 	FPropertyEditorPermissionList::Get().PermissionListUpdatedDelegate.AddSP(this, &SPropertyTreeViewImpl::OnPermissionListUpdated);
 	FPropertyEditorPermissionList::Get().PermissionListEnabledDelegate.AddSP(this, &SPropertyTreeViewImpl::RequestRefresh);
+
+	FInternationalization::Get().OnCultureChanged().AddSP(this, &SPropertyTreeViewImpl::RequestRefresh);
 }
 
 void SPropertyTreeViewImpl::OnPermissionListUpdated(TSoftObjectPtr<const UStruct>, FName)
