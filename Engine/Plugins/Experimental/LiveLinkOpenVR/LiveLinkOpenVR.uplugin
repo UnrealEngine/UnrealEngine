@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "LiveLinkOpenVR",
-	"Description": "Live Link plugin for OpenVR",
+	"Description": "Live Link plugin for OpenVR (Not supported for native arm64, see UEBuildWindows.cs DisablePlugins.)",
 	"Category": "Virtual Production",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",

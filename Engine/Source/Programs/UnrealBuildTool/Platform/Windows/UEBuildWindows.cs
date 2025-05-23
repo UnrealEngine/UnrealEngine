@@ -1266,6 +1266,10 @@ namespace UnrealBuildTool
 							// DVP
 							"MediaIOFramework",
 							"Composure",
+
+							// Permanently disabled meaning we have no plans to add arm64 suppport at this time.
+							// LiveLinkOpenVR is used in virtual production where arm64 machines are unlikely to be used at this time and the OpenVR library is generally being abandoned in favor of OpenXR.
+							"LiveLinkOpenVR",
 						});
 					}
 
