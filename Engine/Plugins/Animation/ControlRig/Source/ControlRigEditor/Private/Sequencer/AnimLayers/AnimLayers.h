@@ -326,6 +326,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = Layers)
 	TArray<TObjectPtr<UAnimLayer>> AnimLayers;
 
+	UPROPERTY()
+	bool bOpenUIOnOpen = true;
+
 	int32 GetAnimLayerIndex(UAnimLayer* InAnimLayer) const;
 	bool DeleteAnimLayer(ISequencer* InSequencer, int32 Index);
 	int32 DuplicateAnimLayer(ISequencer* InSequencer, int32 Index);

@@ -432,9 +432,12 @@ void FControlRigEditModeToolkit::InvokeUI()
 		else if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 		{
 			//wasn't open but there are layers in open level sequence we try to open it
-			if (UAnimLayers::HasAnimLayers(SequencerPtr.Get()))
+			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 			{
-				TryInvokeToolkitUI(AnimLayerTabName);
+				if (AnimLayers && AnimLayers->bOpenUIOnOpen)
+				{
+					TryInvokeToolkitUI(AnimLayerTabName);
+				}
 			}
 		}
 		if (bSnapperTabOpen)
@@ -505,6 +508,13 @@ void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()
 			else
 			{
 				bAnimLayerTabOpen = false;
+			}
+			if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+			{
+				if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+				{
+					AnimLayers->bOpenUIOnOpen = bAnimLayerTabOpen;
+				}
 			}
 			ModeUILayerPtr->GetTabManager()->UnregisterTabSpawner(AnimLayerTabName);
 
