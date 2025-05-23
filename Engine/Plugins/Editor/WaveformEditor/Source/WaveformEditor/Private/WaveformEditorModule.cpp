@@ -20,31 +20,13 @@ void FWaveformEditorModule::StartupModule()
 
 	WaveformEditorInstantiator = MakeShared<FWaveformEditorInstantiator>();
 	RegisterContentBrowserExtensions(WaveformEditorInstantiator.Get());
-	WaveformEditorInstantiator->RegisterAsSoundwaveEditor();
 
-	FEditorDelegates::OnEditorBoot.AddLambda([this](double)
-		{
-			bIsLevelLoaded = false;
-		});
-
-	FWorldDelegates::OnWorldTickEnd.AddLambda([this](UWorld*, ELevelTick LevelTick, float)
-		{
-			// Once Tick Type is LEVELTICK_ViewportsOnly we know the level and viewports are fully loaded, we can now open the waveform editor
-			if (LevelTick == ELevelTick::LEVELTICK_ViewportsOnly)
-			{
-				bIsLevelLoaded = true;
-				FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
-			}
-		});
-
+	// TODO: Re register WaveformEditor as default soundwave editor with: WaveformEditorInstantiator->RegisterAsSoundwaveEditor();
 }
 
 void FWaveformEditorModule::ShutdownModule()
 {
 	FWaveformEditorCommands::Unregister();
-
-	FEditorDelegates::OnEditorBoot.RemoveAll(this);
-	FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
 }
 
 void FWaveformEditorModule::RegisterContentBrowserExtensions(IWaveformEditorInstantiator* Instantiator)

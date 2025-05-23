@@ -29,6 +29,22 @@ void FWaveformEditorInstantiator::ExtendContentBrowserSelectionMenu()
 {
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.SoundWave");
 	FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+
+	Section.AddDynamicEntry("SoundWaveEditing_CreateWaveformEditor", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+		{
+			if (const UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
+			{
+				if (Algo::AnyOf(Context->SelectedAssets, WaveEditorInstantiatorPrivate::FilterUnwantedAssets))
+				{
+					const TAttribute<FText> Label = LOCTEXT("SoundWave_WaveformEditor", "Edit Waveform");
+					const TAttribute<FText> ToolTip = LOCTEXT("SoundWave_WaveformEditor_Tooltip", "Open waveform editor");
+					const FSlateIcon Icon = FSlateIcon();
+					const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateSP(this, &FWaveformEditorInstantiator::ExecuteCreateWaveformEditor);
+
+					InSection.AddMenuEntry("SoundWave_CreateWaveformEditor", Label, ToolTip, Icon, UIAction);
+				}
+			}
+		}));
 	
 	FToolMenuSection& ImportSection = Menu->FindOrAddSection("ImportedAssetActions");
 
@@ -57,6 +73,15 @@ void FWaveformEditorInstantiator::RegisterAsSoundwaveEditor()
 	if (!AudioEditorModule.IsRestrictedMode())
 	{
 		AudioEditorModule.SoundWaveEditorOpen.BindSP(this, &FWaveformEditorInstantiator::CreateWaveformEditor);
+	}
+}
+
+void FWaveformEditorInstantiator::ExecuteCreateWaveformEditor(const FToolMenuContext& MenuContext)
+{
+	if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuContext))
+	{
+		TArray<USoundWave*> SoundWavesToEdit = Context->LoadSelectedObjectsIf<USoundWave>(WaveEditorInstantiatorPrivate::FilterUnwantedAssets);
+		CreateWaveformEditor(SoundWavesToEdit);
 	}
 }
 
@@ -157,8 +182,7 @@ void FWaveformEditorInstantiator::CreateWaveformEditor(TArray<USoundWave*> Sound
 	{
 		if (CanSoundWaveBeOpenedInEditor(SoundWavePtr))
 		{
-			// CreateIfAble is a temp workaround for UE - 265361
-			TSharedPtr<FWaveformEditor> WaveformEditor = FWaveformEditor::CreateIfAble();
+			TSharedPtr<FWaveformEditor> WaveformEditor = MakeShared<FWaveformEditor>();
 
 			if (WaveformEditor == nullptr || !WaveformEditor->Init(EToolkitMode::Standalone, nullptr, SoundWavePtr))
 			{

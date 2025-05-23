@@ -13,13 +13,9 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	bool GetIsLevelLoaded() const { return bIsLevelLoaded; }
-
 private:
 	virtual void RegisterContentBrowserExtensions(IWaveformEditorInstantiator* Instantiator) override;
 
 	TSharedPtr<IWaveformEditorInstantiator> WaveformEditorInstantiator = nullptr;
-
-	bool bIsLevelLoaded = false;
 };
 

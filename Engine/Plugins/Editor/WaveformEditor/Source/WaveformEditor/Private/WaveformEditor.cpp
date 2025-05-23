@@ -41,27 +41,9 @@ const FName FWaveformEditor::WaveformDisplayTabId("WaveformEditor_Display");
 const FName FWaveformEditor::EditorName("Waveform Editor");
 const FName FWaveformEditor::ToolkitFName("WaveformEditor");
 
-/* 
- * This is a temp workaround for UE - 265361
- * Prevent the waveform editor from opening and causing a crash if the user has the editor auto open a USoundWave asset on editor startup
- */
-TSharedPtr<FWaveformEditor> FWaveformEditor::CreateIfAble()
-{
-	const bool bIsMapLoaded = FModuleManager::GetModuleChecked<FWaveformEditorModule>("WaveformEditor").GetIsLevelLoaded();
-
-	if (!bIsMapLoaded)
-	{
-		return nullptr;
-	}
-
-	return MakeShared<FWaveformEditor>();
-}
-
-bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit, bool bIsAutomationTest)
+bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USoundWave* SoundWaveToEdit)
 {
 	checkf(SoundWaveToEdit, TEXT("Tried to open a Soundwave Editor from a null soundwave"));
-
-	const bool bIsMapLoaded = FModuleManager::GetModuleChecked<FWaveformEditorModule>("WaveformEditor").GetIsLevelLoaded();
 
 	const TSharedRef<FTabManager::FLayout>  StandaloneDefaultLayout = SetupStandaloneLayout();
 
@@ -69,24 +51,6 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	const bool bCreateDefaultToolbar = true;
 	const bool bToolbarFocusable = false;
 	const bool bUseSmallIcons = true;
-
-	// Prevent the waveform editor from opening and causing a crash if the user has the editor auto open a USoundWave asset on editor startup
-	if (!bIsMapLoaded && !bIsAutomationTest)
-	{
-		// Open the asset editor so it can be closed in the destructor
-		FAssetEditorToolkit::InitAssetEditor(
-			Mode,
-			InitToolkitHost,
-			AppIdentifier,
-			StandaloneDefaultLayout,
-			bCreateDefaultStandaloneMenu,
-			bCreateDefaultToolbar,
-			SoundWaveToEdit,
-			bToolbarFocusable,
-			bUseSmallIcons);
-
-		return false;
-	}
 
 	SoundWave = SoundWaveToEdit;
 
