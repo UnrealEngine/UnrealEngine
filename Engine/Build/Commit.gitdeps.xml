@@ -36605,6 +36605,7 @@
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Mac/libnvmath.dylib" Hash="18de8938f44739bd7b856eed79d7bc7d1a13c3d8" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Mac/libnvtt.dylib" Hash="d965364790cce5b10e4976e6484c246748f8f293" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/AVX2/nvtt_64.dll" Hash="02182fc61433bf3f141a16ff20365c46b61ec9e3" />
+    <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/arm64/nvtt_64.dll" Hash="e5f7ae1aa709caadcdf9547045c73f426ad2342a" />
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/nvtt_64.dll" Hash="a244de81318985abb7b743f9f5d29818670ccb9b" />
     <File Name="Engine/Binaries/ThirdParty/protobuf-net/protobuf-net.dll" Hash="21bd9a51a0e5a5af6e12e685533f96b3d705df0c" />
     <File Name="Engine/Binaries/ThirdParty/svn/Mac/bin/apr-1-config" Hash="d6717c7c2c7f0a2fa0a3ea94d9895f7b0f3b6a68" IsExecutable="true" />
@@ -179738,6 +179739,7 @@
     <Blob Hash="e5f29c968ea001b168315e6c9158da596ad0c087" Size="1272" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="664152" />
     <Blob Hash="e5f3439b2c4ce0244b5a4ca5b182e238d52aaaee" Size="87620" PackHash="659bf493fa35efc17ccf0015bb70d0bc077705f2" PackOffset="1016976" />
     <Blob Hash="e5f5492cb80df68d3d4092057ac5965bfc94d8c0" Size="7959" PackHash="55f077d134e80a761c6c9f92073b54e0941e2452" PackOffset="1125206" />
+    <Blob Hash="e5f7ae1aa709caadcdf9547045c73f426ad2342a" Size="107520" PackHash="4792416e2e37db7a4487709ba3f459f1b6d64f70" PackOffset="8" />
     <Blob Hash="e5f7d81828292a9ac4a782add34e1330360a4550" Size="860" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="565216" />
     <Blob Hash="e5f86baa121dd2f32137bb3bb4b5e38347094ad6" Size="1420" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1164524" />
     <Blob Hash="e5f8f1f7c5f079f2f5c72b917cbc666f4fbed05f" Size="9728" PackHash="ebb56d0350fb0e9972a50cb2b8278a274a5a387e" PackOffset="538632" />
@@ -189983,6 +189985,7 @@
     <Pack Hash="4789f22955c86821a72c440eb27ba0a79354babe" Size="44994364" CompressedSize="5828859" RemotePath="UnrealEngine-42439509" />
     <Pack Hash="478f789e9cd0296df994c6e3b96b264c3cb3d499" Size="4793852" CompressedSize="988453" RemotePath="UnrealEngine-39997745" />
     <Pack Hash="478ff545dd2d62154d9fdf485fa94c2ceef789a1" Size="5081" CompressedSize="1981" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="4792416e2e37db7a4487709ba3f459f1b6d64f70" Size="107528" CompressedSize="54413" RemotePath="UnrealEngine-42917372" />
     <Pack Hash="479a0410d6960e871889a88db0c08df6ce5ada27" Size="1780221" CompressedSize="719723" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="47a24faf38e342e9b79c9d6aaf80968b8bfbb732" Size="684671" CompressedSize="375304" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="47b33c5198dce12cff469cd6cd1221719866a3dd" Size="4406040" CompressedSize="1896114" RemotePath="UnrealEngine-25328963" />
