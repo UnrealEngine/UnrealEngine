@@ -638,6 +638,8 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 
 void ULandscapeComponent::CheckGenerateMobilePlatformData(bool bIsCooking, const ITargetPlatform* TargetPlatform)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeComponent::CheckGenerateMobilePlatformData);
+
 	// Regenerate platform data only when it's missing or there is a valid hash-mismatch.
 	FBufferArchive ComponentStateAr;
 	SerializeStateHashes(ComponentStateAr);
