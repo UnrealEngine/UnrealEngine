@@ -864,10 +864,12 @@ private:
 	TMap<UE::Dataflow::FConnectionKey, FDataflowOutput*> ExpandedOutputs;
 	TMap<uint32, const FArrayProperty*> OutputArrayProperties; // Used to calculate ContainerElementOffsets
 
+#if 0  // Disabled for 5.6
 #if WITH_EDITORONLY_DATA
 	// Freeze node customization
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowFreezeActions FreezeActions;
+#endif
 #endif
 
 	UPROPERTY()

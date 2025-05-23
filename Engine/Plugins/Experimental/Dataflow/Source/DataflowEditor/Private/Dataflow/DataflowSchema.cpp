@@ -53,8 +53,10 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 				Section.AddSeparator(TEXT("ActionsSeparator2"));
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateNode);
 				Section.AddSeparator(TEXT("ActionsSeparator3"));
+#if 0  // Disabled for 5.6
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().FreezeNodes, LOCTEXT("DataflowContextMenu_Freeze", "Freeze"));
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().UnfreezeNodes, LOCTEXT("DataflowContextMenu_Unfreeze", "Unfreeze"));
+#endif
 			}
 		}
 		{
