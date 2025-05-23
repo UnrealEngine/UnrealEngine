@@ -822,12 +822,46 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 	TSet<UInterchangeMaterialReferenceNode*> MaterialReferenceNodes;
 	TSet<UInterchangeBaseMaterialFactoryNode*> BaseMaterialFactoryNodes;
 
+	auto FixMaterialName = [](UInterchangeBaseNode* Node)
+		{
+			FString MaterialName = Node->GetDisplayLabel();
+
+			bool bUpdateMaterialName = false;
+			if (MaterialName.Len() > 6)
+			{
+				int32 Offset = MaterialName.Find(TEXT("_SKIN"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+				if (Offset != INDEX_NONE)
+				{
+					// Chop off the material name so we are left with the number in _SKINXX
+					FString SkinXXNumber = MaterialName.Right(MaterialName.Len() - (Offset + 1)).RightChop(4);
+
+					if (SkinXXNumber.IsNumeric())
+					{
+						// remove the '_skinXX' suffix from the material name					
+						MaterialName.LeftChopInline(MaterialName.Len() - Offset, EAllowShrinking::No);
+						bUpdateMaterialName = true;
+					}
+				}
+			}
+			else if (MaterialName.IsEmpty())
+			{
+				MaterialName = TEXT("UnnamedMaterial");
+				bUpdateMaterialName = true;
+			}
+
+			if (bUpdateMaterialName)
+			{
+				Node->SetDisplayLabel(MaterialName);
+			}
+		};
+
 	// Find all nodes we need for this pipeline
 	BaseNodeContainer->IterateNodes(
 		[&ShaderGraphNodes,
 		 &MaterialInstanceNodes,
 		 &MaterialReferenceNodes,
-		 &BaseMaterialFactoryNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
+		 &BaseMaterialFactoryNodes,
+		 &FixMaterialName](const FString& NodeUid, UInterchangeBaseNode* Node)
 		{
 			switch (Node->GetNodeContainerType())
 			{
@@ -835,14 +869,17 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 				{
 					if (UInterchangeShaderGraphNode* ShaderGraphNode = Cast<UInterchangeShaderGraphNode>(Node))
 					{
+						FixMaterialName(ShaderGraphNode);
 						ShaderGraphNodes.Add(ShaderGraphNode);
 					}
 					else if (UInterchangeMaterialInstanceNode* InstanceNode = Cast<UInterchangeMaterialInstanceNode>(Node))
 					{
+						FixMaterialName(InstanceNode);
 						MaterialInstanceNodes.Add(InstanceNode);
 					}
 					else if (UInterchangeMaterialReferenceNode* ReferenceNode = Cast<UInterchangeMaterialReferenceNode>(Node))
 					{
+						FixMaterialName(ReferenceNode);
 						MaterialReferenceNodes.Add(ReferenceNode);
 					}
 				}
@@ -850,6 +887,7 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 				{
 					if (UInterchangeBaseMaterialFactoryNode* BaseMaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(Node))
 					{
+						FixMaterialName(BaseMaterialFactoryNode);
 						BaseMaterialFactoryNodes.Add(BaseMaterialFactoryNode);
 					}
 				}

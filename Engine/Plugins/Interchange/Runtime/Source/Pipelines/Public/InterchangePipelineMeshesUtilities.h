@@ -437,14 +437,26 @@ namespace UE::Interchange::MeshesUtilities
 		//Empty all slot dependencies, they will be added backin the correct order
 		FactoryNode.ResetSlotMaterialDependencies();
 
-		TArray<FString> KeyReorder;
+		struct FOrderHelper
+		{
+			int32 Index;
+			FString Name;
+			FOrderHelper(int32 InIndex, const FString& InName)
+				: Index(InIndex)
+				, Name(InName)
+			{
+
+			}
+		};
+
+		TArray<FOrderHelper> KeyReorder;
 		KeyReorder.Reserve(SlotMaterialDependencies.Num());
+
 		TArray<FString> MissingSuffixMaterialNames;
 		MissingSuffixMaterialNames.Reserve(SlotMaterialDependencies.Num());
 		//Reorder material using the skinXX workflow
 		for (const TPair<FString, FString>& SlotMaterialDependency : SlotMaterialDependencies)
 		{
-			bool bHasSuffix = false;
 			const FString& MaterialName = SlotMaterialDependency.Key;
 			if (MaterialName.Len() > 6)
 			{
@@ -458,46 +470,42 @@ namespace UE::Interchange::MeshesUtilities
 						int32 TmpIndex = FPlatformString::Atoi(*SkinXXNumber);
 						if (TmpIndex >= 0)
 						{
-							while (KeyReorder.Num() <= TmpIndex)
-							{
-								KeyReorder.AddDefaulted();
-							}
-							check(KeyReorder.IsValidIndex(TmpIndex));
-							if (KeyReorder[TmpIndex].IsEmpty())
-							{
-								bHasSuffix = true;
-								KeyReorder[TmpIndex] = MaterialName;
-								continue;
-							}
+							KeyReorder.Add(FOrderHelper(TmpIndex, MaterialName));
+							continue;
 						}
 					}
 				}
 			}
 			
-			if (!bHasSuffix)
-			{
-				MissingSuffixMaterialNames.Add(MaterialName);
-			}
+			MissingSuffixMaterialNames.Add(MaterialName);
 		}
+
+		KeyReorder.Sort([](const FOrderHelper& A, const FOrderHelper& B)
+			{
+				if (A.Index == B.Index)
+				{
+					return A.Name < B.Name;
+				}
+				else
+				{
+					return A.Index < B.Index;
+				}
+			});
 
 		//The map is MaterialName, MaterialUid
 		TMap<FString, FString> ReorderedSlotMaterialDependencies;
 		ReorderedSlotMaterialDependencies.Reserve(SlotMaterialDependencies.Num());
 
-		//Start by adding the KeyReorder material
-		for (const FString& MaterialName : KeyReorder)
+		for (const FOrderHelper& Element : KeyReorder)
 		{
-			if (MaterialName.IsEmpty())
-			{
-				continue;
-			}
-			const FString& SlotMaterialUid = SlotMaterialDependencies.FindChecked(MaterialName);
-			ReorderedSlotMaterialDependencies.Add(MaterialName, SlotMaterialUid);
+			const FString& SlotMaterialUid = SlotMaterialDependencies.FindChecked(Element.Name);
+			ReorderedSlotMaterialDependencies.Add(Element.Name, SlotMaterialUid);
 		}
+
 		//Add the missing suffix material
 		for (const FString& MaterialName : MissingSuffixMaterialNames)
 		{
-			const FString& SlotMaterialUid = SlotMaterialDependencies.FindChecked(MaterialName);
+			const FString& SlotMaterialUid = SlotMaterialDependencies.FindChecked(MaterialName); 
 			ReorderedSlotMaterialDependencies.Add(MaterialName, SlotMaterialUid);
 		}
 
