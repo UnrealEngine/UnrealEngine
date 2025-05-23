@@ -64,13 +64,7 @@
 			]
 		},
 		{
-			"MountName": "Track",
-			"DetailLevels": [
-				"High"
-			]
-		},
-		{
-			"MountName": "LevelPrototyping",
+			"MountName": "Input",
 			"DetailLevels": [
 				"High"
 			]

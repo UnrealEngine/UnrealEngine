@@ -67,6 +67,12 @@
 			"DetailLevels": [
 				"High"
 			]
+		},
+		{
+			"MountName": "Input",
+			"DetailLevels": [
+				"High"
+			]
 		}
 	]
 }

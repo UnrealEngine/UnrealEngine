@@ -57,9 +57,9 @@
 	],
 	"AdditionalFeaturePacks": [
 		{
-			"MountName": "Weapons",
+			"MountName": "Input",
 			"DetailLevels": [
-				"Standard"
+				"High"
 			]
 		},
 		{
