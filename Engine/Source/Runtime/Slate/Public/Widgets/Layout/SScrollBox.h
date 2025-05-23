@@ -171,6 +171,7 @@ public:
 		, _OnFocusReceived()
 		, _OnFocusLost()
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
+		, _AllowContentToShrink(false)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -240,6 +241,9 @@ public:
 
 		SLATE_ARGUMENT(EConsumeMouseWheel, ConsumeMouseWheel);
 
+		/** If enabled, content in the underlying panel will be allowed to shrink with the overall size of the ScrollBox instead of always taking up maximum space */
+		SLATE_ARGUMENT(bool, AllowContentToShrink);
+
 	SLATE_END_ARGS()
 
 	SLATE_API SScrollBox();
@@ -292,6 +296,8 @@ public:
 	SLATE_API void SetScrollWhenFocusChanges(EScrollWhenFocusChanges NewScrollWhenFocusChanges);
 
 	SLATE_API float GetScrollOffset() const;
+
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetScrollPanelContentSize() const;
 	
 	SLATE_API float GetOverscrollOffset() const;
 	
@@ -369,7 +375,7 @@ public:
 	SLATE_API virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	SLATE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent);
+	SLATE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent) override;
 	SLATE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
@@ -421,7 +427,8 @@ private:
 	 * Scroll the view by ScrollAmount given its currently AllottedGeometry.
 	 *
 	 * @param AllottedGeometry  The geometry allotted for this SScrollBox by the parent
-	 * @param ScrollAmount      
+	 * @param LocalScrollAmount
+	 * @param Overscroll      
 	 * @param InAnimateScroll	Whether or not to animate the scroll
 	 * @return Whether or not the scroll was fully handled
 	 */
@@ -586,6 +593,9 @@ protected:
 	bool bTouchPanningCapture : 1;
 
 	bool bIsFocusable : 1;
+
+	/** Whether content in the underlying panel will be allowed to shrink with the overall size of the ScrollBox instead of always taking up maximum space */
+	bool bAllowContentToShrink = false;
 };
 
 class SScrollPanel : public SPanel
@@ -600,6 +610,7 @@ public:
 	SLATE_ARGUMENT(EOrientation, Orientation)
 	SLATE_ARGUMENT(bool, BackPadScrolling)
 	SLATE_ARGUMENT(bool, FrontPadScrolling)
+	SLATE_ARGUMENT(bool, AllowContentToShrink)
 
 	SLATE_END_ARGS()
 
@@ -629,6 +640,11 @@ public:
 		return &Children;
 	}
 
+	const FVector2D& GetArrangedSize() const
+	{
+		return ArrangedSize;
+	}
+
 	float PhysicalOffset;
 	TPanelChildren<SScrollBox::FSlot> Children;
 
@@ -642,4 +658,6 @@ private:
 	EOrientation Orientation;
 	bool BackPadScrolling;
 	bool FrontPadScrolling;
+	bool bAllowContentToShrink;
+	mutable FVector2D ArrangedSize;
 };
