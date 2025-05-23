@@ -848,7 +848,7 @@ namespace uba
 				return m_logger.Error(TC("Failed to set file time on filehandle for %s"), toFile);
 		if (!destinationFile.Close())
 			return false;
-		outCompressedSize = destination.GetWritten();
+		outCompressedSize = destination.GetWritten() + headerSize;
 		return true;
 	}
 
