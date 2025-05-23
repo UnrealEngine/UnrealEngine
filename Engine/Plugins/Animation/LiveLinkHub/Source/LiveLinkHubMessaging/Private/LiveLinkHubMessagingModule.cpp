@@ -43,9 +43,11 @@ void FLiveLinkHubMessagingModule::StartupModule()
 	GameThreadEndpoint = FMessageEndpoint::Builder(TEXT("LiveLinkHubDiscoveryEndpoint"))
 		.Handling<FLiveLinkHubDiscoveryMessage>(this, &FLiveLinkHubMessagingModule::HandleDiscoveryMessage);
 
-
-	GameThreadEndpoint->Subscribe<FLiveLinkHubDisconnectMessage>();
-	GameThreadEndpoint->Subscribe<FLiveLinkHubDiscoveryMessage>();
+	if (GameThreadEndpoint)
+	{
+		GameThreadEndpoint->Subscribe<FLiveLinkHubDisconnectMessage>();
+		GameThreadEndpoint->Subscribe<FLiveLinkHubDiscoveryMessage>();
+	}
 #endif
 
 	SourceFilterDelegate = ILiveLinkModule::Get().RegisterMessageBusSourceFilter(FOnLiveLinkShouldDisplaySource::CreateRaw(this, &FLiveLinkHubMessagingModule::OnFilterMessageBusSource));
