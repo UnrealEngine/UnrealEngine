@@ -616,15 +616,17 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 			}
 			break;
 
+		case EDayNightCycleMode::LocalFixedTime:
+			break;
+
 		case EDayNightCycleMode::StartAtSpecifiedTime:
 		case EDayNightCycleMode::RandomStartTime:
-
-		if (!bHasAuthority && Mode != EDaySequenceModifierMode::Volume)
-		{
-			// Never set initial time of day from non-volume based modifiers if they don't have authority and aren't setting static time.
-			// We'll just get the initial time of day from the server replication.
-			return;
-		}
+			if (!bHasAuthority && Mode != EDaySequenceModifierMode::Volume)
+			{
+				// Never set initial time of day from non-volume based modifiers if they don't have authority and aren't setting static time.
+				// We'll just get the initial time of day from the server replication.
+				return;
+			}
 			
 			TargetActor->SetTimeOfDay(Time);
 #if WITH_EDITOR
@@ -635,6 +637,7 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 #if WITH_EDITOR
 		default:
 			TargetActor->SetTimeOfDayPreview(TargetActor->GetTimeOfDayPreview());
+			break;
 #endif
 		}
 	}
@@ -788,7 +791,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 		SubSection->SetRange(PlaybackRange);
 		SubSection->SetIsActive(bActivate);
 
-		if (TargetActor->GetStaticTimeMode() == EDaySequenceStaticTimeMode::LocalTimeWarp)
+		if (DayNightCycle == EDayNightCycleMode::LocalFixedTime)
 		{
 			if (FMovieSceneTimeWarpVariant* Variant = SubSection->GetTimeWarp())
 			{

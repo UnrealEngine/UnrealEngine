@@ -45,6 +45,11 @@ enum class EDayNightCycleMode : uint8
 	RandomFixedTime,
 	/** Start the day/night cycle at a random time, and allow it to continue from there */
 	RandomStartTime,
+	/**
+	 * Apply a time warp local to the modifier's sequence evaluation time.
+	 * Local time warp will not affect global time.
+	 */ 
+	LocalFixedTime
 };
 
 /** Enum that defines modifier behavior for auto enabling and computing the internal blend weight. */
