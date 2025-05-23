@@ -108,8 +108,12 @@ private:
 	// Import the given static mesh as a render mesh into the cloth collection
 	bool ImportRenderStaticMesh(const TSharedRef<FManagedArrayCollection> ClothCollection, class FText& OutErrorText);
 
-	// Find the two imported static mesh and update the dependencies
+	// Find the two imported static meshes
 	void UpdateImportedAssets(const FString& SimMeshName, const FString& RenderMeshName);
+
+	// Find an imported static mesh from the given usd prim path
+	TObjectPtr<UStaticMesh> FindImportedStaticMesh(const TArrayView<TObjectPtr<UObject>> ImportedAssetsconst, const FString& MeshPrimPath);
+
 	// Find the asset dependencies for the specified static mesh
 	TArray<TObjectPtr<UObject>> GetImportedAssetDependencies(const UObject* StaticMesh);
 
