@@ -11,7 +11,7 @@ using namespace UE::Geometry;
 void MirrorAndAppendVertices(FDynamicMesh3& Mesh, const FVector3d& PlaneNormal, const FVector3d& PlaneOrigin,
 	TArray<int32>& OutVidToMirrorMap);
 void MirrorAndAppendVerticesWithWelding(FDynamicMesh3& Mesh, const FVector3d& PlaneNormal, const FVector3d& PlaneOrigin,
-	TArray<int32>& OutVidToMirrorMap, bool bAllowBowtieVertexCreation, double PlaneTolerance);
+	TArray<int32>& OutVidToMirrorMap, bool bAllowBowtieVertexCreation, double PlaneTolerance, EMeshMirrorNormalMode WeldNormalMode);
 FVertexInfo CreateMirrorVertex(const FVertexInfo& OriginalVertexInfo, const FVector3d& PlaneNormal, double SignedDistance);
 FVertexInfo CreateMirrorVertex(const FVertexInfo& OriginalVertexInfo, const FVector3d& PlaneNormal, const FVector3d& PlaneOrigin);
 
@@ -93,7 +93,7 @@ void FMeshMirror::MirrorAndAppend(FProgressCancel* Progress)
 	if (bWeldAlongPlane)
 	{
 		MirrorAndAppendVerticesWithWelding(*Mesh, PlaneNormal, PlaneOrigin, VidToMirrorMap,
-			bAllowBowtieVertexCreation, PlaneTolerance);
+			bAllowBowtieVertexCreation, PlaneTolerance, WeldNormalMode);
 	}
 	else
 	{
@@ -233,7 +233,7 @@ void MirrorAndAppendVertices(FDynamicMesh3& Mesh, const FVector3d& PlaneNormal, 
  * @param PlaneTolerance Tolerance to use when determining whether a vertex is in the mirror plane.
  */
 void MirrorAndAppendVerticesWithWelding(FDynamicMesh3& Mesh, const FVector3d& PlaneNormal, const FVector3d& PlaneOrigin,
-	TArray<int32>& OutVidToMirrorMap, bool bAllowBowtieVertexCreation, double PlaneTolerance)
+	TArray<int32>& OutVidToMirrorMap, bool bAllowBowtieVertexCreation, double PlaneTolerance, EMeshMirrorNormalMode WeldNormalMode)
 {
 	// This will map an original vertex id to the id of its mirror. For vertices on the mirror plane,
 	// this will map the vertex id to the same vertex id, (unless we duplicate the vertex), though we
@@ -272,6 +272,8 @@ void MirrorAndAppendVerticesWithWelding(FDynamicMesh3& Mesh, const FVector3d& Pl
 	// Sort the weldable vertices into ones that will and will not actually be duplicated (vertices may
 	// need duplication if they will create non-manifold geometry after mirroring. Also, depending on settings,
 	// we may allow or disallow bowtie vertex creation.
+	const bool bHasVertexNormals = Mesh.HasVertexNormals();
+	const bool bHasAttributeNormals = Mesh.Attributes() && Mesh.Attributes()->PrimaryNormals();
 	for (int32 Vid : VerticesOnPlane)
 	{
 		// The rules we use are as follows:
@@ -346,17 +348,39 @@ void MirrorAndAppendVerticesWithWelding(FDynamicMesh3& Mesh, const FVector3d& Pl
 			FVector3d NewPosition = OldPosition - PlaneNormal.Dot(OldPosition - PlaneOrigin) * PlaneNormal;
 			Mesh.SetVertex(Vid, NewPosition);
 
-			if (Mesh.HasVertexNormals())
+			if (WeldNormalMode == EMeshMirrorNormalMode::AverageMirrorNormals)
 			{
-				FVector3f OldNormal = Mesh.GetVertexNormal(Vid);
-				FVector3f NewNormal = (OldNormal - OldNormal.Dot((FVector3f)PlaneNormal) * (FVector3f)PlaneNormal); // Not yet normalized
-
-				// For bowtie vertices, the projection of the normal onto the plane might be 0. The normal here is nonsensical anyway,
-				// so it doesn't matter what we do. Let's just leave it as is if we didn't get a projection.
-				if (Normalize(NewNormal) != 0)
+				auto ComputeVertexNormal = [&PlaneNormal](const FVector3f& OldNormal, FVector3f& NewNormal)
 				{
-					// Projection worked
-					Mesh.SetVertexNormal(Vid, NewNormal);
+					NewNormal = (OldNormal - OldNormal.Dot((FVector3f)PlaneNormal) * (FVector3f)PlaneNormal); // Not yet normalized
+				
+					// For bowtie vertices, the projection of the normal onto the plane might be 0. The normal here is nonsensical anyway,
+					// so it doesn't matter what we do. Let's just leave it as is if we didn't get a projection.
+					return Normalize(NewNormal) != 0;
+				};
+
+				if (bHasVertexNormals)
+				{
+					FVector3f OldNormal = Mesh.GetVertexNormal(Vid);
+					FVector3f NewNormal;
+					if (ComputeVertexNormal(OldNormal, NewNormal))
+					{
+						Mesh.SetVertexNormal(Vid, NewNormal);
+					}
+				}
+
+				if (bHasAttributeNormals)
+				{
+					FDynamicMeshNormalOverlay* NormalOverlay = Mesh.Attributes()->PrimaryNormals();
+					NormalOverlay->EnumerateVertexElements(Vid,[NormalOverlay, &ComputeVertexNormal](int, int ElementId, const FVector3f& OldNormal)
+					{
+						FVector3f NewNormal;
+						if (ComputeVertexNormal(OldNormal, NewNormal))
+						{
+							NormalOverlay->SetElement(ElementId, NewNormal);
+						}
+						return true;
+					});
 				}
 			}
 		}//end if not duplicating vertex

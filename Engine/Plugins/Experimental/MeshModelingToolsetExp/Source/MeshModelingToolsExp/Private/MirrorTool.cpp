@@ -64,6 +64,15 @@ TUniquePtr<FDynamicMeshOperator> UMirrorOperatorFactory::MakeNewOperator()
 	MirrorOp->bCropFirst = MirrorTool->Settings->bCropAlongMirrorPlaneFirst;
 	MirrorOp->bSimplifyAlongNewEdges = MirrorTool->Settings->bSimplifyAlongCrop;
 	MirrorOp->bWeldAlongPlane = MirrorTool->Settings->bWeldVerticesOnMirrorPlane;
+	switch (MirrorTool->Settings->WeldVerticesNormalMode)
+	{
+	case EMeshMirrorWeldNormalMode::MirrorNormals:
+		MirrorOp->WeldNormalMode = UE::Geometry::EMeshMirrorNormalMode::MirrorNormals;
+		break;
+	case EMeshMirrorWeldNormalMode::AverageMirrorNormals:
+		MirrorOp->WeldNormalMode = UE::Geometry::EMeshMirrorNormalMode::AverageMirrorNormals;
+		break;
+	}
 	MirrorOp->PlaneTolerance = MirrorTool->Settings->PlaneTolerance;
 	MirrorOp->bAllowBowtieVertexCreation = MirrorTool->Settings->bAllowBowtieVertexCreation;
 

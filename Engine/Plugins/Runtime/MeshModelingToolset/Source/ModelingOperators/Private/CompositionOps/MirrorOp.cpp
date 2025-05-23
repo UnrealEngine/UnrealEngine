@@ -3,7 +3,6 @@
 #include "CompositionOps/MirrorOp.h"
 
 #include "Operations/MeshPlaneCut.h"
-#include "Operations/MeshMirror.h"
 
 using namespace UE::Geometry;
 
@@ -49,6 +48,7 @@ void FMirrorOp::CalculateResult(FProgressCancel* Progress)
 	// Set up the mirror operation
 	FMeshMirror Mirrorer(ResultMesh.Get(), LocalPlaneOrigin, LocalPlaneNormal);
 	Mirrorer.bWeldAlongPlane = bWeldAlongPlane;
+	Mirrorer.WeldNormalMode = WeldNormalMode;
 	Mirrorer.bAllowBowtieVertexCreation = bAllowBowtieVertexCreation;
 	Mirrorer.PlaneTolerance = PlaneTolerance;
 

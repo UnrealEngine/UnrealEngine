@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "ModelingOperators.h"
 #include "Util/ProgressCancel.h"
+#include "Operations/MeshMirror.h"
 
 #define UE_API MODELINGOPERATORS_API
 
@@ -37,6 +38,9 @@ public:
 
 	/** Whether vertices on the mirror plane should be welded. Only relevant if bAppendToOriginal is true. */
 	bool bWeldAlongPlane = true;
+	
+	/** The normal compute method for welded vertices along the mirror plane. */
+	EMeshMirrorNormalMode WeldNormalMode = EMeshMirrorNormalMode::MirrorNormals;
 
 	/** Whether, when welding, new bowtie vertex creation should be allowed. */
 	bool bAllowBowtieVertexCreation = false;

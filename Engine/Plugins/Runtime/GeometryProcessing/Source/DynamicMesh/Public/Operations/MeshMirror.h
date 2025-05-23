@@ -11,6 +11,14 @@ namespace UE
 namespace Geometry
 {
 
+enum class EMeshMirrorNormalMode
+{
+	/** Normals are split and mirrored across the mirror plane. */
+	MirrorNormals = 0,
+	/** Normals are averaged with their mirrored normal across the mirror plane. */
+	AverageMirrorNormals = 1
+};
+
 class FMeshMirror
 {
 
@@ -32,6 +40,9 @@ public:
 
 	/** Whether, when using MirrorAndAppend, vertices on the mirror plane should be welded. */
 	bool bWeldAlongPlane = true;
+
+	/** The normal compute method for welded vertices along the mirror plane. */
+	EMeshMirrorNormalMode WeldNormalMode = EMeshMirrorNormalMode::MirrorNormals;
 
 	/**
 	 * Whether, when welding, the creation of new bowtie vertices should be allowed (if a point lies 

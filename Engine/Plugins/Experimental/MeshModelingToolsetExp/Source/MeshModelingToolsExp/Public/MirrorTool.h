@@ -48,6 +48,16 @@ enum class EMirrorOperationMode : uint8
 	MirrorExisting = 1,
 };
 
+UENUM()
+enum class EMeshMirrorWeldNormalMode : uint8
+{
+	/** Normals are split and mirrored across the plane. */
+	MirrorNormals = 0,
+
+	/** Normals are averaged with their mirrored normal across the plane. */
+	AverageMirrorNormals = 1
+};
+
 UCLASS(MinimalAPI)
 class UMirrorToolProperties : public UInteractiveToolPropertySet
 {
@@ -71,6 +81,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (
 		EditCondition = "OperationMode == EMirrorOperationMode::MirrorAndAppend", EditConditionHides))
 	bool bWeldVerticesOnMirrorPlane = true;
+
+	/** The normal compute method for vertices welded along the mirror plane. */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (
+		EditCondition = "OperationMode == EMirrorOperationMode::MirrorAndAppend && bWeldVerticesOnMirrorPlane", EditConditionHides))
+	EMeshMirrorWeldNormalMode WeldVerticesNormalMode = EMeshMirrorWeldNormalMode::MirrorNormals;
 
 	/** Distance (in unscaled mesh space) to allow a point to be from the plane and still consider it "on the mirror plane". */
 	UPROPERTY(EditAnywhere, Category = Options, meta = (
