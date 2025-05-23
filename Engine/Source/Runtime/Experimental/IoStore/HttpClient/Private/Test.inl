@@ -391,7 +391,7 @@ static void ChunkedTest(const ANSICHAR* TestHost)
 
 	struct FTestState
 	{
-		uint32	Size = 0;
+		int32	Size = 0;
 		uint32	Hash = 0x493;
 		uint32	ExpectedHash = 0;
 		int32	ExpectedSize = -1;
