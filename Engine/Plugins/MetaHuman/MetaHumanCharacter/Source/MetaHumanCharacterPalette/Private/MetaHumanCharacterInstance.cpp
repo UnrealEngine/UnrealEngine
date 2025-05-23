@@ -250,10 +250,26 @@ const TArray<FMetaHumanPipelineSlotSelectionData>& UMetaHumanCharacterInstance::
 	return SlotSelections;
 }
 
-TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotSelections() const
+TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior UnusedSlotBehavior) const
 {
 	TArray<FMetaHumanPinnedSlotSelection> Result;
 	Result.Reserve(SlotSelections.Num());
+
+	TArray<FName> UnusedSlotsToPin;
+	if (UnusedSlotBehavior == EMetaHumanUnusedSlotBehavior::PinnedToEmpty)
+	{
+		if (!Collection
+			|| !Collection->GetPipeline())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, 
+				"ToPinnedSlotSelections: Can't generate empty pinned slot selections for {Instance}, because there is no Collection Pipeline", 
+				GetPathName());
+
+			return Result;
+		}
+
+		Collection->GetPipeline()->GetSpecification()->Slots.GenerateKeyArray(UnusedSlotsToPin);
+	}
 
 	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : SlotSelections)
 	{
@@ -265,6 +281,20 @@ TArray<FMetaHumanPinnedSlotSelection> UMetaHumanCharacterInstance::ToPinnedSlotS
 		{
 			PinnedSelection.InstanceParameters = *Params;
 		}
+
+		// TODO: Handle sub-items
+		if (SelectionData.Selection.ParentItemPath.IsEmpty())
+		{
+			// This slot is used, so remove it from the unused list
+			UnusedSlotsToPin.Remove(SelectionData.Selection.SlotName);
+		}
+	}
+
+	// Create empty selections for any unused slots
+	for (const FName UnusedSlotName : UnusedSlotsToPin)
+	{
+		FMetaHumanPinnedSlotSelection& PinnedSelection = Result.AddDefaulted_GetRef();
+		PinnedSelection.Selection.SlotName = UnusedSlotName;
 	}
 
 	return Result;

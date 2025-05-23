@@ -42,6 +42,7 @@ void UMetaHumanCollection::Build(
 		|| !Pipeline->GetEditorPipeline())
 	{
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		return;
 	}
 
 	TArray<FMetaHumanPaletteItemPath> LocalItemsToExclude;
@@ -57,7 +58,7 @@ void UMetaHumanCollection::Build(
 			if (PinnedSelection.Selection.SlotName == NAME_None)
 			{
 				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-				continue;
+				return;
 			}
 
 			// Find out if this pinned slot has already been processed
@@ -82,11 +83,15 @@ void UMetaHumanCollection::Build(
 
 			const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
 			{
-				FMetaHumanCharacterPaletteItem PinnedItem;
-				if (!TryResolveItem(PinnedSelection.Selection.GetSelectedItemPath(), ContainingPalette, PinnedItem))
+				if (PinnedSelection.Selection.ParentItemPath.IsEmpty())
 				{
+					ContainingPalette = this;
+				}
+				else
+				{
+					// TODO: Support nested items. These are currently not possible to create, but we want to support them in future.
 					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-					continue;
+					return;
 				}
 			}
 

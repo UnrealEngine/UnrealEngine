@@ -1209,7 +1209,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 				EMetaHumanCharacterPaletteBuildQuality::Preview,
 				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 				UMetaHumanCollection::FOnBuildComplete(),
-				Collection->GetDefaultInstance()->ToPinnedSlotSelections());
+				Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
 
 			MetaHumanCharacter->MarkPackageDirty();
 		}

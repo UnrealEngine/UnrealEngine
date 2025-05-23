@@ -375,7 +375,7 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TN
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete(),
-		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections());
+		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
 }
 
 const TSharedRef<FMetaHumanCharacterEditorData>* UMetaHumanCharacterEditorSubsystem::GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const

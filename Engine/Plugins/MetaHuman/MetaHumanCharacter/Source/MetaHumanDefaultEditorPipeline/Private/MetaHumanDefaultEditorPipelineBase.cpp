@@ -1318,7 +1318,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 			TWeakObjectPtr<UMetaHumanCollection>(Collection),
 			TNotNull<FMetaHumanCollectionBuiltData*>(&CollectionBuiltData),
 			OnComplete),
-		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
+		Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
 }
 
 void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(

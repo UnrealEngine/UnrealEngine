@@ -26,6 +26,23 @@ enum class EMetaHumanCharacterAssemblyResult : uint8
 	Failed
 };
 
+/** 
+ * Determines how pipeline slots that don't have an item selected for them should be handled when 
+ * the Character Instance is converted to a set of pinned slot selections.
+ */
+enum class EMetaHumanUnusedSlotBehavior : uint8
+{
+	/** 
+	 * Unused slots should be left unpinned.
+	 * 
+	 * In the built Collection, the user will be able to assign these slots using a Character Instance.
+	 */
+	Unpinned,
+
+	/** Unused slots should be "pinned to empty", so they will not be assignable by a Character Instance. */
+	PinnedToEmpty
+};
+
 DECLARE_DYNAMIC_DELEGATE_OneParam(FMetaHumanCharacterAssembled, EMetaHumanCharacterAssemblyResult, Result);
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterAssembledNative, EMetaHumanCharacterAssemblyResult /* Result */);
 
@@ -128,7 +145,7 @@ public:
 	 * Formats the slot selections and overridden instance parameters stored in this instance to be
 	 * passed into a Collection build as pinned selections.
 	 */
-	TArray<FMetaHumanPinnedSlotSelection> ToPinnedSlotSelections() const;
+	TArray<FMetaHumanPinnedSlotSelection> ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior UnusedSlotBehavior) const;
 
 	/** 
 	 * Returns the Instance Parameters produced by the last assembly and their original values.
