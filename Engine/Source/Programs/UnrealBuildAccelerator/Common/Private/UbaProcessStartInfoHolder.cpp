@@ -116,8 +116,8 @@ namespace uba
 			if (!commands.StartsWith(TC("copy /Y \"")))
 				return false;
 
-			const tchar* fromFileBegin = commands.data + 9;
-			const tchar* fromFileEnd = TStrchr(fromFileBegin, '\"');
+			const tchar* fromFileBegin = commands.data + 8;
+			const tchar* fromFileEnd = TStrchr(fromFileBegin+1, '\"');
 			if (!fromFileEnd)
 				return false;
 			const tchar* toFileBegin = TStrchr(fromFileEnd + 1, '\"');

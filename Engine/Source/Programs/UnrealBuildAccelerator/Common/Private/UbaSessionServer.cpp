@@ -1162,7 +1162,7 @@ namespace uba
 			process.m_writtenFiles.try_emplace(destination.ToString(), casKey);
 		}
 
-		// We need to report before writing to flush out potential 
+		// We need to report before writing to flush out potential deferred cas creations
 		m_storage.ReportFileWrite(destinationKey, destination.data);
 
 		if (shouldWriteToDisk)
