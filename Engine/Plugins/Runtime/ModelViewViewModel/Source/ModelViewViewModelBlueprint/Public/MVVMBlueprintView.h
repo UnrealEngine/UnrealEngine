@@ -138,6 +138,7 @@ public:
 	UMVVMBlueprintViewEvent* AddDefaultEvent();
 	void AddEvent(UMVVMBlueprintViewEvent* Event);
 	void RemoveEvent(UMVVMBlueprintViewEvent* Event);
+	void ReplaceEvent(UMVVMBlueprintViewEvent* OldEvent, UMVVMBlueprintViewEvent* NewEvent);
 	UMVVMBlueprintViewEvent* DuplicateEvent(UMVVMBlueprintViewEvent* Event);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewEvent>> GetEvents()
@@ -153,6 +154,7 @@ public:
 	UMVVMBlueprintViewCondition* AddDefaultCondition();
 	void AddCondition(UMVVMBlueprintViewCondition* Condition);
 	void RemoveCondition(UMVVMBlueprintViewCondition* Condition);
+	void ReplaceCondition(UMVVMBlueprintViewCondition* OldCondition, UMVVMBlueprintViewCondition* NewCondition);
 	UMVVMBlueprintViewCondition* DuplicateCondition(UMVVMBlueprintViewCondition* Condition);
 
 	TArrayView<TObjectPtr<UMVVMBlueprintViewCondition>> GetConditions()
