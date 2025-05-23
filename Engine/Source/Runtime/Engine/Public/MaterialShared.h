@@ -1004,6 +1004,7 @@ struct FMaterialShaderParametersBase
 		struct
 		{
 			uint16 bIsUsedWithStaticMesh : 1;
+			uint16 bIsTranslucentSurfaceLighting : 1;
 		};
 	};
 	EBlendMode BlendMode;

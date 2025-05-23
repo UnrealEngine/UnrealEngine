@@ -5680,6 +5680,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
 	bSupportsMaterialCache = InMaterial->SupportsMaterialCache();
 	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
+	bIsTranslucentSurfaceLighting = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting; // get lighting mode for mobile translucent receive CSM 
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)
