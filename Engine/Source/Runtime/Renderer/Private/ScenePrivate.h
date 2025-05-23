@@ -2816,6 +2816,7 @@ ENUM_CLASS_FLAGS(ELightDirtyFlags);
 
 enum class ELightUpdateId : uint32 
 {
+	Invalidate,
 	Transform,
 	Color,
 	MAX
@@ -2823,6 +2824,8 @@ enum class ELightUpdateId : uint32
 
 using FSceneLightInfoUpdates = TSceneUpdateCommandQueue<FLightSceneInfo, ELightDirtyFlags, ELightUpdateId>;
 using FUpdateLightCommand = FSceneLightInfoUpdates::FUpdateCommand;
+
+using FUpdateLightInvalidateGPUState = FSceneLightInfoUpdates::TPayloadBase<ELightUpdateId::Invalidate, ELightDirtyFlags::None>;
 
 struct FUpdateLightTransformParameters : public FSceneLightInfoUpdates::TPayloadBase<ELightUpdateId::Transform, ELightDirtyFlags::None>
 {
@@ -3428,6 +3431,7 @@ public:
 	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& bOutputVelocity) const override;
 	virtual void UpdateLightTransform(ULightComponent* Light) override;
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override;
+	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override;
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override;
 	virtual void RemoveExponentialHeightFog(uint64 Id) override;
 	virtual bool HasAnyExponentialHeightFog() const override;
@@ -3997,6 +4001,9 @@ private:
 
 	template <typename UpdatePayloadType>
 	void UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloadType &&InUpdatePayload);
+
+	template <typename UpdatePayloadType>
+	void UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload);
 
 	/**
 	 * Update tracked scene state for cached CSM shadows

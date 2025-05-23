@@ -973,6 +973,18 @@ void ULightComponent::DestroyRenderState_Concurrent()
 	bAddedToSceneVisible = false;
 }
 
+void ULightComponent::UpdateProxy(FUpdateLightProxyCallback&& Func)
+{
+	if (SceneProxy)
+	{
+		UWorld* World = GetWorld();
+		if (World && World->Scene)
+		{
+			World->Scene->UpdateLightProxy(this, MoveTemp(Func));
+		}
+	}
+}
+
 #if WITH_EDITOR
 bool ULightComponent::GetMaterialPropertyPath(int32 ElementIndex, UObject*& OutOwner, FString& OutPropertyPath, FProperty*& OutProperty)
 {

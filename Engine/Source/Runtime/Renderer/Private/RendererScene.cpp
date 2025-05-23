@@ -3438,6 +3438,17 @@ void FScene::UpdateLightTransform_RenderThread(int32 LightId, FLightSceneInfo* L
 }
 
 template <typename UpdatePayloadType>
+void FScene::UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload)
+{
+	FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
+	if (LightSceneInfo->bVisible)
+	{
+		FScopeCycleCounter Context(LightSceneProxy->GetStatId());
+		SceneLightInfoUpdates->Enqueue(LightSceneInfo, MoveTemp(InUpdatePayload));
+	}
+}
+
+template <typename UpdatePayloadType>
 void FScene::UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload)
 {
 	if (LightSceneProxy)
@@ -3446,9 +3457,9 @@ void FScene::UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloa
 		if (LightSceneInfo->bVisible)
 		{
 			ENQUEUE_RENDER_COMMAND(UpdateLightTransform)(
-				[this, LightSceneInfo, UpdatePayload = MoveTemp(InUpdatePayload)] (FRHICommandListBase&) mutable
+				[this, LightSceneInfo, LightSceneProxy, UpdatePayload = MoveTemp(InUpdatePayload)] (FRHICommandListBase&) mutable
 				{
-					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
+					FScopeCycleCounter Context(LightSceneProxy->GetStatId());
 					SceneLightInfoUpdates->Enqueue(LightSceneInfo, MoveTemp(UpdatePayload));
 				});
 		}
@@ -3466,6 +3477,20 @@ void FScene::UpdateLightColorAndBrightness(ULightComponent* Light)
 		.NewColor = Light->GetColoredLightBrightness(),
 		.NewIndirectLightingScale = Light->IndirectLightingIntensity,
 		.NewVolumetricScatteringIntensity = Light->VolumetricScatteringIntensity});
+}
+
+void FScene::UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func)
+{
+	FLightSceneProxy* LightSceneProxy = Light->SceneProxy;
+	if (LightSceneProxy)
+	{
+		ENQUEUE_RENDER_COMMAND(UpdateLightProxy)(
+			[this, LightSceneProxy, Func](FRHICommandListBase&)
+			{
+				Func(LightSceneProxy);
+				UpdateLightInternal_RenderThread(LightSceneProxy, FUpdateLightInvalidateGPUState{});
+			});
+	}
 }
 
 void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
@@ -6576,6 +6601,8 @@ public:
 	/** Updates the transform of a light which has already been added to the scene. */
 	virtual void UpdateLightTransform(ULightComponent* Light) override {}
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override {}
+
+	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override {}
 
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override {}
 	virtual void RemoveExponentialHeightFog(uint64 Id) override {}

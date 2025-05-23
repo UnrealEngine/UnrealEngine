@@ -333,6 +333,8 @@ public:
 	 */
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) = 0;
 
+	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) = 0;
+
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const class FPrecomputedVisibilityHandler* PrecomputedVisibilityHandler) {}
 

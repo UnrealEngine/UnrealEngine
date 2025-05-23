@@ -12,6 +12,7 @@
 #include "Components/LightComponentBase.h"
 #include "LightComponent.generated.h"
 
+class FLightSceneProxy;
 class FLightComponentMapBuildData;
 class FStaticLightingBuildContext;
 class FStaticShadowDepthMapData;
@@ -20,6 +21,8 @@ class UMaterialInterface;
 class UPrimitiveComponent;
 class UTextureLightProfile;
 enum class ELightUnits : uint8;
+
+using FUpdateLightProxyCallback = TFunction<void(FLightSceneProxy*)>;
 
 /** 
  * A texture containing depth values of static objects that was computed during the lighting build.
@@ -356,7 +359,7 @@ public:
 
 public:
 	/** The light's scene info. */
-	class FLightSceneProxy* SceneProxy;
+	FLightSceneProxy* SceneProxy;
 
 	/**
 	 * Pushes new selection state to the render thread light proxy
@@ -497,6 +500,8 @@ protected:
 	ENGINE_API virtual bool GetMaterialPropertyPath(int32 ElementIndex, UObject*& OutOwner, FString& OutPropertyPath, FProperty*& OutProperty) override;
 #endif // WITH_EDITOR
 	//~ End USceneComponent Interface
+
+	void UpdateProxy(FUpdateLightProxyCallback&& Func);
 
 private:
 
