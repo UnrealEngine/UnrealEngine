@@ -297,6 +297,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::SrgbTextureToLinRec709,
 		mx::Category::StandardSurface,
 		mx::Category::TiledCircles,
+		mx::Category::Time, // since 1.39.3, they added a nodegraph in stdlib/genglsl/stdlib_genglsl_impl.mtlx instead of stdlib_ng.mtlx
 		mx::Category::UnifiedNoise3D,
 		mx::Category::UsdPreviewSurface
 	}
