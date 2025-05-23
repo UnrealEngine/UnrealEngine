@@ -12,7 +12,7 @@
 
 namespace Nanite {
 
-// Mesh topology implementation for FAdaptiveTesselation2.
+// Mesh topology implementation for UE::Geometry::FAdaptiveTesselation.
 //
 // TriEdgeIndex is always in [0..2] and corresponds to enumerating triangle edges and vertices in order
 // The edge connects the vertices Tri[TriEdgeIndex], Tri[(TriEdgeIndex+1)%3]. 
@@ -526,8 +526,6 @@ inline UE::Geometry::FFlipEdgeInfo FMinimalMesh::FlipEdge(const int32 TriIndex, 
 	int32 AdjEdgeC = AdjEdges[ eC ];
 	int32 AdjEdgeD = AdjEdges[ eD ];
 
-#ifndef DM3_NANITE_COMPATIBILITY
-	// original nanite code
 	Indexes[ TriIndex * 3 + 0 ] = IndexC;
 	Indexes[ TriIndex * 3 + 1 ] = IndexA;
 	Indexes[ TriIndex * 3 + 2 ] = IndexB;
@@ -536,31 +534,14 @@ inline UE::Geometry::FFlipEdgeInfo FMinimalMesh::FlipEdge(const int32 TriIndex, 
 	Indexes[ AdjTriIndex * 3 + 1 ] = IndexC;
 	Indexes[ AdjTriIndex * 3 + 2 ] = IndexD;
 
-	LinkEdge( TriIndex * 3, AdjTriIndex * 3 );
+	LinkEdge( TriIndex * 3    , AdjTriIndex * 3 );
 	LinkEdge( TriIndex * 3 + 1, AdjEdgeA );
 	LinkEdge( TriIndex * 3 + 2, AdjEdgeB );
+
 	LinkEdge( AdjTriIndex * 3 + 1, AdjEdgeC );
 	LinkEdge( AdjTriIndex * 3 + 2, AdjEdgeD );
 
 	return { { TriIndex, AdjTriIndex }, { 0, 0 } };
-#else
-	// dynamic mesh-like
-	Indexes[ AdjTriIndex * 3 + 0 ] = IndexC;
-	Indexes[ AdjTriIndex * 3 + 1 ] = IndexA;
-	Indexes[ AdjTriIndex * 3 + 2 ] = IndexB;
-
-	Indexes[ TriIndex * 3 + 0 ] = IndexA;
-	Indexes[ TriIndex * 3 + 1 ] = IndexC;
-	Indexes[ TriIndex * 3 + 2 ] = IndexD;
-
-	LinkEdge( AdjTriIndex * 3, TriIndex * 3 );
-	LinkEdge( TriIndex * 3 + 1, AdjEdgeC );
-	LinkEdge( TriIndex * 3 + 2, AdjEdgeD );
-	LinkEdge( AdjTriIndex * 3 + 1, AdjEdgeA );
-	LinkEdge( AdjTriIndex * 3 + 2, AdjEdgeB );
-
-	return { { TriIndex, AdjTriIndex }, { 0, 0 } };
-#endif
 }
 
 } // namespace Nanite

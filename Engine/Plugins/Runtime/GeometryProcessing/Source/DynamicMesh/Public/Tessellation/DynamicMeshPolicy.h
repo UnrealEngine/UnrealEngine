@@ -286,16 +286,8 @@ class FDynamicMesh3Policy
 		UE::Geometry::FFlipEdgeInfo FlipEdgeInfo;
 		FlipEdgeInfo.Triangles = DMEdgeFlipInfo.Triangles;
 
-		// FlipEdge implementation always constructs the triangles with shared edges first,
+		// FDynamicMesh3::FlipEdge always constructs the triangles with shared edges first.
 		FlipEdgeInfo.SharedEdge = FIndex2i(0, 0);
-
-#ifdef UE_DM3_NANITE_COMPATIBILITY
-		if (DMEdgeFlipInfo.Triangles[0] != TriIndex)
-		{
-			std::swap(FlipEdgeInfo.Triangles[0], FlipEdgeInfo.Triangles[1]);
-			std::swap(FlipEdgeInfo.SharedEdge[0], FlipEdgeInfo.SharedEdge[1]);
-		}
-#endif
 
 		return FlipEdgeInfo;
 	}

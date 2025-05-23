@@ -47,10 +47,6 @@ struct FFlipEdgeInfo
 	FIndex2i SharedEdge;   //< local edge index [0..2] of the new shared edge, with respect to triangle indices above
 };
 
-
-// make edge-flip in nanite code produce the same ordering as FDynamicMesh3, so that results can be compared
-#define UE_DM3_NANITE_COMPATIBILITY 
-
 // Configured by MeshT and DisplacementPolicyT, which provide mesh topology functionality and
 // evaluation/bounds of the displacement function.
 // 

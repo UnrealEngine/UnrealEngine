@@ -5,8 +5,6 @@
 #include "LerpVert.h"
 #include "Async/ParallelFor.h"
 
-#include "Tessellation/AdaptiveTessellator.h" // only for DM3_NANITE_COMPATIBILITY
-
 namespace Nanite
 {
 
@@ -885,14 +883,11 @@ void FAdaptiveTessellator::TryDelaunayFlip( uint32 EdgeIndex )
 		uint32 AdjEdgeC = AdjEdges[ eC ];
 		uint32 AdjEdgeD = AdjEdges[ eD ];
 
-	#ifndef DM3_NANITE_COMPATIBILITY
-
 		RemoveSplitRequest( TriIndex );
 		RemoveSplitRequest( AdjTriIndex );
 
 		AddFindRequest( TriIndex );
 		AddFindRequest( AdjTriIndex );
-
 
 		Indexes[ TriIndex * 3 + 0 ] = IndexC;
 		Indexes[ TriIndex * 3 + 1 ] = IndexA;
@@ -913,33 +908,6 @@ void FAdaptiveTessellator::TryDelaunayFlip( uint32 EdgeIndex )
 		TryDelaunayFlip( TriIndex * 3 + 2 );
 		TryDelaunayFlip( AdjTriIndex * 3 + 1 );
 		TryDelaunayFlip( AdjTriIndex * 3 + 2 );
-	#else
-
-	    RemoveSplitRequest( AdjTriIndex );
-		RemoveSplitRequest( TriIndex );
-		
-		AddFindRequest( AdjTriIndex );
-		AddFindRequest( TriIndex );
-		
-		Indexes[ AdjTriIndex * 3 + 0 ] = IndexC;
-		Indexes[ AdjTriIndex * 3 + 1 ] = IndexA;
-		Indexes[ AdjTriIndex * 3 + 2 ] = IndexB;
-
-		Indexes[ TriIndex * 3 + 0 ] = IndexA;
-		Indexes[ TriIndex * 3 + 1 ] = IndexC;
-		Indexes[ TriIndex * 3 + 2 ] = IndexD;
-
-		LinkEdge( AdjTriIndex * 3, TriIndex * 3 );
-		LinkEdge( TriIndex * 3 + 1, AdjEdgeC );
-		LinkEdge( TriIndex * 3 + 2, AdjEdgeD );
-		LinkEdge( AdjTriIndex * 3 + 1, AdjEdgeA );
-		LinkEdge( AdjTriIndex * 3 + 2, AdjEdgeB );
-
-		TryDelaunayFlip( TriIndex * 3 + 1 );
-		TryDelaunayFlip( TriIndex * 3 + 2 );
-		TryDelaunayFlip( AdjTriIndex * 3 + 1 );
-		TryDelaunayFlip( AdjTriIndex * 3 + 2 );
-	#endif
 	}
 }
 
