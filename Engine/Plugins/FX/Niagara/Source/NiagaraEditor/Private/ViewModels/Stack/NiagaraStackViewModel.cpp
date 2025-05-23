@@ -309,6 +309,9 @@ void UNiagaraStackViewModel::SetSearchTextExternal(const FText& NewSearchText)
 
 void UNiagaraStackViewModel::OnSearchTextChanged(const FText& SearchText)
 {
+	// If the user is searching that means we don't want to have a previous override mess with the search
+	FocusedStackEntryOverride.Reset();
+	
 	if (RootEntry && !CurrentSearchText.EqualTo(SearchText))
 	{
 		CurrentSearchText = SearchText;
@@ -335,6 +338,11 @@ const TArray<UNiagaraStackViewModel::FSearchResult>& UNiagaraStackViewModel::Get
 
 UNiagaraStackEntry* UNiagaraStackViewModel::GetCurrentFocusedEntry() const
 {
+	if(FocusedStackEntryOverride.IsValid() && FocusedStackEntryOverride->IsFinalized() == false)
+	{
+		return FocusedStackEntryOverride.Get();
+	}
+	
 	if (FocusedSearchResultCache.IsSet() && FocusedSearchResultCache->GetEntry() != nullptr && !FocusedSearchResultCache->GetEntry()->IsFinalized())
 	{
 		return FocusedSearchResultCache->GetEntry();
@@ -652,6 +660,7 @@ void UNiagaraStackViewModel::RestartSearch()
 	if(bRestartSearch == false)
 	{
 		bRestartSearch = true;
+		FocusedStackEntryOverride.Reset();
 	}
 }
 
@@ -843,6 +852,18 @@ void UNiagaraStackViewModel::SetLastScrollPosition(double InLastScrollPosition)
 	if (EmitterHandleViewModel.IsValid())
 	{
 		EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEditorData().GetStackEditorData().SetLastScrollPosition(InLastScrollPosition);
+	}
+}
+
+void UNiagaraStackViewModel::SetFocusedStackEntryOverride(UNiagaraStackEntry* InStackEntry)
+{
+	if(InStackEntry)
+	{
+		FocusedStackEntryOverride = InStackEntry;
+	}
+	else
+	{
+		FocusedStackEntryOverride.Reset();
 	}
 }
 

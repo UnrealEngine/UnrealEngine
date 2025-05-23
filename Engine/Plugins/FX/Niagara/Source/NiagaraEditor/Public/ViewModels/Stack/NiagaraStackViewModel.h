@@ -118,6 +118,8 @@ public:
 	NIAGARAEDITOR_API double GetLastScrollPosition() const;
 	NIAGARAEDITOR_API void SetLastScrollPosition(double InLastScrollPosition);
 
+	NIAGARAEDITOR_API void SetFocusedStackEntryOverride(UNiagaraStackEntry* InStackEntry);
+	
 	NIAGARAEDITOR_API virtual void Tick();
 	//~ stack search stuff
 	NIAGARAEDITOR_API void ResetSearchText();
@@ -206,12 +208,14 @@ private:
 	FOnStructureChanged StructureChangedDelegate;
 	FOnDataObjectChanged DataObjectChangedDelegate;
 
+
 	// ~Search stuff
 	FText CurrentSearchText;
 	FOnSearchCompleted SearchCompletedDelegate;
 	TArray<FSearchWorkItem> ItemsToSearch;
 	TArray<FSearchResult> CurrentSearchResults;
 	static NIAGARAEDITOR_API const double MaxSearchTime;
+	TWeakObjectPtr<UNiagaraStackEntry> FocusedStackEntryOverride;
 	TOptional<FSearchResult> FocusedSearchResultCache;
 	bool bRestartSearch;
 	bool bRefreshPending;

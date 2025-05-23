@@ -57,7 +57,7 @@ SNiagaraOverviewInlineParameterBox::~SNiagaraOverviewInlineParameterBox()
 	BoundFunctionInputs.Empty();
 }
 
-FReply SNiagaraOverviewInlineParameterBox::NavigateToStack(TWeakObjectPtr<const UNiagaraStackFunctionInput> FunctionInput)
+FReply SNiagaraOverviewInlineParameterBox::NavigateToStack(TWeakObjectPtr<UNiagaraStackFunctionInput> FunctionInput)
 {
 	// even if we can't navigate, the button should consume the input
 	if(!ModuleItem.IsValid() || !FunctionInput.IsValid() || FunctionInput->IsFinalized())
@@ -68,19 +68,13 @@ FReply SNiagaraOverviewInlineParameterBox::NavigateToStack(TWeakObjectPtr<const 
 	ModuleItem->GetSystemViewModel()->GetSelectionViewModel()->UpdateSelectedEntries({ModuleItem.Get()}, {}, true);
 
 	// we attempt to find a substitute entry, i.e. if our current input is an inline edit toggle, we try to find the input that the toggle is handling instead
-	TWeakObjectPtr<const UNiagaraStackFunctionInput> SubstituteEntry = FindSubstituteEntry(FunctionInput.Get());
+	TWeakObjectPtr<UNiagaraStackFunctionInput> SubstituteEntry = FindSubstituteEntry(FunctionInput.Get());
 	if(SubstituteEntry.IsValid())
 	{
 		FunctionInput = SubstituteEntry;
 	}
 	
-	TArray<UNiagaraStackEntry::FStackSearchItem> SearchItems;
-	FunctionInput->GetSearchItems(SearchItems);
-	if(SearchItems.Num() > 0)
-	{
-		ModuleItem->GetSystemViewModel()->GetSelectionViewModel()->GetSelectionStackViewModel()->SetSearchTextExternal(SearchItems[0].Value);
-		return FReply::Handled();
-	}
+	ModuleItem->GetSystemViewModel()->GetSelectionViewModel()->GetSelectionStackViewModel()->SetFocusedStackEntryOverride(FunctionInput.Get());
 
 	return FReply::Handled();
 }
@@ -295,7 +289,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	// we might have cases in which we don't want to display a parameter's data, such as if we only want to display a bool parameter when it is set to True
 	if(bGenerateProperWidget)
 	{
-		TWeakObjectPtr<const UNiagaraStackFunctionInput> FunctionInputWeak = FunctionInput;
+		TWeakObjectPtr<UNiagaraStackFunctionInput> FunctionInputWeak = FunctionInput;
 		
 		TSharedRef<SButton> ParameterWidgetButton = SNew(SButton)
 		.Text(DisplayedText)
@@ -373,7 +367,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 
 	if(ScriptData->InlineOverviewDisplayName.IsEmptyOrWhitespace() == false)
 	{
-		TWeakObjectPtr<const UNiagaraStackFunctionInput> FunctionInputWeak = FunctionInput;
+		TWeakObjectPtr<UNiagaraStackFunctionInput> FunctionInputWeak = FunctionInput;
 
 		TSharedRef<SButton> ParameterWidgetButton = SNew(SButton)
 		.Text(ScriptData->InlineOverviewDisplayName)
@@ -449,7 +443,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	return SNullWidget::NullWidget;
 }
 
-TWeakObjectPtr<const UNiagaraStackFunctionInput> SNiagaraOverviewInlineParameterBox::FindSubstituteEntry(const UNiagaraStackFunctionInput* InInput)
+TWeakObjectPtr<UNiagaraStackFunctionInput> SNiagaraOverviewInlineParameterBox::FindSubstituteEntry(const UNiagaraStackFunctionInput* InInput)
 {
 	// there can only be substitute entries for inline edit condition toggles
 	if(!InInput->GetInputMetaData().IsSet() || !InInput->GetInputMetaData()->bInlineEditConditionToggle)
@@ -461,7 +455,7 @@ TWeakObjectPtr<const UNiagaraStackFunctionInput> SNiagaraOverviewInlineParameter
 	ModuleItem->GetParameterInputs(AllInputs);
 
 	// we gather all edit conditions here so we can later map them back
-	for(const UNiagaraStackFunctionInput* Input : AllInputs)
+	for(UNiagaraStackFunctionInput* Input : AllInputs)
 	{
 		if(Input->GetHasEditCondition())
 		{
