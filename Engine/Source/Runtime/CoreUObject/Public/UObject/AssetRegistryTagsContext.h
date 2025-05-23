@@ -156,6 +156,8 @@ public:
 	COREUOBJECT_API bool ContainsTag(FName TagName) const;
 	/** Output function: move the given tag into the results, overwriting previous result if it exists. */
 	COREUOBJECT_API void AddTag(UObject::FAssetRegistryTag TagResult);
+	/** Removes the tag from the output. */
+	COREUOBJECT_API void RemoveTag(FName TagName);
 	/** Return the number of tags so far reported to the context, including CookTags. */
 	COREUOBJECT_API int32 GetNumTags() const;
 	/** Pass each tag so far reported to the context into the provided Visitor, including CookTags. */
@@ -183,14 +185,17 @@ public:
 	COREUOBJECT_API bool ContainsCookTag(FName TagName) const;
 	/** AddTag but for a cooktag. @see AddTag and @see FAssetRegistryTagsContext */
 	COREUOBJECT_API void AddCookTag(UObject::FAssetRegistryTag TagResult);
+	/** Removes the cooktag from the output. */
+	COREUOBJECT_API void RemoveCookTag(FName TagName);
 
 private:
 	bool TryValidateTagName(FName TagName) const;
-	FName TransformTagName(FName TagName, FStringView PrefixToAdd) const;
+	FName TransformTagName(FName TagName, FStringView PrefixToAdd, bool bCreateNameIfDoesNotExist = true) const;
 	UObject::FAssetRegistryTag& FindOrAddTagInternal(FName TagName, FStringView PrefixToAdd, bool* bOutAlreadyExists);
 	UObject::FAssetRegistryTag* FindTagInternal(FName TagName, FStringView PrefixToAdd);
 	bool ContainsTagInternal(FName TagName, FStringView PrefixToAdd) const;
 	void AddTagInternal(UObject::FAssetRegistryTag&& TagResult, FStringView PrefixToAdd);
+	void RemoveTagInternal(FName TagName, FStringView PrefixToAdd);
 
 private:
 	FAssetRegistryTagsContextData& Data;

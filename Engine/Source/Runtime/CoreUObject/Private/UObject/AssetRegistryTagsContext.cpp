@@ -4,6 +4,7 @@
 
 #include "Logging/LogMacros.h"
 #include "Misc/StringBuilder.h"
+#include "UObject/NameTypes.h"
 
 FAssetRegistryTagsContextData::FAssetRegistryTagsContextData(const UObject* CallTarget,
 	EAssetRegistryTagsCaller InCaller)
@@ -102,6 +103,11 @@ void FAssetRegistryTagsContext::AddTag(UObject::FAssetRegistryTag TagResult)
 	AddTagInternal(MoveTemp(TagResult), FStringView());
 }
 
+void FAssetRegistryTagsContext::RemoveTag(FName TagName)
+{
+	RemoveTagInternal(TagName, FStringView());
+}
+
 int32 FAssetRegistryTagsContext::GetNumTags() const
 {
 	return Data.Tags.Num();
@@ -173,6 +179,15 @@ void FAssetRegistryTagsContext::AddCookTag(UObject::FAssetRegistryTag TagResult)
 	AddTagInternal(MoveTemp(TagResult), UE::AssetRegistry::CookTagPrefix);
 }
 
+void FAssetRegistryTagsContext::RemoveCookTag(FName TagName)
+{
+	if (!WantsCookTags())
+	{
+		return;
+	}
+	RemoveTagInternal(TagName, UE::AssetRegistry::CookTagPrefix);
+}
+
 bool FAssetRegistryTagsContext::TryValidateTagName(FName TagName) const
 {
 	using namespace UE::AssetRegistry;
@@ -192,7 +207,7 @@ bool FAssetRegistryTagsContext::TryValidateTagName(FName TagName) const
 	return true;
 }
 
-FName FAssetRegistryTagsContext::TransformTagName(FName TagName, FStringView PrefixToAdd) const
+FName FAssetRegistryTagsContext::TransformTagName(FName TagName, FStringView PrefixToAdd, bool bCreateNameIfDoesNotExist) const
 {
 	if (!TryValidateTagName(TagName))
 	{
@@ -201,7 +216,7 @@ FName FAssetRegistryTagsContext::TransformTagName(FName TagName, FStringView Pre
 	if (!PrefixToAdd.IsEmpty())
 	{
 		TStringBuilder<64> TagNameStr(InPlace, PrefixToAdd, TagName);
-		TagName = FName(TagNameStr);
+		TagName = FName(TagNameStr, bCreateNameIfDoesNotExist ? FNAME_Add : FNAME_Find);
 	}
 	return TagName;
 }
@@ -241,7 +256,7 @@ UObject::FAssetRegistryTag& FAssetRegistryTagsContext::FindOrAddTagInternal(FNam
 
 UObject::FAssetRegistryTag* FAssetRegistryTagsContext::FindTagInternal(FName TagName, FStringView PrefixToAdd)
 {
-	TagName = TransformTagName(TagName, PrefixToAdd);
+	TagName = TransformTagName(TagName, PrefixToAdd, false);
 	if (TagName.IsNone())
 	{
 		return nullptr;
@@ -252,7 +267,7 @@ UObject::FAssetRegistryTag* FAssetRegistryTagsContext::FindTagInternal(FName Tag
 
 bool FAssetRegistryTagsContext::ContainsTagInternal(FName TagName, FStringView PrefixToAdd) const
 {
-	TagName = TransformTagName(TagName, PrefixToAdd);
+	TagName = TransformTagName(TagName, PrefixToAdd, false);
 	if (TagName.IsNone())
 	{
 		return false;
@@ -271,4 +286,14 @@ void FAssetRegistryTagsContext::AddTagInternal(UObject::FAssetRegistryTag&& TagR
 	UObject::FAssetRegistryTag& AddedTag = Data.Tags.FindOrAdd(TagName);
 	AddedTag = MoveTemp(TagResult);
 	AddedTag.Name = TagName;
+}
+
+void FAssetRegistryTagsContext::RemoveTagInternal(FName TagName, FStringView PrefixToAdd)
+{
+	TagName = TransformTagName(TagName, PrefixToAdd, false);
+	if (TagName.IsNone())
+	{
+		return;
+	}
+	Data.Tags.Remove(TagName);
 }
