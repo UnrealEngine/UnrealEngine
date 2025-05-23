@@ -30,6 +30,11 @@ namespace UnrealBuildTool
 		public Dictionary<string, string> ModuleNameToFileName = new Dictionary<string, string>();
 
 		/// <summary>
+		/// Map of dependencies for each merged library.
+		/// </summary>
+		public Dictionary<string, HashSet<string>> LibraryDependencies = new Dictionary<string, HashSet<string>>();
+
+		/// <summary>
 		/// Constructs the module map with the given changelist
 		/// </summary>
 		/// <param name="InBuildId">The unique build id</param>
@@ -150,6 +155,21 @@ namespace UnrealBuildTool
 					OutputWriter.WriteValue(ModuleNameToFileNamePair.Key, ModuleNameToFileNamePair.Value);
 				}
 				OutputWriter.WriteObjectEnd();
+
+				if (LibraryDependencies.Any())
+				{
+					OutputWriter.WriteObjectStart("LibraryDependencies");
+					foreach (KeyValuePair<string, HashSet<string>> LibraryNameToDependenciesPair in LibraryDependencies.Where(x => x.Value.Any()).OrderBy(x => x.Key))
+					{
+						OutputWriter.WriteArrayStart(LibraryNameToDependenciesPair.Key);
+						foreach (string DependencyName in LibraryNameToDependenciesPair.Value)
+						{
+							OutputWriter.WriteValue(DependencyName);
+						}
+						OutputWriter.WriteArrayEnd();
+					}
+					OutputWriter.WriteObjectEnd();
+				}
 
 				OutputWriter.WriteObjectEnd();
 			}

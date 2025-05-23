@@ -39,7 +39,38 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 	}
 
 	const TCHAR* Ptr = *Text;
-	if (!FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || !FSimpleParse::MatchChar(Ptr, TEXT('{')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || FSimpleParse::MatchChar(Ptr, TEXT('}')))
+
+	// Helpers
+	const auto Whitespace = [&Ptr]()
+	{
+		return FSimpleParse::MatchZeroOrMoreWhitespace(Ptr);
+	};
+	const auto ObjectStart = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT('{'));
+	};
+	const auto ObjectEnd = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT('}'));
+	};
+	const auto ArrayStart = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT('['));
+	};
+	const auto ArrayEnd = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT(']'));
+	};
+	const auto Colon = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT(':'));
+	};
+	const auto Comma = [&Ptr]()
+	{
+		return FSimpleParse::MatchChar(Ptr, TEXT(','));
+	};
+
+	if (!Whitespace() || !ObjectStart() || !Whitespace() || ObjectEnd())
 	{
 		return false;
 	}
@@ -52,7 +83,7 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 			return false;
 		}
 
-		if (!FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || !FSimpleParse::MatchChar(Ptr, TEXT(':')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+		if (!Whitespace() || !Colon() || !Whitespace())
 		{
 			return false;
 		}
@@ -64,32 +95,98 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 				return false;
 			}
 		}
+
+		// Modules is an array of ModuleName:ModulePath pairs
 		else if (Field.ToView() == TEXTVIEW("Modules"))
 		{
-			if (!FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || !FSimpleParse::MatchChar(Ptr, TEXT('{')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+			if (!Whitespace() || !ObjectStart() || !Whitespace())
 			{
 				return false;
 			}
 
-			if (!FSimpleParse::MatchChar(Ptr, TEXT('}')))
+			if (!ObjectEnd())
 			{
 				for (;;)
 				{
 					TStringBuilder<64> ModuleName;
 					TStringBuilder<80> ModulePath;
-					if (!FSimpleParse::ParseString(Ptr, ModuleName) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || !FSimpleParse::MatchChar(Ptr, TEXT(':')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr) || !FSimpleParse::ParseString(Ptr, ModulePath) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+					if (!FSimpleParse::ParseString(Ptr, ModuleName) || !Whitespace() || !Colon() || !Whitespace() || !FSimpleParse::ParseString(Ptr, ModulePath) || !Whitespace())
 					{
 						return false;
 					}
 
 					FindOrAddHeterogeneous(OutManifest.ModuleNameToFileName, ModuleName.ToView(), ModulePath.ToView());
 
-					if (FSimpleParse::MatchChar(Ptr, TEXT('}')))
+					if (ObjectEnd())
 					{
 						break;
 					}
 
-					if (!FSimpleParse::MatchChar(Ptr, TEXT(',')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+					if (!Comma() || !Whitespace())
+					{
+						return false;
+					}
+				}
+			}
+		}
+
+		// LibraryDependencies is an array of LibraryName keys to arrays of DependencyName values
+		else if (Field.ToView() == TEXTVIEW("LibraryDependencies"))
+		{
+			if (!Whitespace() || !ObjectStart() || !Whitespace())
+			{
+				return false;
+			}
+
+			if (!ObjectEnd())
+			{
+				for (;;)
+				{
+					TStringBuilder<64> LibraryName;
+					if (!FSimpleParse::ParseString(Ptr, LibraryName) || !Whitespace() || !Colon() || !Whitespace() || !ArrayStart() || !Whitespace())
+					{
+						return false;
+					}
+
+					OutManifest.LibraryDependencies.Add(LibraryName.ToString(), TArray<FString>());
+
+					for (;;)
+					{
+						TStringBuilder<64> DependencyName;
+						if (!FSimpleParse::ParseString(Ptr, DependencyName) || !Whitespace())
+						{
+							return false;
+						}
+
+						OutManifest.LibraryDependencies[LibraryName.ToString()].Add(DependencyName.ToString());
+
+						if (!Whitespace())
+						{
+							return false;
+						}
+
+						if (ArrayEnd())
+						{
+							break;
+						}
+
+						if (!Comma() || !Whitespace())
+						{
+							return false;
+						}
+					}
+
+					if (!Whitespace())
+					{
+						return false;
+					}
+
+					if (ObjectEnd())
+					{
+						break;
+					}
+
+					if (!Comma() || !Whitespace())
 					{
 						return false;
 					}
@@ -101,17 +198,17 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 			return false;
 		}
 
-		if (!FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+		if (!Whitespace())
 		{
 			return false;
 		}
 
-		if (FSimpleParse::MatchChar(Ptr, TEXT('}')))
+		if (ObjectEnd())
 		{
 			return true;
 		}
 
-		if (!FSimpleParse::MatchChar(Ptr, TEXT(',')) || !FSimpleParse::MatchZeroOrMoreWhitespace(Ptr))
+		if (!Comma() || !Whitespace())
 		{
 			return false;
 		}

@@ -2179,6 +2179,36 @@ namespace UnrealBuildTool
 						{
 							Manifest.ModuleNameToFileName[Module.Name] = Binary.OutputFilePath.GetFileName();
 						}
+
+						// In order to correctly lookup shared merged library dependencies at runtime, use decorated filenames
+						string GetFilenameFromLibraryName(string LibraryName)
+						{
+							string FilenameFragment = $"{AppName}{Rules.DecoratedSeparator}{LibraryName}";
+							IEnumerable<UEBuildBinary> Candidates = Binaries.Where(x =>
+								x.Type == UEBuildBinaryType.DynamicLinkLibrary && x.OutputFilePath.GetFileNameWithoutAnyExtensions().Contains(FilenameFragment));
+							return Candidates.FirstOrDefault()?.OutputFilePath.GetFileName().ToString() ?? LibraryName;
+						}
+
+						foreach (string Root in Rules.MergePlugins)
+						{
+							string RootFilename = GetFilenameFromLibraryName(Root);
+							if (!Manifest.LibraryDependencies.ContainsKey(RootFilename))
+							{
+								Manifest.LibraryDependencies.Add(RootFilename, new());
+							}
+						}
+
+						foreach (KeyValuePair<string, IEnumerable<string>> SharedGroupRule in Rules.MergePluginsShared)
+						{
+							foreach (string Root in SharedGroupRule.Value)
+							{
+								string RootFilename = GetFilenameFromLibraryName(Root);
+								if (Manifest.LibraryDependencies.ContainsKey(RootFilename))
+								{
+									Manifest.LibraryDependencies[RootFilename].Add(GetFilenameFromLibraryName(SharedGroupRule.Key));
+								}
+							}
+						}
 					}
 				}
 			}
@@ -3522,7 +3552,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// No non-eninge PerModuleInline files found, Fall back to Core.
+				// No non-engine PerModuleInline files found, Fall back to Core.
 				((UEBuildModuleCPP)Modules["Core"]).bCreatePerModuleFile = true;
 			}
 
@@ -3569,10 +3599,17 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool IsGameFeaturePlugin(UEBuildPlugin plugin)
+			bool CanPluginBeMerged(UEBuildPlugin plugin)
 			{
-				DirectoryReference gfpDir = DirectoryReference.Combine(ProjectDirectory, "Plugins", "GameFeatures");
-				return plugin.File.IsUnderDirectory(gfpDir);
+				if (Rules.MergeOnlyGameFeatures)
+				{
+					DirectoryReference gameFeaturesDir = DirectoryReference.Combine(ProjectDirectory, "Plugins", "GameFeatures");
+					return plugin.File.IsUnderDirectory(gameFeaturesDir);
+				}
+				else
+				{
+					return true;
+				}
 			}
 
 			void GetPluginDependencies(UEBuildPlugin plugin, ref HashSet<UEBuildPlugin> dependencies, bool recursively = false, bool checkAllPlugins = false)
@@ -3585,7 +3622,7 @@ namespace UnrealBuildTool
 						if (dependentPluginCandidates.Any())
 						{
 							UEBuildPlugin dependentPlugin = dependentPluginCandidates.First();
-							if (!dependencies.Contains(dependentPlugin) && (IsGameFeaturePlugin(dependentPlugin) || checkAllPlugins))
+							if (!dependencies.Contains(dependentPlugin) && (CanPluginBeMerged(dependentPlugin) || checkAllPlugins))
 							{
 								dependencies.Add(dependentPlugin);
 								if (recursively)
@@ -3625,79 +3662,6 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			
-			void HandleSharedLibraries(ref Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups, IReadOnlySet<string> nonRootSharedPlugins)
-			{
-				foreach (KeyValuePair<string, IEnumerable<string>> group in Rules.MergePluginsShared)
-				{
-					// Get the existing groups that will be shared
-					Dictionary<string, HashSet<UEBuildPlugin>> shared = new();
-					foreach (string dependency in group.Value)
-					{
-						if (pluginGroups.TryGetValue(dependency, out HashSet<UEBuildPlugin>? value))
-						{
-							shared.Add(dependency, value);
-						}
-					}
-
-					// Find all plugins that are referenced by more than one group or are forced into the shared set
-					HashSet<UEBuildPlugin> common = new(shared.SelectMany(x => x.Value).Where(x => shared.Count(y => y.Value.Contains(x)) > 1));
-					HashSet<UEBuildPlugin> forced = new();
-					foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in shared)
-					{
-						if (nonRootSharedPlugins.Contains(item.Key))
-						{
-							forced.UnionWith(item.Value);
-							pluginGroups.Remove(item.Key);
-						}
-						else
-						{
-							item.Value.ExceptWith(common);
-							pluginGroups.Remove(item.Key);
-							pluginGroups.Add(item.Key, item.Value);
-						}
-					}
-
-					common.UnionWith(forced);
-					pluginGroups.Add(group.Key, common);
-				}
-			}
-
-			void FindCommonPluginDependencies(ref Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups, ref Dictionary<string, HashSet<UEBuildPlugin>> testPluginGroups,
-				ref HashSet<UEBuildPlugin> outCommonPluginDependencies, ref HashSet<UEBuildPlugin> outConflictingPlugins)
-			{
-				if (pluginGroups.Any() && testPluginGroups.Any())
-				{
-					foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
-					{
-						IEnumerable<UEBuildPlugin> otherPluginDependencies = testPluginGroups
-							.Where(x => x.Key != item.Key)       // get other groups
-							.SelectMany(x => x.Value)            // get plugins
-							.Distinct()                          // unique
-							.Where(x => item.Value.Contains(x)); // that are shared here
-
-						outCommonPluginDependencies.UnionWith(otherPluginDependencies);
-						outConflictingPlugins.UnionWith(otherPluginDependencies);
-					}
-				}
-			}
-
-			void RemoveNonExclusivePlugins(ref Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups, ref Dictionary<string, HashSet<UEBuildPlugin>> additionalPluginGroups, ref HashSet<UEBuildPlugin> outConflictingPlugins)
-			{
-				if (pluginGroups.Any())
-				{
-					HashSet<UEBuildPlugin> commonPluginDependencies = new();
-					FindCommonPluginDependencies(ref pluginGroups, ref pluginGroups, ref commonPluginDependencies, ref outConflictingPlugins);
-					FindCommonPluginDependencies(ref pluginGroups, ref additionalPluginGroups, ref commonPluginDependencies, ref outConflictingPlugins);
-
-					Dictionary<string, HashSet<UEBuildPlugin>> filtered = new();
-					foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
-					{
-						filtered.Add(item.Key, new(item.Value.Except(commonPluginDependencies)));
-					}
-					pluginGroups = filtered;
-				}
-			}
 
 			UEBuildBinary executableBinary = Binaries[0];
 			executableBinary.bAllowExports = true; // Need to export symbols because other binaries might depend on this. (They will be stripped anyway if not used)
@@ -3708,161 +3672,120 @@ namespace UnrealBuildTool
 			if (Rules.MergePlugins.Any() && BuildPlugins != null)
 			{
 				// Dependency rules:
-				// - Regular (non-shared) merged libraries cannot contain plugins that are dependencies of outside plugins.
+				// - Regular (non-shared) merged libraries cannot contain plugins that are dependencies of other merged libraries.
 				// - Regular (non-shared) merged libraries can depend on any number of shared merged libraries.
-				// - Shared merged libraries cannot have dependencies at all (other than the base executable) to avoid circularity.
-				// - Plugins that are part of no merged library (shared or not) will be pulled into the executable *with their dependencies*, so they should be minimized.
+				// - Shared merged libraries cannot have dependencies other than the base executable to avoid circularity.
+				// - Plugins that are part of no merged library will be pulled into the executable *with their dependencies*, so they should be minimized.
 				// - Some plugins are organizational in nature and should be ignored for dependencies.
 
-				// Syntax
+				// Config setup:
 				// - Rules.MergePlugin represents merged libraries: everything in that plugin, direct plugin dependencies and dependent modules.
 				// - Rules.MergePluginsShared represents shared merged libraries: same as above, except it's a list of plugins, and plugins in a merged library are excluded.
-				// - Rules.MergePluginsIgnored: explicitly ignored plugins.
+				// - Rules.MergePluginsIgnored: plugins ignored during the merging process.
+				// - Rules.MergePluginsExcluded: plugins explicitly removed from all merged libraries.
 
-				// Shared merged libraries hold modules that are common to at least two in a list of root GFPs.
-				// If an entry for a shared merged library isn't also defined as a root, it'll be fully merged into the shared.
-				HashSet<string> nonRootSharedPlugins = Rules.MergePluginsShared.SelectMany(x => x.Value).Except(Rules.MergePlugins).ToHashSet();
-				IEnumerable<string> mergedPlugins = Rules.MergePlugins.Union(nonRootSharedPlugins);
-				IEnumerable<string> sharedPlugins = nonRootSharedPlugins.Where(plugin => Rules.MergePluginsShared.SelectMany(x => x.Value).Where(x => x == plugin).Count() > 1);
-				nonRootSharedPlugins.ExceptWith(sharedPlugins);
-
-				// Find the plugins to merge and gather their direct dependencies
 				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups = new();
-				foreach (string name in mergedPlugins)
+				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroupDependencies = new();
+
+				// Create plugin groups with only the root plugin
+				foreach (string name in Rules.MergePlugins)
 				{
 					UEBuildPlugin? plugin = BuildPlugins.FirstOrDefault(x => x.Name == name);
 					if (plugin == null)
 					{
-						Logger.LogInformation("Plugin {Name} not found in BuildPlugins and will not be merged", name);
-						continue;
+						Logger.LogInformation("{Name}: setup for merging but not built", name);
 					}
-					HashSet<UEBuildPlugin> needed = new();
-					needed.Add(plugin);
-					GetPluginDependencies(plugin, ref needed);
-					pluginGroups.Add(plugin.Name, needed);
+					else if (CanPluginBeMerged(plugin))
+					{
+						HashSet<UEBuildPlugin> self = new HashSet<UEBuildPlugin> { plugin };
+						HashSet<UEBuildPlugin> dependencies = new();
+						GetPluginDependencies(plugin, ref dependencies, true, false);
+
+						pluginGroups.Add(name, self);
+						pluginGroupDependencies.Add(name, dependencies);
+
+						Logger.LogInformation("{Name}: setup for merging with {0} total dependencies", name, dependencies.Count());
+					}
 				}
 
-				// For each group, find out plugin dependencies that would make sense to also merge
-				Dictionary<string, HashSet<UEBuildPlugin>> desiredPluginGroups = new();
-				foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
+				// Set up shared dynamic libraries with an empty group
+				foreach (KeyValuePair<string, IEnumerable<string>> sharedGroupRule in Rules.MergePluginsShared)
 				{
-					HashSet<UEBuildPlugin> desired = new();
-					foreach (UEBuildPlugin plugin in item.Value)
+					pluginGroups.Add(sharedGroupRule.Key, new());
+				}
+
+				// Expand dependencies from the roots
+				HashSet<UEBuildPlugin> seenPlugins = new();
+				foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> group in pluginGroups)
+				{
+					void AddPluginToGroup(UEBuildPlugin plugin, string groupName)
 					{
-						if (!desiredPluginGroups.ContainsKey(plugin.Name))
+						Logger.LogDebug("{0}: added to plugin group {1}", plugin.Name, groupName);
+
+						pluginGroups[groupName].Add(plugin);
+
+						if (plugin.Dependencies != null)
 						{
-							GetPluginDependencies(plugin, ref desired, true);
+							ProcessPluginsRecursively(groupName, plugin.Dependencies);
 						}
 					}
-					desiredPluginGroups.Add(item.Key, desired);
-				}
 
-				// Move common plugins to a new group and then remove duplicates
-				HashSet<UEBuildPlugin> conflictingPlugins = new();
-				Dictionary<string, HashSet<UEBuildPlugin>> empty = new();
-				HandleSharedLibraries(ref pluginGroups, nonRootSharedPlugins);
-				RemoveNonExclusivePlugins(ref pluginGroups, ref empty, ref conflictingPlugins);
-
-				foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
-				{
-					foreach (UEBuildPlugin plugin in item.Value)
+					void ProcessPluginsRecursively(string groupName, HashSet<UEBuildPlugin> plugins)
 					{
-						Logger.LogInformation("{0}: merged into {1} (requested)", plugin.Name, item.Key);
-					}
-				}
-
-				// Apply the same logic to desired dependencies and merge them
-				HandleSharedLibraries(ref desiredPluginGroups, nonRootSharedPlugins);
-				RemoveNonExclusivePlugins(ref desiredPluginGroups, ref pluginGroups, ref conflictingPlugins);
-				foreach (string group in pluginGroups.Keys.ToArray())
-				{
-					if (desiredPluginGroups.TryGetValue(group, out HashSet<UEBuildPlugin>? value))
-					{
-						pluginGroups[group].UnionWith(value);
-					}
-				}
-
-				// Find remaining unmerged plugins
-				IEnumerable<UEBuildPlugin> ignoredPlugins = BuildPlugins.Where(x => Rules.MergePluginsIgnored.Contains(x.Name));
-				HashSet<UEBuildPlugin> unmergablePlugins = BuildPlugins.Except(ignoredPlugins).Except(pluginGroups.SelectMany(x => x.Value)).ToHashSet();
-
-				// For all unreferenced plugins, attempt to merge them through their dependencies
-				for (int unreferencedPhaseIndex = 0; unreferencedPhaseIndex < 3; unreferencedPhaseIndex++)
-				{
-					Logger.LogInformation("Unreferenced phase {unreferencedPhaseIndex}", unreferencedPhaseIndex);
-
-					// For all unreferenced plugins, attempt to merge them through their dependencies
-					foreach (UEBuildPlugin plugin in unmergablePlugins)
-					{
-						if (!pluginGroups.SelectMany(x => x.Value).Contains(plugin))
+						foreach (UEBuildPlugin plugin in plugins)
 						{
-							HashSet<UEBuildPlugin> dependencies = new();
-							GetPluginDependencies(plugin, ref dependencies);
-
-							if (dependencies.Count() > 0)
+							if (!seenPlugins.Contains(plugin) && CanPluginBeMerged(plugin))
 							{
-								string? foundPluginGroup = pluginGroups.FirstOrDefault(x => x.Value.Intersect(dependencies).Count() == dependencies.Count()).Key;
+								seenPlugins.Add(plugin);
 
-								if (foundPluginGroup != null)
+								IEnumerable<string> groupsWithPlugin = pluginGroupDependencies.Where(x => x.Value.Contains(plugin)).Select(x => x.Key);
+
+								// Plugin is unique to this group
+								if (groupsWithPlugin.Count() == 1)
 								{
-									Logger.LogInformation("{0}: was unreferenced but will be merged with {1}", plugin.Name, foundPluginGroup);
-									pluginGroups[foundPluginGroup].Add(plugin);
-									pluginGroups[foundPluginGroup].UnionWith(dependencies);
+									AddPluginToGroup(plugin, groupName);
+								}
+
+								// Plugin is shared
+								else
+								{
+									IEnumerable<KeyValuePair<string, IEnumerable<string>>> sharedGroupCandidates =
+										Rules.MergePluginsShared.Where(x => x.Value.Intersect(groupsWithPlugin).Count() == groupsWithPlugin.Count());
+
+									if (sharedGroupCandidates.Any())
+									{
+										sharedGroupCandidates.OrderBy(x => x.Value.Count()).Reverse();
+										KeyValuePair<string, IEnumerable<string>> sharedGroupRule = sharedGroupCandidates.First();
+
+										AddPluginToGroup(plugin, sharedGroupRule.Key);
+									}
+									else
+									{
+										Logger.LogDebug("{0}: unmergeable", plugin.Name);
+									}
 								}
 							}
 						}
 					}
-				}
 
-				// Avoid merging anything that depends on a plugin already merged elsewhere, as we cannot have lateral dependencies between merged libraries
-				foreach (KeyValuePair<string, HashSet<UEBuildPlugin>> item in pluginGroups)
-				{
-					IEnumerable<UEBuildPlugin> otherMergedPlugins = pluginGroups.Where(x => x.Key != item.Key).SelectMany(x => x.Value);
-					foreach (UEBuildPlugin plugin in item.Value)
+					// There's only one entry here at this point
+					HashSet<UEBuildPlugin>? dependencies = group.Value.First().Dependencies;
+					if (dependencies != null)
 					{
-						bool shouldRemove = false;
-						List<string> conflicts = new();
-
-						HashSet<UEBuildPlugin> dependencies = new();
-						GetPluginDependencies(plugin, ref dependencies);
-
-						foreach (UEBuildPlugin dependency in dependencies)
-						{
-							if (otherMergedPlugins.Contains(dependency))
-							{
-								shouldRemove = true;
-								conflicts.Add(dependency.Name);
-							}
-						}
-
-						if (shouldRemove)
-						{
-							item.Value.Remove(plugin);
-							Logger.LogInformation("{0}: filtered out of {group} because of dependencies: {1}", plugin.Name, item.Key, String.Join(",", conflicts));
-						}
+						ProcessPluginsRecursively(group.Key, dependencies);
 					}
 				}
 
 				// At this point, we have to exclude any code that falls under remaining unmergeable plugins, dependencies included.
 				// We need that because there is no way the executable can depend on a merged library, and this remaining chunk would always be loaded as its own library.
-				unmergablePlugins.ExceptWith(pluginGroups.SelectMany(x => x.Value));
+				IEnumerable<UEBuildPlugin> ignoredPlugins = BuildPlugins.Where(x => Rules.MergePluginsIgnored.Contains(x.Name));
+				HashSet<UEBuildPlugin> unmergablePlugins = BuildPlugins.Except(ignoredPlugins).Except(pluginGroups.SelectMany(x => x.Value)).ToHashSet();
+				unmergablePlugins.UnionWith(BuildPlugins.Where(x => Rules.MergePluginsExcluded.Contains(x.Name)));
 
 				// Update unmergeable plugins by accounting for their dependencies
 				Dictionary<UEBuildPlugin, HashSet<string>> unmergeablePluginDependencies = new();
 				foreach (UEBuildPlugin plugin in unmergablePlugins)
 				{
-					if (IsGameFeaturePlugin(plugin))
-					{
-						if (conflictingPlugins.Contains(plugin))
-						{
-							Logger.LogInformation("{0}: unmergeable (conflicted plugin)", plugin.Name);
-						}
-						else
-						{
-							Logger.LogInformation("{0}: unmergeable (unreferenced or filtered out)", plugin.Name);
-						}
-					}
-
 					HashSet<UEBuildPlugin> dependencies = new();
 					GetPluginDependencies(plugin, ref dependencies, true, true);
 
@@ -3885,11 +3808,11 @@ namespace UnrealBuildTool
 				unmergablePlugins = new(unmergablePlugins.Union(unmergeablePluginDependencies.Keys));
 				foreach (KeyValuePair<UEBuildPlugin, HashSet<string>> dependency in unmergeablePluginDependencies)
 				{
-					if (IsGameFeaturePlugin(dependency.Key))
+					if (CanPluginBeMerged(dependency.Key))
 					{
 						if (dependency.Key.Modules.Any())
 						{
-							Logger.LogInformation("{0}: unmergeable (dependency of: {1})", dependency.Key, string.Join(",", dependency.Value));
+							Logger.LogDebug("{0}: unmergeable (dependency of: {1})", dependency.Key, string.Join(",", dependency.Value));
 						}
 					}
 				}

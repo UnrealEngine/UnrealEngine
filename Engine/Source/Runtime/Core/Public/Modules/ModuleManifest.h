@@ -15,6 +15,7 @@ class FModuleManifest
 public:
 	FString BuildId;
 	TMap<FString, FString> ModuleNameToFileName;
+	TMap<FString, TArray<FString>> LibraryDependencies;
 
 	/**
 	 * Default constructor 

@@ -2638,6 +2638,14 @@ namespace UnrealBuildTool
 		public List<string> MergePluginsIgnored { get; } = new();
 
 		/// <summary>
+		/// Experimental: List of plugins (and their dependencies) to explicitly exclude when processing merged libraries. Requires bMergeModules to be enabled
+		/// Ignored plugins will still be compiled but forced into the executable.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-MergePluginsExcluded=", ListSeparator = '+')]
+		public List<string> MergePluginsExcluded { get; } = new();
+
+		/// <summary>
 		/// Experimental: List of merged plugins to move common dependencies to a shared library, requires MergePlugins. Can be chained
 		/// </summary>
 		public Dictionary<string, HashSet<string>> MergePluginsShared { get; } = new();
@@ -2646,6 +2654,11 @@ namespace UnrealBuildTool
 		/// Experimental: List of merged plugins to move to the main executable, requires MergePlugins. "Engine" for all shared engine modules and "Common" for shared project modules.
 		/// </summary>
 		public List<string> MergePluginsLaunch { get; } = new();
+
+		/// <summary>
+		/// Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
+		/// </summary>
+		public bool MergeOnlyGameFeatures { get; } = true;
 
 		/// <summary>
 		/// Backing storage for the LinkType property.

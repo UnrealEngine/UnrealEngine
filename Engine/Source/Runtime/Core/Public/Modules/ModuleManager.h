@@ -706,8 +706,16 @@ private:
 	void InternalFreeLibrary(FName ModuleName, void* Handle);
 
 #if UE_MERGED_MODULES
-	/** Get all modules linking to a particular file */
-	TArray<FName> GetLibraryUsers(const FString& ModuleFile) const;
+
+	/** Get all loaded modules linked into a particular merged library */
+	TArray<FName> GetLoadedModulesForLibrary(const FString& LibraryFilename) const;
+
+	/** Get all loaded merged libraries that depend on a particular shared merged library */
+	TArray<FName> GetLoadedLibrariesForSharedLibrary(const FString& LibraryFilename) const;
+
+	/** Get all shared library dependencies, loaded or not, for a particular merged library */
+	TArray<FName> GetAllSharedLibrariesForLibrary(const FString& LibraryFilename) const;
+
 #endif // UE_MERGED_MODULES
 
 
@@ -775,6 +783,9 @@ private:
 
 	/** Merged libraries that should be unloaded after the next object cleanup, with their associated modules */
 	TMap<FString, TArray<FName>> DelayUnloadLibraries;
+
+	/** Dependency map for merged libraries, for use with shared merged libraries */
+	mutable TMap<FString, TArray<FString>> LibraryDependencies;
 
 #endif // UE_MERGED_MODULES
 };
