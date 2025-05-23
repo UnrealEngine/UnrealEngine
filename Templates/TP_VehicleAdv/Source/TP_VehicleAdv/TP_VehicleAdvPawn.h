@@ -121,6 +121,50 @@ protected:
 	/** Handles reset vehicle input */
 	void ResetVehicle(const FInputActionValue& Value);
 
+public:
+
+	/** Handle steering input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoSteering(float SteeringValue);
+
+	/** Handle throttle input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoThrottle(float ThrottleValue);
+
+	/** Handle brake input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoBrake(float BrakeValue);
+
+	/** Handle brake start input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoBrakeStart();
+
+	/** Handle brake stop input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoBrakeStop();
+
+	/** Handle handbrake start input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoHandbrakeStart();
+
+	/** Handle handbrake stop input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoHandbrakeStop();
+
+	/** Handle look input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoLookAround(float YawDelta);
+
+	/** Handle toggle camera input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoToggleCamera();
+
+	/** Handle reset vehicle input by input actions or mobile interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoResetVehicle();
+
+protected:
+
 	/** Called when the brake lights are turned on or off */
 	UFUNCTION(BlueprintImplementableEvent, Category="Vehicle")
 	void BrakeLights(bool bBraking);
