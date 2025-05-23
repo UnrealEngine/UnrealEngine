@@ -103,7 +103,7 @@ public:
     UE_API FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
 
 	/** Validate the skeletal mesh construction */
-	UE_API void ValidateSkeletalMeshes() {bValidSkeletalMeshes = true;}
+	void ValidateSkeletalMeshes() {bValidSkeletalMeshes = true;}
 
 	/** Return the collection offset given a skeletal mesh*/
 	UE_API int32 GetSkeletalMeshOffset(const TObjectPtr<USkeletalMesh>& SkeletalMesh) const;
