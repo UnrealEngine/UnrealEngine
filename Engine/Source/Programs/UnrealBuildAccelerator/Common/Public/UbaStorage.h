@@ -277,7 +277,7 @@ namespace uba
 
 		FileMappingBuffer m_casDataBuffer;
 
-		ReaderWriterLock m_deferredCasCreationLookupLock;
+		Futex m_deferredCasCreationLookupLock;
 		using NameToCas = UnorderedMap<StringKey, CasKey>;
 		struct DeferedCasCreation { StringKey fileNameKey; TString fileName; List<NameToCas::iterator> names; u64 fileSize = InvalidValue; u64 lastWriteTime = 0;};
 		UnorderedMap<CasKey, DeferedCasCreation> m_deferredCasCreationLookup;

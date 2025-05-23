@@ -817,7 +817,7 @@ namespace uba
 
 				{
 					// Check if there is a deferred creation of this file, if there is we can just as well just use the local file
-					SCOPED_WRITE_LOCK(m_deferredCasCreationLookupLock, deferredLock);
+					SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
 					auto findIt = m_deferredCasCreationLookup.find(casKey);
 					if (findIt != m_deferredCasCreationLookup.end())
 					{
