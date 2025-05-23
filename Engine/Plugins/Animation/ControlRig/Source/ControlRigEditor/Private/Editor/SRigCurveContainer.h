@@ -198,6 +198,7 @@ public:
 	*/
 	FText& GetFilterText() { return FilterText; }
 
+	void RefreshCurveList_AnyThread();
 	void RefreshCurveList();
 
 	// When a name is committed after being edited in the list
