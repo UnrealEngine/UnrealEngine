@@ -556,7 +556,7 @@ namespace uba
 		}
 		else
 		{
-			#if 1 // UBA_DEBUG // This should never happen
+			#if UBA_DEBUG // This should never happen
 			SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
 			auto findIt = m_deferredCasCreationLookupByName.find(fileNameKey);
 			if (findIt != m_deferredCasCreationLookupByName.end() && findIt->second != casKey)
