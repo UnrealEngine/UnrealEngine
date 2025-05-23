@@ -220,8 +220,12 @@ void FGLTFComponentConverter::ConvertComponentSpecialization(const USceneCompone
 	else if (const ULevelInstanceComponent* LevelInstanceComponent = Cast<ULevelInstanceComponent>(SceneComponent))
 	{
 		const ALevelInstance* LevelInstance = Cast<ALevelInstance>(Owner);
-		
-		TArray<TObjectPtr<AActor>> Actors = LevelInstance->GetLoadedLevel()->Actors;
+
+		TArray<TObjectPtr<AActor>> Actors;
+		if (const ULevel* LoadedLevel = LevelInstance->GetLoadedLevel())
+		{
+			Actors = LoadedLevel->Actors;
+		}
 
 		for (const AActor* LevelActor : Actors)
 		{
