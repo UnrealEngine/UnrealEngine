@@ -27,7 +27,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Ed
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Object.Object); ActorInstance != nullptr)
 				{
-					Context.AddColumn(Row, FVisibleInEditorColumn{ .bIsVisibleInEditor = !ActorInstance->IsHiddenEd() });
+					Context.AddColumn(Row, FVisibleInEditorColumn{ .bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor() });
 				}
 			})
 		.Where()
@@ -49,7 +49,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Object.Object); ActorInstance != nullptr)
 				{
-					VisibilityColumn.bIsVisibleInEditor = !ActorInstance->IsHiddenEd();
+					VisibilityColumn.bIsVisibleInEditor = !ActorInstance->IsTemporarilyHiddenInEditor();
 				}
 			})
 		.Where()
