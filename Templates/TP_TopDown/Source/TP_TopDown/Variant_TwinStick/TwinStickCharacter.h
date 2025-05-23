@@ -153,6 +153,28 @@ protected:
 
 public:
 
+	/** Handles move inputs from both input actions and touch interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoMove(float AxisX, float AxisY);
+
+	/** Handles aim inputs from both input actions and touch interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoAim(float AxisX, float AxisY);
+
+	/** Handles dash inputs from both input actions and touch interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoDash();
+
+	/** Handles shoot inputs from both input actions and touch interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoShoot();
+
+	/** Handles aoe attack inputs from both input actions and touch interface */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void DoAoEAttack();
+
+public:
+
 	/** Applies collision impact to the player */
 	void HandleDamage(float Damage, const FVector& DamageDirection);
 
