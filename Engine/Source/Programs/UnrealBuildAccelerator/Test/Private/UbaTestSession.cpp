@@ -524,7 +524,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		return TC("c:\\windows\\system32\\ping.exe");
 		#elif PLATFORM_LINUX
-		return TC("/usr/bin/zip");
+		return TC("/usr/bin/cat");
 		#else
 		return TC("/sbin/zip");
 		#endif
@@ -534,6 +534,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		return TC("-n 1 localhost");
+		#elif PLATFORM_LINUX
+		return TC("--help");
 		#else
 		return TC("-help");
 		#endif
@@ -543,6 +545,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		return TC("Pinging ");
+		#elif PLATFORM_LINUX
+		return TC("cat [OPTION]");
 		#else
 		return TC("zip [-options]");
 		#endif
@@ -869,6 +873,35 @@ namespace uba
 					return false;
 
 
+				return true;
+			});
+	}
+
+	bool TestSessionSpecialCopy(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		return SetupServerSession(logger, testRootDir, true, true, config,
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
+			{
+				if (!CreateTestFile(logger, workingDir, TCV("File.h"), TCV("0")))
+					return false;
+
+				ProcessStartInfo processInfo;
+				processInfo.application = TC("cmd.exe");
+				processInfo.workingDir = workingDir.data;
+				processInfo.arguments = TC("/c copy /Y \"File.h\" \"File2.h\"");
+				ProcessHandle process = sessionServer.RunProcess(processInfo);
+				if (!process.IsValid())
+					return logger.Error(TC("Failed to start process"));
+				if (!process.WaitForExit(GetTimeoutTime()))
+					return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
+				if (!Equals(process.GetStartInfo().application, TC("ubacopy")))
+					return logger.Error(TC("Special copy was not used"));
+				u32 exitCode = process.GetExitCode();
+				if (exitCode != 0)
+					return logger.Error(TC("Special copy failed"));
+				if (!FileExists(logger, workingDir, TCV("File2.h")))
+					return false;
 				return true;
 			});
 	}

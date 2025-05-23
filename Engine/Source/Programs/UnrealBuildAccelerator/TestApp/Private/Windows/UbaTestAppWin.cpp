@@ -344,9 +344,31 @@ int wmain(int argc, wchar_t* argv[])
 			return LogError(L"Failed to write 3 bytes to file %s", file);
 		CloseHandle(wh);
 	}
+	else if (wcsncmp(argv[1], L"-read=", 6) == 0)
+	{
+		int callIndex = _wtoi(argv[1] + 6);
+
+		wchar_t buf[32];
+		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
+		if (read == -1)
+			return -1;
+		buf[read*2] = 0;
+
+		int readIndex = _wtoi(buf);
+		if (callIndex != readIndex)
+			return LogError(L"callIndex different from readIndex");
+		return 0;
+	}
+	else if (wcsncmp(argv[1], L"-write=", 7) == 0)
+	{
+		int callIndex = _wtoi(argv[1] + 7);
+		wchar_t buf[32];
+		buf[0] = wchar_t('1' + callIndex);
+		return WriteTestFile(buf, 2, L"SpecialFile1");
+	}
 	else if (wcsncmp(argv[1], L"-readwrite=", 11) == 0)
 	{
-		int callIndex = _wtoi(argv[1] + 11);(void)callIndex;
+		int callIndex = _wtoi(argv[1] + 11);
 
 		wchar_t buf[32];
 		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");

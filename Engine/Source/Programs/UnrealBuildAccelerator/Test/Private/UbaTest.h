@@ -16,8 +16,9 @@ namespace uba
 	class SessionServer;
 	struct ProcessStartInfo;
 
-	bool CreateTestFile(LoggerWithWriter& logger, StringView testRootDir, StringView fileName, StringView content);
-	bool DeleteTestFile(LoggerWithWriter& logger, StringView testRootDir, StringView fileName);
+	bool CreateTestFile(Logger& logger, StringView testRootDir, StringView fileName, StringView content);
+	bool DeleteTestFile(Logger& logger, StringView testRootDir, StringView fileName);
+	bool FileExists(Logger& logger, StringView dir, StringView fileName);
 
 	using RunProcessFunction = Function<ProcessHandle(const ProcessStartInfo&)>;
 	using TestSessionFunction = Function<bool(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)>;

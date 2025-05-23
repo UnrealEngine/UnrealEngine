@@ -77,6 +77,7 @@ namespace uba
 		UBA_TEST(TestVirtualFile) \
 		UBA_TEST(TestRemoteVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
+		UBA_TEST(TestSessionSpecialCopy) \
 
 
 #define UBA_LINUX_TESTS \
