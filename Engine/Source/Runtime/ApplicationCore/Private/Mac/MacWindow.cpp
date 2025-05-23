@@ -96,7 +96,6 @@ void FMacWindow::Initialize( FMacApplication* const Application, const TSharedRe
 			[WindowHandle setReleasedWhenClosed:NO];
 			[WindowHandle setWindowMode: EWindowMode::Windowed];
 			[WindowHandle setAcceptsInput: Definition->AcceptsInput];
-			[WindowHandle setDisplayReconfiguring: false];
 			[WindowHandle setAcceptsMouseMovedEvents: YES];
 			[WindowHandle setDelegate: WindowHandle];
 
@@ -590,12 +589,6 @@ void FMacWindow::OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayCh
 		{
 			[WindowHandle setMovable: YES];
 			[WindowHandle setMovableByWindowBackground: NO];
-			
-			[WindowHandle setDisplayReconfiguring: true];
-		}
-		else if(Flags & kCGDisplayDesktopShapeChangedFlag)
-		{
-			[WindowHandle setDisplayReconfiguring: false];
 		}
 	}
 }

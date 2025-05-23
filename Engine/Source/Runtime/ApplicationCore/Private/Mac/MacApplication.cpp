@@ -129,6 +129,7 @@ FMacApplication::FMacApplication()
 ,	AccessibilityCacheTimer(Nil)
 ,	AccessibilityAnnouncementDelayTimer(Nil)
 #endif
+,	bDisplayReconfiguring(false)
 {
 	TextInputMethodSystem = MakeShareable(new FMacTextInputMethodSystem);
 	if (!TextInputMethodSystem->Initialize())
@@ -694,8 +695,16 @@ NSEvent* FMacApplication::HandleNSEvent(NSEvent* Event)
 void FMacApplication::OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags, void* UserInfo)
 {
 	FMacApplication* App = (FMacApplication*)UserInfo;
-	if (Flags & kCGDisplayDesktopShapeChangedFlag)
+
+	
+	if(Flags & kCGDisplayBeginConfigurationFlag)
 	{
+		App->bDisplayReconfiguring = true;
+	}
+	else if (Flags & kCGDisplayDesktopShapeChangedFlag)
+	{
+		App->bDisplayReconfiguring = false;
+
 		App->UpdateScreensArray();
 
 		// Slate needs to know when desktop size changes.
@@ -1206,13 +1215,24 @@ void FMacApplication::OnWindowDidMove(TSharedRef<FMacWindow> Window)
     }
     else
     {
-		// Make sure to take notch and padding into account
-        NSRect WindowFrame = [Window->GetWindowHandle() frame];
-        NSRect OpenGLFrame = [Window->GetWindowHandle() openGLFrame];
+		__block NSRect WindowFrame, OpenGLFrame;
+		MainThreadCall(^{
+			// Make sure to take notch and padding into account
+			WindowFrame = [Window->GetWindowHandle() frame];
+			OpenGLFrame = [Window->GetWindowHandle() openGLFrame];
+		});
 
         const double X = WindowFrame.origin.x;
         const double Y = WindowFrame.origin.y + OpenGLFrame.size.height;
 
+		
+		// Update ScreensArray when displays are reconfiguring to have up to date informations
+		// This is to prevent UE-176002 that happened because UpdateScreensArray is called once
+		// the display reconfiguring is done but OnWindowDidResize is call during the reconfiguring
+		if (bDisplayReconfiguring)
+		{
+			UpdateScreensArray();
+		}
         FVector2D SlatePosition = ConvertCocoaPositionToSlate(X, Y);
         
         MessageHandler->OnMovedWindow(Window, FMath::TruncToInt(SlatePosition.X), FMath::TruncToInt(SlatePosition.Y));

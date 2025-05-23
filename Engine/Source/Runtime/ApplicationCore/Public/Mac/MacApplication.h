@@ -237,6 +237,8 @@ public:
 	void OnWindowActivationChanged(const TSharedRef<FMacWindow>& Window, const EWindowActivation ActivationType);
 
 	static void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags, void* UserInfo);
+	
+	inline bool IsDisplayReconfiguring() const { return bDisplayReconfiguring; }
 
 public:
     virtual IInputInterface* GetInputInterface() override { return this; }
@@ -414,6 +416,8 @@ private:
 	
 	NSTimer* AccessibilityAnnouncementDelayTimer;
 #endif
+	
+	bool bDisplayReconfiguring;
 
 	friend class FMacWindow;
 };

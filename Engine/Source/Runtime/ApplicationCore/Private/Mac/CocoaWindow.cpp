@@ -25,7 +25,6 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 {
 	WindowMode = EWindowMode::Windowed;
 	bAcceptsInput = false;
-	bDisplayReconfiguring = false;
 	bRenderInitialized = false;
 	bIsBeingOrderedFront = false;
 	bIsBeingResized = false;
@@ -81,11 +80,6 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (EWindowMode::Type)windowMode
 {
 	return WindowMode;
-}
-
-- (void)setDisplayReconfiguring:(bool)bIsDisplayReconfiguring
-{
-	bDisplayReconfiguring = bIsDisplayReconfiguring;
 }
 
 - (void)orderFrontAndMakeMain:(bool)bMain andKey:(bool)bKey
@@ -362,7 +356,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	CachedScreen = [self screen];
 	// The windowdidChangeScreen notification only comes after you finish dragging.
 	// It does however, work fine for handling display arrangement changes that cause a window to go offscreen.
-	if (bDisplayReconfiguring)
+	if (MacApplication && MacApplication->IsDisplayReconfiguring())
 	{
 		SCOPED_AUTORELEASE_POOL;
 		NSScreen* Screen = [self screen];

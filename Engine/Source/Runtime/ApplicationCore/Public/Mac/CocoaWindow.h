@@ -16,7 +16,6 @@
 @interface FCocoaWindow : NSWindow <NSWindowDelegate, NSDraggingDestination>
 {
 	EWindowMode::Type WindowMode;
-	bool bDisplayReconfiguring;
 	bool bRenderInitialized;
 	bool bIsBeingOrderedFront;
 	CGFloat Opacity;
@@ -57,9 +56,6 @@
 
 /**	@return The current mode for this Cocoa window. */
 - (EWindowMode::Type)windowMode;
-
-/** Mutator that specifies that the display arrangement is being reconfigured when bIsDisplayReconfiguring is true. */
-- (void)setDisplayReconfiguring:(bool)bIsDisplayReconfiguring;
 
 /** Order window to the front. */
 - (void)orderFrontAndMakeMain:(bool)bMain andKey:(bool)bKey;
