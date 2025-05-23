@@ -12,7 +12,8 @@ public class astcenc : ModuleRules
 	{
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			DynamicLibNamePrefix = "astcenc_thunk_win64_";
+			string ArchName = (Target.Architecture == UnrealArch.Arm64) ? "winarm64" : "win64";
+			DynamicLibNamePrefix = "astcenc_thunk_" + ArchName + "_";
 			DynamicLibNameSuffix = ".dll";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
