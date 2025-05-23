@@ -1294,7 +1294,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	FRDGScatterUploadBuilder* Builder = FRDGScatterUploadBuilder::Create(GraphBuilder);
 
 	Builder->AddPass(GraphBuilder, TransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
-		[Indirections = Context.Indirections, Primitives = Context.Primitives] (FRDGScatterUploader& Uploader)
+		[Indirections = Context.Indirections, Primitives = Context.Primitives] (FRDGScatterUploader& ScatterUploader)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransformsTask);
 
@@ -1327,7 +1327,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 				for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
 				{
 					{
-						FCompressedBoneTransform* DstCurrentTransforms = (FCompressedBoneTransform*)Uploader.Add_GetRef(DstTransformIndex, TransformCount);
+						FCompressedBoneTransform* DstCurrentTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, TransformCount);
 
 					#if USE_COMPRESSED_BONE_TRANSFORM
 						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
@@ -1341,7 +1341,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 					if (bHasValidPreviousTransforms)
 					{
-						FCompressedBoneTransform* DstPreviousTransforms = (FCompressedBoneTransform*)Uploader.Add_GetRef(DstTransformIndex + TransformCount, TransformCount);
+						FCompressedBoneTransform* DstPreviousTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex + TransformCount, TransformCount);
 
 					#if USE_COMPRESSED_BONE_TRANSFORM
 						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
@@ -1360,7 +1360,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 			}
 			else
 			{
-				FCompressedBoneTransform* DstTransforms = (FCompressedBoneTransform*)Uploader.Add_GetRef(DstTransformIndex, TotalTransformCount);
+				FCompressedBoneTransform* DstTransforms = (FCompressedBoneTransform*)ScatterUploader.Add_GetRef(DstTransformIndex, TotalTransformCount);
 
 				// Data is invalid, replace with reference pose
 				for (uint32 TransformIndex = 0; TransformIndex < TotalTransformCount; ++TransformIndex)
