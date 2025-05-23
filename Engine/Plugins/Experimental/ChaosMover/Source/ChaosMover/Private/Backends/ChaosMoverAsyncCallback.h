@@ -49,5 +49,7 @@ namespace UE::ChaosMover
 		virtual void ProcessInputs_Internal(int32 PhysicsStep) override;
 		virtual void OnPreSimulate_Internal() override;
 		virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override;
+
+		void GeCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const;
 	};
 }

@@ -35,6 +35,27 @@ void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulatio
 	}
 }
 
+void UChaosCharacterMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
+{
+	Super::DoQueueNextMode(DesiredModeName, bShouldReenter);
+
+	if (QueuedModeTransitionName != NAME_None)
+	{ 
+		const FName NextModeName = QueuedModeTransitionName;
+		if (NextModeName != NAME_None)
+		{
+			UE_LOG(LogMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s) with (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(GetOwner()->GetLocalRole()), *NextModeName.ToString(), *DesiredModeName.ToString());
+		}
+	}
+
+	QueuedModeTransitionName = DesiredModeName;
+}
+
+void UChaosCharacterMoverComponent::ClearQueuedMode()
+{
+	QueuedModeTransitionName = NAME_None;
+}
+
 void UChaosCharacterMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)
 {
 	Super::SetAdditionalSimulationOutput(Data);
@@ -63,16 +84,24 @@ void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMover
 {
 	Super::ProduceInput(DeltaTimeMS, Cmd);
 
+	check(Cmd);
+
 	// Add launch input data if launch velocity is set
 	if (!LaunchVelocityOrImpulse.IsZero())
 	{
-		check(Cmd);
-
 		FChaosMoverLaunchInputs& LaunchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverLaunchInputs>();
 		LaunchInputs.LaunchVelocityOrImpulse = LaunchVelocityOrImpulse;
 		LaunchInputs.Mode = LaunchMode;
 
 		LaunchVelocityOrImpulse = FVector::ZeroVector;
+	}
+
+	if (QueuedModeTransitionName != NAME_None)
+	{
+		FCharacterDefaultInputs& CharacterDefaultInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+		CharacterDefaultInputs.SuggestedMovementMode = QueuedModeTransitionName;
+
+		ClearQueuedMode();
 	}
 }
 

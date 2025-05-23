@@ -22,6 +22,7 @@ public:
 
 	CHAOSMOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const override;
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
+	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
 
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
@@ -36,9 +37,14 @@ protected:
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
 	CHAOSMOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data) override;
 
+	CHAOSMOVER_API void ClearQueuedMode();
+
 	bool bFloorResultSet = false;
 	FFloorCheckResult LatestFloorResult;
 
 	FVector LaunchVelocityOrImpulse = FVector::ZeroVector;
 	EChaosMoverVelocityEffectMode LaunchMode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
+
+	// Queued immediate mode transition, it will be transmitted to the PT next time ProduceInput is called
+	FName QueuedModeTransitionName = NAME_None;
 };

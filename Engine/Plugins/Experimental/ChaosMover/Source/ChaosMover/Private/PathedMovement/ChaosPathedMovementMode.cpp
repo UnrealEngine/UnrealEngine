@@ -1,0 +1,553 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
+
+#include "ChaosMover/PathedMovement/ChaosPathedMovementPatternBase.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
+#include "ChaosMover/ChaosMoverLog.h"
+#include "MoverComponent.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
+#include "Framework/Threading.h"
+#include "Kismet/KismetMathLibrary.h"
+#include "Misc/DataValidation.h"
+
+#if WITH_EDITOR
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SCS_Node.h"
+#include "Components/PrimitiveComponent.h"
+#endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPathedMovementMode)
+
+#define LOCTEXT_NAMESPACE "UChaosPathedMovementMode"
+
+UChaosPathedMovementMode::UChaosPathedMovementMode(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+{
+	bSupportsAsync = true;
+
+	// Sets stiff constraint properties by default
+	SetDefaultJointConstraintProperties();
+}
+
+void UChaosPathedMovementMode::OnRegistered(const FName ModeName)
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	Super::OnRegistered(ModeName);
+
+	InitializePath();
+
+	ImmediatePhysics::UpdateJointSettingsFromConstraintProfile(JointConstraintProperties, JointSettings);
+}
+
+bool UChaosPathedMovementMode::ShouldUseConstraint() const
+{
+	return bUseJointConstraint;
+}
+
+const Chaos::FPBDJointSettings& UChaosPathedMovementMode::GetConstraintSettings() const
+{
+	return JointSettings;
+}
+
+void UChaosPathedMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+{
+}
+
+void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+#if !UE_BUILD_SHIPPING
+	DebugData.Advance();
+#endif // !UE_BUILD_SHIPPING
+
+	// We retrieve the previous properties so we can compare with the new. If there are none we default to FChaosPathedMovementState()
+	const FChaosPathedMovementState* FoundPreviousMoveState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FChaosPathedMovementState>();
+	const FChaosPathedMovementState PreviousMoveState = FoundPreviousMoveState ? *FoundPreviousMoveState : FChaosPathedMovementState();	
+	const FChaosMutablePathedMovementProperties& PreviousProperties = PreviousMoveState.PropertiesInEffect;
+
+	const FChaosPathedMovementInputs* PathedMovementInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FChaosPathedMovementInputs>();
+	const FChaosMutablePathedMovementProperties& InputProperties = PathedMovementInputs ? PathedMovementInputs->Props : PreviousProperties;
+
+	// We initialize the output move state from the previous move state
+	FChaosPathedMovementState& OutputPathedMovemenState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FChaosPathedMovementState>();
+	// We initialize the output movement state from the previous movement state
+	OutputPathedMovemenState = PreviousMoveState;
+
+	
+	bool bReceivedNewStartRequest = false;
+
+	// If we have inputs,
+	if (PathedMovementInputs
+		// ... and we have reached the frame at which they should enter into effect
+		&& (Params.TimeStep.ServerFrame >= PathedMovementInputs->LastChangeFrame)
+		// ... and they are different than the ones in effect currently
+		//         or the input's MovementStartFrame is later than the output's movement start frame
+		&& ((PreviousProperties != PathedMovementInputs->Props)
+			|| (PathedMovementInputs->MovementStartFrame > OutputPathedMovemenState.LatestMovementStartFrame)))
+	{
+		bReceivedNewStartRequest = PathedMovementInputs->Props.bWantsToPlay
+			&& (!PreviousProperties.bWantsToPlay
+			    || PathedMovementInputs->MovementStartFrame > OutputPathedMovemenState.LatestMovementStartFrame);
+
+		// ... then the input properties enter into effect
+		OutputPathedMovemenState.PropertiesInEffect = PathedMovementInputs->Props;
+	}
+
+	// PropertiesInEffect is const here, to indicate it is a bad idea to modify those, since they are used to detect external changes in mutable properties,
+	// which would become confusing if modified internally.
+	const FChaosMutablePathedMovementProperties& CurrentProperties = OutputPathedMovemenState.PropertiesInEffect;
+
+	// These booleans will determine whether events get fired at the end of this 
+	bool bHasJustFinished = false;
+	bool bHasJustBounced = false;
+	bool bJustRestarted = false;
+	bool bWasStoppedJustRequested = PreviousProperties.bWantsToPlay && !CurrentProperties.bWantsToPlay;
+
+	// When bWantsReversePlayback changes and we are still playing, we change the direction of motion
+	bool bIsInReverseJustChanged = PreviousProperties.bWantsReversePlayback != CurrentProperties.bWantsReversePlayback;
+	if (!OutputPathedMovemenState.bHasFinished && bIsInReverseJustChanged)
+	{
+		OutputPathedMovemenState.bIsPathFractionIncreasing = !OutputPathedMovemenState.bIsPathFractionIncreasing;
+	}
+
+	// Reset bHasFinished if we are restarting
+	if (bReceivedNewStartRequest && OutputPathedMovemenState.bHasFinished)
+	{
+		OutputPathedMovemenState.bHasFinished = false;
+		// We initialize the direction of motion to respect reverse playback on start
+		OutputPathedMovemenState.bIsPathFractionIncreasing = !CurrentProperties.bWantsReversePlayback;
+		if (CurrentProperties.bWantsOneWayPlayback)
+		{
+			if (OutputPathedMovemenState.CurrentPathFraction == (OutputPathedMovemenState.bIsPathFractionIncreasing ? 1.0f : 0.0f))
+			{
+				OutputPathedMovemenState.CurrentPathFraction = 1.0f - OutputPathedMovemenState.CurrentPathFraction;
+			}
+		}
+	}
+
+	bool bLoopingJustChanged = PreviousProperties.bWantsLoopingPlayback != CurrentProperties.bWantsLoopingPlayback;
+	if (bLoopingJustChanged && CurrentProperties.bWantsToPlay && OutputPathedMovemenState.bHasFinished)
+	{
+		OutputPathedMovemenState.bHasFinished = false;
+		bJustRestarted = true;
+	}
+
+	if (CurrentProperties.bWantsToPlay && (!PreviousMoveState.bHasFinished || bReceivedNewStartRequest))
+	{
+		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
+		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / OneWayPlaybackDuration) : 0.0f;
+		const float Direction = OutputPathedMovemenState.bIsPathFractionIncreasing ? 1.0f : -1.0f;
+		const float DeltaPathFraction = Direction * PlaybackSpeed * FrameDuration;
+		const float NewPathFraction = OutputPathedMovemenState.CurrentPathFraction + DeltaPathFraction;
+
+		if (CurrentProperties.bWantsOneWayPlayback)
+		{
+			// One way forward playback
+			if (OutputPathedMovemenState.bIsPathFractionIncreasing)
+			{
+				if (NewPathFraction >= 1.0f)
+				{
+					if (CurrentProperties.bWantsLoopingPlayback)
+					{
+						OutputPathedMovemenState.CurrentPathFraction = FMath::Fmod(NewPathFraction, 1.0f);
+						bJustRestarted = true;
+					}
+					else
+					{
+						OutputPathedMovemenState.CurrentPathFraction = 1.0f;
+						OutputPathedMovemenState.bHasFinished = true;
+						bHasJustFinished = true;
+					}
+				}
+				else
+				{
+					OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+				}
+			}
+			else // One way reverse playback
+			{
+				if (NewPathFraction <= 0.0f)
+				{
+					if (CurrentProperties.bWantsLoopingPlayback)
+					{
+						OutputPathedMovemenState.CurrentPathFraction = 1.0f - FMath::Fmod(-NewPathFraction, 1.0f);
+						bJustRestarted = true;
+					}
+					else
+					{
+						OutputPathedMovemenState.CurrentPathFraction = 0.0f;
+						OutputPathedMovemenState.bHasFinished = true;
+						bHasJustFinished = true;
+					}
+				}
+				else
+				{
+					OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+				}
+			}
+		}
+		else
+		{
+			// Round-trip playback
+			if (OutputPathedMovemenState.bIsPathFractionIncreasing && NewPathFraction >= 1.0f)
+			{
+				if (!CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
+				{
+					OutputPathedMovemenState.bIsPathFractionIncreasing = false;
+					OutputPathedMovemenState.CurrentPathFraction = 1.0f - FMath::Fmod(NewPathFraction, 1.0f);
+					bHasJustBounced = true;
+				}
+				else
+				{
+					OutputPathedMovemenState.CurrentPathFraction = 1.0f;
+					OutputPathedMovemenState.bHasFinished = true;
+					bHasJustFinished = true;
+				}
+			}
+			else if (!OutputPathedMovemenState.bIsPathFractionIncreasing && NewPathFraction <= 0.0f)
+			{
+				if (CurrentProperties.bWantsReversePlayback || CurrentProperties.bWantsLoopingPlayback)
+				{
+					OutputPathedMovemenState.bIsPathFractionIncreasing = true;
+					OutputPathedMovemenState.CurrentPathFraction = FMath::Fmod(-NewPathFraction, 1.0f);
+					bHasJustBounced = true;
+				}
+				else
+				{
+					OutputPathedMovemenState.CurrentPathFraction = 0.0f;
+					OutputPathedMovemenState.bHasFinished = true;
+					bHasJustFinished = true;
+				}
+			}
+			else
+			{
+				OutputPathedMovemenState.CurrentPathFraction = NewPathFraction;
+			}
+		}
+	}
+
+	if (bIsInReverseJustChanged)
+	{
+		OnInReverseChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsReversePlayback);
+	}
+	if (bLoopingJustChanged)
+	{
+		OnLoopingChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsLoopingPlayback);
+	}
+	bool bOneWayJustChanged = CurrentProperties.bWantsOneWayPlayback != PreviousProperties.bWantsOneWayPlayback;
+	if (bOneWayJustChanged)
+	{
+		OnOneWayChanging(Params.TimeStep.BaseSimTimeMs, CurrentProperties.bWantsLoopingPlayback);
+	}
+
+	if (bReceivedNewStartRequest)
+	{
+		OnPlaybackStarting(Params.TimeStep.BaseSimTimeMs);
+		OutputPathedMovemenState.LatestMovementStartFrame = Params.TimeStep.ServerFrame;
+	}
+
+	if ((bWasStoppedJustRequested && !OutputPathedMovemenState.bHasFinished) || bHasJustFinished)
+	{
+		OnPlaybackStopping(Params.TimeStep.BaseSimTimeMs, bHasJustFinished);
+	}
+
+	if (bHasJustBounced)
+	{
+		OnPlaybackBounced(Params.TimeStep.BaseSimTimeMs);
+	}
+
+	const Chaos::FRigidTransform3 TargetRelativeTransform = CalcTargetRelativeTransform(OutputPathedMovemenState.CurrentPathFraction);
+
+	FMoverDefaultSyncState& OutputDefaultSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	
+	const FTransform& PathBasis = Simulation->GetPathedMovementBasis();
+	FVector WorldTranslation(PathBasis.TransformPosition(TargetRelativeTransform.GetTranslation()));
+	FRotator WorldRotation(PathBasis.TransformRotation(TargetRelativeTransform.GetRotation()));
+	OutputDefaultSyncState.SetTransforms_WorldSpace( WorldTranslation, WorldRotation,
+											  FVector::ZeroVector, // Fix this eventually to return the velocity tangential to the path, including due to a change in path basis since last update
+											  nullptr ); // no movement base
+
+#if !UE_BUILD_SHIPPING
+	DebugData.ServerFrame = Params.TimeStep.ServerFrame;
+	DebugData.PreSimMoveState = PreviousMoveState;
+	DebugData.PostSimMoveState = OutputPathedMovemenState;
+	DebugData.FinalWorldTranslation = WorldTranslation;
+	DebugData.FinalWorldRotation = WorldRotation;
+	// Record state for debugging
+	UE::ChaosMover::GetDebugSimData(Simulation).FindOrAddMutableDataByType<FChaosPathedMovementModeDebugData>() = DebugData;
+#endif
+}
+
+void UChaosPathedMovementMode::OnPlaybackStarting(float BaseSimTimeMs)
+{
+	// Add a pathed movement started event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementStartedEventData>(BaseSimTimeMs));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackStartedThisFrame = true;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::OnPlaybackStopping(float BaseSimTimeMs, bool bReachedEndOfPlayback)
+{
+	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementStoppedEventData>(BaseSimTimeMs, bReachedEndOfPlayback));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackStoppedThisFrame = true;
+		DebugData.bPlaybackReachedEndThisFrame = bReachedEndOfPlayback;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::OnPlaybackBounced(float BaseSimTimeMs)
+{
+	// Add a pathed movement bounced event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementBouncedEventData>(BaseSimTimeMs));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackBouncedThisFrame = true;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::OnInReverseChanging(float BaseSimTimeMs, bool bNewInReverse)
+{
+	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementInReverseChangedEventData>(BaseSimTimeMs, bNewInReverse));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackReverseChangedThisFrame = true;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::OnLoopingChanging(float BaseSimTimeMs, bool bNewLooping)
+{
+	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementLoopingChangedEventData>(BaseSimTimeMs, bNewLooping));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackLoopingChangedThisFrame = true;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::OnOneWayChanging(float BaseSimTimeMs, bool bNewOneWay)
+{
+	// Add a pathed movement stopped event to the simulation (will be broadcast on GT during post sim)
+	if (Simulation)
+	{
+		Simulation->AddEvent(MakeShared<FPathedMovementOneWayChangedEventData>(BaseSimTimeMs, bNewOneWay));
+
+#if !UE_BUILD_SHIPPING
+		DebugData.bPlaybackOneWayChangedThisFrame = true;
+#endif // !UE_BUILD_SHIPPING
+	}
+}
+
+void UChaosPathedMovementMode::InitializePath()
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	for (UChaosPathedMovementPatternBase* Pattern : PathPatterns)
+	{
+		if (Pattern)
+		{
+			Pattern->InitializePattern(Simulation);
+		}
+	}
+}
+
+UChaosPathedMovementPatternBase* UChaosPathedMovementMode::BP_FindPattern(TSubclassOf<UChaosPathedMovementPatternBase> PatternType) const
+{
+	for (UChaosPathedMovementPatternBase* Pattern : PathPatterns)
+	{
+		if (Pattern && Pattern->IsA(PatternType))
+		{
+			return Pattern;
+		}
+	}
+	
+	return nullptr;
+}
+
+void UChaosPathedMovementMode::SetOneWayTripDuration_BeginPlayOnly(float NewDuration)
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	if (const UMoverComponent* MoverComponent = GetMoverComponent())
+	{
+		if (ensure(!MoverComponent->HasBegunPlay()))
+		{
+			OneWayPlaybackDuration = FMath::Max(NewDuration, 0.f);
+		}
+	}
+}
+
+Chaos::FRigidTransform3 UChaosPathedMovementMode::CalcTargetRelativeTransform(float ProgressAmt) const
+{
+	FTransform TargetRelativeTransform = FTransform::Identity;
+	
+	for (UChaosPathedMovementPatternBase* PathPattern : PathPatterns)
+	{
+		if (PathPattern)
+		{
+			const FTransform PatternTransform = PathPattern->CalcTargetRelativeTransform(ProgressAmt, TargetRelativeTransform);
+        	TargetRelativeTransform.Accumulate(PatternTransform);
+		}
+	}
+
+	return TargetRelativeTransform;
+}
+
+void UChaosPathedMovementMode::SetDefaultJointConstraintProperties()
+{
+	JointConstraintProperties.bLinearBreakable = false;
+	JointConstraintProperties.bAngularBreakable = false;
+	JointConstraintProperties.bDisableCollision = true;
+
+	// Free the linear joints and set the max allowed distance from the target
+	static constexpr float DefaultMaxLinearDistance = 100.f;
+	JointConstraintProperties.LinearLimit.XMotion = LCM_Free;
+	JointConstraintProperties.LinearLimit.YMotion = LCM_Free;
+	JointConstraintProperties.LinearLimit.ZMotion = LCM_Free;
+	JointConstraintProperties.LinearLimit.Limit = DefaultMaxLinearDistance;
+
+	static constexpr float DefaultDriveMaxForce = 5000.f;
+	
+	// Linear drive config
+	static constexpr float LinearDriveStiffness = 750.f;
+	static const float LinearDriveCriticalDamping = 2 * FMath::Sqrt(LinearDriveStiffness);
+	
+	FConstraintDrive DefaultLinearDriveConstraint;
+	DefaultLinearDriveConstraint.bEnablePositionDrive = true;
+	DefaultLinearDriveConstraint.bEnableVelocityDrive = true;
+	DefaultLinearDriveConstraint.Stiffness = LinearDriveStiffness;
+	DefaultLinearDriveConstraint.Damping = LinearDriveCriticalDamping;
+	DefaultLinearDriveConstraint.MaxForce = DefaultDriveMaxForce;
+
+	JointConstraintProperties.LinearDrive.XDrive = DefaultLinearDriveConstraint;
+	JointConstraintProperties.LinearDrive.YDrive = DefaultLinearDriveConstraint;
+	JointConstraintProperties.LinearDrive.ZDrive = DefaultLinearDriveConstraint;
+
+	// Free the angular joints and set degree limits relative to the target
+	static constexpr float DefaultAngularLimitDegrees = 15.f;
+	JointConstraintProperties.ConeLimit.Swing1Motion = ACM_Free;
+	JointConstraintProperties.ConeLimit.Swing1LimitDegrees = DefaultAngularLimitDegrees;
+	JointConstraintProperties.ConeLimit.Swing2Motion = ACM_Free;
+	JointConstraintProperties.ConeLimit.Swing2LimitDegrees = DefaultAngularLimitDegrees;
+	JointConstraintProperties.TwistLimit.TwistMotion = ACM_Free;
+	JointConstraintProperties.TwistLimit.TwistLimitDegrees = DefaultAngularLimitDegrees;
+	
+	// Angular drive config
+	static constexpr float AngularDriveStiffness = 1500.f;
+	static const float AngularDriveCriticalDamping = 2 * FMath::Sqrt(AngularDriveStiffness);
+
+	JointConstraintProperties.AngularDrive.AngularDriveMode = EAngularDriveMode::SLERP;
+	JointConstraintProperties.AngularDrive.SlerpDrive.bEnablePositionDrive = true;
+	JointConstraintProperties.AngularDrive.SlerpDrive.bEnableVelocityDrive = true;
+	JointConstraintProperties.AngularDrive.SlerpDrive.Stiffness = AngularDriveStiffness;
+	JointConstraintProperties.AngularDrive.SlerpDrive.Damping = AngularDriveCriticalDamping;
+	JointConstraintProperties.AngularDrive.SlerpDrive.MaxForce = DefaultDriveMaxForce;
+}
+
+#if WITH_EDITOR
+template <typename TComponentType>
+TComponentType* GetOwnerActorsRootComponent(const UActorComponent* ActorComponent)
+{
+	if (!ActorComponent)
+	{
+		return nullptr;
+	}
+
+	const AActor* OuterActor = ActorComponent ? ActorComponent->GetTypedOuter<AActor>() : nullptr;
+	if (OuterActor)
+	{
+		return Cast<TComponentType>(OuterActor->GetRootComponent());
+	}
+	else if (UBlueprintGeneratedClass* OuterBlueprintGeneratedClass = ActorComponent->GetTypedOuter<UBlueprintGeneratedClass>())
+	{
+		TArray<const UBlueprintGeneratedClass*> BlueprintClasses;
+		UBlueprintGeneratedClass::GetGeneratedClassesHierarchy(OuterBlueprintGeneratedClass, BlueprintClasses);
+		for (const UBlueprintGeneratedClass* BPGClass : BlueprintClasses)
+		{
+			if (BPGClass && BPGClass->SimpleConstructionScript)
+			{
+				const TArray<USCS_Node*>& ActorBlueprintNodes = BPGClass->SimpleConstructionScript->GetAllNodes();
+				for (USCS_Node* Node : ActorBlueprintNodes)
+				{
+					if (Node->IsRootNode() && Node->ComponentClass && Node->ComponentClass->IsChildOf(USceneComponent::StaticClass()))
+					{
+						if (TComponentType* CastRootComponent = Cast<TComponentType>(Node->GetActualComponentTemplate(OuterBlueprintGeneratedClass)))
+						{
+							return CastRootComponent;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+EDataValidationResult UChaosPathedMovementMode::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	// Check for correct physics setup of the actor this mode will be moving:
+	//    - its root needs to be a primitive component
+	//        * (this check should be done in UMoverComponent::IsDataValid also, 
+	//           or we should relax this constraint and allow to pick a non root primitive
+	//           component as the updated component)
+	//    - it needs to be simulating physics
+	//    - if kinematically moved, it needs to have bUpdateKinematicFromSimulation set to true
+	//
+	// Find the CDO of the MoverComponent's Actor.
+	// There might not be one if this path mode is on a free blueprinted mover component asset
+	// that's not on an actor. In that case there's nothing to check.
+	const UMoverComponent* MoverComponent = GetMoverComponent();
+	if (!MoverComponent)
+	{
+		return Result;
+	}
+
+	// Find the root scene component
+	if (const USceneComponent* RootSceneComponent = GetOwnerActorsRootComponent<USceneComponent>(MoverComponent))
+	{
+		// Check that the root scene component is a primitive component
+		const UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(RootSceneComponent);
+
+		if (!RootPrimitiveComponent)
+		{
+			Context.AddError(FText::Format(LOCTEXT("RootNotPrimitiveComponent", "The root component {0} of an actor using a {1} must be a primitive component"), FText::FromString(GetNameSafe(RootSceneComponent)), FText::FromString(GetClass()->GetName())));
+		}
+		else if (!RootPrimitiveComponent->BodyInstance.bSimulatePhysics)
+		{
+			Context.AddWarning(FText::Format(LOCTEXT("SuspiciousSimulatingPhysics", "The root component {0} of an actor using a {1} is not simulating physics, its mover component may not work correctly"), FText::FromString(GetNameSafe(RootSceneComponent)), FText::FromString(GetClass()->GetName())));
+		}
+		else if (!bUseJointConstraint && !RootPrimitiveComponent->BodyInstance.bUpdateKinematicFromSimulation)
+		{
+			Context.AddError(FText::Format(LOCTEXT("InvalidUpdateKinematicFromSimulation", "The root component {0} of an actor using a {1} will be moved kinematically, it needs to have Update Kinematic From Simulation checked in its Physics properties"), FText::FromString(GetNameSafe(RootSceneComponent)), FText::FromString(GetClass()->GetName())));
+		}
+	}
+
+	return Result;
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

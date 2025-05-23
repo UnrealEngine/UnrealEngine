@@ -24,7 +24,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverBackend)
 
 UChaosMoverBackendComponent::UChaosMoverBackendComponent()
-	: PathTargetConstraintPhysicsUserData(&PathTargetConstraintInstance)
+	: ActuationConstraintPhysicsUserData(&ActuationConstraintInstance)
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
@@ -143,15 +143,15 @@ void UChaosMoverBackendComponent::CreatePhysics()
 	// Create all possible constraints...
 	// ... a character ground constraint, for constraint based character-like movement on ground
 	CreateCharacterGroundConstraint();
-	// ... a path target constraint, for constraint based pathed movement
-	CreatePathTargetConstraint();
+	// ... a general purpose actuation joint constraint, for example, for constraint based pathed movement
+	CreateActuationConstraint();
 }
 
 void UChaosMoverBackendComponent::DestroyPhysics()
 {
 	// Destroy all constraints
 	DestroyCharacterGroundConstraint();
-	DestroyPathTargetConstraint();
+	DestroyActuationConstraint();
 }
 
 void UChaosMoverBackendComponent::CreateCharacterGroundConstraint()
@@ -183,7 +183,7 @@ void UChaosMoverBackendComponent::DestroyCharacterGroundConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::CreatePathTargetConstraint()
+void UChaosMoverBackendComponent::CreateActuationConstraint()
 {
 	const UMoverComponent& MoverComp = GetMoverComponent();
 	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObject())
@@ -198,9 +198,9 @@ void UChaosMoverBackendComponent::CreatePathTargetConstraint()
 			if (Chaos::FJointConstraint* Constraint = static_cast<Chaos::FJointConstraint*>(Handle.Constraint))
 			{
 				// Since we didn't use the ConstraintInstance to actually create the constraint (it requires both bodies exist, see comment above), link everything up manually
-				PathTargetConstraintHandle = Handle;						
-				PathTargetConstraintInstance.ConstraintHandle = PathTargetConstraintHandle;
-				Constraint->SetUserData(&PathTargetConstraintPhysicsUserData/*has a (void*)FConstraintInstanceBase*/);
+				ActuationConstraintHandle = Handle;						
+				ActuationConstraintInstance.ConstraintHandle = ActuationConstraintHandle;
+				Constraint->SetUserData(&ActuationConstraintPhysicsUserData/*has a (void*)FConstraintInstanceBase*/);
 				bIsConstraintValid = true;
 
 				if (Chaos::FPBDRigidParticle* EndpointParticle = Constraint->GetPhysicsBodies()[1]->GetParticle<Chaos::EThreadContext::External>()->CastToRigidParticle())
@@ -218,11 +218,11 @@ void UChaosMoverBackendComponent::CreatePathTargetConstraint()
 	}
 }
 
-void UChaosMoverBackendComponent::DestroyPathTargetConstraint()
+void UChaosMoverBackendComponent::DestroyActuationConstraint()
 {
-	if (PathTargetConstraintHandle.IsValid())
+	if (ActuationConstraintHandle.IsValid())
 	{
-		FChaosEngineInterface::ReleaseConstraint(PathTargetConstraintHandle);
+		FChaosEngineInterface::ReleaseConstraint(ActuationConstraintHandle);
 	}
 }
 
@@ -298,8 +298,8 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.NullMovementMode = TWeakObjectPtr<UNullMovementMode>(NullMovementMode.Get());
 	Params.StartingMovementMode = MoverComp.StartingMovementMode;
 	Params.CharacterConstraintProxy = CharacterGroundConstraint ? CharacterGroundConstraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>() : nullptr;
-	Params.PathTargetConstraintProxy = PathTargetConstraintHandle.IsValid() ? PathTargetConstraintHandle->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
-	Params.PathTargetKinematicEndPointProxy = Params.PathTargetConstraintProxy && Params.PathTargetConstraintProxy->GetConstraint() ? Params.PathTargetConstraintProxy->GetConstraint()->GetKinematicEndPoint() : nullptr;
+	Params.ActuationConstraintProxy = ActuationConstraintHandle.IsValid() ? ActuationConstraintHandle->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+	Params.ActuationConstraintKinematicEndPointProxy = Params.ActuationConstraintProxy && Params.ActuationConstraintProxy->GetConstraint() ? Params.ActuationConstraintProxy->GetConstraint()->GetKinematicEndPoint() : nullptr;
 	Params.PhysicsObject = GetPhysicsObject();
 	Params.Solver = GetPhysicsSolver();
 	Params.World = GetWorld();
@@ -369,6 +369,31 @@ void UChaosMoverBackendComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	}
 
 	Super::EndPlay(EndPlayReason);
+}
+
+float UChaosMoverBackendComponent::GetCurrentSimTimeMs()
+{
+	return 0.0f;
+}
+
+int32 UChaosMoverBackendComponent::GetCurrentSimFrame()
+{
+	return 0;
+}
+
+bool UChaosMoverBackendComponent::IsAsync() const
+{
+	return true;
+}
+
+UChaosMoverSimulation* UChaosMoverBackendComponent::GetSimulation()
+{
+	return Simulation;
+}
+
+const UChaosMoverSimulation* UChaosMoverBackendComponent::GetSimulation() const
+{
+	return Simulation;
 }
 
 void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
@@ -475,5 +500,11 @@ void UChaosMoverBackendComponent::FinalizeFrame(float ResultsTimeInMs)
 	if (MoverComp.OnPostSimulationTick.IsBound())
 	{
 		MoverComp.OnPostSimulationTick.Broadcast(TimeStep);
+	}
+
+	if (MoverComp.OnPostFinalize.IsBound())
+	{
+		FMoverAuxStateContext UnusedAuxStateContext;
+		MoverComp.OnPostFinalize.Broadcast(InterpolatedOutput.SyncState, UnusedAuxStateContext);
 	}
 }

@@ -158,26 +158,6 @@ public:
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
 };
 
-// Interface for mover modes moving on a path, with a constraint or kinematically
-UINTERFACE(MinimalAPI)
-class UChaosPathedMovementModeInterface : public UInterface
-{
-	GENERATED_BODY()
-};
-
-class IChaosPathedMovementModeInterface
-{
-	GENERATED_BODY()
-
-public:
-
-	// Whether the simulation should use a constraint to move the actor along the path, or moving the actor kinematically
-	virtual bool ShouldUseConstraint() const = 0;
-
-	// Constraint settings of the joint constraint, only valid when ShouldUseConstraint() is true
-	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const = 0;
-};
-
 UENUM(BlueprintType)
 enum class EChaosMoverVelocityEffectMode : uint8
 {

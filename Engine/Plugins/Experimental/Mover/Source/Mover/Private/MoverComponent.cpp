@@ -242,7 +242,8 @@ void UMoverComponent::BeginPlay()
 	WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, GetUpDirection());
 	GravityToWorldTransform = WorldToGravityTransform.Inverse();
 	
-	if (const AActor* MyActor = GetOwner())
+	AActor* MyActor = GetOwner();
+	if (MyActor)
 	{
 		// If no primary visual component is already set, fall back to searching for any kind of mesh,
 		// favoring a direct scene child of the UpdatedComponent.
@@ -274,20 +275,30 @@ void UMoverComponent::BeginPlay()
 			UMotionWarpingMoverAdapter* WarpingAdapter = WarpingComp->CreateOwnerAdapter<UMotionWarpingMoverAdapter>();
 			WarpingAdapter->SetMoverComp(this);
 		}
-	}
 
-	// If an InputProducer isn't already set, check the actor and its components for one
-	if (!InputProducer)
-	{
-		if (AActor* ActorOwner = GetOwner())
+		// If an InputProducer isn't already set, check if the actor is one
+		if (!InputProducer)
 		{
-			if (ActorOwner->GetClass()->ImplementsInterface(UMoverInputProducerInterface::StaticClass()))
+			if (MyActor->GetClass()->ImplementsInterface(UMoverInputProducerInterface::StaticClass()))
 			{
-				InputProducer = ActorOwner;
+				InputProducer = MyActor;
+				InputProducers.Add(MyActor);
 			}
-			else if (UActorComponent* FoundInputProducerComp = ActorOwner->FindComponentByInterface(UMoverInputProducerInterface::StaticClass()))
+		}
+
+		TSet<UActorComponent*> Components = MyActor->GetComponents();
+		for (UActorComponent* Component : Components)
+		{
+			if (IsValid(Component))
 			{
-				InputProducer = FoundInputProducerComp;
+				if (Component->GetClass()->ImplementsInterface(UMoverInputProducerInterface::StaticClass()))
+				{
+					// Let's not add that component if a derived class made it the InputProducer
+					if (InputProducer != Component)
+					{
+						InputProducers.Add(Component);
+					}
+				}
 			}
 		}
 	}
@@ -312,10 +323,12 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 {
 	Cmd->InputCollection.Empty();
 	
-	// Pass input production on to the right party
-	if (InputProducer)
+	for (TObjectPtr<UObject> InputProducerComponent : InputProducers)
 	{
-		IMoverInputProducerInterface::Execute_ProduceInput(InputProducer, DeltaTimeMS, OUT *Cmd);
+		if (IsValid(InputProducerComponent))
+		{
+			IMoverInputProducerInterface::Execute_ProduceInput(InputProducerComponent, DeltaTimeMS, IN OUT *Cmd);
+		}
 	}
 
 	CachedLastProducedInputCmd = *Cmd;
@@ -1600,6 +1613,11 @@ const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScri
 
 void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
 {
+	DoQueueNextMode(DesiredModeName, bShouldReenter);
+}
+
+void UMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
+{
 	ModeFSM->QueueNextMode(DesiredModeName, bShouldReenter);
 }
 
@@ -2233,10 +2251,18 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
 		{
+			// Process the simulation event at the mover component (or derived) level
 			ProcessSimulationEvent(*Data);
+
+			// Broadcast the event to 
+			if (OnPostSimEventReceived.IsBound())
+			{
+				OnPostSimEventReceived.Broadcast(*Data);
+			}
 		}
 	}
-	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state
+
+	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
 	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
 }

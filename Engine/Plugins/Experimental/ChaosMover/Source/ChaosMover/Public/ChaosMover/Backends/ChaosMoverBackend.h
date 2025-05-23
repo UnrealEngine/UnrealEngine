@@ -7,6 +7,7 @@
 #include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "Components/ActorComponent.h"
 
 #include "ChaosMoverBackend.generated.h"
@@ -36,44 +37,30 @@ public:
 	CHAOSMOVER_API virtual void BeginPlay() override;
 	CHAOSMOVER_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	CHAOSMOVER_API virtual bool IsAsync() const override
-	{
-		return true;
-	}
-
+	// IMoverBackendLiaisonInterface
+	CHAOSMOVER_API virtual bool IsAsync() const override;
 	// Unused IMoverBackendLiaisonInterface API
-	CHAOSMOVER_API virtual float GetCurrentSimTimeMs()
-	{
-		return 0.0f;
-	}
-	CHAOSMOVER_API virtual int32 GetCurrentSimFrame()
-	{
-		return 0;
-	}
+	CHAOSMOVER_API virtual float GetCurrentSimTimeMs();
+	CHAOSMOVER_API virtual int32 GetCurrentSimFrame();
 
 	CHAOSMOVER_API virtual void ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 	CHAOSMOVER_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API virtual void FinalizeFrame(float ResultsTimeInMs);
 
-	UChaosMoverSimulation* GetSimulation()
-	{
-		return Simulation;
-	}
-
-	const UChaosMoverSimulation* GetSimulation() const
-	{
-		return Simulation;
-	}
+	UChaosMoverSimulation* GetSimulation();
+	const UChaosMoverSimulation* GetSimulation() const;
 
 protected:
 	CHAOSMOVER_API virtual void InitSimulation();
 	CHAOSMOVER_API virtual void DeinitSimulation();
 	CHAOSMOVER_API virtual void CreatePhysics();
 	CHAOSMOVER_API virtual void DestroyPhysics();
+
 	CHAOSMOVER_API void CreateCharacterGroundConstraint();
 	CHAOSMOVER_API void DestroyCharacterGroundConstraint();
-	CHAOSMOVER_API void CreatePathTargetConstraint();
-	CHAOSMOVER_API void DestroyPathTargetConstraint();
+
+	CHAOSMOVER_API void CreateActuationConstraint();
+	CHAOSMOVER_API void DestroyActuationConstraint();
 
 	CHAOSMOVER_API virtual void GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 
@@ -105,10 +92,10 @@ protected:
 	// Character ground constraint, for moving on ground like characters
 	TUniquePtr<Chaos::FCharacterGroundConstraint> CharacterGroundConstraint;
 
-	// Path target constraint, for moving along a path
-	FPhysicsConstraintHandle PathTargetConstraintHandle;
-	FConstraintInstance PathTargetConstraintInstance;
-	FPhysicsUserData PathTargetConstraintPhysicsUserData;
+	// General purpose joint constraint, for moving the controlled component physically
+	FPhysicsConstraintHandle ActuationConstraintHandle;
+	FConstraintInstance ActuationConstraintInstance;
+	FPhysicsUserData ActuationConstraintPhysicsUserData;
 
 	bool bIsUsingAsyncPhysics = false;
 	bool bWantsDestroySim = false;

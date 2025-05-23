@@ -18,10 +18,12 @@
 #include "MovementModifier.h"
 #include "Backends/MoverBackendLiaison.h"
 #include "UObject/WeakInterfacePtr.h"
+#include "Templates/SharedPointer.h"
 #include "MoverComponent.generated.h"
 
 struct FMoverTimeStep;
 struct FInstantMovementEffect;
+struct FMoverSimulationEventData;
 class UMovementModeStateMachine;
 class UMovementMixer;
 
@@ -54,6 +56,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostFinalize, const FMover
 
 // Fired after proposed movement has been generated (i.e. after movement modes and layered moves have generated movement and mixed together).
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FMover_ProcessGeneratedMovement, const FMoverTickStartData&, StartState, const FMoverTimeStep&, TimeStep, FProposedMove&, OutProposedMove);
+
+// Fired when a new event has been received from the simulation. This is a C++ only dispatch of the generic event. To dispatch the event to BP, prefer exposing the concrete event
+// via a dedicated dynamic delegate (like OnMovementModeChanged).
+DECLARE_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimEventReceived, const FMoverSimulationEventData&);
 
 /**
  * 
@@ -98,6 +104,11 @@ public:
 	// Broadcast after each finalized simulation frame, after the state is finalized. (Game thread only)
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnPostFinalize OnPostFinalize;
+
+	// Fired when a new event has been received from the simulation
+	// This happens after the event had been processed at the mover component level, which may
+	// have caused a dedicated delegate, e.g. OnMovementModeChanged, to fire prior to this broadcast.
+	FMover_OnPostSimEventReceived OnPostSimEventReceived;
 
 	/**
 	 * Broadcast after proposed movement has been generated. After movement modes and layered moves have generated movement and mixed together.
@@ -163,9 +174,26 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Mover)
 	TArray<FMoverDataPersistence> PersistentSyncStateDataTypes;
 
-	/** Optional object for producing input cmds. Typically set at BeginPlay time. If not specified, defaulted input will be used. */
+	/** Optional object for producing input cmds. Typically set at BeginPlay time. If not specified, defaulted input will be used.
+	*   Note that any other actor component implementing MoverInputProducerInterface on this component's owner will also be able
+	*   to produce input commands if bGatherInputFromAllInputProducerComponents is true. @see bGatherInputFromAllInputProducerComponents
+	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover, meta = (ObjectMustImplement = "/Script/Mover.MoverInputProducerInterface"))
 	TObjectPtr<UObject> InputProducer;
+
+	/** If true, any actor component implementing MoverInputProducerInterface on this component's owner will be able to produce input commands */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Mover)
+	bool bGatherInputFromAllInputProducerComponents = true;
+
+	/* All MoverInputProducerInterface objects producing input for this mover component. If bGatherInputFromAllInputProducerComponents
+	*  is true, all components implementing MoverInputProducerInterface on this component's owner will be added to 
+	*  this array at BeginPlay time, and IMoverInputProducerInterface::ProduceInput will be called on each within UMoverComponent::ProduceInput.
+	*  The order shouldn't matter, as this is for input commands independent of each other, driving different movement modes.
+	*  If order is important, set bGatherInputFromAllInputProducerComponents to false and implement a dedicated input component instead,
+	*  gathering input from different sources in a custom order and set it as the InputProducer.
+	*/
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> InputProducers;
 
 	/** Optional object for mixing proposed moves.Typically set at BeginPlay time. If not specified, UDefaultMovementMixer will be used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
@@ -542,6 +570,8 @@ public:
 protected:
 	MOVER_API void FindDefaultUpdatedComponent();
 	MOVER_API void UpdateTickRegistration();
+
+	MOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false);
 
 	// Broadcast during the simulation tick after inputs have been processed, but before the actual move is performed.
 	// Note - When async simulating, the delegate would be called on the async thread, and might be broadcast multiple times.

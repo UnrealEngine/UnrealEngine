@@ -18,7 +18,7 @@ void FChaosMoverLaunchInputs::ToString(FAnsiStringBuilderBase& Out) const
 	Super::ToString(Out);
 
 	Out.Appendf("LaunchVelocityOrImpulse: X=%.2f Y=%.2f Z=%.2f |", LaunchVelocityOrImpulse.X, LaunchVelocityOrImpulse.Y, LaunchVelocityOrImpulse.Z);
-	Out.Appendf("Mode: %u/n", Mode);
+	Out.Appendf("Mode: %u\n", Mode);
 }
 
 bool FChaosMoverLaunchInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const

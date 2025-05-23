@@ -365,7 +365,7 @@ class IMoverInputProducerInterface : public IInterface
 public:
 	/** Contributes additions to the input cmd for this simulation frame. Typically this is translating accumulated user input (or AI state) into parameters that affect movement. */
 	UFUNCTION(BlueprintNativeEvent)
-	void ProduceInput(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
+	MOVER_API void ProduceInput(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
 };
 
 

@@ -41,13 +41,7 @@ namespace UE::ChaosMover
 		}
 
 		FMoverTimeStep TimeStep;
-		TimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0f;
-		TimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;
-		if (AsyncInput->PhysicsSolver)
-		{
-			TimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
-			TimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
-		}
+		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
 		AsyncOutput.OutputData.SetNum(AsyncInput->InputData.Num());
@@ -76,13 +70,7 @@ namespace UE::ChaosMover
 		}
 
 		FMoverTimeStep TimeStep;
-		TimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0f;
-		TimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;
-		if (AsyncInput->PhysicsSolver)
-		{
-			TimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
-			TimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
-		}
+		GeCurrentMoverTimeStep(AsyncInput, TimeStep);
 
 		const FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
 		for (int Idx = 0; Idx < AsyncInput->Backends.Num(); ++Idx)
@@ -91,6 +79,17 @@ namespace UE::ChaosMover
 			{
 				Backend->GetSimulation()->ModifyContacts(TimeStep, AsyncInput->InputData[Idx], AsyncOutput.OutputData[Idx], Modifier);
 			}
+		}
+	}
+
+	void FAsyncCallback::GeCurrentMoverTimeStep(const FAsyncCallbackInput* AsyncInput, FMoverTimeStep& OutMoverTimeStep) const
+	{
+		OutMoverTimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0f;
+		OutMoverTimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;
+		if (AsyncInput && AsyncInput->PhysicsSolver)
+		{
+			OutMoverTimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
+			OutMoverTimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
 		}
 	}
 }

@@ -4,9 +4,11 @@
 
 #include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "ChaosMoverStateMachine.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoverTypes.h"
 #include "MoverSimulation.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -60,8 +62,8 @@ public:
 		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
 		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
-		Chaos::FJointConstraintPhysicsProxy* PathTargetConstraintProxy = nullptr;
-		Chaos::FSingleParticlePhysicsProxy* PathTargetKinematicEndPointProxy = nullptr;
+		Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
+		Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;
 		Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 		Chaos::FPhysicsSolver* Solver = nullptr;
 		UWorld* World = nullptr;
@@ -80,6 +82,12 @@ public:
 	CHAOSMOVER_API void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
 	CHAOSMOVER_API void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
 	CHAOSMOVER_API void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
+
+	// Pathed Movement Simulation API
+	// Returns the reference frame of the pathed movement
+	virtual const FTransform& GetPathedMovementBasis() const;
+	// Sets the reference frame of the pathed movement
+	virtual void SetPathedMovementBasis(const FTransform& InPathedMovementBasis);
 
 	//~ Debugging Util functions
 	// Collection for holding extra debug data, that will be sent to the Chaos Visual Debugger for debugging
@@ -101,7 +109,7 @@ protected:
 	CHAOSMOVER_API virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	// Pathed movement sim steps (kinematic or constrained)
-	CHAOSMOVER_API virtual void PostSimulationTickPathedMovement(const IChaosPathedMovementModeInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void PostSimulationTickMovementActuation(const IChaosMovementActuationInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
 
@@ -119,10 +127,12 @@ protected:
 	CHAOSMOVER_API void EnableCharacterConstraint();
 	CHAOSMOVER_API void DisableCharacterConstraint();
 
-	// Path target constraint
-	CHAOSMOVER_API void EnablePathTargetConstraint();
-	CHAOSMOVER_API void DisablePathTargetConstraint();
-
+	// General purpose actuation joint constraint
+	CHAOSMOVER_API void EnableActuationConstraint();
+	CHAOSMOVER_API void DisableActuationConstraint();
+	void SetActuationTargetTransform(const FTransform& TargetTransform);
+	void TeleportActuationTarget(const FTransform& TargetTransform, bool AlsoTeleportControlledParticle = false);
+	
 	CHAOSMOVER_API void TraceMoverData(const UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	// State structs
@@ -143,12 +153,15 @@ protected:
 	// Controlled physics object
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 
-	// Character ground constraint
+	// Character ground constraint, specifically for moving on ground like characters
 	Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
 
-	// Path target constraint, for movement following a path in a physics based manner
-	Chaos::FJointConstraintPhysicsProxy* PathTargetConstraintProxy = nullptr;
-	Chaos::FSingleParticlePhysicsProxy* PathTargetKinematicEndPointProxy = nullptr;
+	// General purpose actuation joint constraint
+	Chaos::FJointConstraintPhysicsProxy* ActuationConstraintProxy = nullptr;
+	Chaos::FSingleParticlePhysicsProxy* ActuationConstraintKinematicEndPointProxy = nullptr;
+	
+	// Basis transform for pathed movement
+	FTransform PathBasis;
 
 	Chaos::FPhysicsSolver* Solver = nullptr;
 	UWorld* World = nullptr;
