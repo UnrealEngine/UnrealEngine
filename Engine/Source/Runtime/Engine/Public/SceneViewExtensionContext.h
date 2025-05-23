@@ -36,9 +36,15 @@ public:
 	virtual ~FSceneViewExtensionContext() {}
 	
 	// Returns true if the given object is of the same type.
-	bool IsA(const FSceneViewExtensionContext&& Other) const
+	bool IsA(const FSceneViewExtensionContext& Other) const
 	{ 
 		return GetRTTI() == Other.GetRTTI(); 
+	}
+
+	// Returns true if the given object is of the same type.
+	bool IsA(const FSceneViewExtensionContext&& Other) const
+	{
+		return IsA(static_cast<const FSceneViewExtensionContext&>(Other));
 	}
 
 	/** Retrieve the world pointer for this context */
@@ -100,7 +106,7 @@ public:
 	{}
 
 	// Returns the Guid of this Functor.
-	FGuid GetGuid()
+	FGuid GetGuid() const
 	{
 		return Guid;
 	}
