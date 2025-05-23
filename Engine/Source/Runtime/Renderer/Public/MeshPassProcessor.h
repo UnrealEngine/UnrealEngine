@@ -708,9 +708,9 @@ private:
 
 class FShaderBindingState
 {
+public:
 	enum { MAX_UNIFORM_BUFFERS_PER_STAGE = 14 };
 
-public:
 	int32 MaxUniformBufferUsed = -1;
 	FRHIUniformBuffer* UniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE] = {};
 };
