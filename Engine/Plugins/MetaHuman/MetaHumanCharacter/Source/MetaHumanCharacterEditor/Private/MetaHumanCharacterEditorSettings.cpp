@@ -44,7 +44,7 @@ void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyC
 	{
 		ObjectTools::SanitizeInvalidCharsInline(MigratedNameSuffix, INVALID_LONGPACKAGE_CHARACTERS);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, bEnableExperimentalAssemblyOptions))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, bEnableExperimentalWorkflows))
 	{
 		OnExperimentalAssemblyOptionsStateChanged.ExecuteIfBound();
 	}

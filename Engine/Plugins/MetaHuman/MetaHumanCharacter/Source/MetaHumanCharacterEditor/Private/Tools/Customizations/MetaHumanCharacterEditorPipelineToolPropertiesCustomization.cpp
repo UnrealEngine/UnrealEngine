@@ -65,7 +65,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 	UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
 	if (Settings)
 	{
-		if (!Settings->bEnableExperimentalAssemblyOptions)
+		if (!Settings->bEnableExperimentalWorkflows)
 		{
 			InDetailBuilder.HideCategory(TEXT("Advanced Options"));
 		}

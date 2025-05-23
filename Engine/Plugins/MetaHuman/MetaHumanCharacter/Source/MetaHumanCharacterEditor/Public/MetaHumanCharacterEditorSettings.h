@@ -77,7 +77,7 @@ public:
 	bool bShowCompatibilityModeBodies = false;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Pipeline")
-	bool bEnableExperimentalAssemblyOptions = false;
+	bool bEnableExperimentalWorkflows = false;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
 	TArray<FSoftObjectPath> TemplateAnimationDataTableAssets;
