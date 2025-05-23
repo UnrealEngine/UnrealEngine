@@ -9247,7 +9247,7 @@ SpirvInstruction *SpirvEmitter::processDerivativeIntrinsic(
   QualType returnType = arg->getAstResultType();
   assert(isFloatOrVecOfFloatType(returnType));
 
-  if (!spvContext.isPS())
+  if (spvContext.isCS())
 	addDerivativeGroupExecutionMode();
   needsLegalization = true;
 
