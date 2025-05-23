@@ -8,6 +8,7 @@
 #include "SwitchboardListenerApp.h"
 #include "SwitchboardMessageFuture.h"
 #include "SwitchboardPacket.h"
+#include "SwitchboardProcess.h"
 #include "SwitchboardProtocol.h"
 #include "SwitchboardTasks.h"
 #include "SyncStatus.h"
@@ -1016,7 +1017,7 @@ bool FSwitchboardListener::Task_StartProcess(const FSwitchboardStartTask& InRunT
 	const int32 PriorityModifier = InRunTask.PriorityModifier;
 	const TCHAR* WorkingDirectory = InRunTask.WorkingDir.IsEmpty() ? nullptr : *InRunTask.WorkingDir;
 
-	NewProcess->Handle = FPlatformProcess::CreateProc(
+	NewProcess->Handle = FSwitchboardProcess::CreateProc(
 		*InRunTask.Command, 
 		*InRunTask.Arguments, 
 		bLaunchDetached, 
@@ -1444,7 +1445,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	const int32 PriorityModifier = 0;
 	const TCHAR* WorkingDirectory = nullptr;
 	void* PipeWriteChild = nullptr;
-	FProcHandle RedeployedProcHandle = FPlatformProcess::CreateProc(*TempNewListenerPath, *RedeployArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessId, PriorityModifier, WorkingDirectory, PipeWriteChild);
+	FProcHandle RedeployedProcHandle = FSwitchboardProcess::CreateProc(*TempNewListenerPath, *RedeployArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessId, PriorityModifier, WorkingDirectory, PipeWriteChild);
 	if (!RedeployedProcHandle.IsValid())
 	{
 		const FString ErrorMsg(TEXT("Unable to launch new listener"));
@@ -1943,7 +1944,7 @@ FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const F
 		FString::Printf(TEXT("-session_name session_%d -output_stdout -terminate_on_proc_exit -stop_existing_session -process_id %d"), 
 		Process->PID, Process->PID);
 
-	MonitorProcess->Handle = FPlatformProcess::CreateProc(
+	MonitorProcess->Handle = FSwitchboardProcess::CreateProc(
 		*MonitorProcess->Path,
 		*Arguments,
 		bLaunchDetached,
