@@ -195,7 +195,7 @@ void UProxyTable::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogChooser, Warning, TEXT("ProxyTable has an entry with no ProxyAsset assigned (%s)"), *GetName());
+			UE_LOG(LogChooser, Display, TEXT("ProxyTable has an entry with no ProxyAsset assigned (%s)"), *GetName());
 		}
 
 	}
