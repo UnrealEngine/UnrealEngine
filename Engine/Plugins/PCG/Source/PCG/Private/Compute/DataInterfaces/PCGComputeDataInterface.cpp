@@ -108,6 +108,12 @@ const UPCGSettings* UPCGComputeDataProvider::GetProducerSettings() const
 	return ResolvedProducerSettings;
 }
 
+void UPCGComputeDataProvider::SetProducerSettings(const UPCGSettings* InSettings)
+{
+	ProducerSettings = InSettings;
+	ResolvedProducerSettings = InSettings;
+}
+
 void UPCGComputeDataProvider::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);

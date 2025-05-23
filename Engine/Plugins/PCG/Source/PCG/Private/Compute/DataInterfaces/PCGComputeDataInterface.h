@@ -76,6 +76,7 @@ public:
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
 	const UPCGSettings* GetProducerSettings() const;
+	void SetProducerSettings(const UPCGSettings* InSettings);
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
