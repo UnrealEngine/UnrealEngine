@@ -623,6 +623,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 	}
 #endif
 	
+#if WITH_PROFILEGPU
 	// Counter Sampling Features
 	if(Device->supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary))
 	{
@@ -635,6 +636,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 	{
 		Features |= EMetalFeaturesBoundaryCounterSampling;
 	}
+#endif
 }
 
 void FMetalDevice::EndDrawingViewport(bool bPresent)
