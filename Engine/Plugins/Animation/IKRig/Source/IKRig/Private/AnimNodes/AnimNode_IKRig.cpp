@@ -268,15 +268,16 @@ void FAnimNode_IKRig::PreUpdate(const UAnimInstance* InAnimInstance)
 			{
 				continue;
 			}
-			GoalCreators.Add(GoalCreator);
+			GoalCreators.Add(GoalCreatorComponent);
 		}
 	}
 	
 	// pull all the goals out of any goal creators on the owning actor
 	// this is done on the main thread because we're talking to actor components here
 	GoalsFromGoalCreators.Reset();
-	for (IIKGoalCreatorInterface* GoalCreator : GoalCreators)
+	for (UActorComponent* GoalCreatorComponent : GoalCreators)
 	{
+		IIKGoalCreatorInterface* GoalCreator = Cast<IIKGoalCreatorInterface>(GoalCreatorComponent);
 		GoalCreator->AddIKGoals_Implementation(GoalsFromGoalCreators);
 	}
 }

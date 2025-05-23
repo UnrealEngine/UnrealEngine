@@ -104,7 +104,8 @@ private:
 	FIKRigProcessor IKRigProcessor;
 
 	/** a cached list of components on the owning actor that implement the goal creator interface */
-	TArray<IIKGoalCreatorInterface*> GoalCreators;
+	UPROPERTY(transient)
+	TArray<TObjectPtr<UActorComponent>> GoalCreators;
 	TMap<FName, FIKRigGoal> GoalsFromGoalCreators;
 	bool bSearchedForGoalCreators = false;
 	
