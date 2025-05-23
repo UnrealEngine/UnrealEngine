@@ -1078,13 +1078,16 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeHoldout), FLinearColor::Black);
 		}
 
-		// Satisfy binding UAV binding requirement
-		HeterogeneousVolumeBeerShadowMap = HeterogeneousVolumeRadiance;
 		if (HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::BeerShadowMap)
 		{
 			Desc.Format = PF_FloatRGBA;
 			HeterogeneousVolumeBeerShadowMap = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolume.BeerShadowMap"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HeterogeneousVolumeBeerShadowMap), FVector4d(HeterogeneousVolumes::GetMaxTraceDistance(), 0.0, 1.0, 1.0));
+		}
+		else
+		{
+			Desc.Extent = FIntPoint(1);
+			HeterogeneousVolumeBeerShadowMap = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolume.BeerShadowMap"));
 		}
 #if 0
 		// Create velocity texture if it doesn't already exist
