@@ -53,6 +53,23 @@ void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bDisallowNanite);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bForceDisableNanite);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bForceNaniteForMasked);
+	Ar << bUseDefaultCollision;
+}
+
+void FFastGeoStaticMeshComponentBase::InitializeDynamicProperties()
+{
+#if !WITH_EDITOR
+	// When using default collision, use the same collision profile as the StaticMesh
+	if (bUseDefaultCollision)
+	{
+		if (UBodySetup* BodySetup = GetBodySetup())
+		{
+			BodyInstance.UseExternalCollisionProfile(BodySetup);
+		}
+	}
+#endif
+
+	Super::InitializeDynamicProperties();
 }
 
 const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() const
@@ -147,6 +164,7 @@ void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* C
 	Super::InitializeFromComponent(Component);
 
 	UStaticMeshComponent* StaticMeshComponent = CastChecked<UStaticMeshComponent>(Component);
+	bUseDefaultCollision = StaticMeshComponent->bUseDefaultCollision;
 	LocalBounds = GetStaticMesh()->GetBounds();
 	WorldBounds = LocalBounds.TransformBy(WorldTransform);
 }

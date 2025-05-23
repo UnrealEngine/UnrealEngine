@@ -53,6 +53,7 @@ public:
 
 	//~ Begin FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void InitializeDynamicProperties() override;
 	virtual UBodySetup* GetBodySetup() const override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
@@ -99,6 +100,7 @@ protected:
 #endif
 
 protected:
+	bool bUseDefaultCollision = false;
 	// Temporary until LODData support
 	struct FFastGeoStaticMeshComponentLODInfo
 	{
