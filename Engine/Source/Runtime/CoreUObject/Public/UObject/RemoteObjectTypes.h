@@ -127,6 +127,11 @@ private:
 
 public:
 
+	enum
+	{
+		RemoteObjectSupportCompiledIn = UE_WITH_REMOTE_OBJECT_HANDLE
+	};
+
 	FRemoteObjectId() = default;
 
 	static FRemoteObjectId CreateFromInt(uint64 InRawId)
