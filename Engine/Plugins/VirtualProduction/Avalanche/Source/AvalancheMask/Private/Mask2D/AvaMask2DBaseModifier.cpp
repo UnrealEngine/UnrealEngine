@@ -185,6 +185,32 @@ void UAvaMask2DBaseModifier::OnCanvasChanged()
 	OnFeatherChanged();
 }
 
+void UAvaMask2DBaseModifier::UpdateCanvas()
+{
+	// Reset/invalidate cached
+	{
+		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
+		{
+			ActorDataPair.Value.CanvasTextureWeak.Reset();
+		}
+		
+		LastResolvedCanvasName = NAME_None;
+		CanvasWeak.Reset();
+	}
+
+#if WITH_EDITOR
+	if (!Channel.IsNone())
+	{
+		if (UAvaMaskSubsystem* Subsystem = GEngine->GetEngineSubsystem<UAvaMaskSubsystem>())
+		{
+			Subsystem->SetLastSpecifiedChannelName(Channel);
+		}
+	}
+#endif
+
+	TryResolveCanvas();
+}
+
 void UAvaMask2DBaseModifier::CanvasParamsToLocal()
 {
 	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
@@ -262,7 +288,7 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 
 	TRACE_BOOKMARK(TEXT("UAvaMask2DModifier::OnModifierAdded"));
 
-	OnChannelChanged();
+	UpdateCanvas();
 
 	if (InReason == EActorModifierCoreEnableReason::User
 		|| InReason == EActorModifierCoreEnableReason::Duplicate)
@@ -643,29 +669,7 @@ void UAvaMask2DBaseModifier::RemoveFromActor(AActor* InActor)
 
 void UAvaMask2DBaseModifier::OnChannelChanged()
 {
-	// Reset/invalidate cached
-	{
-		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
-		{
-			ActorDataPair.Value.CanvasTextureWeak.Reset();
-		}
-		
-		LastResolvedCanvasName = NAME_None;
-		CanvasWeak.Reset();
-	}
-
-#if WITH_EDITOR
-	if (!Channel.IsNone())
-	{
-		if (UAvaMaskSubsystem* Subsystem = GEngine->GetEngineSubsystem<UAvaMaskSubsystem>())
-		{
-			Subsystem->SetLastSpecifiedChannelName(Channel);
-		}
-	}
-#endif
-
-	TryResolveCanvas();
-	
+	UpdateCanvas();
 	MarkModifierDirty();
 }
 

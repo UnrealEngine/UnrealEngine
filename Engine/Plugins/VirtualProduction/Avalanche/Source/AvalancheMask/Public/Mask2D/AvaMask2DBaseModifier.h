@@ -128,6 +128,8 @@ protected:
 	void OnFeatherChanged();
 	void OnCanvasChanged();
 
+	void UpdateCanvas();
+
 	/** Stores specific properties on the canvas locally. */	
 	void CanvasParamsToLocal();
 

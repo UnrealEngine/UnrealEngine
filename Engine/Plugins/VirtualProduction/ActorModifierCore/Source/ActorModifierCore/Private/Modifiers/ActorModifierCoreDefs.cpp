@@ -14,8 +14,10 @@ FActorModifierCoreMetadata::FActorModifierCoreMetadata()
 	: bIsStack(false)
 #if WITH_EDITOR
 	, bHidden(false)
+	, Color(FLinearColor::White)
 #endif
-{}
+{
+}
 
 FActorModifierCoreMetadata::FActorModifierCoreMetadata(const UActorModifierCoreBase* InModifier)
 {
@@ -458,6 +460,11 @@ void FActorModifierCoreExecutionTask::BuildExecutionChain(TConstArrayView<UActor
 
 	if (ModifierStack)
 	{
+		if (!ModifierStack->IsModifierEnabled())
+		{
+			return;
+		}
+
 		bAllModifiersDirty = ModifierStack->bAllModifiersDirty;
 	}
 

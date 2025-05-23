@@ -316,7 +316,7 @@ void UActorModifierCoreBase::MarkModifierDirty(bool bExecute)
 	const UActorModifierCoreStack* Stack = GetRootModifierStack();
 
 	// Do not mark dirty if stack is in execution
-	if (!Stack || !Stack->IsModifierIdle() || !IsModifierInitialized())
+	if (!Stack || !Stack->IsModifierIdle() || !Stack->IsModifierInitialized() || !IsModifierInitialized())
 	{
 		return;
 	}
@@ -752,11 +752,11 @@ void UActorModifierCoreBase::DisableModifier(EActorModifierCoreDisableReason InR
 
 void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason InReason)
 {
-	const bool bModifierValid = !bModifierInitialized;
-
 	// is the modifier correctly setup
-	if (bModifierValid)
+	if (!bModifierInitialized)
 	{
+		bModifierInitialized = true;
+
 #if WITH_EDITOR
 		// to be able to track property changes and stack updates
 		if (!HasAnyFlags(RF_Transactional))
@@ -772,6 +772,9 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 		if (!Metadata.IsValid())
 		{
 			PostModifierCreation(GetModifierStack());
+
+			// Set it to true again since PostModifierCreation sets bModifierInitialized to false
+			bModifierInitialized = true;
 
 			// Cannot proceed with invalid metadata
 			if (!Metadata.IsValid())
@@ -797,9 +800,8 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 			EnableModifier(InReason);
 		}
 
-		bModifierInitialized = true;
-
-		MarkModifierDirty(false);
+		const bool bExecuteModifiers = IsModifierStack();
+		MarkModifierDirty(bExecuteModifiers);
 
 		UActorModifierCoreStack::OnModifierAddedDelegate.Broadcast(this, InReason);
 	}
