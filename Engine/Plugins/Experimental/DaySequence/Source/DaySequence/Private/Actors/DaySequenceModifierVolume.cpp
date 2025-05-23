@@ -34,6 +34,9 @@ ADaySequenceModifierVolume::ADaySequenceModifierVolume(const FObjectInitializer&
 	DefaultBox->SetupAttachment(DaySequenceModifier);
 	DefaultBox->SetLineThickness(10.f);
 	DefaultBox->SetBoxExtent(FVector(500.f));
+	DefaultBox->SetGenerateOverlapEvents(false);
+	DefaultBox->SetCollisionProfileName(TEXT("NoCollision"));
+	DefaultBox->CanCharacterStepUpOn = ECB_No;
 
 	FComponentReference DefaultBoxReference;
 	DefaultBoxReference.ComponentProperty = TEXT("DefaultBox");
