@@ -91,7 +91,7 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
 		// Get MaterialCollectionHandle
-		const TSharedPtr<IAvaMaskMaterialCollectionHandle>& MaterialCollectionHandle =
+		const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
 			UE::Ava::Internal::FindOrAddHandleByLambda(
 				MaterialCollectionHandles
 				, InActor

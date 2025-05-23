@@ -371,7 +371,7 @@ void UAvaMask2DBaseModifier::Apply()
 void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
 	// Get MaterialCollectionHandle
-	const TSharedPtr<IAvaMaskMaterialCollectionHandle>& MaterialCollectionHandle =
+	const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
 		UE::Ava::Internal::FindOrAddHandleByLambda(
 			MaterialCollectionHandles
 			, InActor
@@ -408,7 +408,7 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
 	// Get MaterialCollectionHandle
-    const TSharedPtr<IAvaMaskMaterialCollectionHandle>& MaterialCollectionHandle =
+    const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
     	UE::Ava::Internal::FindOrAddHandleByLambda(
     		MaterialCollectionHandles
     		, InActor
