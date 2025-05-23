@@ -508,16 +508,16 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = true;
-			DrawInfoOptions.TopCenter.X = 120;
+			DrawInfoOptions.TopCenter.X = 140;
 			DrawInfoOptions.TopCenter.Y = 20;
-			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
+			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status "), StatusInfos, DrawInfoOptions);
 		}
 
 		if (!Shortcuts.IsEmpty())
 		{
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = false;
-			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 120;
+			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 210;
 			DrawInfoOptions.TopCenter.Y = 20;
 			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
 		}
