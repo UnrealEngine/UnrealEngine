@@ -1227,7 +1227,11 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 							if (Pair.Value.BodyHiddenFaceMaps.IsEmpty())
 							{
 								Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
-								OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMap;
+								if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+								{
+									// Set the hidden face mask for the preview only
+									OutfitGeneratedAssets->BodyHiddenFaceMap = OutfitEditorPipeline->BodyHiddenFaceMap;
+								}
 							}
 							else
 							{
