@@ -121,7 +121,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 
 	bool bChunked = Buffer.IsChunked();
 	bool IsKeepAlive = Buffer.IsKeepAlive();
-	int64 ContentLength = Activity->NoContent ? 0 : Buffer.GetContentLength();
+	int64 ContentLength = Buffer.GetContentLength();
 
 	Activity->IsKeepAlive &= IsKeepAlive;
 
@@ -133,23 +133,15 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 			Activity_SetError(Activity, "Chunked transfer encoding disabled (ERRNOCHUNK)");
 			return FOutcome::Error(Activity->ErrorReason);
 		}
-
-		ContentLength = -1;
-	}
-	else if (ContentLength < 0)
-	{
-		Activity_SetError(Activity, "Missing/invalid Content-Length header");
-		return FOutcome::Error(Activity->ErrorReason);
 	}
 
 	// Call out to the sink to get a content destination
 	FIoBuffer* PriorDest = Activity->Dest; // to retain unioned Host ptr (redirect uses it in sink)
 	Activity_CallSink(Activity);
-	Activity->NoContent |= (ContentLength == 0);
 
 	// Check the user gave us a destination for content
 	FIoBuffer& Dest = *(Activity->Dest);
-	if (Activity->NoContent == 0)
+	if (Buffer.HasBody())
 	{
 		if (&Dest == PriorDest)
 		{
@@ -187,7 +179,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	}
 
 	// HEAD methods
-	if (Activity->NoContent == 1)
+	if (!Buffer.HasBody())
 	{
 		if (AlreadyReceived)
 		{
@@ -1166,8 +1158,6 @@ FRequest FEventLoop::FImpl::Request(
 		Path = "/";
 	}
 
-	Activity->NoContent = (Method == "HEAD");
-
 	auto& Buffer = Activity->Buffer;
 	Buffer.Begin(Method, Path);
 	Buffer.AddHeader("Host", Activity->Host->GetHostName());
@@ -1502,6 +1492,7 @@ FRequest FEventLoop::Request(
 	Activity->bFollow30x = (Params->bAutoRedirect == true);
 	Activity->bAllowChunked = (Params->bAllowChunked == true);
 	Activity->LengthScore = 0;
+	Activity->NoContent = 0;
 
 	Activity_SetScore(Activity, Params->ContentSizeEst);
 

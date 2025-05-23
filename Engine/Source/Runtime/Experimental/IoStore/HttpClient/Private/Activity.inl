@@ -88,6 +88,7 @@ public:
 	FAnsiStringView	GetStatusMessage() const;
 	int64			GetContentLength() const;
 	bool			IsChunked() const;
+	bool			HasBody() const;
 	void			ReadHeaders(FResponse::FHeaderSink Sink) const;
 	const char*		TEMP_GetMessageRight() const;
 
@@ -100,6 +101,7 @@ private:
 	uint16			StatusCode = 0;
 	uint8			bKeepAlive : 1;
 	uint8			bChunked : 1;
+	uint8			bHasBody : 1;
 	uint8			_Unused : 6;
 };
 
@@ -137,6 +139,12 @@ bool FResponseCloak::IsChunked() const
 {
 	check(MessageRight > 0);
 	return bChunked;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FResponseCloak::HasBody() const
+{
+	return bHasBody;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -274,6 +282,35 @@ FOutcome FResponseCloak::Parse()
 			return Flags != Flag_All;
 		}
 	);
+
+	bHasBody = (StatusCode != 304);
+	bHasBody &= !GetMethod().Equals("HEAD", ESearchCase::IgnoreCase);
+	bHasBody &= bChunked | (ContentLength > 0);
+
+	if (Flags & Flag_Length)
+	{
+		if ((StatusCode <= 100) | (StatusCode == 204) | (Flags & Flag_XferEnc))
+		{
+			return FOutcome::Error("Unexpected Content-Length field", StatusCode);
+		}
+
+		if (ContentLength < 0)
+		{
+			return FOutcome::Error("Invalid Content-Length field", uint32(ContentLength));
+		}
+	}
+	else if (Flags & Flag_XferEnc)
+	{
+		if (!bChunked)
+		{
+			return FOutcome::Error("Unsupported Transfer-Encoding");
+		}
+		ContentLength = -1;
+	}
+	else if (bHasBody)
+	{
+		return FOutcome::Error("Missing Content-Length field");
+	}
 
 	return FOutcome::Ok();
 }
