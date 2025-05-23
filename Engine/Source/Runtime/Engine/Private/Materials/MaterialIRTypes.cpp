@@ -70,6 +70,9 @@ const FType* FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Float:
 			return FPrimitiveType::GetVector(ScalarKind_Float, 4);
 
+		case MCT_Texture2D:
+			return FObjectType::GetTexture2D();
+
 		case MCT_UInt1:
 			return FPrimitiveType::GetVector(ScalarKind_Int, 1);
 		case MCT_UInt2:
