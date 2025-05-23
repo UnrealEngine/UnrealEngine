@@ -1330,7 +1330,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 						FCompressedBoneTransform* DstCurrentTransforms = (FCompressedBoneTransform*)Uploader.Add_GetRef(DstTransformIndex, TransformCount);
 
 					#if USE_COMPRESSED_BONE_TRANSFORM
-						for (int32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
 						{
 							StoreCompressedBoneTransform(DstCurrentTransforms[TransformIndex], SrcCurrentTransforms[TransformIndex]);
 						}
@@ -1344,9 +1344,9 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 						FCompressedBoneTransform* DstPreviousTransforms = (FCompressedBoneTransform*)Uploader.Add_GetRef(DstTransformIndex + TransformCount, TransformCount);
 
 					#if USE_COMPRESSED_BONE_TRANSFORM
-						for (int32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+						for (uint32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
 						{
-							SetCompressedBoneTransformIdentity(DstPreviousTransforms[TransformIndex], SrcPreviousTransforms[TransformIndex]);
+							StoreCompressedBoneTransform(DstPreviousTransforms[TransformIndex], SrcPreviousTransforms[TransformIndex]);
 						}
 					#else
 						FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransforms,  sizeof(FCompressedBoneTransform) * TransformCount);
