@@ -19,10 +19,13 @@ void UTimeTrialUI::NativeConstruct()
 	StartUI->StartCountdown();
 }
 
-void UTimeTrialUI::UpdateLapCount(int32 Lap, float LapStartTime)
+void UTimeTrialUI::UpdateLapCount(int32 Lap, float NewLapStartTime)
 {
+	// save the new lap start time
+	LapStartTime = NewLapStartTime;
+
 	// calculate the lap time
-	const float LapTime = LapStartTime - LastLapTime;
+	const float LapTime = NewLapStartTime - LastLapTime;
 
 	// is this the first lap?
 	if (Lap > 1)
@@ -55,7 +58,7 @@ void UTimeTrialUI::UpdateLapCount(int32 Lap, float LapStartTime)
 	CurrentLap = Lap;
 
 	// save the lap start time
-	LastLapTime = LapStartTime;
+	LastLapTime = NewLapStartTime;
 
 	// pass control to BP to update the widgets
 	BP_UpdateLaps();

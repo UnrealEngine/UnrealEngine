@@ -53,7 +53,11 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	if (CurrentHP <= 0.0f)
 	{
 		// deactivate the weapon
-		CurrentWeapon->DeactivateWeapon();
+		if (IsValid(CurrentWeapon))
+		{
+			CurrentWeapon->DeactivateWeapon();
+		}
+		
 
 		// reset the bullet counter UI
 		OnBulletCountUpdated.Broadcast(0, 0);

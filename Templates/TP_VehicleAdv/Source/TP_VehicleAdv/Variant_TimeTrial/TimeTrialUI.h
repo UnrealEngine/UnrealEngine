@@ -32,6 +32,9 @@ protected:
 	/** Best lap time, in seconds */
 	float BestLapTime = 0.0f;
 
+	/** Game time when this lap started */
+	float LapStartTime = 0.0f;
+
 	/** Current lap number */
 	int32 CurrentLap = 0;
 
@@ -48,7 +51,7 @@ protected:
 public:
 
 	/** Increments the lap and updates the lap counter */
-	void UpdateLapCount(int32 Lap, float LapStartTime);
+	void UpdateLapCount(int32 Lap, float NewLapStartTime);
 
 	/** Allows Blueprint control to update the lap tracker widgets */
 	UFUNCTION(BlueprintImplementableEvent, Category="Time Trial", meta=(DisplayName = "Update Laps"))
@@ -68,5 +71,7 @@ protected:
 	UFUNCTION(BlueprintPure, Category="Time Trial")
 	float GetBestLapTime() const { return BestLapTime; };
 
-
+	/** Gets the best lap time saved */
+	UFUNCTION(BlueprintPure, Category="Time Trial")
+	float GetLapStartTime() const { return LapStartTime; };
 };
