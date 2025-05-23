@@ -326,7 +326,7 @@ namespace uba
 	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
 	{
 		CompressWriter w(m_logger, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
-		return w.CompressToFile(out.size, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
+		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
 	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
@@ -343,13 +343,13 @@ namespace uba
 				u8* fileMem = scope.MapView(TC("WriteCompressed"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
 				if (!fileMem)
 					return false;
-				out.readSize = externalMapping.writtenSize;
+				out.sourceStoredSize = externalMapping.storedSize;
 				out.isIndependent = externalMapping.createIndependentMapping;
 				if (externalMapping.createIndependentMapping)
 				{
 					CompressWriter w(m_logger, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
 					out.mappingOffset = 0;
-					return w.CompressToMapping(out.mappingHandle, out.size, fileMem, externalMapping.size, casFile);
+					return w.CompressToMapping(out.mappingHandle, out.storedSize, fileMem, externalMapping.size, casFile);
 				}
 				else
 					return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
@@ -364,7 +364,7 @@ namespace uba
 		u64 readFileSize = 0;
 		if (!uba::GetFileSizeEx(readFileSize, readHandle))
 			return m_logger.Error(TC("[WriteCasFileNoCheck] GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
-		out.readSize = readFileSize;
+		out.sourceStoredSize = readFileSize;
 
 		bool readIsCompressed = false;
 		if (readFileSize >= sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
@@ -414,7 +414,7 @@ namespace uba
 		if (!destinationFile.Close())
 			return false;
 
-		out.size = readFileSize;
+		out.storedSize = readFileSize;
 		return true;
 	}
 
@@ -536,42 +536,43 @@ namespace uba
 		if (!casEntry.verified && VerifyExisting(verifyReturnValue, entryLock, casKey, casEntry, casFile))
 			return verifyReturnValue;
 
+		if (deferCreation)
 		{
 			SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
-			if (deferCreation)
+			auto res = m_deferredCasCreationLookup.try_emplace(casKey);
+			if (res.second)
 			{
-				auto res = m_deferredCasCreationLookup.try_emplace(casKey);
-				if (res.second)
-				{
-					DeferedCasCreation& dcc = res.first->second;
-					dcc.fileName = fileName;
-					dcc.fileSize = fileSize;
-					dcc.lastWriteTime = lastWriteTime;
-				}
-				auto res2 = m_deferredCasCreationLookupByName.try_emplace(fileNameKey, casKey);
-				if (res2.second)
-					res.first->second.names.push_back(res2.first);
-				else if (res2.first->second != casKey)
-					return m_logger.Error(TC("Same file %s is registered with different caskey (%s vs %s)"), fileName, CasKeyString(res2.first->second).str, CasKeyString(casKey).str);
-				return true;
+				DeferedCasCreation& dcc = res.first->second;
+				dcc.fileName = fileName;
+				dcc.fileSize = fileSize;
+				dcc.lastWriteTime = lastWriteTime;
 			}
-			else
-			{
-				auto findIt = m_deferredCasCreationLookupByName.find(fileNameKey);
-				if (findIt != m_deferredCasCreationLookupByName.end() && findIt->second != casKey)
-					return m_logger.Error(TC("Found deferred entry for %s with different cas key while writing cas. A ReportFileWrite is missing somewhere"), fileName);
+			auto res2 = m_deferredCasCreationLookupByName.try_emplace(fileNameKey, casKey);
+			if (res2.second)
+				res.first->second.names.push_back(res2.first);
+			else if (res2.first->second != casKey)
+				return m_logger.Error(TC("Same file %s is registered with different caskey (%s vs %s)"), fileName, CasKeyString(res2.first->second).str, CasKeyString(casKey).str);
+			return true;
+		}
+		else
+		{
+			#if 1 // UBA_DEBUG // This should never happen
+			SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
+			auto findIt = m_deferredCasCreationLookupByName.find(fileNameKey);
+			if (findIt != m_deferredCasCreationLookupByName.end() && findIt->second != casKey)
+				return m_logger.Error(TC("Found deferred entry for %s with different cas key while writing cas. A ReportFileWrite is missing somewhere"), fileName);
 
-				auto findIt2 = m_deferredCasCreationLookup.find(casKey);
-				if (findIt2 != m_deferredCasCreationLookup.end())
-				{
-					#if UBA_DEBUG
-					return m_logger.Error(TC("This should not happen. (%s)"), fileName);
-					#endif
-					for (auto& it2 : findIt2->second.names)
-						m_deferredCasCreationLookupByName.erase(it2);
-					m_deferredCasCreationLookup.erase(findIt2);
-				}
+			auto findIt2 = m_deferredCasCreationLookup.find(casKey);
+			if (findIt2 != m_deferredCasCreationLookup.end())
+			{
+				#if UBA_DEBUG
+				return m_logger.Error(TC("This should not happen. (%s)"), fileName);
+				#endif
+				for (auto& it2 : findIt2->second.names)
+					m_deferredCasCreationLookupByName.erase(it2);
+				m_deferredCasCreationLookup.erase(findIt2);
 			}
+			#endif
 		}
 
 		casEntry.verified = true;
@@ -583,7 +584,7 @@ namespace uba
 
 		casEntry.exists = true;
 		entryLock.Leave();
-		CasEntryWritten(casEntry, res.size);
+		CasEntryWritten(casEntry, res.storedSize);
 		return true;
 	}
 
@@ -1525,7 +1526,7 @@ namespace uba
 		ExternalFileMapping externalMapping;
 
 		u64 fileSize = 0;
-		u64 writtenSize = 0;
+		u64 storedSize = 0;
 		u64 lastWriteTime = 0;
 
 		FileHandle fileHandle = InvalidFileHandle;
@@ -1534,7 +1535,7 @@ namespace uba
 		if (m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
 		{
 			fileSize = externalMapping.size;
-			writtenSize = externalMapping.writtenSize;
+			storedSize = externalMapping.storedSize;
 			lastWriteTime = externalMapping.lastWriteTime;
 		}
 		else
@@ -1554,7 +1555,7 @@ namespace uba
 				return m_logger.Error(TC("GetFileInformationByHandle failed on %s"), fileName);
 			}
 			fileSize = info.size;
-			writtenSize = fileSize;
+			storedSize = fileSize;
 			lastWriteTime = info.lastWriteTime;
 		}
 
@@ -1563,14 +1564,14 @@ namespace uba
 			if (casKeyOverride != CasKeyZero && casKeyOverride != fileEntry.casKey)
 			{
 				fileEntry.casKey = casKeyOverride;
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, writtenSize, lastWriteTime))
+				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
 					return false;
 				out = fileEntry.casKey;
 				return true;
 			}
 			if (fileSize == fileEntry.size && (lastWriteTime && lastWriteTime == fileEntry.lastWritten) && fileEntry.casKey != CasKeyInvalid)
 			{
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, writtenSize, lastWriteTime))
+				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
 					return false;
 				out = fileEntry.casKey;
 				return true;
@@ -1622,7 +1623,7 @@ namespace uba
 		if (fileEntry.casKey == CasKeyZero)
 			return false;
 
-		if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, writtenSize, lastWriteTime))
+		if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
 			return false;
 
 		out = fileEntry.casKey;
@@ -1804,15 +1805,15 @@ namespace uba
 		if (!WriteCasFile(res, deferredCreation.data, casKey))
 			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 
-		if (res.readSize != deferredFileSize) // TODO: Should also check last written time
-			m_logger.Warning(TC("Deferred cas %s was deferred with source file size %llu but was read with source file size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.readSize, deferredCreation.data);
+		if (res.sourceStoredSize != deferredFileSize) // TODO: Should also check last written time
+			m_logger.Warning(TC("Deferred cas %s was deferred with source file size %llu but was read with source file size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.sourceStoredSize, deferredCreation.data);
 
 		bool hasMapping = false;
 		if (res.mappingHandle.IsValid())
 		{
 			casEntry.mappingHandle = res.mappingHandle;
 			casEntry.mappingOffset = res.mappingOffset;
-			casEntry.mappingSize = res.size;
+			casEntry.mappingSize = res.storedSize;
 			casEntry.mappingIsIndependent = res.isIndependent;
 			hasMapping = true;
 		}
@@ -1821,7 +1822,7 @@ namespace uba
 		entryLock.Leave();
 
 		if (!hasMapping)
-			CasEntryWritten(casEntry, res.size);
+			CasEntryWritten(casEntry, res.storedSize);
 		return true;
 	}
 
@@ -1868,7 +1869,7 @@ namespace uba
 			return false;
 		casEntry.exists = true;
 		entryLock.Leave();
-		CasEntryWritten(casEntry, res.size);
+		CasEntryWritten(casEntry, res.storedSize);
 		return true;
 	}
 

@@ -627,12 +627,12 @@ namespace uba
 						if (!m_storage.RetrieveCasFile(result, casKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
 							return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
-						entry.size = result.size;
+						entry.contentSize = result.size;
 						entry.mapping = result.view.handle;
 						entry.mappingOffset = result.view.offset;
 					}
 
-					fileSize = entry.size;
+					fileSize = entry.contentSize;
 					if (entry.mapping.IsValid())
 						Storage::GetMappingString(newName, entry.mapping, entry.mappingOffset);
 					else

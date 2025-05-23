@@ -348,7 +348,7 @@ namespace uba
 					return false;
 
 				shouldEvictFromMemory = false; // Can't evict without properly update filemappingtable.. the file on disk does now not match what was registered for write
-				writtenSize = res.size;
+				writtenSize = res.storedSize;
 			}
 			else
 			{
@@ -432,14 +432,14 @@ namespace uba
 			entry.handled = true;
 			entry.mapping = mh;
 			entry.mappingOffset = 0;
-			entry.size = file.mappingWritten;
+			entry.contentSize = file.mappingWritten;
 			entry.lastWriteTime = file.lastWriteTime;
 			entry.isDir = false;
 			entry.success = true;
 			entry.canBeFreed = true;
 			entry.usedCount = 0;
 			entry.usedCountBeforeFree = g_globalRules.GetUsedCountBeforeFree(file.name);
-			entry.writtenSize = writtenSize;
+			entry.storedSize = writtenSize;
 			entry.isInvisible = rules.IsInvisible(file.name);
 
 			#if UBA_DEBUG_TRACK_MAPPING
@@ -506,7 +506,7 @@ namespace uba
 			if (deleteInternalMapping && !entry.isInvisible)
 				return m_logger.Error(TC("Trying to delete mapping that is not invisible (%s)"), filePath.data);
 			mapping = entry.mapping;
-			size = entry.size;
+			size = entry.contentSize;
 			if (deleteInternalMapping)
 			{
 				if (!entry.isInvisible)
@@ -800,7 +800,7 @@ namespace uba
 			return entry.success ? m_fileMappingTableSize : 0;
 		}
 
-		entry.size = fileSize;
+		entry.contentSize = fileSize;
 		entry.isDir = false;
 		entry.success = true;
 		entry.mapping = {};
@@ -848,7 +848,7 @@ namespace uba
 
 			if (!entry.success)
 				return false;
-			out.size = entry.size;
+			out.size = entry.contentSize;
 			if (entry.mapping.IsValid())
 			{
 				Storage::GetMappingString(out.name, entry.mapping, entry.mappingOffset);
@@ -885,7 +885,8 @@ namespace uba
 		}
 		auto _ = MakeGuard([&](){ uba::CloseFile(fileName, fileHandle); });
 
-		u64 size = 0;
+		u64 storedSize = InvalidValue;
+		u64 contentSize = 0;
 		u64 lastWriteTime = 0;
 		u64 fileStartOffset = 0;
 
@@ -894,7 +895,7 @@ namespace uba
 		{
 			if (isCompressedCas)
 			{
-				if (!ReadFile(m_logger, fileName, fileHandle, &size, sizeof(u64)))
+				if (!ReadFile(m_logger, fileName, fileHandle, &contentSize, sizeof(u64)))
 					return m_logger.Error(TC("Failed to read first bytes from file %s (%s)"), fileName, LastErrorToText().data);
 			}
 			else
@@ -903,7 +904,8 @@ namespace uba
 				if (!GetFileBasicInformationByHandle(info, m_logger, fileName, fileHandle))
 					return false;
 
-				size = info.size;
+				storedSize = info.size;
+				contentSize = info.size;
 				lastWriteTime = info.lastWriteTime;
 
 				if (m_readIntermediateFilesCompressed && info.size > sizeof(CompressedFileHeader) && g_globalRules.FileCanBeCompressed(ToView(fileName)))
@@ -915,7 +917,7 @@ namespace uba
 					{
 						fileStartOffset = sizeof(CompressedFileHeader);
 						isCompressed = true;
-						if (!ReadFile(m_logger, fileName, fileHandle, &size, sizeof(u64)))
+						if (!ReadFile(m_logger, fileName, fileHandle, &contentSize, sizeof(u64)))
 							return m_logger.Error(TC("Failed to read first bytes from file %s (%s)"), fileName, LastErrorToText().data);
 					}
 					else
@@ -927,7 +929,7 @@ namespace uba
 			}
 		}
 
-		if (isDir || size == 0)
+		if (isDir || contentSize == 0)
 		{
 			if (isDir)
 				out.name.Append(TCV("$d"));
@@ -936,8 +938,8 @@ namespace uba
 		}
 		else
 		{
-			if (size > m_fileMappingBuffer.GetFileMappingCapacity())
-				return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (%s)"), fileName, size, hint);
+			if (contentSize > m_fileMappingBuffer.GetFileMappingCapacity())
+				return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (%s)"), fileName, contentSize, hint);
 
 			FileMappingHandle mapping;
 			u64 mappingOffset = 0;
@@ -946,16 +948,16 @@ namespace uba
 			MappedView mappedView;
 
 			auto ownedGuard1 = MakeGuard([&]() { CloseFileMapping(m_logger, mapping, fileName); });
-			auto ownedGuard2 = MakeGuard([&]() { m_workManager.AddWork([this, mappingMemory, size, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, mappingMemory, size, fn.c_str()); }, 1, TC("UnmapViewOfFile")); });
+			auto ownedGuard2 = MakeGuard([&]() { m_workManager.AddWork([this, mappingMemory, contentSize, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, mappingMemory, contentSize, fn.c_str()); }, 1, TC("UnmapViewOfFile")); });
 			auto viewGuard = MakeGuard([&]() { m_fileMappingBuffer.UnmapView(mappedView, fileName); });
 
 			if (canBeFreed)
 			{
 				viewGuard.Cancel();
-				mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, size, nullptr, fileName);
+				mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, contentSize, nullptr, fileName);
 				if (!mapping.IsValid())
 					return false;
-				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, size);
+				mappingMemory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, contentSize);
 				if (!mappingMemory)
 					return false;
 			}
@@ -965,7 +967,7 @@ namespace uba
 				UBA_ASSERT(!entry.canBeFreed);
 				ownedGuard1.Cancel();
 				ownedGuard2.Cancel();
-				mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName, false);
+				mappedView = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, contentSize, alignment, fileName, false);
 				if (!mappedView.memory)
 					return false;
 				mapping = mappedView.handle;
@@ -975,12 +977,12 @@ namespace uba
 
 			if (isCompressed)
 			{
-				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, mappingMemory, size, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
+				if (!m_storage.DecompressFileToMemory(fileName, fileHandle, mappingMemory, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
 					return false;
 			}
 			else
 			{
-				if (!ReadFile(m_logger, fileName, fileHandle, mappingMemory, size))
+				if (!ReadFile(m_logger, fileName, fileHandle, mappingMemory, contentSize))
 					return false;
 			}
 
@@ -1009,7 +1011,7 @@ namespace uba
 			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(out.name);
-			writer.Write7BitEncoded(size);
+			writer.Write7BitEncoded(contentSize);
 			m_fileMappingTableSize = (u32)writer.GetPosition();
 		}
 
@@ -1019,10 +1021,11 @@ namespace uba
 		#endif
 
 		entry.isDir = isDir;
-		entry.size = size;
+		entry.contentSize = contentSize;
+		entry.storedSize = storedSize;
 		entry.lastWriteTime = lastWriteTime;
 		
-		out.size = size;
+		out.size = contentSize;
 		return true;
 	}
 
@@ -1045,7 +1048,7 @@ namespace uba
 			entryCs.Leave();
 			if (!entry.success)
 				return false;
-			out.size = entry.size;
+			out.size = entry.contentSize;
 			if (entry.mapping.IsValid())
 				Storage::GetMappingString(out.name, entry.mapping, entry.mappingOffset);
 			else
@@ -1061,30 +1064,30 @@ namespace uba
 		if (!mappedViewRead.handle.IsValid())
 			return false;
 
-		u64 size = InvalidValue;
+		u64 contentSize = InvalidValue;
 
 		if (mappedViewRead.isCompressed)
 		{
 			auto mvrg = MakeGuard([&](){ m_storage.UnmapView(mappedViewRead, fileName); });
 			u8* readMemory = mappedViewRead.memory;
-			size = *(u64*)readMemory;
+			contentSize = *(u64*)readMemory;
 			readMemory += 8;
 
-			if (size == 0)
+			if (contentSize == 0)
 			{
 				out.name.Append(TCV("$f"));
 			}
 			else
 			{
-				if (size > m_fileMappingBuffer.GetFileMappingCapacity())
-					return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (GetOrCreateMemoryMapFromView)"), fileName, size);
+				if (contentSize > m_fileMappingBuffer.GetFileMappingCapacity())
+					return m_logger.Error(TC("File %s has a size (%llu) that is too large to fit in mapping buffer (GetOrCreateMemoryMapFromView)"), fileName, contentSize);
 
-				auto mappedViewWrite = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, size, alignment, fileName);
+				auto mappedViewWrite = m_fileMappingBuffer.AllocAndMapView(MappedView_Transient, contentSize, alignment, fileName);
 				if (!mappedViewWrite.memory)
 					return false;
 				auto unmapGuard = MakeGuard([&](){ m_fileMappingBuffer.UnmapView(mappedViewWrite, fileName); });
 
-				if (!m_storage.DecompressMemoryToMemory(readMemory, mappedViewRead.size, mappedViewWrite.memory, size, fileName, TC("TransientMapping")))
+				if (!m_storage.DecompressMemoryToMemory(readMemory, mappedViewRead.size, mappedViewWrite.memory, contentSize, fileName, TC("TransientMapping")))
 					return false;
 				unmapGuard.Execute();
 
@@ -1100,7 +1103,7 @@ namespace uba
 			entry.mappingOffset = mappedViewRead.offset;
 			Storage::GetMappingString(out.name, mappedViewRead.handle, mappedViewRead.offset);
 			entry.mapping = mappedViewRead.handle;
-			size = mappedViewRead.size;
+			contentSize = mappedViewRead.size;
 		}
 		entry.success = true;
 
@@ -1109,14 +1112,14 @@ namespace uba
 			BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(out.name);
-			writer.Write7BitEncoded(size);
+			writer.Write7BitEncoded(contentSize);
 			m_fileMappingTableSize = (u32)writer.GetPosition();
 		}
 
 		entry.isDir = false;
-		entry.size = size;
+		entry.contentSize = contentSize;
 		
-		out.size = size;
+		out.size = contentSize;
 
 		#if UBA_DEBUG_TRACK_MAPPING
 		entry.name = fileName;
@@ -1743,9 +1746,9 @@ namespace uba
 					return false;
 				out.handle = entry.mapping;
 				out.offset = entry.mappingOffset;
-				out.size = entry.size;
+				out.size = entry.contentSize;
 				out.lastWriteTime = entry.lastWriteTime;
-				out.writtenSize = entry.writtenSize;
+				out.storedSize = entry.storedSize;
 				out.createIndependentMapping = entry.createIndependentMapping;
 				return true;
 			});
@@ -3541,7 +3544,7 @@ namespace uba
 
 		entry.mapping = mappingHandle;
 		entry.mappingOffset = mappingOffset;
-		entry.size = mappingSize;
+		entry.contentSize = mappingSize;
 		entry.handled = true;
 		entry.lastWriteTime = 0; // TODO: Take lastwritetime of source file?
 		entry.createIndependentMapping = true; // We want independent mapping in casdb so they can be deleted
@@ -3574,7 +3577,7 @@ namespace uba
 		FileMappingEntry& entry = findIt->second;
 		lookupLock.Leave();
 		SCOPED_FUTEX(entry.lock, entryCs);
-		outSize = entry.size;
+		outSize = entry.contentSize;
 		return true;
 	}
 

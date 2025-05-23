@@ -276,9 +276,9 @@ namespace uba
 			Futex lock;
 			FileMappingHandle mapping;
 			u64 mappingOffset = 0;
-			u64 size = 0;
+			u64 contentSize = 0; // Size of uncompressed file or mapping
 			u64 lastWriteTime = 0;
-			u64 writtenSize = InvalidValue;
+			u64 storedSize = InvalidValue; // Size stored on disk. Can be compressed or uncompressed
 			u16 refCount = 0;
 			u8 usedCount = 0;
 			u8 usedCountBeforeFree = 0;

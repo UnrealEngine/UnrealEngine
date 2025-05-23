@@ -2538,7 +2538,7 @@ namespace uba
 								Storage::GetMappingString(mappingName, entry.mapping, entry.mappingOffset);
 							else
 								mappingName.Append(TCV("Not valid"));
-							logStr.Appendf(TC(" Success: %s Size: %u IsDir: %s Mapping name: %s Mapping offset: %u"), ToString(entry.success), entry.size, ToString(entry.isDir), mappingName.data, entry.mappingOffset);
+							logStr.Appendf(TC(" Success: %s Size: %u IsDir: %s Mapping name: %s Mapping offset: %u"), ToString(entry.success), entry.contentSize, ToString(entry.isDir), mappingName.data, entry.mappingOffset);
 						}
 						else
 						{

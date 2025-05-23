@@ -74,13 +74,21 @@ namespace uba
 		{
 			FileMappingHandle mappingHandle;
 			u64 mappingOffset = InvalidValue;
-			u64 size = InvalidValue;
-			u64 readSize = InvalidValue;
+			u64 storedSize = InvalidValue; // Stored size of the destination
+			u64 sourceStoredSize = InvalidValue; // Stored size of the source used to write compressed file
 			bool isIndependent = false;
 		};
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) = 0;
 
-		struct ExternalFileMapping { FileMappingHandle handle; u64 offset = 0; u64 size = 0; u64 lastWriteTime = 0; u64 writtenSize = InvalidValue; bool createIndependentMapping = false; };
+		struct ExternalFileMapping
+		{
+			FileMappingHandle handle;
+			u64 offset = 0;
+			u64 size = 0;
+			u64 lastWriteTime = 0;
+			u64 storedSize = InvalidValue;
+			bool createIndependentMapping = false;
+		};
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
 	};
@@ -233,7 +241,7 @@ namespace uba
 			CasKey key;
 			CasEntry* prevAccessed = nullptr;
 			CasEntry* nextAccessed = nullptr;
-			u64 size = 0;
+			u64 size = 0; // Stored size of cas entry. Can be both compressed or uncompressed
 			u16 readCount = 0; // This is set while file is being read over network
 			bool verified = false; // This flag needs to be set for below flags to be reliable. if this is false below flags are assumptions
 			bool exists = false; // File exists on disk
