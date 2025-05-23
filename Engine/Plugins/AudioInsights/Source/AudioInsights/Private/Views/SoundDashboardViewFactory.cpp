@@ -1099,8 +1099,7 @@ namespace UE::Audio::Insights
 
 		const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
 
-		return SoundDashboardEntry.bIsVisible ?
-			SNew(SRowWidget, OwnerTable, Item, AsShared())
+		return SNew(SRowWidget, OwnerTable, Item, AsShared())
 			.RenderOpacity_Lambda([Item]
 			{
 				const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(*Item);
@@ -1126,9 +1125,7 @@ namespace UE::Audio::Insights
 												&& (!IsCategoryItem(*Item) || (NumUnpinnedChildren > 0));
 
 				return bRowShouldBeVisible ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			: SNew(STableRow<TSharedPtr<IDashboardDataTreeViewEntry>>, OwnerTable)
-			  .Visibility(EVisibility::Collapsed);
+			});
 	}
 
 	void FSoundDashboardViewFactory::ProcessEntries(FTraceTreeDashboardViewFactory::EProcessReason InReason)
