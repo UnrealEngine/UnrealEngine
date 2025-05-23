@@ -3393,7 +3393,7 @@ public:
 	 * @param InShortNameOrPathName Class name
 	 * @return Pointer to a type object if successful, nullptr otherwise
 	 */
-	static COREUOBJECT_API UField* TryFindTypeSlow(UClass* TypeClass, const FString& InPathNameOrShortName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None);
+	static COREUOBJECT_API UField* TryFindTypeSlow(UClass* TypeClass, FStringView InPathNameOrShortName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None);
 
 	/**
 	 * Utility function that tries to find a type (class/struct/enum) given a path name or a short name however it will throw a warning (with a callstack) if it's the latter.
@@ -3403,7 +3403,7 @@ public:
 	 * @return Pointer to a type object if successful, false otherwise
 	 */
 	template <typename T>
-	static T* TryFindTypeSlow(const FString& InShortNameOrPathName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None)
+	static T* TryFindTypeSlow(FStringView InShortNameOrPathName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None)
 	{
 		return (T*)TryFindTypeSlow(T::StaticClass(), InShortNameOrPathName, InOptions);
 	}
@@ -3417,7 +3417,7 @@ public:
 	 * @param InShortNameOrPathName Class name
 	 * @return Pointer to a type object if successful, nullptr otherwise
 	 */
-	static COREUOBJECT_API UField* TryFindTypeSlowSafe(UClass* TypeClass, const FString& InPathNameOrShortName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None);
+	static COREUOBJECT_API UField* TryFindTypeSlowSafe(UClass* TypeClass, FStringView InPathNameOrShortName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None);
 
 	/**
 	 * Utility function that tries to find a type (class/struct/enum) given a path name or a short name however it will throw a warning (with a callstack) if it's the latter.
@@ -3428,7 +3428,7 @@ public:
 	 * @return Pointer to a type object if successful, nullptr otherwise
 	 */
 	template <typename T>
-	static T* TryFindTypeSlowSafe(const FString& InShortNameOrPathName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None)
+	static T* TryFindTypeSlowSafe(FStringView InShortNameOrPathName, EFindFirstObjectOptions InOptions = EFindFirstObjectOptions::None)
 	{
 		return (T*)TryFindTypeSlowSafe(T::StaticClass(), InShortNameOrPathName, InOptions);
 	}
@@ -3442,7 +3442,7 @@ public:
 	 * @param AmbiguousClassMessage Additional message to log when class name is ambiguous (e.g. current operation) 
 	 * @return Class path name if successful. Empty FTopLevelAssetPath otherwise.
 	 */
-	static COREUOBJECT_API FTopLevelAssetPath TryConvertShortTypeNameToPathName(UClass* TypeClass, const FString& InShortTypeName, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* AmbiguousClassMessage = nullptr);
+	static COREUOBJECT_API FTopLevelAssetPath TryConvertShortTypeNameToPathName(UClass* TypeClass, FStringView InShortTypeName, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* AmbiguousClassMessage = nullptr);
 
 	/**
 	 * Tries to convert short class name to class path name. This will only work if the class exists in memory
@@ -3452,7 +3452,7 @@ public:
 	 * @return Class path name if successful. Empty FTopLevelAssetPath otherwise.
 	 */
 	template <typename T>
-	static FTopLevelAssetPath TryConvertShortTypeNameToPathName(const FString& InShortTypeName, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* AmbiguousClassMessage = nullptr)
+	static FTopLevelAssetPath TryConvertShortTypeNameToPathName(FStringView InShortTypeName, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* AmbiguousClassMessage = nullptr)
 	{
 		return TryConvertShortTypeNameToPathName(T::StaticClass(), InShortTypeName, AmbiguousMessageVerbosity, AmbiguousClassMessage);
 	}

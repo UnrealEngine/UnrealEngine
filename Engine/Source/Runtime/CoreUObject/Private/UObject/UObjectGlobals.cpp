@@ -484,16 +484,15 @@ bool ResolveName2(UObject*& InPackage, FStringBuilderBase& InOutName, bool Creat
 
 
 #if WITH_EDITOR
-static UObject* LoadObjectWhenImportingT3D(UClass* ObjectClass, const TCHAR* OrigInName)
+static UObject* LoadObjectWhenImportingT3D(UClass* ObjectClass, FStringView OrigInName)
 {
 	UObject* MatchingObject = nullptr;
 	static bool s_bCurrentlyLoading = false;
 	if (s_bCurrentlyLoading == false)
 	{
-		FString NameCheck = OrigInName;
-		if (NameCheck.Contains(TEXT("."), ESearchCase::CaseSensitive) &&
-			!NameCheck.Contains(TEXT("'"), ESearchCase::CaseSensitive) &&
-			!NameCheck.Contains(TEXT(":"), ESearchCase::CaseSensitive))
+		if (OrigInName.Contains(TEXT("."), ESearchCase::CaseSensitive) &&
+			!OrigInName.Contains(TEXT("'"), ESearchCase::CaseSensitive) &&
+			!OrigInName.Contains(TEXT(":"), ESearchCase::CaseSensitive))
 		{
 			s_bCurrentlyLoading = true;
 			MatchingObject = StaticLoadObject(ObjectClass, nullptr, OrigInName, nullptr, LOAD_NoWarn, nullptr);
@@ -507,7 +506,7 @@ static UObject* LoadObjectWhenImportingT3D(UClass* ObjectClass, const TCHAR* Ori
 //
 // Find an optional object.
 //
-UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, const TCHAR* OrigInName, EFindObjectFlags Flags )
+UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, FStringView OrigInName, EFindObjectFlags Flags )
 {
 	INC_DWORD_STAT(STAT_FindObject);
 
@@ -576,13 +575,13 @@ UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, EFin
 //
 // Find an object; can't fail.
 //
-UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, const TCHAR* InName, EFindObjectFlags Flags )
+UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, FStringView InName, EFindObjectFlags Flags )
 {
 	UObject* Result = StaticFindObject( ObjectClass, ObjectParent, InName, Flags );
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if( !Result )
 	{
-		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Failed to find object '%s %s.%s'"), *ObjectClass->GetName(), ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName);
+		UE_LOG(LogUObjectGlobals, Fatal, TEXT("Failed to find object '%s %s.%.*s'"), *ObjectClass->GetName(), ObjectParent ? *ObjectParent->GetName() : TEXT("None"), InName.Len(), InName.GetData());
 	}
 #endif
 	return Result;
@@ -591,7 +590,7 @@ UObject* StaticFindObjectChecked( UClass* ObjectClass, UObject* ObjectParent, co
 //
 // Find an object; won't assert on UE::IsSavingPackage() or IsGarbageCollectingAndLockingUObjectHashTables()
 //
-UObject* StaticFindObjectSafe( UClass* ObjectClass, UObject* ObjectParent, const TCHAR* InName, EFindObjectFlags Flags )
+UObject* StaticFindObjectSafe( UClass* ObjectClass, UObject* ObjectParent, FStringView InName, EFindObjectFlags Flags )
 {
 	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
 	{
@@ -664,11 +663,11 @@ bool StaticFindAllObjectsSafe(TArray<UObject*>& OutFoundObjects, UClass* ObjectC
 	return bFoundObjects;
 }
 
-UObject* StaticFindFirstObject(UClass* Class, const TCHAR* Name, EFindFirstObjectOptions Options /*= EFindFirstObjectOptions::None*/, ELogVerbosity::Type AmbiguousMessageVerbosity /*= ELogVerbosity::Warning*/, const TCHAR* InCurrentOperation /*= nullptr*/)
+UObject* StaticFindFirstObject(UClass* Class, FStringView Name, EFindFirstObjectOptions Options /*= EFindFirstObjectOptions::None*/, ELogVerbosity::Type AmbiguousMessageVerbosity /*= ELogVerbosity::Warning*/, const TCHAR* InCurrentOperation /*= nullptr*/)
 {
 	UObject* Result = nullptr;
 	FName ObjectName;
-	if (!FCString::Strchr(Name, TCHAR('\'')))
+	if (UE::String::FindFirstChar(Name, TCHAR('\'')) == INDEX_NONE)
 	{
 		// Skip unnecessary allocations in StripObjectClass
 		ObjectName = FName(Name, FNAME_Add);
@@ -774,7 +773,7 @@ UObject* StaticFindFirstObject(UClass* Class, const TCHAR* Name, EFindFirstObjec
 	return Result;
 }
 
-UObject* StaticFindFirstObjectSafe(UClass* Class, const TCHAR* Name, EFindFirstObjectOptions Options /*= EFindFirstObjectOptions::None*/, ELogVerbosity::Type AmbiguousMessageVerbosity /*= ELogVerbosity::Warning*/, const TCHAR* InCurrentOperation /*= nullptr*/)
+UObject* StaticFindFirstObjectSafe(UClass* Class, FStringView Name, EFindFirstObjectOptions Options /*= EFindFirstObjectOptions::None*/, ELogVerbosity::Type AmbiguousMessageVerbosity /*= ELogVerbosity::Warning*/, const TCHAR* InCurrentOperation /*= nullptr*/)
 {
 	UObject* Result = nullptr;
 	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
@@ -1320,20 +1319,19 @@ UE_TRACE_EVENT_BEGIN(Cpu, LoadObject, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
 UE_TRACE_EVENT_END()
 
-UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, const TCHAR* InName, const TCHAR* Filename, uint32 LoadFlags, UPackageMap* Sandbox, bool bAllowObjectReconciliation, const FLinkerInstancingContext* InstancingContext)
+UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, FStringView InName, FStringView Filename, uint32 LoadFlags, UPackageMap* Sandbox, bool bAllowObjectReconciliation, const FLinkerInstancingContext* InstancingContext)
 {
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, LoadObject, CpuChannel)
-		<< LoadObject.AssetPath(InName);
+		<< LoadObject.AssetPath(InName.GetData(), InName.Len());
 #endif // CPUPROFILERTRACE_ENABLED
 	SCOPED_NAMED_EVENT(StaticLoadObjectInternal, FColor::Red);
-	check(InName);
 
-	FScopedLoadingState ScopedLoadingState(InName);
+	FScopedLoadingState ScopedLoadingState = FScopedLoadingState(FString(InName));
 	TStringBuilder<512> StrName;
 	StrName = InName;
 	UObject* Result = nullptr;
-	const bool bContainsObjectName = !!FCString::Strstr(InName, TEXT("."));
+	const bool bContainsObjectName = UE::String::FindFirstChar(InName, TEXT('.')) != INDEX_NONE;
 
 	// break up the name into packages, returning the innermost name and its outer
 	ResolveName2(InOuter, StrName, true, true, LoadFlags & (LOAD_EditorOnly | LOAD_NoVerify | LOAD_Quiet | LOAD_NoWarn | LOAD_DeferDependencyLoads), InstancingContext);
@@ -1393,7 +1391,7 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, const T
 		StrName = InName;
 		StrName += TEXT(".");
 		StrName += FPackageName::GetShortName(InName);
-		Result = StaticLoadObjectInternal(ObjectClass, InOuter, *StrName, Filename, LoadFlags, Sandbox, bAllowObjectReconciliation, InstancingContext);
+		Result = StaticLoadObjectInternal(ObjectClass, InOuter, StrName, Filename, LoadFlags, Sandbox, bAllowObjectReconciliation, InstancingContext);
 	}
 
 	if (Result && UE::GC::GIsIncrementalReachabilityPending)
@@ -1403,7 +1401,7 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, const T
 	return Result;
 }
 
-UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, const TCHAR* InName, const TCHAR* Filename, uint32 LoadFlags, UPackageMap* Sandbox, bool bAllowObjectReconciliation, const FLinkerInstancingContext* InstancingContext)
+UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, FStringView InName, FStringView Filename, uint32 LoadFlags, UPackageMap* Sandbox, bool bAllowObjectReconciliation, const FLinkerInstancingContext* InstancingContext)
 {
 	UObject* Result = StaticLoadObjectInternal(ObjectClass, InOuter, InName, Filename, LoadFlags, Sandbox, bAllowObjectReconciliation, InstancingContext);
 	if (!Result)
@@ -1435,7 +1433,7 @@ UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, const TCHAR* In
 //
 // Load a class.
 //
-UClass* StaticLoadClass( UClass* BaseClass, UObject* InOuter, const TCHAR* InName, const TCHAR* Filename, uint32 LoadFlags, UPackageMap* Sandbox )
+UClass* StaticLoadClass( UClass* BaseClass, UObject* InOuter, FStringView InName, FStringView Filename, uint32 LoadFlags, UPackageMap* Sandbox )
 {
 	check(BaseClass);
 

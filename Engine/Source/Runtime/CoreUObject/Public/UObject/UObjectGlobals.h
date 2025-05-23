@@ -349,10 +349,10 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObjectFastSafe(UClass* Class, UObject*
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObject( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+COREUOBJECT_API UObject* StaticFindObject( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObject( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass )
+UE_NODEBUG FORCEINLINE UObject* StaticFindObject( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
 {
 	return StaticFindObject(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -375,19 +375,19 @@ UE_NODEBUG FORCEINLINE UObject* StaticFindObject(UClass* Class, FTopLevelAssetPa
 }
 
 /** Version of StaticFindObject() that will assert if the object is not found */
-COREUOBJECT_API UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+COREUOBJECT_API UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectChecked")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass)
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectChecked( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass)
 {
 	return StaticFindObjectChecked(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
 
 /** Internal version of StaticFindObject that will not assert on GIsSavingPackage or IsGarbageCollectingAndLockingUObjectHashTables() */
-COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None );
+COREUOBJECT_API UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None );
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
-UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, const TCHAR* Name, ExactClassType bExactClass )
+UE_NODEBUG FORCEINLINE UObject* StaticFindObjectSafe( UClass* Class, UObject* InOuter, FStringView Name, ExactClassType bExactClass )
 {
 	return StaticFindObjectSafe(Class, InOuter, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -513,7 +513,7 @@ ENUM_CLASS_FLAGS(EFindFirstObjectOptions);
  *
  * @return	Returns a pointer to an object if found, null otherwise
  */
-COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, const TCHAR* Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* InCurrentOperation = nullptr);
+COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, FStringView Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* InCurrentOperation = nullptr);
 
 /**
  * Tries to find the first objects matching the search paramters in memory. This will handle fully qualified paths of the form /path/packagename.object:subobject and resolve references for you.
@@ -529,7 +529,7 @@ COREUOBJECT_API UObject* StaticFindFirstObject(UClass* Class, const TCHAR* Name,
  *
  * @return	Returns a pointer to an object if found, null otherwise
  */
-COREUOBJECT_API UObject* StaticFindFirstObjectSafe(UClass* Class, const TCHAR* Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* InCurrentOperation = nullptr);
+COREUOBJECT_API UObject* StaticFindFirstObjectSafe(UClass* Class, FStringView Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* InCurrentOperation = nullptr);
 
 /** Loading policy to use with ParseObject */
 enum class EParseObjectLoadingPolicy : uint8
@@ -574,10 +574,10 @@ inline bool ParseObject( const TCHAR* Stream, const TCHAR* Match, UClass* Class,
  *
  * @return The object that was loaded or found. nullptr for a failure.
  */
-COREUOBJECT_API UObject* StaticLoadObject( UClass* Class, UObject* InOuter, const TCHAR* Name, const TCHAR* Filename = nullptr, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr, bool bAllowObjectReconciliation = true, const FLinkerInstancingContext* InstancingContext = nullptr);
+COREUOBJECT_API UObject* StaticLoadObject( UClass* Class, UObject* InOuter, FStringView Name, FStringView Filename = {}, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr, bool bAllowObjectReconciliation = true, const FLinkerInstancingContext* InstancingContext = nullptr);
 
 /** Version of StaticLoadObject() that will load classes */
-COREUOBJECT_API UClass* StaticLoadClass(UClass* BaseClass, UObject* InOuter, const TCHAR* Name, const TCHAR* Filename = nullptr, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr);
+COREUOBJECT_API UClass* StaticLoadClass(UClass* BaseClass, UObject* InOuter, FStringView Name, FStringView Filename = {}, uint32 LoadFlags = LOAD_None, UPackageMap* Sandbox = nullptr);
 
 /**
  * Find or load an object that is one of the top level assets in a package.
@@ -2024,13 +2024,13 @@ UE_NODEBUG FORCEINLINE T* FindObjectFast(UObject* Outer, FName Name, ExactClassT
  * @see StaticFindObject()
  */
 template< class T > 
-inline T* FindObject( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
+inline T* FindObject( UObject* Outer, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
 	return (T*)StaticFindObject( T::StaticClass(), Outer, Name, Flags );
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
-UE_NODEBUG FORCEINLINE T* FindObject(UObject* Outer, const TCHAR* Name, ExactClassType bExactClass)
+UE_NODEBUG FORCEINLINE T* FindObject(UObject* Outer, FStringView Name, ExactClassType bExactClass)
 {
 	return FindObject<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2056,13 +2056,13 @@ UE_NODEBUG FORCEINLINE T* FindObject(FTopLevelAssetPath InPath, ExactClassType b
  * @see StaticFindObjectChecked()
  */
 template< class T > 
-inline T* FindObjectChecked( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
+inline T* FindObjectChecked( UObject* Outer, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
 	return (T*)StaticFindObjectChecked( T::StaticClass(), Outer, Name, Flags );
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectChecked")
-UE_NODEBUG FORCEINLINE T* FindObjectChecked( UObject* Outer, const TCHAR* Name, ExactClassType bExactClass )
+UE_NODEBUG FORCEINLINE T* FindObjectChecked( UObject* Outer, FStringView Name, ExactClassType bExactClass )
 {
 	return FindObjectChecked<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2072,13 +2072,13 @@ UE_NODEBUG FORCEINLINE T* FindObjectChecked( UObject* Outer, const TCHAR* Name, 
  * @see StaticFindObjectSafe()
  */
 template< class T > 
-inline T* FindObjectSafe( UObject* Outer, const TCHAR* Name, EFindObjectFlags Flags = EFindObjectFlags::None )
+inline T* FindObjectSafe( UObject* Outer, FStringView Name, EFindObjectFlags Flags = EFindObjectFlags::None )
 {
 	return (T*)StaticFindObjectSafe( T::StaticClass(), Outer, Name, Flags );
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
-UE_NODEBUG FORCEINLINE T* FindObjectSafe( UObject* Outer, const TCHAR* Name, ExactClassType bExactClass )
+UE_NODEBUG FORCEINLINE T* FindObjectSafe( UObject* Outer, FStringView Name, ExactClassType bExactClass )
 {
 	return FindObjectSafe<T>(Outer, Name, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2104,7 +2104,7 @@ UE_NODEBUG FORCEINLINE T* FindObjectSafe(FTopLevelAssetPath InPath, ExactClassTy
  * @see StaticFindFirstObject()
  */
 template< class T >
-inline T* FindFirstObject(const TCHAR* Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* CurrentOperation = nullptr)
+inline T* FindFirstObject(FStringView Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* CurrentOperation = nullptr)
 {
 	return (T*)StaticFindFirstObject(T::StaticClass(), Name, Options, AmbiguousMessageVerbosity, CurrentOperation);
 }
@@ -2114,7 +2114,7 @@ inline T* FindFirstObject(const TCHAR* Name, EFindFirstObjectOptions Options = E
  * @see StaticFindFirstObject()
  */
 template< class T >
-inline T* FindFirstObjectSafe(const TCHAR* Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* CurrentOperation = nullptr)
+inline T* FindFirstObjectSafe(FStringView Name, EFindFirstObjectOptions Options = EFindFirstObjectOptions::None, ELogVerbosity::Type AmbiguousMessageVerbosity = ELogVerbosity::NoLogging, const TCHAR* CurrentOperation = nullptr)
 {
 	return (T*)StaticFindFirstObjectSafe(T::StaticClass(), Name, Options, AmbiguousMessageVerbosity, CurrentOperation);
 }
@@ -2124,7 +2124,7 @@ inline T* FindFirstObjectSafe(const TCHAR* Name, EFindFirstObjectOptions Options
  * @see StaticLoadObject()
  */
 template< class T > 
-inline T* LoadObject( UObject* Outer, const TCHAR* Name, const TCHAR* Filename=nullptr, uint32 LoadFlags=LOAD_None, UPackageMap* Sandbox=nullptr, const FLinkerInstancingContext* InstancingContext=nullptr )
+inline T* LoadObject( UObject* Outer, FStringView Name, FStringView Filename={}, uint32 LoadFlags=LOAD_None, UPackageMap* Sandbox=nullptr, const FLinkerInstancingContext* InstancingContext=nullptr )
 {
 	return (T*)StaticLoadObject( T::StaticClass(), Outer, Name, Filename, LoadFlags, Sandbox, true, InstancingContext );
 }
@@ -2134,7 +2134,7 @@ inline T* LoadObject( UObject* Outer, const TCHAR* Name, const TCHAR* Filename=n
  * @see StaticLoadClass
  */
 template< class T > 
-inline UClass* LoadClass( UObject* Outer, const TCHAR* Name, const TCHAR* Filename=nullptr, uint32 LoadFlags=LOAD_None, UPackageMap* Sandbox=nullptr )
+inline UClass* LoadClass( UObject* Outer, FStringView Name, FStringView Filename={}, uint32 LoadFlags=LOAD_None, UPackageMap* Sandbox=nullptr )
 {
 	return StaticLoadClass( T::StaticClass(), Outer, Name, Filename, LoadFlags, Sandbox );
 }
