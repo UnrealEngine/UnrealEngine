@@ -15,7 +15,7 @@ namespace Chaos
 
 	namespace Utilities
 	{
-		FReal GetSolverPhysicsResultsTime(FPhysicsSolverBase* Solver)
+		FReal GetSolverPhysicsResultsTime(const FPhysicsSolverBase* Solver)
 		{
 			return Solver->GetPhysicsResultsTime_External();
 		}
