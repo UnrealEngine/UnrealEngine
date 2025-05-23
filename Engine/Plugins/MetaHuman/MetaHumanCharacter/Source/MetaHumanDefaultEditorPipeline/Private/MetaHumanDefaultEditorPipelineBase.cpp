@@ -485,6 +485,12 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 					for (FName MaterialSlotName : HairProperties.FollicleMapMaterialSlotNames)
 					{
+						if (PipelineData.FaceRemovedMaterialSlots.Contains(MaterialSlotName))
+						{
+							// This slot has been intentionally removed, so don't search for it
+							continue;
+						}
+
 						FSkeletalMaterial* FoundMaterial = Algo::FindBy(MeshMaterials, MaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
 						if (FoundMaterial)
 						{
