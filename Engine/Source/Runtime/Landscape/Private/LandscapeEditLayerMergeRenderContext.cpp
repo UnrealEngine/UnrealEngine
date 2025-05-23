@@ -28,7 +28,7 @@
 extern TAutoConsoleVariable<float> CVarLandscapeBatchedMergeVisualLogOffsetIncrement;
 extern TAutoConsoleVariable<int32> CVarLandscapeEditLayersClearBeforeEachWriteToScratch;
 extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeType;
-extern TAutoConsoleVariable<bool> CVarLandscapeBatchedMergeVisualLogShowMergeProcess;
+extern TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeProcess;
 extern TAutoConsoleVariable<float> CVarLandscapeBatchedMergeVisualLogAlpha;
 
 namespace UE::Landscape::EditLayers
@@ -815,7 +815,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 
 	check(CurrentRenderBatchIndex == INDEX_NONE);
 
-	const bool bVisualLogMergeProcess = CVarLandscapeBatchedMergeVisualLogShowMergeProcess.GetValueOnGameThread();
+	const int32 ShowMergeProcess = CVarLandscapeBatchedMergeVisualLogShowMergeProcess.GetValueOnGameThread();
 
 	const FTransform& LandscapeTransform = Landscape->GetTransform();
 	// For visual logging, start at the top of the landscape's bounding box :
@@ -847,7 +847,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 
 		// Drop a visual log showing the area covered by this batch : 
 		UE_IFVLOG(
-			if (IsVisualLogEnabled() && bVisualLogMergeProcess)
+			if (IsVisualLogEnabled() && ShowMergeProcess != 0)
 			{
 				// Pick a new color for each batch : 
 				uint32 Hash = PointerHash(&RenderBatch);
@@ -857,6 +857,13 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 				UE_VLOG_OBOX(Landscape, LogLandscape, Log, FBox(FVector(RenderBatch.SectionRect.Min) - FVector(0.5, 0.5, 0.0), FVector(RenderBatch.SectionRect.Max) - FVector(0.5, 0.5, 0.0)),
 					ComputeVisualLogTransform(LandscapeWorldTransformForVisLog).ToMatrixWithScale(), Color.WithAlpha(GetVisualLogAlpha()),
 					TEXT("%s"), *FString::Format(TEXT("{0}\nBatch.SectionRect=([{1},{2}],[{3},{4}])"), { *RenderBatchDebugName, RenderBatch.SectionRect.Min.X, RenderBatch.SectionRect.Min.Y, RenderBatch.SectionRect.Max.X, RenderBatch.SectionRect.Max.Y }));
+
+				// Draw each component's bounds rendered by this renderer : 
+				for (const ULandscapeComponent* Component : RenderBatch.ComponentsToRender)
+				{
+					UE_VLOG_WIREOBOX(Landscape, LogLandscape, Log, FBox(FVector(Component->GetSectionBase()), FVector(Component->GetSectionBase() + Component->ComponentSizeQuads)),
+						ComputeVisualLogTransform(LandscapeWorldTransformForVisLog).ToMatrixWithScale(), FColor::White, TEXT(""));
+				}
 			});
 
 		const int32 NumRenderSteps = RenderBatch.RenderSteps.Num();
@@ -991,7 +998,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 
 				// Drop some visual cues to help understand how each renderer is applied :
 				UE_IFVLOG(
-				if (IsVisualLogEnabled() && !bIsSeparateBlendStep && bVisualLogMergeProcess)
+				if (IsVisualLogEnabled() && !bIsSeparateBlendStep && (ShowMergeProcess == 2))
 					{
 						FTransform RenderAreaWorldTransformForVisLog = FTransform(FVector(RenderBatch.SectionRect.Min)) * LandscapeWorldTransformForVisLog;
 						IncrementVisualLogOffset();

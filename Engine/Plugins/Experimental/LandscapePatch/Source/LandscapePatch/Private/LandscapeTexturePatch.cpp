@@ -22,6 +22,8 @@
 #include "SystemTextures.h"
 #include "TextureResource.h"
 #include "Algo/AnyOf.h"
+#include "Algo/ForEach.h"
+#include "Containers/Ticker.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTexturePatch)
 
@@ -133,8 +135,11 @@ UE::Landscape::EditLayers::ERenderFlags ULandscapeTexturePatch::GetRenderFlags(c
 	ERenderFlags RenderFlags = ERenderFlags::None;
 	// COMMENT [jonathan.bard] : this is not something we want to keep (we will use partial edit layer renders for this eventually) but we can still render in immediate mode
 	//  in the "reinitialize on next render case" because we perform a synchronous read then so we need to run on the game thread to perform the rendering commands flush 
-	if ((InMergeContext->IsHeightmapMerge() && bReinitializeHeightOnNextRender)
-		|| Algo::AnyOf(WeightPatches, [](const TObjectPtr<ULandscapeWeightPatchTextureInfo>& Info) { return Info->bReinitializeOnNextRender; }))
+	if (InMergeContext->IsHeightmapMerge() && bReinitializeHeightOnNextRender)
+	{
+		RenderFlags |= ERenderFlags::RenderMode_Immediate;
+	}
+	else if (!InMergeContext->IsHeightmapMerge() && Algo::AnyOf(WeightPatches, [](const TObjectPtr<ULandscapeWeightPatchTextureInfo>& Info) { return Info->bReinitializeOnNextRender; }))
 	{
 		RenderFlags |= ERenderFlags::RenderMode_Immediate;
 	}
@@ -183,9 +188,9 @@ bool ULandscapeTexturePatch::RenderLayer(UE::Landscape::EditLayers::FRenderParam
 		else
 		{
 			checkf(RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Recorded in the typical case"));
-			bool bDidRenderSomething = false;
-			ApplyToHeightmap(/*bInPerformBlending = */false, &RenderParams, RDGBuilderRecorder, CurrentData, GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), bDidRenderSomething);
-			return bDidRenderSomething;
+			bool bHasRenderedSomething = false;
+			ApplyToHeightmap(/*bInPerformBlending = */false, &RenderParams, RDGBuilderRecorder, CurrentData, GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), bHasRenderedSomething);
+			return bHasRenderedSomething;
 		}
 	}
 
@@ -197,7 +202,7 @@ bool ULandscapeTexturePatch::RenderLayer(UE::Landscape::EditLayers::FRenderParam
 	int32 NumTargetLayersInGroup = RenderParams.TargetLayerGroupLayerNames.Num();
 	check(LandscapeScratchRT->GetEffectiveNumSlices() == NumTargetLayersInGroup);
 
-	bool bDidRenderSomething = false;
+	bool bHasRenderedSomething = false;
 
 	for (int32 TargetLayerIndexInGroup = 0; TargetLayerIndexInGroup < NumTargetLayersInGroup; ++TargetLayerIndexInGroup)
 	{
@@ -229,24 +234,21 @@ bool ULandscapeTexturePatch::RenderLayer(UE::Landscape::EditLayers::FRenderParam
 			ReinitializeWeightPatch(WeightPatchInfo, TextureArray->GetResource(),
 				FIntPoint(TextureArray->SizeX, TextureArray->SizeY), TargetLayerIndexInGroup, LandscapeHeightmapToWorld);
 
-			bDidRenderSomething = true;
+			bHasRenderedSomething = true;
 		}
 		else
 		{
 			checkf(RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Recorded in the typical case"));
-			bool bLayerDidRenderSomething = false;
 			ApplyToWeightmap(/*bInPerformBlending = */false, &RenderParams, RDGBuilderRecorder, WeightPatchInfo,
 				TextureArray->GetResource(),
 				TargetLayerIndexInGroup,
 				RenderParams.RenderAreaSectionRect.Size(), 
 				GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), 
-				bLayerDidRenderSomething);
-
-			bDidRenderSomething |= bLayerDidRenderSomething;
+				bHasRenderedSomething);
 		}
 	}//end for each layer index
 
-	return bDidRenderSomething;
+	return bHasRenderedSomething;
 }//end ULandscapeTexturePatch::RenderLayer
 
 void ULandscapeTexturePatch::BlendLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
@@ -300,8 +302,8 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandsc
 		{
 			// We render in immediate mode for the legacy path so we use an immediate recorder :  
 			FRDGBuilderRecorder RDGBuilderRecorderImmediate;
-			bool bDidRenderSomething = false;
-			return ApplyToHeightmap(/*bInPerformBlending = */true, /*RenderParams = */nullptr, RDGBuilderRecorderImmediate, InParameters.CombinedResult, LandscapeHeightmapToWorld, bDidRenderSomething, /*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
+			bool bHasRenderedSomething = false;
+			return ApplyToHeightmap(/*bInPerformBlending = */true, /*RenderParams = */nullptr, RDGBuilderRecorderImmediate, InParameters.CombinedResult, LandscapeHeightmapToWorld, bHasRenderedSomething, /*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
 		}
 	}
 	else
@@ -345,13 +347,13 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandsc
 		{
 			// We render in immediate mode for the legacy path so we use an immediate recorder :  
 			FRDGBuilderRecorder RDGBuilderRecorderImmediate;
-			bool bLayerDidRenderSomething = false;
+			bool bHasRenderedSomething = false;
 			ApplyToWeightmap(/*bInPerformBlending = */true, /*RenderParams = */nullptr, RDGBuilderRecorderImmediate, WeightPatchInfo,
 				InParameters.CombinedResult->GetResource(),
 				0, // Slice index
 				FIntPoint(InParameters.CombinedResult->SizeX, InParameters.CombinedResult->SizeY),
 				LandscapeHeightmapToWorld, 
-				bLayerDidRenderSomething,
+				bHasRenderedSomething,
 				/*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
 			return InParameters.CombinedResult;
 		}
@@ -359,10 +361,9 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandsc
 }
 
 UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerformBlending, UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, UTextureRenderTarget2D* InCombinedResult,
-	const FTransform& LandscapeHeightmapToWorld, bool& bOutDidRenderSomething, ERHIAccess OutputAccess)
+	const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess)
 {
 	using namespace UE::Landscape;
-	bOutDidRenderSomething = false;
 
 	// Get the source of our height patch
 	UTexture* PatchUObject = nullptr;
@@ -420,7 +421,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerform
 		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
 		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
 		//  start rendering in the write one : 
-		if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
+		if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
 		{
 			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
 			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
@@ -496,16 +497,15 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerform
 	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
 	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { OutputResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
 
-	bOutDidRenderSomething = true;
+	bHasRenderedSomething = true;
 	return InCombinedResult;
 }
 
 void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, ULandscapeWeightPatchTextureInfo* PatchInfo,
 	FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
-	const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, bool& bOutDidRenderSomething, ERHIAccess OutputAccess)
+	const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess)
 {
 	using namespace UE::Landscape;
-	bOutDidRenderSomething = false;
 
 	if (!PatchInfo)
 	{
@@ -569,7 +569,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, UE::Lands
 		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
 		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
 		//  start rendering in the write one : 
-		if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
+		if (!bHasRenderedSomething && (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0))
 		{
 			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
 			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
@@ -652,7 +652,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, UE::Lands
 	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
 	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { InMergedLandscapeTextureResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
 	
-	bOutDidRenderSomething = true;
+	bHasRenderedSomething = true;
 }
 
 void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
@@ -1097,6 +1097,10 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 		HeightInternalData->GetRenderTarget()->Modify();
 		HeightInternalData->CopyBackFromInternalTexture();
 	}
+
+	// Request a new landscape update to take into account the changes applied to the texture right away
+	//  Defer it till next frame (ExecuteOnGameThread) since requesting an update while updating won't do anything
+	ExecuteOnGameThread(TEXT("DeferredReinitializeHeightPatch"), [this] { RequestLandscapeUpdate(); });
 }
 
 void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextureInfo* PatchInfo, 
@@ -1194,6 +1198,10 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 	});
 
 	PatchInfo->InternalData->SetUseInternalTextureOnly(PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture, true);
+
+	// Request a new landscape update to take into account the changes applied to the texture right away
+	//  Defer it till next frame (ExecuteOnGameThread) since requesting an update while updating won't do anything
+	ExecuteOnGameThread(TEXT("DeferredReinitializeWeightPatch"), [this] { RequestLandscapeUpdate(); });
 }
 
 FMatrix44f ULandscapeTexturePatch::GetPatchToHeightmapUVs(const FTransform& LandscapeHeightmapToWorld,
@@ -1277,6 +1285,20 @@ void ULandscapeTexturePatch::GetRenderDependencies(TSet<UObject*>& OutDependenci
 	{
 		OutDependencies.Add(HeightTextureAsset);
 	}
+
+	Algo::ForEach(WeightPatches, [&OutDependencies](const TObjectPtr<ULandscapeWeightPatchTextureInfo>& Info)
+		{ 
+			if (Info->SourceMode == ELandscapeTexturePatchSourceMode::InternalTexture
+				&& Info->InternalData && Info->InternalData->GetInternalTexture())
+			{
+				OutDependencies.Add(Info->InternalData->GetInternalTexture());
+			}
+			else if (Info->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset
+				&& Info->TextureAsset)
+			{
+				OutDependencies.Add(Info->TextureAsset);
+			}
+		});
 }
 
 TStructOnScope<FActorComponentInstanceData> ULandscapeTexturePatch::GetComponentInstanceData() const
@@ -2221,13 +2243,26 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 
 	FTransform ComponentTransform = this->GetComponentToWorld();
 	FOOBox2D PatchArea(ComponentTransform, GetUnscaledCoverage());
-	FInputWorldArea InputWorldArea = FInputWorldArea::CreateOOBox(PatchArea);
+	// The output is exactly the patch's area (i.e. object-oriented box)
 	FOutputWorldArea OutputWorldArea = FOutputWorldArea::CreateOOBox(PatchArea);
+	// Each pixel only depends on the pixel above so we don't need to read anything else than the component itself : 
+	FInputWorldArea InputWorldArea = FInputWorldArea::CreateLocalComponent();
+
+	// HACK [jonathan.bard] (the whole reinitialize height/weight is a hack currently anyway : this will disappear once this is implemented via a batched merge partial render) 
+	//  When reinitializing height/weight, we need to make sure the patch will be rendered in one batch and one only, because bReinitializeHeightOnNextRender will be reset 
+	//  upon rendering, so if 2 batches render the patch, it will be reset between the 2 renders, which will screw up the render command recorder. On top of it, we need to make
+	//  sure the entire patch area is rendered in one operation, because we read the result back into a render target
+	bool bForceSingleBatch = false;
 
 	if (InMergeContext->IsHeightmapMerge())
 	{
 		if (CanAffectHeightmap())
 		{
+			if (bReinitializeHeightOnNextRender)
+			{
+				bForceSingleBatch = true;
+			}
+
 			FEditLayerTargetTypeState TargetInfo(InMergeContext, ELandscapeToolTargetTypeFlags::Heightmap);
 			FEditLayerRenderItem Item(TargetInfo, InputWorldArea, OutputWorldArea, false);
 			AffectedAreas.Add(Item);
@@ -2239,6 +2274,11 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 		{
 			if (IsValid(WeightPatch) && WeightPatchCanRender(*WeightPatch))
 			{
+				if (WeightPatch->bReinitializeOnNextRender)
+				{
+					bForceSingleBatch = true;
+				}
+
 				FEditLayerTargetTypeState TargetInfo(InMergeContext);
 				if (WeightPatch->bEditVisibilityLayer)
 				{
@@ -2254,6 +2294,15 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 				AffectedAreas.Add(Item);
 			}
 		}
+	}
+
+	// TODO [jonathan.bard] Remove once landscape edit layers partial merge replaces bReinitializeHeightOnNextRender / bReinitializeOnNextRender
+	if (bForceSingleBatch)
+	{
+		Algo::ForEach(AffectedAreas, [](FEditLayerRenderItem& InRenderItem) 
+			{
+				InRenderItem.SetInputWorldArea(FInputWorldArea::CreateInfinite());
+			});
 	}
 
 	return AffectedAreas;

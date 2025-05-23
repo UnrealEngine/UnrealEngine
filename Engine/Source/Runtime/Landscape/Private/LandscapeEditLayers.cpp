@@ -226,10 +226,10 @@ TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeType(
 	3,
 	TEXT("Filter what to visualize in the visual logger when using batched merge (0 = no visual log, 1 = show heightmaps only, 2 = show weightmaps only, 3 = show all"));
 
-TAutoConsoleVariable<bool> CVarLandscapeBatchedMergeVisualLogShowMergeProcess(
+TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowMergeProcess(
 	TEXT("landscape.BatchedMerge.VisualLog.ShowMergeProcess"),
-	false,
-	TEXT("Allows to visualize the merge process in the visual logger (batches, affected components, etc.)"));
+	0,
+	TEXT("Allows to visualize the merge process in the visual logger (0 = no visual log, 1 = show batches only, 2 = show batches and affected components per edit layer renderer)"));
 
 TAutoConsoleVariable<int32> CVarLandscapeBatchedMergeVisualLogShowRenderItemsType(
 	TEXT("landscape.BatchedMerge.VisualLog.ShowRenderItemsType"),
@@ -7186,7 +7186,9 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 							check((RenderLayerGroupStartIndex != INDEX_NONE) && (RenderLayerGroupEndIndex != INDEX_NONE));
 							const FEditLayerRendererRenderInfo& LastEditLayerRendererRenderInfo = OrderedEditLayerRendererRenderInfos[RenderLayerGroupEndIndex];
 							const ERenderFlags LastRenderFlags = LastEditLayerRendererRenderInfo.RendererState.GetRenderer()->GetRenderFlags(&MergeRenderContext);
+							const ERenderFlags LastRenderMode = LastRenderFlags & ERenderFlags::RenderMode_Mask;
 							TArrayView<ULandscapeComponent*> LastComponentsToRender = MakeArrayView(BatchEditLayerRendererRenderInfos[RenderLayerGroupEndIndex].ComponentsToRender);
+							check((LastRenderMode == ERenderFlags::RenderMode_Recorded) == bInRecordedSequence); // when closing a group, the last blend step should be in the same mode as the last render step
 							MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::EndRenderLayerGroup, LastRenderFlags, LastEditLayerRendererRenderInfo.RendererState, TargetLayerGroup, LastComponentsToRender);
 							MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::BlendLayer, LastRenderFlags, LastEditLayerRendererRenderInfo.RendererState, TargetLayerGroup, LastComponentsToRender);
 							RenderLayerGroupStartIndex = INDEX_NONE;
@@ -7195,22 +7197,6 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 
 					if (!ComponentsToRender.IsEmpty())
 					{
-						// Initiate the "render command recorder" sequence if necessary :
-						if (CurrentRenderMode == ERenderFlags::RenderMode_Recorded)
-						{
-							if (!bInRecordedSequence)
-							{
-								MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::BeginRenderCommandRecorder);
-								bInRecordedSequence = true;
-							}
-						}
-						// Terminate the "render command recorder" sequence if necessary :
-						else if (bInRecordedSequence)
-						{
-							MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::EndRenderCommandRecorder);
-							bInRecordedSequence = false;
-						}
-
 						if (bSupportsGrouping)
 						{
 							// Start a new render layer group if this renderer supports it and none is currently being built
@@ -7229,6 +7215,22 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 						else if (RenderLayerGroupStartIndex != INDEX_NONE)
 						{
 							AppendEndRenderLayerGroupAndBlendLayerSteps();
+						}
+
+						// Initiate the "render command recorder" sequence if necessary :
+						if (CurrentRenderMode == ERenderFlags::RenderMode_Recorded)
+						{
+							if (!bInRecordedSequence)
+							{
+								MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::BeginRenderCommandRecorder);
+								bInRecordedSequence = true;
+							}
+						}
+						// Or terminate the "render command recorder" sequence if necessary :
+						else if (bInRecordedSequence)
+						{
+							MergeRenderBatch.RenderSteps.Emplace(FMergeRenderStep::EType::EndRenderCommandRecorder);
+							bInRecordedSequence = false;
 						}
 
 						// Render the content of this layer : 
