@@ -443,7 +443,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::ModulesViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_ModulesView))
 			.SetDisplayName(LOCTEXT("ModulesViewTabTitle", "Modules"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView"))
-			.SetTooltipText(LOCTEXT("TimingViewTabToolTip", "Opens the Modules panel."))
+			.SetTooltipText(LOCTEXT("ModulesViewTabToolTip", "Opens the Modules panel."))
 			.SetGroup(Group);
 	}
 }
