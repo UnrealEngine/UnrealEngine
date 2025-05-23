@@ -99377,6 +99377,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/UnrealStudio/DatasmithCADImporter_ThirdPartySoftwareNotices.pdf" Hash="f2ee5b569d2fcef40cf518737d60f48742c5cd32" />
     <File Name="Engine/Source/ThirdParty/Licenses/UnrealStudio/DatasmithImporter_ThirdPartySoftwareNotices.pdf" Hash="f2ee5b569d2fcef40cf518737d60f48742c5cd32" />
     <File Name="Engine/Source/ThirdParty/Licenses/VisualC++RedistributableforVisualStudio2010_LICENSE.pdf" Hash="11ed33caa39bd39f8d2613533cc9de34d1f67229" />
+    <File Name="Engine/Source/ThirdParty/Licenses/Vulkan Memory Allocator_v3.1.0-1.license" Hash="0ffec85e86b9f2fd3543dd38737577a9073e0258" />
     <File Name="Engine/Source/ThirdParty/Licenses/Vulkan Validation Layers_v1.3.250.1.LICENSE" Hash="16772b4e011f9ecc36063ff3b29fb5da4e9a7e77" />
     <File Name="Engine/Source/ThirdParty/Licenses/VulkanMemoryAllocator_3.0.1.LICENSE" Hash="fc561f23b994293221ed4f444154c4c4869fbbb8" />
     <File Name="Engine/Source/ThirdParty/Licenses/VulkanMemoryAllocator_597accf.LICENSE" Hash="2fc0994466c60f21b1a88f149b5521abc58ca595" />
@@ -117438,6 +117439,7 @@
     <Blob Hash="0ffd54991a0b4bf35ca305702a8391afe45618d4" Size="1225925" PackHash="48dc1e0290172f3dd39527cbefea13aa02357eed" PackOffset="8" />
     <Blob Hash="0ffd5ca2728bfcb841bb27afe19d737b89cf4c9b" Size="144542" PackHash="21ff5d147f1884a2a37d4bdfa68315b19d1e1e8c" PackOffset="1951126" />
     <Blob Hash="0ffe41052998dbcf5ca7149946f8b33b5713f53e" Size="7561" PackHash="17f4947d778f050451699920ee4cb10ea80fd571" PackOffset="1853322" />
+    <Blob Hash="0ffec85e86b9f2fd3543dd38737577a9073e0258" Size="1391" PackHash="d6580b90390c99550db5be0676e33ec8bb75a492" PackOffset="8" />
     <Blob Hash="0ffee54d754c18d881cccde4e3e62f1d510c4a6b" Size="96" PackHash="2bdc4647ddd822ea2758f782f98d692d70a9cb0c" PackOffset="2094337" />
     <Blob Hash="0fff0e6e71778eb218fa34ca9b6b0601caabec56" Size="27928" PackHash="14872ae477a4a3c433e7385ea28e78c9bc2bd8ce" PackOffset="1349226" />
     <Blob Hash="0fff539f2fa85a62b3ebf3695946c1c36c7fb47b" Size="1935" PackHash="e19b566904fadf9753489c8505027a671af1fc08" PackOffset="543611" />
@@ -192257,6 +192259,7 @@
     <Pack Hash="d64edf75b0f649fd2e069e6ffddf0de705eaede6" Size="13956" CompressedSize="11185" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="d64f81f2c8fb5f6d65717e3faa3d74c15a19f2e5" Size="2080830" CompressedSize="1991459" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="d652dfa54200d990314f0413d4675dc7f81bac0d" Size="2086261" CompressedSize="957859" RemotePath="UnrealEngine-41125464" />
+    <Pack Hash="d6580b90390c99550db5be0676e33ec8bb75a492" Size="1399" CompressedSize="800" RemotePath="UnrealEngine-42932010" />
     <Pack Hash="d660d32cadda04107697aaab867fc06b763d567b" Size="11958256" CompressedSize="2817174" RemotePath="UnrealEngine-30246088" />
     <Pack Hash="d679b85475ea633745a09f96ed57ae7ddf172f5d" Size="1711998" CompressedSize="1170557" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="d682332895d0ba00c35133ddf968dfd1bb6cf77a" Size="3605648" CompressedSize="1711395" RemotePath="UnrealEngine-42929322" />
