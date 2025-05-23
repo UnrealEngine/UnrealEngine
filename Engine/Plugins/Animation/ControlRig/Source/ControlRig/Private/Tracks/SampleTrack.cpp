@@ -6,8 +6,7 @@
 /////// FSampleTrack
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<>
-CONTROLRIG_API void FSampleTrack<FInstancedStruct>::Serialize(FArchive& InArchive)
+void FSampleTrack<FInstancedStruct>::Serialize(FArchive& InArchive)
 {
 	FSampleTrackBase::Serialize(InArchive);
 	
@@ -31,8 +30,36 @@ CONTROLRIG_API void FSampleTrack<FInstancedStruct>::Serialize(FArchive& InArchiv
 	}
 }
 
-template<>
-CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::Serialize(FArchive& InArchive)
+int32 FSampleTrack<FInstancedStruct>::GetSizePerValue() const
+{
+	if(ScriptStruct)
+	{
+		return sizeof(FInstancedStruct) + ScriptStruct->GetStructureSize();
+	}
+	return sizeof(FInstancedStruct);
+}
+
+void FSampleTrack<FInstancedStruct>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
+{
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
+	check(StructProperty->Struct == GetScriptStruct());
+
+	FInstancedStruct Value(GetScriptStruct());
+	StructProperty->CopyCompleteValue(Value.GetMutableMemory(), InMemory);
+	AddSample(Value);
+}
+
+void FSampleTrack<FInstancedStruct>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
+{
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
+	check(StructProperty->Struct == GetScriptStruct());
+
+	const FInstancedStruct& Value = GetValueAtTimeIndex(InTimeIndex, InOutSampleTrackIndex);
+	StructProperty->CopyCompleteValue(OutMemory, Value.GetMemory());
+}
+
+
+void FSampleTrack<TArray<FInstancedStruct>>::Serialize(FArchive& InArchive)
 {
 	FSampleTrackBase::Serialize(InArchive);
 	
@@ -68,39 +95,7 @@ CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::Serialize(FArchive& 
 	}
 }
 
-template<>
-CONTROLRIG_API int32 FSampleTrack<FInstancedStruct>::GetSizePerValue() const
-{
-	if(ScriptStruct)
-	{
-		return sizeof(FInstancedStruct) + ScriptStruct->GetStructureSize();
-	}
-	return sizeof(FInstancedStruct);
-}
-
-template<>
-CONTROLRIG_API void FSampleTrack<FInstancedStruct>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
-{
-	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
-	check(StructProperty->Struct == GetScriptStruct());
-
-	FInstancedStruct Value(GetScriptStruct());
-	StructProperty->CopyCompleteValue(Value.GetMutableMemory(), InMemory);
-	AddSample(Value);
-}
-
-template<>
-CONTROLRIG_API void FSampleTrack<FInstancedStruct>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
-{
-	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
-	check(StructProperty->Struct == GetScriptStruct());
-
-	const FInstancedStruct& Value = GetValueAtTimeIndex(InTimeIndex, InOutSampleTrackIndex);
-	StructProperty->CopyCompleteValue(OutMemory, Value.GetMemory());
-}
-
-template<>
-CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
+void FSampleTrack<TArray<FInstancedStruct>>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
 {
 	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
 	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(ArrayProperty->Inner);
@@ -118,8 +113,7 @@ CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::AddSampleFromPropert
 	AddSample(NewValues);
 }
 
-template<>
-CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
+void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
 {
 	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
 	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(ArrayProperty->Inner);
@@ -136,3 +130,6 @@ CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty
 		StructProperty->CopyCompleteValue(ArrayHelper.GetElementPtr(Index), Value.GetMemory());
 	}
 }
+
+template class CONTROLRIG_API FSampleTrack<FInstancedStruct>;
+template class CONTROLRIG_API FSampleTrack<TArray<FInstancedStruct>>;
