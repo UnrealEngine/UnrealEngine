@@ -7,6 +7,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "MoverComponent.h"
 #include "TimerManager.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosPathedMovementControllerComponent)
 
