@@ -330,6 +330,7 @@ ELightMapPolicyType MobileBasePass::SelectMeshLightmapPolicy(
 			// Primitive can receive both pre-computed and CSM shadows
 			const bool bPrimReceivesStaticAndCSM = 
 				MobileDirectionalLight 
+				&& PrimitiveSceneProxy
 				&& bPrimReceivesCSM
 				&& FReadOnlyCVARCache::MobileEnableStaticAndCSMShadowReceivers()
 				&& MobileDirectionalLight->ShouldRenderViewIndependentWholeSceneShadows()
