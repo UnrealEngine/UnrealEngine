@@ -134,6 +134,8 @@ public:
 
 #endif //WITH_EDITOR
 
+	UE_API void ImplementUseSourceNameForAssetOptionAnimSequence(bool bUseSourceNameForAsset, const FString& AssetName);
+
 protected:
 
 	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath) override;

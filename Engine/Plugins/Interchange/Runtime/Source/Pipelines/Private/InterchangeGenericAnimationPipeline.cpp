@@ -75,71 +75,6 @@ namespace UE::Interchange::Private
 		return bContainOnlyJointAnimation;
 	}
 
-	//Legacy fbx has a very particular way for naming animation sequences.
-	void RenameAnimSequenceLikeLegacyFbx(FString& DisplayString, UInterchangeSkeletalAnimationTrackNode& TrackNode, const TArray<const UInterchangeSourceData*>& SourceDatas, UInterchangePipelineBase* OuterMostPipeline, UInterchangeBaseNodeContainer* NodeContainer)
-	{
-		if(!SourceDatas.IsValidIndex(0))
-		{
-			return;
-		}
-		bool bRenameAnimSequenceLegacyFbxWay = false;
-		TrackNode.GetBooleanAttribute(TEXT("RenameLikeLegacyFbx"), bRenameAnimSequenceLegacyFbxWay);
-		if (!bRenameAnimSequenceLegacyFbxWay)
-		{
-			return;
-		}
-
-		FString SkeletonNodeUid;
-		TrackNode.GetCustomSkeletonNodeUid(SkeletonNodeUid);
-		FString BaseFilename = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
-		FString MeshName;
-		if (UInterchangeGenericAssetsPipeline* GenericAssetPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
-		{
-			if (!GenericAssetPipeline->bUseSourceNameForAsset)
-			{
-				NodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&SkeletonNodeUid, &MeshName, &NodeContainer](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
-					{
-						if (MeshNode)
-						{
-							TArray<FString> SkeletonDependencies;
-							MeshNode->GetSkeletonDependencies(SkeletonDependencies);
-							if(SkeletonDependencies.IsValidIndex(0))
-							{
-								if(SkeletonDependencies.Contains(SkeletonNodeUid) || NodeContainer->GetIsAncestor(SkeletonDependencies[0], SkeletonNodeUid))
-								{
-									int32 MeshReferenceCount = MeshNode->GetSceneInstanceUidsCount();
-									if (MeshReferenceCount == 1)
-									{
-										FString SceneNodeUid;
-										MeshNode->GetSceneInstanceUid(0, SceneNodeUid);
-										if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SceneNodeUid)))
-										{
-											MeshName = TEXT("_") + SceneNode->GetDisplayLabel();
-											return true;
-										}
-									}
-									MeshName = TEXT("_") + MeshNode->GetDisplayLabel();
-									return true;
-								}
-							}
-						}
-						return false;
-					});
-			}
-		}
-
-		DisplayString = BaseFilename + MeshName + TEXT("_Anim");
-
-		int32 AnimationCount = 0;
-		NodeContainer->BreakableIterateNodesOfType<UInterchangeSkeletalAnimationTrackNode>([&AnimationCount](const FString&, UInterchangeSkeletalAnimationTrackNode*) { return (AnimationCount++ > 0); });
-		if (AnimationCount > 1)
-		{
-			DisplayString += TEXT("_") + TrackNode.GetDisplayLabel();
-		}
-		constexpr bool bIsJointFalse = false;
-		UE::Interchange::SanitizeName(DisplayString, bIsJointFalse);
-	}
-
 	//Check Compatibility: (as in does the animation target the skeleton at all)
 	bool DoesSkeletalAnimationTargetSkeleton(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSkeletalAnimationTrackNode& TrackNode, USkeleton* Skeleton)
 	{
@@ -335,6 +270,22 @@ void UInterchangeGenericAnimationPipeline::GetSupportAssetClasses(TArray<UClass*
 {
 	PipelineSupportAssetClasses.Add(UAnimSequence::StaticClass());
 	PipelineSupportAssetClasses.Add(ULevelSequence::StaticClass());
+}
+
+void UInterchangeGenericAnimationPipeline::ImplementUseSourceNameForAssetOptionAnimSequence(bool bUseSourceNameForAsset, const FString& AssetName)
+{
+	const bool bShouldChangeAssetName = bUseSourceNameForAsset || !AssetName.IsEmpty();
+
+	// Prefix anim sequences with the asset name (mostly used by FBX)
+	if(bShouldChangeAssetName && !SourceDatas.IsEmpty())
+	{
+		FString DisplayLabelName = AssetName.IsEmpty() ? FPaths::GetBaseFilename(SourceDatas[0]->GetFilename()) : AssetName;
+		BaseNodeContainer->IterateNodesOfType<UInterchangeAnimSequenceFactoryNode>(
+		[&DisplayLabelName](const FString&, UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode)
+		{
+			AnimSequenceFactoryNode->SetDisplayLabel(DisplayLabelName + AnimSequenceFactoryNode->GetDisplayLabel());
+		});
+	}
 }
 
 #endif //WITH_EDITOR
@@ -842,7 +793,6 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = NewObject<UInterchangeAnimSequenceFactoryNode>(BaseNodeContainer, NAME_None);
 
 	FString DisplayString = TrackNode.GetDisplayLabel();
-	UE::Interchange::Private::RenameAnimSequenceLikeLegacyFbx(DisplayString, TrackNode, SourceDatas, GetMostPipelineOuter(), BaseNodeContainer);
 
 	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString, BaseNodeContainer);
 
