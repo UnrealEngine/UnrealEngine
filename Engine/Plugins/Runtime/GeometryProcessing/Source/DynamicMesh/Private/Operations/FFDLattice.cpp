@@ -70,11 +70,13 @@ FFFDLattice::FFFDLattice(const FVector3i& InDims, const FDynamicMesh3& Mesh, flo
 		InitialBounds = FAxisAlignedBox3d(FVector3d::Zero(), FVector3d::Zero());
 	}
 
-	const FVector3d Center = InitialBounds.Center();
-	const FVector3d Extents = InitialBounds.Extents();
-	Transform.SetTranslation(Center - Extents);
+	// InitLattice() moves InitialBounds so that the min is at the origin, then applies the Padding parameter, so save the initial box center here
+	const FVector3d InputCenter = InitialBounds.Center();
 
 	InitLattice(Padding);
+
+	const FVector3d NewExtents = InitialBounds.Extents();
+	Transform.SetTranslation(InputCenter - NewExtents);
 
 	ComputeInitialEmbedding(Mesh);
 }

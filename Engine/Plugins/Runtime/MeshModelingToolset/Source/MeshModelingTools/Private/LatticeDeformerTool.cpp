@@ -227,7 +227,7 @@ void ULatticeDeformerTool::InitializeLattice(TArray<FVector3d>& OutLatticePoints
 	}
 	else
 	{
-		Lattice = MakeShared<FFFDLattice, ESPMode::ThreadSafe>(GetLatticeResolution(), MeshToDeform, Settings->Padding, LatticeStorage->GetInitialBounds(), LatticeStorage->GetTransform());
+		Lattice = MakeShared<FFFDLattice, ESPMode::ThreadSafe>(GetLatticeResolution(), MeshToDeform, 0.0f, LatticeStorage->GetInitialBounds(), LatticeStorage->GetTransform());
 	}
 
 	Lattice->GenerateInitialLatticePositions(OutLatticePoints);
