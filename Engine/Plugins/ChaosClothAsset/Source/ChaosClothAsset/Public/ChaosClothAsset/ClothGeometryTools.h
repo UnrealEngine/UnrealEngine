@@ -9,8 +9,6 @@
 struct FManagedArrayCollection;
 namespace UE::Geometry { class FDynamicMesh3; }
 struct FMeshDescription;
-struct FMeshResizingRBFInterpolationData;
-struct FMeshResizingCustomRegion;
 
 namespace UE::Chaos::ClothAsset
 {
@@ -181,31 +179,6 @@ namespace UE::Chaos::ClothAsset
 		 */
 		static UE_API void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
 		static UE_API void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
-
-		/**
-		 * Set Group Resizing data from supplied sets and types.
-		 */
-		static UE_API void SetGroupResizingData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const TConstArrayView<FName>& SetNames, const TConstArrayView<int32>& SetTypes);
-
-		/**
-		 * Generate FMeshResizingCustomRegion data from Sim Mesh Group Resizing data
-		 */
-		static UE_API void GenerateSimMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMesh, TArray<FMeshResizingCustomRegion>& OutResizingGroupData);
-
-		/**
-		 * Generate FMeshResizingCustomRegion data from Render Mesh Group Resizing data
-		 */
-		static UE_API void GenerateRenderMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMesh, TArray<FMeshResizingCustomRegion>& OutResizingGroupData);
-
-		/**
-		 * Apply Group Resizing to the sim mesh.
-		 */
-		static UE_API void ApplySimGroupResizing(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, const TArray<FMeshResizingCustomRegion>& ResizingGroupData);
-
-		/**
-		 * Apply Group Resizing to the render mesh.
-		 */
-		static UE_API void ApplyRenderGroupResizing(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, const TArray<FMeshResizingCustomRegion>& ResizingGroupData);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

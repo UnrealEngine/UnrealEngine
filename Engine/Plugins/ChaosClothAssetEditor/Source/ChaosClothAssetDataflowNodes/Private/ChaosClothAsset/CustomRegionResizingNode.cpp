@@ -2,7 +2,7 @@
 
 #include "ChaosClothAsset/CustomRegionResizingNode.h"
 #include "ChaosClothAsset/ClothCollectionAttribute.h"
-#include "ChaosClothAsset/ClothGeometryTools.h"
+#include "ChaosClothAsset/ClothDataflowTools.h"
 #include "Dataflow/DataflowInputOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomRegionResizingNode)
@@ -50,7 +50,7 @@ void FChaosClothAssetCustomRegionResizingNode::Evaluate(UE::Dataflow::FContext& 
 			InputTypes[Index] = (int32)InputGroupData[Index].ResizingType;
 		}
 
-		FClothGeometryTools::SetGroupResizingData(ClothCollection, InputSets, InputTypes);
+		FClothDataflowTools::SetGroupResizingData(ClothCollection, InputSets, InputTypes);
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}
 	else if(Out->IsA<FString>(&SimCustomResizingBlendName))

@@ -2,7 +2,7 @@
 
 #include "ChaosClothAsset/ApplyResizingNode.h"
 #include "Chaos/CollectionPropertyFacade.h"
-#include "ChaosClothAsset/ClothGeometryTools.h"
+#include "ChaosClothAsset/ClothDataflowTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Engine/SkeletalMesh.h"
@@ -78,7 +78,7 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 								{
 									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
 									{
-										FClothGeometryTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
+										FClothDataflowTools::GenerateSimMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
 									}
 								}
 							}
@@ -87,7 +87,7 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 
 							if (!ResizingGroupData.IsEmpty())
 							{
-								FClothGeometryTools::ApplySimGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
+								FClothDataflowTools::ApplySimGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
 							}
 						}
 						else if (ClothFacade.HasValidRenderData())
@@ -99,7 +99,7 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 								{
 									if (const FMeshDescription* const SourceMeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
 									{
-										FClothGeometryTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
+										FClothDataflowTools::GenerateRenderMeshResizingGroupData(ClothCollection, *SourceMeshDescription, ResizingGroupData);
 									}
 								}
 							}
@@ -108,7 +108,7 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 
 							if (!ResizingGroupData.IsEmpty())
 							{
-								FClothGeometryTools::ApplyRenderGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
+								FClothDataflowTools::ApplyRenderGroupResizing(ClothCollection, *TargetMeshDescription, InInterpolationData, ResizingGroupData);
 							}
 						}
 					}

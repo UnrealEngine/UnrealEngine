@@ -14,7 +14,6 @@ public class ChaosClothAsset : ModuleRules
 				"Core",
 				"GeometryCore",
 				"MeshConversion",
-				"MeshResizingCore",
 				"ClothingSystemRuntimeCommon",
 				"RenderCore"
 			}

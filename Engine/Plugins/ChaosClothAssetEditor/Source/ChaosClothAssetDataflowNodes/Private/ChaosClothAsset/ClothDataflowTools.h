@@ -13,6 +13,8 @@ struct FDataflowNode;
 class FSkeletalMeshLODModel;
 class FString;
 class IPropertyHandle;
+struct FMeshResizingRBFInterpolationData;
+struct FMeshResizingCustomRegion;
 
 namespace UE::Chaos::ClothAsset
 {
@@ -88,6 +90,31 @@ namespace UE::Chaos::ClothAsset
 		}
 
 		static bool RemoveDuplicateStitches(TArray<TArray<FIntVector2>>& SeamStitches);
+
+		/**
+		 * Set Group Resizing data from supplied sets and types.
+		 */
+		static void SetGroupResizingData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const TConstArrayView<FName>& SetNames, const TConstArrayView<int32>& SetTypes);
+
+		/**
+		 * Generate FMeshResizingCustomRegion data from Sim Mesh Group Resizing data
+		 */
+		static void GenerateSimMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMesh, TArray<FMeshResizingCustomRegion>& OutResizingGroupData);
+
+		/**
+		 * Generate FMeshResizingCustomRegion data from Render Mesh Group Resizing data
+		 */
+		static void GenerateRenderMeshResizingGroupData(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& SourceMesh, TArray<FMeshResizingCustomRegion>& OutResizingGroupData);
+
+		/**
+		 * Apply Group Resizing to the sim mesh.
+		 */
+		static void ApplySimGroupResizing(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, const TArray<FMeshResizingCustomRegion>& ResizingGroupData);
+
+		/**
+		 * Apply Group Resizing to the render mesh.
+		 */
+		static void ApplyRenderGroupResizing(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, const TArray<FMeshResizingCustomRegion>& ResizingGroupData);
 
 	private:
 		/** Return the Dataflow node owning by this property. */
