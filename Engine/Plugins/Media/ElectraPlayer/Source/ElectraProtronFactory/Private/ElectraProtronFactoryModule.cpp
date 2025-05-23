@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ElectraProtronFactoryPrivate.h"
+#include "ElectraProtronFactorySettings.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -16,6 +17,11 @@
 #include "Utilities/URLParser.h"
 
 #include "IElectraProtronModule.h"
+
+#if WITH_EDITOR
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogElectraProtronFactory);
 
@@ -75,6 +81,15 @@ public:
 		// so we cannot check for this.
 		if (SupportedFileExtensions.Contains(LowerCaseExtension))
 		{
+			// See if Protron is preferred over Electra for the current executable.
+			const UElectraProtronFactorySettings* Settings = GetDefault<UElectraProtronFactorySettings>();
+			const bool bIsInGame = !GIsEditor || IsRunningGame();
+			if (Settings && ((bIsInGame && Settings->bPreferProtronInGame) || (!bIsInGame && Settings->bPreferProtronInEditor)))
+			{
+				// Electra's confidence score is 100 (and most other players are 80).
+				return 101;
+			}
+			
 			// Low score to select other players instead.
 			return 1;
 		}
@@ -141,10 +156,34 @@ public:
 
 		// register player factory
 		MediaModule->RegisterPlayerFactory(*this);
+
+#if WITH_EDITOR
+		// register settings
+		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+
+		if (SettingsModule != nullptr)
+		{
+			ISettingsSectionPtr SettingsSection = SettingsModule->RegisterSettings("Project", "Plugins", "ElectraProtronFactory",
+				LOCTEXT("ElectraProtronFactorySettingsName", "Electra Protron Factory"),
+				LOCTEXT("ElectraProtronFactorySettingsDescription", "Configure the Electra Protron Factory."),
+				GetMutableDefault<UElectraProtronFactorySettings>()
+			);
+		}
+#endif //WITH_EDITOR
 	}
 
 	void ShutdownModule() override
 	{
+#if WITH_EDITOR
+		// unregister settings
+		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+
+		if (SettingsModule != nullptr)
+		{
+			SettingsModule->UnregisterSettings("Project", "Plugins", "ElectraProtronFactory");
+		}
+#endif //WITH_EDITOR
+
 		// Get media module once more to be sure it is still there
 		MediaModule = FModuleManager::GetModulePtr<IMediaModule>("Media");
 
