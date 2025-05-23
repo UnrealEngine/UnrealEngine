@@ -5,14 +5,13 @@
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
 
+#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 
-
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
-
 
 void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
@@ -36,6 +35,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 		IDetailCategoryBuilder& TargetsCategory = InDetailBuilder.EditCategory("Targets", FText::GetEmpty(), ECategoryPriority::Uncommon);
 		IDetailCategoryBuilder& PipelineCategory = InDetailBuilder.EditCategory("Advanced Options", LOCTEXT("PipelineToolCustomization_SectionOptions", "Advanced Options"), ECategoryPriority::Uncommon);
+		PipelineCategory.SetToolTip(LOCTEXT("MetaHumanCharacterPipelineCustomization_AdvancedOptionsToolTip", "Experimental Features"));
 
 		TArray<UObject*> PipelineAsArray = { ActiveEditorPipeline };
 		UClass* FinalClass = ActiveEditorPipeline->GetClass();
@@ -60,6 +60,21 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		}
 
 		PipelineCategory.InitiallyCollapsed(true);
+	}
+
+	UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (Settings)
+	{
+		if (!Settings->bEnableExperimentalAssemblyOptions)
+		{
+			InDetailBuilder.HideCategory(TEXT("Advanced Options"));
+		}
+
+		// Register to changes in the experimental assembly options state
+		if (!Settings->OnExperimentalAssemblyOptionsStateChanged.IsBoundToObject(this))
+		{
+			Settings->OnExperimentalAssemblyOptionsStateChanged.BindSP(this, &FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::RebuildDetailsView);
+		}
 	}
 
 	// Register to changes in the pipeline selection to rebuild the details view

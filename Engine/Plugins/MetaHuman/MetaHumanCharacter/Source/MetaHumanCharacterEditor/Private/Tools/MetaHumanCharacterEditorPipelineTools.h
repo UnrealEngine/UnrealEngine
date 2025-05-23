@@ -47,7 +47,7 @@ protected:
 UENUM()
 enum class EMetaHumanDefaultPipelineType : uint8
 {
-	Cinematic UMETA(DisplayName = "UE Cine"),
+	Cinematic UMETA(DisplayName = "UE Cine (Complete)"),
 	Optimized UMETA(DisplayName = "UE Optimized"),
 	UEFN UMETA(DisplayName = "UEFN Export"),
 	DCC UMETA(DisplayName = "DCC Export")
@@ -74,8 +74,7 @@ public:
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
 	/** Quality setting for the pipeline */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides,
-		EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
 
 	/** Path to the Root directory where the assembled assets will be placed so that the final structure is <RootDirectory>/<Name> */
@@ -87,8 +86,7 @@ public:
 	FDirectoryPath CommonDirectory{ TEXT("/Game/MetaHumans/Common") };
 
 	/** Character name to use for the generated assets. */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides,
-		EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
 	FString NameOverride;
 
 	/** Folder path for the generated zip archive with the assets packaged for DCC tools */

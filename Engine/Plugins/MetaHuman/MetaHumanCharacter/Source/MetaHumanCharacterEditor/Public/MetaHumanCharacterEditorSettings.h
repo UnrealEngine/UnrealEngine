@@ -76,6 +76,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Fixed Body Types")
 	bool bShowCompatibilityModeBodies = false;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Pipeline")
+	bool bEnableExperimentalAssemblyOptions = false;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
 	TArray<FSoftObjectPath> TemplateAnimationDataTableAssets;
 
@@ -119,4 +122,7 @@ public:
 	/** Triggers when we change the wardrobe paths */
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
 	FOnWardrobePathsChanged OnWardrobePathsChanged;
+
+	/** The delegate executed when the experimental assembly options enable state has changed */
+	FSimpleDelegate OnExperimentalAssemblyOptionsStateChanged;
 };
