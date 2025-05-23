@@ -64,7 +64,7 @@ public:
 	
 	/** Update Skeletal Mesh asynchronously. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	UE_API void UpdateSkeletalMeshAsync(bool bNeverSkipUpdate = false);
+	UE_API void UpdateSkeletalMeshAsync(bool bNeverSkipUpdate = false, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 
 	/** Update Skeletal Mesh asynchronously. Callback will be called once the update finishes, even if it fails. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
