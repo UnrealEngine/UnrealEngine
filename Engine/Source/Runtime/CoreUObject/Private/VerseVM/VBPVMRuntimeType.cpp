@@ -2,7 +2,7 @@
 
 #include "VerseVM/VBPVMRuntimeType.h"
 
-#if WITH_VERSE_BPVM
+#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMVerse.h"
 
@@ -56,6 +56,14 @@ void FRuntimeTypeDynamic::InitializeValueFromCopy(void* DestData, const void* So
 	const FDynamicallyTypedValue* SourceValue = static_cast<const FDynamicallyTypedValue*>(SourceData);
 	new (DestData) FDynamicallyTypedValue(*SourceValue);
 }
+
+#if WITH_VERSE_VM
+::Verse::VValue FRuntimeTypeDynamic::ToVValue(::Verse::FAllocationContext Context, const void* Data) const
+{
+	const FDynamicallyTypedValue& Value = *static_cast<const FDynamicallyTypedValue*>(Data);
+	return Value.ToVValue(Context);
+}
+#endif
 
 void FRuntimeTypeDynamic::SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const
 {
@@ -206,4 +214,4 @@ bool FRuntimeTypeDynamic::IsValid(const void* Data) const
 }
 
 } // namespace UE::Verse
-#endif // WITH_VERSE_BPVM
+#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA

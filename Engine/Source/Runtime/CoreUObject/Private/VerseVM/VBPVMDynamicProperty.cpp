@@ -2,11 +2,11 @@
 
 #include "VerseVM/VBPVMDynamicProperty.h"
 
-#if WITH_VERSE_BPVM
+#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "UObject/GarbageCollectionSchema.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 
-IMPLEMENT_FIELD(FVerseDynamicProperty);
+IMPLEMENT_FIELD(FVerseDynamicProperty)
 
 FVerseDynamicProperty::FVerseDynamicProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: TProperty(InOwner, InName, InObjectFlags)
@@ -77,4 +77,4 @@ uint32 FVerseDynamicProperty::GetValueTypeHashInternal(const void* Src) const
 {
 	return UE::Verse::FRuntimeTypeDynamic::Get().GetValueHash(Src);
 }
-#endif
+#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA

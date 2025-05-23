@@ -12,6 +12,11 @@
 #include "UObject/UObjectGlobals.h"
 #include "AutoRTFM.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMValue.h"
+#endif
+
 class FReferenceCollector;
 
 namespace UE
@@ -41,6 +46,10 @@ namespace UE
 		virtual void InitializeValue(void* Data) const = 0;
 		virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const = 0;
 		virtual void DestroyValue(void* Data) const = 0;
+
+#if WITH_VERSE_VM
+		virtual ::Verse::VValue ToVValue(::Verse::FAllocationContext Context, const void* Data) const = 0;
+#endif
 
 		virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const = 0;
 
@@ -125,6 +134,13 @@ namespace UE
 			Type->InitializeValue(GetDataPointer());
 			MarkTypeReachableIfIncrementalReachabilityPending();			
 		}
+
+#if WITH_VERSE_VM
+		::Verse::VValue ToVValue(::Verse::FAllocationContext Context) const
+		{
+			return Type->ToVValue(Context, GetDataPointer());
+		}
+#endif
 
 		// Returns hash of the underlying FDynamicallyTypedValue's value. Added to allow for FDynamicallyTypedValue to be used as TMap keys.
 		[[nodiscard]] friend uint32 GetTypeHash(const FDynamicallyTypedValue& DynamicallyTypedValue)

@@ -33,7 +33,8 @@ struct VNativeRef : VCell
 
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
-	COREUOBJECT_API static FOpResult Get(FAllocationContext Context, void* Container, FProperty* Property);
+	COREUOBJECT_API static FOpResult Get(FAllocationContext Context, const void* Container, FProperty* Property);
+	COREUOBJECT_API static TOptional<VValue> GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
 
 	COREUOBJECT_API FOpResult Set(FAllocationContext Context, VValue Value);
 

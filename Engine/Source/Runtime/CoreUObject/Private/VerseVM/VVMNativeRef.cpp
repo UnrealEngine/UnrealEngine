@@ -12,6 +12,8 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VBPVMRuntimeType.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -42,7 +44,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 	}
 }
 
-FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* Property)
+FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
 {
 	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -50,7 +52,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		if (UeEnum == StaticEnum<EVerseTrue>())
 		{
 			// Get value of EVerseTrue even though technically not necessary as it's always zero
-			EVerseTrue* NativeValue = EnumProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
+			const EVerseTrue* NativeValue = EnumProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
 			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 		}
 
@@ -58,113 +60,51 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		UVerseEnum* VerseEnum = CastChecked<UVerseEnum>(UeEnum);
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
-		uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
+		const uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
 		V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
-		bool* NativeValue = LogicProperty->ContainerPtrToValuePtr<bool>(Container);
+		const bool* NativeValue = LogicProperty->ContainerPtrToValuePtr<bool>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FInt64Property* IntProperty = CastField<FInt64Property>(Property))
 	{
-		int64* NativeValue = IntProperty->ContainerPtrToValuePtr<int64>(Container);
+		const int64* NativeValue = IntProperty->ContainerPtrToValuePtr<int64>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FDoubleProperty* FloatProperty = CastField<FDoubleProperty>(Property))
 	{
-		double* NativeValue = FloatProperty->ContainerPtrToValuePtr<double>(Container);
+		const double* NativeValue = FloatProperty->ContainerPtrToValuePtr<double>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FByteProperty* CharProperty = CastField<FByteProperty>(Property))
 	{
-		UTF8CHAR* NativeValue = CharProperty->ContainerPtrToValuePtr<UTF8CHAR>(Container);
+		const UTF8CHAR* NativeValue = CharProperty->ContainerPtrToValuePtr<UTF8CHAR>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FIntProperty* Char32Property = CastField<FIntProperty>(Property))
 	{
-		UTF32CHAR* NativeValue = Char32Property->ContainerPtrToValuePtr<UTF32CHAR>(Container);
+		const UTF32CHAR* NativeValue = Char32Property->ContainerPtrToValuePtr<UTF32CHAR>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
-		TSubclassOf<UObject>* NativeValue = TypeProperty->ContainerPtrToValuePtr<TSubclassOf<UObject>>(Container);
+		const TSubclassOf<UObject>* NativeValue = TypeProperty->ContainerPtrToValuePtr<TSubclassOf<UObject>>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
-		TNonNullPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
+		const TNonNullPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, NativeValue->Get()));
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
-		void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		VClass* Class = nullptr;
-		VShape* Shape = nullptr;
-		if (UVerseStruct* UeStruct = Cast<UVerseStruct>(StructProperty->Struct))
+		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
+		TOptional<VValue> Result = GetStruct(Context, NativeValue, StructProperty->Struct);
+		if (Result)
 		{
-			if ((UeStruct->VerseClassFlags & VCLASS_Tuple) != 0)
-			{
-				uint32 NumElements = 0;
-				for (TFieldIterator<FProperty> Counter(UeStruct); Counter; ++Counter)
-				{
-					++NumElements;
-				}
-				TFieldIterator<FProperty> Iterator(UeStruct);
-				// We assume here that the element initializer gets invoked in ascending index order
-				VArray& Array = VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
-					FOpResult TupleElem = VNativeRef::Get(Context, NativeValue, *Iterator);
-					++Iterator;
-					V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
-					return TupleElem.Value;
-				});
-				V_RETURN(Array);
-			}
-
-			Class = UeStruct->Class.Get();
-			Shape = UeStruct->Shape.Get();
-		}
-		else
-		{
-			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
-			if (ImportedType)
-			{
-				Class = &ImportedType->StaticCast<VClass>();
-			}
-		}
-
-		if (Class)
-		{
-			if (Class->IsNativeStruct())
-			{
-				VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
-				VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-				StructProperty->CopyCompleteValue(NativeStruct.GetStruct(), NativeValue);
-				V_RETURN(NativeStruct);
-			}
-
-			V_DIE_UNLESS(Shape); // Must have a shape at this point
-			TArray<VArchetype::VEntry> ArchetypeEntries;
-			ArchetypeEntries.Reserve(Shape->GetNumFields());
-			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-			{
-				ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
-			}
-			VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
-			Archetype.Class.Set(Context, *Class);
-			Archetype.NextArchetype.Set(Context, Class->GetArchetype());
-			VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
-			for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
-			{
-				bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
-				V_DIE_UNLESS(bCreated);
-				V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
-				FOpResult Value = VNativeRef::Get(Context, NativeValue, ShapeEntry->Value.UProperty);
-				V_DIE_UNLESS(Value.IsReturn());
-				FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
-				V_DIE_UNLESS(Result.IsReturn());
-			}
-			V_RETURN(ValueStruct);
+			V_RETURN(*Result);
 		}
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
@@ -179,7 +119,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 	}
 	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
 	{
-		FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
+		const FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
 		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
 	}
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
@@ -202,7 +142,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 	}
 	else if (FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Property))
 	{
-		void* NativeValue = OptionProperty->ContainerPtrToValuePtr<void>(Container);
+		const void* NativeValue = OptionProperty->ContainerPtrToValuePtr<void>(Container);
 		if (OptionProperty->IsSet(NativeValue))
 		{
 			FOpResult Inner = VNativeRef::Get(Context, NativeValue, OptionProperty->GetValueProperty());
@@ -214,6 +154,13 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			V_RETURN(GlobalFalse());
 		}
 	}
+#if WITH_EDITORONLY_DATA
+	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
+	{
+		const UE::FDynamicallyTypedValue* NativeValue = DynamicProperty->ContainerPtrToValuePtr<UE::FDynamicallyTypedValue>(Container);
+		V_RETURN(NativeValue->ToVValue(Context));
+	}
+#endif
 
 	// We couldn't handle this type
 #if WITH_EDITORONLY_DATA
@@ -224,6 +171,79 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 #else
 	VERSE_UNREACHABLE();
 #endif
+}
+
+TOptional<VValue> VNativeRef::GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
+{
+	VClass* Class = nullptr;
+	VShape* Shape = nullptr;
+	if (UVerseStruct* UeStruct = Cast<UVerseStruct>(Struct))
+	{
+		if ((UeStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+		{
+			uint32 NumElements = 0;
+			for (TFieldIterator<FProperty> Counter(UeStruct); Counter; ++Counter)
+			{
+				++NumElements;
+			}
+			TFieldIterator<FProperty> Iterator(UeStruct);
+			// We assume here that the element initializer gets invoked in ascending index order
+			VArray& Array = VArray::New(Context, NumElements, [Context, Data, &Iterator](uint32 Index) {
+				FOpResult TupleElem = VNativeRef::Get(Context, Data, *Iterator);
+				++Iterator;
+				V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+				return TupleElem.Value;
+			});
+			return {Array};
+		}
+
+		Class = UeStruct->Class.Get();
+		Shape = UeStruct->Shape.Get();
+	}
+	else
+	{
+		VNamedType* ImportedType = GlobalProgram->LookupImport(Context, Struct);
+		if (ImportedType)
+		{
+			Class = &ImportedType->StaticCast<VClass>();
+		}
+	}
+
+	if (Class)
+	{
+		if (Class->IsNativeStruct())
+		{
+			VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+			VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
+			Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
+			return {NativeStruct};
+		}
+
+		V_DIE_UNLESS(Shape); // Must have a shape at this point
+		TArray<VArchetype::VEntry> ArchetypeEntries;
+		ArchetypeEntries.Reserve(Shape->GetNumFields());
+		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+		{
+			ArchetypeEntries.Add(VArchetype::VEntry::Field(Context, *ShapeEntry->Key, false, false, false, VValue()));
+		}
+		VArchetype& Archetype = VArchetype::New(Context, ArchetypeEntries);
+		Archetype.Class.Set(Context, *Class);
+		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+		VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
+		for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+		{
+			bool bCreated = ValueStruct.CreateField(*ShapeEntry->Key);
+			V_DIE_UNLESS(bCreated);
+			V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
+			FOpResult Value = VNativeRef::Get(Context, Data, ShapeEntry->Value.UProperty);
+			V_DIE_UNLESS(Value.IsReturn());
+			FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
+			V_DIE_UNLESS(Result.IsReturn());
+		}
+		return {ValueStruct};
+	}
+
+	return {};
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)

@@ -15,6 +15,10 @@ UE::FDynamicallyTypedValueType& UE::FDynamicallyTypedValue::NullType()
 		virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override {}
 		virtual void DestroyValue(void* Data) const override {}
 
+#if WITH_VERSE_VM
+		virtual Verse::VValue ToVValue(Verse::FAllocationContext Context, const void* Data) const override { return {}; }
+#endif
+
 		virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override {}
 
 		virtual uint32 GetValueHash(const void* Data) const override { return 0; }
