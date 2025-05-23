@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
-struct METAHUMANIDENTITY_API FMetaHumanIdentityCustomVersion
+struct METAHUMANCORE_API FMetaHumanIdentityCustomVersion
 {
 	enum Type : int32
 	{

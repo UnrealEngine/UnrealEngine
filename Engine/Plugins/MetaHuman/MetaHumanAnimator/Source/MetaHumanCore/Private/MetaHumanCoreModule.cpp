@@ -11,7 +11,11 @@
 #include "MetaHumanCoreStyle.h"
 #include "MetaHumanSupportedRHI.h"
 #include "MetaHumanCoreLog.h"
+#include "MetaHumanIdentityCustomVersion.h"
 #include "UObject/PerPlatformProperties.h"
+
+#include "Misc/Guid.h"
+#include "Serialization/CustomVersion.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -22,6 +26,10 @@
 #define LOCTEXT_NAMESPACE "MetaHumanCore"
 
 DEFINE_LOG_CATEGORY_STATIC(CoreLib, Log, All);
+
+// Register the custom version with core
+const FGuid FMetaHumanIdentityCustomVersion::GUID{ 0x3AC07C3C, 0x19FF4731, 0x98C5432B, 0x43B241B5 };
+FCustomVersionRegistration GRegisterMetaHumanIdentityCustomVersion(FMetaHumanIdentityCustomVersion::GUID, FMetaHumanIdentityCustomVersion::LatestVersion, TEXT("MetaHumanIdentityCustomVersion"));
 
 
 class FMetaHumanCoreModule
