@@ -6908,21 +6908,14 @@ bool ALandscapeProxy::RemoveTargetLayer(const FName& Name,  bool bPostEditChange
 
 FLandscapeTargetLayerSettings& ALandscapeProxy::AddTargetLayer()
 {
-	int32 StartIndex = GetTargetLayers().Num();
-	FName NewName;
-	do
-	{
-		NewName = FName(FString::Format(TEXT("Layer_{0}"), { StartIndex++ } ));
-	} while (HasTargetLayer(NewName));
-
-	return AddTargetLayer(NewName, FLandscapeTargetLayerSettings());
+	return AddTargetLayer(GenerateUniqueTargetLayerName(), FLandscapeTargetLayerSettings());
 }
 	
 FLandscapeTargetLayerSettings& ALandscapeProxy::AddTargetLayer(const FName& Name, const FLandscapeTargetLayerSettings& TargetLayerSettings, bool bPostEditChange)
 {
 	Modify();
 
-	FLandscapeTargetLayerSettings& Settings = TargetLayers.Add(Name, TargetLayerSettings);
+	FLandscapeTargetLayerSettings& Settings = TargetLayers.Add(Name.IsNone() ? GenerateUniqueTargetLayerName() : Name, TargetLayerSettings);
 	if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers)); Property != nullptr && bPostEditChange)
 	{
 		FPropertyChangedEvent PropertyChangedEvent(Property);
@@ -6930,6 +6923,18 @@ FLandscapeTargetLayerSettings& ALandscapeProxy::AddTargetLayer(const FName& Name
 	}
 	
 	return Settings;
+}
+
+const FName ALandscapeProxy::GenerateUniqueTargetLayerName() const
+{
+	int32 StartIndex = GetTargetLayers().Num();
+	FName NewName;
+	do
+	{
+		NewName = FName(FString::Format(TEXT("Layer_{0}"), { StartIndex++ }));
+	} while (HasTargetLayer(NewName));
+
+	return NewName;
 }
 
 bool ALandscapeProxy::UpdateTargetLayer(const FName& Name, const FLandscapeTargetLayerSettings& InTargetLayerSettings, bool bPostEditChange)

@@ -3151,20 +3151,26 @@ struct FHeightmapInfo
 	TArray<FColor*> HeightmapTextureMipData;
 };
 
-const TArray<FName>& ALandscapeProxy::GetLayersFromMaterial(UMaterialInterface* MaterialInterface)
+const TArray<FName> ALandscapeProxy::GetLayersFromMaterial(UMaterialInterface* MaterialInterface)
 {
 	if (MaterialInterface)
 	{
 		const FMaterialCachedExpressionData& CachedExpressionData = MaterialInterface->GetCachedExpressionData();
 		if (CachedExpressionData.EditorOnlyData)
 		{
-			return CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
+			TArray<FName> LayerNames = CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
+			LayerNames.RemoveAll([](const FName& Name)
+			{
+				return Name.IsNone();
+			});
+
+			return LayerNames;
 		}
 	}
 	return FMaterialCachedExpressionEditorOnlyData::EmptyData.LandscapeLayerNames;
 }
 
-const TArray<FName>& ALandscapeProxy::GetLayersFromMaterial() const
+const TArray<FName> ALandscapeProxy::GetLayersFromMaterial() const
 {
 	return GetLayersFromMaterial(LandscapeMaterial);
 }

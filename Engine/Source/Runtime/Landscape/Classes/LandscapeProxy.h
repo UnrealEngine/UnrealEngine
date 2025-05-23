@@ -1327,8 +1327,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void UpdateProxyLayersWeightmapUsage();
 	void RequestProxyLayersWeightmapUsageUpdate();
 
-	LANDSCAPE_API static const TArray<FName>& GetLayersFromMaterial(UMaterialInterface* Material);
-	LANDSCAPE_API const TArray<FName>& GetLayersFromMaterial() const;
+	LANDSCAPE_API static const TArray<FName> GetLayersFromMaterial(UMaterialInterface* Material);
+	LANDSCAPE_API const TArray<FName> GetLayersFromMaterial() const;
 
 	// Get all Layer names used by the materials assigned the proxy and components (Proxy Material, Component, Component LOD Material and Hole Material)
 	LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterials() const;
@@ -1597,8 +1597,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Add a TargetLayer with a unique name and no layer object info
 	LANDSCAPE_API FLandscapeTargetLayerSettings& AddTargetLayer();
 
-	// Add a named TargetLayer 
+	// Add a TargetLayer with the given name or a generated unique name if the given name is invalid
 	LANDSCAPE_API FLandscapeTargetLayerSettings& AddTargetLayer(const FName& Name, const FLandscapeTargetLayerSettings& TargetLayerSettings, bool bPostEditChange = true);
+
+	// Generate a unique TargetLayer name
+	LANDSCAPE_API const FName GenerateUniqueTargetLayerName() const;
 
 	// Update a existing Target Layer
 	LANDSCAPE_API bool UpdateTargetLayer(const FName& Name, const FLandscapeTargetLayerSettings& TargetLayerSettings, bool bPostEditChange = true);
