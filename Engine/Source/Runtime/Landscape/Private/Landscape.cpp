@@ -5216,6 +5216,26 @@ int32 ULandscapeInfo::MarkModifiedPackagesAsDirty()
 	return NumDirtied;
 }
 
+void ULandscapeInfo::OnMarkPackageDirty(UPackage* InPackage, bool bIsDirty)
+{
+	// Looking for the landscape actor's package to be marked dirty.
+	ALandscape* Landscape = LandscapeActor.Get();
+	if (!Landscape || Landscape->GetPackage() != InPackage)
+	{
+		return;
+	}
+
+	if (IsPackageModified(InPackage))
+	{
+		// LandscapeActor is on the soft-dirty list and the package is becoming actual-dirty. Also process the rest of the
+		// ModifiedPackages list.  Try to avoid saving the landscape out-of-sync with dependent objects (patches can have
+		// a problem with this).  At least provide the proper prompt to the user with all relevant actors on it.
+
+		ModifiedPackages.Remove(InPackage);  // Remove the main landscape package first to avoid infinitely looping.
+		MarkModifiedPackagesAsDirty();
+	}
+}
+
 int32 ULandscapeInfo::GetModifiedPackageCount() const
 {
 	return IntCastChecked<int32>(Algo::CountIf(ModifiedPackages, [](const TWeakObjectPtr<UPackage>& InWeakPackagePtr) { return InWeakPackagePtr.IsValid(); }));
@@ -5882,6 +5902,7 @@ void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool 
 			LandscapeActor = Landscape;
 
 #if WITH_EDITOR
+			UPackage::PackageMarkedDirtyEvent.AddWeakLambda(this, [this](UPackage* Pkg, bool bIsDirty) { OnMarkPackageDirty(Pkg, bIsDirty); });
 			// Now we have associated a LandscapeActor with this info
 			// we can ask for the WeightMaps
 			UpdateLayerInfoMap(LandscapeActor.Get());
@@ -6011,6 +6032,7 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 		if (LandscapeActor.Get() == Landscape)
 		{
 			LandscapeActor = nullptr;
+			UPackage::PackageMarkedDirtyEvent.RemoveAll(this);
 		}
 
 		// update proxies reference to landscape actor

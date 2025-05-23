@@ -721,7 +721,7 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 			if (!bGaveNotInPatchManagerWarning)
 			{
 				UE_LOG(LogLandscapePatch, Warning, TEXT("Patch's patch manager does not contain this patch. "
-					"Perhaps the manager was not saved? Reset the patch manager on the patch. (Package: %s, Actor: %s)"),
+					"Run LandscapePatch.FixPatchBindings or reset the patch manager on the patch. (Package: %s, Actor: %s)"),
 					*GetNameSafe(GetPackage()), *GetNameSafe(GetAttachmentRootActor()));
 				bGaveNotInPatchManagerWarning = true;
 			}
@@ -732,7 +732,7 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 			if (!bGaveMissingLandscapeWarning)
 			{
 				UE_LOG(LogLandscapePatch, Warning, TEXT("Patch's patch manager does not have a valid owning "
-					"landscape. Perhaps the landscape was not saved? Reset the landscape on the manager. (Package: %s, Manager: %s)"),
+					"landscape. Run LandscapePatch.FixPatchBindings or reset the landscape on the manager. (Package: %s, Manager: %s)"),
 					*GetNameSafe(GetPackage()), *GetNameSafe(PatchManager.Get()));
 				bGaveMissingLandscapeWarning = true;
 			}
@@ -775,7 +775,7 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		// We didn't even have a guid
 		if (!bGaveMissingEditLayerGuidWarning)
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Patch is not bound to an edit layer. Set the landscape and edit layer guid "
+			UE_LOG(LogLandscapePatch, Warning, TEXT("Patch is not bound to an edit layer. Set the landscape and edit layer guid or run LandscapePatch.FixPatchBindings."
 				"on the patch. (Package: %s)"),
 				*GetNameSafe(GetPackage()));
 			bGaveMissingEditLayerGuidWarning = true;

@@ -467,6 +467,8 @@ private:
 	bool UpdateLayerInfoMapInternal(ALandscapeProxy* Proxy);
 	bool TryAddToModifiedPackages(UPackage* InPackage, const ALandscape* InLandscapeOverride = nullptr);
 	void ProcessDeferredDeletions();
+
+	void OnMarkPackageDirty(UPackage* InPackage, bool bIsDirty);
 #endif
 
 private:
