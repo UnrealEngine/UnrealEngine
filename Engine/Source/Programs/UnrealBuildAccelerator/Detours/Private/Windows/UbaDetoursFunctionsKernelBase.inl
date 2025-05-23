@@ -1588,7 +1588,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 		FileInfo& sourceInfo = it->second;
 		lock.Leave();
 
-		if (g_allowOutputFiles && g_rules->IsOutputFile(dest))
+		if (g_allowOutputFiles && g_rules->IsOutputFile(dest, g_systemTemp))
 		{
 			sourceInfo.deleted = true;
 			UBA_ASSERT(!sourceInfo.memoryFile->isLocalOnly);

@@ -561,7 +561,7 @@ namespace uba
 		{
 			// If file is output file we accept wrong size because size is not supposed to be used anyway.
 			// We don't want to trigger unnecessary download/decompress of file
-			if (!g_rules->IsOutputFile(fileName))
+			if (!g_rules->IsOutputFile(fileName, g_systemTemp))
 			{
 				StringBuffer<> temp;
 				u32 closeId;

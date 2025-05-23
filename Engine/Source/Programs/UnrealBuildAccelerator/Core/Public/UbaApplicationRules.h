@@ -64,7 +64,7 @@ namespace uba
 		}
 
 		// Outputfile means that it is kept in memory and then sent back to session process which can decide to write it to disk or send it over network
-		virtual bool IsOutputFile(const StringView& fileName) const
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const
 		{
 			return false;
 		}
