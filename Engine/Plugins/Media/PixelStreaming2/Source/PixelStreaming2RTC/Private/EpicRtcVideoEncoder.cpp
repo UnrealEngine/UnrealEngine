@@ -232,7 +232,7 @@ namespace UE::PixelStreaming2
 			{
 				for (size_t ti = 0; ti < Video::MaxTemporalStreams; ++ti)
 				{
-					EpicRtcTargetBitrates[si][ti].Emplace(VideoEncoderConfig._rateControl._targetBitrate->GetBitrate(si, ti));
+					EpicRtcTargetBitrates[si][ti].Emplace(VideoEncoderConfig._rateControl._bitrate->GetBitrate(si, ti));
 				}
 			}
 

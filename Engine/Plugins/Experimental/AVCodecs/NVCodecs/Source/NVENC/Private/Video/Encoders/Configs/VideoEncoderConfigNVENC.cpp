@@ -146,6 +146,12 @@ DLLEXPORT FAVResult FAVExtension::TransformConfig(FVideoEncoderConfigNVENC& OutC
 	RateControlParams.constQP = RateControlParams.maxQP;
 	RateControlParams.enableMinQP = InConfig.MaxQuality < 100;
 	RateControlParams.enableMaxQP = InConfig.MinQuality > 0;
+	RateControlParams.enableAQ = 1;
+	if (ActualRateControlMode == ERateControlMode::CBR)
+	{	
+		RateControlParams.vbvBufferSize = RateControlParams.averageBitRate / (InConfig.TargetFramerate > 0 ? InConfig.TargetFramerate : 60);		
+		RateControlParams.vbvInitialDelay = RateControlParams.vbvBufferSize;
+	}
 
 	// IDR period - how often to send IDR (instantaneous decode refresh) frames, a.k.a keyframes. This can stabilise a stream that dropped/lost some frames (but at the cost of more bandwidth)
 	if (!FMemory::Memcmp(&OutConfig.encodeGUID, &NV_ENC_CODEC_H264_GUID, sizeof(GUID)))

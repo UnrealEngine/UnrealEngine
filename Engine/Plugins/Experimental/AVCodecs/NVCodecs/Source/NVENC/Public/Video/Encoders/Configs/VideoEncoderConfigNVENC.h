@@ -25,7 +25,7 @@ public:
 		, NV_ENC_INITIALIZE_PARAMS({})
 	{
 		version = NV_ENC_INITIALIZE_PARAMS_VER;
-		presetGUID = NV_ENC_PRESET_P4_GUID;
+		presetGUID = NV_ENC_PRESET_P1_GUID;
 		frameRateNum = 60;
 		frameRateDen = 1;
 		enablePTD = 1;
