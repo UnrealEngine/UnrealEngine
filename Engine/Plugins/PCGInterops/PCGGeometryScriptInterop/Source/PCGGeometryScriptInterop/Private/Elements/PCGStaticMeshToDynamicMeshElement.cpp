@@ -6,6 +6,10 @@
 #include "PCGModule.h"
 #include "Data/PCGDynamicMeshData.h"
 
+#if WITH_EDITOR
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
+
 #include "UDynamicMesh.h"
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
 #include "Engine/StaticMesh.h"
@@ -27,6 +31,18 @@ FText UPCGStaticMeshToDynamicMeshSettings::GetDefaultNodeTitle() const
 FText UPCGStaticMeshToDynamicMeshSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Convert a static mesh into a dynamic mesh data.");
+}
+
+void UPCGStaticMeshToDynamicMeshSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+{
+	if (StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGStaticMeshToDynamicMeshSettings, StaticMesh)))
+	{
+		return;
+	}
+
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+
+	OutKeysToSettings.FindOrAdd(MoveTemp(Key)).Emplace(this, /*bCulling=*/false);
 }
 #endif // WITH_EDITOR
 
@@ -103,6 +119,13 @@ bool FPCGStaticMeshToDynamicMeshElement::ExecuteInternal(FPCGContext* InContext)
 		
 		return true;
 	}
+
+#if WITH_EDITOR
+	if (InContext->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGStaticMeshToDynamicMeshSettings, StaticMesh)))
+	{
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(InContext, FPCGSelectionKey::CreateFromPath(Settings->StaticMesh.ToSoftObjectPath()), /*bIsCulled=*/false);
+	}
+#endif // WITH_EDITOR
 
 	if (Settings->bExtractMaterials && !Settings->OverrideMaterials.IsEmpty())
 	{

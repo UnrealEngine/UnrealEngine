@@ -5,10 +5,13 @@
 #include "PCGModule.h"
 #include "PCGData.h"
 #include "PCGParamData.h"
-#include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#if WITH_EDITOR
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
 
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
@@ -29,7 +32,7 @@ UPCGLoadDataAssetSettings::UPCGLoadDataAssetSettings()
 #if WITH_EDITOR
 void UPCGLoadDataAssetSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (Asset.IsNull())
+	if (Asset.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, Asset)))
 	{
 		return;
 	}

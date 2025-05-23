@@ -10,6 +10,10 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
+#if WITH_EDITOR
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
+
 #include "Algo/Transform.h"
 #include "Engine/StaticMesh.h"
 
@@ -220,6 +224,12 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Context->bBoundsQueried)
 	{
+#if WITH_EDITOR
+		// Tracking is always dynamic in this case, since we are always pulling the mesh from an attribute.
+		FPCGDynamicTrackingHelper DynamicTracking;
+		DynamicTracking.EnableAndInitialize(Context, Context->MeshesToLoad.Num());
+#endif // WITH_EDITOR
+		
 		for (int MeshIndex = 0; MeshIndex < Context->MeshesToLoad.Num(); ++MeshIndex)
 		{
 			const FSoftObjectPath& MeshPath = Context->MeshesToLoad[MeshIndex];
@@ -228,7 +238,15 @@ bool FPCGBoundsFromMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			if (Mesh.IsValid() && Mesh.Get())
 			{
 				Context->MeshToBoundsMap.Add(MeshIndex, Mesh->GetBoundingBox());
+
+#if WITH_EDITOR
+				DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(MeshPath), /*bIsCulled=*/ false);
+#endif // WITH_EDITOR
 			}
+
+#if WITH_EDITOR
+			DynamicTracking.Finalize(Context);
+#endif // WITH_EDITOR
 		}
 
 		Context->bBoundsQueried = true;

@@ -7,7 +7,10 @@
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/IO/PCGExternalDataContext.h"
+
+#if WITH_EDITOR
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
 
 #include "Engine/DataTable.h"
 
@@ -16,7 +19,7 @@
 #if WITH_EDITOR
 void UPCGLoadDataTableSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (DataTable.IsNull())
+	if (DataTable.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGLoadDataTableSettings, DataTable)))
 	{
 		return;
 	}

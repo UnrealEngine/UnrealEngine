@@ -23,6 +23,8 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetStaticMeshResourceData")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGGetStaticMeshResourceDataElement", "NodeTitle", "Get Static Mesh Resource Data"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Resource; }
+	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	virtual bool CanDynamicallyTrackKeys() const override { return bOverrideFromInput; }
 #endif
 
 protected:

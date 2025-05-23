@@ -6,6 +6,10 @@
 #include "PCGModule.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#if WITH_EDITOR
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
+
 #include "Engine/StaticMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGetStaticMeshResourceData)
@@ -48,6 +52,20 @@ FPCGElementPtr UPCGGetStaticMeshResourceDataSettings::CreateElement() const
 }
 
 #if WITH_EDITOR
+void UPCGGetStaticMeshResourceDataSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+{
+	if (bOverrideFromInput)
+	{
+		return;
+	}
+	
+	for (const TSoftObjectPtr<UStaticMesh>& StaticMesh : StaticMeshes)
+	{
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+		OutKeysToSettings.FindOrAdd(MoveTemp(Key)).Emplace(this, /*bCulling=*/false);
+	}
+}
+
 EPCGChangeType UPCGGetStaticMeshResourceDataSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
 {
 	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
@@ -105,12 +123,24 @@ bool FPCGGetStaticMeshResourceDataElement::ExecuteInternal(FPCGContext* InContex
 	// We only want to create one resource data per unique mesh, so we'll cache them here while looping over the input.
 	TMap<TSoftObjectPtr<UStaticMesh>, UPCGStaticMeshResourceData*> CreatedResourceDatas;
 
+#if WITH_EDITOR
+	FPCGDynamicTrackingHelper DynamicTracking;
+	if (Settings->bOverrideFromInput)
+	{
+		DynamicTracking.EnableAndInitialize(InContext, StaticMeshes.Num());
+	}
+#endif // WITH_EDITOR
+
 	for (const TSoftObjectPtr<UStaticMesh>& StaticMesh : StaticMeshes)
 	{
 		if (StaticMesh.IsNull())
 		{
 			continue;
 		}
+
+#if WITH_EDITOR
+		DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath()), /*bCulled=*/false);
+#endif // WITH_EDITOR
 		
 		UPCGStaticMeshResourceData** StaticMeshResourceDataPtr = CreatedResourceDatas.Find(StaticMesh);
 		UPCGStaticMeshResourceData* StaticMeshResourceData = nullptr;
@@ -129,6 +159,10 @@ bool FPCGGetStaticMeshResourceDataElement::ExecuteInternal(FPCGContext* InContex
 
 		InContext->OutputData.TaggedData.Emplace_GetRef().Data = StaticMeshResourceData;
 	}
+
+#if WITH_EDITOR
+	DynamicTracking.Finalize(InContext);
+#endif // WITH_EDITOR
 
 	return true;
 }

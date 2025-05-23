@@ -26,6 +26,7 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const override;
+	virtual bool CanDynamicallyTrackKeys() const override { return true; };
 #endif //WITH_EDITOR
 
 protected:

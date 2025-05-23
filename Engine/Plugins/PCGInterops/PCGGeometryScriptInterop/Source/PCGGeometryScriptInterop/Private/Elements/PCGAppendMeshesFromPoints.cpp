@@ -9,6 +9,10 @@
 #include "Helpers/PCGGeometryHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#if WITH_EDITOR
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+#endif // WITH_EDITOR
+
 #include "DynamicMeshEditor.h"
 #include "UDynamicMesh.h"
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
@@ -39,6 +43,18 @@ FText UPCGAppendMeshesFromPointsSettings::GetDefaultNodeTitle() const
 FText UPCGAppendMeshesFromPointsSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Append meshes at the points transforms. Mesh can be a single static mesh, multiple meshes coming from the points or another dynamic mesh.");
+}
+
+void UPCGAppendMeshesFromPointsSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+{
+	if (Mode != EPCGAppendMeshesFromPointsMode::SingleStaticMesh || StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, StaticMesh)))
+	{
+		return;
+	}
+
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+
+	OutKeysToSettings.FindOrAdd(MoveTemp(Key)).Emplace(this, /*bCulling=*/false);
 }
 
 EPCGChangeType UPCGAppendMeshesFromPointsSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
@@ -247,10 +263,22 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 			return true;
 		}
 
+#if WITH_EDITOR
+		if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGAppendMeshesFromPointsSettings, StaticMesh)))
+		{
+			FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromPath(Settings->StaticMesh.ToSoftObjectPath()), /*bCulled=*/false);
+		}
+#endif // WITH_EDITOR
+
 		break;
 	}
 	case EPCGAppendMeshesFromPointsMode::StaticMeshFromAttribute:
 	{
+#if WITH_EDITOR
+		FPCGDynamicTrackingHelper DynamicTracking;
+		DynamicTracking.EnableAndInitialize(Context, Context->MeshToPointIndicesMapping.Num());
+#endif // WITH_EDITOR
+
 		StaticMeshToDynMesh.Reserve(Context->MeshToPointIndicesMapping.Num());
 	
 		for (TPair<FSoftObjectPath, TArray<int32>>& It : Context->MeshToPointIndicesMapping)
@@ -259,7 +287,15 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 			{
 				return true;
 			}
+
+#if WITH_EDITOR
+		DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(It.Key), /*bCulled=*/false);
+#endif // WITH_EDITOR
 		}
+
+#if WITH_EDITOR
+		DynamicTracking.Finalize(Context);
+#endif // WITH_EDITOR
 
 		break;
 	}
