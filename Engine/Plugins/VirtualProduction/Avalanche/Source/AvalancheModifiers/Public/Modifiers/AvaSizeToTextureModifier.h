@@ -14,14 +14,18 @@ class UTexture;
 UENUM()
 enum class EAvaSizeToTextureRule : uint8
 {
-	/** Changes to width are allowed, height will react accordingly */
+	/**
+	 * Automatically adapts the width based on the height, to maintain texture ratio
+	 */
 	AdaptiveWidth,
-	/** Changes to height are allowed, width will react accordingly */
+	/**
+	 * Automatically adapts the height based on the width, to maintain texture ratio
+	 */
 	AdaptiveHeight,
 	/** Lock height and adapt width */
-	FixedHeight,
+	FixedHeight    UMETA(Hidden),
 	/** Lock width and adapt height */
-	FixedWidth,
+	FixedWidth     UMETA(Hidden),
 };
 
 /**
@@ -102,7 +106,7 @@ protected:
 
 	/** Rule for texture resize */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TextureSize", meta=(AllowPrivateAccess="true"))
-	EAvaSizeToTextureRule Rule = EAvaSizeToTextureRule::AdaptiveHeight;
+	EAvaSizeToTextureRule Rule = EAvaSizeToTextureRule::AdaptiveWidth;
 
 	/** The fixed height size */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TextureSize", meta=(ClampMin="0", EditCondition="Rule == EAvaSizeToTextureRule::FixedHeight", EditConditionHides, AllowPrivateAccess="true"))

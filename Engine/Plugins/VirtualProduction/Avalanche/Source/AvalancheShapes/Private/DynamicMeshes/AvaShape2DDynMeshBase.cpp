@@ -20,6 +20,8 @@ void UAvaShape2DDynMeshBase::PostLoad()
 
 	Size3D.Y = Size2D.X;
 	Size3D.Z = Size2D.Y;
+
+	PreEditSize2D = Size2D;
 }
 
 int32 UAvaShape2DDynMeshBase::AddVertexRaw(FAvaShapeMesh& InMesh, const FVector2D& Location, bool bForceNew)
@@ -171,6 +173,7 @@ void UAvaShape2DDynMeshBase::OnRegisteredMeshes()
 	Super::OnRegisteredMeshes();
 
 	PixelSize2D = Size2D;
+	PreEditSize2D = Size2D;
 }
 
 void UAvaShape2DDynMeshBase::OnPixelSizeChanged()

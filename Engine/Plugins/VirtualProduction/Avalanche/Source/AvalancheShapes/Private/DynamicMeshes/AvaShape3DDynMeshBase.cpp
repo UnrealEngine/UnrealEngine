@@ -86,6 +86,13 @@ void UAvaShape3DDynMeshBase::GetBounds(FVector& Origin, FVector& BoxExtent, FVec
 	Pivot = FVector(0, 0, 0);
 }
 
+void UAvaShape3DDynMeshBase::PostLoad()
+{
+	Super::PostLoad();
+
+	PreEditSize3D = Size3D;
+}
+
 void UAvaShape3DDynMeshBase::SetPixelSize3D(const FVector& InPixelSize)
 {
 	if (!bAllowEditSize)
@@ -129,6 +136,7 @@ void UAvaShape3DDynMeshBase::OnRegisteredMeshes()
 	Super::OnRegisteredMeshes();
 
 	PixelSize3D = Size3D;
+	PreEditSize3D = Size3D;
 }
 
 void UAvaShape3DDynMeshBase::OnPixelSizeChanged()

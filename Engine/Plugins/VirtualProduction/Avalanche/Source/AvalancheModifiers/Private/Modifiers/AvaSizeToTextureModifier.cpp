@@ -80,6 +80,7 @@ void UAvaSizeToTextureModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& I
 	InMetadata.SetName(TEXT("SizeToTexture"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Size To Texture"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "The modified actor will be resized to match a texture size based on the provided rule"));
 #endif
 
@@ -209,7 +210,7 @@ void UAvaSizeToTextureModifier::Apply()
 		
 		NewSize = FVector2D(FixedWidth, FixedWidth * HeightWidthRatio);
 	}
-	else if (Rule == EAvaSizeToTextureRule::AdaptiveHeight)
+	else if (Rule == EAvaSizeToTextureRule::AdaptiveWidth)
 	{
 		if (FMath::IsNearlyEqual(ShapeSize.X, ShapeSize.Y * WidthHeightRatio))
 		{
@@ -219,7 +220,7 @@ void UAvaSizeToTextureModifier::Apply()
 
 		NewSize = FVector2D(ShapeSize.Y * WidthHeightRatio, ShapeSize.Y);
 	}
-	else if (Rule == EAvaSizeToTextureRule::AdaptiveWidth)
+	else if (Rule == EAvaSizeToTextureRule::AdaptiveHeight)
 	{
 		if (FMath::IsNearlyEqual(ShapeSize.Y, ShapeSize.X * HeightWidthRatio))
 		{
