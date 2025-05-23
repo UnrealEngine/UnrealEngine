@@ -797,16 +797,16 @@ public:
 			check(ClusteredParticle->GetParticleType() != Chaos::EParticleType::GeometryCollection);
 			RemoveClusteredParticle(ClusteredParticle);
 			InsertClusteredParticle(ClusteredParticle);
+		}
 
-			// Cluster particle must go in the active array because the Cluster arrays are not in the active view
-			if (ClusteredParticle->ObjectState() != EObjectStateType::Dynamic || ClusteredParticle->Disabled())
-			{
-				RemoveFromActiveArray(ClusteredParticle->CastToRigidParticle(), /*bStillDirty=*/true);
-			}
-			else
-			{
-				AddToActiveArray(ClusteredParticle->CastToRigidParticle());
-			}
+		// Cluster particle must go in the active array because the Cluster arrays are not in the active view
+		if (ClusteredParticle->ObjectState() != EObjectStateType::Dynamic || ClusteredParticle->Disabled())
+		{
+			RemoveFromActiveArray(ClusteredParticle->CastToRigidParticle(), /*bStillDirty=*/true);
+		}
+		else
+		{
+			AddToActiveArray(ClusteredParticle->CastToRigidParticle());
 		}
 
 		CheckParticleViewMask(ClusteredParticle);
