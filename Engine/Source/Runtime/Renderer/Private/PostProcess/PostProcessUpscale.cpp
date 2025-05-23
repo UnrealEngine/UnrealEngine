@@ -30,6 +30,26 @@ TAutoConsoleVariable<int32> CVarUpscaleQuality(
 	TEXT(" 5: 36-tap Gaussian-filtered unsharp mask (very expensive, but good for extreme upsampling).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarUpscaleComputeEnabled(
+	TEXT("r.Upscale.ComputeEnabled"),
+	1,
+	TEXT("Allow running the upscaler as a compute pass. \n"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarUpscaleSharpeningQuality(
+	TEXT("r.Upscale.SharpeningQuality"),
+	1,
+	TEXT("0: off\n")
+	TEXT("1: cheaper\n")
+	TEXT("2: higher quality"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarUpscaleSharpening(
+	TEXT("r.Upscale.Sharpening"),
+	0.0f,
+	TEXT("Increase to get more sharpening on the final upscale. Requires ComputeEnabled.\n"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 } //! namespace
 
 BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleParameters, )
@@ -38,6 +58,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleParameters, )
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, UndistortingDisplacementSampler)
 	SHADER_PARAMETER(FIntPoint, GridDimensions)
 	SHADER_PARAMETER(uint32, bInvertAlpha)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
@@ -46,6 +68,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PointSceneColorTextureArray)
 	SHADER_PARAMETER_SAMPLER(SamplerState, PointSceneColorSampler)
 	SHADER_PARAMETER(float, UpscaleSoftness)
+	SHADER_PARAMETER(float, Sharpening)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FUpscaleRasterParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FUpscaleParameters, UpscaleParameters)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -54,16 +81,21 @@ class FUpscalePS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FUpscalePS);
 	SHADER_USE_PARAMETER_STRUCT(FUpscalePS, FGlobalShader);
-	using FParameters = FUpscaleParameters;
+	using FParameters = FUpscaleRasterParameters;
 
 	class FAlphaChannelDim : SHADER_PERMUTATION_BOOL("DIM_ALPHA_CHANNEL");
-	class FMethodDimension : SHADER_PERMUTATION_ENUM_CLASS("METHOD", EUpscaleMethod);
+	class FMethodDimension : SHADER_PERMUTATION_ENUM_CLASS("DIM_METHOD", EUpscaleMethod);
 	using FPermutationDomain = TShaderPermutationDomain<FAlphaChannelDim, FMethodDimension>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		const EUpscaleMethod UpscaleMethod = PermutationVector.Get<FMethodDimension>();
+
+		if (UpscaleMethod == EUpscaleMethod::None)
+		{
+			return false;
+		}
 
 		// Always allow point and bilinear upscale. (Provides upscaling for mobile emulation)
 		if (UpscaleMethod == EUpscaleMethod::Nearest || UpscaleMethod == EUpscaleMethod::Bilinear)
@@ -83,7 +115,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FUpscaleVS);
 	// FDrawRectangleParameters is filled by DrawScreenPass.
 	SHADER_USE_PARAMETER_STRUCT_WITH_LEGACY_BASE(FUpscaleVS, FScreenPassVS);
-	using FParameters = FUpscaleParameters;
+	using FParameters = FUpscaleRasterParameters;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -92,6 +124,109 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FUpscaleVS, "/Engine/Private/PostProcessUpscale.usf", "MainVS", SF_Vertex);
+
+const int32 GUpscaleComputeTileSizeX = 16;
+const int32 GUpscaleComputeTileSizeY = 16;
+
+enum class ESharpeningQuality : uint8
+{
+	Off,
+	Low,
+	High,
+	MAX
+};
+
+enum class EMethodSet : uint8
+{
+	None,
+	Simple,
+	Complex,
+	MAX
+};
+
+EMethodSet GetMethodSet(EUpscaleMethod Method)
+{
+	switch (Method)
+	{
+		case EUpscaleMethod::Nearest:
+		case EUpscaleMethod::Bilinear:
+		case EUpscaleMethod::SmoothStep:
+			return EMethodSet::Simple;
+		case EUpscaleMethod::Directional:
+		case EUpscaleMethod::CatmullRom:
+		case EUpscaleMethod::Lanczos:
+		case EUpscaleMethod::Gaussian:
+			return EMethodSet::Complex;
+		default:
+			return EMethodSet::MAX;
+	};
+}
+
+class FUpscaleCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FUpscaleCS);
+	SHADER_USE_PARAMETER_STRUCT(FUpscaleCS, FGlobalShader);
+	
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FUpscaleParameters, UpscaleParameters)
+		SHADER_PARAMETER(uint32, UpscaleMethod)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture<float4>, RWOutputTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FMethodDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_METHOD", EUpscaleMethod);
+	class FMethodSetDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_METHODSET", EMethodSet);
+	class FAlphaChannelDim : SHADER_PERMUTATION_BOOL("DIM_ALPHA_CHANNEL");
+	class FLensDistortionDim : SHADER_PERMUTATION_BOOL("DIM_LENS_DISTORTION");
+	class FSharpeningQualityDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_SHARPENING_QUALITY", ESharpeningQuality);
+	using FPermutationDomain = TShaderPermutationDomain<FMethodDim, FMethodSetDim, FAlphaChannelDim, FLensDistortionDim, FSharpeningQualityDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		const EUpscaleMethod UpscaleMethod = PermutationVector.Get<FMethodDim>();
+		const EMethodSet UpscaleMethodSet = PermutationVector.Get<FMethodSetDim>();
+
+		if (UpscaleMethodSet != EMethodSet::None && UpscaleMethod != EUpscaleMethod::None)
+		{
+			return false;
+		}
+		else if (UpscaleMethodSet == EMethodSet::None && UpscaleMethod == EUpscaleMethod::None)
+		{
+			return false;
+		}
+
+		if (!IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
+		{
+			return false;
+		}
+
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		const EUpscaleMethod UpscaleMethod = PermutationVector.Get<FMethodDim>();
+
+		// Special path for SmoothStep, as that is used in secondary upscaler
+		if (UpscaleMethod != EUpscaleMethod::SmoothStep)
+		{
+			PermutationVector.Set<FMethodDim>(EUpscaleMethod::None);
+			PermutationVector.Set<FMethodSetDim>(GetMethodSet(UpscaleMethod));
+		}
+
+		return PermutationVector;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), GUpscaleComputeTileSizeX);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), GUpscaleComputeTileSizeY);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FUpscaleCS, "/Engine/Private/PostProcessUpscale.usf", "MainCS", SF_Compute);
 
 EUpscaleMethod GetUpscaleMethod()
 {
@@ -109,6 +244,7 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 	FLensDistortionLUT LensDistortionLUT)
 {
 	check(Inputs.SceneColor.IsValid());
+	check(Method != EUpscaleMethod::None);
 	check(Method != EUpscaleMethod::MAX);
 	check(Inputs.Stage != EUpscaleStage::MAX);
 
@@ -145,135 +281,198 @@ FScreenPassTexture ISpatialUpscaler::AddDefaultUpscalePass(
 	const FScreenPassTextureViewport OutputViewport(Output);
 
 	const bool bApplyLensDistortion = LensDistortionLUT.IsEnabled();
-	
-	FUpscaleParameters* PassParameters = GraphBuilder.AllocParameters<FUpscaleParameters>();
-	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	PassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
-	PassParameters->Output = GetScreenPassTextureViewportParameters(OutputViewport);
-	PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
-	PassParameters->DistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->GridDimensions = LensDistortionLUT.DistortionGridDimensions;
-	PassParameters->bInvertAlpha = View.Family->EngineShowFlags.AlphaInvert;
-	PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
-	PassParameters->SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
-	PassParameters->PointSceneColorTexture = Inputs.SceneColor.Texture;
-	PassParameters->PointSceneColorTextureArray = Inputs.SceneColor.Texture;
-	PassParameters->PointSceneColorSampler = TStaticSamplerState<SF_Point, AM_Border, AM_Border, AM_Border>::GetRHI();
-	PassParameters->UpscaleSoftness = FMath::Clamp(CVarUpscaleSoftness.GetValueOnRenderThread(), 0.0f, 1.0f);
-	PassParameters->View = View.GetShaderParameters();
 
-	FUpscalePS::FPermutationDomain PixelPermutationVector;
-	PixelPermutationVector.Set<FUpscalePS::FAlphaChannelDim>(IsPostProcessingWithAlphaChannelSupported());
-	PixelPermutationVector.Set<FUpscalePS::FMethodDimension>(Method);
-	TShaderMapRef<FUpscalePS> PixelShader(View.ShaderMap, PixelPermutationVector);
+	bool bIsUpscaleToOutput = Inputs.Stage == EUpscaleStage::PrimaryToOutput || Inputs.Stage == EUpscaleStage::SecondaryToOutput;
+	float Sharpening = bIsUpscaleToOutput ? CVarUpscaleSharpening.GetValueOnRenderThread() : 0.0f;
+	
+	FUpscaleParameters PassParameters;
+	PassParameters.Input = GetScreenPassTextureViewportParameters(InputViewport);
+	PassParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
+	PassParameters.DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
+	PassParameters.DistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters.UndistortingDisplacementTexture = LensDistortionLUT.UndistortingDisplacementTexture;
+	PassParameters.UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	PassParameters.GridDimensions = LensDistortionLUT.DistortionGridDimensions;
+	PassParameters.bInvertAlpha = View.Family->EngineShowFlags.AlphaInvert;
+	PassParameters.SceneColorTexture = Inputs.SceneColor.Texture;
+	PassParameters.SceneColorSampler = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
+	PassParameters.PointSceneColorTexture = Inputs.SceneColor.Texture;
+	PassParameters.PointSceneColorTextureArray = Inputs.SceneColor.Texture;
+	PassParameters.PointSceneColorSampler = TStaticSamplerState<SF_Point, AM_Border, AM_Border, AM_Border>::GetRHI();
+	PassParameters.UpscaleSoftness = FMath::Clamp(CVarUpscaleSoftness.GetValueOnRenderThread(), 0.0f, 1.0f);
+	PassParameters.Sharpening = Sharpening;
+	PassParameters.View = View.GetShaderParameters();
 
 	const TCHAR* const StageNames[] = { TEXT("PrimaryToSecondary"), TEXT("PrimaryToOutput"), TEXT("SecondaryToOutput") };
 	static_assert(UE_ARRAY_COUNT(StageNames) == static_cast<uint32>(EUpscaleStage::MAX), "StageNames does not match EUpscaleStage");
 	const TCHAR* StageName = StageNames[static_cast<uint32>(Inputs.Stage)];
 
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Upscale(%s Method=%d%s%s) %dx%d -> %dx%d",
-			StageName,
-			int32(Method),
-			PixelPermutationVector.Get<FUpscalePS::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
-			bApplyLensDistortion ? TEXT(" LensDistortion") : TEXT(""),
-			Inputs.SceneColor.ViewRect.Width(), Inputs.SceneColor.ViewRect.Height(),
-			Output.ViewRect.Width(), Output.ViewRect.Height()),
-		PassParameters,
-		ERDGPassFlags::Raster,
-		[&View, bApplyLensDistortion, PixelShader, PassParameters, InputViewport, OutputViewport](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	bool bUseCompute = bIsUpscaleToOutput && CVarUpscaleComputeEnabled.GetValueOnRenderThread() > 0 && View.bUseComputePasses;
+	if (bUseCompute)
 	{
-		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
-
-		TShaderRef<FShader> VertexShader;
-		if (bApplyLensDistortion)
+		FRDGTextureRef ComputeRenderTarget{};
+		bool bOutputSupportsUAV = (Output.Texture->Desc.Flags & TexCreate_UAV) == TexCreate_UAV;
+		if (bOutputSupportsUAV)
 		{
-			TShaderMapRef<FUpscaleVS> TypedVertexShader(View.ShaderMap);
-			SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(TypedVertexShader, PixelShader));
-			SetShaderParameters(RHICmdList, TypedVertexShader, TypedVertexShader.GetVertexShader(), *PassParameters);
-			VertexShader = TypedVertexShader;
+			ComputeRenderTarget = Output.Texture;
 		}
 		else
 		{
-			TShaderMapRef<FScreenPassVS> TypedVertexShader(View.ShaderMap);
-			SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(TypedVertexShader, PixelShader));
-			VertexShader = TypedVertexShader;
+			const FRDGTextureDesc Desc(FRDGTextureDesc::Create2D(Output.Texture->Desc.Extent, Output.Texture->Desc.Format, FClearValueBinding::None, ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource));
+			ComputeRenderTarget = GraphBuilder.CreateTexture(Desc, TEXT("SecondaryUpscalerOutput"));
 		}
-		check(VertexShader.IsValid());
 
-		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+		FUpscaleCS::FParameters* ComputePassParameters = GraphBuilder.AllocParameters<FUpscaleCS::FParameters>();
 
-		if (bApplyLensDistortion)
+		ComputePassParameters->UpscaleParameters = PassParameters;
+		ComputePassParameters->RWOutputTexture = GraphBuilder.CreateUAV(ComputeRenderTarget);
+		ComputePassParameters->UpscaleMethod = (uint32)Method;
+
+		ESharpeningQuality SharpeningQuality = (ESharpeningQuality)FMath::Clamp(CVarUpscaleSharpeningQuality.GetValueOnRenderThread(), 0, (int32)ESharpeningQuality::MAX); 
+		SharpeningQuality = Sharpening != 0.0f ? SharpeningQuality : ESharpeningQuality::Off;
+
+		FUpscaleCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FUpscaleCS::FAlphaChannelDim>(IsPostProcessingWithAlphaChannelSupported());
+		PermutationVector.Set<FUpscaleCS::FLensDistortionDim>(bApplyLensDistortion);
+		PermutationVector.Set<FUpscaleCS::FMethodDim>(Method);
+		PermutationVector.Set<FUpscaleCS::FMethodSetDim>(EMethodSet::None); // RemapPermutation sets this to the correct one.
+		PermutationVector.Set<FUpscaleCS::FSharpeningQualityDim>(SharpeningQuality);
+		TShaderMapRef<FUpscaleCS> ComputeShader(View.ShaderMap, PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Upscale(CS %s Method=%d%s%s) %dx%d -> %dx%d",
+				StageName,
+				int32(Method),
+				PermutationVector.Get<FUpscaleCS::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
+				bApplyLensDistortion ? TEXT(" LensDistortion") : TEXT(""),
+				Inputs.SceneColor.ViewRect.Width(), Inputs.SceneColor.ViewRect.Height(),
+				Output.ViewRect.Width(), Output.ViewRect.Height()),
+			ComputeShader,
+			ComputePassParameters,
+			FComputeShaderUtils::GetGroupCount(OutputViewport.Rect.Size(), FIntPoint(GUpscaleComputeTileSizeX, GUpscaleComputeTileSizeY)));
+		
+		FRHICopyTextureInfo CopyInfo {};
+		CopyInfo.SourcePosition = FIntVector{ OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0 };
+		CopyInfo.DestPosition = CopyInfo.SourcePosition;
+		CopyInfo.Size = FIntVector{ OutputViewport.Rect.Size().X, OutputViewport.Rect.Size().Y, 1 };
+		AddCopyTexturePass(GraphBuilder, ComputeRenderTarget, Output.Texture, CopyInfo);
+	}
+	else
+	{
+		FUpscaleRasterParameters* RasterPassParameters = GraphBuilder.AllocParameters<FUpscaleRasterParameters>();
+		RasterPassParameters->UpscaleParameters = PassParameters;
+		RasterPassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+		FUpscalePS::FPermutationDomain PixelPermutationVector;
+		PixelPermutationVector.Set<FUpscalePS::FAlphaChannelDim>(IsPostProcessingWithAlphaChannelSupported());
+		PixelPermutationVector.Set<FUpscalePS::FMethodDimension>(Method);
+		TShaderMapRef<FUpscalePS> PixelShader(View.ShaderMap, PixelPermutationVector);
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("Upscale(%s Method=%d%s%s) %dx%d -> %dx%d",
+				StageName,
+				int32(Method),
+				PixelPermutationVector.Get<FUpscalePS::FAlphaChannelDim>() ? TEXT(" Alpha") : TEXT(""),
+				bApplyLensDistortion ? TEXT(" LensDistortion") : TEXT(""),
+				Inputs.SceneColor.ViewRect.Width(), Inputs.SceneColor.ViewRect.Height(),
+				Output.ViewRect.Width(), Output.ViewRect.Height()),
+			RasterPassParameters,
+			ERDGPassFlags::Raster,
+			[&View, bApplyLensDistortion, PixelShader, RasterPassParameters, InputViewport, OutputViewport](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			TArray<uint32> IndexBuffer;
+			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
-			const uint32 Width = PassParameters->GridDimensions.X;
-			const uint32 Height = PassParameters->GridDimensions.Y;
-			const uint32 NumVertices = (Width + 1) * (Height + 1);
-			const uint32 NumTriangles = Width * Height * 2;
-			const uint32 NumIndices = NumTriangles * 3;
-			
-			IndexBuffer.AddUninitialized(NumIndices);
-
-			uint32* Out = (uint32*)IndexBuffer.GetData();
-
-			for(uint32 y = 0; y < Height; ++y)
+			TShaderRef<FShader> VertexShader;
+			if (bApplyLensDistortion)
 			{
-				for(uint32 x = 0; x < Width; ++x)
-				{
-					// left top to bottom right in reading order
-					uint32 Index00 = x  + y * (Width + 1);
-					uint32 Index10 = Index00 + 1;
-					uint32 Index01 = Index00 + (Width + 1);
-					uint32 Index11 = Index01 + 1;
-					
-					// triangle A
-					*Out++ = Index00; *Out++ = Index01; *Out++ = Index10;
-
-					// triangle B
-					*Out++ = Index11; *Out++ = Index10; *Out++ = Index01;
-				}
+				TShaderMapRef<FUpscaleVS> TypedVertexShader(View.ShaderMap);
+				SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(TypedVertexShader, PixelShader));
+				SetShaderParameters(RHICmdList, TypedVertexShader, TypedVertexShader.GetVertexShader(), *RasterPassParameters);
+				VertexShader = TypedVertexShader;
 			}
+			else
+			{
+				TShaderMapRef<FScreenPassVS> TypedVertexShader(View.ShaderMap);
+				SetScreenPassPipelineState(RHICmdList, FScreenPassPipelineState(TypedVertexShader, PixelShader));
+				VertexShader = TypedVertexShader;
+			}
+			check(VertexShader.IsValid());
 
-			// Create index buffer. Fill buffer with initial data upon creation
-			FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("LensDistortionIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *RasterPassParameters);
+
+			if (bApplyLensDistortion)
+			{
+				TArray<uint32> IndexBuffer;
+
+				const uint32 Width = RasterPassParameters->UpscaleParameters.GridDimensions.X;
+				const uint32 Height = RasterPassParameters->UpscaleParameters.GridDimensions.Y;
+				const uint32 NumVertices = (Width + 1) * (Height + 1);
+				const uint32 NumTriangles = Width * Height * 2;
+				const uint32 NumIndices = NumTriangles * 3;
+			
+				IndexBuffer.AddUninitialized(NumIndices);
+
+				uint32* Out = (uint32*)IndexBuffer.GetData();
+
+				for(uint32 y = 0; y < Height; ++y)
+				{
+					for(uint32 x = 0; x < Width; ++x)
+					{
+						// left top to bottom right in reading order
+						uint32 Index00 = x  + y * (Width + 1);
+						uint32 Index10 = Index00 + 1;
+						uint32 Index01 = Index00 + (Width + 1);
+						uint32 Index11 = Index01 + 1;
+					
+						// triangle A
+						*Out++ = Index00; *Out++ = Index01; *Out++ = Index10;
+
+						// triangle B
+						*Out++ = Index11; *Out++ = Index10; *Out++ = Index01;
+					}
+				}
+
+				// Create index buffer. Fill buffer with initial data upon creation
+				FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("LensDistortionIndexBuffer"), EBufferUsageFlags::Static, MakeConstArrayView(IndexBuffer));
 
 			
-			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
-			UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, VertexShader.GetShader(),
-				0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
-				InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
-				OutputViewport.Rect.Size(),
-				InputViewport.Extent);
-			RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
+				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+				UE::Renderer::PostProcess::SetDrawRectangleParameters(BatchedParameters, VertexShader.GetShader(),
+					0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
+					InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
+					OutputViewport.Rect.Size(),
+					InputViewport.Extent);
+				RHICmdList.SetBatchedShaderParameters(VertexShader.GetVertexShader(), BatchedParameters);
 
-			// no vertex buffer needed as we compute it in VS
-			RHICmdList.SetStreamSource(0, nullptr, 0);
+				// no vertex buffer needed as we compute it in VS
+				RHICmdList.SetStreamSource(0, nullptr, 0);
 
-			RHICmdList.DrawIndexedPrimitive(
-				IndexBufferRHI,
-				/*BaseVertexIndex=*/ 0,
-				/*MinIndex=*/ 0,
-				/*NumVertices=*/ NumVertices,
-				/*StartIndex=*/ 0,
-				/*NumPrimitives=*/ NumTriangles,
-				/*NumInstances=*/ 1
-				);
-		}
-		else
-		{
-			DrawRectangle(
-				RHICmdList,
-				// Output Rect (RHI viewport relative).
-				0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
-				// Input Rect
-				InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
-				OutputViewport.Rect.Size(),
-				InputViewport.Extent,
-				VertexShader,
-				EDRF_UseTriangleOptimization);
-		}
-	});
+				RHICmdList.DrawIndexedPrimitive(
+					IndexBufferRHI,
+					/*BaseVertexIndex=*/ 0,
+					/*MinIndex=*/ 0,
+					/*NumVertices=*/ NumVertices,
+					/*StartIndex=*/ 0,
+					/*NumPrimitives=*/ NumTriangles,
+					/*NumInstances=*/ 1
+					);
+			}
+			else
+			{
+				DrawRectangle(
+					RHICmdList,
+					// Output Rect (RHI viewport relative).
+					0, 0, OutputViewport.Rect.Width(), OutputViewport.Rect.Height(),
+					// Input Rect
+					InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y, InputViewport.Rect.Width(), InputViewport.Rect.Height(),
+					OutputViewport.Rect.Size(),
+					InputViewport.Extent,
+					VertexShader,
+					EDRF_UseTriangleOptimization);
+			}
+		});
+	}
 
 	return MoveTemp(Output);
 }
