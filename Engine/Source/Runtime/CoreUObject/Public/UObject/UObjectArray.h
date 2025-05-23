@@ -192,7 +192,14 @@ public:
 
 	FORCEINLINE int32 GetSerialNumber() const
 	{
+		// AutoRTFM doesn't like atomics even when relaxed, so we need to differentiate the code here
+#if WITH_INSTRUMENTATION || USING_THREAD_SANITISER
+		// Resolving an old WeakPtr can race with new object construction.
+		// Use a relaxed atomic here so that TSAN knows this is considered safe.
+		return FPlatformAtomics::AtomicRead_Relaxed(&SerialNumber);
+#else
 		return SerialNumber;
+#endif
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1226,7 +1233,7 @@ public:
 	 */
 	int32 GetObjectArrayNumMinusAvailable() const
 	{
-		return ObjObjects.Num() - ObjAvailableList.Num();
+		return ObjObjects.Num() - ObjAvailableListEstimateCount;
 	}
 
 	/**
@@ -1439,6 +1446,8 @@ private:
 	mutable FTransactionallySafeCriticalSection ObjObjectsCritical;
 	/** Available object indices.											*/
 	TArray<int32> ObjAvailableList;
+	/** We need the estimate without taking a lock on the array to fetch it from ObjAvailableList. */
+	TSAN_ATOMIC(int32) ObjAvailableListEstimateCount = 0;
 
 	/**
 	 * Array of things to notify when a UObjectBase is created

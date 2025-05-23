@@ -277,6 +277,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 			Index = ObjAvailableList.Pop();
 			const int32 AvailableCount = ObjAvailableList.Num();
 			checkSlow(AvailableCount >= 0);
+			ObjAvailableListEstimateCount = AvailableCount;
 		}
 		else
 		{
@@ -299,7 +300,17 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	}
 	ObjectItem->SetObject(Object);
 	ObjectItem->ClusterRootIndex = 0;
+
+	// AutoRTFM doesn't like atomics even when relaxed, so we need to differentiate the code here
+#if WITH_INSTRUMENTATION || USING_THREAD_SANITISER
+	// This can race with weakptr trying to resolve an old object in this slot.
+	// Avoid TSAN warning here since this is safe, the ObjectItem can't possibly match as its been
+	// cleaned up during GC.
+	FPlatformAtomics::AtomicStore_Relaxed(&ObjectItem->SerialNumber, SerialNumber);
+#else
 	ObjectItem->SerialNumber = SerialNumber;
+#endif
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ObjectItem->RemoteId = RemoteId;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -409,6 +420,7 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	if (Index > ObjLastNonGCIndex && !GExitPurge && bShouldRecycleObjectIndices)
 	{
 		ObjAvailableList.Add(Index);
+		ObjAvailableListEstimateCount = ObjAvailableList.Num();
 	}
 }
 
