@@ -150,7 +150,7 @@ void ASideScrollingCharacter::DoMove(float Forward)
 		ActionValueY = Forward;
 
 		// figure out the movement direction
-		const FVector MoveDir = FVector(1.0f, Forward > 0.0f ? 0.1f : 0.1f, 0.0f);
+		const FVector MoveDir = FVector(1.0f, Forward > 0.0f ? 0.1f : -0.1f, 0.0f);
 
 		// apply the movement input
 		AddMovementInput(MoveDir, Forward);
