@@ -199,6 +199,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		std::atomic<float> LastLinearSolveError; // For single cloth only.
 
 		mutable bool bHasInvalidReferenceBoneTransforms = false;
+		bool bNeedResetClothFromNanCheck = false;
 
 		// Cached value of the MaxPhysicsDeltaTime setting for the life of this proxy
 		const float MaxDeltaTime;

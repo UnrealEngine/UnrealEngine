@@ -49,6 +49,11 @@ namespace UE::Chaos::ClothAsset
 	bool bWaitForAsyncClothInitialization = true;
 	FAutoConsoleVariableRef CVarWaitForAsyncClothInitialization(TEXT("p.ChaosClothAsset.WaitForAsyncClothInitialization"), bWaitForAsyncClothInitialization, TEXT("When asynchronous cloth proxy initialization is enabled, wait for initialization to complete to start up cloth simulation. Otherwise, cloth simulation will be disabled until initialization has completed."));
 
+	bool bSimulationDataCheckFinite = true;
+	FAutoConsoleVariableRef CVarSimulationDataCheckFinite(TEXT("p.ChaosClothAsset.SimulationDataCheckFinite"), bSimulationDataCheckFinite, TEXT("Check for nans/infs in cloth simulation data"));
+	bool bSimulationDataResetOnNonFinite = true;
+	FAutoConsoleVariableRef CVarSimulationDataResetOnNonFinite(TEXT("p.ChaosClothAsset.SimulationDataResetOnNonFinite"), bSimulationDataResetOnNonFinite, TEXT("Reset cloth simulation if a nan/inf is detected. Requires p.ChaosClothAsset.SimulationDataCheckFinite"));
+
 	static FAutoConsoleTaskPriority CPrio_ClothSimulationProxyParallelTask(
 		TEXT("TaskGraph.TaskPriorities.ClothSimulationProxyParallelTask"),
 		TEXT("Task and thread priority for the cloth simulation proxy."),
@@ -460,7 +465,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const double StartTime = FPlatformTime::Seconds();
 		const float PrevSimulationTime = SimulationTime;  // Copy the atomic to prevent a re-read
 
-		const bool bNeedsReset = (ClothSimulationContext->bReset || PrevSimulationTime == 0.f);  // Reset on the first frame too since the simulation is created in bind pose, and not in start pose
+		const bool bNeedsReset = (bNeedResetClothFromNanCheck || ClothSimulationContext->bReset || PrevSimulationTime == 0.f);  // Reset on the first frame too since the simulation is created in bind pose, and not in start pose
 		const bool bNeedsTeleport = ClothSimulationContext->bTeleport;
 		bIsTeleported = bNeedsTeleport;
 
@@ -532,6 +537,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			LastLinearSolveError = 0.f;
 			LastLinearSolveIterations = 0;
 		}
+
+		bNeedResetClothFromNanCheck = false;
 
 		// Visualization
 #if CHAOS_DEBUG_DRAW
@@ -748,8 +755,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Data.Positions = Cloth->GetParticlePositions(Solver.Get());
 			Data.Normals = Cloth->GetParticleNormals(Solver.Get());
 
+			check(Data.Positions.Num() == Data.Normals.Num());
+
 			// Transform into the cloth reference simulation space used at the time of simulation
-			check(Data.Positions.Num() == Data.Normals.Num())
+			bool bSimDataIsFinite = true;
 #if INTEL_ISPC
 			if (bTransformClothSimulData_ISPC_Enabled)
 			{
@@ -757,20 +766,61 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				check(sizeof(ispc::FVector3f) == Data.Positions.GetTypeSize());
 				check(sizeof(ispc::FVector3f) == Data.Normals.GetTypeSize());
 
-				ispc::TransformClothSimulData(
-					(ispc::FVector3f*)Data.Positions.GetData(),
-					(ispc::FVector3f*)Data.Normals.GetData(),
-					(ispc::FTransform&)ReferenceSpaceTransform,
-					LocalSpaceScale,
-					Data.Positions.Num());
+				if (bSimulationDataCheckFinite)
+				{
+					bSimDataIsFinite = ispc::TransformClothSimulDataAndCheckFinite(
+						(ispc::FVector3f*)Data.Positions.GetData(),
+						(ispc::FVector3f*)Data.Normals.GetData(),
+						(ispc::FTransform&)ReferenceSpaceTransform,
+						LocalSpaceScale,
+						Data.Positions.Num());
+				}
+				else
+				{
+					ispc::TransformClothSimulData(
+						(ispc::FVector3f*)Data.Positions.GetData(),
+						(ispc::FVector3f*)Data.Normals.GetData(),
+						(ispc::FTransform&)ReferenceSpaceTransform,
+						LocalSpaceScale,
+						Data.Positions.Num());
+				}
 			}
 			else
 #endif
 			{
-				for (int32 Index = 0; Index < Data.Positions.Num(); ++Index)
+				if (bSimulationDataCheckFinite)
 				{
-					Data.Positions[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformPosition(LocalSpaceScale * FVec3(Data.Positions[Index])));
-					Data.Normals[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformVector(FVec3(-Data.Normals[Index])));
+					auto VectorIsFinite = [](const FSolverVec3& Vector)
+						{
+							return FMath::IsFinite(Vector.X) && FMath::IsFinite(Vector.Y) && FMath::IsFinite(Vector.Z);
+						};
+					for (int32 Index = 0; Index < Data.Positions.Num(); ++Index)
+					{
+						Data.Positions[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformPosition(LocalSpaceScale * FVec3(Data.Positions[Index])));
+						Data.Normals[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformVector(FVec3(-Data.Normals[Index])));
+						bSimDataIsFinite = bSimDataIsFinite && VectorIsFinite(Data.Positions[Index]) && VectorIsFinite(Data.Normals[Index]);
+					}
+				}
+				else
+				{
+					for (int32 Index = 0; Index < Data.Positions.Num(); ++Index)
+					{
+						Data.Positions[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformPosition(LocalSpaceScale * FVec3(Data.Positions[Index])));
+						Data.Normals[Index] = FVec3f(ReferenceSpaceTransform.InverseTransformVector(FVec3(-Data.Normals[Index])));
+					}
+				}
+			}
+
+
+			if (bSimulationDataCheckFinite)
+			{
+				UE_CLOG(!bSimDataIsFinite, LogChaosClothAsset, Warning, TEXT("Failed to write back clothing simulation data for component %s as simulation contains non-finite values."), *ClothComponent.GetName());
+				ensure(bSimDataIsFinite);
+				if (!bSimDataIsFinite && bSimulationDataResetOnNonFinite)
+				{
+					bNeedResetClothFromNanCheck = true;
+					CurrentSimulationData.Reset();
+					return;
 				}
 			}
 
