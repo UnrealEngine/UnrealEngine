@@ -101,6 +101,7 @@ namespace uba
 		void WaitForParent();
 		void WaitForChildrenExit();
 		bool CancelWithError(bool dummy = true);
+		void CallExitedFunc();
 
 		ProcessStartInfoHolder m_startInfo;
 		Session& m_session;

@@ -219,6 +219,7 @@ namespace uba
 		if (!m_session.PrepareProcess(*this, m_parentProcess != nullptr, realApplication, realWorkingDir))
 		{
 			m_exitCode = 44324;
+			CallExitedFunc();
 			return false;
 		}
 
@@ -642,18 +643,7 @@ namespace uba
 			m_comMemory = {};
 		}
 
-		if (m_startInfo.exitedFunc)
-		{
-			auto exitedFunc = m_startInfo.exitedFunc;
-			auto userData = m_startInfo.userData;
-			m_startInfo.exitedFunc = nullptr;
-			m_startInfo.userData = nullptr;
-			ProcessHandle h;
-			h.m_process = this;
-			ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
-			exitedFunc(userData, h, exitedResponse);
-			h.m_process = nullptr;
-		}
+		CallExitedFunc();
 
 		UBA_ASSERT(m_refCount);
 
@@ -666,6 +656,21 @@ namespace uba
 		#if UBA_DEBUG_TRACK_PROCESS
 		m_session.m_debugLogger->Info(TC("ProcessExitedDone  (%u)"), m_id);
 		#endif
+	}
+
+	void ProcessImpl::CallExitedFunc()
+	{
+		if (!m_startInfo.exitedFunc)
+			return;
+		auto exitedFunc = m_startInfo.exitedFunc;
+		auto userData = m_startInfo.userData;
+		m_startInfo.exitedFunc = nullptr;
+		m_startInfo.userData = nullptr;
+		ProcessHandle h;
+		h.m_process = this;
+		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
+		exitedFunc(userData, h, exitedResponse);
+		h.m_process = nullptr;
 	}
 
 	bool ProcessImpl::HandleSpecialApplication()
