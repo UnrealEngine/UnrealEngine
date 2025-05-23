@@ -11,8 +11,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "StateTreeAsyncExecutionContext.h"
 
-#define LOCTEXT_NAMESPACE "ThirdPersonTemplate"
-
 bool FStateTreeCharacterGroundedCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
@@ -26,7 +24,7 @@ bool FStateTreeCharacterGroundedCondition::TestCondition(FStateTreeExecutionCont
 #if WITH_EDITOR
 FText FStateTreeCharacterGroundedCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeConditionGrounded", "<b>Is Character Grounded</b>");
+	return FText::FromString("<b>Is Character Grounded</b>");
 }
 #endif // WITH_EDITOR
 
@@ -72,7 +70,7 @@ void FStateTreeComboAttackTask::ExitState(FStateTreeExecutionContext& Context, c
 #if WITH_EDITOR
 FText FStateTreeComboAttackTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskComboAttackDescription", "<b>Do Combo Attack</b>");
+	return FText::FromString("<b>Do Combo Attack</b>");
 }
 #endif // WITH_EDITOR
 
@@ -117,7 +115,7 @@ void FStateTreeChargedAttackTask::ExitState(FStateTreeExecutionContext& Context,
 #if WITH_EDITOR
 FText FStateTreeChargedAttackTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskChargedAttackDescription", "<b>Do Charged Attack</b>");
+	return FText::FromString("<b>Do Charged Attack</b>");
 }
 #endif // WITH_EDITOR
 
@@ -159,7 +157,7 @@ void FStateTreeWaitForLandingTask::ExitState(FStateTreeExecutionContext& Context
 #if WITH_EDITOR
 FText FStateTreeWaitForLandingTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskChargedAttackDescription", "<b>Wait for Landing</b>");
+	return FText::FromString("<b>Wait for Landing</b>");
 }
 #endif // WITH_EDITOR
 
@@ -196,7 +194,7 @@ void FStateTreeFaceActorTask::ExitState(FStateTreeExecutionContext& Context, con
 #if WITH_EDITOR
 FText FStateTreeFaceActorTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskFaceActorDescription", "<b>Face Towards Actor</b>");
+	return FText::FromString("<b>Face Towards Actor</b>");
 }
 #endif // WITH_EDITOR
 
@@ -233,7 +231,7 @@ void FStateTreeFaceLocationTask::ExitState(FStateTreeExecutionContext& Context, 
 #if WITH_EDITOR
 FText FStateTreeFaceLocationTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskFaceLocationDescription", "<b>Face Towards Location</b>");
+	return FText::FromString("<b>Face Towards Location</b>");
 }
 #endif // WITH_EDITOR
 
@@ -257,7 +255,7 @@ EStateTreeRunStatus FStateTreeSetCharacterSpeedTask::EnterState(FStateTreeExecut
 #if WITH_EDITOR
 FText FStateTreeSetCharacterSpeedTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskSetCharacterSpeedDescription", "<b>Set Character Speed</b>");
+	return FText::FromString("<b>Set Character Speed</b>");
 }
 #endif // WITH_EDITOR
 
@@ -287,6 +285,6 @@ EStateTreeRunStatus FStateTreeGetPlayerInfoTask::Tick(FStateTreeExecutionContext
 #if WITH_EDITOR
 FText FStateTreeGetPlayerInfoTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskGetPlayerInfoDescription", "<b>Get Player Info</b>");
+	return FText::FromString("<b>Get Player Info</b>");
 }
 #endif // WITH_EDITOR

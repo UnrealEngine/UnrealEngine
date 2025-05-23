@@ -7,9 +7,6 @@
 #include "AIController.h"
 #include "Kismet/GameplayStatics.h"
 
-
-#define LOCTEXT_NAMESPACE "SideScrollingTemplate"
-
 EStateTreeRunStatus FStateTreeGetPlayerTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	// get the instance data
@@ -30,6 +27,6 @@ EStateTreeRunStatus FStateTreeGetPlayerTask::Tick(FStateTreeExecutionContext& Co
 #if WITH_EDITOR
 FText FStateTreeGetPlayerTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskGetPlayer", "<b>Get Player</b>");
+	return FText::FromString("<b>Get Player</b>");
 }
 #endif // WITH_EDITOR

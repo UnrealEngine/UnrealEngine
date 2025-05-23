@@ -10,8 +10,6 @@
 #include "ShooterAIController.h"
 #include "StateTreeAsyncExecutionContext.h"
 
-#define LOCTEXT_NAMESPACE "FirstPersonTemplate"
-
 bool FStateTreeLineOfSightToTargetCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
@@ -74,7 +72,7 @@ bool FStateTreeLineOfSightToTargetCondition::TestCondition(FStateTreeExecutionCo
 #if WITH_EDITOR
 FText FStateTreeLineOfSightToTargetCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeConditionLineOfSightToTarget", "<b>Has Line of Sight</b>");
+	return FText::FromString("<b>Has Line of Sight</b>");
 }
 #endif
 
@@ -111,7 +109,7 @@ void FStateTreeFaceActorTask::ExitState(FStateTreeExecutionContext& Context, con
 #if WITH_EDITOR
 FText FStateTreeFaceActorTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskFaceActorDescription", "<b>Face Towards Actor</b>");
+	return FText::FromString("<b>Face Towards Actor</b>");
 }
 #endif // WITH_EDITOR
 
@@ -148,7 +146,7 @@ void FStateTreeFaceLocationTask::ExitState(FStateTreeExecutionContext& Context, 
 #if WITH_EDITOR
 FText FStateTreeFaceLocationTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskFaceLocationDescription", "<b>Face Towards Location</b>");
+	return FText::FromString("<b>Face Towards Location</b>");
 }
 #endif // WITH_EDITOR
 
@@ -172,7 +170,7 @@ EStateTreeRunStatus FStateTreeSetRandomFloatTask::EnterState(FStateTreeExecution
 #if WITH_EDITOR
 FText FStateTreeSetRandomFloatTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskSetRandomFloatDescription", "<b>Set Random Float</b>");
+	return FText::FromString("<b>Set Random Float</b>");
 }
 #endif // WITH_EDITOR
 
@@ -209,7 +207,7 @@ void FStateTreeShootAtTargetTask::ExitState(FStateTreeExecutionContext& Context,
 #if WITH_EDITOR
 FText FStateTreeShootAtTargetTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskShootAtTargetDescription", "<b>Shoot at Target</b>");
+	return FText::FromString("<b>Shoot at Target</b>");
 }
 #endif // WITH_EDITOR
 
@@ -365,6 +363,6 @@ void FStateTreeSenseEnemiesTask::ExitState(FStateTreeExecutionContext& Context, 
 #if WITH_EDITOR
 FText FStateTreeSenseEnemiesTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
-	return LOCTEXT("StateTreeTaskSenseEnemiesDescription", "<b>Sense Enemies</b>");
+	return FText::FromString("<b>Sense Enemies</b>");
 }
 #endif // WITH_EDITOR
