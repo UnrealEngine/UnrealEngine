@@ -154,6 +154,9 @@ private:
 	bool EvalAnyTagsMatch(FGameplayTagContainer const& Tags, bool bSkip);
 	bool EvalAllTagsMatch(FGameplayTagContainer const& Tags, bool bSkip);
 	bool EvalNoTagsMatch(FGameplayTagContainer const& Tags, bool bSkip);
+	bool EvalAnyTagsExactMatch(FGameplayTagContainer const& Tags, bool bSkip);
+	bool EvalAllTagsExactMatch(FGameplayTagContainer const& Tags, bool bSkip);
+	
 
 	bool EvalAnyExprMatch(FGameplayTagContainer const& Tags, bool bSkip);
 	bool EvalAllExprMatch(FGameplayTagContainer const& Tags, bool bSkip);
@@ -396,6 +399,83 @@ bool FQueryEvaluator::EvalNoTagsMatch(FGameplayTagContainer const& Tags, bool bS
 	return Result;
 }
 
+bool FQueryEvaluator::EvalAnyTagsExactMatch(FGameplayTagContainer const& Tags, bool bSkip)
+{
+	bool bShortCircuit = bSkip;
+	bool Result = false;
+
+	// parse tagset
+	int32 const NumTags = GetToken();
+	if (bReadError)
+	{
+		return false;
+	}
+
+	for (int32 Idx = 0; Idx < NumTags; ++Idx)
+	{
+		int32 const TagIdx = GetToken();
+		if (bReadError)
+		{
+			return false;
+		}
+
+		if (bShortCircuit == false)
+		{
+			FGameplayTag Tag = Query.GetTagFromIndex(TagIdx);
+
+			bool bHasTag = Tags.HasTagExact(Tag);
+
+			if (bHasTag)
+			{
+				// one match is sufficient for a true result!
+				bShortCircuit = true;
+				Result = true;
+			}
+		}
+	}
+
+	return Result;
+}
+
+bool FQueryEvaluator::EvalAllTagsExactMatch(FGameplayTagContainer const& Tags, bool bSkip)
+{
+	bool bShortCircuit = bSkip;
+
+	// assume true until proven otherwise
+	bool Result = true;
+
+	// parse tagset
+	int32 const NumTags = GetToken();
+	if (bReadError)
+	{
+		return false;
+	}
+
+	for (int32 Idx = 0; Idx < NumTags; ++Idx)
+	{
+		int32 const TagIdx = GetToken();
+		if (bReadError)
+		{
+			return false;
+		}
+
+		if (bShortCircuit == false)
+		{
+			FGameplayTag const Tag = Query.GetTagFromIndex(TagIdx);
+			bool const bHasTag = Tags.HasTagExact(Tag);
+
+			if (bHasTag == false)
+			{
+				// one failed match is sufficient for a false result
+				bShortCircuit = true;
+				Result = false;
+			}
+		}
+	}
+
+	return Result;
+}
+
 bool FQueryEvaluator::EvalAnyExprMatch(FGameplayTagContainer const& Tags, bool bSkip)
 {
 	bool bShortCircuit = bSkip;
@@ -505,6 +585,10 @@ bool FQueryEvaluator::EvalExpr(FGameplayTagContainer const& Tags, bool bSkip)
 		return EvalAllTagsMatch(Tags, bSkip);
 	case EGameplayTagQueryExprType::NoTagsMatch:
 		return EvalNoTagsMatch(Tags, bSkip);
+	case EGameplayTagQueryExprType::AnyTagsExactMatch:
+		return EvalAnyTagsExactMatch(Tags, bSkip);
+	case EGameplayTagQueryExprType::AllTagsExactMatch:
+		return EvalAllTagsExactMatch(Tags, bSkip);
 
 	case EGameplayTagQueryExprType::AnyExprMatch:
 		return EvalAnyExprMatch(Tags, bSkip);
@@ -1799,6 +1883,28 @@ FGameplayTagQuery FGameplayTagQuery::MakeQuery_MatchNoTags(FGameplayTagContainer
 }
 
 // static
+FGameplayTagQuery FGameplayTagQuery::MakeQuery_ExactMatchAnyTags(FGameplayTagContainer const& InTags)
+{
+	return FGameplayTagQuery::BuildQuery
+		(
+		FGameplayTagQueryExpression()
+		.AnyTagsExactMatch()
+		.AddTags(InTags)
+		);
+}
+
+// static
+FGameplayTagQuery FGameplayTagQuery::MakeQuery_ExactMatchAllTags(FGameplayTagContainer const& InTags)
+{
+	return FGameplayTagQuery::BuildQuery
+		(
+		FGameplayTagQueryExpression()
+		.AllTagsExactMatch()
+		.AddTags(InTags)
+		);
+}
+
+// static
 FGameplayTagQuery FGameplayTagQuery::MakeQuery_MatchTag(FGameplayTag const & InTag)
 {
 	return FGameplayTagQuery::BuildQuery
@@ -1867,6 +1973,12 @@ UEditableGameplayTagQueryExpression* FQueryEvaluator::ReadEditableQueryExpr(UObj
 	case EGameplayTagQueryExprType::NoExprMatch:
 		ExprClass = UEditableGameplayTagQueryExpression_NoExprMatch::StaticClass();
 		break;
+	case EGameplayTagQueryExprType::AnyTagsExactMatch:
+		ExprClass = UEditableGameplayTagQueryExpression_AnyTagsExactMatch::StaticClass();
+		break;
+	case EGameplayTagQueryExprType::AllTagsExactMatch:
+		ExprClass = UEditableGameplayTagQueryExpression_AllTagsExactMatch::StaticClass();
+		break;
 	}
 
 	UEditableGameplayTagQueryExpression* NewExpr = nullptr;
@@ -1880,6 +1992,8 @@ UEditableGameplayTagQueryExpression* FQueryEvaluator::ReadEditableQueryExpr(UObj
 			case EGameplayTagQueryExprType::AnyTagsMatch:
 			case EGameplayTagQueryExprType::AllTagsMatch:
 			case EGameplayTagQueryExprType::NoTagsMatch:
+			case EGameplayTagQueryExprType::AnyTagsExactMatch:
+			case EGameplayTagQueryExprType::AllTagsExactMatch:
 				ReadEditableQueryTags(NewExpr);
 				break;
 			case EGameplayTagQueryExprType::AnyExprMatch:
@@ -1909,6 +2023,14 @@ void FQueryEvaluator::ReadEditableQueryTags(UEditableGameplayTagQueryExpression*
 	else if (EditableQueryExpr->IsA(UEditableGameplayTagQueryExpression_NoTagsMatch::StaticClass()))
 	{
 		Tags = &((UEditableGameplayTagQueryExpression_NoTagsMatch*)EditableQueryExpr)->Tags;
+	}
+	else if (EditableQueryExpr->IsA(UEditableGameplayTagQueryExpression_AnyTagsExactMatch::StaticClass()))
+	{
+		Tags = &((UEditableGameplayTagQueryExpression_AnyTagsExactMatch*)EditableQueryExpr)->Tags;
+	}
+	else if (EditableQueryExpr->IsA(UEditableGameplayTagQueryExpression_AllTagsExactMatch::StaticClass()))
+	{
+		Tags = &((UEditableGameplayTagQueryExpression_AllTagsExactMatch*)EditableQueryExpr)->Tags;
 	}
 	ensure(Tags);
 
@@ -2138,6 +2260,42 @@ void UEditableGameplayTagQueryExpression_NoTagsMatch::EmitTokens(TArray<uint8>& 
 	}
 }
 
+void UEditableGameplayTagQueryExpression_AnyTagsExactMatch::EmitTokens(TArray<uint8>& TokenStream, TArray<FGameplayTag>& TagDictionary,
+	FString* DebugString) const
+{
+	TokenStream.Add((uint8)EGameplayTagQueryExprType::AnyTagsExactMatch);
+
+	if (DebugString)
+	{
+		DebugString->Append(TEXT(" ANY_EXACT("));
+	}
+	
+	EmitTagTokens(Tags, TokenStream, TagDictionary, DebugString);
+
+	if (DebugString)
+	{
+		DebugString->Append(TEXT(" )"));
+	}
+}
+
+void UEditableGameplayTagQueryExpression_AllTagsExactMatch::EmitTokens(TArray<uint8>& TokenStream, TArray<FGameplayTag>& TagDictionary,
+	FString* DebugString) const
+{
+	TokenStream.Add((uint8)EGameplayTagQueryExprType::AllTagsExactMatch);
+
+	if (DebugString)
+	{
+		DebugString->Append(TEXT(" ALL_EXACT("));
+	}
+	
+	EmitTagTokens(Tags, TokenStream, TagDictionary, DebugString);
+
+	if (DebugString)
+	{
+		DebugString->Append(TEXT(" )"));
+	}
+}
+
 void UEditableGameplayTagQueryExpression_AnyExprMatch::EmitTokens(TArray<uint8>& TokenStream, TArray<FGameplayTag>& TagDictionary, FString* DebugString) const
 {
 	TokenStream.Add((uint8)EGameplayTagQueryExprType::AnyExprMatch);
@@ -2208,6 +2366,8 @@ void FGameplayTagQueryExpression::EmitTokens(TArray<uint8>& TokenStream, TArray<
 	case EGameplayTagQueryExprType::AnyTagsMatch:
 	case EGameplayTagQueryExprType::AllTagsMatch:
 	case EGameplayTagQueryExprType::NoTagsMatch:
+	case EGameplayTagQueryExprType::AnyTagsExactMatch:
+	case EGameplayTagQueryExprType::AllTagsExactMatch:
 	{
 		// emit tagset
 		uint8 NumTags = (uint8)TagSet.Num();

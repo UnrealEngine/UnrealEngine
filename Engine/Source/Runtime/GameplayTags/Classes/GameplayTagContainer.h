@@ -768,7 +768,9 @@ enum class EGameplayTagQueryExprType : uint8
 	NoTagsMatch,
 	AnyExprMatch,
 	AllExprMatch,
-	NoExprMatch
+	NoExprMatch,
+	AnyTagsExactMatch,
+	AllTagsExactMatch
 };
 
 namespace EGameplayTagQueryStreamVersion
@@ -925,6 +927,8 @@ public:
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_MatchAnyTags(FGameplayTagContainer const& InTags);
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_MatchAllTags(FGameplayTagContainer const& InTags);
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_MatchNoTags(FGameplayTagContainer const& InTags);
+	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_ExactMatchAnyTags(FGameplayTagContainer const& InTags);
+	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_ExactMatchAllTags(FGameplayTagContainer const& InTags);
 
 	static GAMEPLAYTAGS_API FGameplayTagQuery MakeQuery_MatchTag(FGameplayTag const& InTag);
 
@@ -952,6 +956,18 @@ struct FGameplayTagQueryExpression
 	FGameplayTagQueryExpression& NoTagsMatch()
 	{
 		ExprType = EGameplayTagQueryExprType::NoTagsMatch;
+		return *this;
+	}
+
+	FGameplayTagQueryExpression& AnyTagsExactMatch()
+	{
+		ExprType = EGameplayTagQueryExprType::AnyTagsExactMatch;
+		return *this;
+	}
+
+	FGameplayTagQueryExpression& AllTagsExactMatch()
+	{
+		ExprType = EGameplayTagQueryExprType::AllTagsExactMatch;
 		return *this;
 	}
 
@@ -1014,7 +1030,7 @@ struct FGameplayTagQueryExpression
 	/** Returns true if this expression uses the tag data. */
 	FORCEINLINE bool UsesTagSet() const
 	{
-		return (ExprType == EGameplayTagQueryExprType::AllTagsMatch) || (ExprType == EGameplayTagQueryExprType::AnyTagsMatch) || (ExprType == EGameplayTagQueryExprType::NoTagsMatch);
+		return (ExprType == EGameplayTagQueryExprType::AllTagsMatch) || (ExprType == EGameplayTagQueryExprType::AnyTagsMatch) || (ExprType == EGameplayTagQueryExprType::NoTagsMatch) || (ExprType == EGameplayTagQueryExprType::AnyTagsExactMatch) || (ExprType == EGameplayTagQueryExprType::AllTagsExactMatch);
 	}
 	/** Returns true if this expression uses the expression list data. */
 	FORCEINLINE bool UsesExprSet() const
@@ -1121,6 +1137,32 @@ public:
 
 UCLASS(BlueprintType, editinlinenew, collapseCategories, meta = (DisplayName = "No Tags Match"))
 class UEditableGameplayTagQueryExpression_NoTagsMatch : public UEditableGameplayTagQueryExpression
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditDefaultsOnly, Category = Expr)
+	FGameplayTagContainer Tags;
+
+#if WITH_EDITOR
+	virtual void EmitTokens(TArray<uint8>& TokenStream, TArray<FGameplayTag>& TagDictionary, FString* DebugString = nullptr) const override;
+#endif  // WITH_EDITOR
+};
+
+UCLASS(BlueprintType, editinlinenew, collapseCategories, meta = (DisplayName = "Any Tags Exact Match"))
+class UEditableGameplayTagQueryExpression_AnyTagsExactMatch : public UEditableGameplayTagQueryExpression
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditDefaultsOnly, Category = Expr)
+	FGameplayTagContainer Tags;
+
+#if WITH_EDITOR
+	virtual void EmitTokens(TArray<uint8>& TokenStream, TArray<FGameplayTag>& TagDictionary, FString* DebugString = nullptr) const override;
+#endif  // WITH_EDITOR
+};
+
+UCLASS(BlueprintType, editinlinenew, collapseCategories, meta = (DisplayName = "All Tags Exact Match"))
+class UEditableGameplayTagQueryExpression_AllTagsExactMatch : public UEditableGameplayTagQueryExpression
 {
 	GENERATED_BODY()
 public:
