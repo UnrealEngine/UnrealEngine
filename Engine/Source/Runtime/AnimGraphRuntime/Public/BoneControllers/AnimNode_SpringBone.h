@@ -100,6 +100,13 @@ struct FAnimNode_SpringBone : public FAnimNode_SkeletalControlBase
 	/** Did we have a non-zero ControlStrength last frame. */
 	uint8 bHadValidStrength : 1;
 
+	/** Option to override owner velocity used by spring controller. */
+	UPROPERTY(EditAnywhere, Category = OwnerVelocity, Meta = (PinHiddenByDefault))
+	uint8 bOverrideOwnerVelocity : 1;
+
+	UPROPERTY(EditAnywhere, Category = OwnerVelocity, Meta = (EditCondition = "bOverrideOwnerVelocity", PinHiddenByDefault))
+	FVector OwnerVelocityOverride;
+
 public:
 	ANIMGRAPHRUNTIME_API FAnimNode_SpringBone();
 

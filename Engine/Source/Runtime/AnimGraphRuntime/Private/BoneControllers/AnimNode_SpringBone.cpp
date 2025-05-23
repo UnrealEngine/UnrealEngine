@@ -33,6 +33,8 @@ FAnimNode_SpringBone::FAnimNode_SpringBone()
 	, bRotateY(false)
 	, bRotateZ(false)
 	, bHadValidStrength(false)
+	, bOverrideOwnerVelocity(false)
+	, OwnerVelocityOverride(FVector::ZeroVector)
 {
 }
 
@@ -246,16 +248,24 @@ void FAnimNode_SpringBone::PreUpdate(const UAnimInstance* InAnimInstance)
 			check(World->GetWorldSettings());
 			TimeDilation = World->GetWorldSettings()->GetEffectiveTimeDilation();
 
-			AActor* SkelOwner = SkelComp->GetOwner();
-			if (SkelComp->GetAttachParent() != nullptr && (SkelOwner == nullptr))
+			if (bOverrideOwnerVelocity)
 			{
-				SkelOwner = SkelComp->GetAttachParent()->GetOwner();
-				OwnerVelocity = SkelOwner->GetVelocity();
+				OwnerVelocity = OwnerVelocityOverride;
 			}
 			else
 			{
-				OwnerVelocity = FVector::ZeroVector;
+				AActor* SkelOwner = SkelComp->GetOwner();
+				if (SkelComp->GetAttachParent() != nullptr && (SkelOwner == nullptr))
+				{
+					SkelOwner = SkelComp->GetAttachParent()->GetOwner();
+					OwnerVelocity = SkelOwner->GetVelocity();
+				}
+				else
+				{
+					OwnerVelocity = FVector::ZeroVector;
+				}
 			}
+
 		}
 	}
 }
