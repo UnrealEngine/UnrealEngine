@@ -31,7 +31,7 @@ uint8* FScratchAllocator::AllocateInNewPage(SIZE_T Size, uint32 Alignment)
 	return Out;
 }
 
-FScratchAllocator::~FScratchAllocator()
+void FScratchAllocator::Reset()
 {
 	for (FPage* It = LastPage; It; )
 	{
@@ -39,6 +39,10 @@ FScratchAllocator::~FScratchAllocator()
 		FMemory::Free(It);
 		It = Prev;
 	}
+
+	Cursor = nullptr;
+	PageEnd = nullptr;
+	LastPage = nullptr;
 }
 
 FMemberType& FMemberSchema::EditInnermostType(FScratchAllocator& Scratch)

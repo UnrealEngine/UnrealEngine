@@ -47,6 +47,7 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
+// Allows indexes higher level ids from existing parts
 class FIdIndexerBase : public FIds
 {
 public:
@@ -75,8 +76,6 @@ public:
 	
 	const FNestedScopeIndexer&			GetNestedScopes() const								{ return NestedScopes; }
 	const FParametricTypeIndexer&		GetParametricTypes() const							{ return ParametricTypes; }
-
-	FConcreteTypenameId					IndexRangeBindName(FAnsiStringView Name)			{ return InitParameterName(Name); }
 protected:
 	FNestedScopeIndexer					NestedScopes;
 	FParametricTypeIndexer				ParametricTypes;
@@ -87,17 +86,29 @@ protected:
 
 	PLAINPROPS_API void					InitParameterNames();
 	FConcreteTypenameId					InitParameterName(FAnsiStringView Name)				{ return {IndexLiteral(Name)}; }
-	FMemberId							IndexMemberName(FAnsiStringView Name)				{ return {IndexLiteral(Name)}; }
 
 private:
+	friend class FLiteralIndexerBase;
 	virtual FNameId						IndexLiteral(FAnsiStringView Name) = 0;
+};
+
+// Also allows indexing new names from string literals
+class FLiteralIndexerBase : public FIdIndexerBase
+{
+public:
+	// Override to split scope into parts, default implementation assumes a single flat scope
+	virtual FScopeId					IndexScopeLiteral(FAnsiStringView Scope)			{ return FScopeId(FFlatScopeId{IndexLiteral(Scope)}); }
+	FConcreteTypenameId					IndexTypenameLiteral(FAnsiStringView Type)			{ return {IndexLiteral(Type)}; }
+	FMemberId							IndexMemberLiteral(FAnsiStringView Member)			{ return {IndexLiteral(Member)}; }
+	FNameId								IndexEnumFlagLiteral(FAnsiStringView Flag)			{ return IndexLiteral(Flag); }
 };
 
 template<class NameType>
 void AppendString(FUtf8StringBuilderBase& Out, const NameType& Str);
 
+// Indexes FNameId from unique NameT instances or NameT-constructible types
 template<class NameT>
-class TIdIndexer : public FIdIndexerBase
+class TIdIndexer : public FLiteralIndexerBase
 {
 public:
 	using FIdIndexerBase::AppendString;
@@ -116,6 +127,8 @@ public:
 
 	NameT										ResolveName(FNameId Id)	const			{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
 	virtual uint32								NumNames() const override final			{ return static_cast<uint32>(Names.Num()); }
+
+	FConcreteTypenameId							IndexRangeBindName(FAnsiStringView Str) { return InitParameterName(Str); }
 
 protected:
 	TSet<NameT>									Names;

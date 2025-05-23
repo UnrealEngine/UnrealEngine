@@ -173,7 +173,7 @@ FStructDeclarationPtr Declare(FStructSpec In)
 	// Make header and allocate
 	uint16 NumMembers = IntCastChecked<uint16>(In.MemberNames.Num());
 	uint16 NumInnerIds = IntCastChecked<uint16>(InnerIds.Num());
-	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, NumInnerIds, IntCastChecked<uint16>(NumInnerRanges), In.Occupancy};
+	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, IntCastChecked<uint16>(NumInnerRanges), NumInnerIds, In.Occupancy};
 	FStructDeclaration* Out = new (FMemory::Malloc(Header.CalculateSize())) FStructDeclaration;
 	FMemory::Memcpy(Out, &Header, sizeof(Header));
 	

@@ -75,8 +75,8 @@ struct FStructDeclaration
 	FOptionalDeclId					Super;
 	uint16							Version;
 	uint16							NumMembers;
-	uint16							NumInnerIds;
 	uint16							NumInnerRanges;
+	uint16							NumInnerIds;
 	EMemberPresence					Occupancy;
 	FMemberId						MemberNames[0];
 
