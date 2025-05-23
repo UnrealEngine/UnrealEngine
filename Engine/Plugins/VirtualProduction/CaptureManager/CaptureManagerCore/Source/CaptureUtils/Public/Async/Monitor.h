@@ -8,16 +8,19 @@ namespace UE::CaptureManager
 {
 
 template<typename T>
-class FMonitor
+class TMonitor
 {
 public:
-	template<typename ...Args>
-	FMonitor(Args&&... InArgs)
+
+	UE_NONCOPYABLE(TMonitor)
+
+	template <typename... Args>
+	TMonitor(Args&&... InArgs)
 		: Object(Forward<Args>(InArgs)...)
 	{
 	}
 
-	FMonitor(T InObject)
+	TMonitor(T InObject)
 		: Object(MoveTemp(InObject))
 	{
 	}
@@ -25,7 +28,7 @@ public:
 	class FHelper
 	{
 	public:
-		FHelper(FMonitor* InOwner)
+		FHelper(TMonitor* InOwner)
 			: Owner(InOwner)
 			, ScopeLock(&InOwner->Mutex)
 		{
@@ -43,7 +46,7 @@ public:
 
 	private:
 
-		FMonitor* Owner;
+		TMonitor* Owner;
 		FScopeLock ScopeLock;
 	};
 

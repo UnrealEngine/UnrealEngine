@@ -41,52 +41,76 @@ public:
 
 	void NotificationOnBegin(const FText& InInfoText)
 	{
-		ExecuteOnGameThread(TEXT("CalibrationNotificationOnBegin"), [This = AsShared(), InInfoText]()
+		if (IsInGameThread())
 		{
-			FNotificationInfo Info(InInfoText);
-			Info.bFireAndForget = false;
-			Info.ExpireDuration = 1.0f;
-
-			FScopeLock Lock(&This->Mutex);
-			checkf(!This->CurrentNotification.IsValid(), TEXT("Missing NotificationOnEnd call"));
-
-			This->CurrentNotification = FSlateNotificationManager::Get().AddNotification(Info);
-			if (This->CurrentNotification)
+			NotificationOnBegin_GameThread(InInfoText);
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("CalibrationNotificationOnBegin"), [This = AsShared(), InInfoText]()
 			{
-				This->CurrentNotification->SetCompletionState(SNotificationItem::CS_Pending);
-			}
-		});
+				This->NotificationOnBegin_GameThread(InInfoText);
+			});
+		}
 	}
 
 	void NotificationOnEnd(bool bIsSuccess)
 	{
-		ExecuteOnGameThread(TEXT("CalibrationNotificationOnEnd"), [This = AsShared(), bIsSuccess]()
+		if (IsInGameThread())
 		{
-			FScopeLock Lock(&This->Mutex);
-			checkf(This->CurrentNotification.IsValid(), TEXT("Missing NotificationOnBegin call"));
-
-			if (!bIsSuccess)
+			NotificationOnEnd_GameThread(bIsSuccess);
+		}
+		else
+		{
+			ExecuteOnGameThread(TEXT("CalibrationNotificationOnEnd"), [This = AsShared(), bIsSuccess]()
 			{
-				This->CurrentNotification->SetHyperlink(FSimpleDelegate::CreateLambda([]()
-				{
-					FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
-					OutputLogModule.FocusOutputLog();
-				}), LOCTEXT("CalibrationOpenLog", "Open Output Log"));
-
-				This->CurrentNotification->SetExpireDuration(5.0f);
-				This->CurrentNotification->SetCompletionState(SNotificationItem::CS_Fail);
-			}
-			else
-			{
-				This->CurrentNotification->SetCompletionState(SNotificationItem::CS_Success);
-			}
-
-			This->CurrentNotification->ExpireAndFadeout();
-			This->CurrentNotification = nullptr;
-		});
+				This->NotificationOnEnd_GameThread(bIsSuccess);
+			});
+		}
 	}
 
 private:
+
+	void NotificationOnBegin_GameThread(const FText& InInfoText)
+	{
+		FNotificationInfo Info(InInfoText);
+		Info.bFireAndForget = false;
+		Info.ExpireDuration = 1.0f;
+
+		FScopeLock Lock(&Mutex);
+		checkf(!CurrentNotification.IsValid(), TEXT("Missing NotificationOnEnd call"));
+
+		CurrentNotification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (CurrentNotification)
+		{
+			CurrentNotification->SetCompletionState(SNotificationItem::CS_Pending);
+		}
+	}
+
+	void NotificationOnEnd_GameThread(bool bIsSuccess)
+	{
+		FScopeLock Lock(&Mutex);
+		checkf(CurrentNotification.IsValid(), TEXT("Missing NotificationOnBegin call"));
+
+		if (!bIsSuccess)
+		{
+			CurrentNotification->SetHyperlink(FSimpleDelegate::CreateLambda([]()
+											  {
+												  FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
+												  OutputLogModule.FocusOutputLog();
+											  }), LOCTEXT("CalibrationOpenLog", "Open Output Log"));
+
+			CurrentNotification->SetExpireDuration(5.0f);
+			CurrentNotification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+		else
+		{
+			CurrentNotification->SetCompletionState(SNotificationItem::CS_Success);
+		}
+
+		CurrentNotification->ExpireAndFadeout();
+		CurrentNotification = nullptr;
+	}
 
 	FCriticalSection Mutex;
 	TSharedPtr<SNotificationItem> CurrentNotification;
@@ -339,9 +363,8 @@ UMetaHumanCalibrationGenerator::FDetectedFrames UMetaHumanCalibrationGenerator::
 
 	check(FirstCameraImageNames.Num() == SecondCameraImageNames.Num());
 
-	
 	using FDetectedCameraFrames = TArray<TMap<FString, TArray<FVector2D>>>;
-	FMonitor<FDetectedCameraFrames> ValidFrames;
+	TMonitor<FDetectedCameraFrames> ValidFrames;
 
 	static constexpr int32 NumberOfThreads = 10;
 	const int32 NumberOfImagesPerThread = FirstCameraImageNames.Num() / NumberOfThreads;
@@ -401,7 +424,7 @@ UMetaHumanCalibrationGenerator::FDetectedFrames UMetaHumanCalibrationGenerator::
 				FirstCameraImageChessboardSharpness < InOptions->SharpnessThreshold &&
 				SecondCameraImageChessboardSharpness < InOptions->SharpnessThreshold)
 			{
-				FMonitor<FDetectedCameraFrames>::FHelper Helper = ValidFrames.Lock();
+				TMonitor<FDetectedCameraFrames>::FHelper Helper = ValidFrames.Lock();
 				int32 Index = Helper->Emplace();
 				(*Helper)[Index].Emplace(FirstCameraName, FirstCameraImageCornerPoints);
 				(*Helper)[Index].Emplace(SecondCameraName, SecondCameraImageCornerPoints);

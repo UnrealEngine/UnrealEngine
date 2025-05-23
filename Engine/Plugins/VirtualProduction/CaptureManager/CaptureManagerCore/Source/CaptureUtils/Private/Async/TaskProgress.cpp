@@ -89,7 +89,7 @@ FTaskProgress::FTask FTaskProgress::StartTask()
 
 double FTaskProgress::GetTotalProgress() const
 {
-	FMonitor<TArray<double>>::FHelper ProgressValues = CurrentProgressValues.Lock();
+	TMonitor<TArray<double>>::FHelper ProgressValues = CurrentProgressValues.Lock();
 
 	double TotalProgress = 0.0;
 
@@ -103,7 +103,7 @@ double FTaskProgress::GetTotalProgress() const
 
 void FTaskProgress::Update(int32 InTaskToUpdate, double InProgress)
 {
-	FMonitor<TArray<double>>::FHelper ProgressValues = CurrentProgressValues.Lock();
+	TMonitor<TArray<double>>::FHelper ProgressValues = CurrentProgressValues.Lock();
 
 	checkf(InTaskToUpdate < ProgressValues->Num(), TEXT("Current task exceeds the number of expected tasks"));
 

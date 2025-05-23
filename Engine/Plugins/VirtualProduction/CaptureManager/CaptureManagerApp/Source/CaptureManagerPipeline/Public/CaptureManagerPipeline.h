@@ -50,8 +50,8 @@ private:
 	
 	using FNodeMap = TMap<FGuid, TSharedPtr<FCaptureManagerPipelineNode>>;
 
-	UE::CaptureManager::FMonitor<FNodeMap> ParallelNodes;
-	UE::CaptureManager::FMonitor<FNodeMap> SyncNodes;
+	UE::CaptureManager::TMonitor<FNodeMap> ParallelNodes;
+	UE::CaptureManager::TMonitor<FNodeMap> SyncNodes;
 
 	EPipelineExecutionPolicy ExecutionPolicy;
 };

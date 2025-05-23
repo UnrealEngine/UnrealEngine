@@ -60,7 +60,7 @@ private:
 
 	std::atomic<double> LastReportedValue = 0.0;
 
-	mutable FMonitor<TArray<double>> CurrentProgressValues;
+	mutable TMonitor<TArray<double>> CurrentProgressValues;
 };
 
 }

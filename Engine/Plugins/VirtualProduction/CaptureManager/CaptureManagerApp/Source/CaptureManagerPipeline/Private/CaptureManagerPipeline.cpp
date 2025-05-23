@@ -120,7 +120,7 @@ FCaptureManagerPipeline::FResult FCaptureManagerPipeline::Run()
 
 	Impl->Reset();
 
-	FMonitor<FResult> ThreadSafeResult;
+	TMonitor<FResult> ThreadSafeResult;
 
 	FSimpleMulticastDelegate::FDelegate CanceledDelegate = FSimpleMulticastDelegate::FDelegate::CreateLambda([this, &ThreadSafeResult]()
 	{	
@@ -155,7 +155,7 @@ FCaptureManagerPipeline::FResult FCaptureManagerPipeline::Run()
 		int32 Index = 0;
 
 		TArray<FGuid> NodeIds;
-		FMonitor<FNodeMap>::FHelper ParallelNodesHelper = ParallelNodes.Lock(); 
+		TMonitor<FNodeMap>::FHelper ParallelNodesHelper = ParallelNodes.Lock(); 
 		ParallelNodesHelper->GetKeys(NodeIds);
 
 		for (const FGuid& UniqueId : NodeIds)
@@ -190,7 +190,7 @@ FCaptureManagerPipeline::FResult FCaptureManagerPipeline::Run()
 		}
 	});
 
-	FMonitor<FNodeMap>::FHelper SyncNodesHelper = SyncNodes.Lock();
+	TMonitor<FNodeMap>::FHelper SyncNodesHelper = SyncNodes.Lock();
 	TArray<FGuid> SyncedNodeIds;
 	SyncNodesHelper->GetKeys(SyncedNodeIds);
 
