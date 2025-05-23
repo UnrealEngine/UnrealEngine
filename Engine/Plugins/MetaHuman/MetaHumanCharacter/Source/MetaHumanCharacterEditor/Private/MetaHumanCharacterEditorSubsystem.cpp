@@ -4579,7 +4579,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 				CopyItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(PresetItem.WardrobeItem, TargetCollection);
 			}
 
-			if ((TargetCollection->TryAddItem(CopyItem)))
+			if ((!TargetCollection->TryAddItem(CopyItem)))
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardobe item %s from a preset."), *CopyItem.DisplayName.ToString());
 			}
