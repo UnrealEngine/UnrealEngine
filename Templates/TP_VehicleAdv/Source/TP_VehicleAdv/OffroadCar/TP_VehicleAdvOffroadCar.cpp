@@ -6,6 +6,9 @@
 #include "TP_VehicleAdvOffroadWheelRear.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 
 ATP_VehicleAdvOffroadCar::ATP_VehicleAdvOffroadCar()
 {
@@ -46,7 +49,7 @@ ATP_VehicleAdvOffroadCar::ATP_VehicleAdvOffroadCar()
 	GetChaosVehicleMovement()->bEnableCenterOfMassOverride = true;
 
 	// Set up the wheels
-	GetChaosVehicleMovement()->bLegacyWheelFrictionPosition = true;
+	GetChaosVehicleMovement()->bLegacyWheelFrictionPosition = false;
 	GetChaosVehicleMovement()->WheelSetups.SetNum(4);
 
 	GetChaosVehicleMovement()->WheelSetups[0].WheelClass = UTP_VehicleAdvOffroadWheelFront::StaticClass();

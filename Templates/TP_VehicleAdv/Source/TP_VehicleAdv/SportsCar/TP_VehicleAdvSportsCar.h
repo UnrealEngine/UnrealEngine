@@ -10,7 +10,7 @@
  *  Sports car wheeled vehicle implementation
  */
 UCLASS(abstract)
-class TP_VEHICLEADV_API ATP_VehicleAdvSportsCar : public ATP_VehicleAdvPawn
+class ATP_VehicleAdvSportsCar : public ATP_VehicleAdvPawn
 {
 	GENERATED_BODY()
 	

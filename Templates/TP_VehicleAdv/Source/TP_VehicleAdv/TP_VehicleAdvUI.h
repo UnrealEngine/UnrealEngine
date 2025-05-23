@@ -12,7 +12,7 @@
  *  Widget setup is handled in a Blueprint subclass.
  */
 UCLASS(abstract)
-class TP_VEHICLEADV_API UTP_VehicleAdvUI : public UUserWidget
+class UTP_VehicleAdvUI : public UUserWidget
 {
 	GENERATED_BODY()
 	

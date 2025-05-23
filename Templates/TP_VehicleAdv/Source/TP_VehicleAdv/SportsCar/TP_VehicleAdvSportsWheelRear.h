@@ -10,7 +10,7 @@
  *  Rear wheel definition for Sports Car.
  */
 UCLASS()
-class TP_VEHICLEADV_API UTP_VehicleAdvSportsWheelRear : public UTP_VehicleAdvWheelRear
+class UTP_VehicleAdvSportsWheelRear : public UTP_VehicleAdvWheelRear
 {
 	GENERATED_BODY()
 	

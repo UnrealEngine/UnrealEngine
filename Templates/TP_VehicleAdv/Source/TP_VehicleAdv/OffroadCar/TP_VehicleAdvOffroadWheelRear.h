@@ -10,7 +10,7 @@
  *  Rear wheel definition for Offroad Car.
  */
 UCLASS()
-class TP_VEHICLEADV_API UTP_VehicleAdvOffroadWheelRear : public UTP_VehicleAdvWheelRear
+class UTP_VehicleAdvOffroadWheelRear : public UTP_VehicleAdvWheelRear
 {
 	GENERATED_BODY()
 	

@@ -10,7 +10,7 @@
  *  Front wheel definition for Offroad Car.
  */
 UCLASS()
-class TP_VEHICLEADV_API UTP_VehicleAdvOffroadWheelFront : public UTP_VehicleAdvWheelFront
+class UTP_VehicleAdvOffroadWheelFront : public UTP_VehicleAdvWheelFront
 {
 	GENERATED_BODY()
 	

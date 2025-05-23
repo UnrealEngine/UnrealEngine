@@ -10,7 +10,7 @@
  *  Front wheel definition for Sports Car.
  */
 UCLASS()
-class TP_VEHICLEADV_API UTP_VehicleAdvSportsWheelFront : public UTP_VehicleAdvWheelFront
+class UTP_VehicleAdvSportsWheelFront : public UTP_VehicleAdvWheelFront
 {
 	GENERATED_BODY()
 	

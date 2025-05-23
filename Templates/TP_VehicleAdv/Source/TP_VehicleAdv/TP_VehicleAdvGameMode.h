@@ -6,7 +6,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "TP_VehicleAdvGameMode.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(abstract)
 class ATP_VehicleAdvGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
