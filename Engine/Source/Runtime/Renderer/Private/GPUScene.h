@@ -458,6 +458,10 @@ private:
 	uint32 SceneFrameNumber = 0xFFFFFFFF;
 
 	int32 DynamicPrimitivesOffset = 0;
+	
+	int32 PrevDynamicPrimitivesMaxSize = 0;
+	int32 PrevDynamicPrimitivePayloadMaxSize = 0;
+	int32 PrevDynamicPrimitiveInstanceMaxSize = 0;
 
 	bool bIsEnabled = false;
 	bool bInBeginEndBlock = false;
