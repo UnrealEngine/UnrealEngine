@@ -187,6 +187,10 @@ void FMeshReductionManagerModule::StartupModule()
 	{
 		UE_LOG(LogMeshReduction, Display, TEXT("Using %s for distributed automatic mesh merging"), *DistributedMeshMergingModuleName.ToString());
 	}
+
+	bConfigurationCompleted = true;
+	ConfigurationCompletedDelegate.Broadcast();
+	ConfigurationCompletedDelegate.Clear();
 }
 
 void FMeshReductionManagerModule::ShutdownModule()
@@ -213,4 +217,17 @@ IMeshMerging* FMeshReductionManagerModule::GetMeshMergingInterface() const
 IMeshMerging* FMeshReductionManagerModule::GetDistributedMeshMergingInterface() const
 {
 	return DistributedMeshMerging;
+}
+
+void FMeshReductionManagerModule::OnModuleConfigurationCompleted(FSimpleDelegate Delegate)
+{
+	// If the configuration delegate was already called, execute the provided delegate right away
+	if (bConfigurationCompleted)
+	{
+		Delegate.ExecuteIfBound();
+	}
+	else
+	{
+		ConfigurationCompletedDelegate.Add(Delegate);
+	}
 }

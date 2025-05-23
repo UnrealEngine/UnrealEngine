@@ -25,6 +25,9 @@ public:
 	virtual IMeshMerging* GetMeshMergingInterface() const override;
 
 	virtual IMeshMerging* GetDistributedMeshMergingInterface() const override;
+
+	virtual void OnModuleConfigurationCompleted(FSimpleDelegate Delegate) override;
+
 private:
 	/** Cached pointer to the mesh reduction interface. */
 	IMeshReduction* StaticMeshReduction;
@@ -34,4 +37,7 @@ private:
 	IMeshMerging* MeshMerging;
 	/** Cached pointer to the distributed mesh merging interface. */
 	IMeshMerging* DistributedMeshMerging;
+
+	bool bConfigurationCompleted = false;
+	FSimpleMulticastDelegate ConfigurationCompletedDelegate;
 };

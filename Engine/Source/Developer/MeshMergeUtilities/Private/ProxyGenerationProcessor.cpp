@@ -29,6 +29,22 @@ FProxyGenerationProcessor::FProxyGenerationProcessor(const FMeshMergeUtilities* 
 	FEditorDelegates::NewCurrentLevel.AddRaw(this, &FProxyGenerationProcessor::OnNewCurrentLevel);
 	
 	IMeshReductionManagerModule& Module = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
+	Module.OnModuleConfigurationCompleted(FSimpleDelegate::CreateRaw(this, &FProxyGenerationProcessor::OnModuleConfigurationCompleted));
+#endif // WITH_EDITOR
+}
+
+FProxyGenerationProcessor::~FProxyGenerationProcessor()
+{
+#if WITH_EDITOR
+	FEditorDelegates::MapChange.RemoveAll(this);
+	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
+#endif // WITH_EDITOR
+}
+
+void FProxyGenerationProcessor::OnModuleConfigurationCompleted()
+{
+#if WITH_EDITOR
+	IMeshReductionManagerModule& Module = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
 	IMeshMerging* MeshMerging = Module.GetMeshMergingInterface();
 	if (!MeshMerging)
 	{
@@ -50,15 +66,7 @@ FProxyGenerationProcessor::FProxyGenerationProcessor(const FMeshMergeUtilities* 
 		DistributedMeshMerging->CompleteDelegate.BindRaw(this, &FProxyGenerationProcessor::ProxyGenerationComplete);
 		DistributedMeshMerging->FailedDelegate.BindRaw(this, &FProxyGenerationProcessor::ProxyGenerationFailed);
 	}
-#endif // WITH_EDITOR
-}
-
-FProxyGenerationProcessor::~FProxyGenerationProcessor()
-{
-#if WITH_EDITOR
-	FEditorDelegates::MapChange.RemoveAll(this);
-	FEditorDelegates::NewCurrentLevel.RemoveAll(this);
-#endif // WITH_EDITOR
+#endif
 }
 
 void FProxyGenerationProcessor::AddProxyJob(FGuid InJobGuid, FMergeCompleteData* InCompleteData)

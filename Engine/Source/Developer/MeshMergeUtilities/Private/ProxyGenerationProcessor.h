@@ -46,6 +46,8 @@ protected:
 	};
 
 	void ProcessJob(const FGuid& JobGuid, FProxyGenerationData* Data);
+	void OnModuleConfigurationCompleted();
+
 protected:
 	/** Holds Proxy mesh job data together with the job Guid */
 	TMap<FGuid, FMergeCompleteData*> ProxyMeshJobs;
