@@ -123,7 +123,7 @@ public:
 	UE_DEPRECATED(5.6, "Call the non-const operator*().")
 	inline const CharType* ToString() const UE_LIFETIMEBOUND
 	{
-		const_cast<TStringBuilderBase*>(this)->EnsureNulTerminated();
+		EnsureNulTerminated();
 		return Base;
 	}
 
@@ -138,7 +138,7 @@ public:
 	UE_DEPRECATED(5.6, "Call the non-const operator*().")
 	inline const CharType* operator*() const UE_LIFETIMEBOUND
 	{
-		const_cast<TStringBuilderBase*>(this)->EnsureNulTerminated();
+		EnsureNulTerminated();
 		return Base;
 	}
 
@@ -426,17 +426,17 @@ protected:
 		End		= Base + InCapacity;
 	}
 
-	inline void EnsureNulTerminated()
+	inline void EnsureNulTerminated() const
 	{
-		EnsureAdditionalCapacity(1);
 		*CurPos = CharType(0);
 	}
 
 	inline void EnsureAdditionalCapacity(int32 RequiredAdditionalCapacity)
 	{
-		// precondition: we know the current buffer has enough capacity for the existing string
+		// precondition: we know the current buffer has enough capacity
+		// for the existing string including NUL terminator
 
-		if (LIKELY((CurPos + RequiredAdditionalCapacity) <= End))
+		if ((CurPos + RequiredAdditionalCapacity) < End)
 		{
 			return;
 		}
@@ -444,10 +444,9 @@ protected:
 		Extend(RequiredAdditionalCapacity);
 	}
 
-	CORE_API void Extend(SIZE_T ExtraCapacity);
-
-	void*	AllocBuffer(SIZE_T CharCount);
-	void	FreeBuffer(void* Buffer);
+	CORE_API void	Extend(SIZE_T ExtraCapacity);
+	CORE_API void*	AllocBuffer(SIZE_T CharCount);
+	CORE_API void	FreeBuffer(void* Buffer, SIZE_T CharCount);
 
 	static inline CharType EmptyBuffer[1]{};
 

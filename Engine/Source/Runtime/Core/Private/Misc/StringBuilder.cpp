@@ -24,7 +24,7 @@ TStringBuilderBase<C>::~TStringBuilderBase()
 {
 	if (bIsDynamic)
 	{
-		FreeBuffer(Base);
+		FreeBuffer(Base, static_cast<SIZE_T>(End - Base));
 	}
 }
 
@@ -41,7 +41,7 @@ void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
 
 	if (bIsDynamic)
 	{
-		FreeBuffer(Base);
+		FreeBuffer(Base, OldCapacity);
 	}
 
 	Base		= NewBase;
@@ -51,13 +51,13 @@ void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
 }
 
 template <typename C>
-inline void* TStringBuilderBase<C>::AllocBuffer(SIZE_T CharCount)
+void* TStringBuilderBase<C>::AllocBuffer(SIZE_T CharCount)
 {
-	return FMemory::Malloc(CharCount * sizeof(C), alignof(C));
+	return FMemory::Malloc(CharCount * sizeof(C));
 }
 
 template <typename C>
-inline void TStringBuilderBase<C>::FreeBuffer(void* Buffer)
+void TStringBuilderBase<C>::FreeBuffer(void* Buffer, SIZE_T CharCount)
 {
 	FMemory::Free(Buffer);
 }

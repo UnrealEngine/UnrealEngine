@@ -342,24 +342,6 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		Builder.JoinQuoted(TSet<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "}, TAppendable{'"'});
 		CHECK(Builder == TEXTVIEW(R"("1", "2", "3")"));
 	}
-
-	SECTION("Appendf")
-	{
-		TStringBuilder<64> Builder;
-		const TCHAR* HexDigits = TEXT("0123456789abcdef");
-		Builder.Appendf(TEXT("%s%s%s%s%s%s%s%s"), HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits);
-		CHECK(Builder == TEXTVIEW("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
-	}
-
-	SECTION("NullTerminator")
-	{
-		// Validate that space for a null terminator is only allocated when null termination is requested.
-		TStringBuilder<16> Builder;
-		const TCHAR* ExpectedData = Builder.GetData();
-		Builder.Append(TEXTVIEW("0123456789abcdef"));
-		CHECK(Builder.GetData() == ExpectedData);
-		CHECK_FALSE(*Builder == ExpectedData);
-	}
 }
 
 #endif
