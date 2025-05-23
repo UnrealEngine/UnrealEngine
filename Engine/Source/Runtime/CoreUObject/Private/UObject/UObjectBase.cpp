@@ -1076,7 +1076,10 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 
 	if (TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap(); PendingRegistrants.IsEmpty())
 	{
-		PendingRegistrants.Empty();
+		if (PendingRegistrants.GetMaxIndex() > 0)
+		{
+			PendingRegistrants.Empty();
+		}
 	}
 
 	if (bNewUObjects && !GIsInitialLoad)
