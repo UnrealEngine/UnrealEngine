@@ -51,7 +51,7 @@ public:
 
 	virtual ~SDMMaterialLayerBlendMode() override = default;
 
-	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialSlotLayerItem> InSlotEditor);
+	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialSlotLayerItem> InLayerItem);
 
 protected:
 	static TArray<TStrongObjectPtr<UClass>> SupportedBlendClasses;

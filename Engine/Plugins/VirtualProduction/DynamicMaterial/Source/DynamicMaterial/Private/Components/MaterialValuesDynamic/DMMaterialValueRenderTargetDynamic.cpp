@@ -34,6 +34,7 @@ void UDMMaterialValueRenderTargetDynamic::CopyDynamicPropertiesTo(UDMMaterialCom
 void UDMMaterialValueRenderTargetDynamic::CopyParametersFrom_Implementation(UObject* InOther)
 {
 	// Overridden to do nothing
+	// The render target texture should not be copied as it's unique per instance.
 }
 
 void UDMMaterialValueRenderTargetDynamic::SetMIDParameter(UMaterialInstanceDynamic* InMID) const
