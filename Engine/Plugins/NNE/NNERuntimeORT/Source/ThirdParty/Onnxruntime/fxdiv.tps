@@ -4,18 +4,23 @@
   <!-- Software Name and Version  -->
 <!-- Software Name: fxdiv
     Download Link: https://github.com/Maratyszcza/FXdiv/archive/63058eff77e11aa15bf531df5dd34395ec3017c8.zip
-    Version: -->
+    Version:  
+    Notes: The onnxruntime library consists of header files and
+  dynamically linked libraries of which this software is part of. Both headers
+  and shared libraries will be added and used in the engine. While the headers
+  are compiled into the standalone application, the dynamic libraries are
+  distributed along with it. The software is thus used internally, by licensees
+  as well as end consumers.
+        -->
 <Location>/Engine/Plugins/NNE/NNERuntimeORT/Source/ThirdParty/Onnxruntime/</Location>
-<Function>The software is part of the Onnxruntime library, which is used to run neural network inference through the onnx runtime backend and also to optimize ML models.</Function>
-  <Eula>https://github.com/Maratyszcza/FXdiv/blob/63058eff77e11aa15bf531df5dd34395ec3017c8/LICENSE</Eula>
+<Function>The software is part of the Onnxruntime library, which is
+  used to run neural network inference through the onnx runtime backend and
+  also to optimize ML models.</Function>
+<Eula>https://github.com/Maratyszcza/FXdiv/blob/63058eff77e11aa15bf531df5dd34395ec3017c8/LICENSE</Eula>
   <RedistributeTo>
-    <EndUserGroup>Licencees</EndUserGroup>
+    <EndUserGroup>Licensee</EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>
     <EndUserGroup>Git</EndUserGroup>
   </RedistributeTo>
   <LicenseFolder>/Engine/Source/ThirdParty/Licenses</LicenseFolder>
 </TpsData>
- 
-
-
- 
