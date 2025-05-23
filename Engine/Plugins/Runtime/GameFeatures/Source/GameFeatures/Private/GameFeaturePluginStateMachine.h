@@ -354,17 +354,20 @@ struct FGameFeaturePluginStateMachineProperties
 struct FGameFeaturePluginStateStatus
 {
 private:
+	/** Holds the current error for any state transition. */
+	UE::GameFeatures::FResult TransitionResult = MakeValue();
+
 	/** The state to transition to after UpdateState is complete. */
 	EGameFeaturePluginState TransitionToState = EGameFeaturePluginState::Uninitialized;
 
-	/** Holds the current error for any state transition. */
-	UE::GameFeatures::FResult TransitionResult = MakeValue();
+	/** Whether to suppress error logging if TransitionResult is an error. */
+	bool bSuppressErrorLog = false;
 
 	friend class UGameFeaturePluginStateMachine;
 
 public:
 	void SetTransition(EGameFeaturePluginState InTransitionToState);
-	void SetTransitionError(EGameFeaturePluginState TransitionToErrorState, UE::GameFeatures::FResult TransitionResult);
+	void SetTransitionError(EGameFeaturePluginState TransitionToErrorState, UE::GameFeatures::FResult TransitionResult, bool bInSuppressErrorLog = false);
 };
 
 enum class EGameFeaturePluginStateType : uint8
