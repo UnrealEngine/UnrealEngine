@@ -6,6 +6,7 @@
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
 #include "Engine/World.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
@@ -339,7 +340,7 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	FlushRenderingCommands();
 }
 
-void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter) const
 {
 	if (!ensure(InCharacter->GetInternalCollection()))
 	{
@@ -2925,30 +2926,7 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, FMetaHumanPaletteItemKey());
 	}
 
-
-	FInstancedStruct BuildInput;
-	if (const UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
-	{
-		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
-		if (BuildInputStruct
-			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
-		{
-			// Initialize to the struct that the pipeline is expecting.
-			//
-			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
-			// their default values.
-			BuildInput.InitializeAs(BuildInputStruct);
-
-			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
-			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
-		}
-	}
-
-	Collection->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete());
+	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 
 
@@ -4026,10 +4004,11 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialBodyHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
+	const TObjectPtr<UTexture2D>& BodyHiddenFaceMap = CharacterDataMap[InCharacter]->BodyHiddenFaceMap;
 	bool bApplyHiddenFaces = UE::MetaHuman::CVarMHCharacterPreviewHiddenFaces.GetValueOnAnyThread();
-	if (bApplyHiddenFaces && CharacterDataMap[InCharacter]->bClothingVisible)
+	if (bApplyHiddenFaces && (BodyHiddenFaceMap != nullptr) && CharacterDataMap[InCharacter]->bClothingVisible)
 	{
-		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(CharacterDataMap[InCharacter]->BodyMaterial, CharacterDataMap[InCharacter]->BodyHiddenFaceMap);
+		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(CharacterDataMap[InCharacter]->BodyMaterial, BodyHiddenFaceMap);
 	}
 	else
 	{
@@ -4625,26 +4604,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TargetInstance->OverrideInstanceParameters(Pair.Key, Pair.Value);
 	}
 
-	FInstancedStruct BuildInput;
-	const TObjectPtr<UScriptStruct> BuildInputStruct = InMetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
-	if (BuildInputStruct
-		&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
-	{
-		// Initialize to the struct that the pipeline is expecting.
-		//
-		// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
-		// their default values.
-		BuildInput.InitializeAs(BuildInputStruct);
-
-		FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
-		TypedBuildInput.EditorPreviewCharacter = InMetaHumanCharacter->GetInternalCollectionKey();
-	}
-
-	TargetCollection->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete());
+	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 
 static TArray<FVector3f> GetVertices(const UStaticMesh* InTemplateStaticMesh)

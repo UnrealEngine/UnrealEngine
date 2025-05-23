@@ -17,7 +17,6 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanInvisibleDrivingActor.h"
-#include "MetaHumanCharacterEditorActorInterface.h"
 #include "Subsystem/MetaHumanCharacterService.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Misc/Change.h"
@@ -27,6 +26,7 @@
 
 struct FMetaHumanRigEvaluatedState;
 enum class EMetaHumanServiceRequestResult;
+enum class EMetaHumanClothingVisibilityState : uint8;
 class FMetaHumanFaceTextureAttributeMap;
 
 enum class EHeadFitToTargetMeshes : uint8
@@ -405,7 +405,7 @@ public:
 	void ResetTextureSynthesis();
 
 	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
-	void RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter);
+	void RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter) const;
 
 	/** Gets a readonly view on the character editor data */
 	const TSharedRef<FMetaHumanCharacterEditorData>* GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
