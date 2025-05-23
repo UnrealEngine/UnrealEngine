@@ -637,6 +637,8 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work);
 	UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
 	UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
+	UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
+	UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
 } // namespace ForTheRuntime
 #endif
 

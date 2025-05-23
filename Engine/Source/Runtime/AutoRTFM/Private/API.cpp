@@ -1125,6 +1125,18 @@ void ForTheRuntime::PopAllOnAbortHandlersInternal(const void* Key)
 	}
 }
 
+UE_AUTORTFM_NOAUTORTFM
+void ForTheRuntime::RegisterOnCommitFromTheOpen(TTask<void()> && Work)
+{
+	RTFM_OnCommitInternal(std::move(Work));
+}
+
+UE_AUTORTFM_NOAUTORTFM
+void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()> && Work)
+{
+	RTFM_OnAbortInternal(std::move(Work));
+}
+
 extern "C" void autortfm_on_commit(void (*Work)(void*), void* Arg)
 {
 	if (autortfm_is_closed())

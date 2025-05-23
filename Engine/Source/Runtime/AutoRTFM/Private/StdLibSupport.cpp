@@ -259,14 +259,26 @@ int RTFM___stdio_common_vfwprintf(
 
 BOOL RTFM_TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 {
-	LPVOID CurrentValue = TlsGetValue(dwTlsIndex);
+	LPVOID OriginalValue = TlsGetValue(dwTlsIndex);
 
-	AutoRTFM::OnAbort([dwTlsIndex, CurrentValue]
+	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwTlsIndex, OriginalValue]
 	{
-		TlsSetValue(dwTlsIndex, CurrentValue);
+		TlsSetValue(dwTlsIndex, OriginalValue);
 	});
 
 	return TlsSetValue(dwTlsIndex, lpTlsValue);
+}
+
+BOOL RTFM_FlsSetValue(DWORD dwFlsIndex, LPVOID lpFlsValue)
+{
+	LPVOID OriginalValue = FlsGetValue(dwFlsIndex);
+
+	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwFlsIndex, OriginalValue]
+	{
+		FlsSetValue(dwFlsIndex, OriginalValue);
+	});
+
+	return FlsSetValue(dwFlsIndex, lpFlsValue);
 }
 
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ AUTORTFM_PLATFORM_WINDOWS ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -809,9 +821,11 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(GetCurrentThreadId),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(GetCurrentProcessId),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(TlsGetValue),
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(FlsGetValue),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(GetLocalTime),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(GetFileAttributesW),
 	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(TlsSetValue, RTFM_TlsSetValue),
+	UE_AUTORTFM_MAP_OPEN_TO_CLOSED(FlsSetValue, RTFM_FlsSetValue),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_Query_perf_frequency),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(_Query_perf_counter),
 #else
