@@ -36,7 +36,9 @@ public class UnrealInsightsTarget : TargetRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64 && Architecture.bIsX64 && Configuration != UnrealTargetConfiguration.Shipping)
 		{
-			bWithLiveCoding = true;
+			// UE-274428 - Disabling by default.  LiveCoding starts up Async and can cause ensures when Insights
+			// is quickly shutdown
+			// bWithLiveCoding = true;
 		}
 
 		bHasExports = false;
