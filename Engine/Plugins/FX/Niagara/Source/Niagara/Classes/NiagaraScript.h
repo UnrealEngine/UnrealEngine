@@ -676,6 +676,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = Script)
 	FText Category;
 
+	/** If this script is displayed inline in the overview (dynamic input in the overview node for example), use this display name.
+	 *  Should be short and concise. */
+	UPROPERTY(EditAnywhere, Category = Script)
+	FText InlineOverviewDisplayName;
+
 	UPROPERTY(EditAnywhere, Category = "Asset Options")
 	TArray<FNiagaraAssetTagDefinitionReference> AssetTagDefinitionReferences;
 

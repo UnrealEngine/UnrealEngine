@@ -3240,7 +3240,7 @@ bool UNiagaraStackFunctionInput::ShouldDisplayInline() const
 {
 	// we only allow values to show up that are supposed to be visible
 	// we don't allow advanced values to be inlined as they can introduce problems with filtering
-	if(InputMetaData.IsSet() && InputMetaData->bDisplayInOverviewStack && InputValues.Mode == EValueMode::Local && GetShouldPassFilterForVisibleCondition())
+	if(InputMetaData.IsSet() && InputMetaData->bDisplayInOverviewStack && (InputValues.Mode == EValueMode::Local || InputValues.Mode == EValueMode::Dynamic) && GetShouldPassFilterForVisibleCondition())
 	{
 		return true;				
 	}

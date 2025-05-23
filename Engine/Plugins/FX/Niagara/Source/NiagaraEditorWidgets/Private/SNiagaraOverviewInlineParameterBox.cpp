@@ -149,12 +149,13 @@ TArray<TSharedRef<SWidget>> SNiagaraOverviewInlineParameterBox::GenerateParamete
 			case UNiagaraStackFunctionInput::EValueMode::Local:
 				Widget = GenerateParameterWidgetFromLocalValue(FunctionInput);
 				break;
+		case UNiagaraStackFunctionInput::EValueMode::Dynamic:
+				Widget = GenerateParameterWidgetFromDynamicInput(FunctionInput);
+				break;
 			case UNiagaraStackFunctionInput::EValueMode::Data:
-				// @todo currently data mode inputs won't be retrieved by GetInlineParameterInputs
 				Widget = GenerateParameterWidgetFromDataInterface(FunctionInput);
 				break;
 			case UNiagaraStackFunctionInput::EValueMode::ObjectAsset:
-				// @todo currently object asset inputs won't be retrieved by GetInlineParameterInputs
 				Widget = SNullWidget::NullWidget;
 				break;
 			default:
@@ -193,18 +194,11 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 	// by default we display type information. In some cases we have overrides, but even then we want to keep the type information as we continue using it in the tooltips
 	const FText ValueText = TypeUtilities->GetStackDisplayText(Variable);
 	FText DisplayedText = ValueText;
-	const FLinearColor OriginalTypeColor = UEdGraphSchema_Niagara::GetTypeColor(Type);
-	FLinearColor ActualTypeColor = OriginalTypeColor;
 	
 	TSharedPtr<IToolTip> TooltipOverride;
-
-	// if we have an enum type or integer acting as an enum, we want to override the type color to be gray instead
-	if(Type.GetEnum() || (Type == FNiagaraTypeDefinition::GetIntDef() && InputMetaData.IsSet() && InputMetaData->WidgetCustomization.WidgetType == ENiagaraInputWidgetType::EnumStyle))
-	{
-		ActualTypeColor = FLinearColor(0.02f, 0.02f, 0.02f, 1.f);
-	}
 	
-	FLinearColor DisplayedColor = InputMetaData->bOverrideColor ? InputMetaData->InlineParameterColorOverride : ActualTypeColor;
+	FLinearColor TypeColor = GetTypeColor(FunctionInput);
+	FLinearColor DisplayedColor = DetermineBackgroundColor(FunctionInput);
 
 	UTexture2D* Icon = nullptr;
 	if (const UEnum* Enum = Type.GetEnum())
@@ -322,7 +316,7 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 		else
 		{
 			// if we are using a custom color, we set the button style to use a white base in order to get rid of a tint
-			if(DisplayedColor != ActualTypeColor)
+			if(DisplayedColor != TypeColor)
 			{
 				ParameterWidgetButton->SetButtonStyle(&FNiagaraEditorWidgetsStyle::Get().GetWidgetStyle<FButtonStyle>("NiagaraEditor.SystemOverview.InlineParameterButton.NoTint"));
 			}
@@ -353,6 +347,70 @@ TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetF
 		ParameterWidget->SetToolTip(TooltipWidget);
 	}
 	return ParameterWidget.ToSharedRef();
+}
+
+TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetFromDynamicInput(UNiagaraStackFunctionInput* FunctionInput)
+{
+	if(!ensure(FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic))
+	{
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Wrong input configuration for {0}", __FUNCTION__);
+		return SNullWidget::NullWidget;
+	}
+	
+	if(!ensure(FunctionInput->GetInputFunctionCallNode().GetScriptData() != nullptr))
+	{
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {0}", __FUNCTION__);
+		return SNullWidget::NullWidget;
+	}
+
+	if(!ensure(FunctionInput->GetDynamicInputNode() != nullptr && FunctionInput->GetDynamicInputNode()->GetScriptData() != nullptr))
+	{
+		UE_LOGFMT(LogNiagaraEditor, Verbose, "Invalid dynamic input script {0}", __FUNCTION__);
+		return SNullWidget::NullWidget;
+	}
+
+	FVersionedNiagaraScriptData* ScriptData = FunctionInput->GetDynamicInputNode()->GetScriptData();
+
+	if(ScriptData->InlineOverviewDisplayName.IsEmptyOrWhitespace() == false)
+	{
+		TWeakObjectPtr<const UNiagaraStackFunctionInput> FunctionInputWeak = FunctionInput;
+
+		TSharedRef<SButton> ParameterWidgetButton = SNew(SButton)
+		.Text(ScriptData->InlineOverviewDisplayName)
+		.TextStyle(&FNiagaraEditorWidgetsStyle::Get().GetWidgetStyle<FTextBlockStyle>("NiagaraEditor.SystemOverview.InlineParameterText"))
+		.ButtonStyle(&FNiagaraEditorWidgetsStyle::Get().GetWidgetStyle<FButtonStyle>("NiagaraEditor.SystemOverview.InlineParameterButton"))
+		.ContentPadding(FMargin(0.f))
+		.OnClicked(this, &SNiagaraOverviewInlineParameterBox::NavigateToStack, FunctionInputWeak);
+
+		ParameterWidgetButton->SetBorderBackgroundColor(DetermineBackgroundColor(FunctionInput));
+
+		FNiagaraTypeDefinition Type = FunctionInput->GetInputType();
+		FNiagaraVariable Variable(Type, FunctionInput->GetInputParameterHandle().GetParameterHandleString());
+
+		TSharedRef<SVerticalBox> DynamicInputInformationBox = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(4.f)
+				.AutoWidth()
+				[
+					SNew(STextBlock).Text(LOCTEXT("DynamicInputLabelKey", "Dynamic Input: "))
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(4.f)
+				.AutoWidth()
+				[
+					SNew(STextBlock).Text(FText::FormatOrdered(LOCTEXT("DynamicInputLabelValue", "{0}"), FText::AsCultureInvariant(GetNameSafe(FunctionInput->GetDynamicInputNode()->FunctionScript))))
+				]
+			];
+		
+		ParameterWidgetButton->SetToolTip(FNiagaraParameterUtilities::GetTooltipWidget(Variable, false, DynamicInputInformationBox));
+		return ParameterWidgetButton;
+	}
+
+	return SNullWidget::NullWidget;	
 }
 
 TSharedRef<SWidget> SNiagaraOverviewInlineParameterBox::GenerateParameterWidgetFromDataInterface(UNiagaraStackFunctionInput* FunctionInput)
@@ -425,6 +483,30 @@ TWeakObjectPtr<const UNiagaraStackFunctionInput> SNiagaraOverviewInlineParameter
 void SNiagaraOverviewInlineParameterBox::OnModuleItemStructureChanged(ENiagaraStructureChangedFlags)
 {
 	ConstructChildren();
+}
+
+FLinearColor SNiagaraOverviewInlineParameterBox::GetTypeColor(UNiagaraStackFunctionInput* FunctionInput) const
+{
+	FNiagaraTypeDefinition Type = FunctionInput->GetInputType();
+	TOptional<FNiagaraVariableMetaData> InputMetaData = FunctionInput->GetInputMetaData();
+
+	// by default we display type information. In some cases we have overrides, but even then we want to keep the type information as we continue using it in the tooltips
+	const FLinearColor OriginalTypeColor = UEdGraphSchema_Niagara::GetTypeColor(Type);
+	FLinearColor ActualTypeColor = OriginalTypeColor;
+
+	// if we have an enum type or integer acting as an enum, we want to override the type color to be gray instead
+	if(Type.GetEnum() || (Type == FNiagaraTypeDefinition::GetIntDef() && InputMetaData.IsSet() && InputMetaData->WidgetCustomization.WidgetType == ENiagaraInputWidgetType::EnumStyle))
+	{
+		ActualTypeColor = FLinearColor(0.02f, 0.02f, 0.02f, 1.f);
+	}
+
+	return ActualTypeColor;
+}
+
+FLinearColor SNiagaraOverviewInlineParameterBox::DetermineBackgroundColor(UNiagaraStackFunctionInput* FunctionInput) const
+{
+	TOptional<FNiagaraVariableMetaData> InputMetaData = FunctionInput->GetInputMetaData();	
+	return InputMetaData->bOverrideColor ? InputMetaData->InlineParameterColorOverride : GetTypeColor(FunctionInput);
 }
 
 #undef LOCTEXT_NAMESPACE
