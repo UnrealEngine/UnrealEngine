@@ -163,8 +163,10 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 FMetaHumanCharacterEditorDCCExportParameters UMetaHumanCharacterEditorPipelineToolProperties::InitParametersForDCCPipeline() const
 {
 	FMetaHumanCharacterEditorDCCExportParameters ExportParams;
-	ExportParams.OutputFilePath = OutputFolder.Path / ArchiveName;
+	ExportParams.OutputFolderPath = OutputFolder.Path;
+	ExportParams.ArchiveName = ArchiveName;
 	ExportParams.bBakeFaceMakeup = bBakeMakeup;
+	ExportParams.bExportZipFile = bExportZipFile;
 
 	return ExportParams;
 }
@@ -256,7 +258,7 @@ void UMetaHumanCharacterEditorPipelineTool::Build() const
 		{
 			FMetaHumanCharacterEditorDCCExportParameters ExportParams = PropertyObject->InitParametersForDCCPipeline();
 
-			FMetaHumanCharacterEditorDCCExport::ExportChracterForDCC(Character, ExportParams);
+			FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(Character, ExportParams);
 		}
 		else if (TObjectPtr<UMetaHumanCollectionPipeline> SelectedPipeline = PropertyObject->GetSelectedPipeline())
 		{

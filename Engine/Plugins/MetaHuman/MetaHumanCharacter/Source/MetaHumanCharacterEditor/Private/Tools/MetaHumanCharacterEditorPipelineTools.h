@@ -95,13 +95,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
 	FDirectoryPath OutputFolder;
 
-	/** Optional name for the output archive, if empty the character asset name will be used */
-	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
-	FString ArchiveName;
-
 	/** Whether or not to bake the makeup into the generated face textures */
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::DCC"))
 	bool bBakeMakeup = true;
+
+	/** Whether or not to export files in ZIP archive */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::DCC"))
+	bool bExportZipFile = false;
+
+	/** Optional name for the output archive, if empty the character asset name will be used */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, 
+		EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC && bExportZipFile)"))
+	FString ArchiveName;
 
 	// Trigger when either PipelineType or Quality are modified
 	FSimpleDelegate OnPipelineSelectionChanged;

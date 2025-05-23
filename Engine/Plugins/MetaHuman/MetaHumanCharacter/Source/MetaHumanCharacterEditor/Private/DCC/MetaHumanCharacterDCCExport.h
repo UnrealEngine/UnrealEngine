@@ -27,14 +27,24 @@ struct FMetaHumanExportDCCManifest
 struct FMetaHumanCharacterEditorDCCExportParameters
 {
 	/**
-	 * Full path to file on disk to store the archive with the DCC data. It should not be empty. 
+	 * Output folder on disk to store the DCC data. It should not be empty. 
 	 */
-	FString OutputFilePath;
+	FString OutputFolderPath;
 	
 	/**
 	 * Whether or not to bake makeup in the face textures
 	 */
 	bool bBakeFaceMakeup = true;
+
+	/**
+	 * Whether or not to export files in ZIP archive
+	 */
+	bool bExportZipFile = false;
+
+	/**
+	 * File name on disk to store the archive with the DCC data. If empty, character name will be used.
+	 */
+	FString ArchiveName;
 };
 
 struct FMetaHumanCharacterEditorDCCExport
@@ -42,7 +52,7 @@ struct FMetaHumanCharacterEditorDCCExport
 	/**
 	 * Generate an archive containing the MetaHuman assets for consumption in DCC tools. 
 	 */
-	static void ExportChracterForDCC(
+	static void ExportCharacterForDCC(
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter,
 		const FMetaHumanCharacterEditorDCCExportParameters& InExportParams);
 };
