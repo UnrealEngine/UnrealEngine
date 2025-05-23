@@ -2744,7 +2744,7 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 		// safe to do asynchronously without locks on the render data. We assume that the skeletal mesh's render data is
 		// immutable once it has been built and can only be rebuilt throught a call to PreEditChange first.
 #if WITH_EDITOR
-		const bool bUseRunningPlatform = !IsInGameThread();
+		const bool bUseRunningPlatform = In.bForceUseRunningPlatform || !IsInGameThread();
 #else
 		const bool bUseRunningPlatform = true;
 #endif

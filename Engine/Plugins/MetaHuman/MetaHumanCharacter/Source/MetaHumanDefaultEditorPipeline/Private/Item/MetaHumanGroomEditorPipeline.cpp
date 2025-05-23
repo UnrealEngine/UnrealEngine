@@ -238,74 +238,67 @@ static void ProcessSkeletalMeshes(
 
 				CharacterBinding->SetTargetSkeletalMesh(Mesh);
 
-				FOnGroomBindingAssetBuildCompleteNative Callback;
-				Callback.BindLambda(
-					[&CharacterBinding, &GroomBuiltData, GroomBinding, OuterForGeneratedObjects, GroomQuality, TargetPlatform](UGroomBindingAsset* Asset, EGroomBindingAssetBuildResult Result)
+				UGroomAsset* NewGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), OuterForGeneratedObjects);
+				GroomBuiltData.Metadata.Emplace(NewGroom, TEXT("Grooms"), NewGroom->GetName());
+				NewGroom->PostLoad();
+
+				// Cards - Duplicate all cards static meshes (prior to deformation)
+				for (FHairGroupsCardsSourceDescription& Desc : NewGroom->GetHairGroupsCards())
+				{
+					if (Desc.ImportedMesh)
 					{
-						UGroomAsset* NewGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), OuterForGeneratedObjects);
-						GroomBuiltData.Metadata.Emplace(NewGroom, TEXT("Grooms"), NewGroom->GetName());
-						NewGroom->PostLoad();
+						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+						GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
+					}
+				}
 
-						// Cards - Duplicate all cards static meshes (prior to deformation)
-						for (FHairGroupsCardsSourceDescription& Desc : NewGroom->GetHairGroupsCards())
-						{
-							if (Desc.ImportedMesh)
-							{
-								Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
-								GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
-							}
-						}
+				// Meshes - Duplicate all cards static meshes (prior to deformation)
+				for (FHairGroupsMeshesSourceDescription& Desc : NewGroom->GetHairGroupsMeshes())
+				{
+					if (Desc.ImportedMesh)
+					{
+						Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
+						GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
+					}
+				}
 
-						// Meshes - Duplicate all cards static meshes (prior to deformation)
-						for (FHairGroupsMeshesSourceDescription& Desc : NewGroom->GetHairGroupsMeshes())
-						{
-							if (Desc.ImportedMesh)
-							{
-								Desc.ImportedMesh = DuplicateObject<UStaticMesh>(Desc.ImportedMesh, OuterForGeneratedObjects);
-								GroomBuiltData.Metadata.Emplace(Desc.ImportedMesh, TEXT("Grooms"), Desc.ImportedMesh->GetName());
-							}
-						}
+				// Bake RBF transforms. This needs to happen before decimation to match the mesh vertices
+				{
+					// Mask modulation not used atm
+					FTextureSource* MaskSource = nullptr;
+					float MaskScale = 0.0f;
 
-						// Bake RBF transforms. This needs to happen before decimation to match the mesh vertices
-						{
-							// Mask modulation not used atm
-							FTextureSource* MaskSource = nullptr;
-							float MaskScale = 0.0f;
+					// Null pointers are allowed here, so this will work even if there is no source mesh
+					FAssetCompilingManager::Get().FinishCompilationForObjects({ CharacterBinding->GetSourceSkeletalMesh(), CharacterBinding->GetTargetSkeletalMesh() });
 
-							// Bake the RBF transformation within the groom asset
-							FGroomRBFDeformer().GetRBFDeformedGroomAsset(
-								GroomBinding->GetGroom(),
-								CharacterBinding,
-								MaskSource,
-								MaskScale,
-								NewGroom,
-								TargetPlatform);
-						}
+					// Bake the RBF transformation within the groom asset
+					FGroomRBFDeformer().GetRBFDeformedGroomAsset(
+						GroomBinding->GetGroom(),
+						CharacterBinding,
+						MaskSource,
+						MaskScale,
+						NewGroom,
+						TargetPlatform);
+				}
 
-						// Need to optimize the Groom before downsizing to have final Groom data and avoid creating textures that will not be used later on
-						if (GroomQuality != EMetaHumanQualityLevel::Cinematic)
-						{
-							OptimizeGroom(NewGroom, GroomQuality);
-							DownsizeGroomTextures(NewGroom, TargetPlatform, OuterForGeneratedObjects, GroomBuiltData);
-						}
+				// Need to optimize the Groom before downsizing to have final Groom data and avoid creating textures that will not be used later on
+				if (GroomQuality != EMetaHumanQualityLevel::Cinematic)
+				{
+					OptimizeGroom(NewGroom, GroomQuality);
+					DownsizeGroomTextures(NewGroom, TargetPlatform, OuterForGeneratedObjects, GroomBuiltData);
+				}
 
-						// Need to call PostEditChangeProperty for the hair cards after any changes
-						FPropertyChangedEvent HairGroupCardsChanged(UGroomAsset::StaticClass()->FindPropertyByName(UGroomAsset::GetHairGroupsCardsMemberName()));
-						NewGroom->PostEditChangeProperty(HairGroupCardsChanged);
+				// Need to call PostEditChangeProperty for the hair cards after any changes
+				FPropertyChangedEvent HairGroupCardsChanged(UGroomAsset::StaticClass()->FindPropertyByName(UGroomAsset::GetHairGroupsCardsMemberName()));
+				NewGroom->PostEditChangeProperty(HairGroupCardsChanged);
 
-						CharacterBinding->SetGroom(NewGroom);
+				CharacterBinding->SetGroom(NewGroom);
 
-						// Need to reset the source mesh now that the groom was baked into the target mesh
-						// NOTE: we encountered issues with the UEFN cooker hanging when the source mesh was set
-						CharacterBinding->SetSourceSkeletalMesh(nullptr);
-					});
-
-				// Kick the build of the groom binding
-				CharacterBinding->Build(Callback);
-
-				// Force the groom to compile and wait for it; this seems to resolve async issues with the above callback
-				// TODO: Revisit to make the groom pipeline fully async at this point
-				FAssetCompilingManager::Get().FinishCompilationForObjects({ CharacterBinding });
+				// Need to reset the source mesh now that the groom was baked into the target mesh
+				// NOTE: we encountered issues with the UEFN cooker hanging when the source mesh was set
+				CharacterBinding->SetSourceSkeletalMesh(nullptr);
+				 
+				CharacterBinding->Build();
 			}
 		}
 	}

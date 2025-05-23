@@ -632,7 +632,7 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 		const int32 MeshLODIndex = 0;
 
 		// Apply RBF deformation to each group of guides and render strands
-		const int32 NumGroups = BindingAsset->GetHairGroupsPlatformData().Num();
+		const int32 NumGroups = InGroomAsset->GetHairGroupsPlatformData().Num();
 
 		FGroomBindingBuilder::FInput Input;
 		{
@@ -647,6 +647,7 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 			Input.TargetSkeletalMesh = BindingAsset->GetTargetSkeletalMesh();
 			Input.SourceGeometryCache = nullptr;
 			Input.TargetGeometryCache = nullptr;
+			Input.bForceUseRunningPlatform = true;
 		}
 
 		// Compute root datas
@@ -720,8 +721,9 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 			BuildPointToCurveMapping(StrandsData, RenRootDataPointToCurveBuffer);
 
 			// Sanity check
-			check(BindingAsset->GetHairGroupsPlatformData()[GroupIndex].SimRootBulkDatas.IsValidIndex(MeshLODIndex));
-			check(BindingAsset->GetHairGroupsPlatformData()[GroupIndex].RenRootBulkDatas.IsValidIndex(MeshLODIndex));
+			check(RootDatas[GroupIndex].MeshPositions.IsValidIndex(MeshLODIndex));
+			check(RootDatas[GroupIndex].SimRootDatas.IsValidIndex(MeshLODIndex));
+			check(RootDatas[GroupIndex].RenRootDatas.IsValidIndex(MeshLODIndex));
 
 			// Get the deformed positions (== target mesh positions), i.e. the non-transfered position.
 			TArray<FVector3f> MeshVertexPositionsBuffer_Target = RootDatas[GroupIndex].MeshPositions[MeshLODIndex];
@@ -874,7 +876,7 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 				{
 					Mesh->ConditionalPostLoad();
 	
-					check(BindingAsset->GetHairGroupsPlatformData()[Desc.GroupIndex].SimRootBulkDatas.IsValidIndex(MeshLODIndex));
+					check(RootDatas[Desc.GroupIndex].SimRootDatas.IsValidIndex(MeshLODIndex));
 
 					// Load Sim root data, as they contains RBF weights
 					FHairStrandsRootData SimRootData = RootDatas[Desc.GroupIndex].SimRootDatas[MeshLODIndex];
@@ -898,7 +900,7 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 
 				Mesh->ConditionalPostLoad();
 
-				check(BindingAsset->GetHairGroupsPlatformData()[Desc.GroupIndex].SimRootBulkDatas.IsValidIndex(MeshLODIndex));
+				check(RootDatas[Desc.GroupIndex].SimRootDatas.IsValidIndex(MeshLODIndex));
 
 				// Load Sim root data, as they contains RBF weights
 				FHairStrandsRootData SimRootData = RootDatas[Desc.GroupIndex].SimRootDatas[MeshLODIndex];

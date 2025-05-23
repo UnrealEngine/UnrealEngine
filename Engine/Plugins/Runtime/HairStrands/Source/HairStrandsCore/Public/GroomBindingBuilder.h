@@ -45,6 +45,9 @@ struct FGroomBindingBuilder
 		USkeletalMesh* TargetSkeletalMesh = nullptr;
 		UGeometryCache* SourceGeometryCache = nullptr;
 		UGeometryCache* TargetGeometryCache = nullptr;
+
+		// This is needed to work around a known deadlock issue
+		bool bForceUseRunningPlatform = false;
 	};
 
 	static UE_API FString GetVersion();
