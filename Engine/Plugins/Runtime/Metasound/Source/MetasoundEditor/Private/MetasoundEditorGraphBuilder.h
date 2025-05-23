@@ -264,12 +264,6 @@ namespace Metasound
 			// @return True if the UEdGraph was altered. False otherwise.
 			static bool SynchronizeGraphMembers(const FMetaSoundFrontendDocumentBuilder& InBuilder, UMetasoundEditorGraph& OutGraph);
 
-			// Returns true if the given input vertex and UEdGraphPin match each other.
-			static bool IsMatchingInputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
-
-			// Returns true if the given output vertex and UEdGraphPin match each other.
-			static bool IsMatchingOutputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
-
 			// Function signature for visiting a node doing depth first traversal.
 			//
 			// Functions accept a UEdGraphNode* and return a TSet<UEdGraphNode*> which
@@ -293,6 +287,12 @@ namespace Metasound
 				const FMetasoundFrontendNode& InNode,
 				const FMetasoundFrontendVertex& InVertex,
 				EEdGraphPinDirection Direction);
+
+			// Returns true if the given input vertex and UEdGraphPin match each other.
+			static bool IsMatchingInputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
+
+			// Returns true if the given output vertex and UEdGraphPin match each other.
+			static bool IsMatchingOutputAndPin(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertex& InVertex, const UEdGraphPin& InEditorPin);
 		};
 	} // namespace Editor
 } // namespace Metasound
