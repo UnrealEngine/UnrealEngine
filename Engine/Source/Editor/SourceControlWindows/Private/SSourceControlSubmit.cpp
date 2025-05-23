@@ -813,8 +813,7 @@ TSharedRef<ITableRow> SSourceControlSubmitWidget::OnGenerateRowForList(FChangeli
 {
 	return SNew(SFileTableRow, OwnerTable)
 		.TreeItemToVisualize(SubmitItem)
-		.PathFlags((bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default) |
-			SourceControlFileViewColumn::EPathFlags::ShowingPackageName);
+		.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
 }
 
 
@@ -857,8 +856,7 @@ void SSourceControlSubmitWidget::RequestSort()
 void SSourceControlSubmitWidget::SortTree()
 {
 	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
-		SortMode, SortByColumn, (bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default) |
-		SourceControlFileViewColumn::EPathFlags::ShowingPackageName);
+		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
 	if (SortPredicate)
 	{
 		Algo::SortBy(

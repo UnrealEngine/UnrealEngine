@@ -107,9 +107,6 @@ struct IFileViewTreeItem : public IChangelistTreeItem
 	/** The values displayed in the 'Path' column when not displaying package names or Verse paths. */
 	virtual const FString& GetPath() const = 0;
 
-	/** The values displayed in the 'Path' column when displaying package names. */
-	virtual const FString& GetPackageName() const = 0;
-
 	/** The values displayed in the 'Path' column when displaying Verse paths. */
 	virtual const UE::Core::FVersePath& GetVersePath() const = 0;
 
@@ -243,7 +240,6 @@ struct FFileTreeItem : public IFileViewTreeItem
 	virtual int32 GetIconSortingPriority() const override;
 	virtual const FString& GetName() const override { return AssetNameStr; }
 	virtual const FString& GetPath() const override { return AssetPathStr; }
-	virtual const FString& GetPackageName() const override { return AssetPackageNameStr; }
 	virtual const UE::Core::FVersePath& GetVersePath() const override { return AssetVersePathStruct; }
 	virtual const FString& GetType() const override { return AssetTypeStr; }
 	virtual const FString& GetTypeName() const override { return AssetTypeNameStr; }
@@ -278,9 +274,6 @@ struct FFileTreeItem : public IFileViewTreeItem
 
 	/** Returns the user that checked out the file/asset (if any). */
 	FText GetCheckedOutByUser() const;
-
-	/** Returns the package name of the item to display */
-	FText GetAssetPackageName() const { return AssetPackageName; }
 
 	/** Returns the file name of the item in source control */
 	FText GetFileName() const;
@@ -322,10 +315,6 @@ private:
 	/** Cached asset path to display */
 	FText AssetPath;
 	FString AssetPathStr;
-
-	/** Cached package name to display */
-	FText AssetPackageName;
-	FString AssetPackageNameStr;
 
 	/** Cached Verse path to display */
 	FText AssetVersePath;
@@ -380,15 +369,13 @@ public:
 	virtual int32 GetIconSortingPriority() const override { return 0; }
 	virtual const FString& GetName() const override { return AssetNameStr; }
 	virtual const FString& GetPath() const override { return AssetPathStr; }
-	virtual const FString& GetPackageName() const override { return AssetPackageNameStr; }
 	virtual const UE::Core::FVersePath& GetVersePath() const override { return AssetVersePathStruct; }
 	virtual const FString& GetType() const override { return AssetTypeStr; }
-	virtual const FString& GetFullPathname() const override { return Filename; }
+	virtual const FString& GetFullPathname() const override { return FilenameStr; }
 
 	virtual bool RefreshVersePath() override;
 
-	const FString& GetFilename() const { return Filename; }
-	const FText& GetDisplayPackageName() const { return AssetPackageName; }
+	const FText& GetDisplayFilename() const { return Filename; }
 	const FText& GetDisplayName() const { return AssetName; }
 	const FText& GetDisplayPath() const { return AssetPath; }
 	const FText& GetDisplayVersePath() const { return AssetVersePath; }
@@ -398,13 +385,12 @@ public:
 private:
 	ECheckBoxState CheckBoxState;
 	TArray<FAssetData> Assets;
-	FString Filename;
+	FText Filename;
+	FString FilenameStr;
 	FText AssetName;
 	FString AssetNameStr;
 	FText AssetPath;
 	FString AssetPathStr;
-	FText AssetPackageName;
-	FString AssetPackageNameStr;
 	FText AssetVersePath;
 	UE::Core::FVersePath AssetVersePathStruct;
 	FText AssetType;

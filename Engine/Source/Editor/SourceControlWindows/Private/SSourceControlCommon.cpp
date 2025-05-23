@@ -168,7 +168,7 @@ static bool RefreshAssetVersePathInternal(const TArray<FAssetData>* Assets, UE::
 	return false;
 }
 
-static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, const FString& InFilename, FString& OutAssetName, FString& OutAssetPath, UE::Core::FVersePath& OutAssetVersePath, FString& OutAssetType, FString& OutAssetTypeName, FString& OutPackageName, FColor& OutAssetTypeColor)
+static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, const FString& InFilename, FString& OutAssetName, FString& OutAssetPath, UE::Core::FVersePath& OutAssetVersePath, FString& OutAssetType, FString& OutAssetTypeName, FColor& OutAssetTypeColor)
 {
 	// Initialize display-related members
 	FString TempAssetName = SSourceControlCommon::GetDefaultAssetName().ToString();
@@ -176,7 +176,6 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 	UE::Core::FVersePath TempAssetVersePath;
 	FString TempAssetType = SSourceControlCommon::GetDefaultAssetType().ToString();
 	FString TempAssetTypeName = SSourceControlCommon::GetDefaultAssetType().ToString();
-	FString TempPackageName;
 	FColor TempAssetColor = FColor(		// Copied from ContentBrowserCLR.cpp
 		127 + FColor::Red.R / 2,	// Desaturate the colors a bit (GB colors were too.. much)
 		127 + FColor::Red.G / 2,
@@ -227,44 +226,25 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 				TempAssetColor = AssetTypeActions->GetTypeColor();
 			}
 		}
-
-		// Beautify the package name
-		TempPackageName = TempAssetPath + "." + TempAssetName;
-	}
-	else if (bIsPackageExtension && FPackageName::TryConvertFilenameToLongPackageName(InFilename, TempPackageName))
-	{
-		// Fake asset name, asset path from the package name
-		TempAssetPath = TempPackageName;
-
-		int32 LastSlash = -1;
-		if (TempPackageName.FindLastChar('/', LastSlash))
-		{
-			TempAssetName = TempPackageName;
-			TempAssetName.RightChopInline(LastSlash + 1);
-		}
 	}
 	else
 	{
-		TempAssetName = FPaths::GetCleanFilename(InFilename);
-		TempAssetPath = InFilename;
-		TempPackageName = InFilename; // Put back original package name if the try failed
-		TempAssetType = FText::Format(SSourceControlCommon::GetDefaultUnknownAssetType(), FText::FromString(Extension.ToUpper())).ToString();
-		TempAssetTypeName = TempAssetType;
-
-		// Attempt to make package name relative to one of the project roots instead of a full absolute path
-		TArray<FSourceControlProjectInfo> CustomProjects = ISourceControlModule::Get().GetCustomProjects();
-		for (const FSourceControlProjectInfo& ProjectInfo : CustomProjects)
+		FString PackageName;
+		if (bIsPackageExtension && FPackageName::TryConvertFilenameToLongPackageName(InFilename, PackageName))
 		{
-			FStringView RelativePackageName;
-			if (FPathViews::TryMakeChildPathRelativeTo(TempPackageName, ProjectInfo.ProjectDirectory, RelativePackageName))
-			{
-				TempPackageName = FPaths::Combine(TEXT("/"), FPaths::GetBaseFilename(ProjectInfo.ProjectDirectory), RelativePackageName);
-				break;
-			}
+			// Fake asset name, asset path from the package name
+			TempAssetName = FPackageName::GetShortName(PackageName);
+			TempAssetPath = MoveTemp(PackageName);
 		}
+		else
+		{
+			TempAssetName = FPaths::GetCleanFilename(InFilename);
+			TempAssetPath = InFilename;
+			TempAssetType = FText::Format(SSourceControlCommon::GetDefaultUnknownAssetType(), FText::FromString(Extension.ToUpper())).ToString();
+			TempAssetTypeName = TempAssetType;
 
-		FPaths::MakePlatformFilename(TempAssetPath);
-		FPaths::MakePlatformFilename(TempPackageName);
+			FPaths::MakePlatformFilename(TempAssetPath);
+		}
 	}
 
 	// Finally, assign the temp variables to the member variables
@@ -274,7 +254,6 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 	OutAssetType = MoveTemp(TempAssetType);
 	OutAssetTypeName = MoveTemp(TempAssetTypeName);
 	OutAssetTypeColor = TempAssetColor;
-	OutPackageName = MoveTemp(TempPackageName);
 }
 }
 
@@ -363,13 +342,12 @@ FText FFileTreeItem::GetFileName() const
 void FFileTreeItem::RefreshAssetInformation()
 {
 	// Initialize display-related members
-	SSourceControlCommonPrivate::RefreshAssetInformationInternal(Assets.Get(), FileState->GetFilename(), AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetPackageNameStr, AssetTypeColor);
+	SSourceControlCommonPrivate::RefreshAssetInformationInternal(Assets.Get(), FileState->GetFilename(), AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
 	AssetName = FText::FromString(AssetNameStr);
 	AssetPath = FText::FromString(AssetPathStr);
 	AssetVersePath = FText::FromString(AssetVersePathStruct.ToString());
 	AssetType = FText::FromString(AssetTypeStr);
 	AssetTypeName = FText::FromString(AssetTypeNameStr);
-	AssetPackageName = FText::FromString(AssetPackageNameStr);
 }
 
 bool FFileTreeItem::RefreshVersePath()
@@ -413,8 +391,14 @@ FText FShelvedChangelistTreeItem::GetDisplayText() const
 FOfflineFileTreeItem::FOfflineFileTreeItem(const FString& InFilename)
 	: IFileViewTreeItem(IChangelistTreeItem::OfflineFile)
 	, CheckBoxState(ECheckBoxState::Checked)
-	, Filename(InFilename)
+	, FilenameStr(InFilename)
 {
+	{
+		FString TempFilename = FilenameStr;
+		FPaths::MakePlatformFilename(TempFilename);
+		Filename = FText::FromString(MoveTemp(TempFilename));
+	}
+
 	USourceControlHelpers::GetAssetData(InFilename, Assets);
 
 	RefreshAssetInformation();
@@ -422,13 +406,12 @@ FOfflineFileTreeItem::FOfflineFileTreeItem(const FString& InFilename)
 
 void FOfflineFileTreeItem::RefreshAssetInformation()
 {
-	SSourceControlCommonPrivate::RefreshAssetInformationInternal(&Assets, Filename, AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetPackageNameStr, AssetTypeColor);
+	SSourceControlCommonPrivate::RefreshAssetInformationInternal(&Assets, FilenameStr, AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
 	AssetName = FText::FromString(AssetNameStr);
 	AssetPath = FText::FromString(AssetPathStr);
 	AssetVersePath = FText::FromString(AssetVersePathStruct.ToString());
 	AssetType = FText::FromString(AssetTypeStr);
 	AssetTypeName = FText::FromString(AssetTypeNameStr);
-	AssetPackageName = FText::FromString(AssetPackageNameStr);
 }
 
 bool FOfflineFileTreeItem::RefreshVersePath()

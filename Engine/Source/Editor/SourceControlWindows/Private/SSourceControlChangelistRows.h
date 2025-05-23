@@ -296,6 +296,7 @@ public:
 	SLATE_BEGIN_ARGS(SOfflineFileTableRow)
 		: _TreeItemToVisualize()
 		, _HighlightText()
+		, _PathFlags(SourceControlFileViewColumn::EPathFlags::Default)
 	{
 	}
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)

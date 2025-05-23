@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSourceControlCheckedOutDialog.h"
+#include "SSourceControlChangelistRows.h"
 #include "AssetToolsModule.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Styling/AppStyle.h"
@@ -25,17 +26,10 @@
 
 #define LOCTEXT_NAMESPACE "SSourceControlConflict"
 
-namespace SSourceControlConflictWarningWidgetDefs
-{
-	const FName ColumnID_AssetLabel("Asset");
-	const FName ColumnID_AssetClassLabel("AssetClass");
-	const FName ColumnID_UserNameLabel("UserName");
-}
-
 void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 {
 	ParentFrame = InArgs._ParentWindow;
-	SortByColumn = SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel;
+	SortByColumn = SourceControlFileViewColumn::Name::Id();
 	SortMode = EColumnSortMode::Ascending;
 	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
@@ -55,9 +49,9 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	if (bShowColumnUserName)
 	{
 		bool bAnyCheckedOut = false;
-		for (auto& Item : ListViewItems)
+		for (const FChangelistTreeItemPtr& Item : ListViewItems)
 		{
-			if (!Item->GetCheckedOutByUser().IsEmpty())
+			if (!static_cast<IFileViewTreeItem&>(*Item).GetCheckedOutBy().IsEmpty())
 			{
 				bAnyCheckedOut = true;
 				break;
@@ -69,29 +63,45 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	if (bShowColumnAssetName)
 	{
 		HeaderRowWidget->AddColumn(
-			SHeaderRow::Column(SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel)
-			.DefaultLabel(LOCTEXT("AssetColumnLabel", "Asset Name"))
-			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel)
+			SHeaderRow::Column(SourceControlFileViewColumn::Name::Id())
+			.DefaultLabel(LOCTEXT("AssetColumnLabel", "Asset"))
+			.DefaultTooltip(SourceControlFileViewColumn::Name::GetToolTipText())
+			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SourceControlFileViewColumn::Name::Id())
 			.OnSort(this, &SSourceControlCheckedOutDialog::OnColumnSortModeChanged)
-			.FillWidth(0.5f)
+			.FillWidth(1.5f)
+		);
+
+		HeaderRowWidget->AddColumn(
+			SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
+			.DefaultLabel(LOCTEXT("FileColumnLabel", "File"))
+			.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
+			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
+			.OnSort(this, &SSourceControlCheckedOutDialog::OnColumnSortModeChanged)
+			.FillWidth(3.0f)
 		);
 	}
 
 	if (bShowColumnAssetClass)
 	{
 		HeaderRowWidget->AddColumn(
-			SHeaderRow::Column(SSourceControlConflictWarningWidgetDefs::ColumnID_AssetClassLabel)
-			.DefaultLabel(LOCTEXT("AssetClassLabel", "Asset Class"))
-			.FillWidth(0.5f)
+			SHeaderRow::Column(SourceControlFileViewColumn::Type::Id())
+			.DefaultLabel(SourceControlFileViewColumn::Type::GetDisplayText())
+			.DefaultTooltip(SourceControlFileViewColumn::Type::GetToolTipText())
+			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SourceControlFileViewColumn::Type::Id())
+			.OnSort(this, &SSourceControlCheckedOutDialog::OnColumnSortModeChanged)
+			.FillWidth(1.0f)
 		);
 	}
 
 	if (bShowColumnUserName)
 	{
 		HeaderRowWidget->AddColumn(
-			SHeaderRow::Column(SSourceControlConflictWarningWidgetDefs::ColumnID_UserNameLabel)
-			.DefaultLabel(LOCTEXT("UserNameLabel", "User Name"))
-			.FillWidth(0.25f)
+			SHeaderRow::Column(SourceControlFileViewColumn::CheckedOutByUser::Id())
+			.DefaultLabel(SourceControlFileViewColumn::CheckedOutByUser::GetDisplayText())
+			.DefaultTooltip(SourceControlFileViewColumn::CheckedOutByUser::GetToolTipText())
+			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SourceControlFileViewColumn::CheckedOutByUser::Id())
+			.OnSort(this, &SSourceControlCheckedOutDialog::OnColumnSortModeChanged)
+			.FillWidth(1.0f)
 		);
 	}
 
@@ -194,7 +204,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 			.HeightOverride(200.0f)
 			.WidthOverride(800.0f)
 			[
-				SAssignNew(ListView, SListView<FFileTreeItemRef>)
+				SAssignNew(ListView, SListView<FChangelistTreeItemPtr>)
 				.ListItemsSource(&ListViewItems)
 				.OnGenerateRow(this, &SSourceControlCheckedOutDialog::OnGenerateRowForList)
 				.HeaderRow(HeaderRowWidget)
@@ -215,12 +225,12 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	RequestSort();
 }
 
-TSharedRef<ITableRow> SSourceControlCheckedOutDialog::OnGenerateRowForList(FFileTreeItemRef InItem, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SSourceControlCheckedOutDialog::OnGenerateRowForList(FChangelistTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	TSharedRef<ITableRow> Row =
-		SNew(SSourceControlCheckedOutDialogListRow, OwnerTable)
-		.Item(InItem)
-		.ShowingContentVersePath(bShowingContentVersePath);
+		SNew(SFileTableRow, OwnerTable)
+		.TreeItemToVisualize(InItem)
+		.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
 
 	return Row;
 }
@@ -252,18 +262,17 @@ void SSourceControlCheckedOutDialog::RequestSort()
 
 void SSourceControlCheckedOutDialog::SortTree()
 {
-	if (SortByColumn == SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel)
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
+		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+	if (SortPredicate)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
-		{
-			ListViewItems.Sort([this](const FFileTreeItemRef& A, const FFileTreeItemRef& B) {
-				return A->GetAssetName().CompareTo(B->GetAssetName()) < 0; });
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			ListViewItems.Sort([this](const FFileTreeItemRef& A, const FFileTreeItemRef& B) {
-				return A->GetAssetName().CompareTo(B->GetAssetName()) >= 0; });
-		}
+		Algo::SortBy(
+			ListViewItems,
+			[](const FChangelistTreeItemPtr& ListViewItem) -> const IFileViewTreeItem&
+			{
+				return static_cast<IFileViewTreeItem&>(*ListViewItem);
+			},
+			SortPredicate);
 	}
 }
 
@@ -282,59 +291,6 @@ FReply SSourceControlCheckedOutDialog::OnKeyDown(const FGeometry& MyGeometry, co
 	}
 
 	return FReply::Unhandled();
-}
-
-void SSourceControlCheckedOutDialogListRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
-{
-	Item = InArgs._Item;
-	bShowingContentVersePath = InArgs._ShowingContentVersePath;
-
-	SMultiColumnTableRow<FFileTreeItemRef>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
-}
-
-TSharedRef<SWidget> SSourceControlCheckedOutDialogListRow::GenerateWidgetForColumn(const FName& ColumnName)
-{
-	const FMargin RowPadding(8, 2, 2, 2);
-
-	TSharedPtr<SWidget> ItemContentWidget;
-	if (ColumnName == SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(Item->GetAssetName())
-				.ToolTipText(bShowingContentVersePath && Item->GetVersePath().IsValid() ? Item->GetAssetVersePath() : Item->GetAssetPackageName())
-			];
-	}
-	else if (ColumnName == SSourceControlConflictWarningWidgetDefs::ColumnID_AssetClassLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(Item->GetAssetTypeName())
-				.ToolTipText(Item->GetAssetType())
-			];
-	}
-	else if (ColumnName == SSourceControlConflictWarningWidgetDefs::ColumnID_UserNameLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(Item->GetCheckedOutByUser())
-				.ToolTipText(Item->GetCheckedOutByUser())
-			];
-	}
-
-	return ItemContentWidget.ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE

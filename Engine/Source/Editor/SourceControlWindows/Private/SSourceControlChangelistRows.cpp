@@ -147,14 +147,7 @@ namespace SourceControlFileViewColumn
 		}
 		else if (ColumnId == SourceControlFileViewColumn::Path::Id())
 		{
-			if (PathFlags == EPathFlags::ShowingPackageName)
-			{
-				return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
-				{
-					return Lhs.GetPackageName().Compare(Rhs.GetPackageName());
-				};
-			}
-			else if (PathFlags == EPathFlags::ShowingVersePath)
+			if (PathFlags == EPathFlags::ShowingVersePath)
 			{
 				return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
 				{
@@ -171,25 +164,6 @@ namespace SourceControlFileViewColumn
 						return Lhs.GetPath().Compare(Rhs.GetVersePath().ToString());
 					}
 					return Lhs.GetPath().Compare(Rhs.GetPath());
-				};
-			}
-			else if (PathFlags == (EPathFlags::ShowingPackageName | EPathFlags::ShowingVersePath))
-			{
-				return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
-				{
-					if (Lhs.GetVersePath().IsValid() && Rhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetVersePath().Compare(Rhs.GetVersePath());
-					}
-					else if (Lhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetVersePath().ToString().Compare(Rhs.GetPackageName());
-					}
-					else if (Rhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetPackageName().Compare(Rhs.GetVersePath().ToString());
-					}
-					return Lhs.GetPackageName().Compare(Rhs.GetPackageName());
 				};
 			}
 
@@ -674,10 +648,6 @@ void SFileTableRow::PopulateSearchString(const FFileTreeItem& Item, SourceContro
 	{
 		OutStrings.Emplace(Item.GetAssetVersePath().ToString());
 	}
-	else if (EnumHasAnyFlags(PathFlags, SourceControlFileViewColumn::EPathFlags::ShowingPackageName))
-	{
-		OutStrings.Emplace(Item.GetAssetPackageName().ToString()); // Path
-	}
 	else
 	{
 		OutStrings.Emplace(Item.GetAssetPath().ToString()); // Path
@@ -712,10 +682,6 @@ FText SFileTableRow::GetDisplayPath() const
 	if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && TreeItem->GetVersePath().IsValid())
 	{
 		return TreeItem->GetAssetVersePath();
-	}
-	else if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingPackageName))
-	{
-		return TreeItem->GetAssetPackageName();
 	}
 	return TreeItem->GetAssetPath();
 }
@@ -915,7 +881,7 @@ TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& C
 	}
 	else if (ColumnId == SourceControlFileViewColumn::Discard::Id())
 	{
-		FString Filename = TreeItem->GetFullPathname();
+		const FString& Filename = TreeItem->GetFullPathname();
 		if (!FUnsavedAssetsTrackerModule::Get().IsAssetUnsaved(Filename))
 		{
 			return SNew(SBox)
@@ -932,24 +898,19 @@ TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& C
 				{
 					// Normalize packagenames and filenames
 					FString PackageName;
+					if (FPackageName::TryConvertFilenameToLongPackageName(TreeItem->GetFullPathname(), PackageName))
 					{
-						FString TreeName = TreeItem->GetPackageName();
-
-						if (!FPackageName::TryConvertFilenameToLongPackageName(TreeName, PackageName))
+						// Validate we have a saved map
+						if (UPackage* Package = FindPackage(nullptr, *PackageName))
 						{
-							PackageName = MoveTemp(TreeName);
-						}
-					}
-					// Validate we have a saved map
-					if (UPackage* Package = FindPackage(nullptr, *PackageName))
-					{
-						UPackage* LevelPackage = Package->GetOutermost();
-						if (LevelPackage == GetTransientPackage()
-							|| LevelPackage->HasAnyFlags(RF_Transient)
-							|| !FPackageName::IsValidLongPackageName(LevelPackage->GetName()))
-						{
-							FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DiscardUnsavedChangesSaveMap", "You need to save the level before discarding unsaved changes."));
-							return FReply::Handled();
+							UPackage* LevelPackage = Package->GetOutermost();
+							if (LevelPackage == GetTransientPackage()
+								|| LevelPackage->HasAnyFlags(RF_Transient)
+								|| !FPackageName::IsValidLongPackageName(LevelPackage->GetName()))
+							{
+								FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DiscardUnsavedChangesSaveMap", "You need to save the level before discarding unsaved changes."));
+								return FReply::Handled();
+							}
 						}
 					}
 					
@@ -957,11 +918,11 @@ TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& C
 					ExecuteOnGameThread(UE_SOURCE_LOCATION,
 						[this]
 						{
-							TArray<FString> PackageToReload { TreeItem->GetPackageName() };
+							TArray<FString> Filenames { TreeItem->GetFullPathname() };
 							const bool bAllowReloadWorld = true;
 							const bool bInteractive = false;
 							USourceControlHelpers::ApplyOperationAndReloadPackages(
-								PackageToReload,
+								Filenames,
 								[](const TArray<FString>&) -> bool { return true; },
 								bAllowReloadWorld,
 								bInteractive
@@ -1001,10 +962,6 @@ void SOfflineFileTableRow::PopulateSearchString(const FOfflineFileTreeItem& Item
 	{
 		OutStrings.Emplace(Item.GetDisplayVersePath().ToString());
 	}
-	else if (EnumHasAnyFlags(PathFlags, SourceControlFileViewColumn::EPathFlags::ShowingPackageName))
-	{
-		OutStrings.Emplace(Item.GetDisplayPackageName().ToString()); // Path
-	}
 	else
 	{
 		OutStrings.Emplace(Item.GetDisplayPath().ToString()); // Path
@@ -1030,7 +987,7 @@ FText SOfflineFileTableRow::GetDisplayName() const
 
 FText SOfflineFileTableRow::GetFilename() const
 {
-	return TreeItem->GetDisplayPackageName();
+	return TreeItem->GetDisplayFilename();
 }
 
 FText SOfflineFileTableRow::GetDisplayPath() const
@@ -1038,10 +995,6 @@ FText SOfflineFileTableRow::GetDisplayPath() const
 	if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && TreeItem->GetVersePath().IsValid())
 	{
 		return TreeItem->GetDisplayVersePath();
-	}
-	else if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingPackageName))
-	{
-		return TreeItem->GetDisplayPackageName();
 	}
 	return TreeItem->GetDisplayPath();
 }

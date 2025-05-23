@@ -48,7 +48,7 @@ public:
 
 private:
 	/** Callback to generate ListBoxRows */
-	TSharedRef<ITableRow> OnGenerateRowForList(FFileTreeItemRef InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> OnGenerateRowForList(FChangelistTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/**
 	 * Returns the current column sort mode (ascending or descending) if the ColumnId parameter matches the current
@@ -90,10 +90,10 @@ private:
 	TWeakPtr<SWindow> ParentFrame;
 
 	/** Collection of objects to display in the List View */
-	TArray<FFileTreeItemRef> ListViewItems;
+	TArray<FChangelistTreeItemPtr> ListViewItems;
 
 	/** ListBox for displaying items */
-	TSharedPtr<SListView<FFileTreeItemRef>> ListView;
+	TSharedPtr<SListView<FChangelistTreeItemPtr>> ListView;
 
 	/** Specify which column to sort with */
 	FName SortByColumn;
@@ -108,30 +108,4 @@ private:
 
 	/** The checkbox widget. */
 	TSharedPtr<SCheckBox> CheckBox;
-};
-
-class SSourceControlCheckedOutDialogListRow : public SMultiColumnTableRow<FFileTreeItemRef>
-{
-public:
-	SLATE_BEGIN_ARGS(SSourceControlCheckedOutDialogListRow)
-		: _ShowingContentVersePath(false)
-		{
-		}
-
-		SLATE_ARGUMENT(FFileTreeItemPtr, Item)
-		SLATE_ARGUMENT(bool, ShowingContentVersePath)
-
-	SLATE_END_ARGS()
-
-	/** Construct function for this widget */
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
-
-	/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the list row. */
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
-
-private:
-
-	/** The item associated with this row */
-	FFileTreeItemPtr Item;
-	bool bShowingContentVersePath = false;
 };

@@ -1613,7 +1613,7 @@ void SSourceControlChangelistsWidget::SetSelectedFiles(const TArray<FString>& Fi
 			{
 				if (ChildItem->GetTreeItemType() == IChangelistTreeItem::File)
 				{
-					const FString& ChildFilename = StaticCastSharedPtr<FFileTreeItem>(ChildItem)->FileState->GetFilename();
+					const FString& ChildFilename = StaticCastSharedPtr<FFileTreeItem>(ChildItem)->GetFullPathname();
 					if (ChildFilename.Compare(Filename, ESearchCase::IgnoreCase) == 0)
 					{
 						return Item;
@@ -1626,17 +1626,9 @@ void SSourceControlChangelistsWidget::SetSelectedFiles(const TArray<FString>& Fi
 		{
 			for (const TSharedPtr<IChangelistTreeItem>& ChildItem : Item->GetChildren())
 			{
-				if (ChildItem->GetTreeItemType() == IChangelistTreeItem::File)
+				if (ChildItem->GetTreeItemType() == IChangelistTreeItem::File || ChildItem->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
 				{
-					const FString& ChildFilename = StaticCastSharedPtr<FFileTreeItem>(ChildItem)->FileState->GetFilename();
-					if (ChildFilename.Compare(Filename, ESearchCase::IgnoreCase) == 0)
-					{
-						return Item;
-					}
-				}
-				else if (ChildItem->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
-				{
-					const FString& ChildFilename = StaticCastSharedPtr<FOfflineFileTreeItem>(ChildItem)->GetFilename();
+					const FString& ChildFilename = StaticCastSharedPtr<IFileViewTreeItem>(ChildItem)->GetFullPathname();
 					if (ChildFilename.Compare(Filename, ESearchCase::IgnoreCase) == 0)
 					{
 						return Item;
@@ -1672,18 +1664,9 @@ void SSourceControlChangelistsWidget::SetSelectedFiles(const TArray<FString>& Fi
 
 		for (const TSharedPtr<IChangelistTreeItem>& ChildItem : FoundChangelistTreeItem->GetChildren())
 		{
-			if (ChildItem->GetTreeItemType() == IChangelistTreeItem::File)
+			if (ChildItem->GetTreeItemType() == IChangelistTreeItem::File || ChildItem->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
 			{
-				const FString& ChildFilename = StaticCastSharedPtr<FFileTreeItem>(ChildItem)->FileState->GetFilename().ToLower();
-				if (FilenamesLowerCase.Contains(ChildFilename))
-				{
-					GetActiveFileListView().SetItemSelection(ChildItem, /*bSelected*/true);
-					LastFoundItem = ChildItem;
-				}
-			}
-			else if (ChildItem->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
-			{
-				const FString& ChildFilename = StaticCastSharedPtr<FOfflineFileTreeItem>(ChildItem)->GetFilename().ToLower();
+				const FString ChildFilename = StaticCastSharedPtr<IFileViewTreeItem>(ChildItem)->GetFullPathname().ToLower();
 				if (FilenamesLowerCase.Contains(ChildFilename))
 				{
 					GetActiveFileListView().SetItemSelection(ChildItem, /*bSelected*/true);
@@ -1791,12 +1774,12 @@ void SSourceControlChangelistsWidget::GetSelectedFiles(TArray<FString>& OutContr
 			{
 				if (Parent->GetTreeItemType() == IChangelistTreeItem::UncontrolledChangelist)
 				{
-					const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFilename();
+					const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFullPathname();
 					OutUncontrolledFiles.Add(Filename);
 				}
 				else if (Parent->GetTreeItemType() == IChangelistTreeItem::UnsavedAssets)
 				{
-					const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFilename();
+					const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFullPathname();
 					OutControlledFiles.Add(Filename);
 				}
 			}
@@ -3595,7 +3578,7 @@ FReply SSourceControlChangelistsWidget::OnUnsavedAssetsDragged(const FGeometry& 
 			if (InTreeItem->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
 			{
 				TSharedRef<FOfflineFileTreeItem> FileTreeItem = StaticCastSharedRef<FOfflineFileTreeItem>(InTreeItem.ToSharedRef());
-				Operation->OfflineFiles.Emplace(FileTreeItem->GetFilename());
+				Operation->OfflineFiles.Emplace(FileTreeItem->GetFullPathname());
 			}
 		}
 
@@ -3630,14 +3613,9 @@ void SSourceControlChangelistsWidget::OnGetChangelistChildren(FChangelistTreeIte
 
 void SSourceControlChangelistsWidget::OnItemDoubleClicked(TSharedPtr<IChangelistTreeItem> Item)
 {
-	if (Item->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
+	if (Item->GetTreeItemType() == IChangelistTreeItem::File || Item->GetTreeItemType() == IChangelistTreeItem::OfflineFile)
 	{
-		const FString& Filename = StaticCastSharedPtr<FOfflineFileTreeItem>(Item)->GetFilename();
-		ISourceControlWindowsModule::Get().OnChangelistFileDoubleClicked().Broadcast(Filename);
-	}
-	else if (Item->GetTreeItemType() == IChangelistTreeItem::File)
-	{
-		const FString& Filename = StaticCastSharedPtr<FFileTreeItem>(Item)->FileState->GetFilename();
+		const FString& Filename = StaticCastSharedPtr<IFileViewTreeItem>(Item)->GetFullPathname();
 		ISourceControlWindowsModule::Get().OnChangelistFileDoubleClicked().Broadcast(Filename);
 	}
 	else if (Item->GetTreeItemType() == IChangelistTreeItem::Changelist)
