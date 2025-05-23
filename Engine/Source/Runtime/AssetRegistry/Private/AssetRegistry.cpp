@@ -7703,53 +7703,72 @@ bool FAssetRegistryImpl::RemoveAssetData(Impl::FEventContext& EventContext, FAss
 	{
 		return false;
 	}
-	bool bRemoved = false;
+	return RemoveAssetDatas(EventContext, { &AssetData, 1 });
+}
 
-
-	if (!ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags))
-	{
-		EventContext.AssetEvents.Emplace(*AssetData, Impl::FEventContext::EEvent::Removed);
-	}
-
+bool FAssetRegistryImpl::RemoveAssetDatas(Impl::FEventContext& EventContext, TArrayView<FAssetData*> AssetDatas)
+{
 #if WITH_EDITOR
-	// Save a copy of the AssetData's SoftObjectPath if we need to remove it; we don't want to remove the
-	// redirection unless the AssetRegistryState confirms the AssetData existed and was removed, but after
-	// it is removed our AssetData pointer might become a dangling pointer.
-	FSoftObjectPath RedirectSource = AssetData->IsRedirector() ? AssetData->GetSoftObjectPath() : FSoftObjectPath();
+	TArray<FSoftObjectPath, TInlineAllocator<1>> RedirectSources;
+	RedirectSources.Reserve(AssetDatas.Num());
 #endif
 
-	// Remove from the class map if removing a blueprint
-	if (ClassGeneratorNames.Contains(AssetData->AssetClassPath))
+	for (FAssetData* AssetData : AssetDatas)
 	{
-		const FString OldGeneratedClass = AssetData->GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
-		if (!OldGeneratedClass.IsEmpty() && OldGeneratedClass != TEXTVIEW("None"))
+		if (!ShouldSkipAsset(AssetData->AssetClassPath, AssetData->PackageFlags))
 		{
-			const FTopLevelAssetPath OldGeneratedClassPathName(FPackageName::ExportTextPathToObjectPath(OldGeneratedClass));
-			if (ensureAlwaysMsgf(!OldGeneratedClassPathName.IsNull(),
-				TEXT("Short class name used: OldGeneratedClass=%s"), *OldGeneratedClass))
-			{
-				CachedBPInheritanceMap.Remove(OldGeneratedClassPathName);
+			EventContext.AssetEvents.Emplace(*AssetData, Impl::FEventContext::EEvent::Removed);
+		}
 
-				// Invalidate caching because CachedBPInheritanceMap got modified
-				TempCachedInheritanceBuffer.bDirty = true;
+#if WITH_EDITOR
+		// Save a copy of the AssetData's SoftObjectPath if we need to remove it; we don't want to remove the
+		// redirection unless the AssetRegistryState confirms the AssetData existed and was removed, but after
+		// it is removed our AssetData pointer might become a dangling pointer.
+		FSoftObjectPath RedirectSource = AssetData->IsRedirector() ? AssetData->GetSoftObjectPath() : FSoftObjectPath();
+		RedirectSources.Add(RedirectSource);
+#endif
+
+		// Remove from the class map if removing a blueprint
+		if (ClassGeneratorNames.Contains(AssetData->AssetClassPath))
+		{
+			const FString OldGeneratedClass = AssetData->GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath);
+			if (!OldGeneratedClass.IsEmpty() && OldGeneratedClass != TEXTVIEW("None"))
+			{
+				const FTopLevelAssetPath OldGeneratedClassPathName(FPackageName::ExportTextPathToObjectPath(OldGeneratedClass));
+				if (ensureAlwaysMsgf(!OldGeneratedClassPathName.IsNull(),
+					TEXT("Short class name used: OldGeneratedClass=%s"), *OldGeneratedClass))
+				{
+					CachedBPInheritanceMap.Remove(OldGeneratedClassPathName);
+
+					// Invalidate caching because CachedBPInheritanceMap got modified
+					TempCachedInheritanceBuffer.bDirty = true;
+				}
 			}
 		}
 	}
 
-	bool bRemovedDependencyData;
-	State.RemoveAssetData(AssetData, true /* bRemoveDependencyData */, bRemoved, bRemovedDependencyData);
+	TBitArray<FDefaultBitArrayAllocator> bRemoved;
+	TBitArray<FDefaultBitArrayAllocator> bRemovedDependencyData;
+	bRemoved.SetNumUninitialized(AssetDatas.Num());
+	bRemovedDependencyData.SetNumUninitialized(AssetDatas.Num());
+	State.RemoveAssetDatas(AssetDatas, true /* bRemoveDependencyData */, bRemoved, bRemovedDependencyData);
 
 #if WITH_EDITOR
-	if (bRemoved)
+	for (TBitArray<FDefaultBitArrayAllocator>::FConstIterator It(bRemoved); It; ++It)
 	{
-		// Update Redirectors
-		if (RedirectSource.IsValid())
+		if (It.GetValue())
 		{
-			GRedirectCollector.RemoveAssetPathRedirection(RedirectSource);
+			// Update Redirectors
+			FSoftObjectPath& RedirectSource = RedirectSources[It.GetIndex()];
+			if (RedirectSource.IsValid())
+			{
+				GRedirectCollector.RemoveAssetPathRedirection(RedirectSource);
+			}
 		}
 	}
 #endif
-	return bRemoved;
+
+	return bRemoved.Contains(true);
 }
 
 void FAssetRegistryImpl::RemovePackageData(Impl::FEventContext& EventContext, const FName PackageName)
@@ -8687,7 +8706,8 @@ void UAssetRegistryImpl::OnContentPathDismounted(const FString& InAssetPath, con
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath, const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath)
+void FAssetRegistryImpl::OnContentPathDismounted(Impl::FEventContext& EventContext, const FString& InAssetPath, 
+	const FString& AssetPathNoTrailingSlash, const FString& FileSystemPath)
 {
 	if (GlobalGatherer.IsValid())
 	{
@@ -8730,10 +8750,7 @@ void FAssetRegistryImpl::OnContentPathDismounted(Impl::FEventContext& EventConte
 			}
 		}
 
-		for (FAssetData* AssetData : AllAssetDataToRemove)
-		{
-			RemoveAssetData(EventContext, AssetData);
-		}
+		RemoveAssetDatas(EventContext, AllAssetDataToRemove);
 	}
 
 	// Remove the root path
