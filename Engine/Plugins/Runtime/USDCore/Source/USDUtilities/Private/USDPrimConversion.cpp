@@ -536,7 +536,13 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 
 	if (pxr::UsdAttribute Attr = GeomCamera.GetFStopAttr(); Attr.HasAuthoredValue())
 	{
-		CameraComponent.SetCurrentAperture(UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+		const float UsdFStop = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+		CameraComponent.SetCurrentAperture(UsdFStop);
+
+		if (FMath::IsNearlyZero(UsdFStop))
+		{
+			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+		}
 	}
 
 	if (pxr::UsdAttribute Attr = GeomCamera.GetHorizontalApertureAttr(); Attr.HasAuthoredValue())
