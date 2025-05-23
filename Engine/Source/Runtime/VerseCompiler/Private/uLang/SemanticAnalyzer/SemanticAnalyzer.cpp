@@ -9474,11 +9474,14 @@ private:
                             if (AttrClass == _Program->_localizes
                                 && _Context._Scope->IsControlScope())
                             {
-                                AppendGlitch(
-                                    AttributeExpr,
-                                    EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
-                                    CUTF8String("Attribute %s is not allowed on local variables.", AttrClass->AsCode().AsCString()));
-                                return;
+                                if (VerseFN::UploadedAtFNVersion::ImprovedCheckForIncorrectUseOfLocalized(_Context._Package->_UploadedAtFNVersion))
+                                {
+                                    AppendGlitch(
+                                        AttributeExpr,
+                                        EDiagnostic::ErrSemantic_AttributeNotAllowedOnLocalVars,
+                                        CUTF8String("Attribute %s is not allowed on local variables.", AttrClass->AsCode().AsCString()));
+                                    return;
+                                }
                             }
                         });
 
