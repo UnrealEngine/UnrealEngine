@@ -335,7 +335,7 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionWeightRelaxation(
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionWeightRelaxationSky(
-	TEXT("r.TSR.ThinGeometryDetection.WeightRelaxation.Sky"), 1,
+	TEXT("r.TSR.ThinGeometryDetection.WeightRelaxation.Sky"), 0,
 	TEXT("Apply weight adjust to deal with thin geometry shimmering against sky."),
 	ECVF_RenderThreadSafe);
 
