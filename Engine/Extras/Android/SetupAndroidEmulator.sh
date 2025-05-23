@@ -58,6 +58,9 @@ if [ ! -d "${CMDLINETOOLS_PATH}" ]; then
 fi
 
 ABI=$(uname -m)
+if [ "${ABI}" == "aarch64" ] || [ "${ABI}" == "arm64" ]; then
+	ABI="arm64-v8a"
+fi
 if [ "${ABI}" != "x86_64" ] && [ "${ABI}" != "arm64-v8a" ]; then
 	echo "Unsupported architecture ${ABI}."
 	${PAUSE}
