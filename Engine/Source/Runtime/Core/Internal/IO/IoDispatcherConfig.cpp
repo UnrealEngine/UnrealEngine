@@ -125,6 +125,12 @@ bool IsPlatformIoDispatcherEnabled()
 #if UE_PLATFORM_IO_DISPATCHER_ENABLED
 			bPlatformIoDispatcherEnabled = true;
 #endif
+			if (FParse::Param(CmdLine, TEXT("NoPlatformIo")))
+			{
+				bPlatformIoDispatcherEnabled = false;
+				return;
+			}
+
 			bPlatformIoDispatcherEnabled |= FParse::Param(CmdLine, TEXT("PlatformIo"));
 			if (!bPlatformIoDispatcherEnabled)
 			{
@@ -134,11 +140,6 @@ bool IsPlatformIoDispatcherEnabled()
 				{
 					bPlatformIoDispatcherEnabled = Line.Contains(TEXT("s.PlatformIo 1"), ESearchCase::IgnoreCase);
 				}
-			}
-
-			if (FParse::Param(CmdLine, TEXT("NoPlatformIo")))
-			{
-				bPlatformIoDispatcherEnabled = false;
 			}
 		}
 	} IoDispatcherConfig(FCommandLine::Get());
