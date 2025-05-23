@@ -843,6 +843,7 @@ protected:
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
 
+	uint16 NumLODs = 1;
 	uint16 MaxBoneTransformCount = 0u;
 	uint16 MaxBoneInfluenceCount = 0u;
 	uint16 UniqueAnimationCount  = 1u;

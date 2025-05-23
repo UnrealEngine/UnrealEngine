@@ -39,6 +39,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	bPerBoneMotionBlur = InComponent->bPerBoneMotionBlur;
 	bCastCapsuleDirectShadow = InComponent->bCastCapsuleDirectShadow;
 	bCastCapsuleIndirectShadow = InComponent->bCastCapsuleIndirectShadow;
+	bAllowAlwaysVisible = InComponent->VisibilityBasedAnimTickOption != EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 #if UE_ENABLE_DEBUG_DRAWING
 	bDrawDebugSkeleton = InComponent->ShouldDrawDebugSkeleton();
 #endif

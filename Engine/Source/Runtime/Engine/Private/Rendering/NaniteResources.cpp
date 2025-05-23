@@ -698,12 +698,6 @@ bool FSceneProxyBase::SupportsAlwaysVisible() const
 		return false;
 	}
 
-	if (bSkinnedMesh)
-	{
-		// Disallow optimization for skinned meshes (need proper CPU LOD calculation and RecentlyRendered to function)
-		return false;
-	}
-
 	// Always visible
 	return true;
 #endif
@@ -2358,9 +2352,12 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
+	NumLODs = InRenderData->LODRenderData.Num();
 
-	// Re-evaluate this flag, as bSkinnedMesh above often drives this logic
-	bIsAlwaysVisible = SupportsAlwaysVisible();
+	if (bIsAlwaysVisible && (!InMeshDesc.bAllowAlwaysVisible || NumLODs > 1))
+	{
+		bIsAlwaysVisible = false;
+	}
 
 	// Use fast path that does not update static draw lists.
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
@@ -2561,9 +2558,6 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
-	// View relevance is updated once per frame per view across all views in the frame (including shadows) so we update the LOD level for next frame here.
-	MeshObject->UpdateMinDesiredLODLevel(View, GetBounds());
-
 	FPrimitiveViewRelevance Result;
 	Result.bDrawRelevance = IsShown(View) && !!View->Family->EngineShowFlags.NaniteMeshes;
 	Result.bShadowRelevance = IsShadowCast(View);
@@ -2600,6 +2594,12 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 
 	CombinedMaterialRelevance.SetPrimitiveViewRelevance(Result);
 	Result.bVelocityRelevance = DrawsVelocity();
+
+	if (NumLODs > 1)
+	{
+		// View relevance is updated once per frame per view across all views in the frame (including shadows) so we update the LOD level for next frame here.
+		MeshObject->UpdateMinDesiredLODLevel(View, GetBounds());
+	}
 
 	return Result;
 }
@@ -2775,9 +2775,6 @@ void FSkinnedSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollecto
 
 int32 FSkinnedSceneProxy::GetFirstValidStaticRayTracingGeometryLODIndex() const
 {
-	const TIndirectArray<FSkeletalMeshLODRenderData>& LODs = RenderData->LODRenderData;
-	const int32 NumLODs = LODs.Num();
-
 	// TODO: Should use r.RayTracing.Geometry.SkeletalMeshes.LODBias here instead?
 	const int32 RayTracingLODBias = CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread();
 
@@ -3092,12 +3089,12 @@ const FGuid& FSkinnedSceneProxy::GetTransformProviderId() const
 
 FDesiredLODLevel FSkinnedSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const
 {
-	return FDesiredLODLevel::CreateFixed(MeshObject->GetLOD());
+	return FDesiredLODLevel::CreateFixed(NumLODs > 1 ? MeshObject->GetLOD() : 0);
 }
 
 uint8 FSkinnedSceneProxy::GetCurrentFirstLODIdx_RenderThread() const
 {
-	return RenderData->CurrentFirstLODIdx;
+	return NumLODs > 1 ? RenderData->CurrentFirstLODIdx : 0;
 }
 
 void FSkinnedSceneProxy::UpdateLumenCardsFromBounds(bool bMostlyTwoSided)
