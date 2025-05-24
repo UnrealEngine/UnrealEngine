@@ -42,7 +42,8 @@ namespace uba
 		inline u64 GetCapacityLeft() const { return u64(m_end - m_pos); }
 		inline u8* GetData() const { return m_begin; }
 		inline void ChangeData(u8* newData, u64 newCapacity = InvalidValue) { u64 offset = u64(m_pos - m_begin); m_begin = newData; m_pos = newData + offset; m_end = newData + newCapacity; }
-		inline BinaryWriter(u8* data, u64 offset = 0, u64 capacity = InvalidValue) { m_begin = data; m_pos = data + offset; m_end = data + capacity; }
+		inline void Reset(u8* data, u64 offset = 0, u64 capacity = InvalidValue) { m_begin = data; m_pos = data + offset; m_end = data + capacity; }
+		inline BinaryWriter(u8* data, u64 offset = 0, u64 capacity = InvalidValue) { Reset(data, offset, capacity); }
 
 		void Flush(bool waitOnResponse = true);
 		BinaryWriter();

@@ -216,6 +216,20 @@ namespace uba
 		return Append(buf);
 	}
 
+	StringBufferBase& StringBufferBase::AppendBase62(u64 v)
+	{
+		tchar temp[16];
+		tchar* it = temp + 16;
+		if (v == 0)
+			*--it = '0';
+		while (v > 0)
+		{
+			*--it = g_base64Chars[v % 62];
+			v /= 62;
+		}
+		return Append(it, 16 - u32(it - temp));
+	}
+
 	StringBufferBase& StringBufferBase::AppendValue(u64 v)
 	{
 		tchar buf[256];

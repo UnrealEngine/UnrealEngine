@@ -3441,31 +3441,46 @@ DWORD Detoured_WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL 
 DWORD Detoured_WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, BOOL bWaitAll, DWORD dwMilliseconds)
 {
 	DETOURED_CALL(WaitForMultipleObjects);
+	
+	UBA_ASSERT(nCount != 0);
 
-	bool isProcess = false;
-	HANDLE* tempHandles = (HANDLE*)_malloca(nCount * sizeof(HANDLE));
-	if (!tempHandles)
+	bool hasProcess = false;
+	auto tempHandles = (HANDLE*)_malloca(nCount * sizeof(HANDLE));
+	auto isProcess = (bool*)_malloca(nCount * sizeof(bool));
+	if (!tempHandles || !isProcess)
 		FatalError(1355, L"Here to please static analyzer");
+
+#ifndef __clang_analyzer__
+	auto g = MakeGuard([&]() { _freea(tempHandles); _freea(isProcess); });
+#endif
 
 	for (u32 i = 0; i != nCount; ++i)
 	{
 		HANDLE hHandle = lpHandles[i];
+		isProcess[i] = false;
 		if (isDetouredHandle(hHandle))
 		{
 			DetouredHandle& dh = asDetouredHandle(hHandle);
 			hHandle = asDetouredHandle(hHandle).trueHandle;
-			isProcess |= dh.type == HandleType_Process;
+			if (dh.type == HandleType_Process)
+			{
+				hasProcess = true;
+				isProcess[i] = true;
+			}
 		}
 		tempHandles[i] = hHandle;
 	}
 
 	auto res = True_WaitForMultipleObjectsEx(nCount, tempHandles, bWaitAll, dwMilliseconds, false);
 
-#ifndef __clang_analyzer__
-	_freea(tempHandles);
-#endif
 
-	if (!isProcess || res != WAIT_OBJECT_0)
+	if (!hasProcess)
+		return res;
+
+	if (res < WAIT_OBJECT_0 || res > WAIT_OBJECT_0 + nCount)
+		return res;
+	
+	if (!isProcess[res - WAIT_OBJECT_0])
 		return res;
 
 	DEBUG_LOG_DETOURED(L"WaitForMultipleObjects", L"");

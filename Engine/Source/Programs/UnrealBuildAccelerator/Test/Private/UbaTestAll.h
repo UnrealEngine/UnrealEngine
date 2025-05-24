@@ -18,6 +18,7 @@ namespace uba
 
 
 #define UBA_ALLPLATFORM_TESTS \
+		UBA_TEST(TestEncodings) \
 		UBA_TEST(TestTime) \
 		UBA_TEST(TestEvents) \
 		UBA_TEST(TestPaths) \

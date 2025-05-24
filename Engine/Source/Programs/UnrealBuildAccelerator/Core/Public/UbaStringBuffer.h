@@ -35,6 +35,7 @@ namespace uba
 		StringBufferBase& AppendDir(const tchar* dir);
 		StringBufferBase& AppendFileName(const tchar* str);
 		StringBufferBase& AppendHex(u64 v);
+		StringBufferBase& AppendBase62(u64 v);
 		StringBufferBase& AppendValue(u64 v);
 		StringBufferBase& Append(const tchar* format, va_list& args);
 		StringBufferBase& Prepend(const StringView& view, u32 overwriteCount = 0);

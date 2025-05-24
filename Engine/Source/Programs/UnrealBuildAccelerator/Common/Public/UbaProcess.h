@@ -133,10 +133,13 @@ namespace uba
 		HANDLE m_accountingJobObject = NULL;
 		#endif
 
+		struct OverflowedWrittenFilesMessage;
+
 		struct Shared
 		{
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
+			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
 		};
 
 		u32 m_nativeProcessId = 0;

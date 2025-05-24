@@ -1003,14 +1003,38 @@ namespace uba
 
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
+		UBA_ASSERT(!m_shared.firstOverflowMessage);
 		writer.WriteU32(m_session.GetDirectoryTableSize());
 		writer.WriteU32(m_session.GetFileMappingSize());
 		return HandleGetWrittenFiles(reader, writer);
 	}
 
+	struct ProcessImpl::OverflowedWrittenFilesMessage
+	{
+		u8 buffer[CommunicationMemSize];
+		u64 written = 0;
+		OverflowedWrittenFilesMessage* next = nullptr;
+	};
+
 	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
-		u32& writtenCount = *(u32*)writer.AllocWrite(4);
+		if (auto msg = m_shared.firstOverflowMessage)
+		{
+			writer.WriteBytes(msg->buffer, msg->written);
+			m_shared.firstOverflowMessage = msg->next;
+			delete msg;
+			return true;
+		}
+
+		auto writtenCount = (u32*)writer.AllocWrite(4);
+		auto overflowed = (u8*)writer.AllocWrite(1);
+		*overflowed = 0;
+
+		BinaryWriter* w = &writer;
+		
+		BinaryWriter tempWriter(0, 0, 0);
+		OverflowedWrittenFilesMessage* activeOverflowMessage = nullptr;
+
 		u32 count = 0;
 		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
 		for (auto& kv : m_shared.writtenFiles)
@@ -1027,14 +1051,54 @@ namespace uba
 			else if (wf.name == wf.backedName)
 				continue;
 
-			writer.WriteStringKey(kv.first);
-			writer.WriteString(wf.name);
-			writer.WriteString(wf.backedName);
-			writer.WriteU64(wf.mappingHandle.ToU64());
-			writer.WriteU64(fileSize);
+			if (w->GetCapacityLeft() < 1024)
+			{
+				// Close previous
+				*writtenCount = count;
+				*overflowed = 1;
+				count = 0;
+
+				// Create new message
+				auto newMsg = new OverflowedWrittenFilesMessage();
+
+				// Update active message if there is one
+				if (auto oldMsg = activeOverflowMessage)
+				{
+					oldMsg->written = w->GetPosition();
+					oldMsg->next = newMsg;
+				}
+				else
+				{
+					w = &tempWriter;
+					m_shared.firstOverflowMessage = newMsg;
+				}
+				activeOverflowMessage = newMsg;
+
+				// Setup writer and variables
+				tempWriter.Reset(newMsg->buffer, 0, sizeof_array(OverflowedWrittenFilesMessage::buffer));
+				writtenCount = (u32*)w->AllocWrite(4);
+				overflowed = (u8*)w->AllocWrite(1);
+				*overflowed = 0;
+			}
+
+			// This is an attempt to reduce size because we hit message max size (65536). Will need to split up in multiple messages eventually
+			StringView fileName(wf.name);
+			bool isInTemp = fileName.StartsWith(m_session.m_tempPath);
+			if (isInTemp)
+				fileName = fileName.Skip(m_session.m_tempPath.count);
+			w->WriteStringKey(kv.first);
+			w->WriteBool(isInTemp);
+			w->WriteString(fileName);
+			w->WriteString(wf.backedName);
+			w->Write7BitEncoded(wf.mappingHandle.ToU64());
+			w->Write7BitEncoded(fileSize);
 			++count;
 		}
-		writtenCount = count;
+
+		if (activeOverflowMessage)
+			activeOverflowMessage->written = w->GetPosition();
+
+		*writtenCount = count;
 		return true;
 	}
 

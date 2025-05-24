@@ -22,7 +22,9 @@ namespace uba
 
 	void Storage::GetMappingString(StringBufferBase& out, FileMappingHandle mappingHandle, u64 offset)
 	{
-		out.Append('^').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(offset);
+		out.Append('^').AppendBase62(mappingHandle.ToU64());
+		if (offset)
+			out.Append('-').AppendBase62(offset);
 	}
 
 	u8* BufferSlots::Pop()

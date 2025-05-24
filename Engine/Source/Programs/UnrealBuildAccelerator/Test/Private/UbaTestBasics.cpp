@@ -23,6 +23,27 @@ namespace uba
 {
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
 
+	bool TestEncodings(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		StringBuffer<> buf;
+
+		u64 v = 0;
+		buf.Clear().AppendBase62(v);
+		if (v != StringToValueBase62(buf.data, buf.count))
+			return false;
+
+		v = 5473789457;
+		buf.Clear().AppendBase62(v);
+		if (v != StringToValueBase62(buf.data, buf.count))
+			return false;
+
+		v = ~u64(0);
+		buf.Clear().AppendBase62(v);
+		if (v != StringToValueBase62(buf.data, buf.count))
+			return false;
+		return true;
+	}
+
 	bool TestTime(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 #if 0

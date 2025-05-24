@@ -276,6 +276,27 @@ namespace uba
 		return v;
 	}
 
+	constexpr tchar g_base64Chars[] = TC("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+
+	inline u64 StringToValueBase62(const tchar* str, u64 len)
+	{
+		u64 result = 0;
+		const tchar* it = str;
+		const tchar* end = it + len;
+		while (it != end)
+		{
+			tchar c = *it++;
+			result *= 62;
+			if ('0' <= c && c <= '9')
+				result += c - '0';
+			else if ('A' <= c && c <= 'Z')
+				result += c - 'A' + 10;
+			else // if ('a' <= c && c <= 'z')
+				result += c - 'a' + 36;
+		}
+		return result;
+	}
+
 	inline u32 RoundUpPow2(u64 value)
 	{
 		u32 v = u32(value);

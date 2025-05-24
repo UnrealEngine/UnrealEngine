@@ -1198,14 +1198,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		const wchar_t* handleStr = lpFileName + 1;
 		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
+		u64 mappingOffset = 0;
 		if (!handleStrEnd)
 		{
-			UBA_ASSERT(handleStrEnd);
-			return STATUS_UNSUCCESSFUL;
+			handleStrEnd = handleStr + wcslen(handleStr);
 		}
-		HANDLE mappingHandle = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr)).mh;
-		const wchar_t* mappingOffsetStr = handleStrEnd + 1;
-		u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
+		else
+		{
+			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
+			mappingOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
+		}
+		HANDLE mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, handleStrEnd - handleStr)).mh;
 		info.trueFileMapOffset = mappingOffset;
 
 		info.isFileMap = true;
@@ -1250,14 +1253,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (!info.memoryFile)
 		{
 			const wchar_t* handleStr = lpFileName + 1;
-			const wchar_t* handleStrEnd = wcschr(handleStr, '-');
-			if (!handleStrEnd)
-			{
-				UBA_ASSERT(handleStrEnd);
-				return STATUS_UNSUCCESSFUL;
-			}
-			auto mappingHandle = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr));
-			UBA_ASSERT(!StringToValue(handleStrEnd + 1, wcslen(handleStrEnd + 1)));
+			UBA_ASSERT(!wcschr(handleStr, '-'));
+			auto mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
 			UBA_ASSERT(info.size != InvalidValue);
 
 			TakeFileOwnershipFromSession(mappingHandle, info.size);

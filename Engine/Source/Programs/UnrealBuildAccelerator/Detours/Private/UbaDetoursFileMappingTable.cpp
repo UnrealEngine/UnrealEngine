@@ -40,7 +40,7 @@ namespace uba
 			FileInfo& info = insres.first->second;
 			if (!insres.second)
 			{
-				if (info.name && info.name[0] == '^' && !mappedFileName.Equals(info.name)) // Mapped file has been re-mapped.
+				if (info.name && info.name[0] == '^' && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
 				{
 					UBA_ASSERTF(!info.memoryFile, TC("Mapped file %s has changed mapping (%s to %s) while being in use"), info.originalName, info.name, mappedFileName.data);
 					info.name = m_memoryBlock.Strdup(mappedFileName).data;
@@ -163,16 +163,21 @@ namespace uba
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
 
-	void UpdateWrittenFiles(BinaryReader& reader)
+	// Returns true if done (no overflow)
+	bool UpdateWrittenFiles(BinaryReader& reader)
 	{
 		u32 count = reader.ReadU32();
+		u8 overflow = reader.ReadByte();
 		while (count--)
 		{
 			StringKey key = reader.ReadStringKey();
 			auto insres = g_mappedFileTable.m_lookup.try_emplace(key);
 			FileInfo& info = insres.first->second;
 
+			bool isInTemp = reader.ReadBool();
 			StringBuffer<> originalName;
+			if (isInTemp)
+				originalName.Append(g_systemTemp).Append(PathSeparator);
 			reader.ReadString(originalName);
 			if (!info.originalName || !originalName.Equals(info.originalName))
 				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalName).data;
@@ -180,8 +185,8 @@ namespace uba
 			StringBufferBase& backedName = originalName.Clear();
 			reader.ReadString(backedName);
 
-			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-			u64 fileSize = reader.ReadU64();
+			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.Read7BitEncoded());
+			u64 fileSize = reader.Read7BitEncoded();
 			info.fileNameKey = key;
 			info.size = fileSize;
 
@@ -190,7 +195,7 @@ namespace uba
 			#endif
 
 			if (mappingHandle.IsValid())
-				backedName.Clear().Append(':').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(0);
+				backedName.Clear().Append(':').AppendBase62(mappingHandle.ToU64());
 
 			if (!info.name || !backedName.Equals(info.name))
 				info.name = g_mappedFileTable.m_memoryBlock.Strdup(backedName).data;
@@ -212,33 +217,41 @@ namespace uba
 
 			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
 		}
+		return overflow == 0;
 	}
 
 	void Rpc_UpdateTables()
 	{
 		u32 directoryTableSize;
 		u32 fileMappingTableSize;
+		bool done;
 		{
 			RPC_MESSAGE(UpdateTables, updateTables)
 			writer.Flush();
 			BinaryReader reader;
 			directoryTableSize = reader.ReadU32();
 			fileMappingTableSize = reader.ReadU32();
-			UpdateWrittenFiles(reader);
+			done = UpdateWrittenFiles(reader);
 
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
+		if (!done)
+			Rpc_GetWrittenFiles();
+
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.Parse(fileMappingTableSize);
 	}
 
 	void Rpc_GetWrittenFiles()
 	{
-		RPC_MESSAGE(GetWrittenFiles, updateTables)
-		writer.Flush();
-		BinaryReader reader;
-
-		UpdateWrittenFiles(reader);
+		while (true)
+		{
+			RPC_MESSAGE(GetWrittenFiles, updateTables)
+			writer.Flush();
+			BinaryReader reader;
+			if (UpdateWrittenFiles(reader))
+				break;
+		}
 	}
 
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
