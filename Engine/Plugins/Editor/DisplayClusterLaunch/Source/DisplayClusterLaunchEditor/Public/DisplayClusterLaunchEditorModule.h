@@ -97,10 +97,12 @@ private:
 		const UDisplayClusterLaunchEditorProjectSettings* ProjectSettings, FString& ConcatenatedCommandLineArguments, 
 		FString& ConcatenatedConsoleCommands, TSet<FString>& DPCvars, FString& ConcatenatedLogCommands);
 
-
 	TArray<TWeakObjectPtr<ADisplayClusterRootActor>> GetAllDisplayClusterConfigsInWorld();
 	bool DoesCurrentWorldHaveDisplayClusterConfig();
 	void ApplyDisplayClusterConfigOverrides(class UDisplayClusterConfigurationData* ConfigDataCopy);
+
+	/** Updates the selected nDisplay actor if invalid or unresolvable */
+	void RefreshSelectedDisplayActor();
 
 	void SetSelectedDisplayClusterConfigActor(ADisplayClusterRootActor* SelectedActor);
 	void ToggleDisplayClusterConfigActorNodeSelected(FString InNodeName);
