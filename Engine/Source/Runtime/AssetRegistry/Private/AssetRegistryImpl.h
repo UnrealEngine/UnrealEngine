@@ -616,11 +616,8 @@ private:
 	void AddNonOverlappingTags(Impl::FEventContext& EventContext, FAssetData& ExistingAssetData,
 		const FAssetData& NewAssetData);
 
-	/** Removes the asset data from the lookup maps. Returns true if it was removed, false if it already did not exist. */
+	/** Removes the asset data from the lookup maps */
 	bool RemoveAssetData(Impl::FEventContext& EventContext, FAssetData* AssetData);
-
-	/** Removes a set of asset data from the lookup maps. Returns true if any were removed, false if all already did not exist. */
-	bool RemoveAssetDatas(Impl::FEventContext& EventContext, TArrayView<FAssetData*> AssetDatas);
 
 #if WITH_EDITOR
 	/** Called when two assets have the same ID but different packages. Logs it and returns which one to keep. */

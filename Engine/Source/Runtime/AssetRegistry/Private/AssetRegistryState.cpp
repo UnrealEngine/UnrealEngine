@@ -26,7 +26,6 @@
 #include "Serialization/ArrayReader.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/MetaData.h"
@@ -3029,55 +3028,37 @@ bool FAssetRegistryState::UpdateAssetDataPackageFlags(FName PackageName, uint32 
 void FAssetRegistryState::RemoveAssetData(FAssetData* AssetData, bool bRemoveDependencyData,
 	bool& bOutRemovedAssetData, bool& bOutRemovedPackageData)
 {
-	TBitArray<> bOutRemovedAssetDatas(false, 1);
-	TBitArray<> bOutRemovedPackageDatas(false, 1);
-	RemoveAssetDatas({ &AssetData, 1 }, bRemoveDependencyData, bOutRemovedAssetDatas, bOutRemovedPackageDatas);
-	bRemoveDependencyData = bOutRemovedAssetDatas[0];
-	bOutRemovedPackageData = bOutRemovedPackageDatas[0];
-}
-
-void FAssetRegistryState::RemoveAssetDatas(TArrayView<FAssetData*> AssetDatas, bool bRemoveDependencyData,
-	TBitArray<>& bOutRemovedAssetData, TBitArray<>& bOutRemovedPackageData)
-{
-	RemoveAssetDatasImpl(AssetDatas, bRemoveDependencyData, bOutRemovedAssetData, bOutRemovedPackageData);
-}
-
-template <typename BitArrayAllocator>
-void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetDatas, bool bRemoveDependencyData,
-	TBitArray<BitArrayAllocator>& bOutRemovedAssetDatas, TBitArray<BitArrayAllocator>& bOutRemovedPackageDatas)
-{
 	using namespace UE::AssetRegistry::Private;
 
-	bOutRemovedAssetDatas.SetNum(AssetDatas.Num(), false);
-	bOutRemovedPackageDatas.SetNum(AssetDatas.Num(), false);
-
-	TArray<FCachedAssetKey, TInlineAllocator<1>> AssetKeys;
-	AssetKeys.Reserve(AssetDatas.Num());
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	TArray<FAssetDataPtrIndex, TInlineAllocator<1>> AssetIndices;
-	AssetIndices.Reserve(AssetDatas.Num());
-#endif
-	for (FAssetData* AssetData : AssetDatas)
+	if (!ensure(AssetData))
 	{
-		FCachedAssetKey& AssetKey = AssetKeys.Emplace_GetRef(AssetData);
-		(void) AssetKey; // Avoid unused variable warnings when not using UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-		AssetIndices.Add(CachedAssets.FindId(AssetKey));
-#endif
+		bOutRemovedAssetData = false;
+		bOutRemovedPackageData = false;
+		return;
 	}
-
-	RemoveAssetDatasImpl(AssetDatas, AssetKeys, bRemoveDependencyData,
+	FCachedAssetKey AssetKey(AssetData);
 #if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-		AssetIndices,
-#endif
-		bOutRemovedAssetDatas, bOutRemovedPackageDatas
-	);
-
-	for (TBitArray<>::FConstIterator It(bOutRemovedAssetDatas); It; ++It)
+	FAssetDataPtrIndex AssetIndex = CachedAssets.FindId(AssetKey);
+	if (AssetIndex == AssetDataPtrIndexInvalid)
 	{
-		UE_CLOG(It.GetValue(), LogAssetRegistry, Error,
+		bOutRemovedAssetData = false;
+		bOutRemovedPackageData = false;
+	}
+	else
+#endif
+	{
+		RemoveAssetData(AssetData, AssetKey, bRemoveDependencyData,
+#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+			AssetIndex,
+#endif
+			bOutRemovedAssetData, bOutRemovedPackageData
+		);
+	}
+	if (!bOutRemovedAssetData)
+	{
+		UE_LOG(LogAssetRegistry, Error,
 			TEXT("RemoveAssetData called on AssetData %s that is not present in the AssetRegistry."),
-			*FCachedAssetKey(*AssetDatas[It.GetIndex()]).ToString());
+			*FCachedAssetKey(*AssetData).ToString());
 	}
 }
 
@@ -3116,110 +3097,71 @@ void FAssetRegistryState::RemoveAssetData(FAssetData* AssetData, const FCachedAs
 	bool& bOutRemovedAssetData, bool& bOutRemovedPackageData
 )
 {
-	TBitArray<> bOutRemovedAssetDatas(false, 1);
-	TBitArray<> bOutRemovedPackageDatas(false, 1);
-	RemoveAssetDatasImpl({ &AssetData, 1 }, { &Key, 1 }, bRemoveDependencyData,
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-		{ &AssetIndex, 1 },
-#endif
-		bOutRemovedAssetDatas, bOutRemovedPackageDatas
-	);
-	bOutRemovedAssetData = bOutRemovedAssetDatas[0];
-	bOutRemovedPackageData = bOutRemovedPackageDatas[0];
-}
-
-template <typename BitArrayAllocator>
-void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetDatas, TArrayView<const FCachedAssetKey> Keys, 
-	bool bRemoveDependencyData,
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	TArrayView<UE::AssetRegistry::Private::FAssetDataPtrIndex> AssetIndices,
-#endif
-	TBitArray<BitArrayAllocator>& bOutRemovedAssetDatas, TBitArray<BitArrayAllocator>& bOutRemovedPackageDatas
-)
-{
 	using namespace UE::AssetRegistry::Private;
 
-	TSet<FAssetIdentifier, DefaultKeyFuncs<FAssetIdentifier>, TInlineSetAllocator<1>> PackagesToRemove;
-	PackagesToRemove.Reserve(Keys.Num());
+	bOutRemovedAssetData = false;
+	bOutRemovedPackageData = false;
 
-	for (int32 Index = 0; Index < Keys.Num(); Index++)
+	if (!CachedAssets.Find(Key))
 	{
-		bOutRemovedAssetDatas[Index] = false;
-		bOutRemovedPackageDatas[Index] = false;
-
-		const FCachedAssetKey& Key  = Keys[Index];
-		if (!CachedAssets.Find(Key))
-		{
-			continue;
-		}
-
-		FAssetData* AssetData = AssetDatas[Index];
-
-#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-		FAssetData* AssetIndex = AssetDatas[Index];
-
-		TArray<FAssetData*, TInlineAllocator<1>>* OldPackageAssets = CachedAssetsByPackageName.Find(AssetData->PackageName);
-		OldPackageAssets->RemoveSingleSwap(AssetIndex, EAllowShrinking::No);
-		bool bOldPackageAssetsEmpty = OldPackageAssets->Num() == 0;
-		if (bOldPackageAssetsEmpty)
-		{
-			CachedAssetsByPackageName.Remove(AssetData->PackageName);
-			PackagesToRemove.Add(AssetData->PackageName);
-		}
-#else
-		UE::AssetRegistry::Private::FAssetDataPtrIndex AssetIndex = AssetIndices[Index];
-		CachedAssetsByPackageName.Remove(AssetData->PackageName, AssetIndex);
-		bool bOldPackageAssetsEmpty = !CachedAssetsByPackageName.Contains(AssetData->PackageName);
-#endif
-
-		CachedAssetsByPath.Find(AssetData->PackagePath)->RemoveSingleSwap(AssetIndex);
-		CachedAssetsByClass.Find(AssetData->AssetClassPath)->RemoveSingleSwap(AssetIndex);
-
-#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-		for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
-		{
-			CachedAssetsByTag.Find(TagIt.Key())->Remove(AssetIndex);
-		}
-#else
-		// For CachedClassesByTag, we do not need to remove the asset's class from the entries
-		// for the old tags. The class is not changed and still has the possibility of containing the tags.
-#endif
-
-		// In the UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS case the other containers hold an index into CachedAssets,
-		// so we can only remove from CachedAssets after removing from all other containers.
-		CachedAssets.Remove(Key);
-
-		// If the assets were preallocated in a block, we can't delete them one at a time,
-		// only the whole chunk in the destructor
-		if (PreallocatedAssetDataBuffers.Num() == 0)
-		{
-			delete AssetData;
-		}
-
-		NumAssets--;
-		bOutRemovedAssetDatas[Index] = true;
-		bOutRemovedPackageDatas[Index] = bOldPackageAssetsEmpty;
+		return;
 	}
 
+#if !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
+	FAssetData* AssetIndex = AssetData;
+
+	TArray<FAssetData*, TInlineAllocator<1>>* OldPackageAssets =
+		CachedAssetsByPackageName.Find(AssetData->PackageName);
+	OldPackageAssets->RemoveSingleSwap(AssetIndex);
+	bool bOldPackageAssetsEmpty = OldPackageAssets->Num() == 0;
+	if (bOldPackageAssetsEmpty)
+	{
+		CachedAssetsByPackageName.Remove(AssetData->PackageName);
+	}
+#else
+	CachedAssetsByPackageName.Remove(AssetData->PackageName, AssetIndex);
+	bool bOldPackageAssetsEmpty = !CachedAssetsByPackageName.Contains(AssetData->PackageName);
+#endif
+	CachedAssetsByPath.Find(AssetData->PackagePath)->RemoveSingleSwap(AssetIndex);
+	CachedAssetsByClass.Find(AssetData->AssetClassPath)->RemoveSingleSwap(AssetIndex);
+
+#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
+	for (auto TagIt = AssetData->TagsAndValues.CreateConstIterator(); TagIt; ++TagIt)
+	{
+		CachedAssetsByTag.Find(TagIt.Key())->Remove(AssetIndex);
+	}
+#else
+	// For CachedClassesByTag, we do not need to remove the asset's class from the entries
+	// for the old tags. The class is not changed and still has the possibility of containing the tags.
+#endif
+
+	// In the UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS case the other containers hold an index into CachedAssets,
+	// so we can only remove from CachedAssets after removing from all other containers.
+	CachedAssets.Remove(Key);
+
 	// Only remove dependencies and package data if there are no other known assets in the package
-	if (bRemoveDependencyData && !PackagesToRemove.IsEmpty())
+	if (bOldPackageAssetsEmpty)
 	{
 		// We need to update the cached dependencies references cache so that they know we no
 		// longer exist and so don't reference them.
-		if (PackagesToRemove.Num() == 1)
+		if (bRemoveDependencyData)
 		{
-			// It's common enough to remove a single package at 
-			// a time we should special case it
-			RemoveDependsNode(*PackagesToRemove.FindArbitraryElement());
+			RemoveDependsNode(AssetData->PackageName);
 		}
-		else
-		{
-			RemoveDependsNodes(PackagesToRemove);
-		}
+
+		// Remove the package data as well
+		RemovePackageData(AssetData->PackageName);
+		bOutRemovedPackageData = true;
 	}
 
-	// Remove the package data as well
-	RemovePackageData(PackagesToRemove);
+	// if the assets were preallocated in a block, we can't delete them one at a time,
+	// only the whole chunk in the destructor
+	if (PreallocatedAssetDataBuffers.Num() == 0)
+	{
+		delete AssetData;
+	}
+	NumAssets--;
+	bOutRemovedAssetData = true;
 }
 
 void FAssetRegistryState::Shrink()
@@ -3322,100 +3264,6 @@ bool FAssetRegistryState::RemoveDependsNode(const FAssetIdentifier& Identifier)
 	return false;
 }
 
-bool FAssetRegistryState::RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers)
-{
-	using namespace UE::Tasks;
-
-	TSet<FDependsNode*> NodesToRemove;
-	NodesToRemove.Reserve(Identifiers.Num());
-
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveDependsNode_UpdateCachedDependsNode);
-		for (FAssetIdentifier Identifier : Identifiers)
-		{
-			FDependsNode** NodePtr = CachedDependsNodes.Find(Identifier);
-			if (NodePtr)
-			{
-				if (FDependsNode* Node = *NodePtr)
-				{
-					NodesToRemove.Add(Node);
-					CachedDependsNodes.Remove(Identifier);
-				}
-			}
-		}
-	}
-
-	TMap<FDependsNode*, TSet<FDependsNode*>> RemovedReferences;
-	FTask PopulateTask = Launch(TEXT("RemoveDependsNode_PopulateSchedule"), [&NodesToRemove, &RemovedReferences]()
-		{
-			for (FDependsNode* Node : NodesToRemove)
-			{
-				TArray<FDependsNode*> ReferencerNodes;
-				Node->GetReferencers(ReferencerNodes);
-
-				// Remove the reference to this node from all referencers
-				for (FDependsNode* ReferencerNode : ReferencerNodes)
-				{
-					// Only update nodes that will live after removal
-					if (!NodesToRemove.Contains(ReferencerNode))
-					{
-						ReferencerNode->RemoveDependency(Node);
-					}
-				}
-			}
-
-			for (FDependsNode* Node : NodesToRemove)
-			{
-				TArray<FDependsNode*> DependencyNodes;
-				Node->GetDependencies(DependencyNodes);
-
-				// Remove the reference to this node from all dependencies
-				for (FDependsNode* DependencyNode : DependencyNodes)
-				{
-					// Only update nodes that will live after removal
-					if (!NodesToRemove.Contains(DependencyNode))
-					{
-						TSet<FDependsNode*>& Nodes = RemovedReferences.FindOrAdd(DependencyNode);
-						Nodes.Add(Node);
-					}
-				}
-			}
-		}, ETaskPriority::Default, EExtendedTaskPriority::None);
-
-	FTask RemoveTask = Launch(TEXT("RemoveDependsNode_RemoveReferencerSchedule"), [&RemovedReferences]()
-		{
-			TArray<FDependsNode*> DependenciesToUpdate;
-			RemovedReferences.GetKeys(DependenciesToUpdate);
-			ParallelFor(TEXT("RemoveDependsNode_RemoveReferencerParallel"), DependenciesToUpdate.Num(), 1, 
-				[&DependenciesToUpdate, &RemovedReferences](int32 Index)
-				{
-					FDependsNode* DependencyNode = DependenciesToUpdate[Index];
-					TSet<FDependsNode*>* Nodes = RemovedReferences.Find(DependencyNode);
-					DependencyNode->RemoveReferencers(*Nodes);
-				}, EParallelForFlags::Unbalanced);
-		}, PopulateTask);
-
-	// If the depends nodes were preallocated in a block, we can't delete 
-	// them one at a time, only the whole chunk in the destructor
-	FTask DeleteTask;
-	if (PreallocatedDependsNodeDataBuffers.Num() == 0)
-	{
-		DeleteTask = Launch(TEXT("RemoveDependsNode_DeleteNodes"), [&NodesToRemove]()
-			{
-				for (FDependsNode* Node : NodesToRemove)
-				{
-					delete Node;
-				}
-			}, PopulateTask); // Only need to wait for populating to be done before deleting nodes
-	}
-	NumDependsNodes -= NodesToRemove.Num();
-
-	RemoveTask.Wait();
-	DeleteTask.Wait();
-
-	return !NodesToRemove.IsEmpty();
-}
-
 void FAssetRegistryState::GetPrimaryAssetsIds(TSet<FPrimaryAssetId>& OutPrimaryAssets) const
 {
 	EnumerateAllAssets([&OutPrimaryAssets](const FAssetData& AssetData)
@@ -3472,39 +3320,27 @@ FAssetPackageData* FAssetRegistryState::CreateOrGetAssetPackageData(FName Packag
 
 bool FAssetRegistryState::RemovePackageData(FName PackageName)
 {
-	const TSet<FAssetIdentifier, DefaultKeyFuncs<FAssetIdentifier>, TInlineSetAllocator<1>> PackageNames({ PackageName });
-	return RemovePackageData(PackageNames);
-}
+	FAssetPackageData** DataPtr = CachedPackageData.Find(PackageName);
 
-template<typename SetKeyFuncs, typename SetAllocator>
-bool FAssetRegistryState::RemovePackageData(const TSet<FAssetIdentifier, SetKeyFuncs, SetAllocator>& AssetIdentifiers)
-{
-	bool bRemoved = false;
-	for (const FAssetIdentifier& AssetIdentifier : AssetIdentifiers)
+	if (DataPtr != nullptr)
 	{
-		FAssetPackageData** DataPtr = CachedPackageData.Find(AssetIdentifier.PackageName);
-
-		if (DataPtr != nullptr)
+		FAssetPackageData* Data = *DataPtr;
+		if (Data != nullptr)
 		{
-			FAssetPackageData* Data = *DataPtr;
-			if (Data != nullptr)
+			CachedPackageData.Remove(PackageName);
+			NumPackageData--;
+
+			// if the package data was preallocated in a block, we can't delete them one at a time,
+			// only the whole chunk in the destructor
+			if (PreallocatedPackageDataBuffers.Num() == 0)
 			{
-				CachedPackageData.Remove(AssetIdentifier.PackageName);
-				NumPackageData--;
-
-				// If the package data was preallocated in a block, we can't delete them one at a time,
-				// only the whole chunk in the destructor
-				if (PreallocatedPackageDataBuffers.Num() == 0)
-				{
-					delete Data;
-				}
-
-				bRemoved = true;
+				delete Data;
 			}
+
+			return true;
 		}
 	}
-	
-	return bRemoved;
+	return false;
 }
 
 bool FAssetRegistryState::IsFilterValid(const FARCompiledFilter& Filter)

@@ -507,9 +507,6 @@ public:
 		bool& bOutRemovedAssetData, bool& bOutRemovedPackageData);
 	ASSETREGISTRY_API void RemoveAssetData(const FSoftObjectPath& SoftObjectPath, bool bRemoveDependencyData,
 		bool& bOutRemovedAssetData, bool& bOutRemovedPackageData);
-	/** Removes a set of asset data from the lookup maps. */
-	ASSETREGISTRY_API void RemoveAssetDatas(TArrayView<FAssetData*> AssetDatas, bool bRemoveDependencyData,
-		TBitArray<>& bOutRemovedAssetData, TBitArray<>& bOutRemovedPackageData);
 
 	/**
 	 * Clear all dependencies of the given category from the given AssetIdentifier (e.g. package).
@@ -675,13 +672,6 @@ private:
 	/** Removes the depends node and updates the dependencies to no longer contain it as as a referencer. */
 	bool RemoveDependsNode(const FAssetIdentifier& Identifier);
 
-	/** Removes a set of depends nodes and updates their dependencies to no longer contain them as as a referencer. */
-	bool RemoveDependsNodes(const TSet<FAssetIdentifier>& Identifiers);
-
-	/** Removes a set of existing package data. Returns true if any were removed, false if all already did not exist. */
-	template<typename SetKeyFuncs, typename SetAllocator>
-	bool RemovePackageData(const TSet<FAssetIdentifier, SetKeyFuncs, SetAllocator>& AssetIdentifiers);
-
 	/** Filter a set of tags and output a copy of the filtered set. */
 	static void FilterTags(const FAssetDataTagMapSharedView& InTagsAndValues, FAssetDataTagMap& OutTagsAndValues,
 		const TSet<FName>* ClassSpecificFilterList, const FAssetRegistrySerializationOptions & Options);
@@ -704,18 +694,6 @@ private:
 		UE::AssetRegistry::Private::FAssetDataPtrIndex AssetIndex,
 #endif
 		bool& bOutRemovedAssetData, bool& bOutRemovedPackageData
-	);
-
-	template<typename BitArrayAllocator>
-	void RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetDatas, bool bRemoveDependencyData,
-		TBitArray<BitArrayAllocator>& bOutRemovedAssetData, TBitArray<BitArrayAllocator>& bOutRemovedPackageData);
-
-	template<typename BitArrayAllocator>
-	void RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetDatas, TArrayView<const FCachedAssetKey> Keys, bool bRemoveDependencyData,
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-		TArrayView<UE::AssetRegistry::Private::FAssetDataPtrIndex> AssetIndices,
-#endif
-		TBitArray<BitArrayAllocator>& bOutRemovedAssetDatas, TBitArray<BitArrayAllocator>& bOutRemovedPackageDatas
 	);
 
 	/** Free slack memory accumulated in cache containers. */

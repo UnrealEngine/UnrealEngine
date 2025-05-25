@@ -508,27 +508,6 @@ void FDependsNode::RemoveReferencer(FDependsNode* InReferencer)
 	::RemoveDependency<0>(InReferencer, Referencers, nullptr, ReferencersIsSorted, bAllowShrinking);
 }
 
-void FDependsNode::RemoveReferencers(const TSet<FDependsNode*>& InReferencers)
-{
-	for (FDependsNodeList::TIterator It = Referencers.CreateIterator(); It; ++It)
-	{
-		if (InReferencers.Contains(*It))
-		{
-			It.RemoveCurrentSwap();
-		}
-	}
-
-	if (ReferencersIsSorted)
-	{
-		Algo::Sort(Referencers);
-	}
-
-	if (bAllowShrinking)
-	{
-		Referencers.Shrink();
-	}
-}
-
 void FDependsNode::RefreshReferencers()
 {
 	if (IsReferencersSorted())
