@@ -399,6 +399,11 @@ FLinearColor FLinearColor::LinearRGBToHSV() const
 	const float RGBMax = FMath::Max3(R, G, B);
 	const float RGBRange = RGBMax - RGBMin;
 
+	if ( RGBMax <= 0.f )
+	{
+		return FLinearColor(0.f,0.f,0.f,A);
+	}
+
 	const float Hue = (RGBMax == RGBMin ? 0.0f :
 					   RGBMax == R    ? FMath::Fmod((((G - B) / RGBRange) * 60.0f) + 360.0f, 360.0f) :
 					   RGBMax == G    ?             (((B - R) / RGBRange) * 60.0f) + 120.0f :
@@ -417,7 +422,7 @@ FLinearColor FLinearColor::LinearRGBToHSV() const
 /** Converts an HSV color to a linear space RGB color */
 FLinearColor FLinearColor::HSVToLinearRGB() const
 {
-	// In this color, R = H, G = S, B = V
+	// In this color, R = H, G = S, B = V  ; H in [0,360] , S&V in [0,1]
 	const float Hue = R;
 	const float Saturation = G;
 	const float Value = B;
@@ -440,7 +445,7 @@ FLinearColor FLinearColor::HSVToLinearRGB() const
 		{3, 1, 0},
 		{0, 1, 2},
 	};
-	const uint32 SwizzleIndex = ((uint32)HDiv60_Floor) % 6;
+	const uint32 SwizzleIndex = ((uint32)HDiv60_Floor) % 6;  // use of uint32 ensures SwizzleIndex can't be negative even if Hue was
 
 	return FLinearColor(RGBValues[RGBSwizzle[SwizzleIndex][0]],
 						RGBValues[RGBSwizzle[SwizzleIndex][1]],

@@ -68,10 +68,24 @@ UCurveLinearColor::UCurveLinearColor(const FObjectInitializer& ObjectInitializer
 #endif
 }
 
+static FLinearColor ClampNonNegative(const FLinearColor & InColor)
+{
+	FLinearColor OutColor;
+	OutColor.R = FMath::Max(InColor.R,0.f);
+	OutColor.G = FMath::Max(InColor.G,0.f);
+	OutColor.B = FMath::Max(InColor.B,0.f);
+	OutColor.A = FMath::Max(InColor.A,0.f);
+	return OutColor;
+}
+
 FLinearColor UCurveLinearColor::GetLinearColorValue( float InTime ) const
 {
 	// Logic copied from .\Engine\Source\Developer\TextureCompressor\Private\TextureCompressorModule.cpp
-	const FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
+	FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
+	
+	// allow > 1.0 at this point but not < 0.0
+	//	we're just about to convert this RGB to HSV, that doesn't support negatives
+	OriginalColor = ClampNonNegative(OriginalColor);
 
 	// Only clamp value if the color is RGB < 1
 	const bool bShouldClampValue = (OriginalColor.R <= 1.0f && OriginalColor.G <= 1.0f && OriginalColor.B <= 1.0f);
@@ -140,7 +154,11 @@ FLinearColor UCurveLinearColor::GetLinearColorValue( float InTime ) const
 FLinearColor UCurveLinearColor::GetClampedLinearColorValue(float InTime) const
 {
 	// Logic copied from .\Engine\Source\Developer\TextureCompressor\Private\TextureCompressorModule.cpp
-	const FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
+	FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
+	
+	// allow > 1.0 at this point but not < 0.0
+	//	we're just about to convert this RGB to HSV, that doesn't support negatives
+	OriginalColor = ClampNonNegative(OriginalColor);
 
 	// Always clamp value
 	const bool bShouldClampValue = true;
@@ -222,6 +240,8 @@ FLinearColor UCurveLinearColor::GetUnadjustedLinearColorValue(float InTime) cons
 	{
 		Result.A = FloatCurves[3].Eval(InTime);
 	}
+	
+	// Result outside [0,1] intentionally allowed here
 
 	return Result;
 }
