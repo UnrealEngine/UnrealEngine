@@ -19,12 +19,7 @@ public class WebSockets : ModuleRules
 
 	protected virtual bool bPlatformSupportEventLoop
 	{
-		get
-		{
-			return
-				Target.Platform == UnrealTargetPlatform.Win64 ||
-				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix);
-		}
+		get => true;
 	}
 
 	protected virtual bool bPlatformSupportsWinHttpWebSockets
