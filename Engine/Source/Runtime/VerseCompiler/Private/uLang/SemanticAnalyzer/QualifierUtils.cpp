@@ -533,15 +533,6 @@ TArray<VstSharedRef> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CS
         case SQualifierResult::EStatus::NotRequired:
             break;
         case SQualifierResult::EStatus::Failed:
-            if (bVerbose)
-            {
-                const Verse::SLocus& Locus = VstIdentifier->Whence();
-                ULANG_LOGF(Display, "failed: %s  %d:%d-%d:%d %s (%s)",
-                    VstIdentifier->GetSnippetPath().AsCString(),
-                    Locus.BeginRow(), Locus.BeginColumn(), Locus.EndRow(), Locus.EndColumn(),
-                    VstIdentifier->GetSourceCStr(),
-                    AsStringLiteral(Expr->GetNodeType()));
-            }
             IdentifiersFailed.Add(CurrentNode);
             break;
         case SQualifierResult::EStatus::Undefined:
