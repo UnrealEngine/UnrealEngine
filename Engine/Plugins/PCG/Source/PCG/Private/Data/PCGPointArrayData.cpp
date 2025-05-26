@@ -63,42 +63,42 @@ void UPCGPointArrayData::CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStart
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Transform))
 		{
-			GetProperty<FTransform>(EPCGPointNativeProperties::Transform)->CopyTo(*PointArrayData->GetProperty<FTransform>(EPCGPointNativeProperties::Transform, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::Transform>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::Transform>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Density))
 		{
-			GetProperty<float>(EPCGPointNativeProperties::Density)->CopyTo(*PointArrayData->GetProperty<float>(EPCGPointNativeProperties::Density, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::Density>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::Density>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::BoundsMin))
 		{
-			GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin)->CopyTo(*PointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::BoundsMin>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::BoundsMin>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::BoundsMax))
 		{
-			GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax)->CopyTo(*PointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::BoundsMax>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::BoundsMax>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Color))
 		{
-			GetProperty<FVector4>(EPCGPointNativeProperties::Color)->CopyTo(*PointArrayData->GetProperty<FVector4>(EPCGPointNativeProperties::Color, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::Color>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::Color>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Steepness))
 		{
-			GetProperty<float>(EPCGPointNativeProperties::Steepness)->CopyTo(*PointArrayData->GetProperty<float>(EPCGPointNativeProperties::Steepness, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::Steepness>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::Steepness>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Seed))
 		{
-			GetProperty<int32>(EPCGPointNativeProperties::Seed)->CopyTo(*PointArrayData->GetProperty<int32>(EPCGPointNativeProperties::Seed, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::Seed>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::Seed>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 
 		if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::MetadataEntry))
 		{
-			GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry)->CopyTo(*PointArrayData->GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry, /*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
+			GetProperty<EPCGPointNativeProperties::MetadataEntry>()->CopyTo(*PointArrayData->GetProperty<EPCGPointNativeProperties::MetadataEntry>(/*bWithInheritance=*/false), ReadStartIndex, WriteStartIndex, Count);
 		}
 	}
 	else
@@ -153,42 +153,42 @@ void UPCGPointArrayData::FlattenPropertiesIfNeeded(EPCGPointNativeProperties Pro
 {	
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::Transform))
 	{
-		FlattenPropertyIfNeeded<FTransform>(EPCGPointNativeProperties::Transform);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::Transform>();
 	}
 	
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::Steepness))
 	{
-		FlattenPropertyIfNeeded<float>(EPCGPointNativeProperties::Steepness);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::Steepness>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::BoundsMin))
 	{
-		FlattenPropertyIfNeeded<FVector>(EPCGPointNativeProperties::BoundsMin);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::BoundsMin>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::BoundsMax))
 	{
-		FlattenPropertyIfNeeded<FVector>(EPCGPointNativeProperties::BoundsMax);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::BoundsMax>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::Color))
 	{
-		FlattenPropertyIfNeeded<FVector4>(EPCGPointNativeProperties::Color);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::Color>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::Density))
 	{
-		FlattenPropertyIfNeeded<float>(EPCGPointNativeProperties::Density);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::Density>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::Seed))
 	{
-		FlattenPropertyIfNeeded<int32>(EPCGPointNativeProperties::Seed);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::Seed>();
 	}
 
 	if (EnumHasAnyFlags(Properties, EPCGPointNativeProperties::MetadataEntry))
 	{
-		FlattenPropertyIfNeeded<int64>(EPCGPointNativeProperties::MetadataEntry);
+		FlattenPropertyIfNeeded<EPCGPointNativeProperties::MetadataEntry>();
 	}
 }
 
@@ -233,100 +233,101 @@ void UPCGPointArrayData::CopyUnallocatedPropertiesFrom(const UPCGBasePointData* 
 
 	if (const UPCGPointArrayData* InPointArrayData = Cast<UPCGPointArrayData>(InPointData))
 	{
-		InPointArrayData->GetProperty<FTransform>(EPCGPointNativeProperties::Transform)->CopyUnallocatedProperty(*GetProperty<FTransform>(EPCGPointNativeProperties::Transform, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<float>(EPCGPointNativeProperties::Density)->CopyUnallocatedProperty(*GetProperty<float>(EPCGPointNativeProperties::Density, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin)->CopyUnallocatedProperty(*GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax)->CopyUnallocatedProperty(*GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<FVector4>(EPCGPointNativeProperties::Color)->CopyUnallocatedProperty(*GetProperty<FVector4>(EPCGPointNativeProperties::Color, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<float>(EPCGPointNativeProperties::Steepness)->CopyUnallocatedProperty(*GetProperty<float>(EPCGPointNativeProperties::Steepness, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<int32>(EPCGPointNativeProperties::Seed)->CopyUnallocatedProperty(*GetProperty<int32>(EPCGPointNativeProperties::Seed, /*bWithInheritance=*/false));
-		InPointArrayData->GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry)->CopyUnallocatedProperty(*GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry, /*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::Transform>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::Transform>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::Density>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::Density>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::BoundsMin>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::BoundsMin>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::BoundsMax>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::BoundsMax>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::Color>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::Color>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::Steepness>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::Steepness>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::Seed>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::Seed>(/*bWithInheritance=*/false));
+		InPointArrayData->GetProperty<EPCGPointNativeProperties::MetadataEntry>()->CopyUnallocatedProperty(*GetProperty<EPCGPointNativeProperties::MetadataEntry>(/*bWithInheritance=*/false));
 	}
 }
 
-TPCGValueRange<FTransform> UPCGPointArrayData::GetTransformValueRange(bool bAllocate)
+FPCGPointTransform::ValueRange UPCGPointArrayData::GetTransformValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Transform);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Transform>();
 	return PointArray.GetTransformValueRange(bAllocate); 
 }
 
-TPCGValueRange<float> UPCGPointArrayData::GetDensityValueRange(bool bAllocate)
+FPCGPointDensity::ValueRange UPCGPointArrayData::GetDensityValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Density);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Density>();
 	return PointArray.GetDensityValueRange(bAllocate); 
 }
 
-TPCGValueRange<FVector> UPCGPointArrayData::GetBoundsMinValueRange(bool bAllocate)
+FPCGPointBoundsMin::ValueRange UPCGPointArrayData::GetBoundsMinValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::BoundsMin);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::BoundsMin>();
 	return PointArray.GetBoundsMinValueRange(bAllocate); 
 }
 
-TPCGValueRange<FVector> UPCGPointArrayData::GetBoundsMaxValueRange(bool bAllocate)
+FPCGPointBoundsMax::ValueRange UPCGPointArrayData::GetBoundsMaxValueRange(bool bAllocate)
 {
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::BoundsMax);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::BoundsMax>();
 	return PointArray.GetBoundsMaxValueRange(bAllocate); 
 }
 
-TPCGValueRange<FVector4> UPCGPointArrayData::GetColorValueRange(bool bAllocate)
+FPCGPointColor::ValueRange UPCGPointArrayData::GetColorValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Color);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Color>();
 	return PointArray.GetColorValueRange(bAllocate); 
 }
 
-TPCGValueRange<float> UPCGPointArrayData::GetSteepnessValueRange(bool bAllocate)
+FPCGPointSteepness::ValueRange UPCGPointArrayData::GetSteepnessValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Steepness);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Steepness>();
 	return PointArray.GetSteepnessValueRange(bAllocate); 
 }
 
-TPCGValueRange<int32> UPCGPointArrayData::GetSeedValueRange(bool bAllocate)
+FPCGPointSeed::ValueRange UPCGPointArrayData::GetSeedValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::Seed);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::Seed>();
 	return PointArray.GetSeedValueRange(bAllocate); 
 }
-TPCGValueRange<int64> UPCGPointArrayData::GetMetadataEntryValueRange(bool bAllocate)
+
+FPCGPointMetadataEntry::ValueRange UPCGPointArrayData::GetMetadataEntryValueRange(bool bAllocate)
 { 
-	FlattenPropertiesIfNeeded(EPCGPointNativeProperties::MetadataEntry);
+	FlattenPropertyIfNeeded<EPCGPointNativeProperties::MetadataEntry>();
 	return PointArray.GetMetadataEntryValueRange(bAllocate); 
 }
 
-TConstPCGValueRange<FTransform> UPCGPointArrayData::GetConstTransformValueRange() const
+FPCGPointTransform::ConstValueRange UPCGPointArrayData::GetConstTransformValueRange() const
 { 
-	return GetProperty<FTransform>(EPCGPointNativeProperties::Transform)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::Transform>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<float> UPCGPointArrayData::GetConstDensityValueRange() const
+FPCGPointDensity::ConstValueRange UPCGPointArrayData::GetConstDensityValueRange() const
 { 
-	return GetProperty<float>(EPCGPointNativeProperties::Density)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::Density>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<FVector> UPCGPointArrayData::GetConstBoundsMinValueRange() const
+FPCGPointBoundsMin::ConstValueRange UPCGPointArrayData::GetConstBoundsMinValueRange() const
 { 
-	return GetProperty<FVector>(EPCGPointNativeProperties::BoundsMin)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::BoundsMin>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<FVector> UPCGPointArrayData::GetConstBoundsMaxValueRange() const
+FPCGPointBoundsMax::ConstValueRange UPCGPointArrayData::GetConstBoundsMaxValueRange() const
 { 
-	return GetProperty<FVector>(EPCGPointNativeProperties::BoundsMax)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::BoundsMax>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<FVector4> UPCGPointArrayData::GetConstColorValueRange() const
+FPCGPointColor::ConstValueRange UPCGPointArrayData::GetConstColorValueRange() const
 { 
-	return GetProperty<FVector4>(EPCGPointNativeProperties::Color)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::Color>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<float> UPCGPointArrayData::GetConstSteepnessValueRange() const
+FPCGPointSteepness::ConstValueRange UPCGPointArrayData::GetConstSteepnessValueRange() const
 { 
-	return GetProperty<float>(EPCGPointNativeProperties::Steepness)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::Steepness>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<int32> UPCGPointArrayData::GetConstSeedValueRange() const
+FPCGPointSeed::ConstValueRange UPCGPointArrayData::GetConstSeedValueRange() const
 { 
-	return GetProperty<int32>(EPCGPointNativeProperties::Seed)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::Seed>()->GetConstValueRange();
 }
 
-TConstPCGValueRange<int64> UPCGPointArrayData::GetConstMetadataEntryValueRange() const
+FPCGPointMetadataEntry::ConstValueRange UPCGPointArrayData::GetConstMetadataEntryValueRange() const
 { 
-	return GetProperty<int64>(EPCGPointNativeProperties::MetadataEntry)->GetConstValueRange();
+	return GetProperty<EPCGPointNativeProperties::MetadataEntry>()->GetConstValueRange();
 }

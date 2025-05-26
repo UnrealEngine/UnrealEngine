@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "PCGPointPropertiesTraits.h"
+
 #include "HAL/IConsoleManager.h"
 
 #include "PCGCommon.generated.h"
@@ -63,23 +65,6 @@ namespace PCGPointCustomPropertyNames
 	const FName LocalSizeName = TEXT("LocalSize");
 	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
 }
-
-// Value names need to match EPCGPointProperties
-UENUM(meta = (Bitflags))
-enum class EPCGPointNativeProperties : uint32
-{
-	None = 0 UMETA(Hidden),
-	Transform = 1 << 0,
-	Density = 1 << 1,
-	BoundsMin = 1 << 2,
-	BoundsMax = 1 << 3,
-	Color = 1 << 4,
-	Steepness = 1 << 5,
-	Seed = 1 << 6,
-	MetadataEntry = 1 << 7,
-	All = Transform | Density | BoundsMin | BoundsMax | Color | Steepness | Seed | MetadataEntry,
-};
-ENUM_CLASS_FLAGS(EPCGPointNativeProperties);
 
 UENUM(meta = (Bitflags))
 enum class EPCGChangeType : uint32

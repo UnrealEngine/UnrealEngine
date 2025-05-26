@@ -93,23 +93,23 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API virtual TArray<FTransform> GetTransformsCopy() const override;
 
-	UE_API virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointTransform::ValueRange GetTransformValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointDensity::ValueRange GetDensityValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointBoundsMin::ValueRange GetBoundsMinValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointBoundsMax::ValueRange GetBoundsMaxValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointColor::ValueRange GetColorValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointSteepness::ValueRange GetSteepnessValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointSeed::ValueRange GetSeedValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointMetadataEntry::ValueRange GetMetadataEntryValueRange(bool bAllocate = true) override;
 
-	UE_API virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
-	UE_API virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
-	UE_API virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
-	UE_API virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
-	UE_API virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
+	UE_API virtual FPCGPointTransform::ConstValueRange GetConstTransformValueRange() const override;
+	UE_API virtual FPCGPointDensity::ConstValueRange GetConstDensityValueRange() const override;
+	UE_API virtual FPCGPointBoundsMin::ConstValueRange GetConstBoundsMinValueRange() const override;
+	UE_API virtual FPCGPointBoundsMax::ConstValueRange GetConstBoundsMaxValueRange() const override;
+	UE_API virtual FPCGPointColor::ConstValueRange GetConstColorValueRange() const override;
+	UE_API virtual FPCGPointSteepness::ConstValueRange GetConstSteepnessValueRange() const override;
+	UE_API virtual FPCGPointSeed::ConstValueRange GetConstSeedValueRange() const override;
+	UE_API virtual FPCGPointMetadataEntry::ConstValueRange GetConstMetadataEntryValueRange() const override;
 	
 	UE_API virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
 

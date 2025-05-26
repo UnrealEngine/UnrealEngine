@@ -44,23 +44,23 @@ public:
 
 	virtual TArray<FTransform> GetTransformsCopy() const { return PointArray.GetTransformCopy(); }
 
-	UE_API virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
-	UE_API virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointTransform::ValueRange GetTransformValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointDensity::ValueRange GetDensityValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointBoundsMin::ValueRange GetBoundsMinValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointBoundsMax::ValueRange GetBoundsMaxValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointColor::ValueRange GetColorValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointSteepness::ValueRange GetSteepnessValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointSeed::ValueRange GetSeedValueRange(bool bAllocate = true) override;
+	UE_API virtual FPCGPointMetadataEntry::ValueRange GetMetadataEntryValueRange(bool bAllocate = true) override;
 
-	UE_API virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
-	UE_API virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
-	UE_API virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
-	UE_API virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
-	UE_API virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
-	UE_API virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
+	UE_API virtual FPCGPointTransform::ConstValueRange GetConstTransformValueRange() const override;
+	UE_API virtual FPCGPointDensity::ConstValueRange GetConstDensityValueRange() const override;
+	UE_API virtual FPCGPointBoundsMin::ConstValueRange GetConstBoundsMinValueRange() const override;
+	UE_API virtual FPCGPointBoundsMax::ConstValueRange GetConstBoundsMaxValueRange() const override;
+	UE_API virtual FPCGPointColor::ConstValueRange GetConstColorValueRange() const override;
+	UE_API virtual FPCGPointSteepness::ConstValueRange GetConstSteepnessValueRange() const override;
+	UE_API virtual FPCGPointSeed::ConstValueRange GetConstSeedValueRange() const override;
+	UE_API virtual FPCGPointMetadataEntry::ConstValueRange GetConstMetadataEntryValueRange() const override;
 	//~End UPCGBasePointData Interface
 		
 protected:
@@ -69,150 +69,121 @@ protected:
 private:
 	UE_API void FlattenPropertiesIfNeeded(EPCGPointNativeProperties Property = EPCGPointNativeProperties::All);
 
-	template<class T>
-	FPCGPointArrayProperty<T>* GetProperty(EPCGPointNativeProperties Property, bool bWithInheritance = true)
+	template<EPCGPointNativeProperties Property>
+	FPCGPointArrayProperty<typename TPCGPointNativeProperty<Property>::Type>* GetProperty(bool bWithInheritance = true)
 	{
 		if (bWithInheritance)
 		{
-			if (EnumHasAnyFlags(InheritedProperties, Property))
+			if (EnumHasAnyFlags(InheritedProperties, TPCGPointNativeProperty<Property>::EnumValue))
 			{
 				check(ParentData);
-				return ParentData->GetProperty<T>(Property, bWithInheritance);
+				return ParentData->GetProperty<Property>(bWithInheritance);
 			}
 		}
 
-		if constexpr (std::is_same_v<T, FTransform>)
+		if constexpr (Property == EPCGPointNativeProperties::Transform)
 		{
-			if (Property == EPCGPointNativeProperties::Transform)
-			{
-				return &PointArray.Transform;
-			}
+			return &PointArray.Transform;
 		}
-		else if constexpr (std::is_same_v<T, float>)
+		else if constexpr (Property == EPCGPointNativeProperties::Density)
 		{
-			if (Property == EPCGPointNativeProperties::Density)
-			{
-				return &PointArray.Density;
-			}
-			else if (Property == EPCGPointNativeProperties::Steepness)
-			{
-				return &PointArray.Steepness;
-			}
+			return &PointArray.Density;
 		}
-		else if constexpr (std::is_same_v<T, FVector>)
+		else if constexpr (Property == EPCGPointNativeProperties::Steepness)
 		{
-			if (Property == EPCGPointNativeProperties::BoundsMin)
-			{
-				return &PointArray.BoundsMin;
-			}
-			else if (Property == EPCGPointNativeProperties::BoundsMax)
-			{
-				return &PointArray.BoundsMax;
-			}
+			return &PointArray.Steepness;
 		}
-		else if constexpr (std::is_same_v<T, FVector4>)
+		else if constexpr (Property == EPCGPointNativeProperties::BoundsMin)
 		{
-			if (Property == EPCGPointNativeProperties::Color)
-			{
-				return &PointArray.Color;
-			}
+			return &PointArray.BoundsMin;
 		}
-		else if constexpr (std::is_same_v<T, int32>)
+		else if constexpr (Property == EPCGPointNativeProperties::BoundsMax)
 		{
-			if (Property == EPCGPointNativeProperties::Seed)
-			{
-				return &PointArray.Seed;
-			}
+			return &PointArray.BoundsMax;
 		}
-		else if constexpr (std::is_same_v<T, int64>)
+		else if constexpr (Property == EPCGPointNativeProperties::Color)
 		{
-			if (Property == EPCGPointNativeProperties::MetadataEntry)
-			{
-				return &PointArray.MetadataEntry;
-			}
+			return &PointArray.Color;
 		}
-
-		check(false);
-		return nullptr;
+		else if constexpr (Property == EPCGPointNativeProperties::Seed)
+		{
+			return &PointArray.Seed;
+		}
+		else if constexpr (Property == EPCGPointNativeProperties::MetadataEntry)
+		{
+			return &PointArray.MetadataEntry;
+		}
+		else
+		{
+			static_assert(TPCGPointUnsupportedProperty<Property>::Value, "Unsupported EPCGPointNativeProperties value");
+			return nullptr;
+		}
 	}
 
-	template<class T>
-	const FPCGPointArrayProperty<T>* GetProperty(EPCGPointNativeProperties Property, bool bWithInheritance = true) const
+	template<EPCGPointNativeProperties Property>
+	const FPCGPointArrayProperty<typename TPCGPointNativeProperty<Property>::Type>* GetProperty(bool bWithInheritance = true) const
 	{
 		if (bWithInheritance)
 		{
-			if (EnumHasAnyFlags(InheritedProperties, Property))
+			if (EnumHasAnyFlags(InheritedProperties, TPCGPointNativeProperty<Property>::EnumValue))
 			{
 				check(ParentData);
-				return ParentData->GetProperty<T>(Property, bWithInheritance);
+				return ParentData->GetProperty<Property>(bWithInheritance);
 			}
 		}
 
-		if constexpr (std::is_same_v<T, FTransform>)
+		if constexpr (Property == EPCGPointNativeProperties::Transform)
 		{
-			if (Property == EPCGPointNativeProperties::Transform)
-			{
-				return &PointArray.Transform;
-			}
+			return &PointArray.Transform;
 		}
-		else if constexpr (std::is_same_v<T, float>)
+		else if constexpr (Property == EPCGPointNativeProperties::Density)
 		{
-			if (Property == EPCGPointNativeProperties::Density)
-			{
-				return &PointArray.Density;
-			}
-			else if (Property == EPCGPointNativeProperties::Steepness)
-			{
-				return &PointArray.Steepness;
-			}
+			return &PointArray.Density;
 		}
-		else if constexpr (std::is_same_v<T, FVector>)
+		else if constexpr (Property == EPCGPointNativeProperties::Steepness)
 		{
-			if (Property == EPCGPointNativeProperties::BoundsMin)
-			{
-				return &PointArray.BoundsMin;
-			}
-			else if (Property == EPCGPointNativeProperties::BoundsMax)
-			{
-				return &PointArray.BoundsMax;
-			}
+			return &PointArray.Steepness;
 		}
-		else if constexpr (std::is_same_v<T, FVector4>)
+		else if constexpr (Property == EPCGPointNativeProperties::BoundsMin)
 		{
-			if (Property == EPCGPointNativeProperties::Color)
-			{
-				return &PointArray.Color;
-			}
+			return &PointArray.BoundsMin;
 		}
-		else if constexpr (std::is_same_v<T, int32>)
+		else if constexpr (Property == EPCGPointNativeProperties::BoundsMax)
 		{
-			if (Property == EPCGPointNativeProperties::Seed)
-			{
-				return &PointArray.Seed;
-			}
+			return &PointArray.BoundsMax;
 		}
-		else if constexpr (std::is_same_v<T, int64>)
+		else if constexpr (Property == EPCGPointNativeProperties::Color)
 		{
-			if (Property == EPCGPointNativeProperties::MetadataEntry)
-			{
-				return &PointArray.MetadataEntry;
-			}
+			return &PointArray.Color;
 		}
-
-		check(false);
-		return nullptr;
+		else if constexpr (Property == EPCGPointNativeProperties::Seed)
+		{
+			return &PointArray.Seed;
+		}
+		else if constexpr (Property == EPCGPointNativeProperties::MetadataEntry)
+		{
+			return &PointArray.MetadataEntry;
+		}
+		else
+		{
+			static_assert(TPCGPointUnsupportedProperty<Property>::Value, "Unsupported EPCGPointNativeProperties value");
+			return nullptr;
+		}
 	}
 
-	template<class T>
-	bool FlattenPropertyIfNeeded(EPCGPointNativeProperties NativeProperty)
+	template<EPCGPointNativeProperties NativeProperty>
+	bool FlattenPropertyIfNeeded()
 	{
-		if (!EnumHasAnyFlags(InheritedProperties, NativeProperty))
+		using PropertyType = typename TPCGPointNativeProperty<NativeProperty>::Type;
+		EPCGPointNativeProperties EnumValue = TPCGPointNativeProperty<NativeProperty>::EnumValue;
+
+		if (!EnumHasAnyFlags(InheritedProperties, EnumValue))
 		{
 			return false;
 		}
 
-		const FPCGPointArrayProperty<T>* InheritedProperty = GetProperty<T>(NativeProperty, /*bWithInheritance=*/true);
-		FPCGPointArrayProperty<T>* Property = GetProperty<T>(NativeProperty, /*bWithInheritance=*/false);
+		const FPCGPointArrayProperty<PropertyType>* InheritedProperty = GetProperty<NativeProperty>(/*bWithInheritance=*/true);
+		FPCGPointArrayProperty<PropertyType>* Property = GetProperty<NativeProperty>(/*bWithInheritance=*/false);
 
 		// Should not be equal since InheritedProperties contains that property
 		if (ensure(InheritedProperty != Property))
@@ -226,7 +197,7 @@ private:
 			InheritedProperty->CopyTo(*Property, 0, 0, Property->Num());
 		}
 
-		EnumRemoveFlags(InheritedProperties, NativeProperty);
+		EnumRemoveFlags(InheritedProperties, EnumValue);
 
 		if (InheritedProperties == EPCGPointNativeProperties::None)
 		{

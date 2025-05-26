@@ -339,7 +339,7 @@ namespace PCGCustomAccessor
 }
 
 template <typename T, typename R = T>
-class FPCGNativePointPropertyConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T, R>>
+class UE_DEPRECATED(5.7, "Use FPCGNativePointPropertyEnumConstAccessor instead") FPCGNativePointPropertyConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyConstAccessor<T, R>>
 {
 public:
 	using Type = T;
@@ -372,7 +372,7 @@ private:
 };
 
 template <typename T, typename R = T>
-class FPCGNativePointPropertyAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>
+class UE_DEPRECATED(5.7, "Use FPCGNativePointPropertyEnumAccessor instead") FPCGNativePointPropertyAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyAccessor<T, R>>
 {
 public:
 	using Type = T;
@@ -429,6 +429,101 @@ public:
 
 private:
 	TPCGValueRange<R> ValueRange;
+};
+
+template <EPCGPointNativeProperties Property>
+class FPCGNativePointPropertyEnumConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyEnumConstAccessor<Property>>
+{
+public:
+	using Type = TPCGPointNativeProperty<Property>::AccessorType;
+	using PropertyType = TPCGPointNativeProperty<Property>::Type;
+	using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyEnumConstAccessor<Property>>;
+
+	FPCGNativePointPropertyEnumConstAccessor(const UPCGBasePointData* InPointData)
+		: Super(/*bReadOnly=*/true)
+	{
+		ValueRange = InPointData->GetConstValueRange<Property>();
+	}
+
+	FPCGNativePointPropertyEnumConstAccessor(UPCGBasePointData* InPointData)
+		: Super(/*bReadOnly=*/true)
+	{
+		ValueRange = InPointData->GetConstValueRange<Property>();
+	}
+
+	bool GetRangeImpl(TArrayView<Type> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
+	{
+		return PCGCustomAccessor::GetRange(OutValues, StartIndex, Keys, ValueRange);
+	}
+
+	bool SetRangeImpl(TArrayView<const Type> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	{
+		return false;
+	}
+
+private:
+	typename TPCGPointNativeProperty<Property>::ConstValueRange ValueRange;
+};
+
+template <EPCGPointNativeProperties Property>
+class FPCGNativePointPropertyEnumAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyEnumAccessor<Property>>
+{
+public:
+	using Type = TPCGPointNativeProperty<Property>::AccessorType;
+	using PropertyType = TPCGPointNativeProperty<Property>::Type;
+	using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyEnumAccessor<Property>>;
+
+	FPCGNativePointPropertyEnumAccessor(const UPCGBasePointData* InPointData)
+		: Super(/*bReadOnly=*/false)
+	{
+		ValueRange = const_cast<UPCGBasePointData*>(InPointData)->GetValueRange<Property>(/*bAllocate=*/ true);
+	}
+
+	FPCGNativePointPropertyEnumAccessor(UPCGBasePointData* InPointData)
+		: Super(/*bReadOnly=*/false)
+	{
+		ValueRange = InPointData->GetValueRange<Property>(/*bAllocate=*/true);
+	}
+
+	bool GetRangeImpl(TArrayView<Type> OutValues, int32 StartIndex, const IPCGAttributeAccessorKeys& Keys) const
+	{
+		return PCGCustomAccessor::GetRange<Type>(OutValues, StartIndex, Keys, ValueRange);
+	}
+
+	bool SetRangeImpl(TArrayView<const Type> InValues, int32 StartIndex, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	{
+		if (Keys.IsReadOnly())
+		{
+			return false;
+		}
+
+		TArray<int32> KeyIndices;
+		bool bContiguous = false;
+		if (!Keys.GetKeyIndices(StartIndex, InValues.Num(), KeyIndices, bContiguous))
+		{
+			return false;
+		}
+
+		if (bContiguous)
+		{
+			for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
+			{
+				ValueRange[StartIndex + InIndex] = (PropertyType)InValues[InIndex];
+			}
+		}
+		else
+		{
+			for (int32 InIndex = 0; InIndex < InValues.Num(); ++InIndex)
+			{
+				ValueRange[KeyIndices[InIndex]] = (PropertyType)InValues[InIndex];
+			}
+		}
+
+		return true;
+	}
+
+private:
+	typename TPCGPointNativeProperty<Property>::ValueRange ValueRange;
 };
 
 template <typename T, typename... Args>

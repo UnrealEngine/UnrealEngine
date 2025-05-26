@@ -14,8 +14,8 @@ class FPCGValueRangeTestBaseClass : public FPCGTestBaseClass
 public:
 	using FPCGTestBaseClass::FPCGTestBaseClass;
 
-	template <typename T>
-	bool TestRange(const EPCGPointNativeProperties& NativeProperty)
+	template <EPCGPointNativeProperties Property>
+	bool TestRange()
 	{
 		const int32 NumPoints = 100;
 		const int32 Seed = 42;
@@ -23,8 +23,8 @@ public:
 		UPCGPointData* PointDataA = PCGTestsCommon::CreateRandomPointData<UPCGPointData>(NumPoints, Seed, /*bRandomDensity=*/true);
 		UPCGPointArrayData* PointDataB = PCGTestsCommon::CreateRandomPointData<UPCGPointArrayData>(NumPoints, Seed, /*bRandomDensity=*/true);
 
-		const TConstPCGValueRange<T> RangeA = PointDataA->GetConstValueRange<T>(NativeProperty);
-		const TConstPCGValueRange<T> RangeB = PointDataB->GetConstValueRange<T>(NativeProperty);
+		const typename TPCGPointNativeProperty<Property>::ConstValueRange RangeA = PointDataA->GetConstValueRange<Property>();
+		const typename TPCGPointNativeProperty<Property>::ConstValueRange RangeB = PointDataB->GetConstValueRange<Property>();
 
 		UTEST_EQUAL("RangeA.Num() == RangeB.Num()", RangeA.Num(), RangeB.Num());
 
@@ -114,42 +114,42 @@ bool FPCGValueRangeTest_Base::RunTest(const FString& Parameters)
 
 bool FPCGValueRangeTest_PointData_Transform::RunTest(const FString& Parameters)
 {
-	return TestRange<FTransform>(EPCGPointNativeProperties::Transform);
+	return TestRange<EPCGPointNativeProperties::Transform>();
 }
 
 bool FPCGValueRangeTest_PointData_Steepness::RunTest(const FString& Parameters)
 {
-	return TestRange<float>(EPCGPointNativeProperties::Steepness);
+	return TestRange<EPCGPointNativeProperties::Steepness>();
 }
 
 bool FPCGValueRangeTest_PointData_BoundsMin::RunTest(const FString& Parameters)
 {
-	return TestRange<FVector>(EPCGPointNativeProperties::BoundsMin);
+	return TestRange<EPCGPointNativeProperties::BoundsMin>();
 }
 
 bool FPCGValueRangeTest_PointData_BoundsMax::RunTest(const FString& Parameters)
 {
-	return TestRange<FVector>(EPCGPointNativeProperties::BoundsMax);
+	return TestRange<EPCGPointNativeProperties::BoundsMax>();
 }
 
 bool FPCGValueRangeTest_PointData_Color::RunTest(const FString& Parameters)
 {
-	return TestRange<FVector4>(EPCGPointNativeProperties::Color);
+	return TestRange<EPCGPointNativeProperties::Color>();
 }
 
 bool FPCGValueRangeTest_PointData_Seed::RunTest(const FString& Parameters)
 {
-	return TestRange<int32>(EPCGPointNativeProperties::Seed);
+	return TestRange<EPCGPointNativeProperties::Seed>();
 }
 
 bool FPCGValueRangeTest_PointData_Density::RunTest(const FString& Parameters)
 {
-	return TestRange<float>(EPCGPointNativeProperties::Density);
+	return TestRange<EPCGPointNativeProperties::Density>();
 }
 
 bool FPCGValueRangeTest_PointData_MetadataEntry::RunTest(const FString& Parameters)
 {
-	return TestRange<int64>(EPCGPointNativeProperties::MetadataEntry);
+	return TestRange<EPCGPointNativeProperties::MetadataEntry>();
 }
 
 #endif // WITH_EDITOR

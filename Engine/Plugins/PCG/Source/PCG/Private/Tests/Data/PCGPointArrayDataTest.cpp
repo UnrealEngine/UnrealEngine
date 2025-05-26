@@ -10,13 +10,13 @@ class FPCGPointArrayDataTestBaseClass : public FPCGTestBaseClass
 public:
 	using FPCGTestBaseClass::FPCGTestBaseClass;
 
-	template <typename T>
-	bool TestEqualRange(const UPCGBasePointData* PointDataA, const UPCGBasePointData* PointDataB, const EPCGPointNativeProperties& NativeProperty)
+	template <EPCGPointNativeProperties NativeProperty>
+	bool TestEqualRange(const UPCGBasePointData* PointDataA, const UPCGBasePointData* PointDataB)
 	{		
-		const TConstPCGValueRange<T> RangeA = PointDataA->GetConstValueRange<T>(NativeProperty);
-		const TConstPCGValueRange<T> RangeB = PointDataB->GetConstValueRange<T>(NativeProperty);
+		const typename TPCGPointNativeProperty<NativeProperty>::ConstValueRange RangeA = PointDataA->GetConstValueRange<NativeProperty>();
+		const typename TPCGPointNativeProperty<NativeProperty>::ConstValueRange RangeB = PointDataB->GetConstValueRange<NativeProperty>();
 
-		const FString PropertyName = StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)NativeProperty);
+		const FString PropertyName = StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)TPCGPointNativeProperty<NativeProperty>::EnumValue);
 		UTEST_EQUAL(PCG_FMT("Property %s : RangeA.Num() == RangeB.Num()", *PropertyName), RangeA.Num(), RangeB.Num());
 
 		for (int32 i = 0; i < RangeA.Num(); ++i)
@@ -29,42 +29,42 @@ public:
 
 	bool TestEqualData(const UPCGBasePointData* PointDataA, const UPCGBasePointData* PointDataB)
 	{
-		if (!TestEqualRange<FTransform>(PointDataA, PointDataB, EPCGPointNativeProperties::Transform))
+		if (!TestEqualRange<EPCGPointNativeProperties::Transform>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<float>(PointDataA, PointDataB, EPCGPointNativeProperties::Density))
+		if (!TestEqualRange<EPCGPointNativeProperties::Density>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<FVector>(PointDataA, PointDataB, EPCGPointNativeProperties::BoundsMin))
+		if (!TestEqualRange<EPCGPointNativeProperties::BoundsMin>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<FVector>(PointDataA, PointDataB, EPCGPointNativeProperties::BoundsMax))
+		if (!TestEqualRange<EPCGPointNativeProperties::BoundsMax>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<FVector4>(PointDataA, PointDataB, EPCGPointNativeProperties::Color))
+		if (!TestEqualRange<EPCGPointNativeProperties::Color>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<float>(PointDataA, PointDataB, EPCGPointNativeProperties::Steepness))
+		if (!TestEqualRange<EPCGPointNativeProperties::Steepness>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<int32>(PointDataA, PointDataB, EPCGPointNativeProperties::Seed))
+		if (!TestEqualRange<EPCGPointNativeProperties::Seed>(PointDataA, PointDataB))
 		{
 			return false;
 		}
 
-		if (!TestEqualRange<int64>(PointDataA, PointDataB, EPCGPointNativeProperties::MetadataEntry))
+		if (!TestEqualRange<EPCGPointNativeProperties::MetadataEntry>(PointDataA, PointDataB))
 		{
 			return false;
 		}
@@ -369,22 +369,22 @@ bool FPCGPointArrayDataCopyPropertyOverInheritedPropertyTest::RunTest(const FStr
 	OtherData->CopyPropertiesTo(ChildData, 0, 0, OtherData->GetNumPoints(), EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Seed);
 	TestTrue("ChildData has parent (after CopyPropertiesTo)", ChildData->HasSpatialDataParent());
 
-	if (!TestEqualRange<FVector4>(ChildData, OtherData, EPCGPointNativeProperties::Color))
+	if (!TestEqualRange<EPCGPointNativeProperties::Color>(ChildData, OtherData))
 	{
 		return false;
 	}
 
-	if (!TestEqualRange<int32>(ChildData, OtherData, EPCGPointNativeProperties::Seed))
+	if (!TestEqualRange<EPCGPointNativeProperties::Seed>(ChildData, OtherData))
 	{
 		return false;
 	}
 
-	if (!TestEqualRange<FTransform>(ChildData, ParentData, EPCGPointNativeProperties::Transform))
+	if (!TestEqualRange<EPCGPointNativeProperties::Transform>(ChildData, ParentData))
 	{
 		return false;
 	}
 
-	if (!TestEqualRange<float>(ChildData, ParentData, EPCGPointNativeProperties::Density))
+	if (!TestEqualRange<EPCGPointNativeProperties::Density>(ChildData, ParentData))
 	{
 		return false;
 	}

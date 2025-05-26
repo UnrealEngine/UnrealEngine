@@ -966,16 +966,16 @@ namespace PCGDeterminismTests
 		return false;
 	}
 
-	template<class T>
-	bool CompareProperty(const UPCGBasePointData* FirstPointData, const UPCGBasePointData* SecondPointData, EPCGPointNativeProperties Property)
+	template<EPCGPointNativeProperties Property>
+	bool CompareProperty(const UPCGBasePointData* FirstPointData, const UPCGBasePointData* SecondPointData)
 	{
-		const TConstPCGValueRange<T> FirstRange = FirstPointData->GetConstValueRange<T>(Property);
-		const TConstPCGValueRange<T> SecondRange = SecondPointData->GetConstValueRange<T>(Property);
+		const typename TPCGPointNativeProperty<Property>::ConstValueRange FirstRange = FirstPointData->GetConstValueRange<Property>();
+		const typename TPCGPointNativeProperty<Property>::ConstValueRange SecondRange = SecondPointData->GetConstValueRange<Property>();
 		check(FirstRange.Num() == SecondRange.Num());
 
 		for (int32 Index = 0; Index < FirstRange.Num(); ++Index)
 		{
-			if (!PCG::Private::MetadataTraits<T>::Equal(FirstRange[Index], SecondRange[Index]))
+			if (!PCG::Private::MetadataTraits<typename TPCGPointNativeProperty<Property>::Type>::Equal(FirstRange[Index], SecondRange[Index]))
 			{
 				return false;
 			}
@@ -1001,32 +1001,32 @@ namespace PCGDeterminismTests
 			return false;
 		}
 
-		if (!CompareProperty<float>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Steepness))
+		if (!CompareProperty<EPCGPointNativeProperties::Steepness>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
 
-		if (!CompareProperty<float>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Density))
+		if (!CompareProperty<EPCGPointNativeProperties::Density>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
 		
-		if (!CompareProperty<FVector>(FirstPointData, SecondPointData, EPCGPointNativeProperties::BoundsMin))
+		if (!CompareProperty<EPCGPointNativeProperties::BoundsMin>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
 		
-		if (!CompareProperty<FVector>(FirstPointData, SecondPointData, EPCGPointNativeProperties::BoundsMax))
+		if (!CompareProperty<EPCGPointNativeProperties::BoundsMax>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
 		
-		if (!CompareProperty<FVector4>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Color))
+		if (!CompareProperty<EPCGPointNativeProperties::Color>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}
 		
-		if (!CompareProperty<FTransform>(FirstPointData, SecondPointData, EPCGPointNativeProperties::Transform))
+		if (!CompareProperty<EPCGPointNativeProperties::Transform>(FirstPointData, SecondPointData))
 		{
 			return false;
 		}

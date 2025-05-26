@@ -16,10 +16,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointData)
 
-#define PCG_POINTDATA_MAKERANGE_BASE(RangeType, MakeViewType, Type, Field) RangeType<Type>(MakeViewType(sizeof(FPCGPoint), Points.IsEmpty() ? nullptr : &Points[0].Field, Points.Num()));
+#define PCG_POINTDATA_MAKERANGE_BASE(RangeType, MakeViewType, Property, Field) RangeType<TPCGPointNativeProperty<Property>::Type>(MakeViewType(sizeof(FPCGPoint), Points.IsEmpty() ? nullptr : &Points[0].Field, Points.Num()));
 
-#define PCG_POINTDATA_MAKERANGE(Type, Field) PCG_POINTDATA_MAKERANGE_BASE(TPCGValueRange, MakeStridedView, Type, Field)
-#define PCG_POINTDATA_MAKECONSTRANGE(Type, Field) PCG_POINTDATA_MAKERANGE_BASE(TConstPCGValueRange, MakeConstStridedView, Type, Field)
+#define PCG_POINTDATA_MAKERANGE(Property, Field) PCG_POINTDATA_MAKERANGE_BASE(TPCGValueRange, MakeStridedView, Property, Field)
+#define PCG_POINTDATA_MAKECONSTRANGE(Property, Field) PCG_POINTDATA_MAKERANGE_BASE(TConstPCGValueRange, MakeConstStridedView, Property, Field)
 
 namespace PCGPointHelpers
 {
@@ -245,84 +245,84 @@ TArray<FTransform> UPCGPointData::GetTransformsCopy() const
 	return Transforms;
 }
 
-TPCGValueRange<FTransform> UPCGPointData::GetTransformValueRange(bool bAllocate)
+FPCGPointTransform::ValueRange UPCGPointData::GetTransformValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(FTransform, Transform);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::Transform, Transform);
 }
 
-TPCGValueRange<float> UPCGPointData::GetDensityValueRange(bool bAllocate)
+FPCGPointDensity::ValueRange UPCGPointData::GetDensityValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(float, Density);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::Density, Density);
 }
 
-TPCGValueRange<FVector> UPCGPointData::GetBoundsMinValueRange(bool bAllocate)
+FPCGPointBoundsMin::ValueRange UPCGPointData::GetBoundsMinValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(FVector, BoundsMin);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::BoundsMin, BoundsMin);
 }
 
-TPCGValueRange<FVector> UPCGPointData::GetBoundsMaxValueRange(bool bAllocate)
+FPCGPointBoundsMax::ValueRange UPCGPointData::GetBoundsMaxValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(FVector, BoundsMax);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::BoundsMax, BoundsMax);
 }
 
-TPCGValueRange<FVector4> UPCGPointData::GetColorValueRange(bool bAllocate)
+FPCGPointColor::ValueRange UPCGPointData::GetColorValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(FVector4, Color);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::Color, Color);
 }
 
-TPCGValueRange<float> UPCGPointData::GetSteepnessValueRange(bool bAllocate)
+FPCGPointSteepness::ValueRange UPCGPointData::GetSteepnessValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(float, Steepness);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::Steepness, Steepness);
 }
 
-TPCGValueRange<int32> UPCGPointData::GetSeedValueRange(bool bAllocate)
+FPCGPointSeed::ValueRange UPCGPointData::GetSeedValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(int32, Seed);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::Seed, Seed);
 }
 
-TPCGValueRange<int64> UPCGPointData::GetMetadataEntryValueRange(bool bAllocate)
+FPCGPointMetadataEntry::ValueRange UPCGPointData::GetMetadataEntryValueRange(bool bAllocate)
 {
-	return PCG_POINTDATA_MAKERANGE(int64, MetadataEntry);
+	return PCG_POINTDATA_MAKERANGE(EPCGPointNativeProperties::MetadataEntry, MetadataEntry);
 }
 
-TConstPCGValueRange<FTransform> UPCGPointData::GetConstTransformValueRange() const
+FPCGPointTransform::ConstValueRange UPCGPointData::GetConstTransformValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(FTransform, Transform);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::Transform, Transform);
 }
 
-TConstPCGValueRange<float> UPCGPointData::GetConstDensityValueRange() const
+FPCGPointDensity::ConstValueRange UPCGPointData::GetConstDensityValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(float, Density);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::Density, Density);
 }
 
-TConstPCGValueRange<FVector> UPCGPointData::GetConstBoundsMinValueRange() const
+FPCGPointBoundsMin::ConstValueRange UPCGPointData::GetConstBoundsMinValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(FVector, BoundsMin);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::BoundsMin, BoundsMin);
 }
 
-TConstPCGValueRange<FVector> UPCGPointData::GetConstBoundsMaxValueRange() const
+FPCGPointBoundsMax::ConstValueRange UPCGPointData::GetConstBoundsMaxValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(FVector, BoundsMax);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::BoundsMax, BoundsMax);
 }
 
-TConstPCGValueRange<FVector4> UPCGPointData::GetConstColorValueRange() const
+FPCGPointColor::ConstValueRange UPCGPointData::GetConstColorValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(FVector4, Color);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::Color, Color);
 }
 
-TConstPCGValueRange<float> UPCGPointData::GetConstSteepnessValueRange() const
+FPCGPointSteepness::ConstValueRange UPCGPointData::GetConstSteepnessValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(float, Steepness);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::Steepness, Steepness);
 }
 
-TConstPCGValueRange<int32> UPCGPointData::GetConstSeedValueRange() const
+FPCGPointSeed::ConstValueRange UPCGPointData::GetConstSeedValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(int32, Seed);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::Seed, Seed);
 }
 
-TConstPCGValueRange<int64> UPCGPointData::GetConstMetadataEntryValueRange() const
+FPCGPointMetadataEntry::ConstValueRange UPCGPointData::GetConstMetadataEntryValueRange() const
 {
-	return PCG_POINTDATA_MAKECONSTRANGE(int64, MetadataEntry);
+	return PCG_POINTDATA_MAKECONSTRANGE(EPCGPointNativeProperties::MetadataEntry, MetadataEntry);
 }
 
 void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)

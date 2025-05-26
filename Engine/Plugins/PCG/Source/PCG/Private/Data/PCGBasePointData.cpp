@@ -144,20 +144,21 @@ namespace PCGBasePointData
 		switch (NativeProperty)
 		{
 		case EPCGPointNativeProperties::Transform:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FTransform>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::Transform>>(PointData);
 		case EPCGPointNativeProperties::Density:
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::Density>>(PointData);
 		case EPCGPointNativeProperties::Steepness:
-			// The values are floats but we want to remain compatible with existing UPCGPointData Steepnees/Density property accessors which are of type double 
-			return MakeUnique<FPCGNativePointPropertyAccessor<double, float>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::Steepness>>(PointData);
 		case EPCGPointNativeProperties::BoundsMin:
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::BoundsMin>>(PointData);
 		case EPCGPointNativeProperties::BoundsMax:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FVector>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::BoundsMax>>(PointData);
 		case EPCGPointNativeProperties::Color:
-			return MakeUnique<FPCGNativePointPropertyAccessor<FVector4>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::Color>>(PointData);
 		case EPCGPointNativeProperties::Seed:
-			return MakeUnique<FPCGNativePointPropertyAccessor<int32>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::Seed>>(PointData);
 		case EPCGPointNativeProperties::MetadataEntry:
-			return MakeUnique<FPCGNativePointPropertyAccessor<int64>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
 			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
 			return TUniquePtr<IPCGAttributeAccessor>();
@@ -169,20 +170,21 @@ namespace PCGBasePointData
 		switch (NativeProperty)
 		{
 		case EPCGPointNativeProperties::Transform:
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<FTransform>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::Transform>>(PointData);
 		case EPCGPointNativeProperties::Density:
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::Density>>(PointData);
 		case EPCGPointNativeProperties::Steepness:
-			// The values are floats but we want to remain compatible with existing UPCGPointData Steepnees/Density property accessors which are of type double 
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<double, float>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::Steepness>>(PointData);
 		case EPCGPointNativeProperties::BoundsMin:
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::BoundsMin>>(PointData);
 		case EPCGPointNativeProperties::BoundsMax:
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<FVector>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::BoundsMax>>(PointData);
 		case EPCGPointNativeProperties::Color:
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<FVector4>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::Color>>(PointData);
 		case EPCGPointNativeProperties::Seed:
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<int32>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::Seed>>(PointData);
 		case EPCGPointNativeProperties::MetadataEntry:
-			return MakeUnique<FPCGNativePointPropertyConstAccessor<int64>>(PointData, NativeProperty);
+			return MakeUnique<FPCGNativePointPropertyEnumConstAccessor<EPCGPointNativeProperties::MetadataEntry>>(PointData);
 		default:
 			UE_LOG(LogPCG, Error, TEXT("EPCGPointNativeProperty value '%d' does not exist."), NativeProperty);
 			return TUniquePtr<IPCGAttributeAccessor>();
@@ -193,14 +195,14 @@ namespace PCGBasePointData
 	{
 		if (Name == PCGPointCustomPropertyNames::ExtentsName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TPCGValueRange<FVector>, TPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointBoundsMin::ValueRange, FPCGPointBoundsMax::ValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TPCGValueRange<FVector>& BoundsMin, const TPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointBoundsMin::ValueRange& BoundsMin, const FPCGPointBoundsMax::ValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetExtents(BoundsMin[Index], BoundsMax[Index]);
 					return true;
 				},
-				[](int32 Index, const FVector& InValue, TPCGValueRange<FVector> BoundsMin, TPCGValueRange<FVector> BoundsMax)
+				[](int32 Index, const FVector& InValue, FPCGPointBoundsMin::ValueRange BoundsMin, FPCGPointBoundsMax::ValueRange BoundsMax)
 				{
 					PCGPointHelpers::SetExtents(InValue, BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -211,14 +213,14 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::LocalCenterName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TPCGValueRange<FVector>, TPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointBoundsMin::ValueRange, FPCGPointBoundsMax::ValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TPCGValueRange<FVector>& BoundsMin, const TPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointBoundsMin::ValueRange& BoundsMin, const FPCGPointBoundsMax::ValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetLocalCenter(BoundsMin[Index], BoundsMax[Index]);
 					return true;
 				},
-				[](int32 Index, const FVector& InValue, TPCGValueRange<FVector> BoundsMin, TPCGValueRange<FVector> BoundsMax)
+				[](int32 Index, const FVector& InValue, FPCGPointBoundsMin::ValueRange BoundsMin, FPCGPointBoundsMax::ValueRange BoundsMax)
 				{
 					PCGPointHelpers::SetLocalCenter(InValue, BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -229,14 +231,14 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::PositionName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointTransform::ValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FVector& OutValue, const FPCGPointTransform::ValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetLocation();
 					return true;
 				},
-				[](int32 Index, const FVector& InValue, TPCGValueRange<FTransform> Transform)
+				[](int32 Index, const FVector& InValue, FPCGPointTransform::ValueRange Transform)
 				{
 					Transform[Index].SetLocation(InValue);
 					return true;
@@ -246,14 +248,14 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::RotationName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FQuat, TPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FQuat, FPCGPointTransform::ValueRange>>(
 				PointData,
-				[](int32 Index, FQuat& OutValue, const TPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FQuat& OutValue, const FPCGPointTransform::ValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetRotation();
 					return true;
 				},
-				[](int32 Index, const FQuat& InValue, TPCGValueRange<FTransform> Transform)
+				[](int32 Index, const FQuat& InValue, FPCGPointTransform::ValueRange Transform)
 				{
 					Transform[Index].SetRotation(InValue);
 					return true;
@@ -263,14 +265,14 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::ScaleName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointTransform::ValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FVector& OutValue, const FPCGPointTransform::ValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetScale3D();
 					return true;
 				},
-				[](int32 Index, const FVector& InValue, TPCGValueRange<FTransform> Transform)
+				[](int32 Index, const FVector& InValue, FPCGPointTransform::ValueRange Transform)
 				{
 					Transform[Index].SetScale3D(InValue);
 					return true;
@@ -286,9 +288,9 @@ namespace PCGBasePointData
 	{
 		if (Name == PCGPointCustomPropertyNames::ExtentsName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FVector>, TConstPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointBoundsMin::ConstValueRange, FPCGPointBoundsMax::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FVector>& BoundsMin, const TConstPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointBoundsMin::ConstValueRange& BoundsMin, const FPCGPointBoundsMax::ConstValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetExtents(BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -299,9 +301,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::LocalCenterName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FVector>, TConstPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointBoundsMin::ConstValueRange, FPCGPointBoundsMax::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FVector>& BoundsMin, const TConstPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointBoundsMin::ConstValueRange& BoundsMin, const FPCGPointBoundsMax::ConstValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetLocalCenter(BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -312,9 +314,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::PositionName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointTransform::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FVector& OutValue, const FPCGPointTransform::ConstValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetLocation();
 					return true;
@@ -324,9 +326,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::RotationName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FQuat, TConstPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FQuat, FPCGPointTransform::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FQuat& OutValue, const TConstPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FQuat& OutValue, const FPCGPointTransform::ConstValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetRotation();
 					return true;
@@ -336,9 +338,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::ScaleName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FTransform>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointTransform::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FTransform>& Transform)
+				[](int32 Index, FVector& OutValue, const FPCGPointTransform::ConstValueRange& Transform)
 				{
 					OutValue = Transform[Index].GetScale3D();
 					return true;
@@ -348,9 +350,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::LocalSizeName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FVector>, TConstPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointBoundsMin::ConstValueRange, FPCGPointBoundsMax::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FVector>& BoundsMin, const TConstPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointBoundsMin::ConstValueRange& BoundsMin, const FPCGPointBoundsMax::ConstValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetLocalSize(BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -361,9 +363,9 @@ namespace PCGBasePointData
 		}
 		else if (Name == PCGPointCustomPropertyNames::ScaledLocalSizeName)
 		{
-			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, TConstPCGValueRange<FTransform>, TConstPCGValueRange<FVector>, TConstPCGValueRange<FVector>>>(
+			return MakeUnique<FPCGCustomPointPropertyAccessor<FVector, FPCGPointTransform::ConstValueRange, FPCGPointBoundsMin::ConstValueRange, FPCGPointBoundsMax::ConstValueRange>>(
 				PointData,
-				[](int32 Index, FVector& OutValue, const TConstPCGValueRange<FTransform>& Transform, const TConstPCGValueRange<FVector>& BoundsMin, const TConstPCGValueRange<FVector>& BoundsMax)
+				[](int32 Index, FVector& OutValue, const FPCGPointTransform::ConstValueRange& Transform, const FPCGPointBoundsMin::ConstValueRange& BoundsMin, const FPCGPointBoundsMax::ConstValueRange& BoundsMax)
 				{
 					OutValue = PCGPointHelpers::GetScaledLocalSize(Transform[Index], BoundsMin[Index], BoundsMax[Index]);
 					return true;
@@ -754,59 +756,44 @@ void UPCGBasePointData::RebuildOctree() const
 	bOctreeIsDirty = false;
 }
 
-void UPCGBasePointData::SetTransform(const FTransform& InTransform)
+void UPCGBasePointData::SetTransform(const FPCGPointTransform::Type& InTransform)
 {
-	FreeProperties(EPCGPointNativeProperties::Transform);
-	TPCGValueRange<FTransform> ValueRange = GetTransformValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InTransform);
+	SetPointPropertyValues<FPCGPointTransform::EnumValue>(InTransform);
 }
 
-void UPCGBasePointData::SetDensity(float InDensity)
+void UPCGBasePointData::SetDensity(FPCGPointDensity::Type InDensity)
 {
-	FreeProperties(EPCGPointNativeProperties::Density);
-	TPCGValueRange<float> ValueRange = GetDensityValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InDensity);
+	SetPointPropertyValues<FPCGPointDensity::EnumValue>(InDensity);
 }
 
-void UPCGBasePointData::SetBoundsMin(const FVector& InBoundsMin)
+void UPCGBasePointData::SetBoundsMin(const FPCGPointBoundsMin::Type& InBoundsMin)
 {
-	FreeProperties(EPCGPointNativeProperties::BoundsMin);
-	TPCGValueRange<FVector> ValueRange = GetBoundsMinValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InBoundsMin);
+	SetPointPropertyValues<FPCGPointBoundsMin::EnumValue>(InBoundsMin);
 }
 
-void UPCGBasePointData::SetBoundsMax(const FVector& InBoundsMax)
+void UPCGBasePointData::SetBoundsMax(const FPCGPointBoundsMax::Type& InBoundsMax)
 {
-	FreeProperties(EPCGPointNativeProperties::BoundsMax);
-	TPCGValueRange<FVector> ValueRange = GetBoundsMaxValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InBoundsMax);
+	SetPointPropertyValues<FPCGPointBoundsMax::EnumValue>(InBoundsMax);
 }
 
-void UPCGBasePointData::SetColor(const FVector4& InColor)
+void UPCGBasePointData::SetColor(const FPCGPointColor::Type& InColor)
 {
-	FreeProperties(EPCGPointNativeProperties::Color);
-	TPCGValueRange<FVector4> ValueRange = GetColorValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InColor);
+	SetPointPropertyValues<FPCGPointColor::EnumValue>(InColor);
 }
 
-void UPCGBasePointData::SetSteepness(float InSteepness)
+void UPCGBasePointData::SetSteepness(FPCGPointSteepness::Type InSteepness)
 {
-	FreeProperties(EPCGPointNativeProperties::Steepness);
-	TPCGValueRange<float> ValueRange = GetSteepnessValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InSteepness);
+	SetPointPropertyValues<FPCGPointSteepness::EnumValue>(InSteepness);
 }
 
-void UPCGBasePointData::SetSeed(int32 InSeed)
+void UPCGBasePointData::SetSeed(FPCGPointSeed::Type InSeed)
 {
-	TPCGValueRange<int32> ValueRange = GetSeedValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InSeed);
+	SetPointPropertyValues<FPCGPointSeed::EnumValue>(InSeed);
 }
 
-void UPCGBasePointData::SetMetadataEntry(int64 InMetadataEntry)
+void UPCGBasePointData::SetMetadataEntry(FPCGPointMetadataEntry::Type InMetadataEntry)
 {
-	FreeProperties(EPCGPointNativeProperties::MetadataEntry);
-	TPCGValueRange<int64> ValueRange = GetMetadataEntryValueRange(/*bAllocate=*/false);
-	ValueRange.Set(InMetadataEntry);
+	SetPointPropertyValues<FPCGPointMetadataEntry::EnumValue>(InMetadataEntry);
 }
 
 void UPCGBasePointData::SetExtents(const FVector& InExtents)
@@ -859,52 +846,44 @@ void UPCGBasePointData::SetLocalCenter(const FVector& InLocalCenter)
 	}
 }
 
-const FTransform& UPCGBasePointData::GetTransform(int32 InPointIndex) const
+const FPCGPointTransform::Type& UPCGBasePointData::GetTransform(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<FTransform> ValueRange = GetConstTransformValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointTransform::EnumValue>(InPointIndex);
 }
 
-float UPCGBasePointData::GetDensity(int32 InPointIndex) const
+const FPCGPointDensity::Type& UPCGBasePointData::GetDensity(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<float> ValueRange = GetConstDensityValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointDensity::EnumValue>(InPointIndex);
 }
 
-const FVector& UPCGBasePointData::GetBoundsMin(int32 InPointIndex) const
+const FPCGPointBoundsMin::Type& UPCGBasePointData::GetBoundsMin(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<FVector> ValueRange = GetConstBoundsMinValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointBoundsMin::EnumValue>(InPointIndex);
 }
 
-const FVector& UPCGBasePointData::GetBoundsMax(int32 InPointIndex) const
+const FPCGPointBoundsMax::Type& UPCGBasePointData::GetBoundsMax(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<FVector> ValueRange = GetConstBoundsMaxValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointBoundsMax::EnumValue>(InPointIndex);
 }
 
-const FVector4& UPCGBasePointData::GetColor(int32 InPointIndex) const
+const FPCGPointColor::Type& UPCGBasePointData::GetColor(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<FVector4> ValueRange = GetConstColorValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointColor::EnumValue>(InPointIndex);
 }
 
-float UPCGBasePointData::GetSteepness(int32 InPointIndex) const
+const FPCGPointSteepness::Type& UPCGBasePointData::GetSteepness(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<float> ValueRange = GetConstSteepnessValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointSteepness::EnumValue>(InPointIndex);
 }
 
-int32 UPCGBasePointData::GetSeed(int32 InPointIndex) const
+const FPCGPointSeed::Type& UPCGBasePointData::GetSeed(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<int32> ValueRange = GetConstSeedValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointSeed::EnumValue>(InPointIndex);
 }
 
-int64 UPCGBasePointData::GetMetadataEntry(int32 InPointIndex) const
+const FPCGPointMetadataEntry::Type& UPCGBasePointData::GetMetadataEntry(int32 InPointIndex) const
 {
-	const TConstPCGValueRange<int64> ValueRange = GetConstMetadataEntryValueRange();
-	return ValueRange[InPointIndex];
+	return GetPointPropertyValue<FPCGPointMetadataEntry::EnumValue>(InPointIndex);
 }
 
 FBoxSphereBounds UPCGBasePointData::GetDensityBounds(int32 InPointIndex) const
