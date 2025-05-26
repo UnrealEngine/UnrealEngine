@@ -667,7 +667,7 @@ UMassLookAtTargetRemoverProcessor::UMassLookAtTargetRemoverProcessor()
 	: Query(*this)
 {
 	ObservedType = FMassLookAtTargetFragment::StaticStruct();
-	Operation = EMassObservedOperation::Remove;
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
 }
 
@@ -698,7 +698,7 @@ UMassLookAtRequestInitializer::UMassLookAtRequestInitializer()
 	: Query(*this)
 {
 	ObservedType = FMassLookAtRequestFragment::StaticStruct();
-	Operation = EMassObservedOperation::Add;
+	ObservedOperations = EMassObservedOperationFlags::Add;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 }
 
@@ -734,7 +734,7 @@ UMassLookAtRequestDeinitializer::UMassLookAtRequestDeinitializer()
 	: Query(*this)
 {
 	ObservedType = FMassLookAtRequestFragment::StaticStruct();
-	Operation = EMassObservedOperation::Remove;
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 }
 

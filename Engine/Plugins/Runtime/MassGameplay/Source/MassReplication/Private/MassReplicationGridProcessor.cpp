@@ -131,7 +131,7 @@ UMassReplicationGridRemoverProcessor::UMassReplicationGridRemoverProcessor()
 	: EntityQuery(*this)
 {
 	ObservedType = FMassReplicationGridCellLocationFragment::StaticStruct();
-	Operation = EMassObservedOperation::Remove;
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 }
 

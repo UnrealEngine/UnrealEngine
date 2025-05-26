@@ -513,18 +513,41 @@ public:
 	}
 };
 
+/**
+ * The enum is used to categorize any operation an entity can be a subject to.
+ */
 UENUM()
 enum class EMassObservedOperation : uint8
 {
-	Add,
-	Remove,
-	// @todo Keeping this here as an indication of design intent. For now, we handle entity destruction like removal, but 
-	// there might be computationally expensive cases where we might want to avoid for soon-to-be-dead entities. 
-	// Destroy,
+	AddElement,	// when an element (a fragment, tag...) is added to an existing entity
+	RemoveElement,	// when an element (a fragment, tag...) is removed from an existing entity
+	DestroyEntity,	// when an entity is destroyed, which is a special case of RemoveElement, because the entity gets all of its elements removed
+	CreateEntity,	// when an entity is created, which is a special case of AddElement, because the entity gets all of its elements added
+
 	// @todo another planned supported operation type
 	// Touch,
-	MAX
+	// -- new operations above this line -- //
+
+	MAX,
+
+	// the following values are deprecated. Use one of the values above 
+	Add UMETA(Deprecated, DisplayName="DEPRECATED_Add"),
+	Remove UMETA(Deprecated, DisplayName="DEPRECATED_Remove")
 };
+
+enum class EMassObservedOperationFlags : uint8
+{
+	None = 0,
+	AddElement = 1 << static_cast<uint8>(EMassObservedOperation::AddElement),
+	RemoveElement = 1 << static_cast<uint8>(EMassObservedOperation::RemoveElement),
+	CreateEntity = 1 << static_cast<uint8>(EMassObservedOperation::CreateEntity),
+	DestroyEntity = 1 << static_cast<uint8>(EMassObservedOperation::DestroyEntity),
+	
+	Add = AddElement | CreateEntity,
+	Remove = RemoveElement | DestroyEntity,
+	All = Add | Remove,
+};
+ENUM_CLASS_FLAGS(EMassObservedOperationFlags);
 
 enum class EMassExecutionContextType : uint8
 {

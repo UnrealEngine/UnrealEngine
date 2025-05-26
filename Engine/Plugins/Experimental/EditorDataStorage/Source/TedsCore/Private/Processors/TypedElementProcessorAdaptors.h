@@ -280,7 +280,7 @@ public:
 
 	FMassEntityQuery& GetQuery();
 	const UScriptStruct* GetObservedType() const;
-	EMassObservedOperation GetObservedOperation() const;
+	EMassObservedOperationFlags GetObservedOperations() const;
 	virtual bool ConfigureQueryCallback(
 		UE::Editor::DataStorage::FExtendedQuery& Query,
 		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,

@@ -1862,9 +1862,9 @@ const UScriptStruct* UTypedElementQueryObserverCallbackAdapterProcessorBase::Get
 	return ObservedType;
 }
 
-EMassObservedOperation UTypedElementQueryObserverCallbackAdapterProcessorBase::GetObservedOperation() const
+EMassObservedOperationFlags UTypedElementQueryObserverCallbackAdapterProcessorBase::GetObservedOperations() const
 {
-	return Operation;
+	return static_cast<EMassObservedOperationFlags>(ObservedOperations);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallback(
@@ -1894,10 +1894,10 @@ bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallb
 	switch (Query.Description.Callback.Type)
 	{
 	case EQueryCallbackType::ObserveAdd:
-		Operation = EMassObservedOperation::Add;
+		ObservedOperations = EMassObservedOperationFlags::Add;
 		break;
 	case EQueryCallbackType::ObserveRemove:
-		Operation = EMassObservedOperation::Remove;
+		ObservedOperations = EMassObservedOperationFlags::Remove;
 		break;
 	default:
 		checkf(false, TEXT("Query type %i is not supported from the observer processor adapter."),
@@ -1933,15 +1933,19 @@ void UTypedElementQueryObserverCallbackAdapterProcessorBase::DebugOutputDescript
 {
 #if WITH_MASSENTITY_DEBUG
 	UMassObserverProcessor::DebugOutputDescription(Ar, Indent);
-	EMassObservedOperation ObservationType = GetObservedOperation();
-	if (ObservationType == EMassObservedOperation::Add)
+	const uint8 ObservationTypes = static_cast<uint8>(GetObservedOperations());
+
+	if (ObservationTypes)
 	{
-		Ar.Logf(TEXT("\n%*sType: Editor Add Observer"), Indent, TEXT(""));
-	}
-	else if (ObservationType == EMassObservedOperation::Remove)
-	{
-		Ar.Logf(TEXT("\n%*sType: Editor Remove Observer"), Indent, TEXT(""));
-	}
+		for (uint8 OperationIndex = 0; OperationIndex < static_cast<uint8>(EMassObservedOperation::MAX); ++OperationIndex)
+		{
+			if ((ObservationTypes & (1 << OperationIndex)))
+			{
+				Ar.Logf(TEXT("\n%*sType: Editor %s Observer"), Indent, TEXT("")
+					, *UEnum::GetValueAsString(static_cast<EMassObservedOperation>(OperationIndex)));
+			}
+		}
+	}	
 	else
 	{
 		Ar.Logf(TEXT("\n%*sType: Editor <Unknown> Observer"), Indent, TEXT(""));

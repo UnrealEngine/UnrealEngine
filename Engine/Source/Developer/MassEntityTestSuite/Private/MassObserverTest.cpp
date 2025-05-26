@@ -29,7 +29,7 @@ struct FTagBaseOperation : FEntityTestBase
 
 	TArray<FMassEntityHandle> AffectedEntities;
 	UMassTestProcessorBase* ObserverProcessor = nullptr;
-	EMassObservedOperation OperationObserved = EMassObservedOperation::MAX;
+	EMassObservedOperationFlags OperationFlagsObserved = EMassObservedOperationFlags::None;
 	TArray<FMassEntityHandle> EntitiesInt;
 	TArray<FMassEntityHandle> EntitiesIntsFloat;
 	TArray<FMassEntityHandle> ExpectedEntities;
@@ -63,7 +63,7 @@ struct FTagBaseOperation : FEntityTestBase
 	virtual bool InstantTest() override
 	{
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FTagStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTagStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		EntityManager->BatchCreateEntities(IntsArchetype, 3, EntitiesInt);
 		EntityManager->BatchCreateEntities(FloatsIntsArchetype, 3, EntitiesIntsFloat);
@@ -89,7 +89,7 @@ struct FTagBaseOperation : FEntityTestBase
 
 struct FSingleEntitySingleArchetypeAdd : FTagBaseOperation
 {
-	FSingleEntitySingleArchetypeAdd() { OperationObserved = EMassObservedOperation::Add; }
+	FSingleEntitySingleArchetypeAdd() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 	virtual bool PerformOperation() override 
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -101,7 +101,7 @@ IMPLEMENT_AI_INSTANT_TEST(FSingleEntitySingleArchetypeAdd, "System.Mass.Observer
 
 struct FSingleEntitySingleArchetypeRemove : FTagBaseOperation
 {
-	FSingleEntitySingleArchetypeRemove() { OperationObserved = EMassObservedOperation::Remove; }
+	FSingleEntitySingleArchetypeRemove() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 	virtual bool PerformOperation() override
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -118,7 +118,7 @@ IMPLEMENT_AI_INSTANT_TEST(FSingleEntitySingleArchetypeRemove, "System.Mass.Obser
 
 struct FSingleEntitySingleArchetypeDestroy : FTagBaseOperation
 {
-	FSingleEntitySingleArchetypeDestroy() { OperationObserved = EMassObservedOperation::Remove; }
+	FSingleEntitySingleArchetypeDestroy() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 	virtual bool PerformOperation() override
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -135,7 +135,7 @@ IMPLEMENT_AI_INSTANT_TEST(FSingleEntitySingleArchetypeDestroy, "System.Mass.Obse
 
 struct FMultipleArchetypeAdd : FTagBaseOperation
 {
-	FMultipleArchetypeAdd() { OperationObserved = EMassObservedOperation::Add; }
+	FMultipleArchetypeAdd() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool PerformOperation() override
 	{
@@ -152,7 +152,7 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeAdd, "System.Mass.Observer.Tag.Multi
 
 struct FMultipleArchetypeAdd_Sync : FTagBaseOperation
 {
-	FMultipleArchetypeAdd_Sync() { OperationObserved = EMassObservedOperation::Add; }
+	FMultipleArchetypeAdd_Sync() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool PerformOperation() override
 	{
@@ -168,7 +168,7 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeAdd_Sync, "System.Mass.Observer.Tag.
 
 struct FMultipleArchetypeRemove : FTagBaseOperation
 {
-	FMultipleArchetypeRemove() { OperationObserved = EMassObservedOperation::Remove; }
+	FMultipleArchetypeRemove() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -192,7 +192,7 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeRemove, "System.Mass.Observer.Tag.Mu
 
 struct FMultipleArchetypeRemove_Sync : FTagBaseOperation
 {
-	FMultipleArchetypeRemove_Sync() { OperationObserved = EMassObservedOperation::Remove; }
+	FMultipleArchetypeRemove_Sync() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -216,7 +216,7 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeRemove_Sync, "System.Mass.Observer.T
 
 struct FMultipleArchetypeDestroy : FTagBaseOperation
 {
-	FMultipleArchetypeDestroy() { OperationObserved = EMassObservedOperation::Remove; }
+	FMultipleArchetypeDestroy() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -240,7 +240,7 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeDestroy, "System.Mass.Observer.Tag.M
 struct FForbidModifyOnDestroy : FTagBaseOperation
 {
 	using Super = FTagBaseOperation;
-	FForbidModifyOnDestroy() { OperationObserved = EMassObservedOperation::Remove; }
+	FForbidModifyOnDestroy() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool SetUp() override
 	{
@@ -293,7 +293,7 @@ IMPLEMENT_AI_INSTANT_TEST(FForbidModifyOnDestroy, "System.Mass.Observer.ForbidMo
 
 struct FMultipleArchetypeSwap : FTagBaseOperation
 {
-	FMultipleArchetypeSwap() { OperationObserved = EMassObservedOperation::Remove; }
+	FMultipleArchetypeSwap() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -316,14 +316,14 @@ IMPLEMENT_AI_INSTANT_TEST(FMultipleArchetypeSwap, "System.Mass.Observer.Tag.Mult
 
 struct FEntityCreation_Individuals : FTagBaseOperation
 {
-	FEntityCreation_Individuals() { OperationObserved = EMassObservedOperation::Add; }
+	FEntityCreation_Individuals() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
 		constexpr int32 EntitiesToSpawnCount = 6;
 		
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FTagStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTagStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		int32 ArrayMidPoint = 0;
 		{
@@ -345,14 +345,14 @@ IMPLEMENT_AI_INSTANT_TEST(FEntityCreation_Individuals, "System.Mass.Observer.Cre
 
 struct FEntityCreation_Batched : FTagBaseOperation
 {
-	FEntityCreation_Batched() { OperationObserved = EMassObservedOperation::Add; }
+	FEntityCreation_Batched() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
 		constexpr int32 EntitiesToSpawnCount = 6;
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FTagStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTagStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		{
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(IntsArchetype, EntitiesToSpawnCount, EntitiesInt);
@@ -381,7 +381,8 @@ struct FFragmentTestBase : FEntityTestBase
 
 	TArray<FMassEntityHandle> AffectedEntities;
 	UMassTestProcessorBase* ObserverProcessor = nullptr;
-	EMassObservedOperation OperationObserved = EMassObservedOperation::MAX;
+	//EMassObservedOperation OperationObserved = EMassObservedOperation::MAX;
+	EMassObservedOperationFlags OperationFlagsObserved = EMassObservedOperationFlags::None;
 	TArray<FMassEntityHandle> EntitiesFloats;
 	TArray<FMassEntityHandle> EntitiesInt;
 	TArray<FMassEntityHandle> EntitiesIntsFloat;
@@ -418,7 +419,7 @@ struct FFragmentTestBase : FEntityTestBase
 		EntityManager->BatchCreateEntities(FloatsIntsArchetype, 3, EntitiesIntsFloat);
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 				
 		if (PerformOperation())
 		{
@@ -441,7 +442,7 @@ struct FFragmentTestBase : FEntityTestBase
 
 struct FFragmentTest_SingleEntitySingleArchetypeAdd : FFragmentTestBase
 {
-	FFragmentTest_SingleEntitySingleArchetypeAdd() { OperationObserved = EMassObservedOperation::Add; }
+	FFragmentTest_SingleEntitySingleArchetypeAdd() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 	virtual bool PerformOperation() override
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -453,7 +454,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_SingleEntitySingleArchetypeAdd, "System.
 
 struct FFragmentTest_SingleEntitySingleArchetypeRemove : FFragmentTestBase
 {
-	FFragmentTest_SingleEntitySingleArchetypeRemove() { OperationObserved = EMassObservedOperation::Remove; }
+	FFragmentTest_SingleEntitySingleArchetypeRemove() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 	virtual bool PerformOperation() override
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -470,7 +471,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_SingleEntitySingleArchetypeRemove, "Syst
 
 struct FFragmentTest_SingleEntitySingleArchetypeDestroy : FFragmentTestBase
 {
-	FFragmentTest_SingleEntitySingleArchetypeDestroy() { OperationObserved = EMassObservedOperation::Remove; }
+	FFragmentTest_SingleEntitySingleArchetypeDestroy() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 	virtual bool PerformOperation() override
 	{
 		ExpectedEntities = { EntitiesInt[1] };
@@ -486,7 +487,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_SingleEntitySingleArchetypeDestroy, "Sys
 
 struct FFragmentTest_MultipleArchetypeAdd : FFragmentTestBase
 {
-	FFragmentTest_MultipleArchetypeAdd() { OperationObserved = EMassObservedOperation::Add; }
+	FFragmentTest_MultipleArchetypeAdd() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool PerformOperation() override
 	{
@@ -507,7 +508,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_MultipleArchetypeAdd, "System.Mass.Obser
 
 struct FFragmentTest_MultipleArchetypeRemove : FFragmentTestBase
 {
-	FFragmentTest_MultipleArchetypeRemove() { OperationObserved = EMassObservedOperation::Remove; }
+	FFragmentTest_MultipleArchetypeRemove() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -530,7 +531,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_MultipleArchetypeRemove, "System.Mass.Ob
 
 struct FFragmentTest_MultipleArchetypeDestroy : FFragmentTestBase
 {
-	FFragmentTest_MultipleArchetypeDestroy() { OperationObserved = EMassObservedOperation::Remove; }
+	FFragmentTest_MultipleArchetypeDestroy() { OperationFlagsObserved = EMassObservedOperationFlags::Remove; }
 
 	virtual bool PerformOperation() override
 	{
@@ -553,7 +554,7 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_MultipleArchetypeDestroy, "System.Mass.O
 
 struct FFragmentTest_EntityCreation_Individual : FFragmentTestBase
 {
-	FFragmentTest_EntityCreation_Individual() { OperationObserved = EMassObservedOperation::Add; }
+	FFragmentTest_EntityCreation_Individual() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
@@ -570,7 +571,7 @@ struct FFragmentTest_EntityCreation_Individual : FFragmentTestBase
 			};
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		TArray<FInstancedStruct> FragmentInstanceList = { FInstancedStruct::Make(FFragmentStruct(TestValue)) };
 
@@ -599,14 +600,14 @@ IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_EntityCreation_Individual, "System.Mass.
 
 struct FFragmentTest_EntityCreation_Individuals : FFragmentTestBase
 {
-	FFragmentTest_EntityCreation_Individuals() { OperationObserved = EMassObservedOperation::Add; }
+	FFragmentTest_EntityCreation_Individuals() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
 		constexpr int32 EntitiesToSpawnCount = 6;
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		int32 ArrayMidPoint = 0;
 		{
@@ -631,7 +632,7 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 {
 	FObserverChangingComposition_Sync()
 	{
-		OperationObserved = EMassObservedOperation::Add;
+		OperationFlagsObserved = EMassObservedOperationFlags::Add;
 	}
 
 	virtual bool InstantTest() override
@@ -640,7 +641,7 @@ struct FObserverChangingComposition_Sync : FFragmentTestBase
 		const FMassArchetypeHandle OriginalArchetype = FloatsArchetype;
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		{
 			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
@@ -678,7 +679,7 @@ struct FObserverChangingComposition_Deferred : FFragmentTestBase
 {
 	FObserverChangingComposition_Deferred()
 	{
-		OperationObserved = EMassObservedOperation::Add;
+		OperationFlagsObserved = EMassObservedOperationFlags::Add;
 	}
 
 	virtual bool InstantTest() override
@@ -692,7 +693,7 @@ struct FObserverChangingComposition_Deferred : FFragmentTestBase
 			};
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		EntityManager->BatchCreateEntities(OriginalArchetype, EntitiesToSpawn, EntitiesInt);
 
@@ -711,7 +712,7 @@ IMPLEMENT_AI_INSTANT_TEST(FObserverChangingComposition_Deferred, "System.Mass.Ob
  */
 struct FModificationsWhileCreationContextActive : FTagBaseOperation
 {
-	FModificationsWhileCreationContextActive() { OperationObserved = EMassObservedOperation::Add; }
+	FModificationsWhileCreationContextActive() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
@@ -722,7 +723,7 @@ struct FModificationsWhileCreationContextActive : FTagBaseOperation
 		FMassArchetypeEntityCollection InitialEntitiesCollection(IntsArchetype, EntitiesInt, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FTagStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTagStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		{
 			TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
@@ -751,7 +752,7 @@ struct FCreationOperationOrder : FFragmentTestBase
 
 	FCreationOperationOrder()
 	{
-		OperationObserved = EMassObservedOperation::Add;
+		OperationFlagsObserved = EMassObservedOperationFlags::Add;
 	}
 
 	virtual void BuildScenario(TArray<FMassEntityHandle>& PreExistingEntities, TArray<FMassEntityHandle>& NewEntities) = 0;
@@ -772,7 +773,7 @@ struct FCreationOperationOrder : FFragmentTestBase
 		EntityManager->BatchCreateEntities(IntsArchetype, 2, PreExistingEntities);
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 
 		BuildScenario(PreExistingEntities, NewEntities);
 
@@ -857,14 +858,14 @@ IMPLEMENT_AI_INSTANT_TEST(FCreationOperationOrder_Individual, "System.Mass.Obser
 // 3. Release the creation context - we expect Float observers to trigger
 struct FCreatedEntitiesUnobservedCompositionChange : FFragmentTestBase
 {
-	FCreatedEntitiesUnobservedCompositionChange() { OperationObserved = EMassObservedOperation::Add; }
+	FCreatedEntitiesUnobservedCompositionChange() { OperationFlagsObserved = EMassObservedOperationFlags::Add; }
 
 	virtual bool InstantTest() override
 	{
 		constexpr int32 EntitiesToSpawnCount = 6;
 
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FFragmentStruct::StaticStruct(), OperationFlagsObserved, ObserverProcessor);
 		{
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesToSpawnCount, EntitiesFloats);
 
@@ -905,29 +906,29 @@ struct FMoveToAnotherArchetype_SingleEntity : FEntityTestBase
 			return ObserverProcessor;
 		};
 
-		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Add
-			, *CreateObserver([this](FMassExecutionContext& Context)
+		ObserverManager.AddObserverInstance(FTestTag_A::StaticStruct(), EMassObservedOperationFlags::Add
+			, CreateObserver([this](FMassExecutionContext& Context)
 				{
 					bTagAdded = true;
 				}
 			));
 
-		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Remove
-			, *CreateObserver([this](FMassExecutionContext& Context)
+		ObserverManager.AddObserverInstance(FTestTag_A::StaticStruct(), EMassObservedOperationFlags::Remove
+			, CreateObserver([this](FMassExecutionContext& Context)
 				{
 					bTagRemoved = true;
 				}
 			));
 
-		ObserverManager.AddObserverInstance(*FTestFragment_Float::StaticStruct(), EMassObservedOperation::Add
-			, *CreateObserver([this](FMassExecutionContext& Context)
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Add
+			, CreateObserver([this](FMassExecutionContext& Context)
 				{
 					bFloatAdded = true;
 				}
 			));
 
-		ObserverManager.AddObserverInstance(*FTestFragment_Float::StaticStruct(), EMassObservedOperation::Remove
-			, *CreateObserver([this](FMassExecutionContext& Context)
+		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::Remove
+			, CreateObserver([this](FMassExecutionContext& Context)
 				{
 					bFloatRemoved = true;
 				}

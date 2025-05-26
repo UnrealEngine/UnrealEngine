@@ -444,7 +444,7 @@ UMassRepresentationFragmentDestructor::UMassRepresentationFragmentDestructor()
 	: EntityQuery(*this)
 {
 	ObservedType = FMassRepresentationFragment::StaticStruct();
-	Operation = EMassObservedOperation::Remove;
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	bRequiresGameThreadExecution = true; // due to FMassRepresentationSubsystemSharedFragment.RepresentationSubsystem use
 }

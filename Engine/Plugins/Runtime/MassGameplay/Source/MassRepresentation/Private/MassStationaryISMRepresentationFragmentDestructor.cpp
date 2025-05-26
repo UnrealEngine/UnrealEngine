@@ -12,7 +12,7 @@ UMassStationaryISMRepresentationFragmentDestructor::UMassStationaryISMRepresenta
 	: EntityQuery(*this)
 {
 	ObservedType = FMassRepresentationFragment::StaticStruct();
-	Operation = EMassObservedOperation::Remove;
+	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllWorldModes;
 	bRequiresGameThreadExecution = true; // not sure about this
 }

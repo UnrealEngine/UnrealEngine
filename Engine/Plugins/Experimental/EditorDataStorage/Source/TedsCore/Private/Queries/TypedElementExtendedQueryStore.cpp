@@ -1076,7 +1076,7 @@ namespace UE::Editor::DataStorage
 					static_cast<UTypedElementQueryObserverCallbackAdapterProcessorBase*>(StoredQuery.Processor.Get()))
 				{
 					Observer->ConfigureQueryCallback(StoredQuery, QueryHandle, *this, Environment);
-					EntityManager.GetObserverManager().AddObserverInstance(*Observer->GetObservedType(), Observer->GetObservedOperation(), *Observer);
+					EntityManager.GetObserverManager().AddObserverInstance(Observer->GetObservedType(), Observer->GetObservedOperations(), Observer);
 				}
 				else
 				{
@@ -1219,7 +1219,7 @@ namespace UE::Editor::DataStorage
 					static_cast<UTypedElementQueryObserverCallbackAdapterProcessorBase*>(QueryData.Processor.Get());
 				if (ensure(Observer))
 				{
-					EntityManager.GetObserverManager().RemoveObserverInstance(*Observer->GetObservedType(), Observer->GetObservedOperation(), *Observer);
+					EntityManager.GetObserverManager().RemoveObserverInstance(Observer->GetObservedType(), Observer->GetObservedOperations(), Observer);
 				}
 			}
 			else

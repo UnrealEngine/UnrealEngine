@@ -291,7 +291,7 @@ struct FCommands_PushWhileFlushing : FEntityTestBase
 				}
 			};
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Add, *ObserverProcessor);
+		ObserverManager.AddObserverInstance(FTestTag_A::StaticStruct(), EMassObservedOperationFlags::Add, ObserverProcessor);
 
 		EntityManager->Defer().PushCommand<FMassCommandAddTag<FTestTag_A>>(Entities);
 		for (const FMassEntityHandle& EntityHandle : Entities)

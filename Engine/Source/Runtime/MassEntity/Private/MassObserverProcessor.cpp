@@ -25,7 +25,17 @@ void UMassObserverProcessor::PostInitProperties()
 
 	if (HasAnyFlags(RF_ClassDefaultObject) && MyClass->HasAnyClassFlags(CLASS_Abstract) == false)
 	{
-		if (ObservedType != nullptr && Operation != EMassObservedOperation::MAX)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Operation != EMassObservedOperation::MAX)
+		{
+			ObservedOperations |= (Operation == EMassObservedOperation::Add)
+				? EMassObservedOperationFlags::Add
+				: EMassObservedOperationFlags::Remove;
+			Operation = EMassObservedOperation::MAX;
+		}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		if (ObservedType != nullptr && ObservedOperations != EMassObservedOperationFlags::None)
 		{
 			Register();
 		}
@@ -42,7 +52,7 @@ void UMassObserverProcessor::Register()
 	if (bAutoRegisterWithObserverRegistry)
 	{
 		check(ObservedType);
-		UMassObserverRegistry::GetMutable().RegisterObserver(*ObservedType, Operation, GetClass());
+		UMassObserverRegistry::GetMutable().RegisterObserver(ObservedType, static_cast<uint8>(ObservedOperations), GetClass());
 	}
 }
 

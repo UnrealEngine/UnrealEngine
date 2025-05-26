@@ -17,13 +17,14 @@ namespace UE::Mass
 	struct FProcessingContext;
 	namespace ObserverManager
 	{
-		enum class EObservedOperationNotification : uint8
+		enum class
+		UE_DEPRECATED(5.7, "The type is no longer being used, replaced by EMassObservedOperation")
+		EObservedOperationNotification : uint8
 		{
 			Add = static_cast<uint8>(EMassObservedOperation::Add),
 			Remove = static_cast<uint8>(EMassObservedOperation::Remove),
 			Create
 		};
-
 
 		/**
 		 * The type represents a single "operation", as observed by the registered observers, an operation that has been performed
@@ -39,14 +40,14 @@ namespace UE::Mass
 			struct FEmptyComposition
 			{
 			};
-			EObservedOperationNotification Type;
+			EMassObservedOperation Type;
 			using FCompositionDescription = TVariant<FEmptyComposition, FMassArchetypeCompositionDescriptor, FMassFragmentBitSet, FMassTagBitSet>;
 			FCompositionDescription CompositionChange;
 			using FEntitiesContainer = TVariant<FEntityCollection, FMassEntityHandle>;
 			FEntitiesContainer AffectedEntities;
 
 			template<typename TComposition>
-			FBufferedNotification(const EObservedOperationNotification InType, TComposition&& Composition, FEntitiesContainer&& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, TComposition&& Composition, FEntitiesContainer&& Entities)
 				: Type(InType)
 				, CompositionChange(TInPlaceType<typename TDecay<TComposition>::Type>(), Forward<TComposition>(Composition))
 				, AffectedEntities(MoveTemp(Entities))
@@ -54,7 +55,7 @@ namespace UE::Mass
 			}
 
 			template<typename TComposition, typename TEntities>
-			FBufferedNotification(const EObservedOperationNotification InType, TComposition&& Composition, TEntities&& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, TComposition&& Composition, TEntities&& Entities)
 				: Type(InType)
 				, CompositionChange(TInPlaceType<typename TDecay<TComposition>::Type>(), Forward<TComposition>(Composition))
 				, AffectedEntities(TInPlaceType<typename TDecay<TEntities>::Type>(), Forward<TEntities>(Entities))
@@ -62,14 +63,14 @@ namespace UE::Mass
 			}
 
 			template<typename TEntities>
-			FBufferedNotification(const EObservedOperationNotification InType, FCompositionDescription&& Composition, TEntities&& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, FCompositionDescription&& Composition, TEntities&& Entities)
 				: Type(InType)
 				, CompositionChange(MoveTemp(Composition))
 				, AffectedEntities(TInPlaceType<typename TDecay<TEntities>::Type>(), Forward<TEntities>(Entities))
 			{
 			}
 
-			FBufferedNotification(const EObservedOperationNotification InType, FCompositionDescription&& Composition, const FMassArchetypeEntityCollection& Entities)
+			FBufferedNotification(const EMassObservedOperation InType, FCompositionDescription&& Composition, const FMassArchetypeEntityCollection& Entities)
 				: Type(InType)
 				, CompositionChange(MoveTemp(Composition))
 				, AffectedEntities(TInPlaceType<typename TDecay<FEntityCollection>::Type>(), Entities)
@@ -78,7 +79,7 @@ namespace UE::Mass
 
 			bool IsCreationNotification() const
 			{
-				return Type == EObservedOperationNotification::Create;
+				return Type == EMassObservedOperation::CreateEntity;
 			}
 
 			void AddHandle(const FMassEntityHandle EntityHandle)
@@ -251,7 +252,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EObservedOperationNotification::Create
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
 						, FBufferedNotification::FEmptyComposition{}
 						, UE::Mass::FEntityCollection());
 				}
@@ -280,7 +281,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EObservedOperationNotification::Create
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
 						, FBufferedNotification::FEmptyComposition{}
 						, CreatedEntity);
 				}
@@ -298,7 +299,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EObservedOperationNotification::Create
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
 						, FBufferedNotification::FEmptyComposition{}
 						, UE::Mass::FEntityCollection(InCreatedEntities));
 				}
@@ -316,7 +317,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EObservedOperationNotification::Create, FBufferedNotification::FEmptyComposition{}
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity, FBufferedNotification::FEmptyComposition{}
 						, UE::Mass::FEntityCollection(InCreatedEntities, Forward<FMassArchetypeEntityCollection>(InEntityCollection)));
 				}
 				else
@@ -334,7 +335,7 @@ namespace UE::Mass
 				if (CreationNotificationIndex == INDEX_NONE)
 				{
 					CreationNotificationIndex = BufferedNotifications.Num();
-					BufferedNotifications.Emplace(EObservedOperationNotification::Create
+					BufferedNotifications.Emplace(EMassObservedOperation::CreateEntity
 						, FBufferedNotification::FEmptyComposition{}
 						, UE::Mass::FEntityCollection(Forward<T>(InEntityCollection)));
 				}
@@ -347,7 +348,7 @@ namespace UE::Mass
 			}
 
 			template<typename TEntities>
-			void AddNotification(const EObservedOperationNotification NotificationType
+			void AddNotification(const EMassObservedOperation OperationType
 				, TEntities&& Entities
 				, const bool bHasFragmentsOverlap, FMassFragmentBitSet&& FragmentOverlap
 				, const bool bHasTagsOverlap, FMassTagBitSet&& TagOverlap)
@@ -360,14 +361,14 @@ namespace UE::Mass
 					: FBufferedNotification::FCompositionDescription(TInPlaceType<FMassArchetypeCompositionDescriptor>(), FMassArchetypeCompositionDescriptor(MoveTemp(FragmentOverlap), MoveTemp(TagOverlap), {}, {}, {}));
 
 				if (BufferedNotifications.Num() 
-					&& BufferedNotifications.Last().Type == NotificationType
+					&& BufferedNotifications.Last().Type == OperationType
 					&& FBufferedNotification::AreCompositionsEqual(BufferedNotifications.Last().CompositionChange, CompositionChange))
 				{
 					BufferedNotifications.Last().AppendEntities(Forward<TEntities>(Entities));
 				}
 				else
 				{
-					BufferedNotifications.Emplace(NotificationType, MoveTemp(CompositionChange), Forward<TEntities>(Entities));
+					BufferedNotifications.Emplace(OperationType, MoveTemp(CompositionChange), Forward<TEntities>(Entities));
 				}
 			}
 
