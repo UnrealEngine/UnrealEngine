@@ -16,10 +16,12 @@ class SCommonButtonTableRow : public SObjectTableRow<ItemType>
 {
 public:
 	SLATE_BEGIN_ARGS(SCommonButtonTableRow<ItemType>)
-		:_bAllowDragging(true)
+		:_bAllowDragging(true),
+		_bAllowKeepPreselectedItems(true)
 	{}
 		SLATE_ARGUMENT(bool, bAllowDragging)
 		SLATE_ARGUMENT(bool, bAllowDragDrop)
+		SLATE_ARGUMENT(bool, bAllowKeepPreselectedItems)
 		SLATE_EVENT(FOnRowHovered, OnHovered)
 		SLATE_EVENT(FOnRowHovered, OnUnhovered)
 		//	Drag and Drop functionality
@@ -40,6 +42,7 @@ public:
 			typename SObjectTableRow<ItemType>::FArguments()
 			.bAllowDragging(InArgs._bAllowDragging)
 			.bAllowDragDrop(InArgs._bAllowDragDrop)
+			.bAllowKeepPreselectedItems(InArgs._bAllowKeepPreselectedItems)
 			.OnHovered(InArgs._OnHovered)
 			.OnUnhovered(InArgs._OnUnhovered)
 			.OnRowCanAcceptDrop(InArgs._OnRowCanAcceptDrop)

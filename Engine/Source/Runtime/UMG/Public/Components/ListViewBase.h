@@ -679,6 +679,7 @@ protected:
 				return SNew(ObjectTableRowT, OwnerTable, *WidgetObject, this)
 					.bAllowDragging(bAllowDragging)
 					.bAllowDragDrop(bAllowDragDrop)
+					.bAllowKeepPreselectedItems(bAllowKeepPreselectedItems)
 					.OnHovered_UObject(this, &UListViewBase::HandleListEntryHovered)
 					.OnUnhovered_UObject(this, &UListViewBase::HandleListEntryUnhovered)
 					.OnRowDragDetected_UObject(this, &UListViewBase::HandleListEntryDragDetected)
@@ -840,6 +841,10 @@ protected:
 	/** If true, items will be "selected" (in addition to focused) when navigating to them. If false, they will only be focused. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bSelectItemOnNavigation = true;
+
+	/** If true, when selecting an item via mouse button, we allow pre-selected items to remain selected (applicable to "Multi" Selection Mode only). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
+	bool bAllowKeepPreselectedItems = true;
 
 	/** Called when a row widget is released by the list (i.e. when it no longer represents a list item) */
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Entry Released"))

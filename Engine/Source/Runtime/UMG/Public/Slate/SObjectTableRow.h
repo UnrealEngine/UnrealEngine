@@ -66,6 +66,7 @@ public:
 	{}
 		SLATE_ARGUMENT(bool, bAllowDragging)
 		SLATE_ARGUMENT(bool, bAllowDragDrop)
+		SLATE_ARGUMENT(bool, bAllowKeepPreselectedItems)
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		SLATE_EVENT(FOnRowHovered, OnHovered)
 		SLATE_EVENT(FOnRowHovered, OnUnhovered)
@@ -93,6 +94,7 @@ public:
 
 			bAllowDragging = InArgs._bAllowDragging;
 			bAllowDragDrop = InArgs._bAllowDragDrop;
+			bAllowKeepPreselectedItems = InArgs._bAllowKeepPreselectedItems;
 			OnHovered = InArgs._OnHovered;
 			OnUnhovered = InArgs._OnUnhovered;
 			OnRowCanAcceptDrop = InArgs._OnRowCanAcceptDrop;
@@ -609,9 +611,26 @@ public:
 						if (MyItemPtr)
 						{
 							const ItemType& MyItem = *MyItemPtr;
-							if (!OwnerTable->Private_IsItemSelected(MyItem))
+							const bool bIsSelected = OwnerTable->Private_IsItemSelected(MyItem);
+
+							if (SelectionMode == ESelectionMode::Multi)
 							{
-								if (SelectionMode != ESelectionMode::Multi)
+								if (MouseEvent.IsShiftDown())
+								{
+									OwnerTable->Private_SelectRangeFromCurrentTo(MyItem);
+									bChangedSelectionOnMouseDown = true;
+
+								}
+								else if (MouseEvent.IsControlDown())
+								{
+									OwnerTable->Private_SetItemSelection(MyItem, !bIsSelected, true);
+									bChangedSelectionOnMouseDown = true;
+								}
+							}
+
+							if (!bIsSelected && !bChangedSelectionOnMouseDown)
+							{
+								if (SelectionMode != ESelectionMode::Multi || !bAllowKeepPreselectedItems)
 								{
 									OwnerTable->Private_ClearSelection();
 								}
@@ -665,10 +684,13 @@ public:
 							OwnerTable->Private_GetNumSelectedItems() > 1 &&
 							OwnerTable->Private_IsItemSelected(*MyItemPtr))
 						{
-							// Releasing mouse over one of the multiple selected items - leave this one as the sole selected item
-							OwnerTable->Private_ClearSelection();
-							OwnerTable->Private_SetItemSelection(*MyItemPtr, true, true);
-							bSignalSelectionChanged = true;
+							if (!MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown())
+							{
+								// Releasing mouse over one of the multiple selected items - leave this one as the sole selected item
+								OwnerTable->Private_ClearSelection();
+								OwnerTable->Private_SetItemSelection(*MyItemPtr, true, true);
+								bSignalSelectionChanged = true;
+							}
 						}
 					}
 
@@ -803,6 +825,9 @@ private:
 	bool bIsAppearingSelected = false;
 
 	bool bProcessingSelectionTouch = false;
+
+	/** If true, when selecting an item via mouse button, we allow pre-selected items to remain selected */
+	bool bAllowKeepPreselectedItems = true;
 
 	/** Whether to allow dragging of this item */
 	bool bAllowDragging;
