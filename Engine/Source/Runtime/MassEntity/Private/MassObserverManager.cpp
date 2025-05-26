@@ -225,10 +225,10 @@ namespace UE::Mass::ObserverManager
 			: NotificationContext(InNotificationContext)
 		{}
 
-		void operator()(FEntityCollection&& Entities) const
+		void operator()(const FEntityCollection& Entities) const
 		{
 			NotificationContext.ObserverManager.OnCollectionsCreatedImpl(NotificationContext.ProcessingContext
-				, MoveTemp(Entities).ConsumeArchetypeCollections(NotificationContext.ObserverManager.EntityManager));
+				, Entities.GetUpToDatePerArchetypeCollections(NotificationContext.ObserverManager.EntityManager));
 		}
 
 		void operator()(const FMassEntityHandle EntityHandle) const
@@ -545,7 +545,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 	return false;
 }
 
-bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TArray<FMassArchetypeEntityCollection>&& EntityCollections)
+bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, const TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
 {
 	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
 
@@ -807,7 +807,7 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 		{
 			if (Op.Type == EMassObservedOperation::CreateEntity)
 			{
-				Visit(CreationOpExecutioner, MoveTemp(Op.AffectedEntities));
+				Visit(CreationOpExecutioner, Op.AffectedEntities);
 			}
 			else
 			{
@@ -948,4 +948,9 @@ void FMassObserverManager::HandleFragmentsImpl(UE::Mass::FProcessingContext& Pro
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypes, HandlersContainer);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext& ProcessingContext, TArray<FMassArchetypeEntityCollection>&& EntityCollections)
+{
+	return OnCollectionsCreatedImpl(ProcessingContext, MakeArrayView(EntityCollections));
 }
