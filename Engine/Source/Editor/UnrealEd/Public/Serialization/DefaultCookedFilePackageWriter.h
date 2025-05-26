@@ -9,12 +9,12 @@
  * BaseFilename is the filename of the package to write. The extension is ignored.
  * Then extension of each file is specified to match Unreal's loading expectations.
  */
-class FDefaultCookedFilePackageWriter : public TPackageWriterToSharedBuffer<IPackageWriter>
+class FDefaultCookedFilePackageWriter : public TPackageWriterToSharedBuffer<FBasePackageWriter>
 {
 public:
-	using Super = TPackageWriterToSharedBuffer<IPackageWriter>;
+	using Super = TPackageWriterToSharedBuffer<FBasePackageWriter>;
 
-	FDefaultCookedFilePackageWriter(const FString& BaseFilename);
+	FDefaultCookedFilePackageWriter(const FString& InBaseFilename);
 
 	void WritePackageData(const IPackageWriter::FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive, const TArray<FFileRegion>& FileRegions) override;
 	void WriteBulkData(const IPackageWriter::FBulkDataInfo& Info, const FIoBuffer& BulkData, const TArray<FFileRegion>& FileRegions) override;

@@ -2,12 +2,11 @@
 
 #pragma once
 
-// HEADER_UNIT_UNSUPPORTED - Contains code with dll export not allowed COREUOBJECT_API
-
 #include "Async/Future.h"
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoHash.h"
+#include "Memory/CompositeBuffer.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
@@ -204,10 +203,10 @@ public:
 	virtual void WritePackageTrailer(const FPackageTrailerInfo& Info, const FIoBuffer& Data) = 0;
 
 	/** Create the FLargeMemoryWriter to which the Header and Exports are written during the save. */
-	COREUOBJECT_API virtual TUniquePtr<FLargeMemoryWriter> CreateLinkerArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex);
+	virtual TUniquePtr<FLargeMemoryWriter> CreateLinkerArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex) = 0;
 
 	/** Returns an archive to be used when serializing exports. */
-	COREUOBJECT_API virtual TUniquePtr<FLargeMemoryWriter> CreateLinkerExportsArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex);
+	virtual TUniquePtr<FLargeMemoryWriter> CreateLinkerExportsArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex) = 0;
 
 	/**
 	 * Overridden by PackageWriters that handle bDeterminismDebug=true. A system will call this function to register
@@ -264,6 +263,25 @@ struct FBeginCacheForCookedPlatformDataInfo
 	const ITargetPlatform* TargetPlatform;
 	TConstArrayView<UObject*> SaveableObjects;
 	uint32 SaveFlags;
+};
+
+/**
+ * The data needed to asynchronously write that was passed to a PackageWriter (.uasset, .uexp, .ubulk, any optional
+ * and any additional), without reference back to other data on the Writer.
+ * This type is a cooker implementation detail and might be changed without deprecation in a future version.
+ */
+struct FWriteFileData
+{
+	FString Filename;
+	FCompositeBuffer Buffer;
+	TArray<FFileRegion> Regions;
+	bool bIsSidecar = false;
+	/**
+	 * True if file should be hashed and its hash accumulated into the total cookhash for the package writing the
+	 * file.
+	 */
+	bool bContributeToHash = true;
+	FIoChunkId ChunkId = FIoChunkId::InvalidChunkId;
 };
 
 /**

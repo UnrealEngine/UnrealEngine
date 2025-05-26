@@ -8,78 +8,6 @@
 #include "Serialization/MemoryWriter.h"
 #include "UObject/SavePackage.h"
 
-namespace FilePackageWriterUtil
-{
-	static void WriteToFile(const FString& Filename, const FCompositeBuffer& Buffer)
-	{
-		IFileManager& FileManager = IFileManager::Get();
-
-		struct FFailureReason
-		{
-			uint32 LastErrorCode = 0;
-			bool bSizeMatchFailed = false;
-			int64 ExpectedSize = 0;
-			int64 ActualSize = 0;
-			bool bArchiveError = false;
-		};
-		TOptional<FFailureReason> FailureReason;
-
-		for (int32 Tries = 0; Tries < 3; ++Tries)
-		{
-			FArchive* Ar = FileManager.CreateFileWriter(*Filename);
-			if (!Ar)
-			{
-				if (!FailureReason)
-				{
-					FailureReason = FFailureReason{ FPlatformMisc::GetLastError(), false };
-				}
-				continue;
-			}
-
-			int64 DataSize = 0;
-			for (const FSharedBuffer& Segment : Buffer.GetSegments())
-			{
-				int64 SegmentSize = static_cast<int64>(Segment.GetSize());
-				Ar->Serialize(const_cast<void*>(Segment.GetData()), SegmentSize);
-				DataSize += SegmentSize;
-			}
-			bool bArchiveError = Ar->IsError();
-			delete Ar;
-
-			int64 ActualSize = FileManager.FileSize(*Filename);
-			if (ActualSize != DataSize)
-			{
-				if (!FailureReason)
-				{
-					FailureReason = FFailureReason{ 0, true, DataSize, ActualSize, bArchiveError };
-				}
-				FileManager.Delete(*Filename);
-				continue;
-			}
-			return;
-		}
-
-		FString ReasonText;
-		if (FailureReason && FailureReason->bSizeMatchFailed)
-		{
-			ReasonText = FString::Printf(TEXT("Unexpected file size. Tried to write %" INT64_FMT " but resultant size was %" INT64_FMT ".%s")
-				TEXT(" Another operation is modifying the file, or the write operation failed to write completely."),
-				FailureReason->ExpectedSize, FailureReason->ActualSize, FailureReason->bArchiveError ? TEXT(" Ar->Serialize failed.") : TEXT(""));
-		}
-		else if (FailureReason && FailureReason->LastErrorCode != 0)
-		{
-			TCHAR LastErrorText[1024];
-			FPlatformMisc::GetSystemErrorMessage(LastErrorText, UE_ARRAY_COUNT(LastErrorText), FailureReason->LastErrorCode);
-			ReasonText = LastErrorText;
-		}
-		else
-		{
-			ReasonText = TEXT("Unknown failure reason.");
-		}
-		UE_LOG(LogSavePackage, Fatal, TEXT("SavePackage Async write %s failed: %s"), *Filename, *ReasonText);
-	}
-}
-
 FFilePackageWriterUtil::FWritePackageParameters::FWritePackageParameters(FRecord& InRecord,
 	const IPackageWriter::FCommitPackageInfo& InInfo,
 	TMap<FName, TRefCountPtr<FPackageHashes>>* InAllPackageHashes,
@@ -91,53 +19,6 @@ FFilePackageWriterUtil::FWritePackageParameters::FWritePackageParameters(FRecord
 	, PackageHashesLock(InPackageHashesLock)
 	, bProvidePerPackageResult(bInProvidePerPackageResult)
 {}
-
-void FFilePackageWriterUtil::FWriteFileData::HashAndWrite(FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) const
-{
-	//@todo: FH: Should we calculate the hash of both output, currently only the main package output hash is calculated
-	if (EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::ComputeHash) && bContributeToHash)
-	{
-		for (const FSharedBuffer& Segment : Buffer.GetSegments())
-		{
-			AccumulatedHash.Update(static_cast<const uint8*>(Segment.GetData()), Segment.GetSize());
-		}
-
-		if (ChunkId.IsValid())
-		{
-			FBlake3 ChunkHash;
-			for (const FSharedBuffer& Segment : Buffer.GetSegments())
-			{
-				ChunkHash.Update(static_cast<const uint8*>(Segment.GetData()), Segment.GetSize());
-			}
-			FIoHash FinalHash(ChunkHash.Finalize());
-			PackageHashes->ChunkHashes.Add(ChunkId, FinalHash);
-		}
-	}
-
-	if ((bIsSidecar && EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::WriteSidecars)) ||
-		(!bIsSidecar && EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::WritePackage)))
-	{
-		const FString* WriteFilename = &Filename;
-		FString FilenameBuffer;
-		if (EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::SaveForDiff))
-		{
-			FilenameBuffer = FPaths::Combine(FPaths::GetPath(Filename),
-				FPaths::GetBaseFilename(Filename) + TEXT("_ForDiff") + FPaths::GetExtension(Filename, true));
-			WriteFilename = &FilenameBuffer;
-		}
-		FilePackageWriterUtil::WriteToFile(*WriteFilename, Buffer);
-
-		if (Regions.Num() > 0)
-		{
-			TArray<uint8> Memory;
-			FMemoryWriter Ar(Memory);
-			FFileRegion::SerializeFileRegions(Ar, const_cast<TArray<FFileRegion>&>(Regions));
-
-			FilePackageWriterUtil::WriteToFile(*WriteFilename + FFileRegion::RegionsFileExtension,
-				FCompositeBuffer(FSharedBuffer::MakeView(Memory.GetData(), Memory.Num())));
-		}
-	}
-}
 
 void FFilePackageWriterUtil::WritePackage(FWritePackageParameters& Parameters)
 {
@@ -189,12 +70,13 @@ void FFilePackageWriterUtil::CollectForSaveBulkData(FRecord& Record, FCommitCont
 		}
 		else
 		{
-			FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
+			UE::PackageWriter::Private::FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
 			OutputFile.Filename = BulkRecord.Info.LooseFilePath;
 			OutputFile.Buffer = FCompositeBuffer(BulkRecord.Buffer);
 			OutputFile.Regions = MoveTemp(BulkRecord.Regions);
 			OutputFile.bIsSidecar = true;
-			OutputFile.bContributeToHash = BulkRecord.Info.MultiOutputIndex == 0; // Only caculate the main package output hash
+			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
+			OutputFile.bContributeToHash = BulkRecord.Info.MultiOutputIndex == 0;
 			OutputFile.ChunkId = BulkRecord.Info.ChunkId;
 		}
 	}
@@ -218,11 +100,12 @@ void FFilePackageWriterUtil::CollectForSaveAdditionalFileRecords(FRecord& Record
 {
 	for (FPackageWriterRecords::FAdditionalFile& AdditionalRecord : Record.AdditionalFiles)
 	{
-		FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
+		UE::PackageWriter::Private::FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
 		OutputFile.Filename = AdditionalRecord.Info.Filename;
 		OutputFile.Buffer = FCompositeBuffer(AdditionalRecord.Buffer);
 		OutputFile.bIsSidecar = true;
-		OutputFile.bContributeToHash = AdditionalRecord.Info.MultiOutputIndex == 0; // Only calculate the main package output hash
+		// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
+		OutputFile.bContributeToHash = AdditionalRecord.Info.MultiOutputIndex == 0;
 		OutputFile.ChunkId = AdditionalRecord.Info.ChunkId;
 	}
 }
@@ -274,20 +157,22 @@ void FFilePackageWriterUtil::CollectForSaveExportsBuffers(FRecord& Record, FComm
 	
 		// Header (.uasset/.umap)
 		{
-			FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
+			UE::PackageWriter::Private::FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
 			OutputFile.Filename = Package.Info.LooseFilePath;
 			OutputFile.Buffer = FCompositeBuffer(
 				FSharedBuffer::MakeView(HeaderAndExportsData.GetData(), HeaderSize, HeaderAndExportsData));
 			OutputFile.bIsSidecar = false;
-			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0; // Only calculate the main package output hash
+			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
+			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0;
 		}
 
 		// Exports + AllAppendedData (.uexp)
 		{
-			FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
+			UE::PackageWriter::Private::FWriteFileData& OutputFile = Context.OutputFiles.Emplace_GetRef();
 			OutputFile.Filename = FPaths::ChangeExtension(Package.Info.LooseFilePath, LexToString(EPackageExtension::Exports));
 			OutputFile.bIsSidecar = false;
-			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0; // Only calculate the main package output hash
+			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
+			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0;
 
 			int32 NumBuffers = ExportsBuffers.Num();
 			TArray<FSharedBuffer> BuffersForComposition;
@@ -314,7 +199,9 @@ void FFilePackageWriterUtil::CollectForSaveExportsBuffers(FRecord& Record, FComm
 	}
 }
 
-void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context, TMap<FName, TRefCountPtr<FPackageHashes>>* AllPackageHashes, FCriticalSection* PackageHashesLock, bool bProvidePerPackageResult)
+void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
+	TMap<FName, TRefCountPtr<FPackageHashes>>* AllPackageHashes, FCriticalSection* PackageHashesLock,
+	bool bProvidePerPackageResult)
 {
 	if (bProvidePerPackageResult && !AllPackageHashes)
 	{
@@ -348,31 +235,35 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context, TMap<
 			ThisPackageHashes->CompletionFuture = PackageHashesCompletionPromise->GetFuture();
 		}
 
-		bool bAlreadyExisted = false;
-		if(AllPackageHashes)
+		if (AllPackageHashes)
 		{
 			FScopeLock PackageHashesScopeLock(PackageHashesLock);
+			// Store a RefCount to the FPackageHashes in AllPackageHashes so e.g. replication of the package's save
+			// results from CookWorker to CookDirector can be delayed until the Future is ready. Give an error if we
+			// try to assign the future twice, it is only supposed to happen once, when the package is saved, and we
+			// don't want the burden of supporting multiple Futures
 			TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes->FindOrAdd(Context.Info.PackageName);
-			// This calculation of bAlreadyExisted looks weird but we're finding the _refcount_, not the hashes. So if it gets
-			// constructed, it's not actually assigned a pointer.
-			bAlreadyExisted = ExistingPackageHashes.IsValid();
+			if (ExistingPackageHashes.IsValid())
+			{
+				UE_LOG(LogSavePackage, Error,
+					TEXT("FCookedFilePackageWriter encountered the same package twice in a cook! (%s)"),
+					*Context.Info.PackageName.ToString());
+			}
 			ExistingPackageHashes = ThisPackageHashes;
-		}
-		if (bAlreadyExisted)
-		{
-			UE_LOG(LogSavePackage, Error, TEXT("FCookedFilePackageWriter encountered the same package twice in a cook! (%s)"), *Context.Info.PackageName.ToString());
 		}
 	}
 
 	UE::Tasks::Launch(TEXT("HashAndWriteCookedFile"),
 		[OutputFiles = MoveTemp(Context.OutputFiles), WriteOptions = Context.Info.WriteOptions,
-		ThisPackageHashes = MoveTemp(ThisPackageHashes), PackageHashesCompletionPromise = MoveTemp(PackageHashesCompletionPromise)]
+		ThisPackageHashes = MoveTemp(ThisPackageHashes),
+		PackageHashesCompletionPromise = MoveTemp(PackageHashesCompletionPromise)]
 		() mutable
 		{
 			FMD5 AccumulatedHash;
-			for (const FWriteFileData& OutputFile : OutputFiles)
+			for (const UE::PackageWriter::Private::FWriteFileData& OutputFile : OutputFiles)
 			{
-				OutputFile.HashAndWrite(AccumulatedHash, ThisPackageHashes, WriteOptions);
+				UE::PackageWriter::Private::HashAndWrite(OutputFile, AccumulatedHash, ThisPackageHashes,
+					WriteOptions);
 			}
 
 			if (EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::ComputeHash))

@@ -2,12 +2,12 @@
 
 #pragma once
 
+#include "Serialization/BasePackageWriter.h"
 #include "Serialization/PackageStore.h"
-#include "Serialization/PackageWriter.h"
 
 class FZenStoreWriter;
 
-class IPackageStoreWriter : public ICookedPackageWriter
+class IPackageStoreWriter : public FBaseCookedPackageWriter
 {
 public:
 	/** Identify as a member of this interface from the ICookedPackageWriter api. */

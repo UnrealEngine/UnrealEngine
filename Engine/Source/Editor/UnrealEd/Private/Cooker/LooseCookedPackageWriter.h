@@ -18,10 +18,10 @@ namespace UE::Cook { class FCookSandbox; }
 namespace UE::Cook { struct FCookSandboxConvertCookedPathToPackageNameContext; }
 
 /** A CookedPackageWriter that saves cooked packages in separate .uasset,.uexp,.ubulk files in the Saved\Cooked\[Platform] directory. */
-class FLooseCookedPackageWriter : public TPackageWriterToSharedBuffer<ICookedPackageWriter>
+class FLooseCookedPackageWriter : public TPackageWriterToSharedBuffer<FBaseCookedPackageWriter>
 {
 public:
-	using Super = TPackageWriterToSharedBuffer<ICookedPackageWriter>;
+	using Super = TPackageWriterToSharedBuffer<FBaseCookedPackageWriter>;
 
 	FLooseCookedPackageWriter(const FString& OutputPath, const FString& MetadataDirectoryPath,
 		const ITargetPlatform* TargetPlatform, FAsyncIODelete& InAsyncIODelete,

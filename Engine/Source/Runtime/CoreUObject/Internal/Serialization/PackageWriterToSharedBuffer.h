@@ -6,7 +6,7 @@
 #include "HAL/CriticalSection.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/AssertionMacros.h"
-#include "Serialization/PackageWriter.h"
+#include "Serialization/BasePackageWriter.h"
 #include "Templates/UniquePtr.h"
 
 class FPackageWriterRecords
@@ -84,13 +84,14 @@ private:
 
 /**
  * A base class for IPackageWriter subclasses that writes to records that are read in CommitPackage.
- * To avoid diamond inheritance, this class specifies the interface it is implementing (either IPackageWriter
- * or ICookedPackageWriter) by template. Subclasses should derive from one of
- *     TPackageWriterToSharedBuffer<IPackageWriter>
- *     TPackageWriterToSharedBuffer<ICookedPackageWriter>.
+ * To avoid diamond inheritance, this class specifies the base class for the interface it is implementing (either
+ * FBasePackageWriter for IPackageWriter or FBaseCookedPackageWriter for ICookedPackageWriter) by template. Subclasses
+ * should derive from one of
+ *     TPackageWriterToSharedBuffer<FBasePackageWriter>
+ *     TPackageWriterToSharedBuffer<FBaseCookedPackageWriter>.
  */
-template <typename BaseInterface>
-class TPackageWriterToSharedBuffer : public BaseInterface
+template <typename BaseClass>
+class TPackageWriterToSharedBuffer : public BaseClass
 {
 public:
 	using FWritePackageRecord = FPackageWriterRecords::FWritePackage;
@@ -161,7 +162,7 @@ protected:
 };
 
 /** A PackageWriter that saves the portions of the SavePackage output to sharedbuffers on a record structure. */
-class FPackageWriterToRecord : public TPackageWriterToSharedBuffer<IPackageWriter>
+class FPackageWriterToRecord : public TPackageWriterToSharedBuffer<FBasePackageWriter>
 {
 public:
 	FPackageWriterRecords::FPackage SavedRecord;

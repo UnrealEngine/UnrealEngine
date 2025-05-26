@@ -6,9 +6,9 @@
 #include "Misc/Paths.h"
 #include "Serialization/FilePackageWriterUtil.h"
 
-FDefaultCookedFilePackageWriter::FDefaultCookedFilePackageWriter(const FString& BaseFilename)
-	: TPackageWriterToSharedBuffer<IPackageWriter>()
-	, BaseFilename(BaseFilename)
+FDefaultCookedFilePackageWriter::FDefaultCookedFilePackageWriter(const FString& InBaseFilename)
+	: TPackageWriterToSharedBuffer<FBasePackageWriter>()
+	, BaseFilename(InBaseFilename)
 {}
 
 void FDefaultCookedFilePackageWriter::WritePackageData(const IPackageWriter::FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive, const TArray<FFileRegion>& FileRegions)

@@ -1483,7 +1483,7 @@ void RequestEditorDomainPackage(const FPackagePath& PackagePath,
 }
 
 /** Stores data from SavePackage in accessible fields */
-class FEditorDomainPackageWriter final : public TPackageWriterToSharedBuffer<IPackageWriter>
+class FEditorDomainPackageWriter final : public TPackageWriterToSharedBuffer<FBasePackageWriter>
 {
 public:
 	// IPackageWriter
