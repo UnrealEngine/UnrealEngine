@@ -346,7 +346,8 @@ static FOutcome DoRecvStream(FActivity* Activity, FHttpPeer& Peer, int32& MaxRec
 			}
 			++HeaderLength;
 
-			ChunkSize = int32(CrudeToInt<16>(Cursor));
+			ChunkSize = int32(CrudeToInt<16>(FAnsiStringView(Cursor, (int32)View.GetSize())));
+
 			if (ChunkSize < 0)
 			{
 				Activity_SetError(Activity, "Unparsable chunk size");
