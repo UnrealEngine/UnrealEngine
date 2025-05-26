@@ -19,29 +19,20 @@ class FWorldCookPackageSplitter : public FGCObject, ICookPackageSplitter
 public:
 	~FWorldCookPackageSplitter();
 
-	struct FSubSplitter
+	struct ISubSplitter
 	{
-		FSubSplitter(TNotNull<const UWorld*> InWorld)
-			: World(InWorld)
-		{}
-
-		virtual ~FSubSplitter()
-		{}
-
-		//~Begin FSubSplitter interface
+		virtual ~ISubSplitter()	{}
 		virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage) = 0;
 		virtual bool PopulateGeneratedPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual bool PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext) = 0;
 		virtual void Teardown(ICookPackageSplitter::ETeardown Status) = 0;
-		//~End FSubSplitter interface
-
-		TNotNull<const UWorld*> World;
 	};
 
 	struct FSubSplitterFactory
 	{
 		TFunction<bool(TNotNull<const UWorld*>)> ShouldSplit;
-		TFunction<FSubSplitter*(TNotNull<const UWorld*>)> MakeInstance;
+		TFunction<ISubSplitter*(TNotNull<const UWorld*>)> MakeInstance;
+		TFunction<void(TNotNull<const UWorld*>, TNotNull<ISubSplitter*>)> ReleaseInstance;
 	};
 
 	static UE_API void RegisterCookPackageSubSplitterFactory(UClass* Class, FSubSplitterFactory Factory);
@@ -83,15 +74,15 @@ protected:
 	virtual void Teardown(ETeardown Status) override;
 	//~ End of ICookPackageSplitter
 
-	TArray<TUniquePtr<FSubSplitter>> CookPackageSubSplitters;
+	TArray<TPair<const FWorldCookPackageSplitter::FSubSplitterFactory*, ISubSplitter*>> CookPackageSubSplitters;
 
 	template<typename FuncType>
 	bool ForEachCookPackageSubSplitters(FuncType Func)
 	{
 		TOverrideVoidReturnInvoker Invoker(true, Func);
-		for (const TUniquePtr<FWorldCookPackageSplitter::FSubSplitter>& CookPackageSubSplitter : CookPackageSubSplitters)
+		for (const TPair<const FWorldCookPackageSplitter::FSubSplitterFactory*, ISubSplitter*>& CookPackageSubSplitterPair : CookPackageSubSplitters)
 		{
-			if (!Invoker(CookPackageSubSplitter.Get()))
+			if (!Invoker(CookPackageSubSplitterPair.Value))
 			{
 				return false;
 			}

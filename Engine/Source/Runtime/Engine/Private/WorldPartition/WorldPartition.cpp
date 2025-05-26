@@ -399,9 +399,14 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 						return World->IsPartitionedWorld();
 					},
 				.MakeInstance =
-					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::FSubSplitter*
+					[](TNotNull<const UWorld*> World) -> FWorldCookPackageSplitter::ISubSplitter*
         			{
-						return new FWorldPartitionCookPackageSplitter(World);
+						return new FWorldPartitionCookPackageSplitter();
+					},
+				.ReleaseInstance = 
+					[](TNotNull<const UWorld*> World, TNotNull<FWorldCookPackageSplitter::ISubSplitter*> CookPackageSplitter)
+					{
+						delete NotNullGet(CookPackageSplitter);
 					}
 			});
 	}

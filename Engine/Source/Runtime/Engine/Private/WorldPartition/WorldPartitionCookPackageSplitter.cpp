@@ -13,9 +13,10 @@
 
 TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage)
 {
-	UWorld* ReferencedWorld = const_cast<UWorld*>(NotNullGet(World));
+	World = UWorld::FindWorldInPackage(const_cast<UPackage*>(OwnerPackage));
+	check(World);
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathering packages to cook from generators for owner object %s."), *GetFullNameSafe(ReferencedWorld));
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathering packages to cook from generators for owner object %s."), *GetFullNameSafe(World));
 
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
 	UWorldPartition* WorldPartition = World->PersistentLevel->GetWorldPartition();
@@ -23,11 +24,11 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 
 	// We expect the WorldPartition has not yet been initialized
 	ensure(!WorldPartition->IsInitialized());
-	WorldPartition->Initialize(ReferencedWorld, FTransform::Identity);
+	WorldPartition->Initialize(World, FTransform::Identity);
 	WorldPartition->BeginCook(CookContext);
 
 	bool bIsSuccess = CookContext.GatherPackagesToCook();
-	UE_CLOG(!bIsSuccess, LogWorldPartition, Warning, TEXT("[Cook] Errors while gathering packages to took from generators for owner object %s."), *GetFullNameSafe(ReferencedWorld));
+	UE_CLOG(!bIsSuccess, LogWorldPartition, Warning, TEXT("[Cook] Errors while gathering packages to took from generators for owner object %s."), *GetFullNameSafe(World));
 
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathered %u packages to generate from %u Generators."), CookContext.NumPackageToGenerate(), CookContext.NumGenerators());
 
@@ -35,7 +36,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	BuildPackagesToGenerateList(PackagesToGenerate);
 
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Sending %u packages to be generated."), PackagesToGenerate.Num());
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(GetGenerateList) : OwnerWorld=%s"), *GetFullNameSafe(NotNullGet(World)));
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(GetGenerateList) : OwnerWorld=%s"), *GetFullNameSafe(World));
 
 	return PackagesToGenerate;
 }
@@ -100,13 +101,11 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 
 void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 {
-	UWorld* ReferencedWorld = const_cast<UWorld*>(NotNullGet(World));
-
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s"), *GetFullNameSafe(ReferencedWorld));
+	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s"), *GetFullNameSafe(World));
 
 	// We were destructed without GetGenerateList being called; nothing to teardown
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
-	UWorldPartition* WorldPartition = ReferencedWorld->PersistentLevel->GetWorldPartition();
+	UWorldPartition* WorldPartition = World->PersistentLevel->GetWorldPartition();
 	check(WorldPartition);
 
 	WorldPartition->EndCook(CookContext);

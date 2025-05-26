@@ -87,14 +87,14 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 		{
 			if (WorldCookPackageSplitterFactory.ShouldSplit(OwnerWorld))
 			{
-				CookPackageSubSplitters.Emplace(WorldCookPackageSplitterFactory.MakeInstance(OwnerWorld));
+				CookPackageSubSplitters.Add({ &WorldCookPackageSplitterFactory, WorldCookPackageSplitterFactory.MakeInstance(OwnerWorld) });
 			}
 		});
 	check(CookPackageSubSplitters.Num());
 
 	TArray<ICookPackageSplitter::FGeneratedPackage> PackagesToGenerate;
 	ForEachCookPackageSubSplitters(
-		[&PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
+		[&PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			PackagesToGenerate.Append(WorldCookPackageSplitter->GetGenerateList(OwnerPackage));
 		});
@@ -108,7 +108,7 @@ bool FWorldCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& Popul
 {
 	bool bResult = false;
 	ForEachCookPackageSubSplitters(
-		[&bResult, &PopulateContext](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
+		[&bResult, &PopulateContext](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			bResult = WorldCookPackageSplitter->PopulateGeneratedPackage(PopulateContext);
 			return bResult;
@@ -120,7 +120,7 @@ bool FWorldCookPackageSplitter::PopulateGeneratorPackage(FPopulateContext& Popul
 {
 	bool bResult = false;
 	ForEachCookPackageSubSplitters(
-		[&bResult, &PopulateContext](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
+		[&bResult, &PopulateContext](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			bResult = WorldCookPackageSplitter->PopulateGeneratorPackage(PopulateContext);
 			return bResult;
@@ -138,10 +138,16 @@ void FWorldCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 
 	ForEachCookPackageSubSplitters(
-		[Status](FWorldCookPackageSplitter::FSubSplitter* WorldCookPackageSplitter)
+		[Status](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			WorldCookPackageSplitter->Teardown(Status);
 		});
+
+	for (const TPair<const FWorldCookPackageSplitter::FSubSplitterFactory*, ISubSplitter*>& CookPackageSubSplitterPair : CookPackageSubSplitters)
+	{
+		CookPackageSubSplitterPair.Key->ReleaseInstance(ReferencedWorld, CookPackageSubSplitterPair.Value);
+	}
+	CookPackageSubSplitters.Empty();
 
 	if (bInitializedPhysicsSceneForSave)
 	{
