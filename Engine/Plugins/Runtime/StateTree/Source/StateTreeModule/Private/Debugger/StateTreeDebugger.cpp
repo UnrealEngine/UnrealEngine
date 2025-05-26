@@ -119,7 +119,9 @@ void FStateTreeDebugger::Tick(const float DeltaTime)
 		}
 	}
 
-	if (bSessionAnalysisPaused == false && StateTreeAsset.IsValid())
+	if (StateTreeAsset.IsValid()
+		&& IsAnalysisSessionActive()
+		&& !IsAnalysisSessionPaused())
 	{
 		SyncToCurrentSessionDuration();
 	}
@@ -127,12 +129,14 @@ void FStateTreeDebugger::Tick(const float DeltaTime)
 
 void FStateTreeDebugger::StopSessionAnalysis()
 {
-	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
+	if (IsAnalysisSessionActive())
 	{
-		Session->Stop(true);
-		AnalysisSession.Reset();
+		// Force one last update to process events emitted while closing the game session (e.g., EndPlay in PIE)
+		SyncToCurrentSessionDuration();
+		AnalysisSession->Stop(/*WaitOnAnalysis*/true);
 	}
 
+	bSessionAnalysisActive = false;
 	bSessionAnalysisPaused = false;
 	HitBreakpoint.Reset();
 }
@@ -353,12 +357,13 @@ bool FStateTreeDebugger::StartSessionAnalysis(const FTraceDescriptor& TraceDescr
 		ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
 		if (const TSharedPtr<TraceServices::IAnalysisService> TraceAnalysisService = TraceServicesModule.GetAnalysisService())
 		{
-			checkf(!AnalysisSession.IsValid(), TEXT("Must make sure that current session was properly stopped before starting a new one otherwise it can cause threading issues"));
+			checkf(!IsAnalysisSessionActive(), TEXT("Must make sure that current session was properly stopped before starting a new one otherwise it can cause threading issues"));
 			AnalysisSession = TraceAnalysisService->StartAnalysis(TraceId, *TraceName, MoveTemp(TraceData));
 		}
 
 		if (AnalysisSession.IsValid())
 		{
+			bSessionAnalysisActive = true;
 			ActiveSessionTraceDescriptor = TraceDescriptor;
 		}
 	}
@@ -807,7 +812,7 @@ bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId Ins
 		{
 			HitBreakpoint.Index = BreakpointIndex;
 			HitBreakpoint.InstanceId = InstanceId;
-			HitBreakpoint.Time = RecordingDuration;
+			HitBreakpoint.Time = LastProcessedRecordedWorldTime;
 		}
 	}
 
@@ -842,9 +847,9 @@ UE::StateTreeDebugger::FInstanceEventCollection* FStateTreeDebugger::GetOrCreate
 
 void FStateTreeDebugger::OnTraceEventProcessed(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event)
 {
-	Visit([&RecordingDuration = RecordingDuration](auto& TypedEvent)
+	Visit([&WorldTime = LastProcessedRecordedWorldTime](auto& TypedEvent)
 		{
-			RecordingDuration = TypedEvent.RecordingWorldTime;
+			WorldTime = TypedEvent.RecordingWorldTime;
 		}, Event);
 
 	EvaluateBreakpoints(InstanceId, Event);
@@ -865,7 +870,7 @@ void FStateTreeDebugger::ResetEventCollections()
 {
 	EventCollections.Reset();
 	SetScrubStateCollectionIndex(INDEX_NONE);
-	RecordingDuration = 0;
+	LastProcessedRecordedWorldTime = 0;
 }
 
 //----------------------------------------------------------------//

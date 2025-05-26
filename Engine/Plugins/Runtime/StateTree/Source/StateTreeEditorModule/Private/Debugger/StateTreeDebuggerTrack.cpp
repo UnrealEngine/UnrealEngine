@@ -4,6 +4,7 @@
 
 #include "Debugger/StateTreeDebuggerTrack.h"
 #include "Debugger/StateTreeDebugger.h"
+#include "SStateTreeDebuggerView.h"
 
 namespace UE::StateTreeDebugger
 {
@@ -21,9 +22,8 @@ FInstanceTrackHelper::FInstanceTrackHelper(const FStateTreeInstanceDebugId InIns
 bool FInstanceTrackHelper::RebuildEventData(
 	const TNotNull<const UStateTree*> InStateTree
 	, const FInstanceEventCollection& InEventCollection
-	, const TRange<double>& InLifetime
-	, const double InRecordingDuration
-	, const bool bInActive) const
+	, const double InInstanceLastActiveTime
+	, const bool bInIsStaleTrack) const
 {
 	if (InEventCollection.IsInvalid())
 	{
@@ -36,11 +36,11 @@ bool FInstanceTrackHelper::RebuildEventData(
 	TimelineData->Points.SetNum(0, EAllowShrinking::No);
 	TimelineData->Windows.SetNum(0);
 
-	auto MakeRandomColor = [bInActive](const uint32 InSeed)->FLinearColor
+	auto MakeRandomColor = [bActive = !bInIsStaleTrack](const uint32 InSeed)->FLinearColor
 		{
 			const FRandomStream Stream(InSeed);
 			const uint8 Hue = static_cast<uint8>(Stream.FRand() * 255.0f);
-			const uint8 SatVal = bInActive ? 196 : 128;
+			const uint8 SatVal = bActive ? 196 : 128;
 			return FLinearColor::MakeFromHSV8(Hue, SatVal, SatVal);
 		};
 
@@ -91,7 +91,7 @@ bool FInstanceTrackHelper::RebuildEventData(
 			// For the last received event we use either the current recording duration if the instance is still active or the last recorded frame time
 			if (StateChangeIndex == (NumStateChanges - 1))
 			{
-				Window.TimeEnd = InLifetime.Contains(InRecordingDuration) ? InRecordingDuration : InEventCollection.FrameSpans.Last().GetWorldTimeEnd();
+				Window.TimeEnd = InInstanceLastActiveTime;
 			}
 			else
 			{
@@ -133,15 +133,17 @@ bool FInstanceTrackHelper::RebuildEventData(
 // FStateTreeDebuggerInstanceTrack
 //----------------------------------------------------------------------//
 FStateTreeDebuggerInstanceTrack::FStateTreeDebuggerInstanceTrack(
+	const TSharedRef<SStateTreeDebuggerView>& InDebuggerView,
 	const TSharedRef<FStateTreeDebugger>& InDebugger,
 	const FStateTreeInstanceDebugId InInstanceId,
 	const FText& InName,
 	const TRange<double>& InViewRange
 	)
 	: FStateTreeDebuggerBaseTrack(FSlateIcon("StateTreeEditorStyle", "StateTreeEditor.Debugger.InstanceTrack", "StateTreeEditor.Debugger.InstanceTrack"), InName)
+	, StateTreeDebuggerView(InDebuggerView)
 	, StateTreeDebugger(InDebugger)
 	, InstanceTrackHelper(new UE::StateTreeDebugger::FInstanceTrackHelper(InInstanceId, InViewRange))
-	, Descriptor(InDebugger->GetDescriptor(InInstanceId))
+	, Descriptor(InDebugger.Get().GetDescriptor(InInstanceId))
 {
 }
 
@@ -153,17 +155,25 @@ void FStateTreeDebuggerInstanceTrack::OnSelected()
 bool FStateTreeDebuggerInstanceTrack::UpdateInternal()
 {
 	const FStateTreeDebugger& Debugger = StateTreeDebugger.Get();
-	const bool bActive = !IsStale();
+
+	double InstanceLastActiveTime = StateTreeDebuggerView.Get().GetExtrapolatedRecordedWorldTime();
+	const bool bIsStaleTrack = IsStale();
+	if (bIsStaleTrack)
+	{
+		// If the instance was no longer active when the track was marked as stale we use its lifetime to build the data
+		// otherwise we build up to the last time the track was active.
+		InstanceLastActiveTime = Descriptor->IsInstanceActive() ? StaleTime : Descriptor.Get()->Lifetime.GetUpperBoundValue();
+	}
+
 	const bool bChanged = InstanceTrackHelper.Get().RebuildEventData(Debugger.GetAsset()
 		, Debugger.GetEventCollection(InstanceTrackHelper.Get().GetInstanceId())
-		, Descriptor->Lifetime
-		, Debugger.GetRecordingDuration()
-		, bActive);
+		, InstanceLastActiveTime
+		, bIsStaleTrack);
 
 	// Tracks can be reactivated when multiple recordings are made in a single PIE session.
 	if (bChanged && IsStale())
 	{
-		bIsStale = false;
+		MarkAsActive();
 	}
 
 	return bChanged;
@@ -201,13 +211,13 @@ void FStateTreeDebuggerOwnerTrack::IterateSubTracksInternal(TFunction<void(TShar
 	}
 }
 
-void FStateTreeDebuggerOwnerTrack::MarkAsStale()
+void FStateTreeDebuggerOwnerTrack::MarkAsStale(const double InStaleTime)
 {
 	for (TSharedPtr<FStateTreeDebuggerInstanceTrack>& Track : SubTracks)
 	{
 		if (FStateTreeDebuggerInstanceTrack* InstanceTrack = Track.Get())
 		{
-			InstanceTrack->MarkAsStale();
+			InstanceTrack->MarkAsStale(InStaleTime);
 		}
 	}
 }

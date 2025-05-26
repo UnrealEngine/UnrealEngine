@@ -48,6 +48,16 @@ public:
 
 	void Construct(const FArguments& InArgs, const UStateTree& InStateTree, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel, const TSharedRef<FUICommandList>& InCommandList);
 
+	[[nodiscard]] TSharedPtr<FStateTreeDebugger> GetDebugger() const
+	{
+		return Debugger;
+	}
+
+	[[nodiscard]] double GetExtrapolatedRecordedWorldTime() const
+	{
+		return ExtrapolatedRecordedWorldTime;
+	}
+
 private:
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -73,12 +83,23 @@ private:
 
 	bool CanUseScrubButtons() const;
 
-	bool CanStartRecording() const { return !IsRecording(); }
+	bool CanStartRecording() const
+	{
+		return !IsRecording();
+	}
+
 	void StartRecording();
 
-	bool IsRecording() const { return bRecording; }
+	bool IsRecording() const
+	{
+		return bRecording;
+	}
 
-	bool CanStopRecording() const { return IsRecording(); }	
+	bool CanStopRecording() const
+	{
+		return IsRecording();
+	}
+
 	void StopRecording();
 
 	bool CanResumeDebuggerAnalysis() const;
@@ -157,6 +178,13 @@ private:
 	/** The recording duration time the UI was last updated from the debugger. Used to detect if new data has been collect while the UI was inactive. */
 	double LastUpdatedTrackRecordingDuration = 0;
 
+	/**
+	 * Extrapolated world time used to make the timeline progress until the debugger
+	 * receives a new event that will update its last processed world time.
+	 */
+	double ExtrapolatedRecordedWorldTime = 0;
+
+private:
 	/** Indicates that a live session was started (record button or auto record in PIE) to generate StateTree traces. */
 	bool bRecording = false;
 

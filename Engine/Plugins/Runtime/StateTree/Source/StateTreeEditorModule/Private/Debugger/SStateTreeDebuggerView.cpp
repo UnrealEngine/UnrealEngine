@@ -197,7 +197,8 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 SStateTreeDebuggerView::SStateTreeDebuggerView()
 {
 	FEditorDelegates::BeginPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEStarted);
-	FEditorDelegates::EndPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEStopped);
+	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
+	FEditorDelegates::ShutdownPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEStopped);
 	FEditorDelegates::PausePIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEPaused);
 	FEditorDelegates::ResumePIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEResumed);
 	FEditorDelegates::SingleStepPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIESingleStepped);
@@ -217,7 +218,7 @@ SStateTreeDebuggerView::~SStateTreeDebuggerView()
 	Debugger->ClearSelection();
 
 	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::EndPIE.RemoveAll(this);
+	FEditorDelegates::ShutdownPIE.RemoveAll(this);
 	FEditorDelegates::PausePIE.RemoveAll(this);
 	FEditorDelegates::ResumePIE.RemoveAll(this);
 	FEditorDelegates::SingleStepPIE.RemoveAll(this);
@@ -251,16 +252,19 @@ void SStateTreeDebuggerView::StopRecording()
 
 		// Update max duration from current recording until track data gets reset
 		check(Debugger);
-		MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, Debugger->GetRecordingDuration());
+		MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, ExtrapolatedRecordedWorldTime);
 
 		// Mark all tracks from the stopped session as stale to have different look.
 		for (const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugTrack : InstanceOwnerTracks)
 		{
 			if (FStateTreeDebuggerBaseTrack* StateTreeTrack = static_cast<FStateTreeDebuggerBaseTrack*>(DebugTrack.Get()))
 			{
-				StateTreeTrack->MarkAsStale();
+				StateTreeTrack->MarkAsStale(ExtrapolatedRecordedWorldTime);
 			}
 		}
+
+		// Reset the extrapolated time for next runs
+		ExtrapolatedRecordedWorldTime = 0;
 	}
 }
 
@@ -707,21 +711,36 @@ void SStateTreeDebuggerView::Tick(const FGeometry& AllottedGeometry, const doubl
 
 	check(Debugger);
 
-	const double RecordingDuration = Debugger->GetRecordingDuration();
-	const bool bHasMoreRecentData = LastUpdatedTrackRecordingDuration != RecordingDuration;
-	LastUpdatedTrackRecordingDuration = RecordingDuration;
-	MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, RecordingDuration);
+	const double LastProcessedRecordedWorldTime = Debugger->GetLastProcessedRecordedWorldTime();
+	const bool bHasMoreRecentData = LastUpdatedTrackRecordingDuration != LastProcessedRecordedWorldTime;
+	LastUpdatedTrackRecordingDuration = LastProcessedRecordedWorldTime;
+
+	if (bHasMoreRecentData)
+	{
+		// Prevent extrapolated value from going back, can only catch up
+		ExtrapolatedRecordedWorldTime = FMath::Max(LastProcessedRecordedWorldTime, ExtrapolatedRecordedWorldTime);
+	}
+
+	MaxTrackRecordingDuration = FMath::Max(MaxTrackRecordingDuration, MaxTrackRecordingDuration);
 	
 	if ((Debugger->IsAnalysisSessionActive() && !Debugger->IsAnalysisSessionPaused())
 		|| bHasMoreRecentData)
 	{
+		// When no events are processed this frame we force timeline to progress to make UI feel more responsive,
+		// This is useful when debugging a live recording where events are produced in realtime and can't be read faster from a saved recording.
+		// Note that we update regardless of autoscroll to maintain a valid value if it gets enabled.
+		if (!bHasMoreRecentData)
+		{
+			ExtrapolatedRecordedWorldTime += InDeltaTime;
+		}
+
 		if (bAutoScroll)
 		{
 			// Stick to most recent data if auto scroll is enabled.
 			// Autoscroll is disabled when paused.
 			// This allows the user to pause the analysis, inspect the data, and continue and the autoscroll will catch up with latest.
 			// Complementary logic in OnTimeLineScrubPositionChanged().
-			Debugger->SetScrubTime(Debugger->GetRecordingDuration());
+			Debugger->SetScrubTime(ExtrapolatedRecordedWorldTime);
 		}
 		else
 		{
@@ -1204,7 +1223,7 @@ void SStateTreeDebuggerView::OnNewInstance(FStateTreeInstanceDebugId InstanceId)
 	if (FStateTreeDebuggerOwnerTrack* OwnerTrack = static_cast<FStateTreeDebuggerOwnerTrack*>(ExistingOwnerTrack->Get()))
 	{
 		const FString TrackName = FString::Printf(TEXT("Execution #%d"), OwnerTrack->NumSubTracks()+1);
-		const TSharedPtr<FStateTreeDebuggerInstanceTrack> SubTrack = MakeShared<FStateTreeDebuggerInstanceTrack>(Debugger.ToSharedRef(), InstanceId, FText::FromString(TrackName), ViewRange);
+		const TSharedPtr<FStateTreeDebuggerInstanceTrack> SubTrack = MakeShared<FStateTreeDebuggerInstanceTrack>(SharedThis(this), Debugger.ToSharedRef(), InstanceId, FText::FromString(TrackName), ViewRange);
 		OwnerTrack->AddSubTrack(SubTrack);
 
 		// Look at current selection; if nothing selected or stale track then select new track

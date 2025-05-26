@@ -228,10 +228,10 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	/** Clears events from all instances. */
 	UE_API void ResetEventCollections();
 
-	/** Returns the recording duration in world recorded time. */
-	double GetRecordingDuration() const
+	/** Returns the world time associated to the last processed event. */
+	double GetLastProcessedRecordedWorldTime() const
 	{
-		return RecordingDuration;
+		return LastProcessedRecordedWorldTime;
 	}
 
 	/** Returns the duration of the analysis session. This is not related to the world simulation time. */
@@ -268,11 +268,18 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 			|| AnalysisTransitionType == EAnalysisTransitionType::EditorToEditor;
 	}
 
+	/**
+	 * Indicates whether the analysis session was started and not stopped yet.
+	 */
 	bool IsAnalysisSessionActive() const
 	{
-		return GetAnalysisSession() != nullptr;
+		return bSessionAnalysisActive;
 	}
 
+	/**
+	 * Indicates that the debugger no longer processes new events from the analysis session until it gets resumed.
+	 * This can be an external explicit request or after hitting a breakpoint.
+	 */
 	bool IsAnalysisSessionPaused() const
 	{
 		return bSessionAnalysisPaused;
@@ -449,8 +456,10 @@ private:
 	 */
 	float RetryLoadNextLiveSessionTimer = 0.0f;
 	
-	/** Recording duration of the analysis session in world recorded time. */
-	double RecordingDuration = 0;
+	/**
+	 * Most recent processed world time. This value is updated from received events so it might increase by large deltas.
+	 */
+	double LastProcessedRecordedWorldTime = 0;
 
 	/** Duration of the analysis session. This is not related to the world simulation time. */
 	double AnalysisDuration = 0;
@@ -466,6 +475,12 @@ private:
 
 	/** List of new instances discovered by processing event in the analysis session. */
 	TArray<FStateTreeInstanceDebugId> NewInstances;
+
+	/**
+	 * Indicates whether the analysis session is valid and active.
+	 * This flag is required since once an analysis session is stopped there is nothing in its API to retrieve its status.
+	 */
+	bool bSessionAnalysisActive = false;
 
 	/**
 	 * Indicates that the debugger no longer process new events from the analysis session until it gets resumed.

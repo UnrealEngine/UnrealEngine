@@ -8,6 +8,7 @@
 #include "SStateTreeDebuggerEventTimelineView.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 
+class SStateTreeDebuggerView;
 struct FStateTreeDebugger;
 
 namespace UE::StateTreeDebugger
@@ -28,9 +29,8 @@ struct FInstanceTrackHelper : public TSharedFromThis<FInstanceTrackHelper>
 	bool RebuildEventData(
 		TNotNull<const UStateTree*> InStateTree
 		, const FInstanceEventCollection& InEventCollection
-		, const TRange<double>& InLifetime
-		, const double InRecordingDuration
-		, const bool bInActive) const;
+		, const double InInstanceLastActiveTime
+		, const bool bInIsStaleTrack = false) const;
 
 	FStateTreeInstanceDebugId GetInstanceId() const
 	{
@@ -82,7 +82,7 @@ struct FStateTreeDebuggerBaseTrack : RewindDebugger::FRewindDebuggerTrack
 		return false;
 	}
 
-	virtual void MarkAsStale()
+	virtual void MarkAsStale(const double InStaleTime)
 	{
 	}
 
@@ -114,20 +114,31 @@ protected:
 struct FStateTreeDebuggerInstanceTrack : FStateTreeDebuggerBaseTrack
 {
 	explicit FStateTreeDebuggerInstanceTrack(
+		const TSharedRef<SStateTreeDebuggerView>& InDebuggerView,
 		const TSharedRef<FStateTreeDebugger>& InDebugger,
 		const FStateTreeInstanceDebugId InInstanceId,
 		const FText& InName,
 		const TRange<double>& InViewRange);
 
 	virtual void OnSelected() override;
-	virtual void MarkAsStale() override
+
+	void MarkAsActive()
 	{
-		bIsStale = true;
+		StaleTime = UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime;
+	}
+
+	virtual void MarkAsStale(const double InStaleTime) override
+	{
+		// Do not update timestamp for already stale tracks
+		if (!IsStale())
+		{
+			StaleTime = InStaleTime;
+		}
 	}
 
 	virtual bool IsStale() const override
 	{
-		return bIsStale;
+		return StaleTime != UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime;
 	}
 
 protected:
@@ -136,10 +147,11 @@ protected:
 
 private:
 	
+	TSharedRef<SStateTreeDebuggerView> StateTreeDebuggerView;
 	TSharedRef<FStateTreeDebugger> StateTreeDebugger;
 	TSharedRef<UE::StateTreeDebugger::FInstanceTrackHelper> InstanceTrackHelper;
 	TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> Descriptor;
-	bool bIsStale = false;
+	double StaleTime = UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime;
 };
 
 
@@ -158,7 +170,7 @@ struct FStateTreeDebuggerOwnerTrack : FStateTreeDebuggerBaseTrack
 		return SubTracks.Num();
 	}
 
-	virtual void MarkAsStale() override;
+	virtual void MarkAsStale(double InStaleTime) override;
 	virtual bool IsStale() const override;
 
 protected:

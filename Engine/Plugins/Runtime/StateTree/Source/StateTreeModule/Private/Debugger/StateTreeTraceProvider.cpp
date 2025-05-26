@@ -26,7 +26,7 @@ bool FStateTreeTraceProvider::ReadTimelines(const FStateTreeInstanceDebugId Inst
 		{
 			Callback(InstanceId, *EventsTimelines[*IndexPtr]);
 			return true;
-		}	
+		}
 	}
 	else
 	{
@@ -92,20 +92,31 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 		{
 			if (const UStateTree* StateTree = WeakStateTree.Get())
 			{
-				Descriptors.Emplace(MakeShared<UE::StateTreeDebugger::FInstanceDescriptor>(
-					StateTree
-					, InInstanceId
-					, InInstanceName
-					, TRange<double>(InWorldRecordingTime, std::numeric_limits<double>::max())));
+				const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate(
+					[InInstanceId](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
+					{
+						return Descriptor.Get().Id == InInstanceId;
+					});
 
-				check(InstanceIdToDebuggerEntryTimelines.Find(InInstanceId) == nullptr);
-				InstanceIdToDebuggerEntryTimelines.Add(InInstanceId, EventsTimelines.Num());
-		
-				EventsTimelines.Emplace(MakeShared<TraceServices::TPointTimeline<FStateTreeTraceEventVariantType>>(Session.GetLinearAllocator()));
+				// Possible to receive new Push when stopping/starting traces during the same session.
+				// In that case we can reuse the existing entries
+				if (Descriptor == nullptr)
+				{
+					Descriptors.Emplace(MakeShared<UE::StateTreeDebugger::FInstanceDescriptor>(
+						StateTree
+						, InInstanceId
+						, InInstanceName
+						, TRange<double>(InWorldRecordingTime, UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime)));
+
+					check(InstanceIdToDebuggerEntryTimelines.Find(InInstanceId) == nullptr);
+					InstanceIdToDebuggerEntryTimelines.Add(InInstanceId, EventsTimelines.Num());
+
+					EventsTimelines.Emplace(MakeShared<TraceServices::TPointTimeline<FStateTreeTraceEventVariantType>>(Session.GetLinearAllocator()));
+				}
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Error, TEXT("Instance event refers to an unloaded asset."));	
+				UE_LOG(LogStateTree, Error, TEXT("Instance event refers to an unloaded asset."));
 			}
 		}
 		else

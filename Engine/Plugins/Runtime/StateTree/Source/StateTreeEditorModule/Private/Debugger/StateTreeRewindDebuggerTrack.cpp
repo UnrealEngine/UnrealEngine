@@ -152,11 +152,7 @@ bool FRewindDebuggerTrack::UpdateInternal()
 			, FTraceFilter(InstanceTrackHelper.Get().GetInstanceId())
 			, LastTraceReadTime);
 
-		return InstanceTrackHelper.Get().RebuildEventData(StateTree
-			, EventCollection
-			, Descriptor->Lifetime
-			, RewindDebugger->GetScrubTime()
-			, /*Active*/true);
+		return InstanceTrackHelper.Get().RebuildEventData(StateTree, EventCollection, RewindDebugger->GetScrubTime());
 	}
 
 	return false;

@@ -77,6 +77,12 @@ struct FInstanceDescriptor : TSharedFromThis<FInstanceDescriptor>
 		return !(*this == Other);
 	}
 
+	/** Whether the associated instance is still active (i.e., not explicitly stopped by an execution context) */
+	bool IsInstanceActive() const
+	{
+		return Lifetime.GetUpperBoundValue() == ActiveInstanceEndTime;
+	}
+
 	friend FString LexToString(const FInstanceDescriptor& InstanceDesc)
 	{
 		return FString::Printf(TEXT("%s | %s | %s"),
@@ -90,6 +96,7 @@ struct FInstanceDescriptor : TSharedFromThis<FInstanceDescriptor>
 		return GetTypeHash(Desc.Id);
 	}
 
+	static constexpr double ActiveInstanceEndTime = std::numeric_limits<double>::max();
 	TRange<double> Lifetime = TRange<double>(0);
 	TWeakObjectPtr<const UStateTree> StateTree = nullptr;
 	FString Name;
