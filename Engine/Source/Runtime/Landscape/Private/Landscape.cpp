@@ -372,7 +372,7 @@ int32 ULandscapeComponent::GetCurrentRuntimeMaterialInstanceCount() const
 	return GetMaterialInstanceCount(bDynamic);
 }
 
-class UMaterialInterface* ULandscapeComponent::GetCurrentRuntimeMaterialInterface(int32 InIndex)
+class UMaterialInterface* ULandscapeComponent::GetCurrentRuntimeMaterialInterface(int32 InIndex) const
 {
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
 	const ERHIFeatureLevel::Type FeatureLevel = GetLandscapeProxy()->GetWorld()->GetFeatureLevel();

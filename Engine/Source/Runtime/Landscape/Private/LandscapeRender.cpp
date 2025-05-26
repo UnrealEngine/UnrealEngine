@@ -4351,11 +4351,11 @@ void ULandscapeComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 	}
 
 	ERHIFeatureLevel::Type FeatureLevel = LevelContext.GetFeatureLevel();
-	int32 MaterialInstanceCount = GetMaterialInstanceCount();
+	int32 MaterialInstanceCount = GetCurrentRuntimeMaterialInstanceCount();
 
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialInstanceCount; ++MaterialIndex)
 	{
-		const UMaterialInterface* MaterialInterface = GetMaterialInstance(MaterialIndex);
+		const UMaterialInterface* MaterialInterface = GetCurrentRuntimeMaterialInterface(MaterialIndex);
 
 		// Normal usage...
 		// Enumerate the textures used by the material.

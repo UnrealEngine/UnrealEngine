@@ -966,7 +966,7 @@ public:
 #endif
 
 	int32 GetCurrentRuntimeMaterialInstanceCount() const;
-	class UMaterialInterface* GetCurrentRuntimeMaterialInterface(int32 InIndex);
+	class UMaterialInterface* GetCurrentRuntimeMaterialInterface(int32 InIndex) const;
 
 	LANDSCAPE_API int32 GetMaterialInstanceCount(bool InDynamic = true) const;
 	LANDSCAPE_API class UMaterialInstance* GetMaterialInstance(int32 InIndex, bool InDynamic = true) const;
