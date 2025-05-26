@@ -17,10 +17,12 @@ public:
 	void			End();
 	FAnsiStringView	GetMethod() const;
 	void			EnumerateHeaders(FResponse::FHeaderSink Sink) const;
+	FOutcome		TrySendRequest(FHttpPeer& Peer);
 
 private:
 	FRequestCloak&	operator << (FAnsiStringView Value);
 	uint16			HeaderLeft;
+	uint16			AlreadySent = 0;
 	int16			HeaderRight = -1;
 	int8			MethodLength = -1;
 };
@@ -71,6 +73,33 @@ FRequestCloak& FRequestCloak::operator << (FAnsiStringView Value)
 	::memcpy(Section.Data, Value.GetData(), Length);
 	AdvanceUsed(Length);
 	return *this;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FRequestCloak::TrySendRequest(FHttpPeer& Peer)
+{
+	const char* SendData = GetData();
+	int32 SendSize = GetSize();
+
+	SendData += AlreadySent;
+	SendSize -= AlreadySent;
+	check(SendSize > 0);
+
+	FOutcome Outcome = Peer.Send(SendData, SendSize);
+	if (!Outcome.IsOk())
+	{
+		return Outcome;
+	}
+
+	int32 Result = Outcome.GetResult();
+	AlreadySent += uint16(Result);
+	if (AlreadySent == GetSize())
+	{
+		return FOutcome::Ok();
+	}
+
+	check(AlreadySent < GetSize());
+	return FOutcome::Waiting();
 }
 
 

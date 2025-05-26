@@ -10,24 +10,15 @@ namespace UE::IoStore::HTTP
 ////////////////////////////////////////////////////////////////////////////////
 static FOutcome DoSend(FActivity* Activity, FHttpPeer& Peer)
 {
-
 #if IAS_HTTP_WITH_PERF
 	Activity->Stopwatch.SendStart();
 #endif
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoSend);
 
-	FBuffer& Buffer = Activity->Buffer;
-	const char* SendData = Buffer.GetData();
-	int32 SendSize = Buffer.GetSize();
+	auto& Buffer = Activity->Buffer;
 
-	uint32 AlreadySent = Activity->StateParam;
-	SendData += AlreadySent;
-	SendSize -= AlreadySent;
-	check(SendSize > 0);
-
-	FOutcome Outcome = Peer.Send(SendData, SendSize);
-
+	FOutcome Outcome = Buffer.TrySendRequest(Peer);
 	if (Outcome.IsError())
 	{
 		Activity_SetError(Activity, Outcome);
@@ -41,19 +32,12 @@ static FOutcome DoSend(FActivity* Activity, FHttpPeer& Peer)
 
 	check(Outcome.IsOk());
 
-	int32 Result = Outcome.GetResult();
-	Activity->StateParam += Result;
-	if (Activity->StateParam < Buffer.GetSize())
-	{
-		return DoSend(Activity, Peer);
-	}
-
 #if IAS_HTTP_WITH_PERF
 	Activity->Stopwatch.SendEnd();
 #endif
 
-	Activity_ChangeState(Activity, FActivity::EState::RecvMessage, Buffer.GetSize());
-	return FOutcome::Ok(Result);
+	Activity_ChangeState(Activity, FActivity::EState::RecvMessage);
+	return FOutcome::Ok();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
