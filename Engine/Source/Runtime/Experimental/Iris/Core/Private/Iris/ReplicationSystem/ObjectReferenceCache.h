@@ -145,7 +145,7 @@ public:
 
 	void SetAsyncLoadMode(const EAsyncLoadMode NewMode);
 	bool ShouldAsyncLoad() const;
-	void AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
+
 
 	// While async loading of pending must be mapped references we need to maintain references to already resolved objects as there will be no instance referencing them
 	void AddReferencedObjects(FReferenceCollector& ReferenceCollector);
@@ -159,6 +159,8 @@ public:
 	const TCHAR* GetObjectRelativePath(FNetRefHandle NetRefHandle) const;
 
 private:
+	void AsyncPackageCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
+	void AsyncPackageForcedFailCallback(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
 
 	struct FCachedNetObjectReference
 	{
