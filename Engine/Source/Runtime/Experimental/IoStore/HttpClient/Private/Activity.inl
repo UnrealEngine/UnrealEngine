@@ -327,6 +327,11 @@ FOutcome FResponseCloak::Parse()
 		{
 			return FOutcome::Error("Invalid Content-Length field", uint32(ContentLength));
 		}
+
+		if ((GetSize() - MessageRight) > ContentLength)
+		{
+			return FOutcome::Error("More data received that expected");
+		}
 	}
 	else if (Flags & Flag_XferEnc)
 	{
@@ -339,6 +344,10 @@ FOutcome FResponseCloak::Parse()
 	else if (bHasBody)
 	{
 		return FOutcome::Error("Missing Content-Length field");
+	}
+	else if (GetSize() > uint32(MessageRight))
+	{
+		return FOutcome::Error("Received content when none was expected");
 	}
 
 	return FOutcome::Ok();

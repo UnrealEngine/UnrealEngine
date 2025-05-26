@@ -156,20 +156,10 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	const char* MessageRight = Buffer.TEMP_GetMessageRight();
 	const char* BufferRight = Buffer.GetData() + Buffer.GetSize();
 	uint32 AlreadyReceived = uint32(ptrdiff_t(BufferRight - MessageRight));
-	if (AlreadyReceived > uint32(ContentLength))
-	{
-		Activity_SetError(Activity, "More data received that expected");
-		return FOutcome::Error(Activity->ErrorReason);
-	}
 
 	// HEAD methods
 	if (!Buffer.HasBody())
 	{
-		if (AlreadyReceived)
-		{
-			Activity_SetError(Activity, "Received content when none was expected");
-			return FOutcome::Error(Activity->ErrorReason);
-		}
 		Activity_ChangeState(Activity, FActivity::EState::RecvDone);
 		return FOutcome::Ok();
 	}
