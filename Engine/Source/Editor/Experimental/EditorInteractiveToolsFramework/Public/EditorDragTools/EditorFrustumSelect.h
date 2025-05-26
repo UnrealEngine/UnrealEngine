@@ -56,3 +56,39 @@ private:
 	 */
 	void CalculateFrustum(const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum) const;
 };
+
+namespace UE::EditorDragTools
+{
+
+/**
+ * FViewportFrustum calculates a frustum box from 2D start and end positions in a viewport.  
+ */
+
+struct EDITORINTERACTIVETOOLSFRAMEWORK_API FViewportFrustum
+{
+public:
+	/** 
+	 * @param InViewportClient	Information about the viewport client (view location)
+	 * @param InView			Information about scene projection
+	 * @param InStart			The 2D screen space start position of the dragged box
+	 * @param InEnd				The 2D screen space end position of the dragged box
+	 * @param InUseBoxFrustum	If true a frustum out of the current dragged box will be created (false will use the view frustum)
+	 */
+	FViewportFrustum(const FEditorViewportClient& InViewportClient, const FSceneView& InView,
+		const FVector& InStart, const FVector& InEnd, const bool InUseBoxFrustum);
+
+	/** 
+	 * @param OutFrustum		The created frustum
+	 */
+	void Calculate(FConvexVolume& OutFrustum) const;
+
+private:
+
+	const FEditorViewportClient& ViewportClient;
+	const FSceneView& View;
+	const FVector& Start;
+	const FVector& End;
+	bool bUseBoxFrustum = false;
+};
+
+}

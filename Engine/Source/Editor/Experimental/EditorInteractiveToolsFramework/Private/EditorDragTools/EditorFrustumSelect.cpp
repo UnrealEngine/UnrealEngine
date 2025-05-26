@@ -25,31 +25,117 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "UnrealEdGlobals.h"
 
-namespace UE::EditorDragTools::Private
+namespace UE::EditorDragTools
 {
-TArray<FTypedElementHandle> GetElementsIntersectingFrustum(
-	const AActor* Actor,
-	const FConvexVolume& InFrustum,
-	const IEditorViewportClientProxy* InEditorViewportClientProxy,
-	const FWorldSelectionElementArgs& SelectionArgs
-)
+
+namespace Private
 {
-	if (InEditorViewportClientProxy && InEditorViewportClientProxy->IsActorVisible(Actor))
+	TArray<FTypedElementHandle> GetElementsIntersectingFrustum(
+		const AActor* Actor,
+		const FConvexVolume& InFrustum,
+		const IEditorViewportClientProxy* InEditorViewportClientProxy,
+		const FWorldSelectionElementArgs& SelectionArgs
+	)
 	{
-		if (FTypedElementHandle ActorHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor))
+		if (InEditorViewportClientProxy && InEditorViewportClientProxy->IsActorVisible(Actor))
 		{
-			if (TTypedElement<ITypedElementWorldInterface> WorldElement =
-					UTypedElementRegistry::GetInstance()->GetElement<ITypedElementWorldInterface>(ActorHandle))
+			if (FTypedElementHandle ActorHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor))
 			{
-				return WorldElement.GetSelectionElementsInConvexVolume(InFrustum, SelectionArgs);
+				if (TTypedElement<ITypedElementWorldInterface> WorldElement =
+						UTypedElementRegistry::GetInstance()->GetElement<ITypedElementWorldInterface>(ActorHandle))
+				{
+					return WorldElement.GetSelectionElementsInConvexVolume(InFrustum, SelectionArgs);
+				}
 			}
 		}
-	}
 
-	return {};
+		return {};
+	}
 }
 
-} // namespace UE::EditorDragTools::Private
+FViewportFrustum::FViewportFrustum(const FEditorViewportClient& InViewportClient, const FSceneView& InView,
+	const FVector& InStart, const FVector& InEnd, const bool InUseBoxFrustum)
+	: ViewportClient(InViewportClient)
+	, View(InView)
+	, Start(InStart)
+	, End(InEnd) 
+	, bUseBoxFrustum(InUseBoxFrustum)
+{}
+	
+void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
+{
+	if (bUseBoxFrustum)
+	{
+		const FVector& CamPoint = ViewportClient.GetViewLocation();
+
+		// extend the 2D box of 1 pixel if needed to avoid degenerated volume 
+		const double DX = Start.X == End.X ? 0.5 : 0.0;
+		const double Left = FMath::Min(Start.X, End.X) - DX;
+		const double Right = FMath::Max(Start.X, End.X) + DX;
+		const double DY = Start.Y == End.Y ? 0.5 : 0.0;
+		const double Bottom = FMath::Min(Start.Y, End.Y) - DY;
+		const double Top = FMath::Max(Start.Y, End.Y) + DY;
+		
+		// Deproject the four corners of the selection box		
+		const FVector2D Point1(Left, Bottom); // Upper Left Corner
+		const FVector2D Point2(Right, Bottom); // Upper Right Corner
+		const FVector2D Point3(Right, Top); // Lower Right Corner
+		const FVector2D Point4(Left, Top); // Lower Left Corner
+
+		FVector BoxPoint1, BoxPoint2, BoxPoint3, BoxPoint4;
+		FVector WorldDir1, WorldDir2, WorldDir3, WorldDir4;
+		View.DeprojectFVector2D(Point1, BoxPoint1, WorldDir1);
+		View.DeprojectFVector2D(Point2, BoxPoint2, WorldDir2);
+		View.DeprojectFVector2D(Point3, BoxPoint3, WorldDir3);
+		View.DeprojectFVector2D(Point4, BoxPoint4, WorldDir4);
+
+		// Use the camera position and the selection box to create the bounding planes
+		auto MakePlane = [](const FVector& A, const FVector& B, const FVector& C)
+		{
+			// the default tolerance used in GetSafeNormal (UE_SMALL_NUMBER) is not enough to handle low near plane values
+			// see TPlane<T>::TPlane(TVector<T> A, TVector<T> B, TVector<T> C) 
+			static constexpr double SmallNumberCubed = UE_SMALL_NUMBER * UE_SMALL_NUMBER * UE_SMALL_NUMBER;
+			const FVector Normal = (B - A ^ C - A).GetSafeNormal(SmallNumberCubed);
+			const double W = A | Normal;
+			FPlane Plane(Normal, W);
+			return MoveTemp(Plane);
+		};
+		
+		FPlane TopPlane = MakePlane(BoxPoint1, BoxPoint2, CamPoint); // Top Plane
+		FPlane RightPlane = MakePlane(BoxPoint2, BoxPoint3, CamPoint); // Right Plane
+		FPlane BottomPlane = MakePlane(BoxPoint3, BoxPoint4, CamPoint); // Bottom Plane
+		FPlane LeftPlane = MakePlane(BoxPoint4, BoxPoint1, CamPoint); // Left Plane
+
+		// Try to get all six planes to create a frustum.
+		// The frustum is built with the first four planes corresponding to the sides of the frustum.
+		OutFrustum.Planes.Empty();
+		OutFrustum.Planes.Emplace(MoveTemp(TopPlane));
+		OutFrustum.Planes.Emplace(MoveTemp(RightPlane));
+		OutFrustum.Planes.Emplace(MoveTemp(BottomPlane));
+		OutFrustum.Planes.Emplace(MoveTemp(LeftPlane));
+		
+		FPlane NearPlane;
+		if ( View.ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane) )
+		{
+			OutFrustum.Planes.Emplace(MoveTemp(NearPlane));
+		}
+
+		FPlane FarPlane;
+		if ( View.ViewMatrices.GetViewProjectionMatrix().GetFrustumFarPlane(FarPlane) )
+		{
+			OutFrustum.Planes.Emplace(MoveTemp(FarPlane));
+		}
+		
+		OutFrustum.Init();
+	}
+	else
+	{
+		OutFrustum = View.ViewFrustum;
+		OutFrustum.Init();
+	}
+}
+
+} // namespace UE::EditorDragTools
 
 void FEditorFrustumSelect::Render(const FSceneView* View, FCanvas* Canvas)
 {
@@ -358,55 +444,6 @@ void FEditorFrustumSelect::CalculateFrustum(const FSceneView* InView, FConvexVol
 		return;
 	}
 
-	if (bUseBoxFrustum)
-	{
-		FVector CamPoint = EditorViewportClient->GetViewLocation();
-		FVector BoxPoint1, BoxPoint2, BoxPoint3, BoxPoint4;
-		FVector WorldDir1, WorldDir2, WorldDir3, WorldDir4;
-		// extend the 2D box of 1 pixel if needed to avoid degenerated volume
-		const double DX = Start.X == End.X ? 0.5 : 0.0;
-		const double Left = FMath::Min(Start.X, End.X) - DX;
-		const double Right = FMath::Max(Start.X, End.X) + DX;
-		const double DY = Start.Y == End.Y ? 0.5 : 0.0;
-		const double Bottom = FMath::Min(Start.Y, End.Y) - DY;
-		const double Top = FMath::Max(Start.Y, End.Y) + DY;
-		// Deproject the four corners of the selection box
-		FVector2D Point1(Left, Bottom); // Upper Left Corner
-		FVector2D Point2(Right, Bottom); // Upper Right Corner
-		FVector2D Point3(Right, Top); // Lower Right Corner
-		FVector2D Point4(Left, Top); // Lower Left Corner
-		InView->DeprojectFVector2D(Point1, BoxPoint1, WorldDir1);
-		InView->DeprojectFVector2D(Point2, BoxPoint2, WorldDir2);
-		InView->DeprojectFVector2D(Point3, BoxPoint3, WorldDir3);
-		InView->DeprojectFVector2D(Point4, BoxPoint4, WorldDir4);
-		// Use the camera position and the selection box to create the bounding planes
-		FPlane TopPlane(BoxPoint1, BoxPoint2, CamPoint); // Top Plane
-		FPlane RightPlane(BoxPoint2, BoxPoint3, CamPoint); // Right Plane
-		FPlane BottomPlane(BoxPoint3, BoxPoint4, CamPoint); // Bottom Plane
-		FPlane LeftPlane(BoxPoint4, BoxPoint1, CamPoint); // Left Plane
-
-		// Try to get all six planes to create a frustum.
-		// The frustum is built with the first four planes corresponding to the sides of the frustum.
-		FPlane NearPlane;
-		FPlane FarPlane;
-		OutFrustum.Planes.Empty();
-		OutFrustum.Planes.Add(TopPlane);
-		OutFrustum.Planes.Add(RightPlane);
-		OutFrustum.Planes.Add(BottomPlane);
-		OutFrustum.Planes.Add(LeftPlane);
-		if (InView->ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane))
-		{
-			OutFrustum.Planes.Add(NearPlane);
-		}
-		if (InView->ViewMatrices.GetViewProjectionMatrix().GetFrustumFarPlane(FarPlane))
-		{
-			OutFrustum.Planes.Add(FarPlane);
-		}
-		OutFrustum.Init();
-	}
-	else
-	{
-		OutFrustum = InView->ViewFrustum;
-		OutFrustum.Init();
-	}
+	UE::EditorDragTools::FViewportFrustum ViewportFrustum(*EditorViewportClient, *InView, Start, End, bUseBoxFrustum);
+	ViewportFrustum.Calculate(OutFrustum);
 }

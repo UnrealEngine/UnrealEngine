@@ -25,6 +25,7 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "LevelEditorSubsystem.h"
 #include "SceneView.h"
+#include "EditorDragTools/EditorFrustumSelect.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 //
@@ -280,57 +281,13 @@ bool FDragTool_ActorFrustumSelect::IntersectsFrustum( const UModel& InModel, int
 
 void FDragTool_ActorFrustumSelect::CalculateFrustum( const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum ) const
 {
-	if( bUseBoxFrustum )
+	if (!InView || !EditorViewportClient)
 	{
-		FVector CamPoint = EditorViewportClient->GetViewLocation();
-		FVector BoxPoint1, BoxPoint2, BoxPoint3, BoxPoint4;
-		FVector WorldDir1, WorldDir2, WorldDir3, WorldDir4;
-		// extend the 2D box of 1 pixel if needed to avoid degenerated volume 
-		const double DX = Start.X == End.X ? 0.5 : 0.0;
-		const double Left = FMath::Min(Start.X, End.X) - DX;
-		const double Right = FMath::Max(Start.X, End.X) + DX;
-		const double DY = Start.Y == End.Y ? 0.5 : 0.0;
-		const double Bottom = FMath::Min(Start.Y, End.Y) - DY;
-		const double Top = FMath::Max(Start.Y, End.Y) + DY;
-		// Deproject the four corners of the selection box		
-		FVector2D Point1(Left, Bottom); // Upper Left Corner
-		FVector2D Point2(Right, Bottom); // Upper Right Corner
-		FVector2D Point3(Right, Top); // Lower Right Corner
-		FVector2D Point4(Left, Top); // Lower Left Corner
-		InView->DeprojectFVector2D(Point1, BoxPoint1, WorldDir1);
-		InView->DeprojectFVector2D(Point2, BoxPoint2, WorldDir2);
-		InView->DeprojectFVector2D(Point3, BoxPoint3, WorldDir3);
-		InView->DeprojectFVector2D(Point4, BoxPoint4, WorldDir4);
-		// Use the camera position and the selection box to create the bounding planes
-		FPlane TopPlane(BoxPoint1, BoxPoint2, CamPoint); // Top Plane
-		FPlane RightPlane(BoxPoint2, BoxPoint3, CamPoint); // Right Plane
-		FPlane BottomPlane(BoxPoint3, BoxPoint4, CamPoint); // Bottom Plane
-		FPlane LeftPlane(BoxPoint4, BoxPoint1, CamPoint); // Left Plane
+		return;
+	}
 
-		// Try to get all six planes to create a frustum.
-		// The frustum is built with the first four planes corresponding to the sides of the frustum.
-		FPlane NearPlane;
-		FPlane FarPlane;
-		OutFrustum.Planes.Empty();
-		OutFrustum.Planes.Add(TopPlane);
-		OutFrustum.Planes.Add(RightPlane);
-		OutFrustum.Planes.Add(BottomPlane);
-		OutFrustum.Planes.Add(LeftPlane);
-		if ( InView->ViewMatrices.GetViewProjectionMatrix().GetFrustumNearPlane(NearPlane) )
-		{
-			OutFrustum.Planes.Add(NearPlane);
-		}
-		if ( InView->ViewMatrices.GetViewProjectionMatrix().GetFrustumFarPlane(FarPlane) )
-		{
-			OutFrustum.Planes.Add(FarPlane);
-		}
-		OutFrustum.Init();
-	}
-	else
-	{
-		OutFrustum = InView->ViewFrustum;
-		OutFrustum.Init();
-	}
+	UE::EditorDragTools::FViewportFrustum ViewportFrustum(*EditorViewportClient, *InView, Start, End, bUseBoxFrustum);
+	ViewportFrustum.Calculate(OutFrustum);
 }
 
 void FDragTool_ActorFrustumSelect::AddHoverEffect( AActor& InActor )
