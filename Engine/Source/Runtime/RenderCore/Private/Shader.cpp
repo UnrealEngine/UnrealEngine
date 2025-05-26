@@ -2085,6 +2085,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("NoFBF"));
 		}
+
+		if (MobileRequiresSceneDepthAux(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("DAux"));
+		}
 	}
 	else
 	{
