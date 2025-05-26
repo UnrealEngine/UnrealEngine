@@ -142,10 +142,6 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			LFVCount++;
 		}
 	}
-	// Adding this for Android devices to guard against specific Adreno driver compilation issues.
-#if FEATURE_LEVEL == FEATURE_LEVEL_ES3_1
-	GroupMemoryBarrier();
-#endif
 
 	LocalFogVolumeTileDataTextureUAV[uint3(TileCoord, 0)] = LFVCount;
 
