@@ -187,9 +187,9 @@ public:
 
 					// Selection panel
 					+ SVerticalBox::Slot()
-					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
+					.Padding(0.0f, 10.0f, 5.0f, 10.0f)
 					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Top)
+					.VAlign(VAlign_Fill)
 					[
 						SNew(SBuildSelection)
 						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)

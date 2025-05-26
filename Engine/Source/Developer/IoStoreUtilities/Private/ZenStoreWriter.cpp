@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Async/Async.h"
 #include "Containers/Queue.h"
+#include "Experimental/ZenProjectStoreWriter.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -480,86 +481,22 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		}
 
 		FString OplogLifetimeMarkerPath = OutputPath / TEXT("ue.projectstore");
-		TUniquePtr<FArchive> OplogMarker(IFileManager::Get().CreateFileWriter(*OplogLifetimeMarkerPath));
+		Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
 
 		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, OplogLifetimeMarkerPath);
 
-		if (bOplogEstablished && OplogMarker)
-		{
-			FStringView ServiceHostName = TEXT("localhost");
-			uint16 ServicePort = 8558;
-			bool IsRunningLocally = false;
+		FStringView ServiceHostName = TEXT("localhost");
+		uint16 ServicePort = 8558;
+		bool IsRunningLocally = false;
 
 #if UE_WITH_ZEN
-			const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
-			IsRunningLocally = ZenServiceInstance.IsServiceRunningLocally();
-			ServiceHostName = ZenServiceInstance.GetEndpoint().GetHostName();
-			ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
+		const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
+		IsRunningLocally = ZenServiceInstance.IsServiceRunningLocally();
+		ServiceHostName = ZenServiceInstance.GetEndpoint().GetHostName();
+		ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
 #endif
-			TSharedRef<TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicy<UTF8CHAR>>> Writer = TJsonWriterFactory<UTF8CHAR, TPrettyJsonPrintPolicy<UTF8CHAR>>::Create(OplogMarker.Get());
-			Writer->WriteObjectStart();
-			Writer->WriteObjectStart(TEXT("zenserver"));
-			Writer->WriteValue(TEXT("islocalhost"), IsRunningLocally);
-			Writer->WriteValue(TEXT("hostname"), ServiceHostName);
-			if (IsRunningLocally)
-			{
-				ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
-				if (SocketSubsystem != nullptr)
-				{
-					TArray<TSharedPtr<FInternetAddr>> Addresses;
-					if (SocketSubsystem->GetLocalAdapterAddresses(Addresses))
-					{
-						Writer->WriteArrayStart("remotehostnames");
-						for (const TSharedPtr<FInternetAddr>& Address : Addresses)
-						{
-							Writer->WriteValue(Address->ToString(false));
-						}
-						FString MachineHostName;
-						if (SocketSubsystem->GetHostName(MachineHostName))
-						{
-							// Try to acquire FQDN
-							FAddressInfoResult GAIRequest = SocketSubsystem->GetAddressInfo(*MachineHostName, nullptr, EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses | EAddressInfoFlags::AllResults | EAddressInfoFlags::FQDomainName, NAME_None);
-							if (GAIRequest.ReturnCode == SE_NO_ERROR && !GAIRequest.CanonicalNameResult.IsEmpty())
-							{
-								MachineHostName = GAIRequest.CanonicalNameResult;
-							}
 
-							Writer->WriteValue(TEXT("hostname://") + MachineHostName);
-						}
-#if PLATFORM_MAC
-						// Store the Bonjour hostname when on a mac so that the client can attempt to connect via USB.
-						// This is done since the "Link Local" IP of the USB connection changes everytime
-						// the cable is plugged in, so there is no stable IP to save.
-						bool bAppleTarget = TargetPlatformFName == TEXT("IOS") || TargetPlatformFName == TEXT("TVOS");
-						if (bAppleTarget)
-						{
-							FString MacBonjourName = FPlatformMisc::GetBonjourName();
-							
-							// If there is no Bonjour name, fallback to the mac's hostname
-							if (MacBonjourName.IsEmpty())
-							{
-								MacBonjourName = FPlatformProcess::ComputerName();
-							}
-							
-							if (!MacBonjourName.IsEmpty())
-							{
-								Writer->WriteValue(TEXT("macserver://") + MacBonjourName);
-							}
-						}
-#endif
-						Writer->WriteArrayEnd();
-					}
-				}
-			}
-			Writer->WriteValue(TEXT("hostport"), ServicePort);
-			Writer->WriteValue(TEXT("projectid"), ProjectId);
-			Writer->WriteValue(TEXT("oplogid"), OplogId);
-			Writer->WriteObjectEnd();
-			Writer->WriteObjectEnd();
-			Writer->Close();
-		}
-
-		OplogMarker.Reset();
+		ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsRunningLocally, *ProjectId, *OplogId);
 
 		if (!bOplogEstablished && CleanBuild)
 		{

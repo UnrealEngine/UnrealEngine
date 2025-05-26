@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SBuildActivity.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/UnitConversion.h"
@@ -81,9 +82,10 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 	.AutoHeight()
 	.Padding(FMargin(ColumnMargin, RowMargin))
 	[
-		SNew(SListView<FBuildActivityPtr>)
+		SAssignNew(BuildActivityListView, SListView<FBuildActivityPtr>)
 			.ListItemsSource(&BuildActivities)
 			.OnGenerateRow(this, &SBuildActivity::GenerateBuildActivityRow)
+			.OnContextMenuOpening(this, &SBuildActivity::OnGetBuildActivityContextMenuContent)
 			.HeaderRow
 			(
 				SNew(SHeaderRow)
@@ -101,6 +103,101 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 
 
 	return Panel;
+}
+
+TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
+{
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+
+	if (SelectedItems.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	const bool bCloseAfterSelection = true;
+	const bool bCloseSelfOnly = false;
+	const bool bSearchable = false;
+	const bool bRecursivelySearchable = false;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection,
+		nullptr,
+		TSharedPtr<FExtender>(),
+		bCloseSelfOnly,
+		&FCoreStyle::Get(),
+		bSearchable,
+		NAME_None,
+		bRecursivelySearchable);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_Cancel", "Cancel"),
+		LOCTEXT("BuildActivity_CancelTooltip", "Cancel the pending activity"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::CancelBuildActivity),
+			FCanExecuteAction::CreateRaw(this, &SBuildActivity::CanCancelBuildActivity)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildActivity_ClearCompleted", "Clear completed"),
+		LOCTEXT("BuildActivity_ClearCompletedTooltip", "Clear all completed items"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SBuildActivity::ClearCompleted)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	return MenuBuilder.MakeWidget();
+}
+
+bool SBuildActivity::CanCancelBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return false;
+	}
+	FBuildServiceInstance::EBuildTransferStatus Status = SelectedItems[0]->Transfer.GetStatus();
+	return (Status == FBuildServiceInstance::EBuildTransferStatus::Queued) || (Status == FBuildServiceInstance::EBuildTransferStatus::Active);
+}
+
+void SBuildActivity::CancelBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+	SelectedItems[0]->Transfer.RequestCancel();
+}
+
+void SBuildActivity::ClearCompleted()
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> ActivitiesToRemove;
+	for (FBuildActivityPtr BuildActivity : BuildActivities)
+	{
+		FBuildServiceInstance::EBuildTransferStatus Status = BuildActivity->Transfer.GetStatus();
+		if ((Status == FBuildServiceInstance::EBuildTransferStatus::Failed) ||
+			(Status == FBuildServiceInstance::EBuildTransferStatus::Canceled) ||
+			(Status == FBuildServiceInstance::EBuildTransferStatus::Succeeded))
+		{
+			ActivitiesToRemove.AddUnique(BuildActivity);
+		}
+	}
+
+	for (FBuildActivityPtr BuildActivity : ActivitiesToRemove)
+	{
+		BuildActivities.Remove(BuildActivity);
+	}
 }
 
 void

@@ -96,6 +96,8 @@ public:
 	public:
 		UE_API FString GetDescription() const;
 		UE_API EBuildTransferStatus GetStatus() const;
+
+		UE_API void RequestCancel();
 	private:
 		TSharedPtr<FBuildTransferCommand> BuildTransferCommand;
 		friend class UE::Zen::Build::FBuildServiceInstance;
@@ -132,6 +134,8 @@ private:
 	bool AcquireAccessToken();
 	void SetAccessTokenAndUnlock(FScopeLock &Lock, FStringView Token, double RefreshDelay = 0.0);
 	[[nodiscard]] FString GetAccessToken() const;
+	FString AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const;
+	bool InvokeZenUtilitySync(FStringView CommandlineArgs);
 	void InvokeZenUtility(FStringView CommandlineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete);
 	void CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete);
 

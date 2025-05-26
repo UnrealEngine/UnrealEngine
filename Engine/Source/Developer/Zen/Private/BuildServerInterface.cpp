@@ -5,9 +5,11 @@
 #include "Async/Mutex.h"
 #include "Containers/StringView.h"
 #include "DesktopPlatformModule.h"
+#include "Experimental/ZenProjectStoreWriter.h"
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Http/HttpClient.h"
 #include "Http/HttpHostBuilder.h"
 #include "Misc/App.h"
@@ -23,6 +25,7 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "SocketSubsystem.h"
 #include "String/LexFromString.h"
 #include "Tasks/Task.h"
 
@@ -223,6 +226,7 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 
 	FString CommandLineArgs = FString::Printf(TEXT("builds list-namespaces --recursive \"%s\""),
 		*OutputFilePath);
+	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
 
 	InvokeZenUtility(CommandLineArgs, nullptr,
 	[this, OutputFilePath = MoveTemp(OutputFilePath), InOnRefreshNamespacesAndBucketsComplete = MoveTemp(InOnRefreshNamespacesAndBucketsComplete)](bool bSuccessful) mutable
@@ -274,6 +278,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FOn
 
 	FString CommandLineArgs = FString::Printf(TEXT("builds list --namespace \"%s\" --bucket \"%s\" \"%s\" \"%s\""),
 		*WriteToString<64>(Namespace), *WriteToString<64>(Bucket), *QueryFilePath, *OutputFilePath);
+	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
 
 	auto PreInvoke = [QueryFilePath](FString& CommandLineArgs)
 	{
@@ -391,6 +396,18 @@ FBuildServiceInstance::FBuildTransfer::GetStatus() const
 	return BuildTransferCommand->Status;
 }
 
+void
+FBuildServiceInstance::FBuildTransfer::RequestCancel()
+{
+	if (!BuildTransferCommand)
+	{
+		return;
+	}
+	BuildTransferCommand->bCancelRequested.store(true);
+	FWriteScopeLock _(BuildTransferCommand->Lock);
+	BuildTransferCommand->Status = EBuildTransferStatus::Canceled;
+}
+
 FBuildServiceInstance::EConnectionState
 FBuildServiceInstance::GetConnectionState() const
 {
@@ -411,6 +428,7 @@ FBuildServiceInstance::Initialize()
 	// and doesn't unload SSL before unloading HTTP module at exit
 	FSslModule::Get();
 #endif
+	ISocketSubsystem::Get();
 	FDesktopPlatformModule::TryGet();
 }
 
@@ -539,80 +557,82 @@ FBuildServiceInstance::GetAccessToken() const
 	return FString(AccessTokenBuilder);
 }
 
+FString
+FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const
+{
+	return FString::Printf(TEXT("%s --host %s --access-token \"%s\""),
+			InCommandLineArgs, *WriteToString<64>(EffectiveDomain), *GetAccessToken());
+}
+
+bool
+FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs)
+{
+	FString ZenUtilityPath = UE::Zen::GetLocalInstallUtilityPath();
+
+	FString CommandLineArgs(InCommandLineArgs);
+
+	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
+	FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
+	if (!MonitoredUtilityProcess.Launch())
+	{
+		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to gather build data: '%s'."), *AbsoluteUtilityPath);
+		return false;
+	}
+
+	const uint64 StartTime = FPlatformTime::Cycles64();
+	while (MonitoredUtilityProcess.Update())
+	{
+		double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
+		if (Duration > 120.0)
+		{
+			MonitoredUtilityProcess.Cancel(true);
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s' due to timeout."), *AbsoluteUtilityPath);
+
+			// Wait for execution to be terminated
+			while (MonitoredUtilityProcess.Update())
+			{
+				Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
+				if (Duration > 15.0)
+				{
+					UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s'. Failed waiting for termination."), *AbsoluteUtilityPath);
+					break;
+				}
+				FPlatformProcess::Sleep(0.2f);
+			}
+
+			FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
+			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Launch of zen utility for gathering build data: '%s' failed. Output: '%s'"), *AbsoluteUtilityPath, *OutputString);
+			return false;
+		}
+		FPlatformProcess::Sleep(0.1f);
+	}
+
+	FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
+	if (MonitoredUtilityProcess.GetReturnCode() != 0)
+	{
+		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for gathering build data: '%s' (%d). Output: '%s'"), *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
+		return false;
+	}
+
+	return true;
+}
+
 void
 FBuildServiceInstance::InvokeZenUtility(FStringView InCommandLineArgs, FPreZenUtilityInvocation&& PreInvocation, FOnZenUtilityInvocationComplete&& OnComplete)
 {
 	UE::Tasks::Launch(UE_SOURCE_LOCATION,
 	[this, InCommandLineArgs = FString(InCommandLineArgs), PreInvocation = MoveTemp(PreInvocation), OnComplete = MoveTemp(OnComplete)]() mutable
 	{
- 		FString ZenUtilityPath = UE::Zen::GetLocalInstallUtilityPath();
-
-		FString CommandLineArgs = FString::Printf(TEXT("%s --host %s --access-token \"%s\""),
-			*InCommandLineArgs, *WriteToString<64>(EffectiveDomain), *GetAccessToken());
-
 		if (PreInvocation)
 		{
-			PreInvocation(CommandLineArgs);
+			PreInvocation(InCommandLineArgs);
 		}
 
-		FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
-		FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
-		if (!MonitoredUtilityProcess.Launch())
-		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to gather build data: '%s'."), *AbsoluteUtilityPath);
-			if (OnComplete)
-			{
-				OnComplete(false);
-			}
-			return;
-		}
-
-		const uint64 StartTime = FPlatformTime::Cycles64();
-		while (MonitoredUtilityProcess.Update())
-		{
-			double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-			if (Duration > 120.0)
-			{
-				MonitoredUtilityProcess.Cancel(true);
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s' due to timeout."), *AbsoluteUtilityPath);
-
-				// Wait for execution to be terminated
-				while (MonitoredUtilityProcess.Update())
-				{
-					Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-					if (Duration > 15.0)
-					{
-						UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s'. Failed waiting for termination."), *AbsoluteUtilityPath);
-						break;
-					}
-					FPlatformProcess::Sleep(0.2f);
-				}
-
-				FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Launch of zen utility for gathering build data: '%s' failed. Output: '%s'"), *AbsoluteUtilityPath, *OutputString);
-				if (OnComplete)
-				{
-					OnComplete(false);
-				}
-				return;
-			}
-			FPlatformProcess::Sleep(0.1f);
-		}
-
-		FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
-		if (MonitoredUtilityProcess.GetReturnCode() != 0)
-		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for gathering build data: '%s' (%d). Output: '%s'"), *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
-			if (OnComplete)
-			{
-				OnComplete(false);
-			}
-			return;
-		}
+		bool bSuccessfulInvocation = InvokeZenUtilitySync(InCommandLineArgs);
 
 		if (OnComplete)
 		{
-			OnComplete(true);
+			OnComplete(bSuccessfulInvocation);
 		}
 	});
 }
@@ -650,6 +670,13 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		}
 		TSharedRef<FBuildTransferCommand> TransferCommand(OptionalCommand.GetValue());
 
+		if (TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+		{
+			FWriteScopeLock _(TransferCommand->Lock);
+			TransferCommand->Status = EBuildTransferStatus::Canceled;
+			continue;
+		}
+
  		FString ZenUtilityPath = FPaths::ConvertRelativePathToFull(UE::Zen::GetLocalInstallUtilityPath());
  		FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
 
@@ -663,18 +690,67 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			break;
 		case EBuildTransferType::Oplog:
 			{
-				UE::Zen::FZenLocalServiceRunContext RunContext;
-				if (UE::Zen::TryGetLocalServiceRunContext(RunContext) && !TransferCommand->ProjectFilePath.IsEmpty())
-				{
-					UE::Zen::StartLocalService(RunContext);
-				}
 				FString DestinationProjectId, DestinationOplogId;
 				FString SplitDelim(TEXT("/"));
 				TransferCommand->Destination.Split(SplitDelim, &DestinationProjectId, &DestinationOplogId);
+
+				UE::Zen::FZenLocalServiceRunContext RunContext;
+				uint16 LocalPort = 8558;
+				if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				{
+					if (!UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort))
+					{
+						UE::Zen::StartLocalService(RunContext);
+						UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
+					}
+				}
+
+				if (!TransferCommand->ProjectFilePath.IsEmpty())
+				{
+					FString OplogLifetimeMarkerPath = FPaths::Combine(FPaths::GetPath(TransferCommand->ProjectFilePath),
+														TEXT("Saved"),
+														TEXT("Cooked"),
+														DestinationOplogId,
+														TEXT("ue.projectstore"));
+
+					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId);
+
+					FString RootDir = FPaths::RootDir();
+					FString EngineDir = FPaths::EngineDir();
+					FPaths::NormalizeDirectoryName(EngineDir);
+					FString ProjectDir = FPaths::GetPath(TransferCommand->ProjectFilePath);
+					FPaths::NormalizeDirectoryName(ProjectDir);
+					FString ProjectPath = TransferCommand->ProjectFilePath;
+					FPaths::NormalizeFilename(ProjectPath);
+
+					IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+					FString AbsServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*RootDir);
+					FString AbsEngineDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*EngineDir);
+					FString AbsProjectDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectDir);
+					FString ProjectFilePath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectPath);
+
+					InvokeZenUtilitySync(FString::Printf(TEXT("project-create --project \"%s\" --rootdir \"%s\" --enginedir \"%s\" --projectdir \"%s\" --projectfile \"%s\""),
+						*DestinationProjectId, *AbsServerRoot, *AbsEngineDir, *AbsProjectDir, *ProjectFilePath));
+
+					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\" --gcpath \"%s\""),
+						*DestinationProjectId, *DestinationOplogId, *OplogLifetimeMarkerPath));
+				}
+				else
+				{
+					InvokeZenUtilitySync(FString::Printf(TEXT("project-create --project \"%s\""),
+						*DestinationProjectId));
+
+					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
+						*DestinationProjectId, *DestinationOplogId));
+				}
+
 				CommandLineArgs = FString::Printf(TEXT("oplog-import %s %s --clean --builds %s --namespace %s --bucket %s --builds-id %s --access-token \"%s\""),
 					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
 					*TransferCommand->Namespace, *TransferCommand->Bucket,
 					*WriteToString<64>(TransferCommand->BuildId), *GetAccessToken());
+
+
 			}
 			break;
 		}
@@ -691,6 +767,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FWriteScopeLock _(TransferCommand->Lock);
 			TransferCommand->Status = EBuildTransferStatus::Active;
 		}
+
 		if (!MonitoredUtilityProcess.Launch())
 		{
 			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build: '%s'."), *ZenUtilityPath);
@@ -707,7 +784,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				return;
 			}
 			double Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-			if (TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
+			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed) || TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
 			{
 				MonitoredUtilityProcess.Cancel(true);
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Canceled launch of zen utility for downloading build data: '%s'."), *ZenUtilityPath);
@@ -731,24 +808,26 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				UE_LOG(LogBuildServiceInstance, Display, TEXT("Launch of zen utility for downloading build data: '%s' canceled."), *ZenUtilityPath);
 				FWriteScopeLock _(TransferCommand->Lock);
 				TransferCommand->Status = EBuildTransferStatus::Canceled;
-				continue;
+				break;
 			}
 			FPlatformProcess::Sleep(0.1f);
 		}
 
-		FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
-		if (MonitoredUtilityProcess.GetReturnCode() == 0)
+		if (!TransferCommand->bCancelRequested.load(std::memory_order_relaxed))
 		{
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
-			TransferCommand->Status = EBuildTransferStatus::Succeeded;
-		}
-		else
-		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *TransferCommand->Output);
-			FWriteScopeLock _(TransferCommand->Lock);
-			TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
-			TransferCommand->Status = EBuildTransferStatus::Failed;
+			if (MonitoredUtilityProcess.GetReturnCode() == 0)
+			{
+				FWriteScopeLock _(TransferCommand->Lock);
+				TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				TransferCommand->Status = EBuildTransferStatus::Succeeded;
+			}
+			else
+			{
+				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *TransferCommand->Output);
+				FWriteScopeLock _(TransferCommand->Lock);
+				TransferCommand->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
+				TransferCommand->Status = EBuildTransferStatus::Failed;
+			}
 		}
 	}
 }

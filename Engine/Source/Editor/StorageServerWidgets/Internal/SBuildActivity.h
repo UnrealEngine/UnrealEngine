@@ -47,7 +47,13 @@ class STORAGESERVERWIDGETS_API SBuildActivity : public SCompoundWidget
 private:
 	TSharedRef<ITableRow> GenerateBuildActivityRow(TSharedPtr<FBuildActivity> InItem, const TSharedRef<STableViewBase>& InOwningTable);
 	TSharedRef<SWidget> GetGridPanel();
+	TSharedPtr<SWidget> OnGetBuildActivityContextMenuContent();
 
+	bool CanCancelBuildActivity() const;
+	void CancelBuildActivity() const;
+	void ClearCompleted();
+
+	TSharedPtr<SListView<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>>> BuildActivityListView;
 	TArray<TSharedPtr<SBuildActivity::FBuildActivity, ESPMode::ThreadSafe>> BuildActivities;
 
 	SVerticalBox::FSlot* GridSlot = nullptr;

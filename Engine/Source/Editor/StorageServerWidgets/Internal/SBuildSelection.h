@@ -45,6 +45,7 @@ class STORAGESERVERWIDGETS_API SBuildSelection : public SCompoundWidget
 		FString Suffix;
 		FDateTime CreatedAt;
 		FString Category;
+		FString Job;
 		TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildRecord> PerPlatformBuilds;
 	};
 
@@ -58,21 +59,40 @@ private:
 		PackagedBuild,
 		EditorPreCompiledBinary,
 		EditorInstalledBuild,
-		Unknown
+		Unknown,
+		Count
 	};
 	EBuildType GetSelectedBuildType() const;
 	void RebuildLists();
-	void ReselectDestination(TSharedPtr<FBuildGroup> Item);
 	void RegenerateBuildGroups(UE::BuildSelection::Internal::FListBuildsState& ListBuildsState);
 	void RegenerateActivePlatformFilters();
 	void ValidateBuildGroupSelection();
 	TSharedRef<SWidget> OnGenerateTextBlockFromString(TSharedPtr<FString> Item);
 	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
 	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
+	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
 	void OnOpenDestinationDirectoryClicked();
 	TSharedRef<SWidget> GetBuildDestinationPanel();
 	TSharedRef<SWidget> GetGridPanel();
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
+
+	FString& GetUserSelectedDestination();
+	FString GetUserSelectedDestination() const;
+	FString GetDefaultDestination() const;
+	FString GetEffectiveDestination() const;
+
+	static FString SanitizeForPath(const FString& InString);
+	static FString SanitizeForZenId(const FString& InString);
+	static FString SanitizeBucketSegment(const FString& InString);
+
+	FReply ExploreDestination_OnClicked();
+
+	FString BuildUrl;
+	FString BuildId;
+	FString BuildVersion;
+	FString BranchName;
+	FString BucketFormattedBranchName;
+	int EffectiveCompatibleChangelist = 0;
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ProjectWidget;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> StreamWidget;
@@ -90,14 +110,14 @@ private:
 	TArray<TSharedPtr<FString>> PlatformList;
 
 	TArray<FString> ActivePlatformFilters;
-	FString DestinationFolderPath;
-	FString DestinationZenProjectId;
+	FString UserSelectedDestinations[(int)EBuildType::Count];
+	bool bAppendBuildNameToDestinations[(int)EBuildType::Count];
 
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
 	TSharedPtr<FString> SelectedBuildType;
 
-	TSharedPtr<SListView<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>>> BuildListView;
+	TSharedPtr<SListView<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>>> BuildGroupListView;
 
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;
