@@ -30,6 +30,7 @@ struct FEvaluationNotify_AlignmentInstance : public FEvaluationNotify_BaseInstan
 	bool bDisabled = false;
 	bool bFirstFrame = true;
 	float ActualStartTime = 0;
+	float RoundedEndTime = 0;
 	float PreviousFrame = 0;
 
 	FTransform StartingRootTransform;

@@ -195,6 +195,10 @@ class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
 	float TraceEndOffset = 100;
+
+	// vertical offset added to the raycast hit result height
+	UPROPERTY(EditAnywhere, Category = "Trace Settings")
+	float GroundHeightOffset = 0;
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
 	TEnumAsByte<ETraceTypeQuery> TraceChannel = TraceTypeQuery1;

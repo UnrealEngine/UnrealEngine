@@ -189,6 +189,7 @@ void FAnimNextEvaluationNotifiesTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 			{
 				if (NotifyInstance.bActive)
 				{
+					NotifyInstance.Update(*InstanceData, VM);
 					NotifyInstance.bActive = false;
 					NotifyInstance.End(*InstanceData);
 				}
