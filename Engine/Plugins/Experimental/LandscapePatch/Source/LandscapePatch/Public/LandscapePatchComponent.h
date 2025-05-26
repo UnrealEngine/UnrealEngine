@@ -50,10 +50,10 @@ class ULandscapePatchComponent : public USceneComponent
 	GENERATED_BODY()
 
 public:
-	ULandscapePatchComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	LANDSCAPEPATCH_API ULandscapePatchComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	// Called from global merge path
-	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters, 
+	LANDSCAPEPATCH_API virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters,
 		const FTransform& HeightmapToWorld) { return InParameters.CombinedResult; }
 
 #if WITH_EDITOR
@@ -63,10 +63,10 @@ public:
 
 	// These determine whether the patch is configured correctly to affect height/weightmaps,
 	// ignoring whether it is currently enabled or not.
-	virtual bool CanAffectHeightmap() const { return false; }
-	virtual bool CanAffectWeightmap() const { return false; }
-	virtual bool CanAffectWeightmapLayer(const FName& InLayerName) const { return false; }
-	virtual bool CanAffectVisibilityLayer() const { return false; }
+	LANDSCAPEPATCH_API virtual bool CanAffectHeightmap() const { return false; }
+	LANDSCAPEPATCH_API virtual bool CanAffectWeightmap() const { return false; }
+	LANDSCAPEPATCH_API virtual bool CanAffectWeightmapLayer(const FName& InLayerName) const { return false; }
+	LANDSCAPEPATCH_API virtual bool CanAffectVisibilityLayer() const { return false; }
 
 	bool CanAffectLandscape() const { return CanAffectHeightmap() || CanAffectWeightmap() || CanAffectVisibilityLayer(); }
 
@@ -77,7 +77,7 @@ public:
 	bool AffectsVisibilityLayer() const { return IsEnabled() && CanAffectVisibilityLayer(); }
 
 	// Allows the patch to specify textures that need to be ready/compiled before applying the patch
-	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
+	LANDSCAPEPATCH_API virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false);
@@ -93,7 +93,7 @@ public:
 	 * @return false if the patch is marked as disabled and therefore can't affect the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	virtual bool IsEnabled() const { return bIsEnabled; }
+	LANDSCAPEPATCH_API virtual bool IsEnabled() const { return bIsEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	double GetPriority() const { return Priority; }
@@ -114,15 +114,15 @@ public:
 	FTransform GetLandscapeHeightmapCoordsToWorld() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	virtual void SetLandscape(ALandscape* NewLandscape);
+	LANDSCAPEPATCH_API virtual void SetLandscape(ALandscape* NewLandscape);
 
 	UE_DEPRECATED(5.5, "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority.")
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	virtual void SetPatchManager(ALandscapePatchManager* NewPatchManager);
+	LANDSCAPEPATCH_API virtual void SetPatchManager(ALandscapePatchManager* NewPatchManager);
 
 	UE_DEPRECATED(5.5, "Patch manager use is deprecated. Patches should point to an edit layer using a Guid, and order themselves using priority.")
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	virtual ALandscapePatchManager* GetPatchManager() const;
+	LANDSCAPEPATCH_API virtual ALandscapePatchManager* GetPatchManager() const;
 
 	// Verifies that we're not an archetype or trash or in an invalid world
 	bool IsPatchInWorld() const;
@@ -140,21 +140,21 @@ public:
 	void NotifyOfBoundLayerDeletion(ULandscapePatchEditLayer* LayerIn);
 
 	// USceneComponent
-	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
+	LANDSCAPEPATCH_API virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport) override;
 
 	// UActorComponent
-	virtual void CheckForErrors() override;
-	virtual void OnComponentCreated() override;
-	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
-	virtual void OnRegister() override;
-	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
-	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	LANDSCAPEPATCH_API virtual void CheckForErrors() override;
+	LANDSCAPEPATCH_API virtual void OnComponentCreated() override;
+	LANDSCAPEPATCH_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	LANDSCAPEPATCH_API virtual void OnRegister() override;
+	LANDSCAPEPATCH_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+	LANDSCAPEPATCH_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 
 	// UObject
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool IsPostLoadThreadSafe() const override { return true; }
-	virtual void PostLoad() override;
-	virtual void PostEditUndo() override;
+	LANDSCAPEPATCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	LANDSCAPEPATCH_API virtual bool IsPostLoadThreadSafe() const override { return true; }
+	LANDSCAPEPATCH_API virtual void PostLoad() override;
+	LANDSCAPEPATCH_API virtual void PostEditUndo() override;
 #endif
 	virtual bool IsEditorOnly() const override { return true; }
 	virtual bool NeedsLoadForClient() const override { return false; }
