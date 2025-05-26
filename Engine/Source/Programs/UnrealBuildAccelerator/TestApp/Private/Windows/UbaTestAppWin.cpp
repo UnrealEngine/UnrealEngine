@@ -186,6 +186,18 @@ int wmain(int argc, wchar_t* argv[])
 
 
 		{
+			HANDLE fh = CreateFileW(L"File4.out", GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+			if (fh == INVALID_HANDLE_VALUE)
+				return LogError(L"Failed to open File4.out for read with write permissions");
+			DWORD bytesRead;
+			char data[1];
+			if (!ReadFile(fh, data, 1, &bytesRead, NULL) || bytesRead != 1 || data[0] != '0')
+				return LogError(L"Failed to read one byte from File4.out");
+			CloseHandle(fh);
+		}
+
+
+		{
 			STARTUPINFOW si;
 			memset(&si, 0, sizeof(si));
 			PROCESS_INFORMATION pi;

@@ -294,6 +294,9 @@ namespace uba
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
 		}
 
+		if (!CreateTestFile(logger, ToView(workingDir), TCV("File4.out"), TCV("0")))
+			return false;
+
 		if (!RunTestApp(logger, workingDir, runProcess, TC("")))
 			return false;
 
