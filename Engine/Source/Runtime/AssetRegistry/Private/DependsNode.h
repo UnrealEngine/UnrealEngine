@@ -71,6 +71,8 @@ public:
 		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All);
 	/** Remove a referencer from this node */
 	void RemoveReferencer(FDependsNode* InReferencer);
+	/** Remove a set of referencers from this node */
+	void RemoveReferencers(const TSet<FDependsNode*>& InReferencers);
 	/** Removes any referencers that no longer have this node as a dependency */
 	void RefreshReferencers();
 	bool ContainsDependency(const FDependsNode* InDependency,
