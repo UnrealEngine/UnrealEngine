@@ -13,12 +13,12 @@
 
 TAutoConsoleVariable<bool> CVarLogVerticalZoomMultipliers(
 	TEXT("CurveEditor.LogVerticalZoomMultipliers"),
-	true,
+	false,
 	TEXT("Logs the zoom multipliers to make it easier for you to tweak FCurveEditorZoomScaleConfig::VerticalZoomScale")
 	);
 TAutoConsoleVariable<bool> CVarLogHorizontalZoomMultipliers(
 	TEXT("CurveEditor.LogHorizontalZoomMultipliers"),
-	true,
+	false,
 	TEXT("Logs the zoom multipliers to make it easier for you to tweak FCurveEditorZoomScaleConfig::HorizontalZoomScale")
 	);
 
