@@ -349,7 +349,7 @@ FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringVie
 }
 
 FBuildServiceInstance::FBuildTransfer
-FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket)
+FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
 {
 	const FString ZenUtility = UE::Zen::GetLocalInstallUtilityPath();
 	TSharedPtr<FBuildTransferCommand> NewTransferCommand = MakeShared<FBuildTransferCommand>();
@@ -359,6 +359,7 @@ FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStri
 	NewTransferCommand->Bucket = Bucket;
 	NewTransferCommand->Destination = *WriteToString<64>(DestinationProjectId, TEXT("/"), DestinationOplogId);
 	NewTransferCommand->ProjectFilePath = ProjectFilePath;
+	NewTransferCommand->TargetPlatformName = TargetPlatformName;
 	BuildTransferThreadCommands.Enqueue(NewTransferCommand.ToSharedRef());
 	KickBuildTransferThread();
 
@@ -714,7 +715,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 														TEXT("ue.projectstore"));
 
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, NAME_None);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, TransferCommand->TargetPlatformName);
 
 					FString RootDir = FPaths::RootDir();
 					FString EngineDir = FPaths::EngineDir();

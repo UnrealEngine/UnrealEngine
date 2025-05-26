@@ -1550,6 +1550,12 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 									DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
 								}
 
+								FName TargetPlatformName = NAME_None;
+								if (FCbFieldView PlatformField = BuildRecord->Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
+								{
+									TargetPlatformName = FName(PlatformField.AsString());
+								}
+
 								EBuildType BuildType = GetSelectedBuildType();
 								int BuildTypeIndex = (int)BuildType;
 								const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
@@ -1564,7 +1570,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 										DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
 									}
 									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket);
+										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, Bucket, TargetPlatformName);
 									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, PlatformForSelectedGroup);
 								}
 								else
