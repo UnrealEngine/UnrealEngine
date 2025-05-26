@@ -10,7 +10,6 @@
 #include "IElectraPlayerRuntimeModule.h"
 #include "ElectraPlayerPlugin.h"
 #include "ParameterDictionary.h"
-#include "SimpleElectraAudioPlayer.h"
 #include "IElectraDecoderResourceDelegateBase.h"
 #include "IElectraPlayerDecoderResourceManager.h"
 
@@ -54,7 +53,6 @@ public:
 	void SendAnalyticMetricsPerMinute(const TSharedPtr<IAnalyticsProviderET>& AnalyticsProvider) override
 	{
 		SendAnalyticMetricsPerMinuteDelegate.Broadcast(AnalyticsProvider);
-		ISimpleElectraAudioPlayer::SendAnalyticMetrics(AnalyticsProvider);
 	}
 
 	void ReportVideoStreamingError(const FGuid& PlayerGuid, const FString& LastError) override
