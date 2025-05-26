@@ -39,7 +39,7 @@ FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(const TSoftObjectPtr<
 }
 
 FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(IPCGGraphExecutionSource* InSource)
-	: FPCGSoftGraphExecutionSource(TSoftObjectPtr(Cast<UObject>(InSource)))
+	: SoftObjectPtr(Cast<UObject>(InSource))
 {
 }
 
