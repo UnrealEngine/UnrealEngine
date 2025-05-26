@@ -356,7 +356,7 @@ void FPCGEditor::UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponen
 		// GenerateAtRuntime components should be refreshed through the runtime gen scheduler.
 		if (Component->IsManagedByRuntimeGenSystem())
 		{
-			if (UPCGSubsystem* Subsystem = GetSubsystem())
+			if (UPCGSubsystem* Subsystem = GetWorldSubsystem())
 			{
 				// We don't want to do a full cleanup if we're setting the debug object, since full cleanup destroys the component, which is the debug object itself!
 				Subsystem->RefreshRuntimeGenComponent(Component);
@@ -1064,7 +1064,7 @@ void FPCGEditor::OnForceGraphRegeneration_Clicked()
 		FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 		if (ModifierKeys.IsControlDown())
 		{
-			if (UPCGSubsystem* Subsystem = GetSubsystem())
+			if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
 			{
 				Subsystem->FlushCache();
 			}
@@ -1080,7 +1080,7 @@ void FPCGEditor::OnForceGraphRegeneration_Clicked()
 
 void FPCGEditor::OnCancelExecution_Clicked()
 {
-	UPCGSubsystem* Subsystem = GetSubsystem();
+	IPCGBaseSubsystem* Subsystem = GetSubsystem();
 	if (PCGEditorGraph && Subsystem)
 	{
 		Subsystem->CancelGeneration(PCGEditorGraph->GetPCGGraph());
@@ -1089,7 +1089,7 @@ void FPCGEditor::OnCancelExecution_Clicked()
 
 bool FPCGEditor::IsCurrentlyGenerating() const
 {
-	UPCGSubsystem* Subsystem = GetSubsystem();
+	IPCGBaseSubsystem* Subsystem = GetSubsystem();
 	if (PCGGraphBeingEdited && Subsystem)
 	{
 		return Subsystem->IsGraphCurrentlyExecuting(PCGGraphBeingEdited);
@@ -3076,8 +3076,11 @@ void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
 	}
 }
 
-void FPCGEditor::OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGComponent* Component, EPCGGenerationStatus Status)
+void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status)
 {
+	// @todo_pcg Should support any source
+	UPCGComponent* Component = Cast<UPCGComponent>(Source);
+	
 	// We want to refresh if the component that is done generating has generated the current graph being edited,
 	// or if it is the root of the current stack being inspected (for subgraphs to also be refreshed).
 	// If we don't have a component, we refresh nonetheless.
@@ -3121,7 +3124,12 @@ void FPCGEditor::OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGCompone
 	}
 }
 
-UPCGSubsystem* FPCGEditor::GetSubsystem()
+IPCGBaseSubsystem* FPCGEditor::GetSubsystem() const
+{
+	return GetWorldSubsystem();
+}
+
+UPCGSubsystem* FPCGEditor::GetWorldSubsystem()
 {
 	UWorld* World = (GEditor ? (GEditor->PlayWorld ? GEditor->PlayWorld.Get() : GEditor->GetEditorWorldContext().World()) : nullptr);
 	return UPCGSubsystem::GetInstance(World);
@@ -3134,7 +3142,7 @@ void FPCGEditor::RegisterDelegatesForWorld(UWorld* World)
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
 		Subsystem->OnPCGComponentUnregistered.AddRaw(this, &FPCGEditor::OnComponentUnregistered);
-		Subsystem->OnPCGComponentGenerationDone.AddRaw(this, &FPCGEditor::OnComponentGenerationDone);
+		Subsystem->OnPCGSourceGenerationDone.AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
 	}
 }
 
@@ -3143,7 +3151,7 @@ void FPCGEditor::UnregisterDelegatesForWorld(UWorld* World)
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
 		Subsystem->OnPCGComponentUnregistered.RemoveAll(this);
-		Subsystem->OnPCGComponentGenerationDone.RemoveAll(this);
+		Subsystem->OnPCGSourceGenerationDone.RemoveAll(this);
 	}
 }
 

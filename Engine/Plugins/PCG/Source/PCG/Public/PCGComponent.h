@@ -107,6 +107,7 @@ public:
 	virtual UPCGGraphInstance* GetGraphInstance() const override;
 	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	virtual void Cancel() override;
+	virtual bool IsGenerating() const override;
 
 #if WITH_EDITOR
 	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
@@ -117,6 +118,8 @@ public:
 
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
+	
+	virtual bool IsRefreshInProgress() const override;
 #endif // WITH_EDITOR
 
 private:

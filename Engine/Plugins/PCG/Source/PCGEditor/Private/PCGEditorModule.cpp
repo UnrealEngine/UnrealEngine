@@ -46,6 +46,7 @@
 #include "Details/PCGInstancedPropertyBagOverrideDetails.h"
 #include "Details/PCGVolumeDetails.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
+#include "Subsystems/PCGEditorSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
@@ -265,6 +266,11 @@ bool FPCGEditorModule::CanSelectPartitionActors() const
 TSharedPtr<ISyntaxTokenizer> FPCGEditorModule::CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const
 {
 	return MakeShared<FPCGHLSLSyntaxTokenizer>(InParams);
+}
+
+IPCGBaseSubsystem* FPCGEditorModule::GetEditorSubsystem() const
+{
+	return GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr;
 }
 
 void FPCGEditorModule::RegisterOnEditorModeChange()

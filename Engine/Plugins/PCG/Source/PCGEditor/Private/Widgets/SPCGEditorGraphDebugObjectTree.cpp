@@ -1142,7 +1142,7 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 		return;
 	}
 
-	UPCGSubsystem* Subsystem = PCGEditor.Pin()->GetSubsystem();
+	IPCGBaseSubsystem* Subsystem = PCGEditor.Pin()->GetSubsystem();
 	if (!Subsystem)
 	{
 		return;

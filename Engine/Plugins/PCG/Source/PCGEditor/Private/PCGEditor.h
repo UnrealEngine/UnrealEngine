@@ -12,6 +12,7 @@
 enum class ECheckBoxState : uint8;
 namespace ETextCommit { enum Type : int; }
 
+class IPCGBaseSubsystem;
 class FUICommandList;
 class SGraphEditor;
 class SGraphEditorActionMenu;
@@ -31,6 +32,7 @@ class UPCGComponent;
 class UPCGEditorGraph;
 class UPCGEditorGraphNodeBase;
 class UPCGGraph;
+class UPCGSubsystem;
 struct FPCGCompilerDiagnostics;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedStackChanged, const FPCGStack&);
@@ -111,7 +113,8 @@ public:
 	bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const;
 
 	/** Helper to get to the subsystem. */
-	static class UPCGSubsystem* GetSubsystem();
+	virtual IPCGBaseSubsystem* GetSubsystem() const;
+	static UPCGSubsystem* GetWorldSubsystem();
 
 	// ~Begin IToolkit interface
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
@@ -401,7 +404,7 @@ private:
 	void OnComponentUnregistered(UPCGComponent* Component);
 
 	/** Called when a component finishes executing. Useful for updating debugging tools/UIs. */
-	void OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGComponent* Component, EPCGGenerationStatus Status);
+	void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);
 
 	/** Trigger any generation required to ensure debug display is up to date. */
 	void UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponent, UPCGComponent* InNewComponent, bool bNewComponentStartedInspecting);

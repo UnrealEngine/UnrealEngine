@@ -2,7 +2,106 @@
 
 #include "PCGGraphExecutionStateInterface.h"
 
+#include "Editor/IPCGEditorModule.h"
+#include "Subsystems/PCGSubsystem.h"
+
+IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const
+{
+	IPCGBaseSubsystem* Subsystem = nullptr;
+	
+	if (UWorld* World = GetWorld())
+	{
+		Subsystem = UPCGSubsystem::GetInstance(World);
+	}
+#if WITH_EDITOR
+	else if (const IPCGEditorModule* EditorModule = IPCGEditorModule::Get())
+	{
+		Subsystem = EditorModule->GetEditorSubsystem();
+	}
+#endif // WITH_EDITOR
+
+	return Subsystem;
+}
+
+//////////////////////////////////////////////////////////////////////
+
 UPCGGraphExecutionSource::UPCGGraphExecutionSource(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+//////////////////////////////////////////////////////////////////////
+
+FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(const TSoftObjectPtr<UObject>& InSoftObjectPtr)
+	: SoftObjectPtr(InSoftObjectPtr)
+{
+	
+}
+
+FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(IPCGGraphExecutionSource* InSource)
+	: FPCGSoftGraphExecutionSource(TSoftObjectPtr(Cast<UObject>(InSource)))
+{
+}
+
+FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(const IPCGGraphExecutionSource* InSource)
+	: FPCGSoftGraphExecutionSource(const_cast<IPCGGraphExecutionSource*>(InSource))
+{
+}
+
+FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(const FPCGSoftGraphExecutionSource& Other)
+{
+	SoftObjectPtr = Other.SoftObjectPtr;
+}
+
+FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(FPCGSoftGraphExecutionSource&& Other)
+{
+	SoftObjectPtr = std::move(Other.SoftObjectPtr);
+}
+
+FPCGSoftGraphExecutionSource& FPCGSoftGraphExecutionSource::operator=(const FPCGSoftGraphExecutionSource& Other)
+{
+	SoftObjectPtr = Other.SoftObjectPtr;
+	return *this;
+}
+
+FPCGSoftGraphExecutionSource& FPCGSoftGraphExecutionSource::operator=(FPCGSoftGraphExecutionSource&& Other)
+{
+	SoftObjectPtr = std::move(Other.SoftObjectPtr);
+	return *this;
+}
+
+IPCGGraphExecutionSource* FPCGSoftGraphExecutionSource::Get() const
+{
+	if (!CachedWeakPtr.IsValid())
+	{
+		FGCScopeGuard ScopeGuard;
+		
+		UObject* Object = SoftObjectPtr.Get();
+		if (!Object || !Object->Implements<UPCGGraphExecutionSource>())
+		{
+			return nullptr;
+		}
+
+		IPCGGraphExecutionSource* InterfacePtr = CastChecked<IPCGGraphExecutionSource>(Object);
+		
+		{
+			UE::TScopeLock Lock(SpinLock);
+			if (!CachedWeakPtr.IsValid())
+			{
+				CachedWeakPtr = CastChecked<IPCGGraphExecutionSource>(Object);
+			}
+		}
+	}
+
+	return CachedWeakPtr.Get();
+}
+
+bool FPCGSoftGraphExecutionSource::operator==(const FPCGSoftGraphExecutionSource& Other) const
+{
+	return Other.SoftObjectPtr == SoftObjectPtr;
+}
+
+int32 GetTypeHash(const FPCGSoftGraphExecutionSource& This)
+{
+	return GetTypeHash(This.SoftObjectPtr);
 }

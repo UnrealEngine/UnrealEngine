@@ -156,6 +156,7 @@ public:
 
 private:
 	friend UPCGSubsystem;
+	friend IPCGBaseSubsystem;
 
 	enum class EExecutionCacheDataType : int8
 	{

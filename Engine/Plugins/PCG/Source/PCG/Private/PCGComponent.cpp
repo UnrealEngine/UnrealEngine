@@ -842,7 +842,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 	StopGenerationInProgress();
 
 	UPCGSubsystem* Subsystem = GetSubsystem();
-	Subsystem->OnPCGComponentGenerationDone.Broadcast(Subsystem, IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
+	Subsystem->OnPCGSourceGenerationDone.Broadcast(Subsystem, IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 #endif
 }
 
@@ -978,7 +978,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
 #if WITH_EDITOR
-	Subsystem->OnPCGComponentGenerationDone.Broadcast(Subsystem, this, EPCGGenerationStatus::Aborted);
+	Subsystem->OnPCGSourceGenerationDone.Broadcast(Subsystem, this, EPCGGenerationStatus::Aborted);
 #endif
 
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphCancelledExternal, this);
@@ -4221,6 +4221,12 @@ void FPCGComponentExecutionState::Cancel()
 	Component->CancelGeneration();
 }
 
+bool FPCGComponentExecutionState::IsGenerating() const
+{
+	check(Component);
+	return Component->IsGenerating();
+}
+
 #if WITH_EDITOR
 const PCGUtils::FExtraCapture& FPCGComponentExecutionState::GetExtraCapture() const
 {
@@ -4256,6 +4262,12 @@ void FPCGComponentExecutionState::RegisterDynamicTracking(const FPCGSelectionKey
 {
 	check(Component);
 	Component->RegisterDynamicTracking(InKeysToSettings);
+}
+
+bool FPCGComponentExecutionState::IsRefreshInProgress() const
+{
+	check(Component);
+	return Component->IsRefreshInProgress();
 }
 #endif // WITH_EDITOR
 

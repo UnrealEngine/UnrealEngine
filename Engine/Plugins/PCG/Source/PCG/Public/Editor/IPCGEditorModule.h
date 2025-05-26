@@ -9,6 +9,7 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 
+class IPCGBaseSubsystem;
 struct FPCGStackContext;
 class UPCGComponent;
 
@@ -26,6 +27,7 @@ public:
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
 	virtual bool CanSelectPartitionActors() const = 0;
 	virtual TSharedPtr<class ISyntaxTokenizer> CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const = 0;
+	virtual IPCGBaseSubsystem* GetEditorSubsystem() const = 0;
 #endif
 
 protected:
