@@ -226,7 +226,11 @@ namespace UnrealBuildTool
 			
 			if (Directory.Exists(Path.Combine(StudioSdkDir, "platforms", GetPlatformSpecificVersion("platforms"))))
 			{
-				return Directory.EnumerateDirectories(Path.Combine(StudioSdkDir, "ndk")).Select(GetNdkNameFromDirectory).Where(Directory => Directory != null).Distinct().ToArray()!;
+				string NDKPath = Path.Combine(StudioSdkDir, "ndk");
+				if (Directory.Exists(NDKPath))
+				{
+					return Directory.EnumerateDirectories(NDKPath).Select(GetNdkNameFromDirectory).Where(Directory => Directory != null).Distinct().ToArray()!;
+				}
 			}
 			
 			return [];
