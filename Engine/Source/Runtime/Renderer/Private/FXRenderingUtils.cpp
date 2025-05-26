@@ -261,11 +261,6 @@ FRHIRayTracingScene* UE::FXRenderingUtils::RayTracing::GetRayTracingScene(const 
 	return nullptr;
 }
 
-FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(const FSceneInterface* InScene)
-{
-	return GetRayTracingSceneView(FRHICommandListImmediate::Get(), InScene);
-}
-
 FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* InScene)
 {
 	if (const FScene* Scene = InScene->GetRenderScene())
