@@ -626,7 +626,6 @@ struct FResolvedRequest
 	FIoFileHandle		FileHandle;
 	uint64				Offset = MAX_uint64;
 	uint64				Size = MAX_uint64;
-	EIoFileReadPriority Priority = EIoFileReadPriority::Medium;
 };
 
 using FRequestAllocator = TSingleThreadedSlabAllocator<FResolvedRequest>;
@@ -733,7 +732,6 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				ResolvedRequest->ChunkInfo			= ChunkInfo;
 				ResolvedRequest->Offset				= ChunkInfo.Offset() + DispatcherRequest->Options.GetOffset();
 				ResolvedRequest->Size				= ResolvedSize; 
-				ResolvedRequest->Priority			= IoFileReadPriorityFromDispatcherPriority(DispatcherRequest->Priority);
 				check(DispatcherRequest->BackendData != nullptr);
 
 				ResolvedRequests.AddTail(DispatcherRequest);
@@ -812,7 +810,7 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			}
 		}
 
-		FIoScatterGatherRequestParams ScatterGather(Partition.FileHandle, Dst, ResolvedRequest.Size, DispatcherRequest, ResolvedRequest.Priority);
+		FIoScatterGatherRequestParams ScatterGather(Partition.FileHandle, Dst, ResolvedRequest.Size, DispatcherRequest, DispatcherRequest->Priority);
 
 		// Scatter offsets
 		uint64 RequestRemainingBytes	= ResolvedRequest.Size;
@@ -948,11 +946,7 @@ void FFileIoDispatcherBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Dispat
 {
 	if (FResolvedRequest* ResolvedRequest = FResolvedRequest::TryGet(DispatcherRequest))
 	{
-		const EIoFileReadPriority NewPriority = IoFileReadPriorityFromDispatcherPriority(DispatcherRequest->Priority);
-		if (static_cast<uint8>(NewPriority) > static_cast<uint8>(ResolvedRequest->Priority))
-		{
-			FPlatformIoDispatcher::Get().UpdatePriority(ResolvedRequest->PlatformRequest, NewPriority);
-		}
+		FPlatformIoDispatcher::Get().UpdatePriority(ResolvedRequest->PlatformRequest, DispatcherRequest->Priority);
 	}
 }
 

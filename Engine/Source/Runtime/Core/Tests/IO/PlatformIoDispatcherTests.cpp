@@ -122,11 +122,11 @@ TEST_CASE("Core::IO::Platform::FileReadQueue", "[Core][IO]")
 
 		// Act
 		Queue.Enqueue(MoveTemp(ToEnqueue));
-		Enqueued[0].Priority = EIoFileReadPriority::Min;
-		Enqueued[1].Priority = EIoFileReadPriority::Low;
-		Enqueued[2].Priority = EIoFileReadPriority::Medium;
-		Enqueued[3].Priority = EIoFileReadPriority::High;
-		Enqueued[4].Priority = EIoFileReadPriority::Max;
+		Enqueued[0].Priority = IoDispatcherPriority_Min;
+		Enqueued[1].Priority = IoDispatcherPriority_Low;
+		Enqueued[2].Priority = IoDispatcherPriority_Medium;
+		Enqueued[3].Priority = IoDispatcherPriority_High;
+		Enqueued[4].Priority = IoDispatcherPriority_Max;
 		Queue.Reprioritize();
 
 		TArray<FIoFileBlockRequest*> Dequeued;

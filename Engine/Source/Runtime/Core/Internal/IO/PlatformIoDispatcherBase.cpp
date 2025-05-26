@@ -48,8 +48,9 @@ void FIoFileBlockRequestQueue::Enqueue(FIoFileBlockRequestList&& FileBlockReques
 		Request->QueueStatus = FIoFileBlockRequest::EQueueStatus::Enqueued;
 		if (bSortByOffset)
 		{
-			FPrioQueue& PrioQueue	= PrioQueues[static_cast<int32>(Request->Priority)];
-			const int32 Idx			= Algo::UpperBoundBy(PrioQueue.ByOffset, ToFileOffset(Request), ToFileOffset, FileOffsetLess);
+			const EIoFileReadPriority Priority	= IoFileReadPriorityFromDispatcherPriority(Request->Priority);
+			FPrioQueue& PrioQueue				= PrioQueues[static_cast<int32>(Priority)];
+			const int32 Idx						= Algo::UpperBoundBy(PrioQueue.ByOffset, ToFileOffset(Request), ToFileOffset, FileOffsetLess);
 
 			PrioQueue.ByOffset.Insert(Request, Idx);
 			PrioQueue.BySequence.AddTail(Request);
@@ -122,8 +123,10 @@ void FIoFileBlockRequestQueue::Reprioritize()
 
 			for (int32 RequestIdx = PrioQueue.ByOffset.Num() - 1; RequestIdx >= 0; --RequestIdx)
 			{
-				FIoFileBlockRequest* Request = PrioQueue.ByOffset[RequestIdx];
-				if (Request->Priority != QueuePriority)
+				FIoFileBlockRequest* Request		= PrioQueue.ByOffset[RequestIdx];
+				const EIoFileReadPriority Priority	= IoFileReadPriorityFromDispatcherPriority(Request->Priority);
+
+				if (Priority != QueuePriority)
 				{
 					RequestsToReprioritize.Add(Request);
 					PrioQueue.ByOffset.RemoveAt(RequestIdx, EAllowShrinking::No);
@@ -134,8 +137,9 @@ void FIoFileBlockRequestQueue::Reprioritize()
 
 		for (FIoFileBlockRequest* Request : RequestsToReprioritize)
 		{
-			FPrioQueue& PrioQueue	= PrioQueues[static_cast<int32>(Request->Priority)];
-			const int32 Idx			= Algo::UpperBoundBy(PrioQueue.ByOffset, ToFileOffset(Request), ToFileOffset, FileOffsetLess);
+			const EIoFileReadPriority Priority	= IoFileReadPriorityFromDispatcherPriority(Request->Priority);
+			FPrioQueue& PrioQueue				= PrioQueues[static_cast<int32>(Priority)];
+			const int32 Idx						= Algo::UpperBoundBy(PrioQueue.ByOffset, ToFileOffset(Request), ToFileOffset, FileOffsetLess);
 
 			PrioQueue.ByOffset.Insert(Request, Idx);
 			PrioQueue.BySequence.AddTail(Request);
@@ -177,14 +181,15 @@ FIoFileBlockRequest* FIoFileBlockRequestQueue::GetByOffset(FPrioQueue& PrioQueue
 		if (GIoDispatcherRequestLatencyCircuitBreakerMS > 0)
 		{
 			// If our oldest request has been unserviced for too long, grab that instead of the next sequential read
-			const uint64 ThresholdCycles = uint64((GIoDispatcherRequestLatencyCircuitBreakerMS * 1000.0) / FPlatformTime::GetSecondsPerCycle64());
+			const uint64 ThresholdCycles = FPlatformTime::SecondsToCycles64(GIoDispatcherRequestLatencyCircuitBreakerMS * 1000.0);
 			bHeadRequestTooOld = (FPlatformTime::Cycles64() - PrioQueue.BySequence.PeekHead()->TimeCreated) >= ThresholdCycles;
 		}
 
+		const EIoFileReadPriority LastFileOffsetPriority = IoFileReadPriorityFromDispatcherPriority(LastFileOffset.Priority);
 		const bool bChooseByOffset = 
 				LastFileOffset.FileHandle.IsValid()
 			&&	!bHeadRequestTooOld 
-			&&  (GIoDispatcherMaintainSortingOnPriorityChange || LastFileOffset.Priority == QueuePriority);
+			&&  (GIoDispatcherMaintainSortingOnPriorityChange || LastFileOffsetPriority == QueuePriority);
 		if (bChooseByOffset)
 		{
 			RequestIndex = Algo::LowerBoundBy(PrioQueue.ByOffset, LastFileOffset, ToFileOffset, FileOffsetLess);
@@ -1039,7 +1044,7 @@ void FPlatformIoDispatcherBase::CancelAllRequests(FIoFileHandle FileHandle)
 	}
 }
 
-void FPlatformIoDispatcherBase::UpdatePriority(FIoFileReadRequest Request, EIoFileReadPriority NewPriority)
+void FPlatformIoDispatcherBase::UpdatePriority(FIoFileReadRequest Request, int32 NewPriority)
 {
 	if (Request.IsValid() == false)
 	{
@@ -1057,7 +1062,7 @@ void FPlatformIoDispatcherBase::UpdatePriority(FIoFileReadRequest Request, EIoFi
 
 		for (FIoFileBlockRequest* FileBlockRequest : FileBlockRequests)
 		{
-			if (NewPriority > FileBlockRequest->Priority)
+			if (NewPriority != FileBlockRequest->Priority)
 			{
 				FileBlockRequest->Priority	= NewPriority;
 				bReprioritize				= true;

@@ -21,36 +21,6 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogPlatformIoDispatcher, Log, All);
 namespace UE
 {
 
-/** Priority levels when reading encoded I/O store chunks from file. */
-enum class EIoFileReadPriority : uint8
-{
-	Min,
-	Low,
-	Medium,
-	High,
-	Max,
-	Count
-};
-
-/** Narrows an I/O dispatcher priorty to file read priority. */
-static inline EIoFileReadPriority IoFileReadPriorityFromDispatcherPriority(int32 Priority)
-{
-	if (Priority < IoDispatcherPriority_Low)
-	{
-		return EIoFileReadPriority::Min;
-	}
-	if (Priority < IoDispatcherPriority_Medium)
-	{
-		return EIoFileReadPriority::Low;
-	}
-	if (Priority < IoDispatcherPriority_High)
-	{
-		return EIoFileReadPriority::Medium;
-	}
-
-	return Priority > IoDispatcherPriority_High ? EIoFileReadPriority::Max : EIoFileReadPriority::High;
-}
-
 /** Handle to a file on disk. */
 struct FIoFileHandle
 {
@@ -154,7 +124,7 @@ public:
 		FIoBuffer& InDestination,
 		uint64 InDestinationSize,
 		void* InUserData,
-		EIoFileReadPriority InPriority)
+		int32 InPriority)
 			: FileHandle(InFileHandle)
 			, Destination(InDestination)
 			, DestinationSize(InDestinationSize)
@@ -207,7 +177,7 @@ public:
 	FIoBuffer&				Destination;
 	uint64					DestinationSize;
 	void*					UserData;
-	EIoFileReadPriority		Priority;
+	int32					Priority;
 	FScatterParamsArray		Params;
 };
 
@@ -256,7 +226,7 @@ public:
 	/** Tick the dispatcher. Only used when multithreading is disabled. */ 
 	virtual bool								Tick() = 0;
 	/** Update priority for an inflight I/O request. */ 
-	virtual void								UpdatePriority(FIoFileReadRequest Request, EIoFileReadPriority NewPriority) = 0;
+	virtual void								UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) = 0;
 	/** Cancel inflight I/O request. */ 
 	virtual void								CancelRequest(FIoFileReadRequest Request) = 0;
 	/** Cancel all inflight I/O request for the specified file. */ 
@@ -276,33 +246,3 @@ public:
 };
 
 } // namespace UE
-
-////////////////////////////////////////////////////////////////////////////////
-static inline bool operator>(UE::EIoFileReadPriority LHS, UE::EIoFileReadPriority RHS)
-{
-	return static_cast<uint8>(LHS) > static_cast<uint8>(RHS);
-}
-
-static inline bool operator<(UE::EIoFileReadPriority LHS, UE::EIoFileReadPriority RHS)
-{
-	return static_cast<uint8>(LHS) < static_cast<uint8>(RHS);
-}
-
-static inline bool operator<=(UE::EIoFileReadPriority LHS, UE::EIoFileReadPriority RHS)
-{
-	return static_cast<uint8>(LHS) <= static_cast<uint8>(RHS);
-}
-
-static inline const TCHAR* LexToString(UE::EIoFileReadPriority Priority)
-{
-	static const TCHAR* StringTable[] =
-	{
-		TEXT("Min"),
-		TEXT("Low"),
-		TEXT("Medium"),
-		TEXT("High"),
-		TEXT("Max"),
-	};
-
-	return StringTable[static_cast<uint8>(Priority)];
-};

@@ -11,6 +11,7 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainers.h"
+#include "IO/IoDispatcherPriority.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "IO/PlatformIoDispatcherStats.h"
 #include "IO/IoStatus.h"
@@ -22,6 +23,36 @@
 
 namespace UE
 {
+
+////////////////////////////////////////////////////////////////////////////////
+enum class EIoFileReadPriority : uint8
+{
+	Min,
+	Low,
+	Medium,
+	High,
+	Max,
+	Count
+};
+
+////////////////////////////////////////////////////////////////////////////////
+static inline EIoFileReadPriority IoFileReadPriorityFromDispatcherPriority(int32 Priority)
+{
+	if (Priority < IoDispatcherPriority_Low)
+	{
+		return EIoFileReadPriority::Min;
+	}
+	if (Priority < IoDispatcherPriority_Medium)
+	{
+		return EIoFileReadPriority::Low;
+	}
+	if (Priority < IoDispatcherPriority_High)
+	{
+		return EIoFileReadPriority::Medium;
+	}
+
+	return Priority > IoDispatcherPriority_High ? EIoFileReadPriority::Max : EIoFileReadPriority::High;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 template<typename T, SIZE_T Size = 8>
@@ -237,7 +268,7 @@ struct FIoFileBlockRequest
 	uint32							SeqNo = NextSeqNo++;
 	FIoBufferHandle					BufferHandle;
 	EIoErrorCode					ErrorCode = EIoErrorCode::Unknown;
-	EIoFileReadPriority				Priority = EIoFileReadPriority::Low;
+	int32							Priority = 0;
 	EQueueStatus					QueueStatus = EQueueStatus::None;
 };
 
@@ -257,9 +288,9 @@ class FIoFileBlockRequestQueue
 {
 	struct FFileOffset
 	{
-		FIoFileHandle		FileHandle;
-		uint64				FileOffset = MAX_uint64;
-		EIoFileReadPriority	Priority = EIoFileReadPriority::Min;
+		FIoFileHandle	FileHandle;
+		uint64			FileOffset = MAX_uint64;
+		int32			Priority = 0;
 	};
 
 	struct FPrioQueue
@@ -294,7 +325,7 @@ class FIoFileBlockRequestQueue
 		{
 			return LHS.SeqNo < RHS.SeqNo;
 		}
-		return static_cast<uint8>(LHS.Priority) > static_cast<uint8>(RHS.Priority);
+		return LHS.Priority > RHS.Priority;
 	}
 
 public:
@@ -485,7 +516,7 @@ public:
 	virtual FIoFileReadRequest			ScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual bool						Tick() override { ensure(!bMultithreaded); return false; }
-	virtual void						UpdatePriority(FIoFileReadRequest Request, EIoFileReadPriority NewPriority) override;
+	virtual void						UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) override;
 	virtual void						CancelRequest(FIoFileReadRequest Request) override;
 	virtual void						CancelAllRequests(FIoFileHandle FileHandle) override;
 	virtual void						DeleteRequest(FIoFileReadRequest Request) override;
