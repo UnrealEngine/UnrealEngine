@@ -2670,6 +2670,7 @@ void FReplicationReader::ProcessQueuedBatches()
 			UE_LOG(LogIris, Verbose, TEXT("ProcessQueuedBatches processing %d queued batches for Handle %s "), PendingBatchData.QueuedDataChunks.Num(), *PendingBatchData.Handle.ToString());
 
 			// Reset for batch
+			Reader = FNetBitStreamReader();
 			Context.ResetErrorContext();
 			Context.SetErrorHandleContext(PendingBatchData.Handle);
 			UE_RESET_READ_JOURNAL(Context);
