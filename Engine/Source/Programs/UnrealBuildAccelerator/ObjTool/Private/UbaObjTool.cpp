@@ -252,7 +252,11 @@ namespace uba
 			CriticalSection cs;
 			Atomic<bool> success = true;
 
-			AllExternalImports& allExternalImports = *new AllExternalImports(16*1024); // Imports needed from the outside of the stripped obj files. Let it leak to speedup shutdown
+			AllExternalImports& allExternalImports = *new AllExternalImports(16*1024); // Imports needed from the outside of the stripped obj files.
+
+			#if defined(__clang_analyzer__)
+			auto sg = MakeGuard([&]() { delete &allExternalImports; }); // Let it leak to speedup shutdown
+			#endif
 
 			u32 workerCount = DefaultProcessorCount-1;
 			WorkManagerImpl workManager(workerCount, TC("UbaWrk/StrpObj"));
@@ -274,6 +278,10 @@ namespace uba
 
 			AllInternalImports& allInternalImports = *new AllInternalImports(512*1024); // Imports that the obj files has. Note these could be existing in the obj files and then we might need to create loopbacks
 			AllExports& allExports = *new AllExports(12*1024*1024); // Exports from all the obj files.
+
+			#if defined(__clang_analyzer__)
+			auto sg2 = MakeGuard([&]() { delete &allInternalImports; delete &allExports; }); // Let then leak to speedup shutdown
+			#endif
 
 			Map<TString, ObjectFile*> objectFiles;
 			auto g = MakeGuard([&]() { for (auto& kv : objectFiles) delete kv.second; });

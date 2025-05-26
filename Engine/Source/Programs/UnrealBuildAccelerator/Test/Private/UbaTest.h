@@ -11,6 +11,7 @@
 
 namespace uba
 {
+	class Logger;
 	class LoggerWithWriter;
 	class ProcessHandle;
 	class SessionServer;

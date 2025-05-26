@@ -1803,7 +1803,7 @@ namespace uba
 							}
 							else
 							{
-								stop = playTime;
+								//stop = playTime;
 								brush = m_processBrushes[0].inProgress;
 							}
 

@@ -4,11 +4,16 @@
 
 #include "UbaPlatform.h"
 
-#if PLATFORM_WINDOWS
+#if defined(__clang_analyzer__)
+#define stackAlloc(x) malloc(x)
+#define stackFree(x) free(x)
+#elif PLATFORM_WINDOWS
 #include <malloc.h>
+#define stackAlloc(x) _malloca(x)
+#define stackFree(x) _freea(x)
 #else
-#define _malloca(x) alloca(x)
-#define _freea(x)
+#define stackAlloc(x) alloca(x)
+#define stackFree(x)
 #endif
 
 namespace uba
@@ -28,8 +33,9 @@ namespace uba
 		CharType currentChar = 0;
 		CharType lastChar = 0;
 		bool isBackslashOwned = false;
-		CharType* argWriteBuffer = static_cast<CharType*>( _malloca(sizeof(CharType) * (argumentsLen + 1)) );
-		auto g = MakeGuard([&]() { _freea(argWriteBuffer); });
+
+		CharType* argWriteBuffer = static_cast<CharType*>( stackAlloc(sizeof(CharType) * (argumentsLen + 1)) );
+		auto g = MakeGuard([&]() { stackFree(argWriteBuffer); });
 
 		for (const CharType* it = arguments; !isEnd; lastChar = currentChar, ++it)
 		{

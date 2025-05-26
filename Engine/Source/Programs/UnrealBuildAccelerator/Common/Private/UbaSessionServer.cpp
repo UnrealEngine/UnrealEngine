@@ -345,9 +345,10 @@ namespace uba
 
 			u32 knownInputsBytes = u32((kiEnd - kiBegin)*sizeof(tchar));
 			void* knownInputsCopy = malloc(knownInputsBytes);
-			memcpy(knownInputsCopy, knownInputs, knownInputsBytes);
+			if (knownInputsCopy) // static analysis check
+				memcpy(knownInputsCopy, knownInputs, knownInputsBytes);
 
-			#ifdef __clang_analyzer__
+			#if defined(__clang_analyzer__)
 			free(knownInputsCopy); // doesn't seem to understand it is handed over
 			#endif
 

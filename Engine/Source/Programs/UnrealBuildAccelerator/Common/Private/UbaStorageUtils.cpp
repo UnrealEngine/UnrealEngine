@@ -962,7 +962,7 @@ namespace uba
 				if (index >= rec.workCount)
 					return;
 
-				if (!slot)
+				if (!compressSlotBuffer)
 				{
 					slot = rec.bufferSlots->Pop();
 					compressSlotBuffer = slot + BufferSlotHalfSize;

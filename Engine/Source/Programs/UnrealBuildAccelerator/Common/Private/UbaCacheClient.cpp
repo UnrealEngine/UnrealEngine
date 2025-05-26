@@ -402,7 +402,10 @@ namespace uba
 				}
 			}
 
+			#ifndef __clang_analyzer__ // Must be bug in analyzer
 			UBA_ASSERT(IsCompressed(casKey));
+			#endif
+
 			insres.first->second = bucket.sendCasKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
 		}
 

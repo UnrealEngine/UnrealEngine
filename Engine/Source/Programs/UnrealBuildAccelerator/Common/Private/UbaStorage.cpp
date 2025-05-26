@@ -915,6 +915,7 @@ namespace uba
 
 	bool StorageImpl::GetFileEntry(FileEntry*& out, const tchar* file)
 	{
+		out = nullptr;
 		StringBuffer<> forKey;
 		if (!FixPath(file, nullptr, 0, forKey))
 			return m_logger.Error(TC("GetCasEntry - FixPath failed for %s"), file);
@@ -2451,7 +2452,7 @@ namespace uba
 	bool StorageImpl::DeleteCasForFile(const tchar* file)
 	{
 		FileEntry* fileEntry;
-		if (!GetFileEntry(fileEntry, file))
+		if (!GetFileEntry(fileEntry, file) || !fileEntry)
 			return false;
 
 		SCOPED_FUTEX(fileEntry->lock, entryLock);

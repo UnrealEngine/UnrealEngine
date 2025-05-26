@@ -326,11 +326,13 @@ namespace uba
 		FileAccessor fileHandle(logger, testFileName.data);
 		if (!fileHandle.CreateWrite(false, DefaultAttributes() | FILE_FLAG_OVERLAPPED, left))
 			return logger.Error(TC("Failed to create file for write"));
-		u8 buffer[512*1024];
+
+		constexpr u64 oddSize = 277872ull;
+		u8 buffer[oddSize];
 
 		while (left)
 		{
-			u64 toWrite = Min(left, 277872ull);
+			u64 toWrite = Min(left, oddSize);
 			if (!fileHandle.Write(buffer, toWrite))
 				return logger.Error(TC("Failed to create file for write"));
 			left -= toWrite;

@@ -427,8 +427,6 @@ namespace uba
 
 		if (shouldCrash)
 		{
-			void* mem = new u8[1ull*1024*1024*1024];
-			memset(mem, 1, 1ull*1024*1024*1024);
 			#ifndef __clang_analyzer__
 			int* ptr = nullptr;
 			*ptr = 0;

@@ -426,13 +426,11 @@ namespace uba
 	void NetworkClient::ValidateNetwork(Logger& logger, bool full)
 	{
 		UnorderedMap<NetworkBackend*, Vector<void*>> backends;
-		u32 connectionsCount;
 		{
 			LogStallScope lss(logger, LogEntryType_Info, 1, TC("  Connections lock took %s"));
 			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 			lss.Leave();
 
-			connectionsCount = u32(m_connections.size());
 			u32 connectionIndex = 0;
 			for (auto& c : m_connections)
 			{

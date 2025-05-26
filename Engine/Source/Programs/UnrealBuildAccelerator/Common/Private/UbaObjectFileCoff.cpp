@@ -275,7 +275,7 @@ namespace uba
 				tmp = tmp.substr(0, comma - tmp.data());
 			}
 			StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-			auto insres = m_exports.emplace(key, ExportInfo{tmp, isData, index++});
+			m_exports.emplace(key, ExportInfo{tmp, isData, index++});
 		}
 		return true;
 	}

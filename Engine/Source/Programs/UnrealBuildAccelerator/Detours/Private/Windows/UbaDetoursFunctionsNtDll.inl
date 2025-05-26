@@ -1231,8 +1231,16 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	auto TakeFileOwnershipFromSession = [&](FileMappingHandle mappingHandle, u64 mappingHandleSize)
+	if (lpFileName[0] == ':') // It is a HANDLE from session process. A written file that is writable
+	{
+		if (!info.memoryFile)
 		{
+			const wchar_t* handleStr = lpFileName + 1;
+			UBA_ASSERT(!wcschr(handleStr, '-'));
+			auto mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
+			UBA_ASSERT(info.size != InvalidValue);
+			u64 mappingHandleSize = info.size;
+
 			info.memoryFile = new MemoryFile(nullptr, false);
 			MemoryFile& mf = *info.memoryFile;
 			HANDLE newHandle = 0;
@@ -1246,18 +1254,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 			mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
 			mf.mappingHandle.mh = newHandle;
-		};
-
-	if (lpFileName[0] == ':') // It is a HANDLE from session process. A written file that is writable
-	{
-		if (!info.memoryFile)
-		{
-			const wchar_t* handleStr = lpFileName + 1;
-			UBA_ASSERT(!wcschr(handleStr, '-'));
-			auto mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
-			UBA_ASSERT(info.size != InvalidValue);
-
-			TakeFileOwnershipFromSession(mappingHandle, info.size);
 		}
 
 		if (CreateDisposition != FILE_OPEN && CreateDisposition != FILE_OPEN_IF)
