@@ -496,7 +496,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
 #endif
 
-		ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsRunningLocally, *ProjectId, *OplogId);
+		ProjectStoreWriter.Write(ServiceHostName, ServicePort, IsRunningLocally, *ProjectId, *OplogId, TargetPlatformFName);
 
 		if (!bOplogEstablished && CleanBuild)
 		{

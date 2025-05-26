@@ -7,8 +7,8 @@
 #include "Containers/StringView.h"
 #include "Experimental/ZenServerInterface.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
-#include "Serialization/Archive.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "SocketSubsystem.h"
@@ -21,7 +21,7 @@ FZenProjectStoreWriter::FZenProjectStoreWriter(const TCHAR* TargetFileName)
 {
 }
 
-bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePort, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId)
+bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePort, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId, FName TargetPlatformName)
 {
 	if (!OplogMarker)
 	{
@@ -62,7 +62,7 @@ bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePo
 				// Store the Bonjour hostname when on a mac so that the client can attempt to connect via USB.
 				// This is done since the "Link Local" IP of the USB connection changes everytime
 				// the cable is plugged in, so there is no stable IP to save.
-				bool bAppleTarget = TargetPlatformFName == TEXT("IOS") || TargetPlatformFName == TEXT("TVOS");
+				bool bAppleTarget = TargetPlatformName == TEXT("IOS") || TargetPlatformName == TEXT("TVOS");
 				if (bAppleTarget)
 				{
 					FString MacBonjourName = FPlatformMisc::GetBonjourName();

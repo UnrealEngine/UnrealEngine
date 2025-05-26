@@ -714,7 +714,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 														TEXT("ue.projectstore"));
 
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, NAME_None);
 
 					FString RootDir = FPaths::RootDir();
 					FString EngineDir = FPaths::EngineDir();

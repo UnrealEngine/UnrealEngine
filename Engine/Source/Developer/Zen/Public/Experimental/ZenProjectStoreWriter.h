@@ -20,7 +20,7 @@ public:
 	UE_API FZenProjectStoreWriter(const TCHAR* TargetFileName);
 	UE_API ~FZenProjectStoreWriter() = default;
 
-	UE_API bool Write(FStringView ServiceHostName, uint16 ServicePort, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId);
+	UE_API bool Write(FStringView ServiceHostName, uint16 ServicePort, bool bIsRunningLocally, FStringView ProjectId, FStringView OplogId, FName TargetPlatformName);
 private:
 	TUniquePtr<FArchive> OplogMarker;
 };
