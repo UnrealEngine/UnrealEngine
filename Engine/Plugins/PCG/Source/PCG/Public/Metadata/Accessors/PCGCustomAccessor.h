@@ -435,8 +435,8 @@ template <EPCGPointNativeProperties Property>
 class FPCGNativePointPropertyEnumConstAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyEnumConstAccessor<Property>>
 {
 public:
-	using Type = TPCGPointNativeProperty<Property>::AccessorType;
-	using PropertyType = TPCGPointNativeProperty<Property>::Type;
+	using Type = typename TPCGPointNativeProperty<Property>::AccessorType;
+	using PropertyType = typename TPCGPointNativeProperty<Property>::Type;
 	using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyEnumConstAccessor<Property>>;
 
 	FPCGNativePointPropertyEnumConstAccessor(const UPCGBasePointData* InPointData)
@@ -469,8 +469,8 @@ template <EPCGPointNativeProperties Property>
 class FPCGNativePointPropertyEnumAccessor : public IPCGAttributeAccessorT<FPCGNativePointPropertyEnumAccessor<Property>>
 {
 public:
-	using Type = TPCGPointNativeProperty<Property>::AccessorType;
-	using PropertyType = TPCGPointNativeProperty<Property>::Type;
+	using Type = typename TPCGPointNativeProperty<Property>::AccessorType;
+	using PropertyType = typename TPCGPointNativeProperty<Property>::Type;
 	using Super = IPCGAttributeAccessorT<FPCGNativePointPropertyEnumAccessor<Property>>;
 
 	FPCGNativePointPropertyEnumAccessor(const UPCGBasePointData* InPointData)

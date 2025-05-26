@@ -91,7 +91,7 @@ public:
 	TPCGValueRange<T> GetValueRange(EPCGPointNativeProperties NativeProperty, bool bAllocate = true);
 
 	template<EPCGPointNativeProperties Property> 
-	TPCGPointNativeProperty<Property>::ValueRange GetValueRange(bool bAllocate);
+	typename TPCGPointNativeProperty<Property>::ValueRange GetValueRange(bool bAllocate);
 
 	virtual FPCGPointTransform::ValueRange GetTransformValueRange(bool bAllocate = true) PURE_VIRTUAL(UPCGBasePointData::GetTransformValueRange, return FPCGPointTransform::ValueRange(););
 	virtual FPCGPointDensity::ValueRange GetDensityValueRange(bool bAllocate = true) PURE_VIRTUAL(UPCGBasePointData::GetDensityValueRange, return FPCGPointDensity::ValueRange(););
@@ -107,7 +107,7 @@ public:
 	TConstPCGValueRange<T> GetConstValueRange(EPCGPointNativeProperties NativeProperty) const;
 
 	template<EPCGPointNativeProperties Property>
-	TPCGPointNativeProperty<Property>::ConstValueRange GetConstValueRange() const;
+	typename TPCGPointNativeProperty<Property>::ConstValueRange GetConstValueRange() const;
 
 	virtual FPCGPointTransform::ConstValueRange GetConstTransformValueRange() const PURE_VIRTUAL(UPCGBasePointData::GetConstTransformValueRange, return FPCGPointTransform::ConstValueRange(););
 	virtual FPCGPointDensity::ConstValueRange GetConstDensityValueRange() const PURE_VIRTUAL(UPCGBasePointData::GetConstDensityValueRange, return FPCGPointDensity::ConstValueRange(););
@@ -298,7 +298,7 @@ protected:
 };
 
 template<EPCGPointNativeProperties Property>
-inline TPCGPointNativeProperty<Property>::ValueRange UPCGBasePointData::GetValueRange(bool bAllocate)
+typename TPCGPointNativeProperty<Property>::ValueRange UPCGBasePointData::GetValueRange(bool bAllocate)
 {
 	if constexpr (Property == EPCGPointNativeProperties::Transform)
 	{
@@ -340,7 +340,7 @@ inline TPCGPointNativeProperty<Property>::ValueRange UPCGBasePointData::GetValue
 }
 
 template<EPCGPointNativeProperties Property>
-inline TPCGPointNativeProperty<Property>::ConstValueRange UPCGBasePointData::GetConstValueRange() const
+typename TPCGPointNativeProperty<Property>::ConstValueRange UPCGBasePointData::GetConstValueRange() const
 {
 	if constexpr (Property == EPCGPointNativeProperties::Transform)
 	{

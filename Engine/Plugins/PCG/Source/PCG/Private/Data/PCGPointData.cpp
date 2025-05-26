@@ -16,7 +16,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointData)
 
-#define PCG_POINTDATA_MAKERANGE_BASE(RangeType, MakeViewType, Property, Field) RangeType<TPCGPointNativeProperty<Property>::Type>(MakeViewType(sizeof(FPCGPoint), Points.IsEmpty() ? nullptr : &Points[0].Field, Points.Num()));
+#define PCG_POINTDATA_MAKERANGE_BASE(RangeType, MakeViewType, Property, Field) RangeType<typename TPCGPointNativeProperty<Property>::Type>(MakeViewType(sizeof(FPCGPoint), Points.IsEmpty() ? nullptr : &Points[0].Field, Points.Num()));
 
 #define PCG_POINTDATA_MAKERANGE(Property, Field) PCG_POINTDATA_MAKERANGE_BASE(TPCGValueRange, MakeStridedView, Property, Field)
 #define PCG_POINTDATA_MAKECONSTRANGE(Property, Field) PCG_POINTDATA_MAKERANGE_BASE(TConstPCGValueRange, MakeConstStridedView, Property, Field)
