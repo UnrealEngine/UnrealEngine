@@ -38,7 +38,7 @@ struct FBitWindow
 	void Reset(uint32 Count)
 	{
 		Count = FMath::RoundUpToPowerOfTwo(Count);
-		Bits.SetNum(int32(Count), false);
+		Bits.Init(false, Count);
 		Counter = 0;
 		Mask = Count - 1;
 	}
