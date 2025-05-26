@@ -8511,10 +8511,23 @@ bool FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	}
 	Ar->TemplateForGetArchetypeFromLoader = nullptr;
 
-	UE_ASYNC_PACKAGE_CLOG(
-		Export.CookedSerialSize != uint64(Ar->Tell() - Pos), Fatal, Desc, TEXT("ObjectSerializationError"),
-		TEXT("%s: Serial size mismatch: Expected read size %lld, Actual read size %lld"),
-		Object ? *Object->GetFullName() : TEXT("null"), Export.CookedSerialSize, uint64(Ar->Tell() - Pos));
+	const uint64 ReadBytes = uint64(Ar->Tell() - Pos);
+	if (Ar->IsError())
+	{
+		const uint64 SeekBytes = Export.CookedSerialSize - ReadBytes;
+		Ar->Seek(SeekBytes);
+		Ar->ClearError();
+		UE_ASYNC_PACKAGE_LOG(Error, Desc, TEXT("ObjectSerializationError"),
+			TEXT("%s: Serialization error handled, %lld of %lld bytes was read, %lld bytes was seeked. The serialized object may be in a bad state."),
+			Object ? *Object->GetFullName() : TEXT("null"), ReadBytes, Export.CookedSerialSize, SeekBytes);
+	}
+	else
+	{
+		UE_ASYNC_PACKAGE_CLOG(
+			Export.CookedSerialSize != ReadBytes, Fatal, Desc, TEXT("ObjectSerializationError"),
+			TEXT("%s: Serial size mismatch: Expected read size %lld, Actual read size %lld"),
+			Object ? *Object->GetFullName() : TEXT("null"), Export.CookedSerialSize, ReadBytes);
+	}
 
 	Ar->ExportBufferEnd();
 

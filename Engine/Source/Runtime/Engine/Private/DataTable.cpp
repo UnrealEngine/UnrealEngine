@@ -112,18 +112,24 @@ void UDataTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 
 void UDataTable::LoadStructData(FStructuredArchiveSlot Slot)
 {
+	int32 NumRows;
+	FStructuredArchiveArray Array = Slot.EnterArray(NumRows);
+
 	UScriptStruct* LoadUsingStruct = RowStruct;
 	if (!LoadUsingStruct)
 	{
+		if (NumRows > 0 && Slot.GetUnderlyingArchive().UseUnversionedPropertySerialization())
+		{
+			UE_LOG(LogDataTable, Error, TEXT("Failed to load DataTable '%s' with %d rows. The rows can't be loaded with UnversionedPropertySerialization when the RowStruct is missing."), *GetPathName(), NumRows);
+			Slot.GetUnderlyingArchive().SetError();
+			return;
+		}
 		if (!HasAnyFlags(RF_ClassDefaultObject) && GetOutermost() != GetTransientPackage())
 		{
 			UE_LOG(LogDataTable, Warning, TEXT("Missing RowStruct while loading DataTable '%s', NeedLoad: '%s'!"), *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
 		}
 		LoadUsingStruct = FTableRowBase::StaticStruct();
 	}
-
-	int32 NumRows;
-	FStructuredArchiveArray Array = Slot.EnterArray(NumRows);
 
 	DATATABLE_CHANGE_SCOPE();
 
