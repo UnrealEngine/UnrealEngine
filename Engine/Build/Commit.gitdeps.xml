@@ -72211,6 +72211,7 @@
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/LiveLinkHub_Icon.svg" Hash="ac17297b7f446cd5f01cd46192e0a7395189edcb" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/LiveLinkHub_Icon_Small.svg" Hash="ee72e86be219df96971a0b5fc74a98b4145517ae" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/LiveLink_Solid.svg" Hash="f501bef44de3b70095c31155a688739ac98eadd2" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Location_256.uasset" Hash="a8685b2d97ff075ec001d500a97025392b54f6b4" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Pause.svg" Hash="f5579a2d94682c5e4d54a8cfebb301b165095e27" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Playback.svg" Hash="84faa1edae711d614e2443e18785b9a16e0fa25f" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Sources.png" Hash="8176e9d4580124eeefc3a1de5b6b30c45c39d827" />
@@ -89876,7 +89877,6 @@
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/Grid.uasset" Hash="e94e3b4cb1491c54e8a9a6a137b9475cc9affe5d" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/ListIcon.uasset" Hash="8d8b8b7b31237dea7820ec3fbb6afcc943d3ed89" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/LiveLink.uasset" Hash="1e50b08bc2d2144a8ddec621b8598f00d6c8dcf2" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/Location_256.uasset" Hash="a8685b2d97ff075ec001d500a97025392b54f6b4" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/MarkerHidden.uasset" Hash="c00e04159a0ed92f3e62716a6e32aa3863e16454" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/MarkerVisible.uasset" Hash="b2b00de0b8634bdf91d108e296f709fd9123e8be" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Common/Icons/MocapManagerIcon.uasset" Hash="343c73fca38d516559840363cfcd82054a3275a6" />
