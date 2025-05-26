@@ -31,9 +31,9 @@ struct FComponentTypeRegistry
 
 	/**
 	 * Called when the user changes the text in the search box.
-	 * @OutComponentList Pointer that will be set to the (globally shared) component type list
-	 * @return Deleate that can be used to handle change notifications. change notifications are raised when entries are 
-	 *	added or removed from the component type list
+	 * @OutComponentList Pointer that will be set to the (globally shared) component type list.
+	 * @return Delegate that can be used to handle change notifications. Change notifications are raised when entries are 
+	 * added or removed from the component type list.
 	 */
 	UNREALED_API FOnComponentTypeListChanged& SubscribeToComponentList(TArray<FComponentClassComboEntryPtr>*& OutComponentList);
 	UNREALED_API FOnComponentTypeListChanged& SubscribeToComponentList(const TArray<FComponentTypeEntry>*& OutComponentList);
