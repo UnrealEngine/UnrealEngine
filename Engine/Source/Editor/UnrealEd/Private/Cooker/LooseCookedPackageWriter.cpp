@@ -27,17 +27,13 @@ LLM_DEFINE_TAG(Cooker_PackageStoreManifest);
 
 FLooseCookedPackageWriter::FLooseCookedPackageWriter(const FString& InOutputPath,
 	const FString& InMetadataDirectoryPath, const ITargetPlatform* InTargetPlatform, FAsyncIODelete& InAsyncIODelete,
-	UE::Cook::FCookSandbox& InSandboxFile, FBeginCacheCallback&& InBeginCacheCallback,
-	FRegisterDeterminismHelperCallback&& InRegisterDeterminismHelperCallback,
-	TSharedRef<FLooseFilesCookArtifactReader> InCookArtifactReader)
+	UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactReader> InCookArtifactReader)
 	: CookArtifactReader(InCookArtifactReader)
 	, OutputPath(InOutputPath)
 	, MetadataDirectoryPath(InMetadataDirectoryPath)
 	, TargetPlatform(*InTargetPlatform)
 	, SandboxFile(InSandboxFile)
 	, AsyncIODelete(InAsyncIODelete)
-	, BeginCacheCallback(MoveTemp(InBeginCacheCallback))
-	, RegisterDeterminismHelperCallback(MoveTemp(InRegisterDeterminismHelperCallback))
 {
 }
 
@@ -167,9 +163,9 @@ FDateTime FLooseCookedPackageWriter::GetPreviousCookTime() const
 void FLooseCookedPackageWriter::RegisterDeterminismHelper(UObject* SourceObject,
 	const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)
 {
-	if (RegisterDeterminismHelperCallback)
+	if (Cooker)
 	{
-		RegisterDeterminismHelperCallback(SourceObject, DeterminismHelper);
+		Cooker->RegisterDeterminismHelper(this, SourceObject, DeterminismHelper);
 	}
 }
 
@@ -195,7 +191,8 @@ void FLooseCookedPackageWriter::Initialize(const FCookInfo& Info)
 EPackageWriterResult FLooseCookedPackageWriter::BeginCacheForCookedPlatformData(
 	FBeginCacheForCookedPlatformDataInfo& Info)
 {
-	return BeginCacheCallback(Info);
+	check(Cooker); // Fallback for non-cooker case not yet implemented
+	return Cooker->CookerBeginCacheForCookedPlatformData(Info);
 }
 
 void FLooseCookedPackageWriter::WriteOplogEntry(FCbWriter& Writer, const FOplogPackageInfo& PackageInfo)

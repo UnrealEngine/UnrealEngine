@@ -6767,6 +6767,41 @@ void UCookOnTheFlyServer::GetCulturesToCook(TArray<FString>& OutCulturesToCook) 
 	}
 }
 
+EPackageWriterResult UCookOnTheFlyServer::CookerBeginCacheForCookedPlatformData(
+	UE::PackageWriter::Private::FBeginCacheForCookedPlatformDataInfo& Info)
+{
+	return SavePackageBeginCacheForCookedPlatformData(Info.PackageName,
+		Info.TargetPlatform, Info.SaveableObjects, Info.SaveFlags);
+}
+
+void UCookOnTheFlyServer::RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter,
+	UObject* SourceObject, const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)
+{
+	if (!IsDeterminismDebug())
+	{
+		return;
+	}
+	UE::Cook::FCookSavePackageContext* PackageWriterContext = nullptr;
+	for (UE::Cook::FCookSavePackageContext* Context : SavePackageContexts)
+	{
+		if (Context->PackageWriter == PackageWriter)
+		{
+			PackageWriterContext = Context;
+			break;
+		}
+	}
+	if (!PackageWriterContext || !PackageWriterContext->DeterminismManager)
+	{
+		return;
+	}
+	PackageWriterContext->DeterminismManager->RegisterDeterminismHelper(SourceObject, DeterminismHelper);
+}
+
+bool UCookOnTheFlyServer::IsDeterminismDebug() const
+{
+	return bDeterminismDebug || DiffModeHelper->IsDeterminismDebug();
+}
+
 void UCookOnTheFlyServer::DumpStats()
 {
 	UE_LOG(LogCook, Display, TEXT("IntStats:"));
@@ -10699,23 +10734,10 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	TSharedPtr<ICookArtifactReader> CookArtifactReader = nullptr;
 	ICookedPackageWriter* PackageWriter = nullptr;
 	FString WriterDebugName;
-	ICookedPackageWriter::FBeginCacheCallback BeginCacheCallback(
-		[this](ICookedPackageWriter::FBeginCacheForCookedPlatformDataInfo& Info)
-		{
-			return this->SavePackageBeginCacheForCookedPlatformData(Info.PackageName,
-				Info.TargetPlatform, Info.SaveableObjects, Info.SaveFlags);
-		});
 	DiffModeHelper->Initialize();
-	ICookedPackageWriter::FRegisterDeterminismHelperCallback RegisterDeterminismHelperCallback;
 	if (bDeterminismDebug || DiffModeHelper->IsDeterminismDebug())
 	{
 		DeterminismManager = MakeUnique<FDeterminismManager>();
-		RegisterDeterminismHelperCallback =
-			[this, DeterminismManagerPtr = DeterminismManager.Get()]
-			(UObject* SourceObject, const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)
-			{
-				DeterminismManagerPtr->RegisterDeterminismHelper(SourceObject, DeterminismHelper);
-			};
 	}
 	if (IsUsingZenStore())
 	{
@@ -10726,8 +10748,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		AllContextArtifactReader->AddLayer(ZenReader);
 		CookArtifactReader = LayeredReader;
 		FZenStoreWriter* ZenWriter = new FZenStoreWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform, LayeredReader);
-		ZenWriter->SetBeginCacheCallback(MoveTemp(BeginCacheCallback));
-		ZenWriter->SetRegisterDeterminismHelperCallback(MoveTemp(RegisterDeterminismHelperCallback));
+		ZenWriter->SetCooker(this);
 		PackageWriter = ZenWriter;
 		WriterDebugName = TEXT("ZenStore");
 	}
@@ -10735,9 +10756,8 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 	{
 		CookArtifactReader = SharedLooseFilesCookArtifactReader;
 		PackageWriter = new FLooseCookedPackageWriter(ResolvedRootPath, ResolvedMetadataPath, TargetPlatform,
-			GetAsyncIODelete(), *SandboxFile, MoveTemp(BeginCacheCallback),
-			MoveTemp(RegisterDeterminismHelperCallback),
-			SharedLooseFilesCookArtifactReader.ToSharedRef());
+			GetAsyncIODelete(), *SandboxFile, SharedLooseFilesCookArtifactReader.ToSharedRef());
+		PackageWriter->SetCooker(this);
 		WriterDebugName = TEXT("LooseCookedPackageWriter");
 	}
 

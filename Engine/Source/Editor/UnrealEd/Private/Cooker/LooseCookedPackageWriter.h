@@ -25,14 +25,18 @@ public:
 
 	FLooseCookedPackageWriter(const FString& OutputPath, const FString& MetadataDirectoryPath,
 		const ITargetPlatform* TargetPlatform, FAsyncIODelete& InAsyncIODelete,
-		UE::Cook::FCookSandbox& InSandboxFile, FBeginCacheCallback&& InBeginCacheCallback,
-		FRegisterDeterminismHelperCallback&& InRegisterDeterminismHelperCallback, TSharedRef<FLooseFilesCookArtifactReader> CookArtifactReader);
+		UE::Cook::FCookSandbox& InSandboxFile, TSharedRef<FLooseFilesCookArtifactReader> CookArtifactReader);
 	~FLooseCookedPackageWriter();
+
+	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
+	{
+		Cooker = CookerInterface;
+	}
 
 	virtual FCapabilities GetCapabilities() const override
 	{
 		FCapabilities Result = Super::GetCapabilities();
-		Result.bDeterminismDebug = (bool)RegisterDeterminismHelperCallback;
+		Result.bDeterminismDebug = Cooker ? Cooker->IsDeterminismDebug() : false;
 		return Result;
 	}
 
@@ -117,8 +121,7 @@ private:
 	TMap<FName, FOplogPackageInfo> Oplog;
 	UE::Cook::FCookSandbox& SandboxFile;
 	FAsyncIODelete& AsyncIODelete;
-	FBeginCacheCallback BeginCacheCallback;
-	FRegisterDeterminismHelperCallback RegisterDeterminismHelperCallback;
+	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
 	bool bLegacyIterativeSharedBuild = false;
 	bool bProvidePerPackageResults = false;
 };

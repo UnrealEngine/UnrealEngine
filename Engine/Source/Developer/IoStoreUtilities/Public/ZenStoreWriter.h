@@ -71,14 +71,23 @@ public:
 		return this;
 	};
 
-	// Delegates to forward PackageWriter events onto UCookOnTheFlyServer when cooking
-	void SetBeginCacheCallback(FBeginCacheCallback&& InBeginCacheCallback)
+	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
 	{
-		BeginCacheCallback = MoveTemp(InBeginCacheCallback);
+		Cooker = CookerInterface;
 	}
-	void SetRegisterDeterminismHelperCallback(FRegisterDeterminismHelperCallback&& InRegisterDeterminismHelperCallback)
+
+	typedef TUniqueFunction<EPackageWriterResult(FBeginCacheForCookedPlatformDataInfo& Info)> 
+		FDeprecatedBeginCacheCallback;
+	typedef TUniqueFunction<void(UObject* SourceObject,
+		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)>
+		FDeprecatedRegisterDeterminismHelperCallback;
+	UE_DEPRECATED(5.7, "Use SetCooker instead")
+	void SetBeginCacheCallback(FDeprecatedBeginCacheCallback&&)
 	{
-		RegisterDeterminismHelperCallback = MoveTemp(InRegisterDeterminismHelperCallback);
+	}
+	UE_DEPRECATED(5.7, "Use SetCooker instead")
+	void SetRegisterDeterminismHelperCallback(FDeprecatedRegisterDeterminismHelperCallback&&)
+	{
 	}
 
 	struct ZenHostInfo
@@ -92,7 +101,7 @@ public:
 	virtual FCapabilities GetCapabilities() const override
 	{
 		FCapabilities Result;
-		Result.bDeterminismDebug = (bool)RegisterDeterminismHelperCallback;
+		Result.bDeterminismDebug = Cooker ? Cooker->IsDeterminismDebug() : false;
 		return Result;
 	}
 
@@ -266,8 +275,7 @@ private:
 	TUniquePtr<FZenFileSystemManifest>	ZenFileSystemManifest;
 	TMap<FName, TArray<FString>>		PackageAdditionalFiles;
 
-	FBeginCacheCallback					BeginCacheCallback;
-	FRegisterDeterminismHelperCallback RegisterDeterminismHelperCallback;
+	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
 
 	FEntryCreatedEvent					EntryCreatedEvent;
 	FCriticalSection					CommitEventCriticalSection;

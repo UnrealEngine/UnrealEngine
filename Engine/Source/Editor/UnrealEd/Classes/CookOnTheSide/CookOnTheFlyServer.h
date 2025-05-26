@@ -12,6 +12,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Serialization/PackageWriter.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
@@ -251,7 +252,11 @@ typedef TMap<FName, TMap<FName, TMap<FName, TArray<FString>>>> FIniSettingContai
 
 }
 UCLASS(MinimalAPI)
-class UCookOnTheFlyServer : public UObject, public FTickableEditorObject, public FExec, public UE::Cook::ICookInfo
+class UCookOnTheFlyServer : public UObject,
+	public FTickableEditorObject,
+	public FExec,
+	public UE::Cook::ICookInfo,
+	public UE::PackageWriter::Private::ICookerInterface
 {
 	GENERATED_BODY()
 
@@ -694,7 +699,15 @@ public:
 		UE::Cook::EProcessType ProcessType = UE::Cook::EProcessType::AllMPCook) override;
 	UNREALED_API virtual void UnregisterCollector(UE::Cook::IMPCollector* Collector) override;
 	UNREALED_API virtual void GetCulturesToCook(TArray<FString>& OutCulturesToCook) const override;
+	// End ICookInfo interface
 
+	// UE::PackageWriter::Private::ICookerInterface
+	UNREALED_API virtual EPackageWriterResult CookerBeginCacheForCookedPlatformData(
+		UE::PackageWriter::Private::FBeginCacheForCookedPlatformDataInfo& Info) override;
+	UNREALED_API virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
+		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
+	UNREALED_API virtual bool IsDeterminismDebug() const override;
+	// End UE::PackageWriter::Private::ICookerInterface
 
 	/** Dumps cooking stats to the log. Run from the exec command "Cook stats". */
 	UNREALED_API void DumpStats();

@@ -15,6 +15,11 @@ class FDiffPackageWriter : public ICookedPackageWriter
 public:
 	FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>&& InInner, UE::Cook::FDeterminismManager* InDeterminismManager);
 
+	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
+	{
+		// Nothing to do, our Inner has the Cooker interface, we don't use it directly
+	}
+
 	// IPackageWriter
 	virtual FCapabilities GetCapabilities() const override
 	{

@@ -250,11 +250,52 @@ struct FPackageHashes : FThreadSafeRefCountedObject
 	TFuture<int> CompletionFuture;
 };
 
+namespace UE::PackageWriter::Private
+{
+
+/**
+ * Information passed from SavePackage into a PackageWriter during cooking for the calls to
+ * BeginCacheForCookedPlatformData on the UObjects in the package.
+ * This type is a cooker implementation detail and might be changed without deprecation in a future version.
+ */
+struct FBeginCacheForCookedPlatformDataInfo
+{
+	FName PackageName;
+	const ITargetPlatform* TargetPlatform;
+	TConstArrayView<UObject*> SaveableObjects;
+	uint32 SaveFlags;
+};
+
+/**
+ * Backpointer interface to the Cooker for functions that are implemented in Cooker code for PackageWriters used
+ * by the cooker rather than CookedPackageWriter code, but that are triggered from CookedPackageWriter code.
+ * This type is a cooker implementation detail and might be changed without deprecation in a future version.
+ */
+class ICookerInterface
+{
+public:
+	virtual EPackageWriterResult CookerBeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info) = 0;
+	virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
+		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) = 0;
+	virtual bool IsDeterminismDebug() const = 0;
+
+protected:
+	~ICookerInterface() = default;
+};
+
+} // namespace UE::PackageWriter::Private
+
 /** Interface for cooking that writes cooked packages to storage usable by the runtime game. */
 class ICookedPackageWriter : public IPackageWriter
 {
 public:
 	virtual ~ICookedPackageWriter() = default;
+
+	/**
+	 * Called by the Cooker for PackageWriters it is using. If provided, the interface must be used to handle the
+	 * virtual functions of the same name on the ICookedPackageWriter.
+	 */
+	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) = 0;
 
 	enum class EPackageHeaderFormat
 	{
@@ -411,17 +452,13 @@ public:
 		unimplemented();
 	}
 
-	struct FBeginCacheForCookedPlatformDataInfo
-	{
-		FName PackageName;
-		const ITargetPlatform* TargetPlatform;
-		TConstArrayView<UObject*> SaveableObjects;
-		uint32 SaveFlags;
-	};
+	using FBeginCacheForCookedPlatformDataInfo = UE::PackageWriter::Private::FBeginCacheForCookedPlatformDataInfo;
 	// Helper callback type for Writers that need to send the message on to UCookOnTheFlyServer
-	using FBeginCacheCallback = TUniqueFunction<EPackageWriterResult(FBeginCacheForCookedPlatformDataInfo& Info)>;
-	using FRegisterDeterminismHelperCallback = TUniqueFunction<void(UObject* SourceObject,
-		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)>;
+	UE_DEPRECATED(5.7, "Use ICookedPackageWriterCookerInterface.BeginCacheForCookedPlatformData instead.")
+	typedef TUniqueFunction<EPackageWriterResult(FBeginCacheForCookedPlatformDataInfo& Info)> FBeginCacheCallback;
+	UE_DEPRECATED(5.7, "Use ICookedPackageWriterCookerInterface.RegisterDeterminismHelper instead.")
+	typedef TUniqueFunction<void(UObject* SourceObject,
+		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)> FRegisterDeterminismHelperCallback;
 
 	virtual EPackageWriterResult BeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info)
 	{

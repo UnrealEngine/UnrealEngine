@@ -455,9 +455,9 @@ void FZenStoreWriter::WritePackageTrailer(const FPackageTrailerInfo& Info, const
 void FZenStoreWriter::RegisterDeterminismHelper(UObject* SourceObject,
 	const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper)
 {
-	if (RegisterDeterminismHelperCallback)
+	if (Cooker)
 	{
-		RegisterDeterminismHelperCallback(SourceObject, DeterminismHelper);
+		Cooker->RegisterDeterminismHelper(this, SourceObject, DeterminismHelper);
 	}
 }
 
@@ -1516,7 +1516,8 @@ void FZenStoreWriter::CompleteExportsArchiveForDiff(FPackageInfo& Info, FLargeMe
 EPackageWriterResult FZenStoreWriter::BeginCacheForCookedPlatformData(
 	FBeginCacheForCookedPlatformDataInfo& Info)
 {
-	return BeginCacheCallback(Info);
+	check(Cooker); // Fallback for non-cooker case not yet implemented
+	return Cooker->CookerBeginCacheForCookedPlatformData(Info);
 }
 
 TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageName)
