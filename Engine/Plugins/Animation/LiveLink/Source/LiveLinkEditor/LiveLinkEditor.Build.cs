@@ -39,6 +39,7 @@ namespace UnrealBuildTool.Rules
 					"MessageLog",
 					"MovieScene",
 					"Persona",
+					"PlacementMode",
 					"Projects",
 					"PropertyEditor",
 					"Settings",

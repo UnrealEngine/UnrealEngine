@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "PCapMarkerVisualizer.h"
+#include "Visualizers/LiveLinkMarkerVisualizer.h"
+
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Roles/LiveLinkAnimationRole.h"
 #include "ILiveLinkClient.h"
-#include "PerformanceCapture.h"
 #include "Features/IModularFeatures.h"
+#include "LiveLinkClient.h"
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkTransformRole.h"
 
-UPCapMarkerVisualizer::UPCapMarkerVisualizer(const FObjectInitializer& ObjectInitializer)
+ULiveLinkMarkerVisualizer::ULiveLinkMarkerVisualizer(const FObjectInitializer& ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	bTickInEditor = true; //make this component tick in editor
@@ -22,12 +23,12 @@ UPCapMarkerVisualizer::UPCapMarkerVisualizer(const FObjectInitializer& ObjectIni
 	
 }
 
-UPCapMarkerVisualizer::~UPCapMarkerVisualizer()
+ULiveLinkMarkerVisualizer::~ULiveLinkMarkerVisualizer()
 {
 	//Placeholder 
 }
 
-void UPCapMarkerVisualizer::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void ULiveLinkMarkerVisualizer::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
@@ -48,7 +49,7 @@ void UPCapMarkerVisualizer::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 }
 
-TArray<FTransform> UPCapMarkerVisualizer::GetMarkerTransforms()
+TArray<FTransform> ULiveLinkMarkerVisualizer::GetMarkerTransforms()
 {
 	FLiveLinkSubjectFrameData SubjectFrameData;
 	
@@ -66,7 +67,7 @@ TArray<FTransform> UPCapMarkerVisualizer::GetMarkerTransforms()
 		//Early out if the two array's aren't the same length
 		if(MarkerNames->PropertyNames.Num() != MarkerData->PropertyValues.Num())
 		{
-			UE_LOG(LogPCap, Warning, TEXT("LiveLnk data not valid - length of property values does not match length of property names"))
+			UE_LOG(LogLiveLink, Warning, TEXT("LiveLnk data not valid - length of property values does not match length of property names"))
 			return MarkerLocations;
 		}
 
@@ -111,12 +112,12 @@ TArray<FTransform> UPCapMarkerVisualizer::GetMarkerTransforms()
 	return MarkerLocations;
 }
 
-void UPCapMarkerVisualizer::DrawLabels(TArray<FName> Labels)
+void ULiveLinkMarkerVisualizer::DrawLabels(TArray<FName> Labels)
 {
 	//ToDo
 }
 
-void UPCapMarkerVisualizer::OnRegister()
+void ULiveLinkMarkerVisualizer::OnRegister()
 {
 	Super::OnRegister();
 
@@ -125,7 +126,7 @@ void UPCapMarkerVisualizer::OnRegister()
 	AddInstances(GetMarkerTransforms(), true,true,false);
 }
 
-void UPCapMarkerVisualizer::OnUnregister()
+void ULiveLinkMarkerVisualizer::OnUnregister()
 {
 	Super::OnUnregister();
 

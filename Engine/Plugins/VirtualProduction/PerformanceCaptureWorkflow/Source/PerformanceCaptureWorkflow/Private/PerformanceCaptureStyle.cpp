@@ -52,7 +52,6 @@ TSharedRef< FSlateStyleSet > FPerformanceCaptureStyle::Create()
 
 	Style->Set("PerformanceCapture.MocapManagerTabIcon.Small", new IMAGE_BRUSH_SVG(TEXT("ButtonIcon"), Icon16x16));
 	
-	Style->Set("PlacementBrowser.Icons.VirtualProduction", new IMAGE_BRUSH_SVG(TEXT("VirtualProduction"), Icon16x16));
 
 	Style->Set("ClassThumbnail.PCapDataTable", new IMAGE_BRUSH_SVG(TEXT("DataTableThumbnail"), Icon64x64));
 

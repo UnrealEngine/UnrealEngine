@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "PCapBoneVisualizer.generated.h"
+#include "LiveLinkBoneVisualizer.generated.h"
 
 class USkeletalMeshComponent;
 class UMaterialInstanceDynamic;
@@ -18,13 +18,13 @@ enum class EBoneVisualType : uint8
 
 /** Instanced Static Mesh Component for drawing bones and joints on Skeletal Mesh. Only usable with SkeletalMesh Actors*/
 UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "PerformanceCaptureVisualizer")
-class PERFORMANCECAPTUREWORKFLOW_API UPCapBoneVisualiser : public UInstancedStaticMeshComponent
+class LIVELINK_API ULiveLinkBoneVisualizer : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 	// Sets default values for this component's properties
-	UPCapBoneVisualiser(const FObjectInitializer& ObjectInitializer);
+	ULiveLinkBoneVisualizer(const FObjectInitializer& ObjectInitializer);
 	
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -55,9 +55,7 @@ public:
 	void UpdateColor(FLinearColor NewColor);
 
 #if WITH_EDITOR
-
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	
 #endif
 
 protected:

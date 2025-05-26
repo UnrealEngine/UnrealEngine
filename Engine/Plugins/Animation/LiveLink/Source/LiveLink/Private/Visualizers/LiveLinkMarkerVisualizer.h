@@ -6,7 +6,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "LiveLinkTypes.h"
 #include "ILiveLinkClient.h"
-#include "PCapMarkerVisualizer.generated.h"
+#include "LiveLinkMarkerVisualizer.generated.h"
 
 class UMaterialInstanceDynamic;
 
@@ -24,16 +24,16 @@ enum class EAxisSign : uint8
  * An Instanced Static Mesh Component to represent Motion Capture marker data locations
  */
 UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "MocapMarkerVisualizer")
-class PERFORMANCECAPTUREWORKFLOW_API UPCapMarkerVisualizer : public UInstancedStaticMeshComponent
+class LIVELINK_API ULiveLinkMarkerVisualizer : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 	//Sets default values for this component's properties
-	UPCapMarkerVisualizer(const FObjectInitializer& ObjectInitializer);
+	ULiveLinkMarkerVisualizer(const FObjectInitializer& ObjectInitializer);
 
 	//Destructor
-	~UPCapMarkerVisualizer();
+	~ULiveLinkMarkerVisualizer();
 
 	//Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

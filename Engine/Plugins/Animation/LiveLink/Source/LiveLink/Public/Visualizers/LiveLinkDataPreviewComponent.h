@@ -25,18 +25,17 @@ enum class ELiveLinkVisualBoneType : uint8
 /**
  * An instance static mesh component for drawing LiveLink subject data in-level. Support drawing Transforms, Locators, Skeletons and Cameras
  */
-UCLASS(ClassGroup=(LiveLink), Transient, DisplayName = "Live Link Data Preview")
-class PERFORMANCECAPTUREWORKFLOW_API ULiveLinkDataPreviewComponent : public UInstancedStaticMeshComponent
+UCLASS(ClassGroup=(LiveLink), Transient, DisplayName = "Live Link Data Preview", MinimalApi)
+class ULiveLinkDataPreviewComponent : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
 
-	public:
-
+public:
 	// Sets default values for this component's properties
-	ULiveLinkDataPreviewComponent(const FObjectInitializer& ObjectInitializer);
+	LIVELINK_API ULiveLinkDataPreviewComponent(const FObjectInitializer& ObjectInitializer);
 
 	// Called every frame
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	LIVELINK_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** The Live Link subject this component will preview. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LiveLink)
@@ -47,38 +46,35 @@ class PERFORMANCECAPTUREWORKFLOW_API ULiveLinkDataPreviewComponent : public UIns
 	bool bEvaluateLiveLink;
 
 	/** Bool to control visibility of labels. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="PerformanceCapture|Visualization")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="LiveLink|Visualization")
 	bool bDrawLabels;
 
 	/** Type of bone visualization - joint or bone.  */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="LiveLink|Visualization")
 	ELiveLinkVisualBoneType BoneVisualType = ELiveLinkVisualBoneType::Bone;
 
 	/**
 	 * Stop/Start animation updates. 
 	 * @param bNewEvaluateLiveLink New evaluation state.
 	 */
-	UFUNCTION(BlueprintCallable, Category="PerformanceCapture|Visualization")
-	void SetEvaluateLiveLinkData(bool bNewEvaluateLiveLink) { bEvaluateLiveLink = bNewEvaluateLiveLink; }
+	UFUNCTION(BlueprintCallable, Category="LiveLink|Visualization")
+	LIVELINK_API void SetEvaluateLiveLinkData(bool bNewEvaluateLiveLink) { bEvaluateLiveLink = bNewEvaluateLiveLink; }
 
 	/**
 	 * Show or Hide Labels
 	 * @param bNewDrawLabel New lable visiblity..
 	 */
 	//TODO: not yet implemented, waiting on slate immediate mode
-	UFUNCTION(BlueprintCallable, Category="PerformanceCapture|Visualization")
-	void SetDrawLabels(bool bNewDrawLabel) { bDrawLabels = bNewDrawLabel; }
+	UFUNCTION(BlueprintCallable, Category="LiveLink|Visualization")
+	LIVELINK_API void SetDrawLabels(bool bNewDrawLabel) { bDrawLabels = bNewDrawLabel; }
 	
 	bool bIsDirty;
 	
 #if WITH_EDITOR
-
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	
+	LIVELINK_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 protected:
-	
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 	
@@ -90,7 +86,6 @@ protected:
 	FTransform GetSingleTransform() const;;
 
 private:
-	
 	TArray<FName> MarkerLabels;
 
 	void CacheSkeletalAnimationData(const FLiveLinkSkeletonStaticData* InStaticData, const FLiveLinkAnimationFrameData* InFrameData);
@@ -98,7 +93,6 @@ private:
 	FLiveLinkSkeletonStaticData CachedSkeletonData;
 	FLiveLinkAnimationFrameData CachedAnimationData;
 
-	
 	void GetTransformRootSpace(const int32 InTransformIndex, FTransform& OutTransform) const;
 
 	mutable TArray<TPair<bool, FTransform>> CachedRootSpaceTransforms;

@@ -1,15 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "LiveLinkDataPreviewComponent.h"
+#include "Visualizers/LiveLinkDataPreviewComponent.h"
 
 #include "AnimationCoreLibrary.h"
 #include "CanvasTypes.h"
 #include "ILiveLinkClient.h"
-#include "LevelEditorViewport.h"
+#include "LiveLinkBoneVisualizer.h"
+#include "LiveLinkClient.h"
 #include "Features/IModularFeatures.h"
-#include "PCapBoneVisualizer.h"
-#include "PerformanceCapture.h"
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkLocatorRole.h"
 #include "Roles/LiveLinkTransformRole.h"
@@ -109,6 +108,7 @@ void ULiveLinkDataPreviewComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	}
 }
 
+#if WITH_EDITOR
 void ULiveLinkDataPreviewComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -138,6 +138,7 @@ void ULiveLinkDataPreviewComponent::PostEditChangeProperty(FPropertyChangedEvent
 	}
 	
 }
+#endif
 
 void ULiveLinkDataPreviewComponent::OnRegister()
 {
@@ -222,8 +223,8 @@ void ULiveLinkDataPreviewComponent::CreateInstances()
 					break;
 				}
 			}
-			UE_LOG(LogPCap, Display, TEXT("Created Instances %d"), GetInstanceCount());
-			UE_LOG(LogPCap, Display, TEXT("Created Instances %s"), bIsDirty ? TEXT("true") : TEXT("false") );
+			UE_LOG(LogLiveLink, Display, TEXT("Created Instances %d"), GetInstanceCount());
+			UE_LOG(LogLiveLink, Display, TEXT("Created Instances %s"), bIsDirty ? TEXT("true") : TEXT("false") );
 			bIsDirty=false;
 		}
 		else if(LiveLinkClient.DoesSubjectSupportsRole_AnyThread(SubjectName, ULiveLinkLocatorRole::StaticClass()))

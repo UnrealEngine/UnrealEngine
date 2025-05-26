@@ -72218,9 +72218,34 @@
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/SpokeMode.svg" Hash="ae74a8c95709f28b8f0030836ffc607768a4b0cd" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Subjects.svg" Hash="03655e3392001a3298386ff8460d3543b0215133" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/TimecodeGenlock.svg" Hash="f8928a30b0f330129e222ff17f59aec122000fef" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/VirtualProduction.svg" Hash="9e6b367f71d8823ebb3da167c987b62d4bb4255b" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/Starship/Warning.svg" Hash="c24471172e89b808351e06fbde2588892c4450da" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/TakeRecorderLiveLinkSource_16x.png" Hash="dbd39209ceecfbd7749951fb6c0e778235c2f7b2" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/TakeRecorderLiveLinkSource_64x.png" Hash="23f81113f4eb52a8329b5e74692dd53b8fbe9c75" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/AxisVisualizer.uasset" Hash="f7c650c4156994670d7e39cebef1e13c9aa4ccd0" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/BoneVisualizer.uasset" Hash="56bf96c91a463048c2e3524668dcc2e871bb740d" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/JointVisualizer.uasset" Hash="1cda15b5462e2f57e29b028e1a20b1d8d4953b20" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_JointAxisVisualizer_Blue.uasset" Hash="a91a283ed7335223a36e73f8fecddd73abbb59b4" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_JointAxisVisualizer_Green.uasset" Hash="40a824541d1232a0476cb072e7ffbaed88453478" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_JointAxisVisualizer_Red.uasset" Hash="85d474a4541c1f42c662a0af915af6a50ca1f00d" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_JointAxisVisualizer_Yellow.uasset" Hash="8ee8782f17e3a3b4da46437a73d2c1dca6df7c32" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_MarkerAxisVisualizer_Blue.uasset" Hash="1daa0fb02e54595d9aca4db768a9f8bcc71d675f" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_MarkerAxisVisualizer_Green.uasset" Hash="5b4025160f2c7596c34678b6d589e4d14ca9b1a6" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_MarkerAxisVisualizer_Red.uasset" Hash="85bfed7bc62f94ad17ffde43cc0708bf65264411" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/MI_MarkerAxisVisualizer_Yellow.uasset" Hash="d84a084ffc8c5078f6b7cf0d82c7b7a415d83b33" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/M_BoneVisualizer.uasset" Hash="c8ca596e306d8187328f98a54bd2e03c34ee6330" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/M_BoneVisualizerOverlay.uasset" Hash="286e32a73409cf364395aaa19d021355261d186a" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/M_JointAxisVisualizer.uasset" Hash="0564666c2ca995516136e0bbca3a06b505204816" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/M_MarkerAxisVisualizer.uasset" Hash="0820c34055a2d81fb437862f6c9a9c1b002c5040" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/M_MarkerAxisVisualizer_NoDepth.uasset" Hash="b079a62a934d3ca3654f58e65bd2c6c5659ecbf5" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_Bone.uasset" Hash="1ec3adf436364dfdc08b178ad0518c1e4c4da2dd" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_Joint.uasset" Hash="e7b1a5d529fe6b5ea468e47b2ea6bd3407beb6bd" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_JointAxis.uasset" Hash="1efb018e8241f7d528a862f384c7501b5a1badc3" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_LiveLinkCamera.uasset" Hash="2a22e3fc9325e06e6f164f6c3996ad24c0c32053" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_MarkerAxis.uasset" Hash="9be11bd37db4432921281c4aaf901d6e24627e10" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_MarkerBox.uasset" Hash="3be70cd021776779cc3fb63b9e9259c13bf790f4" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_MarkerSphere.uasset" Hash="317b715331a8bc526bf4f6fd95a7f6c0efb9c8e5" />
+    <File Name="Engine/Plugins/Animation/LiveLink/Content/Visualizers/SM_TransformAxis.uasset" Hash="5d1d8fb67678d9e6f2fad0ed6834a678a163655e" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/icon_AddSource_40x.png" Hash="47289e896e915e472c42f071fdacd53777dc3aa9" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/icon_RemoveSource_40x.png" Hash="5a206b2e5c525c7800908d2c7b4c8f8b8690284e" />
     <File Name="Engine/Plugins/Animation/LiveLinkDevice/Resources/Devices.svg" Hash="6cb1eac9b358cee3cc55482e2d9cb01352ad395a" />
@@ -90070,30 +90095,6 @@
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Stage/RT_OrthoView.uasset" Hash="2fe4bb1117c0151456a4aa2ef4f2647a6b723ccd" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Stage/SM_MocapAxis.uasset" Hash="77bef27834d37b861aef7e1e44180c9490bb748e" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Stage/SM_Truss.uasset" Hash="17015ae7139bd0d34c414b0d1954ec1beb793b5d" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/AxisVisualizer.uasset" Hash="f7c650c4156994670d7e39cebef1e13c9aa4ccd0" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/BoneVisualizer.uasset" Hash="56bf96c91a463048c2e3524668dcc2e871bb740d" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/JointVisualizer.uasset" Hash="1cda15b5462e2f57e29b028e1a20b1d8d4953b20" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_JointAxisVisualizer_Blue.uasset" Hash="a91a283ed7335223a36e73f8fecddd73abbb59b4" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_JointAxisVisualizer_Green.uasset" Hash="40a824541d1232a0476cb072e7ffbaed88453478" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_JointAxisVisualizer_Red.uasset" Hash="85d474a4541c1f42c662a0af915af6a50ca1f00d" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_JointAxisVisualizer_Yellow.uasset" Hash="8ee8782f17e3a3b4da46437a73d2c1dca6df7c32" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_MarkerAxisVisualizer_Blue.uasset" Hash="1daa0fb02e54595d9aca4db768a9f8bcc71d675f" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_MarkerAxisVisualizer_Green.uasset" Hash="5b4025160f2c7596c34678b6d589e4d14ca9b1a6" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_MarkerAxisVisualizer_Red.uasset" Hash="85bfed7bc62f94ad17ffde43cc0708bf65264411" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/MI_MarkerAxisVisualizer_Yellow.uasset" Hash="d84a084ffc8c5078f6b7cf0d82c7b7a415d83b33" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/M_BoneVisualizer.uasset" Hash="c8ca596e306d8187328f98a54bd2e03c34ee6330" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/M_BoneVisualizerOverlay.uasset" Hash="286e32a73409cf364395aaa19d021355261d186a" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/M_JointAxisVisualizer.uasset" Hash="0564666c2ca995516136e0bbca3a06b505204816" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/M_MarkerAxisVisualizer.uasset" Hash="0820c34055a2d81fb437862f6c9a9c1b002c5040" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/M_MarkerAxisVisualizer_NoDepth.uasset" Hash="b079a62a934d3ca3654f58e65bd2c6c5659ecbf5" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_Bone.uasset" Hash="1ec3adf436364dfdc08b178ad0518c1e4c4da2dd" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_Joint.uasset" Hash="e7b1a5d529fe6b5ea468e47b2ea6bd3407beb6bd" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_JointAxis.uasset" Hash="1efb018e8241f7d528a862f384c7501b5a1badc3" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_LiveLinkCamera.uasset" Hash="2a22e3fc9325e06e6f164f6c3996ad24c0c32053" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_MarkerAxis.uasset" Hash="9be11bd37db4432921281c4aaf901d6e24627e10" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_MarkerBox.uasset" Hash="3be70cd021776779cc3fb63b9e9259c13bf790f4" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_MarkerSphere.uasset" Hash="317b715331a8bc526bf4f6fd95a7f6c0efb9c8e5" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Content/Visualizers/SM_TransformAxis.uasset" Hash="5d1d8fb67678d9e6f2fad0ed6834a678a163655e" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/ButtonIcon.svg" Hash="0529cb9ba0374d8cd9573a9a7081402ed0b1cb81" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/CharacterDataAsset.svg" Hash="89c44ac50118e598148eb251a52f7aa8f572f689" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/DataTableIcon.svg" Hash="65b92e49830cee9781db6874ecba5fcbbc2a484a" />
@@ -90104,7 +90105,6 @@
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/PerformerDataAsset.svg" Hash="f397ec4aae5579c9d19cc944666ea76396412125" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/PropDataAsset.svg" Hash="c6b9700e5fd1ad2b27909bc4496c40cf8d91d6cd" />
     <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/ProxyPropDataAsset.svg" Hash="46fa4862be0c17dbd95f2a9bd91e44890edd8e0b" />
-    <File Name="Engine/Plugins/VirtualProduction/PerformanceCaptureWorkflow/Resources/VirtualProduction.svg" Hash="9e6b367f71d8823ebb3da167c987b62d4bb4255b" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimator/Content/Eases/In/InBack.uasset" Hash="6e749bf7eb003c1e648f9779780d36e96e66b739" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimator/Content/Eases/In/InCircular.uasset" Hash="eecdefd234abf8e851a2c97f3a430359df14832e" />
     <File Name="Engine/Plugins/VirtualProduction/PropertyAnimator/Content/Eases/In/InCubic.uasset" Hash="4f74f3373ff26da83b505b8cad03b8e32200108a" />

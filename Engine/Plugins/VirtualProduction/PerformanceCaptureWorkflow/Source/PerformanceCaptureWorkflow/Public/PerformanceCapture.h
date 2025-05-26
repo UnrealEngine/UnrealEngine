@@ -24,18 +24,6 @@ private:
 
 	void RegisterMenus();
 
-	/** Register items to show up in the Place Actors panel. */
-	void RegisterPlacementModeItems();
-
-	/** Unregister items in Place Actors panel */
-	void UnregisterPlacementModeItems();
-
-	/** Gathers the Info on the Virtual Production Place Actors Category */
-	const FPlacementCategoryInfo* GetVirtualProductionCategoryRegisteredInfo() const;
-
-	TArray<TOptional<FPlacementModeID>> PlaceActors;
-	FDelegateHandle PostEngineInitHandle;
-
 	TSharedRef<class SDockTab> OnSpawnMocapManager(const class FSpawnTabArgs& SpawnTabArgs);
 	
 	TSharedPtr<class FUICommandList> PluginCommands;

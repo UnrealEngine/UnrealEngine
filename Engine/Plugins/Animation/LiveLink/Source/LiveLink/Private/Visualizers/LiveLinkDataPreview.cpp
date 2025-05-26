@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "LiveLinkDataPreview.h"
+#include "Visualizers/LiveLinkDataPreview.h"
 
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkCameraRole.h"
@@ -9,12 +9,12 @@
 #include "Roles/LiveLinkTransformRole.h"
 #include "ILiveLinkClient.h"
 #include "Features/IModularFeatures.h"
-#include "LiveLinkDataPreviewComponent.h"
 #include "Components/BillboardComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Visualizers/LiveLinkDataPreviewComponent.h"
 
 
 // Sets default values
@@ -24,13 +24,13 @@ ALiveLinkDataPreview::ALiveLinkDataPreview()
 	PrimaryActorTick.bCanEverTick = true;
 	bEvaluateLiveLink = true;
 
-	BoneMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_Bone.SM_Bone");
-	JointMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_Joint.SM_Joint");
-	AxisMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_JointAxis.SM_JointAxis");
-	TransformMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_TransformAxis.SM_TransformAxis");
-	LocatorMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_MarkerSphere.SM_MarkerSphere");
-	CameraMesh = FSoftObjectPath("/PerformanceCaptureWorkflow/Visualizers/SM_LiveLinkCamera.SM_LiveLinkCamera");
-	SpriteTexture = FSoftObjectPath("/PerformanceCaptureWorkflow/Common/Icons/Location_256.Location_256");
+	BoneMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_Bone.SM_Bone");
+	JointMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_Joint.SM_Joint");
+	AxisMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_JointAxis.SM_JointAxis");
+	TransformMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_TransformAxis.SM_TransformAxis");
+	LocatorMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_MarkerSphere.SM_MarkerSphere");
+	CameraMesh = FSoftObjectPath("/LiveLink/Visualizers/SM_LiveLinkCamera.SM_LiveLinkCamera");
+	SpriteTexture = FSoftObjectPath("/LiveLink/Starship/Location_256.Location_256");
 
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>("Root");
 	SetRootComponent(SceneRoot);
@@ -74,6 +74,7 @@ void ALiveLinkDataPreview::OnConstruction(const FTransform& Transform)
 	InitializeSubjects();
 }
 
+#if WITH_EDITOR
 void ALiveLinkDataPreview::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -92,7 +93,7 @@ void ALiveLinkDataPreview::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		}
 	}
 }
-
+#endif
 
 void ALiveLinkDataPreview::SetEnableLiveLinkData(bool bNewEvaluate)
 {
