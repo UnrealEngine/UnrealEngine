@@ -39,6 +39,7 @@ namespace UE::StateTree::ExecutionContext
 	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
 	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
 }
+
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
  * The caller is expected to iterate over the ExternalDataDescs array, find the matching external data,
@@ -56,7 +57,7 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const 
 /**
  * Read-only execution context to interact with the state tree instance data. Only const and read accesses are available.
  * Multiple FStateTreeReadOnlyExecutionContext can coexist on different threads as long no other (minimal, weak, regular) execution context exists.
- * The user is responsible for preventing invalid multithread access.
+ * The user is responsible for preventing invalid multi-threaded access.
  */
 struct FStateTreeReadOnlyExecutionContext
 {
@@ -831,30 +832,85 @@ protected:
 	 */
 	UE_API void StateCompleted();
 
+private:
+	template<bool bOnActiveInstances>
+	void TickGlobalEvaluatorsForFrameInternal(float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame);
+
+protected:
+	/**
+	 * Stop the frame's evaluators.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 */
+	UE_API void TickGlobalEvaluatorsForFrameOnActiveInstances(float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame);
+
+	/**
+	 * Tick the frame's evaluators.
+	 * This version validates the data handles and looks up temporary instances.
+	 */
+	UE_API void TickGlobalEvaluatorsForFrameWithValidation(float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame);
+
 	/**
 	 * Tick evaluators and global tasks by delta time.
 	 */
-	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
+	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(float DeltaTime, bool bTickGlobalTasks = true);
 
 	/**
-	 * Tick evaluators and global tasks of a specific frame.
+	 * Tick the frame's evaluators and the frame's tasks.
 	 */
-	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
+	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(float DeltaTime, bool bTickGlobalTasks, int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
+
+private:
+	template<bool bOnActiveInstances>
+	EStateTreeRunStatus StartGlobalsForFrameInternal(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition);
+
+protected:
+	/**
+	 * Start the frame's evaluators and the frame's tasks.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 */
+	UE_API EStateTreeRunStatus StartGlobalsForFrameOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition);
 
 	/**
-	 * Starts evaluators and global tasks.
-	 * @return run status returned by the global tasks.
+	 * Start the frame's evaluators and the frame's tasks.
+	 * This version validates the data handles and looks up temporary instances.
 	 */
+	UE_API EStateTreeRunStatus StartGlobalsForFrameWithValidation(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition);
+
+	UE_DEPRECATED(5.7, "Use StartEvaluatorsAndGlobalTasks without the OutLastInitializedTaskIndex argument")
 	UE_API EStateTreeRunStatus StartEvaluatorsAndGlobalTasks(FStateTreeIndex16& OutLastInitializedTaskIndex);
 
 	/**
-	 * Stops evaluators and global tasks.
+	 * Starts active global evaluators and global tasks.
+	 * @return run status returned by the global tasks.
 	 */
-	UE_API void StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
+	UE_API EStateTreeRunStatus StartEvaluatorsAndGlobalTasks();
+
+private:
+	template<bool bOnActiveInstances>
+	void StopGlobalsForFrameInternal(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition);
+
+protected:
+	/**
+	 * Stop the frame's evaluators and the frame's tasks.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 */
+	UE_API void StopGlobalsForFrameOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition);
 
 	/**
-	 * Stops evaluators and global tasks of the given frame. Expects nodes data to be already bound.
+	 * Stop the frame's evaluators and the frame's tasks.
+	 * This version validates the data handles and looks up temporary instances.
 	 */
+	UE_API void StopGlobalsForFrameWithValidation(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition);
+
+	UE_DEPRECATED(5.7, "Use StopEvaluatorsAndGlobalTasks without LastInitializedTaskIndex")
+	UE_API void StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex);
+
+	/**
+	 * Stops active global evaluators and active global tasks.
+	 */
+	UE_API void StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus);
+
+	UE_DEPRECATED(5.7, "Use StopGlobalsForFrameOnActiveInstances")
 	UE_API void CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
 
 	/** Starts temporary instances of global evaluators and tasks for a given frame. */
@@ -866,8 +922,11 @@ protected:
 		return StartTemporaryEvaluatorsAndGlobalTasks(CurrentParentFrame, const_cast<FStateTreeExecutionFrame&>(CurrentFrame));
 	}
 
-	/** Stops temporary global evaluators and tasks for the provided frame. */
+	UE_DEPRECATED(5.7, "Use the non const version of StopTemporaryEvaluatorsAndGlobalTasks")
 	UE_API void StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
+
+	/** Stops temporary frame's evaluators and frame's tasks for the provided frame. */
+	UE_API void StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, EStateTreeRunStatus StartResult);
 
 	/**
 	 * Ticks tasks of all active states starting from current state by delta time.
@@ -913,7 +972,7 @@ private:
 protected:
 	/**
 	 * Checks all conditions at given range.
-	 * Should be used only on active instances, assumes valid handles and does not consider temporary instances.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
 	 * @return True if all conditions pass.
 	 */
 	UE_API bool TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const int32 ConditionsOffset, const int32 ConditionsNum);
@@ -937,10 +996,16 @@ protected:
 	UE_DEPRECATED(5.7, "Use EvaluateUtilityWithValidation. It can get the data from a temporary frame in state selection.")
 	UE_API float EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight);
 
-	/* Evaluate all function at given range. Should be used only on active instances, assumes valid handles and does not consider temporary instances. */
+	/*
+	 * Evaluate all function at given range.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 */
 	UE_API void EvaluatePropertyFunctionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
 
-	/* Evaluate all function at given range. This version validates the data handles and looks up temporary instances. */
+	/*
+	 * Evaluate all function at given range.
+	 * This version validates the data handles and looks up temporary instances.
+	 */
 	UE_API void EvaluatePropertyFunctionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
 
 	/**
@@ -1077,7 +1142,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UE_API FStateTreeDataView AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
 
-	/** Copies a batch of properties to the data in TargetView. Should be used only on active instances, assumes valid handles and does not consider temporary instances. */
+	enum class ECopyBindings : uint8
+	{
+		EnterState,
+		Tick,
+		ExitState,
+	};
+
+	/** Copy the binding on all valid active instances. */
+	UE_API void CopyAllBindingsOnActiveInstances(ECopyBindings CopyType);
+
+	/**
+	 * Copies a batch of properties to the data in TargetView.
+	 * Should be used only on active node instances, assumes valid data handles and does not consider temporary node instances.
+	 */
 	UE_API bool CopyBatchOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
 
 	/** Copies a batch of properties to the data in TargetView. This version validates the data handles and looks up temporary instances. */

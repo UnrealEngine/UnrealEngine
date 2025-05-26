@@ -1178,15 +1178,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	SetUpdatePhaseInExecutionState(Exec, EStateTreeUpdatePhase::StartTree);
 
 	// Start evaluators and global tasks. Fail the execution if any global task fails.
-	FStateTreeIndex16 LastInitializedTaskIndex;
-	const EStateTreeRunStatus GlobalTasksRunStatus = StartEvaluatorsAndGlobalTasks(LastInitializedTaskIndex);
+	const EStateTreeRunStatus GlobalTasksRunStatus = StartEvaluatorsAndGlobalTasks();
 	if (GlobalTasksRunStatus == EStateTreeRunStatus::Running)
 	{
-		// First tick.
-		// Tasks are not ticked here, since their behavior is that EnterState() (called above) is treated as a tick.
-		//@todo Check the result of TickEvaluatorsAndGlobalTasks and early exit if it is not running
-		constexpr bool bTickGlobalTasks = false;
-		TickEvaluatorsAndGlobalTasks(0.0f, bTickGlobalTasks);
+		// Exception with Start. Tick the evaluators.
+		constexpr float DeltaTime = 0.0f;
+		constexpr FStateTreeExecutionFrame* ParentInitFrame = nullptr;
+		TickGlobalEvaluatorsForFrameOnActiveInstances(DeltaTime, ParentInitFrame, InitFrame);
 
 		// Initialize to unset running state.
 		Exec.TreeRunStatus = EStateTreeRunStatus::Running;
@@ -1237,7 +1235,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	}
 	else
 	{
-		StopEvaluatorsAndGlobalTasks(GlobalTasksRunStatus, LastInitializedTaskIndex);
+		StopEvaluatorsAndGlobalTasks(GlobalTasksRunStatus);
 
 		STATETREE_LOG(VeryVerbose, TEXT("%hs: Global tasks completed the StateTree %s on start in status '%s'."),
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree), *UEnum::GetDisplayValueAsText(GlobalTasksRunStatus).ToString());
@@ -2327,6 +2325,92 @@ FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FState
 	return NewInstance;
 }
 
+void FStateTreeExecutionContext::CopyAllBindingsOnActiveInstances(const ECopyBindings CopyType)
+{
+	FStateTreeExecutionState& Exec = GetExecState();
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
+	{
+		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
+		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+		const int32 CurrentActiveTaskNodeIndex = CurrentFrame.ActiveTaskNodeIndex.AsInt32();
+
+		FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
+
+		const bool bShouldCallOnEvaluatorsAndGlobalTasks = CurrentFrame.bIsGlobalFrame;
+		if (bShouldCallOnEvaluatorsAndGlobalTasks)
+		{
+			const int32 EvaluatorEnd = CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum;
+			for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < EvaluatorEnd; ++EvalIndex)
+			{
+				const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+				if (Eval.BindingsBatch.IsValid())
+				{
+					const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
+					FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
+					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
+				}
+			}
+
+			const int32 GlobalTasksEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
+			for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < GlobalTasksEnd; ++TaskIndex)
+			{
+				if (TaskIndex <= CurrentActiveTaskNodeIndex)
+				{
+					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+					const bool bTaskRequestCopy = (CopyType == ECopyBindings::ExitState && Task.bShouldCopyBoundPropertiesOnExitState)
+						|| (CopyType == ECopyBindings::EnterState)
+						|| (CopyType == ECopyBindings::Tick && Task.bShouldCopyBoundPropertiesOnTick);
+					if (bTaskRequestCopy && Task.BindingsBatch.IsValid())
+					{
+						const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+						FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
+						CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
+					}
+				}
+			}
+		}
+
+		for (int32 StateIndex = 0; StateIndex < CurrentFrame.ActiveStates.Num(); ++StateIndex)
+		{
+			const FStateTreeStateHandle CurrentStateHandle = CurrentFrame.ActiveStates.States[StateIndex];
+			const UE::StateTree::FActiveStateID CurrentStateID = CurrentFrame.ActiveStates.StateIDs[StateIndex];
+			const FCompactStateTreeState& CurrentState = CurrentStateTree->States[CurrentStateHandle.Index];
+
+			FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
+
+			if (CurrentState.Type == EStateTreeStateType::Linked
+				|| CurrentState.Type == EStateTreeStateType::LinkedAsset)
+			{
+				if (CurrentState.ParameterDataHandle.IsValid()
+					&& CurrentState.ParameterBindingsBatch.IsValid())
+				{
+					const FStateTreeDataView StateParamsDataView = GetDataView(CurrentParentFrame, CurrentFrame, CurrentState.ParameterDataHandle);
+					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, StateParamsDataView, CurrentState.ParameterBindingsBatch);
+				}
+			}
+
+			const int32 TasksEnd = CurrentState.TasksBegin + CurrentState.TasksNum;
+			for (int32 TaskIndex = CurrentState.TasksBegin; TaskIndex < TasksEnd; ++TaskIndex)
+			{
+				if (TaskIndex <= CurrentActiveTaskNodeIndex)
+				{
+					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+
+					const bool bTaskRequestCopy = (CopyType == ECopyBindings::ExitState && Task.bShouldCopyBoundPropertiesOnExitState)
+						|| (CopyType == ECopyBindings::EnterState)
+						|| (CopyType == ECopyBindings::Tick && Task.bShouldCopyBoundPropertiesOnTick);
+					if (bTaskRequestCopy && Task.BindingsBatch.IsValid())
+					{
+						const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+						CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
+					}
+				}
+			}
+		}
+	}
+}
+
 bool FStateTreeExecutionContext::CopyBatchOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch)
 {
 	const FPropertyBindingCopyInfoBatch& Batch = CurrentFrame.StateTree->PropertyBindings.Super::GetBatch(BindingsBatch);
@@ -2587,8 +2671,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 	CaptureNewStateEvents(Exec.ActiveFrames, Transition.NextActiveFrames, Transition.NextActiveFrameEvents);
 
 	Exec.StateChangeCount++;
-	Exec.EnterStateFailedFrameIndex = FStateTreeIndex16::Invalid; // This will make all tasks to be accepted.
-	Exec.EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid; // This will make all tasks to be accepted.
 	
 	// On target branch means that the state is the target of current transition or child of it.
 	// States which were active before and will remain active, but are not on target branch will not get
@@ -2746,6 +2828,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 
 				FNodeInstanceDataScope DataScope(*this, &Task, AssetTaskIndex, Task.InstanceDataHandle, TaskInstanceView);
 
+				CurrentFrame.ActiveTaskNodeIndex = FStateTreeIndex16(AssetTaskIndex);
+
 				// Copy bound properties.
 				if (Task.BindingsBatch.IsValid())
 				{
@@ -2781,12 +2865,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 					TaskRunStatus = UE::StateTree::ExecutionContext::CastToRunStatus(TaskStatus);
 					UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
-					Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, TaskRunStatus);
-					if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentStateTasksStatus.IsConsideredForCompletion(StateTaskIndex))
+					if (CurrentStateTasksStatus.IsConsideredForCompletion(StateTaskIndex))
 					{
-						Exec.EnterStateFailedFrameIndex = FStateTreeIndex16(FrameIndex);
-						Exec.EnterStateFailedTaskIndex = FStateTreeIndex16(AssetTaskIndex);
-						break;
+						Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, TaskRunStatus);
+						if (TaskRunStatus == EStateTreeRunStatus::Failed)
+						{
+							break;
+						}
 					}
 				}
 			}
@@ -2809,9 +2894,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Transition)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_ExitState);
-
-	check(!GetExecState().LastExitedNodeIndex.IsValid());
-	ON_SCOPE_EXIT { GetExecState().LastExitedNodeIndex = FStateTreeIndex16::Invalid; };
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
@@ -3002,8 +3084,7 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 
 					// Call task completed only if EnterState() was called.
 					// The task order in the tree (BF) allows us to use the comparison.
-					// Relying here that invalid value of Exec.EnterStateFailedTaskIndex == MAX_uint16.
-					if (TaskIndex <= Exec.EnterStateFailedTaskIndex.Get())
+					if (TaskIndex <= CurrentFrame.ActiveTaskNodeIndex.AsInt32())
 					{
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
 						const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
@@ -3011,28 +3092,29 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 						FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
 
 						// Ignore disabled task
-						if (Task.bTaskEnabled == false)
+						if (Task.bTaskEnabled)
 						{
-							STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-							continue;
-						}
-
-						const bool bShouldCallStateChange = CurrentTransition.ChangeType == EStateTreeStateChangeType::Changed
+							const bool bShouldCallStateChange = CurrentTransition.ChangeType == EStateTreeStateChangeType::Changed
 									|| (CurrentTransition.ChangeType == EStateTreeStateChangeType::Sustained && Task.bShouldStateChangeOnReselect);
 
-						if (bShouldCallStateChange)
-						{
-							STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.ExitState()"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-							UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
+							if (bShouldCallStateChange)
 							{
-								QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_ExitState);
-								CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_ExitState);
-								Task.ExitState(*this, CurrentTransition);
+								STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.ExitState()"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+								UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
+								{
+									QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_ExitState);
+									CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_ExitState);
+									Task.ExitState(*this, CurrentTransition);
+								}
+								UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
 							}
-							UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
-							GetExecState().LastExitedNodeIndex = FStateTreeIndex16(TaskIndex);
+						}
+						else
+						{
+							STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 						}
 					}
+					CurrentFrame.ActiveTaskNodeIndex = FStateTreeIndex16(TaskIndex - 1);
 				}
 
 				// Call state change events on conditions if needed.
@@ -3082,8 +3164,9 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 			const FExitStateCall& ExitCall = ExitStateCalls[CallIndex--];
 			if (ExitCall.bShouldCall)
 			{
+				CurrentTransition.CurrentState = FStateTreeStateHandle::Invalid;
 				CurrentTransition.ChangeType = ExitCall.ChangeType;
-				CallStopOnEvaluatorsAndGlobalTasks(CurrentParentFrame, CurrentFrame, CurrentTransition);
+				StopGlobalsForFrameOnActiveInstances(CurrentParentFrame, CurrentFrame, CurrentTransition);
 
 				// Delegate Listeners Cleanup
 				GetExecState().DelegateActiveListeners.RemoveAll(CurrentFrame.FrameID);
@@ -3119,71 +3202,122 @@ void FStateTreeExecutionContext::StateCompleted()
 		const FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
 		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
 		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+		const int32 CurrentActiveTaskNodeIndex = CurrentFrame.ActiveTaskNodeIndex.AsInt32();
 
 		FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
 
-		if (FrameIndex <= Exec.EnterStateFailedFrameIndex.Get())
+		for (int32 StateIndex = CurrentFrame.ActiveStates.Num() - 1; StateIndex >= 0; StateIndex--)
 		{
-			for (int32 StateIndex = CurrentFrame.ActiveStates.Num() - 1; StateIndex >= 0; StateIndex--)
+			const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
+			const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
+
+			FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
+			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnStateCompleted);
+			STATETREE_LOG(Verbose, TEXT("%*sState '%s'"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
+
+			// Notify Tasks
+			for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
 			{
-				const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
-				const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
-
-				FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
-				UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnStateCompleted);
-				STATETREE_LOG(Verbose, TEXT("%*sState '%s'"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *GetSafeStateName(CurrentFrame, CurrentHandle));
-
-				// Notify Tasks
-				for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
+				// Call task completed only if EnterState() was called.
+				if (TaskIndex <= CurrentActiveTaskNodeIndex)
 				{
-					// Call task completed only if EnterState() was called.
-					// The task order in the tree (BF) allows us to use the comparison.
-					// Relying here that invalid value of Exec.EnterStateFailedTaskIndex == MAX_uint16.
-					if (TaskIndex <= Exec.EnterStateFailedTaskIndex.Get())
+					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+					const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+					FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
+
+					// Ignore disabled task
+					if (Task.bTaskEnabled == false)
 					{
-						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-						const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-						FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
-
-						// Ignore disabled task
-						if (Task.bTaskEnabled == false)
-						{
-							STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'StateCompleted' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-							continue;
-						}
-
-						STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.StateCompleted()"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-						Task.StateCompleted(*this, Exec.LastTickStatus, CurrentFrame.ActiveStates);
+						STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'StateCompleted' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+						continue;
 					}
+
+					STATETREE_LOG(Verbose, TEXT("%*sTask '%s'.StateCompleted()"), (FrameIndex + StateIndex + 1)*UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+					Task.StateCompleted(*this, Exec.LastTickStatus, CurrentFrame.ActiveStates);
 				}
+			}
 				
-				// Call state change events on conditions if needed.
-				if (State.bHasStateChangeConditions)
+			// Call state change events on conditions if needed.
+			if (State.bHasStateChangeConditions)
+			{
+				for (int32 ConditionIndex = (State.EnterConditionsBegin + State.EnterConditionsNum) - 1; ConditionIndex >= State.EnterConditionsBegin; ConditionIndex--)
 				{
-					for (int32 ConditionIndex = (State.EnterConditionsBegin + State.EnterConditionsNum) - 1; ConditionIndex >= State.EnterConditionsBegin; ConditionIndex--)
+					const FStateTreeConditionBase& Cond = CurrentFrame.StateTree->Nodes[ConditionIndex].Get<const FStateTreeConditionBase>();
+					if (Cond.bHasShouldCallStateChangeEvents)
 					{
-						const FStateTreeConditionBase& Cond = CurrentFrame.StateTree->Nodes[ConditionIndex].Get<const FStateTreeConditionBase>();
-						if (Cond.bHasShouldCallStateChangeEvents)
+						const FStateTreeDataView ConditionInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Cond.InstanceDataHandle);
+						FNodeInstanceDataScope DataScope(*this, &Cond, ConditionIndex, Cond.InstanceDataHandle, ConditionInstanceView);
+
+						if (Cond.BindingsBatch.IsValid())
 						{
-							const FStateTreeDataView ConditionInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Cond.InstanceDataHandle);
-							FNodeInstanceDataScope DataScope(*this, &Cond, ConditionIndex, Cond.InstanceDataHandle, ConditionInstanceView);
-
-							if (Cond.BindingsBatch.IsValid())
-							{
-								// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
-								CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
-							}
+							// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
+							CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
+						}
 							
-							Cond.StateCompleted(*this, Exec.LastTickStatus, CurrentFrame.ActiveStates);
+						Cond.StateCompleted(*this, Exec.LastTickStatus, CurrentFrame.ActiveStates);
 
-							// Reset copied properties that might contain object references.
-							if (Cond.BindingsBatch.IsValid())
-							{
-								CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
-							}
+						// Reset copied properties that might contain object references.
+						if (Cond.BindingsBatch.IsValid())
+						{
+							CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameOnActiveInstances(const float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame)
+{
+	constexpr bool bOnActiveInstances = true;
+	TickGlobalEvaluatorsForFrameInternal<bOnActiveInstances>(DeltaTime, ParentFrame, Frame);
+}
+
+void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameWithValidation(const float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame)
+{
+	constexpr bool bOnActiveInstances = false;
+	TickGlobalEvaluatorsForFrameInternal<bOnActiveInstances>(DeltaTime, ParentFrame, Frame);
+}
+
+template<bool bOnActiveInstances>
+void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameInternal(const float DeltaTime, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame)
+{
+	check(Frame.bIsGlobalFrame);
+
+	const UStateTree* CurrentStateTree = Frame.StateTree;
+	const int32 EvaluatorEnd = CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum;
+	if (CurrentStateTree->EvaluatorsBegin < EvaluatorEnd)
+	{
+		FCurrentlyProcessedFrameScope FrameScope(*this, ParentFrame, Frame);
+
+		for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < EvaluatorEnd; ++EvalIndex)
+		{
+			const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+			FStateTreeDataView EvalInstanceView = bOnActiveInstances
+				? GetDataView(ParentFrame, Frame, Eval.InstanceDataHandle)
+				: GetDataViewOrTemporary(ParentFrame, Frame, Eval.InstanceDataHandle);
+			FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
+
+			// Copy bound properties.
+			if (Eval.BindingsBatch.IsValid())
+			{
+				if constexpr (bOnActiveInstances)
+				{
+					CopyBatchOnActiveInstances(ParentFrame, Frame, EvalInstanceView, Eval.BindingsBatch);
+				}
+				else
+				{
+					CopyBatchWithValidation(ParentFrame, Frame, EvalInstanceView, Eval.BindingsBatch);
+				}
+			}
+
+			STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s'"), *Eval.Name.ToString());
+			UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
+				Eval.Tick(*this, DeltaTime);
+				UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
 			}
 		}
 	}
@@ -3232,34 +3366,14 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasksForF
 
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
 
-	const UStateTree* CurrentStateTree = CurrentFrame->StateTree;
-
 	// Tick evaluators
-	for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
-	{
-		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-		const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, *CurrentFrame, Eval.InstanceDataHandle);
-		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-
-		// Copy bound properties.
-		if (Eval.BindingsBatch.IsValid())
-		{
-			CopyBatchOnActiveInstances(CurrentParentFrame, *CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
-		}
-		STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s'"), *Eval.Name.ToString());
-		UE_STATETREE_DEBUG_EVALUATOR_TICK(this, CurrentStateTree, EvalIndex);
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
-			Eval.Tick(*this, DeltaTime);
-
-			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
-		}
-	}
+	TickGlobalEvaluatorsForFrameOnActiveInstances(DeltaTime, CurrentParentFrame, *CurrentFrame);
 
 	if (bTickGlobalTasks)
 	{
 		using namespace UE::StateTree;
 
+		const UStateTree* CurrentStateTree = CurrentFrame->StateTree;
 		FTasksCompletionStatus CurrentGlobalTasksStatus = CurrentFrame->ActiveTasksStatus.GetStatus(CurrentStateTree);
 		if (!CurrentGlobalTasksStatus.HasAnyFailed())
 		{
@@ -3289,240 +3403,35 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasksForF
 	return Result;
 }
 
-EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks(FStateTreeIndex16& OutLastInitializedTaskIndex)
+EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition)
 {
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_StartEvaluators);
-	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StartGlobalTasks);
-
-	STATETREE_LOG(Verbose, TEXT("Start Evaluators & Global tasks"));
-
-	FStateTreeExecutionState& Exec = GetExecState();
-
-	OutLastInitializedTaskIndex = FStateTreeIndex16();
-	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
-
-	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
-	{
-		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
-		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		const UE::StateTree::FActiveFrameID CurrentFrameID = CurrentFrame.FrameID;
-		if (CurrentFrame.bIsGlobalFrame)
-		{
-			FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
-			
-			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-			UE::StateTree::FTasksCompletionStatus CurrentGlobalTasksStatus = CurrentFrame.ActiveTasksStatus.GetStatus(CurrentStateTree);
-
-			// Start evaluators
-			for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
-			{
-				const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-				const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-
-				// Copy bound properties.
-				if (Eval.BindingsBatch.IsValid())
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
-				}
-				STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Eval.Name.ToString());
-				UE_STATETREE_DEBUG_EVALUATOR_ENTER_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStart);
-					Eval.TreeStart(*this);
-
-					UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStarted);
-				}
-			}
-
-			// Start Global tasks
-			// Even if we call Enter/ExitState() on global tasks, they do not enter any specific state.
-			const FStateTreeTransitionResult Transition = {}; // Empty transition
-
-			for (int32 GlobalTaskIndex = 0; GlobalTaskIndex < CurrentStateTree->GlobalTasksNum; ++GlobalTaskIndex)
-			{
-				const int32 AssetTaskIndex = CurrentStateTree->GlobalTasksBegin + GlobalTaskIndex;
-				const FStateTreeTaskBase& Task =  CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
-				const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, &Task, AssetTaskIndex, Task.InstanceDataHandle, TaskInstanceView);
-
-				// Copy bound properties.
-				if (Task.BindingsBatch.IsValid())
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
-				}
-
-				// Ignore disabled task
-				if (Task.bTaskEnabled == false)
-				{
-					STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'EnterState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-					continue;
-				}
-
-				STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
-				UE_STATETREE_DEBUG_TASK_ENTER_STATE(this, CurrentStateTree, FStateTreeIndex16(AssetTaskIndex));
-
-				EStateTreeRunStatus TaskRunStatus = EStateTreeRunStatus::Unset;
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStart);
-
-					TaskRunStatus = Task.EnterState(*this, Transition);
-				}
-
-				UE::StateTree::ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(TaskRunStatus);
-				TaskStatus = CurrentGlobalTasksStatus.SetStatusWithPriority(GlobalTaskIndex, TaskStatus);
-
-				TaskRunStatus = UE::StateTree::ExecutionContext::CastToRunStatus(TaskStatus);
-				UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
-
-				Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, TaskRunStatus);
-				if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentGlobalTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
-				{
-					OutLastInitializedTaskIndex = FStateTreeIndex16(AssetTaskIndex);
-				}
-			}
-		}
-	}
-
-	return Result;
+	constexpr bool bOnActiveInstances = true;
+	return StartGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
 }
 
-void FStateTreeExecutionContext::StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex)
+EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameWithValidation(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, FStateTreeTransitionResult& Transition)
 {
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_StopEvaluators);
-	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StopGlobalTasks);
-
-	STATETREE_LOG(Verbose, TEXT("Stop Evaluators & Global Tasks"));
-
-	FStateTreeExecutionState& Exec = GetExecState();
-
-	// Update bindings
-	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
-	{
-		FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
-		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		if (CurrentFrame.bIsGlobalFrame)
-		{
-			FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
-			
-			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-
-			for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
-			{
-				const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-				const FStateTreeDataView EvalInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-
-				// Copy bound properties.
-				if (Eval.BindingsBatch.IsValid())
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
-				}
-			}
-
-			for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
-			{
-				const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-				const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
-
-				// Copy bound properties.
-				if (Task.BindingsBatch.IsValid() && Task.bShouldCopyBoundPropertiesOnExitState)
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
-				}
-			}
-		}
-	}
-
-	// Call in reverse order.
-	FStateTreeTransitionResult Transition;
-	Transition.TargetState = FStateTreeStateHandle::FromCompletionStatus(CompletionStatus);
-	Transition.CurrentRunStatus = CompletionStatus;
-
-	bool bIsLastGlobalFrame = true;
-	for (int32 FrameIndex = Exec.ActiveFrames.Num() - 1; FrameIndex >= 0; FrameIndex--)
-	{
-		const FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
-		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		if (CurrentFrame.bIsGlobalFrame)
-		{
-			// LastInitializedTaskIndex belongs to the last frame.
-			const FStateTreeIndex16 LastTaskToBeStopped = bIsLastGlobalFrame ? LastInitializedTaskIndex : FStateTreeIndex16::Invalid;
-			CallStopOnEvaluatorsAndGlobalTasks(CurrentParentFrame, CurrentFrame, Transition, LastTaskToBeStopped);
-			bIsLastGlobalFrame = false;
-		}
-	}
+	constexpr bool bOnActiveInstances = false;
+	return StartGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
 }
 
-void FStateTreeExecutionContext::CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex /*= FStateTreeIndex16()*/)
-{
-	check(Frame.bIsGlobalFrame);
-
-	ON_SCOPE_EXIT { GetExecState().LastExitedNodeIndex = FStateTreeIndex16::Invalid; };
-
-	FCurrentlyProcessedFrameScope FrameScope(*this, ParentFrame, Frame);
-	const UStateTree* CurrentStateTree = Frame.StateTree;
-
-	for (int32 TaskIndex = (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum) - 1;  TaskIndex >= CurrentStateTree->GlobalTasksBegin; TaskIndex--)
-	{
-		const FStateTreeTaskBase& Task =  CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-		const FStateTreeDataView TaskInstanceView = GetDataView(ParentFrame, Frame, Task.InstanceDataHandle);
-		FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
-
-		// Ignore disabled task
-		if (Task.bTaskEnabled == false)
-		{
-			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
-			continue;
-		}
-
-		// Relying here that invalid value of LastInitializedTaskIndex == MAX_uint16.
-		if (TaskIndex <= LastInitializedTaskIndex.Get())
-		{
-			STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task.Name.ToString());
-			UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
-				Task.ExitState(*this, Transition);
-			}
-			UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
-			GetExecState().LastExitedNodeIndex = FStateTreeIndex16(TaskIndex);
-		}
-	}
-
-	for (int32 EvalIndex = (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum) - 1; EvalIndex >= CurrentStateTree->EvaluatorsBegin; EvalIndex--)
-	{
-		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-		const FStateTreeDataView EvalInstanceView = GetDataView(ParentFrame, Frame, Eval.InstanceDataHandle);
-		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-
-		STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Eval.Name.ToString());
-		UE_STATETREE_DEBUG_EVALUATOR_EXIT_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
-			Eval.TreeStop(*this);
-
-			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStopped);
-		}
-		GetExecState().LastExitedNodeIndex = FStateTreeIndex16(EvalIndex);
-	}
-}
-
-EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame)
+template<bool bOnActiveInstances>
+EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, FStateTreeTransitionResult& Transition)
 {
 	if (!CurrentFrame.bIsGlobalFrame)
 	{
-		return EStateTreeRunStatus::Failed;
+		return EStateTreeRunStatus::Running;
 	}
 
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_StartEvaluators);
-	STATETREE_LOG(Verbose, TEXT("Start Temporary Evaluators & Global tasks while trying to select linked asset: %s"), *GetNameSafe(CurrentFrame.StateTree));
 
 	FStateTreeExecutionState& Exec = GetExecState();
 
 	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
-	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StartGlobalTasksForSelection);
+	if constexpr (!bOnActiveInstances)
+	{
+		UE_STATETREE_DEBUG_ENTER_PHASE(this, EStateTreeUpdatePhase::StartGlobalTasksForSelection);
+	}
 
 	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
 	const UE::StateTree::FActiveFrameID CurrentFrameID = CurrentFrame.FrameID;
@@ -3533,18 +3442,30 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 	for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
 	{
 		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-		FStateTreeDataView EvalInstanceView = GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
-		if (!EvalInstanceView.IsValid())
+		FStateTreeDataView EvalInstanceView = bOnActiveInstances
+			? GetDataView(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle)
+			: GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Eval.InstanceDataHandle);
+		if constexpr (!bOnActiveInstances)
 		{
-			EvalInstanceView = AddTemporaryInstance(CurrentFrame, FStateTreeIndex16(EvalIndex), Eval.InstanceDataHandle, CurrentFrame.StateTree->DefaultInstanceData.GetStruct(Eval.InstanceTemplateIndex.Get()));
-			check(EvalInstanceView.IsValid());
+			if (!EvalInstanceView.IsValid())
+			{
+				EvalInstanceView = AddTemporaryInstance(CurrentFrame, FStateTreeIndex16(EvalIndex), Eval.InstanceDataHandle, CurrentFrame.StateTree->DefaultInstanceData.GetStruct(Eval.InstanceTemplateIndex.Get()));
+				check(EvalInstanceView.IsValid());
+			}
 		}
-		
+
 		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
 		// Copy bound properties with the temporary buffer.
 		if (Eval.BindingsBatch.IsValid())
 		{
-			CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
+			if constexpr (bOnActiveInstances)
+			{
+				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
+			}
+			else
+			{
+				CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
+			}
 		}
 
 		STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Eval.Name.ToString());
@@ -3559,12 +3480,12 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 
 	// Start Global tasks
 	// Even if we call Enter/ExitState() on global tasks, they do not enter any specific state.
-	const FStateTreeTransitionResult Transition = {}; // Empty transition
 
 	for (int32 GlobalTaskIndex = 0; GlobalTaskIndex < CurrentStateTree->GlobalTasksNum; ++GlobalTaskIndex)
 	{
 		const int32 AssetTaskIndex = CurrentStateTree->GlobalTasksBegin + GlobalTaskIndex;
-		const FStateTreeTaskBase& Task =  CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
+		const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[AssetTaskIndex].Get<const FStateTreeTaskBase>();
+
 		// Ignore disabled task
 		if (Task.bTaskEnabled == false)
 		{
@@ -3572,19 +3493,33 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 			continue;
 		}
 
-		FStateTreeDataView TaskDataView = GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-		if (!TaskDataView.IsValid())
+		FStateTreeDataView TaskDataView = bOnActiveInstances
+			? GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle)
+			: GetDataViewOrTemporary(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+		if constexpr (!bOnActiveInstances)
 		{
-			TaskDataView = AddTemporaryInstance(CurrentFrame, FStateTreeIndex16(AssetTaskIndex), Task.InstanceDataHandle, CurrentFrame.StateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get()));
-			check(TaskDataView.IsValid())
+			if (!TaskDataView.IsValid())
+			{
+				TaskDataView = AddTemporaryInstance(CurrentFrame, FStateTreeIndex16(AssetTaskIndex), Task.InstanceDataHandle, CurrentFrame.StateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get()));
+				check(TaskDataView.IsValid())
+			}
 		}
 
 		FNodeInstanceDataScope DataScope(*this, &Task, AssetTaskIndex, Task.InstanceDataHandle, TaskDataView);
 
+		CurrentFrame.ActiveTaskNodeIndex = FStateTreeIndex16(AssetTaskIndex);
+
 		// Copy bound properties with the temporary buffer.
 		if (Task.BindingsBatch.IsValid())
 		{
-			CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, TaskDataView, Task.BindingsBatch);
+			if constexpr (bOnActiveInstances)
+			{
+				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskDataView, Task.BindingsBatch);
+			}
+			else
+			{
+				CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, TaskDataView, Task.BindingsBatch);
+			}
 		}
 
 		STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
@@ -3602,8 +3537,50 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 		TaskRunStatus = UE::StateTree::ExecutionContext::CastToRunStatus(TaskStatus);
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskDataView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
-		Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, TaskRunStatus);
-		if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
+		if (CurrentTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
+		{
+			Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, TaskRunStatus);
+			if (Result == EStateTreeRunStatus::Failed)
+			{
+				return Result;
+			}
+		}
+	}
+
+	if constexpr (!bOnActiveInstances)
+	{
+		UE_STATETREE_DEBUG_EXIT_PHASE(this, EStateTreeUpdatePhase::StartGlobalTasksForSelection);
+	}
+
+	return Result;
+}
+
+// Deprecated
+EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks(FStateTreeIndex16& OutLastInitializedTaskIndex)
+{
+	return StartEvaluatorsAndGlobalTasks();
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks()
+{
+	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StartGlobalTasks);
+
+	STATETREE_LOG(Verbose, TEXT("Start Evaluators & Global tasks"));
+
+	FStateTreeExecutionState& Exec = GetExecState();
+
+	EStateTreeRunStatus Result = EStateTreeRunStatus::Running;
+	FStateTreeTransitionResult Transition{};
+	Transition.TargetState = FStateTreeStateHandle::Root;
+	Transition.CurrentRunStatus = EStateTreeRunStatus::Running;
+
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
+	{
+		const FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
+		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		EStateTreeRunStatus FrameResult = StartGlobalsForFrameOnActiveInstances(CurrentParentFrame, CurrentFrame, Transition);
+		Result = UE::StateTree::ExecutionContext::GetPriorityRunStatus(Result, FrameResult);
+		if (FrameResult == EStateTreeRunStatus::Failed)
 		{
 			break;
 		}
@@ -3612,77 +3589,161 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 	return Result;
 }
 
-void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame)
+EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame)
 {
-	//@todo only stop the evaluators and tasks that were started in StartTemporaryEvaluatorsAndGlobalTasks
-	STATETREE_LOG(Verbose, TEXT("Stop Temporary Evaluators & Global tasks"));
+	STATETREE_LOG(Verbose, TEXT("Start Temporary Evaluators & Global tasks while trying to select linked asset: %s"), *GetNameSafe(CurrentFrame.StateTree));
 
-	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
-	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StopGlobalTasksForSelection);
+	FStateTreeTransitionResult Transition;
+	Transition.ChangeType = EStateTreeStateChangeType::Changed;
+	Transition.CurrentRunStatus = EStateTreeRunStatus::Running;
+	return StartGlobalsForFrameWithValidation(CurrentParentFrame, CurrentFrame, Transition);
+}
 
-	// Create temporary transition to stop the unused global tasks and evaluators.
-	constexpr  EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped; 
+// Deprecated
+void FStateTreeExecutionContext::StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex)
+{
+	StopEvaluatorsAndGlobalTasks(CompletionStatus);
+}
+
+void FStateTreeExecutionContext::StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus)
+{
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_StopEvaluators);
+	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StopGlobalTasks);
+
+	STATETREE_LOG(Verbose, TEXT("Stop Evaluators & Global Tasks"));
+
+	FStateTreeExecutionState& Exec = GetExecState();
+
+	// Update bindings
+	CopyAllBindingsOnActiveInstances(ECopyBindings::ExitState);
+
+	// Call in reverse order.
 	FStateTreeTransitionResult Transition;
 	Transition.TargetState = FStateTreeStateHandle::FromCompletionStatus(CompletionStatus);
 	Transition.CurrentRunStatus = CompletionStatus;
 
-	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = Storage.GetMutableTemporaryInstances();
-	for (int32 Index = TempInstances.Num() - 1; Index >= 0; Index--)
+	for (int32 FrameIndex = Exec.ActiveFrames.Num() - 1; FrameIndex >= 0; FrameIndex--)
 	{
-		FStateTreeTemporaryInstanceData& TempInstance = TempInstances[Index];
-		if (TempInstance.FrameID != CurrentFrame.FrameID)
+		const FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
+		FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		if (CurrentFrame.bIsGlobalFrame)
 		{
-			continue;
+			StopGlobalsForFrameOnActiveInstances(CurrentParentFrame, CurrentFrame, Transition);
 		}
+	}
+}
 
-		if (TempInstance.OwnerNodeIndex.IsValid()
-			&& TempInstance.Instance.IsValid())
+void FStateTreeExecutionContext::StopGlobalsForFrameOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition)
+{
+	constexpr bool bOnActiveInstances = true;
+	StopGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
+}
+
+void FStateTreeExecutionContext::StopGlobalsForFrameWithValidation(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition)
+{
+	constexpr bool bOnActiveInstances = false;
+	StopGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, Frame, Transition);
+}
+
+template<bool bOnActiveInstances>
+void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExecutionFrame* ParentFrame, FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition)
+{
+	if (!Frame.bIsGlobalFrame)
+	{
+		return;
+	}
+
+	FCurrentlyProcessedFrameScope FrameScope(*this, ParentFrame, Frame);
+	if constexpr (bOnActiveInstances)
+	{
+		UE_STATETREE_DEBUG_ENTER_PHASE(this, EStateTreeUpdatePhase::StopGlobalTasksForSelection);
+	}
+
+	const UStateTree* CurrentStateTree = Frame.StateTree;
+
+	const int32 GlobalTasksEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
+	for (int32 TaskIndex = GlobalTasksEnd - 1; TaskIndex >= CurrentStateTree->GlobalTasksBegin; --TaskIndex)
+	{
+		const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+		const FStateTreeDataView TaskInstanceView = bOnActiveInstances
+			? GetDataView(ParentFrame, Frame, Task.InstanceDataHandle)
+			: GetDataViewOrTemporary(ParentFrame, Frame, Task.InstanceDataHandle);
+		FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskInstanceView);
+
+		if (TaskIndex <= Frame.ActiveTaskNodeIndex.AsInt32())
 		{
-			FStateTreeDataView NodeInstanceView;
-			if (FStateTreeInstanceObjectWrapper* Wrapper = TempInstance.Instance.GetMutablePtr<FStateTreeInstanceObjectWrapper>())
+			// Ignore disabled task
+			if (Task.bTaskEnabled == false)
 			{
-				NodeInstanceView = FStateTreeDataView(Wrapper->InstanceObject);
+				STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'ExitState' for disabled Task: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			}
 			else
 			{
-				NodeInstanceView = FStateTreeDataView(TempInstance.Instance);
-			}
-
-
-			FConstStructView NodeView = CurrentFrame.StateTree->Nodes[TempInstance.OwnerNodeIndex.Get()];
-			if (const FStateTreeTaskBase* Task = NodeView.GetPtr<const FStateTreeTaskBase>())
-			{
-				FNodeInstanceDataScope DataScope(*this, Task, TempInstance.OwnerNodeIndex.Get(), TempInstance.DataHandle, NodeInstanceView);
-
-				STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task->Name.ToString());
-				UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentFrame.StateTree, FStateTreeIndex16(TempInstance.OwnerNodeIndex.Get()));
+				STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task.Name.ToString());
+				UE_STATETREE_DEBUG_TASK_EXIT_STATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
-					Task->ExitState(*this, Transition);
+					Task.ExitState(*this, Transition);
 				}
-				UE_STATETREE_DEBUG_TASK_EVENT(this, TempInstance.OwnerNodeIndex.Get(), NodeInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
-			}
-			else if (const FStateTreeEvaluatorBase* Eval = NodeView.GetPtr<const FStateTreeEvaluatorBase>())
-			{
-				FNodeInstanceDataScope DataScope(*this, Eval, TempInstance.OwnerNodeIndex.Get(), TempInstance.DataHandle, NodeInstanceView);
-
-				STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Eval->Name.ToString());
-				UE_STATETREE_DEBUG_EVALUATOR_EXIT_TREE(this, CurrentFrame.StateTree, FStateTreeIndex16(TempInstance.OwnerNodeIndex.Get()));
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
-					Eval->TreeStop(*this);
-
-					UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, TempInstance.OwnerNodeIndex.Get(), NodeInstanceView, EStateTreeTraceEventType::OnTreeStopped);
-				}
+				UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
 			}
 		}
+		Frame.ActiveTaskNodeIndex = FStateTreeIndex16(TaskIndex - 1);
 	}
+	Frame.ActiveTaskNodeIndex = FStateTreeIndex16::Invalid;
+
+	const int32 EvaluatorsEnd = CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum;
+	for (int32 EvalIndex = EvaluatorsEnd - 1; EvalIndex >= CurrentStateTree->EvaluatorsBegin; --EvalIndex)
+	{
+		const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+		const FStateTreeDataView EvalInstanceView = GetDataView(ParentFrame, Frame, Eval.InstanceDataHandle);
+		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
+
+		STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Eval.Name.ToString());
+		UE_STATETREE_DEBUG_EVALUATOR_EXIT_TREE(this, CurrentStateTree, FStateTreeIndex16(EvalIndex));
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
+			Eval.TreeStop(*this);
+
+			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStopped);
+		}
+	}
+
+	if constexpr (bOnActiveInstances)
+	{
+		UE_STATETREE_DEBUG_EXIT_PHASE(this, EStateTreeUpdatePhase::StopGlobalTasksForSelection);
+	}
+}
+
+// Deprecated
+void FStateTreeExecutionContext::CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex /*= FStateTreeIndex16()*/)
+{
+	constexpr bool bOnActiveInstances = true;
+	StopGlobalsForFrameInternal<bOnActiveInstances>(ParentFrame, const_cast<FStateTreeExecutionFrame&>(Frame), Transition);
+}
+
+// Deprecated
+void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame)
+{
+	StopTemporaryEvaluatorsAndGlobalTasks(CurrentParentFrame, const_cast<FStateTreeExecutionFrame&>(CurrentFrame), EStateTreeRunStatus::Running);
+}
+
+void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame, EStateTreeRunStatus StartResult)
+{
+	STATETREE_LOG(Verbose, TEXT("Stop Temporary Evaluators & Global tasks"));
+
+	// Create temporary transition to stop the unused global tasks and evaluators.
+	FStateTreeTransitionResult Transition;
+	Transition.TargetState = FStateTreeStateHandle::FromCompletionStatus(StartResult);
+	Transition.CurrentRunStatus = StartResult;
+	Transition.ChangeType = EStateTreeStateChangeType::Changed;
+	StopGlobalsForFrameWithValidation(CurrentParentFrame, CurrentFrame, Transition);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 {
 	// When a task is completed it also completes the state and triggers the completion transition (because LastTickStatus is set).
-	// A task can complete async. See CompletedStates.
+	// A task can complete async.
 	// When a task fails, stop ticking the following tasks.
 	// When no task ticks, then the leaf completes.
 
@@ -3868,6 +3929,7 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 	const bool bCopyBoundPropertiesOnNonTickedTask = ExecutionContext::Private::bCopyBoundPropertiesOnNonTickedTask;
 	const UStateTree* CurrentStateTree = Args.Frame->StateTree;
 	const FActiveFrameID CurrentFrameID = Args.Frame->FrameID;
+	const int32 CurrentActiveTaskNodeIndex = Args.Frame->ActiveTaskNodeIndex.AsInt32();
 	check(CurrentStateTree);
 
 	for (int32 OwnerTaskIndex = 0; OwnerTaskIndex < Args.TasksNum; ++OwnerTaskIndex)
@@ -3880,6 +3942,13 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		{
 			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			continue;
+		}
+
+		if (AssetTaskIndex > CurrentActiveTaskNodeIndex)
+		{
+			STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for task that didn't get the EnterState Task: '%s'"), Debug::IndentSize, TEXT(""), *Task.Name.ToString());
+			bShouldTickTasks = false;
+			break;
 		}
 
 		const FStateTreeDataView TaskInstanceView = GetDataView(Args.ParentFrame, *Args.Frame, Task.InstanceDataHandle);
@@ -4473,6 +4542,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		{
 			FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
 			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+			const int32 CurrentActiveTaskNodeIndex = CurrentFrame.ActiveTaskNodeIndex.AsInt32();
 
 			for (int32 StateIndex = CurrentFrame.ActiveStates.Num() - 1; StateIndex >= 0; StateIndex--)
 			{
@@ -4493,7 +4563,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 					for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
 					{
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-						if (Task.bShouldAffectTransitions && Task.bTaskEnabled)
+						if (Task.bShouldAffectTransitions && Task.bTaskEnabled && TaskIndex <= CurrentActiveTaskNodeIndex)
 						{
 							TransitionHandlers.Emplace(FrameIndex, StateHandle, StateID, FStateTreeIndex16(TaskIndex), Task.TransitionHandlingPriority);
 							bAdded = true;
@@ -5534,6 +5604,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				{
 					NewFrame.FrameID = ExistingFrame->FrameID;
 					NewFrame.ActiveTasksStatus = ExistingFrame->ActiveTasksStatus;
+					NewFrame.ActiveTaskNodeIndex = ExistingFrame->ActiveTaskNodeIndex;
 					NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 					NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 					NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
@@ -5622,6 +5693,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			{
 				NewFrame.FrameID = ExistingFrame->FrameID;
 				NewFrame.ActiveTasksStatus = ExistingFrame->ActiveTasksStatus;
+				NewFrame.ActiveTaskNodeIndex = ExistingFrame->ActiveTaskNodeIndex;
 				NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 				NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 				NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
@@ -5652,12 +5724,13 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				NewFrame.StateParameterDataHandle = RootState.ParameterDataHandle;
 
 				// Start global tasks and evaluators temporarily, so that their data is available already during select.
-				if (StartTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame) != EStateTreeRunStatus::Running)
+				const EStateTreeRunStatus StartResult = StartTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame);
+				if (StartResult != EStateTreeRunStatus::Running)
 				{
 					STATETREE_LOG(VeryVerbose, TEXT("%hs: Cannot select state '%s' because cannot start nested tree's '%s' global tasks and evaluators.  '%s' using StateTree '%s'."),
 						__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetFullNameSafe(NewFrame.StateTree), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
 					
-					StopTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame);
+					StopTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame, StartResult);
 					GetExecState().DelegateActiveListeners.RemoveAll(NewFrame.FrameID);
 
 					break;
@@ -5677,7 +5750,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 			if (bStartedTemporaryEvaluatorsAndGlobalTasks)
 			{
-				StopTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame);
+				StopTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame, EStateTreeRunStatus::Running);
 				GetExecState().DelegateActiveListeners.RemoveAll(NewFrame.FrameID);
 			}
 				

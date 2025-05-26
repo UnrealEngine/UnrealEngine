@@ -939,6 +939,13 @@ struct FStateTreeExecutionFrame
 	/** Unique frame id for this frame. Can be used to identify the frame. */
 	UE::StateTree::FActiveFrameID FrameID;
 
+	/**
+	 * The task node index that was "entered".
+	 * Used during the Enter and Exit phase. A node can fail EnterState.
+	 * Nodes after ActiveNodeIndex do not receive ExitState, because they didn't receive EnterState.
+	 */
+	FStateTreeIndex16 ActiveTaskNodeIndex = FStateTreeIndex16::Invalid;
+
 	/** First index of the external data for this frame. */
 	UPROPERTY()
 	FStateTreeIndex16 ExternalDataBaseIndex = FStateTreeIndex16::Invalid;
@@ -1083,18 +1090,6 @@ public:
 	UPROPERTY(Transient)
 	TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
 
-	/** The index of the task that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
-	UPROPERTY()
-	FStateTreeIndex16 EnterStateFailedFrameIndex = FStateTreeIndex16::Invalid;
-
-	/** The index of the frame that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
-	UPROPERTY()
-	FStateTreeIndex16 EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid;
-
-	/** The index of the node that just finished exiting. */
-	UPROPERTY()
-	FStateTreeIndex16 LastExitedNodeIndex = FStateTreeIndex16::Invalid;
-
 	/** Result of last TickTasks */
 	UPROPERTY()
 	EStateTreeRunStatus LastTickStatus = EStateTreeRunStatus::Failed;
@@ -1136,6 +1131,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "CurrentExecutionContext is not needed anymore. Use FrameID and StateID.")
 	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
+
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UPROPERTY()
+	FStateTreeIndex16 EnterStateFailedFrameIndex = FStateTreeIndex16::Invalid;
+
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UPROPERTY()
+	FStateTreeIndex16 EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid;
+
+	UE_DEPRECATED(5.7, "Use FStateTreeExecutionFrame::ActiveTaskNodeIndex instead.")
+	UPROPERTY()
+	FStateTreeIndex16 LastExitedNodeIndex = FStateTreeIndex16::Invalid;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITORONLY_DATA
 };

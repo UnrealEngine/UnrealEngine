@@ -298,8 +298,21 @@ struct FStateTreeTest_FailEnterState : FStateTreeTestBase
 		AITEST_TRUE(TEXT("StateTree exec status should be failed"), Exec.GetLastTickStatus() == EStateTreeRunStatus::Failed);
 		Exec.LogClear();
 
+		// It will try 5 times to reenter the same states.
+		Exec.Tick(0.01f);
+		AITEST_TRUE(TEXT("StateTree TaskRoot should tick"), Exec.Expect(TaskRoot.GetName(), TickStr));
+		AITEST_TRUE(TEXT("StateTree Task1 should tick"), Exec.Expect(Task1.GetName(), TickStr));
+		AITEST_FALSE(TEXT("StateTree Task2 should not tick because it completed"), Exec.Expect(Task2.GetName(), TickStr));
+		AITEST_FALSE(TEXT("StateTree Task3 should not tick because it didn't enter state"), Exec.Expect(Task3.GetName(), TickStr));
+		AITEST_FALSE(TEXT("StateTree Task3 should not exit state"), Exec.Expect(Task3.GetName(), ExitStateStr));
+		Exec.LogClear();
+
 		// Stop and exit state
 		Status = Exec.Stop();
+		AITEST_FALSE(TEXT("StateTree Task1 should not state complete"), Exec.Expect(Task1.GetName(), StateCompletedStr));
+		AITEST_FALSE(TEXT("StateTree Task2 should not state complete"), Exec.Expect(Task2.GetName(), StateCompletedStr));
+		AITEST_FALSE(TEXT("StateTree Task3 should not state complete"), Exec.Expect(Task3.GetName(), StateCompletedStr));
+		AITEST_FALSE(TEXT("StateTree TaskRoot should not state complete"), Exec.Expect(TaskRoot.GetName(), StateCompletedStr));
 		AITEST_TRUE(TEXT("StateTree TaskRoot should exit state"), Exec.Expect(TaskRoot.GetName(), ExitStateStr));
 		AITEST_TRUE(TEXT("StateTree Task1 should exit state"), Exec.Expect(Task1.GetName(), ExitStateStr));
 		AITEST_TRUE(TEXT("StateTree Task2 should exit state"), Exec.Expect(Task2.GetName(), ExitStateStr));

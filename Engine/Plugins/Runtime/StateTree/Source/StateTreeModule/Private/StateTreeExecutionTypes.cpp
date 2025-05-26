@@ -354,15 +354,26 @@ void FStateTreeDelegateActiveListeners::BroadcastDelegate(const FStateTreeDelega
 	for (int32 Index = 0; Index < NumListeners; ++Index)
 	{
 		FActiveListener& ActiveListener = Listeners[Index];
-		if (ActiveListener.Listener.GetDispatcher() == Dispatcher
-			&& ActiveListener.OwningNodeIndex.Get() <= Exec.EnterStateFailedTaskIndex.Get()
-			&& ActiveListener.OwningNodeIndex.Get() < Exec.LastExitedNodeIndex.Get())
+		if (ActiveListener.Listener.GetDispatcher() == Dispatcher)
 		{
 			if (const FStateTreeExecutionFrame* ExectionFrame = Exec.FindActiveFrame(ActiveListener.FrameID))
 			{
-				if (!ActiveListener.StateID.IsValid() || ExectionFrame->ActiveStates.Contains(ActiveListener.StateID))
+				// Is the node active and is the state active.
+				if (ActiveListener.OwningNodeIndex.Get() <= ExectionFrame->ActiveTaskNodeIndex.Get())
 				{
-					ActiveListener.Delegate.ExecuteIfBound();
+					if (!ActiveListener.StateID.IsValid())
+					{
+						// It's a global task, no need to check for the state.
+						ActiveListener.Delegate.ExecuteIfBound();
+					}
+					else
+					{
+						const int32 FoundStateIndex = ExectionFrame->ActiveStates.IndexOfReverse(ActiveListener.StateID);
+						if (FoundStateIndex != INDEX_NONE && FoundStateIndex < ExectionFrame->NumCurrentlyActiveStates)
+						{
+							ActiveListener.Delegate.ExecuteIfBound();
+						}
+					}
 				}
 			}
 		}
