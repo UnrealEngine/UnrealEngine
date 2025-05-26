@@ -56,3 +56,8 @@ void FSlateIMWindowRoot::UpdateWindow(const FStringView& Title)
 		}
 	}
 }
+
+TSharedPtr<SWindow> FSlateIMWindowRoot::GetWindow() const
+{
+	return RootWindow.Pin();
+}

@@ -14,6 +14,11 @@ class FSlateIMTestWidget
 {
 public:
 	void Draw();
+	void DrawBasics();
+	void DrawTables();
+	void DrawGraphs();
+	void DrawInputs();
+	void DrawTabs();
 	
 private:
 	double CurrentTime = 0;
@@ -38,6 +43,7 @@ private:
 	bool bShouldLiveUpdateTable = false;
 	TArray<FString> ComboBoxItems = { TEXT("Option 1"), TEXT("Option 2"), TEXT("Option 3"), TEXT("Option 4") };
 	bool bRefreshComboItems = false;
+	int32 DynamicTabCount = 3;
 	TRingBuffer<double> SquareGraphValues;
 	TRingBuffer<FVector2D> SinGraphValues = { FVector2D(0, FMath::Sin(0.0)) };
 	TRingBuffer<FVector2D> CosGraphValues = { FVector2D(0, FMath::Cos(0.0)) };

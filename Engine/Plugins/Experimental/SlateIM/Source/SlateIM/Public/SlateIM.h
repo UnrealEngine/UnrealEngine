@@ -6,6 +6,7 @@
 #include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
 #include "Styling/SlateColor.h"
+#include "Textures/SlateIcon.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Layout/Anchors.h"
 
@@ -592,6 +593,65 @@ namespace SlateIM
 	SLATEIM_API void BeginSubMenu(const FStringView& SubMenuText);
 	SLATEIM_API void EndSubMenu();
 #pragma endregion Menu
+
+#pragma region Tabs
+	/**
+	 * Begin a tab group, can contain TabStacks and TabSplitters
+	 * 
+	 * @param TabGroupId Provide a unique identifier for this tab group
+	 */
+	SLATEIM_API void BeginTabGroup(const FName& TabGroupId);
+	
+	/**
+	 * Ends the current Tab Group
+	 */
+	SLATEIM_API void EndTabGroup();
+
+	/**
+	 * Begin a tab stack, can only contain Tabs
+	 */
+	SLATEIM_API void BeginTabStack();
+
+	/**
+	 * Ends the current Tab Stack
+	 */
+	SLATEIM_API void EndTabStack();
+
+	/**
+	 * Begin a tab splitter, displays child TabSplitters and TabStacks side-by-side
+	 * 
+	 * @param Orientation The direction to layout child TabSplitters and TabStacks
+	 */
+	SLATEIM_API void BeginTabSplitter(EOrientation Orientation);
+
+	/**
+	 * Ends the current Tab Splitter
+	 */
+	SLATEIM_API void EndTabSplitter();
+
+	/**
+	 * Assigns the Size Coefficient for the next child of a TabSplitter
+	 * 
+	 * @param SizeCoefficient The weight to assign to the next child of the parent TabSplitter
+	 */
+	SLATEIM_API void TabSplitterSizeCoefficient(float SizeCoefficient);
+
+	/**
+	 * Begins a Tab to contain any other content
+	 * 
+	 * @param TabId Provide a tab id that is unique within the Tab Group
+	 * @param TabIcon (optional) An icon to display on the tab next to the title. This cannot be updated after the initial creation of the tab.
+	 * @param TabTitle (optional) The title to display for the tab if it should differ from the TabId. This cannot be updated after the initial creation of the tab.
+	 * 
+	 * @return Returns true if the tab is active, false otherwise. Logic to draw the contents of the tab can be skipped when this is false.
+	 */
+	SLATEIM_API bool BeginTab(const FName& TabId, const FSlateIcon& TabIcon = FSlateIcon(), const FText& TabTitle = FText::GetEmpty());
+
+	/**
+	 * Ends the current Tab. This must be called even when BeginTab returns false.
+	 */
+	SLATEIM_API void EndTab();
+#pragma endregion Tabs
 
 #pragma region Util
 	/**

@@ -20,6 +20,8 @@ public:
 	virtual FSlateIMInputState& GetInputState() override;
 
 	void UpdateWindow(const FStringView& Title);
+
+	TSharedPtr<SWindow> GetWindow() const;
 	
 private:
 	TWeakPtr<SWindow> RootWindow;

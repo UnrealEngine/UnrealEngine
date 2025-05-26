@@ -3,6 +3,7 @@
 #if WITH_SLATEIM_EXAMPLES
 #include "SlateIMExamples.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/App.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -11,6 +12,8 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_EDITOR
 #include "SLevelViewport.h"
@@ -118,7 +121,48 @@ void FSlateIMTestWidget::Draw()
 	}
 	SlateIM::EndHorizontalStack();
 	
-	// Full root scrollbox
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::BeginTabGroup(TEXT("ExampleContent"));
+	SlateIM::BeginTabStack();
+	if (SlateIM::BeginTab(TEXT("Basics")))
+	{
+		DrawBasics();
+	}
+	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Lists and Tables")))
+	{
+		DrawTables();
+	}
+	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Graphs")))
+	{
+		DrawGraphs();
+	}
+	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Inputs")))
+	{
+		DrawInputs();
+	}
+	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Tabs")))
+	{
+		DrawTabs();
+	}
+	SlateIM::EndTab();
+	SlateIM::EndTabStack();
+	SlateIM::EndTabGroup();
+	SlateIM::EndBorder();
+}
+
+void FSlateIMTestWidget::DrawBasics()
+{
+	SCOPED_NAMED_EVENT_TEXT("Basics", FColorList::Goldenrod);
 	SlateIM::Fill();
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::VAlign(VAlign_Fill);
@@ -183,7 +227,7 @@ void FSlateIMTestWidget::Draw()
 				SlateIM::Text(TEXT("Text With Color"), FLinearColor::Green);
 				SlateIM::Text(TEXT("Text With style color"), FStyleColors::Primary);
 			}
-		
+	
 			if (SlateIM::CheckBox(TEXT("Undetermined Check Box"), CheckStateEnum))
 			{
 				UE_LOG(LogSlateIM, Log, TEXT("Check Box State Changed"));
@@ -211,7 +255,7 @@ void FSlateIMTestWidget::Draw()
 				: RedIcon.LoadSynchronous();
 			SlateIM::Image(Texture);
 #endif
-		
+	
 			SlateIM::BeginVerticalStack();
 			SlateIM::Button(TEXT("Button 1"));
 			SlateIM::Button(TEXT("Button 2"));
@@ -293,7 +337,7 @@ void FSlateIMTestWidget::Draw()
 			SlateIM::Image("AppIcon");
 			SlateIM::EndHorizontalStack();
 		}
-		
+	
 		{
 			SCOPED_NAMED_EVENT_TEXT("PopUp example", FColorList::Goldenrod);
 			// PopUp example
@@ -309,7 +353,7 @@ void FSlateIMTestWidget::Draw()
 			}
 			SlateIM::EndHorizontalStack();
 		}
-		
+	
 		{
 			SCOPED_NAMED_EVENT_TEXT("DisabledState example", FColorList::Goldenrod);
 			// DisabledState example
@@ -354,7 +398,7 @@ void FSlateIMTestWidget::Draw()
 			SlateIM::EndSubMenu();
 			SlateIM::EndContextMenuAnchor();
 		}
-	
+
 
 		// Modal Examples
 		{
@@ -431,7 +475,7 @@ void FSlateIMTestWidget::Draw()
 					SlateIM::Text(TEXT("UNHANDLED RESULT"));
 					break;
 				}
-			
+		
 				if (SlateIM::Button(TEXT("Reset")))
 				{
 					DialogResult.Reset();
@@ -442,27 +486,45 @@ void FSlateIMTestWidget::Draw()
 				SlateIM::Text(TEXT("No Dialog Result"));
 			}
 		}
-		
-		SlateIM::Text(TEXT("Scroll Bar Test"));
+
+		if (bShouldBeDisabled)
+		{
+			SlateIM::EndDisabledState();
+		}
+	}
+	SlateIM::EndScrollBox();
+
+	bRefreshComboItems = false;
+}
+
+void FSlateIMTestWidget::DrawTables()
+{
+	SCOPED_NAMED_EVENT_TEXT("Lists and Tables", FColorList::Goldenrod);
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::BeginScrollBox();
+	{
+		int32 NumTableItems = 0;
 		SlateIM::BeginHorizontalStack();
-
-		SlateIM::Text(TEXT("Num Items "));
-		SlateIM::MinWidth(50.f);
-		if (SlateIM::EditableText(NumItemsText))
 		{
-			LiveNumItems = FCString::Atoi(*NumItemsText);
-		}
+			SlateIM::Text(TEXT("Num Items "));
+			SlateIM::MinWidth(50.f);
+			if (SlateIM::EditableText(NumItemsText))
+			{
+				LiveNumItems = FCString::Atoi(*NumItemsText);
+			}
 
-		if (SlateIM::Button(TEXT("Regenerate")))
-		{
-			NumItems = FCString::Atoi(*NumItemsText);
-		}
+			if (SlateIM::Button(TEXT("Regenerate")))
+			{
+				NumItems = FCString::Atoi(*NumItemsText);
+			}
 
-		int32 NumTableItems = NumItems;
-		SlateIM::CheckBox(TEXT("Live Update Table?"), bShouldLiveUpdateTable);
-		if (bShouldLiveUpdateTable)
-		{
-			NumTableItems = LiveNumItems;
+			NumTableItems = NumItems;
+			SlateIM::CheckBox(TEXT("Live Update Table?"), bShouldLiveUpdateTable);
+			if (bShouldLiveUpdateTable)
+			{
+				NumTableItems = LiveNumItems;
+			}
 		}
 		SlateIM::EndHorizontalStack();
 
@@ -533,75 +595,7 @@ void FSlateIMTestWidget::Draw()
 			SlateIM::EndTable();
 		}
 		SlateIM::EndHorizontalStack();
-
-		// Graph Examples
-		{
-			SCOPED_NAMED_EVENT_TEXT("Graph Example", FColorList::Goldenrod);
-			SlateIM::BeginHorizontalStack();
-			{
-				if (SquareGraphValues.Num() >= 100)
-				{
-					SquareGraphValues.PopFront();
-				}
-				const double SquareValue = (GFrameCounter / 10) % 2;
-				SquareGraphValues.Emplace(SquareValue);
-				SlateIM::Fill();
-				SlateIM::MinHeight(200.f);
-				SlateIM::BeginGraph();
-				SlateIM::GraphLine(SquareGraphValues.Compact(), FLinearColor::White, 3.f, FDoubleRange(0, 1.0));
-				SlateIM::EndGraph();
-
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SquareValue));
-
-				const double NextSinX = SinGraphValues.Last().X + 1.0;
-				const double NextCosX = CosGraphValues.Last().X + 1.0;
-				const double NextTanX = TanGraphValues.Last().X + 1.0;
-				if (GFrameCounter % 4 == 0)
-				{
-					if (SinGraphValues.Num() >= 100)
-					{
-						SinGraphValues.PopFront();
-					}
-					SinGraphValues.Emplace(NextSinX, FMath::Sin(NextSinX/4.0));
-					
-					if (CosGraphValues.Num() >= 100)
-					{
-						CosGraphValues.PopFront();
-					}
-					CosGraphValues.Emplace(NextCosX, FMath::Cos(NextCosX/4.0));
-					
-					if (TanGraphValues.Num() >= 100)
-					{
-						TanGraphValues.PopFront();
-					}
-					TanGraphValues.Emplace(NextTanX, FMath::Tan(NextTanX/4.0));
-				}
-				SlateIM::Fill();
-				SlateIM::MinHeight(200.f);
-				SlateIM::BeginGraph();
-				SlateIM::GraphLine(SinGraphValues.Compact(), FColor::Orange, 1.f, FDoubleRange(NextSinX - 100.0, NextSinX), FDoubleRange(-1.5, 1.5));
-				SlateIM::GraphLine(CosGraphValues.Compact(), FLinearColor::Green, 1.f, FDoubleRange(NextCosX - 100.0, NextCosX), FDoubleRange(-1.5, 1.5));
-				SlateIM::GraphLine(TanGraphValues.Compact(), FColor::Magenta, 1.f, FDoubleRange(NextTanX - 100.0, NextTanX), FDoubleRange(-1.5, 1.5));
-				SlateIM::EndGraph();
-
-				SlateIM::MinWidth(50.f);
-				SlateIM::MaxWidth(50.f);
-				SlateIM::BeginVerticalStack();
-				SlateIM::Fill();
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SinGraphValues.Last().Y), FColor::Orange);
-				SlateIM::Fill();
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), CosGraphValues.Last().Y), FLinearColor::Green);
-				SlateIM::Fill();
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::Text(FString::Printf(TEXT("%0.3lf"), TanGraphValues.Last().Y), FColor::Magenta);
-				SlateIM::EndVerticalStack();
-			}
-			SlateIM::EndHorizontalStack();
-		}
-
+		
 		// Tree Example
 		{
 			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
@@ -609,6 +603,7 @@ void FSlateIMTestWidget::Draw()
 			SlateIM::MinWidth(500.f);
 			SlateIM::MinHeight(200.f);
 			SlateIM::MaxHeight(200.f);
+			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::VAlign(VAlign_Fill);
 			SlateIM::BeginTable(nullptr, TableRowStyle);
 			SlateIM::AddTableColumn(TEXT("Name"));
@@ -624,7 +619,7 @@ void FSlateIMTestWidget::Draw()
 					SlateIM::VAlign(VAlign_Center);
 					SlateIM::Text(TEXT("Continent"));
 				}
-				
+			
 				if (SlateIM::NextTableCell())
 				{
 					SlateIM::VAlign(VAlign_Center);
@@ -673,7 +668,7 @@ void FSlateIMTestWidget::Draw()
 							}
 						}
 						SlateIM::EndTableRowChildren();
-					
+				
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
@@ -737,7 +732,7 @@ void FSlateIMTestWidget::Draw()
 							}
 						}
 						SlateIM::EndTableRowChildren();
-						
+					
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
@@ -767,100 +762,313 @@ void FSlateIMTestWidget::Draw()
 				}
 				SlateIM::EndTableRowChildren();
 			}
-			
+		
 			SlateIM::EndTable();
-		}
-
-		// Inputs example
-		{
-			SlateIM::BeginHorizontalStack();
-			{
-				SlateIM::BeginVerticalStack();
-				SlateIM::BeginHorizontalStack();
-				SlateIM::Spacer(FVector2D(50, 50));
-				{
-					WBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::W));
-					SlateIM::MinWidth(50.f);
-					SlateIM::MinHeight(50.f);
-					SlateIM::MaxWidth(50.f);
-					SlateIM::MaxHeight(50.f);
-					SlateIM::BeginBorder(&WBrush);
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::Text(TEXT("W"), FLinearColor::White);
-					SlateIM::EndBorder();
-				}
-				SlateIM::Spacer(FVector2D(50, 50));
-				SlateIM::EndHorizontalStack();
-				SlateIM::BeginHorizontalStack();
-				{
-					ABrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::A));
-					SlateIM::MinWidth(50.f);
-					SlateIM::MinHeight(50.f);
-					SlateIM::MaxWidth(50.f);
-					SlateIM::MaxHeight(50.f);
-					SlateIM::BeginBorder(&ABrush);
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::Text(TEXT("A"), FLinearColor::White);
-					SlateIM::EndBorder();
-				}
-				{
-					SBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::S));
-					SlateIM::MinWidth(50.f);
-					SlateIM::MinHeight(50.f);
-					SlateIM::MaxWidth(50.f);
-					SlateIM::MaxHeight(50.f);
-					SlateIM::BeginBorder(&SBrush);
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::Text(TEXT("S"), FLinearColor::White);
-					SlateIM::EndBorder();
-				}
-				{
-					DBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::D));
-					SlateIM::MinWidth(50.f);
-					SlateIM::MinHeight(50.f);
-					SlateIM::MaxWidth(50.f);
-					SlateIM::MaxHeight(50.f);
-					SlateIM::BeginBorder(&DBrush);
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::Text(TEXT("D"), FLinearColor::White);
-					SlateIM::EndBorder();
-				}
-				SlateIM::EndHorizontalStack();
-				SlateIM::EndVerticalStack();
-			}
-
-			{
-				SlateIM::BeginVerticalStack();
-				SlateIM::Text(TEXT("Right Stick X-value"));
-				const float NormalizedAnalogXValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightX)) * 0.5f;
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::ProgressBar(NormalizedAnalogXValue);
-				
-				SlateIM::Fill();
-				SlateIM::Spacer(FVector2D(1.f, 1.f));
-				
-				SlateIM::Text(TEXT("Right Stick Y-value"));
-				const float NormalizedAnalogYValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightY)) * 0.5f;
-				SlateIM::VAlign(VAlign_Center);
-				SlateIM::ProgressBar(NormalizedAnalogYValue);
-				SlateIM::EndVerticalStack();
-			}
-			SlateIM::EndHorizontalStack();
-		}
-
-		if (bShouldBeDisabled)
-		{
-			SlateIM::EndDisabledState();
 		}
 	}
 	SlateIM::EndScrollBox();
-	SlateIM::EndBorder();
+}
 
-	bRefreshComboItems = false;
+void FSlateIMTestWidget::DrawGraphs()
+{
+	SCOPED_NAMED_EVENT_TEXT("Graphs", FColorList::Goldenrod);
+	SlateIM::BeginHorizontalStack();
+	{
+		if (SquareGraphValues.Num() >= 100)
+		{
+			SquareGraphValues.PopFront();
+		}
+		const double SquareValue = (GFrameCounter / 10) % 2;
+		SquareGraphValues.Emplace(SquareValue);
+		SlateIM::Fill();
+		SlateIM::MinHeight(200.f);
+		SlateIM::BeginGraph();
+		SlateIM::GraphLine(SquareGraphValues.Compact(), FLinearColor::White, 3.f, FDoubleRange(0, 1.0));
+		SlateIM::EndGraph();
+
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SquareValue));
+
+		const double NextSinX = SinGraphValues.Last().X + 1.0;
+		const double NextCosX = CosGraphValues.Last().X + 1.0;
+		const double NextTanX = TanGraphValues.Last().X + 1.0;
+		if (GFrameCounter % 4 == 0)
+		{
+			if (SinGraphValues.Num() >= 100)
+			{
+				SinGraphValues.PopFront();
+			}
+			SinGraphValues.Emplace(NextSinX, FMath::Sin(NextSinX/4.0));
+		
+			if (CosGraphValues.Num() >= 100)
+			{
+				CosGraphValues.PopFront();
+			}
+			CosGraphValues.Emplace(NextCosX, FMath::Cos(NextCosX/4.0));
+		
+			if (TanGraphValues.Num() >= 100)
+			{
+				TanGraphValues.PopFront();
+			}
+			TanGraphValues.Emplace(NextTanX, FMath::Tan(NextTanX/4.0));
+		}
+		SlateIM::Fill();
+		SlateIM::MinHeight(200.f);
+		SlateIM::BeginGraph();
+		SlateIM::GraphLine(SinGraphValues.Compact(), FColor::Orange, 1.f, FDoubleRange(NextSinX - 100.0, NextSinX), FDoubleRange(-1.5, 1.5));
+		SlateIM::GraphLine(CosGraphValues.Compact(), FLinearColor::Green, 1.f, FDoubleRange(NextCosX - 100.0, NextCosX), FDoubleRange(-1.5, 1.5));
+		SlateIM::GraphLine(TanGraphValues.Compact(), FColor::Magenta, 1.f, FDoubleRange(NextTanX - 100.0, NextTanX), FDoubleRange(-1.5, 1.5));
+		SlateIM::EndGraph();
+
+		SlateIM::MinWidth(50.f);
+		SlateIM::MaxWidth(50.f);
+		SlateIM::BeginVerticalStack();
+		SlateIM::Fill();
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::Text(FString::Printf(TEXT("%0.3lf"), SinGraphValues.Last().Y), FColor::Orange);
+		SlateIM::Fill();
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::Text(FString::Printf(TEXT("%0.3lf"), CosGraphValues.Last().Y), FLinearColor::Green);
+		SlateIM::Fill();
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::Text(FString::Printf(TEXT("%0.3lf"), TanGraphValues.Last().Y), FColor::Magenta);
+		SlateIM::EndVerticalStack();
+	}
+	SlateIM::EndHorizontalStack();
+}
+
+void FSlateIMTestWidget::DrawInputs()
+{
+	SCOPED_NAMED_EVENT_TEXT("Inputs", FColorList::Goldenrod);
+	SlateIM::HAlign(HAlign_Center);
+	SlateIM::BeginHorizontalStack();
+	{
+		SlateIM::BeginVerticalStack();
+		SlateIM::BeginHorizontalStack();
+		SlateIM::Spacer(FVector2D(50, 50));
+		{
+			WBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::W));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&WBrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("W"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		SlateIM::Spacer(FVector2D(50, 50));
+		SlateIM::EndHorizontalStack();
+		SlateIM::BeginHorizontalStack();
+		{
+			ABrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::A));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&ABrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("A"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		{
+			SBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::S));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&SBrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("S"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		{
+			DBrush = FSlateColorBrush(SlateIM::Private::GetKeyStateColor(EKeys::D));
+			SlateIM::MinWidth(50.f);
+			SlateIM::MinHeight(50.f);
+			SlateIM::MaxWidth(50.f);
+			SlateIM::MaxHeight(50.f);
+			SlateIM::BeginBorder(&DBrush);
+			SlateIM::HAlign(HAlign_Center);
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Text(TEXT("D"), FLinearColor::White);
+			SlateIM::EndBorder();
+		}
+		SlateIM::EndHorizontalStack();
+		SlateIM::EndVerticalStack();
+	}
+
+	{
+		SlateIM::BeginVerticalStack();
+		SlateIM::Text(TEXT("Right Stick X-value"));
+		const float NormalizedAnalogXValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightX)) * 0.5f;
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::ProgressBar(NormalizedAnalogXValue);
+	
+		SlateIM::Fill();
+		SlateIM::Spacer(FVector2D(1.f, 1.f));
+	
+		SlateIM::Text(TEXT("Right Stick Y-value"));
+		const float NormalizedAnalogYValue = (1.f + SlateIM::GetKeyAnalogValue(EKeys::Gamepad_RightY)) * 0.5f;
+		SlateIM::VAlign(VAlign_Center);
+		SlateIM::ProgressBar(NormalizedAnalogYValue);
+		SlateIM::EndVerticalStack();
+	}
+	SlateIM::EndHorizontalStack();
+}
+
+void FSlateIMTestWidget::DrawTabs()
+{
+	SCOPED_NAMED_EVENT_TEXT("Tabs", FColorList::Goldenrod);
+	{
+		SlateIM::Text(TEXT("Splitters"));
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::Fill();
+		SlateIM::BeginTabGroup(TEXT("SlateIMTabTesting1"));
+		{
+			SlateIM::BeginTabSplitter(Orient_Horizontal);
+			{
+				SlateIM::TabSplitterSizeCoefficient(0.3f);
+				SlateIM::BeginTabStack();
+				{
+					if (SlateIM::BeginTab(TEXT("Left Tab"), FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Symbols.LeftArrow"))))
+					{
+						// Fill so that the text autowrapping updates properly as the splitter is adjusted by the user
+						SlateIM::HAlign(HAlign_Fill);
+						SlateIM::Text(TEXT("Left Tab taking up 30% of the horizontal space"));
+					}
+					SlateIM::EndTab();
+					if (SlateIM::BeginTab(TEXT("Right Tab"), FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Symbols.RightArrow"))))
+					{
+						// Fill so that the text autowrapping updates properly as the splitter is adjusted by the user
+						SlateIM::HAlign(HAlign_Fill);
+						SlateIM::Text(TEXT("Right Tab taking up 30% of the horizontal space"));
+					}
+					SlateIM::EndTab();
+				}
+				SlateIM::EndTabStack();
+			
+				SlateIM::TabSplitterSizeCoefficient(0.7f);
+				SlateIM::BeginTabSplitter(Orient_Vertical);
+				{
+					SlateIM::TabSplitterSizeCoefficient(0.3f);
+					SlateIM::BeginTabStack();
+					{
+						if (SlateIM::BeginTab(TEXT("Tab 1")))
+						{
+							// Fill so that the text autowrapping updates properly as the splitter is adjusted by the user
+							SlateIM::HAlign(HAlign_Fill);
+							SlateIM::Text(TEXT("Tab that takes up 30% of the vertical space"));
+						}
+						SlateIM::EndTab();
+					}
+					SlateIM::EndTabStack();
+				
+					SlateIM::TabSplitterSizeCoefficient(0.7f);
+					SlateIM::BeginTabStack();
+					{
+						if (SlateIM::BeginTab(TEXT("Tab 2")))
+						{
+							// Fill so that the text autowrapping updates properly as the splitter is adjusted by the user
+							SlateIM::HAlign(HAlign_Fill);
+							SlateIM::Text(TEXT("Tab that takes up 70% of the vertical space"));
+						}
+						SlateIM::EndTab();
+					}
+					SlateIM::EndTabStack();
+				}
+				SlateIM::EndTabSplitter();
+			}
+			SlateIM::EndTabSplitter();
+		}
+		SlateIM::EndTabGroup();
+	}
+	SlateIM::Spacer(FVector2D(1.f, 20.f));
+	{
+		SlateIM::Text(TEXT("Dynamic Tabs"));
+		SlateIM::BeginHorizontalStack();
+		if (SlateIM::Button(TEXT("Add Tab")))
+		{
+			++DynamicTabCount;
+		}
+		if (SlateIM::Button(TEXT("Remove Tab")))
+		{
+			DynamicTabCount = FMath::Max(0, DynamicTabCount - 1);
+		}
+		SlateIM::EndHorizontalStack();
+		
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::Fill();
+		SlateIM::BeginTabGroup(TEXT("SlateIMTabTesting2"));
+		{
+			SlateIM::BeginTabStack();
+			{
+				for (int32 i = 0; i < DynamicTabCount; i++)
+				{
+					if (SlateIM::BeginTab(*FString::Printf(TEXT("DynamicTab%d"), i), FSlateIcon(), FText::Format(INVTEXT("Tab {0}"), FText::AsNumber(i + 1))))
+					{
+						SlateIM::Text(FString::Printf(TEXT("Tab %d Content"), i + 1));
+					}
+					SlateIM::EndTab();
+				}
+			}
+			SlateIM::EndTabStack();
+		}
+		SlateIM::EndTabGroup();
+	}
+	SlateIM::Spacer(FVector2D(1.f, 20.f));
+	{
+		SlateIM::Text(TEXT("Nested Tab Groups"));
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::VAlign(VAlign_Fill);
+		SlateIM::Fill();
+		SlateIM::BeginTabGroup(TEXT("SlateIMTabTesting3"));
+		SlateIM::BeginTabStack();
+		{
+			if (SlateIM::BeginTab(TEXT("Tab 1")))
+			{
+				SlateIM::Text(TEXT("See Tab 2 for Nested Tabs"));
+			}
+			SlateIM::EndTab();
+
+			if (SlateIM::BeginTab(TEXT("Tab 2")))
+			{
+				SlateIM::Fill();
+				SlateIM::HAlign(HAlign_Fill);
+				SlateIM::BeginTabGroup(TEXT("SlateIMTabTestingNestedTabs"));
+				SlateIM::BeginTabStack();
+				{
+					if (SlateIM::BeginTab(TEXT("Nested Tab 1")))
+					{
+						SlateIM::Text(TEXT("Nested Tab 1 Content"));
+					}
+					SlateIM::EndTab();
+			
+					if (SlateIM::BeginTab(TEXT("Nested Tab 2")))
+					{
+						SlateIM::Text(TEXT("Nested Tab 2 Content"));
+					}
+					SlateIM::EndTab();
+			
+					if (SlateIM::BeginTab(TEXT("Nested Tab 3")))
+					{
+						SlateIM::Text(TEXT("Nested Tab 3 Content"));
+					}
+					SlateIM::EndTab();
+				}
+				SlateIM::EndTabStack();
+				SlateIM::EndTabGroup();
+			}
+			SlateIM::EndTab();
+		}
+		SlateIM::EndTabStack();
+		SlateIM::EndTabGroup();
+	}
 }
 
 void FSlateStyleBrowser::DrawWindow(float DeltaTime)

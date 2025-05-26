@@ -128,6 +128,8 @@ namespace SlateIM
 		void PopContainer();
 		template<typename ContainerType>
 		TSharedPtr<ContainerType> GetCurrentContainer() const;
+		template<typename ContainerType>
+		TSharedPtr<ContainerType> FindMostRecentContainer() const;
 		const FContainerNode* GetCurrentContainerNode() const;
 		
 		void PushMenuRoot(TSharedPtr<SImContextMenuAnchor>& MenuRoot);
@@ -249,6 +251,23 @@ namespace SlateIM
 		if (Container && Container->IsA<ContainerType>())
 		{
 			return StaticCastSharedPtr<ContainerType>(Container);
+		}
+
+		return nullptr;
+	}
+
+	template <typename ContainerType>
+	TSharedPtr<ContainerType> FSlateIMManager::FindMostRecentContainer() const
+	{
+		static_assert(std::is_base_of_v<ISlateIMContainer, ContainerType>, "ContainerType must derive from ISlateIMContainer");
+
+		for (int32 i = CurrentRoot->CurrentContainerStack.Num() - 1; i >= 0; --i)
+		{
+			TSharedPtr<ISlateIMContainer> Container = CurrentRoot->CurrentContainerStack[i].Widget;
+			if (Container && Container->IsA<ContainerType>())
+			{
+				return StaticCastSharedPtr<ContainerType>(Container);
+			}
 		}
 
 		return nullptr;

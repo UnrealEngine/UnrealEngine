@@ -59,6 +59,7 @@ namespace SlateIM
 		{
 			TextBlock =
 				SNew(STextBlock)
+				.AutoWrapText(true)
 				.Text(FText::FromStringView(InText))
 				.ColorAndOpacity(Color);
 
