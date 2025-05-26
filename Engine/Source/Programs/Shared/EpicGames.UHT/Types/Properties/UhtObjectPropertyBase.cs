@@ -680,8 +680,7 @@ namespace EpicGames.UHT.Types
 		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
 			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
-				args.ConditionalLogPointerUsage(args.Config.EngineObjectPtrMemberBehavior, args.Config.EnginePluginObjectPtrMemberBehavior,
-					args.Config.NonEngineObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
+				args.ConditionalLogPointerUsage(args.Config.ObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
 				if (referencedClass.IsChildOf(args.Session.UClass))
 				{
 					// UObject specifies that there is no limiter

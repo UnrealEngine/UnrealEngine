@@ -344,15 +344,12 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Logs message for Object pointers to convert UObject* to TObjectPtr or the reverse
 		/// </summary>
-		/// <param name="engineBehavior">Expected behavior for engine types</param>
-		/// <param name="enginePluginBehavior">Expected behavior for engine plugin types</param>
-		/// <param name="nonEngineBehavior">Expected behavior for non-engine types</param>
+		/// <param name="behaviorSet">Behavior set being tested against</param>
 		/// <param name="pointerTypeDesc">Description of the pointer type</param>
 		/// <param name="typeStartPos">Starting character position of the type</param>
 		/// <param name="alternativeTypeDesc">Suggested alternate declaration</param>
 		/// <exception cref="UhtIceException">Thrown if the behavior type is unexpected</exception>
-		public readonly void ConditionalLogPointerUsage(UhtIssueBehavior engineBehavior, UhtIssueBehavior enginePluginBehavior,
-			UhtIssueBehavior nonEngineBehavior, string pointerTypeDesc, int typeStartPos, string? alternativeTypeDesc)
+		public readonly void ConditionalLogPointerUsage(UhtIssueBehaviorSet behaviorSet, string pointerTypeDesc, int typeStartPos, string? alternativeTypeDesc)
 		{
 			if (PropertySettings.PropertyCategory != UhtPropertyCategory.Member)
 			{
@@ -360,18 +357,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			UhtModule module = PropertySettings.Outer.Module;
-			UhtIssueBehavior behavior = nonEngineBehavior;
-			if (module.IsPartOfEngine)
-			{
-				if (module.IsPlugin)
-				{
-					behavior = enginePluginBehavior;
-				}
-				else
-				{
-					behavior = engineBehavior;
-				}
-			}
+			UhtIssueBehavior behavior = behaviorSet.GetBehavior(module);
 
 			// HACK for CoreUObject tests - allow raw pointers in non-intrinsic classes there.
 			if (module.ShortName == "CoreUObject" && PropertySettings.Outer.HeaderFile.ModuleRelativeFilePath.StartsWith("Tests", StringComparison.InvariantCultureIgnoreCase))

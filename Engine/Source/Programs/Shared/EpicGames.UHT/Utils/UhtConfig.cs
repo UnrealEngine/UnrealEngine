@@ -30,6 +30,63 @@ namespace EpicGames.UHT.Utils
 	};
 
 	/// <summary>
+	/// Collection of the behaviors for engine, engine plugin, and non engine projects
+	/// </summary>
+	public struct UhtIssueBehaviorSet
+	{
+
+		/// <summary>
+		/// Behavior for engine projects that aren't engine plugins
+		/// </summary>
+		public UhtIssueBehavior Engine { get; init; }
+
+		/// <summary>
+		/// Behavior for engine plugin projects
+		/// </summary>
+		public UhtIssueBehavior EnginePlugin { get; init; }
+
+		/// <summary>
+		/// Behavior for non engine projects
+		/// </summary>
+		public UhtIssueBehavior NonEngine { get; init; }
+
+		/// <summary>
+		/// Construct a behavior set
+		/// </summary>
+		/// <param name="engine">Behavior for engine projects that aren't engine plugins</param>
+		/// <param name="enginePlugin">Behavior for engine plugin projects</param>
+		/// <param name="nonEngine">Behavior for non engine projects</param>
+		public UhtIssueBehaviorSet(UhtIssueBehavior engine, UhtIssueBehavior enginePlugin, UhtIssueBehavior nonEngine)
+		{
+			Engine = engine;
+			EnginePlugin = enginePlugin;
+			NonEngine = nonEngine;
+		}
+
+		/// <summary>
+		/// Construct a behavior set where the engine plugin setting is the same as the engine setting
+		/// </summary>
+		/// <param name="engine">Behavior for engine projects that aren't engine plugins</param>
+		/// <param name="nonEngine">Behavior for non engine projects</param>
+		public UhtIssueBehaviorSet(UhtIssueBehavior engine, UhtIssueBehavior nonEngine)
+		{
+			Engine = engine;
+			EnginePlugin = engine;
+			NonEngine = nonEngine;
+		}
+
+		/// <summary>
+		/// Return the behavior based on the module type
+		/// </summary>
+		/// <param name="module"></param>
+		/// <returns></returns>
+		public readonly UhtIssueBehavior GetBehavior(UhtModule module)
+		{
+			return module.IsPartOfEngine ? (module.IsPlugin ? EnginePlugin : Engine) : NonEngine;
+		}
+	}
+
+	/// <summary>
 	/// Interface for accessing configuration data.  Since UnrealBuildTool depends on EpicGames.UHT and all 
 	/// of the configuration support exists in UBT, configuration data must be accessed through an interface.
 	/// </summary>
@@ -41,34 +98,24 @@ namespace EpicGames.UHT.Utils
 		public EGeneratedCodeVersion DefaultGeneratedCodeVersion { get; }
 
 		/// <summary>
-		/// Pointer warning for native pointers in the engine
+		/// Pointer warning for native pointers
 		/// </summary>
-		public UhtIssueBehavior EngineNativePointerMemberBehavior { get; }
+		public UhtIssueBehaviorSet NativePointerMemberBehavior { get; }
 
 		/// <summary>
-		/// Pointer warning for object pointers in the engine
+		/// Pointer warning for object pointers
 		/// </summary>
-		public UhtIssueBehavior EngineObjectPtrMemberBehavior { get; }
+		public UhtIssueBehaviorSet ObjectPtrMemberBehavior { get; }
 
 		/// <summary>
-		/// Pointer warning for native pointers in engine plugins
+		/// Behavior for when generated headers aren't properly included.
 		/// </summary>
-		public UhtIssueBehavior EnginePluginNativePointerMemberBehavior { get; }
+		public UhtIssueBehaviorSet MissingGeneratedHeaderIncludeBehavior { get; }
 
 		/// <summary>
-		/// Pointer warning for object pointers in engine plugins
+		/// Behavior for when enum underlying types aren't set for engine code.
 		/// </summary>
-		public UhtIssueBehavior EnginePluginObjectPtrMemberBehavior { get; }
-
-		/// <summary>
-		/// Pointer warning for native pointers outside the engine
-		/// </summary>
-		public UhtIssueBehavior NonEngineNativePointerMemberBehavior { get; }
-
-		/// <summary>
-		/// Pointer warning for object pointers outside the engine
-		/// </summary>
-		public UhtIssueBehavior NonEngineObjectPtrMemberBehavior { get; }
+		public UhtIssueBehaviorSet EnumUnderlyingTypeNotSet { get; }
 
 		/// <summary>
 		/// If true, deprecation warnings should be shown
@@ -84,26 +131,6 @@ namespace EpicGames.UHT.Utils
 		/// If true, UInterface properties are enabled in RigVM
 		/// </summary>
 		public bool AreRigVMUInterfaceProeprtiesEnabled { get; }
-
-		/// <summary>
-		/// Behavior for when generated headers aren't properly included in engine code.
-		/// </summary>
-		public UhtIssueBehavior EngineMissingGeneratedHeaderIncludeBehavior { get; }
-
-		/// <summary>
-		/// Behavior for when generated headers aren't properly included in non-engine code.
-		/// </summary>
-		public UhtIssueBehavior NonEngineMissingGeneratedHeaderIncludeBehavior { get; }
-
-		/// <summary>
-		/// Behavior for when enum underlying types aren't set for engine code.
-		/// </summary>
-		public UhtIssueBehavior EngineEnumUnderlyingTypeNotSet { get; }
-
-		/// <summary>
-		/// Behavior for when enum underlying types aren't set for non engine code.
-		/// </summary>
-		public UhtIssueBehavior NonEngineEnumUnderlyingTypeNotSet { get; }
 
 		/// <summary>
 		/// Collection of all known documentation policies

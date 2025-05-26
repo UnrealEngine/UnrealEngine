@@ -1251,8 +1251,7 @@ namespace EpicGames.UHT.Parsers
 				// TVal seems to prevent the Init method from working.
 				if (!propertySettings.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TNonNullPtr))
 				{
-					args.ConditionalLogPointerUsage(args.Config.EngineNativePointerMemberBehavior, args.Config.EnginePluginNativePointerMemberBehavior,
-						args.Config.NonEngineNativePointerMemberBehavior, "Native pointer", typeStartPos, "TObjectPtr");
+					args.ConditionalLogPointerUsage(args.Config.NativePointerMemberBehavior, "Native pointer", typeStartPos, "TObjectPtr");
 				}
 
 				if (propertySettings.PropertyCategory == UhtPropertyCategory.Member)

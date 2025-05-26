@@ -127,11 +127,8 @@ namespace EpicGames.UHT.Parsers
 
 					if (enumObject.CppForm != UhtEnumCppForm.EnumClass && enumObject.UnderlyingType == UhtEnumUnderlyingType.Unspecified)
 					{
-						UhtIssueBehavior enumUnderlyingTypeBehavior = enumObject.Module.IsPartOfEngine ? topScope.Session.Config!.EngineEnumUnderlyingTypeNotSet
-							: topScope.Session.Config!.NonEngineEnumUnderlyingTypeNotSet;
-
 						string logMessage = $"Underlying type must be specified.";
-						switch (enumUnderlyingTypeBehavior)
+						switch (topScope.Session.Config!.EnumUnderlyingTypeNotSet.GetBehavior(enumObject.Module))
 						{
 							case UhtIssueBehavior.AllowSilently:
 								break;

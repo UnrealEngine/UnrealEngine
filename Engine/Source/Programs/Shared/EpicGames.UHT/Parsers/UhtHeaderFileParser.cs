@@ -409,10 +409,7 @@ namespace EpicGames.UHT.Parsers
 
 				if (missingGeneratedHeader)
 				{
-					UhtIssueBehavior missingGeneratedHeaderBehavior = headerFile.Module.IsPartOfEngine ? headerFile.Session.Config!.EngineMissingGeneratedHeaderIncludeBehavior
-						: headerFile.Session.Config!.NonEngineMissingGeneratedHeaderIncludeBehavior;
-
-					switch (missingGeneratedHeaderBehavior) 
+					switch (headerFile.Session.Config!.MissingGeneratedHeaderIncludeBehavior.GetBehavior(headerFile.Module)) 
 					{
 						case UhtIssueBehavior.AllowSilently:
 							break;
