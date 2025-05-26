@@ -587,7 +587,7 @@ void FD3D12QueryAllocator::CloseAndReset(TMap<TRefCountPtr<FD3D12QueryHeap>, TAr
 
 FD3D12CopyScope::FD3D12CopyScope(FD3D12Device* Device, ED3D12SyncPointType SyncPointType, FD3D12SyncPointRef const& WaitSyncPoint)
 	: Device(Device)
-	, SyncPoint(FD3D12SyncPoint::Create(SyncPointType))
+	, SyncPoint(FD3D12SyncPoint::Create(SyncPointType, TEXT("CopyScope")))
 	, Context(*Device->ObtainContextCopy())
 {
 	if (WaitSyncPoint)
@@ -642,7 +642,7 @@ void FD3D12ContextCommon::FlushCommands(ED3D12FlushFlags FlushFlags)
 
 	if (EnumHasAnyFlags(FlushFlags, ED3D12FlushFlags::WaitForCompletion))
 	{
-		SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU);
+		SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("WaitForCompletion"));
 		SignalSyncPoint(SyncPoint);
 	}
 
@@ -839,7 +839,7 @@ void FD3D12DynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRH
 			TRHIPipelineArray<FD3D12SyncPointRef>& DeviceSyncPoints = Data->SyncPoints.Emplace_GetRef();
 			for (ERHIPipeline Pipeline : MakeFlagsRange(CreateInfo.SrcPipelines))
 			{
-				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly);
+				DeviceSyncPoints[Pipeline] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("Transition"));
 			}
 		}
 	}
@@ -913,7 +913,7 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 		TStaticArray<FD3D12SyncPointRef, MAX_NUM_GPUS> SyncPoints;
 		for (uint32 GPUIndex : SignalMask)
 		{
-			SyncPoints[GPUIndex] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly);
+			SyncPoints[GPUIndex] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("TransferResources"));
 			PhysicalContexts[GPUIndex]->SignalSyncPoint(SyncPoints[GPUIndex]);
 		}
 
@@ -1119,7 +1119,7 @@ void FD3D12CommandContextRedirector::RHITransferResourceSignal(TConstArrayView<F
 	uint32 FenceIndex = 0;
 	for (uint32 SrcGPUIndex : SrcGPUMask)
 	{
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly);
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("TransferReourceSignal"));
 		SyncPoint->AddRef();
 
 		PhysicalContexts[SrcGPUIndex]->SignalSyncPoint(SyncPoint);
@@ -1228,7 +1228,7 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransfer(TConstArrayView<FTransf
 	}
 
 	// Post-copy synchronization
-	FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly);
+	FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("RHICrossGPUTransfer"));
 	PhysicalContexts[Params[0].SrcGPUIndex]->SignalSyncPoint(SyncPoint);
 
 	for (FCrossGPUTransferFence* PostTransferSyncPoint : PostTransfer)
@@ -1243,7 +1243,7 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransferSignal(TConstArrayView<F
 {
 	for (FCrossGPUTransferFence* TransferSyncPoint : PreTransfer)
 	{
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly);
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUOnly, TEXT("RHICrossGPUTransferSignal"));
 		SyncPoint->AddRef();
 
 		PhysicalContexts[TransferSyncPoint->SignalGPUIndex]->SignalSyncPoint(SyncPoint);

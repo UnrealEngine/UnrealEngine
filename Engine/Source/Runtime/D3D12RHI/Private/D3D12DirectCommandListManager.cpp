@@ -61,7 +61,14 @@ void FD3D12DynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdLis
 	for (uint32 GPUIndex : RHICmdList.GetGPUMask())
 	{
 		checkf(Fence->SyncPoints[GPUIndex] == nullptr, TEXT("The fence for the current GPU node has already been issued."));
-		Fence->SyncPoints[GPUIndex] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU);
+
+		Fence->SyncPoints[GPUIndex] = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU,
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+		*FenceRHI->GetFName().ToString()
+#else 
+		TEXT("")
+#endif
+		);
 	}
 
 	Fence->NumPendingWriteCommands.Increment();

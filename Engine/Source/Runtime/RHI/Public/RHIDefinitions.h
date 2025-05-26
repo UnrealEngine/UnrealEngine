@@ -54,6 +54,13 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #endif
 #endif
 
+#ifndef RHI_USE_SYNC_POINT_DEBUG_NAME
+#if (UE_BUILD_SHIPPING)
+#define RHI_USE_SYNC_POINT_DEBUG_NAME	0
+#else
+#define RHI_USE_SYNC_POINT_DEBUG_NAME	1
+#endif
+#endif
 
 #ifndef RHI_RAYTRACING
 #define RHI_RAYTRACING 0

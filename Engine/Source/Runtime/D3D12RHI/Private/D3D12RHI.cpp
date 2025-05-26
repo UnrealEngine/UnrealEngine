@@ -411,7 +411,7 @@ void FD3D12DynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TU
 	{
 		FD3D12Payload* Payload = new FD3D12Payload(Queue);
 
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU);
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, GetD3DCommandQueueTypeName(Queue.QueueType) );
 		Payload->SyncPointsToSignal.Emplace(SyncPoint);
 		Prereqs.Add(SyncPoint->GetGraphEvent());
 

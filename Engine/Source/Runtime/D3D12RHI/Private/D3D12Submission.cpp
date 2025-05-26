@@ -6,6 +6,7 @@
 #include "HAL/RunnableThread.h"
 #include "IRenderCaptureProvider.h"
 #include "Stats/ThreadIdleStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #ifndef D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES
 #define D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES 1
@@ -964,6 +965,10 @@ void FD3D12PayloadBase::AddQueueFenceWait(FD3D12Fence& InFence, uint64 InValue)
 	QueueFencesToWait.Add({ InFence, InValue });
 }
 
+UE_TRACE_EVENT_BEGIN(Cpu, SyncPoint_Wait, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, WaitingForName )
+UE_TRACE_EVENT_END()
+
 void FD3D12SyncPoint::Wait() const
 {
 	checkf(GraphEvent, TEXT("This sync point was not created with a CPU event. Cannot wait for completion on the CPU."));
@@ -971,7 +976,11 @@ void FD3D12SyncPoint::Wait() const
 	if (!GraphEvent->IsComplete())
 	{
 		// Block the calling thread until the graph event is signaled by the interrupt thread.
-		SCOPED_NAMED_EVENT_TEXT("SyncPoint_Wait", FColor::Turquoise);
+#if CPUPROFILERTRACE_ENABLED
+		UE_TRACE_LOG_SCOPED_T(Cpu, SyncPoint_Wait, CpuChannel)
+			<< SyncPoint_Wait.WaitingForName(GetDebugName());
+#endif // CPUPROFILERTRACE_ENABLED
+
 		FD3D12DynamicRHI::GetD3DRHI()->ProcessInterruptQueueUntil(GraphEvent);
 	}
 

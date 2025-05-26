@@ -86,7 +86,10 @@ class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
 	TOptional<FD3D12ResolvedFence> ResolvedFence;
 	FGraphEventRef GraphEvent;
 
-	FD3D12SyncPoint(ED3D12SyncPointType Type)
+	FD3D12SyncPoint(ED3D12SyncPointType Type, const TCHAR* InDebugName)
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+		:DebugName(InDebugName)
+#endif
 	{
 		if (Type == ED3D12SyncPointType::GPUAndCPU)
 		{
@@ -95,10 +98,10 @@ class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
 	}
 
 public:
-	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type)
+	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type, const TCHAR* InDebugName)
 	{
 		LLM_SCOPE_BYNAME(TEXT("RHIMisc/CreateSyncPoint"));
-		return new FD3D12SyncPoint(Type);
+		return new FD3D12SyncPoint(Type, InDebugName);
 	}
 
 	bool IsComplete() const
@@ -138,6 +141,22 @@ public:
 	{
 		MemoryPool.Push(Pointer);
 	}
+	 
+	inline const TCHAR* GetDebugName() const
+	{
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+		return DebugName;
+#else
+		return TEXT("SyncPointBusyWait");
+#endif
+	}
+
+private:
+
+#if RHI_USE_SYNC_POINT_DEBUG_NAME
+	const TCHAR* DebugName = nullptr;
+#endif
+
 };
 
 struct FD3D12CommitReservedResourceDesc
