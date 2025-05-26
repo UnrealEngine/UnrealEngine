@@ -453,6 +453,7 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void CountNumNodesPerDepthRec(FBaseTreeNode* InRoot, TArray<int32>& InOutNumNodesPerDepth, int32 InDepth, int32 InMaxDepth, int32 InMaxNodes) const;
+	void ApplyNodeExpansion(const FTableTreeNodePtr& InNode);
 	void SetExpandValueForChildGroups(FBaseTreeNode* InRoot, int32 InMaxExpandedNodes, int32 MaxDepthToExpand, bool InValue);
 	void SetExpandValueForChildGroupsRec(FBaseTreeNode* InRoot, int32 InDepth, int32 InMaxDepth, bool InValue);
 
@@ -548,12 +549,6 @@ protected:
 	/** A filtered array of group nodes to be displayed in the tree widget. */
 	TArray<FTableTreeNodePtr> FilteredGroupNodes;
 
-	/** Currently expanded group nodes. */
-	TSet<FTableTreeNodePtr> ExpandedNodes;
-
-	/** If true, the expanded nodes have been saved before applying a text filter. Only used when bRunInAsyncMode==false. */
-	bool bExpansionSaved = false;
-
 	int32 MaxNodesToAutoExpand = 1000;
 	int32 MaxDepthToAutoExpand = 4;
 	int32 MaxNodesToExpand = 1000000;
@@ -635,7 +630,6 @@ protected:
 	FAsyncOperationProgress AsyncOperationProgress;
 	FGraphEventRef DispatchEvent;
 	TArray<TSharedPtr<FTableTaskInfo>> DataTaskInfos;
-	TArray<FTableTreeNodePtr> NodesToExpand;
 
 	//////////////////////////////////////////////////
 
