@@ -371,15 +371,6 @@ void UMetaHumanPerformance::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	// Default to mono footage for new created assets. The EDataInputType::DepthFootage default value
-	// of the InputType property would not be applicable if Depth Processing plugin is not present.
-	// Cant change the default value of InputType property without effecting existing assets.
-	// Do not attempt to change the InputType property of assets loaded from disk, only those newly created.
-	if (!HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(EObjectFlags::RF_WasLoaded)) 
-	{ 
-		InputType = EDataInputType::MonoFootage;
-	}
-
 	LoadDefaultTracker();
 	LoadDefaultSolver();
 	LoadDefaultControlRig();
