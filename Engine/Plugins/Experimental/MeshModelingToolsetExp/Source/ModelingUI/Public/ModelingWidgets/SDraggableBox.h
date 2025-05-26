@@ -11,7 +11,7 @@
  * Class that can be used to place a draggable box into a viewport or some other large widget as an
  * overlay. Just place the widget that you want to be draggable as the contents of SDraggableBoxOverlay.
  */
-class SDraggableBoxOverlay : public SCompoundWidget
+class UE_DEPRECATED(5.6, "Use UE::ToolWidgets::SDraggableBoxOverlay instead.") SDraggableBoxOverlay : public SCompoundWidget
 {
 public:
 
@@ -52,7 +52,7 @@ protected:
  * which will put its contents into a draggable box and properly handle the dragging without the
  * user having to set it up.
  */
-class SDraggableBox : public SCompoundWidget
+class UE_DEPRECATED(5.6, "SDraggableBox is now private. Use UE::ToolWidgets::SDraggableBoxOverlay instead.") SDraggableBox : public SCompoundWidget
 {
 public:
 
@@ -85,7 +85,7 @@ protected:
  * OnDragComplete delegate, it just triggers on any drop. This makes it possible to use it in any
  * viewports, not just the level editor.
  */
-class FDraggableBoxUIDragOperation : public FDragDropOperation
+class UE_DEPRECATED(5.6, "FDraggableBoxUIDragOperation is now private. Use UE::ToolWidgets::SDraggableBoxOverlay instead.") FDraggableBoxUIDragOperation : public FDragDropOperation
 {
 public:
 
@@ -105,15 +105,22 @@ public:
 	 *
 	 * @return a new FDockingDragOperation
 	 */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MODELINGUI_API static TSharedRef<FDraggableBoxUIDragOperation> New(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffset, 
 		const FVector2D& OwnerAreaSize, SDraggableBox::FOnDragComplete& OnDragComplete);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FDraggableBoxUIDragOperation() {}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
+	
 	/** The constructor is protected, so that this class can only be instantiated as a shared pointer. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MODELINGUI_API FDraggableBoxUIDragOperation(const TSharedRef<class SWidget>& InUIToBeDragged, const FVector2D InDecoratorOffsetFromCursor, 
 		const FVector2D& OwnerAreaSize, SDraggableBox::FOnDragComplete& OnDragCompletee);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Shared pointer to our contents, which are a weak pointer.
@@ -125,6 +132,8 @@ protected:
 
 	// Size of rectangle being dragged
 	FVector2D LastContentSize;
-
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SDraggableBox::FOnDragComplete OnDragComplete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

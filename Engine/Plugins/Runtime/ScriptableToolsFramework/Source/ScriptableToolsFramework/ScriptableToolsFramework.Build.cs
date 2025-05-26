@@ -35,7 +35,6 @@ public class ScriptableToolsFramework : ModuleRules
 				"InteractiveToolsFramework",
 				"ModelingComponents",
 				"UMG",
-				"ModelingUI"
 			}
 			);
 
@@ -45,7 +44,8 @@ public class ScriptableToolsFramework : ModuleRules
 			{
 				"Engine",
 				"Slate",
-				"SlateCore"
+				"SlateCore",
+				"ToolWidgets"
 			}
 			);
 

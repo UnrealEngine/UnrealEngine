@@ -10,9 +10,9 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h" // FMenuBuilder
 #include "InteractiveToolsContext.h"
 #include "Misc/AxisDisplayInfo.h"
-#include "ModelingWidgets/SDraggableBox.h" // SDraggableBoxOverlay
 #include "ModelingWidgets/STickDelegateWidget.h"
 #include "Transforms/TransformGizmoDataBinder.h"
+#include "Overlay/SDraggableBoxOverlay.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h" // SHorizontalBox
@@ -49,8 +49,9 @@ void STransformGizmoNumericalUIOverlay::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SAssignNew(DraggableBoxOverlay, SDraggableBoxOverlay)
-		.bPositionRelativeToBottom(bPositionRelativeToBottom)
+		SAssignNew(DraggableBoxOverlay, UE::ToolWidgets::SDraggableBoxOverlay)
+		.InitialAlignmentOffset({ DefaultLeftPadding, DefaultVerticalPadding })
+		.VAlign(bPositionRelativeToBottom ? VAlign_Bottom : VAlign_Top)
 		.Visibility_Lambda([this]()
 		{
 			return bIsEnabled && DataBinder->HasVisibleGizmo() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
@@ -69,8 +70,6 @@ void STransformGizmoNumericalUIOverlay::Construct(const FArguments& InArgs)
 
 	// Don't block things under the overlay.
 	SetVisibility(EVisibility::SelfHitTestInvisible);
-
-	ResetPositionInViewport();
 }
 
 STransformGizmoNumericalUIOverlay::~STransformGizmoNumericalUIOverlay()
@@ -468,7 +467,9 @@ void STransformGizmoNumericalUIOverlay::ResetPositionInViewport()
 {
 	if (DraggableBoxOverlay.IsValid())
 	{
-		DraggableBoxOverlay->SetBoxPosition(DefaultLeftPadding, DefaultVerticalPadding);
+		DraggableBoxOverlay->SetBoxHorizontalAlignment(HAlign_Left);
+		DraggableBoxOverlay->SetBoxVerticalAlignment(bPositionRelativeToBottom ? VAlign_Bottom : VAlign_Top);
+		DraggableBoxOverlay->SetBoxAlignmentOffset({ DefaultLeftPadding, DefaultVerticalPadding });
 	}
 }
 

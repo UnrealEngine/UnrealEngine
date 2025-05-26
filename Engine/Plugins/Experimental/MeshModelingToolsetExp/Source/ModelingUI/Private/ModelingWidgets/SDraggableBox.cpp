@@ -10,7 +10,7 @@
 #include "Widgets/SBoxPanel.h" // SVerticalBox
 #include "Widgets/SWindow.h"
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 {
 	// Depending on whether we're positioning relative to the bottom or top, we'll update the margin of the
@@ -68,6 +68,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 	]
 	;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void SDraggableBoxOverlay::SetBoxPosition(float HorizontalPosition, float VerticalPosition)
 {
@@ -111,6 +112,7 @@ FReply SDraggableBox::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FReply SDraggableBox::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// The drag/drop operation moves a transparent copy of our contents, so we should hide ourselves to make it
@@ -134,6 +136,7 @@ FReply SDraggableBox::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 
 	return FReply::Handled().BeginDragDrop(DragDropOperation);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // Drag operation:
 
@@ -158,13 +161,16 @@ void FDraggableBoxUIDragOperation::OnDragged(const FDragDropEvent& DragDropEvent
 	CursorDecoratorWindow->MoveWindowTo(TargetPosition);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TSharedRef<FDraggableBoxUIDragOperation> FDraggableBoxUIDragOperation::New(const TSharedRef<SWidget>& InUIToBeDragged, 
 	const FVector2D InDecoratorOffset, const FVector2D& OwnerAreaSize, SDraggableBox::FOnDragComplete& OnDragComplete)
 {
 	const TSharedRef<FDraggableBoxUIDragOperation> Operation = MakeShareable(new FDraggableBoxUIDragOperation(InUIToBeDragged, InDecoratorOffset, OwnerAreaSize, OnDragComplete));
 	return Operation;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FDraggableBoxUIDragOperation::FDraggableBoxUIDragOperation(const TSharedRef<class SWidget>& InUIToBeDragged, 
 	const FVector2D InDecoratorOffset, const FVector2D& OwnerAreaSize, SDraggableBox::FOnDragComplete& InOnDragComplete)
 	: UIBeingDragged(InUIToBeDragged)
@@ -183,3 +189,4 @@ FDraggableBoxUIDragOperation::FDraggableBoxUIDragOperation(const TSharedRef<clas
 	);
 
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

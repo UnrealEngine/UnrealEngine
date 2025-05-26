@@ -11,7 +11,7 @@
 
 class FTransformGizmoDataBinder;
 class SBorder;
-class SDraggableBoxOverlay;
+namespace UE::ToolWidgets { class SDraggableBoxOverlay; }
 class SWidget;
 class UInteractiveToolsContext;
 
@@ -110,7 +110,7 @@ protected:
 	// Holds the functionality that binds the displayed values to the gizmo.
 	TSharedPtr<FTransformGizmoDataBinder> DataBinder;
 
-	TSharedPtr<SDraggableBoxOverlay> DraggableBoxOverlay;
+	TSharedPtr<UE::ToolWidgets::SDraggableBoxOverlay> DraggableBoxOverlay;
 
 	// The part of the UI that changes when a different gizmo is chosen
 	TSharedPtr<SBorder> WidgetContents;

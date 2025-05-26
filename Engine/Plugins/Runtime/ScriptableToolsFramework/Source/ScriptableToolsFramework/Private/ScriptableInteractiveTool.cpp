@@ -23,9 +23,9 @@
 
 #include "Blueprint/UserWidget.h"
 #include "ContextObjectStore.h"
+#include "Overlay/SDraggableBoxOverlay.h"
 #include "Utility/ScriptableToolContextObjects.h"
 #include "Slate/SObjectWidget.h"
-#include "ModelingWidgets/SDraggableBox.h"
 #include "Components/Widget.h"
 
 
@@ -1286,7 +1286,7 @@ void UScriptableInteractiveTool::SetOverlayWidget(UUserWidget* Widget, bool bMak
 			TSharedRef<SWidget> WrappedWidget = Widget->TakeDerivedWidget<ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer>([](UUserWidget* Widget, TSharedRef<SWidget> Content) {
 				return SNew(ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer, Widget)
 					[
-						SNew(SDraggableBoxOverlay)
+						SNew(UE::ToolWidgets::SDraggableBoxOverlay)
 						[
 							Content
 						]
