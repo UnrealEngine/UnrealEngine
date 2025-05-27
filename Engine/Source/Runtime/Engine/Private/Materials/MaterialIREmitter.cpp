@@ -13,6 +13,12 @@
 
 #if WITH_EDITOR
 
+static TAutoConsoleVariable<bool> CVarMaterialIRDebugBreakOnPoison(
+	TEXT("r.Material.Translator.DebugBreakOnPoison"),
+	0,
+	TEXT("Whether the material translator break in the debugger when hitting a poison value in the IR.\n"),
+	ECVF_Default);
+
 namespace MIR
 {
 
@@ -574,6 +580,10 @@ FValueRef FEmitter::ConstantFloat4(UE::Math::TVector4<TFloat> InValue)
 
 FValueRef FEmitter::Poison()
 {
+ 	if (CVarMaterialIRDebugBreakOnPoison.GetValueOnGameThread())
+ 	{
+ 		UE_DEBUG_BREAK();
+ 	}
 	return FPoison::Get();
 }
 
