@@ -27,17 +27,6 @@ void FPinBoneData::PostSerialize(const FArchive& Ar)
 #endif // WITH_EDITORONLY_DATA
 }
 
-const FTransform& FPinBoneData::GetParentTransform(int32 BoneIndex, const FRetargetSkeleton& Skeleton, const TArray<FTransform>& Pose)
-{
-	int32 ParentIndex = Skeleton.GetParentIndex(BoneIndex);
-	if (ParentIndex == INDEX_NONE)
-	{
-		return FTransform::Identity;
-	}
-
-	return Pose[ParentIndex];
-}
-
 void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor)
 {
 	SourceScaleFactor = Processor.GetSourceScaleFactor();
@@ -51,8 +40,8 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
 	const TArray<FTransform>& ToRetargetPose = SkeletonToCopyTo.RetargetPoses.GetGlobalRetargetPose();
 
 	// get relevant transforms from the retarget poses
-	FTransform BoneToCopyFromParentRefPoseGlobal = GetParentTransform(BoneToCopyFrom.BoneIndex, SkeletonToCopyFrom, FromRetargetPose);
-	FTransform BoneToCopyToParentRefPoseGlobal = GetParentTransform(BoneToCopyTo.BoneIndex, SkeletonToCopyTo, ToRetargetPose);
+	FTransform BoneToCopyFromParentRefPoseGlobal = SkeletonToCopyFrom.GetParentTransform(BoneToCopyFrom.BoneIndex, FromRetargetPose);
+	FTransform BoneToCopyToParentRefPoseGlobal = SkeletonToCopyTo.GetParentTransform(BoneToCopyTo.BoneIndex, ToRetargetPose);
 	FTransform BoneToCopyFromRefPoseGlobal = FromRetargetPose[BoneToCopyFrom.BoneIndex];
 	FTransform BoneToCopyToRefPoseGlobal = ToRetargetPose[BoneToCopyTo.BoneIndex];
 
@@ -256,7 +245,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 	auto GetBoneToCopyFromCurrentVector = [PoseToCopyFrom, CopyFrom, PinData]()
 	{
 		const FTransform& BoneToCopyFromCurrent = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
-		const FTransform& ParentOfBoneToCopyFromCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyFrom.BoneIndex, CopyFrom, PoseToCopyFrom);
+		const FTransform& ParentOfBoneToCopyFromCurrent = CopyFrom.GetParentTransform(PinData.BoneToCopyFrom.BoneIndex, PoseToCopyFrom);
 		return BoneToCopyFromCurrent.GetTranslation() - ParentOfBoneToCopyFromCurrent.GetTranslation();
 	};
 	
@@ -282,7 +271,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 	case EPinBoneTranslationMode::CopyLocalPosition:
 		{
 			const FVector BoneToCopyFromCurrentVector = GetBoneToCopyFromCurrentVector();
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			const FTransform& ParentOfBoneToCopyToCurrent = CopyTo.GetParentTransform(PinData.BoneToCopyTo.BoneIndex, OutTargetGlobalPose);
 			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromCurrentVector);
 			break;
 		}
@@ -296,7 +285,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 			BoneToCopyFromTranslationCurrent.ToDirectionAndLength(BoneToCopyFromTranslationNorm, CurrentLength);
 			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (CurrentLength + RestPoseLengthDifference);
 		
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			const FTransform& ParentOfBoneToCopyToCurrent = CopyTo.GetParentTransform(PinData.BoneToCopyTo.BoneIndex, OutTargetGlobalPose);
 			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
 			break;
 		}
@@ -314,7 +303,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 			const double LengthOfBoneToCopyToInRefPose = PinData.LocalRefPoseBoneToCopyTo.GetTranslation().Size();
 			const FVector BoneToCopyFromRelativeOffset = BoneToCopyFromTranslationNorm * (LengthOfBoneToCopyToInRefPose * BoneLengthScaleFactor);
 		
-			const FTransform& ParentOfBoneToCopyToCurrent = FPinBoneData::GetParentTransform(PinData.BoneToCopyTo.BoneIndex, CopyTo, OutTargetGlobalPose);
+			const FTransform& ParentOfBoneToCopyToCurrent = CopyTo.GetParentTransform(PinData.BoneToCopyTo.BoneIndex, OutTargetGlobalPose);
 			Result.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
 			
 			break;

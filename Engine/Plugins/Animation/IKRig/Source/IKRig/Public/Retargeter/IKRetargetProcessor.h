@@ -101,6 +101,8 @@ struct FRetargetSkeleton
 
 	UE_API int32 GetParentIndex(const int32 BoneIndex) const;
 
+	const FTransform& GetParentTransform(const int32 BoneIndex, const TArray<FTransform>& InPose) const;
+
 	UE_API void UpdateGlobalTransformsBelowBone(
 		const int32 StartBoneIndex,
 		const TArray<FTransform>& InLocalPose,
@@ -206,6 +208,10 @@ struct FResolvedBoneChain
 		const TArray<FTransform>& InitialTransforms,
 		const TArray<FTransform>& CurrentTransforms,
 		const double& Param) const;
+
+	int32 GetBoneClosestToParam(const double& Param) const;
+
+	int32 GetBoneAtParam(const double& Param) const;
 	
 	static UE_API double GetChainLength(const TArray<FTransform>& Transforms);
 

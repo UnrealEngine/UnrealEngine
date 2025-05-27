@@ -424,6 +424,17 @@ int32 FRetargetSkeleton::GetParentIndex(const int32 BoneIndex) const
 	return ParentIndices[BoneIndex];
 }
 
+const FTransform& FRetargetSkeleton::GetParentTransform(const int32 BoneIndex, const TArray<FTransform>& InPose) const
+{
+	int32 ParentIndex = GetParentIndex(BoneIndex);
+	if (ParentIndex == INDEX_NONE)
+	{
+		return FTransform::Identity;
+	}
+
+	return InPose[ParentIndex];
+}
+
 void FTargetSkeleton::Initialize(
 const USkeletalMesh* InSkeletalMesh,
 	const ERetargetSourceOrTarget InSourceOrTarget,
@@ -667,17 +678,42 @@ double FResolvedBoneChain::GetStretchAtParam(
 	{
 		return 1.0;
 	}
+
+	double InitialLength;
+	double CurrentLength;
 	
 	// end of chain always uses last bone
 	if (Param > 1.0 - UE_KINDA_SMALL_NUMBER)
 	{
 		const int32 Last = InitialTransforms.Num() - 1;
 		const int32 Prev = Last - 1;
-		const double InitialLength = (InitialTransforms[Last].GetTranslation() - InitialTransforms[Prev].GetTranslation()).Length();
-		const double CurrentLength = (CurrentTransforms[Last].GetTranslation() - CurrentTransforms[Prev].GetTranslation()).Length();
+		InitialLength = (InitialTransforms[Last].GetTranslation() - InitialTransforms[Prev].GetTranslation()).Length();
+		CurrentLength = (CurrentTransforms[Last].GetTranslation() - CurrentTransforms[Prev].GetTranslation()).Length();
+	}
+	else
+	{
+		// find the bone associated with this parameter
+		int32 ClosestBoneChainIndex = GetBoneClosestToParam(Param);
+		int32 BoneStartIndex = ClosestBoneChainIndex - 1;
+		int32 BoneEndIndex = ClosestBoneChainIndex;
+
+		if (ClosestBoneChainIndex == 0)
+		{
+			BoneStartIndex = 0;
+			BoneEndIndex = 1;
+		}
+		
+		InitialLength = (InitialTransforms[BoneStartIndex].GetTranslation() - InitialTransforms[BoneEndIndex].GetTranslation()).Length();
+		CurrentLength = (CurrentTransforms[BoneStartIndex].GetTranslation() - CurrentTransforms[BoneEndIndex].GetTranslation()).Length();
 	}
 
-	// find the bone associated with this parameter
+	// calculate the ratio of the current to the initial length of the closest bone
+	return (InitialLength < UE_KINDA_SMALL_NUMBER ? 1.0 : CurrentLength / InitialLength);
+}
+
+int32 FResolvedBoneChain::GetBoneClosestToParam(const double& Param) const
+{
+	// find the chain index of the bone closest to Param
 	double ClosestParamDistance = TNumericLimits<double>::Max();
 	int32 ClosestBoneChainIndex = INDEX_NONE;
 	for (int32 ChainIndex=0; ChainIndex<Params.Num(); ++ChainIndex)
@@ -689,20 +725,32 @@ double FResolvedBoneChain::GetStretchAtParam(
 			ClosestBoneChainIndex = ChainIndex;
 		}
 	}
+	
+	return ClosestBoneChainIndex;
+}
 
-	int32 BoneStartIndex = ClosestBoneChainIndex-1;
-	int32 BoneEndIndex = ClosestBoneChainIndex;
-
-	if (ClosestBoneChainIndex == 0)
+int32 FResolvedBoneChain::GetBoneAtParam(const double& Param) const
+{
+	if (Param > 1.0f || FMath::IsNearlyEqual(Param, 1.0))
 	{
-		BoneStartIndex = 0;
-		BoneEndIndex = 1;
+		return Params.Num() - 1;
+	}
+	
+	for (int32 ChainIndex=0; ChainIndex<Params.Num(); ++ChainIndex)
+	{
+		constexpr double Tolerance = 0.05;
+		if (FMath::IsNearlyEqual(Params[ChainIndex], Param, Tolerance))
+		{
+			return ChainIndex;
+		}
+		
+		if (Param < Params[ChainIndex])
+		{
+			return ChainIndex;
+		}
 	}
 
-	// calculate the ratio of the current to the initial length of the closest bone
-	const double InitialLength = (InitialTransforms[BoneStartIndex].GetTranslation() - InitialTransforms[BoneEndIndex].GetTranslation()).Length();
-	const double CurrentLength = (CurrentTransforms[BoneStartIndex].GetTranslation() - CurrentTransforms[BoneEndIndex].GetTranslation()).Length();
-	return (InitialLength < UE_KINDA_SMALL_NUMBER ? 1.0 : CurrentLength / InitialLength);
+	return Params.Num() - 1;
 }
 
 double FResolvedBoneChain::GetChainLength(const TArray<FTransform>& Transforms)
@@ -748,7 +796,7 @@ void FResolvedBoneChain::FillTransformsWithGlobalRetargetPoseOfChain(
 	const TArray<int32>& InBoneIndices,
 	TArray<FTransform>& OutGlobalTransforms)
 {
-	check(InBoneIndices.Num() == OutGlobalTransforms.Num())
+	OutGlobalTransforms.Reset(InBoneIndices.Num());
 	
 	// update chain current transforms to the retarget pose in global space
 	TArray<FTransform> LocalRetargetPose = InSkeleton.RetargetPoses.GetLocalRetargetPose();
@@ -758,7 +806,7 @@ void FResolvedBoneChain::FillTransformsWithGlobalRetargetPoseOfChain(
 		if (ChainIndex == 0)
 		{
 			const int32 BoneIndex = InBoneIndices[ChainIndex];
-			OutGlobalTransforms[ChainIndex] = InSkeleton.RetargetPoses.GetGlobalRetargetPoseOfSingleBone(InSkeleton, BoneIndex, InGlobalPose);
+			OutGlobalTransforms.Add(InSkeleton.RetargetPoses.GetGlobalRetargetPoseOfSingleBone(InSkeleton, BoneIndex, InGlobalPose));
 		}
 		else
 		{
@@ -766,7 +814,7 @@ void FResolvedBoneChain::FillTransformsWithGlobalRetargetPoseOfChain(
 			const int32 BoneIndex = InBoneIndices[ChainIndex];
 			const FTransform& ParentGlobalTransform = OutGlobalTransforms[ChainIndex-1];
 			const FTransform& ChildLocalTransform = LocalRetargetPose[BoneIndex];
-			OutGlobalTransforms[ChainIndex] = ChildLocalTransform * ParentGlobalTransform;
+			OutGlobalTransforms.Add(ChildLocalTransform * ParentGlobalTransform);
 		}
 	}
 }

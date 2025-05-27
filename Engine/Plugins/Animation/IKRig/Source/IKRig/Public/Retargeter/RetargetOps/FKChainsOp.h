@@ -30,9 +30,27 @@ struct FChainEncoderFK
 	const FResolvedBoneChain* BoneChain;
 };
 
+struct FChainDecoderCachedData
+{
+	TArray<int32> SourceBoneIndices;
+	TArray<FQuat> FromToGlobalRotationDeltas;
+	TArray<double> SourceRefPoseLengths;
+	TArray<double> TargetRefPoseLengths;
+
+	void Initialize(
+		const FResolvedBoneChain* InSourceBoneChain,
+		const FResolvedBoneChain* InTargetBoneChain,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton);
+};
+
 struct FChainDecoderFK
 {
-	void Initialize(const FResolvedBoneChain* InBoneChain);
+	void Initialize(
+		const FResolvedBoneChain* InSourceBoneChain,
+		const FResolvedBoneChain* InTargetBoneChain,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton);
 	
 	void InitializeIntermediateParentIndices(
 		const int32 InRetargetRootBoneIndex,
@@ -48,8 +66,10 @@ struct FChainDecoderFK
 		const FRetargetFKChainSettings& Settings,
 		const TArray<int32>& TargetBoneIndices,
 		FChainEncoderFK& SourceChain,
+		const TArray<FTransform>& InSourceGlobalPose,
+		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
-		TArray<FTransform> &InOutGlobalPose);
+		TArray<FTransform>& InOutGlobalPose);
 	
 private:
 
@@ -57,7 +77,8 @@ private:
 		const bool bScaleSourceChain,
 		const FChainEncoderFK& SourceChain,
 		const TArray<int32>& TargetBoneIndices,
-		const FVector& TargetChainOrigin);
+		const FVector& TargetChainOrigin,
+		TArray<FTransform>& InOutGlobalPose);
 
 	static FVector GetPointOnSplineFromIndexAndAlpha(const TArray<FVector>& InSplinePoints, const int32 InPointIndex, const double InSegmentAlpha);
 	
@@ -72,8 +93,8 @@ private:
 	void UpdateIntermediateParents(
 		const FTargetSkeleton& TargetSkeleton,
 		TArray<FTransform> &InOutGlobalPose);
-	
-	TArray<FTransform> CurrentGlobalTransforms;
+
+	FChainDecoderCachedData CachedData;
 	TArray<int32> IntermediateParentIndices;
 	TArray<FTransform> IntermediateLocalTransforms;
 	const FResolvedBoneChain* BoneChain;
@@ -84,6 +105,8 @@ struct FChainPairFK
 	bool Initialize(
 		const FResolvedBoneChain& InSourceBoneChain,
 		const FResolvedBoneChain& InTargetBoneChain,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
 		const FRetargetFKChainSettings& InSettings,
 		const FIKRigLogger& InLog);
 	
@@ -102,6 +125,7 @@ enum class EFKChainTranslationMode : uint8
 	Absolute						UMETA(DisplayName = "Absolute"),
 	StretchBoneLengthUniformly		UMETA(DisplayName = "Stretch Bone Length Uniformly"),
 	StretchBoneLengthNonUniformly	UMETA(DisplayName = "Stretch Bone Length Non-Uniformly"),
+	OrientAndScale					UMETA(DisplayName = "Orient and Scale"),
 };
 
 UENUM(BlueprintType)
