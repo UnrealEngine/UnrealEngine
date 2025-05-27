@@ -200,18 +200,6 @@ struct FVulkanGPUProfiler : public FGPUProfiler
 	FVulkanDevice* Device;
 	FVulkanContextCommon* CmdContext;
 
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	void PrepareCrashMarkerkBuffer();
-	void PushMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name);
-	void PopMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer);
-	void DumpCrashMarkers(void* BufferData);
-#endif
-
-	// For crash/marker tracking
-	TMap<uint32, FString> CachedStrings;
-	TArray<uint32> PushPopStack;
-
-	TArray<uint64> CrashMarkers;
 	bool bBeginFrame;
 };
 

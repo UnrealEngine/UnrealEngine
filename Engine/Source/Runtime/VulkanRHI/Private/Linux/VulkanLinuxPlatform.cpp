@@ -364,34 +364,3 @@ void FVulkanLinuxPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowCon
 		check(0);
 	}
 }
-
-void FVulkanLinuxPlatform::WriteCrashMarker(const FOptionalVulkanDeviceExtensions& OptionalExtensions, FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer, const TArrayView<uint32>& Entries, bool bAdding)
-{
-	ensure(Entries.Num() <= GMaxCrashBufferEntries);
-
-	if (OptionalExtensions.HasAMDBufferMarker)
-	{
-		// AMD API only allows updating one entry at a time. Assume buffer has entry 0 as num entries
-		VulkanDynamicAPI::vkCmdWriteBufferMarkerAMD(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, DestBuffer, 0, Entries.Num());
-		if (bAdding)
-		{
-			int32 LastIndex = Entries.Num() - 1;
-			// +1 size as entries start at index 1
-			VulkanDynamicAPI::vkCmdWriteBufferMarkerAMD(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, DestBuffer, (1 + LastIndex) * sizeof(uint32), Entries[LastIndex]);
-		}
-	}
-	else
-	{
-		WriteCrashMarkerWithoutExtensions(CmdBuffer, DestBuffer, Entries, bAdding);
-	}
-
-	if (OptionalExtensions.HasNVDiagnosticCheckpoints)
-	{
-		if (bAdding)
-		{
-			int32 LastIndex = Entries.Num() - 1;
-			uint32 Value = Entries[LastIndex];
-			VulkanDynamicAPI::vkCmdSetCheckpointNV(CmdBuffer->GetHandle(), (void*)(size_t)Value);
-		}
-	}
-}

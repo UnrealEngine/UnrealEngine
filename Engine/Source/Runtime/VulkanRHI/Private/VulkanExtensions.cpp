@@ -1169,7 +1169,7 @@ class FVulkanAMDBufferMarkerExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanAMDBufferMarkerExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_AMD_BUFFER_MARKER_EXTENSION_NAME, VULKAN_SUPPORTS_AMD_BUFFER_MARKER)
+		: FVulkanDeviceExtension(InDevice, VK_AMD_BUFFER_MARKER_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
 		bEnabledInCode = bEnabledInCode && UE::RHI::UseGPUCrashDebugging() && UE::RHICore::AllowVendorDevice();
 	}
@@ -1188,7 +1188,7 @@ class FVulkanNVDeviceDiagnosticCheckpointsExtension : public FVulkanDeviceExtens
 public:
 
 	FVulkanNVDeviceDiagnosticCheckpointsExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME, VULKAN_SUPPORTS_NV_DIAGNOSTICS)
+		: FVulkanDeviceExtension(InDevice, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
 		bEnabledInCode = bEnabledInCode && UE::RHI::UseGPUCrashDebugging() && UE::RHICore::AllowVendorDevice();
 	}
@@ -1207,7 +1207,7 @@ class FVulkanNVDeviceDiagnosticConfigExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanNVDeviceDiagnosticConfigExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_NV_DEVICE_DIAGNOSTICS_CONFIG_EXTENSION_NAME, VULKAN_SUPPORTS_NV_DIAGNOSTICS)
+		: FVulkanDeviceExtension(InDevice, VK_NV_DEVICE_DIAGNOSTICS_CONFIG_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
 		bEnabledInCode = bEnabledInCode && UE::RHI::UseGPUCrashDebugging() && UE::RHICore::AllowVendorDevice();
 	}

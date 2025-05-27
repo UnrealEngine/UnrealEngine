@@ -308,26 +308,6 @@ FVulkanGPUProfiler::~FVulkanGPUProfiler()
 
 void FVulkanGPUProfiler::BeginFrame()
 {
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	if (UE::RHI::UseGPUCrashDebugging())
-	{
-		static auto* CrashCollectionEnableCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.gpucrash.collectionenable"));
-		static auto* CrashCollectionDataDepth = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.gpucrash.datadepth"));
-		bTrackingGPUCrashData = CrashCollectionEnableCvar ? CrashCollectionEnableCvar->GetValueOnRenderThread() != 0 : false;
-		GPUCrashDataDepth = CrashCollectionDataDepth ? CrashCollectionDataDepth->GetValueOnRenderThread() : -1;
-		if (GPUCrashDataDepth == -1 || GPUCrashDataDepth > GMaxCrashBufferEntries)
-		{
-			static bool bChecked = false;
-			if (!bChecked)
-			{
-				bChecked = true;
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Clamping r.gpucrash.datadepth to %d"), GMaxCrashBufferEntries);
-			}
-			GPUCrashDataDepth = GMaxCrashBufferEntries;
-		}
-	}
-#endif
-
 	bCommandlistSubmitted = false;
 	CurrentEventNode = NULL;
 	check(!bTrackingEvents);
@@ -429,119 +409,9 @@ void FVulkanGPUProfiler::EndFrame()
 
 	bBeginFrame = false;
 }
-
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-
-void FVulkanGPUProfiler::PushMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name)
-{
-	uint32 CRC = 0;
-	if (GPUCrashDataDepth < 0 || PushPopStack.Num() < GPUCrashDataDepth)
-	{
-		CRC = FCrc::StrCrc32<TCHAR>(Name);
-
-		if (CachedStrings.Num() > 10000)
-		{
-			CachedStrings.Empty(10000);
-			CachedStrings.Emplace(EventDeepCRC, EventDeepString);
-		}
-
-		if (CachedStrings.Find(CRC) == nullptr)
-		{
-			CachedStrings.Emplace(CRC, FString(Name));
-		}
-	}
-	else
-	{
-		CRC = EventDeepCRC;
-	}
-
-	PushPopStack.Push(CRC);
-	FVulkanPlatform::WriteCrashMarker(Device->GetOptionalExtensions(), CmdBuffer, DestBuffer, TArrayView<uint32>(PushPopStack), true);
-}
-
-void FVulkanGPUProfiler::PopMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer)
-{
-	if (PushPopStack.Num() > 0)
-	{
-		PushPopStack.Pop(EAllowShrinking::No);
-		FVulkanPlatform::WriteCrashMarker(Device->GetOptionalExtensions(), CmdBuffer, DestBuffer, TArrayView<uint32>(PushPopStack), false);
-	}
-}
-
-void FVulkanGPUProfiler::DumpCrashMarkers(void* BufferData)
-{
-	{
-		if (Device->GetOptionalExtensions().HasAMDBufferMarker)
-		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Breadcrumbs using VK_AMD_buffer_marker extension"));
-		}
-		else
-		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Breadcrumbs without extensions"));
-		}
-
-		uint32* Entries = (uint32*)BufferData;
-		uint32 NumCRCs = *Entries++;
-		for (uint32 Index = 0; Index < NumCRCs; ++Index)
-		{
-			const FString* Frame = CachedStrings.Find(*Entries);
-			UE_LOG(LogVulkanRHI, Error, TEXT("[GPU Breadcrumb] %i: %s (CRC 0x%x)"), Index, Frame ? *(*Frame) : TEXT("<undefined>"), *Entries);
-			++Entries;
-		}
-	}
-
-	if (Device->GetOptionalExtensions().HasNVDiagnosticCheckpoints)
-	{
-		struct FCheckpointDataNV : public VkCheckpointDataNV
-		{
-			FCheckpointDataNV()
-			{
-				ZeroVulkanStruct(*this, VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
-			}
-		};
-		TArray<FCheckpointDataNV> Data;
-		uint32 Num = 0;
-		VkQueue QueueHandle = Device->GetGraphicsQueue()->GetHandle();
-		VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, nullptr);
-		if (Num > 0)
-		{
-			Data.AddDefaulted(Num);
-			VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, &Data[0]);
-			check(Num == Data.Num());
-			for (uint32 Index = 0; Index < Num; ++Index)
-			{
-				check(Data[Index].sType == VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
-				uint32 Value = (uint32)(size_t)Data[Index].pCheckpointMarker;
-				const FString* Frame = CachedStrings.Find(Value);
-				UE_LOG(LogVulkanRHI, Error, TEXT("[VK_NV_device_diagnostic_checkpoints] %i: Stage %s (0x%08x), %s (CRC 0x%x)"), 
-					Index, VK_TYPE_TO_STRING(VkPipelineStageFlagBits, Data[Index].stage), Data[Index].stage, Frame ? *(*Frame) : TEXT("<undefined>"), Value);
-			}
-			GLog->Panic();
-		}
-	}
-}
-#endif // VULKAN_SUPPORTS_GPU_CRASH_DUMPS
+#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 #if NV_AFTERMATH
-void AftermathResolveMarkerCallback(const void* Marker, void** ResolvedMarkerData, uint32_t* MarkerSize)
-{
-#if VULKAN_SUPPORTS_NV_DIAGNOSTICS
-	FVulkanDevice* VulkanDevice = FVulkanDynamicRHI::Get().GetDevice();
-	if (VulkanDevice->GetOptionalExtensions().HasNVDiagnosticCheckpoints)
-	{
-		const uint32 Value = (uint32)(size_t)Marker;
-		const FString* MarkerName = VulkanDevice->GetImmediateContext().GetGPUProfiler().CachedStrings.Find(Value);
-		UE_LOG(LogVulkanRHI, Display, TEXT("[AftermathResolveMarkerCallback] Requested %u [%s]"), Value, MarkerName ? *(*MarkerName) : TEXT("<undefined>"));
-		if (MarkerName && !MarkerName->IsEmpty() && ResolvedMarkerData && MarkerSize)
-		{
-			const TArray<TCHAR, FString::AllocatorType>& CharArray = MarkerName->GetCharArray();
-			(*ResolvedMarkerData) = (void*)CharArray.GetData();
-			(*MarkerSize) = CharArray.Num() * CharArray.GetTypeSize();
-		}
-	}
-#endif // VULKAN_SUPPORTS_NV_DIAGNOSTICS
-}
-
 void ConditionallyAddShader(const FVulkanShader* Value, TArray<const FVulkanShader*>& Shaders, TSet<const FVulkanShader*>& ShaderSet)
 {
 	if (Value && !ShaderSet.Contains(Value))
@@ -681,9 +551,8 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 	double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
 	UE_LOG(LogVulkanRHI, Log, TEXT("Created late shader associations, took %f.5ms"), TimeMS);
 }
-#endif
+#endif // NV_AFTERMATH
 
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 FVulkanStagingBuffer::~FVulkanStagingBuffer()
 {
@@ -963,6 +832,7 @@ namespace VulkanRHI
 		VKERRORCASE(VK_ERROR_NOT_PERMITTED_EXT); break;
 #undef VKERRORCASE
 		default:
+			ErrorString = VK_TYPE_TO_STRING(VkResult, Result);
 			break;
 		}
 
@@ -985,15 +855,6 @@ namespace VulkanRHI
 
 #if RHI_NEW_GPU_PROFILER
 			checkNoEntry(); // @todo - new gpu profiler
-#else
-
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-			if (UE::RHI::UseGPUCrashDebugging())
-			{
-				Device->GetImmediateContext().GetGPUProfiler().DumpCrashMarkers(Device->GetCrashMarkerMappedPointer());
-			}
-#endif
-
 #endif
 
 			CheckDeviceFault(Device);

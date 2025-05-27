@@ -1335,12 +1335,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 #else
 		if (IsImmediate())
 		{
-		#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-			if (GpuProfiler.bTrackingGPUCrashData)
-			{
-				GpuProfiler.PushMarkerForCrash(GetActiveCmdBuffer(), Device.GetCrashMarkerBuffer(), GetNameStr());
-			}
-		#endif
 			if (GpuProfiler.IsProfilingGPU())
 			{
 				GpuProfiler.PushEvent(GetNameStr(), Color);
@@ -1369,13 +1363,6 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 			{
 				GpuProfiler.PopEvent();
 			}
-
-		#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-			if (GpuProfiler.bTrackingGPUCrashData)
-			{
-				GpuProfiler.PopMarkerForCrash(GetActiveCmdBuffer(), Device.GetCrashMarkerBuffer());
-			}
-		#endif
 		}
 #endif // RHI_NEW_GPU_PROFILER
 

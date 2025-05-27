@@ -538,18 +538,6 @@ public:
 		return OptionalDeviceExtensions.HasSeparateDepthStencilLayouts && OptionalDeviceExtensions.HasKHRSynchronization2 && OptionalDeviceExtensions.HasKHRRenderPass2;
 	}
 
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	VkBuffer GetCrashMarkerBuffer() const
-	{
-		return CrashMarker.Buffer;
-	}
-
-	void* GetCrashMarkerMappedPointer() const
-	{
-		return (CrashMarker.Allocation != nullptr) ? CrashMarker.Allocation->GetMappedPointer() : nullptr;
-	}
-#endif
-
 	void SetupPresentQueue(VkSurfaceKHR Surface);
 
 	const TArray<VkQueueFamilyProperties>& GetQueueFamilyProps()
@@ -657,14 +645,6 @@ private:
 	TArray<uint32> ActiveQueueFamilies;
 
 	EGpuVendorId VendorId = EGpuVendorId::NotQueried;
-
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	struct
-	{
-		VkBuffer Buffer = VK_NULL_HANDLE;
-		VulkanRHI::FDeviceMemoryAllocation* Allocation = nullptr;
-	} CrashMarker;
-#endif
 
 	VkComponentMapping PixelFormatComponentMapping[PF_MAX];
 

@@ -1366,30 +1366,6 @@ void FVulkanDevice::InitGPU()
 		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(this, VulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
 	}
 
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	if (UE::RHI::UseGPUCrashDebugging())
-	{
-		VkBufferCreateInfo CreateInfo;
-		ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-		CreateInfo.size = GMaxCrashBufferEntries * sizeof(uint32_t);
-		CreateInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device, &CreateInfo, VULKAN_CPU_ALLOCATOR, &CrashMarker.Buffer));
-
-		VkMemoryRequirements MemReq;
-		FMemory::Memzero(MemReq);
-		VulkanRHI::vkGetBufferMemoryRequirements(Device, CrashMarker.Buffer, &MemReq);
-
-		CrashMarker.Allocation = DeviceMemoryManager.Alloc(false, CreateInfo.size, MemReq.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-			VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, nullptr, VULKAN_MEMORY_MEDIUM_PRIORITY, false, __FILE__, __LINE__);
-
-		uint32* Entry = (uint32*)CrashMarker.Allocation->Map(VK_WHOLE_SIZE, 0);
-		check(Entry);
-		// Start with 0 entries
-		*Entry = 0;
-		VERIFYVULKANRESULT(VulkanRHI::vkBindBufferMemory(Device, CrashMarker.Buffer, CrashMarker.Allocation->GetHandle(), 0));
-	}
-#endif
-
 	RenderPassManager = new FVulkanRenderPassManager(*this);
 
 	if (UseVulkanDescriptorCache())
@@ -1490,23 +1466,6 @@ void FVulkanDevice::Destroy()
 	PipelineStateCache = nullptr;
 	StagingManager.Deinit();
 
-#if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-	if (UE::RHI::UseGPUCrashDebugging())
-	{
-		if (CrashMarker.Buffer != VK_NULL_HANDLE)
-		{
-			VulkanRHI::vkDestroyBuffer(Device, CrashMarker.Buffer, VULKAN_CPU_ALLOCATOR);
-			CrashMarker.Buffer = VK_NULL_HANDLE;
-		}
-
-		if (CrashMarker.Allocation)
-		{
-			CrashMarker.Allocation->Unmap();
-			DeviceMemoryManager.Free(CrashMarker.Allocation);
-		}
-	}
-#endif // VULKAN_SUPPORTS_GPU_CRASH_DUMPS
-
 	DeferredDeletionQueue.Clear();
 
 	BindlessDescriptorManager->Deinit();
@@ -1524,14 +1483,13 @@ void FVulkanDevice::Destroy()
 	delete TempBlockAllocator;
 	TempBlockAllocator = nullptr;
 
-	MemoryManager.Deinit();
-
 	for (int32 QueueIndex = 0; QueueIndex < (int32)EVulkanQueueType::Count; ++QueueIndex)
 	{
 		delete Queues[QueueIndex];
 		Queues[QueueIndex] = nullptr;
 	}
 
+	MemoryManager.Deinit();
 	FenceManager.Deinit();
 	DeviceMemoryManager.Deinit();
 	FVulkanChunkedPipelineCacheManager::Shutdown();
@@ -1695,18 +1653,12 @@ FGPUTimingCalibrationTimestamp FVulkanDevice::GetCalibrationTimestamp()
 
 void FVulkanDevice::ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback)
 {
-	static_assert((int32)EVulkanQueueType::Count == 3u, "New entries in EVulkanQueueType must be added in FVulkanDevice::ForEachQueue.");
-
-	Callback(*GetGraphicsQueue());
-
-	if (HasAsyncComputeQueue())
+	for (int32 QueueIndex = 0; QueueIndex < Queues.Num(); ++QueueIndex)
 	{
-		Callback(*GetComputeQueue());
-	}
-
-	if (HasTransferQueue())
-	{
-		Callback(*GetTransferQueue());
+		if (Queues[QueueIndex])
+		{
+			Callback(*Queues[QueueIndex]);
+		}
 	}
 }
 
