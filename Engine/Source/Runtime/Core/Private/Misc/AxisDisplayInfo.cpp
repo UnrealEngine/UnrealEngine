@@ -175,7 +175,7 @@ FText AxisDisplayInfo::GetRotationAxisToolTip(EAxisList::Type Axis)
 		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
 		return DisplayInfo.GetRotationAxisToolTip(Axis);
 	}
-	return LOCTEXT("UnsupportedRotationAxisToolTip", "");
+	return LOCTEXT("UnsupportedRotationAxisToolTip", "?");
 }
 
 FIntVector4 AxisDisplayInfo::GetTransformAxisSwizzle()
