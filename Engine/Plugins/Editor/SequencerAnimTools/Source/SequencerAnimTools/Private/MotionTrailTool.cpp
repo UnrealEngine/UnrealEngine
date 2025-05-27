@@ -172,10 +172,6 @@ void UMotionTrailTool::SetupIntegration()
 
 void UMotionTrailTool::Shutdown(EToolShutdownType ShutdownType)
 {
-	if (UMotionTrailToolOptions::GetTrailOptions()->bShowTrails == true)
-	{
-		UMotionTrailToolOptions::GetTrailOptions()->bShowTrails = false;
-	}
 	Super::Shutdown(ShutdownType);
 	GizmoManager->DestroyAllGizmosByOwner(this);
 	ShutdownIntegration();
