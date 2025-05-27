@@ -40,13 +40,8 @@ public:
 
 	/** 
 	 * The main asset this item represents, e.g. a mesh.
-	 * 
-	 * Marked Untracked so that this won't cause the principal asset to be cooked.
-	 * 
-	 * If the asset is needed at runtime, it will be referenced from the built data inside the 
-	 * palette.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Character", meta=(Untracked))
+	UPROPERTY(EditAnywhere, Category = "Character")
 	TSoftObjectPtr<UObject> PrincipalAsset;
 
 #if WITH_EDITORONLY_DATA
