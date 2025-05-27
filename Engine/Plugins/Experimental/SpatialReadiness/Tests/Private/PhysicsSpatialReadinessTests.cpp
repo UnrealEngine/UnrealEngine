@@ -10,6 +10,18 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Physics/PhysicsFiltering.h"
 
+using Chaos::FSingleParticlePhysicsProxy;
+using Chaos::FPBDRigidParticleHandle;
+using Chaos::FVec3;
+using Chaos::FReal;
+using Chaos::FRigidBodyHandle_External;
+using Chaos::TBox;
+using Chaos::FImplicitObjectPtr;
+using Chaos::EObjectStateType;
+using Chaos::FPBDRigidsSolver;
+using Chaos::FPhysicsThreadContextScope;
+using Chaos::EThreadingModeTemp;
+
 namespace
 {
 	const FBox UnitBounds(FVector(-.5), FVector(.5));
@@ -28,7 +40,7 @@ namespace
 		// Create a box implicit geometry from the same bounds as the unready volume
 		const FVec3 BoxCenter = (Bounds.Min + Bounds.Max) * .5f;
 		const FVec3 BoxHalfExtent = Bounds.Max - Bounds.Min;
-		Chaos::FImplicitObjectPtr BoxGeom = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtent, BoxHalfExtent);
+		FImplicitObjectPtr BoxGeom = MakeImplicitObjectPtr<TBox<FReal, 3>>(-BoxHalfExtent, BoxHalfExtent);
 
 		// Create a new static particle to represent the volume
 		FActorCreationParams Params;
@@ -89,9 +101,21 @@ namespace
 			return UnreadyVolumeParticles_PT;
 		}
 
-		const TSet<FPBDRigidParticleHandle*>& GetUnreadyRigidParticles_PT() const
+		const TSet<FPBDRigidParticleHandle*> GetUnreadyRigidParticles_PT() const
 		{
-			return UnreadyRigidParticles_PT;
+			TSet<FPBDRigidParticleHandle*> RigidParticles;
+			ForEachUnreadyRigidParticle_PT([&](FPBDRigidParticleHandle* RigidParticle) { RigidParticles.Add(RigidParticle); return true; });
+			return RigidParticles;
+		}
+
+		TFunction<void()> OnPreSimulate_Callback = [](){};
+
+	protected:
+
+		virtual void OnPreSimulate_Internal() override
+		{
+			FSpatialReadinessSimCallback::OnPreSimulate_Internal();
+			OnPreSimulate_Callback();
 		}
 	};
 }
@@ -113,6 +137,9 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		&FTestSpatialReadinessSimCallback::AddUnreadyVolume_GT,
 		&FTestSpatialReadinessSimCallback::RemoveUnreadyVolume_GT);
 
+	// Make a physics thread scope to avoid any thread context checks
+	FPhysicsThreadContextScope PTScope(true);
+
 	SECTION("Spawn dynamic particle overlapping unready volume, no gravity")
 	{
 		// Make a volume
@@ -123,6 +150,9 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		// Make a particle which should overlap that volume
 		FSingleParticlePhysicsProxy* BoxProxy = MakeDynamicBox(Scene, UnitBounds, false);
 		AdvanceAndWait(Solver);
+
+		// Make sure the particle is frozen immediately by the registry callback
+		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 1);
 
 		// Advance one more tick to detect the midphase
 		AdvanceAndWait(Solver);
@@ -139,17 +169,22 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		// Make a particle which should overlap that volume
 		FSingleParticlePhysicsProxy* BoxProxy = MakeDynamicBox(Scene, UnitBounds, true);
 		AdvanceAndWait(Solver);
+		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 1);
+
+		// Record the initial position
+		const FVec3 FrozenX0 = BoxProxy->GetPhysicsThreadAPI()->X();
 
 		// Advance one more tick to detect the midphase
 		AdvanceAndWait(Solver);
 		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 1);
+
+		// Make sure the particle hasn't moved
+		const FVec3 FrozenX1 = BoxProxy->GetPhysicsThreadAPI()->X();
+		REQUIRE(FrozenX0 == FrozenX1);
 	}
 
 	SECTION("Dynamic particle with gravity stops falling when it hits an unready volume")
 	{
-		// Make a physics thread scope to avoid any thread context checks
-		FPhysicsThreadContextScope PTScope(true);
-
 		// Make a volume
 		FBox UnreadyBox(FVector(-1000, -1000, -10000), FVector(1000, 1000, 0));
 		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume"));
@@ -185,6 +220,35 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		AdvanceAndWait(Solver);
 		const FVec3 FrozenX2 = BoxProxy->GetPhysicsThreadAPI()->X();
 		REQUIRE(FrozenX2.Z < FrozenX0.Z);
+	}
+
+	SECTION("Force added to frozen dynamic particle does nothing")
+	{
+		// Make a volume
+		FSpatialReadinessVolume Volume = SpatialReadiness.CreateVolume(UnitBounds, TEXT("Test Volume"));
+		AdvanceAndWait(Solver);
+		REQUIRE(SimCallback->GetUnreadyRigidParticles_PT().Num() == 0);
+
+		// Make a particle which should overlap that volume
+		FSingleParticlePhysicsProxy* BoxProxy = MakeDynamicBox(Scene, UnitBounds, true);
+		AdvanceAndWait(Solver);
+
+		// Get the position of the box
+		const FVec3 FrozenX0 = BoxProxy->GetPhysicsThreadAPI()->X();
+
+		// Add a force to the box in pre-simulate
+		SimCallback->OnPreSimulate_Callback = [BoxProxy]()
+		{
+			BoxProxy->GetPhysicsThreadAPI()->AddForce(FVec3(100,0,0));
+		};
+
+		// Advance again and make sure the box didn't move. Do it 10 times for good measure
+		for (int32 Iteration = 0; Iteration < 10; ++Iteration)
+		{
+			AdvanceAndWait(Solver);
+			const FVec3 FrozenX1 = BoxProxy->GetPhysicsThreadAPI()->X();
+			REQUIRE(FrozenX0 == FrozenX1);
+		}
 	}
 
 	SECTION("Game thread query for readiness")

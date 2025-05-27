@@ -118,8 +118,28 @@ protected:
 	// List of particle handles which represent unready volumes
 	TSet<Chaos::FSingleParticlePhysicsProxy*> UnreadyVolumeParticles_PT;
 
-	// List of particle handles which represent particles that interacted with unready volumes
-	TSet<Chaos::FPBDRigidParticleHandle*> UnreadyRigidParticles_PT;
+	// Lists of particle handles which represent particles that interacted with unready volumes
+	//
+	// This got a little bit confusing due to some quirks of the particle
+	// creation pipeline.
+	//
+	// A particle is added to the NewRegistered list if it's initially
+	// overlapping an unready volume. Ideally it would then get picked
+	// up in the unready list maintained by the mid-phase modifier.
+	// However, it isn't inserted into the acceleration structure
+	// immediately, so it is missed.
+	//
+	// Instead, at the beginning of the next frame, NewRegistered contents
+	// are moved into OldRegistered, and NewRegistered is emptied.
+	//
+	// This ensures that particles which are spawned on top of unready
+	// volumes will not be able to sneak in a integration step before
+	// they have been inserted into the acceleration structure, where the
+	// mid-phase modifier will be able to manage them.
+	TSet<Chaos::FPBDRigidParticleHandle*> NewRegistered_UnreadyRigidParticles_PT;
+	TSet<Chaos::FPBDRigidParticleHandle*> OldRegistered_UnreadyRigidParticles_PT;
+	TSet<Chaos::FPBDRigidParticleHandle*> MidPhase_UnreadyRigidParticles_PT;
+	void ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*)>& Lambda) const;
 
 	// "Unready" particles are forced to be stationary in PreSimulate, and restored
 	// to their previous state in PostIntegrate. The values needed for restoration

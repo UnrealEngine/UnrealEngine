@@ -386,12 +386,13 @@ void FSpatialReadinessSimCallback::FreezeParticles_PT()
 		return;
 	}
 
-	for (FPBDRigidParticleHandle* RigidParticle : UnreadyRigidParticles_PT)
+	ForEachUnreadyRigidParticle_PT([&](Chaos::FPBDRigidParticleHandle* RigidParticle)
 	{
 		const EObjectStateType ObjectState = RigidParticle->ObjectState();
 		if (ObjectState == EObjectStateType::Static)
 		{
-			return;
+			// This object is already static, so continue on to the next one
+			return true;
 		}
 
 		// Get the geometry particle
@@ -420,7 +421,10 @@ void FSpatialReadinessSimCallback::FreezeParticles_PT()
 			CVD_TRACE_DEBUG_DRAW_BOX(FBox(Bounds.Min(), Bounds.Max()), Tag, FColor::Yellow, FChaosVisualDebuggerTrace::GetSolverID(*GetSolver()));
 		}
 #endif
-	}
+
+		// Continue on to the next one
+		return true;
+	});
 }
 
 void FSpatialReadinessSimCallback::UnFreezeParticles_PT()
@@ -475,6 +479,12 @@ void FSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<FSingle
 {
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_ParticlesRegistered)
 
+	// Empty the list of newly registered particles which are unready,
+	// so that we don't double count them
+	//Registered_UnreadyRigidParticles_PT.Reset();
+	Swap(NewRegistered_UnreadyRigidParticles_PT, OldRegistered_UnreadyRigidParticles_PT);
+	NewRegistered_UnreadyRigidParticles_PT.Reset();
+
 	// For each newly added particle, query against unready volumes to see if
 	// it should be frozen.
 	for (FSingleParticlePhysicsProxy* ParticleProxy : RegisteredProxies)
@@ -498,7 +508,7 @@ void FSpatialReadinessSimCallback::OnParticlesRegistered_Internal(TArray<FSingle
 		{
 			// If this volume hit an unready volume, query readiness returns false
 			// and we must mark the particle as frozen
-			UnreadyRigidParticles_PT.Add(RigidParticle);
+			NewRegistered_UnreadyRigidParticles_PT.Add(RigidParticle);
 		}
 	}
 }
@@ -508,7 +518,7 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 	SCOPE_CYCLE_COUNTER(STAT_SpatialReadiness_Physics_MidPhase)
 
 	// Clear the list of unready particles
-	UnreadyRigidParticles_PT.Reset();
+	MidPhase_UnreadyRigidParticles_PT.Reset();
 
 	// Go through every unready volume
 	for (FSingleParticlePhysicsProxy* UnreadyProxy : UnreadyVolumeParticles_PT)
@@ -567,7 +577,7 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 #endif
 
 			// Add the particle to the list of particles to freeze
-			UnreadyRigidParticles_PT.Add(RigidParticle);
+			MidPhase_UnreadyRigidParticles_PT.Add(RigidParticle);
 
 			// Disable the midphase
 			MidPhase.Disable();
@@ -592,5 +602,32 @@ uint32 FSpatialReadinessSimCallback::FHashMapTraits::GetElementID(const FUnready
 		return Proxy->GetGameThreadAPI().UniqueIdx().Idx;
 	}
 	return INDEX_NONE;
+}
+
+void FSpatialReadinessSimCallback::ForEachUnreadyRigidParticle_PT(const TFunction<bool(Chaos::FPBDRigidParticleHandle*)>& Lambda) const
+{
+	for (Chaos::FPBDRigidParticleHandle* Particle : NewRegistered_UnreadyRigidParticles_PT)
+	{
+		if (Lambda(Particle) == false)
+		{
+			return;
+		}
+	}
+
+	for (Chaos::FPBDRigidParticleHandle* Particle : OldRegistered_UnreadyRigidParticles_PT)
+	{
+		if (Lambda(Particle) == false)
+		{
+			return;
+		}
+	}
+
+	for (Chaos::FPBDRigidParticleHandle* Particle : MidPhase_UnreadyRigidParticles_PT)
+	{
+		if (Lambda(Particle) == false)
+		{
+			return;
+		}
+	}
 }
 
