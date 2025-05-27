@@ -300,6 +300,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 					)
 				.OnCanceled(this, &SNewClassDialog::CancelClicked)
 				.OnFinished(this, &SNewClassDialog::FinishClicked)
+				.ShowHistoryButtons(ClassDomain == EClassDomain::Native || !ParentClassInfo.IsSet())
 				.InitialPageIndex(ParentClassInfo.IsSet() ? 1 : 0)
 				.PageFooter()
 				[
@@ -489,11 +490,12 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 				+SWizard::Page()
 				.OnEnter(this, &SNewClassDialog::OnNamePageEntered)
 				[
-					SNew(SVerticalBox)
+					SNew(SScrollBox)
+					.AllowContentToShrink(true)
 
 					// Title
-					+SVerticalBox::Slot()
-					.AutoHeight()
+					+SScrollBox::Slot()
+					.AutoSize()
 					.Padding(0.0f)
 					[
 						SNew(STextBlock)
@@ -502,8 +504,9 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 						.TransformPolicy(ETextTransformPolicy::ToUpper)
 					]
 
-					+SVerticalBox::Slot()
-					.FillHeight(1.f)
+					+SScrollBox::Slot()
+					.FillSize(1.0f)
+					.MinSize(358.0f)
 					.Padding(0.0f, 10.0f)
 					[
 						SNew(SVerticalBox)
@@ -514,6 +517,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 						[
 							SNew(STextBlock)
 							.Text(LOCTEXT("ClassNameDescription", "Enter a name for your new class. Class names may only contain alphanumeric characters, and may not contain a space.") )
+								.AutoWrapText(true)
 						]
 
 						+SVerticalBox::Slot()
@@ -525,6 +529,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 								LOCTEXT("ClassNameDetails_Native", "When you click the \"Create\" button below, a header (.h) file and a source (.cpp) file will be made using this name.") :
 								FText::Format(LOCTEXT("ClassNameDetails_Blueprint", "When you click the \"Create\" button below, a new class inheriting from {0} will be created."), ParentClassInfo.IsSet() ? ParentClassInfo.GetClassName() : FText::FromStringView(TEXT("Blueprint")))
 								)
+								.AutoWrapText(true)
 						]
 
 						// Name Error label
@@ -540,223 +545,217 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 
 						// Properties
 						+SVerticalBox::Slot()
-						.AutoHeight()
+						.FillHeight(1.0f)
 						[
 							SNew(SBorder)
 							.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
 							.BorderBackgroundColor(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f ))
 							.Padding(FMargin(6.0f, 4.0f, 7.0f, 4.0f))
 							[
-								SNew(SVerticalBox)
+								SNew(SGridPanel)
+								.FillColumn(1, 1.0f)
+								.FillRow(2, 1.0f)
 
-								+SVerticalBox::Slot()
-								.AutoHeight()
-								.Padding(0.0f)
+								// Class type label
+								+ SGridPanel::Slot(0, 0)
+								.VAlign(VAlign_Center)
+								.Padding(0.0f, 0.0f, 12.0f, 0.0f)
 								[
-									SNew(SGridPanel)
-									.FillColumn(1, 1.0f)
-									// Class type label
+									SNew(STextBlock)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+									.Text(LOCTEXT("ClassTypeLabel", "Class Type"))
+								]
 
-									+ SGridPanel::Slot(0, 0)
-									.VAlign(VAlign_Center)
-									.Padding(0.0f, 0.0f, 12.0f, 0.0f)
-									[
-										SNew(STextBlock)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.Text(LOCTEXT("ClassTypeLabel", "Class Type"))
-									]
+								+SGridPanel::Slot(1,0)
+								.VAlign(VAlign_Center)
+								.HAlign(HAlign_Left)
+								.Padding(2.0f)
+								[
+									SNew(SSegmentedControl<GameProjectUtils::EClassLocation>)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+									.OnValueChanged(this, &SNewClassDialog::OnClassLocationChanged)
+									.Value(this, &SNewClassDialog::IsClassLocationActive)
+									+ SSegmentedControl<GameProjectUtils::EClassLocation>::Slot(GameProjectUtils::EClassLocation::Public)
+									.Text(LOCTEXT("Public", "Public"))
+									.ToolTip(LOCTEXT("ClassLocation_Public", "A public class can be included and used inside other modules in addition to the module it resides in"))
+									+ SSegmentedControl<GameProjectUtils::EClassLocation>::Slot(GameProjectUtils::EClassLocation::Private)
+									.Text(LOCTEXT("Private", "Private"))
+									.ToolTip(LOCTEXT("ClassLocation_Private", "A private class can only be included and used within the module it resides in"))
+								]
+								// Name label
+								+SGridPanel::Slot(0, 1)
+								.VAlign(VAlign_Center)
+								.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+								[
+									SNew(STextBlock)
+									.Text( LOCTEXT( "NameLabel", "Name" ) )
+								]
 
-									+SGridPanel::Slot(1,0)
-									.VAlign(VAlign_Center)
-									.HAlign(HAlign_Left)
-									.Padding(2.0f)
+								// Name edit box
+								+SGridPanel::Slot(1, 1)
+								.Padding(0.0f, 3.0f)
+								.VAlign(VAlign_Center)
+								[
+									SNew(SBox)
+									.HeightOverride(EditableTextHeight)
+									.AddMetaData<FTutorialMetaData>(TEXT("ClassName"))
 									[
-										SNew(SSegmentedControl<GameProjectUtils::EClassLocation>)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.OnValueChanged(this, &SNewClassDialog::OnClassLocationChanged)
-										.Value(this, &SNewClassDialog::IsClassLocationActive)
-										+ SSegmentedControl<GameProjectUtils::EClassLocation>::Slot(GameProjectUtils::EClassLocation::Public)
-										.Text(LOCTEXT("Public", "Public"))
-										.ToolTip(LOCTEXT("ClassLocation_Public", "A public class can be included and used inside other modules in addition to the module it resides in"))
-										+ SSegmentedControl<GameProjectUtils::EClassLocation>::Slot(GameProjectUtils::EClassLocation::Private)
-										.Text(LOCTEXT("Private", "Private"))
-										.ToolTip(LOCTEXT("ClassLocation_Private", "A private class can only be included and used within the module it resides in"))
-									]
-									// Name label
-									+SGridPanel::Slot(0, 1)
-									.VAlign(VAlign_Center)
-									.Padding(0.0f, 0.0f, 12.0f, 0.0f)
-									[
-										SNew(STextBlock)
-										.Text( LOCTEXT( "NameLabel", "Name" ) )
-									]
+										SNew(SHorizontalBox)
 
-									// Name edit box
-									+SGridPanel::Slot(1, 1)
-									.Padding(0.0f, 3.0f)
-									.VAlign(VAlign_Center)
+										+SHorizontalBox::Slot()
+										.FillWidth(.7f)
+										[
+											SAssignNew( ClassNameEditBox, SEditableTextBox)
+											.Text( this, &SNewClassDialog::OnGetClassNameText )
+											.OnTextChanged( this, &SNewClassDialog::OnClassNameTextChanged )
+											.OnTextCommitted( this, &SNewClassDialog::OnClassNameTextCommitted )
+										]
+
+										+SHorizontalBox::Slot()
+										.AutoWidth()
+										.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+										[
+											SAssignNew(AvailableModulesCombo, SComboBox<TSharedPtr<FModuleContextInfo>>)
+											.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+											.ToolTipText( LOCTEXT("ModuleComboToolTip", "Choose the target module for your new class") )
+											.OptionsSource( &AvailableModules )
+											.InitiallySelectedItem( SelectedModuleInfo )
+											.OnSelectionChanged( this, &SNewClassDialog::SelectedModuleComboBoxSelectionChanged )
+											.OnGenerateWidget( this, &SNewClassDialog::MakeWidgetForSelectedModuleCombo )
+											[
+												SNew(STextBlock)
+												.Text( this, &SNewClassDialog::GetSelectedModuleComboText )
+											]
+										]
+									]
+								]
+
+								// Path label
+								+SGridPanel::Slot(0, 2)
+								.VAlign(ClassDomain == EClassDomain::Blueprint ? VAlign_Top : VAlign_Center)
+								.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+								[
+									SNew(STextBlock)
+									.Text( LOCTEXT( "PathLabel", "Path" ) )
+								]
+
+								// Path edit box
+								+SGridPanel::Slot(1, 2)
+								.Padding(0.0f, 3.0f)
+								.VAlign(VAlign_Fill)
+								[
+									SNew(SVerticalBox)
+
+									// Blueprint Class asset path
+									+ SVerticalBox::Slot()
+									.FillHeight(1.0f)
+									.Padding(0.0f)
 									[
 										SNew(SBox)
+										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Visible : EVisibility::Collapsed)
+										[
+											SNew(SVerticalBox)
+											
+											+SVerticalBox::Slot()
+											.AutoHeight()
+											[
+												SNew(STextBlock)
+												.Text(this, &SNewClassDialog::OnGetClassPathText)
+											]
+
+											+SVerticalBox::Slot()
+											.FillHeight(1.0f)
+											[
+												ContentBrowser.CreatePathPicker(BlueprintPathConfig)
+											]
+										]
+									]
+
+									// Native C++ path
+									+ SVerticalBox::Slot()
+									.Padding(0.0f)
+									.AutoHeight()
+									[
+										SNew(SBox)
+										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
 										.HeightOverride(EditableTextHeight)
-										.AddMetaData<FTutorialMetaData>(TEXT("ClassName"))
+										.AddMetaData<FTutorialMetaData>(TEXT("Path"))
 										[
 											SNew(SHorizontalBox)
 
 											+SHorizontalBox::Slot()
-											.FillWidth(.7f)
+											.FillWidth(1.0f)
 											[
-												SAssignNew( ClassNameEditBox, SEditableTextBox)
-												.Text( this, &SNewClassDialog::OnGetClassNameText )
-												.OnTextChanged( this, &SNewClassDialog::OnClassNameTextChanged )
-												.OnTextCommitted( this, &SNewClassDialog::OnClassNameTextCommitted )
+												SNew(SEditableTextBox)
+												.Text(this, &SNewClassDialog::OnGetClassPathText)
+												.OnTextChanged(this, &SNewClassDialog::OnClassPathTextChanged)
 											]
 
 											+SHorizontalBox::Slot()
 											.AutoWidth()
-											.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+											.Padding(6.0f, 1.0f, 0.0f, 0.0f)
 											[
-												SAssignNew(AvailableModulesCombo, SComboBox<TSharedPtr<FModuleContextInfo>>)
-												.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-												.ToolTipText( LOCTEXT("ModuleComboToolTip", "Choose the target module for your new class") )
-												.OptionsSource( &AvailableModules )
-												.InitiallySelectedItem( SelectedModuleInfo )
-												.OnSelectionChanged( this, &SNewClassDialog::SelectedModuleComboBoxSelectionChanged )
-												.OnGenerateWidget( this, &SNewClassDialog::MakeWidgetForSelectedModuleCombo )
+												SNew(SButton)
+												.VAlign(VAlign_Center)
+												.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+												.OnClicked(this, &SNewClassDialog::HandleChooseFolderButtonClicked)
 												[
-													SNew(STextBlock)
-													.Text( this, &SNewClassDialog::GetSelectedModuleComboText )
+													SNew(SImage)
+													.Image(FAppStyle::Get().GetBrush("Icons.FolderClosed"))
+													.ColorAndOpacity(FSlateColor::UseForeground())
 												]
 											]
 										]
 									]
+								]
 
-									// Path label
-									+SGridPanel::Slot(0, 2)
-									.VAlign(ClassDomain == EClassDomain::Blueprint ? VAlign_Top : VAlign_Center)
-									.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+								// Header output label
+								+SGridPanel::Slot(0, 3)
+								.VAlign(VAlign_Center)
+								.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+								[
+									SNew(STextBlock)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+									.Text( LOCTEXT( "HeaderFileLabel", "Header File" ) )
+								]
+
+								// Header output text
+								+SGridPanel::Slot(1, 3)
+								.Padding(0.0f, 3.0f)
+								.VAlign(VAlign_Center)
+								[
+									SNew(SBox)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+									.VAlign(VAlign_Center)
+									.HeightOverride(EditableTextHeight)
 									[
 										SNew(STextBlock)
-										.Text( LOCTEXT( "PathLabel", "Path" ) )
+										.Text(this, &SNewClassDialog::OnGetClassHeaderFileText)
 									]
+								]
 
-									// Path edit box
-									+SGridPanel::Slot(1, 2)
-									.Padding(0.0f, 3.0f)
+								// Source output label
+								+SGridPanel::Slot(0, 4)
+								.VAlign(VAlign_Center)
+								.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+								[
+									SNew(STextBlock)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
+									.Text( LOCTEXT( "SourceFileLabel", "Source File" ) )
+								]
+
+								// Source output text
+								+SGridPanel::Slot(1, 4)
+								.Padding(0.0f, 3.0f)
+								.VAlign(VAlign_Center)
+								[
+									SNew(SBox)
+									.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
 									.VAlign(VAlign_Center)
-									[
-										SNew(SVerticalBox)
-
-										// Blueprint Class asset path
-										+ SVerticalBox::Slot()
-										.Padding(0.0f)
-										[
-											SNew(SBox)
-											// Height override to force the visibility of a scrollbar (our parent is autoheight)
-											.HeightOverride(220.0f)
-											.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Visible : EVisibility::Collapsed)
-											[
-												SNew(SVerticalBox)
-												
-												+SVerticalBox::Slot()
-												.AutoHeight()
-												[
-													SNew(STextBlock)
-													.Text(this, &SNewClassDialog::OnGetClassPathText)
-												]
-
-												+SVerticalBox::Slot()
-												[
-													ContentBrowser.CreatePathPicker(BlueprintPathConfig)
-												]
-											]
-										]
-
-										// Native C++ path
-										+ SVerticalBox::Slot()
-										.Padding(0.0f)
-										.AutoHeight()
-										[
-											SNew(SBox)
-											.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-											.HeightOverride(EditableTextHeight)
-											.AddMetaData<FTutorialMetaData>(TEXT("Path"))
-											[
-												SNew(SHorizontalBox)
-
-												+SHorizontalBox::Slot()
-												.FillWidth(1.0f)
-												[
-													SNew(SEditableTextBox)
-													.Text(this, &SNewClassDialog::OnGetClassPathText)
-													.OnTextChanged(this, &SNewClassDialog::OnClassPathTextChanged)
-												]
-
-												+SHorizontalBox::Slot()
-												.AutoWidth()
-												.Padding(6.0f, 1.0f, 0.0f, 0.0f)
-												[
-													SNew(SButton)
-													.VAlign(VAlign_Center)
-													.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-													.OnClicked(this, &SNewClassDialog::HandleChooseFolderButtonClicked)
-													[
-														SNew(SImage)
-														.Image(FAppStyle::Get().GetBrush("Icons.FolderClosed"))
-														.ColorAndOpacity(FSlateColor::UseForeground())
-													]
-												]
-											]
-										]
-									]
-
-									// Header output label
-									+SGridPanel::Slot(0, 3)
-									.VAlign(VAlign_Center)
-									.Padding(0.0f, 0.0f, 12.0f, 0.0f)
+									.HeightOverride(EditableTextHeight)
 									[
 										SNew(STextBlock)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.Text( LOCTEXT( "HeaderFileLabel", "Header File" ) )
-									]
-
-									// Header output text
-									+SGridPanel::Slot(1, 3)
-									.Padding(0.0f, 3.0f)
-									.VAlign(VAlign_Center)
-									[
-										SNew(SBox)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.VAlign(VAlign_Center)
-										.HeightOverride(EditableTextHeight)
-										[
-											SNew(STextBlock)
-											.Text(this, &SNewClassDialog::OnGetClassHeaderFileText)
-										]
-									]
-
-									// Source output label
-									+SGridPanel::Slot(0, 4)
-									.VAlign(VAlign_Center)
-									.Padding(0.0f, 0.0f, 12.0f, 0.0f)
-									[
-										SNew(STextBlock)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.Text( LOCTEXT( "SourceFileLabel", "Source File" ) )
-									]
-
-									// Source output text
-									+SGridPanel::Slot(1, 4)
-									.Padding(0.0f, 3.0f)
-									.VAlign(VAlign_Center)
-									[
-										SNew(SBox)
-										.Visibility(ClassDomain == EClassDomain::Blueprint ? EVisibility::Collapsed : EVisibility::Visible)
-										.VAlign(VAlign_Center)
-										.HeightOverride(EditableTextHeight)
-										[
-											SNew(STextBlock)
-											.Text(this, &SNewClassDialog::OnGetClassSourceFileText)
-										]
+										.Text(this, &SNewClassDialog::OnGetClassSourceFileText)
 									]
 								]
 							]

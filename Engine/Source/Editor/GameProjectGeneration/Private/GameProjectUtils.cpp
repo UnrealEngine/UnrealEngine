@@ -1117,7 +1117,7 @@ void GameProjectUtils::OpenAddToProjectDialog(const FAddToProjectConfig& Config,
 		SNew(SWindow)
 		.Title( WindowTitle )
 		.ClientSize( WindowSize )
-		.SizingRule( ESizingRule::FixedSize )
+		.SizingRule( ESizingRule::UserSized )
 		.SupportsMinimize(false) .SupportsMaximize(false);
 
 	TSharedRef<SNewClassDialog> NewClassDialog =

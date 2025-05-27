@@ -32,6 +32,7 @@ void SWizard::Construct( const FArguments& InArgs )
 	OnCanceled = InArgs._OnCanceled;
 	OnFinished = InArgs._OnFinished;
 	OnFirstPageBackClicked = InArgs._OnFirstPageBackClicked;
+	bShowHistoryButtons = InArgs._ShowHistoryButtons;
 
 	TSharedPtr<SVerticalBox> PageListBox;
 	TSharedPtr< SUniformGridPanel > ButtonGrid; 
@@ -74,6 +75,7 @@ void SWizard::Construct( const FArguments& InArgs )
 				]
 
 				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Fill)
 				.FillWidth(1.0f)
 				[
 					// widget switcher
@@ -356,12 +358,22 @@ FReply SWizard::HandleNextButtonClicked()
 
 bool SWizard::HandleNextButtonIsEnabled() const
 {
+	if (!bShowHistoryButtons)
+	{
+		return false;
+	}
+
 	int32 NextPage = GetNextPageIndex();
 	return CanShowPage(NextPage);
 }
 
 EVisibility SWizard::HandleNextButtonVisibility() const
 {
+	if (!bShowHistoryButtons)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	int32 NextPage = GetNextPageIndex();
 	if (Pages.IsValidIndex(NextPage))
 	{
@@ -400,19 +412,17 @@ FReply SWizard::HandlePrevButtonClicked()
 	{
 		return OnFirstPageBackClicked.Execute();
 	}
-	else
-	{
-		int32 PrevPage = GetPrevPageIndex();
-		ShowPage(PrevPage);
-		BreadcrumbTrail->PopCrumb();
-	}
+
+	int32 PrevPage = GetPrevPageIndex();
+	ShowPage(PrevPage);
+	BreadcrumbTrail->PopCrumb();
 
 	return FReply::Handled();
 }
 
 bool SWizard::HandlePrevButtonIsEnabled() const
 {
-	if ( WidgetSwitcher->GetActiveWidgetIndex() == 0 && OnFirstPageBackClicked.IsBound() )
+	if (bShowHistoryButtons && WidgetSwitcher->GetActiveWidgetIndex() == 0 && OnFirstPageBackClicked.IsBound())
 	{
 		return true;
 	}
@@ -423,6 +433,11 @@ bool SWizard::HandlePrevButtonIsEnabled() const
 
 EVisibility SWizard::HandlePrevButtonVisibility() const
 {
+	if (!bShowHistoryButtons)
+	{
+		return EVisibility::Collapsed;
+	}
+
 	int32 PrevPage = GetPrevPageIndex();
 	if (PrevPage != INDEX_NONE || OnFirstPageBackClicked.IsBound())
 	{
