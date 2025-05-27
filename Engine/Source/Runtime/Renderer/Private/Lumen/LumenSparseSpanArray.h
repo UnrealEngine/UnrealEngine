@@ -204,3 +204,249 @@ private:
 	TBitArray<> AllocatedElementsBitArray;
 	FSpanAllocator SpanAllocator;
 };
+
+template <typename ElementType, uint32 BytesPerChunk = 2 * 1024 * 1024>
+class TChunkedSparseArray
+{
+public:
+	~TChunkedSparseArray()
+	{
+		for (ElementType& Element : *this)
+		{
+			Element.~ElementType();
+		}
+
+		for (ElementType* Chunk : ElementChunks)
+		{
+			FMemory::Free(Chunk);
+		}
+
+		ElementChunks.Empty();
+		AllocatedElementsBitArray.Empty();
+		FreeElementIndexHint = 0;
+		NumAllocatedElements = 0;
+		MaxAllocatedElementIndexPlusOne = 0;
+	}
+
+	int32 GetMaxSize() const
+	{
+		return MaxAllocatedElementIndexPlusOne;
+	}
+
+	void Reserve(int32 NumElements)
+	{
+		const int32 NewNumChunks = FMath::DivideAndRoundUp(NumElements, ElementsPerChunk);
+		
+		AllocatedElementsBitArray.SetNum(FMath::Max(ElementChunks.Num(), NewNumChunks) * ElementsPerChunk, false);
+
+		while (ElementChunks.Num() < NewNumChunks)
+		{
+			ElementChunks.Add((ElementType*)FMemory::Malloc(BytesPerChunk));
+		}
+	}
+
+	int32 AddDefaulted()
+	{
+		// Find the first unused element slot or add to the end
+		int32 InsertIndex;
+		if (NumAllocatedElements == MaxAllocatedElementIndexPlusOne)
+		{
+			check(MaxAllocatedElementIndexPlusOne <= AllocatedElementsBitArray.Num());
+			InsertIndex = MaxAllocatedElementIndexPlusOne;
+			++MaxAllocatedElementIndexPlusOne;
+
+			if (InsertIndex < AllocatedElementsBitArray.Num())
+			{
+				AllocatedElementsBitArray[InsertIndex] = true;
+			}
+		}
+		else
+		{
+			check(NumAllocatedElements < MaxAllocatedElementIndexPlusOne);
+			InsertIndex = AllocatedElementsBitArray.FindAndSetFirstZeroBit(FreeElementIndexHint);
+			check(InsertIndex < MaxAllocatedElementIndexPlusOne);
+		}
+
+		FreeElementIndexHint = InsertIndex + 1;
+		++NumAllocatedElements;
+
+		// Grow by one chunk if we run out of space
+		if (MaxAllocatedElementIndexPlusOne > ElementChunks.Num() * ElementsPerChunk)
+		{
+			check(InsertIndex + 1 == MaxAllocatedElementIndexPlusOne);
+			check(InsertIndex == ElementChunks.Num() * ElementsPerChunk);
+			check(AllocatedElementsBitArray.Num() == ElementChunks.Num() * ElementsPerChunk);
+
+			ElementChunks.Add((ElementType*)FMemory::Malloc(BytesPerChunk));
+			AllocatedElementsBitArray.Add(false, ElementsPerChunk);
+			AllocatedElementsBitArray[InsertIndex] = true;
+		}
+
+		check(IsAllocated(InsertIndex));
+		const int32 ChunkIndex = InsertIndex / ElementsPerChunk;
+		const int32 Index = InsertIndex - ChunkIndex * ElementsPerChunk;
+		// We can construct in-place because the element is either uninitialized or has already been destructed
+		new (&ElementChunks[ChunkIndex][Index]) ElementType;
+
+		return InsertIndex;
+	}
+
+	void RemoveAt(int32 ElementIndex)
+	{
+		check(IsAllocated(ElementIndex));
+		const int32 ChunkIndex = ElementIndex / ElementsPerChunk;
+		const int32 Index = ElementIndex - ChunkIndex * ElementsPerChunk;
+		ElementChunks[ChunkIndex][Index].~ElementType();
+
+		AllocatedElementsBitArray[ElementIndex] = false;
+
+		--NumAllocatedElements;
+		FreeElementIndexHint = FMath::Min(FreeElementIndexHint, ElementIndex);
+		if (ElementIndex + 1 == MaxAllocatedElementIndexPlusOne)
+		{
+			MaxAllocatedElementIndexPlusOne = AllocatedElementsBitArray.FindLastFrom(true, ElementIndex - 1) + 1;
+		}
+		check(FreeElementIndexHint <= MaxAllocatedElementIndexPlusOne);
+	}
+
+	void Shrink()
+	{
+		// Try to keep an additional chunk if the last used chunk is more than half full
+		const int32 ChunksToKeep = FMath::DivideAndRoundUp(MaxAllocatedElementIndexPlusOne + ElementsPerChunk / 2, ElementsPerChunk);
+		
+		AllocatedElementsBitArray.SetNumUninitialized(FMath::Min(ElementChunks.Num(), ChunksToKeep) * ElementsPerChunk);
+
+		while (ElementChunks.Num() > ChunksToKeep)
+		{
+			FMemory::Free(ElementChunks.Last());
+			ElementChunks.Pop(EAllowShrinking::No);
+		}
+	}
+
+	ElementType& operator[](int32 ElementIndex)
+	{
+		check(IsAllocated(ElementIndex));
+		const int32 ChunkIndex = ElementIndex / ElementsPerChunk;
+		const int32 Index = ElementIndex - ChunkIndex * ElementsPerChunk;
+		return ElementChunks[ChunkIndex][Index];
+	}
+
+	const ElementType& operator[](int32 ElementIndex) const
+	{
+		check(IsAllocated(ElementIndex));
+		const int32 ChunkIndex = ElementIndex / ElementsPerChunk;
+		const int32 Index = ElementIndex - ChunkIndex * ElementsPerChunk;
+		return ElementChunks[ChunkIndex][Index];
+	}
+
+	bool IsAllocated(int32 ElementIndex) const
+	{
+		if (ElementIndex < GetMaxSize())
+		{
+			return AllocatedElementsBitArray[ElementIndex];
+		}
+
+		return false;
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return ElementChunks.Num() * BytesPerChunk + ElementChunks.GetAllocatedSize() + AllocatedElementsBitArray.GetAllocatedSize() + sizeof(TChunkedSparseArray);
+	}
+
+	class TRangedForIterator
+	{
+	public:
+		TRangedForIterator(TChunkedSparseArray<ElementType>& InArray, int32 InElementIndex)
+			: Array(InArray)
+			, ElementIndex(InElementIndex)
+		{
+			// Scan for the first valid element.
+			while (ElementIndex < Array.GetMaxSize() && !Array.AllocatedElementsBitArray[ElementIndex])
+			{
+				++ElementIndex;
+			}
+		}
+
+		TRangedForIterator operator++()
+		{
+			// Scan for the next first valid element.
+			do
+			{
+				++ElementIndex;
+			} while (ElementIndex < Array.GetMaxSize() && !Array.AllocatedElementsBitArray[ElementIndex]);
+
+			return *this;
+		}
+
+		bool operator!=(const TRangedForIterator& Other) const
+		{
+			return ElementIndex != Other.ElementIndex;
+		}
+
+		ElementType& operator*()
+		{
+			return Array[ElementIndex];
+		}
+
+	private:
+		TChunkedSparseArray<ElementType>& Array;
+		int32 ElementIndex;
+	};
+
+	class TRangedForConstIterator
+	{
+	public:
+		TRangedForConstIterator(const TChunkedSparseArray<ElementType>& InArray, int32 InElementIndex)
+			: Array(InArray)
+			, ElementIndex(InElementIndex)
+		{
+			// Scan for the first valid element.
+			while (ElementIndex < Array.GetMaxSize() && !Array.AllocatedElementsBitArray[ElementIndex])
+			{
+				++ElementIndex;
+			}
+		}
+
+		TRangedForConstIterator operator++()
+		{
+			// Scan for the next first valid element.
+			do
+			{
+				++ElementIndex;
+			} while (ElementIndex < Array.GetMaxSize() && !Array.AllocatedElementsBitArray[ElementIndex]);
+
+			return *this;
+		}
+
+		bool operator!=(const TRangedForConstIterator& Other) const
+		{
+			return ElementIndex != Other.ElementIndex;
+		}
+
+		const ElementType& operator*() const
+		{
+			return Array[ElementIndex];
+		}
+
+	private:
+		const TChunkedSparseArray<ElementType>& Array;
+		int32 ElementIndex;
+	};
+
+	// Iterate over all allocated elements (skip free ones)
+	TRangedForIterator begin() { return TRangedForIterator(*this, 0); }
+	TRangedForIterator end() { return TRangedForIterator(*this, GetMaxSize()); }
+	TRangedForConstIterator begin() const { return TRangedForConstIterator(*this, 0); }
+	TRangedForConstIterator end() const { return TRangedForConstIterator(*this, GetMaxSize()); }
+
+private:
+	static constexpr int32 ElementsPerChunk = BytesPerChunk / sizeof(ElementType);
+
+	int32 FreeElementIndexHint = 0;
+	int32 NumAllocatedElements = 0;
+	int32 MaxAllocatedElementIndexPlusOne = 0;
+
+	TArray<ElementType*> ElementChunks;
+	TBitArray<> AllocatedElementsBitArray;
+};

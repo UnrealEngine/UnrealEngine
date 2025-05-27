@@ -385,12 +385,13 @@ public:
 	Experimental::FHashElementId RayTracingGroupMapElementId;
 	float CardResolutionScale = 1.0f;
 
-	bool bValidMeshCards = false;
-	bool bFarField = false;
-	bool bHeightfield = false;
-	bool bEmissiveLightSource = false;
-	bool bOpaqueOrMasked = true;
-	uint32 LightingChannelMask = UINT32_MAX;
+	uint8 bValidMeshCards : 1 = false;
+	uint8 bFarField : 1 = false;
+	uint8 bHeightfield : 1 = false;
+	uint8 bEmissiveLightSource : 1 = false;
+	uint8 bOpaqueOrMasked : 1 = true;
+
+	uint8 LightingChannelMask = MAX_uint8;
 
 	bool HasMergedInstances() const;
 
@@ -1006,7 +1007,7 @@ public:
 
 	// Primitive groups
 	FUniqueIndexList PrimitiveGroupIndicesToUpdateInBuffer;
-	TSparseSpanArray<FLumenPrimitiveGroup> PrimitiveGroups;
+	TChunkedSparseArray<FLumenPrimitiveGroup> PrimitiveGroups;
 	TRefCountPtr<FRDGPooledBuffer> PrimitiveGroupBuffer;
 	FRDGAsyncScatterUploadBuffer PrimitiveGroupUploadBuffer;
 

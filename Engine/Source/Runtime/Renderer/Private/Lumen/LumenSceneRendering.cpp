@@ -1329,14 +1329,22 @@ void UpdateSurfaceCachePrimitives(
 
 		TArray<FInstanceRange, SceneRenderingAllocator> InstanceRanges;
 		TArray<int32, SceneRenderingAllocator> RebasedRangeOffsets;
+		int32 NumInstanceRanges = 0;
 		int32 NumInstances = 0;
 
 		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
 		{
-			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
+			NumInstanceRanges += PrimitiveTasks[TaskIndex].InstanceCullingRanges.Num();
+		}
 
-			InstanceRanges.Reserve(InstanceRanges.Num() + Task.InstanceCullingRanges.Num());
-			RebasedRangeOffsets.Reserve(RebasedRangeOffsets.Num() + Task.InstanceCullingRanges.Num());
+		InstanceRanges.Reserve(NumInstanceRanges);
+		RebasedRangeOffsets.Reserve(NumInstanceRanges + 1);
+		check(LumenSceneData.NumMeshCardsToAdd == 0);
+
+		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
+		{
+			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
+			LumenSceneData.NumMeshCardsToAdd += Task.MeshCardsAdds.Num();
 
 			for (const FInstanceRange& InstanceRange : Task.InstanceCullingRanges)
 			{
@@ -1378,20 +1386,19 @@ void UpdateSurfaceCachePrimitives(
 
 		TArray<FMeshCardsAdd, SceneRenderingAllocator> MeshCardsAdds;
 
+		for (int32 TaskIndex = 0; TaskIndex < NumInstanceTasks; ++TaskIndex)
+		{
+			LumenSceneData.NumMeshCardsToAdd += InstanceTasks[TaskIndex].MeshCardsAdds.Num();
+		}
+
+		MeshCardsAdds.Reserve(LumenSceneData.NumMeshCardsToAdd);
+
 		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
 		{
 			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
-			LumenSceneData.NumMeshCardsToAdd += Task.MeshCardsAdds.Num();
 
 			// Append requests to the global array
-			{
-				MeshCardsAdds.Reserve(MeshCardsAdds.Num() + Task.MeshCardsAdds.Num());
-
-				for (int32 RequestIndex = 0; RequestIndex < Task.MeshCardsAdds.Num(); ++RequestIndex)
-				{
-					MeshCardsAdds.Add(Task.MeshCardsAdds[RequestIndex]);
-				}
-			}
+			MeshCardsAdds.Append(Task.MeshCardsAdds);
 
 			// #lumen_todo: Temporary workaround until we optimized FLumenSurfaceCacheAllocator::Free to use fast batched removes
 			int32 NumMeshCardsRemoves = 0;
@@ -1412,17 +1419,9 @@ void UpdateSurfaceCachePrimitives(
 		for (int32 TaskIndex = 0; TaskIndex < NumInstanceTasks; ++TaskIndex)
 		{
 			const FLumenSurfaceCacheCullInstancesTask& Task = InstanceTasks[TaskIndex];
-			LumenSceneData.NumMeshCardsToAdd += Task.MeshCardsAdds.Num();
 
 			// Append requests to the global array
-			{
-				MeshCardsAdds.Reserve(MeshCardsAdds.Num() + Task.MeshCardsAdds.Num());
-
-				for (int32 RequestIndex = 0; RequestIndex < Task.MeshCardsAdds.Num(); ++RequestIndex)
-				{
-					MeshCardsAdds.Add(Task.MeshCardsAdds[RequestIndex]);
-				}
-			}
+			MeshCardsAdds.Append(Task.MeshCardsAdds);
 
 			// #lumen_todo: Temporary workaround until we optimized FLumenSurfaceCacheAllocator::Free to use fast batched removes
 			int32 NumMeshCardsRemoves = 0;
@@ -1440,7 +1439,9 @@ void UpdateSurfaceCachePrimitives(
 			}
 		}
 
-		if (MeshCardsAdds.Num() > 0)
+		const int32 MeshCardsToAddPerFrame = LumenScene::GetMaxMeshCardsToAddPerFrame();
+
+		if (MeshCardsAdds.Num() > MeshCardsToAddPerFrame)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(SortAdds);
 
@@ -1452,10 +1453,11 @@ void UpdateSurfaceCachePrimitives(
 				}
 			};
 
-			MeshCardsAdds.Sort(FSortBySmallerDistance());
+			FMeshCardsAdd* First = MeshCardsAdds.GetData();
+			FMeshCardsAdd* Middle = First + MeshCardsToAddPerFrame;
+			FMeshCardsAdd* Last = First + MeshCardsAdds.Num();
+			std::partial_sort(First, Middle, Last, FSortBySmallerDistance());
 		}
-
-		const int32 MeshCardsToAddPerFrame = LumenScene::GetMaxMeshCardsToAddPerFrame();
 
 		for (int32 MeshCardsIndex = 0; MeshCardsIndex < FMath::Min(MeshCardsAdds.Num(), MeshCardsToAddPerFrame); ++MeshCardsIndex)
 		{
@@ -2192,7 +2194,7 @@ void UpdateLumenCardSceneUniformBuffer(
 	UniformParameters->NumMeshCards = LumenSceneData.MeshCards.Num();
 	UniformParameters->NumCardPages = LumenSceneData.GetNumCardPages();
 	UniformParameters->NumHeightfields = LumenSceneData.Heightfields.Num();
-	UniformParameters->NumPrimitiveGroups = LumenSceneData.PrimitiveGroups.Num();
+	UniformParameters->NumPrimitiveGroups = LumenSceneData.PrimitiveGroups.GetMaxSize();
 	UniformParameters->PhysicalAtlasSize = LumenSceneData.GetPhysicalAtlasSize();
 	UniformParameters->InvPhysicalAtlasSize = FVector2f(1.0f) / UniformParameters->PhysicalAtlasSize;
 	UniformParameters->IndirectLightingAtlasDownsampleFactor = LumenRadiosity::GetAtlasDownsampleFactor();

@@ -164,7 +164,7 @@ public:
 		OutData[3] = FVector4f(Card.WorldOBB.AxisX[2], Card.WorldOBB.AxisY[2], Card.WorldOBB.AxisZ[2], WorldPosition.Low.Z);
 
 		const FIntPoint ResLevelBias = Card.ResLevelToResLevelXYBias();
-		const uint32 LightingChannelMask = InPrimitiveGroup ? InPrimitiveGroup->LightingChannelMask : UINT32_MAX;
+		const uint32 LightingChannelMask = InPrimitiveGroup ? InPrimitiveGroup->LightingChannelMask : MAX_uint8;
 
 		uint32 Packed3W = 0;
 		Packed3W = uint8(ResLevelBias.X) & 0xFF;
@@ -304,7 +304,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		}
 
 		LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Reset();
-		for (int32 i = 0; i < LumenSceneData.PrimitiveGroups.Num(); ++i)
+		for (int32 i = 0; i < LumenSceneData.PrimitiveGroups.GetMaxSize(); ++i)
 		{
 			LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Add(i);
 		}
@@ -314,7 +314,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(UpdatePrimitiveGroups);
 
-		const uint32 NumPrimitiveGroups = LumenSceneData.PrimitiveGroups.Num();
+		const uint32 NumPrimitiveGroups = LumenSceneData.PrimitiveGroups.GetMaxSize();
 		const uint32 PrimitiveGroupNumFloat4s = FMath::RoundUpToPowerOfTwo(NumPrimitiveGroups * FLumenPrimitiveGroupGPUData::DataStrideInFloat4s);
 		const uint32 PrimitiveGroupNumBytes = PrimitiveGroupNumFloat4s * sizeof(FVector4f);
 		FRDGBuffer* PrimitiveGroupBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, LumenSceneData.PrimitiveGroupBuffer, PrimitiveGroupNumBytes, TEXT("Lumen.PrimitiveGroup"));
@@ -337,7 +337,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 
 				for (int32 Index : LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer)
 				{
-					if (Index < LumenSceneData.PrimitiveGroups.Num())
+					if (Index < LumenSceneData.PrimitiveGroups.GetMaxSize())
 					{
 						const FLumenPrimitiveGroup* PrimitiveGroup = &NullPrimitiveGroup;
 						const FLumenPrimitiveGroupCullingInfo* CullingInfo = nullptr;
