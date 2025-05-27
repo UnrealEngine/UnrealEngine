@@ -14,9 +14,10 @@ public class PROJ : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, VcPkgInstalled, "overlay-x64-windows", "include"));
+			string Triplet = (Target.Architecture == UnrealArch.Arm64) ? "overlay-arm64-uwp" : "overlay-x64-windows";
+			PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, VcPkgInstalled, Triplet, "include"));
 
-			string LibPath = Path.Combine(ModuleDirectory, VcPkgInstalled, "overlay-x64-windows", "lib");
+			string LibPath = Path.Combine(ModuleDirectory, VcPkgInstalled, Triplet, "lib");
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, "proj.lib"));
 		}
         else if (Target.Platform == UnrealTargetPlatform.Mac)
