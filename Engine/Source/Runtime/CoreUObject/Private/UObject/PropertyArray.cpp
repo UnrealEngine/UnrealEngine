@@ -526,14 +526,13 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 
 						if (const FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties->GetOverriddenPropertyNode(UnderlyingArchive.GetSerializedPropertyChain()))
 						{
-							for (const auto& Pair : ArrayOverriddenPropertyNode->SubPropertyNodeKeys)
+							for (const FOverriddenPropertyNode& SubNode : ArrayOverriddenPropertyNode->SubPropertyNodes)
 							{
-								const EOverriddenPropertyOperation OverrideOp = OverriddenProperties->GetSubPropertyOperation(Pair.Value);
-								switch (OverrideOp)
+								switch (SubNode.Operation)
 								{
 								case EOverriddenPropertyOperation::Remove:
 									{
-										const int32 DefaultIndex = FindObject(Pair.Key, DefaultsArrayHelper);
+										const int32 DefaultIndex = FindObject(SubNode.NodeID, DefaultsArrayHelper);
 										if (DefaultIndex != INDEX_NONE)
 										{
 											// We don't support removing external entities from overriden arrays yet
@@ -544,13 +543,13 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save deleted item %s"), *Pair.Key.ToDebugString());
+											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save deleted item %s"), *SubNode.NodeID.ToDebugString());
 										}
 										break;
 									}
 								case EOverriddenPropertyOperation::Add:
 									{
-										const int32 Index = FindObject(Pair.Key, ArrayHelper);
+										const int32 Index = FindObject(SubNode.NodeID, ArrayHelper);
 										if (Index != INDEX_NONE)
 										{
 											if (!bFilterExternalObjects)
@@ -570,7 +569,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s"), *Pair.Key.ToDebugString());
+											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s"), *SubNode.NodeID.ToDebugString());
 										}
 										break;
 									}

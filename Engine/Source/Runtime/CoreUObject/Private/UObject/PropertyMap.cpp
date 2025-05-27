@@ -554,14 +554,13 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 							if (const FOverriddenPropertyNode* MapOverriddenPropertyNode = OverriddenProperties->GetOverriddenPropertyNode(UnderlyingArchive.GetSerializedPropertyChain()))
 							{
 								// Figure out the modifications of the map
-								for (const auto& Pair : MapOverriddenPropertyNode->SubPropertyNodeKeys)
+								for (const FOverriddenPropertyNode& SubNode : MapOverriddenPropertyNode->SubPropertyNodes)
 								{
-									const EOverriddenPropertyOperation OverrideOp = OverriddenProperties->GetSubPropertyOperation(Pair.Value);
-									switch (OverrideOp)
+									switch (SubNode.Operation)
 									{
 										case EOverriddenPropertyOperation::Remove:
 										{
-											const int32 InternalIndex = Pair.Key.ToMapInternalIndex(DefaultsMapHelper);
+											const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(DefaultsMapHelper);
 											if (InternalIndex != INDEX_NONE)
 											{
 												RemovedIndices.Add(InternalIndex);
@@ -570,7 +569,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 										}
 										case EOverriddenPropertyOperation::Add:
 										{
-											const int32 InternalIndex = Pair.Key.ToMapInternalIndex(MapHelper);
+											const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(MapHelper);
 											if (InternalIndex != INDEX_NONE)
 											{
 												AddedIndices.Add(InternalIndex);
@@ -580,7 +579,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 										}
 										case EOverriddenPropertyOperation::Modified:
 										{
-											const int32 InternalIndex = Pair.Key.ToMapInternalIndex(MapHelper);
+											const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(MapHelper);
 											if (InternalIndex != INDEX_NONE)
 											{
 												ModifiedIndices.Add(InternalIndex);

@@ -333,21 +333,42 @@ struct FOverriddenPropertyNode
 	UPROPERTY()
 	EOverriddenPropertyOperation Operation = EOverriddenPropertyOperation::None;
 
-	UPROPERTY()
-	TMap<FOverriddenPropertyNodeID, FOverriddenPropertyNodeID> SubPropertyNodeKeys;
+	// Unable to make this a UPROPERTY() because of this UHT error:
+	// 'Struct' recursion via arrays is unsupported for properties.
+	// Instead will be serializing by hand
+	TArray<FOverriddenPropertyNode> SubPropertyNodes;
 
 	bool operator==(const FOverriddenPropertyNode& Other) const
 	{
 		return NodeID == Other.NodeID;
 	}
 
-	friend uint32 GetTypeHash(const FOverriddenPropertyNode& Node)
+	void Reset()
 	{
-		return GetTypeHash(Node.NodeID);
+		Operation = EOverriddenPropertyOperation::None;
+		SubPropertyNodes.Empty();
+	}
+
+	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
+	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
+
+	UE_API bool Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FOverriddenPropertyNode& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
 	}
 };
 
-
+template<>
+struct TStructOpsTypeTraits<FOverriddenPropertyNode> : public TStructOpsTypeTraitsBase2<FOverriddenPropertyNode>
+{
+	enum 
+	{
+		WithSerializer = true,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+};
 
 /*
  * Property change notification type mapping the Pre/PostEditChange callbacks
@@ -498,8 +519,6 @@ protected:
 	UE_API FOverriddenPropertyNode* SetOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, FOverriddenPropertyNode& ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property);
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FOverriddenPropertyNode& ParentPropertyNode, const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
 
-	UE_API void RemoveOverriddenSubProperties(FOverriddenPropertyNode& PropertyIterator);
-
 	UE_API UObject* TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, const void* ValuePtr) const;
 
 private:
@@ -510,7 +529,7 @@ private:
 	bool bWasAdded = false;
 
 	UPROPERTY()
-	TSet<FOverriddenPropertyNode> OverriddenPropertyNodes;
+	FOverriddenPropertyNode RootNode { RootNodeID };
 
 	static inline FOverriddenPropertyNodeID RootNodeID = FOverriddenPropertyNodeID::RootNodeId();
 

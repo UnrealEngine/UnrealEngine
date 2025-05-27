@@ -863,14 +863,13 @@ void ExportProperties_Overrides
 						TArray<int32> RemovedIndices;
 						TArray<int32> AddedIndices;
 
-						for (const auto& Pair : ArrayOverriddenPropertyNode->SubPropertyNodeKeys)
+						for (const FOverriddenPropertyNode& SubNode: ArrayOverriddenPropertyNode->SubPropertyNodes)
 						{
-							const EOverriddenPropertyOperation OverrideOp = OverriddenProperties->GetSubPropertyOperation(Pair.Value);
-							switch (OverrideOp)
+							switch (SubNode.Operation)
 							{
 							case EOverriddenPropertyOperation::Remove:
 								{
-									const int32 DefaultIndex = FindObject(Pair.Key, DefaultsArrayHelper);
+									const int32 DefaultIndex = FindObject(SubNode.NodeID, DefaultsArrayHelper);
 									if (DefaultIndex != INDEX_NONE)
 									{
 										RemovedIndices.Add(DefaultIndex);
@@ -879,7 +878,7 @@ void ExportProperties_Overrides
 								}
 							case EOverriddenPropertyOperation::Add:
 								{
-									const int32 Index = FindObject(Pair.Key, ArrayHelper);
+									const int32 Index = FindObject(SubNode.NodeID, ArrayHelper);
 									if (Index != INDEX_NONE)
 									{
 										AddedIndices.Add(Index);
@@ -953,14 +952,13 @@ void ExportProperties_Overrides
 
 
 						// Figure out the modifications of the map
-						for (const auto& Pair : MapOverriddenPropertyNode->SubPropertyNodeKeys)
+						for (const FOverriddenPropertyNode& SubNode : MapOverriddenPropertyNode->SubPropertyNodes)
 						{
-							const EOverriddenPropertyOperation OverrideOp = OverriddenProperties->GetSubPropertyOperation(Pair.Value);
-							switch (OverrideOp)
+							switch (SubNode.Operation)
 							{
 							case EOverriddenPropertyOperation::Remove:
 								{
-									const int32 InternalIndex = Pair.Key.ToMapInternalIndex(DiffMapHelper);
+									const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(DiffMapHelper);
 									if (InternalIndex != INDEX_NONE)
 									{
 										RemovedIndices.Add(InternalIndex);
@@ -969,7 +967,7 @@ void ExportProperties_Overrides
 								}
 							case EOverriddenPropertyOperation::Add:
 								{
-									const int32 InternalIndex = Pair.Key.ToMapInternalIndex(MapHelper);
+									const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(MapHelper);
 									if (InternalIndex != INDEX_NONE)
 									{
 										AddedIndices.Add(InternalIndex);
@@ -978,7 +976,7 @@ void ExportProperties_Overrides
 								}
 							case EOverriddenPropertyOperation::Modified:
 								{
-									const int32 InternalIndex = Pair.Key.ToMapInternalIndex(MapHelper);
+									const int32 InternalIndex = SubNode.NodeID.ToMapInternalIndex(MapHelper);
 									if (InternalIndex != INDEX_NONE)
 									{
 										ModifiedIndices.Add(InternalIndex);
