@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"Engine",
 					"CoreUObject",
-					"PlacementMode",
+					"PlacementMode", 
+					"PCG"
 				});
 
 			if (Target.WithAutomationTests)
@@ -52,7 +53,6 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"Kismet",
 					"KismetWidgets",
-					"PCG",
 					"PropertyEditor",
 					"RHI",
 					"RenderCore",

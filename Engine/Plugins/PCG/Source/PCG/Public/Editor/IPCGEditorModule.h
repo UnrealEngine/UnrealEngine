@@ -42,14 +42,14 @@ protected:
 	virtual void OnGraphPreSave(UPCGGraph* Graph, FObjectPreSaveContext ObjectSaveContext) = 0;
 
 	/** Clear any data collected during execution, normally called prior to generating the component. */
-	virtual void ClearExecutionMetadata(UPCGComponent* InComponent) = 0;
+	virtual void ClearExecutionMetadata(IPCGGraphExecutionSource* InSource) = 0;
 
-	virtual void ClearExecutedStacks(const UPCGComponent* InRootComponent) = 0;
+	virtual void ClearExecutedStacks(const IPCGGraphExecutionSource* InRootSource) = 0;
 	virtual void ClearExecutedStacks(const UPCGGraph* InContainingGraph) = 0;
 
 	/** Get a list of stacks that were executed during the last execution. */
-	virtual	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack) = 0;
-	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true) = 0;
+	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack) = 0;
+	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const IPCGGraphExecutionSource* InSource, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true) = 0;
 
 	virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) = 0;
 

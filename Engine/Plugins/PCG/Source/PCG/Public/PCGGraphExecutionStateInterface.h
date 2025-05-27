@@ -68,7 +68,7 @@ public:
 	virtual bool IsGenerating() const = 0;
 
 	/** Returns the subsystem associated with this source. By default, it will return the UPCGSubsystem if the source has a world, otherwise, the EditorSubsystem (in editor only, obviously). */
-	virtual IPCGBaseSubsystem* GetSubsystem() const;
+	PCG_API virtual IPCGBaseSubsystem* GetSubsystem() const;
 
 #if WITH_EDITOR
 
@@ -128,7 +128,17 @@ struct FPCGSoftGraphExecutionSource
 	PCG_API FPCGSoftGraphExecutionSource& operator=(const FPCGSoftGraphExecutionSource& Other);
 	PCG_API FPCGSoftGraphExecutionSource& operator=(FPCGSoftGraphExecutionSource&& Other);
 
+	/** Can assign an execution source. Will reset the cached weak pointer. */
+	PCG_API FPCGSoftGraphExecutionSource& operator=(const IPCGGraphExecutionSource* InSource);
+
+	/** De-reference the weak pointer if it is valid, otherwise will resolve the soft pointer and update the cached weak. Threadsafe. */
 	PCG_API IPCGGraphExecutionSource* Get() const;
+
+	/** Resolve the soft pointer as a UObject. */
+	PCG_API UObject* GetObject() const;
+
+	/** Reset the soft pointer to null and invalidate the cached weak. */
+	PCG_API void Reset();
 	
 	bool IsValid() const { return Get() != nullptr; }
 	

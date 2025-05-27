@@ -142,7 +142,7 @@ namespace PCGDeterminismTests
 
 #if WITH_EDITOR
 	/** Validates if a PCGGraph is deterministic */
-	PCG_API void RunDeterminismTest(const UPCGGraph* InPCGGraph, UPCGComponent* InPCGComponent, FDeterminismTestResult& OutResult);
+	PCG_API void RunDeterminismTest(const UPCGGraph* InPCGGraph, IPCGGraphExecutionSource* InSource, FDeterminismTestResult& OutResult);
 #endif
 
 	/** Validates all the generic determinism tests for any given node */

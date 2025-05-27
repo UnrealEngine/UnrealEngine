@@ -35,7 +35,6 @@ UPCGGraphExecutionSource::UPCGGraphExecutionSource(const FObjectInitializer& Obj
 FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(const TSoftObjectPtr<UObject>& InSoftObjectPtr)
 	: SoftObjectPtr(InSoftObjectPtr)
 {
-	
 }
 
 FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(IPCGGraphExecutionSource* InSource)
@@ -60,13 +59,25 @@ FPCGSoftGraphExecutionSource::FPCGSoftGraphExecutionSource(FPCGSoftGraphExecutio
 
 FPCGSoftGraphExecutionSource& FPCGSoftGraphExecutionSource::operator=(const FPCGSoftGraphExecutionSource& Other)
 {
+	Reset();
+
 	SoftObjectPtr = Other.SoftObjectPtr;
 	return *this;
 }
 
 FPCGSoftGraphExecutionSource& FPCGSoftGraphExecutionSource::operator=(FPCGSoftGraphExecutionSource&& Other)
 {
+	Reset();
+
 	SoftObjectPtr = std::move(Other.SoftObjectPtr);
+	return *this;
+}
+
+FPCGSoftGraphExecutionSource& FPCGSoftGraphExecutionSource::operator=(const IPCGGraphExecutionSource* InSource)
+{
+	Reset();
+
+	*this = FPCGSoftGraphExecutionSource(InSource);
 	return *this;
 }
 
@@ -94,6 +105,21 @@ IPCGGraphExecutionSource* FPCGSoftGraphExecutionSource::Get() const
 	}
 
 	return CachedWeakPtr.Get();
+}
+
+UObject* FPCGSoftGraphExecutionSource::GetObject() const
+{
+	return SoftObjectPtr.Get();
+}
+
+void FPCGSoftGraphExecutionSource::Reset()
+{
+	SoftObjectPtr = nullptr;
+	if (CachedWeakPtr.IsValid())
+	{
+		UE::TScopeLock Lock(SpinLock);
+		CachedWeakPtr.Reset();
+	}
 }
 
 bool FPCGSoftGraphExecutionSource::operator==(const FPCGSoftGraphExecutionSource& Other) const

@@ -235,8 +235,8 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 		return;
 	}
 
-	UPCGComponent* LastComponent = LastValidPCGComponentBeingInspected.Get();
-	UPCGComponent* NewComponent = const_cast<UPCGComponent*>(FullStack.GetRootComponent());
+	IPCGGraphExecutionSource* LastComponent = LastValidPCGSourceBeingInspected.Get();
+	IPCGGraphExecutionSource* NewComponent = const_cast<IPCGGraphExecutionSource*>(FullStack.GetRootSource());
 
 	if (NewComponent && NewComponent != LastComponent)
 	{
@@ -245,7 +245,7 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 			LastComponent->GetExecutionState().GetInspection().DisableInspection();
 		}
 
-		LastValidPCGComponentBeingInspected = NewComponent;
+		LastValidPCGSourceBeingInspected = NewComponent;
 	}
 
 	if (PCGGraphBeingEdited)
@@ -258,7 +258,7 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 		PCGGraphBeingEdited->EnableInspection(StackBeingInspected);
 	}
 
-	PCGComponentBeingInspected = NewComponent;
+	PCGSourceBeingInspected = NewComponent;
 
 	StackBeingInspected = FullStack;
 	OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
@@ -266,14 +266,14 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 	UpdateAfterInspectedStackChanged();
 }
 
-void FPCGEditor::OnComponentGenerated(UPCGComponent* InComponent)
+void FPCGEditor::OnSourceGenerated(IPCGGraphExecutionSource* InSource)
 {
 	if (DebugObjectTreeWidget)
 	{
 		DebugObjectTreeWidget->RequestRefresh();
 	}
 
-	if(InComponent == GetPCGComponentBeingInspected())
+	if(InSource == GetPCGSourceBeingInspected())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditor::SetStackBeingInspected::BroadcastStackBeingInspected);
 		OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
@@ -296,19 +296,20 @@ bool FPCGEditor::OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNo
 
 void FPCGEditor::UpdateAfterInspectedStackChanged()
 {
-	UPCGComponent* Component = PCGComponentBeingInspected.Get();
+	IPCGGraphExecutionSource* Source = PCGSourceBeingInspected.Get();
+	UPCGComponent* Component = Cast<UPCGComponent>(PCGSourceBeingInspected.Get());
 
-	if (Component)
+	if (Source)
 	{
 		// Implementation note: if we're inspecting and have not pre-run the graph, then it probably makes sense to enable inspection by default. 
 		// TODO This could be selected with a cvar though.
-		const bool bHasBeenGeneratedThisSession = Component->bGenerated && Component->WasGeneratedThisSession();
-		const bool bWasInspecting = Component->GetExecutionState().GetInspection().IsInspecting();
+		const bool bHasBeenGeneratedThisSession = Component && Component->bGenerated && Component->WasGeneratedThisSession();
+		const bool bWasInspecting = Source->GetExecutionState().GetInspection().IsInspecting();
 		const bool bNeedsInspection = Algo::AnyOf(AttributesWidgets, [](const TSharedPtr<SPCGEditorGraphAttributeListView>& ALV) { return ALV->GetNodeBeingInspected() != nullptr; });
 
 		if (!bHasBeenGeneratedThisSession || (bNeedsInspection && !bWasInspecting))
 		{
-			Component->GetExecutionState().GetInspection().EnableInspection();
+			Source->GetExecutionState().GetInspection().EnableInspection();
 			UpdateDebugAfterComponentSelection(Component, Component, true);
 		}
 	}
@@ -320,8 +321,8 @@ void FPCGEditor::UpdateAfterInspectedStackChanged()
 		{
 			// Update now that component has changed. Will fire OnNodeChanged if necessary.
 			EPCGChangeType ChangeType = PCGNode->UpdateErrorsAndWarnings();
-			ChangeType |= PCGNode->UpdateStructuralVisualization(Component, &StackBeingInspected);
-			ChangeType |= PCGNode->UpdateGPUVisualization(Component, &StackBeingInspected);
+			ChangeType |= PCGNode->UpdateStructuralVisualization(Source, &StackBeingInspected);
+			ChangeType |= PCGNode->UpdateGPUVisualization(Source, &StackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
@@ -356,10 +357,10 @@ void FPCGEditor::UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponen
 		// GenerateAtRuntime components should be refreshed through the runtime gen scheduler.
 		if (Component->IsManagedByRuntimeGenSystem())
 		{
-			if (UPCGSubsystem* Subsystem = GetWorldSubsystem())
+			if (UPCGSubsystem* WorldSubsystem = GetWorldSubsystem())
 			{
 				// We don't want to do a full cleanup if we're setting the debug object, since full cleanup destroys the component, which is the debug object itself!
-				Subsystem->RefreshRuntimeGenComponent(Component);
+				WorldSubsystem->RefreshRuntimeGenComponent(Component);
 			}
 		}
 		else
@@ -1225,19 +1226,19 @@ void FPCGEditor::OnDeterminismNodeTest() const
 
 bool FPCGEditor::CanRunDeterminismGraphTest() const
 {
-	return PCGEditorGraph && PCGComponentBeingInspected.IsValid();
+	return PCGEditorGraph && PCGSourceBeingInspected.IsValid();
 }
 
 void FPCGEditor::OnDeterminismGraphTest() const
 {
 	check(GraphEditorWidget.IsValid());
 
-	if (!DeterminismWidget.IsValid() || !DeterminismWidget->WidgetIsConstructed() || !PCGGraphBeingEdited || !PCGComponentBeingInspected.IsValid())
+	if (!DeterminismWidget.IsValid() || !DeterminismWidget->WidgetIsConstructed() || !PCGGraphBeingEdited || !PCGSourceBeingInspected.IsValid())
 	{
 		return;
 	}
 
-	if (PCGComponentBeingInspected->GetGraph() != PCGGraphBeingEdited)
+	if (PCGSourceBeingInspected->GetExecutionState().GetGraph() != PCGGraphBeingEdited)
 	{
 		// TODO: Should we alert the user more directly or disable this altogether?
 		UE_LOG(LogPCGEditor, Warning, TEXT("Running Determinism on a PCG Component with different/no attached PCG Graph"));
@@ -1253,9 +1254,9 @@ void FPCGEditor::OnDeterminismGraphTest() const
 	TestResult->Index = 0;
 	TestResult->TestResultTitle = TEXT("Full Graph Test");
 	TestResult->TestResultName = PCGGraphBeingEdited->GetName();
-	TestResult->Seed = PCGComponentBeingInspected->Seed;
+	TestResult->Seed = PCGSourceBeingInspected->GetExecutionState().GetSeed();
 
-	PCGDeterminismTests::RunDeterminismTest(PCGGraphBeingEdited, PCGComponentBeingInspected.Get(), *TestResult);
+	PCGDeterminismTests::RunDeterminismTest(PCGGraphBeingEdited, PCGSourceBeingInspected.Get(), *TestResult);
 
 	DeterminismWidget->AddItem(TestResult);
 	DeterminismWidget->AddDetailsColumn();
@@ -2823,19 +2824,19 @@ void FPCGEditor::OnClose()
 
 	FAssetEditorToolkit::OnClose();
 
-	if (PCGComponentBeingInspected.IsValid())
+	if (PCGSourceBeingInspected.IsValid())
 	{
-		if (PCGComponentBeingInspected->GetExecutionState().GetInspection().IsInspecting())
+		if (PCGSourceBeingInspected->GetExecutionState().GetInspection().IsInspecting())
 		{
-			PCGComponentBeingInspected->GetExecutionState().GetInspection().DisableInspection();
+			PCGSourceBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
 	}
 
-	if (LastValidPCGComponentBeingInspected.IsValid())
+	if (LastValidPCGSourceBeingInspected.IsValid())
 	{
-		if (LastValidPCGComponentBeingInspected->GetExecutionState().GetInspection().IsInspecting())
+		if (LastValidPCGSourceBeingInspected->GetExecutionState().GetInspection().IsInspecting())
 		{
-			LastValidPCGComponentBeingInspected->GetExecutionState().GetInspection().DisableInspection();
+			LastValidPCGSourceBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
 	}
 
@@ -3078,19 +3079,16 @@ void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
 
 void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status)
 {
-	// @todo_pcg Should support any source
-	UPCGComponent* Component = Cast<UPCGComponent>(Source);
-	
 	// We want to refresh if the component that is done generating has generated the current graph being edited,
 	// or if it is the root of the current stack being inspected (for subgraphs to also be refreshed).
 	// If we don't have a component, we refresh nonetheless.
-	bool bShouldRefresh = !Component || StackBeingInspected.GetRootComponent() == Component || Component->GetGraph() == PCGGraphBeingEdited;
+	bool bShouldRefresh = !Source || StackBeingInspected.GetRootSource() == Source || Source->GetExecutionState().GetGraph() == PCGGraphBeingEdited;
 
 	// Additionally, if we are not inspecting but the component that's done executing contains this graph, then we should also update.
 	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
-	if (!bShouldRefresh && PCGComponentBeingInspected.IsNull() && PCGGraphBeingEdited && PCGEditorModule)
+	if (!bShouldRefresh && PCGSourceBeingInspected.IsValid() && PCGGraphBeingEdited && PCGEditorModule)
 	{
-		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Component, PCGGraphBeingEdited);
+		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Source, PCGGraphBeingEdited);
 		bShouldRefresh |= !ExecutedStacksContainingThisGraph.IsEmpty();
 	}
 
@@ -3099,7 +3097,7 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 		return;
 	}
 
-	OnComponentGenerated(Component);
+	OnSourceGenerated(Source);
 
 	const bool CacheDebuggingEnabled = Subsystem && Subsystem->IsGraphCacheDebuggingEnabled();
 
@@ -3113,8 +3111,8 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 			EPCGChangeType ChangeType = CacheDebuggingEnabled ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
 
 			ChangeType |= PCGEditorGraphNode->UpdateErrorsAndWarnings();
-			ChangeType |= PCGEditorGraphNode->UpdateStructuralVisualization(PCGComponentBeingInspected.Get(), &StackBeingInspected);
-			ChangeType |= PCGEditorGraphNode->UpdateGPUVisualization(PCGComponentBeingInspected.Get(), &StackBeingInspected);
+			ChangeType |= PCGEditorGraphNode->UpdateStructuralVisualization(PCGSourceBeingInspected.Get(), &StackBeingInspected);
+			ChangeType |= PCGEditorGraphNode->UpdateGPUVisualization(PCGSourceBeingInspected.Get(), &StackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
@@ -3246,7 +3244,7 @@ void FPCGEditor::RefreshViewsOnLevelChange()
 	}
 }
 
-TSharedRef<FTabManager::FLayout> FPCGEditor::GetDefaultLayout()
+TSharedRef<FTabManager::FLayout> FPCGEditor::GetDefaultLayout() const
 {
 	return FTabManager::NewLayout("Standalone_PCGGraphEditor_DefaultLayout_v1.0")
 		->AddArea // Main PCG Graph Editor Area

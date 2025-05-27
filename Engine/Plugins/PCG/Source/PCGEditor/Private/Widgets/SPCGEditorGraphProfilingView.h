@@ -12,7 +12,6 @@
 
 class FPCGEditor;
 class STableViewBase;
-class UPCGComponent;
 class UPCGEditorGraphNode;
 class UPCGEditorGraph;
 class UPCGNode;

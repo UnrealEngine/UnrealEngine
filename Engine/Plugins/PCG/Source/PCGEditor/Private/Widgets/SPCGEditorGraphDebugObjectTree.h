@@ -98,17 +98,17 @@ protected:
 	FPCGStack PCGStack;
 };
 
-class FPCGEditorGraphDebugObjectItem_PCGComponent : public FPCGEditorGraphDebugObjectItem
+class FPCGEditorGraphDebugObjectItem_PCGSource : public FPCGEditorGraphDebugObjectItem
 {
 public:
-	explicit FPCGEditorGraphDebugObjectItem_PCGComponent(
-		UPCGComponent* InPCGComponent,
+	explicit FPCGEditorGraphDebugObjectItem_PCGSource(
+		IPCGGraphExecutionSource* InSource,
 		const UPCGGraph* InPCGGraph,
 		const FPCGStack& InPCGStack,
 		bool bInIsDebuggable,
 		bool bInHasInspectionData)
 		: FPCGEditorGraphDebugObjectItem(bInHasInspectionData)
-		, PCGComponent(InPCGComponent)
+		, PCGSource(InSource)
 		, PCGGraph(InPCGGraph)
 		, PCGStack(InPCGStack)
 		, bIsDebuggable(bInIsDebuggable)
@@ -122,7 +122,7 @@ public:
 protected:
 	virtual FPCGStack* GetMutablePCGStack() override { return &PCGStack; }
 
-	TSoftObjectPtr<UPCGComponent> PCGComponent;
+	FPCGSoftGraphExecutionSource PCGSource;
 	TSoftObjectPtr<const UPCGGraph> PCGGraph;
 
 	FPCGStack PCGStack;
@@ -285,15 +285,15 @@ private:
 
 	void AddStacksToTree(
 		const TArray<FPCGStackSharedPtr>& Stacks,
-		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
 	void AddStacksToTree(
 		const TArray<FPCGStack>& Stacks,
-		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
 	void AddStackToTree(const FPCGStack& Stack,
 		const UPCGGraph* GraphBeingEdited,
-		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
 
 	void OnEditorSelectionChanged(UObject* InObject);
@@ -358,7 +358,7 @@ private:
 	TSoftObjectPtr<const AActor> SelectedOwner = nullptr;
 	uint32 SelectedGridSize = PCGHiGenGrid::UnboundedGridSize();
 	FIntVector SelectedGridCoord = FIntVector::ZeroValue;
-	TSoftObjectPtr<UPCGComponent> SelectedOriginalComponent = nullptr;
+	FPCGSoftGraphExecutionSource SelectedOriginalSource;
 	TSoftObjectPtr<const UPCGNode> PCGNodeBeingInspected = nullptr;
 
 	/** Controls whether only stacks containing errors/warnings should be shown. */

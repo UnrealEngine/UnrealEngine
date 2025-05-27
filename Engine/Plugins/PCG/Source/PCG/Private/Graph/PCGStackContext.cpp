@@ -173,6 +173,11 @@ const UPCGComponent* FPCGStack::GetRootComponent() const
 	return StackFrames.IsEmpty() ? nullptr : StackFrames[0].GetObject_AnyThread<UPCGComponent>();
 }
 
+const IPCGGraphExecutionSource* FPCGStack::GetRootSource() const
+{
+	return StackFrames.IsEmpty() ? nullptr : StackFrames[0].GetObject_AnyThread<IPCGGraphExecutionSource>();
+}
+
 const UPCGGraph* FPCGStack::GetRootGraph(int32* OutRootFrameIndex) const
 {
 	if (GetStackFrames().Num() > 0)

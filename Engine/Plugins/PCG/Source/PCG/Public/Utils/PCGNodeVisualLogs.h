@@ -69,8 +69,8 @@ public:
 	/** Clear all errors and warnings that occurred while executing stacks beginning with the given stack. */
 	UE_API void ClearLogs(const FPCGStack& InPCGStack);
 
-	/** Clear all errors and warnings corresponding to the given component. */
-	UE_API void ClearLogs(const UPCGComponent* InComponent);
+	/** Clear all errors and warnings corresponding to the given execution source. */
+	UE_API void ClearLogs(const IPCGGraphExecutionSource* InSource);
 
 	/** Generates summary text from log list, with optional component pointers to show actor label. */
 	static UE_API FText GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, const TArray<const UPCGComponent*>* InComponents, ELogVerbosity::Type* OutMinimumVerbosity = nullptr);

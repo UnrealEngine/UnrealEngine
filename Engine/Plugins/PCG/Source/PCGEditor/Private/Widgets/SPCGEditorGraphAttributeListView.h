@@ -11,6 +11,7 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Tasks/Task.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -23,7 +24,6 @@ class FPCGMetadataAttributeBase;
 class FUICommandList;
 class SPCGEditorGraphAttributeListView;
 class SPCGEditorViewport;
-class UPCGComponent;
 class UPCGData;
 class UPCGEditorGraphNodeBase;
 class UPCGMetadata;
@@ -173,8 +173,6 @@ private:
 
 	void OnInspectedStackChanged(const FPCGStack& InPCGStack);
 
-	void OnGenerateUpdated(UPCGComponent* InPCGComponent);
-
 	void ResizeColumnToMaxWidth(FName InColumnId);
 	void ResetColumnsWidthToDefault();
 	void ExpendAllColumnToMaxWidth();
@@ -268,7 +266,7 @@ private:
 	bool IsViewportOpen() const;
 
 	/** Returns the current PCG component */
-	TWeakObjectPtr<UPCGComponent> GetPCGComponent() const;
+	TWeakInterfacePtr<IPCGGraphExecutionSource> GetExecutionSource() const;
 
 	/** Pointer back to the PCG editor that owns us */
 	TWeakPtr<FPCGEditor> PCGEditorPtr;

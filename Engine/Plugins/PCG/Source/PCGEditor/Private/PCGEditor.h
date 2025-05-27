@@ -67,30 +67,31 @@ class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfReg
 {
 public:
 	/** Edits the specified PCGGraph */
-	void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph);
+	PCGEDITOR_API void Initialize(const EToolkitMode::Type InMode, const TSharedPtr<class IToolkitHost>& InToolkitHost, UPCGGraph* InPCGGraph);
 
 	/** Get the PCG editor graph being edited. */
-	UPCGEditorGraph* GetPCGEditorGraph();
+	PCGEDITOR_API UPCGEditorGraph* GetPCGEditorGraph();
 
 	/** Gets/Creates the PCG graph editor for a given PCG graph */
-	static UPCGEditorGraph* GetPCGEditorGraph(UPCGGraph* InGraph);
-	static UPCGEditorGraph* GetPCGEditorGraph(const UPCGNode* InNode);
-	static UPCGEditorGraph* GetPCGEditorGraph(const UPCGSettings* InSettings);
+	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(UPCGGraph* InGraph);
+	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGNode* InNode);
+	PCGEDITOR_API static UPCGEditorGraph* GetPCGEditorGraph(const UPCGSettings* InSettings);
 
 	/** Get the PCG graph being edited. */
 	const UPCGGraph* GetPCGGraph() { return PCGGraphBeingEdited; }
 
 	/** Sets the execution stack that want to inspect. */
-	void SetStackBeingInspected(const FPCGStack& FullStack);
+	PCGEDITOR_API void SetStackBeingInspected(const FPCGStack& FullStack);
 
 	/** Sets the execution stack from another editor, which will set directly in the debug object tree view. */
-	void SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack);
+	PCGEDITOR_API void SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack);
 
 	/** Clear current inspection. */
 	void ClearStackBeingInspected();
 
-	/** Gets the PCG component we are debugging */
+	/** Gets the PCG source we are debugging */
 	UPCGComponent* GetPCGComponentBeingInspected() const { return const_cast<UPCGComponent*>(StackBeingInspected.GetRootComponent()); }
+	IPCGGraphExecutionSource* GetPCGSourceBeingInspected() const { return const_cast<IPCGGraphExecutionSource*>(StackBeingInspected.GetRootSource()); }
 	
 	/** Gets the PCG stack we are inspecting */
 	const FPCGStack* GetStackBeingInspected() const;
@@ -98,31 +99,31 @@ public:
 	void SetSourceEditorTargetObject(UObject* InObject);
 
 	/** Focus the graph view on a specific node */
-	void JumpToNode(const UEdGraphNode* InNode);
-	void JumpToNode(const UPCGNode* InNode);
+	PCGEDITOR_API void JumpToNode(const UEdGraphNode* InNode);
+	PCGEDITOR_API void JumpToNode(const UPCGNode* InNode);
 
 	/** Get the TabID of the editor panel. */
-	FName GetPanelID(EPCGEditorPanel Panel) const;
+	PCGEDITOR_API FName GetPanelID(EPCGEditorPanel Panel) const;
 	/** Focuses the user on a specific panel and flashes the tab. */
-	void BringFocusToPanel(EPCGEditorPanel Panel) const;
+	PCGEDITOR_API void BringFocusToPanel(EPCGEditorPanel Panel) const;
 	/** Attempts to close the specific panel if it's open. */
-	void CloseGraphPanel(EPCGEditorPanel Panel) const;
+	PCGEDITOR_API void CloseGraphPanel(EPCGEditorPanel Panel) const;
 	/** Returns true if the selected tab is currently open. */
-	bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const;
+	PCGEDITOR_API bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const;
 	/** Returns true if the selected tab is currently open and focused. */
-	bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const;
+	PCGEDITOR_API bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const;
 
 	/** Helper to get to the subsystem. */
-	virtual IPCGBaseSubsystem* GetSubsystem() const;
-	static UPCGSubsystem* GetWorldSubsystem();
+	PCGEDITOR_API virtual IPCGBaseSubsystem* GetSubsystem() const;
+	PCGEDITOR_API static UPCGSubsystem* GetWorldSubsystem();
 
 	// ~Begin IToolkit interface
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	PCGEDITOR_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
+	PCGEDITOR_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 	// ~End IToolkit interface
 
 	// ~Begin FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	PCGEDITOR_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FPCGEditor");
@@ -130,18 +131,18 @@ public:
 	// ~End FGCObject interface
 	
 	// ~Begin FEditorUndoClient interface
-	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
-	virtual void PostUndo(bool bSuccess) override;
+	PCGEDITOR_API virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
+	PCGEDITOR_API virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 	// ~End FEditorUndoClient interface
 
 	// ~Begin FAssetEditorToolkit interface
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual void OnClose() override;
-	virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+	PCGEDITOR_API virtual FName GetToolkitFName() const override;
+	PCGEDITOR_API virtual FText GetBaseToolkitName() const override;
+	PCGEDITOR_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	PCGEDITOR_API virtual FString GetWorldCentricTabPrefix() const override;
+	PCGEDITOR_API virtual void OnClose() override;
+	PCGEDITOR_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 	// ~End FAssetEditorToolkit interface
 
 	/**
@@ -166,7 +167,7 @@ public:
 	/** Run the determinism test on the current graph */
 	void OnDeterminismGraphTest() const;
 
-private:
+protected:
 	/** Register PCG specific toolbar for the editor */
 	void RegisterToolbar() const;
 
@@ -378,7 +379,7 @@ private:
 	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
 	/** Called when the component inspected is generated/cleaned */
-	void OnComponentGenerated(UPCGComponent* InComponent);
+	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
 
 	/** Called to validate a node title change. */
 	bool OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNode, FText& OutErrorMessage);
@@ -404,7 +405,7 @@ private:
 	void OnComponentUnregistered(UPCGComponent* Component);
 
 	/** Called when a component finishes executing. Useful for updating debugging tools/UIs. */
-	void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);
+	PCGEDITOR_API void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);
 
 	/** Trigger any generation required to ensure debug display is up to date. */
 	void UpdateDebugAfterComponentSelection(UPCGComponent* InOldComponent, UPCGComponent* InNewComponent, bool bNewComponentStartedInspecting);
@@ -440,7 +441,7 @@ private:
 	FText GetAttributesTabLabel(int AttributesIndex);
 	FText GetViewportTabLabel(int ViewportIndex);
 
-	static TSharedRef<FTabManager::FLayout> GetDefaultLayout();
+	PCGEDITOR_API virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const;
 
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
 	TArray<TSharedPtr<SPCGEditorGraphDetailsView>> PropertyDetailsWidgets;
@@ -459,8 +460,8 @@ private:
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	TSoftObjectPtr<UPCGComponent> PCGComponentBeingInspected;
-	// Implementation note: we'll keep the last valid component inspected so we don't un-inspect on spurious selection changes
-	TSoftObjectPtr<UPCGComponent> LastValidPCGComponentBeingInspected;
+	FPCGSoftGraphExecutionSource PCGSourceBeingInspected;
+	// Implementation note: we'll keep the last valid source inspected so we don't un-inspect on spurious selection changes
+	FPCGSoftGraphExecutionSource LastValidPCGSourceBeingInspected;
 	FPCGStack StackBeingInspected;
 };

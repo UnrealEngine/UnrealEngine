@@ -2877,13 +2877,14 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 	check(Context);
 
 	check(IsInGameThread());
+	const bool bIsValid = Context->ExecutionSource.IsValid();
 	UPCGComponent* Component = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 
 	// Early out if the component has been deleted/is invalid
 	if (!Component)
 	{
 		// If the component should exist but it doesn't (which is all the time here, previously we checked for it), then this should be cancelled
-		Context->OutputData.bCancelExecution = true;
+		Context->OutputData.bCancelExecution = !bIsValid;
 		return true;
 	}
 
@@ -2910,13 +2911,14 @@ bool FPCGFetchInputElement::ExecuteInternal(FPCGContext* Context) const
 	Context->OutputData = Context->InputData;
 
 	// Second: fetch the inputs provided by the component
+	const bool bIsValid = Context->ExecutionSource.IsValid();
 	UPCGComponent* Component = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	
 	// Early out if the component has been deleted/is invalid
 	if (!Component)
 	{
 		// If the component should exist but it doesn't (which is all the time here, previously we checked for it), then this should be cancelled
-		Context->OutputData.bCancelExecution = true;
+		Context->OutputData.bCancelExecution = !bIsValid;
 		return true;
 	}
 

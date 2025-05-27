@@ -329,11 +329,14 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 	}
 }
 
-void FPCGNodeVisualLogs::ClearLogs(const UPCGComponent* InComponent)
+void FPCGNodeVisualLogs::ClearLogs(const IPCGGraphExecutionSource* InSource)
 {
-	FPCGStack Stack;
-	Stack.PushFrame(InComponent);
-	ClearLogs(Stack);
+	if (const UObject* SourceObject = Cast<UObject>(InSource))
+	{
+		FPCGStack Stack;
+		Stack.PushFrame(SourceObject);
+		ClearLogs(Stack);
+	}
 }
 
 #endif // WITH_EDITOR

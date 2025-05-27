@@ -54,7 +54,7 @@ namespace PCGEditorGraphNodeBase
 	}
 
 	/** Whether this node was culled during graph compilation or during graph execution. */
-	bool ShouldDisplayAsActive(const UPCGEditorGraphNodeBase* InNode, const UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected)
+	bool ShouldDisplayAsActive(const UPCGEditorGraphNodeBase* InNode, const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected)
 	{
 		if (!InNode)
 		{
@@ -69,7 +69,7 @@ namespace PCGEditorGraphNodeBase
 
 		// Don't display as culled while component is executing or about to refresh as nodes will flash to culled state and back
 		// which looks disturbing.
-		if (!InComponentBeingDebugged || InComponentBeingDebugged->IsGenerating() || InComponentBeingDebugged->IsRefreshInProgress())
+		if (!InSourceBeingDebugged || InSourceBeingDebugged->GetExecutionState().IsGenerating() || InSourceBeingDebugged->GetExecutionState().IsRefreshInProgress())
 		{
 			return true;
 		}
@@ -84,7 +84,7 @@ namespace PCGEditorGraphNodeBase
 			if (!Settings || !Settings->IsA<UPCGRerouteSettings>())
 			{
 				// Task will be displayed as active if it was executed.
-				return InComponentBeingDebugged->GetExecutionState().GetInspection().WasNodeExecuted(PCGNode, *InStackBeingInspected);
+				return InSourceBeingDebugged->GetExecutionState().GetInspection().WasNodeExecuted(PCGNode, *InStackBeingInspected);
 			}
 			else
 			{
@@ -94,7 +94,7 @@ namespace PCGEditorGraphNodeBase
 					const UPCGNode* DeclarationPCGNode = RerouteUsageSettings->Declaration ? Cast<UPCGNode>(RerouteUsageSettings->Declaration->GetOuter()) : nullptr;
 					const UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(InNode->GetOuter());
 					const UPCGEditorGraphNodeBase* DeclarationNode = EditorGraph ? EditorGraph->GetEditorNodeFromPCGNode(DeclarationPCGNode) : nullptr;
-					return !DeclarationNode || ShouldDisplayAsActive(DeclarationNode, InComponentBeingDebugged, InStackBeingInspected);
+					return !DeclarationNode || ShouldDisplayAsActive(DeclarationNode, InSourceBeingDebugged, InStackBeingInspected);
 				}
 
 				// Special case - reroute culled state is evaluated here based on upstream connections. Reroutes are always culled/never executed, but still need
@@ -107,7 +107,7 @@ namespace PCGEditorGraphNodeBase
 						{
 							if (const UPCGEditorGraphNodeBase* UpstreamNode = LinkedPin ? Cast<UPCGEditorGraphNodeBase>(LinkedPin->GetOwningNode()) : nullptr)
 							{
-								const bool bUpstreamNodeActive = ShouldDisplayAsActive(UpstreamNode, InComponentBeingDebugged, InStackBeingInspected);
+								const bool bUpstreamNodeActive = ShouldDisplayAsActive(UpstreamNode, InSourceBeingDebugged, InStackBeingInspected);
 								const bool bUpstreamPinActive = UpstreamNode->IsOutputPinActive(LinkedPin);
 
 								if (bUpstreamNodeActive && bUpstreamPinActive)
@@ -692,19 +692,22 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 	return bStateChanged ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
 }
 
-EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced)
+EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced)
 {
 	const UPCGGraph* Graph = PCGNode ? PCGNode->GetGraph() : nullptr;
-	if (!Graph)
+	if (!Graph || !InSourceBeingDebugged)
 	{
 		return EPCGChangeType::None;
 	}
 
-	const bool bInspecting = InComponentBeingDebugged && InStackBeingInspected && !InStackBeingInspected->GetStackFrames().IsEmpty();
+	const UPCGComponent* ComponentBeingDebugged = Cast<const UPCGComponent>(InSourceBeingDebugged);
+
+	const FPCGGraphExecutionInspection& Inspection = InSourceBeingDebugged->GetExecutionState().GetInspection();
+	const bool bInspecting = InStackBeingInspected && !InStackBeingInspected->GetStackFrames().IsEmpty();
 
 	EPCGChangeType ChangeType = EPCGChangeType::None;
 
-	const uint64 NewInactiveMask = bInspecting ? InComponentBeingDebugged->GetNodeInactivePinMask(PCGNode, *InStackBeingInspected) : 0;
+	const uint64 NewInactiveMask = bInspecting ? Inspection.GetNodeInactivePinMask(PCGNode, *InStackBeingInspected) : 0;
 	if (NewInactiveMask != InactiveOutputPinMask)
 	{
 		InactiveOutputPinMask = NewInactiveMask;
@@ -718,10 +721,10 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGCompon
 	// Set the inspected grid size - this is used for grid size visualization.
 	uint32 InspectingGridSize = PCGHiGenGrid::UninitializedGridSize();
 	EPCGHiGenGrid InspectingGrid = EPCGHiGenGrid::Uninitialized;
-	if (TopGraph && TopGraph->IsHierarchicalGenerationEnabled() && InComponentBeingDebugged && (InComponentBeingDebugged->IsPartitioned() || InComponentBeingDebugged->IsLocalComponent()))
+	if (TopGraph && TopGraph->IsHierarchicalGenerationEnabled() && ComponentBeingDebugged && (ComponentBeingDebugged->IsPartitioned() || ComponentBeingDebugged->IsLocalComponent()))
 	{
-		InspectingGridSize = InComponentBeingDebugged->GetGenerationGridSize();
-		InspectingGrid = InComponentBeingDebugged->GetGenerationGrid();
+		InspectingGridSize = ComponentBeingDebugged->GetGenerationGridSize();
+		InspectingGrid = ComponentBeingDebugged->GetGenerationGrid();
 	}
 
 	if (InspectedGenerationGrid != InspectingGrid)
@@ -740,14 +743,14 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGCompon
 		bShouldDisplayAsDisabled = (Graph != TopGraph) || !TopGraph->IsHierarchicalGenerationEnabled();
 
 		// If we're inspecting a component, it must either be a partitioned OC or an LC (because higen requires partitioning).
-		if (!bShouldDisplayAsDisabled && InComponentBeingDebugged)
+		if (!bShouldDisplayAsDisabled && ComponentBeingDebugged)
 		{
-			bShouldDisplayAsDisabled = !InComponentBeingDebugged->IsPartitioned() && !InComponentBeingDebugged->IsLocalComponent();
+			bShouldDisplayAsDisabled = !ComponentBeingDebugged->IsPartitioned() && !ComponentBeingDebugged->IsLocalComponent();
 		}
 	}
 
 	// Don't do culling visualization on newly placed nodes. Let the execution complete notification update that.
-	bool bIsCulled = !bNewlyPlaced && !PCGEditorGraphNodeBase::ShouldDisplayAsActive(this, InComponentBeingDebugged, InStackBeingInspected);
+	bool bIsCulled = !bNewlyPlaced && !PCGEditorGraphNodeBase::ShouldDisplayAsActive(this, InSourceBeingDebugged, InStackBeingInspected);
 
 	EPCGHiGenGrid ThisGrid = EPCGHiGenGrid::Uninitialized;
 
@@ -806,14 +809,14 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGCompon
 	return ChangeType;
 }
 
-EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected)
+EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected)
 {
 	EPCGChangeType ChangeType = EPCGChangeType::None;
 
 	const UPCGNode* Node = GetPCGNode();
 
-	const bool bTriggeredUpload = InComponentBeingDebugged && InStackBeingInspected && Node
-		&& InComponentBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerCPUToGPUUpload(Node, *InStackBeingInspected);
+	const bool bTriggeredUpload = InSourceBeingDebugged && InStackBeingInspected && Node
+		&& InSourceBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerCPUToGPUUpload(Node, *InStackBeingInspected);
 
 	if (bTriggeredUpload != GetTriggeredGPUUpload())
 	{
@@ -821,8 +824,8 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(class UPCGCompone
 		ChangeType |= EPCGChangeType::Cosmetic;
 	}
 
-	const bool bTriggeredReadback = InComponentBeingDebugged && InStackBeingInspected && Node
-		&& InComponentBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerGPUToCPUReadback(Node, *InStackBeingInspected);
+	const bool bTriggeredReadback = InSourceBeingDebugged && InStackBeingInspected && Node
+		&& InSourceBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerGPUToCPUReadback(Node, *InStackBeingInspected);
 
 	if (bTriggeredReadback != GetTriggeredGPUReadback())
 	{

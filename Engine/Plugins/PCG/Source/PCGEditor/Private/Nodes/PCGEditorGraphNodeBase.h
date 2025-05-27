@@ -17,7 +17,6 @@ struct FPCGPreconfiguredInfo;
 struct FPCGStack;
 
 class IPCGSettingsDefaultValueProvider;
-class UPCGComponent;
 class UPCGGraph;
 class UPCGNode;
 class UPCGPin;
@@ -91,9 +90,9 @@ public:
 	EPCGChangeType UpdateErrorsAndWarnings();
 
 	/** If the currently inspected grid size is smaller than the grid size of this node, display transparent. */
-	EPCGChangeType UpdateStructuralVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced = false);
+	EPCGChangeType UpdateStructuralVisualization(IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced = false);
 
-	EPCGChangeType UpdateGPUVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected);
+	EPCGChangeType UpdateGPUVisualization(IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
 
 	bool CanUserAddRemoveDynamicInputPins() const;
 

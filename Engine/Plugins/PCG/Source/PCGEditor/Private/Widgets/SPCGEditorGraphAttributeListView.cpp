@@ -715,9 +715,9 @@ TSharedRef<SHeaderRow> SPCGEditorGraphAttributeListView::CreateHeaderRowWidget()
 	return SNew(SHeaderRow);
 }
 
-TWeakObjectPtr<UPCGComponent> SPCGEditorGraphAttributeListView::GetPCGComponent() const
+TWeakInterfacePtr<IPCGGraphExecutionSource> SPCGEditorGraphAttributeListView::GetExecutionSource() const
 {
-	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGComponentBeingInspected() : nullptr;
+	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGSourceBeingInspected() : nullptr;
 }
 
 void SPCGEditorGraphAttributeListView::OnInspectedStackChanged(const FPCGStack& InPCGStack)
@@ -780,15 +780,10 @@ void SPCGEditorGraphAttributeListView::AddReferencedObjects(FReferenceCollector&
 	}
 }
 
-void SPCGEditorGraphAttributeListView::OnGenerateUpdated(UPCGComponent* /*InPCGComponent*/)
-{
-	RequestRefresh();
-}
-
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const
 {
-	TWeakObjectPtr<UPCGComponent> PCGComponent = GetPCGComponent();
-	if (!PCGComponent.IsValid())
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = GetExecutionSource();
+	if (!ExecutionSource.IsValid())
 	{
 		return nullptr;
 	}
@@ -835,7 +830,7 @@ const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData(co
 	StackFrames.Emplace(PCGNode);
 	StackFrames.Emplace(Pin);
 
-	return PCGComponent->GetExecutionState().GetInspection().GetInspectionData(Stack);
+	return ExecutionSource->GetExecutionState().GetInspection().GetInspectionData(Stack);
 }
 
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() const

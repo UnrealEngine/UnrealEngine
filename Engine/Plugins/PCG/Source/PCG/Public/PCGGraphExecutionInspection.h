@@ -17,7 +17,6 @@ class FPCGGraphExecutionInspection
 {
 public:
 	friend struct FPCGComponentInstanceData;
-	friend class UPCGComponent;
 
 	/* Retrieves the executed nodes information */
 	struct FNodeExecutedNotificationData
@@ -61,9 +60,9 @@ public:
 	UE_API bool DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const;
 	UE_API bool DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
-private:
 	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
+private:
 	int32 InspectionCounter = 0;
 
 	TMap<FPCGStack, FPCGDataCollection> InspectionCache;
