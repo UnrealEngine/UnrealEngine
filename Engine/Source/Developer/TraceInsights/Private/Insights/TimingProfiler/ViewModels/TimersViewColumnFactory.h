@@ -20,6 +20,7 @@ namespace UE::Insights::TimingProfiler
 struct FTimersViewColumns
 {
 	static const FName NameColumnID;
+	static const FName IdColumnID;
 	static const FName MetaGroupNameColumnID;
 	static const FName TypeColumnID;
 	static const FName InstanceCountColumnID;
@@ -100,6 +101,7 @@ public:
 	static void CreateTimerTreeViewColumns(TArray<TSharedRef<FTableColumn>>& Columns);
 
 	static TSharedRef<FTableColumn> CreateNameColumn();
+	static TSharedRef<FTableColumn> CreateIdColumn();
 	static TSharedRef<FTableColumn> CreateMetaGroupNameColumn();
 	static TSharedRef<FTableColumn> CreateTypeColumn();
 	static TSharedRef<FTableColumn> CreateInstanceCountColumn();
