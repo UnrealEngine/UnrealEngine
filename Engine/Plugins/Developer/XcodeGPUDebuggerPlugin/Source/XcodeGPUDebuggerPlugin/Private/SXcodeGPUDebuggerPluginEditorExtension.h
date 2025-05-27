@@ -20,6 +20,7 @@ public:
 
 private:
 	void Initialize(FXcodeGPUDebuggerPluginModule* ThePlugin);
+	void OnEditorLoaded(SWindow& SlateWindow, void* ViewportRHIPtr);
 
 	FDelegateHandle LoadedDelegateHandle;
 	bool IsEditorInitialized;
