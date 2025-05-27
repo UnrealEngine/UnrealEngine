@@ -53,14 +53,6 @@ void FMediaViewerLibraryItemDragDropOperation::CreateDecorator(const TSharedPtr<
 
 	ThumbnailBrush = InItem->CreateThumbnail();
 
-	const FLinearColor SaveColor = InItem->IsTransient()
-		? FLinearColor(0.2, 0.2, 0.2)
-		: FLinearColor::White;
-
-	const FText SaveToolTip = InItem->IsTransient()
-		? LOCTEXT("TransientToolTip", "Cannot be saved between sessions.")
-		: LOCTEXT("NotTransientToolTip", "Can be saved between sessions.");
-
 	Decorator->SetContent(
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

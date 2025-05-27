@@ -2,7 +2,6 @@
 
 #include "ImageViewers/MediaSourceImageViewer.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
 #include "DetailLayoutBuilder.h"
 #include "Engine/Texture2D.h"
@@ -200,6 +199,19 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FAssetItem::Clone()
 	}
 
 	return MakeShared<FMediaSourceImageViewer::FAssetItem>(FPrivateToken(), *this);
+}
+
+TOptional<FAssetData> FMediaSourceImageViewer::FAssetItem::AsAsset() const
+{
+	if (UMediaSource* MediaSource = LoadAssetFromString<UMediaSource>(StringValue))
+	{
+		if (MediaSource->IsAsset())
+		{
+			return FAssetData(MediaSource);
+		}
+	}
+
+	return {};
 }
 
 FMediaSourceImageViewer::FExternalItem::FExternalItem(const FText& InName, const FText& InToolTip, const FString& InFilePath)

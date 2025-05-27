@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Slate/SceneViewport.h"
 #include "SLevelViewport.h"
+#include "Widgets/StrongSlateImageBrush.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportImageViewer"
 
@@ -142,7 +143,7 @@ FText FLevelEditorViewportImageViewer::FItem::GetItemTypeDisplayName() const
 	return LOCTEXT("LevelEditorViewport", "Level Editor Viewport");
 }
 
-TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail()
+UTextureRenderTarget2D* FLevelEditorViewportImageViewer::FItem::CreateRenderTargetThumbnail()
 {
 	if (StringValue.IsEmpty())
 	{
@@ -157,16 +158,28 @@ TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail(
 	}
 
 	const FIntPoint RenderTargetSize = {32, 32};
-	RenderTarget = FMediaViewerUtils::CreateRenderTarget(RenderTargetSize, /* Transparent */ false);
+	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(RenderTargetSize, /* Transparent */ false);
 
 	RenderViewport(
-		TNotNull<FViewport*>(Viewport.Get()), 
-		TNotNull<UTextureRenderTarget2D*>(RenderTarget), 
+		TNotNull<FViewport*>(Viewport.Get()),
+		TNotNull<UTextureRenderTarget2D*>(RenderTarget),
 		FRenderComplete(),
 		/* Resize render target */ false
 	);
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+	return RenderTarget;
+}
+
+TSharedPtr<FSlateBrush> FLevelEditorViewportImageViewer::FItem::CreateThumbnail()
+{
+	UTextureRenderTarget2D* RenderTarget = CreateRenderTargetThumbnail();
+
+	if (!RenderTarget)
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
 	return ThumbnailBrush;
 }
@@ -194,20 +207,6 @@ TSharedPtr<FMediaViewerLibraryItem> FLevelEditorViewportImageViewer::FItem::Clon
 	}
 
 	return MakeShared<FLevelEditorViewportImageViewer::FItem>(FPrivateToken(), *this);
-}
-
-FString FLevelEditorViewportImageViewer::FItem::GetReferencerName() const
-{
-	static const FString ReferencerName = TEXT("FLevelEditorViewportImageViewer");
-	return ReferencerName;
-}
-
-void FLevelEditorViewportImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	if (RenderTarget)
-	{
-		Collector.AddReferencedObject(RenderTarget);
-	}
 }
 
 FLevelEditorViewportImageViewer::FLevelEditorViewportImageViewer(const FString& InViewportValue)

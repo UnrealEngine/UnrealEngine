@@ -2,7 +2,6 @@
 
 #include "ImageViewers/MaterialInterfaceImageViewer.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Brushes/SlateImageBrush.h"
@@ -16,6 +15,7 @@
 #include "MediaViewerUtils.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
+#include "Widgets/StrongSlateImageBrush.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInterfaceImageViewer"
 
@@ -152,21 +152,21 @@ FText FMaterialInterfaceImageViewer::FItem::GetItemTypeDisplayName() const
 	return LOCTEXT("Material", "Material");
 }
 
-void FMaterialInterfaceImageViewer::FItem::CreateRenderTargetThumbnail()
+UTextureRenderTarget2D* FMaterialInterfaceImageViewer::FItem::CreateRenderTargetThumbnail()
 {
 	if (StringValue.IsEmpty())
 	{
-		return;
+		return nullptr;
 	}
 
 	UMaterialInterface* MaterialInterface = LoadAssetFromString<UMaterialInterface>(StringValue);
 
 	if (!MaterialInterface)
 	{
-		return;
+		return nullptr;
 	}
 
-	RenderTarget = FMediaViewerUtils::RenderMaterial(MaterialInterface);
+	return FMediaViewerUtils::RenderMaterial(MaterialInterface);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FItem::Clone() const
@@ -179,6 +179,19 @@ TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FItem::Clone(
 	return MakeShared<FMaterialInterfaceImageViewer::FItem>(FPrivateToken(), *this);
 }
 
+TOptional<FAssetData> FMaterialInterfaceImageViewer::FItem::AsAsset() const
+{
+	if (UMaterialInterface* MaterialInterface = LoadAssetFromString<UMaterialInterface>(StringValue))
+	{
+		if (MaterialInterface->IsAsset())
+		{
+			return FAssetData(MaterialInterface);
+		}
+	}
+
+	return {};
+}
+
 TSharedPtr<FSlateBrush> FMaterialInterfaceImageViewer::FItem::CreateThumbnail()
 {
 	if (StringValue.IsEmpty())
@@ -186,12 +199,14 @@ TSharedPtr<FSlateBrush> FMaterialInterfaceImageViewer::FItem::CreateThumbnail()
 		return nullptr;
 	}
 
+	UTextureRenderTarget2D* RenderTarget = CreateRenderTargetThumbnail();
+
 	if (!RenderTarget)
 	{
-		CreateRenderTargetThumbnail();
+		return nullptr;
 	}
 
-	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FStrongSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
 	return ThumbnailBrush;
 }
@@ -216,20 +231,6 @@ TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FItem::CreateImageV
 	}
 
 	return MakeShared<FMaterialInterfaceImageViewer>(MaterialInterface);
-}
-
-FString FMaterialInterfaceImageViewer::FItem::GetReferencerName() const
-{
-	static const FString ReferencerName = TEXT("FMaterialInterfaceImageViewer::FItem");
-	return ReferencerName;
-}
-
-void FMaterialInterfaceImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	if (RenderTarget)
-	{
-		Collector.AddReferencedObject(RenderTarget);
-	}
 }
 
 FMaterialInterfaceImageViewer::FMaterialInterfaceImageViewer(TNotNull<UMaterialInterface*> InMaterialInterface)

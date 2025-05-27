@@ -20,6 +20,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/MediaViewerDelegates.h"
+#include "Widgets/MediaViewerLibraryItemAssetDragDropOperation.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -292,11 +293,24 @@ FReply SMediaViewerLibraryItem::OnRemoveButtonClicked()
 
 FReply SMediaViewerLibraryItem::OnDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InPointerEvent)
 {
+	if (!Item.IsValid())
+	{
+		return FReply::Handled();
+	}
+
 	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
 	{
 		return FReply::Handled();
+	}
+
+	if (Item->AsAsset())
+	{
+		return FReply::Handled().BeginDragDrop(MakeShared<FMediaViewerLibraryItemAssetDragDropOperation>(
+			Library.ToSharedRef(),
+			GroupItem
+		));
 	}
 
 	return FReply::Handled().BeginDragDrop(MakeShared<FMediaViewerLibraryItemDragDropOperation>(
@@ -535,9 +549,14 @@ void SMediaViewerLibraryItem::OnAssetsDropped(TConstArrayView<FAssetData> InAsse
 
 const FSlateBrush* SMediaViewerLibraryItem::GetThumbnail() const
 {
-	if (ThumbnailBrush.IsValid() && IsValid(ThumbnailBrush->GetResourceObject()))
+	if (ThumbnailBrush.IsValid())
 	{
-		return ThumbnailBrush.Get();
+		UObject* ResourceObject = ThumbnailBrush->GetResourceObject();
+
+		if (ResourceObject && ResourceObject->IsValidLowLevel() && IsValid(ResourceObject))
+		{
+			return ThumbnailBrush.Get();
+		}
 	}
 
 	return FAppStyle::Get().GetBrush("SourceControl.StatusIcon.Unknown");

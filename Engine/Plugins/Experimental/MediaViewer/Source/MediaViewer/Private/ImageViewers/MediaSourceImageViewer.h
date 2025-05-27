@@ -86,6 +86,7 @@ public:
 		virtual FText GetItemTypeDisplayName() const override;
 		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
+		virtual TOptional<FAssetData> AsAsset() const override;
 		//~ End FMediaViewerLibraryItem
 	};
 

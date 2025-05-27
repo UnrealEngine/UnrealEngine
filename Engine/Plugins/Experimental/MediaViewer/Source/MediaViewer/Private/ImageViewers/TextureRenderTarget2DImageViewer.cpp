@@ -2,7 +2,6 @@
 
 #include "ImageViewers/TextureRenderTarget2DImageViewer.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Math/Vector2D.h"
@@ -152,6 +151,19 @@ TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::FItem::Cl
 	}
 
 	return MakeShared<FTextureRenderTarget2DImageViewer::FItem>(FPrivateToken(), *this);
+}
+
+TOptional<FAssetData> FTextureRenderTarget2DImageViewer::FItem::AsAsset() const
+{
+	if (UTextureRenderTarget2D* RenderTarget = LoadAssetFromString<UTextureRenderTarget2D>(StringValue))
+	{
+		if (RenderTarget->IsAsset())
+		{
+			return FAssetData(RenderTarget);
+		}
+	}
+
+	return {};
 }
 
 FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(TNotNull<UTextureRenderTarget2D*> InRenderTarget)

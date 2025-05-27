@@ -2,7 +2,6 @@
 
 #include "ImageViewers/Texture2DImageViewer.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -171,6 +170,19 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::FItem::Clone() const
 	}
 
 	return MakeShared<FTexture2DImageViewer::FItem>(FPrivateToken(), *this);
+}
+
+TOptional<FAssetData> FTexture2DImageViewer::FItem::AsAsset() const
+{
+	if (::IsValid(Texture))
+	{
+		if (Texture->IsAsset())
+		{
+			return FAssetData(Texture);
+		}
+	}
+
+	return {};
 }
 
 FString FTexture2DImageViewer::FItem::GetReferencerName() const

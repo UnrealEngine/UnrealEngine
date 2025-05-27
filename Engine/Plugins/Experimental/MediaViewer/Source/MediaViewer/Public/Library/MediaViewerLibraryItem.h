@@ -4,10 +4,12 @@
 
 #include "Library/MediaViewerLibraryEntry.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "UObject/ObjectPtr.h"
 
 #include "MediaViewerLibraryItem.generated.h"
@@ -66,6 +68,8 @@ public:
 	virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const { return nullptr; }
 
 	MEDIAVIEWER_API const FString& GetStringValue() const;
+
+	virtual TOptional<FAssetData> AsAsset() const { return {}; }
 
 	//~ Begin FMediaViewerLibraryEntry
 	virtual UE::MediaViewer::EMediaViewerLibraryEntryType GetEntryType() const override { return UE::MediaViewer::EMediaViewerLibraryEntryType::Item; }

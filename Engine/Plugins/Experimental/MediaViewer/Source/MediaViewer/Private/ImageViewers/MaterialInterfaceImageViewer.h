@@ -60,10 +60,8 @@ public:
 		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const override;
 	};
 
-	struct FItem : public FMediaViewerLibraryItem, public FGCObject
+	struct FItem : public FMediaViewerLibraryItem
 	{
-		TObjectPtr<UTextureRenderTarget2D> RenderTarget;
-
 		FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMaterialInterface*> InMaterial);
 
 		FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMaterialInterface*> InMaterial);
@@ -72,20 +70,17 @@ public:
 
 		virtual ~FItem() override = default;
 
-		void CreateRenderTargetThumbnail();
-
 		//~ Begin FMediaViewerLibraryItem
 		virtual FName GetItemType() const override;
 		virtual FText GetItemTypeDisplayName() const override;
 		virtual TSharedPtr<FSlateBrush> CreateThumbnail() override;
 		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
+		virtual TOptional<FAssetData> AsAsset() const override;
 		//~ End FMediaViewerLibraryItem
 
-		//~ Begin FGCObject
-		virtual FString GetReferencerName() const override;
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		//~ End FGCObject
+	protected:
+		UTextureRenderTarget2D* CreateRenderTargetThumbnail();
 	};
 
 	static const FLazyName ItemTypeName;

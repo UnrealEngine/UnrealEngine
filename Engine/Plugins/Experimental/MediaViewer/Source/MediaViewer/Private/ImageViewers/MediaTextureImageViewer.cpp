@@ -2,7 +2,6 @@
 
 #include "ImageViewers/MediaTextureImageViewer.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -155,6 +154,19 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::FItem::Clone() con
 	}
 
 	return MakeShared<FMediaTextureImageViewer::FItem>(FPrivateToken(), *this);
+}
+
+TOptional<FAssetData> FMediaTextureImageViewer::FItem::AsAsset() const
+{
+	if (UMediaTexture* MediaTexture = LoadAssetFromString<UMediaTexture>(StringValue))
+	{
+		if (MediaTexture->IsAsset())
+		{
+			return FAssetData(MediaTexture);
+		}
+	}
+
+	return {};
 }
 
 FMediaTextureImageViewer::FMediaTextureImageViewer(TNotNull<UMediaTexture*> InMediaTexture)

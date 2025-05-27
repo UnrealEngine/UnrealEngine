@@ -32,13 +32,11 @@ public:
 		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const override;
 	};
 
-	struct FItem : public FMediaViewerLibraryItem, public FGCObject
+	struct FItem : public FMediaViewerLibraryItem
 	{
 		static FGuid GetIdForViewport(const FString& InConfigKey, bool bCreateIfInvalid);
 		static TSharedPtr<FSceneViewport> GetViewportFromConfigKey(const FString& InConfigKey);
 		static TSharedPtr<FSceneViewport> GetViewportFromStringValue(const FString& InStringValue);
-
-		TObjectPtr<UTextureRenderTarget2D> RenderTarget;
 
 		FItem(const FString& InConfigKey);
 
@@ -56,10 +54,8 @@ public:
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
 		//~ End FMediaViewerLibraryItem
 
-		//~ Begin FGCObject
-		virtual FString GetReferencerName() const override;
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		//~ End FGCObject
+	protected:
+		UTextureRenderTarget2D* CreateRenderTargetThumbnail();
 	};
 
 	static const FLazyName ItemTypeName;
