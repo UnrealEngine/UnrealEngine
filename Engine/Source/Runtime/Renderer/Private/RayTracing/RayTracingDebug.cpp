@@ -717,6 +717,7 @@ TGlobalResource<FRayTracingDebugResources> GRayTracingDebugResources;
 static void BindRayTracingDebugHitStatsCHSMaterialBindings(
 	FRHICommandList& RHICmdList,
 	FRHIShaderBindingTable* SBT,
+	const FRayTracingMeshCommandStorage& RayTracingMeshCommands,
 	const FViewInfo& View,
 	FRHIUniformBuffer* SceneUniformBuffer,
 	FRHIUniformBuffer* NaniteRayTracingUniformBuffer,
@@ -794,7 +795,7 @@ static void BindRayTracingDebugHitStatsCHSMaterialBindings(
 	uint32 BindingIndex = 0;
 	for (const FRayTracingShaderBindingData DirtyShaderBinding : View.VisibleRayTracingShaderBindings)
 	{
-		const FRayTracingMeshCommand& MeshCommand = *DirtyShaderBinding.RayTracingMeshCommand;
+		const FRayTracingMeshCommand& MeshCommand = DirtyShaderBinding.GetRayTracingMeshCommand(RayTracingMeshCommands);
 
 		const FBinding& HelperBinding = ShaderBinding;
 
@@ -821,6 +822,7 @@ static void BindRayTracingDebugHitStatsCHSMaterialBindings(
 static void BindRayTracingDebugCHSMaterialBindings(
 	FRHICommandList& RHICmdList,
 	FRHIShaderBindingTable* SBT,
+	const FRayTracingMeshCommandStorage& RayTracingMeshCommands,
 	const FViewInfo& View,
 	FRHIUniformBuffer* SceneUniformBuffer,
 	FRHIUniformBuffer* NaniteRayTracingUniformBuffer,
@@ -894,7 +896,7 @@ static void BindRayTracingDebugCHSMaterialBindings(
 	uint32 BindingIndex = 0;
 	for (const FRayTracingShaderBindingData DirtyShaderBinding : View.VisibleRayTracingShaderBindings)
 	{
-		const FRayTracingMeshCommand& MeshCommand = *DirtyShaderBinding.RayTracingMeshCommand;
+		const FRayTracingMeshCommand& MeshCommand = DirtyShaderBinding.GetRayTracingMeshCommand(RayTracingMeshCommands);
 
 		const FBinding& HelperBinding = MeshCommand.IsUsingNaniteRayTracing() ? ShaderBindingNaniteRT : ShaderBinding;
 
@@ -1018,7 +1020,7 @@ static FRDGBufferRef RayTracingPerformPicking(FRDGBuilder& GraphBuilder, const F
 			RDG_EVENT_NAME("RayTracingPicking"),
 			RayGenParameters,
 			ERDGPassFlags::Compute,
-			[RayGenParameters, RayGenShader, &View, PickingSBT, PickingPipeline](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[RayGenParameters, RayGenShader, &View, PickingSBT, PickingPipeline, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
@@ -1027,7 +1029,7 @@ static FRDGBufferRef RayTracingPerformPicking(FRDGBuilder& GraphBuilder, const F
 				FRHIUniformBuffer* NaniteRayTracingUniformBuffer = RayGenParameters->SharedParameters.NaniteRayTracingUniformBuffer->GetRHI();
 				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
-				BindRayTracingDebugCHSMaterialBindings(RHICmdList, PickingSBT, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, PickingPipeline);
+				BindRayTracingDebugCHSMaterialBindings(RHICmdList, PickingSBT, RayTracingMeshCommands, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, PickingPipeline);
 				RHICmdList.SetRayTracingMissShader(PickingSBT, 0, PickingPipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
 				RHICmdList.CommitShaderBindingTable(PickingSBT);
 
@@ -1279,7 +1281,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(FRDGBuilder& GraphBui
 		RDG_EVENT_NAME("RayTracingHitStats"),
 		RayGenParameters,
 		ERDGPassFlags::Compute,
-		[RayGenParameters, RayGenShader, &View, HitStatsSBT, HitStatsPerPrimitivePipeline, ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[RayGenParameters, RayGenShader, &View, HitStatsSBT, HitStatsPerPrimitivePipeline, ViewRect, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 			SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
@@ -1288,7 +1290,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(FRDGBuilder& GraphBui
 			FRHIUniformBuffer* NaniteRayTracingUniformBuffer = RayGenParameters->NaniteRayTracingUniformBuffer->GetRHI();
 			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
-			BindRayTracingDebugHitStatsCHSMaterialBindings(RHICmdList, HitStatsSBT, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, DebugHitStatsUniformBuffer->GetRHI(), HitStatsPerPrimitivePipeline);
+			BindRayTracingDebugHitStatsCHSMaterialBindings(RHICmdList, HitStatsSBT, RayTracingMeshCommands, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, DebugHitStatsUniformBuffer->GetRHI(), HitStatsPerPrimitivePipeline);
 			RHICmdList.SetRayTracingMissShader(HitStatsSBT, 0, HitStatsPerPrimitivePipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
 			RHICmdList.CommitShaderBindingTable(HitStatsSBT);
 
@@ -1848,7 +1850,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 			RDG_EVENT_NAME("RayTracingDebug"),
 			RayGenParameters,
 			ERDGPassFlags::Compute,
-			[RayGenParameters, RayGenShader, &View, Pipeline, SBT, ViewRect, bRequiresBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[RayGenParameters, RayGenShader, &View, Pipeline, SBT, ViewRect, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands, bRequiresBindings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
@@ -1859,7 +1861,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 				if (bRequiresBindings)
 				{
-					BindRayTracingDebugCHSMaterialBindings(RHICmdList, SBT, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, Pipeline);
+					BindRayTracingDebugCHSMaterialBindings(RHICmdList, SBT, RayTracingMeshCommands, View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, Pipeline);
 					RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
 					RHICmdList.CommitShaderBindingTable(SBT);
 				}

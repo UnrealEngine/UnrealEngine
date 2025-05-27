@@ -263,6 +263,7 @@ static void BindNiagaraRayTracingMeshCommands(
 	FRHIShaderBindingTable* SBT,
 	FRHIUniformBuffer* ViewUniformBuffer,
 	TConstArrayView<FRayTracingShaderBindingData> DirtyShaderBindings,
+	const FRayTracingMeshCommandStorage& MeshCommands,
 	FRayTracingPipelineState* Pipeline,
 	TFunctionRef<uint32(const FRayTracingMeshCommand&)> PackUserData)
 {
@@ -295,7 +296,7 @@ static void BindNiagaraRayTracingMeshCommands(
 	uint32 BindingIndex = 0;
 	for (const FRayTracingShaderBindingData DirtyShaderBinding : DirtyShaderBindings)
 	{
-		const FRayTracingMeshCommand& MeshCommand = *DirtyShaderBinding.RayTracingMeshCommand;
+		const FRayTracingMeshCommand& MeshCommand = DirtyShaderBinding.GetRayTracingMeshCommand(MeshCommands);
 
 		FRayTracingLocalShaderBindings Binding = {};
 		Binding.RecordIndex = DirtyShaderBinding.SBTRecordIndex;
@@ -393,6 +394,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 				RayTracingSBT,
 				ViewUniformBuffer,
 				UE::FXRenderingUtils::RayTracing::GetVisibleRayTracingShaderBindings(ReferenceView),
+				*UE::FXRenderingUtils::RayTracing::GetRayTracingMeshCommands(Scene),
 				RayTracingPipelineState,
 				BakeDefault);
 		}

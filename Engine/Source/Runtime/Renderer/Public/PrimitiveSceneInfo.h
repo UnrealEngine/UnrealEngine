@@ -652,10 +652,16 @@ public:
 
 	struct FRayTracingLODData
 	{
-		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
-		TArray<int32, TInlineAllocator<2>> CachedMeshCommandIndices;
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
-		int32 SBTAllocationSegmentCount = -1; // cache SBTAllocation->GetSegmentCount() to avoid cache misses in GatherRelevantStaticPrimitives(...)
+		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
+		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
+		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
+		int32 BaseCachedMeshCommandIndex = INDEX_NONE;
+		int32 NumCachedMeshCommands = 0;
+		int32 SBTAllocationSegmentCount = -1;
+		int32 SBTAllocationUniqueId = -1;
+		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
+		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 	};
 
 	uint32 GetRayTracingLODDataNum() const
@@ -683,11 +689,13 @@ public:
 
 private:
 
-	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
-	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;
-
 	// Allocate the RayTracing SBT ranges for all the setup LODs
 	void AllocateRayTracingSBT();
+
+	void CacheRayTracingShaderBindingData();
+
+	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
+	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;
 
 	// TODO: this should be placed in FRayTracingScene and we have a pointer/handle here. It's here for now for PoC
 	FRayTracingGeometryInstance CachedRayTracingInstance;

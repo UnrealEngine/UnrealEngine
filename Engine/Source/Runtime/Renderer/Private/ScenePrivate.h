@@ -2899,8 +2899,6 @@ public:
 	FCachedPassMeshDrawList CachedDrawLists[EMeshPass::Num];
 
 #if RHI_RAYTRACING
-	FCachedRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
-
 	/** Force a refresh of all cached ray tracing data in the scene (when path tracing mode changes or coarse mesh streaming for example). */
 	void RefreshRayTracingMeshCommandCache();
 	
@@ -3184,6 +3182,8 @@ public:
 	/** Persistently-allocated ray tracing scene data. */
 	FRayTracingScene RayTracingScene;
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
+
+	FRayTracingMeshCommandStorage CachedRayTracingMeshCommands;
 	
 	// Last valid RTPSO is saved, so it could be used as fallback in future frames if background PSO compilation is enabled.
 	// This RTPSO can be used only if the only difference from previous PSO is the material hit shaders.

@@ -165,14 +165,14 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(F
 			const FRayTracingShaderBindingData* RTShaderBindings = View.VisibleRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
 			const uint32 NumBindings = FMath::Min(NumBindingsPerTask, NumTotalShaderBindings - FirstTaskBindingIndex);
 
-			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData]()
+			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenHardwareRayTracingHitGroupDataTask);
 
 					for (uint32 BindingIndex = 0; BindingIndex < NumBindings; ++BindingIndex)
 					{
 						const FRayTracingShaderBindingData& RTShaderBinding = RTShaderBindings[BindingIndex];
-						const FRayTracingMeshCommand& MeshCommand = *RTShaderBinding.RayTracingMeshCommand;
+						const FRayTracingMeshCommand& MeshCommand = RTShaderBinding.GetRayTracingMeshCommand(RayTracingMeshCommands);
 
 						// Only store hit group data for single shader slot for lightwight SBT
 						// NOTE: InstanceContributionToHitGroupIndex stored in instance data is also divided by RAY_TRACING_NUM_SHADER_SLOTS in the shader
@@ -339,9 +339,9 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 	}
 
 	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, View.DirtyPersistentRayTracingShaderBindings, View.LumenRayTracingData.MaterialBindings, 
-	                                           [ShaderBindings, ShaderBindingsNaniteRT](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
+	                                           [ShaderBindings, ShaderBindingsNaniteRT, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands](const FRayTracingShaderBindingData& RTShaderBindingData, FRayTracingLocalShaderBindingWriter* BindingWriter)
 	{
-		const FRayTracingMeshCommand& MeshCommand = *RTShaderBindingData.RayTracingMeshCommand;
+		const FRayTracingMeshCommand& MeshCommand = RTShaderBindingData.GetRayTracingMeshCommand(RayTracingMeshCommands);
 
 		for (uint32 SlotIndex = 0; SlotIndex < LumenHardwareRayTracing::NumHitGroups; ++SlotIndex)
 		{

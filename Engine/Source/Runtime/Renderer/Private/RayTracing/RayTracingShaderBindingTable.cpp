@@ -84,13 +84,19 @@ uint32 FRayTracingSBTAllocation::GetRecordIndex(ERayTracingShaderBindingLayer La
 	LayerMask = (uint32)AllocatedLayers & LayerMask;
 	uint32 RecordTypeBaseOffset = FMath::CountBits(LayerMask) * RecordsPerLayer;
 
-	check(RecordTypeBaseOffset + SegmentIndex * RAY_TRACING_NUM_SHADER_SLOTS + RAY_TRACING_NUM_SHADER_SLOTS <= NumRecords);
+	// Cast SegmentIndex to uint64 so the check still works when SegmentIndex == UINT32_MAX
+	check(RecordTypeBaseOffset + uint64(SegmentIndex) * RAY_TRACING_NUM_SHADER_SLOTS + RAY_TRACING_NUM_SHADER_SLOTS <= NumRecords);
 	return BaseRecordIndex + RecordTypeBaseOffset + SegmentIndex * RAY_TRACING_NUM_SHADER_SLOTS;
 }
 
 int32 FRayTracingSBTAllocation::GetSegmentCount() const
 {
 	return NumRecords / RAY_TRACING_NUM_SHADER_SLOTS;
+}
+
+int32 FRayTracingSBTAllocation::GetUniqueId() const
+{
+	return BaseRecordIndex;
 }
 
 FRayTracingShaderBindingTable::FRayTracingShaderBindingTable() : NumShaderSlotsPerGeometrySegment(RAY_TRACING_NUM_SHADER_SLOTS), StaticRangeAllocator(true /*bInGrowOnly*/)

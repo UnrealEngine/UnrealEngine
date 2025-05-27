@@ -51,6 +51,7 @@ public:
 	 */
 	RENDERER_API uint32 GetRecordIndex(ERayTracingShaderBindingLayer Layer, uint32 SegmentIndex) const;
 	RENDERER_API int32 GetSegmentCount() const;
+	RENDERER_API int32 GetUniqueId() const;
 	bool HasLayer(ERayTracingShaderBindingLayer Layer) const { return EnumHasAnyFlags(ERayTracingShaderBindingLayerMask(1 << (uint32)Layer), AllocatedLayers); }
 
 private:

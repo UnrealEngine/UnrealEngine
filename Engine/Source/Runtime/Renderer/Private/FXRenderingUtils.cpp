@@ -286,4 +286,14 @@ TConstArrayView<FRayTracingShaderBindingData> UE::FXRenderingUtils::RayTracing::
 	return static_cast<const FViewInfo&>(View).VisibleRayTracingShaderBindings;
 }
 
+const FRayTracingMeshCommandStorage* UE::FXRenderingUtils::RayTracing::GetRayTracingMeshCommands(const FSceneInterface* InScene)
+{
+	if (const FScene* Scene = InScene->GetRenderScene())
+	{
+		return &Scene->CachedRayTracingMeshCommands;
+	}
+
+	return nullptr;
+}
+
 #endif // RHI_RAYTRACING

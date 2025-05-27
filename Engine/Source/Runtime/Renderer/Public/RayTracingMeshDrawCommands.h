@@ -7,6 +7,7 @@
 #pragma once
 
 #include "MeshPassProcessor.h"
+#include "SpanAllocator.h"
 
 class FRayTracingGeometry;
 struct FRayTracingSBTAllocation;
@@ -116,11 +117,55 @@ private:
 	FShaderUniformBufferParameter NaniteUniformBufferParameter;
 };
 
+class FRayTracingMeshCommandStorage
+{
+public:
+	int32 Allocate(int32 Num)
+	{
+		const int32 StartOffset = Allocator.Allocate(Num);
+
+		{
+			const int32 MaxSize = Allocator.GetMaxSize();
+
+			if (MaxSize > Array.Num())
+			{
+				Array.SetNum(MaxSize);
+			}
+		}
+
+		return StartOffset;
+	}
+
+	void Free(int32 StartOffset, int32 Num)
+	{
+		Allocator.Free(StartOffset, Num);
+	}
+
+	FRayTracingMeshCommand& operator[](int32 Index)
+	{
+		return Array[Index];
+	}
+
+	const FRayTracingMeshCommand& operator[](int32 Index) const
+	{
+		return Array[Index];
+	}
+
+	bool IsEmpty() const
+	{
+		return Allocator.GetSparselyAllocatedSize() == 0;
+	}
+
+private:
+	TArray<FRayTracingMeshCommand> Array;
+	FSpanAllocator Allocator;
+};
 
 class FRayTracingShaderBindingData
 {
 public:
 
+	// TODO: Deprecate and only support RayTracingMeshCommandIndex
 	FRayTracingShaderBindingData(
 		const FRayTracingMeshCommand* InRayTracingMeshCommand, 
 		const FRHIRayTracingGeometry* InRayTracingGeometry, 
@@ -129,6 +174,7 @@ public:
 		bool bInHidden)
 		: RayTracingMeshCommand(InRayTracingMeshCommand)
 		, RayTracingGeometry(InRayTracingGeometry)
+		, RayTracingMeshCommandIndex(INDEX_NONE)
 		, SBTRecordIndex(InSBTRecordIndex)
 		, BindingType(InBindingType)
 		, bHidden(bInHidden)
@@ -136,8 +182,30 @@ public:
 		check(RayTracingGeometry != nullptr);
 	}
 
-	const FRayTracingMeshCommand* RayTracingMeshCommand;
+	FRayTracingShaderBindingData(
+		uint32 InRayTracingMeshCommandIndex, 
+		const FRHIRayTracingGeometry* InRayTracingGeometry, 
+		uint32 InSBTRecordIndex, 
+		ERayTracingLocalShaderBindingType InBindingType, 
+		bool bInHidden)
+		: RayTracingMeshCommand(nullptr)
+		, RayTracingGeometry(InRayTracingGeometry)
+		, RayTracingMeshCommandIndex(InRayTracingMeshCommandIndex)
+		, SBTRecordIndex(InSBTRecordIndex)
+		, BindingType(InBindingType)
+		, bHidden(bInHidden)
+	{
+		check(RayTracingGeometry != nullptr);
+	}
+
+	const FRayTracingMeshCommand& GetRayTracingMeshCommand(const FRayTracingMeshCommandStorage& Storage) const
+	{
+		return RayTracingMeshCommand ? *RayTracingMeshCommand : Storage[RayTracingMeshCommandIndex];
+	}
+
+	const FRayTracingMeshCommand* RayTracingMeshCommand; // TODO: Deprecate and only support RayTracingMeshCommandIndex
 	const FRHIRayTracingGeometry* RayTracingGeometry;
+	uint32 RayTracingMeshCommandIndex;
 	uint32 SBTRecordIndex;
 	ERayTracingLocalShaderBindingType BindingType;
 	bool bHidden;
@@ -172,7 +240,7 @@ public:
 
 using FTempRayTracingMeshCommandStorage = TArray<FRayTracingMeshCommand>;
 
-using FCachedRayTracingMeshCommandStorage = TSparseArray<FRayTracingMeshCommand>;
+using FCachedRayTracingMeshCommandStorage UE_DEPRECATED(5.7, "Use FRayTracingMeshCommandStorage instead.") = TSparseArray<FRayTracingMeshCommand>;
 
 using FDynamicRayTracingMeshCommandStorage = TChunkedArray<FRayTracingMeshCommand>;
 

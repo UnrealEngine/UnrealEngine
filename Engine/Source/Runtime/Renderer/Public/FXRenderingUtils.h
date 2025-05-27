@@ -23,6 +23,7 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 #if RHI_RAYTRACING
 class FRHIRayTracingScene;
 class FRayTracingShaderBindingData;
+class FRayTracingMeshCommandStorage;
 #endif
 
 namespace UE::FXRenderingUtils
@@ -75,6 +76,7 @@ namespace UE::FXRenderingUtils
 
 		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);		
 		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);
+		RENDERER_API const FRayTracingMeshCommandStorage* GetRayTracingMeshCommands(const FSceneInterface* Scene);
 	}
 #endif
 }
