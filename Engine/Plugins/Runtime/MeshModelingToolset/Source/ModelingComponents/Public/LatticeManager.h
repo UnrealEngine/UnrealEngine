@@ -39,4 +39,7 @@ public:
 	virtual UE::Geometry::FAxisAlignedBox3d GetInitialBounds() const = 0;
 	virtual UE::Geometry::FTransformSRT3d GetTransform() const = 0;
 	virtual UE::Geometry::FVector3i GetResolution() const = 0;
+
+	virtual void InteractiveToolStarted() = 0;
+	virtual void InteractiveToolShutDown() = 0;
 };

@@ -395,6 +395,8 @@ void ULatticeDeformerTool::Setup()
 		}
 
 		Settings->InterpolationType = LatticeStorage->ReadInterpolationType();
+
+		LatticeStorage->InteractiveToolStarted();
 	}
 
 	if (Settings->bSoftDeformation)
@@ -533,6 +535,11 @@ void ULatticeDeformerTool::OnShutdown(EToolShutdownType ShutdownType)
 
 			GetToolManager()->EndUndoTransaction();
 		}
+	}
+
+	if (LatticeStorage)
+	{
+		LatticeStorage->InteractiveToolShutDown();
 	}
 }
 
