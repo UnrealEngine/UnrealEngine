@@ -278,13 +278,6 @@ public:
 	 */
 	FPrimitiveComponentId PrimitiveComponentId;
 
-	/**
-	 * Number assigned to this component when it was registered with the world.
-	 * This will only ever be updated if the object is re-registered.
-	 */
-	UE_DEPRECATED(5.5, "RegistrationSerialNumber is no longer used")
-	int32 RegistrationSerialNumber = -1;
-
 	/** 
 	 * The root attachment component id for use with lighting, if valid.
 	 * If the root id is not valid, this is a parent primitive.
@@ -384,9 +377,6 @@ public:
 	/** Allocate/Free slots for instance data in GPU-Scene */
 	static void AllocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 	void FreeGPUSceneInstances();
-
-	UE_DEPRECATED(5.3, "ReallocateGPUSceneInstances has been deprecated.")
-	static void ReallocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
 	/** return true if we need to call LazyUpdateForRendering */
 	FORCEINLINE bool NeedsIndirectLightingCacheBufferUpdate()
@@ -541,9 +531,6 @@ public:
 	RENDERER_API FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
 	RENDERER_API FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
 
-	UE_DEPRECATED(5.4, "GetStaticRayTracingGeometryInstance has been deprecated. Use GetStaticRayTracingGeometry / GetValidStaticRayTracingGeometry instead.")
-	RENDERER_API FRHIRayTracingGeometry* GetStaticRayTracingGeometryInstance(int LodLevel) const;
-
 	int GetStaticRayTracingGeometryNum() const { return StaticRayTracingGeometries.Num(); }
 
 	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return CachedRayTracingGeometry; }
@@ -562,27 +549,6 @@ public:
 
 	UPrimitiveComponent* GetComponentForDebugOnly() const;
 	IPrimitiveComponent* GetComponentInterfaceForDebugOnly() const;
-
-	UE_DEPRECATED(5.3, "NeedsUpdateStaticMeshes has been deprecated.")
-	bool NeedsUpdateStaticMeshes() { return false; }
-
-	UE_DEPRECATED(5.3, "NeedsUniformBufferUpdate has been deprecated.")
-	bool NeedsUniformBufferUpdate() const { return false; }
-	
-	UE_DEPRECATED(5.3, "UpdateUniformBuffer has been deprecated.")
-	void UpdateUniformBuffer(FRHICommandListImmediate& RHICmdList) {}
-	
-	UE_DEPRECATED(5.3, "ConditionalUpdateUniformBuffer has been deprecated.")
-	void ConditionalUpdateUniformBuffer(FRHICommandListImmediate& RHICmdList) {}
-	
-	UE_DEPRECATED(5.3, "BeginDeferredUpdateStaticMeshes has been deprecated. Use RequestStaticMeshUpdate instead.")
-	void BeginDeferredUpdateStaticMeshes() { RequestStaticMeshUpdate(); }
-	
-	UE_DEPRECATED(5.3, "BeginDeferredUpdateStaticMeshesWithoutVisibilityCheck has been deprecated. Use RequestStaticMeshUpdate instead.")
-	void BeginDeferredUpdateStaticMeshesWithoutVisibilityCheck() { RequestStaticMeshUpdate(); }
-	
-	UE_DEPRECATED(5.3, "SetNeedsUniformBufferUpdate is deprecated. Use RequestUniformBufferUpdate instead.")
-	void SetNeedsUniformBufferUpdate(bool bInNeedsUniformBufferUpdate) { RequestUniformBufferUpdate(); }
 
 	bool HasInstanceDataBuffers() const { return InstanceSceneDataBuffersInternal != nullptr; }
 	
@@ -785,10 +751,6 @@ private:
 
 	/** Removes cached ray tracing representations for all meshes. */
 	void RemoveCachedRayTracingPrimitives();
-
-	/** Updates cached world bounds in CachedRayTracingInstance */
-	UE_DEPRECATED(5.4, "UpdateCachedRayTracingInstanceWorldBounds has been deprecated.")
-	void UpdateCachedRayTracingInstanceWorldBounds(const FMatrix& NewPrimitiveLocalToWorld) {};
 
 	/** Updates cached ray tracing instances. Utility closely mirrors CacheRayTracingPrimitives(..) */
 	static void UpdateCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, const ERayTracingPrimitiveFlags Flags);

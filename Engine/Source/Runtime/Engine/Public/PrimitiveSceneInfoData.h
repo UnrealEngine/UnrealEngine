@@ -79,9 +79,6 @@ protected:
 
 public:
 
-	UE_DEPRECATED(5.5, "GetNextRegistrationSerialNumber is no longer used")
-	static int32 GetNextRegistrationSerialNumber() { return -1; }
-
 	FPrimitiveSceneInfoData()
 		: bAlwaysVisible(false)
 	{

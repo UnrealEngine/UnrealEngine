@@ -32,9 +32,6 @@ class FRayTracingSkinnedGeometryUpdateQueue
 	{
 		return 0;
 	}
-	
-	UE_DEPRECATED(5.5, "This function has been deprecated. Use the version that takes GraphBuilder as input.")
-	void Commit(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer) {}
 
 	UE_DEPRECATED(5.6, "This function has been deprecated because logic is merged with the dynamic geometry manager and is not needed anymore.")
 	void Commit(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute) {}

@@ -59,9 +59,6 @@ struct UE_DEPRECATED(5.6, "Use FRayTracingInstanceBufferBuilder instead.") FRayT
 	// Any referenced geometry is kept alive while the scene is alive.
 	TArray<FRHIRayTracingGeometry*> ReferencedGeometries;
 
-	UE_DEPRECATED(5.5, "No longer used as 'inline SBT' is managed using FShaderBindingTable.")
-	TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
-
 	FRayTracingSceneInitializationData() = default;
 	FRayTracingSceneInitializationData(const FRayTracingSceneInitializationData&) = default;
 	FRayTracingSceneInitializationData& operator=(const FRayTracingSceneInitializationData&) = default;

@@ -33,17 +33,6 @@ public:
 	FRayTracingGeometryOfflineDataHeader RawDataHeader;
 	TResourceArray<uint8> RawData;
 
-	//disable deprecation warnings for default constructors
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingGeometry() = default;
-	virtual ~FRayTracingGeometry() = default;
-
-	FRayTracingGeometry(const FRayTracingGeometry&) = delete;
-	FRayTracingGeometry& operator=(const FRayTracingGeometry&) = delete;
-	FRayTracingGeometry(FRayTracingGeometry&&) = delete;
-	FRayTracingGeometry& operator=(FRayTracingGeometry&&) = delete;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if RHI_RAYTRACING
 
 	/** When set to NonSharedVertexBuffers, then shared vertex buffers are not used  */
@@ -64,14 +53,9 @@ public:
 
 	FRayTracingGeometryInitializer Initializer;
 
-	UE_DEPRECATED(5.5, "Use GetRHI() instead.")
-	FRayTracingGeometryRHIRef RayTracingGeometryRHI;
-
 	FRHIRayTracingGeometry* GetRHI() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RayTracingGeometryRHI;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	RayTracing::FGeometryGroupHandle GroupHandle = INDEX_NONE;
@@ -180,6 +164,8 @@ public:
 	int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
 protected:
 	RENDERCORE_API void RemoveBuildRequest();
+
+	FRayTracingGeometryRHIRef RayTracingGeometryRHI;
 
 	friend class FRayTracingGeometryManager;
 	EGeometryStateFlags GeometryState = EGeometryStateFlags::Invalid;

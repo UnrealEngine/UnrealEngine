@@ -105,9 +105,6 @@ struct FPrimitiveSceneDesc
 	const IPrimitiveComponent* GetPrimitiveComponentInterface() const { return PrimitiveComponentInterface; }
 
 	UPackage* GetOutermost() const { return PrimitiveUObject->GetOutermost(); }
-
-	UE_DEPRECATED(5.5, "GetRegistrationSerialNumber is no longer used.")
-	int32 GetRegistrationSerialNumber() const { return -1; }
 };
 
 struct FInstancedStaticMeshSceneDesc

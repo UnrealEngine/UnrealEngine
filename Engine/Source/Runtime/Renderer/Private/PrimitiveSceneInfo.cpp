@@ -473,31 +473,6 @@ FRayTracingGeometry* FPrimitiveSceneInfo::GetValidStaticRayTracingGeometry(int8&
 
 	return nullptr;
 }
-
-FRHIRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometryInstance(int LodLevel) const
-{
-	if (StaticRayTracingGeometries.Num() > LodLevel)
-	{
-		// TODO: Select different LOD, when build is still pending for this LOD?
-		if (StaticRayTracingGeometries[LodLevel]->HasPendingBuildRequest())
-		{
-			StaticRayTracingGeometries[LodLevel]->BoostBuildPriority();
-			return nullptr;
-		}
-		else if (StaticRayTracingGeometries[LodLevel]->IsValid() && !StaticRayTracingGeometries[LodLevel]->IsEvicted())
-		{
-			return StaticRayTracingGeometries[LodLevel]->GetRHI();
-		}
-		else
-		{
-			return nullptr;
-		}
-	}
-	else
-	{
-		return nullptr;
-	}
-}
 #endif
 
 
@@ -1634,20 +1609,6 @@ void FPrimitiveSceneInfo::AllocateGPUSceneInstances(FScene* Scene, const TArrayV
 
 		OnGPUSceneInstancesAllocated.Broadcast();
 	}
-}
-
-void FPrimitiveSceneInfo::ReallocateGPUSceneInstances(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
-{
-	SCOPED_NAMED_EVENT(ReallocateGPUSceneInstances, FColor::Emerald);
-
-	// Free each scene info.
-	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-	{
-		SceneInfo->FreeGPUSceneInstances();
-	}
-
-	// Allocate them all.
-	AllocateGPUSceneInstances(Scene, SceneInfos);
 }
 
 void FPrimitiveSceneInfo::FreeGPUSceneInstances()
