@@ -28,7 +28,12 @@ void SetGBufferForShadingModel(
 	GBuffer.WorldTangent = MaterialParameters.WorldTangent;
 	GBuffer.BaseColor = BaseColor;
 	GBuffer.Metallic = Metallic;
+	#if SHADING_PATH_MOBILE
 	GBuffer.Specular = Specular;
+	#else
+	// Dither value for avoiding quantization artifact (for now, only Specular is dithered based on artists' feedback)
+	GBuffer.Specular = Dither8bits(Specular, Dither);
+	#endif
 	GBuffer.Roughness = Roughness;
 	GBuffer.Anisotropy = Anisotropy;
 	GBuffer.ShadingModelID = ShadingModel;

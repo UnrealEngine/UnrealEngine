@@ -371,3 +371,44 @@ uint  PackTileCoord14bits(uint2 In) { return PackTileCoordXXbits  (In, 0x3FFF, 1
 uint2 UnpackTileCoord14bits(uint In){ return UnpackTileCoordXXbits(In, 0x3FFF, 14u); }
 uint  PackTileCoord16bits(uint2 In) { return PackTileCoordXXbits  (In, 0xFFFF,16u); }
 uint2 UnpackTileCoord16bits(uint In){ return UnpackTileCoordXXbits(In, 0xFFFF,16u); }
+
+
+//
+// Dithering
+//
+
+// Return 0 if v is zero, 1 otherwise
+float IsNonZeroFast(float v)
+{
+	return float(min(asuint(v) & 0x7FFFFFFF, 1u));
+}
+
+float3 IsNonZeroFast(float3 v)
+{
+	return float3(min(asuint(v) & 0x7FFFFFFF, 1u.xxx));
+}
+
+float DitherIfNonBlack(float Input, float Dither)
+{
+	// IsNonZeroFast ensures dithering is not applied when Input is zero. Input us assumed to be in [0..1].
+	float NewInput = Input + Dither * IsNonZeroFast(Input);
+	return saturate(NewInput);
+}
+
+float3 DitherIfNonBlack(float3 Input, float3 Dither)
+{
+	// IsNonZeroFast ensures dithering is not applied when Input is zero. Input us assumed to be in [0..1].
+	float3 NewInput = Input + Dither * IsNonZeroFast(Input);
+	return saturate(NewInput);
+}
+
+float DitherXbits(float Value, float Dither, float QuantizationScale)
+{
+	const float CenteredDither = Dither - 0.5f;
+	const float DitheredXbits = CenteredDither * QuantizationScale;
+	return DitherIfNonBlack(saturate(Value), DitheredXbits);
+}
+
+#define Dither6bits(Value, Dither) DitherXbits(Value, Dither, 1.f/63.f)
+#define Dither7bits(Value, Dither) DitherXbits(Value, Dither, 1.f/127.f)
+#define Dither8bits(Value, Dither) DitherXbits(Value, Dither, 1.f/255.f)
