@@ -1665,7 +1665,7 @@ int32 GPerformGCWhileAsyncLoading = 0;
 static FAutoConsoleVariableRef CVarPerformGCWhileAsyncLoading(
 	TEXT("gc.PerformGCWhileAsyncLoading"),
 	GPerformGCWhileAsyncLoading,
-	TEXT("Allow performing GC even if there's async loading in progress."),
+	TEXT("Allow performing GC even if there's async loading in progress. 0 - Disabled, 1 - Enabled, 2 - Enabled when low memory is detected (see gc.LowMemory.MemoryThresholdMB)"),
 	ECVF_Default
 );
 
@@ -2016,7 +2016,8 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 {
 	// We don't collect garbage while there are outstanding async load requests as we would need
 	// to block on loading the remaining data.
-	if (GPerformGCWhileAsyncLoading || !IsAsyncLoading())
+	const bool bPerformGCWhileAsyncLoading = (GPerformGCWhileAsyncLoading == 1) || (GPerformGCWhileAsyncLoading == 2 && GIsLowMemory);
+	if (bPerformGCWhileAsyncLoading || !IsAsyncLoading())
 	{
 		bool bForcePurge = true;
 		for (FWorldContext& Context : WorldList)
