@@ -1,17 +1,71 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
+#include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
+DEFINE_DERIVED_VCPPCLASSINFO(VVarAwaitTasks);
+TGlobalTrivialEmergentTypePtr<&VVarAwaitTasks::StaticCppClassInfo> VVarAwaitTasks::EmergentType;
+
+bool VVarAwaitTasks::ContainsEntry(VTask& Task, const FOp& AwaitPC)
+{
+	if (Task.bRunning)
+	{
+		return false;
+	}
+	// Rely on transactional `ResumePC` updates to know when this map
+	// entry's addition should have been rolled back or when this map
+	// entry's task has moved passed the `await`.
+	if (Task.ResumePC != &AwaitPC)
+	{
+		return false;
+	}
+	return true;
+}
+
+template <typename TVisitor>
+void VVarAwaitTasks::VisitReferencesImpl(TVisitor& Visitor)
+{
+	UE::FExternalMutex ExternalMutex{Mutex};
+	UE::TUniqueLock Lock{ExternalMutex};
+	for (auto I = Tasks.CreateIterator(); I; ++I)
+	{
+		if (ContainsEntry(*I->Key, *I->Value))
+		{
+			Visitor.Visit(I->Key, TEXT("Tasks"));
+		}
+		else
+		{
+			I.RemoveCurrent();
+		}
+	}
+	Visitor.ReportNativeBytes(GetAllocatedSize());
+}
+
+void VVarAwaitTasks::Add(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+{
+	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TUniqueLock Lock(ExternalMutex);
+	TNativeAllocationGuard NativeAllocationGuard{this};
+	// `Emplace` invalidates iterators, even when the added element is
+	// already in the set.
+	TWriteBarrier Key{Context, Task};
+	if (!Tasks.Contains(Key))
+	{
+		Tasks.Emplace(::MoveTemp(Key), &AwaitPC);
+	}
+}
 
 DEFINE_DERIVED_VCPPCLASSINFO(VVar);
 TGlobalTrivialEmergentTypePtr<&VVar::StaticCppClassInfo> VVar::GlobalTrivialEmergentType;
@@ -20,13 +74,29 @@ template <typename TVisitor>
 void VVar::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
+	Visitor.Visit(AwaitTasks, TEXT("AwaitTasks"));
+}
+
+void VVar::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp& AwaitPC)
+{
+	if (!AwaitTasks)
+	{
+		FTransaction* Transaction = Context.CurrentTransaction();
+		V_DIE_UNLESS(Transaction);
+		FTransaction* ParentTransaction = Transaction->Parent;
+		V_DIE_UNLESS(ParentTransaction);
+		AwaitTasks.SetTransactionally(
+			Context,
+			*ParentTransaction,
+			VVarAwaitTasks::New(Context));
+	}
+	AwaitTasks->Add(Context, AwaitTask, AwaitPC);
 }
 
 void VVar::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	Get(Context).AppendToString(Builder, Context, Format, RecursionDepth + 1);
 }
-
 void VVar::SerializeLayout(FAllocationContext Context, VVar*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())

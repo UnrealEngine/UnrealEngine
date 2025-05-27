@@ -4,25 +4,34 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMVar.h"
-#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
-template <typename T>
-template <typename TResult>
-inline auto TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, TValue NewValue) -> std::enable_if_t<bIsVValue || bIsAux, TResult>
-{
-	RunBarrier(Context, NewValue);
-	Context.CurrentTransaction()->LogBeforeWrite(Context, *this);
-	Value = NewValue;
-}
-
 inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue NewValue)
 {
 	checkSlow(!NewValue.IsRoot());
 	Value.SetTransactionally(Context, NewValue);
+}
+
+template <typename UnaryFunction>
+inline bool VVarAwaitTasks::Any(UnaryFunction F) const
+{
+	for (auto I = Tasks.CreateConstIterator(); I; ++I)
+	{
+		if (!ContainsEntry(*I->Key, *I->Value))
+		{
+			continue;
+		}
+		if (F(*I->Key))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 inline void VVar::Set(FAllocationContext Context, VValue NewValue)

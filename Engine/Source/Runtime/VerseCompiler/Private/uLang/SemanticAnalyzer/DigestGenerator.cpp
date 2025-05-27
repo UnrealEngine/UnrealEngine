@@ -1613,6 +1613,7 @@ private:
         case EAstNodeType::Concurrent_RaceIterated:
         case EAstNodeType::Concurrent_Branch:
         case EAstNodeType::Concurrent_Spawn:
+        case EAstNodeType::Concurrent_Await:
         case EAstNodeType::Definition_Module:
         case EAstNodeType::Definition_Enum:
         case EAstNodeType::Definition_Interface:

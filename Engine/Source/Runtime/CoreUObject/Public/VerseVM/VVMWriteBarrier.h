@@ -85,12 +85,6 @@ struct TWriteBarrier
 		Set(Context, &Value);
 	}
 
-	template <typename TResult = void>
-	std::enable_if_t<!bIsVValue, TResult> Set(FAccessContext Context, T& NewValue)
-	{
-		Set(Context, &NewValue);
-	}
-
 	void Reset()
 	{
 		if constexpr (bIsVValue || bIsAux)
@@ -103,6 +97,21 @@ struct TWriteBarrier
 		}
 	}
 
+	void ResetTransactionally(FAllocationContext);
+
+	template <bool bTransactional, typename TContext>
+	void Reset(TContext&& Context)
+	{
+		if constexpr (bTransactional)
+		{
+			ResetTransactionally(::Forward<TContext>(Context));
+		}
+		else
+		{
+			Reset();
+		}
+	}
+
 	void Set(FAccessContext Context, TValue NewValue)
 	{
 		RunBarrier(Context, NewValue);
@@ -110,7 +119,33 @@ struct TWriteBarrier
 	}
 
 	template <typename TResult = void>
-	std::enable_if_t<bIsVValue || bIsAux, TResult> SetTransactionally(FAllocationContext Context, TValue NewValue);
+	std::enable_if_t<!bIsVValue, TResult> Set(FAccessContext Context, T& NewValue)
+	{
+		Set(Context, &NewValue);
+	}
+
+	void SetTransactionally(FAllocationContext, TValue);
+
+	void SetTransactionally(FAllocationContext, FTransaction&, TValue);
+
+	template <typename TResult = void>
+	std::enable_if_t<!bIsVValue, TResult> SetTransactionally(FAllocationContext, T&);
+
+	template <typename TResult = void>
+	std::enable_if_t<!bIsVValue, TResult> SetTransactionally(FAllocationContext, FTransaction&, T&);
+
+	template <bool bTransactional, typename TContext, typename TArg>
+	void Set(TContext&& Context, TArg&& Arg)
+	{
+		if constexpr (bTransactional)
+		{
+			SetTransactionally(::Forward<TContext>(Context), ::Forward<TArg>(Arg));
+		}
+		else
+		{
+			Set(::Forward<TContext>(Context), ::Forward<TArg>(Arg));
+		}
+	}
 
 	template <typename TResult = void>
 	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholder(VValue NewValue)
@@ -119,6 +154,9 @@ struct TWriteBarrier
 		checkSlow(!NewValue.IsPlaceholder());
 		Value = NewValue;
 	}
+
+	template <typename TResult = void>
+	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholderTransactionally(FAllocationContext, VValue);
 
 	TValue Get() const { return Value; }
 	template <typename TResult = TValue>

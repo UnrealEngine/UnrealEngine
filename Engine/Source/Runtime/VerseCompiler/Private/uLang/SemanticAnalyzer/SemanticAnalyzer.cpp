@@ -482,6 +482,7 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
     case EAstNodeType::Invoke_Arrow:
     case EAstNodeType::Invoke_ArchetypeInstantiation:
     case EAstNodeType::Invoke_MakeNamed:
+    case EAstNodeType::Concurrent_Await:
     case EAstNodeType::Definition_Module:
     case EAstNodeType::Definition_Enum:
     case EAstNodeType::Definition_Data:
@@ -9547,7 +9548,7 @@ private:
             case EAstNodeType::Literal_Path: return AnalyzePathLiteral(static_cast<CExprPath&>(*AstNode), ExprCtx);
             case EAstNodeType::Literal_Enum: goto analysis_error;
             case EAstNodeType::Literal_Type: goto analysis_error;
-            case EAstNodeType::Literal_Function:  return AnalyzeFunctionLiteral(static_cast<CExprFunctionLiteral&>(*AstNode), ExprCtx);
+            case EAstNodeType::Literal_Function: return AnalyzeFunctionLiteral(static_cast<CExprFunctionLiteral&>(*AstNode), ExprCtx);
 
             // Identifiers
             case EAstNodeType::Identifier_Unresolved: return AnalyzeIdentifier(static_cast<CExprIdentifierUnresolved&>(*AstNode), ExprCtx, ExprArgs);
@@ -9614,23 +9615,24 @@ private:
             // Flow Control
             case EAstNodeType::Flow_CodeBlock: AnalyzeCodeBlock(static_cast<CExprCodeBlock&>(*AstNode), ExprCtx); return nullptr;
             case EAstNodeType::Flow_Let: goto analysis_error;
-            case EAstNodeType::Flow_Defer:  goto analysis_error;
+            case EAstNodeType::Flow_Defer: goto analysis_error;
             case EAstNodeType::Flow_Return: return AnalyzeReturn(static_cast<CExprReturn&>(*AstNode), ExprCtx);
-            case EAstNodeType::Flow_If:  return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
-            case EAstNodeType::Flow_Iteration:  goto analysis_error;
-            case EAstNodeType::Flow_Loop:  goto analysis_error;
-            case EAstNodeType::Flow_Break:  return AnalyzeBreak(static_cast<CExprBreak&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_If: return AnalyzeIf(static_cast<CExprIf&>(*AstNode), ExprCtx);
+            case EAstNodeType::Flow_Iteration: goto analysis_error;
+            case EAstNodeType::Flow_Loop: goto analysis_error;
+            case EAstNodeType::Flow_Break: return AnalyzeBreak(static_cast<CExprBreak&>(*AstNode), ExprCtx);
             case EAstNodeType::Flow_ProfileBlock: goto analysis_error;
 
             // Concurrency Primitives
-            case EAstNodeType::Concurrent_Sync:  goto analysis_error;
-            case EAstNodeType::Concurrent_Rush:  goto analysis_error;
-            case EAstNodeType::Concurrent_Race:  goto analysis_error;
-            case EAstNodeType::Concurrent_SyncIterated:  goto analysis_error;
-            case EAstNodeType::Concurrent_RushIterated:  goto analysis_error;
-            case EAstNodeType::Concurrent_RaceIterated:  goto analysis_error;
-            case EAstNodeType::Concurrent_Branch:  goto analysis_error;
-            case EAstNodeType::Concurrent_Spawn:  goto analysis_error;
+            case EAstNodeType::Concurrent_Sync: goto analysis_error;
+            case EAstNodeType::Concurrent_Rush: goto analysis_error;
+            case EAstNodeType::Concurrent_Race: goto analysis_error;
+            case EAstNodeType::Concurrent_SyncIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_RushIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_RaceIterated: goto analysis_error;
+            case EAstNodeType::Concurrent_Branch: goto analysis_error;
+            case EAstNodeType::Concurrent_Spawn: goto analysis_error;
+            case EAstNodeType::Concurrent_Await: goto analysis_error;
 
             // Definitions
             case EAstNodeType::Definition_Module: goto analysis_error;
@@ -9648,10 +9650,10 @@ private:
             case EAstNodeType::Definition_ScopedAccessLevel: goto analysis_error;
 
             // Containing Context - may contain expressions though they aren't expressions themselves
-            case EAstNodeType::Context_Project:  goto analysis_error;
+            case EAstNodeType::Context_Project: goto analysis_error;
             case EAstNodeType::Context_CompilationUnit: goto analysis_error;
-            case EAstNodeType::Context_Package:  goto analysis_error;
-            case EAstNodeType::Context_Snippet:  goto analysis_error;
+            case EAstNodeType::Context_Package: goto analysis_error;
+            case EAstNodeType::Context_Snippet: goto analysis_error;
 
             // IR nodes should not be here
             case EAstNodeType::Ir_For: goto analysis_error;
@@ -11969,6 +11971,7 @@ private:
             return ReplaceMapping(Identifier, Move(ErrorNode));
         } // End of handle expressions with a context
         else if (Identifier._Symbol == _InnateMacros._array
+            || (Identifier._Symbol == _InnateMacros._await && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._block
             || Identifier._Symbol == _InnateMacros._let
             || Identifier._Symbol == _InnateMacros._branch
@@ -15953,6 +15956,42 @@ private:
 
     }
 
+    TSRef<CExpressionBase> AnalyzeMacroCall_Await(CExprMacroCall& MacroCall, const SExprCtx& ExprCtx)
+    {
+        if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCall))
+        {
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        if (!_Context._Scope->CanAccessEpicInternal())
+        {
+            AppendGlitch(
+                MacroCall,
+                EDiagnostic::ErrSemantic_UnknownIdentifier,
+                CUTF8String("Unknown identifier `await`."));
+            return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
+        }
+        RequireEffects(MacroCall, EEffect::suspends, ExprCtx.AllowedEffects, "'await' macro");
+        const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
+        TSRef<CExprAwait> Await = TSRef<CExprAwait>::New(SubExprs.Num());
+        SExprCtx SubExprCtx = ExprCtx
+            .WithResultIsIgnored()
+            .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
+        {
+            TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
+            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+            for (TSRef<CExpressionBase> SubExpr : SubExprs)
+            {
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(SubExpr, SubExprCtx))
+                {
+                    SubExpr = NewSubExpr.AsRef();
+                }
+                Await->AppendSubExpr(Move(SubExpr));
+            }
+        }
+        Await->SetResultType(&_Program->_voidType);
+        return ReplaceMapping(MacroCall, Move(Await));
+    }
+
     //-------------------------------------------------------------------------------------------------
     const CFunctionType& GetOrCreatePairType(const CTypeBase& KeyType, const CTypeBase& ValueType)
     {
@@ -16094,7 +16133,7 @@ private:
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, 
                     VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion)
                         ? Scope
-                        :_Context._Scope);
+                        : _Context._Scope);
 
                 SpawnExpr->SetExpr(Move(MacroCallAst.Clauses()[0].Exprs()[0]));
                 if (TSPtr<CExpressionBase> NewSpawnArgAst = AnalyzeExpressionAst(SpawnExpr->Expr().AsRef(), SExprCtx::Default().With(BodyAllowedEffects).WithResultIsSpawned(nullptr)))
@@ -16209,6 +16248,7 @@ private:
                 MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
 
                 if      (MacroName == _InnateMacros._array    ) { return AnalyzeMacroCall_Array(*MacroCallAst, ExprCtx); }
+                else if (MacroName == _InnateMacros._await    ) { return AnalyzeMacroCall_Await(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._block    ) { return AnalyzeMacroCall_Block(*MacroCallAst, ExprCtx); }
                 else if (MacroName == _InnateMacros._let      ) { return AnalyzeMacroCall_Let(*MacroCallAst, ExprCtx, ExprArgs); }
                 else if (MacroName == _InnateMacros._branch   ) { return AnalyzeMacroCall_Branch(*MacroCallAst, ExprCtx); }
@@ -17374,17 +17414,7 @@ private:
                     }
                 }
                 else
-                {
-                    const CTypeBase* ValueType = DataDefAst->Value()->GetResultType(*_Program);
-
-                    // If the data member is a unique pointer, wrap the value in a CExprNewPointer.
-                    if (DataDefAst->_DataMember->IsVar())
-                    {
-                        DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
-                            static_cast<const CPointerType*>(ValueType),
-                            TSRef<CExpressionBase>(DataDefAst->Value().AsRef())));
-                    }
-
+                {                    
                     if (DesiredValueType == nullptr)
                     {
                         // When no desired type is specified, the definition's type is the rhs's type.
@@ -17405,6 +17435,14 @@ private:
                         "This variable expects to be initialized with", "this initializer"))
                     {
                         DataDefAst->SetValue(Move(NewValue.AsRef()));
+                    }
+
+                    // If the data member is a unique pointer, wrap the value in a CExprNewPointer.
+                    if (DataDefAst->_DataMember->IsVar())
+                    {
+                        DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
+                            &DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>(),
+                            DataDefAst->Value().AsRef()));
                     }
 
                     // If this data definition is outside of a function, validate the control flow in
@@ -19851,35 +19889,38 @@ private:
     struct SInnateMacro
     {
         SInnateMacro(const TSPtr<CSemanticProgram>& InProgram)
-        : _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
-        , _block(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Block)))
-        , _let(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Let)))
-        , _branch(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Branch)))
-        , _break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
-        , _case(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Case)))
-        , _class(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Class)))
-        , _defer(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Defer)))
-        , _enum(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Enum)))
-        , _external(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::External)))
-        , _for(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::For)))
-        , _interface(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Interface)))
-        , _loop(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Loop)))
-        , _map(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Map)))
-        , _module(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Module)))
-        , _option(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Option)))
-        , _race(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Race)))
-        , _rush(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Rush)))
-        , _spawn(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Spawn)))
-        , _struct(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Struct)))
-        , _sync(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Sync)))
-        , _type(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Type)))
-        , _using(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Using)))
-        , _scoped(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Scoped)))
-        , _profile(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Profile)))
-        , _dictate(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Dictate)))
-        {}
+            : _array(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Array)))
+            , _await(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Await)))
+            , _block(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Block)))
+            , _let(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Let)))
+            , _branch(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Branch)))
+            , _break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
+            , _case(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Case)))
+            , _class(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Class)))
+            , _defer(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Defer)))
+            , _enum(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Enum)))
+            , _external(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::External)))
+            , _for(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::For)))
+            , _interface(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Interface)))
+            , _loop(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Loop)))
+            , _map(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Map)))
+            , _module(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Module)))
+            , _option(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Option)))
+            , _race(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Race)))
+            , _rush(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Rush)))
+            , _spawn(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Spawn)))
+            , _struct(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Struct)))
+            , _sync(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Sync)))
+            , _type(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Type)))
+            , _using(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Using)))
+            , _scoped(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Scoped)))
+            , _profile(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Profile)))
+            , _dictate(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Dictate)))
+        {
+        }
         
         CSymbol _array;
+        CSymbol _await;
         CSymbol _block;
         CSymbol _let;
         CSymbol _branch;

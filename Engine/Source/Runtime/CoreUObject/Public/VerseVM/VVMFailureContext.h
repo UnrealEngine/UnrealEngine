@@ -56,7 +56,7 @@ struct VFailureContext : VCell
 		return *new (Context.AllocateFastCell(sizeof(VFailureContext))) VFailureContext(Context, Task, Parent, Frame, IncomingEffectToken, FailurePC);
 	}
 
-	void FinishedExecuting(FAccessContext Context)
+	void FinishedExecuting(FAllocationContext Context)
 	{
 		Detach(Context);
 	}

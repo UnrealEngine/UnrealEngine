@@ -464,9 +464,16 @@ struct FAccessContext : FContext
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void PushNativeFrame(VFailureContext* FailureContext, const VNativeFunction* Callee, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
+	void PushNativeFrame(
+		VFailureContext* FailureContext,
+		const VNativeFunction* Callee,
+		const FOp* PC,
+		VFrame* Frame,
+		VTask* Task,
+		FOp* AwaitPC,
+		const TFunctor& F)
 	{
-		GetImpl()->PushNativeFrame(FailureContext, Callee, PC, Frame, Task, F);
+		GetImpl()->PushNativeFrame(FailureContext, Callee, PC, Frame, Task, AwaitPC, F);
 	}
 
 	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
@@ -593,7 +600,7 @@ struct FRunningContext : FAccessContext
 	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
 
 	template <typename TFunctor>
-	bool EnterVM(TFunctor F) { return EnterVM_Internal(F, EEnterVMMode::Auto); }
+	bool EnterVM(TFunctor F) { return EnterVM_Internal(EEnterVMMode::Auto, ::MoveTemp(F)); }
 
 	// Creates a new transaction and ensure a new matching failure context is created to match
 	template <typename TFunctor>
@@ -601,7 +608,7 @@ struct FRunningContext : FAccessContext
 	{
 		bool bResult = false;
 		AutoRTFM::TransactThenOpen([&] {
-			bResult = EnterVM_Internal(F, EEnterVMMode::NewTransaction);
+			bResult = EnterVM_Internal(EEnterVMMode::NewTransaction, F);
 		});
 		return bResult;
 	}
@@ -612,7 +619,7 @@ private:
 	// The entry point that all `C++` calls into Verse should go through
 	// Returns false if a runtime error occured
 	template <typename TFunctor>
-	bool EnterVM_Internal(TFunctor F, EEnterVMMode Mode);
+	bool EnterVM_Internal(EEnterVMMode Mode, TFunctor F);
 
 	FRunningContext(const FIOContext& Other)
 		: FAccessContext(Other.GetImpl(), EIsInHandshake::No)
@@ -829,7 +836,14 @@ inline FRunningContext FIOContext::AcquireAccessForManualStackScanning()
 }
 
 template <typename TFunctor>
-void FContextImpl::PushNativeFrame(VFailureContext* FailureContext, const VNativeFunction* Callee, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
+void FContextImpl::PushNativeFrame(
+	VFailureContext* FailureContext,
+	const VNativeFunction* Callee,
+	const FOp* PC,
+	VFrame* Frame,
+	VTask* Task,
+	FOp* AwaitPC,
+	const TFunctor& F)
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
 	FNativeFrame NativeContext{
@@ -838,6 +852,7 @@ void FContextImpl::PushNativeFrame(VFailureContext* FailureContext, const VNativ
 		.Callee = Callee,
 		.CallerPC = PC,
 		.CallerFrame = Frame,
+		.AwaitPC = AwaitPC,
 		.PreviousNativeFrame = _NativeFrame};
 	TGuardValue<FNativeFrame*> NativeFrameGuard(_NativeFrame, &NativeContext);
 	F();

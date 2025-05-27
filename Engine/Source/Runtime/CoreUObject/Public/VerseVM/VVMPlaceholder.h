@@ -64,7 +64,7 @@ struct VPlaceholder : public VCell
 			return;
 		}
 
-		GetSuspension()->Tail().Next.Set(Context, Other.GetSuspension());
+		GetSuspension()->Last().Next.Set(Context, Other.GetSuspension());
 		Other.SetParent(Context, *this);
 	}
 
@@ -74,6 +74,16 @@ struct VPlaceholder : public VCell
 		VSuspension* Result = GetSuspension();
 		Mode() = EMode::HasValue;
 		Value.Set(Context, InValue);
+		return Result;
+	}
+
+	VSuspension* SetValueTransactionally(FAllocationContext Context, VValue InValue)
+	{
+		checkSlow(!InValue.IsPlaceholder());
+		VSuspension* Result = GetSuspension();
+		AutoRTFM::RecordOpenWrite(&Mode());
+		Mode() = EMode::HasValue;
+		Value.SetTransactionally(Context, InValue);
 		return Result;
 	}
 

@@ -5,6 +5,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMFailureContext.h"
@@ -131,7 +132,7 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 		VTask* Task = Context.NativeFrame()->Task;
 
 		Task->Park(Context, Self->LastAwait);
-		Task->Defer(Context, [Self](FAccessContext Context, VTask* Task) {
+		Task->Defer(Context, [Self](FAllocationContext Context, VTask* Task) {
 			AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastAwait); });
 		});
 
@@ -171,7 +172,7 @@ FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 			VTask* Task = Context.NativeFrame()->Task;
 
 			Task->Park(Context, Self->LastCancel);
-			Task->Defer(Context, [Self](FAccessContext Context, VTask* Task) {
+			Task->Defer(Context, [Self](FAllocationContext Context, VTask* Task) {
 				AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastCancel); });
 			});
 
@@ -191,7 +192,7 @@ bool VTask::RequestCancel(FRunningContext Context)
 
 	if (Phase < EPhase::CancelRequested)
 	{
-		Phase = EPhase::CancelRequested;
+		SetPhaseTransactionally(EPhase::CancelRequested);
 	}
 
 	// The task is not yet at a suspension point, or is already unwinding.
@@ -206,7 +207,7 @@ bool VTask::RequestCancel(FRunningContext Context)
 		return false;
 	}
 
-	Phase = EPhase::CancelStarted;
+	SetPhaseTransactionally(EPhase::CancelStarted);
 	return CancelChildren(Context);
 }
 
@@ -230,23 +231,23 @@ bool VTask::CancelChildren(FRunningContext Context)
 	return true;
 }
 
-void VTask::Await(FAccessContext Context, VTaskNativeHook& Hook)
+void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
 	// This function expects to be run in the open
 	V_DIE_IF(AutoRTFM::IsClosed());
 
 	if (NativeAwaitsTail)
 	{
-		NativeAwaitsTail->Next.Set(Context, &Hook);
+		NativeAwaitsTail->Next.SetTransactionally(Context, &Hook);
 	}
-	NativeAwaitsTail.Set(Context, &Hook);
+	NativeAwaitsTail.SetTransactionally(Context, &Hook);
 	if (!NativeAwaitsHead)
 	{
-		NativeAwaitsHead.Set(Context, &Hook);
+		NativeAwaitsHead.SetTransactionally(Context, &Hook);
 	}
 }
 
-void VTask::ExecNativeDefer(FAccessContext Context)
+void VTask::ExecNativeDefer(FAllocationContext Context)
 {
 	// This function expects to be run in the open
 	V_DIE_IF(AutoRTFM::IsClosed());
@@ -254,13 +255,15 @@ void VTask::ExecNativeDefer(FAccessContext Context)
 	if (NativeDefer)
 	{
 		VTaskNativeHook& Hook = *NativeDefer;
-		NativeDefer.Reset();
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Hook.Invoke(Context, this); });
+		NativeDefer.ResetTransactionally(Context);
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+			Hook.Invoke(Context, this);
+		});
 		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
 	}
 }
 
-void VTask::ExecNativeAwaits(FAccessContext Context)
+void VTask::ExecNativeAwaits(FAllocationContext Context)
 {
 	// This function expects to be run in the open
 	V_DIE_IF(AutoRTFM::IsClosed());
@@ -268,11 +271,11 @@ void VTask::ExecNativeAwaits(FAccessContext Context)
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;
-		NativeAwaitsHead.Set(Context, Hook.Next.Get());
+		NativeAwaitsHead.SetTransactionally(Context, Hook.Next.Get());
 		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Hook.Invoke(Context, this); });
 		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
 	}
-	NativeAwaitsTail.Reset();
+	NativeAwaitsTail.ResetTransactionally(Context);
 }
 
 namespace

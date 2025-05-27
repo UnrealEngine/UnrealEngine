@@ -19,7 +19,7 @@ namespace Verse
 // Style note: Try not to split this function out into other calls too much...
 // we want anyone who reads this to easily be able to grasp the logic-flow.
 template <typename TFunctor>
-bool FRunningContext::EnterVM_Internal(TFunctor F, EEnterVMMode Mode)
+bool FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	V_DIE_UNLESS(!AutoRTFM::IsClosed());
 	FContextImpl* Impl = GetImpl();

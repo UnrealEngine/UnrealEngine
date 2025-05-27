@@ -435,6 +435,8 @@ private:
             return GenBranch(static_cast<CExprBranch&>(AstNode));
         case EAstNodeType::Concurrent_Spawn:         // CExprSpawn        - spawn {Coro()}
             return GenSpawn(static_cast<CExprSpawn&>(AstNode));
+        case EAstNodeType::Concurrent_Await:         // CExprAwait        - await {X}
+            return GenAwait(static_cast<CExprAwait&>(AstNode));
 
         // Definitions
         case EAstNodeType::Definition_Module:      // CExprModuleDefinition
@@ -2261,6 +2263,17 @@ private:
         return IrNode;
     }
 
+    TSRef<CExprAwait> GenAwait(CExprAwait& AstNode)
+    {
+        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        TSRef<CExprAwait> IrNode = NewIrNode<CExprAwait>(SubExprs.Num());
+        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        {
+            IrNode->AppendSubExpr(GenNode(*SubExpr));
+        }
+        return IrNode;
+    }
+
     TSRef<CExprModuleDefinition> GenModuleDefinition(CExprModuleDefinition& AstNode)
     {
         TGuardValue<CScope*> ScopeGuard(_Scope, AstNode._SemanticModule);
@@ -2412,9 +2425,7 @@ private:
                 {
                     const CDataDefinition& OverriddenPrototypeDefinition = *DataDefinition->GetBaseOverriddenDefinition().GetPrototypeDefinition();
 
-                    const CTypeBase* PrototypeInitializerType = OverriddenPrototypeDefinition.IsVar()
-                        ? OverriddenPrototypeDefinition.GetType()->GetNormalType().AsChecked<CPointerType>().PositiveValueType()
-                        : OverriddenPrototypeDefinition.GetType();
+                    const CTypeBase* PrototypeInitializerType = OverriddenPrototypeDefinition.GetType();
 
                     DefinitionIr.SetValue(CoerceToType(DefinitionIr.TakeValue().AsRef(), PrototypeInitializerType));
                 }

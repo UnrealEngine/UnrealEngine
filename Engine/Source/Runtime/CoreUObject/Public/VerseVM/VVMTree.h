@@ -19,42 +19,47 @@ struct TIntrusiveTree
 	TIntrusiveTree(FAccessContext Context, DerivedType* Parent)
 		: Parent(Context, Parent)
 	{
-		DerivedType* This = static_cast<DerivedType*>(this);
-
 		if (Parent)
 		{
 			if (Parent->LastChild)
 			{
 				Prev.Set(Context, Parent->LastChild.Get());
-				Parent->LastChild->Next.Set(Context, This);
+				Parent->LastChild->Next.Set(Context, This());
 			}
-			Parent->LastChild.Set(Context, This);
+			Parent->LastChild.Set(Context, This());
 		}
 	}
 
-	void Detach(FAccessContext Context)
+	template <bool bTransactional>
+	void Detach(FAllocationContext Context)
 	{
-		DerivedType* This = static_cast<DerivedType*>(this);
-
-		if (Parent && Parent->LastChild.Get() == This)
+		if (Parent && Parent->LastChild.Get() == This())
 		{
 			V_DIE_IF(Next);
-			Parent->LastChild.Set(Context, Prev.Get());
+			Parent->LastChild.template Set<bTransactional>(Context, Prev.Get());
 		}
-
 		if (Prev)
 		{
-			V_DIE_UNLESS(Prev->Next.Get() == This);
-			Prev->Next.Set(Context, Next.Get());
+			V_DIE_UNLESS(Prev->Next.Get() == This());
+			Prev->Next.template Set<bTransactional>(Context, Next.Get());
 		}
 		if (Next)
 		{
-			V_DIE_UNLESS(Next->Prev.Get() == This);
-			Next->Prev.Set(Context, Prev.Get());
+			V_DIE_UNLESS(Next->Prev.Get() == This());
+			Next->Prev.template Set<bTransactional>(Context, Prev.Get());
 		}
+		Prev.template Reset<bTransactional>(Context);
+		Next.template Reset<bTransactional>(Context);
+	}
 
-		Prev.Reset();
-		Next.Reset();
+	void Detach(FAllocationContext Context)
+	{
+		Detach<false>(::MoveTemp(Context));
+	}
+
+	void DetachTransactionally(FAllocationContext Context)
+	{
+		Detach<true>(::MoveTemp(Context));
 	}
 
 	// Visit each element of the subtree rooted at `this`.
@@ -63,7 +68,7 @@ struct TIntrusiveTree
 	{
 		if (LIKELY(!LastChild.Get()))
 		{
-			Function(static_cast<DerivedType&>(*this));
+			Function(*This());
 			return;
 		}
 
@@ -78,6 +83,11 @@ struct TIntrusiveTree
 				ToVisit.Push(Child);
 			}
 		}
+	}
+
+	DerivedType* This()
+	{
+		return static_cast<DerivedType*>(this);
 	}
 
 	template <typename TVisitor>

@@ -29,7 +29,7 @@ struct VSuspension : VCell
 	TWriteBarrier<VPackage> CurrentPackage;
 #endif
 
-	VSuspension& Tail()
+	VSuspension& Last()
 	{
 		VSuspension* Current = this;
 		while (Current->Next)

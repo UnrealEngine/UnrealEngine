@@ -140,6 +140,7 @@ class CEnumerator;
     v(Concurrent_RaceIterated, CExprRaceIterated)  /* race(Item:Container) {Item.Coro1(); Coro2(Item)} */ \
     v(Concurrent_Branch, CExprBranch)              /* branch {Coro1(); Coro2()} */ \
     v(Concurrent_Spawn, CExprSpawn)                /* spawn {Coro()} */ \
+    v(Concurrent_Await, CExprAwait)                /* await {X} */ \
     \
     /* Definitions */ \
     v(Definition_Module, CExprModuleDefinition) \
@@ -469,7 +470,7 @@ protected:
 
 /**
  * Base for expressions that have an array of subexpressions
- * Subclasses: CExprMakeArray, CExprMakeMap, CExprMakeTuple, CExprCodeBlock, CExprConcurrentBlockBase
+ * Subclasses: CExprMakeArray, CExprMakeMap, CExprMakeTuple, CExprCodeBlock, CExprConcurrentBlockBase, CExprAwait
  */
 class CExprCompoundBase : public CExpressionBase
 {
@@ -2017,7 +2018,7 @@ class CExprNewPointer : public CExpressionBase
 public:
     const TSRef<CExpressionBase> _Value;
     
-    CExprNewPointer(const CPointerType* PointerType, TSRef<CExpressionBase>&& Value)
+    CExprNewPointer(const CPointerType* PointerType, TSRef<CExpressionBase> Value)
         : CExpressionBase(PointerType)
         , _Value(Move(Value))
     {}
@@ -2608,6 +2609,23 @@ class CExprSpawn : public CExprSubBlockBase
 public:
     virtual EAstNodeType     GetNodeType() const override  { return EAstNodeType::Concurrent_Spawn; }
     virtual CUTF8String      GetErrorDesc() const override { return "spawn"; }
+};
+
+
+class CExprAwait : public CExprCompoundBase
+{
+public:
+    CExprAwait(int32_t ReserveSubExprNum) : CExprCompoundBase(ReserveSubExprNum) {}
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_Await; }
+
+    virtual CUTF8String  GetErrorDesc() const override { return "await"; }
+
+    virtual bool MayHaveAttributes() const override { return false; }
+
+    UE_API virtual bool CanFail(const CAstPackage* Package) const override { return false; }
+
+    UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
 };
 
 

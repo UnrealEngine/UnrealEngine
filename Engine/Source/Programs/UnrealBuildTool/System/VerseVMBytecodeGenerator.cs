@@ -847,6 +847,10 @@ namespace UnrealBuildTool
 				.Arg("Signal", Role.Use, Arity.Optional)
 				.Arg("Value", Role.Use);
 
+			Inst("BeginAwait");
+			Inst("EndAwaitSuccess");
+			Inst("EndAwaitFailure");
+
 			Inst("NewSemaphore")
 				.Arg("Dest", Role.UnifyDef);
 			Inst("WaitSemaphore")

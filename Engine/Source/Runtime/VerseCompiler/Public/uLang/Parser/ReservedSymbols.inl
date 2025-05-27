@@ -6,7 +6,7 @@
 // Adding a keyword in this list automatically reserves it in the semantic analyzer.
 // Keep in mind that just because an identifier isn't listed as reserved here, that does not mean it isn't actually reserved - it may be gated behind a version check.
 // TODO: This isn't yet exhaustive and the entire codebase isn't yet converted to using this.
-#define VERSE_ENUMERATE_RESERVED_SYMBOLS(DECLARE_RESERVED_SYMBOL)                                                                                                      \
+#define VERSE_ENUMERATE_RESERVED_SYMBOLS(DECLARE_RESERVED_SYMBOL)                                                                                                         \
     DECLARE_RESERVED_SYMBOL(Abstract, u8"abstract", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)              \
     DECLARE_RESERVED_SYMBOL(Abstracts, u8"abstracts", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \
     DECLARE_RESERVED_SYMBOL(Allocates, u8"allocates", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \
@@ -15,6 +15,7 @@
     DECLARE_RESERVED_SYMBOL(Array, u8"array", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(As, u8"as", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                          \
     DECLARE_RESERVED_SYMBOL(Assert, u8"assert", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
+    DECLARE_RESERVED_SYMBOL(Await, u8"await", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 3700)                                                  \
     DECLARE_RESERVED_SYMBOL(Backslash, u8"backslash", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \
     DECLARE_RESERVED_SYMBOL(Bag, u8"bag", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                        \
     DECLARE_RESERVED_SYMBOL(Block, u8"block", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \

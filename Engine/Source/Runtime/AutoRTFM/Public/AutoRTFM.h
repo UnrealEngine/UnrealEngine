@@ -1499,6 +1499,14 @@ namespace AutoRTFM::Private
 			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(std::forward<FunctorType>(F));
 		}
 	};
+	struct FCloseHelper
+	{
+		template<typename FunctorType>
+		[[nodiscard]] EContextStatus operator+(FunctorType F)
+		{
+			return AutoRTFM::Close(std::move(F));
+		}
+	};
 	struct FOnAbortHelper
 	{
 		template<typename FunctorType>
@@ -1549,6 +1557,7 @@ namespace AutoRTFM::Private
 
 #define UE_AUTORTFM_OPEN_IMPL          ::AutoRTFM::Private::FOpenHelper{} + [&]()
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL ::AutoRTFM::Private::FOpenNoMemoryValidationHelper{} + [&]()
+#define UE_AUTORTFM_CLOSE_IMPL         ::AutoRTFM::Private::FCloseHelper{} + [&]()
 #define UE_AUTORTFM_ONABORT_IMPL(...)  ::AutoRTFM::Private::FOnAbortHelper{} + [__VA_ARGS__]() mutable
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...) ::AutoRTFM::Private::FOnCommitHelper{} + [__VA_ARGS__]() mutable
 #define UE_AUTORTFM_TRANSACT_IMPL      ::AutoRTFM::Private::FTransactHelper{} + [&]()
@@ -1558,6 +1567,7 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) thread_local Type Name
 #define UE_AUTORTFM_OPEN_IMPL
 #define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
+#define UE_AUTORTFM_CLOSE_IMPL
 #define UE_AUTORTFM_ONABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...)
 #define UE_AUTORTFM_TRANSACT_IMPL
@@ -1571,9 +1581,13 @@ namespace AutoRTFM::Private
 
 // Runs a block of code in the open, non-transactionally. Anything performed in the open will not be undone if a transaction fails.
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };
-#define UE_AUTORTFM_OPEN  UE_AUTORTFM_OPEN_IMPL
+#define UE_AUTORTFM_OPEN UE_AUTORTFM_OPEN_IMPL
 
 #define UE_AUTORTFM_OPEN_NO_VALIDATION UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
+
+// Runs a block of code in the closed, transactionally. Anything performed in the closed will be undone if a transaction fails.
+// Calls should be written like this: UE_AUTORTFM_CLOSE { ... code ... };
+#define UE_AUTORTFM_CLOSE UE_AUTORTFM_CLOSE_IMPL
 
 // Runs a block of code if a transaction aborts.
 // In non-transactional code paths the block of code will not be executed at all.

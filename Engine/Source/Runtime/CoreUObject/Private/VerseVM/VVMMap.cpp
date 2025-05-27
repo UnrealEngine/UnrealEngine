@@ -9,7 +9,7 @@
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
-#include "VerseVM/Inline/VVMVarInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"

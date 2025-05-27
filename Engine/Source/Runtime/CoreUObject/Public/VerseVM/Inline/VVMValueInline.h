@@ -27,6 +27,15 @@ FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 	return Value.Get().Follow();
 }
 
+FORCEINLINE VValue VRestValue::GetTransactionally(FAllocationContext Context)
+{
+	if (UNLIKELY(Value.Get().IsRoot()))
+	{
+		return GetSlowTransactionally(Context);
+	}
+	return Value.Get().Follow();
+}
+
 inline bool VRestValue::operator==(const VRestValue& Other) const
 {
 	if (Value.Get().IsRoot() && Other.Value.Get().IsRoot())

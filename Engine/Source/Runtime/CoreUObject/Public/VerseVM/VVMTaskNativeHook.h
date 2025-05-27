@@ -23,7 +23,7 @@ struct VTaskNativeHook : VCell
 	TWriteBarrier<VTaskNativeHook> Next;
 
 	// The lambda can be mutable, therefore invocation is not const
-	void Invoke(FAccessContext Context, VTask* Task)
+	void Invoke(FAllocationContext Context, VTask* Task)
 	{
 		Invoker(Context, this, Task);
 	}
@@ -34,11 +34,11 @@ struct VTaskNativeHook : VCell
 		typename FunctorType,
 		typename FunctorTypeDecayed = std::decay_t<FunctorType>
 			UE_REQUIRES(
-				!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAccessContext, VTask*>)>
+				!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)>
 	static VTaskNativeHook& New(FAllocationContext Context, FunctorType&& Func);
 
 protected:
-	using InvokerType = void (*)(FAccessContext, VTaskNativeHook*, VTask*);
+	using InvokerType = void (*)(FAllocationContext, VTaskNativeHook*, VTask*);
 	using DestructorType = void (*)(VTaskNativeHook*);
 
 	VTaskNativeHook(FAllocationContext Context, InvokerType InInvoker, DestructorType InDestructor)
@@ -64,7 +64,7 @@ struct TTaskNativeHook : VTaskNativeHook
 	TTaskNativeHook(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			[](FAccessContext Context, VTaskNativeHook* This, VTask* Task) {
+			[](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
 				static_cast<TTaskNativeHook*>(This)->Func(Context, Task);
 			},
 			[](VTaskNativeHook* This) {
@@ -82,7 +82,7 @@ template <
 	typename FunctorType,
 	typename FunctorTypeDecayed
 		UE_REQUIRES(
-			!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAccessContext, VTask*>)>
+			!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)>
 VTaskNativeHook& VTaskNativeHook::New(FAllocationContext Context, FunctorType&& Func)
 {
 	std::byte* Allocation = std::is_trivially_destructible_v<FunctorTypeDecayed>

@@ -21,6 +21,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMArrayBase.h"
 #include "VerseVM/VVMBytecode.h"
@@ -341,6 +342,9 @@ class FInterpreter
 	VTask* OutermostTask;
 	FOp* OutermostStartPC;
 	FOp* OutermostEndPC;
+
+	bool bAwaitInitializing{false};
+	FOp* AwaitPC;
 
 	FString ExecutionTrace;
 	FExecutionState SavedStateForTracing;
@@ -727,6 +731,18 @@ class FInterpreter
 		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
+	static void AddSuspension(FAllocationContext Context, VSuspension*& SuspensionQueue, VSuspension* Suspension)
+	{
+		if (SuspensionQueue)
+		{
+			SuspensionQueue->Last().Next.Set(Context, Suspension);
+		}
+		else
+		{
+			SuspensionQueue = Suspension;
+		}
+	}
+
 	static bool Def(FRunningContext Context, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// The comparison returns equal if we encounter a placeholder
@@ -737,29 +753,20 @@ class FInterpreter
 			checkSlow(!Left.IsPlaceholder() || Left.Follow().IsPlaceholder());
 			checkSlow(!Right.IsPlaceholder() || Right.Follow().IsPlaceholder());
 
-			if (Left.IsPlaceholder() && Right.IsPlaceholder())
-			{
-				Left.GetRootPlaceholder().Unify(Context, Right.GetRootPlaceholder());
-				return;
-			}
-
-			VSuspension* NewSuspensionToFire;
 			if (Left.IsPlaceholder())
 			{
-				NewSuspensionToFire = Left.GetRootPlaceholder().SetValue(Context, Right);
+				if (Right.IsPlaceholder())
+				{
+					Left.GetRootPlaceholder().Unify(Context, Right.GetRootPlaceholder());
+				}
+				else
+				{
+					AddSuspension(Context, SuspensionsToFire, Left.GetRootPlaceholder().SetValue(Context, Right));
+				}
 			}
 			else
 			{
-				NewSuspensionToFire = Right.GetRootPlaceholder().SetValue(Context, Left);
-			}
-
-			if (!SuspensionsToFire)
-			{
-				SuspensionsToFire = NewSuspensionToFire;
-			}
-			else
-			{
-				SuspensionsToFire->Tail().Next.Set(Context, NewSuspensionToFire);
+				AddSuspension(Context, SuspensionsToFire, Right.GetRootPlaceholder().SetValue(Context, Left));
 			}
 		});
 		return Cmp == ECompares::Eq;
@@ -1046,7 +1053,7 @@ class FInterpreter
 			{
 				if (Task->Phase == VTask::EPhase::CancelRequested)
 				{
-					Task->Phase = VTask::EPhase::CancelStarted;
+					Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
 					if (Task->CancelChildren(Context))
 					{
 						Task->Resume(Context);
@@ -1059,16 +1066,16 @@ class FInterpreter
 			VTask* SuspendedTask = Task;
 
 			// Save the current state for when the task is resumed.
-			SuspendedTask->ResumePC = NextPC;
-			SuspendedTask->ResumeFrame.Set(Context, State.Frame);
+			SuspendedTask->SetResumePCTransactionally(NextPC);
+			SuspendedTask->ResumeFrame.SetTransactionally(Context, State.Frame);
 
 			// Switch back to the task that started or resumed this one.
 			State = FExecutionState(SuspendedTask->YieldPC, SuspendedTask->YieldFrame.Get());
 			Task = SuspendedTask->YieldTask.Get();
 
 			// Detach the task from the stack.
-			SuspendedTask->YieldPC = &StopInterpreterSentry;
-			SuspendedTask->YieldTask.Reset();
+			SuspendedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
+			SuspendedTask->YieldTask.ResetTransactionally(Context);
 
 			if (SuspendedTask == OutermostTask)
 			{
@@ -1085,7 +1092,7 @@ class FInterpreter
 	{
 		V_DIE_UNLESS(Task->bRunning);
 
-		Task->Phase = VTask::EPhase::CancelUnwind;
+		Task->SetPhaseTransactionally(VTask::EPhase::CancelUnwind);
 		Task->ExecNativeDefer(Context);
 
 		for (VFrame* Frame = State.Frame; Frame != nullptr; PC = Frame->CallerPC, Frame = Frame->CallerFrame.Get())
@@ -1574,9 +1581,13 @@ class FInterpreter
 		VValue Var = GetOperand(Op.Var);
 		REQUIRE_CONCRETE(Var);
 		VValue Result;
-		if (VVar* Ref = Var.DynamicCast<VVar>())
+		if (VVar* VarPtr = Var.DynamicCast<VVar>())
 		{
-			Result = Ref->Get(Context);
+			if (AwaitPC)
+			{
+				VarPtr->AddAwaitTask(Context, *Task, *AwaitPC);
+			}
+			Result = VarPtr->Get(Context);
 		}
 		else if (VNativeRef* NativeRef = Var.DynamicCast<VNativeRef>())
 		{
@@ -1599,6 +1610,25 @@ class FInterpreter
 		if (VVar* VarPtr = Var.DynamicCast<VVar>())
 		{
 			VarPtr->Set(Context, Value);
+			bool bAwaitRuntimeError = VarPtr->AnyAwaitTasks([&](VTask& AwaitTask) {
+				switch (Resume(Context, GlobalFalse(), FailureContext(), AwaitTask, AwaitTask.ResumePC))
+				{
+					case FOpResult::Return:
+					case FOpResult::Block:
+					case FOpResult::Yield:
+						return false;
+					case FOpResult::Fail:
+						V_DIE("Illegal failure after `await`");
+					case FOpResult::Error:
+						return true;
+					default:
+						VERSE_UNREACHABLE();
+				}
+			});
+			if (bAwaitRuntimeError)
+			{
+				RUNTIME_ERROR();
+			}
 		}
 		else if (VNativeRef* Ref = Var.DynamicCast<VNativeRef>())
 		{
@@ -1689,16 +1719,23 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			Context.PushNativeFrame(FailureContext(), NativeFunction, State.PC, State.Frame, TaskContext, [&] {
-				Context.CheckForHandshake([&] {
-					if (FSamplingProfiler* Sampler = GetSamplingProfiler())
-					{
-						// We have sample here to know when we are in a native func
-						Sampler->Sample(Context, State.PC, State.Frame, Task);
-					}
+			Context.PushNativeFrame(
+				FailureContext(),
+				NativeFunction,
+				State.PC,
+				State.Frame,
+				TaskContext,
+				AwaitPC,
+				[&] {
+					Context.CheckForHandshake([&] {
+						if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+						{
+							// We have sample here to know when we are in a native func
+							Sampler->Sample(Context, State.PC, State.Frame, Task);
+						}
+					});
+					Result = (*NativeFunction->Thunk)(Context, Self, Args);
 				});
-				Result = (*NativeFunction->Thunk)(Context, Self, Args);
-			});
 			OP_RESULT_HELPER(Result);
 			DEF(Op.Dest, Result.Value);
 			return {FOpResult::Return};
@@ -3095,7 +3132,7 @@ class FInterpreter
 
 					if (Task->Phase == VTask::EPhase::CancelRequested)
 					{
-						Task->Phase = VTask::EPhase::CancelStarted;
+						Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
 					}
 
 					VValue Result;
@@ -3107,7 +3144,7 @@ class FInterpreter
 						{
 							VTask* Child = Task->LastChild.Get();
 							Task->Park(Context, Child->LastCancel);
-							Task->Defer(Context, [Child](FAccessContext Context, VTask* Task) {
+							Task->Defer(Context, [Child](FAllocationContext Context, VTask* Task) {
 								AutoRTFM::Open([&] { Task->Unpark(Context, Child->LastCancel); });
 							});
 
@@ -3116,31 +3153,30 @@ class FInterpreter
 						}
 
 						Result = GetOperand(Op.Value);
-						Task->Result.Set(Context, Result);
+						Task->Result.SetTransactionally(Context, Result);
 
 						// Communicate the result to the parent task, if there is one.
 						if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
 						{
-							if (State.Frame->Registers[Op.Write.Index].Get(Context).IsUninitialized())
+							VVar& Write = State.Registers[Op.Write.Index].Get(Context).StaticCast<VVar>();
+							if (Write.Get(Context).IsUninitialized())
 							{
-								State.Frame->Registers[Op.Write.Index].Set(Context, Result);
+								Write.Set(Context, Result);
 							}
 						}
 						if (Op.Signal.IsRegister())
 						{
 							VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
-							Semaphore.Count += 1;
-
-							if (Semaphore.Count == 0)
+							if (Semaphore.IncrementCount(1) == 0)
 							{
 								V_DIE_UNLESS(Semaphore.Await.Get());
 								SignaledTask = Semaphore.Await.Get();
-								Semaphore.Await.Reset();
+								Semaphore.Await.ResetTransactionally(Context);
 							}
 						}
 
 						Awaiter = Task->LastAwait.Get();
-						Task->LastAwait.Reset();
+						Task->LastAwait.ResetTransactionally(Context);
 					}
 					else
 					{
@@ -3154,11 +3190,11 @@ class FInterpreter
 							YIELD();
 						}
 
-						Task->Phase = VTask::EPhase::Canceled;
+						Task->SetPhaseTransactionally(VTask::EPhase::Canceled);
 						Result = GlobalFalse();
 
 						Awaiter = Task->LastCancel.Get();
-						Task->LastCancel.Reset();
+						Task->LastCancel.ResetTransactionally(Context);
 
 						if (VTask* Parent = Task->Parent.Get())
 						{
@@ -3172,19 +3208,19 @@ class FInterpreter
 
 					Task->ExecNativeAwaits(Context);
 					Task->Suspend(Context);
-					Task->Detach(Context);
+					Task->DetachTransactionally(Context);
 
 					// This task may be resumed to run unblocked suspensions, but nothing remains to run after them.
-					Task->ResumePC = &StopInterpreterSentry;
-					Task->ResumeFrame.Set(Context, State.Frame);
+					Task->SetResumePCTransactionally(&StopInterpreterSentry);
+					Task->ResumeFrame.SetTransactionally(Context, State.Frame);
 
 					UpdateExecutionState(Task->YieldPC, Task->YieldFrame.Get());
 					Task = Task->YieldTask.Get();
 
 					auto ResumeAwaiter = [&](VTask* Awaiter) {
-						Awaiter->YieldPC = NextPC;
-						Awaiter->YieldFrame.Set(Context, State.Frame);
-						Awaiter->YieldTask.Set(Context, Task);
+						Awaiter->SetYieldPCTransactionally(NextPC);
+						Awaiter->YieldFrame.SetTransactionally(Context, State.Frame);
+						Awaiter->YieldTask.SetTransactionally(Context, Task);
 						Awaiter->Resume(Context);
 
 						UpdateExecutionState(Awaiter->ResumePC, Awaiter->ResumeFrame.Get());
@@ -3228,6 +3264,39 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
+				BEGIN_OP_CASE(BeginAwait)
+				{
+					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
+					V_DIE_IF(bAwaitInitializing);
+					V_DIE_IF(AwaitPC);
+					bAwaitInitializing = true;
+					AwaitPC = NextPC;
+				}
+				END_OP_CASE()
+
+				BEGIN_OP_CASE(EndAwaitSuccess)
+				{
+					if (bAwaitInitializing)
+					{
+						FAIL();
+					}
+					else
+					{
+						AwaitPC = nullptr;
+					}
+				}
+				END_OP_CASE()
+
+				BEGIN_OP_CASE(EndAwaitFailure)
+				{
+					V_DIE_UNLESS(FailureContext() == OutermostFailureContext);
+					bAwaitInitializing = false;
+					NextPC = AwaitPC;
+					AwaitPC = nullptr;
+					YIELD();
+				}
+				END_OP_CASE()
+
 				BEGIN_OP_CASE(NewSemaphore)
 				{
 					VSemaphore& Semaphore = VSemaphore::New(Context);
@@ -3238,12 +3307,10 @@ class FInterpreter
 				BEGIN_OP_CASE(WaitSemaphore)
 				{
 					VSemaphore& Semaphore = GetOperand(Op.Source).StaticCast<VSemaphore>();
-					Semaphore.Count -= Op.Count;
-
-					if (Semaphore.Count < 0)
+					if (Semaphore.DecrementCount(Op.Count) < 0)
 					{
 						V_DIE_IF(Semaphore.Await.Get());
-						Semaphore.Await.Set(Context, Task);
+						Semaphore.Await.SetTransactionally(Context, Task);
 						YIELD();
 					}
 				}
@@ -3635,7 +3702,10 @@ class FInterpreter
 									FExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame),
 									&FailureContext,
 									Task,
-									GetOperand(Op.EffectToken));
+									GetOperand(Op.EffectToken),
+									nullptr,
+									nullptr,
+									AwaitPC);
 								FOpResult::EKind Result = Interpreter.Execute();
 								if (Result == FOpResult::Error)
 								{
@@ -3704,19 +3774,28 @@ class FInterpreter
 #undef OP_RESULT_HELPER
 
 public:
-	FInterpreter(FRunningContext Context, FExecutionState State, VFailureContext* FailureContext, VTask* Task, VValue IncomingEffectToken, FOp* StartPC = nullptr, FOp* EndPC = nullptr)
+	FInterpreter(
+		FRunningContext Context,
+		FExecutionState State,
+		VFailureContext* FailureContext,
+		VTask* Task,
+		VValue IncomingEffectToken,
+		FOp* StartPC = nullptr,
+		FOp* EndPC = nullptr,
+		FOp* AwaitPC = nullptr)
 		: Context(Context)
 		, State(State)
 		, Task(Task)
+		, EffectToken(Context, IncomingEffectToken)
 		, OutermostFailureContext(FailureContext)
 		, OutermostTask(Task)
 		, OutermostStartPC(StartPC)
 		, OutermostEndPC(EndPC)
+		, AwaitPC(AwaitPC)
 		, _FailureContext(FailureContext)
 	{
 		V_DIE_UNLESS(OutermostFailureContext);
 		V_DIE_UNLESS(!!OutermostStartPC == !!OutermostEndPC);
-		EffectToken.Set(Context, IncomingEffectToken);
 	}
 
 	FOpResult::EKind Execute()
@@ -3783,7 +3862,10 @@ public:
 			FExecutionState(Function.GetProcedure().GetOpsBegin(), &Frame),
 			NativeFrame->FailureContext,
 			NativeFrame->Task,
-			VValue::EffectDoneMarker());
+			VValue::EffectDoneMarker(),
+			nullptr,
+			nullptr,
+			NativeFrame->AwaitPC);
 
 		FOpResult::EKind Result = Interpreter.Execute();
 
@@ -3857,16 +3939,18 @@ public:
 			V_DIE_IF(NamedArgs);
 
 			Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
-			Task->ResumePC = CallerSpec.PC;
-			Task->ResumeFrame.Set(Context, CallerSpec.Frame);
-			Task->ResumeSlot.Set(Context, CallerSpec.ReturnSlot);
+			Task->SetResumePCTransactionally(CallerSpec.PC);
+			Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
+			Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
 
 			FAccessContext(Context).PushNativeFrame(
 				NativeFrame->FailureContext,
 				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
-				Task, [&] {
+				Task,
+				NativeFrame->AwaitPC,
+				[&] {
 					Result = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments).Kind;
 				});
 		}
@@ -3885,7 +3969,21 @@ public:
 		return {Result, *Task};
 	}
 
-	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
+	static FOpResult::EKind Resume(
+		FRunningContext Context,
+		VValue ResumeArgument,
+		VTask& Task,
+		FOp* AwaitPC = nullptr)
+	{
+		return Resume(Context, ResumeArgument, Context.NativeFrame()->FailureContext, Task, AwaitPC);
+	}
+
+	static FOpResult::EKind Resume(
+		FRunningContext Context,
+		VValue ResumeArgument,
+		VFailureContext* FailureContext,
+		VTask& Task,
+		FOp* AwaitPC = nullptr)
 	{
 		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
 		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeFrame());
@@ -3903,12 +4001,16 @@ public:
 
 		Task.Resume(Context);
 
-		FInterpreter Interpreter(
+		FInterpreter Interpreter{
 			Context,
-			FExecutionState(Task.ResumePC, Task.ResumeFrame.Get()),
-			Context.NativeFrame()->FailureContext,
+			FExecutionState{Task.ResumePC, Task.ResumeFrame.Get()},
+			FailureContext,
 			&Task,
-			VValue::EffectDoneMarker());
+			VValue::EffectDoneMarker(),
+			nullptr,
+			nullptr,
+			AwaitPC
+        };
 
 		Task.ExecNativeDefer(Context);
 

@@ -25,16 +25,24 @@ struct FTransactionLog
 	{
 		uintptr_t Key() { return Slot.RawPtr(); }
 
-		using FSlot = TPtrVariant<TWriteBarrier<VValue>*, TWriteBarrier<TAux<void>>*>;
+		using FSlot = TPtrVariant<TWriteBarrier<VValue>*, TWriteBarrier<TAux<void>>*, TWriteBarrier<VCell>*>;
 
-		FSlot Slot;      // The memory location we write OldValue to into on abort.
+		FSlot Slot;      // The memory location we write OldValue into on abort.
 		uint64 OldValue; // VValue or TAux<void> depending on how Slot is encoded.
 		static_assert(sizeof(OldValue) == sizeof(VValue));
+		static_assert(sizeof(OldValue) == sizeof(VCell*));
 		static_assert(sizeof(OldValue) == sizeof(TAux<void>));
 
 		FEntry(TWriteBarrier<VValue>& InSlot, VValue OldValue)
 			: Slot(&InSlot)
 			, OldValue(OldValue.GetEncodedBits())
+		{
+		}
+
+		template <typename T, typename = std::enable_if_t<std::is_convertible_v<T*, VCell*>>>
+		FEntry(TWriteBarrier<T>& InSlot, T* OldValue)
+			: Slot(reinterpret_cast<TWriteBarrier<VCell>*>(&InSlot))
+			, OldValue(BitCast<uint64>(OldValue))
 		{
 		}
 
@@ -46,19 +54,22 @@ struct FTransactionLog
 
 		void Abort(FAccessContext Context)
 		{
-			if (Slot.Is<TWriteBarrier<TAux<void>>*>())
+			if (Slot.Is<TWriteBarrier<VValue>*>())
+			{
+				TWriteBarrier<VValue>* ValueSlot = Slot.As<TWriteBarrier<VValue>*>();
+				ValueSlot->Set(Context, VValue::Decode(OldValue));
+			}
+			else if (Slot.Is<TWriteBarrier<TAux<void>>*>())
 			{
 				TWriteBarrier<TAux<void>>* AuxSlot = Slot.As<TWriteBarrier<TAux<void>>*>();
 				AuxSlot->Set(Context, TAux<void>(BitCast<void*>(OldValue)));
 			}
 			else
 			{
-				TWriteBarrier<VValue>* ValueSlot = Slot.As<TWriteBarrier<VValue>*>();
-				ValueSlot->Set(Context, VValue::Decode(OldValue));
+				TWriteBarrier<VCell>* ValueSlot = Slot.As<TWriteBarrier<VCell>*>();
+				ValueSlot->Set(Context, *BitCast<VCell*>(OldValue));
 			}
 		}
-
-		void MarkReferencedCells(FMarkStack&);
 	};
 
 	FTransactionLog(const FTransactionLog&) = delete;

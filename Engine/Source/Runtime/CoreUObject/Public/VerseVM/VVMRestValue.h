@@ -22,9 +22,19 @@ struct VRestValue
 		Reset(SplitDepth);
 	}
 
+	VRestValue(FAccessContext Context, VValue Value)
+		: Value(Context, Value)
+	{
+	}
+
 	void Reset(uint16 SplitDepth)
 	{
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
+	}
+
+	void ResetTransactionally(FAllocationContext Context, uint16 SplitDepth)
+	{
+		SetNonCellNorPlaceholderTransactionally(Context, VValue::Root(SplitDepth));
 	}
 
 	void Set(FAccessContext Context, VValue NewValue)
@@ -40,6 +50,11 @@ struct VRestValue
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}
 
+	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
+	{
+		Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
+	}
+
 	bool CanDefQuickly() const
 	{
 		return Value.Get().IsRoot();
@@ -47,6 +62,8 @@ struct VRestValue
 
 	VValue Get(FAllocationContext Context);
 	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+	VValue GetTransactionally(FAllocationContext Context);
+	COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
 	inline bool IsUninitialized() const
 	{
 		return Value.Get().IsUninitialized();
