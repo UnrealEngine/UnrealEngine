@@ -75,6 +75,8 @@ namespace ProjectLauncher
 
 		// default build target name
 		FString DefaultBuildTargetName;
+
+		FConfigCacheIni* Config = nullptr;
 	};
 
 
