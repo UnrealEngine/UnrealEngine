@@ -20,12 +20,6 @@ public:
 
 private:
   void Initialize(FRenderDocPluginModule* ThePlugin);
-  void ExtendToolbar();
-  void AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FRenderDocPluginModule* ThePlugin);
-
-  TSharedPtr<const FExtensionBase> ToolbarExtension;
-  TSharedPtr<FExtensibilityManager> ExtensionManager;
-  TSharedPtr<FExtender> ToolbarExtender;
 };
 
 #endif //WITH_EDITOR

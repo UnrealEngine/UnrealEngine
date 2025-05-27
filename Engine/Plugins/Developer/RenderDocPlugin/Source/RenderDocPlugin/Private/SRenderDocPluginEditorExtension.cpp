@@ -28,61 +28,15 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
-class SRenderDocCaptureButton : public SViewportToolBar
-{
-public:
-	SLATE_BEGIN_ARGS(SRenderDocCaptureButton) { }
-	SLATE_END_ARGS()
-
-	/** Widget constructor */
-	void Construct(const FArguments& Args)
-	{
-		FSlateIcon IconBrush = FSlateIcon(FRenderDocPluginStyle::Get()->GetStyleSetName(), "RenderDocPlugin.CaptureFrame");
-		
-		ChildSlot
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FRenderDocPluginCommands::Get().CaptureFrame->GetDescription())
-			.OnClicked_Lambda([this]() 
-				{ 
-					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FRenderDocPluginCommands::Get().CaptureFrame)->Execute();
-					return(FReply::Handled()); 
-				})
-			[
-				SNew(SImage)
-				.Image(IconBrush.GetIcon())
-			]
-		];
-	}
-};
-
 FRenderDocPluginEditorExtension::FRenderDocPluginEditorExtension(FRenderDocPluginModule* ThePlugin)
-	: ToolbarExtension()
-	, ExtensionManager()
-	, ToolbarExtender()
 {
 	Initialize(ThePlugin);
 }
 
 FRenderDocPluginEditorExtension::~FRenderDocPluginEditorExtension()
 {
-	if (ExtensionManager.IsValid())
-	{
-		FRenderDocPluginStyle::Shutdown();
-		FRenderDocPluginCommands::Unregister();
-
-		ToolbarExtender->RemoveExtension(ToolbarExtension.ToSharedRef());
-
-		ExtensionManager->RemoveExtender(ToolbarExtender);
-	}
-	else
-	{
-		ExtensionManager.Reset();
-	}
-	
+	FRenderDocPluginStyle::Shutdown();
+	FRenderDocPluginCommands::Unregister();
 	UToolMenus::UnregisterOwner(this);
 }
 
@@ -103,19 +57,14 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 #if WITH_EDITOR
 	if (!IsRunningGame())
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-		TSharedRef<FUICommandList> CommandBindings = LevelEditorModule.GetGlobalLevelEditorActions();
-		ExtensionManager = LevelEditorModule.GetToolBarExtensibilityManager();
-		ToolbarExtender = MakeShareable(new FExtender);
-		ToolbarExtension = ToolbarExtender->AddToolBarExtension("CameraSpeed", EExtensionHook::After, CommandBindings,
-			FToolBarExtensionDelegate::CreateLambda([this, ThePlugin](FToolBarBuilder& ToolbarBuilder)
-				{
-					AddToolbarExtension(ToolbarBuilder, ThePlugin); 
-				})
-		);
-		ExtensionManager->AddExtender(ToolbarExtender);
-		
-		ExtendToolbar();
+		FToolMenuOwnerScoped ScopedOwner(this);
+
+		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
+	
+		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FRenderDocPluginCommands::Get().CaptureFrame);
+		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}
 #endif // WITH_EDITOR
 
@@ -139,46 +88,6 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 			GEditor->EditorAddModalWindow(SNew(SRenderDocPluginHelpWindow));
 		}
 	}
-}
-
-void FRenderDocPluginEditorExtension::ExtendToolbar()
-{
-	FToolMenuOwnerScoped ScopedOwner(this);
-
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
-	
-	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FRenderDocPluginCommands::Get().CaptureFrame);
-	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
-	Entry.InsertPosition.Position = EToolMenuInsertType::First;
-}
-
-void FRenderDocPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FRenderDocPluginModule* ThePlugin)
-{
-#define LOCTEXT_NAMESPACE "LevelEditorToolBar"
-
-	UE_LOG(RenderDocPlugin, Verbose, TEXT("Attaching toolbar extension..."));
-	ToolbarBuilder.BeginSection("RenderdocPlugin", false);
-	
-	TAttribute<EVisibility> Visibility;
-	Visibility.BindLambda([]
-	{
-		return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-	});
-	
-	ToolbarBuilder.AddSeparator(NAME_None, Visibility);
-	
-	ToolbarBuilder.AddWidget(
-		SNew(SRenderDocCaptureButton),
-		NAME_None,
-		true,
-		HAlign_Fill,
-		FNewMenuDelegate(),
-		Visibility
-	);
-	ToolbarBuilder.EndSection();
-
-#undef LOCTEXT_NAMESPACE
 }
 
 #endif //WITH_EDITOR

@@ -26,43 +26,8 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
-class SXcodeGPUDebuggerCaptureButton : public SViewportToolBar
-{
-public:
-	SLATE_BEGIN_ARGS(SXcodeGPUDebuggerCaptureButton) { }
-	SLATE_END_ARGS()
-
-	/** Widget constructor */
-	void Construct(const FArguments& Args)
-	{
-		FSlateIcon IconBrush = FSlateIcon(FXcodeGPUDebuggerPluginStyle::Get()->GetStyleSetName(), "XcodeGPUDebuggerPlugin.CaptureFrame");
-
-		ChildSlot
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.ButtonStyle(FAppStyle::Get(), "ViewportMenu.Button")
-			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame->GetDescription())
-			.OnClicked_Lambda([this]()
-				{
-					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame)->Execute();
-					return(FReply::Handled());
-				})
-			[
-				SNew(SImage)
-				.Image(IconBrush.GetIcon())
-			]
-		];
-	}
-};
-
 FXcodeGPUDebuggerPluginEditorExtension::FXcodeGPUDebuggerPluginEditorExtension(FXcodeGPUDebuggerPluginModule* ThePlugin)
 	: LoadedDelegateHandle()
-	, ToolbarExtension()
-	, ExtensionManager()
-	, ToolbarExtender()
 	, IsEditorInitialized(false)
 {
 	// Defer Level Editor UI extensions until Level Editor has been loaded:
@@ -84,19 +49,9 @@ FXcodeGPUDebuggerPluginEditorExtension::FXcodeGPUDebuggerPluginEditorExtension(F
 
 FXcodeGPUDebuggerPluginEditorExtension::~FXcodeGPUDebuggerPluginEditorExtension()
 {
-	if (ExtensionManager.IsValid())
-	{
-		FXcodeGPUDebuggerPluginStyle::Shutdown();
-		FXcodeGPUDebuggerPluginCommands::Unregister();
-
-		ToolbarExtender->RemoveExtension(ToolbarExtension.ToSharedRef());
-
-		ExtensionManager->RemoveExtender(ToolbarExtender);
-	}
-	else
-	{
-		ExtensionManager.Reset();
-	}
+	FXcodeGPUDebuggerPluginStyle::Shutdown();
+	FXcodeGPUDebuggerPluginCommands::Unregister();
+	UToolMenus::UnregisterOwner(this);
 }
 
 void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginModule* ThePlugin)
@@ -112,18 +67,14 @@ void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginM
 	FXcodeGPUDebuggerPluginStyle::Initialize();
 	FXcodeGPUDebuggerPluginCommands::Register();
 
-	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedRef<FUICommandList> CommandBindings = LevelEditorModule.GetGlobalLevelEditorActions();
-	ExtensionManager = LevelEditorModule.GetToolBarExtensibilityManager();
-	ToolbarExtender = MakeShareable(new FExtender);
-	ToolbarExtension = ToolbarExtender->AddToolBarExtension("CameraSpeed", EExtensionHook::After, CommandBindings,
-		FToolBarExtensionDelegate::CreateLambda([this, ThePlugin](FToolBarBuilder& ToolbarBuilder)
-	{
-		AddToolbarExtension(ToolbarBuilder, ThePlugin); })
-	);
-	ExtensionManager->AddExtender(ToolbarExtender);
+	FToolMenuOwnerScoped ScopedOwner(this);
+
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
-	ExtendToolbar();
+	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
+	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 
 	IsEditorInitialized = false;
 	FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
@@ -161,44 +112,6 @@ void FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded(SWindow& SlateWindow
 			}),
 			FCanExecuteAction());
  	}
-}
-
-void FXcodeGPUDebuggerPluginEditorExtension::ExtendToolbar()
-{
-	FToolMenuOwnerScoped ScopedOwner(this);
-
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
-	
-	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
-	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
-	Entry.InsertPosition.Position = EToolMenuInsertType::First;
-}
-
-void FXcodeGPUDebuggerPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FXcodeGPUDebuggerPluginModule* ThePlugin)
-{
-#define LOCTEXT_NAMESPACE "LevelEditorToolBar"
-
-	UE_LOG(XcodeGPUDebuggerPlugin, Verbose, TEXT("Attaching toolbar extension..."));
-
-	TAttribute<EVisibility> Visibility;
-	Visibility.BindLambda([]
-	{
-		return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-	});
-
-	ToolbarBuilder.BeginSection("XcodeGPUDebuggerPlugin", false);
-	ToolbarBuilder.AddWidget(
-		SNew(SXcodeGPUDebuggerCaptureButton),
-		NAME_None,
-		true,
-		HAlign_Fill,
-		FNewMenuDelegate(),
-		Visibility
-	);
-	ToolbarBuilder.EndSection();
-
-#undef LOCTEXT_NAMESPACE
 }
 
 #endif //WITH_EDITOR

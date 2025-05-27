@@ -20,12 +20,6 @@ public:
 
 private:
 	void Initialize(FPixWinPluginModule* ThePlugin);
-	void ExtendToolbar();
-	void AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FPixWinPluginModule* ThePlugin);
-
-	TSharedPtr<const FExtensionBase> ToolbarExtension;
-	TSharedPtr<FExtensibilityManager> ExtensionManager;
-	TSharedPtr<FExtender> ToolbarExtender;
 };
 
 #endif //WITH_EDITOR

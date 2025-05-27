@@ -26,60 +26,16 @@
 
 extern UNREALED_API UEditorEngine* GEditor;
 
-class SPixWinCaptureButton : public SViewportToolBar
-{
-public:
-	SLATE_BEGIN_ARGS(SPixWinCaptureButton) { }
-	SLATE_END_ARGS()
-
-	/** Widget constructor */
-	void Construct(const FArguments& Args)
-	{
-		FSlateIcon IconBrush = FSlateIcon(FPixWinPluginStyle::Get()->GetStyleSetName(), "PixWinPlugin.CaptureFrame");
-
-		ChildSlot
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FPixWinPluginCommands::Get().CaptureFrame->GetDescription())
-			.OnClicked_Lambda([this]()
-			{
-				FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FPixWinPluginCommands::Get().CaptureFrame)->Execute();
-				return(FReply::Handled());
-			})
-			[
-				SNew(SImage)
-				.Image(IconBrush.GetIcon())
-			]
-		];
-	}
-};
-
 FPixWinPluginEditorExtension::FPixWinPluginEditorExtension(FPixWinPluginModule* ThePlugin)
-	: ToolbarExtension()
-	, ExtensionManager()
-	, ToolbarExtender()
 {
 	Initialize(ThePlugin);
 }
 
 FPixWinPluginEditorExtension::~FPixWinPluginEditorExtension()
 {
-	if (ExtensionManager.IsValid())
-	{
-		FPixWinPluginStyle::Shutdown();
-		FPixWinPluginCommands::Unregister();
-
-		ToolbarExtender->RemoveExtension(ToolbarExtension.ToSharedRef());
-
-		ExtensionManager->RemoveExtender(ToolbarExtender);
-	}
-	else
-	{
-		ExtensionManager.Reset();
-	}
+	FPixWinPluginStyle::Shutdown();
+	FPixWinPluginCommands::Unregister();
+	UToolMenus::UnregisterOwner(this);
 }
 
 void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
@@ -99,19 +55,14 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 #if WITH_EDITOR
 	if (!IsRunningGame())
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-		TSharedRef<FUICommandList> CommandBindings = LevelEditorModule.GetGlobalLevelEditorActions();
-		ExtensionManager = LevelEditorModule.GetToolBarExtensibilityManager();
-		ToolbarExtender = MakeShareable(new FExtender);
-		ToolbarExtension = ToolbarExtender->AddToolBarExtension("CameraSpeed", EExtensionHook::After, CommandBindings,
-			FToolBarExtensionDelegate::CreateLambda([this, ThePlugin](FToolBarBuilder& ToolbarBuilder)
-				{
-					AddToolbarExtension(ToolbarBuilder, ThePlugin);
-				})
-		);
-		ExtensionManager->AddExtender(ToolbarExtender);
-		
-		ExtendToolbar();
+		FToolMenuOwnerScoped ScopedOwner(this);
+
+		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
+	
+		FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
+		FToolMenuEntry& Entry = RightSection.AddMenuEntry(FPixWinPluginCommands::Get().CaptureFrame);
+		Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+		Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	}
 #endif // WITH_EDITOR
 
@@ -129,44 +80,6 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 				}),
 			FCanExecuteAction());
 	}
-}
-
-void FPixWinPluginEditorExtension::ExtendToolbar()
-{
-	FToolMenuOwnerScoped ScopedOwner(this);
-
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
-	
-	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FPixWinPluginCommands::Get().CaptureFrame);
-	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
-	Entry.InsertPosition.Position = EToolMenuInsertType::First;
-}
-
-void FPixWinPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FPixWinPluginModule* ThePlugin)
-{
-#define LOCTEXT_NAMESPACE "LevelEditorToolBar"
-
-	UE_LOG(PixWinPlugin, Verbose, TEXT("Attaching toolbar extension..."));
-	
-	TAttribute<EVisibility> Visibility;
-	Visibility.BindLambda([]
-	{
-		return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-	});
-
-	ToolbarBuilder.BeginSection("PixWinPlugin", false);
-	ToolbarBuilder.AddWidget(
-		SNew(SPixWinCaptureButton),
-		NAME_None,
-		true,
-		HAlign_Fill,
-		FNewMenuDelegate(),
-		Visibility
-	);
-	ToolbarBuilder.EndSection();
-
-#undef LOCTEXT_NAMESPACE
 }
 
 #endif //WITH_EDITOR
