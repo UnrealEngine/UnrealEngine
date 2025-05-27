@@ -141,7 +141,7 @@ TEST_CASE_NAMED(FTemplatesValueOrErrorTest, "System::Core::Templates::ValueOrErr
 		CHECK(ValueCount == 1);
 		CHECK(ErrorCount == 0);
 		FTestType UnsetValueOrError = MakeValue();
-		UnsetValueOrError.StealValue();
+		(void)UnsetValueOrError.StealValue();
 		ValueOrError = MoveTemp(UnsetValueOrError);
 		CHECK(ValueCount == 0);
 		CHECK(ErrorCount == 0);
