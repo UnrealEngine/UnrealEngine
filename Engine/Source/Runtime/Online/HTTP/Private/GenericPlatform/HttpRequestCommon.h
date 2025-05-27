@@ -112,7 +112,7 @@ protected:
 
 	HTTP_API void LogFailure() const;
 	HTTP_API void LogResponse(const TSharedPtr<IHttpResponse>& InResponse);
-	HTTP_API bool TriggerMockFailure();
+	HTTP_API bool TriggerMockResponse();
 
 	HTTP_API void InitResponse();
 

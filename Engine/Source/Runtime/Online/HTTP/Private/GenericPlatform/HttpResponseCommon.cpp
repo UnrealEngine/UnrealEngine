@@ -3,6 +3,7 @@
 #include "GenericPlatform/HttpResponseCommon.h"
 #include "GenericPlatform/HttpRequestCommon.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
+#include "Http.h"
 
 FHttpResponseCommon::FHttpResponseCommon(const FHttpRequestCommon& HttpRequest)
 	: URL(HttpRequest.GetURL())
@@ -69,6 +70,45 @@ void FHttpResponseCommon::SetResponseCode(int32 InResponseCode)
 
 FUtf8StringView FHttpResponseCommon::GetContentAsUtf8StringView() const
 {
-	const TArray<uint8>& Payload = GetContent();
 	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(Payload.GetData()), Payload.Num());
 }
+
+FString FHttpResponseCommon::GetHeader(const FString& HeaderName) const
+{
+	FString Result;
+	if (!bIsReady)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("Can't get cached header [%s]. Response still processing. %s"), *HeaderName, *GetURL());
+	}
+	else
+	{
+		const FString* Header = Headers.Find(HeaderName);
+		if (Header != NULL)
+		{
+			Result = *Header;
+		}
+	}
+	return Result;
+}
+
+const TArray<uint8>& FHttpResponseCommon::GetContent() const
+{
+	if (!bIsReady)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("Payload is incomplete. Response still processing for %s"), *GetURL());
+	}
+	return Payload;
+}
+
+FString FHttpResponseCommon::GetContentAsString() const
+{
+	// Content is NOT null-terminated; we need to specify lengths here
+	FUTF8ToTCHAR TCHARData(reinterpret_cast<const ANSICHAR*>(Payload.GetData()), Payload.Num());
+	return FString(TCHARData.Length(), TCHARData.Get());
+}
+
+void FHttpResponseCommon::AppendToPayload(const uint8* Ptr, int64 Size)
+{
+	Payload.Append(Ptr, Size);
+}
+

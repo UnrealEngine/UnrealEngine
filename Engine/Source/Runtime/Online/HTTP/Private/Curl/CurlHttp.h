@@ -417,16 +417,10 @@ public:
 	friend class FCurlHttpRequest;
 
 	//~ Begin IHttpBase Interface
-	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;	
 	virtual FString GetContentType() const override;
 	virtual uint64 GetContentLength() const override;
-	virtual const TArray<uint8>& GetContent() const override;
 	//~ End IHttpBase Interface
-
-	//~ Begin IHttpResponse Interface
-	virtual FString GetContentAsString() const override;
-	//~ End IHttpResponse Interface
 
 	/**
 	 * Constructor
@@ -436,16 +430,8 @@ public:
 	FCurlHttpResponse(const FCurlHttpRequest& InRequest);
 
 private:
-	/** BYTE array to fill in as the response is read via didReceiveData */
-	TArray<uint8> Payload;
-	/** The stream to receive response body */
-	TSharedPtr<FArchive> ResponseBodyReceiveStream;
-	/** Cached key/value header pairs. Parsed once request completes. Only accessible on the game thread. */
-	TMap<FString, FString> Headers;
 	/** Cached content length from completed response */
 	uint64 ContentLength;
-	/** True when the response has finished async processing */
-	int32 volatile bIsReady;
 	/** True if the response was successfully received/processed */
 	int32 volatile bSucceeded;
 };

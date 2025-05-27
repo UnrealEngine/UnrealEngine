@@ -78,6 +78,9 @@ PACKAGE_SCOPE:
 
 	bool IsInitializedWithValidStream() const;
 
+	void HandleResponseHeadersReceived(TMap<FString, FString>&& ResponseHeaders);
+	bool HandleResponseBodyDataReceived(uint8* Ptr, uint64 Size);
+
 private:
 	/**
 	 * Trigger the request progress delegate if progress has changed
@@ -146,16 +149,10 @@ class FAppleHttpResponse : public FHttpResponseCommon
 {
 public:
 	//~ Begin IHttpBase Interface
-	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;	
 	virtual FString GetContentType() const override;
 	virtual uint64 GetContentLength() const override;
-	virtual const TArray<uint8>& GetContent() const override;
 	//~ End IHttpBase Interface
-
-	//~ Begin IHttpResponse Interface
-	virtual FString GetContentAsString() const override;
-	//~ End IHttpResponse Interface
 
 	/**
 	 * Check whether a response is ready or not.
@@ -182,6 +179,10 @@ public:
 	 * Should be set right before task is started 
 	*/
 	void SetNewAppleHttpEventDelegate(FNewAppleHttpEventDelegate&& Delegate);
+
+	void SetHeaders(TMap<FString, FString>&& InHeaders);
+
+	using FHttpResponseCommon::AppendToPayload;
 
 	/**
 	 * Constructor

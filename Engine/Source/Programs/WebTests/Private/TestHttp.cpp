@@ -42,7 +42,7 @@
 extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
-extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockFailure;
+extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
 
 class FMockHttpModule : public FHttpModule
@@ -485,7 +485,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error throu
 {
 	DisableWarningsInThisTest();
 
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
 
 	float ExpectedTimeoutDuration = 2.0f;
 	HttpModule->HttpConnectionTimeout = ExpectedTimeoutDuration;
@@ -499,14 +499,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock connection error throu
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
 		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, ExpectedTimeoutDuration, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
-		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 	});
 	HttpRequest->ProcessRequest();
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock response failure through CVar", HTTP_TAG)
 {
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetVerb(TEXT("GET"));
@@ -515,7 +515,25 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock response failure throu
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 503);
-		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock successful response through CVar", HTTP_TAG)
+{
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->200 unrealengine_wrong_domain.com->200++{\"var_str\":\"abcd\",\"var_int\":20}++Content-Type:application/json"));
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(FHttpConstants::VERB_GET);
+	HttpRequest->SetURL(TEXT("https://www.unrealengine_wrong_domain.com/"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetHeader(FHttpConstants::HEADER_CONTENT_TYPE) == FHttpConstants::MEDIATYPE_JSON);
+		CHECK(HttpResponse->GetContentAsUtf8StringView() == "{\"var_str\":\"abcd\",\"var_int\":20}");
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 	});
 	HttpRequest->ProcessRequest();
 }
@@ -577,7 +595,7 @@ TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during co
 
 	DisableWarningsInThisTest();
 
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("epicgames.com->0 unrealengine.com->503"));
 
 	HttpRequest = CreateRequest();
 
@@ -592,7 +610,7 @@ TEST_CASE_METHOD(FEarlyCompleteHttpFixture, "Can delete failed request during co
 	}
 
 	HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr InHttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
-		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 		HttpRequest.Reset();
 	});
 
@@ -2413,7 +2431,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHt
 	}
 	SECTION("With mock connection failure for valid domain")
 	{
-		CVarHttpUrlPatternsToMockFailure->Set(TEXT("www.epicgames.com->0"));
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT("www.epicgames.com->0"));
 		OriginalUrl = UrlToTestMethods();
 		OriginalUrl = OriginalUrl.Replace(*UrlDomain(), TEXT("www.epicgames.com"));
 	}
@@ -2443,14 +2461,14 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHt
 	});
 	HttpRequest->ProcessRequest();
 
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 }
 
 TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Will keep request reference with mock connection failure which using CompleteOnHttpThread policy until mocked connection timeout", HTTP_TAG)
 {
 	DisableWarningsInThisTest();
 
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT("www.epicgames.com->0"));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("www.epicgames.com->0"));
 	HttpModule->HttpConnectionTimeout = 1.0f;
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -2464,7 +2482,7 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Will keep request reference wit
 		bQuitRequested = true;
 	});
 	HttpRequest->ProcessRequest();
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain to alt domains", HTTP_TAG)
@@ -2476,7 +2494,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain t
 
 	DisableWarningsInThisTest();
 
-	CVarHttpUrlPatternsToMockFailure->Set(TEXT("fakedomain->0"));
+	CVarHttpUrlPatternsToMockResponse->Set(TEXT("fakedomain->0"));
 
 	HttpModule->HttpConnectionTimeout = 0.1f;
 
@@ -2535,7 +2553,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry will add default domain t
 	HttpRequest->OnProcessRequestComplete().BindLambda([ExpectedDomainsOrderInRetry](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(ExpectedDomainsOrderInRetry->IsEmpty());
 		delete ExpectedDomainsOrderInRetry;
-		CVarHttpUrlPatternsToMockFailure->Set(TEXT(""));
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
 
 		CHECK(!bSucceeded);
 		REQUIRE(HttpResponse == nullptr);

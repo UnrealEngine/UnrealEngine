@@ -1250,7 +1250,6 @@ void FCurlHttpRequest::FinishRequest()
 		{
 			BroadcastNewlyReceivedHeaders();
 		}
-		Response->bIsReady = true;
 	}
 
 	bool bSucceeded = Response.IsValid() && Response->bSucceeded;
@@ -1326,27 +1325,8 @@ void FCurlHttpRequest::MockResponseData()
 FCurlHttpResponse::FCurlHttpResponse(const FCurlHttpRequest& InRequest)
 	: FHttpResponseCommon(InRequest)
 	, ContentLength(0)
-	, bIsReady(0)
 	, bSucceeded(0)
 {
-}
-
-FString FCurlHttpResponse::GetHeader(const FString& HeaderName) const
-{
-	FString Result;
-	if (!bIsReady)
-	{
-		UE_LOG(LogHttp, Warning, TEXT("Can't get cached header [%s]. Response still processing. %s"), *HeaderName, *GetURL());
-	}
-	else
-	{
-		const FString* Header = Headers.Find(HeaderName);
-		if (Header != NULL)
-		{
-			Result = *Header;
-		}
-	}
-	return Result;
 }
 
 TArray<FString> FCurlHttpResponse::GetAllHeaders() const
@@ -1376,22 +1356,5 @@ uint64 FCurlHttpResponse::GetContentLength() const
 {
 	return ContentLength;
 }
-
-const TArray<uint8>& FCurlHttpResponse::GetContent() const
-{
-	if (!bIsReady)
-	{
-		UE_LOG(LogHttp, Warning, TEXT("Payload is incomplete. Response still processing. %s"), *GetURL());
-	}
-	return Payload;
-}
-
-FString FCurlHttpResponse::GetContentAsString() const
-{
-	// Content is NOT null-terminated; we need to specify lengths here
-	FUTF8ToTCHAR TCHARData(reinterpret_cast<const ANSICHAR*>(Payload.GetData()), Payload.Num());
-	return FString(TCHARData.Length(), TCHARData.Get());
-}
-
 
 #endif //WITH_CURL

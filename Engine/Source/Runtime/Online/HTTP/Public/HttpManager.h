@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
@@ -318,7 +319,7 @@ protected:
 
 	HTTP_API void UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
-	HTTP_API void UpdateUrlPatternsToMockFailure(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
 
 	HTTP_API void AddRequest(const FHttpRequestRef& Request);
 
@@ -396,15 +397,18 @@ protected:
 	TArray<FString> UrlPatternsToDisableFailedLog;
 	mutable FCriticalSection UrlPatternsToDisableFailedLogCriticalSection;
 
-	TMap<FString, int32> UrlPatternsToMockFailure;
-	mutable FCriticalSection UrlPatternsToMockFailureCriticalSection;
-
 #if !UE_BUILD_SHIPPING
 	mutable FCriticalSection ThreadsCompletingRequestCriticalSection;
 	TMap<uint32, bool> ThreadsCompletingRequest;
 #endif
 
 PACKAGE_SCOPE:
+	struct FMockResponse
+	{
+		int32 StatusCode = 0;
+		FUtf8String ResponsePayload;
+		TMap<FString, FString> ResponseHeaders;
+	};
 
 	/** Used to lock access to add/remove/find requests */
 	mutable FCriticalSection RequestLock;
@@ -442,8 +446,12 @@ PACKAGE_SCOPE:
 	HTTP_API bool ShouldLogResponse(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
-	HTTP_API TOptional<int32> GetMockFailure(FStringView Url) const;
+	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url) const;
 
 	HTTP_API void MarkCurrentThreadCompletingRequest(bool bCompleting);
 	HTTP_API bool IsCurrentThreadCompletingRequest() const;
+
+protected:
+	TMap<FString, FMockResponse> UrlPatternsToMockResponse;
+	mutable FCriticalSection UrlPatternsToMockResponseCriticalSection;
 };

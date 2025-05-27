@@ -25,9 +25,6 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
 
 @interface FAppleHttpResponseDelegate : NSObject<NSURLSessionDataDelegate>
 {
-	/** Holds the payload as we receive it. */
-	@public TArray<uint8> Payload;
-
 	// Flag to indicate the request was initialized with stream. In that case even if stream was set to 
 	// null later on internally, the request itself won't cache received data anymore
 	@public BOOL bInitializedWithValidStream;
@@ -150,7 +147,7 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
 {
 	if (TSharedPtr<FAppleHttpRequest> Request = SourceRequest.Pin())
 	{
-		return Request->PassReceivedDataToStream(Ptr, InSize);
+		return Request->HandleResponseBodyDataReceived(reinterpret_cast<uint8*>(Ptr), InSize);
 	}
 	return false;
 }
@@ -163,21 +160,22 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
 	}
 }
 
--(void) BroadcastResponseHeadersReceived
+- (void) HandleResponseHeadersReceived
 {
 	if (TSharedPtr<FAppleHttpRequest> Request = SourceRequest.Pin())
 	{
-		if (Request->GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
+		TMap<FString, FString> ResponseHeaders;
+		if (NSDictionary* Headers = [self GetResponseHeaders])
 		{
-			Request->BroadcastResponseHeadersReceived();
-		}
-		else if (Request->OnHeaderReceived().IsBound())
-		{
-			FHttpModule::Get().GetHttpManager().AddGameThreadTask([Request]()
+			for (NSString* Key in [Headers allKeys])
 			{
-				Request->BroadcastResponseHeadersReceived();
-			});
+				FString ConvertedValue([Headers objectForKey:Key]);
+				FString ConvertedKey(Key);
+				ResponseHeaders.Emplace(MoveTemp(ConvertedKey), MoveTemp(ConvertedValue));
+			}
 		}
+
+		Request->HandleResponseHeadersReceived(MoveTemp(ResponseHeaders));
 	}
 }
 
@@ -229,14 +227,10 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
 	FString EffectiveURL([Url absoluteString]);
 	[self SaveEffectiveURL: EffectiveURL];
 
-	[self BroadcastResponseHeadersReceived];
+	[self HandleResponseHeadersReceived];
 
 	uint64 ExpectedResponseLength = response.expectedContentLength;
-	if(!bInitializedWithValidStream && ExpectedResponseLength != NSURLResponseUnknownLength)
-	{
-		Payload.Empty(ExpectedResponseLength);
-	}
-	UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:dataTask:didReceiveResponse:completionHandler: expectedContentLength = %lld. Length = %llu: %p"), ExpectedResponseLength, Payload.Max(), self);
+	UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:dataTask:didReceiveResponse:completionHandler: expectedContentLength = %lld"), ExpectedResponseLength);
 	completionHandler(NSURLSessionResponseAllow);
 }
 
@@ -248,26 +242,16 @@ TAutoConsoleVariable<bool> CVarAppleHttpStartTaskInHttpThreadEnabled(
 	}
 	
 	__block int64 NewBytesReceived = 0;
-	if (bInitializedWithValidStream)
+	__block bool bSerializeSucceed = false;
+	[data enumerateByteRangesUsingBlock:^(const void *bytes, NSRange byteRange, BOOL *stop) {
+		NewBytesReceived += byteRange.length;
+		bSerializeSucceed = [self HandleBodyDataReceived : const_cast<void*>(bytes) Size : byteRange.length];
+		*stop = bSerializeSucceed? NO : YES;
+	}];
+	
+	if (!bSerializeSucceed)
 	{
-		__block bool bSerializeSucceed = false;
-		[data enumerateByteRangesUsingBlock:^(const void *bytes, NSRange byteRange, BOOL *stop) {
-			NewBytesReceived += byteRange.length;
-			bSerializeSucceed = [self HandleBodyDataReceived : const_cast<void*>(bytes) Size : byteRange.length];
-			*stop = bSerializeSucceed? NO : YES;
-		}];
-		
-		if (!bSerializeSucceed)
-		{
-			[dataTask cancel];
-		}
-	}
-	else
-	{
-		[data enumerateByteRangesUsingBlock:^(const void *bytes, NSRange byteRange, BOOL *stop) {
-			NewBytesReceived += byteRange.length;
-			Payload.Append((const uint8*)bytes, byteRange.length);
-		}];
+		[dataTask cancel];
 	}
 	// Keep BytesReceived as a separated value to avoid concurrent accesses to Payload
 	self.BytesReceived += NewBytesReceived;
@@ -936,8 +920,42 @@ void FAppleHttpRequest::Tick(float DeltaSeconds)
 }
 
 bool FAppleHttpRequest::IsInitializedWithValidStream() const
-{ 
+{
 	return bInitializedWithValidStream;
+}
+
+void FAppleHttpRequest::HandleResponseHeadersReceived(TMap<FString, FString>&& ResponseHeaders)
+{
+	FHttpResponsePtr HttpResponse = GetResponse();
+	TSharedPtr<FAppleHttpResponse> AppHttpResponse = StaticCastSharedPtr<FAppleHttpResponse>(HttpResponse);
+	AppHttpResponse->SetHeaders(MoveTemp(ResponseHeaders));
+
+	if (GetDelegateThreadPolicy() == EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread)
+	{
+		BroadcastResponseHeadersReceived();
+	}
+	else if (OnHeaderReceived().IsBound())
+	{
+		FHttpModule::Get().GetHttpManager().AddGameThreadTask([this, StrongThis = AsShared()]()
+		{
+			BroadcastResponseHeadersReceived();
+		});
+	}
+}
+
+bool FAppleHttpRequest::HandleResponseBodyDataReceived(uint8* Ptr, uint64 Size)
+{
+	if (bInitializedWithValidStream)
+	{
+		return PassReceivedDataToStream(Ptr, Size);
+	}
+	else
+	{
+		FHttpResponsePtr HttpResponse = GetResponse();
+		TSharedPtr<FAppleHttpResponse> AppleHttpResponse = StaticCastSharedPtr<FAppleHttpResponse>(HttpResponse);
+		AppleHttpResponse->AppendToPayload(reinterpret_cast<uint8*>(Ptr), Size);
+		return true;
+	}
 }
 
 void FAppleHttpRequest::CheckProgressDelegate()
@@ -1029,25 +1047,14 @@ void FAppleHttpResponse::SetNewAppleHttpEventDelegate(FNewAppleHttpEventDelegate
 	ResponseDelegate->NewAppleHttpEventDelegate = MoveTemp(Delegate);
 }
 
+void FAppleHttpResponse::SetHeaders(TMap<FString, FString>&& InHeaders)
+{
+	Headers = MoveTemp(InHeaders);
+}
+
 void FAppleHttpResponse::CleanSharedObjects()
 {
 	[ResponseDelegate CleanSharedObjects];
-}
-
-FString FAppleHttpResponse::GetHeader(const FString& HeaderName) const
-{
-	SCOPED_AUTORELEASE_POOL;
-	if(NSDictionary* Headers = [ResponseDelegate GetResponseHeaders])
-	{
-		UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpResponse::GetHeader()"));
-		NSHTTPURLResponse* Response = (NSHTTPURLResponse*)ResponseDelegate.Response;
-		NSString* ConvertedHeaderName = HeaderName.GetNSString();
-		return FString([Response.allHeaderFields objectForKey:ConvertedHeaderName]);
-	}
-	else
-	{
-		return FString();
-	}
 }
 
 TArray<FString> FAppleHttpResponse::GetAllHeaders() const
@@ -1075,27 +1082,6 @@ FString FAppleHttpResponse::GetContentType() const
 uint64 FAppleHttpResponse::GetContentLength() const
 {
 	return ResponseDelegate.Response.expectedContentLength;
-}
-
-const TArray<uint8>& FAppleHttpResponse::GetContent() const
-{
-	if( !IsReady() )
-	{
-		UE_LOG(LogHttp, Warning, TEXT("Payload is incomplete. Response still processing. %s"), *GetURL());
-	}
-	return ResponseDelegate->Payload;
-}
-
-FString FAppleHttpResponse::GetContentAsString() const
-{
-	// Fill in our data.
-	const TArray<uint8>& Payload = GetContent();
-
-	TArray<uint8> ZeroTerminatedPayload;
-	ZeroTerminatedPayload.AddZeroed( Payload.Num() + 1 );
-	FMemory::Memcpy( ZeroTerminatedPayload.GetData(), Payload.GetData(), Payload.Num() );
-
-	return UTF8_TO_TCHAR( ZeroTerminatedPayload.GetData() );
 }
 
 bool FAppleHttpResponse::IsReady() const

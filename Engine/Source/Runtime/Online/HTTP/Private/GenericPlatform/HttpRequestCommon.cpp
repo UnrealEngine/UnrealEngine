@@ -101,12 +101,12 @@ bool FHttpRequestCommon::PreCheck() const
 	return true;
 }
 
-bool FHttpRequestCommon::TriggerMockFailure()
+bool FHttpRequestCommon::TriggerMockResponse()
 {
-	TOptional<int32> MockResponseCode = FHttpModule::Get().GetHttpManager().GetMockFailure(GetURL());
-	if (MockResponseCode.IsSet())
+	TOptional<FHttpManager::FMockResponse> MockResponse = FHttpModule::Get().GetHttpManager().GetMockResponse(GetURL());
+	if (MockResponse.IsSet())
 	{
-		if (MockResponseCode.GetValue() == EHttpResponseCodes::Unknown)
+		if (MockResponse.GetValue().StatusCode == EHttpResponseCodes::Unknown)
 		{
 			int32 HttpConnectionTimeout = FHttpModule::Get().GetHttpConnectionTimeout();
 			TSharedPtr<FHttpRequestCommon> RequestPtr(SharedThis(this));
@@ -123,8 +123,14 @@ bool FHttpRequestCommon::TriggerMockFailure()
 		else
 		{
 			InitResponse();
-			ResponseCommon->SetResponseCode(MockResponseCode.GetValue());
+			ResponseCommon->SetResponseCode(MockResponse.GetValue().StatusCode);
 			MockResponseData();
+			const FUtf8String& ResponsePayload = MockResponse.GetValue().ResponsePayload;
+			if (!ResponsePayload.IsEmpty())
+			{
+				ResponseCommon->AppendToPayload(reinterpret_cast<const uint8*>(*ResponsePayload), ResponsePayload.Len());
+			}
+			ResponseCommon->Headers = MockResponse.GetValue().ResponseHeaders;
 			FinishRequestNotInHttpManager();
 		}
 
@@ -161,7 +167,7 @@ bool FHttpRequestCommon::PreProcess()
 		return false;
 	}
 
-	if (TriggerMockFailure())
+	if (TriggerMockResponse())
 	{
 		return false;
 	}
@@ -786,6 +792,11 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 void FHttpRequestCommon::OnFinishRequest(bool bSucceeded)
 {
 	// TODO: Move more code from impl into this common function
+
+	if (ResponseCommon)
+	{
+		ResponseCommon->bIsReady = true;
+	}
 
 	if (bSucceeded)
 	{
