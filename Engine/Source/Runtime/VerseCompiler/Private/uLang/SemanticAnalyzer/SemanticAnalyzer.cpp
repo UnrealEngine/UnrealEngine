@@ -6232,12 +6232,7 @@ private:
 
     TSRef<CExpressionBase> AnalyzeMacroCall_Dictate(CExprMacroCall& MacroCallAst, const SExprCtx& ExprCtx)
     {
-        // we rewrite `dictate { BODY }` to:
-        //
-        // block:
-        //   (/Verse.org/Predicts:)Dictate()
-        //   BODY
-        //
+        // rewrite `dictate { BODY }` to `if ((/Verse.org/Predicts:)IsServer[]) { BODY }`
 
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(MacroCallAst))
         {
@@ -6258,63 +6253,51 @@ private:
             MacroVSTNode->AddMapping(Expr);
         };
 
-        TSPtr<CExprCodeBlock> Result = MakeCodeBlock();
-        TGuardValue<CScope*> ScopeGuard(_Context._Scope, Result->_AssociatedScope);
+        CFunction* IsRunningOnServerFunc =
+            FindDefinitionOrGlitch<CFunction>(&MacroCallAst, "/Verse.org/Predicts/PredictsIsRunningOnServer");
+        if (!IsRunningOnServerFunc)
         {
-            auto* DictateFunc = _Program->FindDefinitionByVersePath<CFunction>("/Verse.org/Predicts/Dictate");
-            if (!ULANG_ENSURE(DictateFunc))
-            {
-                AppendGlitch(MacroCallAst,
-                             EDiagnostic::ErrSemantic_Internal,
-                             "Unable to find /Verse.org/Predicts/Dictate."
-                             "This can happen when the Verse standard library doesn't load properly. "
-                             "Does your project have any stale temporary files?");
-                return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
-            }
-
-            {
-                auto Callee = TSRef<CExprIdentifierFunction>::New(*DictateFunc, DictateFunc->_Signature.GetFunctionType());
-                TSRef<CExpressionBase> DictateCall = TSRef<CExprInvocation>::New(
-                  CExprInvocation::EBracketingStyle::Parentheses,
-                  Move(Callee),
-                  TSRef<CExprMakeTuple>::New()
-                );
-
-                MapVSTNodeTo(DictateCall);
-                DictateCall = AnalyzeInPlace(DictateCall,
-                                             &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
-                                             ExprCtx,
-                                             SExprArgs{});
-                Result->AppendSubExpr(DictateCall);
-            }
-
-            {
-                // `dictate` re-adds the <dictates> effect
-                SEffectSet AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
-                if (ExprCtx.ResultContext == ResultIsSpawned)
-                {
-                    AllowedEffects |= EEffect::suspends;
-                }
-                else if (!ExprCtx.AllowedEffects[EEffect::suspends])
-                {
-                    AppendGlitch(MacroCallAst,
-                                 EDiagnostic::ErrSemantic_EffectNotAllowed,
-                                 "The `dictate` macro can only be called from <suspends> code, or using `spawn { dictate { ... }; ... }`.");
-                    return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
-                }
-
-                TSPtr<CExpressionBase> Body = AnalyzeMacroClauseAsCodeBlock(
-                    MacroCallAst.Clauses()[0],
-                    MacroCallAst.GetMappedVstNode(),
-                    ExprCtx.With(AllowedEffects)
-                );
-                MapVSTNodeTo(Body);
-
-                Result->AppendSubExpr(Body);
-            }
+            return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
-        return Result.AsRef();
+        TSPtr<CExpressionBase> IsRunningOnServerCall;
+        {
+            auto Callee = TSRef<CExprIdentifierFunction>::New(*IsRunningOnServerFunc, IsRunningOnServerFunc->_Signature.GetFunctionType());
+            IsRunningOnServerCall = TSRef<CExprInvocation>::New(
+                CExprInvocation::EBracketingStyle::SquareBrackets,
+                Move(Callee),
+                TSRef<CExprMakeTuple>::New()
+            );
+
+            MapVSTNodeTo(IsRunningOnServerCall);
+            IsRunningOnServerCall = AnalyzeInPlace(IsRunningOnServerCall,
+                                                   &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
+                                                   ExprCtx.WithDecides().WithResultIsIgnored(),
+                                                   SExprArgs{});
+        }
+
+        TSPtr<CExpressionBase> ThenClause;
+        {
+            // `dictate` re-adds the <dictates> effect
+            SEffectSet AllowedEffects = ExprCtx.AllowedEffects | EEffect::dictates;
+            if (ExprCtx.ResultContext == ResultIsSpawned)
+            {
+                AllowedEffects |= EEffect::suspends;
+            }
+
+            ThenClause = AnalyzeMacroClauseAsCodeBlock(
+                MacroCallAst.Clauses()[0],
+                MacroCallAst.GetMappedVstNode(),
+                ExprCtx.With(AllowedEffects)
+            );
+            MapVSTNodeTo(ThenClause);
+        }
+
+
+        TSPtr<CExprCodeBlock> IfConditionBlock = MakeCodeBlock();
+        IfConditionBlock->AppendSubExpr(IsRunningOnServerCall);
+        return TSRef<CExprIf>::New(Move(IfConditionBlock.AsRef()), Move(ThenClause))
+            .Map(&CExpressionBase::SetResultType, &_Program->_voidType);
     }
 
     //-------------------------------------------------------------------------------------------------
