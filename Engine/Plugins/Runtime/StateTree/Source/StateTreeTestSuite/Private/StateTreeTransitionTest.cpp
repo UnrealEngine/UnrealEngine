@@ -94,7 +94,7 @@ struct FStateTreeTest_TransitionPriority : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionPriority, "System.StateTree.Transition.Priority");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionPriority, "System.StateTree.Transition.Priority");
 
 struct FStateTreeTest_TransitionPriorityEnterState : FStateTreeTestBase
 {
@@ -160,7 +160,7 @@ struct FStateTreeTest_TransitionPriorityEnterState : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionPriorityEnterState, "System.StateTree.Transition.PriorityEnterState");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionPriorityEnterState, "System.StateTree.Transition.PriorityEnterState");
 
 struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 {
@@ -250,7 +250,7 @@ struct FStateTreeTest_TransitionNextSelectableState : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionNextSelectableState, "System.StateTree.Transition.NextSelectableState");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionNextSelectableState, "System.StateTree.Transition.NextSelectableState");
 
 struct FStateTreeTest_TransitionNextWithParentData : FStateTreeTestBase
 {
@@ -308,7 +308,7 @@ struct FStateTreeTest_TransitionNextWithParentData : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionNextWithParentData, "System.StateTree.Transition.NextWithParentData");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionNextWithParentData, "System.StateTree.Transition.NextWithParentData");
 
 struct FStateTreeTest_TransitionGlobalDataView : FStateTreeTestBase
 {
@@ -369,7 +369,7 @@ struct FStateTreeTest_TransitionGlobalDataView : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionGlobalDataView, "System.StateTree.Transition.GlobalDataView");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionGlobalDataView, "System.StateTree.Transition.GlobalDataView");
 
 struct FStateTreeTest_TransitionDelay : FStateTreeTestBase
 {
@@ -452,7 +452,7 @@ struct FStateTreeTest_TransitionDelay : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionDelay, "System.StateTree.Transition.Delay");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionDelay, "System.StateTree.Transition.Delay");
 
 struct FStateTreeTest_TransitionDelayZero : FStateTreeTestBase
 {
@@ -515,7 +515,7 @@ struct FStateTreeTest_TransitionDelayZero : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionDelayZero, "System.StateTree.Transition.DelayZero");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionDelayZero, "System.StateTree.Transition.DelayZero");
 
 struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBase
 {
@@ -618,7 +618,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PassingTransitionEventToStateSelection, "System.StateTree.Transition.PassingTransitionEventToStateSelection");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PassingTransitionEventToStateSelection, "System.StateTree.Transition.PassingTransitionEventToStateSelection");
 
 struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 {
@@ -711,7 +711,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FollowTransitions, "System.StateTree.Transition.FollowTransitions");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_FollowTransitions, "System.StateTree.Transition.FollowTransitions");
 
 struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 {
@@ -959,7 +959,7 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RegularTransitions, "System.StateTree.Transition.RegularTransitions");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_RegularTransitions, "System.StateTree.Transition.RegularTransitions");
 
 
 struct FStateTreeTest_RequestTransition : FStateTreeTestBase

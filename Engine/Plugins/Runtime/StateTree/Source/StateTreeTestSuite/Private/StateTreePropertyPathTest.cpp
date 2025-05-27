@@ -38,7 +38,7 @@ struct FStateTreeTest_PropertyPathOffset : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathOffset, "System.StateTree.PropertyPath.Offset");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathOffset, "System.StateTree.PropertyPath.Offset");
 
 struct FStateTreeTest_PropertyPathParseFail : FStateTreeTestBase
 {
@@ -77,7 +77,7 @@ struct FStateTreeTest_PropertyPathParseFail : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathParseFail, "System.StateTree.PropertyPath.ParseFail");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathParseFail, "System.StateTree.PropertyPath.ParseFail");
 
 struct FStateTreeTest_PropertyPathOffsetFail : FStateTreeTestBase
 {
@@ -101,7 +101,7 @@ struct FStateTreeTest_PropertyPathOffsetFail : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathOffsetFail, "System.StateTree.PropertyPath.OffsetFail");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathOffsetFail, "System.StateTree.PropertyPath.OffsetFail");
 
 struct FStateTreeTest_PropertyPathObject : FStateTreeTestBase
 {
@@ -125,7 +125,7 @@ struct FStateTreeTest_PropertyPathObject : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathObject, "System.StateTree.PropertyPath.Object");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathObject, "System.StateTree.PropertyPath.Object");
 
 struct FStateTreeTest_PropertyPathWrongObject : FStateTreeTestBase
 {
@@ -167,7 +167,7 @@ struct FStateTreeTest_PropertyPathWrongObject : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathWrongObject, "System.StateTree.PropertyPath.WrongObject");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathWrongObject, "System.StateTree.PropertyPath.WrongObject");
 
 struct FStateTreeTest_PropertyPathArray : FStateTreeTestBase
 {
@@ -199,7 +199,7 @@ struct FStateTreeTest_PropertyPathArray : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathArray, "System.StateTree.PropertyPath.Array");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathArray, "System.StateTree.PropertyPath.Array");
 
 struct FStateTreeTest_PropertyPathArrayInvalidIndex : FStateTreeTestBase
 {
@@ -224,7 +224,7 @@ struct FStateTreeTest_PropertyPathArrayInvalidIndex : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathArrayInvalidIndex, "System.StateTree.PropertyPath.ArrayInvalidIndex");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathArrayInvalidIndex, "System.StateTree.PropertyPath.ArrayInvalidIndex");
 
 struct FStateTreeTest_PropertyPathArrayOfStructs : FStateTreeTestBase
 {
@@ -276,7 +276,7 @@ struct FStateTreeTest_PropertyPathArrayOfStructs : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathArrayOfStructs, "System.StateTree.PropertyPath.ArrayOfStructs");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathArrayOfStructs, "System.StateTree.PropertyPath.ArrayOfStructs");
 
 struct FStateTreeTest_PropertyPathArrayOfInstancedObjects : FStateTreeTestBase
 {
@@ -329,7 +329,7 @@ struct FStateTreeTest_PropertyPathArrayOfInstancedObjects : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyPathArrayOfInstancedObjects, "System.StateTree.PropertyPath.ArrayOfInstancedObjects");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyPathArrayOfInstancedObjects, "System.StateTree.PropertyPath.ArrayOfInstancedObjects");
 
 } // namespace UE::StateTree::Tests
 

@@ -73,7 +73,7 @@ struct FStateTreeTest_MakeAndBakeStateTree : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_MakeAndBakeStateTree, "System.StateTree.MakeAndBakeStateTree");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_MakeAndBakeStateTree, "System.StateTree.MakeAndBakeStateTree");
 
 
 struct FStateTreeTest_EmptyStateTree : FStateTreeTestBase
@@ -111,7 +111,7 @@ struct FStateTreeTest_EmptyStateTree : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EmptyStateTree, "System.StateTree.Empty");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_EmptyStateTree, "System.StateTree.Empty");
 
 struct FStateTreeTest_Sequence : FStateTreeTestBase
 {
@@ -173,7 +173,7 @@ struct FStateTreeTest_Sequence : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Sequence, "System.StateTree.Sequence");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Sequence, "System.StateTree.Sequence");
 
 struct FStateTreeTest_Select : FStateTreeTestBase
 {
@@ -247,7 +247,7 @@ struct FStateTreeTest_Select : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Select, "System.StateTree.Select");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Select, "System.StateTree.Select");
 
 
 struct FStateTreeTest_FailEnterState : FStateTreeTestBase
@@ -323,7 +323,7 @@ struct FStateTreeTest_FailEnterState : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FailEnterState, "System.StateTree.FailEnterState");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_FailEnterState, "System.StateTree.FailEnterState");
 
 
 struct FStateTreeTest_Restart : FStateTreeTestBase
@@ -378,7 +378,7 @@ struct FStateTreeTest_Restart : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Restart, "System.StateTree.Restart");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Restart, "System.StateTree.Restart");
 
 struct FStateTreeTest_SubTree_ActiveTasks : FStateTreeTestBase
 {
@@ -456,7 +456,7 @@ struct FStateTreeTest_SubTree_ActiveTasks : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTree_ActiveTasks, "System.StateTree.SubTree.ActiveTasks");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubTree_ActiveTasks, "System.StateTree.SubTree.ActiveTasks");
 
 struct FStateTreeTest_SubTree_NoActiveTasks : FStateTreeTestBase
 {
@@ -537,7 +537,7 @@ struct FStateTreeTest_SubTree_NoActiveTasks : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTree_NoActiveTasks, "System.StateTree.SubTree.NoActiveTasks");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubTree_NoActiveTasks, "System.StateTree.SubTree.NoActiveTasks");
 
 struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 {
@@ -619,7 +619,7 @@ struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTree_Condition, "System.StateTree.SubTree.Condition");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubTree_Condition, "System.StateTree.SubTree.Condition");
 
 struct FStateTreeTest_SubTree_CascadedSucceeded : FStateTreeTestBase
 {
@@ -693,7 +693,7 @@ struct FStateTreeTest_SubTree_CascadedSucceeded : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTree_CascadedSucceeded, "System.StateTree.SubTree.CascadedSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubTree_CascadedSucceeded, "System.StateTree.SubTree.CascadedSucceeded");
 
 
 struct FStateTreeTest_SharedInstanceData : FStateTreeTestBase
@@ -819,7 +819,7 @@ struct FStateTreeTest_SharedInstanceData : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SharedInstanceData, "System.StateTree.SharedInstanceData");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SharedInstanceData, "System.StateTree.SharedInstanceData");
 
 struct FStateTreeTest_LastConditionWithIndent : FStateTreeTestBase
 {
@@ -874,7 +874,7 @@ struct FStateTreeTest_LastConditionWithIndent : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_LastConditionWithIndent, "System.StateTree.LastConditionWithIndent");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_LastConditionWithIndent, "System.StateTree.LastConditionWithIndent");
 
 struct FStateTreeTest_StateRequiringEvent : FStateTreeTestBase
 {
@@ -1026,7 +1026,7 @@ struct FStateTreeTest_StateRequiringEvent : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_StateRequiringEvent, "System.StateTree.StateRequiringEvent");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_StateRequiringEvent, "System.StateTree.StateRequiringEvent");
 
 struct FStateTreeTest_Start : FStateTreeTestBase
 {
@@ -1096,7 +1096,7 @@ protected:
 	const FName TaskAName = FName("TaskA");
 	const FName TaskBName = FName("TaskB");
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Start, "System.StateTree.Start.FirstStateSucceededImmediately");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Start, "System.StateTree.Start.FirstStateSucceededImmediately");
 
 struct FStateTreeTest_StartScheduledTick : FStateTreeTest_Start
 {
@@ -1118,7 +1118,7 @@ struct FStateTreeTest_StartScheduledTick : FStateTreeTest_Start
 		return StateTree;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_StartScheduledTick, "System.StateTree.Start.FirstStateSucceededImmediatelyWithScheduledTick");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_StartScheduledTick, "System.StateTree.Start.FirstStateSucceededImmediatelyWithScheduledTick");
 
 //
 // The stop tests test how the combinations of execution path to stop the tree are reported on ExitState() transition.  
@@ -1225,7 +1225,7 @@ struct FStateTreeTest_Stop_NormalSucceeded : FStateTreeTest_Stop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_NormalSucceeded, "System.StateTree.Stop.NormalSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_NormalSucceeded, "System.StateTree.Stop.NormalSucceeded");
 
 struct FStateTreeTest_Stop_NormalFailed : FStateTreeTest_Stop
 {
@@ -1247,7 +1247,7 @@ struct FStateTreeTest_Stop_NormalFailed : FStateTreeTest_Stop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_NormalFailed, "System.StateTree.Stop.NormalFailed");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_NormalFailed, "System.StateTree.Stop.NormalFailed");
 
 
 struct FStateTreeTest_Stop_GlobalSucceeded : FStateTreeTest_Stop
@@ -1270,7 +1270,7 @@ struct FStateTreeTest_Stop_GlobalSucceeded : FStateTreeTest_Stop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_GlobalSucceeded, "System.StateTree.Stop.GlobalSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_GlobalSucceeded, "System.StateTree.Stop.GlobalSucceeded");
 
 struct FStateTreeTest_Stop_GlobalFailed : FStateTreeTest_Stop
 {
@@ -1292,7 +1292,7 @@ struct FStateTreeTest_Stop_GlobalFailed : FStateTreeTest_Stop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_GlobalFailed, "System.StateTree.Stop.GlobalFailed");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_GlobalFailed, "System.StateTree.Stop.GlobalFailed");
 
 
 //
@@ -1363,7 +1363,7 @@ struct FStateTreeTest_Stop_NormalEnterSucceeded : FStateTreeTest_StopEnterNormal
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_NormalEnterSucceeded, "System.StateTree.Stop.NormalEnterSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_NormalEnterSucceeded, "System.StateTree.Stop.NormalEnterSucceeded");
 
 struct FStateTreeTest_Stop_NormalEnterFailed : FStateTreeTest_StopEnterNormal
 {
@@ -1385,7 +1385,7 @@ struct FStateTreeTest_Stop_NormalEnterFailed : FStateTreeTest_StopEnterNormal
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_NormalEnterFailed, "System.StateTree.Stop.NormalEnterFailed");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_NormalEnterFailed, "System.StateTree.Stop.NormalEnterFailed");
 
 
 
@@ -1450,7 +1450,7 @@ struct FStateTreeTest_Stop_GlobalEnterSucceeded : FStateTreeTest_StopEnterGlobal
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_GlobalEnterSucceeded, "System.StateTree.Stop.GlobalEnterSucceeded");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_GlobalEnterSucceeded, "System.StateTree.Stop.GlobalEnterSucceeded");
 
 struct FStateTreeTest_Stop_GlobalEnterFailed : FStateTreeTest_StopEnterGlobal
 {
@@ -1472,7 +1472,7 @@ struct FStateTreeTest_Stop_GlobalEnterFailed : FStateTreeTest_StopEnterGlobal
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_GlobalEnterFailed, "System.StateTree.Stop.GlobalEnterFailed");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_GlobalEnterFailed, "System.StateTree.Stop.GlobalEnterFailed");
 
 struct FStateTreeTest_Stop_ExternalStop : FStateTreeTest_Stop
 {
@@ -1538,7 +1538,7 @@ struct FStateTreeTest_Stop_ExternalStop : FStateTreeTest_Stop
 	EStateTreeRunStatus ExpectedStatusAfterStop = EStateTreeRunStatus::Stopped;
 	
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_ExternalStop, "System.StateTree.Stop.ExternalStop");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_ExternalStop, "System.StateTree.Stop.ExternalStop");
 
 struct FStateTreeTest_Stop_AlreadyStopped : FStateTreeTest_Stop_ExternalStop
 {
@@ -1563,7 +1563,7 @@ struct FStateTreeTest_Stop_AlreadyStopped : FStateTreeTest_Stop_ExternalStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Stop_AlreadyStopped, "System.StateTree.Stop.AlreadyStopped");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Stop_AlreadyStopped, "System.StateTree.Stop.AlreadyStopped");
 
 //
 // The deferred stop tests validates that the tree can be properly stopped if requested in the main entry points (Start, Tick, Stop).  
@@ -1630,7 +1630,7 @@ struct FStateTreeTest_DeferredStop_EnterGlobalTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_EnterGlobalTask, "System.StateTree.DeferredStop.EnterGlobalTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_EnterGlobalTask, "System.StateTree.DeferredStop.EnterGlobalTask");
 
 struct FStateTreeTest_DeferredStop_TickGlobalTask : FStateTreeTest_DeferredStop
 {
@@ -1650,7 +1650,7 @@ struct FStateTreeTest_DeferredStop_TickGlobalTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_TickGlobalTask, "System.StateTree.DeferredStop.TickGlobalTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_TickGlobalTask, "System.StateTree.DeferredStop.TickGlobalTask");
 
 struct FStateTreeTest_DeferredStop_ExitGlobalTask : FStateTreeTest_DeferredStop
 {
@@ -1671,7 +1671,7 @@ struct FStateTreeTest_DeferredStop_ExitGlobalTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_ExitGlobalTask, "System.StateTree.DeferredStop.ExitGlobalTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_ExitGlobalTask, "System.StateTree.DeferredStop.ExitGlobalTask");
 
 struct FStateTreeTest_DeferredStop_EnterTask : FStateTreeTest_DeferredStop
 {
@@ -1688,7 +1688,7 @@ struct FStateTreeTest_DeferredStop_EnterTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_EnterTask, "System.StateTree.DeferredStop.EnterTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_EnterTask, "System.StateTree.DeferredStop.EnterTask");
 
 struct FStateTreeTest_DeferredStop_TickTask : FStateTreeTest_DeferredStop
 {
@@ -1708,7 +1708,7 @@ struct FStateTreeTest_DeferredStop_TickTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_TickTask, "System.StateTree.DeferredStop.TickTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_TickTask, "System.StateTree.DeferredStop.TickTask");
 
 struct FStateTreeTest_DeferredStop_ExitTask : FStateTreeTest_DeferredStop
 {
@@ -1729,7 +1729,7 @@ struct FStateTreeTest_DeferredStop_ExitTask : FStateTreeTest_DeferredStop
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_DeferredStop_ExitTask, "System.StateTree.DeferredStop.ExitTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_DeferredStop_ExitTask, "System.StateTree.DeferredStop.ExitTask");
 
 struct FStateTreeTest_FinishTasks : FStateTreeTestBase
 {
@@ -1902,7 +1902,7 @@ struct FStateTreeTest_FinishTasks : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FinishTasks, "System.StateTree.FinishTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_FinishTasks, "System.StateTree.FinishTask");
 
 
 // Test nested tree overrides
@@ -2050,13 +2050,19 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_NestedOverride, "System.StateTree.NestedOverride");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_NestedOverride, "System.StateTree.NestedOverride");
 
 // Test parallel tree event priority handling.
 struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
+		if (AutoRTFM::IsTransactional())
+		{
+			// AddExpectedError is currently not supported in AutoRTFM.
+			return true;
+		}
+
 		//Tree 1
 		//	Root (with task that runs Tree 1)
 
@@ -2095,7 +2101,7 @@ struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
 	}
 };
 
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RecursiveParallelTask, "System.StateTree.RecursiveParallelTask");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_RecursiveParallelTask, "System.StateTree.RecursiveParallelTask");
 
 // Test parallel tree event priority handling.
 struct FStateTreeTest_ParallelEventPriority : FStateTreeTestBase
@@ -2221,7 +2227,7 @@ struct FStateTreeTest_ParallelEventPriority : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_ParallelEventPriority, "System.StateTree.ParallelEventPriority");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority, "System.StateTree.ParallelEventPriority");
 
 
 struct FStateTreeTest_ParallelEventPriority_Low : FStateTreeTest_ParallelEventPriority
@@ -2231,7 +2237,7 @@ struct FStateTreeTest_ParallelEventPriority_Low : FStateTreeTest_ParallelEventPr
 		ParallelTreePriority = EStateTreeTransitionPriority::Low;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_Low, "System.StateTree.ParallelEventPriority.Low");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_Low, "System.StateTree.ParallelEventPriority.Low");
 
 struct FStateTreeTest_ParallelEventPriority_High : FStateTreeTest_ParallelEventPriority
 {
@@ -2240,7 +2246,7 @@ struct FStateTreeTest_ParallelEventPriority_High : FStateTreeTest_ParallelEventP
 		ParallelTreePriority = EStateTreeTransitionPriority::High;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_High, "System.StateTree.ParallelEventPriority.High");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ParallelEventPriority_High, "System.StateTree.ParallelEventPriority.High");
 
 struct FStateTreeTest_SubTreeTransition : FStateTreeTestBase
 {
@@ -2324,7 +2330,7 @@ struct FStateTreeTest_SubTreeTransition : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_SubTreeTransition, "System.StateTree.SubTreeTransition");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_SubTreeTransition, "System.StateTree.SubTreeTransition");
 
 struct FStateTreeTest_Reentrant : FStateTreeTestBase
 {
@@ -2421,7 +2427,7 @@ struct FStateTreeTest_Reentrant : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Reentrant, "System.StateTree.Reentrant");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Reentrant, "System.StateTree.Reentrant");
 
 } // namespace UE::StateTree::Tests
 

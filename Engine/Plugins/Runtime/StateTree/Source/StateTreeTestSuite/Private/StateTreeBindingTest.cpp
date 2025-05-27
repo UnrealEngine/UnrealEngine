@@ -149,7 +149,7 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_BindingsCompiler, "System.StateTree.Binding.BindingsCompiler");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingsCompiler, "System.StateTree.Binding.BindingsCompiler");
 
 struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 {
@@ -226,7 +226,7 @@ struct FStateTreeTest_PropertyFunctions : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_PropertyFunctions, "System.StateTree.Binding.PropertyFunctions");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_PropertyFunctions, "System.StateTree.Binding.PropertyFunctions");
 
 struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 {
@@ -338,7 +338,12 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 		ObjectA = nullptr;
 		ObjectB = nullptr;
 		Source.Object = nullptr;
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		// Run a garbage collection pass here when possible. (Garbage collection isn't allowed inside an AutoRTFM transaction.)
+		if (!AutoRTFM::IsTransactional())
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
 
 		FStateTreeTest_PropertyCopyObjects TargetC;
 		bool bCopyResultC = true;
@@ -354,7 +359,7 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_CopyObjects, "System.StateTree.Binding.CopyObjects");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_CopyObjects, "System.StateTree.Binding.CopyObjects");
 
 
 struct FStateTreeTest_References : FStateTreeTestBase
@@ -432,7 +437,7 @@ struct FStateTreeTest_References : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_References, "System.StateTree.Binding.References");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_References, "System.StateTree.Binding.References");
 
 struct FStateTreeTest_ReferencesConstness : FStateTreeTestBase
 {
@@ -510,7 +515,7 @@ struct FStateTreeTest_ReferencesConstness : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_ReferencesConstness, "System.StateTree.Binding.ReferencesConstness");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ReferencesConstness, "System.StateTree.Binding.ReferencesConstness");
 
 struct FStateTreeTest_MutableArray : FStateTreeTestBase
 {
@@ -623,7 +628,7 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_MutableArray, "System.StateTree.Binding.MutableArray");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_MutableArray, "System.StateTree.Binding.MutableArray");
 
 struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 {
@@ -753,7 +758,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionTaskWithBinding, "System.StateTree.Binding.TransitionTaskWithBinding");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionTaskWithBinding, "System.StateTree.Binding.TransitionTaskWithBinding");
 
 } // namespace UE::StateTree::Tests
 

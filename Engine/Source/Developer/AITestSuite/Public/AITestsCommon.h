@@ -111,8 +111,8 @@ DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(AITESTSUITE_API, FAITest
 		return true; \
 	} 
 
-#define IMPLEMENT_AI_INSTANT_TEST(TestClass, PrettyName) \
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass##Runner, PrettyName, (EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)) \
+#define IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(TestClass, PrettyName, TestFlags) \
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass##Runner, PrettyName, (TestFlags)) \
 	bool TestClass##Runner::RunTest(const FString& Parameters) \
 	{ \
 		bool bSuccess = false; \
@@ -130,6 +130,9 @@ DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(AITESTSUITE_API, FAITest
 		delete TestInstance; \
 		return bSuccess; \
 	} 
+
+#define IMPLEMENT_AI_INSTANT_TEST(TestClass, PrettyName) \
+	IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(TestClass, PrettyName, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /** 
  *	This macro allows one to implement a whole set of simple tests that share common setups. To use it first implement

@@ -107,7 +107,7 @@ struct FStateTreeTest_FailEnterLinkedAsset : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FailEnterLinkedAsset, "System.StateTree.LinkedAsset.FailEnter");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_FailEnterLinkedAsset, "System.StateTree.LinkedAsset.FailEnter");
 
 struct FStateTreeTest_EnterAndExitLinkedAsset : FStateTreeTestBase
 {
@@ -234,7 +234,7 @@ struct FStateTreeTest_EnterAndExitLinkedAsset : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset, "System.StateTree.LinkedAsset.EnterAndExit");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset, "System.StateTree.LinkedAsset.EnterAndExit");
 
 struct FStateTreeTest_EnterAndExitLinkedAsset2 : FStateTreeTestBase
 {
@@ -378,7 +378,7 @@ struct FStateTreeTest_EnterAndExitLinkedAsset2 : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset2, "System.StateTree.LinkedAsset.EnterAndExit2");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_EnterAndExitLinkedAsset2, "System.StateTree.LinkedAsset.EnterAndExit2");
 
 struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 {
@@ -680,7 +680,7 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_MultipleSameLinkedAsset, "System.StateTree.LinkedAsset.MultipleSameTree");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_MultipleSameLinkedAsset, "System.StateTree.LinkedAsset.MultipleSameTree");
 
 struct FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset : FStateTreeTestBase
 {
@@ -926,12 +926,18 @@ struct FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset : FStateTreeTestBa
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset, "System.StateTree.LinkedAsset.EmptyStateWithTickTransition");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset, "System.StateTree.LinkedAsset.EmptyStateWithTickTransition");
 
 struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
+		if (AutoRTFM::IsTransactional())
+		{
+			// AddExpectedError is currently not supported in AutoRTFM.
+			return true;
+		}
+
 		//Tree 1
 		//	Root
 		//		StateLinkedTree1 (Tree2) -> Next
@@ -1058,7 +1064,8 @@ struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RecursiveLinkedAsset, "System.StateTree.LinkedAsset.RecursiveLinkedAsset");
+// This test invokes editor-only methods which aren't AutoRTFM-safe, so we skip it when AutoRTFM is on.
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_RecursiveLinkedAsset, "System.StateTree.LinkedAsset.RecursiveLinkedAsset");
 
 struct FStateTreeTest_LinkedAssetTransitionSameTick : FStateTreeTestBase
 {
@@ -1199,7 +1206,7 @@ struct FStateTreeTest_LinkedAssetTransitionSameTick : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_LinkedAssetTransitionSameTick, "System.StateTree.LinkedAsset.TransitionSameTick");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_LinkedAssetTransitionSameTick, "System.StateTree.LinkedAsset.TransitionSameTick");
 
 struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
 {
@@ -1494,7 +1501,7 @@ struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Linked_GlobalParameter, "System.StateTree.LinkedAsset.GlobalParameter");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Linked_GlobalParameter, "System.StateTree.LinkedAsset.GlobalParameter");
 
 struct FStateTreeTest_Linked_FinishGlobalTasks : FStateTreeTestBase
 {
@@ -1685,7 +1692,7 @@ struct FStateTreeTest_Linked_FinishGlobalTasks : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Linked_FinishGlobalTasks, "System.StateTree.LinkedAsset.FinishGlobalTasks");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Linked_FinishGlobalTasks, "System.StateTree.LinkedAsset.FinishGlobalTasks");
 
 } // namespace UE::StateTree::Tests
 

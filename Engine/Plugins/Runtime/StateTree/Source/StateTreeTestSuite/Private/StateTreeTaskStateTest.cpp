@@ -170,7 +170,7 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TasksCompletion_AllAny, "System.StateTree.TasksCompletion.AllAny");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_AllAny, "System.StateTree.TasksCompletion.AllAny");
 
 struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 {
@@ -251,7 +251,7 @@ struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TasksCompletion_FailureTasks, "System.StateTree.TasksCompletion.Failure");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_FailureTasks, "System.StateTree.TasksCompletion.Failure");
 
 // test set status with priority
 struct FStateTreeTest_TasksCompletion_Status : FStateTreeTestBase
@@ -432,7 +432,7 @@ struct FStateTreeTest_TasksCompletion_Status : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TasksCompletion_Status, "System.StateTree.TasksCompletion.Status");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_Status, "System.StateTree.TasksCompletion.Status");
 
 } // namespace UE::StateTree::Tests
 

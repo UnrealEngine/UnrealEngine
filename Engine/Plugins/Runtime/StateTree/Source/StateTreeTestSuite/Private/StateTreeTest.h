@@ -30,3 +30,5 @@ class UStateTreeTestSchema2 : public UStateTreeSchema
 	GENERATED_BODY()
 };
 
+#define IMPLEMENT_STATE_TREE_INSTANT_TEST(TestClass, PrettyName) \
+	IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(TestClass, PrettyName, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::SupportsAutoRTFM)

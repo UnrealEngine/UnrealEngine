@@ -445,7 +445,7 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_StatePath_LinkStates, "System.StateTree.StatePath.LinkStates");
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_StatePath_LinkStates, "System.StateTree.StatePath.LinkStates");
 
 } // namespace UE::StateTree::Tests
 
