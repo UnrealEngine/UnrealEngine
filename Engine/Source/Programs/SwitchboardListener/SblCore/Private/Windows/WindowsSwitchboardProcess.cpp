@@ -115,7 +115,7 @@ FWindowsSwitchboardProcess::FCreateProcResult FWindowsSwitchboardProcess::Create
 			InheritableHandles.Add(InParams.StdoutPipe);
 		}
 
-		if (InParams.StderrPipe)
+		if (InParams.StderrPipe && InParams.StderrPipe != InParams.StdoutPipe)
 		{
 			InheritableHandles.Add(InParams.StderrPipe);
 		}
