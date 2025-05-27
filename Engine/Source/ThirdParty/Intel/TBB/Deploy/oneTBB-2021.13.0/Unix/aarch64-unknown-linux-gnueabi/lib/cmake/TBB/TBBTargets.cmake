@@ -19,7 +19,7 @@ set(CMAKE_IMPORT_FILE_VERSION 1)
 set(_cmake_targets_defined "")
 set(_cmake_targets_not_defined "")
 set(_cmake_expected_targets "")
-foreach(_cmake_expected_target IN ITEMS TBB::tbb TBB::tbbmalloc TBB::tbbmalloc_proxy)
+foreach(_cmake_expected_target IN ITEMS TBB::tbb TBB::tbbmalloc)
   list(APPEND _cmake_expected_targets "${_cmake_expected_target}")
   if(TARGET "${_cmake_expected_target}")
     list(APPEND _cmake_targets_defined "${_cmake_expected_target}")
@@ -69,14 +69,6 @@ set_target_properties(TBB::tbb PROPERTIES
 add_library(TBB::tbbmalloc SHARED IMPORTED)
 
 set_target_properties(TBB::tbbmalloc PROPERTIES
-  INTERFACE_COMPILE_DEFINITIONS "\$<\$<CONFIG:DEBUG>:TBB_USE_DEBUG>"
-  INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include"
-)
-
-# Create imported target TBB::tbbmalloc_proxy
-add_library(TBB::tbbmalloc_proxy SHARED IMPORTED)
-
-set_target_properties(TBB::tbbmalloc_proxy PROPERTIES
   INTERFACE_COMPILE_DEFINITIONS "\$<\$<CONFIG:DEBUG>:TBB_USE_DEBUG>"
   INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include"
 )
