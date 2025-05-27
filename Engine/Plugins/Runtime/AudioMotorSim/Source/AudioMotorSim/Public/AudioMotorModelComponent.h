@@ -80,6 +80,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = State)
 	const FAudioMotorSimInputContext& GetCachedInputData() const { return CachedInputContext; }
 
+	template<typename T>
+	TObjectPtr<T> GetMotorSimOfType()
+	{
+		static_assert(TIsDerivedFrom<T, IAudioMotorSim>::Value, "Type must be derived from IAudioMotorSim");
+		
+		for(auto SimIt = SimComponents.CreateIterator(); SimIt; ++SimIt)
+		{
+			if(SimIt->Sim.GetObject())
+			{
+				return Cast<T>(SimIt->Sim.GetObject());		
+			}
+		}
+		
+		return nullptr;
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UE_API void DebugPrintRuntimeInfo() const;
 	UE_API void DebugPrintInputContext() const;
