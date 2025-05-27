@@ -403,6 +403,7 @@ FLinearColor FLinearColor::LinearRGBToHSV() const
 	{
 		return FLinearColor(0.f,0.f,0.f,A);
 	}
+	// RGBMin can be negative ; while that doesn't work great, it also doesn't break the math below
 
 	const float Hue = (RGBMax == RGBMin ? 0.0f :
 					   RGBMax == R    ? FMath::Fmod((((G - B) / RGBRange) * 60.0f) + 360.0f, 360.0f) :
@@ -423,13 +424,13 @@ FLinearColor FLinearColor::LinearRGBToHSV() const
 FLinearColor FLinearColor::HSVToLinearRGB() const
 {
 	// In this color, R = H, G = S, B = V  ; H in [0,360] , S&V in [0,1]
-	const float Hue = R;
-	const float Saturation = G;
-	const float Value = B;
+	const float Hue = fmodf(R,360.f) + 360.f;
+	const float Saturation = FMath::Clamp(G,0.f,1.f);
+	const float Value = B; // Value can be out of [0,1]
 
 	const float HDiv60 = Hue / 60.0f;
-	const float HDiv60_Floor = floorf(HDiv60);
-	const float HDiv60_Fraction = HDiv60 - HDiv60_Floor;
+	const uint32 HDiv60_Floor = (uint32)(HDiv60);
+	const float HDiv60_Fraction = HDiv60 - (float)HDiv60_Floor;
 
 	const float RGBValues[4] = {
 		Value,
@@ -445,7 +446,7 @@ FLinearColor FLinearColor::HSVToLinearRGB() const
 		{3, 1, 0},
 		{0, 1, 2},
 	};
-	const uint32 SwizzleIndex = ((uint32)HDiv60_Floor) % 6;  // use of uint32 ensures SwizzleIndex can't be negative even if Hue was
+	const uint32 SwizzleIndex = HDiv60_Floor % 6;
 
 	return FLinearColor(RGBValues[RGBSwizzle[SwizzleIndex][0]],
 						RGBValues[RGBSwizzle[SwizzleIndex][1]],
