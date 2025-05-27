@@ -24,6 +24,12 @@ FAutoConsoleVariableRef CVarGFNWidgetActionZonesProcessDelay(
 	GFNWidgetActionZonesProcessDelay,
 	TEXT("Intervals in seconds between each processing of the GFN Action Zones"));
 
+static int GFNActionZonesHeightBuffer = 8;
+FAutoConsoleVariableRef CVarGFNActionZonesHeightBuffer(
+	TEXT("GFN.GFNActionZonesHeightBuffer"),
+	GFNActionZonesHeightBuffer,
+	TEXT("Additional buffer zone in pixels, applied to top and down of action zones"));
+
 namespace GeForceNowTrackedWidgetTags
 {
 	FName EditableTextTag = TEXT("EditableText");
@@ -59,9 +65,9 @@ void FWidgetGFNActionZone::UpdateActionZone(TArray<TSharedRef<SWindow>>& SlateWi
 				bWasInteractable = true;
 				GfnRect ActionZoneGFNRect;
 				ActionZoneGFNRect.value1 = ActionZoneRect.Left;
-				ActionZoneGFNRect.value2 = ActionZoneRect.Top;
+				ActionZoneGFNRect.value2 = ActionZoneRect.Top - GFNActionZonesHeightBuffer;
 				ActionZoneGFNRect.value3 = ActionZoneRect.Right;
-				ActionZoneGFNRect.value4 = ActionZoneRect.Bottom;
+				ActionZoneGFNRect.value4 = ActionZoneRect.Bottom + GFNActionZonesHeightBuffer;
 				ActionZoneGFNRect.format = gfnRectLTRB;
 				ActionZoneGFNRect.normalized = false;
 			
