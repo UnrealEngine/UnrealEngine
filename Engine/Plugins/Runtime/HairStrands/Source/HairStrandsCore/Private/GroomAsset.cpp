@@ -3928,16 +3928,12 @@ FName UGroomAsset::GetAssetPathName(int32 LODIndex)
 
 #define DEFINE_GROOM_MEMBER_ACCESSOR_BP(Type, Name)\
 	GROOMASSET_DEFINE_MEMBER_NAME(Name)\
-	UFUNCTION(BlueprintGetter)\
 	GROOMASSET_DEFINE_GET(Type, Name, , , const)\
-	UFUNCTION(BlueprintSetter)\
 	GROOMASSET_DEFINE_SET(Type, Name, , )
 
 #define DEFINE_GROOM_MEMBER_ACCESSOR_BP_ARRAY(Type, Name)\
 	GROOMASSET_DEFINE_MEMBER_NAME(Name)\
-	UFUNCTION(BlueprintGetter)\
 	GROOMASSET_DEFINE_GET(Type, Name, &, , )\
-	UFUNCTION(BlueprintSetter)\
 	GROOMASSET_DEFINE_SET(Type, Name, &, const)\
 	GROOMASSET_DEFINE_GET(Type, Name, &, const, const)
 
