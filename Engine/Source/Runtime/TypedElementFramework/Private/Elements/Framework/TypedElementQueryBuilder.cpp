@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	const UScriptStruct* TypeOptional(FTopLevelAssetPath Name)
 	{
-		return static_cast<UScriptStruct*>(StaticFindObject(UScriptStruct::StaticClass(), Name, EFindObjectFlags::ExactClass));
+		return static_cast<const UScriptStruct*>(StaticFindObject(UScriptStruct::StaticClass(), Name, EFindObjectFlags::ExactClass));
 	}
 
 	const UScriptStruct* operator""_Type(const char* Name, std::size_t NameSize)

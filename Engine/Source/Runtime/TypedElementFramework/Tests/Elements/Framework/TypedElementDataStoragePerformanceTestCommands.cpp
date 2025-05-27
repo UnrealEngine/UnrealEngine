@@ -90,7 +90,7 @@ void UTest_PingPongBetweenPhaseFactory::RegisterQueries(UE::Editor::DataStorage:
 				TArrayView<const RowHandle> Rows(RowPtr, Context.GetRowCount());
 				TArrayView<FTest_PingPongPrePhys> PingPongAs(PingPongAPtr, Context.GetRowCount());
 
-				UScriptStruct* RemovedColumnStruct = FTest_PingPongPrePhys::StaticStruct();
+				const UScriptStruct* RemovedColumnStruct = FTest_PingPongPrePhys::StaticStruct();
 				for (int32 Index = 0, End = Context.GetRowCount(); Index < End; ++Index)
 				{
 					uint64 Value = PingPongAs[Index].Value;
@@ -112,7 +112,7 @@ void UTest_PingPongBetweenPhaseFactory::RegisterQueries(UE::Editor::DataStorage:
 				TArrayView<const RowHandle> Rows(RowPtr, Context.GetRowCount());
 				TArrayView<FTest_PingPongDurPhys> PingPongAs(PingPongBPtr, Context.GetRowCount());
 	
-				UScriptStruct* RemovedColumnStruct = FTest_PingPongDurPhys::StaticStruct();
+				const UScriptStruct* RemovedColumnStruct = FTest_PingPongDurPhys::StaticStruct();
 				for (int32 Index = 0, End = Context.GetRowCount(); Index < End; ++Index)
 				{
 					uint64 Value = PingPongAs[Index].Value;
@@ -134,7 +134,7 @@ void UTest_PingPongBetweenPhaseFactory::RegisterQueries(UE::Editor::DataStorage:
 			TArrayView<const RowHandle> Rows(RowPtr, Context.GetRowCount());
 			TArrayView<FTest_PingPongPostPhys> PingPongAs(PingPongBPtr, Context.GetRowCount());
 
-			UScriptStruct* RemovedColumnStruct = FTest_PingPongPostPhys::StaticStruct();
+			const UScriptStruct* RemovedColumnStruct = FTest_PingPongPostPhys::StaticStruct();
 			for (int32 Index = 0, End = Context.GetRowCount(); Index < End; ++Index)
 			{
 				uint64 Value = PingPongAs[Index].Value;

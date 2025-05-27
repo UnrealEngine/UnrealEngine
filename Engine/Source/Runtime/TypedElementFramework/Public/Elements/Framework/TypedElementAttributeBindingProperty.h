@@ -99,13 +99,13 @@ namespace UE::Editor::DataStorage
 			const PropertyType& Get(const ObjectType& Object) const;
 
 			// Get the bound property for this specified object ptr by providing type information about the object
-			PropertyType& Get(void* Object, const UScriptStruct* Type) const;
+			PropertyType& Get(void* Object, TWeakObjectPtr<const UScriptStruct> Type) const;
 
 			// Get the bound property for this specified object ptr by providing type information about the object
-			const PropertyType& Get(const void* Object, const UScriptStruct* Type) const;
+			const PropertyType& Get(const void* Object, TWeakObjectPtr<const UScriptStruct> Type) const;
 
 			// Returns the stored type information or null if no type was set.
-			const UScriptStruct* GetObjectTypeInfo() const;
+			TWeakObjectPtr<const UScriptStruct> GetObjectTypeInfo() const;
 
 			// Whether or not this property has been bound.
 			bool IsBound() const;
@@ -121,7 +121,7 @@ namespace UE::Editor::DataStorage
 			InternalPropertyType InternalProperty;
 
 			// The type of the object we are bound to
-			UScriptStruct* ObjectTypeInfo = nullptr;
+			TWeakObjectPtr<const UScriptStruct> ObjectTypeInfo = nullptr;
 		};
 	
 		//
@@ -222,33 +222,33 @@ namespace UE::Editor::DataStorage
 		}
 
 		template <typename PropertyType>
-		PropertyType& TProperty<PropertyType>::Get(void* Object, const UScriptStruct* Type) const
+		PropertyType& TProperty<PropertyType>::Get(void* Object, TWeakObjectPtr<const UScriptStruct> Type) const
 		{
 			checkf(Object, TEXT("Nullptr pointer provided to Object while trying to retrieve a property value."));
-			checkf(Type, TEXT("Nullptr pointer provided to Type while trying to retrieve a property value."));
+			checkf(Type.IsValid(), TEXT("Nullptr pointer provided to Type while trying to retrieve a property value."));
 			checkf(IsBound(), TEXT("Attempting to retrieve the value of object type (%s) from a property that wasn't bound."),
 				*Type->GetFName().ToString());
 			ensureMsgf(Type == ObjectTypeInfo, TEXT("Provided object type (%s) did not match bound object type (%s)."),
-				*Type->GetFName().ToString(), ObjectTypeInfo ? *ObjectTypeInfo->GetFName().ToString() : TEXT("<no type>"));
+				*Type->GetFName().ToString(), ObjectTypeInfo.IsValid() ? *ObjectTypeInfo->GetFName().ToString() : TEXT("<no type>"));
 
 			return *Visit([Object](auto&& Prop) { return Prop.Get(Object); }, InternalProperty);
 		}
 
 		template <typename PropertyType>
-		const PropertyType& TProperty<PropertyType>::Get(const void* Object, const UScriptStruct* Type) const
+		const PropertyType& TProperty<PropertyType>::Get(const void* Object, TWeakObjectPtr<const UScriptStruct> Type) const
 		{
 			checkf(Object, TEXT("Nullptr pointer provided to Object while trying to retrieve a property value."));
-			checkf(Type, TEXT("Nullptr pointer provided to Type while trying to retrieve a property value."));
+			checkf(Type.IsValid(), TEXT("Nullptr pointer provided to Type while trying to retrieve a property value."));
 			checkf(IsBound(), TEXT("Attempting to retrieve the value of object type (%s) from a property that wasn't bound."),
 				*Type->GetFName().ToString());
 			ensureMsgf(Type == ObjectTypeInfo, TEXT("Provided object type (%s) did not match bound object type (%s)."),
-				*Type->GetFName().ToString(), ObjectTypeInfo ? *ObjectTypeInfo->GetFName().ToString() : TEXT("<no type>"));
+				*Type->GetFName().ToString(), ObjectTypeInfo.IsValid() ? *ObjectTypeInfo->GetFName().ToString() : TEXT("<no type>"));
 			
 			return *Visit([Object](auto&& Prop) { return Prop.Get(Object); }, InternalProperty);
 		}
 
 		template <typename PropertyType>
-		const UScriptStruct* TProperty<PropertyType>::GetObjectTypeInfo() const
+		TWeakObjectPtr<const UScriptStruct> TProperty<PropertyType>::GetObjectTypeInfo() const
 		{
 			return ObjectTypeInfo;
 		}

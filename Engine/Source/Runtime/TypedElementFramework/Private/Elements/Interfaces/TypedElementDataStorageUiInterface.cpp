@@ -49,7 +49,7 @@ bool FTypedElementWidgetConstructor::Initialize_Internal(const UE::Editor::DataS
 		FName Identifier = UE::Editor::DataStorage::ColumnUtils::GetDynamicColumnIdentifier(Column.Get());
 		if (!Identifier.IsNone())
 		{
-			MatchedDynamicTemplates.Emplace(Cast<UScriptStruct>(Column->GetSuperStruct()), Identifier);
+			MatchedDynamicTemplates.Emplace(Cast<const UScriptStruct>(Column->GetSuperStruct()), Identifier);
 		}
 	}
 	

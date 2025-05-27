@@ -346,12 +346,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		TArray<const UScriptStruct*> Columns;
 		TArray<const UScriptStruct*> Tags;
 
-		UScriptStruct* ColumnType = FColumn::StaticStruct();
-		UScriptStruct* TagType = FTag::StaticStruct();
+		const UScriptStruct* ColumnType = FColumn::StaticStruct();
+		const UScriptStruct* TagType = FTag::StaticStruct();
 		// Not sure if there is a faster way to do this.  Would be nice to iterate only the derived classes
-		for(TObjectIterator< UScriptStruct > It; It; ++It)
+		for(TObjectIterator< const UScriptStruct > It; It; ++It)
 		{
-			UScriptStruct* Struct = *It;
+			const UScriptStruct* Struct = *It;
 
 			if (Struct->IsChildOf(ColumnType) && Struct != ColumnType)
 			{

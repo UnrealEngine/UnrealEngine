@@ -36,19 +36,19 @@ namespace UE::Editor::DataStorage
 				{
 					if (Property.Value.Property.IsBound())
 					{
-						const UScriptStruct* ColumnType = Property.Value.Property.GetObjectTypeInfo();
+						TWeakObjectPtr<const UScriptStruct> ColumnType = Property.Value.Property.GetObjectTypeInfo();
 
 						if(Property.Value.DynamicColumnIdentifier != NAME_None)
 						{
 							ColumnType = Storage->GenerateDynamicColumn(FDynamicColumnDescription{
-								.TemplateType = ColumnType,
+								.TemplateType = ColumnType.Get(),
 								.Identifier = Property.Value.DynamicColumnIdentifier
 							});
 						}
 
-						if(ColumnType)
+						if(ColumnType.IsValid())
 						{
-							if (void* Column = Storage->GetColumnData(Row, ColumnType))
+							if (void* Column = Storage->GetColumnData(Row, ColumnType.Get()))
 							{
 								// We use the original column type (Property.GetObjectTypeInfo()) instead of the dynamic ColumnType
 								// so that the type info in the property matches

@@ -543,7 +543,7 @@ namespace UE::Editor::DataStorage
 	template<typename ColumnType>
 	ColumnType& ICommonQueryWithEnvironmentContext::AddColumn(RowHandle Row, ColumnType&& Column)
 	{
-		UScriptStruct* TypeInfo = ColumnType::StaticStruct();
+		const UScriptStruct* TypeInfo = ColumnType::StaticStruct();
 
 		if constexpr (std::is_move_constructible_v<ColumnType>)
 		{
@@ -565,7 +565,7 @@ namespace UE::Editor::DataStorage
 	template <typename ColumnTypeTemplate>
 	ColumnTypeTemplate* ICommonQueryWithEnvironmentContext::AddColumn(RowHandle Row, const FName& Identifier)
 	{
-		UScriptStruct* TemplateType = ColumnTypeTemplate::StaticStruct();
+		const UScriptStruct* TemplateType = ColumnTypeTemplate::StaticStruct();
 		const FDynamicColumnDescription Description
 		{
 			.TemplateType = TemplateType,
@@ -590,7 +590,7 @@ namespace UE::Editor::DataStorage
 	template <typename ColumnTypeTemplate>
 	ColumnTypeTemplate& ICommonQueryWithEnvironmentContext::AddColumn(RowHandle Row, const FName& Identifier, ColumnTypeTemplate&& Column)
 	{
-		UScriptStruct* TemplateType = ColumnTypeTemplate::StaticStruct();
+		const UScriptStruct* TemplateType = ColumnTypeTemplate::StaticStruct();
 		const FDynamicColumnDescription Description
 		{
 			.TemplateType = TemplateType,

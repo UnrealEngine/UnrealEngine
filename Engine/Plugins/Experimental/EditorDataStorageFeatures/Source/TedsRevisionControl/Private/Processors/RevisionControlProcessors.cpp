@@ -22,7 +22,7 @@ namespace UE::Editor::RevisionControl::Private
 	extern FAutoConsoleVariableRef CVarAutoPopulateState;
 
 	// Update the overlay color for all rows with InColumn
-	void UpdateSCCOverlayStates(UScriptStruct* InColumn)
+	void UpdateSCCOverlayStates(const UScriptStruct* InColumn)
 	{
 		using namespace UE::Editor::DataStorage;
 		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);

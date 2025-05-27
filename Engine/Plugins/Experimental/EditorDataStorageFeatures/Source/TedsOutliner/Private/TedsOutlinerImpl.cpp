@@ -225,7 +225,7 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 		// Grab all UStruct types to see if they derive from FColumn or FTag
 		ForEachObjectOfClass(UScriptStruct::StaticClass(), [&](UObject* Obj)
 		{
-			if (UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
+			if (const UScriptStruct* Struct = Cast<const UScriptStruct>(Obj))
 			{
 				if (Struct->IsChildOf(TedsColumn) || Struct->IsChildOf(TedsTag))
 				{
