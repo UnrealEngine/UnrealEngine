@@ -539,7 +539,7 @@ class _PlatformProvider(object):
                 continue
 
             for item in extras_dir.glob("platform_*.py"):
-                provisions[item.stem[9:]] = item
+                provisions[item.stem[9:].lower()] = item
 
         return provisions
 
