@@ -165,7 +165,7 @@ void UGroomSolverComponent::SelectDynamicCurves()
 						SolverSettings.ObjectDistanceLods.Add(ObjectLod);
 						
 						CurveOffset += NumTotalCurves;
-						PointOffset += FMath::CeilToInt32(NumTotalPoints / static_cast<float>(GroupSize)) * GroupSize;
+						PointOffset += NumTotalPoints;
 					}
 				
 					// Keep it for now for debugging since it is WIP

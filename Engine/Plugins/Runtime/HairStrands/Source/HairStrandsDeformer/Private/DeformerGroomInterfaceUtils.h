@@ -258,12 +258,11 @@ namespace UE::Groom::Private
 		return true;
 	}
 
-	FORCEINLINE void GetGroomGroupElementOffsets(const UGroomComponent* GroomComponent, const FName DomainName, TArray<int32>& GroupOffsets, const int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
+	static void GetGroomGroupElementOffsets(const UGroomComponent* GroomComponent, const FName DomainName, TArray<int32>& GroupOffsets, const bool bSourceElements = false)
 	{
 		if(GroomComponent) 
 		{
 			const uint32 NumGroups = GroomComponent->GetGroupCount();
-			const float GroupAlignment = static_cast<float>(GroupSize);
 			int32 MeshLOD = INDEX_NONE;
 			
 			GroupOffsets.Init(0, NumGroups+1);
@@ -327,14 +326,12 @@ namespace UE::Groom::Private
 						}
 					}
 				}
-				NumElements = (GroupSize == INDEX_NONE) ? NumElements :
-				   FMath::CeilToInt32(NumElements / GroupAlignment) * GroupAlignment;
 			}
 			GroupOffsets[NumGroups] = NumElements;
 		}
 	}
 
-	FORCEINLINE int32 GetGroomInvocationElementCounts(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<int32>& InvocationCounts, int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
+	static int32 GetGroomInvocationElementCounts(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<int32>& InvocationCounts, const bool bSourceElements = false)
 	{
 		TArray<int32> GroupOffsets;
 		int32 TotalCount = 0;
@@ -343,7 +340,7 @@ namespace UE::Groom::Private
 		{
 			if(GroomComponent)
 			{
-				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupOffsets, GroupSize, bSourceElements);
+				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupOffsets, bSourceElements);
 
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
@@ -366,7 +363,7 @@ namespace UE::Groom::Private
 		TArray<const FHairGroupInstance*> GroupInstances;
 	};
 	
-	FORCEINLINE void GetGroomInvocationElementGroups(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<TPair<UGroomAsset*, FGroupElements>>& InvocationGroups, int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
+	FORCEINLINE void GetGroomInvocationElementGroups(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<TPair<UGroomAsset*, FGroupElements>>& InvocationGroups,  const bool bSourceElements = false)
 	{
 		InvocationGroups.Reset();
 		for(const UGroomComponent* GroomComponent : GroomComponents)
@@ -374,7 +371,7 @@ namespace UE::Groom::Private
 			if(GroomComponent)
 			{
 				FGroupElements GroupData;
-				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupData.GroupOffsets, GroupSize, bSourceElements);
+				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupData.GroupOffsets, bSourceElements);
 				
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)

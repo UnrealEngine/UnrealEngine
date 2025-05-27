@@ -217,6 +217,8 @@ void UOptimusGroomAttributeReadDataInterface::GetSupportedInputs(TArray<FShaderF
 
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomAttributeReadParameters, )
 	SHADER_PARAMETER(uint32, NumValues)
+	SHADER_PARAMETER(uint32, BaseValueIndex)
+	SHADER_PARAMETER(uint32, TotalValueCount)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ValueTypedData)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -277,7 +279,7 @@ FOptimusGroomAttributeReadProviderProxy::FOptimusGroomAttributeReadProviderProxy
 	TArray<const UGroomComponent*> GroomComponents;
 	UE::Groom::Private::GatherGroomComponents(MeshComponent, GroomComponents);
 	UE::Groom::Private::GroomComponentsToInstances(GroomComponents, GroupInstances);
-	UE::Groom::Private::GetGroomInvocationElementGroups(GroomComponents,UOptimusGroomExecDataInterface::GetExecutionDomainName(GroomAttributeGroup), GroupElements, INDEX_NONE, true);
+	UE::Groom::Private::GetGroomInvocationElementGroups(GroomComponents,UOptimusGroomExecDataInterface::GetExecutionDomainName(GroomAttributeGroup), GroupElements, true);
 }
 
 bool FOptimusGroomAttributeReadProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -645,6 +647,7 @@ void FOptimusGroomAttributeReadProviderProxy::GatherDispatchData(FDispatchData c
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 
 	int32 InvocationIndex = 0;
+	int32 BaseValueIndex = 0;
 	for (const TPair<UGroomAsset*,UE::Groom::Private::FGroupElements>& AssetPair : GroupElements)
 	{
 		int32 InstanceIndex = 0;
@@ -654,15 +657,31 @@ void FOptimusGroomAttributeReadProviderProxy::GatherDispatchData(FDispatchData c
 			if (const FHairGroupInstance* GroupInstance = AssetPair.Value.GroupInstances[InstanceIndex])
 			{
 				Parameters.NumValues = AssetPair.Value.GroupOffsets[GroupIndex+1]-AssetPair.Value.GroupOffsets[GroupIndex];
+				Parameters.BaseValueIndex = BaseValueIndex;
 				Parameters.ValueTypedData = AttributeValuesResources[InvocationIndex];
+
+				BaseValueIndex += Parameters.NumValues;
 			}
 			else
 			{
 				Parameters.NumValues = 0;
+				Parameters.BaseValueIndex = BaseValueIndex;
 				Parameters.ValueTypedData = FallbackStructuredSRV;
 			}
 			++InstanceIndex;
 			++InvocationIndex;
 		}
 	}
+
+	InvocationIndex = 0;
+	for (const TPair<UGroomAsset*, UE::Groom::Private::FGroupElements>& AssetPair : GroupElements)
+	{
+		for (int32 GroupIndex : AssetPair.Value.GroupIndices)
+		{
+			FParameters& Parameters = ParameterArray[InvocationIndex];
+			Parameters.TotalValueCount = BaseValueIndex;
+			++InvocationIndex;
+		}
+	}
+
 }

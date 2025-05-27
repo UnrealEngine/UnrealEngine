@@ -147,7 +147,7 @@ bool UOptimusGroomSolverComponentSource::GetComponentElementCountsForExecutionDo
 		}
 		else if (DomainName == FSolverExecutionDomains::Points)
 		{
-			TotalCount = UE::Groom::Private::GetGroomInvocationElementCounts(GroomComponents, UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points, LocalElementCounts, GroupSize);
+			TotalCount = UE::Groom::Private::GetGroomInvocationElementCounts(GroomComponents, UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points, LocalElementCounts);
 		}
 		else if (DomainName == FDynamicExecutionDomains::Curves)
 		{

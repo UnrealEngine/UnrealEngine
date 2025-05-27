@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DeformerGroomSolverRead.h"
 
@@ -273,7 +273,7 @@ FComputeDataProviderRenderProxy* UOptimusGroomSolverReadDataProvider::GetRenderP
 				{
 					bResetSimulationCount = 0;
 				}
-			}
+			} 
 			bResetSimulationTrigger = (bResetSimulationCount < MaxResetCount);
 			if(bResetSimulationTrigger)
 			{
@@ -294,9 +294,6 @@ FOptimusGroomSolverReadDataProviderProxy::FOptimusGroomSolverReadDataProviderPro
 	
 	UE::Groom::Private::GetGroomInvocationElementCounts(GroomComponents,
 		UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points, PointsCounts);
-
-	UE::Groom::Private::GetGroomInvocationElementCounts(GroomComponents,
-		UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points, AlignedPoints, UOptimusGroomSolverComponentSource::GroupSize);
 
 	UE::Groom::Private::GetGroomInvocationElementCounts(GroomComponents,
 		UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Curves, CurvesCounts);
@@ -327,7 +324,7 @@ void FOptimusGroomSolverReadDataProviderProxy::GatherPermutations(FPermutationDa
 {
 }
 
-FORCEINLINE void FillElementsData(const TArray<int32>& ElementsCounts, const TArray<int32>& AlignedCounts,
+FORCEINLINE void FillElementsData(const TArray<int32>& ElementsCounts, 
 	TArray<uint32>& ObjectOffsets, TArray<uint32>& ObjectCounts, TArray<int32>& ElementObjects, int32& NumElements)
 {
 	const uint32 NumObjects = ElementsCounts.Num();
@@ -339,7 +336,7 @@ FORCEINLINE void FillElementsData(const TArray<int32>& ElementsCounts, const TAr
 	{
 		ObjectCounts[ObjectIndex] = static_cast<uint32>(ElementsCounts[ObjectIndex]);
 		ObjectOffsets[ObjectIndex] = ElementOffset;
-		ElementOffset += AlignedCounts[ObjectIndex];
+		ElementOffset += ElementsCounts[ObjectIndex];
 	}
 	
 	ObjectOffsets[NumObjects] = ElementOffset;
@@ -362,7 +359,7 @@ void FOptimusGroomSolverReadDataProviderProxy::CreateInternalBuffers(FRDGBuilder
 	TArray<uint32> ObjectNumPoints;
 	TArray<int32> PointObjectIndices;
 
-	FillElementsData(PointsCounts, AlignedPoints, ObjectPointOffsets,  ObjectNumPoints,
+	FillElementsData(PointsCounts, ObjectPointOffsets,  ObjectNumPoints,
 		PointObjectIndices, NumPoints);
 
 	FString BufferName = FString("Hair.Deformer.ObjectPointOffsets");
@@ -394,7 +391,7 @@ void FOptimusGroomSolverReadDataProviderProxy::CreateInternalBuffers(FRDGBuilder
 	TArray<uint32> ObjectNumCurves;
 	TArray<int32> CurveObjectIndices;
 	
-	FillElementsData(CurvesCounts, CurvesCounts, ObjectCurveOffsets,  ObjectNumCurves,
+	FillElementsData(CurvesCounts, ObjectCurveOffsets,  ObjectNumCurves,
 	CurveObjectIndices, NumCurves);
 
 	BufferName = FString("Hair.Deformer.ObjectCurveOffsets");

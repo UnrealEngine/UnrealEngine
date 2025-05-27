@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -127,9 +127,6 @@ private:
 
 	/** Invocation curves count */
 	TArray<int32> CurvesCounts;
-
-	/** Invocation aligned points */
-	TArray<int32> AlignedPoints;
 
 	/** Total number of points */
 	int32 NumPoints = 0;
