@@ -558,7 +558,7 @@ void UPathFollowingComponent::ResumeMove(FAIRequestID RequestID)
 bool UPathFollowingComponent::ShouldCheckPathOnResume() const
 {
 	bool bCheckPath = true;
-	if (NavMovementInterface != NULL)
+	if (NavMovementInterface != nullptr)
 	{
 		float AgentRadius = 0.0f, AgentHalfHeight = 0.0f;
 		NavMovementInterface->GetSimpleCollisionCylinder(AgentRadius, AgentHalfHeight);
@@ -1102,7 +1102,7 @@ void UPathFollowingComponent::UpdatePathSegment()
 			}
 			else
 			{
-				if ((GetOwner() != NULL) && (NavMovementInterface != NULL))
+				if ((GetOwner() != nullptr) && (NavMovementInterface != nullptr))
 				{
 					UE_VLOG(GetOwner(), LogPathFollowing, Verbose, TEXT("Path blocked, but move segment indices are not valid: start %d, end %d of %d"), MoveSegmentStartIndex, MoveSegmentEndIndex, Path->GetPathPoints().Num());
 				}
