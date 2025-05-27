@@ -264,7 +264,7 @@ bool UBaseMeshFromSplinesToolBuilder::CanBuildTool(const FToolBuilderState& Scen
 {
 	int32 NumSplines = ToolBuilderUtil::CountComponents(SceneState, [&](UActorComponent* Object) -> bool
 		{
-			return Object->IsA<USplineComponent>();
+			return Object && Object->IsA<USplineComponent>();
 		});
 	FIndex2i SupportedRange = GetSupportedSplineCountRange();
 	return (NumSplines >= SupportedRange.A && (SupportedRange.B == -1 || NumSplines <= SupportedRange.B));
@@ -274,7 +274,7 @@ void UBaseMeshFromSplinesToolBuilder::InitializeNewTool(UBaseMeshFromSplinesTool
 {
 	TArray<UActorComponent*> Components = ToolBuilderUtil::FindAllComponents(SceneState, [&](UActorComponent* Object)
 		{
-			return Object->IsA<USplineComponent>();
+			return Object && Object->IsA<USplineComponent>();
 		});
 	TArray<TWeakObjectPtr<AActor>> ActorsWithSplines;
 	TSet<AActor*> FoundActors;
