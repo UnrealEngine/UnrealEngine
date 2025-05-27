@@ -2280,11 +2280,11 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 			}
 		}
 
-		FObjectInstancingGraph InstancingGraph;
-		const bool bUseInstancingGraph = PrePopulateInstancingGraphForArchetype(InstancingGraph, OldObject, NewArchetype, &OldToNewInstanceMap);
+		FObjectInstancingGraph PrePopulatedInstancingGraph;
+		const bool bUsePrePopulatedInstancingGraph = PrePopulateInstancingGraphForArchetype(PrePopulatedInstancingGraph, OldObject, NewArchetype, &OldToNewInstanceMap);
 		
 		FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
-		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, bUseInstancingGraph ? &InstancingGraph : nullptr, OldExternalPackage);
+		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr, OldExternalPackage);
 	}
 
 	check(NewUObject != nullptr);
@@ -3314,11 +3314,11 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjec
 		return false;
 	}
 
-	auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
+	auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
 	{
 		InstancingGraph.AddNewObject(Instance, Template);
 
-		ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse](UObject* SubObject)
+		ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
 		{
 			// Skip the object that is about to be re-instantiated
 			if (SubObject == OldInstance)
@@ -3336,9 +3336,17 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(FObjec
 			// Sanitization of the archetype
 			if (SubObjectArchetype->GetOuter() != Template)
 			{
-				UE_LOG(LogClass, Warning, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
+				// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
+				if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+				{
+					SubObjectArchetype = *NewSubObjectArchetype;
+				}
+				else
+				{
+					UE_LOG(LogClass, VeryVerbose, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
 						*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
-				return;
+					return;
+				}
 			}
 
 			GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);

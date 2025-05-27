@@ -50,7 +50,7 @@ struct KISMET_API FBlueprintCompilationManager
 	/**
 	 * Flushes the compilation queue and finishes reinstancing
 	 */
-	static void FlushCompilationQueueAndReinstance();
+	static void FlushCompilationQueueAndReinstance(const bool bFindAndReplaceCDOReferences = false);
 
 	/**
 	 * Immediately compiles the blueprint, no expectation that related blueprints be subsequently compiled.

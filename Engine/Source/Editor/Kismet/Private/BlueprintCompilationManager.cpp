@@ -3147,8 +3147,13 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 					Template = *NewArchetypeTemplate;
 				}
 
-				FObjectInstancingGraph InstancingGraph;
-				const bool bUseInstancingGraph = FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(InstancingGraph, OldInstance, Template, &OldArchetypeToNewArchetype);
+				FObjectInstancingGraph PrePopulatedInstancingGraph;
+				const bool bUsePrePopulatedInstancingGraph = FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(PrePopulatedInstancingGraph, OldInstance, Template, &OldArchetypeToNewArchetype);
+				if (bUsePrePopulatedInstancingGraph)
+				{
+					// Make sure the template object as all it references path up before using to instance another archetype
+					FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(Template, OldArchetypeToNewArchetype);
+				}
 
 				UObject* Destination = GetTransientOuterForRename(OldInstance->GetClass());
 				OldInstance->Rename(
@@ -3163,7 +3168,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 				FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
 				const EObjectFlags FlagMask = RF_Public | RF_ArchetypeObject | RF_Transactional | RF_Transient | RF_TextExportTransient | RF_InheritableComponentTemplate | RF_Standalone; //TODO: what about RF_RootSet?
 
-				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & FlagMask, Template, false, bUseInstancingGraph ? &InstancingGraph : nullptr);
+				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & FlagMask, Template, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr);
 
 				OldArchetypeToNewArchetype.Add(OldInstance, NewArchetype);
 				if (OldToNewTemplatesForClass)
@@ -4236,12 +4241,13 @@ void FBlueprintCompilationManager::FlushCompilationQueue(FUObjectSerializeContex
 	}
 }
 
-void FBlueprintCompilationManager::FlushCompilationQueueAndReinstance()
+void FBlueprintCompilationManager::FlushCompilationQueueAndReinstance(const bool bFindAndReplaceCDOReferences /* = false*/)
 {
 	if(BPCMImpl)
 	{
-		BPCMImpl->FlushCompilationQueueImpl(false, nullptr, nullptr, nullptr);
-		BPCMImpl->FlushReinstancingQueueImpl();
+		TMap<UClass*, TMap<UObject*, UObject*>> OldToNewTemplates;
+		BPCMImpl->FlushCompilationQueueImpl(false, nullptr, nullptr, nullptr, bFindAndReplaceCDOReferences ? &OldToNewTemplates : nullptr);
+		BPCMImpl->FlushReinstancingQueueImpl(bFindAndReplaceCDOReferences, bFindAndReplaceCDOReferences ? &OldToNewTemplates : nullptr);
 
 		BPCMImpl->OldCDOs.Empty();
 	}
