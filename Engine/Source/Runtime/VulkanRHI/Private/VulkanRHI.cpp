@@ -872,6 +872,7 @@ void FVulkanDynamicRHI::InitInstance()
 		const VkPhysicalDeviceLimits& Limits = Device->GetLimits();
 
 		// Initialize the RHI capabilities.
+		GRHINeedsSRVGraphicsNonPixelWorkaround = true;
 		GRHISupportsFirstInstance = true;
 		GRHISupportsDynamicResolution = FVulkanPlatform::SupportsDynamicResolution();
 		GRHISupportsFrameCyclesBubblesRemoval = true;

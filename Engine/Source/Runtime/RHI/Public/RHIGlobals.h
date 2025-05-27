@@ -732,6 +732,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** True if RHI supports supports using any slice or all slices of a texture array as render targets without creating the texture with the TargetArraySlicesIndependently flag. */
 	bool SupportsBindingTexArrayPerSlice = false;
+
+	/** True if RHI needs to manually apply an RHI transition when a resource is flag as SRVGraphicsNonPixel. */
+	bool NeedsSRVGraphicsNonPixelWorkaround = false;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;
@@ -908,6 +911,7 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHISupportsDepthStencilResolve                        GRHIGlobals.SupportsDepthStencilResolve
 #define GRHISupportsLossyFramebufferCompression                GRHIGlobals.SupportsLossyFramebufferCompression
 #define GRHISupportsBindingTexArrayPerSlice					   GRHIGlobals.SupportsBindingTexArrayPerSlice
+#define GRHINeedsSRVGraphicsNonPixelWorkaround 				   GRHIGlobals.NeedsSRVGraphicsNonPixelWorkaround
 
 // Utility Getters
 

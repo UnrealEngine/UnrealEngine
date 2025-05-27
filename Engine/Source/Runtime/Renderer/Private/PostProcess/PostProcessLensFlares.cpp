@@ -4,6 +4,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "GlobalRenderResources.h"
 #include "PostProcess/PostProcessDownsample.h"
 #include "PixelShaderUtils.h"
 #include "TextureResource.h"
@@ -290,6 +291,12 @@ FScreenPassTexture AddLensFlaresPass(
 					FlareViewport.Rect.Max.Y,
 					1.0f);
 
+				// Force a transition to SRVGraphicsNonPixel on a dummy texture to account for VS accessing the texture (using NON_PIXEL_SRV in struct gets merged)
+				if(GRHINeedsSRVGraphicsNonPixelWorkaround)
+				{ 
+					RHICmdList.Transition(FRHITransitionInfo(GDummyTransitionTexture->GetTextureRHI(), ERHIAccess::Unknown, ERHIAccess::SRVGraphicsNonPixel));
+				}
+			
 				// Apply additive blending pipeline state.
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
