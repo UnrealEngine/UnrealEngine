@@ -152,11 +152,6 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 		}
 	}
 
-	// Perhaps we have some of the content already?
-	const char* MessageRight = Response.TEMP_GetMessageRight();
-	const char* BufferRight = Response.GetData() + Response.GetSize();
-	uint32 AlreadyReceived = uint32(ptrdiff_t(BufferRight - MessageRight));
-
 	// HEAD methods
 	if (!Response.HasBody())
 	{
@@ -167,8 +162,18 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	// We're all set to go and get content
 	check(Activity->Dest != nullptr);
 
-	auto NextState = bChunked ? FActivity::EState::RecvStream : FActivity::EState::RecvContent;
-	Activity_ChangeState(Activity, NextState, AlreadyReceived);
+	if (!bChunked)
+	{
+		Activity_ChangeState(Activity, FActivity::EState::RecvContent);
+		return FOutcome::Ok();
+	}
+
+	// Perhaps we have some of the content already?
+	const char* MessageRight = Response.TEMP_GetMessageRight();
+	const char* BufferRight = Response.GetData() + Response.GetSize();
+	uint32 AlreadyReceived = uint32(ptrdiff_t(BufferRight - MessageRight));
+
+	Activity_ChangeState(Activity, FActivity::EState::RecvStream, AlreadyReceived);
 
 	// Copy any of the content we may have already received.
 	if (AlreadyReceived == 0)
@@ -195,21 +200,25 @@ static FOutcome DoRecvContent(FActivity* Activity, FHttpPeer& Peer, int32& MaxRe
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasHttp::DoRecvContent);
 
-	while (true)
-	{
-		const auto& Response = Activity->Buffer;
-		int32 Size = (int32(Response.GetContentLength()) - Activity->StateParam);
-		if (Size == 0)
-		{
-			break;
-		}
+	FMutableMemoryView Dest = Activity->Dest->GetMutableView();
+	Dest = Dest.Right(Dest.GetSize() - Activity->StateParam).Left(MaxRecvSize);
+	MaxRecvSize -= int32(Dest.GetSize());
 
-		FOutcome Outcome = DoRecvPeer(Activity, Peer, MaxRecvSize, Size);
-		if (!Outcome.IsOk())
-		{
-			return Outcome;
-		}
+	auto& Body = Activity->Buffer;
+	FOutcome Outcome = Body.TryRecv(Dest, Peer);
+	if (Outcome.IsError())
+	{
+		Activity_SetError(Activity, Outcome);
+		return Outcome;
 	}
+
+	if (Outcome.IsWaiting())
+	{
+		Activity->StateParam += Outcome.GetResult();
+		return Outcome;
+	}
+
+	check(Activity->StateParam + Outcome.GetResult() == Body.GetContentLength());
 
 #if IAS_HTTP_WITH_PERF
 	Activity->Stopwatch.RecvEnd();

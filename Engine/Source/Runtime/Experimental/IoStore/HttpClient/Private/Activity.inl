@@ -355,6 +355,101 @@ FOutcome FResponseCloak::Parse()
 
 
 
+////////////////////////////////////////////////////////////////////////////////
+class FBodyCloak
+	: public FResponseCloak
+{
+public:
+	using FResponseCloak::FResponseCloak;
+
+	FOutcome	TryRecv(FMutableMemoryView Dest, FHttpPeer& Peer);
+
+private:
+	enum class EState : uint8 { Init, Recv, Done };
+
+	FOutcome	Init(FMutableMemoryView Dest, FHttpPeer& Peer);
+	FOutcome	Recv(FMutableMemoryView Dest, FHttpPeer& Peer);
+	FMemoryView	Overspill;
+	int64		Remaining = 0;
+	EState		State = EState::Init;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FBodyCloak::TryRecv(FMutableMemoryView Dest, FHttpPeer& Peer)
+{
+	FOutcome Outcome = FOutcome::None();
+
+	switch (State)
+	{
+	case EState::Init:		Outcome = Init(Dest, Peer); break;
+	case EState::Recv:		Outcome = Recv(Dest, Peer); break;
+	case EState::Done:		Outcome = FOutcome::Error("Transaction is complete"); break;
+	}
+
+	if (Outcome.IsOk())
+	{
+		State = EState::Done;
+	}
+
+	return Outcome;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FBodyCloak::Init(FMutableMemoryView Dest, FHttpPeer& Peer)
+{
+	const char* DataEnd = GetData() + GetSize();
+	const char* MessageEnd = TEMP_GetMessageRight();
+	uint32 AlreadyReceived = uint32(ptrdiff_t(DataEnd - MessageEnd));
+	if (AlreadyReceived)
+	{
+		Overspill = { (const uint8*)MessageEnd, AlreadyReceived };
+	}
+	
+	Remaining = GetContentLength();
+	check(Remaining > 0);
+	State = EState::Recv;
+	return Recv(Dest, Peer);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FOutcome FBodyCloak::Recv(FMutableMemoryView Dest, FHttpPeer& Peer)
+{
+	int64 OverspillSize = Overspill.GetSize();
+	if (OverspillSize != 0)
+	{
+		int64 Size = FMath::Min<int64>(Dest.GetSize(), OverspillSize);
+		::memcpy(Dest.GetData(), Overspill.GetData(), Size);
+		Dest = Dest.Mid(Size);
+		Overspill = Overspill.Mid(Size);
+		Remaining -= Size;
+		if (Remaining == 0 || Dest.IsEmpty())
+		{
+			int32 Result = int32(Size);
+			return Remaining ? FOutcome::Waiting(Result) : FOutcome::Ok(Result);
+		}
+	}
+
+	auto* Cursor = (char*)(Dest.GetData());
+	uint32 Size = uint32(FMath::Min<int64>(Dest.GetSize(), Remaining));
+	FOutcome Outcome = Peer.Recv(Cursor, Size);
+	if (Outcome.IsError())
+	{
+		return Outcome;
+	}
+
+	int32 Result = Outcome.GetResult();
+	Remaining -= Result;
+	if (Remaining < 0)
+	{
+		return FOutcome::Error("Unexpectedly received too much", int32(Remaining));
+	}
+
+	Result += int32(OverspillSize);
+	return Remaining ? FOutcome::Waiting(Result) : FOutcome::Ok(Result);
+}
+
+
+
 #if IAS_HTTP_WITH_PERF
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -445,7 +540,7 @@ struct alignas(16) FActivity
 	};
 	UPTRINT				SinkParam;
 	FTicketSink			Sink;
-	FResponseCloak		Buffer;
+	FBodyCloak			Buffer;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
