@@ -230,10 +230,14 @@ void UCurveLinearColor::PostEditChangeProperty(struct FPropertyChangedEvent& Pro
 
 void UCurveLinearColor::DrawThumbnail(FCanvas* Canvas, FVector2D StartXY, FVector2D SizeXY)
 {
+	// this draws the curve into the thumbnail texture
+	//	typically start == {0,0} and size == {256,256}
+	// this updates continuously when your mouse hovers over the thumbnail
 	FCanvasTileItem DrawItem(StartXY, FVector2D(1.f, SizeXY.Y), FLinearColor::Black);
 
 	// Render the gradient
 	float Width = SizeXY.X;
+	check( Width > 1.f );
 	for (float x = 0.f; x < Width; ++x)
 	{
 		DrawItem.Position.X = StartXY.X + x;
@@ -246,29 +250,21 @@ void UCurveLinearColor::DrawThumbnail(FCanvas* Canvas, FVector2D StartXY, FVecto
 }
 
 
-void UCurveLinearColor::PushToSourceData(TArray<FFloat16Color> &SrcData, int32 StartXY, FVector2D SizeXY)
+void UCurveLinearColor::PushToSourceData(TArrayView<FFloat16Color> &SrcData, int32 Start, int32 Width)
 {
-	int32 Start = StartXY;
-	for (uint32 y = 0; y < SizeXY.Y; y++)
+	check( Width > 1 );
+	for (int32 x = 0; x < Width; x++)
 	{
-		// Create base mip for the texture we created.
-		for (uint32 x = 0; x < SizeXY.X; x++)
-		{
-			SrcData[Start + x + y*SizeXY.X] = GetLinearColorValue(x * (1.f / (SizeXY.X-1)) );
-		}
+		SrcData[Start + x] = GetLinearColorValue(x * (1.f / (Width-1)) );
 	}
 }
 
-void UCurveLinearColor::PushUnadjustedToSourceData(TArray<FFloat16Color>& SrcData, int32 StartXY, FVector2D SizeXY)
+void UCurveLinearColor::PushUnadjustedToSourceData(TArrayView<FFloat16Color>& SrcData, int32 Start, int32 Width)
 {
-	int32 Start = StartXY;
-	for (uint32 y = 0; y < SizeXY.Y; y++)
+	check( Width > 1 );
+	for (int32 x = 0; x < Width; x++)
 	{
-		// Create base mip for the texture we created.
-		for (uint32 x = 0; x < SizeXY.X; x++)
-		{
-			SrcData[Start + x + y * SizeXY.X] = GetUnadjustedLinearColorValue(x * (1.f / (SizeXY.X-1)));
-		}
+		SrcData[Start + x] = GetUnadjustedLinearColorValue(x * (1.f / (Width-1)) );
 	}
 }
 
@@ -277,6 +273,7 @@ void UCurveLinearColor::OnCurveChanged(const TArray<FRichCurveEditInfo>& Changed
 	Super::OnCurveChanged(ChangedCurveEditInfos);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// this redraws any UCurveLinearColorAtlas that holds me
 	OnUpdateGradient.Broadcast(this);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

@@ -2302,23 +2302,13 @@ UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject*
 	}
 
 	UCurveLinearColorAtlas* Object = NewObject<UCurveLinearColorAtlas>(InParent, Class, Name, Flags);
-	Object->Source.Init(Width, Height, 1, 1, TSF_RGBA16F);
-	const int32 TextureDataSize = IntCastChecked<int32>(Object->Source.CalcMipSize(0));
-	Object->SrcData.AddUninitialized(TextureDataSize);
-	uint32* TextureData = (uint32*)Object->Source.LockMip(0);
-	FFloat16Color InitColor(FLinearColor::White);
-	for (uint32 y = 0; y < Object->TextureSize; y++)
-	{
-		// Create base mip for the texture we created.
-		for (uint32 x = 0; x < Object->TextureSize; x++)
-		{
-			Object->SrcData[x*Object->TextureSize + y] = InitColor;
-		}
-	}
-	FMemory::Memcpy(TextureData, Object->SrcData.GetData(), TextureDataSize);
-	Object->Source.UnlockMip(0);
 
-	Object->UpdateResource();
+	Object->TextureSize = Width;
+	Object->TextureHeight = Height;
+	Object->bSquareResolution = (Width == Height);
+
+	Object->UpdateTextures();
+
 	return Object;
 }
 

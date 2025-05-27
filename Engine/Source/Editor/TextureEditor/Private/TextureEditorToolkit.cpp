@@ -2386,7 +2386,10 @@ void FTextureEditorToolkit::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 	TSharedRef<SWidget> View3DControl = MakeView3DControlWidget();
 
 	UCurveLinearColorAtlas* Atlas = Cast<UCurveLinearColorAtlas>(GetTexture());
-	if (!Atlas)
+	bool bCanRecompress = CanRecompressTexture(GetTexture());
+	bool bIsAtlas = (Atlas != nullptr);
+	
+	if ( bCanRecompress && ! bIsAtlas )
 	{
 		// These actions don't make sense in read-only mode
 		if(GetOpenMethod() == EAssetOpenMethod::Edit)
@@ -2398,8 +2401,10 @@ void FTextureEditorToolkit::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 			}
 			ToolbarBuilder.EndSection();
 		}
-		
+	}
 
+	if ( 1 )
+	{
 		ToolbarBuilder.BeginSection("Channels");
 		{
 			ToolbarBuilder.AddWidget(ChannelControl);
