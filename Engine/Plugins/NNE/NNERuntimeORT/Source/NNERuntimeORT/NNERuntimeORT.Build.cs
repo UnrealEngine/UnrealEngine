@@ -34,10 +34,11 @@ public class NNERuntimeORT : ModuleRules
 				"DX12"
 			});
 
-			if (Version.TryParse(Target.WindowsPlatform.WindowsSdkVersion, out Version WindowsSdkVersion) && WindowsSdkVersion.Build >= 26100 /* Windows 11, version 24H2 */)
-			{
-				PublicDefinitions.Add("ORT_USE_NEW_DXCORE_FEATURES");
-			}
+			// In Engine\Source\ThirdParty\Windows\DX12\DX12.Build.cs, we link against an older version of dxguid.lib, so we can not use the new one.
+			// if (Version.TryParse(Target.WindowsPlatform.WindowsSdkVersion, out Version WindowsSdkVersion) && WindowsSdkVersion.Build >= 26100 /* Windows 11, version 24H2 */)
+			// {
+			// 	PublicDefinitions.Add("ORT_USE_NEW_DXCORE_FEATURES");
+			// }
 		}
 
 		if (Target.bBuildEditor)
