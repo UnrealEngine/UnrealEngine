@@ -220,13 +220,26 @@ namespace uba
 		return overflow == 0;
 	}
 
+	void Rpc_GetWrittenFilesNoLock()
+	{
+		while (true)
+		{
+			RPC_MESSAGE_NO_LOCK(GetWrittenFiles, updateTables)
+			writer.Flush();
+			BinaryReader reader;
+			if (UpdateWrittenFiles(reader))
+				break;
+		}
+	}
+
 	void Rpc_UpdateTables()
 	{
+		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 		u32 directoryTableSize;
 		u32 fileMappingTableSize;
 		bool done;
 		{
-			RPC_MESSAGE(UpdateTables, updateTables)
+			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
 			writer.Flush();
 			BinaryReader reader;
 			directoryTableSize = reader.ReadU32();
@@ -236,7 +249,9 @@ namespace uba
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
 		if (!done)
-			Rpc_GetWrittenFiles();
+			Rpc_GetWrittenFilesNoLock();
+
+		pcs.Leave();
 
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.Parse(fileMappingTableSize);
@@ -244,14 +259,8 @@ namespace uba
 
 	void Rpc_GetWrittenFiles()
 	{
-		while (true)
-		{
-			RPC_MESSAGE(GetWrittenFiles, updateTables)
-			writer.Flush();
-			BinaryReader reader;
-			if (UpdateWrittenFiles(reader))
-				break;
-		}
+		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		Rpc_GetWrittenFilesNoLock();
 	}
 
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)

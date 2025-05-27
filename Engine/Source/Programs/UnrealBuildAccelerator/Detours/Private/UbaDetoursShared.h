@@ -142,4 +142,10 @@ namespace uba
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs); \
 		BinaryWriter writer; \
 		writer.WriteByte(MessageType_##messageName);
+
+	#define RPC_MESSAGE_NO_LOCK(messageName, timerName) \
+		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \
+		TimerScope ts(g_stats.timerName); \
+		BinaryWriter writer; \
+		writer.WriteByte(MessageType_##messageName);
 }
