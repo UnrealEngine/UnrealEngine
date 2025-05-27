@@ -129,6 +129,8 @@ namespace UE::Audio::Insights
 		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() override { return FullTree; }
 		virtual bool ResetTreeData() override;
 
+		virtual int32 GetDisplayedTreeDepth() const override { return static_cast<int32>(TreeViewingMode); }
+
 		void FilterText();
 		void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
 		void SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
@@ -150,17 +152,22 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		bool SelectedItemsIncludesAnAsset() const;
+		bool SelectionIncludesUnpinnedItem() const;
+		void ClearSelection();
+
 		void PinSound();
 		void UnpinSound();
-		bool SelectionIncludesUnpinnedItem() const;
 
 		void PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems);
 		void UnpinSelectedItems(const TSharedPtr<FPinnedSoundEntryWrapper>& PinnedWrapperEntry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems, const bool bSelectionContainsAssets);
+
+		void RecreatePinnedEntries(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 		void MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry, const bool bIsPinned);
 		void InitPinnedItemEntries();
 		void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
 		void UpdatePinnedSection();
+		void RebuildPinnedSection();
 
 #if WITH_EDITOR
 		void BrowseSoundAsset() const;
@@ -186,8 +193,16 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> SoundsFilterBar;
 		TSharedPtr<SWidget> SoundsFilterBarButton;
 
+		enum class ETreeViewingOptions : uint8
+		{
+			FullTree = 0,
+			ExcludingCategories
+		};
+
+		ETreeViewingOptions TreeViewingMode = ETreeViewingOptions::FullTree;
 		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
 		bool bIsPinnedCategoryFilterEnabled = true;
 		bool bShowRecentlyStoppedSounds = false;
+		bool bTreeViewModeChanged = false;
 	};
 } // namespace UE::Audio::Insights

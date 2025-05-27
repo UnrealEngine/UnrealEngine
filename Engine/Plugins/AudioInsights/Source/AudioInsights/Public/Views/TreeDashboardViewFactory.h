@@ -107,6 +107,8 @@ namespace UE::Audio::Insights
 
 		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() { return DataViewEntries; }
 
+		virtual int32 GetDisplayedTreeDepth() const { return 0; }
+
 		virtual bool ResetTreeData()
 		{
 			if (!DataViewEntries.IsEmpty())
@@ -146,7 +148,18 @@ namespace UE::Audio::Insights
 						return InPredicate(*Pair.Value);
 					};
 
-					Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
+					const int32 DepthToDisplay = GetDisplayedTreeDepth();
+					if (DepthToDisplay == 0)
+					{
+						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
+					}
+					else
+					{
+						for (const typename TableProviderType::FEntryPair& Pair : *DeviceData)
+						{
+							TransformDataRecursive(TransformEntry(Pair), InPredicate, DepthToDisplay);
+						}
+					}
 
 					// Sort list
 					RequestSort();
@@ -183,6 +196,8 @@ namespace UE::Audio::Insights
 		void RequestSort();
 		void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
 		void HandleRecursiveExpansion(TSharedPtr<IDashboardDataTreeViewEntry> Item, bool bIsItemExpanded);
+
+		void TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom);
 
 		TSharedPtr<SSearchBox> SearchBoxWidget;
 		FText SearchBoxFilterText;

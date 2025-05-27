@@ -102,6 +102,36 @@ namespace UE::Audio::Insights
 			return SoundEntry.bIsVisible && (bShowRecentlyStoppedSounds || SoundEntry.TimeoutTimestamp == INVALID_TIMEOUT);
 		}
 
+		FSlateColor GetIconColor(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
+		{
+			const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
+
+			switch (SoundDashboardEntry.EntryType)
+			{
+				case ESoundDashboardEntryType::MetaSound:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.MetaSoundColor"));
+
+				case ESoundDashboardEntryType::SoundCue:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"));
+
+				case ESoundDashboardEntryType::ProceduralSource:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"));
+
+				case ESoundDashboardEntryType::SoundWave:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"));
+
+				case ESoundDashboardEntryType::SoundCueTemplate:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueTemplateColor"));
+
+				case ESoundDashboardEntryType::Pinned:
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"));
+
+				case ESoundDashboardEntryType::None:
+				default:
+					return FSlateColor(FColor::White);
+			}
+		};
+
 		void CacheInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
 		{
 			for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : SoundEntry.Children)
@@ -882,37 +912,6 @@ namespace UE::Audio::Insights
 		{
 			const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
 
-			// Custom color for root item icons
-			const auto GetIconColor = [](const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
-			{
-				const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InEntry);
-
-				switch (SoundDashboardEntry.EntryType)
-				{
-				case ESoundDashboardEntryType::MetaSound:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.MetaSoundColor"));
-
-				case ESoundDashboardEntryType::SoundCue:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"));
-
-				case ESoundDashboardEntryType::ProceduralSource:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"));
-
-				case ESoundDashboardEntryType::SoundWave:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"));
-
-				case ESoundDashboardEntryType::SoundCueTemplate:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueTemplateColor"));
-
-				case ESoundDashboardEntryType::Pinned:
-					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"));
-
-				case ESoundDashboardEntryType::None:
-				default:
-					return FSlateColor(FColor::White);
-				}
-			};
-
 			return SNew(SHorizontalBox)
 				.Visibility_Lambda([InRowWidget]()
 				{
@@ -930,7 +929,12 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					IconName != NAME_None 
-						? SNew(SImage).ColorAndOpacity(GetIconColor(InRowData)).Image(FSlateStyle::Get().GetBrush(IconName)) 
+						? SNew(SImage)
+						.ColorAndOpacity_Lambda([InRowData]() 
+						{
+							return GetIconColor(InRowData);
+						})
+						.Image(FSlateStyle::Get().GetBrush(IconName)) 
 						: SNullWidget::NullWidget
 				]
 				// Text
@@ -939,7 +943,11 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+					.Font_Lambda([this, InRowData]()
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InRowData);
+						return SoundDashboardEntry.bIsCategory ? FCoreStyle::Get().GetFontStyle("BoldFont") : FCoreStyle::Get().GetFontStyle("NormalFont");
+					})
 					.Text(InValueText)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
@@ -953,6 +961,12 @@ namespace UE::Audio::Insights
 					.Text_Lambda([this, InRowData]()
 					{
 						const uint32 TotalNumChildren = CountNumChildren(*InRowData, bShowRecentlyStoppedSounds);
+
+						if (TreeViewingMode != ETreeViewingOptions::FullTree && TotalNumChildren == 0)
+						{
+							return FText::GetEmpty();
+						}
+
 						return FText::FromString("(" + FString::FromInt(TotalNumChildren) + ")");
 					})
 				];
@@ -1041,6 +1055,14 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(SImage)
+					.ColorAndOpacity_Lambda([this, InRowData]()
+					{
+						if (IsRootItem(InRowData))
+						{
+							return GetIconColor(InRowData);
+						}
+						return FSlateColor(FColor::White);
+					})
 					.Image(FSlateStyle::Get().GetBrush(ColumnData.GetIconName(InRowData.Get())))
 				]
 				// Text
@@ -1069,7 +1091,7 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			if (IsRootItem(InRowData))
+			if (IsRootItem(InRowData) && TreeViewingMode == ETreeViewingOptions::FullTree)
 			{
 				return SNullWidget::NullWidget;
 			}
@@ -1109,6 +1131,11 @@ namespace UE::Audio::Insights
 			{
 				const FSoundDashboardEntry& SoundEntry = CastEntry(*Item);
 
+				if (TreeViewingMode != ETreeViewingOptions::FullTree && SoundEntry.bIsCategory && SoundEntry.EntryType != ESoundDashboardEntryType::Pinned)
+				{
+					return EVisibility::Collapsed;
+				}
+
 				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
 				{
 					if (!bIsPinnedCategoryFilterEnabled || (SoundEntry.bIsCategory && CountNumChildren(*Item, bShowRecentlyStoppedSounds, true /*bIncludeTimingOutSounds*/) == 0))
@@ -1131,6 +1158,15 @@ namespace UE::Audio::Insights
 	void FSoundDashboardViewFactory::ProcessEntries(FTraceTreeDashboardViewFactory::EProcessReason InReason)
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (bTreeViewModeChanged)
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+			{
+				FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+				CacheInitExpandStateRecursive(SoundEntry);
+			}
+		}
 
 		// Filter by category
 		FTraceTreeDashboardViewFactory::FilterEntries<FSoundTraceProvider>([this](IDashboardDataTreeViewEntry& InEntry)
@@ -1190,12 +1226,19 @@ namespace UE::Audio::Insights
 
 			ResetVisibility(*CategoryEntry);
 
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
+			if (TreeViewingMode == ETreeViewingOptions::FullTree)
 			{
-				if (Entry.IsValid() && bFilterHasText)
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
 				{
-					SetFilteredVisibility(*Entry, FilterString);
+					if (Entry.IsValid() && bFilterHasText)
+					{
+						SetFilteredVisibility(*Entry, FilterString);
+					}
 				}
+			}
+			else if (bFilterHasText)
+			{
+				SetFilteredVisibility(*CategoryEntry, FilterString);
 			}
 		}
 	}
@@ -1734,6 +1777,12 @@ namespace UE::Audio::Insights
 		}
 		
 		FullTree.Append(DataViewEntries);
+
+		if (bTreeViewModeChanged)
+		{
+			FilteredEntriesListView->RebuildList();
+			bTreeViewModeChanged = false;
+		}
 	}
 
 	bool FSoundDashboardViewFactory::ResetTreeData()
@@ -1814,7 +1863,52 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowRecentlyStoppedSoundsWidget()
 	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
 		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 8.0f)
+			[
+				SNew(SCheckBox)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ShowCategoriesTooltip", "Shows categories"))
+				.IsChecked(TreeViewingMode == ETreeViewingOptions::FullTree ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					TreeViewingMode = NewState == ECheckBoxState::Checked ? ETreeViewingOptions::FullTree : ETreeViewingOptions::ExcludingCategories;
+					UpdateFilterReason = EProcessReason::FilterUpdated;
+					ClearSelection();
+
+					bTreeViewModeChanged = true;
+				})
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					[
+						SNew(SImage)
+				 		.Image_Lambda([this]()
+				 		{
+				 			const FName IconName = TreeViewingMode == ETreeViewingOptions::FullTree ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
+				 			return FSlateStyle::Get().GetBrush(IconName);
+				 		})
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("SoundsDashboard_ShowStoppedSounds", "Show Categories"))
+					]
+				]
+			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(8.0f, 8.0f)
@@ -2033,68 +2127,6 @@ namespace UE::Audio::Insights
 		return false;
 	}
 
-	void FSoundDashboardViewFactory::PinSound()
-	{
-		if (FilteredEntriesListView.IsValid())
-		{
-			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
-			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
-
-			for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
-			{
-				// If only categories are selected, pin the entire category
-				if (SelectedItems.Contains(Entry) && !bSelectionContainsAssets)
-				{
-					for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
-					{
-						MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
-						CreatePinnedEntry(ChildEntry);
-					}
-				}
-				else
-				{
-					PinSelectedItems(Entry, SelectedItems);
-				}
-			}
-			
-			// Make sure to clear the selection and the internal selector in SListView
-			// to ensure no shared references keep the entry alive past the point
-			// it has been removed from the dashboard
-			FilteredEntriesListView->ClearSelection();
-			FilteredEntriesListView->SetSelection(nullptr);
-		}
-	}
-
-	void FSoundDashboardViewFactory::UnpinSound()
-	{
-		if (FilteredEntriesListView.IsValid() && PinnedItemEntries.IsValid())
-		{
-			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
-			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
-
-			// If the user has only selected the pinned item row, unpin everything
-			if (SelectedItems.Num() == 1 && SelectedItems[0] == PinnedItemEntries->GetPinnedSectionEntry())
-			{
-				for (TSharedPtr<IDashboardDataTreeViewEntry>& OriginalChildEntry : DataViewEntries)
-				{
-					MarkBranchAsPinned(OriginalChildEntry, false /*bIsPinned*/);
-				}
-				
-				PinnedItemEntries.Reset();
-			}
-			else
-			{
-				UnpinSelectedItems(PinnedItemEntries, SelectedItems, bSelectionContainsAssets);
-			}
-			
-			// Make sure to clear the selection and the internal selector in SListView
-			// to ensure no shared references keep the entry alive past the point
-			// it has been removed from the dashboard
-			FilteredEntriesListView->ClearSelection();
-			FilteredEntriesListView->SetSelection(nullptr);
-		}
-	}
-
 	bool FSoundDashboardViewFactory::SelectionIncludesUnpinnedItem() const
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -2122,26 +2154,104 @@ namespace UE::Audio::Insights
 		return false;
 	}
 
-	void FSoundDashboardViewFactory::PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems)
+	void FSoundDashboardViewFactory::ClearSelection()
 	{
-		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+		// Make sure to clear the selection and the internal selector in SListView
+		// to ensure no shared references keep the entry alive past the point
+		// it has been removed from the dashboard
+		FilteredEntriesListView->ClearSelection();
+		FilteredEntriesListView->SetSelection(nullptr);
+	}
+
+	void FSoundDashboardViewFactory::PinSound()
+	{
+		if (FilteredEntriesListView.IsValid())
 		{
-			if (SelectedItems.Contains(Child))
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
+
+			for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
 			{
-				if (IsRootItem(Entry.ToSharedRef()))
+				// If only categories are selected, pin the entire category
+				if (SelectedItems.Contains(Entry) && !bSelectionContainsAssets)
 				{
-					MarkBranchAsPinned(Child, true /*bIsPinned*/);
-					CreatePinnedEntry(Child);
+					for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+					{
+						MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
+						CreatePinnedEntry(ChildEntry);
+					}
 				}
 				else
 				{
-					MarkBranchAsPinned(Entry, true /*bIsPinned*/);
-					CreatePinnedEntry(Entry);
+					PinSelectedItems(Entry, SelectedItems);
 				}
+			}
+			
+			ClearSelection();
+		}
+	}
+
+	void FSoundDashboardViewFactory::UnpinSound()
+	{
+		if (FilteredEntriesListView.IsValid() && PinnedItemEntries.IsValid())
+		{
+			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> SelectedItems = FilteredEntriesListView->GetSelectedItems();
+			const bool bSelectionContainsAssets = SelectedItemsIncludesAnAsset();
+
+			// If the user has only selected the pinned item row, unpin everything
+			if (SelectedItems.Num() == 1 && SelectedItems[0] == PinnedItemEntries->GetPinnedSectionEntry())
+			{
+				for (TSharedPtr<IDashboardDataTreeViewEntry>& OriginalChildEntry : DataViewEntries)
+				{
+					MarkBranchAsPinned(OriginalChildEntry, false /*bIsPinned*/);
+				}
+				
+				PinnedItemEntries.Reset();
 			}
 			else
 			{
-				PinSelectedItems(Child, SelectedItems);
+				UnpinSelectedItems(PinnedItemEntries, SelectedItems, bSelectionContainsAssets);
+			}
+			
+			ClearSelection();
+		}
+	}
+
+	void FSoundDashboardViewFactory::PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (SelectedItems.Contains(Entry) && (!IsRootItem(Entry.ToSharedRef()) || TreeViewingMode != ETreeViewingOptions::FullTree))
+		{
+			const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+			if (SoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+			{
+				MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+				CreatePinnedEntry(Entry);
+			}
+		}
+		else 
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+			{
+				if (SelectedItems.Contains(Child))
+				{
+					if (TreeViewingMode == ETreeViewingOptions::FullTree && IsRootItem(Entry.ToSharedRef()))
+					{
+						MarkBranchAsPinned(Child, true /*bIsPinned*/);
+						CreatePinnedEntry(Child);
+					}
+					else
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+					}
+				}
+				else
+				{
+					PinSelectedItems(Child, SelectedItems);
+				}
 			}
 		}
 	}
@@ -2213,6 +2323,41 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundDashboardViewFactory::RecreatePinnedEntries(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
+
+		if (Entry->Children.IsEmpty() && SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+		{
+			MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+			CreatePinnedEntry(Entry);
+		}
+		else
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : Entry->Children)
+			{
+				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+				{
+					if (TreeViewingMode == ETreeViewingOptions::FullTree && SoundEntry.bIsCategory)
+					{
+						MarkBranchAsPinned(Child, true /*bIsPinned*/);
+						CreatePinnedEntry(Child);
+					}
+					else
+					{
+						MarkBranchAsPinned(Entry, true /*bIsPinned*/);
+						CreatePinnedEntry(Entry);
+						break;
+					}
+				}
+				else
+				{
+					RecreatePinnedEntries(Child);
+				}
+			}
+		}
+	}
+
 	void FSoundDashboardViewFactory::MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry, const bool bIsPinned)
 	{
 		FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Entry);
@@ -2248,58 +2393,65 @@ namespace UE::Audio::Insights
 		// The pinned area will delete itself once empty
 		InitPinnedItemEntries();
 
-		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
-
-		// Check if category is already in the list, if so we need to merge
-		bool bFoundExistingCategory = false;
-		for (TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategoryEntry : PinnedItemEntries->PinnedWrapperChildren)
+		if (TreeViewingMode != ETreeViewingOptions::FullTree)
 		{
-			if (!PinnedCategoryEntry.IsValid())
-			{
-				continue;
-			}
-
-			const FSoundDashboardEntry& PinnedCategorySoundDashboardEntry = CastEntry(*PinnedCategoryEntry->GetPinnedSectionEntry());
-
-			if (PinnedCategorySoundDashboardEntry.EntryType == SoundEntry.EntryType)
-			{
-				bFoundExistingCategory = true;
-
-				const TSharedPtr<IDashboardDataTreeViewEntry>* FoundExisingEntry = PinnedCategorySoundDashboardEntry.Children.FindByPredicate([&SoundEntry](const TSharedPtr<IDashboardDataTreeViewEntry> PinnedEntry)
-				{
-					if (!PinnedEntry.IsValid())
-					{
-						return false;
-					}
-
-					const FSoundDashboardEntry& ExistingPinnedEntry = CastEntry(*PinnedEntry);
-					return ExistingPinnedEntry.PlayOrder == SoundEntry.PlayOrder;
-				});
-
-				// If we didn't find this entry already inside the pinned area, add it here
-				if (FoundExisingEntry == nullptr)
-				{
-					PinnedCategoryEntry->AddChildEntry(Entry);
-				}
-				break;
-			}
+			PinnedItemEntries->AddChildEntry(Entry);
 		}
-
-		// if we haven't found an existing pinned category, create a new one and add this item
-		if (!bFoundExistingCategory)
+		else
 		{
-			for (const TSharedPtr<IDashboardDataTreeViewEntry>& DataCategoryEntry : DataViewEntries)
+			const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+
+			// Check if category is already in the list, if so we need to merge
+			bool bFoundExistingCategory = false;
+			for (TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategoryEntry : PinnedItemEntries->PinnedWrapperChildren)
 			{
-				if (SoundEntry.EntryType == CastEntry(*DataCategoryEntry).EntryType)
+				if (!PinnedCategoryEntry.IsValid())
 				{
-					TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
-					NewPinnedCategoryEntry->Children.Reset();
-					NewPinnedCategoryEntry->bShouldForceExpandChildren = true;
+					continue;
+				}
 
-					TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
-					PinnedCategory->AddChildEntry(Entry);
+				const FSoundDashboardEntry& PinnedCategorySoundDashboardEntry = CastEntry(*PinnedCategoryEntry->GetPinnedSectionEntry());
 
+				if (PinnedCategorySoundDashboardEntry.EntryType == SoundEntry.EntryType)
+				{
+					bFoundExistingCategory = true;
+
+					const TSharedPtr<IDashboardDataTreeViewEntry>* FoundExisingEntry = PinnedCategorySoundDashboardEntry.Children.FindByPredicate([&SoundEntry](const TSharedPtr<IDashboardDataTreeViewEntry> PinnedEntry)
+					{
+						if (!PinnedEntry.IsValid())
+						{
+							return false;
+						}
+
+						const FSoundDashboardEntry& ExistingPinnedEntry = CastEntry(*PinnedEntry);
+						return ExistingPinnedEntry.PlayOrder == SoundEntry.PlayOrder;
+					});
+
+					// If we didn't find this entry already inside the pinned area, add it here
+					if (FoundExisingEntry == nullptr)
+					{
+						PinnedCategoryEntry->AddChildEntry(Entry);
+					}
 					break;
+				}
+			}
+
+			// if we haven't found an existing pinned category, create a new one and add this item
+			if (!bFoundExistingCategory)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& DataCategoryEntry : DataViewEntries)
+				{
+					if (SoundEntry.EntryType == CastEntry(*DataCategoryEntry).EntryType)
+					{
+						TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
+						NewPinnedCategoryEntry->Children.Reset();
+						NewPinnedCategoryEntry->bShouldForceExpandChildren = true;
+
+						TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
+						PinnedCategory->AddChildEntry(Entry);
+
+						break;
+					}
 				}
 			}
 		}
@@ -2312,6 +2464,11 @@ namespace UE::Audio::Insights
 			return;
 		}
 
+		if (bTreeViewModeChanged)
+		{
+			RebuildPinnedSection();
+		}
+
 		PinnedItemEntries->CleanUp();
 
 		if (FPinnedSoundEntryWrapperPrivate::CanBeDeleted(PinnedItemEntries))
@@ -2321,6 +2478,36 @@ namespace UE::Audio::Insights
 		else
 		{
 			PinnedItemEntries->UpdateParams();
+		}
+	}
+
+	void FSoundDashboardViewFactory::RebuildPinnedSection()
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!PinnedItemEntries.IsValid())
+		{
+			return;
+		}
+
+		PinnedItemEntries.Reset();
+		InitPinnedItemEntries();
+
+		for (TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+			if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry && SoundEntry.bIsCategory)
+			{
+				for (TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+				{
+					MarkBranchAsPinned(ChildEntry, true /*bIsPinned*/);
+					CreatePinnedEntry(ChildEntry);
+				}
+			}
+			else
+			{
+				RecreatePinnedEntries(Entry);
+			}
 		}
 	}
 

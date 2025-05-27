@@ -269,11 +269,7 @@ namespace UE::Audio::Insights
 	void FTraceTreeDashboardViewFactory::RequestSort()
 	{
 		SortTable();
-
-		if (FilteredEntriesListView.IsValid())
-		{
-			FilteredEntriesListView->RequestTreeRefresh();
-		}
+		RefreshFilteredEntriesListView();
 	}
 
 	void FTraceTreeDashboardViewFactory::OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode)
@@ -298,6 +294,26 @@ namespace UE::Audio::Insights
 		}
 
 		FilteredEntriesListView->SetItemExpansion(Item, bIsItemExpanded);
+	}
+
+	void FTraceTreeDashboardViewFactory::TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom)
+	{
+		if (!OriginalEntry.IsValid() || !FilterPredicate(*OriginalEntry))
+		{
+			return;
+		}
+
+		if (DepthToDisplayFrom == 0 || OriginalEntry->Children.IsEmpty())
+		{
+			DataViewEntries.Add(OriginalEntry);
+		}
+		else
+		{
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : OriginalEntry->Children)
+			{
+				TransformDataRecursive(Child, FilterPredicate, DepthToDisplayFrom - 1);
+			}
+		}
 	}
 
 	void FTraceTreeDashboardViewFactory::Tick(float InElapsed)
