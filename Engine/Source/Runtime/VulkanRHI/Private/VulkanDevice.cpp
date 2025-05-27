@@ -1661,7 +1661,7 @@ void FVulkanDevice::GetCalibrationTimestamp(FVulkanTiming& InOutTiming)
 	else
 	{
 		InOutTiming.GPUTimestamp = 0;
-		InOutTiming.CPUTimestamp = 0;
+		InOutTiming.CPUTimestamp = FPlatformTime::Cycles64();
 	}
 }
 #else
