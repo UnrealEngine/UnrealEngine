@@ -20,4 +20,14 @@ namespace Audio
 		virtual uint32 GetCurrentLifetime() const { return 0; };
 		virtual void Reset() {};
 	};
+
+	namespace SimpleAllocBasePrivate
+	{
+		// This is what's defined in MemoryBase, so follow it here. 
+		FORCEINLINE static uint32 GetDefaultSizeToAlignment(const uint32 InSize)
+		{
+			check(InSize > 0);
+			return InSize >= 16 ? 16 : 8;
+		};
+	}
 }
