@@ -55,7 +55,7 @@ static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncCompilat
 //	default is 4 GB
 static TAutoConsoleVariable<int32> CVarAsyncAssetCompilationMemoryPerCore(
 	TEXT("Editor.AsyncAssetCompilationMemoryPerCore"),
-	4,
+	1,
 	TEXT("How much memory (in GB) should tasks reserve that report a required memory amount Unknown (-1).\n"),
 	ECVF_Default);
 
