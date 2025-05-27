@@ -109,6 +109,12 @@ void FInstalledPlatformInfo::ParsePlatformConfiguration(FString PlatformConfigur
 	}
 }
 
+FInstalledPlatformInfo& FInstalledPlatformInfo::Get()
+{
+	static FInstalledPlatformInfo InfoSingleton;
+	return InfoSingleton;
+}
+
 bool FInstalledPlatformInfo::IsValidConfiguration(const EBuildConfiguration Configuration, EProjectType ProjectType) const
 {
 	return ContainsValidConfiguration(

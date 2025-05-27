@@ -69,11 +69,7 @@ public:
 	/**
 	 * Accessor for singleton
 	 */
-	static FInstalledPlatformInfo& Get()
-	{
-		static FInstalledPlatformInfo InfoSingleton;
-		return InfoSingleton;
-	}
+	static UE_API FInstalledPlatformInfo& Get();
 
 	/**
 	 * Queries whether a configuration is valid for any available platform
