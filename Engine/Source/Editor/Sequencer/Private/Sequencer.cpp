@@ -7617,6 +7617,19 @@ void FSequencer::SelectObject(FGuid ObjectBinding)
 	}
 }
 
+void FSequencer::DeselectObject(FGuid ObjectBinding)
+{
+	using namespace UE::Sequencer;
+
+	FObjectBindingModelStorageExtension* ObjectStorage = ViewModel->GetRootModel()->CastDynamic<FObjectBindingModelStorageExtension>();
+	check(ObjectStorage);
+
+	if (TSharedPtr<FObjectBindingModel> Model = ObjectStorage->FindModelForObjectBinding(ObjectBinding))
+	{
+		ViewModel->GetSelection()->Outliner.Deselect(Model);
+	}
+}
+
 void FSequencer::SelectTrack(UMovieSceneTrack* Track)
 {
 	using namespace UE::Sequencer;

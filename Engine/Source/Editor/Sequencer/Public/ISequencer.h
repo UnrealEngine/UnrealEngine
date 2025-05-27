@@ -702,6 +702,9 @@ public:
 	/** Selects an object by GUID */
 	virtual void SelectObject(FGuid ObjectBinding) = 0;
 
+	/** Deselects an object by GUID */
+	virtual void DeselectObject(FGuid ObjectBinding) = 0;
+
 	/** Selects a track */
 	virtual void SelectTrack(UMovieSceneTrack* Track) = 0;
 

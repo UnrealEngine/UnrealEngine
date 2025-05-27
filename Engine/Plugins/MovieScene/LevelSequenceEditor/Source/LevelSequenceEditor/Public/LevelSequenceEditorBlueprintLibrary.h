@@ -221,6 +221,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static void SelectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
 
+	/** Deselect bindings */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static void DeselectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
+
 	/** Empties the current selection. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static void EmptySelection();

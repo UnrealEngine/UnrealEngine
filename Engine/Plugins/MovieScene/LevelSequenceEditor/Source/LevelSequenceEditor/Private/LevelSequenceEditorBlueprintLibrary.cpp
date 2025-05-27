@@ -613,6 +613,17 @@ void ULevelSequenceEditorBlueprintLibrary::SelectBindings(const TArray<FMovieSce
 	}
 }
 
+void ULevelSequenceEditorBlueprintLibrary::DeselectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings)
+{
+	if (CurrentSequencer.IsValid())
+	{
+		for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+		{
+			CurrentSequencer.Pin()->DeselectObject(ObjectBinding.BindingID);
+		}
+	}
+}
+
 void ULevelSequenceEditorBlueprintLibrary::EmptySelection()
 {
 	if (CurrentSequencer.IsValid())
