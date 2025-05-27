@@ -114,8 +114,20 @@ void FPixelShaderInOut_MainPS(
 #endif
 
 	// Apply any fixed color.
-	BaseColor =  lerp(BaseColor, RuntimeVirtualTexturePassParameters.DebugParams.xyz, RuntimeVirtualTexturePassParameters.DebugParams.w);
-	Displacement = lerp(Displacement, RuntimeVirtualTexturePassParameters.DebugParams.x, RuntimeVirtualTexturePassParameters.DebugParams.w);
+	if (RuntimeVirtualTexturePassParameters.FixedColor.w > 0)
+	{
+		BaseColor = lerp(BaseColor, RuntimeVirtualTexturePassParameters.FixedColor.xyz, RuntimeVirtualTexturePassParameters.FixedColor.w);
+		Displacement = lerp(Displacement, RuntimeVirtualTexturePassParameters.FixedColor.x, RuntimeVirtualTexturePassParameters.FixedColor.w);
+	}
+
+	// Apply mip debug color.
+	if (RuntimeVirtualTexturePassParameters.MipColorAndSize.w < 1)
+	{
+		if (any(abs(ScreenPosition.xy) > RuntimeVirtualTexturePassParameters.MipColorAndSize.w))
+		{
+			BaseColor = RuntimeVirtualTexturePassParameters.MipColorAndSize.xyz;
+		}
+	}
 
 #if OUT_BASECOLOR
 	Out.MRT[0] = float4(BaseColor, 1.f) * Opacity;

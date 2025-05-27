@@ -40,16 +40,25 @@ static FAutoConsoleCommand CVarVTShowDecodeErrors(
 		})
 );
 
-namespace TextureBorderGenerator
-{
-	static int32 Enabled = 0;
-	static FAutoConsoleVariableRef CVarEnableDebugBorders(
-		TEXT("r.VT.Borders"),
-		Enabled,
-		TEXT("If > 0, debug borders will enabled\n")
-		/*,ECVF_ReadOnly*/
-	);
-}
+/** Fill virtual texture borders (or full tiles) with mip colors. */
+static TAutoConsoleVariable<int32> CVarVirtualTextureBorders(
+	TEXT("r.VT.Borders"),
+	0,
+	TEXT("Sets the virtual texture tile border size, in texels, that is filled with debug mip colors.\n")
+	TEXT("Size may be rounded up for block compressed textures."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { GetRendererModule().FlushVirtualTextureCache(); }),
+	ECVF_RenderThreadSafe
+);
+
+/** Select a single mip level to apply mip colors to. This can be useful for highlighting mip 0 sampling issues. */
+static TAutoConsoleVariable<int32> CVarVirtualTextureBordersMip(
+	TEXT("r.VT.Borders.Mip"),
+	-1,
+	TEXT("Set a single mip level that r.VT.Borders will apply to.\n")
+	TEXT("-1 (default) applies to all mip levels."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { GetRendererModule().FlushVirtualTextureCache(); }),
+	ECVF_RenderThreadSafe
+);
 
 struct FTranscodeTask
 {
@@ -221,9 +230,14 @@ struct FTranscodeTask
 			}
 
 			// Bake debug borders directly into the tile pixels
-			if (TextureBorderGenerator::Enabled)
+			const int32 DebugBorderSize = CVarVirtualTextureBorders.GetValueOnAnyThread();
+			if (DebugBorderSize > 0)
 			{
-				BakeDebugInfo(StagingBufferForLayer, TilePixelSize, TilePixelSize, TileBorderPixelSize + 4, LayerFormat, vLevel);
+				const int32 DebugBorderMip = CVarVirtualTextureBordersMip.GetValueOnAnyThread();
+				if (DebugBorderMip < 0 || DebugBorderMip == vLevel)
+				{
+					BakeDebugInfo(StagingBufferForLayer, TilePixelSize, TilePixelSize, TileBorderPixelSize + DebugBorderSize, LayerFormat, vLevel);
+				}
 			}
 		}
 
