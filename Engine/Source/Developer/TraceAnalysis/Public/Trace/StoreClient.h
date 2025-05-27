@@ -8,40 +8,42 @@
 #include "Templates/UniquePtr.h"
 #include "Trace/DataStream.h"
 
+#define UE_API TRACEANALYSIS_API
+
 namespace UE {
 namespace Trace {
 
 class IInDataStream;
 
 ////////////////////////////////////////////////////////////////////////////////
-class TRACEANALYSIS_API FStoreClient
+class FStoreClient
 {
 public:
-	struct TRACEANALYSIS_API FStatus
+	struct FStatus
 	{
-		FUtf8StringView	GetStoreDir() const;
-		uint32			GetRecorderPort() const;
-		uint32			GetStorePort() const;
-		bool			GetSponsored() const;
-		uint32			GetChangeSerial() const;
-		uint32			GetSettingsSerial() const;
-		void			GetWatchDirectories(TArray<FString>& OutDirs) const;
+		UE_API FUtf8StringView	GetStoreDir() const;
+		UE_API uint32			GetRecorderPort() const;
+		UE_API uint32			GetStorePort() const;
+		UE_API bool				GetSponsored() const;
+		UE_API uint32			GetChangeSerial() const;
+		UE_API uint32			GetSettingsSerial() const;
+		UE_API void				GetWatchDirectories(TArray<FString>& OutDirs) const;
 	};
 
-	struct TRACEANALYSIS_API FVersion
+	struct FVersion
 	{
-		uint32			GetMajorVersion() const;
-		uint32			GetMinorVersion() const;
-		FUtf8StringView GetConfiguration() const;
+		UE_API uint32			GetMajorVersion() const;
+		UE_API uint32			GetMinorVersion() const;
+		UE_API FUtf8StringView	GetConfiguration() const;
 	};
 
-	struct TRACEANALYSIS_API FTraceInfo
+	struct FTraceInfo
 	{
-		FUtf8StringView	GetName() const;
-		uint32			GetId() const;
-		uint64			GetSize() const;
-		uint64			GetTimestamp() const;
-		FUtf8StringView GetUri() const;
+		UE_API FUtf8StringView	GetName() const;
+		UE_API uint32			GetId() const;
+		UE_API uint64			GetSize() const;
+		UE_API uint64			GetTimestamp() const;
+		UE_API FUtf8StringView	GetUri() const;
 	};
 
 	struct FTraceData
@@ -50,42 +52,44 @@ public:
 		using TUniquePtr<IInDataStream>::TUniquePtr;
 	};
 
-						~FStoreClient() = default;
-	static FStoreClient* Connect(const TCHAR* Host, uint32 Port = 0);
-	bool				Reconnect(const TCHAR* Host, uint32 Port);
-	void				operator delete (void* Addr);
-	bool				IsValid() const;
-	uint32				GetStoreAddress() const;
-	uint32				GetStorePort() const;
-	const FStatus*		GetStatus() const;
-	const FVersion*		GetVersion() const;
-	uint32				GetTraceCount() const;
-	const FTraceInfo*	GetTraceInfo(uint32 Index) const;
-	const FTraceInfo*	GetTraceInfoById(uint32 Id) const;
-	FTraceData			ReadTrace(uint32 Id) const;
-	bool				SetStoreDirectories(const TCHAR* StoreDir, const TArray<FString>& AddWatchDirs, const TArray<FString>& RemoveWatchDirs);
-	bool				SetSponsored(bool bSponsored);
+								~FStoreClient() = default;
+	static UE_API FStoreClient* Connect(const TCHAR* Host, uint32 Port = 0);
+	UE_API bool					Reconnect(const TCHAR* Host, uint32 Port);
+	UE_API void					operator delete (void* Addr);
+	UE_API bool					IsValid() const;
+	UE_API uint32				GetStoreAddress() const;
+	UE_API uint32				GetStorePort() const;
+	UE_API const FStatus*		GetStatus() const;
+	UE_API const FVersion*		GetVersion() const;
+	UE_API uint32				GetTraceCount() const;
+	UE_API const FTraceInfo*	GetTraceInfo(uint32 Index) const;
+	UE_API const FTraceInfo*	GetTraceInfoById(uint32 Id) const;
+	UE_API FTraceData			ReadTrace(uint32 Id) const;
+	UE_API bool					SetStoreDirectories(const TCHAR* StoreDir, const TArray<FString>& AddWatchDirs, const TArray<FString>& RemoveWatchDirs);
+	UE_API bool					SetSponsored(bool bSponsored);
 
-	struct TRACEANALYSIS_API FSessionInfo
+	struct FSessionInfo
 	{
-		uint32			GetId() const;
-		uint32			GetTraceId() const;
-		uint32			GetIpAddress() const;
-		uint32			GetControlPort() const;
+		UE_API uint32			GetId() const;
+		UE_API uint32			GetTraceId() const;
+		UE_API uint32			GetIpAddress() const;
+		UE_API uint32			GetControlPort() const;
 	};
-	uint32				GetSessionCount() const;
-	const FSessionInfo* GetSessionInfo(uint32 Index) const;
-	const FSessionInfo* GetSessionInfoById(uint32 Id) const;
-	const FSessionInfo* GetSessionInfoByTraceId(uint32 TraceId) const;
-	const FSessionInfo* GetSessionInfoByGuid(const FGuid& TraceGuid) const;
+	UE_API uint32				GetSessionCount() const;
+	UE_API const FSessionInfo*	GetSessionInfo(uint32 Index) const;
+	UE_API const FSessionInfo*	GetSessionInfoById(uint32 Id) const;
+	UE_API const FSessionInfo*	GetSessionInfoByTraceId(uint32 TraceId) const;
+	UE_API const FSessionInfo*	GetSessionInfoByGuid(const FGuid& TraceGuid) const;
 
 private:
-						FStoreClient() = default;
-						FStoreClient(const FStoreClient&) = delete;
-						FStoreClient(const FStoreClient&&) = delete;
-	void				operator = (const FStoreClient&) = delete;
-	void				operator = (const FStoreClient&&) = delete;
+								FStoreClient() = default;
+								FStoreClient(const FStoreClient&) = delete;
+								FStoreClient(const FStoreClient&&) = delete;
+	void						operator = (const FStoreClient&) = delete;
+	void						operator = (const FStoreClient&&) = delete;
 };
 
 } // namespace Trace
 } // namespace UE
+
+#undef UE_API

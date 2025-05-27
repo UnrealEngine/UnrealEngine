@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 
+#define UE_API TRACEANALYSIS_API
+
 class FMessageLog;
 
 namespace UE {
@@ -28,27 +30,27 @@ DECLARE_DELEGATE_TwoParams(FMessageDelegate, EAnalysisMessageSeverity, FStringVi
  * with how it should be analyzed. Note that the processing (and thus analysis)
  * happens on another thread.
  */
-class TRACEANALYSIS_API FAnalysisProcessor
+class FAnalysisProcessor
 {
 public:
 	/** Checks if this object instance is valid and currently processing */
-	bool IsActive() const;
+	UE_API bool IsActive() const;
 
 	/** End processing a trace stream. */
-	void Stop();
+	UE_API void Stop();
 
 	/** Wait for the entire stream to have been processed and analysed. */
-	void Wait();
+	UE_API void Wait();
 
 	/** Pause or resume the processing.
 	 * @param bState Pause if true, resume if false. */
-	void Pause(bool bState);
+	UE_API void Pause(bool bState);
 
 
-						~FAnalysisProcessor();
+						UE_API ~FAnalysisProcessor();
 						FAnalysisProcessor() = default;
-						FAnalysisProcessor(FAnalysisProcessor&& Rhs);
-	FAnalysisProcessor&	operator = (FAnalysisProcessor&&);
+						UE_API FAnalysisProcessor(FAnalysisProcessor&& Rhs);
+	UE_API FAnalysisProcessor&	operator = (FAnalysisProcessor&&);
 
 private:
 	friend				class FAnalysisContext;
@@ -64,20 +66,20 @@ private:
  * Used to describe how a log of trace events should be analyzed and being the
  * analysis on a particular trace stream.  
  */
-class TRACEANALYSIS_API FAnalysisContext
+class FAnalysisContext
 {
 public:
 	/** Adds an analyzer instance that will subscribe to and receive event data
 	 * from the trace stream. */
-	void AddAnalyzer(IAnalyzer& Analyzer);
+	UE_API void AddAnalyzer(IAnalyzer& Analyzer);
 
 	/** Adds a callback to recieve important messages. */
-	void SetMessageDelegate(FMessageDelegate Delegate);
+	UE_API void SetMessageDelegate(FMessageDelegate Delegate);
 
 	/** Creates and starts analysis returning an FAnalysisProcessor instance which
 	 * represents the analysis and affords some control over it.
 	 * @param DataStream Input stream of trace log data to be analysed. */
-	FAnalysisProcessor Process(IInDataStream& DataStream);
+	UE_API FAnalysisProcessor Process(IInDataStream& DataStream);
 
 private:
 	TArray<IAnalyzer*>	Analyzers;
@@ -86,3 +88,5 @@ private:
 
 } // namespace Trace
 } // namespace UE
+
+#undef UE_API

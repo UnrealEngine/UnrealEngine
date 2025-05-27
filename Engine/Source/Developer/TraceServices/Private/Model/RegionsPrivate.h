@@ -7,6 +7,8 @@
 #include "TraceServices/Model/Regions.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API TRACESERVICES_API
+
 namespace TraceServices
 {
 class FRegionProvider;
@@ -20,7 +22,7 @@ class FStringStore;
  *	A View onto a set of Timing Regions, sorted into a stack of individual lanes without overlaps for display,
  *	optionally filtered by Category
  */
-class TRACESERVICES_API FRegionTimeline : public IRegionTimeline
+class FRegionTimeline : public IRegionTimeline
 {
 public:
 	virtual ~FRegionTimeline() = default;
@@ -30,19 +32,19 @@ public:
 	/**
 	 * @return the category of this timeline if filtered or nullptr
 	 */
-	const TCHAR* GetCategory() const override;
+	UE_API const TCHAR* GetCategory() const override;
 
 	/**
 	 * @return the number of lanes
 	 */
-	int32 GetLaneCount() const override;
+	UE_API int32 GetLaneCount() const override;
 
 	/**
 	 * Direct access to a certain lane at a given index/depth.
 	 * The pointer is valid only in the current read scope.
 	 * @return a pointer to the lane at the specified depth index or nullptr if Index is invalid
 	 */
-	const FRegionLane* GetLane(int32 Index) const override;
+	UE_API const FRegionLane* GetLane(int32 Index) const override;
 
 	/**
 	 * Enumerates all regions that overlap a certain time interval. Will enumerate by depth but does not expose lanes.
@@ -50,23 +52,23 @@ public:
 	 * @param Callback a callback called for each region. Return false to abort iteration.
 	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
 	 */
-	bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion& /*Region*/)> Callback) const override;
+	UE_API bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion& /*Region*/)> Callback) const override;
 
 	/**
 	 * Will call Callback(Lane, Depth) for each lane in order.
 	 */
-	void EnumerateLanes(TFunctionRef<void(const FRegionLane& /*Lane*/, const int32 /*Depth*/)> Callback) const override;
+	UE_API void EnumerateLanes(TFunctionRef<void(const FRegionLane& /*Lane*/, const int32 /*Depth*/)> Callback) const override;
 
 private:
 	friend class FRegionProvider;
 	/*
 	 * Inserts a new Region into the stack, returns the created Region to allow the update of the region end time when it closes
 	 */
-	FTimeRegion*  InsertNewRegion(double BeginTime, const TCHAR* Name, uint64 Id, const TCHAR* Category);
+	UE_API FTimeRegion*  InsertNewRegion(double BeginTime, const TCHAR* Name, uint64 Id, const TCHAR* Category);
 
 private:
 	/// Update the depth member of a region to allow overlapping regions to be displayed on separate lanes.
-	int32 CalculateRegionDepth(const FTimeRegion& Item) const;
+	UE_API int32 CalculateRegionDepth(const FTimeRegion& Item) const;
 	
 	// Closed regions
 	TArray<FRegionLane> Lanes;
@@ -154,3 +156,5 @@ private:
 };
 
 } // namespace TraceServices
+
+#undef UE_API

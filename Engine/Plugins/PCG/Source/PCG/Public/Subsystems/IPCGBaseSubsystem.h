@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -35,9 +35,9 @@ class IPCGBaseSubsystem
 {
 
 public:
-	PCG_API virtual ~IPCGBaseSubsystem() = default;
+	virtual ~IPCGBaseSubsystem() = default;
 
-	PCG_API virtual UWorld* GetSubsystemWorld() const { return nullptr; }
+	virtual UWorld* GetSubsystemWorld() const { return nullptr; }
 
 	PCG_API void InitializeBaseSubsystem();
 	PCG_API void DeinitializeBaseSubsystem();
@@ -117,7 +117,7 @@ protected:
 	
 	PCG_API void CancelGeneration(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources);
 	
-	PCG_API virtual void CancelGenerationInternal(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources) {};
+	virtual void CancelGenerationInternal(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources) {};
 	
 	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
 

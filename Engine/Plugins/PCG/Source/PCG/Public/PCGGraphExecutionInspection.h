@@ -23,7 +23,7 @@ public:
 	{
 		FNodeExecutedNotificationData(const FPCGStack& InStack, const PCGUtils::FCallTime& InTimer) : Stack(InStack), Timer(InTimer) {}
 		// Important implementation note: some logic in WasNodeExecuted relies on the fact we don't use the timer for the operator== and hash functions.
-		friend PCG_API uint32 GetTypeHash(const FNodeExecutedNotificationData& NotifData) { return GetTypeHash(NotifData.Stack); }
+		friend uint32 GetTypeHash(const FNodeExecutedNotificationData& NotifData) { return GetTypeHash(NotifData.Stack); }
 		bool operator==(const FNodeExecutedNotificationData& OtherNotifData) const { return Stack == OtherNotifData.Stack; }
 
 		FPCGStack Stack;

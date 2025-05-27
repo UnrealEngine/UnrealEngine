@@ -6,6 +6,8 @@
 
 #include "HarmonixMusicAsset.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 /**
  * This file defines a UHarmonixMusicAsset, an implementation of the pure virtual IMusicalAsset 
  * interface that will act as a base class for UHarmonixMetasoundMusicAsset and UHarmonixWaveMusicAsset.
@@ -22,8 +24,8 @@ class UMidiFile;
  * for UHarmonixMetasoundMusicAsset and UHarmonixWaveMusicAsset. As such, it can return an
  * FMusicHandle when it is asked to PrepareToPlay or Play.
  */
-UCLASS(BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix MetaSound Music"))
-class HARMONIXMETASOUND_API UHarmonixMusicAsset : public UObject, public IMusicalAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix MetaSound Music"))
+class UHarmonixMusicAsset : public UObject, public IMusicalAsset
 {
 GENERATED_BODY()
 
@@ -35,10 +37,12 @@ public:
 
 	//** BEGIN IMusicalAsset
 public:
-	virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const override;
-	virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const override;
+	UE_API virtual void CreateFrameBasedMusicMap(UFrameBasedMusicMap* Map) const override;
+	UE_API virtual FMarkerProviderResults GatherMarkers(const UFrameBasedMusicMap* Map) const override;
 protected:
-	virtual FMusicHandle PrepareToPlay_Internal(UObject* PlaybackContext, UAudioComponent* OnComponennt = nullptr, float FromSeconds = 0.0f, bool IsAudition = false) override;
-	virtual FMusicHandle Play_Internal(UObject* PlaybackContext, UAudioComponent* OnComponennt = nullptr, float FromSeconds = 0.0f, bool IsAudition = false) override;
+	UE_API virtual FMusicHandle PrepareToPlay_Internal(UObject* PlaybackContext, UAudioComponent* OnComponennt = nullptr, float FromSeconds = 0.0f, bool IsAudition = false) override;
+	UE_API virtual FMusicHandle Play_Internal(UObject* PlaybackContext, UAudioComponent* OnComponennt = nullptr, float FromSeconds = 0.0f, bool IsAudition = false) override;
 	//** END IMusicalAsset
 };	
+
+#undef UE_API

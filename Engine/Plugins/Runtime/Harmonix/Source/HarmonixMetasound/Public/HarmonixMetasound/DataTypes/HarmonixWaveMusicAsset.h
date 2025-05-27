@@ -7,6 +7,8 @@
 
 #include "HarmonixWaveMusicAsset.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 /**
  * This file defines a UHarmonixMetasoundMusicAsset, an implementation of the UHarmonixMusicAsset
  * class. 
@@ -19,8 +21,8 @@
 class USoundWave;
 class UMidiFile;
 
-UCLASS(BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix Wave Music"))
-class HARMONIXMETASOUND_API UHarmonixWaveMusicAsset : public UHarmonixMusicAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix Wave Music"))
+class UHarmonixWaveMusicAsset : public UHarmonixMusicAsset
 {
 GENERATED_BODY()
 
@@ -29,14 +31,15 @@ public:
 	TObjectPtr<USoundWave> WaveFile;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
-	virtual UMetaSoundSource* GetMetaSoundSource();
+	UE_API virtual UMetaSoundSource* GetMetaSoundSource();
 
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMetaSoundSource> CachedMetasound;
 };
 
+#undef UE_API

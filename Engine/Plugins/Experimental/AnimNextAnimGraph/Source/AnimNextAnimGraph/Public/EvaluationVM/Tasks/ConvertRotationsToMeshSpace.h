@@ -7,19 +7,23 @@
 
 #include "ConvertRotationsToMeshSpace.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextConvertRotationsToMeshSpaceTask : public FAnimNextEvaluationTask
+struct FAnimNextConvertRotationsToMeshSpaceTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextConvertRotationsToMeshSpaceTask)
 
-	static FAnimNextConvertRotationsToMeshSpaceTask Make(const int32 NumPoses);
+	static UE_API FAnimNextConvertRotationsToMeshSpaceTask Make(const int32 NumPoses);
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 private:
 	// The number of poses on the stack to convert
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	int32 NumPoses = 0;
 };
+
+#undef UE_API

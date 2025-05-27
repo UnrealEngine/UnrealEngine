@@ -5,25 +5,27 @@
 #include "ISlateIMContainer.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#define UE_API SLATEIM_API
+
 class SImStackBox;
 
-class SLATEIM_API SImTab : public SDockTab, public ISlateIMContainer
+class SImTab : public SDockTab, public ISlateIMContainer
 {
 	SLATE_DECLARE_WIDGET(SImTab, SDockTab)
 	SLATE_IM_TYPE_DATA(SImTab, ISlateIMContainer)
 	
 public:
-	virtual int32 GetNumChildren() override;
-	virtual FSlateIMChild GetChild(int32 Index) override;
-	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
-	virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
+	UE_API virtual int32 GetNumChildren() override;
+	UE_API virtual FSlateIMChild GetChild(int32 Index) override;
+	UE_API virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
+	UE_API virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
 
 	virtual FSlateIMChild GetContainer() override
 	{
 		return AsShared();
 	}
 
-	void ForceCloseTab();
+	UE_API void ForceCloseTab();
 
 	FName TabId = NAME_None;
 	FSlateIcon TabIcon;
@@ -32,3 +34,5 @@ public:
 private:
 	TSharedPtr<SImStackBox> Container;
 };
+
+#undef UE_API

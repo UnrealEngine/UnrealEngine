@@ -77,7 +77,7 @@ public:
 	/** To be used when a PCG component can not have a world anymore, to unregister itself. */
 	static UE_API UPCGSubsystem* GetSubsystemForCurrentWorld();
 
-	virtual PCG_API UWorld* GetSubsystemWorld() const override { return GetWorld(); }
+	virtual UWorld* GetSubsystemWorld() const override { return GetWorld(); }
 
 	//~ Begin USubsystem Interface.
 	UE_API virtual void Deinitialize() override;

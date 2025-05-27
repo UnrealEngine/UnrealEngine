@@ -11,6 +11,8 @@
 
 #include "InterchangeProjectSettings.generated.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 class UInterchangeSourceData;
 
 USTRUCT(BlueprintType)
@@ -235,8 +237,8 @@ public:
 	static INTERCHANGEENGINE_API TArray<FName> GetGroupNames();
 };
 
-UCLASS()
-class INTERCHANGEENGINE_API UInterchangeProjectSettingsScript : public UObject
+UCLASS(MinimalAPI)
+class UInterchangeProjectSettingsScript : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -246,7 +248,7 @@ public:
 	 * @note: It return duplicated pipeline objects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Settings")
-	static TArray<UInterchangePipelineBase*> GetPipelineArrayFromPipelineStack(const FInterchangePipelineStack& InterchangePipelineStack);
+	static UE_API TArray<UInterchangePipelineBase*> GetPipelineArrayFromPipelineStack(const FInterchangePipelineStack& InterchangePipelineStack);
 
 	/**
 	 * Pipeline stack store SoftObjectPath which are not supported in python, you can use this function to retrieve the object from FInterchangeTranslatorPipelines.
@@ -254,7 +256,7 @@ public:
 	 * @note: It return duplicated pipeline objects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Settings")
-	static TArray<UInterchangePipelineBase*> GetPipelineArrayFromTranslatorPipelines(const FInterchangeTranslatorPipelines& InterchangeTranslatorPipeline);
+	static UE_API TArray<UInterchangePipelineBase*> GetPipelineArrayFromTranslatorPipelines(const FInterchangeTranslatorPipelines& InterchangeTranslatorPipeline);
 
 	/**
 	 * Return the default settings pipeline stack for the specified source data.
@@ -262,7 +264,7 @@ public:
 	 * @note: It return duplicated pipeline objects
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange Settings")
-	static TArray<UInterchangePipelineBase*> GetPipelineStackFromSourceData(const bool bIsSceneImport, const UInterchangeSourceData* SourceData);
+	static UE_API TArray<UInterchangePipelineBase*> GetPipelineStackFromSourceData(const bool bIsSceneImport, const UInterchangeSourceData* SourceData);
 };
 
 UCLASS(config = EditorPerProjectUserSettings, BlueprintType, meta = (DisplayName = Interchange), MinimalAPI)
@@ -302,3 +304,5 @@ private:
 	virtual void PostInitProperties() override;
 #endif
 };
+
+#undef UE_API

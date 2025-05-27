@@ -88,7 +88,7 @@ public:
 	SLATECORE_API bool IsValidCellCoord(const FIntPoint& CellCoord) const;
 	SLATECORE_API bool IsValidCellCoord(const int32 XCoord, const int32 YCoord) const;
 	
-	SLATECORE_API const FVector2f& GetCellSize() const { return CellSize; }
+	const FVector2f& GetCellSize() const { return CellSize; }
 
 	/** Clear the grid */
 	SLATECORE_API void Clear();
@@ -300,7 +300,7 @@ private:
 	/** Remove appended hittest grid that are not valid anymore. */
 	SLATECORE_API void RemoveStaleAppendedHittestGrid();
 
-	SLATECORE_API static constexpr bool IsCompatibleUserIndex(int32 RequestedUserIndex, int32 TestUserIndex)
+	static constexpr bool IsCompatibleUserIndex(int32 RequestedUserIndex, int32 TestUserIndex)
 	{
 		// INDEX_NONE means the user index is compatible with all
 		return RequestedUserIndex == INDEX_NONE || TestUserIndex == INDEX_NONE|| RequestedUserIndex == TestUserIndex;

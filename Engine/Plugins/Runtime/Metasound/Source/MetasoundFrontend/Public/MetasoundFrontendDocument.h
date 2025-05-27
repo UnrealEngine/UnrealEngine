@@ -2104,7 +2104,7 @@ namespace Metasound::Frontend
 	// Provides list of interface members that have been added or removed
 	// when querying if a node's class has been updated. Editor only as 
 	// interface can only be updated from editor builds.
-	struct METASOUNDFRONTEND_API FClassInterfaceUpdates
+	struct FClassInterfaceUpdates
 	{
 		FClassInterfaceUpdates() = default;
 		TArray<const FMetasoundFrontendClassInput*> AddedInputs;

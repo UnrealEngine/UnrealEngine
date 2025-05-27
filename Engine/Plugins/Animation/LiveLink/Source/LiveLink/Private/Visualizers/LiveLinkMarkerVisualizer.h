@@ -8,6 +8,8 @@
 #include "ILiveLinkClient.h"
 #include "LiveLinkMarkerVisualizer.generated.h"
 
+#define UE_API LIVELINK_API
+
 class UMaterialInstanceDynamic;
 
 /**
@@ -23,25 +25,25 @@ enum class EAxisSign : uint8
 /**
  * An Instanced Static Mesh Component to represent Motion Capture marker data locations
  */
-UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "MocapMarkerVisualizer")
-class LIVELINK_API ULiveLinkMarkerVisualizer : public UInstancedStaticMeshComponent
+UCLASS(MinimalAPI, ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "MocapMarkerVisualizer")
+class ULiveLinkMarkerVisualizer : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 	//Sets default values for this component's properties
-	ULiveLinkMarkerVisualizer(const FObjectInitializer& ObjectInitializer);
+	UE_API ULiveLinkMarkerVisualizer(const FObjectInitializer& ObjectInitializer);
 
 	//Destructor
-	~ULiveLinkMarkerVisualizer();
+	UE_API ~ULiveLinkMarkerVisualizer();
 
 	//Called every frame
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Get marker transforms defined in mocap tracking space */
-	TArray<FTransform> GetMarkerTransforms();
+	UE_API TArray<FTransform> GetMarkerTransforms();
 
-	static void DrawLabels(TArray<FName> Labels);
+	static UE_API void DrawLabels(TArray<FName> Labels);
 
 	/** Dynamic material to use on the instance static meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="PerformanceCapture|Visualization")
@@ -73,8 +75,8 @@ public:
 
 protected:
 	
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 
 private:
 	
@@ -86,3 +88,5 @@ private:
 		{case EAxisSign::Positive:return 1.0f; case EAxisSign::Negative:return -1.0f; default: return 1.0f;	}
 	}
 };
+
+#undef UE_API

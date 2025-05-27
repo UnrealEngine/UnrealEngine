@@ -113,7 +113,7 @@ public:
 			return (X == Other.X) && (Y == Other.Y) && (Z == Other.Z) && (Level == Other.Level);
 		}
 
-		friend ENGINE_API uint32 GetTypeHash(const FCellCoord& CellCoord)
+		friend uint32 GetTypeHash(const FCellCoord& CellCoord)
 		{
 			FHashBuilder HashBuilder;
 			HashBuilder << CellCoord.X << CellCoord.Y << CellCoord.Z << PointerHash(CellCoord.Level);

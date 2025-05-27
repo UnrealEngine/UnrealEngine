@@ -145,7 +145,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSelectHiddenTrianglesFromOutsideOptions
+struct FGeometryScriptSelectHiddenTrianglesFromOutsideOptions
 {
 	GENERATED_BODY()
 public:

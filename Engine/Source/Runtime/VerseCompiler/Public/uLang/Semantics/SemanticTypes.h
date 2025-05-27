@@ -456,7 +456,7 @@ private:
     const CTypeBase* _PositiveType;
 };
 
-class VERSECOMPILER_API CCastableType : public CNormalType
+class CCastableType : public CNormalType
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Castable;
@@ -529,7 +529,7 @@ protected:
     const CTypeBase* _SuperType;
 };
 
-class VERSECOMPILER_API CConcreteType : public CNormalType
+class CConcreteType : public CNormalType
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Concrete;

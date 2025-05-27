@@ -8,10 +8,12 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API TRACESERVICES_API
+
 namespace TraceServices
 {
 
-struct TRACESERVICES_API FTimeRegion
+struct FTimeRegion
 {
 	double BeginTime = std::numeric_limits<double>::infinity();
 	double EndTime = std::numeric_limits<double>::infinity();
@@ -23,7 +25,7 @@ struct TRACESERVICES_API FTimeRegion
 	const TCHAR* Category = nullptr;
 };
 
-class TRACESERVICES_API FRegionLane
+class FRegionLane
 {
 	friend class FRegionTimeline;
 
@@ -37,7 +39,7 @@ public:
 	 * @param Callback a callback called for each region. Return false to abort iteration.
 	 * @returns true if the enumeration finished, false if it was aborted by the callback returning false
 	 */
-	bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const;
+	UE_API bool EnumerateRegions(double IntervalStart, double IntervalEnd, TFunctionRef<bool(const FTimeRegion&)> Callback) const;
 
 private:
 	TPagedArray<FTimeRegion> Regions;
@@ -46,7 +48,7 @@ private:
 /*
  *	Sorts a set of Timing Regions into a stack of individual lanes without overlaps for display
  */
-class TRACESERVICES_API IRegionTimeline
+class IRegionTimeline
 {
 public:
 	/**
@@ -80,7 +82,7 @@ public:
 	virtual void EnumerateLanes(TFunctionRef<void(const FRegionLane&, const int32)> Callback) const = 0;
 };
 	
-class TRACESERVICES_API IRegionProvider
+class IRegionProvider
 	: public IProvider
 {
 public:
@@ -152,7 +154,7 @@ public:
 /**
  * The interface to a provider that can consume mutations of region events from a session.
  */
-class TRACESERVICES_API IEditableRegionProvider
+class IEditableRegionProvider
 	: public IEditableProvider
 {
 public:
@@ -210,3 +212,5 @@ TRACESERVICES_API const IRegionProvider& ReadRegionProvider(const IAnalysisSessi
 TRACESERVICES_API IEditableRegionProvider& EditRegionProvider(IAnalysisSession& Session);
 
 } // namespace TraceServices
+
+#undef UE_API

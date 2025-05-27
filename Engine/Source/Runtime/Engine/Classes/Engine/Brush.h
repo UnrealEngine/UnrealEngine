@@ -65,7 +65,7 @@ struct FGeomSelection
 		, SelectionIndex(0)
 	{ }
 
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar,FGeomSelection& MyGeomSelection)
+	friend FArchive& operator<<(FArchive& Ar,FGeomSelection& MyGeomSelection)
 	{
 		return Ar << MyGeomSelection.Type << MyGeomSelection.Index << MyGeomSelection.SelectionIndex;
 	}

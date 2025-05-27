@@ -15,8 +15,8 @@ struct FNavigationMethod
 public:
 	using FDebugWidgetResult = FHittestGrid::FDebuggingFindNextFocusableWidgetArgs::FWidgetResult;
 
-	SLATECORE_API FNavigationMethod() = default;
-	SLATECORE_API virtual ~FNavigationMethod() = default;
+	FNavigationMethod() = default;
+	virtual ~FNavigationMethod() = default;
 	SLATECORE_API virtual void Initialize(const FHittestGrid* InHittestGrid, TArray<FDebugWidgetResult>* InIntermediateResultsPtr);
 	SLATECORE_API virtual TSharedPtr<SWidget> FindNextFocusableWidget(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 InUserIndex);
 	

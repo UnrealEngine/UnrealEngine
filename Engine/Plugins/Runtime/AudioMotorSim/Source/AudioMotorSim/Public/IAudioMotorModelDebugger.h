@@ -11,7 +11,7 @@ namespace AudioMotorModelDebugger
 	extern const AUDIOMOTORSIM_API FLazyName DebuggerModularFeatureName;
 }
 
-class AUDIOMOTORSIM_API IAudioMotorModelDebugger : public IModularFeature
+class IAudioMotorModelDebugger : public IModularFeature
 {
 public:
 	virtual ~IAudioMotorModelDebugger() = default;

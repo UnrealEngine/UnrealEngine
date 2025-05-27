@@ -103,7 +103,7 @@ public:
 	FMeshDescription(FMeshDescription&&) = default;
 	FMeshDescription& operator=(FMeshDescription&&) = default;
 
-	friend MESHDESCRIPTION_API FArchive& operator<<(FArchive& Ar, FMeshDescription& MeshDescription)
+	friend FArchive& operator<<(FArchive& Ar, FMeshDescription& MeshDescription)
 	{
 		MeshDescription.Serialize(Ar);
 		return Ar;

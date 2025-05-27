@@ -4,12 +4,14 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API TRACEANALYSIS_API
+
 ////////////////////////////////////////////////////////////////////////////////
 namespace UE {
 namespace Trace {
 
 ////////////////////////////////////////////////////////////////////////////////
-class TRACEANALYSIS_API FStoreService
+class FStoreService
 {
 public:
 	struct FDesc
@@ -20,10 +22,10 @@ public:
 	};
 
 							~FStoreService() = default;
-	static FStoreService*	Create(const FDesc& Desc);
-	void					operator delete (void* Addr);
-	uint32					GetPort() const;
-	uint32					GetRecorderPort() const;
+	static UE_API FStoreService*	Create(const FDesc& Desc);
+	UE_API void					operator delete (void* Addr);
+	UE_API uint32					GetPort() const;
+	UE_API uint32					GetRecorderPort() const;
 
 private:
 							FStoreService() = default;
@@ -35,3 +37,5 @@ private:
 
 } // namespace Trace
 } // namespace UE
+
+#undef UE_API

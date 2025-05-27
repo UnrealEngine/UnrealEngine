@@ -119,7 +119,7 @@ namespace UE::AnimNext
 		// Pops all scoped interfaces owned by the trait stack that contains the specified trait
 		// An interface can only be popped if it lives at the top of the stack
 		// Returns true if any scoped interfaces were popped, false otherwise
-		UE_API bool PopStackScopedInterfaces(const FTraitBinding& Binding);
+		bool PopStackScopedInterfaces(const FTraitBinding& Binding);
 
 		// Pops all scoped interfaces owned by the specified trait stack
 		// An interface can only be popped if it lives at the top of the stack
@@ -151,7 +151,7 @@ namespace UE::AnimNext
 
 		// Allocates a new node instance from a trait handle
 		// If the desired trait lives in the current parent, a weak handle to it will be returned
-		UE_API FTraitPtr AllocateNodeInstance(const FTraitBinding& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
+		FTraitPtr AllocateNodeInstance(const FTraitBinding& ParentBinding, FAnimNextTraitHandle ChildTraitHandle) const;
 
 		// Allocates a new node instance from a trait handle
 		// If the desired trait lives in the current parent, a weak handle to it will be returned

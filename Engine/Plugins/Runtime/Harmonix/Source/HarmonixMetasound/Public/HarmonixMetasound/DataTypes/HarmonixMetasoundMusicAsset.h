@@ -9,6 +9,8 @@
 
 #include "HarmonixMetasoundMusicAsset.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 /**
  * This file defines a UHarmonixMetasoundMusicAsset, an implementation of the UHarmonixMusicAsset
  * class. 
@@ -23,8 +25,8 @@ class UMidiFile;
  * generate musical time, and a midi file which maps the tempo and time signatures that define the music's
  * form.
  */
-UCLASS(BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix MetaSound Music"))
-class HARMONIXMETASOUND_API UHarmonixMetasoundMusicAsset : public UHarmonixMusicAsset
+UCLASS(MinimalAPI, BlueprintType, Category = "Music", Meta = (DisplayName = "Harmonix MetaSound Music"))
+class UHarmonixMetasoundMusicAsset : public UHarmonixMusicAsset
 {
 GENERATED_BODY()
 
@@ -33,9 +35,10 @@ public:
 	TObjectPtr<UMetaSoundSource> MetaSoundSource;
 
 	UFUNCTION()
-	static bool AssetIsMissingHarmoixMusicInterface(const FAssetData& AssetData);
+	static UE_API bool AssetIsMissingHarmoixMusicInterface(const FAssetData& AssetData);
 
 protected:
 	virtual UMetaSoundSource* GetMetaSoundSource() { return MetaSoundSource; }
 };
 
+#undef UE_API

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 #include "Types/SlateEnums.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+
+#define UE_API TOOLWIDGETS_API
 
 class SBox;
 struct FToolWidget_DragBoxPosition;
@@ -21,7 +23,7 @@ namespace UE::ToolWidgets
  * It anchors the content to the corners of the parent widget: e.g. when a user drags it from the bottom-left to the bottom-right corner and
  * drags the right side of the viewport, the widget moves relative to the right side.
  */
-class TOOLWIDGETS_API SDraggableBoxOverlay : public SCompoundWidget
+class SDraggableBoxOverlay : public SCompoundWidget
 {
 public:
 
@@ -51,10 +53,10 @@ public:
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 SLATE_END_ARGS()
 
-void Construct(const FArguments& InArgs);
+UE_API void Construct(const FArguments& InArgs);
 
 	/** @return The current position of the box on the viewport relative to HAlign and VAlign. */
-	FVector2f GetBoxAlignmentOffset() const;
+	UE_API FVector2f GetBoxAlignmentOffset() const;
 
 	/*
 	 * Sets the content's position relative to the current anchor points.
@@ -63,18 +65,18 @@ void Construct(const FArguments& InArgs);
 	 * @param bInRecomputeAnchorPoints Whether you want HAlign and VAlign recomputed,
 	 *	e.g. if HAlign is currently left, parent is 200 wide, and InOffset.X == 150, this would recompute HAlign to be right.
 	 */
-	void SetBoxAlignmentOffset(const FVector2f& InOffset, bool bInRecomputeAnchorPoints = true);
+	UE_API void SetBoxAlignmentOffset(const FVector2f& InOffset, bool bInRecomputeAnchorPoints = true);
 
-	EHorizontalAlignment GetBoxHorizontalAlignment() const;
-	void SetBoxHorizontalAlignment(EHorizontalAlignment InAlignment);
+	UE_API EHorizontalAlignment GetBoxHorizontalAlignment() const;
+	UE_API void SetBoxHorizontalAlignment(EHorizontalAlignment InAlignment);
 
-	EVerticalAlignment GetBoxVerticalAlignment() const;
-	void SetBoxVerticalAlignment(EVerticalAlignment InAlignment);
+	UE_API EVerticalAlignment GetBoxVerticalAlignment() const;
+	UE_API void SetBoxVerticalAlignment(EVerticalAlignment InAlignment);
 
 	/** Gets information to restore this content's position. This is useful for saving in config files. */
-	FToolWidget_DragBoxPosition GetDragBoxPosition() const;
+	UE_API FToolWidget_DragBoxPosition GetDragBoxPosition() const;
 	/** Restores the content position. This is useful for loading a widget position saved in a config file. */
-	void RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition);
+	UE_API void RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition);
 
 protected:
 
@@ -90,13 +92,15 @@ protected:
 	/** The padding of the content widget. */
 	FMargin Padding;
 
-	FMargin GetPadding() const;
+	UE_API FMargin GetPadding() const;
 
 	/**
 	 * Recomputes HorizontalAlignment and VerticalAlignment if InOffset is too far away from the current corner.
 	 * @param InOffset Offset relative to current HorizontalAlignment and VerticalAlignment
 	 * @return New offset relative to recomputed HorizontalAlignment and VerticalAlignment
 	 */
-	FVector2f RecomputeAnchorPoints(const FVector2f& InOffset);
+	UE_API FVector2f RecomputeAnchorPoints(const FVector2f& InOffset);
 };
 }
+
+#undef UE_API

@@ -7,19 +7,23 @@
 
 #include "ConvertRotationsToLocalSpace.generated.h"
 
+#define UE_API ANIMNEXTANIMGRAPH_API
+
 USTRUCT()
-struct ANIMNEXTANIMGRAPH_API FAnimNextConvertRotationsToLocalSpaceTask : public FAnimNextEvaluationTask
+struct FAnimNextConvertRotationsToLocalSpaceTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextConvertRotationsToLocalSpaceTask)
 
-	static FAnimNextConvertRotationsToLocalSpaceTask Make(const int32 NumPoses);
+	static UE_API FAnimNextConvertRotationsToLocalSpaceTask Make(const int32 NumPoses);
 
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 private:
 	// The number of poses on the stack to convert
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	int32 NumPoses = 0;
 };
+
+#undef UE_API

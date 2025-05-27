@@ -571,7 +571,7 @@ public:
 	 * @param Set Attribute set to serialize.
 	 * @returns Passing down serializing archive.
 	 */
-	friend GEOMETRYCORE_API FArchive& operator<<(FArchive& Ar, FDynamicMeshAttributeSet& Set)
+	friend FArchive& operator<<(FArchive& Ar, FDynamicMeshAttributeSet& Set)
 	{
 		Set.Serialize(Ar, nullptr, false);
 		return Ar;

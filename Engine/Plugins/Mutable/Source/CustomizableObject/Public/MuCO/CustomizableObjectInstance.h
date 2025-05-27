@@ -108,7 +108,7 @@ DECLARE_DYNAMIC_DELEGATE_OneParam(FBakeOperationCompletedDelegate, const FCustom
  * Configuration data structure designed to serve as variable container for the customizable object instance baking methods.
  */
 USTRUCT(BlueprintType, Blueprintable)
-struct CUSTOMIZABLEOBJECT_API FBakingConfiguration
+struct FBakingConfiguration
 {
 	GENERATED_BODY()
 

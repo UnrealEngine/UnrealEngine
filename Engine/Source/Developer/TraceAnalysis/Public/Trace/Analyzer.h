@@ -10,6 +10,8 @@
 
 #include <type_traits>
 
+#define UE_API TRACEANALYSIS_API
+
 namespace UE {
 namespace Trace {
 
@@ -22,7 +24,7 @@ namespace Trace {
  * To analyze a trace, concrete IAnalyzer-derived objects are registered with a
  * FAnalysisContext which is then asked to launch and coordinate the analysis.
  */
-class TRACEANALYSIS_API IAnalyzer
+class IAnalyzer
 {
 public:
 	struct FInterfaceBuilder
@@ -51,29 +53,29 @@ public:
 		FInterfaceBuilder& InterfaceBuilder;
 	};
 
-	struct TRACEANALYSIS_API FEventFieldInfo
+	struct FEventFieldInfo
 	{
 		enum class EType { None, Integer, Float, AnsiString, WideString, Reference8, Reference16, Reference32, Reference64 };
 
 		/** Returns the name of the field. */
-		const ANSICHAR* GetName() const;
+		UE_API const ANSICHAR* GetName() const;
 
 		/** What type of field is this? */
-		EType GetType() const;
+		UE_API EType GetType() const;
 
 		/** Is this field an array-type field? */
-		bool IsArray() const;
+		UE_API bool IsArray() const;
 
 		/** Is this field signed (only relevant for integer types) */
-		bool IsSigned() const;
+		UE_API bool IsSigned() const;
 
 #if UE_TRACE_ANALYSIS_DEBUG_API
 		/** Offset from the start of the event to this field's data. */
-		uint32 GetOffset() const;
+		UE_API uint32 GetOffset() const;
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 		/** Gets the size in bytes for this field */
-		uint8 GetSize() const;
+		UE_API uint8 GetSize() const;
 	};
 
 	struct FEventFieldHandle
@@ -82,34 +84,34 @@ public:
 		int32	Detail;
 	};
 
-	struct TRACEANALYSIS_API FEventTypeInfo
+	struct FEventTypeInfo
 	{
 		/** Each event is assigned a unique ID when logged. Note that this is not
 		 * guaranteed to be the same for the same event from one trace to the next. */
-		uint32 GetId() const;
+		UE_API uint32 GetId() const;
 
 #if UE_TRACE_ANALYSIS_DEBUG_API
 		/** Returns the event's flags. */
-		uint8 GetFlags() const;
+		UE_API uint8 GetFlags() const;
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 		/** The name of the event. */
-		const ANSICHAR* GetName() const;
+		UE_API const ANSICHAR* GetName() const;
 
 		/** Returns the logger name the event is associated with. */
-		const ANSICHAR* GetLoggerName() const;
+		UE_API const ANSICHAR* GetLoggerName() const;
 
 		/** Returns the base size of the event. */
-		uint32 GetSize() const;
+		UE_API uint32 GetSize() const;
 
 		/** The number of member fields this event has. */
-		uint32 GetFieldCount() const;
+		UE_API uint32 GetFieldCount() const;
 
 		/** By-index access to fields' type information. */
-		const FEventFieldInfo* GetFieldInfo(uint32 Index) const;
+		UE_API const FEventFieldInfo* GetFieldInfo(uint32 Index) const;
 
 		/** Returns the field index or -1 (if the event does not contains a field with the specified name). */
-		int32 GetFieldIndex(const ANSICHAR* FieldName) const;
+		UE_API int32 GetFieldIndex(const ANSICHAR* FieldName) const;
 
 		/** Returns a handle that can used to access events' fields. There is
 		 * loose validation via ValueType, but one should still exercise caution
@@ -122,30 +124,30 @@ public:
 		 * where the field is treated untyped data.
 		 * @param Index Index of field.
 		 */
-		FEventFieldHandle GetFieldHandleUnchecked(uint32 Index) const;
+		UE_API FEventFieldHandle GetFieldHandleUnchecked(uint32 Index) const;
 
 	private:
-		FEventFieldHandle GetFieldHandleImpl(const ANSICHAR*, int16&) const;
+		UE_API FEventFieldHandle GetFieldHandleImpl(const ANSICHAR*, int16&) const;
 	};
 
-	struct TRACEANALYSIS_API FArrayReader
+	struct FArrayReader
 	{
 		/* Returns the number of elements in the array. */
-		uint32 Num() const;
+		UE_API uint32 Num() const;
 
 #if UE_TRACE_ANALYSIS_DEBUG_API
 		/* Returns the pointer to the raw data array. */
-		const uint8* GetRawData() const;
+		UE_API const uint8* GetRawData() const;
 
 		/* Returns the size in bytes of the raw data array. */
-		uint32 GetRawDataSize() const;
+		UE_API uint32 GetRawDataSize() const;
 
 		/* Returns the size and type of an array element. */
-		int8 GetSizeAndType() const;
+		UE_API int8 GetSizeAndType() const;
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 	protected:
-		const void* GetImpl(uint32 Index, int8& SizeAndType) const;
+		UE_API const void* GetImpl(uint32 Index, int8& SizeAndType) const;
 	};
 
 	template <typename ValueType>
@@ -169,10 +171,10 @@ public:
 
 	struct FOnEventContext;
 
-	struct TRACEANALYSIS_API FEventData
+	struct FEventData
 	{
 		/** Returns an object describing the underlying event's type. */
-		const FEventTypeInfo& GetTypeInfo() const;
+		UE_API const FEventTypeInfo& GetTypeInfo() const;
 
 		/** Queries the value of a field of the event. It is not necessary to match
 		 * ValueType to the type in the event.
@@ -199,9 +201,9 @@ public:
 		 * agnostic of the field's encoding.
 		  * @param Out Destination object for the field's value.
 		  * @return True if the field was found. */
-		bool GetString(const ANSICHAR* FieldName, FAnsiStringView& Out) const;
-		bool GetString(const ANSICHAR* FieldName, FWideStringView& Out) const;
-		bool GetString(const ANSICHAR* FieldName, FString& Out) const;
+		UE_API bool GetString(const ANSICHAR* FieldName, FAnsiStringView& Out) const;
+		UE_API bool GetString(const ANSICHAR* FieldName, FWideStringView& Out) const;
+		UE_API bool GetString(const ANSICHAR* FieldName, FString& Out) const;
 
 		/** Returns a value of a reference field.
 		 * @param FieldName Name of field
@@ -219,88 +221,88 @@ public:
 		template<typename DefinitionType> TEventRef<DefinitionType> GetDefinitionId() const;
 
 		/** The size of the event in uncompressed bytes excluding the header */
-		uint32 GetSize() const;
+		UE_API uint32 GetSize() const;
 
 		/** Serializes the event to Cbor object.
 		 * @param Recipient of the Cbor serialization. Data is appended to Out. */
-		void SerializeToCbor(TArray<uint8>& Out) const;
+		UE_API void SerializeToCbor(TArray<uint8>& Out) const;
 
 		/**
 		 * Returns the raw pointer to a field value
 		 * @param Handle Handle to field
 		 * @return Untyped pointer to field value
 		 */
-		const void* GetValueRaw(FEventFieldHandle Handle) const;
+		UE_API const void* GetValueRaw(FEventFieldHandle Handle) const;
 
 		/** Returns the event's attachment. Not that this will always return an
 		 * address but if the event has no attachment then reading from that
 		 * address if undefined. */
-		const uint8* GetAttachment() const;
+		UE_API const uint8* GetAttachment() const;
 
 		/** Returns the size of the events attachment, or 0 if none. */
-		uint32 GetAttachmentSize() const;
+		UE_API uint32 GetAttachmentSize() const;
 
 #if UE_TRACE_ANALYSIS_DEBUG_API
 		/** Provides a pointer to the raw event data. */
-		const uint8* GetRawPointer() const;
+		UE_API const uint8* GetRawPointer() const;
 
 		/** Returns the size of the raw event data (including attachment). */
-		uint32 GetRawSize() const;
+		UE_API uint32 GetRawSize() const;
 
 		/** Returns the total uncompressed size of the aux data (including size of aux headers and terminator), in bytes. */
-		uint32 GetAuxSize() const;
+		UE_API uint32 GetAuxSize() const;
 
 		/** Returns the total uncompressed size of the event, in bytes (including headers and aux data). */
-		uint32 GetTotalSize(IAnalyzer::EStyle Style, const IAnalyzer::FOnEventContext& Context, uint32 ProtocolVersion = 7) const;
+		UE_API uint32 GetTotalSize(IAnalyzer::EStyle Style, const IAnalyzer::FOnEventContext& Context, uint32 ProtocolVersion = 7) const;
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 	private:
-		bool IsDefinitionImpl(uint32& OutTypeId) const;
-		const void* GetReferenceValueImpl(const char* FieldName, uint16& OutSizeType, uint32& OutTypeUid) const;
-		const void* GetReferenceValueImpl(uint32 FieldIndex, uint32& OutTypeUid) const;
-		const void* GetValueImpl(const ANSICHAR* FieldName, int8& SizeAndType) const;
-		const FArrayReader* GetArrayImpl(const ANSICHAR* FieldName) const;
+		UE_API bool IsDefinitionImpl(uint32& OutTypeId) const;
+		UE_API const void* GetReferenceValueImpl(const char* FieldName, uint16& OutSizeType, uint32& OutTypeUid) const;
+		UE_API const void* GetReferenceValueImpl(uint32 FieldIndex, uint32& OutTypeUid) const;
+		UE_API const void* GetValueImpl(const ANSICHAR* FieldName, int8& SizeAndType) const;
+		UE_API const FArrayReader* GetArrayImpl(const ANSICHAR* FieldName) const;
 	};
 
-	struct TRACEANALYSIS_API FThreadInfo
+	struct FThreadInfo
 	{
 		/* Returns the trace-specific id for the thread */
-		uint32 GetId() const;
+		UE_API uint32 GetId() const;
 
 		/* Returns the system id for the thread. Because this may not be known by
 		 * trace and because IDs can be reused by the system, relying on the value
 		 * of this is discouraged. */
-		uint32 GetSystemId() const;
+		UE_API uint32 GetSystemId() const;
 
 		/* Returns a hint for use when sorting threads. */
-		int32 GetSortHint() const;
+		UE_API int32 GetSortHint() const;
 
 		/* Returns the thread's name or an empty string */
-		const ANSICHAR* GetName() const;
+		UE_API const ANSICHAR* GetName() const;
 
 		/* Returns the name of the group a thread has been assigned ti, or an empty string */
-		const ANSICHAR* GetGroupName() const;
+		UE_API const ANSICHAR* GetGroupName() const;
 	};
 
-	struct TRACEANALYSIS_API FEventTime
+	struct FEventTime
 	{
 		/** Returns the integer timestamp for the event or zero if there no associated timestamp. */
-		uint64 GetTimestamp() const;
+		UE_API uint64 GetTimestamp() const;
 
 		/** Time of the event in seconds (from the start of the trace). Zero if there is no time for the event. */
-		double AsSeconds() const;
+		UE_API double AsSeconds() const;
 
 		/** Returns a timestamp for the event compatible with FPlatformTime::Cycle64(), or zero if the event has no timestamp. */
-		uint64 AsCycle64() const;
+		UE_API uint64 AsCycle64() const;
 
 		/** Returns a FPlatformTime::Cycle64() value as seconds relative to the start of the trace. */
-		double AsSeconds(uint64 Cycles64) const;
+		UE_API double AsSeconds(uint64 Cycles64) const;
 
 		/** As AsSeconds(Cycles64) but absolute. */
-		double AsSecondsAbsolute(int64 DurationCycles64) const;
+		UE_API double AsSecondsAbsolute(int64 DurationCycles64) const;
 	};
 
-	struct TRACEANALYSIS_API FOnEventContext
+	struct FOnEventContext
 	{
 		const FThreadInfo&	ThreadInfo;
 		const FEventTime&	EventTime;
@@ -499,3 +501,5 @@ TEventRef<DefinitionType> IAnalyzer::FEventData::GetReferenceValue(uint32 FieldI
 
 } // namespace Trace
 } // namespace UE
+
+#undef UE_API

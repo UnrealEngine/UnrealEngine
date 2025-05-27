@@ -195,7 +195,7 @@ class FNetGUIDCache
 {
 public:
 	ENGINE_API FNetGUIDCache(UNetDriver* InDriver, uint64 NetworkGuidSeed = 0);
-	ENGINE_API virtual ~FNetGUIDCache() {};
+	virtual ~FNetGUIDCache() {};
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FNetGUIDCache(FNetGUIDCache&&) = default;

@@ -9,7 +9,7 @@
 namespace TraceServices
 {
 
-struct TRACESERVICES_API FProviderEditScopeLock
+struct FProviderEditScopeLock
 {
 	FProviderEditScopeLock(const IEditableProvider& InProvider)
 		: Provider(InProvider)
@@ -25,7 +25,7 @@ struct TRACESERVICES_API FProviderEditScopeLock
 	const IEditableProvider& Provider;
 };
 
-struct TRACESERVICES_API FProviderReadScopeLock
+struct FProviderReadScopeLock
 {
 	FProviderReadScopeLock(const IProvider& InProvider)
 		: Provider(InProvider)
@@ -51,7 +51,7 @@ struct TRACESERVICES_API FProviderReadScopeLock
 class FProviderLock
 {
 public:
-	struct TRACESERVICES_API FThreadLocalState
+	struct FThreadLocalState
 	{
 		FProviderLock* Lock;
 		int32 ReadLockCount;

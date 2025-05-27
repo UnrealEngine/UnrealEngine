@@ -11,6 +11,8 @@
 
 #include <new>
 
+#define UE_API TRACESERVICES_API
+
 namespace TraceServices
 {
 
@@ -49,7 +51,7 @@ public:
 		//A_xor_B, // live either at A or at B; ({aAf} U {aBf}) \ {aABf}
 	};
 
-	struct TRACESERVICES_API FQueryParams
+	struct FQueryParams
 	{
 		EQueryRule Rule;
 		double TimeA;
@@ -58,32 +60,32 @@ public:
 		double TimeD;
 	};
 
-	struct TRACESERVICES_API FAllocation
+	struct FAllocation
 	{
-		uint32 GetStartEventIndex() const;
-		uint32 GetEndEventIndex() const;
-		double GetStartTime() const;
-		double GetEndTime() const;
-		uint64 GetAddress() const;
-		uint64 GetSize() const;
-		uint32 GetAlignment() const;
-		uint32 GetAllocThreadId() const;
-		uint32 GetFreeThreadId() const;
-		uint32 GetAllocCallstackId() const;
-		uint32 GetFreeCallstackId() const;
-		uint32 GetMetadataId() const;
-		TagIdType GetTag() const;
-		HeapId GetRootHeap() const;
-		bool IsHeap() const;
-		bool IsSwap() const;
+		UE_API uint32 GetStartEventIndex() const;
+		UE_API uint32 GetEndEventIndex() const;
+		UE_API double GetStartTime() const;
+		UE_API double GetEndTime() const;
+		UE_API uint64 GetAddress() const;
+		UE_API uint64 GetSize() const;
+		UE_API uint32 GetAlignment() const;
+		UE_API uint32 GetAllocThreadId() const;
+		UE_API uint32 GetFreeThreadId() const;
+		UE_API uint32 GetAllocCallstackId() const;
+		UE_API uint32 GetFreeCallstackId() const;
+		UE_API uint32 GetMetadataId() const;
+		UE_API TagIdType GetTag() const;
+		UE_API HeapId GetRootHeap() const;
+		UE_API bool IsHeap() const;
+		UE_API bool IsSwap() const;
 	};
 
-	class TRACESERVICES_API FAllocations
+	class FAllocations
 	{
 	public:
-		void operator delete (void* Address);
-		uint32 Num() const;
-		const FAllocation* Get(uint32 Index) const;
+		UE_API void operator delete (void* Address);
+		UE_API uint32 Num() const;
+		UE_API const FAllocation* Get(uint32 Index) const;
 	};
 
 	typedef TUniquePtr<const FAllocations> FQueryResult;
@@ -96,15 +98,15 @@ public:
 		Available,
 	};
 
-	struct TRACESERVICES_API FQueryStatus
+	struct FQueryStatus
 	{
-		FQueryResult NextResult() const;
+		UE_API FQueryResult NextResult() const;
 
 		EQueryStatus Status;
 		mutable UPTRINT Handle;
 	};
 
-	struct TRACESERVICES_API FHeapSpec
+	struct FHeapSpec
 	{
 		HeapId Id;
 		FHeapSpec* Parent;
@@ -192,3 +194,5 @@ TRACESERVICES_API FName GetAllocationsProviderName();
 TRACESERVICES_API const IAllocationsProvider* ReadAllocationsProvider(const IAnalysisSession& Session);
 
 } // namespace TraceServices
+
+#undef UE_API

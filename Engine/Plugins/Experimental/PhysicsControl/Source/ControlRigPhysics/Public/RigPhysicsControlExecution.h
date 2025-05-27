@@ -60,7 +60,7 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 
 // Sets whether a control is enabled
 USTRUCT(meta = (DisplayName = "Set Physics Control Enabled", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlEnabled : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetControlEnabled : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -71,7 +71,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlEnabled : public FRigUn
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -82,7 +82,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlEnabled : public FRigUn
 
 // Sets the custom control point on a control
 USTRUCT(meta = (DisplayName = "Set Physics Control Custom Control Point", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlCustomControlPoint : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchySetControlCustomControlPoint : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -93,7 +93,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlCustomControlPoint : pu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;
@@ -202,7 +202,7 @@ struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 // Sets the target for a physics control and updates the target velocities based on the previews
 // targets (which will be overwritten)
 USTRUCT(meta = (DisplayName = "Update Physics Control Target", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyUpdateControlTarget : public FRigUnit_PhysicsBaseMutable
+struct FRigUnit_HierarchyUpdateControlTarget : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -213,7 +213,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyUpdateControlTarget : public FRig
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsControlComponentKey;

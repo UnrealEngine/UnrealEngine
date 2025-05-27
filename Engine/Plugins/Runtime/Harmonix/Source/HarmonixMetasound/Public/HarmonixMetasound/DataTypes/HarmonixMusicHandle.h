@@ -8,6 +8,8 @@
 #include "UObject/Interface.h"
 #include "HarmonixMusicHandle.generated.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 class UAudioComponent;
 class UHarmonixMusicAsset;
 class UMusicClockComponent;
@@ -25,29 +27,29 @@ class USoundBase;
  * in the future) when it is asked to instantiate itself (play).
  */
 
-UCLASS()
-class HARMONIXMETASOUND_API UHarmonixMusicHandle : public UObject, public IMusicHandle
+UCLASS(MinimalAPI)
+class UHarmonixMusicHandle : public UObject, public IMusicHandle
 {
 public:
 	GENERATED_BODY()
 public:
-	static UHarmonixMusicHandle* Instantiate(UHarmonixMusicAsset* Asset, UObject* PlaybackContext, UAudioComponent* OnComponent, float FromSeconds = 0.0f, bool bIsAudition = false);
+	static UE_API UHarmonixMusicHandle* Instantiate(UHarmonixMusicAsset* Asset, UObject* PlaybackContext, UAudioComponent* OnComponent, float FromSeconds = 0.0f, bool bIsAudition = false);
 
-	virtual bool IsValid() const override;
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
 	//** Transport
-	virtual bool Play(float FromSeconds = 0.0f) override;
-	virtual void Pause() override;
-	virtual void Continue() override;
+	UE_API virtual bool Play(float FromSeconds = 0.0f) override;
+	UE_API virtual void Pause() override;
+	UE_API virtual void Continue() override;
 protected:
-	virtual void Stop_Internal() override;
-	virtual void Kill_Internal() override;
+	UE_API virtual void Stop_Internal() override;
+	UE_API virtual void Kill_Internal() override;
 public:
 
-	virtual bool IsUsingAsset(const UObject* Asset) const override;
+	UE_API virtual bool IsUsingAsset(const UObject* Asset) const override;
 
-	virtual TScriptInterface<IMusicEnvironmentClockSource> GetMusicClockSource() override;
+	UE_API virtual TScriptInterface<IMusicEnvironmentClockSource> GetMusicClockSource() override;
 
 private:
 	UPROPERTY(Transient)
@@ -61,3 +63,5 @@ private:
 
 	bool bHasStarted = false;
 };
+
+#undef UE_API

@@ -31,8 +31,8 @@ public:
 	SPATIALREADINESS_API bool QueryReadiness(const FBox& Bounds, TArray<FString>& OutDescriptions, bool bAllDescriptions = false) const;
 
 #if !UE_BUILD_SHIPPING
-	SPATIALREADINESS_API FSpatialReadinessSimCallback* GetSimCallback() { return SimCallback; }
-	SPATIALREADINESS_API const FSpatialReadinessSimCallback* GetSimCallback() const { return SimCallback; }
+	FSpatialReadinessSimCallback* GetSimCallback() { return SimCallback; }
+	const FSpatialReadinessSimCallback* GetSimCallback() const { return SimCallback; }
 #endif
 
 #if ENABLE_DRAW_DEBUG

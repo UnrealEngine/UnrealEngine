@@ -53,7 +53,7 @@ public:
 	LANDSCAPEPATCH_API ULandscapePatchComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	// Called from global merge path
-	LANDSCAPEPATCH_API virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters,
+	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters,
 		const FTransform& HeightmapToWorld) { return InParameters.CombinedResult; }
 
 #if WITH_EDITOR
@@ -63,10 +63,10 @@ public:
 
 	// These determine whether the patch is configured correctly to affect height/weightmaps,
 	// ignoring whether it is currently enabled or not.
-	LANDSCAPEPATCH_API virtual bool CanAffectHeightmap() const { return false; }
-	LANDSCAPEPATCH_API virtual bool CanAffectWeightmap() const { return false; }
-	LANDSCAPEPATCH_API virtual bool CanAffectWeightmapLayer(const FName& InLayerName) const { return false; }
-	LANDSCAPEPATCH_API virtual bool CanAffectVisibilityLayer() const { return false; }
+	virtual bool CanAffectHeightmap() const { return false; }
+	virtual bool CanAffectWeightmap() const { return false; }
+	virtual bool CanAffectWeightmapLayer(const FName& InLayerName) const { return false; }
+	virtual bool CanAffectVisibilityLayer() const { return false; }
 
 	bool CanAffectLandscape() const { return CanAffectHeightmap() || CanAffectWeightmap() || CanAffectVisibilityLayer(); }
 
@@ -77,7 +77,7 @@ public:
 	bool AffectsVisibilityLayer() const { return IsEnabled() && CanAffectVisibilityLayer(); }
 
 	// Allows the patch to specify textures that need to be ready/compiled before applying the patch
-	LANDSCAPEPATCH_API virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
+	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const {}
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	void RequestLandscapeUpdate(bool bInUserTriggeredUpdate = false);
@@ -93,7 +93,7 @@ public:
 	 * @return false if the patch is marked as disabled and therefore can't affect the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
-	LANDSCAPEPATCH_API virtual bool IsEnabled() const { return bIsEnabled; }
+	virtual bool IsEnabled() const { return bIsEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	double GetPriority() const { return Priority; }
@@ -152,7 +152,7 @@ public:
 
 	// UObject
 	LANDSCAPEPATCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	LANDSCAPEPATCH_API virtual bool IsPostLoadThreadSafe() const override { return true; }
+	virtual bool IsPostLoadThreadSafe() const override { return true; }
 	LANDSCAPEPATCH_API virtual void PostLoad() override;
 	LANDSCAPEPATCH_API virtual void PostEditUndo() override;
 #endif

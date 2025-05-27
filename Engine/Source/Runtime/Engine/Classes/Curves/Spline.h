@@ -95,7 +95,7 @@ struct FSpline
 		return !(*this == Other);
 	}
 	
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FSpline& Spline)
+	friend FArchive& operator<<(FArchive& Ar, FSpline& Spline)
 	{
 		Spline.Serialize(Ar);
 		return Ar;

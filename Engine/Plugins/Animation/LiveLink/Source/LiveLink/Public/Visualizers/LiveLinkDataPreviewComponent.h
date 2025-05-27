@@ -58,7 +58,7 @@ public:
 	 * @param bNewEvaluateLiveLink New evaluation state.
 	 */
 	UFUNCTION(BlueprintCallable, Category="LiveLink|Visualization")
-	LIVELINK_API void SetEvaluateLiveLinkData(bool bNewEvaluateLiveLink) { bEvaluateLiveLink = bNewEvaluateLiveLink; }
+	void SetEvaluateLiveLinkData(bool bNewEvaluateLiveLink) { bEvaluateLiveLink = bNewEvaluateLiveLink; }
 
 	/**
 	 * Show or Hide Labels
@@ -66,7 +66,7 @@ public:
 	 */
 	//TODO: not yet implemented, waiting on slate immediate mode
 	UFUNCTION(BlueprintCallable, Category="LiveLink|Visualization")
-	LIVELINK_API void SetDrawLabels(bool bNewDrawLabel) { bDrawLabels = bNewDrawLabel; }
+	void SetDrawLabels(bool bNewDrawLabel) { bDrawLabels = bNewDrawLabel; }
 	
 	bool bIsDirty;
 	

@@ -54,7 +54,7 @@ public:
 	SPATIALREADINESS_API ~FSpatialReadinessVolume();
 
 	// The default constructor will create an invalid handle
-	SPATIALREADINESS_API FSpatialReadinessVolume() = default;
+	FSpatialReadinessVolume() = default;
 
 	// Readiness handles are unique and cannot be copied
 	FSpatialReadinessVolume(const FSpatialReadinessVolume&) = delete;

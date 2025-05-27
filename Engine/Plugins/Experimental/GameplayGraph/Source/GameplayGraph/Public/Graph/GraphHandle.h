@@ -70,7 +70,7 @@ public:
 		return UniqueIndex < Other.UniqueIndex;
 	}
 
-	friend uint32 GAMEPLAYGRAPH_API GetTypeHash(const FGraphUniqueIndex& InUniqueIndex)
+	friend uint32 GetTypeHash(const FGraphUniqueIndex& InUniqueIndex)
 	{
 		return uint32(CityHash64((char*)&InUniqueIndex.UniqueIndex, sizeof(FGuid)));
 	}

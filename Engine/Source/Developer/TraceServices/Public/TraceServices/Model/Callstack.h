@@ -8,18 +8,20 @@
 #include "TraceServices/Model/Modules.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API TRACESERVICES_API
+
 namespace TraceServices
 {
 
 /////////////////////////////////////////////////////////////////////
-struct TRACESERVICES_API FStackFrame
+struct FStackFrame
 {
 	uint64 Addr;
 	const FResolvedSymbol* Symbol;
 };
 
 /////////////////////////////////////////////////////////////////////
-struct TRACESERVICES_API FCallstack
+struct FCallstack
 {
 	/** Creates the default empty callstack (id 0). */
 	FCallstack();
@@ -28,10 +30,10 @@ struct TRACESERVICES_API FCallstack
 	FCallstack(uint64 Id);
 
 	/** Creates an callstack initialized with a certain number of stack frames. */
-	FCallstack(const FStackFrame* FirstEntry, uint8 FrameCount);
+	UE_API FCallstack(const FStackFrame* FirstEntry, uint8 FrameCount);
 
 	/** Initializes the callstack with a certain number of stack frames. */
-	void Init(const FStackFrame* FirstEntry, uint8 FrameCount);
+	UE_API void Init(const FStackFrame* FirstEntry, uint8 FrameCount);
 
 	/** Initializes an empty callstack but with a non-zero id. */
 	void InitEmpty(uint64 Id);
@@ -175,3 +177,5 @@ inline const FStackFrame* FCallstack::Frame(uint8 Depth) const
 }
 
 } // namespace TraceServices
+
+#undef UE_API

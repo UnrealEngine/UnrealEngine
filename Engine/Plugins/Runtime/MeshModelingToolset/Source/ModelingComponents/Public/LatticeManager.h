@@ -19,13 +19,13 @@ enum class ELatticeInterpolationType : uint8
 	Cubic UMETA(DisplayName = "Cubic")
 };
 
-UINTERFACE()
-class MODELINGCOMPONENTS_API ULatticeStateStorage : public UInterface
+UINTERFACE(MinimalAPI)
+class ULatticeStateStorage : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class MODELINGCOMPONENTS_API ILatticeStateStorage
+class ILatticeStateStorage
 {
 	GENERATED_BODY()
 public:

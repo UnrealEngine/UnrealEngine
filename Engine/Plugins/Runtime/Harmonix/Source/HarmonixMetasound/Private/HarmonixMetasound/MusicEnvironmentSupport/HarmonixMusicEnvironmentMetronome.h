@@ -49,7 +49,7 @@ public:
 	UE_API virtual int32 GetPositionAbsoluteTick() const override;
 	UE_API virtual int32 GetPositionAbsoluteTick(const FMusicalTime& SourceSpaceOffset) const override;
 	UE_API virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
-	UE_API virtual bool CanAuditionInEditor() const override { return true; }
+	virtual bool CanAuditionInEditor() const override { return true; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
 	UE_API virtual void BeginDestroy() override;

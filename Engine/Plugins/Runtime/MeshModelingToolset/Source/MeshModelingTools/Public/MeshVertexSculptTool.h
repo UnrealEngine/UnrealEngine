@@ -364,7 +364,7 @@ protected:
 	TArray<int> NormalsBuffer;
 
 	UE_DEPRECATED(5.7, "Vertex sculpt now uses a const version of WaitForPendingUndoRedo")
-	UE_API void WaitForPendingUndoRedo() {};
+	void WaitForPendingUndoRedo() {};
 	UE_API void WaitForPendingUndoRedoUpdate() const;
 
 	TArray<uint32> OctreeUpdateTempBuffer;
@@ -373,7 +373,7 @@ protected:
 	bool bStampUpdatePending = false;
 
 	UE_DEPRECATED(5.7, "Vertex sculpt now uses a const version of WaitForPendingStampUpdate")
-	UE_API void WaitForPendingStampUpdate() {};
+	void WaitForPendingStampUpdate() {};
 	UE_API void WaitForPendingStampUpdateConst() const;
 
 	TArray<int> RangeQueryTriBuffer;

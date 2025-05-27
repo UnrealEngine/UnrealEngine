@@ -7,6 +7,8 @@
 #include "HAL/Runnable.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API TRACEANALYSIS_API
+
 class IFileHandle;
 
 namespace UE {
@@ -44,11 +46,11 @@ public:
 /*
 * An implementation of IInDataStream that reads from a file on disk.
 */
-class TRACEANALYSIS_API FFileDataStream : public IInDataStream
+class FFileDataStream : public IInDataStream
 {
 public:
-	FFileDataStream();
-	virtual ~FFileDataStream() override;
+	UE_API FFileDataStream();
+	UE_API virtual ~FFileDataStream() override;
 
 	/*
 	* Open the file.
@@ -57,10 +59,10 @@ public:
 	* 
 	* @return True if the file was opened successfully.
 	*/
-	bool Open(const TCHAR* Path);
+	UE_API bool Open(const TCHAR* Path);
 
-	virtual int32 Read(void* Data, uint32 Size) override;
-	virtual void Close() override;
+	UE_API virtual int32 Read(void* Data, uint32 Size) override;
+	UE_API virtual void Close() override;
 
 private:
 	TUniquePtr<IFileHandle> Handle;
@@ -71,18 +73,18 @@ private:
  * Creates a stream to directly consume a trace stream from the tracing application. Sets up
  * a listening socket and stream is not considered ready until a connection is made.
  */
-class TRACEANALYSIS_API FDirectSocketStream : public IInDataStream, public FRunnable
+class FDirectSocketStream : public IInDataStream, public FRunnable
 {
 public:
-	FDirectSocketStream();
-	virtual ~FDirectSocketStream() override;
+	UE_API FDirectSocketStream();
+	UE_API virtual ~FDirectSocketStream() override;
 
 	/**
 	 * Initiates listening sockets. Must be called before attempting to read from
 	 * the stream.
 	 * @return Port number used for listening
 	 */
-	uint16 StartListening();
+	UE_API uint16 StartListening();
 
 private:
 	enum
@@ -93,16 +95,16 @@ private:
 	};
 
 	// IInStream interface
-	virtual bool WaitUntilReady() override;
-	virtual int32 Read(void* Data, uint32 Size) override;
-	virtual void Close() override;
+	UE_API virtual bool WaitUntilReady() override;
+	UE_API virtual int32 Read(void* Data, uint32 Size) override;
+	UE_API virtual void Close() override;
 
 	// FRunnable interface
-	virtual uint32 Run() override;
-	virtual void Stop() override;
+	UE_API virtual uint32 Run() override;
+	UE_API virtual void Stop() override;
 	
-	void Accept();
-	bool CreateSocket(uint16 Port);
+	UE_API void Accept();
+	UE_API bool CreateSocket(uint16 Port);
 
 private:
 	TUniquePtr<struct FDirectSocketContext> AsioContext;
@@ -113,3 +115,5 @@ private:
 
 } // namespace Trace
 } // namespace UE
+
+#undef UE_API

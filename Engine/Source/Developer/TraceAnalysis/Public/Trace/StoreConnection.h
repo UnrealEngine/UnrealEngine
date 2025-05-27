@@ -8,32 +8,34 @@
 #include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API TRACEANALYSIS_API
+
 namespace UE::Trace
 {
 
 class FStoreClient;
 
-class TRACEANALYSIS_API FStoreConnection
+class FStoreConnection
 {
 public:
-	FStoreConnection();
-	virtual ~FStoreConnection();
+	UE_API FStoreConnection();
+	UE_API virtual ~FStoreConnection();
 
-	bool ConnectToStore(const TCHAR* Host, uint32 Port = 0);
+	UE_API bool ConnectToStore(const TCHAR* Host, uint32 Port = 0);
 
 	/**
 	 * Attempt to reconnect to the store if the connection was severed, without recreating the store client.
 	 * @return True on success, false on failure
 	 */
-	bool ReconnectToStore();
+	UE_API bool ReconnectToStore();
 
-	void Disconnect();
+	UE_API void Disconnect();
 
 	UE::Trace::FStoreClient* GetStoreClient() const { return StoreClient.Get(); }
 	FCriticalSection& GetStoreClientCriticalSection() const { return StoreClientCriticalSection; }
 
-	bool GetStoreAddressAndPort(uint32& OutStoreAddress, uint32& OutStorePort) const;
-	FString GetStoreDir() const;
+	UE_API bool GetStoreAddressAndPort(uint32& OutStoreAddress, uint32& OutStorePort) const;
+	UE_API FString GetStoreDir() const;
 
 	const FString& GetLastStoreHost() const { return LastStoreHost; }
 	uint32 GetLastStorePort() const { return LastStorePort; }
@@ -55,3 +57,5 @@ private:
 };
 
 } // namespace UE::Trace
+
+#undef UE_API

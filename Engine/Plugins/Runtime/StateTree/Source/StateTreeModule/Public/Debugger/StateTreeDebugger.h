@@ -185,7 +185,7 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	}
 
 	UE_DEPRECATED(5.7, "Use GetDescriptor instead")
-	UE_API const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
+	const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
 	{
 		return GetDescriptor(InstanceId).Get();
 	}

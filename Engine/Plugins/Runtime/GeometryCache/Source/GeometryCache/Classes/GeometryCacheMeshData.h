@@ -131,7 +131,7 @@ struct FGeometryCacheMeshData
 	friend GEOMETRYCACHE_API FArchive& operator<<(FArchive& Ar, FGeometryCacheMeshData& Mesh);
 
 	/** Serialization for const FVertexAnimationSample. */
-	friend GEOMETRYCACHE_API FArchive& operator<<(FArchive& Ar, const FGeometryCacheMeshData& Mesh)
+	friend FArchive& operator<<(FArchive& Ar, const FGeometryCacheMeshData& Mesh)
 	{
 		check(Ar.IsSaving());
 		return (Ar << const_cast<FGeometryCacheMeshData&>(Mesh));
