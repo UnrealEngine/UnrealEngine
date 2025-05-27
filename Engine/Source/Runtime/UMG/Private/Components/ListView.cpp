@@ -503,6 +503,16 @@ void UListView::SetHorizontalEntrySpacing(float InHorizontalEntrySpacing)
 	}
 }
 
+void UListView::SetShadowBrushStyle(const FScrollBoxStyle& NewScrollBoxStyle)
+{
+	ShadowBrushStyle = NewScrollBoxStyle;
+}
+
+const FScrollBoxStyle& UListView::GetShadowBrushStyle() const
+{
+	return ShadowBrushStyle;
+}
+
 void UListView::InitHorizontalEntrySpacing(float InHorizontalEntrySpacing)
 {
 	SetHorizontalEntrySpacing(InHorizontalEntrySpacing);

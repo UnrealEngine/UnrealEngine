@@ -196,6 +196,8 @@ protected:
 		Args.Orientation = Orientation;
 		Args.ListViewStyle = &WidgetStyle;
 		Args.ScrollBarStyle = &ScrollBarStyle;
+		Args.ShadowBoxStyle = &ShadowBrushStyle;
+		Args.bEnableShadowBoxStyle = bEnableShadowBrush;
 		Args.ScrollBarPadding = ScrollBarPadding;
 		Args.ScrollIntoViewAlignment = ScrollIntoViewAlignment;
 		MyListView = ITypedUMGListView<UObject*>::ConstructListView<ListViewT>(this, ListItems, Args);
@@ -211,6 +213,12 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	FScrollBarStyle ScrollBarStyle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Style", meta=( DisplayName="Enable Shadow Brush Style" ))
+	bool bEnableShadowBrush = false;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category="Style", meta=( DisplayName="Shadow Brush Style", EditCondition = bEnableShadowBrush, EditConditionHides ))
+	FScrollBoxStyle ShadowBrushStyle;
 
 	/** 
 	 * The scroll & layout orientation of the list. ListView and TileView only. 
@@ -285,6 +293,12 @@ public:
 
 	/** Set the horizontal spacing between entries. */
 	UMG_API void SetHorizontalEntrySpacing(float InHorizontalEntrySpacing);
+
+	/** Sets the Shadow Brush Style when scrolling */
+	UMG_API void SetShadowBrushStyle(const FScrollBoxStyle& NewWidgetStyle);
+
+	/** Gets the Shadow Brush Style when scrolling */
+	UMG_API const FScrollBoxStyle& GetShadowBrushStyle() const;
 
 protected:
 	UE_DEPRECATED(5.6, "InitHorizontalEntrySpacing is deprecated, please use SetHorizontalEntrySpacing instead.")

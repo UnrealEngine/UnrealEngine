@@ -16,6 +16,7 @@
 #include "Framework/Layout/Overscroll.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListPanel.h"
+#include "Widgets/Images/SImage.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(STableViewBase)
 
@@ -66,6 +67,68 @@ FTableViewDimensions::FTableViewDimensions(EOrientation InOrientation, const UE:
 	}
 }
 
+TSharedRef<SWidget> STableViewBase::ConstructVerticalShadowBox(TSharedRef<SWidget> Content)
+{
+	return SNew(SOverlay)
+		+ SOverlay::Slot()
+		.Padding(0.0)
+		[
+			Content
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top)
+		[
+			// Shadow: Hint to scroll up
+			SNew(SImage)
+			.Visibility(EVisibility::HitTestInvisible)
+			.ColorAndOpacity(this, &STableViewBase::GetStartShadowOpacity)
+			.Image(&ShadowBoxStyle->TopShadowBrush)
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Bottom)
+		[
+			// Shadow: a hint to scroll down
+			SNew(SImage)
+			.Visibility(EVisibility::HitTestInvisible)
+			.ColorAndOpacity(this, &STableViewBase::GetEndShadowOpacity)
+			.Image(&ShadowBoxStyle->BottomShadowBrush)
+		];
+}
+
+TSharedRef<SWidget> STableViewBase::ConstructHorizontalShadowBox(TSharedRef<SWidget> Content)
+{
+	return SNew(SOverlay)
+		+ SOverlay::Slot()
+		.Padding(0.0)
+		[
+			Content
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Fill)
+		[
+			// Shadow: Hint to left
+			SNew(SImage)
+			.Visibility(EVisibility::HitTestInvisible)
+			.ColorAndOpacity(this, &STableViewBase::GetStartShadowOpacity)
+			.Image(&ShadowBoxStyle->LeftShadowBrush)
+		]
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Fill)
+		[
+			// Shadow: a hint to scroll right
+			SNew(SImage)
+			.Visibility(EVisibility::HitTestInvisible)
+			.ColorAndOpacity(this, &STableViewBase::GetEndShadowOpacity)
+			.Image(&ShadowBoxStyle->RightShadowBrush)
+		];
+}
+
+
+
 void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, const TAttribute<float>& InItemHeight, const TAttribute<EListItemAlignment>& InItemAlignment, const TSharedPtr<SHeaderRow>& InHeaderRow, const TSharedPtr<SScrollBar>& InScrollBar, EOrientation InScrollOrientation, const FOnTableViewScrolled& InOnTableViewScrolled, const FScrollBarStyle* InScrollBarStyle, const bool bInPreventThrottling )
 {
 	bItemsNeedRefresh = true;
@@ -113,6 +176,32 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 
 		const FOptionalSize ScrollBarSize(InScrollBarStyle ? InScrollBarStyle->Thickness + (SScrollBar::DefaultUniformPadding * 2.0f) : 16.f);
 
+		// We create the itemsPanel container
+		TSharedRef<SWidget> PanelContainer = SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				PinnedItemsPanel.ToSharedRef()
+			]
+			+SVerticalBox::Slot()
+			.FillHeight(1)
+			[
+				ItemsPanel.ToSharedRef()
+			];		
+
+		// If we use Shadow Box Style, wrap the Container in a Shadow Box.
+		if (bShouldUseShadowBoxStyle && ShadowBoxStyle)
+		{
+			if (Orientation == Orient_Vertical)
+			{
+				PanelContainer = ConstructVerticalShadowBox(PanelContainer);
+			}
+			else if (Orientation == Orient_Horizontal)
+			{
+				PanelContainer = ConstructHorizontalShadowBox(PanelContainer);
+			}
+		}
+		
 		if (Orientation == Orient_Vertical)
 		{
 			VerticalScrollBarSlot = nullptr;
@@ -120,17 +209,7 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 				+SHorizontalBox::Slot()
 				.FillWidth(1)
 				[
-					SNew(SVerticalBox)
-					+SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						PinnedItemsPanel.ToSharedRef()
-					]
-					+SVerticalBox::Slot()
-					.FillHeight(1)
-					[
-						ItemsPanel.ToSharedRef()
-					]
+					PanelContainer
 				]
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -151,17 +230,7 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 				+SVerticalBox::Slot()
 				.FillHeight(1)
 				[
-					SNew(SVerticalBox)
-					+SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						PinnedItemsPanel.ToSharedRef()
-					]
-					+SVerticalBox::Slot()
-					.FillHeight(1)
-					[
-						ItemsPanel.ToSharedRef()
-					]
+					PanelContainer
 				]
 				+SVerticalBox::Slot()
 				.AutoHeight()
@@ -211,13 +280,11 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 	
 }
 
-
 bool STableViewBase::SupportsKeyboardFocus() const
 {
 	// The ListView is focusable.
 	return true;
 }
-
 
 void STableViewBase::OnFocusLost( const FFocusEvent& InFocusEvent )
 {
@@ -834,6 +901,8 @@ STableViewBase::STableViewBase( ETableViewMode::Type InTableViewMode )
 	, SoftwareCursorPosition( ForceInitToZero )
 	, bShowSoftwareCursor( false )
 	, WheelScrollMultiplier(GetGlobalScrollAmount())
+	, bShouldUseShadowBoxStyle(false)
+	, ShadowBoxStyle( &FAppStyle::Get().GetWidgetStyle<FScrollBoxStyle>("ScrollBox"))
 	, BackgroundBrush(FStyleDefaults::GetNoBrush())
 	, bIsScrollingActiveTimerRegistered( false )
 	, Overscroll()
@@ -1291,6 +1360,24 @@ TSharedRef<class SWidget> STableViewBase::GetScrollWidget()
 void STableViewBase::OnClippingChanged()
 {
 	ItemsPanel->SetClipping(GetClipping());
+}
+
+const float ShadowFadeDistance = 32.0f;
+
+FSlateColor STableViewBase::GetStartShadowOpacity() const
+{
+	// The shadow should only be visible when the user needs a hint that they can scroll up.
+	const float ShadowOpacity = FMath::Clamp( CurrentScrollOffset/ShadowFadeDistance, 0.0f, 1.0f);
+	
+	return FLinearColor(1.0f, 1.0f, 1.0f, ShadowOpacity);
+}
+
+FSlateColor STableViewBase::GetEndShadowOpacity() const
+{	
+	// The shadow should only be visible when the user needs a hint that they can scroll down.
+	const float ShadowOpacity = (ScrollBar->DistanceFromBottom() * GetScrollComponentFromVector(ItemsPanel->GetDesiredSize()) / ShadowFadeDistance);
+	
+	return FLinearColor(1.0f, 1.0f, 1.0f, ShadowOpacity);
 }
 
 bool STableViewBase::CanUseInertialScroll( float ScrollAmount ) const

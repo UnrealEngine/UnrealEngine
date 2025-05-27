@@ -448,6 +448,12 @@ protected:
 	/** Delegate to call when the table view is scrolled */
 	FOnTableViewScrolled OnTableViewScrolled;
 
+	/** Gets the component of a vector in the direction of scrolling based on the Orientation property. */
+	FORCEINLINE float GetScrollComponentFromVector(FVector2f Vector) const
+	{
+		return float(Orientation == Orient_Vertical ? Vector.Y : Vector.X);
+	}
+
 	/** 
 	 * The fixed offset in lines to always apply to the top/left (depending on orientation) of the list.
 	 *
@@ -546,8 +552,20 @@ protected:
 	/** Passing over the clipping to SListPanel */
 	SLATE_API virtual void OnClippingChanged() override;
 
+	/** Should Use ShdadowBox Styling */
+	bool bShouldUseShadowBoxStyle = false;
+
+	/** Style resource for the Shadow Box when scrolling */
+	const FScrollBoxStyle* ShadowBoxStyle;
+
 	/** Brush resource representing the background area of the view */
 	FInvalidatableBrushAttribute BackgroundBrush;
+	
+	/** Does the user need a hint that they can scroll to the start of the list? */
+	FSlateColor GetStartShadowOpacity() const;
+	
+	/** Does the user need a hint that they can scroll to the end of the list? */
+	FSlateColor GetEndShadowOpacity() const;
 
 protected:
 
@@ -585,6 +603,12 @@ private:
 
 	/** Whether or not the current scroll is inertial */
 	bool bIsInertialScroll = false;
+	
+	/** Construct the vertical shadow box when enabled*/
+	TSharedRef<SWidget> ConstructVerticalShadowBox(TSharedRef<SWidget> Content);
+	
+	/** Construct the horizontal shadow box when enabled */
+	TSharedRef<SWidget> ConstructHorizontalShadowBox(TSharedRef<SWidget> Content);
 
 	TArray<float> DeltaTimeQueue;
 	int32 DeltaTimeCircularIndex = 0;
