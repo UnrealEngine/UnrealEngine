@@ -321,7 +321,7 @@ namespace UE
 	);
 
 	// TODO: re-enable this ASAP. This disables most IDO features but disabling was necessary to unblock those experiencing IDO bugs
-	bool bEnableIDOImpersonationOnSave = false;
+	bool bEnableIDOImpersonationOnSave = true;
 	FAutoConsoleVariableRef EnableIDOImpersonationOnSaveCVar(
 		TEXT("IDO.Impersonation.EnableOnSave"),
 		bEnableIDOImpersonationOnSave,
