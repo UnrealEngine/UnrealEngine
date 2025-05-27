@@ -891,7 +891,30 @@ void FRigVMEditorBase::PostRedoImpl(bool bSuccess)
 
 void FRigVMEditorBase::PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo)
 {
-	ForceEditorRefresh(ERefreshRigVMEditorReason::PostUndo);
+	if(Transaction == nullptr)
+	{
+		return;
+	}
+
+	const URigVMBlueprint* Blueprint = GetRigVMBlueprint();
+	if(Blueprint == nullptr)
+	{
+			return;
+	}
+
+	const UPackage* Package = Blueprint->GetPackage();
+
+	TArray<UObject*> TransactedObjects;
+	Transaction->GetTransactionObjects(TransactedObjects);
+	
+	for(const UObject* Object : TransactedObjects)
+	{
+		if(Object->GetPackage() == Package)
+		{
+			ForceEditorRefresh(ERefreshRigVMEditorReason::PostUndo);
+			return;
+		}
+	}
 }
 
 void FRigVMEditorBase::OnStartWatchingPin()

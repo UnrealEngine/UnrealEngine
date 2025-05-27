@@ -255,13 +255,16 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 				{
 					if (const FRigModuleInstance* Module = ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
 					{
-						if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(Module->GetRig()->GetClass()->ClassGeneratedBy))
+						if (const UControlRig* ModuleRig = Module->GetRig())
 						{
-							for (const FRigVMTag& Tag : ModuleBlueprint->GetAssetVariant().Tags)
+							if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(ModuleRig->GetClass()->ClassGeneratedBy))
 							{
-								if (Tag.bMarksSubjectAsInvalid)
+								for (const FRigVMTag& Tag : ModuleBlueprint->GetAssetVariant().Tags)
 								{
-									return EVisibility::Visible;
+									if (Tag.bMarksSubjectAsInvalid)
+									{
+										return EVisibility::Visible;
+									}
 								}
 							}
 						}

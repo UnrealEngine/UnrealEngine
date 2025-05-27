@@ -2138,38 +2138,66 @@ FReply FControlRigBaseEditor::OnSpawnGraphNodeByShortcutImpl(FInputChord InChord
 
 void FControlRigBaseEditor::PostTransactionImpl(bool bSuccess, const FTransaction* Transaction, bool bIsRedo)
 {
+	if(Transaction == nullptr)
+	{
+		return;
+	}
+
+	UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint());
+	if(RigBlueprint == nullptr)
+	{
+		return;
+	}
+	
+    const UPackage* Package = RigBlueprint->GetPackage();
+
+    TArray<UObject*> TransactedObjects;
+    Transaction->GetTransactionObjects(TransactedObjects);
+
+	bool bAffectsThisAsset = false;
+	for(const UObject* Object : TransactedObjects)
+	{
+		if(Object->GetPackage() == Package)
+		{
+			bAffectsThisAsset = true;
+			break;
+		}
+	}
+
+	if(!bAffectsThisAsset)
+	{
+		return;
+	}
+
 	EnsureValidRigElementsInDetailPanel();
 
-	if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(GetRigVMBlueprint()))
+	// Do not compile here. ControlRigBlueprint::PostTransacted decides when it is necessary to compile depending
+	// on the properties that are affected.
+	//Compile();
+
+	UpdateRigVMHost();
+	
+	USkeletalMesh* PreviewMesh = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh();
+	if (PreviewMesh != RigBlueprint->GetPreviewMesh())
 	{
-		// Do not compile here. ControlRigBlueprint::PostTransacted decides when it is necessary to compile depending
-		// on the properties that are affected.
-		//Compile();
+		RigBlueprint->SetPreviewMesh(PreviewMesh);
+		GetPersonaToolkit()->SetPreviewMesh(PreviewMesh, true);
+	}
 
-		UpdateRigVMHost();
-		
-		USkeletalMesh* PreviewMesh = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh();
-		if (PreviewMesh != RigBlueprint->GetPreviewMesh())
+	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(RigBlueprint->GetObjectBeingDebugged()))
+	{
+		if(URigHierarchy* Hierarchy = DebuggedControlRig->GetHierarchy())
 		{
-			RigBlueprint->SetPreviewMesh(PreviewMesh);
-			GetPersonaToolkit()->SetPreviewMesh(PreviewMesh, true);
-		}
-
-		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(RigBlueprint->GetObjectBeingDebugged()))
-		{
-			if(URigHierarchy* Hierarchy = DebuggedControlRig->GetHierarchy())
+			if(Hierarchy->Num() == 0)
 			{
-				if(Hierarchy->Num() == 0)
-				{
-					OnHierarchyChanged();
-				}
+				OnHierarchyChanged();
 			}
 		}
+	}
 
-		if (FControlRigEditMode* EditMode = GetEditMode())
-		{
-			EditMode->RequestToRecreateControlShapeActors();
-		}
+	if (FControlRigEditMode* EditMode = GetEditMode())
+	{
+		EditMode->RequestToRecreateControlShapeActors();
 	}
 }
 
