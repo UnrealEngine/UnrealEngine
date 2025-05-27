@@ -45,7 +45,7 @@ SHeaderRow::FColumn::FArguments FDataLayerOutlinerIsLoadedInEditorColumn::Constr
 		.VAlignHeader(VAlign_Center)
 		.HAlignCell(HAlign_Center)
 		.VAlignCell(VAlign_Center)
-		.DefaultTooltip(FText::FromName(GetColumnID()))
+		.DefaultTooltip(LOCTEXT("DataLayerLoadedInEditorTooltip", "Data Layer Loaded In Editor"))
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush(TEXT("DataLayer.LoadedInEditor")))
