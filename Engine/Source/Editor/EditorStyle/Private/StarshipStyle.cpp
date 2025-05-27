@@ -973,6 +973,11 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("AutomationTools.TestAutomation", new IMAGE_BRUSH_SVG("Starship/Common/TestAutomation", Icon16x16));
 	}
 
+	// Translation Picker Menu
+	{
+		Set("TranslationPicker.MenuIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/TranslationPicker", Icon16x16));
+	}
+
 	// Session Browser tab
 	{
 		Set("SessionBrowser.Terminate.Font", FTextBlockStyle(NormalText)

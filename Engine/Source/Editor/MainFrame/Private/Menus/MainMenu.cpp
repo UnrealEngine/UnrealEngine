@@ -638,7 +638,7 @@ void FMainMenu::RegisterToolsMenu()
 					"TranslationPicker",
 					LOCTEXT("TranslationPickerMenuItem", "Translation Picker"),
 					LOCTEXT("TranslationPickerMenuItemToolTip", "Launch the Translation Picker to Modify Editor Translations"),
-					FSlateIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "TranslationPicker.MenuIcon"),
 					FUIAction(FExecuteAction::CreateLambda(
 						[]()
 						{
