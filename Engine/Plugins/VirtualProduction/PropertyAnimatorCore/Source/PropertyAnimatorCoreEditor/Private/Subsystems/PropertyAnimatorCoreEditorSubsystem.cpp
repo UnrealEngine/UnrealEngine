@@ -208,6 +208,33 @@ UPropertyAnimatorCorePresetBase* UPropertyAnimatorCoreEditorSubsystem::CreatePre
 	return NewPreset;
 }
 
+bool UPropertyAnimatorCoreEditorSubsystem::RegisterAnimatorCategory(const FPropertyAnimatorCoreEditorCategoryMetadata& InCategoryMetadata)
+{
+	if (InCategoryMetadata.Name.IsNone())
+	{
+		return false;
+	}
+
+	if (AnimatorCategories.Contains(InCategoryMetadata.Name))
+	{
+		return false;
+	}
+
+	AnimatorCategories.Emplace(InCategoryMetadata.Name, MakeShared<const FPropertyAnimatorCoreEditorCategoryMetadata>(InCategoryMetadata));
+
+	return true;
+}
+
+TSharedPtr<const FPropertyAnimatorCoreEditorCategoryMetadata> UPropertyAnimatorCoreEditorSubsystem::FindAnimatorCategory(FName InCategoryIdentifier) const
+{
+	if (const TSharedRef<const FPropertyAnimatorCoreEditorCategoryMetadata>* Category = AnimatorCategories.Find(InCategoryIdentifier))
+	{
+		return *Category;
+	}
+	
+	return nullptr;
+}
+
 UPropertyAnimatorCoreEditorSubsystem* UPropertyAnimatorCoreEditorSubsystem::Get()
 {
 	if (GEditor)
@@ -236,6 +263,41 @@ void UPropertyAnimatorCoreEditorSubsystem::Initialize(FSubsystemCollectionBase& 
 
 	// Initialize here, to setup ClassIcons if no other code uses it
 	FPropertyAnimatorCoreEditorStyle::Get();
+
+	// Register animator categories
+	{
+		const FPropertyAnimatorCoreEditorCategoryMetadata DefaultCategory
+		{
+			.Name = TEXT("Default"),
+			.DisplayName = LOCTEXT("DefaultCategoryDisplayName", "Default")
+		};
+
+		RegisterAnimatorCategory(DefaultCategory);
+
+		const FPropertyAnimatorCoreEditorCategoryMetadata PresetCategory
+		{
+			.Name = TEXT("Presets"),
+			.DisplayName = LOCTEXT("PresetCategoryDisplayName", "Presets")
+		};
+
+		RegisterAnimatorCategory(PresetCategory);
+
+		const FPropertyAnimatorCoreEditorCategoryMetadata TextCategory
+		{
+			.Name = TEXT("Text"),
+			.DisplayName = LOCTEXT("TextCategoryDisplayName", "Text")
+		};
+
+		RegisterAnimatorCategory(TextCategory);
+
+		const FPropertyAnimatorCoreEditorCategoryMetadata NumericCategory
+		{
+			.Name = TEXT("Numeric"),
+			.DisplayName = LOCTEXT("NumericCategoryDisplayName", "Numeric")
+		};
+
+		RegisterAnimatorCategory(NumericCategory);
+	}
 
 	RegisterDetailPanelCustomization();
 }

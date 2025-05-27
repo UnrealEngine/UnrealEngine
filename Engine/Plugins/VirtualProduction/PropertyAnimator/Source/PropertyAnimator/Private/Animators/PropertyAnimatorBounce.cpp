@@ -6,6 +6,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "PropertyAnimatorShared.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorBounce"
+
 void UPropertyAnimatorBounce::SetInvertEffect(bool bInvert)
 {
 	if (bInvertEffect == bInvert)
@@ -22,6 +24,7 @@ void UPropertyAnimatorBounce::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Bounce");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Bounce");
 }
 
 bool UPropertyAnimatorBounce::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -40,3 +43,5 @@ bool UPropertyAnimatorBounce::EvaluateProperty(const FPropertyAnimatorCoreData& 
 
 	return InContext->EvaluateProperty(InPropertyData, InParameters, OutEvaluationResult);
 }
+
+#undef LOCTEXT_NAMESPACE

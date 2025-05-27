@@ -7,6 +7,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "UObject/ConstructorHelpers.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorCurve"
+
 UPropertyAnimatorCurve::UPropertyAnimatorCurve()
 {
 	static const ConstructorHelpers::FObjectFinder<UPropertyAnimatorWaveCurve> BaseCurve(TEXT("/Script/PropertyAnimator.PropertyAnimatorWaveCurve'/PropertyAnimator/Waves/Constant.Constant'"));
@@ -73,6 +75,7 @@ void UPropertyAnimatorCurve::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata&
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Curve");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Curve");
 }
 
 bool UPropertyAnimatorCurve::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -243,3 +246,5 @@ void UPropertyAnimatorCurve::OnCycleDurationChanged()
 	OnEaseInChanged();
 	OnEaseOutChanged();
 }
+
+#undef LOCTEXT_NAMESPACE

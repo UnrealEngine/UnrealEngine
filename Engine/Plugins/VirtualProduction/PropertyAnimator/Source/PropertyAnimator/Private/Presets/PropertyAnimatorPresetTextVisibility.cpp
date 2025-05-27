@@ -7,6 +7,15 @@
 #include "Properties/PropertyAnimatorTextResolver.h"
 #include "Text3DComponent.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetTextVisibility"
+
+void UPropertyAnimatorPresetTextVisibility::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "TextCharacterVisibility");
+}
+
 void UPropertyAnimatorPresetTextVisibility::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
@@ -21,3 +30,5 @@ void UPropertyAnimatorPresetTextVisibility::GetPresetProperties(const AActor* In
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextComponent, VisibilityProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
+
+#undef LOCTEXT_NAMESPACE

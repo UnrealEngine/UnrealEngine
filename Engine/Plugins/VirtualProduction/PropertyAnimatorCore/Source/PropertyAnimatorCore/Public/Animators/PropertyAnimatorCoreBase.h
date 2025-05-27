@@ -23,7 +23,9 @@ enum class EPropertyAnimatorPropertySupport : uint8
 
 struct FPropertyAnimatorCoreMetadata
 {
-	FName Name;
+	FName Name = NAME_None;
+	FText DisplayName = FText::GetEmpty();
+	FText Description = FText::GetEmpty();
 	FName Category = TEXT("Default");
 };
 
@@ -121,10 +123,8 @@ public:
 		return AnimatorDisplayName;
 	}
 
-	PROPERTYANIMATORCORE_API FName GetAnimatorCategory() const;
-
-	/** Gets the Animator original name */
-	PROPERTYANIMATORCORE_API FName GetAnimatorOriginalName() const;
+	/** Gets the animator metadata */
+	PROPERTYANIMATORCORE_API TSharedRef<const FPropertyAnimatorCoreMetadata> GetAnimatorMetadata() const;
 
 	/** Get all linked properties within this animator */
 	PROPERTYANIMATORCORE_API TSet<FPropertyAnimatorCoreData> GetLinkedProperties() const;

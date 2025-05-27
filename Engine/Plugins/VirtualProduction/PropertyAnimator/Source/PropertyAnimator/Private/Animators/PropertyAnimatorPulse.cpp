@@ -5,6 +5,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "PropertyAnimatorShared.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPulse"
+
 void UPropertyAnimatorPulse::SetEasingFunction(EPropertyAnimatorEasingFunction InEasingFunction)
 {
 	EasingFunction = InEasingFunction;
@@ -20,6 +22,7 @@ void UPropertyAnimatorPulse::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata&
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Pulse");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Pulse");
 }
 
 bool UPropertyAnimatorPulse::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -43,3 +46,5 @@ bool UPropertyAnimatorPulse::EvaluateProperty(const FPropertyAnimatorCoreData& I
 
 	return InContext->EvaluateProperty(InPropertyData, InParameters, OutEvaluationResult);
 }
+
+#undef LOCTEXT_NAMESPACE

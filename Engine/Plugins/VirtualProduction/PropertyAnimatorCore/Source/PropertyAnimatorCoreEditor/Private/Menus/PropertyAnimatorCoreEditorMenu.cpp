@@ -25,7 +25,8 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 	}
 
 	const UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
-	if (!Subsystem)
+	const UPropertyAnimatorCoreEditorSubsystem* EditorSubsystem = UPropertyAnimatorCoreEditorSubsystem::Get();
+	if (!Subsystem || !EditorSubsystem)
 	{
 		return;
 	}
@@ -67,8 +68,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 		UPropertyAnimatorCoreBase* NewAnimator = NewPresetAnimator.Key;
 
 		const FName MenuName = NAME_None;
-		FName MenuCategory = NewAnimator->GetAnimatorCategory();
-		FText MenuLabel = FText::FromName(NewAnimator->GetAnimatorOriginalName());
+		const TSharedPtr<const FPropertyAnimatorCoreMetadata> Metadata = NewAnimator->GetAnimatorMetadata();
+		FName MenuCategory = Metadata->Category;
+		FText MenuLabel = Metadata->DisplayName;
 		const FText MenuTooltip = LOCTEXT("NewAnimator.Tooltip", "Create a new animator");
 		const FSlateIcon MenuIcon = FSlateIconFinder::FindIconForClass(NewAnimator->GetClass());
 
@@ -90,11 +92,12 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 			{
 				if (Preset)
 				{
-					MenuLabel = FText::FromString(Preset->GetPresetDisplayName() + TEXT(" (") + NewAnimator->GetAnimatorOriginalName().ToString() + TEXT(")"));
+					MenuLabel = FText::Format(LOCTEXT("PresetMenuLabel", "{0} ({1})"), Preset->GetPresetDisplayName(), Metadata->DisplayName);
 					MenuCategory = TEXT("Presets");
 				}
 
-				FToolMenuSection& AnimatorCategorySection = InMenu->FindOrAddSection(MenuCategory, FText::FromName(MenuCategory));
+				TSharedPtr<const FPropertyAnimatorCoreEditorCategoryMetadata> AnimatorCategory = EditorSubsystem->FindAnimatorCategory(MenuCategory);
+				FToolMenuSection& AnimatorCategorySection = InMenu->FindOrAddSection(AnimatorCategory ? AnimatorCategory->Name : MenuCategory, AnimatorCategory ? AnimatorCategory->DisplayName : FText::FromName(MenuCategory));
 
 				AnimatorCategorySection.AddMenuEntry(
 					MenuName
@@ -472,7 +475,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteApplyLastCreatedAnimatorPreset
 
 	FScopedTransaction Transaction(
 		FText::Format(LOCTEXT("ApplyAnimatorsPreset", "Toggle apply preset {0} on {1} animator(s)"),
-			FText::FromString(InPreset->GetPresetDisplayName()),
+			InPreset->GetPresetDisplayName(),
 			FText::AsNumber(LastAnimators.Num()))
 		, bShouldTransact && !GIsTransacting);
 
@@ -512,7 +515,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPresetAction(const
 
 	FScopedTransaction Transaction(
 		FText::Format(LOCTEXT("ApplyAnimatorsPreset", "Toggle apply preset {0} on {1} animator(s)"),
-			FText::FromString(InPreset->GetPresetDisplayName()),
+			InPreset->GetPresetDisplayName(),
 			FText::AsNumber(InAnimators.Num()))
 		, bShouldTransact && !GIsTransacting);
 
@@ -838,7 +841,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 			}
 
 			const FString MenuName = SupportedPreset->GetPresetName().ToString();
-			const FText MenuLabel = FText::FromString(SupportedPreset->GetPresetDisplayName());
+			const FText MenuLabel = SupportedPreset->GetPresetDisplayName();
 
 			PresetSection.AddSubMenu(
 				FName(TEXT("Create") + MenuName)
@@ -940,7 +943,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 		}
 
 		const FName MenuName = SupportedPreset->GetPresetName();
-		const FText MenuLabel = FText::FromString(SupportedPreset->GetPresetDisplayName());
+		const FText MenuLabel = SupportedPreset->GetPresetDisplayName();
 		const FText MenuTooltip = LOCTEXT("LinkAnimatorPresetSection.Tooltip", "Link or unlink a preset from this animator");
 
 		PresetSection.AddSubMenu(

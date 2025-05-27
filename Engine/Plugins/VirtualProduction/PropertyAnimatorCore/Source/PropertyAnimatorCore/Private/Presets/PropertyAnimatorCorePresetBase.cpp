@@ -10,9 +10,9 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 
-FString UPropertyAnimatorCorePresetBase::GetPresetDisplayName() const
+FText UPropertyAnimatorCorePresetBase::GetPresetDisplayName() const
 {
-	return FName::NameToDisplayString(PresetName.ToString(), false);
+	return !PresetDisplayName.IsEmpty() ? PresetDisplayName : FText::FromString(FName::NameToDisplayString(PresetName.ToString(), /** IsBool */false));
 }
 
 void UPropertyAnimatorCorePresetBase::CreatePreset(FName InName, const TArray<IPropertyAnimatorCorePresetable*>& InPresetableItem)

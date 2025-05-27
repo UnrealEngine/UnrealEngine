@@ -151,7 +151,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeStackHeader(const F
 			{
 				if (const UPropertyAnimatorCoreBase* Animator = SupportedItem->Get<UPropertyAnimatorCoreBase>(0))
 				{
-					PinnedAnimatorNames.Add(Animator->GetAnimatorOriginalName().ToString());
+					PinnedAnimatorNames.Add(Animator->GetAnimatorMetadata()->Name.ToString());
 				}
 			}
 		}
@@ -197,13 +197,13 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeItemHeader(const FO
 		// Commands for item on key events
 		const TSharedPtr<FUICommandList> ComponentCommands = CreateAnimatorCommands(InItem);
 
-		FString HeaderLabel = TEXT("Animators");
+		FText HeaderLabel = LOCTEXT("AnimatorComponentHeaderLabel", "Animators");
 		TAttribute<EOperatorStackEditorMessageType> MessageType = EOperatorStackEditorMessageType::None;
 		TAttribute<FText> MessageText = FText::GetEmpty();
 
 		if (InItem->GetValueCount() > 1)
 		{
-			HeaderLabel += TEXT(" (") + FString::FromInt(InItem->GetValueCount()) + TEXT(")");
+			HeaderLabel = FText::Format(LOCTEXT("AnimatorsHeaderLabel", "{0} ({1})"), HeaderLabel, FText::AsNumber(InItem->GetValueCount()));
 			MessageType = EOperatorStackEditorMessageType::Info;
 			MessageText = LOCTEXT("MultiAnimatorView", "You are viewing multiple items");
 		}
@@ -211,7 +211,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeItemHeader(const FO
 		InHeaderBuilder
 			.SetProperty(EnableProperty)
 			.SetIcon(ClassIcon.GetIcon())
-			.SetLabel(FText::FromString(HeaderLabel))
+			.SetLabel(HeaderLabel)
 			.SetToolbarMenu(HeaderAnimatorMenuName)
 			.SetContextMenu(ContextAnimatorMenuName)
 			.SetCommandList(ComponentCommands)
@@ -230,21 +230,23 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeItemHeader(const FO
 		const TSharedPtr<FUICommandList> AnimatorCommands = CreateAnimatorCommands(InItem);
 
 		const FString AnimatorDisplayName = Animator->GetAnimatorDisplayName().ToString();
+		const TSharedPtr<const FPropertyAnimatorCoreMetadata> AnimatorMetadata = Animator->GetAnimatorMetadata();
 
 		const TSet<FString> SearchKeywords
 		{
-			Animator->GetAnimatorOriginalName().ToString(),
+			AnimatorMetadata->Name.ToString(),
+			AnimatorMetadata->DisplayName.ToString(),
 			AnimatorDisplayName
 		};
 
 		/** Show last execution error messages if failed execution */
 		TAttribute<EOperatorStackEditorMessageType> MessageType = EOperatorStackEditorMessageType::None;
 		TAttribute<FText> MessageText = FText::GetEmpty();
-		FString HeaderLabel = TEXT("Animator");
+		FText HeaderLabel = FText::FromString(TEXT("Animator"));
 
 		if (InItem->GetValueCount() == 1)
 		{
-			HeaderLabel = AnimatorDisplayName;
+			HeaderLabel = AnimatorMetadata->DisplayName;
 
 			TWeakObjectPtr<UPropertyAnimatorCoreBase> AnimatorWeak(Animator);
 
@@ -272,8 +274,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeItemHeader(const FO
 		}
 		else
 		{
-			HeaderLabel = Animator->GetAnimatorOriginalName().ToString();
-			HeaderLabel += TEXT(" (") + FString::FromInt(InItem->GetValueCount()) + TEXT(")");
+			HeaderLabel = FText::Format(LOCTEXT("AnimatorHeaderLabel", "{0} ({1})"), AnimatorMetadata->DisplayName, FText::AsNumber(InItem->GetValueCount()));
 		}
 
 		static const FLinearColor AnimatorColor = FLinearColor(FColor::Orange).Desaturate(0.25);
@@ -284,7 +285,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::CustomizeItemHeader(const FO
 			.SetSearchKeywords(SearchKeywords)
 			.SetExpandable(true)
 			.SetIcon(ClassIcon.GetIcon())
-			.SetLabel(FText::FromString(HeaderLabel))
+			.SetLabel(HeaderLabel)
 			.SetProperty(EnableProperty)
 			.SetCommandList(AnimatorCommands)
 			.SetToolbarMenu(HeaderAnimatorMenuName)

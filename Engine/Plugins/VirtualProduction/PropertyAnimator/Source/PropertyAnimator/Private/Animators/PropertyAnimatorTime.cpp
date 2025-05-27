@@ -5,11 +5,14 @@
 #include "Properties/Handlers/PropertyAnimatorCoreHandlerBase.h"
 #include "Properties/PropertyAnimatorFloatContext.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorTime"
+
 void UPropertyAnimatorTime::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata& InMetadata)
 {
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Time");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Time");
 }
 
 bool UPropertyAnimatorTime::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -25,3 +28,5 @@ bool UPropertyAnimatorTime::EvaluateProperty(const FPropertyAnimatorCoreData& In
 
 	return InContext->EvaluateProperty(InPropertyData, InParameters, OutEvaluationResult);
 }
+
+#undef LOCTEXT_NAMESPACE

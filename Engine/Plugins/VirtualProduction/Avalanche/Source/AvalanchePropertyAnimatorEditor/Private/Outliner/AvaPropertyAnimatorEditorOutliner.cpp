@@ -13,9 +13,10 @@ FAvaPropertyAnimatorEditorOutliner::FAvaPropertyAnimatorEditorOutliner(IAvaOutli
 	: FAvaOutlinerObject(InOutliner, InAnimator)
 	, PropertyAnimator(InAnimator)
 {
+	const TSharedPtr<const FPropertyAnimatorCoreMetadata> AnimatorMetadata = PropertyAnimator->GetAnimatorMetadata();
 	ItemName = FText::FromName(PropertyAnimator->GetAnimatorDisplayName());
 	ItemIcon = FSlateIconFinder::FindIconForClass(UPropertyAnimatorCoreComponent::StaticClass());
-	ItemTooltip = FText::FromName(PropertyAnimator->GetAnimatorOriginalName());
+	ItemTooltip = AnimatorMetadata->DisplayName;
 
 	UPropertyAnimatorCoreBase::OnPropertyAnimatorRemoved().AddRaw(this, &FAvaPropertyAnimatorEditorOutliner::OnAnimatorRemoved);
 }

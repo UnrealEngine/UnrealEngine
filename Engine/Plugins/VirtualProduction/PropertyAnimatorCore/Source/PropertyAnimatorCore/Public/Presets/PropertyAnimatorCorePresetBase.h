@@ -33,7 +33,7 @@ public:
 		return PresetName;
 	}
 
-	PROPERTYANIMATORCORE_API FString GetPresetDisplayName() const;
+	PROPERTYANIMATORCORE_API FText GetPresetDisplayName() const;
 
 	/** Checks if the preset is supported on that actor and animator */
 	PROPERTYANIMATORCORE_API virtual bool IsPresetSupported(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator) const PURE_VIRTUAL(UPropertyAnimatorCorePresetBase::IsPresetSupported, return false; );
@@ -66,9 +66,13 @@ public:
 	PROPERTYANIMATORCORE_API virtual TSharedRef<FPropertyAnimatorCorePresetArchiveImplementation> GetArchiveImplementation() const;
 
 protected:
-	/** Name used to display this preset to the user */
+	/** Name used to identify this preset */
 	UPROPERTY(VisibleInstanceOnly, Category="Animator")
 	FName PresetName;
+
+	/** Name used to display this preset to the user */
+	UPROPERTY(VisibleInstanceOnly, Category="Animator")
+	FText PresetDisplayName = FText::GetEmpty();
 
 	/** Version of this preset for diffs */
 	UPROPERTY(VisibleInstanceOnly, Category="Animator")

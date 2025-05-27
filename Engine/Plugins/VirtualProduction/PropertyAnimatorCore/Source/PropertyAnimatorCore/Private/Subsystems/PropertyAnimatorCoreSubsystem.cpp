@@ -113,7 +113,9 @@ bool UPropertyAnimatorCoreSubsystem::RegisterAnimatorClass(const UClass* InAnima
 
 	if (UPropertyAnimatorCoreBase* CDO = InAnimatorClass->GetDefaultObject<UPropertyAnimatorCoreBase>())
 	{
-		if (!CDO->GetAnimatorOriginalName().IsNone())
+		const TSharedPtr<const FPropertyAnimatorCoreMetadata> Metadata = CDO->GetAnimatorMetadata();
+
+		if (Metadata.IsValid() && !Metadata->Name.IsNone())
 		{
 			AnimatorsWeak.Add(CDO);
 
@@ -352,8 +354,9 @@ TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators
 	NewAnimators.Reserve(InActors.Num());
 
 #if WITH_EDITOR
+	const TSharedPtr<const FPropertyAnimatorCoreMetadata> AnimatorMetadata = AnimatorCDO->GetAnimatorMetadata();
 	const FText TransactionText = LOCTEXT("CreateAnimators", "Adding {0} animator to {1} actor(s)");
-	const FText AnimatorName = FText::FromName(AnimatorCDO->GetAnimatorOriginalName());
+	const FText AnimatorName = AnimatorMetadata->DisplayName;
 	const FText ActorCount = FText::FromString(FString::FromInt(InActors.Num()));
 
 	FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorName, ActorCount), bInTransact && !GIsTransacting);
@@ -551,8 +554,8 @@ bool UPropertyAnimatorCoreSubsystem::ApplyAnimatorPreset(UPropertyAnimatorCoreBa
 	{
 #if WITH_EDITOR
 		const FText TransactionText = LOCTEXT("ApplyAnimatorPreset", "Applying {0} preset on {1} animator");
-		const FText PresetName = FText::FromString(InPreset->GetPresetDisplayName());
-		const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+		const FText PresetName = InPreset->GetPresetDisplayName();
+		const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact && !GIsTransacting);
 
@@ -576,8 +579,8 @@ bool UPropertyAnimatorCoreSubsystem::UnapplyAnimatorPreset(UPropertyAnimatorCore
 	{
 #if WITH_EDITOR
 		const FText TransactionText = LOCTEXT("UnapplyAnimatorPreset", "Unapplying {0} preset on {1} animator");
-		const FText PresetName = FText::FromString(InPreset->GetPresetDisplayName());
-		const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+		const FText PresetName = InPreset->GetPresetDisplayName();
+		const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact && !GIsTransacting);
 
@@ -611,7 +614,7 @@ bool UPropertyAnimatorCoreSubsystem::LinkAnimatorProperties(UPropertyAnimatorCor
 		if (InProperties.Num() == 1)
 		{
 			const FText PropertyName = FText::FromName(InProperties.Array()[0].GetLeafPropertyName());
-			const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+			const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 			TransactionText = FText::Format(
 				LOCTEXT("LinkAnimatorProperty", "Linking {0} property to {1} animator")
@@ -622,7 +625,7 @@ bool UPropertyAnimatorCoreSubsystem::LinkAnimatorProperties(UPropertyAnimatorCor
 		else
 		{
 			const FText PropertyCount = FText::FromString(FString::FromInt(InProperties.Num()));
-			const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+			const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 			TransactionText = FText::Format(
 				LOCTEXT("LinkAnimatorProperties", "Linking {0} properties to {1} animator")
@@ -669,7 +672,7 @@ bool UPropertyAnimatorCoreSubsystem::UnlinkAnimatorProperties(UPropertyAnimatorC
 		if (InProperties.Num() == 1)
 		{
 			const FText PropertyName = FText::FromName(InProperties.Array()[0].GetLeafPropertyName());
-			const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+			const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 			TransactionText = FText::Format(
 				LOCTEXT("UnlinkAnimatorProperty", "Unlinking {0} property from {1} animator")
@@ -680,7 +683,7 @@ bool UPropertyAnimatorCoreSubsystem::UnlinkAnimatorProperties(UPropertyAnimatorC
 		else
 		{
 			const FText PropertyCount = FText::FromString(FString::FromInt(InProperties.Num()));
-			const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
+			const FText AnimatorName = InAnimator->GetAnimatorMetadata()->DisplayName;
 
 			TransactionText = FText::Format(
 				LOCTEXT("UnlinkAnimatorProperties", "Unlinking {0} properties from {1} animator")

@@ -24,6 +24,7 @@ public:
 
 protected:
 	//~ Begin UPropertyAnimatorCorePresetBase
+	virtual void OnPresetRegistered() override;
 	virtual void GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const override;
 	virtual void OnPresetApplied(UPropertyAnimatorCoreBase* InAnimator, const TSet<FPropertyAnimatorCoreData>& InProperties) override;
 	virtual bool LoadPreset() override { return true; }

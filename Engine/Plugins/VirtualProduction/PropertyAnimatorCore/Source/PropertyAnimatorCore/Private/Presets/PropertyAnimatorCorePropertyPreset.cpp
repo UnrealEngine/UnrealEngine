@@ -23,7 +23,7 @@ void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreB
 {
 	if (PropertyPresets.IsEmpty())
 	{
-		UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Preset %s applied on %s animator with %i properties"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), InProperties.Num())
+		UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Preset %s applied on %s animator with %i properties"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), InProperties.Num())
 		return;
 	}
 	
@@ -57,11 +57,11 @@ void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreB
 			{
 				if (Context->ImportPreset(this, PropertyPreset.Value))
 				{
-					UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Successfully imported preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), *Property.GetPropertyDisplayName())
+					UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Successfully imported preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
 				}
 				else
 				{
-					UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Failed to import preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), *Property.GetPropertyDisplayName())
+					UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Failed to import preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorMetadata()->Name.ToString(), *Property.GetPropertyDisplayName())
 				}
 			}
 		}
@@ -121,7 +121,7 @@ bool UPropertyAnimatorCorePropertyPreset::ApplyPreset(UPropertyAnimatorCoreBase*
 		}
 	}
 
-	InAnimator->SetAnimatorDisplayName(FName(InAnimator->GetAnimatorOriginalName().ToString() + TEXT("_") + GetPresetDisplayName()));
+	InAnimator->SetAnimatorDisplayName(FName(InAnimator->GetAnimatorMetadata()->DisplayName.ToString() + TEXT("_") + GetPresetDisplayName().ToString()));
 
 	OnPresetApplied(InAnimator, SupportedProperties);
 

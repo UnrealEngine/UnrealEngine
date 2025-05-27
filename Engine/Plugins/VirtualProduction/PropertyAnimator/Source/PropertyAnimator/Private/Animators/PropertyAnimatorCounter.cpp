@@ -6,6 +6,8 @@
 #include "Settings/PropertyAnimatorSettings.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorCounter"
+
 void FPropertyAnimatorCounterFormat::EnsureCharactersLength()
 {
 	if (DecimalCharacter.Len() > 1)
@@ -259,6 +261,7 @@ void UPropertyAnimatorCounter::OnAnimatorRegistered(FPropertyAnimatorCoreMetadat
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Counter");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Counter");
 }
 
 void UPropertyAnimatorCounter::EvaluateProperties(FInstancedPropertyBag& InParameters)
@@ -393,3 +396,5 @@ void UPropertyAnimatorCounter::OnUseCustomFormatChanged()
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

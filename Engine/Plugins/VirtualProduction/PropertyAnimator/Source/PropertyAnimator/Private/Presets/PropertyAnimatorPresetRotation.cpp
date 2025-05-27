@@ -6,6 +6,15 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Properties/PropertyAnimatorRotatorContext.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetRotation"
+
+void UPropertyAnimatorPresetRotation::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "Rotation");
+}
+
 void UPropertyAnimatorPresetRotation::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	if (!InActor->GetRootComponent())
@@ -40,3 +49,5 @@ void UPropertyAnimatorPresetRotation::OnPresetApplied(UPropertyAnimatorCoreBase*
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -6,6 +6,15 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Properties/PropertyAnimatorVectorContext.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetScale"
+
+void UPropertyAnimatorPresetScale::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "Scale");
+}
+
 void UPropertyAnimatorPresetScale::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	if (!InActor->GetRootComponent())
@@ -40,3 +49,5 @@ void UPropertyAnimatorPresetScale::OnPresetApplied(UPropertyAnimatorCoreBase* In
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

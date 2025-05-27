@@ -22,6 +22,12 @@ struct FPropertyAnimatorCoreEditorEditPanelOptions;
 struct FOnGenerateGlobalRowExtensionArgs;
 struct FPropertyRowExtensionButton;
 
+struct FPropertyAnimatorCoreEditorCategoryMetadata
+{
+	FName Name;
+	FText DisplayName;
+};
+
 /** Singleton class that handles editor operations for property animators */
 UCLASS()
 class UPropertyAnimatorCoreEditorSubsystem : public UEditorSubsystem
@@ -42,6 +48,12 @@ public:
 
 	/** Creates a preset asset for an item */
 	PROPERTYANIMATORCOREEDITOR_API UPropertyAnimatorCorePresetBase* CreatePresetAsset(TSubclassOf<UPropertyAnimatorCorePresetBase> InPresetClass, const TArray<IPropertyAnimatorCorePresetable*>& InPresetables);
+
+	/** Register a category for animator */
+	PROPERTYANIMATORCOREEDITOR_API bool RegisterAnimatorCategory(const FPropertyAnimatorCoreEditorCategoryMetadata& InCategoryMetadata);
+
+	/** Finds a registered category for animator */
+	PROPERTYANIMATORCOREEDITOR_API TSharedPtr<const FPropertyAnimatorCoreEditorCategoryMetadata> FindAnimatorCategory(FName InCategoryIdentifier) const;
 
 protected:
 	/** Setup details panel button customization */
@@ -85,4 +97,6 @@ protected:
 	TWeakPtr<SPropertyAnimatorCoreEditorEditPanel> PropertyControllerPanelWeak;
 
 	TSharedPtr<FPropertyAnimatorCoreEditorMenuData> LastMenuData;
+
+	TMap<FName, TSharedRef<const FPropertyAnimatorCoreEditorCategoryMetadata>> AnimatorCategories;
 };

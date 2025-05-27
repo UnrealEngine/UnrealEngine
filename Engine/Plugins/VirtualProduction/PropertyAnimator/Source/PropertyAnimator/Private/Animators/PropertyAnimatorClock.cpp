@@ -7,6 +7,8 @@
 #include "Properties/Handlers/PropertyAnimatorCoreHandlerBase.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorClock"
+
 namespace UE::Private::Animator
 {
 	static TMap<TCHAR, TFunction<FString(const FDateTime&)>> FormatFunctions;
@@ -90,6 +92,7 @@ void UPropertyAnimatorClock::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata&
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Clock");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Clock");
 }
 
 void UPropertyAnimatorClock::EvaluateProperties(FInstancedPropertyBag& InParameters)
@@ -145,3 +148,5 @@ bool UPropertyAnimatorClock::ExportPreset(const UPropertyAnimatorCorePresetBase*
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

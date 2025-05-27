@@ -96,7 +96,7 @@ void UPropertyAnimatorCoreBase::UpdateAnimatorDisplayName()
 	}
 	else
 	{
-		SetAnimatorDisplayName(FName(GetAnimatorOriginalName().ToString() + TEXT("_") + CommonPrefix));
+		SetAnimatorDisplayName(FName(GetAnimatorMetadata()->Name.ToString() + TEXT("_") + CommonPrefix));
 	}
 }
 
@@ -117,7 +117,20 @@ void UPropertyAnimatorCoreBase::PostCDOContruct()
 	if (IsTemplate() && !Metadata.IsValid())
 	{
 		Metadata = MakeShared<FPropertyAnimatorCoreMetadata>();
+
+#if WITH_EDITOR
+		const UClass* AnimatorClass = GetClass();
+		Metadata->DisplayName = AnimatorClass->GetDisplayNameText();
+		Metadata->Description = AnimatorClass->GetToolTipText();
+#endif
+
 		OnAnimatorRegistered(*Metadata);
+
+		if (Metadata->DisplayName.IsEmpty())
+		{
+			Metadata->DisplayName = FText::FromName(Metadata->Name);
+		}
+
 		SetAnimatorDisplayName(Metadata->Name);
 	}
 }
@@ -378,24 +391,10 @@ void UPropertyAnimatorCoreBase::SetTimeSourceName(FName InTimeSourceName)
 	OnTimeSourceNameChanged();
 }
 
-FName UPropertyAnimatorCoreBase::GetAnimatorCategory() const
+TSharedRef<const FPropertyAnimatorCoreMetadata> UPropertyAnimatorCoreBase::GetAnimatorMetadata() const
 {
-	if (Metadata.IsValid())
-	{
-		return Metadata->Category;
-	}
-
-	return NAME_None;
-}
-
-FName UPropertyAnimatorCoreBase::GetAnimatorOriginalName() const
-{
-	if (Metadata.IsValid())
-	{
-		return Metadata->Name;
-	}
-
-	return NAME_None;
+	checkf(Metadata.IsValid(), TEXT("Animator metadata is invalid"))
+	return Metadata.ToSharedRef();
 }
 
 bool UPropertyAnimatorCoreBase::GetPropertiesSupported(const FPropertyAnimatorCoreData& InPropertyData, TSet<FPropertyAnimatorCoreData>& OutProperties, uint8 InSearchDepth, EPropertyAnimatorPropertySupport InSupportExpected) const
@@ -503,7 +502,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEve
 		, TEXT("%s : PropertyAnimator %s (%s) enabled %i")
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
-		, *GetAnimatorOriginalName().ToString()
+		, *GetAnimatorMetadata()->Name.ToString()
 		, InType);
 }
 
@@ -514,7 +513,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEv
 		, TEXT("%s : PropertyAnimator %s (%s) disabled %i")
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
-		, *GetAnimatorOriginalName().ToString()
+		, *GetAnimatorMetadata()->Name.ToString()
 		, InType);
 
 	constexpr bool bForceReset = true;

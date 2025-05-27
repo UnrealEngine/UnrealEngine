@@ -8,6 +8,15 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Text3DComponent.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetTextScale"
+
+void UPropertyAnimatorPresetTextScale::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "TextCharacterScale");
+}
+
 void UPropertyAnimatorPresetTextScale::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
@@ -22,3 +31,5 @@ void UPropertyAnimatorPresetTextScale::GetPresetProperties(const AActor* InActor
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextComponent, ScaleProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
+
+#undef LOCTEXT_NAMESPACE

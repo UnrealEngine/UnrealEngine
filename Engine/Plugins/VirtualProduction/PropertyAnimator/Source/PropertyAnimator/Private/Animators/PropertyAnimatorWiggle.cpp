@@ -6,6 +6,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "PropertyAnimatorShared.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorWiggle"
+
 UPropertyAnimatorWiggle::UPropertyAnimatorWiggle()
 {
 	static int32 SeedIncrement = 0;
@@ -25,6 +27,7 @@ void UPropertyAnimatorWiggle::OnAnimatorRegistered(FPropertyAnimatorCoreMetadata
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Wiggle");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Wiggle");
 }
 
 bool UPropertyAnimatorWiggle::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -72,3 +75,5 @@ bool UPropertyAnimatorWiggle::ExportPreset(const UPropertyAnimatorCorePresetBase
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

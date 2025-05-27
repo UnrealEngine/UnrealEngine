@@ -7,6 +7,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Sound/SoundWave.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorSoundWave"
+
 UPropertyAnimatorSoundWave::UPropertyAnimatorSoundWave()
 {
 	CycleMode = EPropertyAnimatorCycleMode::None;
@@ -64,6 +66,7 @@ void UPropertyAnimatorSoundWave::OnAnimatorRegistered(FPropertyAnimatorCoreMetad
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("SoundWave");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "SoundWave");
 }
 
 bool UPropertyAnimatorSoundWave::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -136,3 +139,5 @@ bool UPropertyAnimatorSoundWave::ExportPreset(const UPropertyAnimatorCorePresetB
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE

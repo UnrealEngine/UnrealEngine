@@ -5,6 +5,8 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "PropertyAnimatorShared.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorOscillate"
+
 void UPropertyAnimatorOscillate::SetOscillateFunction(EPropertyAnimatorOscillateFunction InFunction)
 {
 	OscillateFunction = InFunction;
@@ -15,6 +17,7 @@ void UPropertyAnimatorOscillate::OnAnimatorRegistered(FPropertyAnimatorCoreMetad
 	Super::OnAnimatorRegistered(InMetadata);
 
 	InMetadata.Name = TEXT("Oscillate");
+	InMetadata.DisplayName = LOCTEXT("AnimatorDisplayName", "Oscillate");
 }
 
 bool UPropertyAnimatorOscillate::EvaluateProperty(const FPropertyAnimatorCoreData& InPropertyData, UPropertyAnimatorCoreContext* InContext, FInstancedPropertyBag& InParameters, FInstancedPropertyBag& OutEvaluationResult) const
@@ -60,3 +63,5 @@ bool UPropertyAnimatorOscillate::EvaluateProperty(const FPropertyAnimatorCoreDat
 
 	return InContext->EvaluateProperty(InPropertyData, InParameters, OutEvaluationResult);
 }
+
+#undef LOCTEXT_NAMESPACE

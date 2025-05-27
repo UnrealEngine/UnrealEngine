@@ -219,7 +219,7 @@ FName UPropertyAnimatorCoreComponent::GetAnimatorName(const UPropertyAnimatorCor
 
 	FString NewAnimatorName = InAnimator->GetName();
 
-	const int32 Idx = NewAnimatorName.Find(InAnimator->GetAnimatorOriginalName().ToString());
+	const int32 Idx = NewAnimatorName.Find(InAnimator->GetAnimatorMetadata()->Name.ToString());
 	if (Idx != INDEX_NONE)
 	{
 		NewAnimatorName = NewAnimatorName.RightChop(Idx);

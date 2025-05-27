@@ -8,6 +8,15 @@
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Text3DComponent.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetTextRotation"
+
+void UPropertyAnimatorPresetTextRotation::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "TextCharacterRotation");
+}
+
 void UPropertyAnimatorPresetTextRotation::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
@@ -22,3 +31,5 @@ void UPropertyAnimatorPresetTextRotation::GetPresetProperties(const AActor* InAc
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextComponent, RotationProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
+
+#undef LOCTEXT_NAMESPACE

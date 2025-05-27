@@ -6,6 +6,15 @@
 #include "Properties/PropertyAnimatorCoreContext.h"
 #include "Text3DComponent.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetText"
+
+void UPropertyAnimatorPresetText::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "Text");
+}
+
 void UPropertyAnimatorPresetText::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	const UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
@@ -33,3 +42,5 @@ void UPropertyAnimatorPresetText::OnPresetApplied(UPropertyAnimatorCoreBase* InA
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -5,6 +5,15 @@
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "Properties/Converters/PropertyAnimatorCoreConverterTraits.h"
 
+#define LOCTEXT_NAMESPACE "PropertyAnimatorPresetVisibility"
+
+void UPropertyAnimatorPresetVisibility::OnPresetRegistered()
+{
+	Super::OnPresetRegistered();
+
+	PresetDisplayName = LOCTEXT("PresetDisplayName", "Visibility");
+}
+
 void UPropertyAnimatorPresetVisibility::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
 	if (!InActor->GetRootComponent())
@@ -37,3 +46,5 @@ void UPropertyAnimatorPresetVisibility::OnPresetApplied(UPropertyAnimatorCoreBas
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
