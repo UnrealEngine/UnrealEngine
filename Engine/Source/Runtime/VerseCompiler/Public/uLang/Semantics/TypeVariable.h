@@ -103,6 +103,24 @@ public:
         return false;
     }
 
+    virtual bool IsExplicitlyConcrete() const
+    {
+        if (!_PositiveType)
+        {
+            return false;
+        }
+        const CTypeType* TypeType = _PositiveType->GetNormalType().AsNullable<CTypeType>();
+        if (!TypeType)
+        {
+            return false;
+        }
+        if (TypeType->IsConcreteSubtype())
+        {
+            return true;
+        }
+        return false;
+    }
+
 private:
     const CTypeBase* _NegativeType = nullptr;
     const CTypeBase* _PositiveType = nullptr;

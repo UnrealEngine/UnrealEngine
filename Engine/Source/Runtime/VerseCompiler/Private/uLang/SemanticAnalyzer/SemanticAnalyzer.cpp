@@ -531,6 +531,7 @@ public:
         , _LocalName(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Local)))
         , _Symbol_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Subtype)))
         , _Symbol_castable_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::CastableSubtype)))
+        , _Symbol_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::ConcreteSubtype)))
         , _Symbol_tuple(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Tuple)))
         , _Symbol_break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
         , _Symbol_import(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Import)))
@@ -2105,8 +2106,8 @@ public:
             }
 
             // Final classes can be changed from non-concrete to concrete, but no other concreteness changes are allowed.
-            const bool bClassIsConcrete = Class.IsConcrete();
-            const bool bConstraintClassIsConcrete = CompatConstraintClass.IsConcrete();
+            const bool bClassIsConcrete = Class.IsExplicitlyConcrete();
+            const bool bConstraintClassIsConcrete = CompatConstraintClass.IsExplicitlyConcrete();
             if (!bClassIsConcrete && bConstraintClassIsConcrete)
             {
                 AppendGlitch(
@@ -2758,6 +2759,14 @@ public:
             return RemappedSuperType == &CastableType.SuperType()
                 ? &CastableType
                 : &_Program->GetOrCreateCastableType(*RemappedSuperType);
+        }
+        case ETypeKind::Concrete:
+        {
+            const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
+            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&ConcreteType.SuperType(), RemappedFlowTypes);
+            return RemappedSuperType == &ConcreteType.SuperType()
+                ? &ConcreteType
+                : &_Program->GetOrCreateConcreteType(*RemappedSuperType);
         }
         case ETypeKind::Tuple:
         {
@@ -4305,7 +4314,7 @@ private:
     void ValidateConcreteClassAbstractProperAncestors(const CClass& Class, const CAstNode& AstNode)
     {
         const CModule* ClassModule = Class.Definition()->_EnclosingScope.GetModule();
-        for (const CClass* I = Class._Superclass; I && !I->IsConcrete(); I = I->_Superclass)
+        for (const CClass* I = Class._Superclass; I && !I->IsExplicitlyConcrete(); I = I->_Superclass)
         {
             if (I->IsAbstract() 
                 && I->Definition()->_EnclosingScope.GetModule() != ClassModule
@@ -5074,7 +5083,7 @@ private:
                     }
                 }
 
-                bool bClassIsConcrete = Class->IsConcrete();
+                bool bClassIsConcrete = Class->IsExplicitlyConcrete();
 
                 if (Class->IsAbstract())
                 {
@@ -5360,7 +5369,7 @@ private:
 
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class]
             {
-                bool bClassIsConcrete = Class->IsConcrete();
+                bool bClassIsConcrete = Class->IsExplicitlyConcrete();
                 bool bClassIsPersistable = Class->IsPersistable();
 
                 if (bClassIsPersistable)
@@ -11834,7 +11843,7 @@ private:
             {
                 ContextNormalValueType = &ContextReferenceType->PositiveValueType()->GetNormalType();
             }
-            ContextNormalValueType = &SemanticTypeUtils::RemoveVariableAndCastable(*ContextNormalValueType);
+            ContextNormalValueType = &SemanticTypeUtils::StripVariableAndConstraints(*ContextNormalValueType);
 
             SQualifier SimplifiedQualifier = SimplifyQualifier(VstNode, Qualifier);
             if (bIsExplicitlySuperQualified)
@@ -12632,7 +12641,7 @@ private:
         return nullptr;
     }
     
-    bool ValidateCastableTypeIsClassOrInterface(const CNormalType& NormalType)
+    bool ValidateCastableTypeArgIsClassOrInterface(const CNormalType& NormalType)
     {
         return NormalType.IsA<CClass>()
             || NormalType.IsA<CInterface>()
@@ -12650,12 +12659,12 @@ private:
                     if (const CTypeBase* TypeVarType = TypeVar->GetPositiveType())
                     {
                         const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
-                        bValid = ValidateCastableTypeIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
+                        bValid = ValidateCastableTypeArgIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
                     }
                 }
                 else
                 {
-                    bValid = ValidateCastableTypeIsClassOrInterface(NormalType);
+                    bValid = ValidateCastableTypeArgIsClassOrInterface(NormalType);
                 }
 
                 if (!bValid)
@@ -12668,11 +12677,48 @@ private:
             });
     }
 
+    bool ValidateConcreteTypeArgIsClassOrInterface(const CNormalType& NormalType)
+    {
+        return NormalType.IsA<CClass>()
+            || NormalType.IsA<CInterface>()
+            || NormalType.IsA<CConcreteType>()
+            || &NormalType == &_Program->_anyType
+            || &NormalType == &_Program->_comparableType;
+    }
+
+    void EnqueueValidateConcreteSubtypeUsesClassOrInterface(const CNormalType& NormalType, const Vst::Node* InnerTypeVst)
+    {
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType]()
+            {
+                bool bValid = false;
+                if (const CTypeVariable* TypeVar = NormalType.AsNullable<CTypeVariable>())
+                {
+                    if (const CTypeBase* TypeVarType = TypeVar->GetPositiveType())
+                    {
+                        const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
+                        bValid = ValidateConcreteTypeArgIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
+                    }
+                }
+                else
+                {
+                    bValid = ValidateConcreteTypeArgIsClassOrInterface(NormalType);
+                }
+
+                if (!bValid)
+                {
+                    AppendGlitch(
+                        InnerTypeVst,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("concrete_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
+                }
+            });
+    }
+
     //-------------------------------------------------------------------------------------------------
     // Transform a CExprInvocation into a CExprSubtype.
-    TSPtr<CExpressionBase> AnalyzeSubtype(CExprInvocation& Invocation, const SExprCtx& ExprCtx, const bool bCastableSubtype)
+    TSPtr<CExpressionBase> AnalyzeSubtype(CExprInvocation& Invocation, const SExprCtx& ExprCtx, const ETypeConstraintFlags ConstraintFlags)
     {
-        const char* const SubtypeKeywordString = bCastableSubtype ? "castable_subtype" : "subtype";
+        const char* SubtypeKeywordString = GetConstraintTypeAsCString(ConstraintFlags, true);
 
         if (Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets)
         {
@@ -12694,6 +12740,9 @@ private:
         {
             SubtypeAst.SetInnerTypeAst(Move(NewInnerTypeAst.AsRef()));
         }
+
+        const bool bCastableSubtype = Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Castable);
+        const bool bConcreteSubtype = Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Concrete);
 
         // Check that the argument is a class.
         STypeTypes InnerTypes = GetTypeTypes(*SubtypeAst.GetInnerTypeAst());
@@ -12721,6 +12770,12 @@ private:
                     InnerTypes._NegativeType->GetNormalType(), 
                     SubtypeAst.GetInnerTypeAst()->GetMappedVstNode());
             }
+            else if (bConcreteSubtype)
+            {
+                EnqueueValidateConcreteSubtypeUsesClassOrInterface(
+                    InnerTypes._NegativeType->GetNormalType(),
+                    SubtypeAst.GetInnerTypeAst()->GetMappedVstNode());
+            }
         }
 
         const CTypeBase* NegativeUpperBound = InnerTypes._NegativeType;
@@ -12729,6 +12784,11 @@ private:
         {
             NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
             PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);
+        }
+        else if (bConcreteSubtype)
+        {
+            NegativeUpperBound = &_Program->GetOrCreateConcreteType(*NegativeUpperBound);
+            PositiveUpperBound = &_Program->GetOrCreateConcreteType(*PositiveUpperBound);
         }
 
         const CTypeBase& NegativeSubtypeType = _Program->GetOrCreateTypeType(
@@ -12739,7 +12799,7 @@ private:
             PositiveUpperBound);
 
         SubtypeAst._TypeType = &_Program->GetOrCreateTypeType(&NegativeSubtypeType, &PositiveSubtypeType);
-        SubtypeAst._bCastableSubtype = bCastableSubtype;
+        SubtypeAst._SubtypeConstraint |= ConstraintFlags;
 
         return SubtypeAstRef;
     }
@@ -13394,12 +13454,17 @@ private:
         // @jira SOL-1651 : Could remove CExprSubtype and just keep it a CExprInvocation, though having separate expressions can be advantageous...
         if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_subtype))
         {
-            return AnalyzeSubtype(*Invocation, ExprCtx, false);
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::None);
         }
         else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_subtype) 
             && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
         {
-            return AnalyzeSubtype(*Invocation, ExprCtx, true);
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable);
+        }
+        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_concrete_subtype)
+            && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+        {
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Concrete);
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -15224,7 +15289,7 @@ private:
         }
     }
 
-    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass& Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
+    void AnalyzeConcreteSubtypeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CNominalType& /*ClassOrInterface*/, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
     {
         // Archetype instantiations are not really breakable, but the code
         // generator requires the code generated in archetype instantiations to
@@ -15235,6 +15300,47 @@ private:
         TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
         TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
 
+        ULANG_ASSERTF(InstantiationAst._bIsDynamicConcreteType, "Non-concrete_subtype archetype instantiation shouldn't call AnalyzeConcreteSubtypeArchetypeInstantiation")
+
+        if (InstantiationAst._BodyAst.Exprs().IsFilled())
+        {
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            AppendGlitch(
+                *Expr,
+                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                uLang::CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
+            Expr = ReplaceNodeWithError(Expr);
+
+            return;
+        }
+    }
+
+
+    void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
+    {
+        // Archetype instantiations are not really breakable, but the code
+        // generator requires the code generated in archetype instantiations to
+        // form a SESE region due to use of `InstantiateObject`.
+        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
+
+        // Scope used by any argument `let`s.
+        TSRef<CControlScope> ControlScope = _Context._Scope->CreateNestedControlScope();
+        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, ControlScope.Get());
+
+        ULANG_ASSERTF(Class != nullptr || InstantiationAst._bIsDynamicConcreteType, "Instantiating an archetype through an interface requires using concrete_subtype()");
+
+        if (InstantiationAst._bIsDynamicConcreteType && InstantiationAst._BodyAst.Exprs().IsFilled())
+        {
+            TSRef<CExpressionBase>& Expr = InstantiationAst._BodyAst.Exprs()[0];
+            AppendGlitch(
+                *Expr,
+                uLang::EDiagnostic::ErrSemantic_Unsupported,
+                uLang::CUTF8String("Cannot initialize archetype values through a concrete_subtype definition `%s`", InstantiationAst._ClassAst->GetErrorDesc().AsCString()));
+            Expr = ReplaceNodeWithError(Expr);
+
+            return;
+        }
+
         const CTypeBase* ConstructorPositiveReturnType = nullptr;
         // Analyze each expression in the body of the archetype.
         for (TSRef<CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
@@ -15244,7 +15350,7 @@ private:
             {
                 AnalyzeArchetypeDefinitionArgument(
                     InstantiationAst,
-                    Class,
+                    *Class,
                     DataMemberIndex,
                     Definition.AsRef(),
                     ExprCtx);
@@ -15290,14 +15396,14 @@ private:
                     ConstructorPositiveReturnType = &static_cast<const CFunctionType*>(ConstructorIdentifier->GetResultType(*_Program))->GetReturnType();
                     if (VerseFN::UploadedAtFNVersion::StrictConstructorFunctionInvocation(_Context._Package->_UploadedAtFNVersion))
                     {
-                        if (!Constrain(&Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                        if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
                         {
                             AppendGlitch(
                                 *Expr,
                                 EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
                                 "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
                         }
-                        if (Class._Superclass && !Constrain(ConstructorPositiveReturnType, Class._Superclass->_NegativeClass))
+                        if (Class->_Superclass && !Constrain(ConstructorPositiveReturnType, Class->_Superclass->_NegativeClass))
                         {
                             AppendGlitch(
                                 *Expr,
@@ -15307,7 +15413,7 @@ private:
                     }
                     else
                     {
-                        if (!Constrain(&Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                        if (!Constrain(Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
                         {
                             AppendGlitch(
                                 *Expr,
@@ -15370,7 +15476,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CClass& Class, const SExprCtx& ExprCtx)
+    TSRef<CExpressionBase> AnalyzeMacroCall_InstantiateClass(const TSRef<CExprMacroCall>& MacroCallAst, const CTypeBase& Class, const SExprCtx& ExprCtx)
     {
         // Validate that the macro is the right form.
         if (!ValidateMacroForm<ESimpleMacroForm::m1>(*MacroCallAst))
@@ -15383,10 +15489,21 @@ private:
         TSRef<CExpressionBase> ClassAst = MacroCallAst->TakeName();
         TArray<CExprMacroCall::CClause> MacroClauses = MacroCallAst->TakeClauses();
         ULANG_ASSERTF(MacroClauses.Num() == 1, "Expected a single macro clause after calling ValidateMacroForm");
+
+        bool bIsConcreteType = false;
+        const uLang::CTypeBase* ClassType = &Class;
+        if (const uLang::CConcreteType* ConcreteType = Class.GetNormalType().AsNullable<CConcreteType>())
+        {
+            ClassType = ConcreteType->GetInnerType();
+            bIsConcreteType = true;
+        }
+
         TSRef<CExprArchetypeInstantiation> InstantiationAst = TSRef<CExprArchetypeInstantiation>::New(
             Move(ClassAst),
             Move(MacroClauses[0]),
-            &Class);
+            ClassType,
+            bIsConcreteType
+        );
         
         if (const Verse::Vst::Node* MappedVstNode = MacroCallAst->GetMappedVstNode())
         {
@@ -15403,15 +15520,28 @@ private:
         // Defer the processing of the archetype body until after all types and data members have been analyzed.
         EnqueueDeferredTask(DeferredPriority, [this, InstantiationAst, ExprCtx]()
         {
-            const CClass* Class = InstantiationAst->GetClass(*_Program);
-            if (!Class)
+            const bool bIsConcreteType = InstantiationAst->_bIsDynamicConcreteType;
+
+            const CNominalType* NominalType = InstantiationAst->GetClassOrInterface(*_Program);
+            const CClass* Class = NominalType->AsNullable<CClass>();
+            const CInterface* Interface = NominalType->AsNullable<CInterface>();
+
+            if (!Class && !Interface)
             {
                 AppendGlitch(
                     *InstantiationAst,
                     EDiagnostic::ErrSemantic_Unsupported,
                     CUTF8String("Archetype constructors are only supported for classes and structs."));
             }
-            else if (Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_abstractClass, *_Program))
+            else if (!bIsConcreteType && Interface)
+            {
+                // Can't do archetype instancing though an interface type unless we're using a concrete_subtype(interface)
+                AppendGlitch(
+                    *InstantiationAst,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("Archetype construction of interface types is not allowed."));
+            }
+            else if (!bIsConcreteType && Class && Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_abstractClass, *_Program))
             {
                 AppendGlitch(
                     *InstantiationAst,
@@ -15421,7 +15551,7 @@ private:
                         Class->Definition()->AsNameCString()));
             }
             // Don't allow instantiating a class while initializing its defaults.
-            else if (uLang::AnyOf(
+            else if (Class && uLang::AnyOf(
                 _Context._DataMembers,
                 [=](const CDefinition* DataMember) { return ClassIsEnclosingScope(DataMember, *Class); }))
             {
@@ -15432,8 +15562,7 @@ private:
             }
             else
             {
-                if (ExprCtx.ResultContext != ResultIsUsedAsAttribute &&
-                    SemanticTypeUtils::IsAttributeType(Class))
+                if (Class && ExprCtx.ResultContext != ResultIsUsedAsAttribute && SemanticTypeUtils::IsAttributeType(Class))
                 {
                     EnqueueDeferredTask(Deferred_ValidateAttributes, [this, ExprCtx, InstantiationAst]
                     {
@@ -15449,23 +15578,54 @@ private:
                 }
 
                 // Check that the class and its constructor are accessible.
-                RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
-
-                // Attributes previously allowed <transacts> and accepted some expressions which the custom attribute processor ignored.
-                if (!VerseFN::UploadedAtFNVersion::AttributesRequireComputes(_Context._Package->_UploadedAtFNVersion) &&
-                    SemanticTypeUtils::IsAttributeType(Class))
+                if (!bIsConcreteType)
                 {
-                    SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
-                    SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
-                    AnalyzeArchetypeInstantiation(*InstantiationAst, *Class, DataMemberIndex, NewExprCtx);
+                    RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
+
+                    // Attributes previously allowed <transacts> and accepted some expressions which the custom attribute processor ignored.
+                    if (!VerseFN::UploadedAtFNVersion::AttributesRequireComputes(_Context._Package->_UploadedAtFNVersion) &&
+                        SemanticTypeUtils::IsAttributeType(Class))
+                    {
+                        SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
+                        SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
+                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, NewExprCtx);
+                    }
+                    else
+                    {
+                        // Require that the class's constructor effects are allowed in the current context.
+                        RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
+
+                        SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
+                        AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, ExprCtx);
+                    }
                 }
                 else
                 {
-                    // Require that the class's constructor effects are allowed in the current context.
-                    RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
+                    if (Class)
+                    {
+                        RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
+                        // Attributes previously allowed <transacts> and accepted some expressions which the custom attribute processor ignored.
+                        if (!VerseFN::UploadedAtFNVersion::AttributesRequireComputes(_Context._Package->_UploadedAtFNVersion) &&
+                            SemanticTypeUtils::IsAttributeType(Class))
+                        {
+                            SDataMemberIndex DataMemberIndex; // = PopulateArchetypeInstantiationMemberIndex(*Class);
+                            SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
+                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, NewExprCtx);
+                        }
+                        else
+                        {
+                            // Require that the class's constructor effects are allowed in the current context.
+                            RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
+                            SDataMemberIndex DataMemberIndex;// = PopulateArchetypeInstantiationMemberIndex(*Class);
+                            AnalyzeArchetypeInstantiation(*InstantiationAst, nullptr, DataMemberIndex, ExprCtx);
+                        }
 
-                    SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
-                    AnalyzeArchetypeInstantiation(*InstantiationAst, *Class, DataMemberIndex, ExprCtx);
+                    }
+                    else // interface
+                    {
+                        SDataMemberIndex DataMemberIndex;
+                        AnalyzeConcreteSubtypeArchetypeInstantiation(*InstantiationAst, *Interface, DataMemberIndex, ExprCtx);
+                    }
                 }
             }
         });
@@ -16114,6 +16274,26 @@ private:
                 return ReplaceNodeWithError(MacroCallAst);
             }
         }
+        else if (const CConcreteType* PositiveConcreteType = PositiveNormalType.AsNullable<CConcreteType>())
+        {
+            const CTypeBase* InnerConcreteType = PositiveConcreteType->GetInnerType();
+            const CNormalType& InnerConcreteNormalType = InnerConcreteType->GetNormalType();
+
+            if (InnerConcreteNormalType.IsA<CClass>() || InnerConcreteNormalType.IsA<CInterface>())
+            {
+                // If the positive type is concrete, then we know we can instantiate the type without failure
+                // and looking up the type at runtime.
+                return AnalyzeMacroCall_InstantiateClass(MacroCallAst, *PositiveConcreteType, ExprCtx);
+            }
+            else
+            {
+                AppendGlitch(
+                    *MacroCallAst->Name(),
+                    EDiagnostic::ErrSemantic_UnrecognizedMacro,
+                    CUTF8String("%s is not a macro.", PositiveType->AsCode().AsCString()));
+                return ReplaceNodeWithError(MacroCallAst);
+            }
+        }
         else
         {
             if (!SemanticTypeUtils::IsUnknownType(NegativeType))
@@ -16730,6 +16910,7 @@ private:
                 const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
                 if (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_subtype)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
+                    || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
                     || IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_tuple)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_generator) && VerseFN::UploadedAtFNVersion::EnableGenerators(_Context._Package->_UploadedAtFNVersion)))
                 {
@@ -16890,7 +17071,7 @@ private:
             TSet<const CLogicalScope*> Visited;
             TArray<const CInterface*> Interfaces;
 
-            if (!ClassType->IsConcrete())
+            if (!ClassType->IsExplicitlyConcrete())
             {
                 for (const CClass* C = ClassType; C; C = C->_Superclass)
                 {
@@ -17697,6 +17878,13 @@ private:
 
         case ETypeKind::Castable:
             if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, &NormalType.AsChecked<CCastableType>().SuperType(), AstNode))
+            {
+                return false;
+            }
+            break;
+
+        case ETypeKind::Concrete:
+            if (!RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, &NormalType.AsChecked<CConcreteType>().SuperType(), AstNode))
             {
                 return false;
             }
@@ -19432,6 +19620,16 @@ private:
                 Visited);
             break;
         }
+        case ETypeKind::Concrete:
+        {
+            const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
+            FillTypeVariablePolaritiesImpl(
+                &ConcreteType.SuperType(),
+                Polarity,
+                TypeVariablePolarities,
+                Visited);
+            break;
+        }
         case ETypeKind::Interface:
         {
             const CInterface& Interface = NormalType.AsChecked<CInterface>();
@@ -19641,6 +19839,7 @@ private:
     const CSymbol _LocalName;
     const CSymbol _Symbol_subtype;
     const CSymbol _Symbol_castable_subtype;
+    const CSymbol _Symbol_concrete_subtype;
     const CSymbol _Symbol_tuple;
     const CSymbol _Symbol_break;
     const CSymbol _Symbol_import;

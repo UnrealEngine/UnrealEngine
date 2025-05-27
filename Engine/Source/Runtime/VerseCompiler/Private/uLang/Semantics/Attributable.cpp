@@ -32,7 +32,7 @@ static bool IsIdentifierHack(const CExpressionBase& AttributeExpression, const C
     }
     if (const CExprArchetypeInstantiation* ArchetypeIdentifier = AsNullable<CExprArchetypeInstantiation>(&AttributeExpression))
     {
-        return ArchetypeIdentifier->GetClass(Program)->Definition() == Definition;
+        return ArchetypeIdentifier->GetClassOrInterface(Program)->Definition() == Definition;
     }
     if (const CExprMacroCall* MacroCallIdentifier = AsNullable<CExprMacroCall>(&AttributeExpression))
     {

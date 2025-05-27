@@ -29,6 +29,7 @@
     DECLARE_RESERVED_SYMBOL(Closed, u8"closed", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Collection, u8"collection", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)          \
     DECLARE_RESERVED_SYMBOL(Computes, u8"computes", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)              \
+    DECLARE_RESERVED_SYMBOL(ConcreteSubtype, u8"concrete_subtype", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 3600)                             \
     DECLARE_RESERVED_SYMBOL(Constructor, u8"constructor", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)        \
     DECLARE_RESERVED_SYMBOL(Contravariant, u8"contravariant", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)    \
     DECLARE_RESERVED_SYMBOL(Converges, u8"converges", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)            \

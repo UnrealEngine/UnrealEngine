@@ -122,4 +122,16 @@ public:
 template <class T>
 using TNativeCastableSubtype = TNativeSubtype<T, FNativeCastableType>;
 
+// Support for concrete types
+
+class FNativeConcreteType : public FNativeType
+{
+public:
+	using FNativeType::FNativeType;
+	using FNativeType::IsTypeOf;
+};
+
+template <class T>
+using TNativeConcreteSubtype = TNativeSubtype<T, FNativeConcreteType>;
+
 } // namespace Verse

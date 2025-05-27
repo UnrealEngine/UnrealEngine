@@ -50,5 +50,6 @@ namespace VerseFN
         inline bool EnforceCastableSubtype(const uint32_t CurrentVersion)                    { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocal(const uint32_t CurrentVersion)       { return CurrentVersion >= 3700; }
         inline bool ImprovedCheckForIncorrectUseOfLocalized(const uint32_t CurrentVersion)   { return CurrentVersion >= 3700; }
+        inline bool EnableConcreteSubtype(const uint32_t CurrentVersion)                     { return CurrentVersion >= 3700; }
     }
 }

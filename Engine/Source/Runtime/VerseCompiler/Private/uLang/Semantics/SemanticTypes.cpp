@@ -33,6 +33,30 @@ const char* TypeKindAsCString(ETypeKind Type)
     }
 }
 
+const char* GetConstraintTypeAsCString(ETypeConstraintFlags TypeConstraints, bool bIsSubtype)
+{
+    const bool bCastableSubtype = Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Castable);
+    const bool bConcreteSubtype = Enum_HasAnyFlags(TypeConstraints, ETypeConstraintFlags::Concrete);
+
+    if (bIsSubtype)
+    {
+        return bCastableSubtype
+            ? "castable_subtype"
+            : bConcreteSubtype
+                ? "concrete_subtype"
+                : "subtype";
+    }
+    else
+    {
+        return bCastableSubtype
+            ? "castable_type"
+            : bConcreteSubtype
+                ? "concrete_type"
+                : "type";
+
+    }
+}
+
 //=======================================================================================
 // CNormalType
 //=======================================================================================
@@ -105,7 +129,18 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         {
             return "type";
         }
-        const char* const KeywordString = PositiveType.IsA<CCastableType>() ? "castable_subtype" : "subtype";
+
+        ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
+        if (PositiveType.IsA<CCastableType>())
+        {
+            TypeConstraints |= ETypeConstraintFlags::Castable;
+        }
+        else if (PositiveType.IsA<CConcreteType>())
+        {
+            TypeConstraints |= ETypeConstraintFlags::Concrete;
+        }
+
+        const char* const KeywordString = GetConstraintTypeAsCString(TypeConstraints, true);
         return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     if (_PositiveType == &GetProgram()._anyType)
@@ -768,6 +803,28 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         MergeFlowEdges(Result, *InstSuperFlowType);
         return &Result;
     }
+    case ETypeKind::Concrete:
+    {
+        const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
+        const CTypeBase& SuperType = ConcreteType.SuperType();
+        const CTypeBase* InstSuperType = Substitute(SuperType, Polarity, InstTypeVariables);
+        if (&SuperType == InstSuperType)
+        {
+            return &ConcreteType;
+        }
+        const CFlowType* InstSuperFlowType = InstSuperType->AsFlowType();
+        if (!InstSuperFlowType)
+        {
+            return &Program.GetOrCreateConcreteType(*InstSuperType);
+        }
+        if (InstSuperFlowType->GetChild()->GetNormalType().IsA<CConcreteType>())
+        {
+            return InstSuperFlowType;
+        }
+        CFlowType& Result = Program.CreateFlowType(Polarity, &Program.GetOrCreateConcreteType(*InstSuperFlowType->GetChild()));
+        MergeFlowEdges(Result, *InstSuperFlowType);
+        return &Result;
+    }
     case ETypeKind::Class:
         return &Program.CreateInstantiatedClass(
             NormalType.AsChecked<CClass>(),
@@ -1184,6 +1241,16 @@ namespace {
             }
             return &CastableType.GetProgram().GetOrCreateCastableType(*NewSuperType);
         }
+        case ETypeKind::Concrete:
+        {
+            const CConcreteType& ConcreteType = Type.AsChecked<CConcreteType>();
+            const CTypeBase* NewSuperType = uLang::Invoke(F, ConcreteType.SuperType());
+            if (!NewSuperType)
+            {
+                return nullptr;
+            }
+            return &ConcreteType.GetProgram().GetOrCreateConcreteType(*NewSuperType);
+        }
         case ETypeKind::Tuple:
             return TransformTuple(Type.AsChecked<CTupleType>(), F);
         case ETypeKind::Function:
@@ -1305,6 +1372,10 @@ namespace {
         if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
         {
             return &SemanticTypeUtils::Canonicalize(CastableType->SuperType());
+        }
+        if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
+        {
+            return &SemanticTypeUtils::Canonicalize(ConcreteType->SuperType());
         }
         if (const CClass* Class = NormalType.AsNullable<CClass>())
         {
@@ -1930,14 +2001,19 @@ namespace {
 
     template <typename Function>
     bool Match(
-        bool bCastable1,
+        ETypeConstraintFlags Constraint1,
         const CNormalType& NormalType1,
         ETypePolarity Type1Polarity,
-        bool bCastable2,
+        ETypeConstraintFlags Constraint2,
         const CNormalType& NormalType2,
         ETypePolarity Type2Polarity,
         Function F)
     {
+        const bool bCastable1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Castable);
+        const bool bCastable2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Castable);
+        const bool bConcrete1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Concrete);
+        const bool bConcrete2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Concrete);
+
         if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
         {
             const CTypeType* TypeType1;
@@ -1956,6 +2032,10 @@ namespace {
             // castable) freely if the corresponding negative types are not
             // appropriately moved down the lattice.
             if (!bCastable1 && bCastable2 && !uLang::Invoke(F, TypeType1->PositiveType(), &Program.GetOrCreateCastableType(Program._anyType)))
+            {
+                return false;
+            }
+            if (!bConcrete1 && bConcrete2 && !uLang::Invoke(F, TypeType1->PositiveType(), &Program.GetOrCreateConcreteType(Program._anyType)))
             {
                 return false;
             }
@@ -1983,6 +2063,10 @@ namespace {
             {
                 return false;
             }
+            if (!bConcrete1 && bConcrete2 && !NormalType1.IsExplicitlyConcrete())
+            {
+                return false;
+            }
             if (!uLang::Invoke(F, &NormalType1, TypeType2->NegativeType()))
             {
                 return false;
@@ -1990,6 +2074,10 @@ namespace {
             return true;
         }
         if (!bCastable1 && bCastable2 && !NormalType1.IsExplicitlyCastable())
+        {
+            return false;
+        }
+        if (!bConcrete1 && bConcrete2 && !NormalType1.IsExplicitlyConcrete())
         {
             return false;
         }
@@ -2252,6 +2340,7 @@ namespace {
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
+        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -2269,6 +2358,15 @@ namespace {
         if (const CCastableType* CastableType = Type.AsNullable<CCastableType>())
         {
             return &CastableType->SuperType().GetNormalType();
+        }
+        return nullptr;
+    }
+
+    const CNormalType* StripConcrete(const CNormalType& Type)
+    {
+        if (const CConcreteType* ConcreteType = Type.AsNullable<CConcreteType>())
+        {
+            return &ConcreteType->SuperType().GetNormalType();
         }
         return nullptr;
     }
@@ -2302,16 +2400,21 @@ namespace {
         }
     };
 
-    TPair<bool, const CNormalType*> FlattenType(const CNormalType& Type)
+    TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& Type)
     {
-        bool bCastable = false;
+        ETypeConstraintFlags Constraints = ETypeConstraintFlags::None;
         const CNormalType* FlatType = &Type;
-        if (const CNormalType* SuperType = StripCastable(*FlatType))
+        if (const CNormalType* CastableSuperType = StripCastable(*FlatType))
         {
-            bCastable = true;
-            FlatType = SuperType;
+            Constraints |= ETypeConstraintFlags::Castable;
+            FlatType = CastableSuperType;
         }
-        return {bCastable, &FixTypeVariable(*FlatType)};
+        else if (const CNormalType* ConcreteSuperType = StripConcrete(*FlatType))
+        {
+            Constraints |= ETypeConstraintFlags::Concrete;
+            FlatType = ConcreteSuperType;
+        }
+        return { Constraints, &FixTypeVariable(*FlatType)};
     }
 
     template <typename Function>
@@ -2326,9 +2429,9 @@ namespace {
         {
             return true;
         }
-        auto [bCastable1, FlatType1] = FlattenType(NormalType1);
-        auto [bCastable2, FlatType2] = FlattenType(NormalType2);
-        return Match(bCastable1, *FlatType1, Type1Polarity, bCastable2, *FlatType2, Type2Polarity, F);
+        auto [Constraint1, FlatType1] = FlattenType(NormalType1);
+        auto [Constraint2, FlatType2] = FlattenType(NormalType2);
+        return Match(Constraint1, *FlatType1, Type1Polarity, Constraint2, *FlatType2, Type2Polarity, F);
     }
 
     using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
@@ -3070,9 +3173,9 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     }
     else if (const CIntType* IntType1 = NormalType1.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType1, NormalType2); }
     else if (const CIntType* IntType2 = NormalType2.AsNullable<CIntType>()) { return &JoinInt(Program, *IntType2, NormalType1); }
-    else if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
+    else if (const CCastableType* CastableType1 = NormalType1.AsNullable<CCastableType>())
     {
-        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+        if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
         {
             return &Program.GetOrCreateCastableType(*Join(&CastableType1->SuperType(), &CastableType2->SuperType()));
         }
@@ -3087,7 +3190,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         }
         return &Program.GetOrCreateCastableType(*JoinType);
     }
-    else if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+    else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
     {
         const CTypeBase* JoinType = Join(&NormalType1, &CastableType2->SuperType());
         if (JoinType->GetNormalType().IsExplicitlyCastable())
@@ -3099,6 +3202,36 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
             return JoinType;
         }
         return &Program.GetOrCreateCastableType(*JoinType);
+    }
+    else if (const CConcreteType* ConcreteType1 = NormalType1.AsNullable<CConcreteType>())
+    {
+        if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
+        {
+            return &Program.GetOrCreateConcreteType(*Join(&ConcreteType1->SuperType(), &ConcreteType2->SuperType()));
+        }
+        const CTypeBase* JoinType = Join(&ConcreteType1->SuperType(), &NormalType2);
+        if (JoinType->GetNormalType().IsExplicitlyConcrete())
+        {
+            return JoinType;
+        }
+        if (!NormalType2.IsExplicitlyConcrete())
+        {
+            return JoinType;
+        }
+        return &Program.GetOrCreateConcreteType(*JoinType);
+        }
+    else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
+    {
+        const CTypeBase* JoinType = Join(&NormalType1, &ConcreteType2->SuperType());
+        if (JoinType->GetNormalType().IsExplicitlyConcrete())
+        {
+            return JoinType;
+        }
+        if (!NormalType1.IsExplicitlyConcrete())
+        {
+            return JoinType;
+        }
+        return &Program.GetOrCreateConcreteType(*JoinType);
     }
     else if (NormalType1.GetKind() != NormalType2.GetKind())
     {
@@ -3257,6 +3390,7 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
+        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -3489,19 +3623,33 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable) { return Type1; }
     else if (NormalType1.IsA<CPersistableType>() && NormalType2.IsPersistable()) { return Type2; }
     else if (NormalType2.IsA<CPersistableType>() && NormalType1.IsPersistable()) { return Type1; }
-    else if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
+    else if (const CCastableType* CastableType1 = NormalType1.AsNullable<CCastableType>())
     {
-        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+        if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
         {
             return &Program.GetOrCreateCastableType(*Meet(&CastableType1->SuperType(), &CastableType2->SuperType()));
         }
         const CTypeBase* MeetType = Meet(&CastableType1->SuperType(), &NormalType2);
         return &Program.GetOrCreateCastableType(*MeetType);
     }
-    else if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
+    else if (const CCastableType* CastableType2 = NormalType2.AsNullable<CCastableType>())
     {
         const CTypeBase* MeetType = Meet(&NormalType1, &CastableType2->SuperType());
         return &Program.GetOrCreateCastableType(*MeetType);
+    }
+    else if (const CConcreteType* ConcreteType1 = NormalType1.AsNullable<CConcreteType>())
+    {
+        if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
+        {
+            return &Program.GetOrCreateConcreteType(*Meet(&ConcreteType1->SuperType(), &ConcreteType2->SuperType()));
+        }
+        const CTypeBase* MeetType = Meet(&ConcreteType1->SuperType(), &NormalType2);
+        return &Program.GetOrCreateConcreteType(*MeetType);
+    }
+    else if (const CConcreteType* ConcreteType2 = NormalType2.AsNullable<CConcreteType>())
+    {
+        const CTypeBase* MeetType = Meet(&NormalType1, &ConcreteType2->SuperType());
+        return &Program.GetOrCreateConcreteType(*MeetType);
     }
     // If either type is any, the result is the other type.
     else if (NormalType1.IsA<CAnyType>()) { return Type2; }
@@ -3744,6 +3892,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         case ETypeKind::Comparable:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
+        case ETypeKind::Concrete:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -4457,6 +4606,10 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         VisitAllDefinitions(&NormalType.AsChecked<CCastableType>().SuperType(), Functor);
         return;
 
+    case ETypeKind::Concrete:
+        VisitAllDefinitions(&NormalType.AsChecked<CConcreteType>().SuperType(), Functor);
+        return;
+
     case ETypeKind::Tuple:
     {
         const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
@@ -4577,6 +4730,10 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
 
     case ETypeKind::Castable:
         F(&NormalType.AsChecked<CCastableType>().SuperType());
+        return;
+
+    case ETypeKind::Concrete:
+        F(&NormalType.AsChecked<CConcreteType>().SuperType());
         return;
 
     case ETypeKind::Tuple:
@@ -4759,7 +4916,7 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     const CNormalType& NormalType = Type->GetNormalType();
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
-        return (Class->IsStruct() && !Class->IsConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
+        return (Class->IsStruct() && !Class->IsExplicitlyConcrete()) ? EIsEditable::MissingConcrete : EIsEditable::Yes;
     }
     else if (NormalType.IsA<CInterface>())
     {
@@ -4803,13 +4960,13 @@ const CTypeBase* SemanticTypeUtils::RemoveReference(const CTypeBase* Type, EType
     return Type;
 }
 
-const CNormalType& SemanticTypeUtils::RemoveVariableAndCastable(const CNormalType& Type)
+const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type)
 {
-    bool bCastable = false;
-    return RemoveVariableAndCastable(Type, bCastable);
+    ETypeConstraintFlags ConstraintFlags = ETypeConstraintFlags::None;
+    return StripVariableAndConstraints(Type, ConstraintFlags);
 }
 
-const CNormalType& SemanticTypeUtils::RemoveVariableAndCastable(const CNormalType& Type, bool& bCastable)
+const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type, ETypeConstraintFlags& OutConstraintFlags)
 {
     const CNormalType* I = &Type;
     TSet<const CTypeVariable*> VisitedTypeVariables;
@@ -4828,7 +4985,12 @@ const CNormalType& SemanticTypeUtils::RemoveVariableAndCastable(const CNormalTyp
         else if (const CCastableType* CastableType = I->AsNullable<CCastableType>())
         {
             I = &CastableType->SuperType().GetNormalType();
-            bCastable = true;
+            OutConstraintFlags |= ETypeConstraintFlags::Castable;
+        }
+        else if (const CConcreteType* ConcreteType = I->AsNullable<CConcreteType>())
+        {
+            I = &ConcreteType->SuperType().GetNormalType();
+            OutConstraintFlags |= ETypeConstraintFlags::Concrete;
         }
         else
         {

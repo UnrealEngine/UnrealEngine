@@ -132,10 +132,13 @@ public:
     /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
     UE_API const CNominalType* FindExplicitlyCastableBase() const;
 
-    bool IsPersistable() const override { return false; }
+    virtual bool IsPersistable() const override { return false; }
 
     /// Is this interface castable either by having a castable attribute or inheriting one
-    bool IsExplicitlyCastable() const override { return FindExplicitlyCastableBase() != nullptr; }
+    virtual bool IsExplicitlyCastable() const override { return FindExplicitlyCastableBase() != nullptr; }
+
+	/// Interfaces are never explicitly concrete
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     /// Does this interface hold a <final_super_base> attribute?
     UE_API bool HasFinalSuperBaseAttribute() const;

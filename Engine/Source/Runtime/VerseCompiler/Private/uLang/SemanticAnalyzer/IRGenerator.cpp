@@ -1935,7 +1935,7 @@ private:
     {
         TSRef<CExprSubtype> IrNode = NewIrNode<CExprSubtype>(GenNode(*AstNode.GetInnerTypeAst()));
         IrNode->_TypeType = AstNode._TypeType;
-        IrNode->_bCastableSubtype = AstNode._bCastableSubtype;
+        IrNode->_SubtypeConstraint = AstNode._SubtypeConstraint;
         return IrNode;
     }
 
@@ -1963,7 +1963,8 @@ private:
         TSRef<CExprArchetypeInstantiation> IrNode = NewIrNode<CExprArchetypeInstantiation>(
             GenNode(*AstNode._ClassAst),
             CreateClause(AstNode._BodyAst),
-            AstNode.GetResultType(*_SemanticProgram));
+            AstNode.GetResultType(*_SemanticProgram),
+            AstNode._bIsDynamicConcreteType);
         for (const TSRef<CExpressionBase>& Argument : AstNode.Arguments())
         {
             if (Argument->GetNodeType() == EAstNodeType::Definition)

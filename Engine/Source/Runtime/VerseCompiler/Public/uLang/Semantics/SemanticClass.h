@@ -130,7 +130,7 @@ public:
     UE_API const CClass* FindInitialConcreteBase() const;
 
     /// Is this class concrete either by having a concrete attribute or inheriting one
-    bool IsConcrete() const { return FindConcreteBase() != nullptr; }
+    bool IsExplicitlyConcrete() const override{ return FindConcreteBase() != nullptr; }
 
     /// Does this class hold a castable attribute?
     UE_API bool HasCastableAttribute() const;

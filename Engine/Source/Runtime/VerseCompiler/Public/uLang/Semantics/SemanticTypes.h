@@ -9,6 +9,7 @@
 #include "uLang/Common/Containers/RangeView.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Containers/UniquePointerArray.h"
+#include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/Effects.h"
@@ -47,6 +48,7 @@ class CAliasType;
 class CClassDefinition;
 class CDataDefinition;
 class CCastableType;
+class CConcreteType;
 
 // NOTE: (YiLiangSiew) Currently, Visual Verse relies on the numerical values of these enumerations. If you
 // change this, be sure to update `BaseVisualVerseSettings.ini` as well.
@@ -82,7 +84,8 @@ class CCastableType;
     v(Variable, CTypeVariable) \
     v(Named, CNamedType) \
     v(Persistable, CPersistableType) \
-    v(Castable, CCastableType)
+    v(Castable, CCastableType) \
+    v(Concrete, CConcreteType)
 
 
 enum class ETypeKind : uint8_t
@@ -119,6 +122,16 @@ enum class ETypeStringFlag : uint8_t
     Simple,
     Qualified
 };
+
+enum class ETypeConstraintFlags : uint8_t
+{
+    None = 0,
+    Castable = 1 << 0,
+    Concrete = 1 << 1,
+};
+ULANG_ENUM_BIT_FLAGS(ETypeConstraintFlags, inline);
+
+VERSECOMPILER_API const char* GetConstraintTypeAsCString(ETypeConstraintFlags TypeConstraints, bool bIsSubtype);
 
 /// Base class for all types
 class CTypeBase
@@ -243,6 +256,8 @@ public:
     virtual bool IsPersistable() const = 0;
 
     virtual bool IsExplicitlyCastable() const = 0;
+    
+    virtual bool IsExplicitlyConcrete() const = 0;
 
     /**
      * Look up a member in this type.
@@ -321,6 +336,11 @@ public:
         return Kind == ETypeKind::False;
     }
 
+    virtual bool IsExplicitlyConcrete() const override
+    {
+        return Kind == ETypeKind::False;
+    }
+
     virtual bool CanBeCustomAccessorDataType() const override
     {
         return Kind == Cases<
@@ -390,6 +410,10 @@ public:
     bool IsExplicitlyCastable() const override { return false; }
 
     bool IsCastableSubtype() const { return _PositiveType->GetNormalType().IsExplicitlyCastable(); }
+
+    bool IsExplicitlyConcrete() const override { return false; }
+
+    bool IsConcreteSubtype() const { return _PositiveType->GetNormalType().IsExplicitlyConcrete(); }
 
     struct Key
     {
@@ -487,12 +511,97 @@ public:
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override { return true; }
+    
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
+
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    {
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+    }
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    {
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+    }
 
 protected:
     const CTypeBase* _SuperType;
 };
+
+class VERSECOMPILER_API CConcreteType : public CNormalType
+{
+public:
+    static const ETypeKind StaticTypeKind = ETypeKind::Concrete;
+
+    CConcreteType(CSemanticProgram& Program, const CTypeBase& SuperType)
+        : CNormalType(StaticTypeKind, Program), _SuperType(&SuperType)
+    {
+    }
+
+    virtual const CTypeBase* GetInnerType() const override
+    {
+        return _SuperType->GetNormalType().GetInnerType();
+    }
+
+    const CTypeBase& SuperType() const
+    {
+        return *_SuperType;
+    }
+
+    // Needed for map insertion
+    struct Key
+    {
+        const CTypeBase* SuperType;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType == Right.SuperType;
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType != Right.SuperType;
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType < Right.SuperType;
+        }
+    };
+
+    operator Key() const { return { _SuperType }; }
+
+    virtual CUTF8String AsCodeRecursive(
+        ETypeSyntaxPrecedence OuterPrecedence,
+        TArray<const CFlowType*>& VisitedFlowTypes,
+        bool bLinkable,
+        ETypeStringFlag Flag) const
+    {
+        return _SuperType->AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag);
+    }
+
+    virtual bool IsPersistable() const override { return false; }
+
+    virtual bool IsExplicitlyCastable() const override { return false; }
+
+    virtual bool IsExplicitlyConcrete() const override { return true; }
+
+    virtual bool CanBeCustomAccessorDataType() const override { return false; }
+
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    {
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+    }
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    {
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+    }
+
+protected:
+    const CTypeBase* _SuperType;
+};
+
 
 /// Class defining instance and class objects
 class CNominalType : public CNormalType
@@ -591,6 +700,8 @@ public:
 
     virtual bool IsExplicitlyCastable() const override { return false; }
 
+    virtual bool IsExplicitlyConcrete() const override { return false; }
+
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 };
 
@@ -618,6 +729,8 @@ public:
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override { return false; }
+    
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
 };
@@ -665,6 +778,7 @@ public:
     virtual EComparability GetComparability() const override { return _ValueType->GetNormalType().GetComparability(); }
     virtual bool IsPersistable() const override { return _ValueType->GetNormalType().IsPersistable(); }
     virtual bool IsExplicitlyCastable() const override { return false; }
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 };
 
 /**
@@ -723,6 +837,11 @@ public:
     {
         return false;
     }
+
+    virtual bool IsExplicitlyConcrete() const override
+    {
+        return false;
+    }
 };
 
 /**
@@ -748,6 +867,8 @@ public:
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override { return false; }
+
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 };
@@ -807,6 +928,11 @@ public:
     }
 
     virtual bool IsExplicitlyCastable() const override
+    {
+        return false;
+    }
+
+    virtual bool IsExplicitlyConcrete() const override
     {
         return false;
     }
@@ -914,6 +1040,7 @@ public:
     UE_API virtual EComparability GetComparability() const override;
     UE_API virtual bool IsPersistable() const override;
     virtual bool IsExplicitlyCastable() const override { return false; }
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
 private:
     ElementArray _Elements;
@@ -986,6 +1113,8 @@ public:
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override { return false; }
+    
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
@@ -1214,6 +1343,8 @@ public:
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override { return false; }
+    
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
@@ -1245,6 +1376,7 @@ public:
 
     virtual bool IsPersistable() const override { return true; }
     virtual bool IsExplicitlyCastable() const override { return false; }
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
@@ -1284,6 +1416,7 @@ public:
     virtual EComparability GetComparability() const override { return EComparability::ComparableAndHashable; }
     virtual bool IsPersistable() const override { return true; }
     virtual bool IsExplicitlyCastable() const override { return false; }
+    virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
@@ -1390,8 +1523,8 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API const CTypeBase* RemovePointer(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
     VERSECOMPILER_API const CTypeBase* RemoveReference(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
-    VERSECOMPILER_API const CNormalType& RemoveVariableAndCastable(const CNormalType&);
-    VERSECOMPILER_API const CNormalType& RemoveVariableAndCastable(const CNormalType&, bool& bCastable);
+    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
+    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& outConstraintFlags);
     VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 }
 

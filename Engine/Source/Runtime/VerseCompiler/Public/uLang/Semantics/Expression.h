@@ -2353,21 +2353,19 @@ public:
     }
 };
 
-
 class CExprSubtype : public CExprUnaryTypeFormer
 {
 public:
-
     /// Construct an expression that takes the `ValueType` and forms an option of `ValueType`.
     CExprSubtype(TSRef<CExpressionBase>&& InnerTypeAst): CExprUnaryTypeFormer(Move(InnerTypeAst)) {}
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Subtype; }
-    virtual CUTF8String GetErrorDesc() const override { return _bCastableSubtype ? "castable_subtype(..)" : "subtype(..)"; }
+    virtual CUTF8String GetErrorDesc() const override;
     virtual bool operator==(const CExpressionBase& Other) const override { return false; }
     
     UE_API const CTypeType& GetSubtypeType() const;
 
-    bool _bCastableSubtype = false;
+    ETypeConstraintFlags _SubtypeConstraint = ETypeConstraintFlags::None;
 };
 
 // Get or create a tuple based on `tuple(type1, type2, ...)`
@@ -2448,9 +2446,9 @@ private:
 class CExprArchetypeInstantiation : public CExpressionBase
 {
 public:
-    UE_API CExprArchetypeInstantiation(TSRef<CExpressionBase>&& ClassAst, CExprMacroCall::CClause&& BodyAst, const CTypeBase* ResultType);
+    UE_API CExprArchetypeInstantiation(TSRef<CExpressionBase>&& ClassAst, CExprMacroCall::CClause&& BodyAst, const CTypeBase* ResultType, const bool bIsDynamicConcreteType);
 
-    UE_API const CClass* GetClass(const CSemanticProgram& Program) const;
+    UE_API const CNominalType* GetClassOrInterface(const CSemanticProgram& Program) const;
 
     const TSRefArray<CExpressionBase>& Arguments() const { return _Arguments; }
 
@@ -2498,6 +2496,7 @@ public:
 
     TSRef<CExpressionBase> _ClassAst;
     CExprMacroCall::CClause _BodyAst;
+    const bool _bIsDynamicConcreteType;
 
 private:
     TSRefArray<CExpressionBase> _Arguments;

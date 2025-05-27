@@ -703,6 +703,13 @@ const CExpressionBase*  CExprMapTypeFormer::FindFirstAsyncSubExpr(const CSemanti
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
+CUTF8String CExprSubtype::GetErrorDesc() const
+{
+    CUTF8String Result = GetConstraintTypeAsCString(_SubtypeConstraint, true);
+
+    return Result + "(..)";
+}
+
 const CTypeType& CExprSubtype::GetSubtypeType() const
 {
     ULANG_ASSERTF(_TypeType, "GetSubtypeType called on unanalyzed expression");
@@ -1258,17 +1265,25 @@ bool CIrForBody::operator==(const CExpressionBase& Other) const
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-CExprArchetypeInstantiation::CExprArchetypeInstantiation(TSRef<CExpressionBase>&& ClassAst, CExprMacroCall::CClause&& BodyAst, const CTypeBase* ResultType)
+CExprArchetypeInstantiation::CExprArchetypeInstantiation(TSRef<CExpressionBase>&& ClassAst, CExprMacroCall::CClause&& BodyAst, const CTypeBase* ResultType, const bool bIsDynamicConcreteType)
 : CExpressionBase(ResultType)
 , _ClassAst(Move(ClassAst))
 , _BodyAst(Move(BodyAst))
+, _bIsDynamicConcreteType(bIsDynamicConcreteType)
 {
-    ULANG_ASSERTF(ResultType->GetNormalType().IsA<CClass>(), "Expected result type to be a class");
+    ULANG_ASSERTF(ResultType->GetNormalType().IsA<CClass>() || ResultType->GetNormalType().IsA<CInterface>(), "Expected result type to be a class or interface");
 }
 
-const CClass* CExprArchetypeInstantiation::GetClass(const CSemanticProgram& Program) const
+const CNominalType* CExprArchetypeInstantiation::GetClassOrInterface(const CSemanticProgram& Program) const
 {
-    return &GetResultType(Program)->GetNormalType().AsChecked<CClass>();
+    const CTypeBase* ResultType = GetResultType(Program);
+
+    if (const CInterface* ResultInterface = ResultType->GetNormalType().AsNullable<CInterface>())
+    {
+        return ResultInterface;
+    }
+
+    return &ResultType->GetNormalType().AsChecked<CClass>();
 }
 
 bool CExprArchetypeInstantiation::operator==(const CExpressionBase& Other) const

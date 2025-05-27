@@ -411,7 +411,7 @@ COptionType& CSemanticProgram::GetOrCreateOptionType(const CTypeBase* ValueType)
 CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType)
 {
     ULANG_ASSERTF(NegativeType, "Unexpected null value type for negative type");
-    ULANG_ASSERTF(PositiveType, "Unexpected null value type for negative type");
+    ULANG_ASSERTF(PositiveType, "Unexpected null value type for positive type");
 
     CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType});
     if (!TypeType)
@@ -440,6 +440,20 @@ CCastableType& CSemanticProgram::GetOrCreateCastableType(const CTypeBase& SuperT
         _CastableTypes.Add(Move(NewCastableType));
     }
     return *CastableType;
+}
+
+CConcreteType& CSemanticProgram::GetOrCreateConcreteType(const CTypeBase& SuperType)
+{
+    ULANG_ASSERT(!SuperType.AsFlowType());
+    ULANG_ASSERT(!SuperType.GetNormalType().IsA<CConcreteType>());
+    CConcreteType* ConcreteType = _ConcreteTypes.Find({ &SuperType });
+    if (!ConcreteType)
+    {
+        TURef<CConcreteType> NewConcreteType = TURef<CConcreteType>::New(*this, SuperType);
+        ConcreteType = NewConcreteType;
+        _ConcreteTypes.Add(Move(NewConcreteType));
+    }
+    return *ConcreteType;
 }
 
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements)

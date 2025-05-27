@@ -969,9 +969,11 @@ private:
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, bool bCastableSubtype) const
+    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, ETypeConstraintFlags SubtypeConstraints) const
     {
-        return GenerateForIntrinsicTypeInvocation(bCastableSubtype ? "castable_subtype" : "subtype", NegativeType);
+        const char* const DescriptionText = GetConstraintTypeAsCString(SubtypeConstraints, true);
+
+        return GenerateForIntrinsicTypeInvocation(DescriptionText, NegativeType);
     }
 
     TSRef<Verse::Vst::Node> GenerateForSupertypeType(const CTypeBase* PositiveType) const
@@ -1093,13 +1095,20 @@ private:
                     return GenerateUseOfIntrinsic("type");
                 }
                 const CTypeBase* SuperType = &PositiveType;
-                bool bCastableSubtype = false;
+                ETypeConstraintFlags SubtypeConstraints = ETypeConstraintFlags::None;
                 if (const CCastableType* CastablePositiveType = PositiveType.AsNullable<CCastableType>())
                 {
                     SuperType = &CastablePositiveType->SuperType();
-                    bCastableSubtype = true;
+                    SubtypeConstraints |= ETypeConstraintFlags::Castable;
                 }
-                return GenerateForSubtypeType(SuperType, bCastableSubtype);
+                
+                if (const CConcreteType* ConcretePositiveType = PositiveType.AsNullable<CConcreteType>())
+                {
+                    SuperType = &ConcretePositiveType->SuperType();
+                    SubtypeConstraints |= ETypeConstraintFlags::Concrete;
+                }
+
+                return GenerateForSubtypeType(SuperType, SubtypeConstraints);
             }
             if (PositiveType.IsA<CAnyType>())
             {
@@ -1168,6 +1177,7 @@ private:
         case ETypeKind::Named:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
+        case ETypeKind::Concrete:
         default:
             ULANG_ERRORF("Digest generation for %s '%s' is unimplemented.", TypeKindAsCString(Type.GetKind()), Type.AsCode().AsCString());
         };

@@ -32,6 +32,8 @@ public:
 
     virtual bool IsExplicitlyCastable() const override { return true; }
 
+    virtual bool IsExplicitlyConcrete() const override { return true; }
+
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
     /// The name of the unknown type.
