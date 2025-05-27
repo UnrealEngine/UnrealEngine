@@ -44,7 +44,7 @@ uint32 UHLODBuilderMeshSimplifySettings::GetCRC() const
 	FArchiveCrc32 Ar;
 
 	// Base mesh simplify key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = "9015D801CD0E420B9D2B0CB997A97813";
+	FString HLODBaseKey = "AD4D6BE5CFA5447BB43DD31171A429BF";
 	Ar << HLODBaseKey;
 
 	Ar << This.MeshSimplifySettings;
