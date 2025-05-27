@@ -3052,7 +3052,7 @@ void STimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			);
 
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("ContextMenu_Copy", "Copy"),
+				LOCTEXT("ContextMenu_Copy", "Copy Event To Clipboard"),
 				FText(),
 				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateLambda([Event=HoveredEvent]()
