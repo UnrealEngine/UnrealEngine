@@ -1375,6 +1375,7 @@ void FTextLocalizationManager::OnCultureChanged()
 
 	if (!TextLocalizationManager::AsyncLoadLocalizationDataOnLanguageChange)
 	{
+		FSlowHeartBeatScope SuspendHeartBeat;
 		WaitForAsyncTasks();
 	}
 }
