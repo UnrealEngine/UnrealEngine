@@ -378,28 +378,28 @@ void FilteredBinaryInputArchive::process(RawMachineLearnedBehavior& dest) {
         const auto neuralNetCount = static_cast<std::uint16_t>(processSize());
 
         dest.lodNeuralNetworkMapping.discardLODs(lodConstraint);
-        const auto passingIndices = dest.lodNeuralNetworkMapping.getCombinedDistinctIndices(memRes);
-        UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices{memRes};
-        remap(neuralNetCount, passingIndices, remappedIndices);
-        dest.lodNeuralNetworkMapping.mapIndices([&remappedIndices](std::uint16_t value) {
-                return remappedIndices.at(value);
+        const auto passingIndices2 = dest.lodNeuralNetworkMapping.getCombinedDistinctIndices(memRes);
+        UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices2{memRes};
+        remap(neuralNetCount, passingIndices2, remappedIndices2);
+        dest.lodNeuralNetworkMapping.mapIndices([&remappedIndices2](std::uint16_t value) {
+                return remappedIndices2.at(value);
             });
 
         // Delete and remap neural network indices in neuralNetworkToMeshRegion mapping
         for (auto& mesh : dest.neuralNetworkToMeshRegion.indices) {
             for (auto& region : mesh) {
-                extd::filter(region, extd::byValue(passingIndices));
+                extd::filter(region, extd::byValue(passingIndices2));
                 for (auto& netIndex : region) {
-                    netIndex = remappedIndices.at(netIndex);
+                    netIndex = remappedIndices2.at(netIndex);
                 }
             }
         }
 
-        dest.neuralNetworks.reserve(passingIndices.size());
+        dest.neuralNetworks.reserve(passingIndices2.size());
         for (std::uint16_t i = {}; i < neuralNetCount; ++i) {
             // Check if the neural net indices filtered for the current maxLOD permit loading
             // this neural network
-            if (extd::contains(passingIndices, i)) {
+            if (extd::contains(passingIndices2, i)) {
                 RawNeuralNetwork neuralNetwork{memRes};
                 process(neuralNetwork);
                 dest.neuralNetworks.push_back(std::move(neuralNetwork));
@@ -488,18 +488,18 @@ void FilteredBinaryInputArchive::process(RawRBFBehavior& dest) {
     const auto solverCount = static_cast<std::uint16_t>(processSize());
     dest.lodSolverMapping.discardLODs(lodConstraint);
 
-    const auto passingIndices = dest.lodSolverMapping.getCombinedDistinctIndices(memRes);
-    UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices{memRes};
-    remap(solverCount, passingIndices, remappedIndices);
-    dest.lodSolverMapping.mapIndices([&remappedIndices](std::uint16_t value) {
-            return remappedIndices.at(value);
+    const auto passingIndices2 = dest.lodSolverMapping.getCombinedDistinctIndices(memRes);
+    UnorderedMap<std::uint16_t, std::uint16_t> remappedIndices2{memRes};
+    remap(solverCount, passingIndices2, remappedIndices2);
+    dest.lodSolverMapping.mapIndices([&remappedIndices2](std::uint16_t value) {
+            return remappedIndices2.at(value);
         });
 
-    dest.solvers.reserve(passingIndices.size());
+    dest.solvers.reserve(passingIndices2.size());
     for (std::uint16_t i = {}; i < solverCount; ++i) {
         // Check if the solver indices filtered for the current maxLOD permit loading
         // this solver
-        if (extd::contains(passingIndices, i)) {
+        if (extd::contains(passingIndices2, i)) {
             RawRBFSolver solver{memRes};
             process(solver);
             dest.solvers.push_back(std::move(solver));

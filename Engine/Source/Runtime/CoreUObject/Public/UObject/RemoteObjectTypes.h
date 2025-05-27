@@ -17,11 +17,11 @@ namespace UE::Net
 	struct FRemoteObjectReferenceNetSerializer;
 }
 
-constexpr int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
-constexpr int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
+constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
+constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
 
-constexpr uint64 MAX_REMOTE_OBJECT_SERVER_ID = ((uint64_t)1 << REMOTE_OBJECT_SERVER_ID_BIT_SIZE) - 1;
-constexpr uint64 MAX_REMOTE_OBJECT_SERIAL_NUMBER = ((uint64_t)1 << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
+constexpr inline uint64 MAX_REMOTE_OBJECT_SERVER_ID = ((uint64_t)1 << REMOTE_OBJECT_SERVER_ID_BIT_SIZE) - 1;
+constexpr inline uint64 MAX_REMOTE_OBJECT_SERIAL_NUMBER = ((uint64_t)1 << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
 
 enum class ERemoteServerIdConstants : uint32
 {
