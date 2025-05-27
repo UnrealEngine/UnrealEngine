@@ -204,11 +204,13 @@ public:
 
 	// Unregister all queries used by this table viewer
 	void UnregisterQueries();
+	
+	void Tick();
 
 protected:
 	
 	void ClearSelection() const;
-	void Tick();
+	void PostDataStorageUpdate();
 
 	void CreateFilterQueries();
 

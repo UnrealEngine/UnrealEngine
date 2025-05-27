@@ -298,6 +298,11 @@ TSharedPtr<SWidget> FTedsOutlinerMode::CreateContextMenu()
 	return UToolMenus::Get()->GenerateWidget(Private::ContextMenuName, MenuContext);
 }
 
+void FTedsOutlinerMode::Tick()
+{
+	TedsOutlinerImpl->Tick();
+}
+
 TUniquePtr<ISceneOutlinerHierarchy> FTedsOutlinerMode::CreateHierarchy()
 {
 	return MakeUnique<FTedsOutlinerHierarchy>(this, TedsOutlinerImpl.ToSharedRef());

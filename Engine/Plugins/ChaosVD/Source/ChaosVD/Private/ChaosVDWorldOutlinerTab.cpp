@@ -39,9 +39,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	FQueryDescription OutlinerQueryDescription =
 		Select()
 			.ReadOnly<FTypedElementLabelColumn>()
-		.Where()
-			.Any<FChaosVDObjectDataTag, FTypedElementActorTag>()
-			.All<FTypedElementFromCVDWorldTag, FChaosVDActiveObjectTag>()
+		.Where((TColumn<FChaosVDObjectDataTag>() || TColumn<FTypedElementActorTag>()) && TColumn<FTypedElementFromCVDWorldTag>() && TColumn<FChaosVDActiveObjectTag>())
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;

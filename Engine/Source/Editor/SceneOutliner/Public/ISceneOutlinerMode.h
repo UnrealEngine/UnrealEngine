@@ -182,6 +182,9 @@ public:
 
 	/** Function called by the Outliner Filter Bar to compare an item with Type Filters*/
 	virtual bool CompareItemWithClassName(SceneOutliner::FilterBarType InItem, const TSet<FTopLevelAssetPath>&) const { return false; };
+
+	/** Function called at the start of the Outliner's tick to allow the mode to perform operations */
+	virtual void Tick() {}
 public:
 	/* Getters */
 

@@ -2337,6 +2337,8 @@ void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurr
 {	
 	TRACE_CPUPROFILER_EVENT_SCOPE(SSceneOutliner::Tick);
 
+	Mode->Tick();
+
 	for (auto& Pair : Columns)
 	{
 		Pair.Value->Tick(InCurrentTime, InDeltaTime);

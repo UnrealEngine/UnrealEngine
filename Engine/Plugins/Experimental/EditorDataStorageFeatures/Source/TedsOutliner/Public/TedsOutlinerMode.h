@@ -59,6 +59,7 @@ public:
 	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
 	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
 	virtual TSharedPtr<SWidget> CreateContextMenu() override;
+	virtual void Tick() override;
 	/* end ISceneOutlinerMode interface */
 
 protected:

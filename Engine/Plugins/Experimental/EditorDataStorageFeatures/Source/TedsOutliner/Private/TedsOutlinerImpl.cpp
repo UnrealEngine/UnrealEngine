@@ -275,7 +275,7 @@ void FTedsOutlinerImpl::Init()
 	RecompileQueries();
 
 	// Tick post TEDS update to make sure all processors have run and the data is correct
-	Storage->OnUpdateCompleted().AddRaw(this, &FTedsOutlinerImpl::Tick);
+	Storage->OnUpdateCompleted().AddRaw(this, &FTedsOutlinerImpl::PostDataStorageUpdate);
 }
 
 void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
@@ -560,7 +560,8 @@ DataStorage::RowHandle FTedsOutlinerImpl::GetParentRow(DataStorage::RowHandle In
 	}
 
 	// If the row doesn't exist in our query stack results, it doesn't match the query and should not be displayed
-	DataStorage::FRowHandleArrayView Rows = RowHandleSortNode->GetRows();
+	DataStorage::FRowHandleArrayView Rows(RowHandleSortNode->GetRows());
+
 	if (!Rows.Contains(ParentRowHandle))
 	{
 		return DataStorage::InvalidRowHandle;
@@ -592,20 +593,28 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 	TSharedPtr<IQueryNode> CombinedQueryNode = MakeShared<FQueryMergeNode>(*Storage, QueryNodes);
 
+	// If we have a monitor node, it handles updating the collector node automatically. Otherwise we need it to update on tick
+	FRowQueryResultsNode::ESyncFlags SyncFlags =
+		CreationParams.bUseDefaultObservers ? FRowQueryResultsNode::ESyncFlags::None : FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate;
+	
 	// Node to collect all rows matching the composite query
-	RowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, FRowQueryResultsNode::ESyncFlags::None);
+	RowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, SyncFlags);
 
-	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
-	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(RowCollectorNode);
-	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
-
+	// The "actual" collector node passed into other misc nodes is the monitor node if it exists, the collector node otherwise 
+	TSharedPtr<IRowNode> ActualCollectorNode = RowCollectorNode;
+	
 	// Node to monitor row addition/removal
 	if (CreationParams.bUseDefaultObservers)
 	{
 		RowMonitorNode = MakeShared<FRowMonitorNode>(*Storage, RowCollectorNode, CombinedQueryNode);
 		RowMonitorNode->OnMonitoredRowsAdded().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsAdded);
 		RowMonitorNode->OnMonitoredRowsRemoved().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsRemoved);
+		ActualCollectorNode = RowMonitorNode;
 	}
+	
+	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
+	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(ActualCollectorNode);
+	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
 
 	// Our final query to collect rows to populate the Outliner - currently the same as the initial query the user provided
 	FQueryDescription FinalQueryDescription(InitialQueryDescription);
@@ -642,7 +651,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 		FQueryDescription UpdateParentQueryDescription =
 			Select(
 			TEXT("Update item parent"),
-			FProcessor(EQueryTickPhase::PostPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			FProcessor(EQueryTickPhase::PostPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[this, ParentColumnType](IQueryContext& Context, const RowHandle* Rows)
 			{
@@ -760,8 +769,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 	if (bUsingQueryConditionsSyntax)
 	{
-		LabelUpdateQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncBackToWorldTag>());
-		LabelUpdateQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncFromWorldTag>());
+		LabelUpdateQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncBackToWorldTag>() || TColumn<FTypedElementSyncFromWorldTag>());
 	}
 	else
 	{
@@ -836,21 +844,8 @@ void FTedsOutlinerImpl::ClearSelection() const
 
 }
 
-void FTedsOutlinerImpl::Tick()
+void FTedsOutlinerImpl::PostDataStorageUpdate()
 {
-	if (bSelectionDirty)
-	{
-		OnTedsOutlinerSelectionChanged.Broadcast();
-		bSelectionDirty = false;
-	}
-
-	if (RowMonitorNode)
-	{
-		RowMonitorNode->Update();
-	}
-
-	RowHandleSortNode->Update();
-	
 	// Update the label for any rows that might need it
 	for (DataStorage::RowHandle Row : RowsPendingLabelUpdate)
 	{
@@ -876,6 +871,18 @@ void FTedsOutlinerImpl::Tick()
 	}
 	
 	RowsPendingLabelUpdate.Empty();
+}
+
+void FTedsOutlinerImpl::Tick()
+{
+	if (bSelectionDirty)
+	{
+		OnTedsOutlinerSelectionChanged.Broadcast();
+		bSelectionDirty = false;
+	}
+
+	// The Sort node is the childmost node in all cases, so updating it causes all the nodes in the stack to update
+	RowHandleSortNode->Update();
 }
 
 DataStorage::ICoreProvider* FTedsOutlinerImpl::GetStorage() const
