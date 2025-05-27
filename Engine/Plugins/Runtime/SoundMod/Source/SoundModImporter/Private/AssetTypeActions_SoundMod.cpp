@@ -5,7 +5,7 @@
 #include "SoundMod.h"
 #include "ToolMenuSection.h"
 
-#define LOCTEXT_NAMESPACE "AssetTypeActions"
+#define LOCTEXT_NAMESPACE "SoundModImporter"
 
 UClass* FAssetTypeActions_SoundMod::GetSupportedClass() const
 {
