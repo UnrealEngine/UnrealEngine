@@ -279,7 +279,8 @@ void FFractureEngineUtility::FixTinyGeo(FManagedArrayCollection& InOutCollection
 					SmallIndices,
 					false, /*bUnionJoinedPieces*/ // Note: Union-ing the pieces is nicer in theory, but can leave cracks and non-manifold garbage
 					SelectionMethod,
-					bUseCollectionProximity);
+					bUseCollectionProximity,
+					InOnlySameParent);
 			}
 			else
 			{

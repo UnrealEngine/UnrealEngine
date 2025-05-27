@@ -1319,7 +1319,8 @@ int32 MergeBones(
 	const TArrayView<const int32>& SmallTransformIndices,
 	bool bUnionJoinedPieces,
 	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
-	bool bUseCollectionProximity
+	bool bUseCollectionProximity,
+	bool bOnlySameParent
 )
 {
 	FTransform CellsToWorld = FTransform::Identity;
@@ -1443,6 +1444,7 @@ int32 MergeBones(
 		}
 	};
 	TMap<int32, double> GeomToVol;
+	TMap<int32, int32> GeomToParent;
 	TMap<int32, int32> GeomIdxToRemoveGroupIdx;
 	TArray<FRemoveGroup> RemoveGroups;
 	TSet<int32> TooSmalls;
@@ -1473,6 +1475,7 @@ int32 MergeBones(
 		{
 			CanMerge.Add(GeomIdx);
 			GeomToVol.Add(GeomIdx, Volumes[Idx]);
+			GeomToParent.Add(GeomIdx, Collection.Parent[Idx]);
 		}
 	}
 	for (int32 TransformIdx : SmallTransformIndices)
@@ -1506,6 +1509,10 @@ int32 MergeBones(
 		{
 			if (NbrIdx != SmallIdx && CanMerge.Contains(NbrIdx))
 			{
+				if (bOnlySameParent && GeomToParent[NbrIdx] != GeomToParent[SmallIdx])
+				{
+					continue;
+				}
 				double Score;
 				if (NeighborSelectionMethod == UE::PlanarCut::ENeighborSelectionMethod::LargestNeighbor)
 				{

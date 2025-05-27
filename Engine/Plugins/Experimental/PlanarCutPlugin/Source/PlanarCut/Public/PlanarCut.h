@@ -403,6 +403,7 @@ namespace UE
  * @param bUnionJoinedPieces		Try to 'union' the merged pieces, removing internal triangles and connecting the shared cut boundary
  * @param NeighborSelectionMethod	How to choose which neighbor to merge to
  * @param bUseCollectionProximity	If true, will use the proximity data on the collection to decide which pieces are allowed to merge. Otherwise, a reasonable default proximity will be computed and used.
+ * @param bOnlySameParent			Whether to only merge nodes that have the same parent in the hierarchy
  */
 int32 PLANARCUT_API MergeBones(
 	FGeometryCollection& Collection,
@@ -412,7 +413,8 @@ int32 PLANARCUT_API MergeBones(
 	const TArrayView<const int32>& SmallTransformIndices,
 	bool bUnionJoinedPieces,
 	UE::PlanarCut::ENeighborSelectionMethod NeighborSelectionMethod,
-	bool bUseCollectionProximity = true
+	bool bUseCollectionProximity = true,
+	bool bOnlySameParent = false
 );
 
 /**

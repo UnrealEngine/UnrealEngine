@@ -1138,7 +1138,7 @@ void FFixTinyGeoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 				bOnlyClusters,
 				NeighborSelection,
 				bOnlyToConnected,
-				bOnlySameParent,
+				MergeType == EFixTinyGeoMergeType::MergeClusters ? bOnlySameParent : bGeometryOnlySameParent,
 				bUseCollectionProximityForConnections);
 
 			SetValue(Context, MoveTemp(InCollection), &Collection);

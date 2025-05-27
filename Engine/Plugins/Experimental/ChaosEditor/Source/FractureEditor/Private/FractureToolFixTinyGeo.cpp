@@ -306,7 +306,9 @@ void UFractureToolFixTinyGeo::Execute(TWeakPtr<FFractureEditorModeToolkit> InToo
 					MinVolume,
 					SmallIndices,
 					false, /*bUnionJoinedPieces*/ // Note: Union-ing the pieces is nicer in theory, but can leave cracks and non-manifold garbage
-					SelectionMethod
+					SelectionMethod,
+					true /*bUseCollectionProximity*/,
+					TinyGeoSettings->bOnlySameParent
 				);
 			}
 			else

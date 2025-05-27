@@ -67,7 +67,7 @@ public:
 	bool bOnlyClusters = false;
 
 	// Only merge to neighbors with the same parent in the hierarchy
-	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (EditCondition = "MergeType == EMergeType::MergeClusters", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = MergeSettings)
 	bool bOnlySameParent = true;
 
 	// Helper variable to let the EditConditions above check whether the Fracture Level is set to 'All'

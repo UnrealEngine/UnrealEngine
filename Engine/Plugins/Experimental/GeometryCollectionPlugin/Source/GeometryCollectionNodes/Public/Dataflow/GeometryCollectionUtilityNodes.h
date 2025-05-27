@@ -865,13 +865,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (EditCondition = "!bFractureLevelIsAll && MergeType == EFixTinyGeoMergeType::MergeClusters", EditConditionHides))
 	bool bOnFractureLevel = true;
 
-	/** Only auto - consider clusters for merging.Note that leaf nodes can still be consider if manually selected. */
+	/** Only auto-consider clusters for merging. Note that leaf nodes can still be consider if manually selected. */
 	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (EditCondition = "!bFractureLevelIsAll && MergeType == EFixTinyGeoMergeType::MergeClusters && bOnFractureLevel", EditConditionHides))
 	bool bOnlyClusters = false;
 
-	/** Only merge to neighbors with the same parent in the hierarchy */
-	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (EditCondition = "MergeType == EFixTinyGeoMergeType::MergeClusters", EditConditionHides))
+	/** Only merge clusters to neighbors with the same parent in the hierarchy */
+	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (DisplayName = "Only Merge Clusters w/ Same Parent", EditCondition = "MergeType == EFixTinyGeoMergeType::MergeClusters", EditConditionHides))
 	bool bOnlySameParent = true;
+	
+	/** Only merge geometry to neighbors with the same parent in the hierarchy */
+	UPROPERTY(EditAnywhere, Category = MergeSettings, meta = (DisplayName = "Only Merge Geometry w/ Same Parent", EditCondition = "MergeType == EFixTinyGeoMergeType::MergeGeometry", EditConditionHides))
+	bool bGeometryOnlySameParent = false;
 
 	/** Helper variable to let the EditConditions above check whether the Fracture Level is set to 'All' */
 	UPROPERTY()
