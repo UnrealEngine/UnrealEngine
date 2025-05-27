@@ -11,7 +11,7 @@
 #import <StoreKit/SKProductsRequest.h>
 #include "Misc/ConfigCacheIni.h"
 
-#include "StoreKit2-Swift.h"
+#include "OnlineSubsystemIOS-Swift.h"
 #include "StoreKitSwiftInterop.h"
 #include "IOSAppDelegate.h"
 
