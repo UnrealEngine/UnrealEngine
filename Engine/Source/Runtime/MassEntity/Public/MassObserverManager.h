@@ -141,7 +141,7 @@ protected:
 		UE_NONCOPYABLE(FCollectionRefOrHandle);
 
 		static FMassArchetypeEntityCollection DummyCollection;
-explicit FCollectionRefOrHandle(FMassEntityHandle InEntityHandle)
+		explicit FCollectionRefOrHandle(FMassEntityHandle InEntityHandle)
 			: EntityHandle(InEntityHandle)
 			, EntityCollection(DummyCollection)
 		{	
