@@ -43,7 +43,10 @@
 		},
 		{
 			"Name": "EOSShared",
-			"Enabled":  true
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]			
 		}
 	],
 	"LocalizationTargets": [

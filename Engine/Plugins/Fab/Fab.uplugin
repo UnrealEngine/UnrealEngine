@@ -34,8 +34,10 @@
 		{
 			"Name": "EOSShared",
 			"Enabled": true,
-			"PlatformAllowList" :
-			[
+			"TargetAllowList": [
+				"Editor"
+			],
+			"PlatformAllowList": [
 				"Linux",
 				"Win64",
 				"Mac"
