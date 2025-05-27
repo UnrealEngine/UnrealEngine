@@ -123,6 +123,8 @@ private:
 
 	FTrackHeader Header;
 
+	uint64 ChangeNumber = 0;
+
 	// Stats
 	int32 NumLogMessages = 0;
 	mutable int32 NumDrawBoxes = 0;

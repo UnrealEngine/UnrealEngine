@@ -506,7 +506,8 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 SLogView::SLogView()
-	: FilteringStartIndex(0)
+	: Filter(*TimingProfiler::FTimingProfilerManager::Get()->GetLogFilter())
+	, FilteringStartIndex(0)
 	, FilteringEndIndex(0)
 	, FilteringChangeNumber(0)
 	, bIsFilteringAsyncTaskCancelRequested(false)

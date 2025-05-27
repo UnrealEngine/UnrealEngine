@@ -170,7 +170,7 @@ protected:
 	/** The search box widget used to filter logs by message text. */
 	TSharedPtr<SSearchBox> FilterTextBox;
 
-	FLogFilter Filter;
+	FLogFilter& Filter;
 	uint64 FilterChangeNumber;
 
 	int32 FilteringStartIndex; // Start index (of the range of log messages to filter) currently used by the async task

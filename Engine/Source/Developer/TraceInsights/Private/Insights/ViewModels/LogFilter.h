@@ -94,6 +94,9 @@ public:
 	/** Returns true if the specified log category is enabled. */
 	bool IsLogCategoryEnabled(const FName& LogCategory) const;
 
+	/** Returns the set of filter-enabled categories. */
+	const TSet<FName>& GetEnabledLogCategories() const { return EnabledLogCategories; }
+
 private:
 	void OnFilterByCategoryChanged()
 	{

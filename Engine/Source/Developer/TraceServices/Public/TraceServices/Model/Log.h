@@ -66,7 +66,7 @@ public:
 	virtual void EnumerateMessagesByIndex(uint64 StartIndex, uint64 EndIndex, TFunctionRef<void(const FLogMessageInfo&)> Callback) const = 0;
 
 	/**
-	 * Enumerates messages with timestamp in the specified time interval [StartTime, EndTime].
+	 * Enumerates messages with timestamp in the specified time interval [EndTime, StartTime].
 	 *
 	 * @param StartTime The inclusive start time of the interval.
 	 * @param EndTime The inclusive end time of the interval.
@@ -75,6 +75,18 @@ public:
 	 * @note The current number of messages could be different than the value returned by the last call to GetMessageCount().
 	 */
 	virtual void EnumerateMessages(double StartTime, double EndTime, TFunctionRef<void(const FLogMessageInfo&)> Callback) const = 0;
+
+	/**
+	 * Enumerates messages in reverse with timestamp in the specified time interval [StartTime, EndTime] until either it finds the last message
+	 * or is stopped on callback.
+	 *
+	 * @param StartTime The inclusive start time of the interval.
+	 * @param EndTime The inclusive end time of the interval.
+	 * @param Callback The function to be called for each log message with the message's information. Return True to signify a stop, False to continue.
+	 *
+	 * @note The current number of messages could be different than the value returned by the last call to GetMessageCount().
+	 */
+	virtual void ReverseEnumerateMessages(double StartTime, double EndTime, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const = 0;
 
 	/**
 	 * Performs binary search, resulting in position of the first log message with time >= provided time value.

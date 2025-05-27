@@ -12,6 +12,7 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
+#include "Insights/ViewModels/LogFilter.h"
 
 namespace UE::Insights
 {
@@ -91,6 +92,8 @@ public:
 	{
 		return ProfilerWindowWeakPtr.Pin();
 	}
+
+	const TSharedRef<FLogFilter>& GetLogFilter() const { return Filter; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Getters and setters used by Toggle Commands.
@@ -209,6 +212,9 @@ private:
 
 	/** A weak pointer to the Timing Insights window. */
 	TWeakPtr<STimingProfilerWindow> ProfilerWindowWeakPtr;
+
+	/** A reference to the log filter state. */
+	TSharedRef<FLogFilter> Filter;
 
 	/** If the Frames Track is visible or hidden. */
 	bool bIsFramesTrackVisible;

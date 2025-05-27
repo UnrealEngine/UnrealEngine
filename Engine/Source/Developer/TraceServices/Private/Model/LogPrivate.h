@@ -45,7 +45,8 @@ public:
 	virtual bool ReadMessage(uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
 	virtual void EnumerateMessagesByIndex(uint64 StartIndex, uint64 EndIndex, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
 	virtual void EnumerateMessages(double StartTime, double EndTime, TFunctionRef<void(const FLogMessageInfo&)> Callback) const override;
-
+	virtual void ReverseEnumerateMessages(double StartTime, double EndTime, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const override;
+	
 	virtual uint64 LowerBoundByTime(double Time) const override;
 	virtual uint64 UpperBoundByTime(double Time) const override;
 	virtual uint64 BinarySearchClosestByTime(double Time) const override;
@@ -78,7 +79,8 @@ public:
 private:
 	FLogMessageInternal& AppendMessageInternal(double Time);
 	void AppendUnknownMessageInternal(uint64 LogPoint, double Time, const FStringView Message);
-	void ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const;
+	bool ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const;
+	bool ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const;
 
 	enum
 	{

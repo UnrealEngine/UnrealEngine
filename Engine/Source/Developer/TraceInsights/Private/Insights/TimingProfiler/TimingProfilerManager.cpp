@@ -67,6 +67,7 @@ FTimingProfilerManager::FTimingProfilerManager(TSharedRef<FUICommandList> InComm
 	, CommandList(InCommandList)
 	, ActionManager(this)
 	, ProfilerWindowWeakPtr()
+	, Filter(MakeShared<FLogFilter>())
 	, bIsFramesTrackVisible(false)
 	, bIsTimingViewVisible(false)
 	, bIsTimersViewVisible(false)
@@ -131,6 +132,8 @@ void FTimingProfilerManager::Shutdown()
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
 	FTimingProfilerCommands::Unregister();
+
+	Filter->Reset();
 
 	// Unregister tick function.
 	FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);

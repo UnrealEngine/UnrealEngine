@@ -280,6 +280,46 @@ void FLogProvider::EnumerateMessages(double StartTime, double EndTime, TFunction
 	}
 }
 
+void FLogProvider::ReverseEnumerateMessages(double StartTime, double EndTime, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const
+{
+	Session.ReadAccessCheck();
+
+	if (StartTime < EndTime)
+	{
+		return;
+	}
+
+	uint64 MessageCount = Messages.Num();
+	if (MessageCount == 0)
+	{
+		return;
+	}
+
+	// Find the first log message before the current position
+	uint64 StartIndex = TraceServices::PagedArrayAlgo::LowerBoundBy(Messages, StartTime,
+		[](const FLogMessageInternal& Item) { return Item.Time; });
+	if (StartIndex == 0 || StartIndex >= Messages.Num())
+	{
+		return;
+	}
+	--StartIndex;
+
+	// Iterate from StartIndex and stop if we've exceeded the StartTime
+	for (auto It = Messages.GetIteratorFromItem(StartIndex); It; --It)
+	{
+		double Time = It.GetCurrentItem()->Time;
+		if (Time < EndTime)
+		{
+			break;
+		}
+		// Once we've found an appropriate element we can stop
+		if (ConstructMessage(*It.GetCurrentItem(), It.GetCurrentItemIndex(), Callback))
+		{
+			break;
+		}
+	}
+}
+
 uint64 FLogProvider::LowerBoundByTime(double Time) const
 {
 	Session.ReadAccessCheck();
@@ -303,8 +343,8 @@ uint64 FLogProvider::BinarySearchClosestByTime(double Time) const
 	return TraceServices::PagedArrayAlgo::BinarySearchClosestBy(Messages, Time,
 		[](const FLogMessageInternal& Item) { return Item.Time; });
 }
-
-void FLogProvider::ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const
+	
+bool FLogProvider::ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const
 {
 	FLogMessageInfo Message;
 	Message.Index = Index;
@@ -315,6 +355,20 @@ void FLogProvider::ConstructMessage(const FLogMessageInternal& InternalMessage, 
 	Message.Verbosity = InternalMessage.Spec->Verbosity;
 	Message.Message = InternalMessage.Message;
 	Callback(Message);
+	return true;
+}
+
+bool FLogProvider::ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<bool(const FLogMessageInfo&)> Callback) const
+{
+	FLogMessageInfo Message;
+	Message.Index = Index;
+	Message.Time = InternalMessage.Time;
+	Message.Category = InternalMessage.Spec->Category;
+	Message.File = InternalMessage.Spec->File;
+	Message.Line = InternalMessage.Spec->Line;
+	Message.Verbosity = InternalMessage.Spec->Verbosity;
+	Message.Message = InternalMessage.Message;
+	return Callback(Message);
 }
 
 void FLogProvider::EnumerateCategories(TFunctionRef<void(const FLogCategoryInfo&)> Callback) const
