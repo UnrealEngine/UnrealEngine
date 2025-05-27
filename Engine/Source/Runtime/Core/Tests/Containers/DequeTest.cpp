@@ -154,6 +154,19 @@ TEST_CASE_NAMED(FDequeResetTest, "System::Core::Containers::TDeque::Reset", "[Sm
 		CHECK(Deque.IsEmpty());
 		CHECK(Deque.Max() == Test::DefaultCapacity);
 	}
+
+	SECTION("Fixed allocator")
+	{
+		TDeque<int32Token, TFixedAllocator<Test::DefaultCapacity>> Deque;
+		Deque.Reset();
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+		Deque.EmplaceLast(0);
+		CHECK(Deque.Num() == 1);
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+		Deque.Reset();
+		CHECK(Deque.IsEmpty());
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+	}
 }
 
 TEST_CASE_NAMED(FDequeEmptyTest, "System::Core::Containers::TDeque::Empty", "[SmokeFilter][Core][Containers][Deque]")
@@ -174,6 +187,15 @@ TEST_CASE_NAMED(FDequeEmptyTest, "System::Core::Containers::TDeque::Empty", "[Sm
 	SECTION("Inline allocator")
 	{
 		TDeque<int32Token, TInlineAllocator<Test::DefaultCapacity>> Deque;
+		Deque.Empty();
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+		CHECK(!Deque.Num());
+		CHECK(Deque.IsEmpty());
+	}
+
+	SECTION("Fixed allocator")
+	{
+		TDeque<int32Token, TFixedAllocator<Test::DefaultCapacity>> Deque;
 		Deque.Empty();
 		CHECK(Deque.Max() == Test::DefaultCapacity);
 		CHECK(!Deque.Num());
