@@ -2013,11 +2013,11 @@ namespace Substrate
 
 		// Variant for shader compilation per platform
 		const TCHAR* CVarName = TEXT("r.Substrate.ClosuresPerPixel");
-		const TCHAR* ClosureName = TEXT("MaxClosuresPerPixel");
+		const TCHAR* ClosureName = TEXT("SubstrateMaxClosuresPerPixel");
 		static FShaderPlatformCachedIniValue<int32> CVarClosureBudget(CVarName);
 		int32 OutClosurePerPixel = CVarClosureBudget.Get(InPlatform);
 
-		// Override r.Substrate.ClosuresPerPixel with ShaderFormat/MaxClosuresPerPixel for supporting sm5/sm6 differences
+		// Override r.Substrate.ClosuresPerPixel with ShaderFormat/SubstrateMaxClosuresPerPixel for supporting sm5/sm6 differences
 		#if WITH_EDITORONLY_DATA
 		const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(InPlatform);
 		if (ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatformWithSupport(TEXT("ShaderFormat"), ShaderFormatName))
