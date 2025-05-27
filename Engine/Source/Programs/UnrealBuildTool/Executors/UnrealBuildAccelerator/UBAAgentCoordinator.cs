@@ -10,13 +10,20 @@ namespace UnrealBuildTool
 	// statusRow, statusColumn, statusText, statusType, statusLink
 	using StatusUpdateAction = Action<uint, uint, string, LogEntryType, string?>;
 
+	interface IUbaAgentCoordinatorScheduler
+	{
+		bool IsEmpty { get; }
+		double GetProcessWeightThatCanRunRemotelyNow();
+		bool AddClient(string ip, int port, string crypto = "");
+	}
+
 	interface IUBAAgentCoordinator
 	{
 		DirectoryReference? GetUBARootDir();
 
 		Task InitAsync(UBAExecutor executor);
 
-		void Start(ImmediateActionQueue queue, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus);
+		void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus);
 
 		void Stop();
 

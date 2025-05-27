@@ -14,16 +14,6 @@ using UnrealBuildTool.Artifacts;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Results from a run action
-	/// </summary>
-	/// <param name="LogLines">Console log lines</param>
-	/// <param name="ExitCode">Process return code.  Zero is assumed to be success and all other values an error.</param>
-	/// <param name="ExecutionTime">Wall time</param>
-	/// <param name="ProcessorTime">CPU time</param>
-	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, string? AdditionalDescription = null);
-
-	/// <summary>
 	/// Defines the phase of execution
 	/// </summary>
 	enum ActionPhase : byte
@@ -104,7 +94,7 @@ namespace UnrealBuildTool
 	///		UBAExecutor uses an automatic runner to run jobs locally and a manual runner to run jobs remotely as processes 
 	///			become available.
 	/// </summary>
-	class ImmediateActionQueue : IDisposable
+	class ImmediateActionQueue : ActionLogger, IDisposable
 	{
 
 		/// <summary>
@@ -175,11 +165,6 @@ namespace UnrealBuildTool
 			public ImmediateActionQueueRunner? Runner;
 
 			/// <summary>
-			/// Optional execution results
-			/// </summary>
-			public ExecuteResults? Results;
-
-			/// <summary>
 			/// Indices to prereq actions
 			/// </summary>
 			public int[] PrereqActionsSortIndex;
@@ -191,19 +176,9 @@ namespace UnrealBuildTool
 		private readonly ActionState[] Actions;
 
 		/// <summary>
-		/// Output logging
-		/// </summary>
-		public readonly ILogger Logger;
-
-		/// <summary>
 		/// Total number of actions
 		/// </summary>
 		public int TotalActions => Actions.Length;
-
-		/// <summary>
-		/// Process group
-		/// </summary>		
-		public readonly ManagedProcessGroup ProcessGroup = new();
 
 		/// <summary>
 		/// Source for the cancellation token
@@ -216,44 +191,9 @@ namespace UnrealBuildTool
 		public CancellationToken CancellationToken => CancellationTokenSource.Token;
 
 		/// <summary>
-		/// Progress writer
-		/// </summary>
-		public readonly ProgressWriter ProgressWriter;
-
-		/// <summary>
 		/// Overall success of the action queue
 		/// </summary>
 		public bool Success = true;
-
-		/// <summary>
-		/// Whether to show compilation times along with worst offenders or not.
-		/// </summary>
-		public bool ShowCompilationTimes = false;
-
-		/// <summary>
-		/// Whether to show CPU utilization after the work is complete.
-		/// </summary>
-		public bool ShowCPUUtilization = false;
-
-		/// <summary>
-		/// Add target names for each action executed
-		/// </summary>
-		public bool PrintActionTargetNames = false;
-
-		/// <summary>
-		/// Whether to log command lines for actions being executed
-		/// </summary>
-		public bool LogActionCommandLines = false;
-
-		/// <summary>
-		/// Whether to show compilation times for each executed action
-		/// </summary>
-		public bool ShowPerActionCompilationTimes = false;
-
-		/// <summary>
-		/// Collapse non-error output lines
-		/// </summary>
-		public bool CompactOutput = false;
 
 		/// <summary>
 		/// When enabled, will stop compiling targets after a compile error occurs.
@@ -288,41 +228,6 @@ namespace UnrealBuildTool
 		/// First action to start scanning for actions to run
 		/// </summary>
 		private int _firstPendingAction;
-
-		/// <summary>
-		/// Action to invoke when writing tool output
-		/// </summary>
-		private readonly Action<string> _writeToolOutput;
-
-		/// <summary>
-		/// Flush the tool output after logging has completed
-		/// </summary>
-		private readonly System.Action _flushToolOutput;
-
-		/// <summary>
-		/// Timer used to collect CPU utilization
-		/// </summary>
-		private Timer? _cpuUtilizationTimer;
-
-		/// <summary>
-		/// Per-second logging of cpu utilization
-		/// </summary>
-		private readonly List<float> _cpuUtilization = new();
-
-		/// <summary>
-		/// Collection of all actions remaining to be logged
-		/// </summary>
-		private readonly List<int> _actionsToLog = new();
-
-		/// <summary>
-		/// Task waiting to process logging
-		/// </summary>
-		private Task? _actionsToLogTask = null;
-
-		/// <summary>
-		/// Used only by the logger to track the [x,total] output
-		/// </summary>
-		private int _loggedCompletedActions = 0;
 
 		/// <summary>
 		/// Tracks the number of completed actions.
@@ -375,11 +280,6 @@ namespace UnrealBuildTool
 		private readonly TaskCompletionSource _doneTaskSource = new();
 
 		/// <summary>
-		/// The last action group printed in multi-target builds
-		/// </summary>
-		private string? LastGroupPrefix = null;
-
-		/// <summary>
 		/// If set, artifact cache used to retrieve previously compiled results and save new results
 		/// </summary>
 		private readonly IActionArtifactCache? _actionArtifactCache;
@@ -395,6 +295,7 @@ namespace UnrealBuildTool
 		/// <param name="flushToolOutput">Action to invoke when flushing tool output</param>
 		/// <param name="logger">Logging interface</param>
 		public ImmediateActionQueue(IEnumerable<LinkedAction> actions, IActionArtifactCache? actionArtifactCache, int maxActionArtifactCacheTasks, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
+		:	base(actions.Count(), progressWriterText, writeToolOutput, flushToolOutput, logger)
 		{
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
 			XmlConfig.ApplyTo(this);
@@ -402,11 +303,7 @@ namespace UnrealBuildTool
 			int count = actions.Count();
 			Actions = new ActionState[count];
 
-			Logger = logger;
-			ProgressWriter = new(progressWriterText, false, logger);
 			_actionArtifactCache = actionArtifactCache;
-			_writeToolOutput = writeToolOutput;
-			_flushToolOutput = flushToolOutput;
 
 			bool readArtifacts = _actionArtifactCache != null && _actionArtifactCache.EnableReads;
 			ActionPhase initialPhase = readArtifacts ? ActionPhase.ArtifactCheck : ActionPhase.Compile;
@@ -419,7 +316,6 @@ namespace UnrealBuildTool
 					Action = action,
 					Status = ActionStatus.Queued,
 					Phase = action.ArtifactMode.HasFlag(ArtifactMode.Enabled) ? initialPhase : ActionPhase.Compile,
-					Results = null,
 					PrereqActionsSortIndex = action.PrerequisiteActions.Select(a => a.SortIndex).ToArray()
 				};
 			}
@@ -433,7 +329,7 @@ namespace UnrealBuildTool
 						ActionArtifactResult result = await _actionArtifactCache!.CompleteActionFromCacheAsync(action, CancellationToken);
 						if (result.Success)
 						{
-							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, "[Cache]");
+							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, action, "[Cache]");
 							Interlocked.Increment(ref _cacheHitActions);
 							OnActionCompleted(action, results.ExitCode == 0, results);
 							OnArtifactsRead?.Invoke(action);
@@ -576,7 +472,7 @@ namespace UnrealBuildTool
 		public async Task<bool> RunTillDone()
 		{
 			await _doneTaskSource.Task;
-			TraceSummary();
+			TraceSummary(Success);
 			return Success;
 		}
 
@@ -591,8 +487,8 @@ namespace UnrealBuildTool
 		public void GetActionResultCounts(out int totalActions, out int succeededActions, out int failedActions, out int cacheHitActions, out int cacheMissActions)
 		{
 			totalActions = Actions.Length;
-			succeededActions = Actions.Where(x => x.Results?.ExitCode == 0).Count();
-			failedActions = Actions.Where(x => x.Results != null && x.Results.ExitCode != 0).Count();
+			succeededActions = Results.Where(x => x?.ExitCode == 0).Count();
+			failedActions = Results.Where(x => x != null && x.ExitCode != 0).Count();
 			cacheHitActions = _cacheHitActions;
 			cacheMissActions = _cacheMissActions;
 		}
@@ -732,13 +628,13 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero);
+					ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
 					OnActionCompleted(action, false, results);
 				}
 			}
 			else if (ex is OperationCanceledException)
 			{
-				ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero);
+				ExecuteResults results = new(new List<string>(), Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
 				OnActionCompleted(action, false, results);
 			}
 			else
@@ -748,7 +644,7 @@ namespace UnrealBuildTool
 					ExceptionUtils.FormatException(ex),
 					ExceptionUtils.FormatExceptionDetails(ex),
 				};
-				ExecuteResults results = new(text, Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero);
+				ExecuteResults results = new(text, Int32.MaxValue, TimeSpan.Zero, TimeSpan.Zero, action);
 				OnActionCompleted(action, false, results);
 			}
 		}
@@ -965,7 +861,7 @@ namespace UnrealBuildTool
 				Actions[actionIndex].Runner = null;
 				if (results != null)
 				{
-					Actions[actionIndex].Results = results;
+					Results[actionIndex] = results;
 				}
 
 				// Add the action to the logging queue
@@ -1095,242 +991,15 @@ namespace UnrealBuildTool
 
 				foreach (int index in actionsToLog)
 				{
-					LogAction(Actions[index].Action, Actions[index].Results);
-				}
-			}
-		}
-
-		private static int s_previousLineLength = -1;
-
-		/// <summary>
-		/// Log an action that has completed
-		/// </summary>
-		/// <param name="action">Action that has completed</param>
-		/// <param name="executeTaskResult">Results of the action</param>
-		private void LogAction(LinkedAction action, ExecuteResults? executeTaskResult)
-		{
-			List<string>? logLines = null;
-			int exitCode = Int32.MaxValue;
-			TimeSpan executionTime = TimeSpan.Zero;
-			TimeSpan processorTime = TimeSpan.Zero;
-			string? additionalDescription = null;
-			if (executeTaskResult != null)
-			{
-				logLines = executeTaskResult.LogLines;
-				exitCode = executeTaskResult.ExitCode;
-				executionTime = executeTaskResult.ExecutionTime;
-				processorTime = executeTaskResult.ProcessorTime;
-				additionalDescription = executeTaskResult.AdditionalDescription;
-			}
-
-			// Write it to the log
-			string description = String.Empty;
-			if (action.bShouldOutputStatusDescription || (logLines != null && logLines.Count == 0))
-			{
-				description = $"{(action.CommandDescription ?? action.CommandPath.GetFileNameWithoutExtension())} {action.StatusDescription}".Trim();
-			}
-			else if (logLines != null && logLines.Count > 0)
-			{
-				description = $"{(action.CommandDescription ?? action.CommandPath.GetFileNameWithoutExtension())} {logLines[0]}".Trim();
-			}
-			if (!String.IsNullOrEmpty(additionalDescription))
-			{
-				description = $"{description} {additionalDescription}";
-			}
-
-			lock (ProgressWriter)
-			{
-				int totalActions = Actions.Length;
-				int completedActions = Interlocked.Increment(ref _loggedCompletedActions);
-				ProgressWriter.Write(completedActions, Actions.Length);
-
-				// Canceled
-				if (exitCode == Int32.MaxValue)
-				{
-					//Logger.LogInformation("[{CompletedActions}/{TotalActions}] {Description} canceled", completedActions, totalActions, description);
-					return;
-				}
-
-				string targetDetails = "";
-				TargetDescriptor? target = action.Target;
-				if (PrintActionTargetNames && target != null)
-				{
-					targetDetails = $"[{target.Name} {target.Platform} {target.Configuration}]";
-				}
-
-				if (LogActionCommandLines)
-				{
-					Logger.LogDebug("[{CompletedActions}/{TotalActions}]{TargetDetails} Command: {CommandPath} {CommandArguments}", completedActions, totalActions, targetDetails, action.CommandPath, action.CommandArguments);
-				}
-
-				string compilationTimes = "";
-
-				if (ShowPerActionCompilationTimes)
-				{
-					if (processorTime.Ticks > 0)
-					{
-						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s CPU: {processorTime.TotalSeconds:0.00}s)";
-					}
-					else
-					{
-						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s)";
-					}
-				}
-
-				string message = ($"[{completedActions}/{totalActions}]{targetDetails}{compilationTimes} {description}");
-
-				if (CompactOutput)
-				{
-					if (s_previousLineLength > 0)
-					{
-						// move the cursor to the far left position, one line back
-						Console.CursorLeft = 0;
-						Console.CursorTop -= 1;
-						// clear the line
-						Console.Write("".PadRight(s_previousLineLength));
-						// move the cursor back to the left, so output is written to the desired location
-						Console.CursorLeft = 0;
-					}
-				}
-				else
-				{
-					// If the action group has changed for a multi target build, write it to the log
-					if (action.GroupNames.Count > 0)
-					{
-						string ActionGroup = $"** For {String.Join(" + ", action.GroupNames)} **";
-						if (!ActionGroup.Equals(LastGroupPrefix, StringComparison.Ordinal))
-						{
-							LastGroupPrefix = ActionGroup;
-							_writeToolOutput(ActionGroup);
-						}
-					}
-				}
-
-				s_previousLineLength = message.Length;
-
-				_writeToolOutput(message);
-				if (logLines != null && action.bShouldOutputLog)
-				{
-					foreach (string Line in logLines.Skip(action.bShouldOutputStatusDescription ? 0 : 1))
-					{
-						// suppress library creation messages when writing compact output
-						if (CompactOutput && Line.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) && Line.EndsWith(".exp", StringComparison.OrdinalIgnoreCase))
-						{
-							continue;
-						}
-
-						_writeToolOutput(Line);
-
-						// Prevent overwriting of logged lines
-						s_previousLineLength = -1;
-					}
-				}
-
-				if (exitCode != 0)
-				{
-					string exitCodeStr = String.Empty;
-					if ((uint)exitCode == 0xC0000005)
-					{
-						exitCodeStr = "(Access violation)";
-					}
-					else if ((uint)exitCode == 0xC0000409)
-					{
-						exitCodeStr = "(Stack buffer overflow)";
-					}
-
-					// If we have an error code but no output, chances are the tool crashed.  Generate more detailed information to let the
-					// user know something went wrong.
-					if (logLines == null || logLines.Count <= (action.bShouldOutputStatusDescription ? 0 : 1))
-					{
-						Logger.LogError("{TargetDetails} {Description}: Exited with error code {ExitCode} {ExitCodeStr}. The build will fail.", targetDetails, description, exitCode, exitCodeStr);
-						Logger.LogInformation("{TargetDetails} {Description}: WorkingDirectory {WorkingDirectory}", targetDetails, description, action.WorkingDirectory);
-						Logger.LogInformation("{TargetDetails} {Description}: {CommandPath} {CommandArguments}", targetDetails, description, action.CommandPath, action.CommandArguments);
-					}
-					// Always print error details to to the log file
-					else
-					{
-						Logger.LogDebug("{TargetDetails} {Description}: Exited with error code {ExitCode} {ExitCodeStr}. The build will fail.", targetDetails, description, exitCode, exitCodeStr);
-						Logger.LogDebug("{TargetDetails} {Description}: WorkingDirectory {WorkingDirectory}", targetDetails, description, action.WorkingDirectory);
-						Logger.LogDebug("{TargetDetails} {Description}: {CommandPath} {CommandArguments}", targetDetails, description, action.CommandPath, action.CommandArguments);
-					}
-
-					// prevent overwriting of error text
-					s_previousLineLength = -1;
+					ExecuteResults? result = Results[index];
+					LogAction(Actions[index].Action, result, Actions.Length);
 
 					// Cancel all other pending tasks
-					if (StopCompilationAfterErrors)
+					if (StopCompilationAfterErrors && (result == null || result.ExitCode != 0))
 					{
 						CancellationTokenSource.Cancel();
 					}
 				}
-			}
-		}
-
-		/// <summary>
-		/// Generate the final summary display
-		/// </summary>
-		private void TraceSummary()
-		{
-
-			// Wait for logging to complete
-			Task? loggingTask = null;
-			lock (_actionsToLog)
-			{
-				loggingTask = _actionsToLogTask;
-			}
-			loggingTask?.Wait();
-			_flushToolOutput();
-
-			LogLevel LogLevel = Success ?  LogLevel.Information : LogLevel.Debug;
-			if (ShowCPUUtilization)
-			{
-				lock (_cpuUtilization)
-				{
-					if (_cpuUtilization.Count > 0)
-					{
-						Logger.Log(LogLevel, "");
-						Logger.Log(LogLevel, "Average CPU Utilization: {CPUPercentage}%", (int)(_cpuUtilization.Average()));
-					}
-				}
-			}
-
-			if (!ShowCompilationTimes)
-			{
-				return;
-			}
-
-			Logger.Log(LogLevel, "");
-			if (ProcessGroup.TotalProcessorTime.Ticks > 0)
-			{
-				Logger.Log(LogLevel, "Total CPU Time: {TotalSeconds} s", ProcessGroup.TotalProcessorTime.TotalSeconds);
-				Logger.Log(LogLevel, "");
-			}
-
-			IEnumerable<int> CompletedActions = Enumerable.Range(0, Actions.Length)
-				.Where(x => Actions[x].Results != null && Actions[x].Results!.ExecutionTime > TimeSpan.Zero && Actions[x].Results!.ExitCode != Int32.MaxValue)
-				.OrderByDescending(x => Actions[x].Results!.ExecutionTime)
-				.Take(20);
-
-			if (CompletedActions.Any())
-			{
-				Logger.Log(LogLevel, "Compilation Time Top {CompletedTaskCount}", CompletedActions.Count());
-				Logger.Log(LogLevel, "");
-				foreach (int Index in CompletedActions)
-				{
-					IExternalAction Action = Actions[Index].Action.Inner;
-					ExecuteResults Result = Actions[Index].Results!;
-
-					string Description = $"{(Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension())} {Action.StatusDescription}".Trim();
-					if (Result.ProcessorTime.Ticks > 0)
-					{
-						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00} s / CPU Time {ProcessorTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
-					}
-					else
-					{
-						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds);
-					}
-				}
-				Logger.Log(LogLevel, "");
 			}
 		}
 

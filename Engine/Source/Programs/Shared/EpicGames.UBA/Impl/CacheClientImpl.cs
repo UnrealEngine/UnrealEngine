@@ -101,9 +101,9 @@ namespace EpicGames.UBA.Impl
 			return CacheClient_RegisterPathHash(_handle, path, hash) != 0;
 		}
 
-		public bool WriteToCache(uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)
+		public bool WriteToCache(uint bucket, nint processHandle, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)
 		{
-			return CacheClient_WriteToCache2(_handle, bucket, process.GetHandle(), inputs, inputsSize, outputs, outputsSize) != 0;
+			return CacheClient_WriteToCache2(_handle, bucket, processHandle, inputs, inputsSize, outputs, outputsSize) != 0;
 		}
 
 		public FetchFromCacheResult FetchFromCache(ulong rootsHandle, uint bucket, ProcessStartInfo info)

@@ -7,7 +7,7 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Base interface for uba config file
 	/// </summary>
-	public interface IConfig
+	public interface IConfig : IBaseInterface
 	{
 		/// <summary>
 		/// Load a config file

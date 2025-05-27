@@ -48,8 +48,9 @@ namespace UnrealBuildTool
 		readonly CancellationTokenSource _cancellationTokenSource = new();
 		readonly ILogger _logger;
 
-		readonly UBAExecutor _owner;
+		readonly UnrealBuildAcceleratorConfig _config;
 		internal StatusUpdateAction? _updateStatus;
+		internal IUbaAgentCoordinatorScheduler? _scheduler;
 
 		readonly BundleStorageNamespace _storage = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 		BlobLocator _ubaAgentLocator;
@@ -73,9 +74,9 @@ namespace UnrealBuildTool
 
 		readonly List<Worker> _workers = new();
 
-		public UBAHordeSession(UBAExecutor owner, Uri? serverUrl, string? accessToken, string? pool, bool allowWine, int maxCores, bool strict, ConnectionMode? connectionMode, Encryption? encryption, ILogger logger)
+		public UBAHordeSession(UnrealBuildAcceleratorConfig config, string crypto, Uri? serverUrl, string? accessToken, string? pool, bool allowWine, int maxCores, bool strict, ConnectionMode? connectionMode, Encryption? encryption, ILogger logger)
 		{
-			_owner = owner;
+			_config = config;
 			_pool = pool;
 			_allowWine = allowWine;
 			_maxCores = maxCores;
@@ -83,7 +84,7 @@ namespace UnrealBuildTool
 			_connectionMode = connectionMode;
 			_encryption = encryption;
 			_logger = logger;
-			_crypto = owner.Crypto;
+			_crypto = crypto;
 
 			ServiceCollection services = new();
 			services.AddLogging(builder => builder.AddEpicDefault());
@@ -146,6 +147,7 @@ namespace UnrealBuildTool
 			if (OperatingSystem.IsWindows())
 			{
 				agentFiles.Add("UbaAgent.exe");
+				agentFiles.Add("UbaWine.dll.so"); // Not needed but used by linux/wine helpers for more detailed logging or optimizations
 				if (useSentry)
 				{
 					agentFiles.Add("crashpad_handler.exe");
@@ -424,7 +426,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorHordeConfig hordeConfig, UBAExecutor executor, bool bStrictErrors, ILogger logger, CancellationToken cancellationToken = default)
+		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorHordeConfig hordeConfig, UnrealBuildAcceleratorConfig ubaConfig, string crypto, bool bStrictErrors, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			if (hordeConfig.bDisableHorde)
 			{
@@ -456,7 +458,7 @@ namespace UnrealBuildTool
 			{
 				bool allowWine = hordeConfig.bHordeAllowWine && OperatingSystem.IsWindows();
 
-				UBAHordeSession session = new(executor, server, token, hordeConfig.HordePool, allowWine, hordeConfig.HordeMaxCores, bStrictErrors, connectionMode, encryption, logger);
+				UBAHordeSession session = new(ubaConfig, crypto, server, token, hordeConfig.HordePool, allowWine, hordeConfig.HordeMaxCores, bStrictErrors, connectionMode, encryption, logger);
 				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
 				return (session, "");
 			}
@@ -526,7 +528,7 @@ namespace UnrealBuildTool
 						logger.LogDebug("Uploading files...");
 						await channel.UploadFilesAsync("", tool, _storage.Backend, cancellationToken);
 
-						string hordeHost = _owner.UBAConfig.Host;
+						string hordeHost = _config.Host;
 						if (!String.IsNullOrEmpty(hordeConfig.HordeHost))
 						{
 							hordeHost = hordeConfig.HordeHost;
@@ -542,7 +544,7 @@ namespace UnrealBuildTool
 
 						if (useListen)
 						{
-							arguments.Add($"-Host={hordeHost}:{_owner.UBAConfig.Port}");
+							arguments.Add($"-Host={hordeHost}:{_config.Port}");
 						}
 						else
 						{
@@ -562,7 +564,7 @@ namespace UnrealBuildTool
 							arguments.Add($"-Sentry=\"{hordeConfig.UBASentryUrl}\"");
 						}
 						arguments.Add("-ProxyPort=" + self.ProxyPort!.AgentPort);
-						if (_owner.UBAConfig.bUseQuic)
+						if (_config.bUseQuic)
 						{
 							arguments.Add("-quic");
 						}
@@ -586,17 +588,18 @@ namespace UnrealBuildTool
 						arguments.Add("-MaxIdle=15");
 						arguments.Add("-UseCrawler");
 						arguments.Add("-ProxyUseLocalStorage"); // If set then agent's cas storage will be used by proxy
+						//arguments.Add("-UseIocp=4");
 						//arguments.Add("-NoStore"); // This means that no cas files will be written to disk.. so no state is stored between runs
 
 						if (!String.IsNullOrEmpty(desc))
 							arguments.Add($"-Description=\"{desc}\"");
 
-						if (_owner.UBAConfig.bLogEnabled)
+						if (_config.bLogEnabled)
 						{
 							arguments.Add("-Log");
 						}
 
-						LogLevel logLevel = _owner.UBAConfig.bDetailedLog ? LogLevel.Information : LogLevel.Debug;
+						LogLevel logLevel = _config.bDetailedLog ? LogLevel.Information : LogLevel.Debug;
 
 						logger.Log(logLevel, "Executing child process: {Executable} {Arguments}", executable, CommandLineArguments.Join(arguments));
 
@@ -616,7 +619,7 @@ namespace UnrealBuildTool
 								logger.LogInformation("Connecting to UbaAgent on {Ip}:{Port} (local agent port {AgentPort}) {Seconds}.{Milliseconds} seconds after assigned",
 									self.Ip, self.Port!.Port, self.Port.AgentPort, totalMs / 1000, totalMs % 1000);
 
-								if (!_owner.Server!.AddClient(self.Ip!, self.Port.Port, _crypto))
+								if (!_scheduler!.AddClient(self.Ip!, self.Port.Port, _crypto))
 								{
 									break;
 								}
@@ -710,7 +713,7 @@ namespace UnrealBuildTool
 
 		public static string ProviderPrefix = "Uba.Provider.Horde";
 
-		public static IEnumerable<IUBAAgentCoordinator> Init(ILogger logger, UBAExecutor executor, IEnumerable<TargetDescriptor> targetDescriptors, UnrealBuildAcceleratorConfig ubaConfig, ref string remoteConnectionMode)
+		public static IEnumerable<IUBAAgentCoordinator> Init(ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors, UnrealBuildAcceleratorConfig ubaConfig, ref string remoteConnectionMode)
 		{
 			IEnumerable<string> providers = Unreal.IsBuildMachine()
 				? [.. ubaConfig.BuildMachineProviders, .. ubaConfig.IniBuildMachineProviders]
@@ -791,14 +794,13 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			_executor = executor;
 			_cancellationSource = new CancellationTokenSource();
-			_hordeSessionTask = UBAHordeSession.TryCreateHordeSessionAsync(_hordeConfig, executor, _ubaConfig.bStrict, _logger, _cancellationSource.Token);
+			_hordeSessionTask = UBAHordeSession.TryCreateHordeSessionAsync(_hordeConfig, _ubaConfig, executor.Crypto, _ubaConfig.bStrict, _logger, _cancellationSource.Token);
 			await _hordeSessionTask;
 			executor.AgentCoordinatorInitialized(this, _hordeSessionTask.IsCompletedSuccessfully && _hordeSessionTask.Result.Item1 != null);
 		}
 
-		public void Start(ImmediateActionQueue queue, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus)
+		public void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely, StatusUpdateAction updateStatus)
 		{
 			_updateStatus = updateStatus;
 
@@ -829,6 +831,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
+			hordeSession._scheduler = scheduler;
 			hordeSession._updateStatus = _updateStatus;
 			hordeSession.UpdateHordeStatus(null);
 
@@ -850,7 +853,7 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				if (queue.IsDone || _cancellationSource!.IsCancellationRequested)
+				if (scheduler.IsEmpty || _cancellationSource!.IsCancellationRequested)
 				{
 					hordeSession.UpdateHordeStatus(" - Requests stopped");
 					return;
@@ -871,7 +874,7 @@ namespace UnrealBuildTool
 
 						hordeSession.RemoveCompleteWorkersAsync();
 
-						double queueWeight = queue.EnumerateReadyToCompileActions().Where(x => canRunRemotely(x)).Sum(x => x.Weight);
+						double queueWeight = scheduler.GetProcessWeightThatCanRunRemotelyNow();
 
 						int activeCores;
 						int queuedCores;
@@ -1019,7 +1022,6 @@ namespace UnrealBuildTool
 		readonly UnrealBuildAcceleratorConfig _ubaConfig;
 		readonly UnrealBuildAcceleratorHordeConfig _hordeConfig;
 
-		UBAExecutor? _executor;
 		CancellationTokenSource? _cancellationSource;
 		Task<(UBAHordeSession?, string)>? _hordeSessionTask;
 		StatusUpdateAction? _updateStatus;

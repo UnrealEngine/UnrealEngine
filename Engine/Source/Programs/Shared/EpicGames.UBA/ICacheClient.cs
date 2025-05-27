@@ -36,13 +36,13 @@ namespace EpicGames.UBA
 		/// Write to cache
 		/// </summary>
 		/// <param name="bucket">Bucket to store cache entry</param>
-		/// <param name="process">Process</param>
+		/// <param name="processHandle">Process</param>
 		/// <param name="inputs">Input files</param>
 		/// <param name="inputsSize">Input files size</param>
 		/// <param name="outputs">Output files</param>
 		/// <param name="outputsSize">Output files size</param>
 		/// <returns>True if successful</returns>
-		public abstract bool WriteToCache(uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
+		public abstract bool WriteToCache(uint bucket, nint processHandle, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
 
 		/// <summary>
 		/// Fetch from cache
