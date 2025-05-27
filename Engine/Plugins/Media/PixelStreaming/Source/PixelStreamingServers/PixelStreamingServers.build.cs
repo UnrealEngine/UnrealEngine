@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 				"Json",
 				"WebSocketNetworking",
 				"WebSockets",
+				"Sockets"
 			});
 
 			PrivateDependencyModuleNames.AddRange(new string[] {});

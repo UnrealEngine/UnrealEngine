@@ -6,6 +6,7 @@
 #include "PixelStreamingPrivate.h"
 #include "IPixelStreamingModule.h"
 #include "PixelCaptureInputFrameI420.h"
+#include "SocketUtils.h"
 #include "Streamer.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -16,6 +17,7 @@ namespace UE::PixelStreaming
 	{
 		// Start of IANA un-registerable ports (49152 - 65535)
 		static int NextStreamerPort = 49152;
+		NextStreamerPort = GetNextAvailablePort(NextStreamerPort);
 		return NextStreamerPort++;
 	}
 
@@ -23,6 +25,7 @@ namespace UE::PixelStreaming
 	{
 		// Half of IANA un-registerable ports (49152 - 65535)
 		static int NextPlayerPort = 57344;
+		NextPlayerPort = GetNextAvailablePort(NextPlayerPort);
 		return NextPlayerPort++;
 	}
 
