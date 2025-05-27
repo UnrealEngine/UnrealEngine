@@ -21,7 +21,8 @@ namespace UE::Dataflow::InstanceUtils::Private
 	{
 		if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
 		{
-			if (FPropertyBagArrayRef* ArrayRef = Variables.GetMutableArrayRef(*Desc).TryGetValue())
+			TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> MutableArrayRef = Variables.GetMutableArrayRef(*Desc);
+			if (FPropertyBagArrayRef* ArrayRef = MutableArrayRef.TryGetValue())
 			{
 				bool bSuccess = true;
 				ArrayRef->EmptyValues();
