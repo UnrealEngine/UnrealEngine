@@ -137,6 +137,9 @@ struct FMultiServerProxyInternalConnectionRoute
 
 	/** The state of the route. */
 	mutable EProxyConnectionState State = EProxyConnectionState::Disconnected;
+	
+	mutable double LastUpdateViewTargetSec;
+	mutable FVector LastViewTargetPos;
 };
 
 /** 
