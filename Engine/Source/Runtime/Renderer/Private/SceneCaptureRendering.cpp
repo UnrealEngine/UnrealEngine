@@ -840,9 +840,10 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	const AActor* ViewActor,
 	int32 CubemapFaceIndex = INDEX_NONE)
 {
-	FSceneCaptureViewInfo SceneCaptureViewInfo;
+	FSceneCaptureViewInfo SceneCaptureViewInfo{};
 	SceneCaptureViewInfo.ViewRotationMatrix = ViewRotationMatrix;
 	SceneCaptureViewInfo.ViewOrigin = ViewLocation;
+	SceneCaptureViewInfo.ViewLocation = ViewLocation;
 	SceneCaptureViewInfo.ProjectionMatrix = ProjectionMatrix;
 	SceneCaptureViewInfo.StereoPass = EStereoscopicPass::eSSP_FULL;
 	SceneCaptureViewInfo.StereoViewIndex = INDEX_NONE;
