@@ -307,7 +307,7 @@ void UCurveLinearColor::DrawThumbnail(FCanvas* Canvas, FVector2D StartXY, FVecto
 	{
 		DrawItem.Position.X = StartXY.X + x;
 
-		FLinearColor Color = GetLinearColorValue(x / Width);
+		FLinearColor Color = GetLinearColorValue(x * (1.f / (Width-1)) );
 
 		DrawItem.SetColor(Color);
 		DrawItem.Draw(Canvas);
@@ -323,7 +323,7 @@ void UCurveLinearColor::PushToSourceData(TArray<FFloat16Color> &SrcData, int32 S
 		// Create base mip for the texture we created.
 		for (uint32 x = 0; x < SizeXY.X; x++)
 		{
-			SrcData[Start + x + y*SizeXY.X] = GetLinearColorValue(x / SizeXY.X);
+			SrcData[Start + x + y*SizeXY.X] = GetLinearColorValue(x * (1.f / (SizeXY.X-1)) );
 		}
 	}
 }
@@ -336,7 +336,7 @@ void UCurveLinearColor::PushUnadjustedToSourceData(TArray<FFloat16Color>& SrcDat
 		// Create base mip for the texture we created.
 		for (uint32 x = 0; x < SizeXY.X; x++)
 		{
-			SrcData[Start + x + y * SizeXY.X] = GetUnadjustedLinearColorValue(x / SizeXY.X);
+			SrcData[Start + x + y * SizeXY.X] = GetUnadjustedLinearColorValue(x * (1.f / (SizeXY.X-1)));
 		}
 	}
 }

@@ -21887,11 +21887,31 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 	int32 AtlasCode = Compiler->Texture(Atlas, AtlasRef, SAMPLERTYPE_LinearColor, SSM_Clamp_WorldGroupSettings, TMVM_None);
 	if (AtlasCode != INDEX_NONE)
 	{
-		int32 AtlasHeight = Compiler->ComponentMask(Compiler->TextureProperty(AtlasCode, TMTM_TextureSize), false, true, false, false);
+		int32 AtlasSize = Compiler->TextureProperty(AtlasCode, TMTM_TextureSize);
+		int32 AtlasWidth  = Compiler->ComponentMask(AtlasSize, true, false, false, false);
+		int32 AtlasHeight = Compiler->ComponentMask(AtlasSize, false, true, false, false);
 
 		// Calculate UVs from height and slot
 		// if the input is hooked up, use it, otherwise use the internal constant
-		int32 Arg1 = InputTime.GetTracedInput().Expression ? InputTime.Compile(Compiler) : Compiler->Constant(0);
+		int32 ArgT;
+		if ( InputTime.GetTracedInput().Expression )
+		{
+			ArgT = InputTime.Compile(Compiler);
+		}
+		else
+		{
+			ArgT = Compiler->Constant(0);
+		}
+
+		// ArgT is [t] the parameter on the curve
+		//	adjust so that [0,1] in t corresponds to the first to last pixel center
+		//		(CurveLinearColorAtlas has no mips, so that's not an issue)
+		//	Arg1 = (t*(width-1) + 0.5)/width
+		int32 Arg1 = Compiler->Div(Compiler->Add( Compiler->Mul(ArgT,Compiler->Sub(AtlasWidth,Compiler->Constant(1.0))) , Compiler->Constant(0.5)),AtlasWidth);
+		
+		// Arg2 is the curve index
+		//	each row of the atlas texture can be a different curve
+		//	Arg2 = (index + 0.5)/height so it is centered vertically on a pixel row
 		int32 Arg2 = Compiler->Div(Compiler->Add(Slot, Compiler->Constant(0.5)), AtlasHeight);
 
 		int32 UV = Compiler->AppendVector(Arg1, Arg2);
