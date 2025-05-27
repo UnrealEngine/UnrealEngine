@@ -98,6 +98,7 @@ public:
 	uint32 BoneTransformFrameNumber;
 	uint32 RevisionNumber;
 	uint32 PreviousRevisionNumber;
+	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode;
 
 	/** currently LOD for bones being updated */
 	int32 LODIndex;
@@ -142,7 +143,12 @@ public:
 	* @return true if both sets of active morphs are equal
 	*/
 	bool ActiveMorphTargetsEqual(const FMorphTargetWeightMap& InCompareActiveMorphTargets, const TArray<float>& CompareMorphTargetWeights) const;
-	
+
+	bool IsRequiredUpdate() const
+	{
+		return PreviousBoneTransformUpdateMode != EPreviousBoneTransformUpdateMode::None;
+	}
+
 	/** Returns the size of memory allocated by render data */
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	{
@@ -697,6 +703,7 @@ private:
 
 	FGPUSkinCache* GPUSkinCache = nullptr;
 	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
+	uint32 LastRayTracingBoneTransformUpdate = INDEX_NONE;
 	bool bMorphResourcesInitialized = false;
 	bool bMorphNeedsUpdate = false;
 

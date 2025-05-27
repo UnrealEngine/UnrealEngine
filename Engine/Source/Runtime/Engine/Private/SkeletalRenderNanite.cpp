@@ -16,6 +16,14 @@
 #include "SkeletalRenderGPUSkin.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Async/ParallelFor.h"
+#include <algorithm>
+
+static int32 GSkeletalMeshThrottleNaniteRayTracingUpdates = 0;
+static FAutoConsoleVariableRef CVarSkeletalMeshThrottleNaniteRayTracingUpdates(
+	TEXT("r.SkeletalMesh.ThrottleNaniteRayTracingUpdates"),
+	GSkeletalMeshThrottleNaniteRayTracingUpdates,
+	TEXT("Throttles the number of Nanite ray tracing GPU skin cache updates to N per frame (excluding required updates due to LOD changes)"),
+	ECVF_RenderThreadSafe);
 
 int32 FDynamicSkelMeshObjectDataNanite::Reset()
 {
@@ -263,6 +271,14 @@ private:
 	TArray<FDynamicDataEntry, FConcurrentLinearArrayAllocator> DynamicDatas;
 
 #if RHI_RAYTRACING
+	struct FSkinCacheEntryThrottled
+	{
+		FSkeletalMeshObjectNanite* MeshObject;
+		uint32 BoneFrameDelta;
+		uint32 BoneFrameNumber;
+	};
+
+	TArray<FSkinCacheEntryThrottled, FConcurrentLinearArrayAllocator> SkinCacheRayTracingThrottled;
 	TArray<FSkeletalMeshObjectNanite*, FConcurrentLinearArrayAllocator> SkinCacheRayTracing;
 #endif
 };
@@ -272,6 +288,11 @@ void FSkeletalMeshUpdatePacketNanite::Init(const FInitializer& Initializer)
 	DynamicDatas.Reserve(Initializer.NumUpdates);
 #if RHI_RAYTRACING
 	SkinCacheRayTracing.Reserve(Initializer.NumUpdates);
+
+	if (GSkeletalMeshThrottleNaniteRayTracingUpdates > 0)
+	{
+		SkinCacheRayTracingThrottled.Reserve(Initializer.NumUpdates);
+	}
 #endif
 }
 
@@ -289,7 +310,15 @@ void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject,
 #if RHI_RAYTRACING
 	if (IsSkinCacheForRayTracingSupported() && MeshObject->SkeletalMeshRenderData->bSupportRayTracing)
 	{
-		SkinCacheRayTracing.Emplace(MeshObject);
+		if (DynamicData->IsRequiredUpdate() || GSkeletalMeshThrottleNaniteRayTracingUpdates <= 0)
+		{
+			SkinCacheRayTracing.Emplace(MeshObject);
+			MeshObject->LastRayTracingBoneTransformUpdate = DynamicData->BoneTransformFrameNumber;
+		}
+		else
+		{
+			SkinCacheRayTracingThrottled.Emplace(FSkinCacheEntryThrottled{ MeshObject, DynamicData->BoneTransformFrameNumber - MeshObject->LastRayTracingBoneTransformUpdate, DynamicData->BoneTransformFrameNumber });
+		}
 	}
 #endif
 }
@@ -324,6 +353,8 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_Inline(FRHICommandList& RHICm
 
 void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RHICmdList, UE::Tasks::FTaskEvent& TaskEvent)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite);
+
 #if RHI_RAYTRACING
 	if (!SkinCacheRayTracing.IsEmpty())
 	{
@@ -331,6 +362,34 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_SkinCache(FRHICommandList& RH
 		for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)
 		{
 			MeshObject->ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache);
+		}
+	}
+
+	if (!SkinCacheRayTracingThrottled.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinCacheRayTracingThrottled);
+
+		if (GSkeletalMeshThrottleNaniteRayTracingUpdates > 0 && !SkinCacheRayTracingThrottled.IsEmpty())
+		{
+			FSkinCacheEntryThrottled* StartIt = SkinCacheRayTracingThrottled.GetData();
+			FSkinCacheEntryThrottled* EndIt   = SkinCacheRayTracingThrottled.GetData() + SkinCacheRayTracingThrottled.Num();
+			FSkinCacheEntryThrottled* SortIt  = SkinCacheRayTracingThrottled.GetData() + FMath::Min(GSkeletalMeshThrottleNaniteRayTracingUpdates, SkinCacheRayTracingThrottled.Num());
+
+			std::partial_sort(StartIt, SortIt, EndIt, [] (FSkinCacheEntryThrottled A, FSkinCacheEntryThrottled B)
+			{
+				return A.BoneFrameDelta > B.BoneFrameDelta;
+			});
+
+			if (SkinCacheRayTracingThrottled.Num() > GSkeletalMeshThrottleNaniteRayTracingUpdates)
+			{
+				SkinCacheRayTracingThrottled.SetNum(GSkeletalMeshThrottleNaniteRayTracingUpdates, EAllowShrinking::No);
+			}
+		}
+
+		for (FSkinCacheEntryThrottled Entry : SkinCacheRayTracingThrottled)
+		{
+			Entry.MeshObject->ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache);
+			Entry.MeshObject->LastRayTracingBoneTransformUpdate = Entry.BoneFrameNumber;
 		}
 	}
 #endif
@@ -342,6 +401,11 @@ void FSkeletalMeshUpdatePacketNanite::ProcessStage_Upload(FRHICommandList& RHICm
 	for (FSkeletalMeshObjectNanite* MeshObject : SkinCacheRayTracing)
 	{
 		MeshObject->UpdateBoneData(RHICmdList);
+	}
+
+	for (FSkinCacheEntryThrottled Entry : SkinCacheRayTracingThrottled)
+	{
+		Entry.MeshObject->UpdateBoneData(RHICmdList);
 	}
 #endif
 }

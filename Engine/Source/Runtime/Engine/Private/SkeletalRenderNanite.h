@@ -57,6 +57,11 @@ public:
 		return RayTracingLODIndex != LODIndex ? ReferenceToLocalForRayTracing : ReferenceToLocal;
 	}
 
+	bool IsRequiredUpdate() const
+	{
+		return PreviousBoneTransformUpdateMode != EPreviousBoneTransformUpdateMode::None;
+	}
+
 	void BuildBoneTransforms(FDynamicSkelMeshObjectDataNanite* PreviousDynamicData);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -220,6 +225,7 @@ private:
 
 	Nanite::FMaterialAudit NaniteMaterials;
 	bool bHasValidMaterials = false;
+	uint32 LastRayTracingBoneTransformUpdate = INDEX_NONE;
 
 	struct
 	{

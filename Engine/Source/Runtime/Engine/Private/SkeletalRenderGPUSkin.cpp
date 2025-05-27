@@ -18,6 +18,7 @@
 #include "RenderCore.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "RHIResourceUtils.h"
+#include <algorithm>
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkeletalGPUSkinMesh, Warning, All);
 
@@ -79,6 +80,13 @@ static FAutoConsoleVariableRef CVarForceUpdateMorphTargets(
 	TEXT(" 1: Force Update\n"),
 	ECVF_Default
 	);
+
+static int32 GSkeletalMeshThrottleGPUSkinRayTracingUpdates = 0;
+static FAutoConsoleVariableRef CVarSkeletalMeshThrottleGPUSkinRayTracingUpdates(
+	TEXT("r.SkeletalMesh.ThrottleGPUSkinRayTracingUpdates"),
+	GSkeletalMeshThrottleGPUSkinRayTracingUpdates,
+	TEXT("Throttles the number of GPU Skin ray tracing GPU skin cache updates to N per frame (excluding required updates due to LOD changes)"),
+	ECVF_RenderThreadSafe);
 
 static bool UseGPUMorphTargets(ERHIFeatureLevel::Type FeatureLevel)
 {
@@ -435,17 +443,43 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_Upload(FRHICommandList& RHIC
 
 void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCommand> Commands, FRHICommandList& RHICmdList)
 {
-	for (FCommand& Command : Commands)
+#if RHI_RAYTRACING
+	struct FSkinCacheEntryThrottled
 	{
+		FSkeletalMeshObjectGPUSkin* MeshObject;
+		uint32 BoneFrameDelta;
+		uint32 CommandIndex;
+	};
+
+	TArray<FSkinCacheEntryThrottled, FConcurrentLinearArrayAllocator> SkinCacheRayTracingThrottled;
+
+	if (GSkeletalMeshThrottleGPUSkinRayTracingUpdates > 0)
+	{
+		SkinCacheRayTracingThrottled.Reserve(Commands.Num());
+	}
+#endif
+
+	for (int32 Index = 0; Index < Commands.Num(); ++Index)
+	{
+		FCommand& Command = Commands[Index];
 		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
 		MeshObject.ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 
 	#if RHI_RAYTRACING
 		if (IsSkinCacheForRayTracingSupported() && MeshObject.IsRayTracingSkinCacheUpdateNeeded())
 		{
-			MeshObject.ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+			FDynamicSkelMeshObjectDataGPUSkin* DynamicData = MeshObject.DynamicData;
 
-			Command.bUpdateRayTracingMode = true;
+			if (DynamicData->IsRequiredUpdate() || GSkeletalMeshThrottleGPUSkinRayTracingUpdates <= 0)
+			{
+				MeshObject.ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+				MeshObject.LastRayTracingBoneTransformUpdate = DynamicData->BoneTransformFrameNumber;
+				Command.bUpdateRayTracingMode = true;
+			}
+			else
+			{
+				SkinCacheRayTracingThrottled.Emplace(FSkinCacheEntryThrottled{ &MeshObject, DynamicData->BoneTransformFrameNumber - MeshObject.LastRayTracingBoneTransformUpdate, (uint32)Index });
+			}
 		}
 		else
 		{
@@ -457,6 +491,31 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCom
 			// When SkinCacheEntry is gone, clear geometry
 			MeshObject.RayTracingGeometry.ReleaseRHI();
 			MeshObject.RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
+		}
+
+		if (!SkinCacheRayTracingThrottled.IsEmpty())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SkinCacheRayTracingThrottled);
+			FSkinCacheEntryThrottled* StartIt = SkinCacheRayTracingThrottled.GetData();
+			FSkinCacheEntryThrottled* EndIt   = SkinCacheRayTracingThrottled.GetData() + SkinCacheRayTracingThrottled.Num();
+			FSkinCacheEntryThrottled* SortIt  = SkinCacheRayTracingThrottled.GetData() + FMath::Min(GSkeletalMeshThrottleGPUSkinRayTracingUpdates, SkinCacheRayTracingThrottled.Num());
+
+			std::partial_sort(StartIt, SortIt, EndIt, [] (FSkinCacheEntryThrottled A, FSkinCacheEntryThrottled B)
+			{
+				return A.BoneFrameDelta > B.BoneFrameDelta;
+			});
+
+			if (SkinCacheRayTracingThrottled.Num() > GSkeletalMeshThrottleGPUSkinRayTracingUpdates)
+			{
+				SkinCacheRayTracingThrottled.SetNum(GSkeletalMeshThrottleGPUSkinRayTracingUpdates, EAllowShrinking::No);
+			}
+		}
+
+		for (FSkinCacheEntryThrottled Entry : SkinCacheRayTracingThrottled)
+		{
+			Entry.MeshObject->ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
+			Entry.MeshObject->LastRayTracingBoneTransformUpdate = Entry.MeshObject->DynamicData->BoneTransformFrameNumber;
+			Commands[Entry.CommandIndex].bUpdateRayTracingMode = true;
 		}
 	#endif
 	}
@@ -2584,13 +2643,14 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 	int32 InLODIndex,
 	const FMorphTargetWeightMap& InActiveMorphTargets,
 	const TArray<float>& InMorphTargetWeights, 
-	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
+	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
 	const FExternalMorphWeightData& InExternalMorphWeightData)
 {
 	BoneTransformFrameNumber = InDynamicData.GetCurrentBoneTransformFrame();
 	RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
 	PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
 	bRecreating = InDynamicData.IsRenderStateRecreating();
+	PreviousBoneTransformUpdateMode = InPreviousBoneTransformUpdateMode;
 
 	LODIndex = InLODIndex;
 	check(!ActiveMorphTargets.Num() && !ReferenceToLocal.Num() && !ClothingSimData.Num() && !MorphTargetWeights.Num());
