@@ -94,12 +94,12 @@ FRewindDebugger::FRewindDebugger()
 		OnPIEStarted(true);
 	}
 
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FRewindDebugger::OnPIEStarted);
-	FEditorDelegates::PausePIE.AddRaw(this, &FRewindDebugger::OnPIEPaused);
-	FEditorDelegates::ResumePIE.AddRaw(this, &FRewindDebugger::OnPIEResumed);
-	FEditorDelegates::SingleStepPIE.AddRaw(this, &FRewindDebugger::OnPIESingleStepped);
+	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FRewindDebugger::OnPIEStarted);
+	PausePIEHandle = FEditorDelegates::PausePIE.AddRaw(this, &FRewindDebugger::OnPIEPaused);
+	ResumePIEHandle = FEditorDelegates::ResumePIE.AddRaw(this, &FRewindDebugger::OnPIEResumed);
+	SingleStepPIEHandle = FEditorDelegates::SingleStepPIE.AddRaw(this, &FRewindDebugger::OnPIESingleStepped);
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	FEditorDelegates::ShutdownPIE.AddRaw(this, &FRewindDebugger::OnPIEStopped);
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddRaw(this, &FRewindDebugger::OnPIEStopped);
 
 	SelectedObjectName.OnPropertyChanged = SelectedObjectName.OnPropertyChanged.CreateLambda([this](FString Target)
 		{
@@ -139,11 +139,11 @@ FRewindDebugger::FRewindDebugger()
 
 FRewindDebugger::~FRewindDebugger()
 {
-	FEditorDelegates::PostPIEStarted.RemoveAll(this);
-	FEditorDelegates::PausePIE.RemoveAll(this);
-	FEditorDelegates::ResumePIE.RemoveAll(this);
-	FEditorDelegates::ShutdownPIE.RemoveAll(this);
-	FEditorDelegates::SingleStepPIE.RemoveAll(this);
+	FEditorDelegates::PreBeginPIE.Remove(PreBeginPIEHandle);
+	FEditorDelegates::PausePIE.Remove(PausePIEHandle);
+	FEditorDelegates::ResumePIE.Remove(ResumePIEHandle);
+	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
+	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 

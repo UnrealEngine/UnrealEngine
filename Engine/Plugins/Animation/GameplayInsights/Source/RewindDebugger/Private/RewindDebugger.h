@@ -221,6 +221,12 @@ private:
 	void OnPIEStopped(bool bSimulating);
 	void OnPIESingleStepped(bool bSimulating);
 
+	FDelegateHandle PreBeginPIEHandle;
+	FDelegateHandle PausePIEHandle;
+	FDelegateHandle ResumePIEHandle;
+	FDelegateHandle SingleStepPIEHandle;
+	FDelegateHandle ShutdownPIEHandle;
+
 	void SetCurrentScrubTime(double Time);
 
 	TBindableProperty<double> TraceTime;

@@ -132,7 +132,12 @@ void FStateTreeDebugger::StopSessionAnalysis()
 	if (IsAnalysisSessionActive())
 	{
 		// Force one last update to process events emitted while closing the game session (e.g., EndPlay in PIE)
-		SyncToCurrentSessionDuration();
+		// Note that we can only perform this if the associated asset is still loaded which might not be the case
+		// during the standalone game shutdown.
+		if (StateTreeAsset.IsValid())
+		{
+			SyncToCurrentSessionDuration();
+		}
 		AnalysisSession->Stop(/*WaitOnAnalysis*/true);
 	}
 

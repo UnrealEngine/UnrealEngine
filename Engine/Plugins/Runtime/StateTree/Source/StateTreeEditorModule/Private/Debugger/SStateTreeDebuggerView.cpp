@@ -196,12 +196,12 @@ void GenerateElementForProperties(const TCHAR* TypeAsText, const TCHAR* ValueAsT
 //----------------------------------------------------------------------//
 SStateTreeDebuggerView::SStateTreeDebuggerView()
 {
-	FEditorDelegates::BeginPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEStarted);
+	BeginPIEHandle = FEditorDelegates::BeginPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStarted);
+	PausePIEHandle = FEditorDelegates::PausePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEPaused);
+	ResumePIEHandle = FEditorDelegates::ResumePIE.AddSP(this, &SStateTreeDebuggerView::OnPIEResumed);
+	SingleStepPIEHandle =FEditorDelegates::SingleStepPIE.AddSP(this, &SStateTreeDebuggerView::OnPIESingleStepped);
 	// Using ShutdownPIE instead of EndPIE to make sure all traces emitted during world EndPlay get processed before disabling channels
-	FEditorDelegates::ShutdownPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEStopped);
-	FEditorDelegates::PausePIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEPaused);
-	FEditorDelegates::ResumePIE.AddRaw(this, &SStateTreeDebuggerView::OnPIEResumed);
-	FEditorDelegates::SingleStepPIE.AddRaw(this, &SStateTreeDebuggerView::OnPIESingleStepped);
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddSP(this, &SStateTreeDebuggerView::OnPIEStopped);
 }
 
 SStateTreeDebuggerView::~SStateTreeDebuggerView()
@@ -217,11 +217,11 @@ SStateTreeDebuggerView::~SStateTreeDebuggerView()
 
 	Debugger->ClearSelection();
 
-	FEditorDelegates::BeginPIE.RemoveAll(this);
-	FEditorDelegates::ShutdownPIE.RemoveAll(this);
-	FEditorDelegates::PausePIE.RemoveAll(this);
-	FEditorDelegates::ResumePIE.RemoveAll(this);
-	FEditorDelegates::SingleStepPIE.RemoveAll(this);
+	FEditorDelegates::BeginPIE.Remove(BeginPIEHandle);
+	FEditorDelegates::PausePIE.Remove(PausePIEHandle);
+	FEditorDelegates::ResumePIE.Remove(ResumePIEHandle);
+	FEditorDelegates::SingleStepPIE.Remove(SingleStepPIEHandle);
+	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
 }
 
 void SStateTreeDebuggerView::StartRecording()

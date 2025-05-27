@@ -234,6 +234,12 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 		return LastProcessedRecordedWorldTime;
 	}
 
+	UE_DEPRECATED(5.7, "Use GetLastProcessedRecordedWorldTime instead")
+	double GetRecordingDuration() const
+	{
+		return GetLastProcessedRecordedWorldTime();
+	}
+
 	/** Returns the duration of the analysis session. This is not related to the world simulation time. */
 	double GetAnalysisDuration() const
 	{

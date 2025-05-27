@@ -170,21 +170,28 @@ private:
 	TAttribute<double> ScrubTimeAttribute;
 
 	/** Range controlled by the timeline widgets and used to adjust cursor position and track content. */
-	TRange<double> ViewRange = TRange<double>(0, 10);
+	TRange<double> ViewRange = TRange<double>(0.0, 10.0);
 
 	/** In case tracks are not reset when a new analysis session is started we keep track of the longest duration to adjust our clamp range. */
-	double MaxTrackRecordingDuration = 0;
+	double MaxTrackRecordingDuration = 0.0;
 
 	/** The recording duration time the UI was last updated from the debugger. Used to detect if new data has been collect while the UI was inactive. */
-	double LastUpdatedTrackRecordingDuration = 0;
+	double LastUpdatedTrackRecordingDuration = 0.0;
 
 	/**
 	 * Extrapolated world time used to make the timeline progress until the debugger
 	 * receives a new event that will update its last processed world time.
 	 */
-	double ExtrapolatedRecordedWorldTime = 0;
+	double ExtrapolatedRecordedWorldTime = 0.0;
 
 private:
+
+	FDelegateHandle BeginPIEHandle;
+	FDelegateHandle PausePIEHandle;
+	FDelegateHandle ResumePIEHandle;
+	FDelegateHandle SingleStepPIEHandle;
+	FDelegateHandle ShutdownPIEHandle;
+
 	/** Indicates that a live session was started (record button or auto record in PIE) to generate StateTree traces. */
 	bool bRecording = false;
 
