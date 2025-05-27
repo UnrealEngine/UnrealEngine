@@ -82,6 +82,7 @@ private:
 	//~ End UObject Interface.
 #endif
 
+#if WITH_EDITORONLY_DATA
 private:
 	/** Type of HLOD generation to use */
 	UPROPERTY(EditAnywhere, Category=HLOD)
@@ -121,7 +122,6 @@ private:
 private:
 	friend class FWorldPartitionHLODUtilities;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FMeshMergingSettings MeshMergeSettings_DEPRECATED;
 	UPROPERTY()
