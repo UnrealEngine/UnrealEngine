@@ -431,7 +431,10 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 
 FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValueRef Value)
 {
-	MIR::Internal::BindValueToExpressionOutput(BuilderImpl, Output, Value);
+	if (Value)
+	{
+		MIR::Internal::BindValueToExpressionOutput(BuilderImpl, Output, Value);
+	}
 	return *this;
 }
 

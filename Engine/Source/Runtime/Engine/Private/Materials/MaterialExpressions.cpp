@@ -19737,7 +19737,14 @@ void UMaterialExpressionNamedRerouteDeclaration::MakeNameUnique()
 #endif // WITH_EDITORONLY_DATA
 }
 
+bool UMaterialExpressionNamedRerouteUsage::IsDeclarationValid() const
+{
+	// Deleted expressions are marked as pending kill (see FMaterialEditor::DeleteNodes)
+	return IsValid(Declaration);
+}
+
 #if WITH_EDITOR
+
 int32 UMaterialExpressionNamedRerouteUsage::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	if (!IsDeclarationValid())
@@ -19810,12 +19817,6 @@ void UMaterialExpressionNamedRerouteUsage::PostCopyNode(const TArray<UMaterialEx
 	MarkPackageDirty();
 }
 #endif // WITH_EDITOR
-
-bool UMaterialExpressionNamedRerouteUsage::IsDeclarationValid() const
-{
-	// Deleted expressions are marked as pending kill (see FMaterialEditor::DeleteNodes)
-	return IsValid(Declaration);
-}
 
 bool UMaterialExpressionNamedRerouteUsage::GetRerouteInput(FExpressionInput& OutInput) const
 {

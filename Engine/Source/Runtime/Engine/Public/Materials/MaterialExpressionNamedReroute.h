@@ -62,6 +62,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual int32 CompilePreview(FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
@@ -106,8 +107,12 @@ public:
 	UPROPERTY()
 	FGuid DeclarationGuid;
 
+	// Check that the declaration isn't deleted
+	bool IsDeclarationValid() const;
+
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual int32 CompilePreview(FMaterialCompiler* Compiler, int32 OutputIndex) override;
 
@@ -124,10 +129,6 @@ protected:
 	//~ Begin UMaterialExpressionRerouteBase Interface
 	ENGINE_API virtual bool GetRerouteInput(FExpressionInput& OutInput) const override;
 	//~ End UMaterialExpressionRerouteBase Interface
-
-private:
-	// Check that the declaration isn't deleted
-	bool IsDeclarationValid() const;
 };
 
 template<typename ExpressionsArrayType>

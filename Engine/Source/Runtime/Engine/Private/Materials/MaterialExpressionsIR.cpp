@@ -1026,8 +1026,21 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionReroute::Build(MIR::FEmitter& Em)
 {
-	FValueRef Value = Em.Input(&Input);
-	Em.Output(0, Value);
+	Em.Output(0, Em.TryInput(&Input));
+}
+
+void UMaterialExpressionNamedRerouteDeclaration::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.TryInput(&Input));
+}
+
+void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
+{
+	if (!IsDeclarationValid())
+	{
+		Em.Error(TEXT("Named reroute expression does not have a valid declaration."));
+	}
+	Em.Output(0, Em.TryInput(&Declaration->Input));
 }
 
 void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)
