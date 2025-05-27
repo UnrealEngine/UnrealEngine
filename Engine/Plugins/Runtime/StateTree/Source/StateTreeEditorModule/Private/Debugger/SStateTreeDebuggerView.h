@@ -43,7 +43,6 @@ public:
 	SLATE_BEGIN_ARGS(SStateTreeDebuggerView) {}
 	SLATE_END_ARGS()
 
-	SStateTreeDebuggerView();
 	~SStateTreeDebuggerView();
 
 	void Construct(const FArguments& InArgs, const UStateTree& InStateTree, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel, const TSharedRef<FUICommandList>& InCommandList);
