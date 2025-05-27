@@ -32,7 +32,7 @@ protected:
 	virtual void TearDown() override;
 
 	/** Create a specific amount of servers. */
-	void CreateServers(unsigned ServerCount);
+	void CreateServers(unsigned ServerCount, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride = nullptr);
 
 	/** Creates the default amount of servers. */
 	void CreateSomeServers();
@@ -41,7 +41,7 @@ protected:
 	TArrayView<FReplicationSystemTestServer*> GetAllServers();
 
 	/** Creates a server and returns it. */
-	FReplicationSystemTestServer* CreateServer();
+	FReplicationSystemTestServer* CreateServer(const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride = nullptr);
 
 	/** Destroys a server and all of its clients */
 	void DestroyServer(FReplicationSystemTestServer* Server);

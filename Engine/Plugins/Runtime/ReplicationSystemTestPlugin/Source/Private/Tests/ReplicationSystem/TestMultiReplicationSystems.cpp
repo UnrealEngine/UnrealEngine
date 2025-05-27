@@ -30,7 +30,12 @@ UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, CanCreateMultipleReplic
 
 UE_NET_TEST_FIXTURE(FMultiReplicationSystemsTestFixture, CanCreateMaxReplicationSystemCount)
 {
-	CreateServers(FNetRefHandle::MaxReplicationSystemCount);
+	// Use a lower max object count for this test to keep memory usage under control
+	FReplicationSystemTestNode::FReplicationSystemParamsOverride ParamsOverride;
+	ParamsOverride.MaxReplicatedObjectCount = 1024;
+	ParamsOverride.InitialNetObjectListCount = 1024;
+
+	CreateServers(FNetRefHandle::MaxReplicationSystemCount, &ParamsOverride);
 
 	TArrayView<FReplicationSystemTestServer*> ServersView = GetAllServers();
 	UE_NET_ASSERT_EQ(unsigned(ServersView.Num()), unsigned(FNetRefHandle::MaxReplicationSystemCount));

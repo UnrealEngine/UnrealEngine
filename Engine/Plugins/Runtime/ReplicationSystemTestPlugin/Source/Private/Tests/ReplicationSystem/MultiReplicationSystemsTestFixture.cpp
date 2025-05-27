@@ -38,11 +38,11 @@ void FMultiReplicationSystemsTestFixture::TearDown()
 	FNetworkAutomationTestSuiteFixture::TearDown();
 }
 
-void FMultiReplicationSystemsTestFixture::CreateServers(unsigned ServerCount)
+void FMultiReplicationSystemsTestFixture::CreateServers(unsigned ServerCount, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
 {
 	for (unsigned It = 0, EndIt = ServerCount; It != EndIt; ++It)
 	{
-		CreateServer();
+		CreateServer(ParamsOverride);
 	}
 }
 
@@ -56,9 +56,10 @@ TArrayView<FReplicationSystemTestServer*> FMultiReplicationSystemsTestFixture::G
 	return MakeArrayView(Servers);
 }
 
-FReplicationSystemTestServer* FMultiReplicationSystemsTestFixture::CreateServer()
+FReplicationSystemTestServer* FMultiReplicationSystemsTestFixture::CreateServer(const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
 {
-	FReplicationSystemTestServer* Server = new FReplicationSystemTestServer(GetName());
+	FReplicationSystemTestServer* Server = new FReplicationSystemTestServer(FReplicationSystemTestNode::DelaySetup);
+	Server->Setup(true, GetName(), ParamsOverride);
 	Servers.Add(Server);
 	ServerClients.Emplace(Server);
 
