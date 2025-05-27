@@ -733,7 +733,6 @@ void GetCapsuleMesh(const FVector& Origin, const FVector& XAxis, const FVector& 
 	GetOrientedHalfSphereMesh(BottomEnd, FRotationMatrix::MakeFromXY(XAxis, YAxis).Rotator(), FVector(Radius), NumSides, NumSides, UE_PI / 2, UE_PI, MaterialRenderProxy, DepthPriority, bDisableBackfaceCulling, ViewIndex, Collector, false, HitProxy);
 }
 
-
 void DrawCylinder(FPrimitiveDrawInterface* PDI,const FVector& Base, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis,
 	double Radius, double HalfHeight, uint32 Sides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority)
 {
@@ -767,10 +766,14 @@ void DrawCylinder(class FPrimitiveDrawInterface* PDI, const FVector& Start, cons
 
 		DrawCylinder(PDI, FMatrix::Identity, Z * Length*0.5 + Start, X, Y, Z, Radius, Length * 0.5f, Sides, MaterialInstance, DepthPriority);
 	}
-
 }
 
-void DrawTorus(FPrimitiveDrawInterface* PDI, const FMatrix& Transform, const FVector& XAxis, const FVector& YAxis, 
+void DrawTorus(FPrimitiveDrawInterface* PDI, const FMatrix& Transform, const FVector& XAxis, const FVector& YAxis, double OuterRadius, double InnerRadius, int32 OuterSegments, int32 InnerSegments, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority, bool bPartial, float Angle, bool bEndCaps)
+{
+	DrawTorus(PDI, Transform, XAxis, YAxis, FColor::White, OuterRadius, InnerRadius, OuterSegments, InnerSegments, MaterialRenderProxy, DepthPriority, bPartial, Angle, bEndCaps);
+}
+
+void DrawTorus(FPrimitiveDrawInterface* PDI, const FMatrix& Transform, const FVector& XAxis, const FVector& YAxis, FColor Color,
 			   double OuterRadius, double InnerRadius, int32 OuterSegments, int32 InnerSegments, const FMaterialRenderProxy* MaterialRenderProxy,
 			   uint8 DepthPriority, bool bPartial, float Angle, bool bEndCaps)
 {
@@ -824,6 +827,7 @@ void DrawTorus(FPrimitiveDrawInterface* PDI, const FMatrix& Transform, const FVe
 			}
 
 			FDynamicMeshVertex MeshVertex;
+			MeshVertex.Color = Color;
 			MeshVertex.Position = FVector3f(Vertex);
 			MeshVertex.TextureCoordinate[0] = TC;
 			MeshVertex.TextureCoordinate[0].X += TCStepX * InnerIndex;
