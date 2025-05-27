@@ -1092,6 +1092,13 @@ namespace UnrealBuildTool
 			{
 				return;
 			}
+			
+			// no iOS tools on Windows Arm64
+			bool bIsWindowsArm64 = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64);
+			if (bIsWindowsArm64)
+			{
+				return;
+			}		
 
 			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac))
 			{
