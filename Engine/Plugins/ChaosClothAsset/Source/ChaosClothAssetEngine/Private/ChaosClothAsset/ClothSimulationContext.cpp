@@ -19,6 +19,15 @@ namespace UE::Chaos::ClothAsset
 
 		// Set the current LOD index
 		LodIndex = ClothComponent.GetPredictedLODLevel();
+		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
+		if (!Asset ||
+			!Asset->GetResourceForRendering() ||
+			!Asset->GetResourceForRendering()->LODRenderData.IsValidIndex(LodIndex) ||
+			!Asset->GetResourceForRendering()->LODRenderData[LodIndex].HasClothData())
+		{
+			// This Lod will not simulate, so there's no need to update the context.
+			return;
+		}
 
 		// Set the teleport mode
 		static const IConsoleVariable* const CVarMaxDeltaTimeTeleportMultiplier = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Cloth.MaxDeltaTimeTeleportMultiplier"));
@@ -48,7 +57,6 @@ namespace UE::Chaos::ClothAsset
 		SolverGeometryScale = ClothComponent.GetClothGeometryScale();;
 
 		// Update bone transforms
-		const UChaosClothAssetBase* const Asset = ClothComponent.GetAsset();
 		const FReferenceSkeleton* const ReferenceSkeleton = Asset ? &Asset->GetRefSkeleton() : nullptr;
 		int32 NumBones = ReferenceSkeleton ? ReferenceSkeleton->GetNum() : 0;
 

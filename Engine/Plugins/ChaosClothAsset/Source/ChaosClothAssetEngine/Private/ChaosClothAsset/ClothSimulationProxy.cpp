@@ -311,6 +311,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		bIsPreProcessed = true;
 
+		if (!ClothComponent.IsSimulationEnabled())
+		{
+			return;
+		}
+
 		// Fill a new context, note the context is also needed when the simulation is suspended or playing back the cache
 		constexpr bool bIsInitializationFalse = false;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -399,12 +404,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		if (!bIsSimulating)
 		{
-			// Take care of the LOD switching, as the simulation won't do it
-			UpdateClothLODs();
 
 			// If the simulation is enabled, then it is suspended or reading from cache and the simulation data still needs updating (transforms and LODs)
 			if (ClothComponent.IsSimulationEnabled())
 			{
+				// Take care of the LOD switching, as the simulation won't do it
+				UpdateClothLODs();
 				WriteSimulationData();
 			}
 			else
@@ -846,9 +851,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ClothSimulationProxy_CalculateBounds);
 
-		check(Solver);
 		if (bIsPreProcessed && (!IsValidRef(ParallelTask) || ParallelTask->IsComplete()))
 		{
+			check(Solver);
 			FBoxSphereBounds Bounds = Solver->CalculateBounds();
 
 			// The component could be moving while the simulation is suspended so getting the bounds

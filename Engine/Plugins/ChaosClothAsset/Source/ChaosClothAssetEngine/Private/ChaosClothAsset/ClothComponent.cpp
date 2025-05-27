@@ -312,7 +312,7 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 	// Make sure that the previous frame simulation has completed
 	HandleExistingParallelSimulation();
 
-	if (ClothSimulationProxy.IsValid())
+	if (IsSimulationEnabled())
 	{
 		UpdateClothTeleport();
 	}
@@ -423,13 +423,28 @@ FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld
 		}
 
 		// Add sim mesh bounds
-		if (ClothSimulationProxy.IsValid())
+		FBoxSphereBounds SimulationBounds(ForceInit);
+		if (IsSimulationEnabled())
 		{
-			const FBoxSphereBounds SimulationBounds = ClothSimulationProxy->CalculateBounds_AnyThread();
-			if (SimulationBounds.SphereRadius > UE_SMALL_NUMBER)  // Don't add the simulation bounds if there are empty, otherwise it could unwillingly add the component's location
+			SimulationBounds = ClothSimulationProxy->CalculateBounds_AnyThread();
+		}
+		else if (bBindToLeaderComponent)
+		{
+			if (const UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
 			{
-				NewBounds = NewBounds + SimulationBounds.TransformBy(CachedBoundsTransform);
+				if (LeaderComponent->IsSimulationEnabled())
+				{
+					const UE::Chaos::ClothAsset::FClothSimulationProxy* const LeaderProxy = LeaderComponent->GetClothSimulationProxy();
+					check(LeaderProxy); // valid pointer is included in IsSimulationEnabled
+					SimulationBounds = LeaderProxy->CalculateBounds_AnyThread();
+				}
 			}
+		}
+		if (SimulationBounds.SphereRadius > UE_SMALL_NUMBER && FMath::IsFinite(SimulationBounds.Origin.X) && FMath::IsFinite(SimulationBounds.Origin.Y) && FMath::IsFinite(SimulationBounds.Origin.Z) &&
+			FMath::IsFinite(SimulationBounds.BoxExtent.X) && FMath::IsFinite(SimulationBounds.BoxExtent.Y) && FMath::IsFinite(SimulationBounds.BoxExtent.Z) &&
+			FMath::IsFinite(SimulationBounds.SphereRadius))  // Don't add the simulation bounds if there are empty, otherwise it could unwillingly add the component's location
+		{
+			NewBounds = NewBounds + SimulationBounds.TransformBy(CachedBoundsTransform);
 		}
 
 		CachedWorldOrLocalSpaceBounds = NewBounds;
