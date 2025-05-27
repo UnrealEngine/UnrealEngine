@@ -192,6 +192,32 @@ void FSpatialReadinessVolume::MarkUnready(const FBox& NewBounds, const FString& 
 	MarkUnready();
 }
 
+void FSpatialReadinessVolume::SetDescription(const FString& NewDescription)
+{
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+	if (IsReady())
+	{
+		Description = NewDescription;
+	}
+	else
+	{
+		MarkUnready(NewDescription);
+	}
+#endif
+}
+
+void FSpatialReadinessVolume::SetBounds(const FBox& NewBounds)
+{
+	if (IsReady())
+	{
+		Bounds = NewBounds;
+	}
+	else
+	{
+		MarkUnready(NewBounds);
+	}
+}
+
 const FString& FSpatialReadinessVolume::GetDescription() const
 {
 #if WITH_SPATIAL_READINESS_DESCRIPTIONS

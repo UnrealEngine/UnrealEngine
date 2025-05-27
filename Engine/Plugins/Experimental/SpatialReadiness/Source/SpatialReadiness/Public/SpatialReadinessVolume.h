@@ -37,6 +37,10 @@ public:
 	SPATIALREADINESS_API void MarkUnready(const FString& NewDescription);
 	SPATIALREADINESS_API void MarkUnready(const FBox& NewBounds, const FString& NewDescription);
 
+	// Set properties, updating internals if necessary
+	SPATIALREADINESS_API void SetDescription(const FString& NewDescription);
+	SPATIALREADINESS_API void SetBounds(const FBox& NewBounds);
+
 	// Get the description of this handle - will be empty string if
 	// the WITH_SPATIAL_READINESS_DESCRIPTIONS macro is 0
 	SPATIALREADINESS_API const FString& GetDescription() const;
