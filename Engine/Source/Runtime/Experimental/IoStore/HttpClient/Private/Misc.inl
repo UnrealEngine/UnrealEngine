@@ -224,6 +224,8 @@ static int64 CrudeToInt(FAnsiStringView View)
 	return Value;
 };
 
+template <uint32 Base=10> static int64 CrudeToInt(const char*) = delete;
+
 ////////////////////////////////////////////////////////////////////////////////
 struct FMessageOffsets
 {
