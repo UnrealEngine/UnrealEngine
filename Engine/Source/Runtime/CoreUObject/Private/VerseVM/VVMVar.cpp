@@ -37,7 +37,7 @@ bool VVarAwaitTasks::ContainsEntry(VTask& Task, const FOp& AwaitPC)
 template <typename TVisitor>
 void VVarAwaitTasks::VisitReferencesImpl(TVisitor& Visitor)
 {
-	UE::FExternalMutex ExternalMutex{Mutex};
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex{Mutex};
 	UE::TUniqueLock Lock{ExternalMutex};
 	for (auto I = Tasks.CreateIterator(); I; ++I)
 	{
@@ -55,7 +55,7 @@ void VVarAwaitTasks::VisitReferencesImpl(TVisitor& Visitor)
 
 void VVarAwaitTasks::Add(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
 {
-	UE::FExternalMutex ExternalMutex(Mutex);
+	UE::TExternalMutex<Private::VCellMutexParams> ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
 	// `Emplace` invalidates iterators, even when the added element is
