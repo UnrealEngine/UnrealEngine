@@ -169,43 +169,29 @@ void FUVEditorModule::RegisterMenus()
 	auto SetupMenuEntryParameters = []
 	{
 		FMenuEntryParameters Result;
+		Result.UVSubsystem = GEditor->GetEditorSubsystem<UUVEditorSubsystem>();
+		Result.bValidTargets = false;
+		if (!Result.UVSubsystem)
+		{
+			return Result;
+		}
 
 		for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
 		{
-			// We are interested in the (unique) assets backing the actor, or else the actor
-			// itself if it is not asset backed (such as UDynamicMesh).
 			const AActor* Actor = static_cast<AActor*>(*It);
-
-			// We need to determine if there are components under this actor first,
-			// to ensure we generate Component based targets. Otherwise we can use
-			// the referenced content inside to generate more direct targets. This
-			// is important because otherwise we won't have access to component
-			// level data, such as transforms within the level editor, if we actually
-			// do want it for tools.
-
 			TInlineComponentArray<UActorComponent*> ActorComponents;
 			Actor->GetComponents(ActorComponents);
 
-			if (ActorComponents.Num() > 0)
+			for (UActorComponent* ActorComponent : ActorComponents)
 			{
-				Result.TargetObjects.Append(ActorComponents);
-			}
-			else
-			{
-				TArray<UObject*> ActorAssets;
-				Actor->GetReferencedContentObjects(ActorAssets);
-				for (UObject* Asset : ActorAssets)
+				if (Result.UVSubsystem->IsObjectValidTarget(ActorComponent))
 				{
-					Result.TargetObjects.AddUnique(Asset);
+					Result.TargetObjects.Add(ActorComponent);
 				}
 			}
 		}
 
-		Result.UVSubsystem = GEditor->GetEditorSubsystem<UUVEditorSubsystem>();
-		check(Result.UVSubsystem);
-
-		Result.bValidTargets = Result.UVSubsystem->AreObjectsValidTargets(Result.TargetObjects);
-
+		Result.bValidTargets = Result.TargetObjects.Num() > 0;
 		return Result;
 	};
 

@@ -34,8 +34,14 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	/** Checks that the object is a valid target for a UV editor session. */
+	bool IsObjectValidTarget(const TObjectPtr<UObject> InObject) const;
+
 	/** Checks that all of the objects are valid targets for a UV editor session. */
 	virtual bool AreObjectsValidTargets(const TArray<UObject*>& InObjects) const;
+
+	/** Checks that the asset is a valid target for a UV Editor session. */
+	bool IsAssetValidTarget(const FAssetData& InAsset) const;
 
 	/**
 	 * Checks that all of the assets are valid targets for an editor session. This

@@ -1234,8 +1234,14 @@ void UModelingToolsEditorMode::RegisterUVEditor()
 					TArray<TObjectPtr<UObject>> SelectedObjects;
 					UseToolsContext->GetParentEditorModeManager()->GetSelectedActors()->GetSelectedObjects(SelectedActors);
 					UseToolsContext->GetParentEditorModeManager()->GetSelectedComponents()->GetSelectedObjects(SelectedComponents);
-					SelectedObjects.Append(SelectedActors);
-					SelectedObjects.Append(SelectedComponents);
+					if (SelectedComponents.Num() > 0)
+					{
+						SelectedObjects.Append(SelectedComponents);
+					}
+					else
+					{
+						SelectedObjects.Append(SelectedActors);
+					}
 					return UVEditorAPI->CanLaunchUVEditor(SelectedObjects);
 				}
 				return false;

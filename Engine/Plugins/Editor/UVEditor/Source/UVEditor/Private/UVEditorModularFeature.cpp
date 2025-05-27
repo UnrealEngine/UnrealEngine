@@ -31,29 +31,28 @@ namespace Geometry
 
 	void FUVEditorModularFeature::ConvertInputArgsToValidTargets(const TArray<TObjectPtr<UObject>>& ObjectsIn, TArray<TObjectPtr<UObject>>& ObjectsOut) const
 	{
+		UUVEditorSubsystem* UVSubsystem = GEditor->GetEditorSubsystem<UUVEditorSubsystem>();
+		if (!UVSubsystem)
+		{
+			return;
+		}
+		
 		for (const TObjectPtr<UObject>& Object : ObjectsIn)
 		{
-			const AActor* Actor = Cast<const AActor>(Object);
-			if (Actor)
+			if (const AActor* Actor = Cast<const AActor>(Object))
 			{
-				TArray<UObject*> ActorAssets;
-				Actor->GetReferencedContentObjects(ActorAssets);
-
-				if (ActorAssets.Num() > 0)
+				// Need to transform actors to components here because that's what the UVEditor expects to have
+				TInlineComponentArray<UActorComponent*> ActorComponents;
+				Actor->GetComponents(ActorComponents);
+				for (UActorComponent* ActorComponent : ActorComponents)
 				{
-					for (UObject* Asset : ActorAssets)
+					if (UVSubsystem->IsObjectValidTarget(ActorComponent))
 					{
-						ObjectsOut.AddUnique(Asset);
+						ObjectsOut.AddUnique(ActorComponent);
 					}
 				}
-				else {
-					// Need to transform actors to components here because that's what the UVEditor expects to have
-					TInlineComponentArray<UActorComponent*> ActorComponents;
-					Actor->GetComponents(ActorComponents);
-					ObjectsOut.Append(ActorComponents);
-				}
 			}
-			else
+			else if (UVSubsystem->IsObjectValidTarget(Object))
 			{
 				ObjectsOut.AddUnique(Object);
 			}
