@@ -41,6 +41,9 @@ struct FMovieSceneStitchAnimComponentData
 	UPROPERTY()
 	EMovieSceneRootMotionSpace TargetTransformSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 
+	UPROPERTY()
+	bool bAuthoritativeRootMotion = true;
+
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
 
@@ -137,6 +140,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	EMovieSceneRootMotionSpace TargetTransformSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
+	UPROPERTY(EditAnywhere, Category = "Stitch")
+	bool bAuthoritativeRootMotion = true;
 
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
