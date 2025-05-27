@@ -517,30 +517,53 @@
 #endif
 #define PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4 (PLATFORM_MAX_UNIFORM_BUFFER_RANGE/16u)
 
-#if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
-	#define UB_CB_DEFINITION_START(      UBName                    ) struct F##UBName##Constants {
-	#define UB_CB_MEMBER_NAME(           UBName,         MemberName) MemberName
-	#define UB_CB_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##MemberName
-	#define UB_CB_DEFINITION_END(        UBName                    ) }; ConstantBuffer<F##UBName##Constants> UBName;
-	#define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##.##MemberName
-	#define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UBName##.##Prefix##MemberName
+// These macros are used by CreateHLSLUniformBufferDeclaration and the functions it calls to generate shader code for Uniform Buffers.
+// Depending on certain scenarios, the UB_CB_ prefixed macros can be swapped out for the UB_CBO_ versions to allow some platforms to define Uniform Buffers differently
 
-	#define UB_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
-	#define UB_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
-#else
-	#define UB_CB_DEFINITION_START(      UBName                    ) cbuffer UBName {
-	#define UB_STATIC_CB_DEFINITION_START(UBName, ResourceIndex, Space) cbuffer UBName : register(b##ResourceIndex, space##Space) {
-	#define UB_CB_MEMBER_NAME(           UBName,         MemberName) UBName##_##MemberName
-	#define UB_CB_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
-	#define UB_CB_DEFINITION_END(        UBName                    ) }
-	#define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##_##MemberName
-	#define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
+#define UB_CB_DEFINITION_START(      UBName                    ) cbuffer UBName {
+#define UB_CB_DEFINITION_START_REG(  UBName, Register, Space   ) cbuffer UBName : register(b##Register, space##Space) {
+#define UB_CB_MEMBER_NAME(           UBName,         MemberName) UBName##_##MemberName
+#define UB_CB_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
+#define UB_CB_DEFINITION_END(        UBName                    ) }
+#define UB_CB_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END(UBName)
+#define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##_##MemberName
+#define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 
-	#define UB_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
-	#define UB_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
-#endif
+#define UB_CB_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
+#define UB_CB_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
 #define UB_CB_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CB_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
+
+#if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
+	#define UB_CBO_DEFINITION_START(      UBName                    ) struct F##UBName##Constants {
+	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CBO_DEFINITION_START(UBName)
+	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) MemberName
+	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##MemberName
+	#define UB_CBO_DEFINITION_END(        UBName                    ) }; ConstantBuffer<F##UBName##Constants> UBName;
+	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) }; ConstantBuffer<F##UBName##Constants> UBName : register(b##Register, space##Space);
+	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UBName##.##MemberName
+	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UBName##.##Prefix##MemberName
+
+	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
+	#define UB_CBO_DECL_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
+
+	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CBO_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
+
+#else
+	#define UB_CBO_DEFINITION_START(      UBName                    ) UB_CB_DEFINITION_START(UBName)
+	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CB_DEFINITION_START_REG(UBName,Register,Space)
+	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) UB_CB_MEMBER_NAME(UBName,MemberName)
+	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_NAME(UBName,Prefix,MemberName)
+	#define UB_CBO_DEFINITION_END(        UBName                    ) UB_CB_DEFINITION_END(UBName)
+	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END_REG(UBName,Register,Space)
+	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UB_CB_MEMBER_ACCESS(UBName,MemberName)
+	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_ACCESS(UBName,Prefix,MemberName)
+
+	#define UB_CBO_DECL_PARAMETER(UBName, StructName, GlobalName) UB_CB_DECL_PARAMETER(UBName,StructName,GlobalName)
+	#define UB_CBO_DECL_RESOURCE( UBName, StructName, GlobalName) UB_CB_DECL_RESOURCE(UBName,StructName,GlobalName)
+
+	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_CB_UNIFORM_BLOCK(UBName, MemberName)
+#endif
 
 // Use interpolator for platforms that do not support ClipDistance
 #if !PLATFORM_SUPPORTS_CLIP_DISTANCE

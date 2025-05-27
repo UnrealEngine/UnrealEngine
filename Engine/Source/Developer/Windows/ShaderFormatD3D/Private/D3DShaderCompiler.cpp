@@ -1432,6 +1432,17 @@ struct FD3DShaderParameterParserPlatformConfiguration : public FShaderParameterP
 			IndexString.Len(), IndexString.GetData()
 		);
 	}
+
+	virtual FString GetStableConstantBufferRegisterString(EShaderFrequency ShaderFrequency) const override
+	{
+		const uint32 Space = GetAutoBindingSpace(ShaderFrequency);
+		if (Space != 0)
+		{
+			return FString::Printf(TEXT(" : register(b0, space%d)"), Space);
+		}
+
+		return TEXT(" : register(b0)");
+	}
 	
 	const bool bIsRayTracingShader;
 	const FString HitGroupSystemIndexBufferName;

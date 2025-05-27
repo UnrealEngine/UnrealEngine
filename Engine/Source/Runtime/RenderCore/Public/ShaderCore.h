@@ -752,6 +752,7 @@ enum class EShaderOptionalDataKey : uint8
 	VendorExtension      = uint8('v'),
 	ShaderBindingLayout  = uint8('s'),
 	EntryPoint           = uint8('e'),
+	GlobalUniformBufferConfiguration = uint8('G'),
 };
 
 enum class EShaderResourceUsageFlags : uint8
@@ -778,6 +779,15 @@ struct FShaderCodePackedResourceCounts
 	uint8 NumSRVs;
 	uint8 NumCBs;
 	uint8 NumUAVs;
+};
+
+// Configuration for a different 'global constant buffer' register assignment.
+// Most compilers always force it to 0 or allow you to assign it, but some compilers do not.
+struct FShaderCodeGlobalUniformBufferConfiguration
+{
+	static const EShaderOptionalDataKey Key = EShaderOptionalDataKey::GlobalUniformBufferConfiguration;
+
+	uint32 Slot;
 };
 
 struct FShaderCodeResourceMasks

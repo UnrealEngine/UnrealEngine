@@ -54,10 +54,6 @@ void FShaderResourceParameter::Bind(const FShaderParameterMap& ParameterMap, con
 {
 	if (TOptional<FParameterAllocation> Allocation = ParameterMap.FindParameterAllocation(ParameterName))
 	{
-		if (IsParameterBindless(Allocation->Type))
-		{
-			checkf(Allocation->BufferIndex == 0, TEXT("Unexpected buffer index (%d) for bindless index. Global bindless parameters are expected to be in the global constant buffer (buffer index 0)."), Allocation->BufferIndex);
-		}
 		BaseIndex = Allocation->BaseIndex;
 		NumResources = Allocation->Size;
 		Type = Allocation->Type;
@@ -156,9 +152,9 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 
 	auto AddStructMember = [&](const FShaderParametersMetadata::FMember& Member, bool bResource)
 	{
-		// UB_DECL_PARAMETER(UniformBufferName, StructPrefix_Name, GlobalPrefix_Name)
+		// UB_CB_DECL_PARAMETER(UniformBufferName, StructPrefix_Name, GlobalPrefix_Name)
 
-		Decl.StructMembers << (bResource ? TEXT("UB_DECL_RESOURCE(") : TEXT("UB_DECL_PARAMETER(")) << UniformBufferName << TEXT(",");
+		Decl.StructMembers << (bResource ? TEXT("UB_CB_DECL_RESOURCE(") : TEXT("UB_CB_DECL_PARAMETER(")) << UniformBufferName << TEXT(",");
 		if (!StructPrefix.IsEmpty())
 		{
 			Decl.StructMembers << StructPrefix << TEXT(".");
@@ -385,48 +381,37 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 		uint32 HLSLBaseOffset = 0;
 		CreateHLSLUniformBufferStructMembersDeclaration(UniformBufferStruct, UniformBufferName, TEXT(""), TEXT(""), 0, Decl, HLSLBaseOffset);
 
-		if (UniformBufferSBLayout && UniformBufferSBLayout->RegisterSpace > 0)
-		{	
-			return FString::Printf(
-				TEXT("#pragma once\n")
-				TEXT("UB_STATIC_CB_DEFINITION_START(%s,%d,%d)\n")
-				TEXT("%s")
-				TEXT("UB_CB_DEFINITION_END(%s)\n")
-				TEXT("%s")
-				TEXT("UniformBuffer %s\n")
-				TEXT("{\n")
-				TEXT("%s")
-				TEXT("};\n"),
-				UniformBufferName,
-				UniformBufferSBLayout->CBVResourceIndex,
-				UniformBufferSBLayout->RegisterSpace,
-				*Decl.ConstantBufferMembers,
-				UniformBufferName,
-				*Decl.ResourceMembers,
-				UniformBufferName,
-				*Decl.StructMembers
-			);
-		}
-		else
+		const bool bUseRegister = (UniformBufferSBLayout && UniformBufferSBLayout->RegisterSpace > 0);
+
+		// UB_CB_DEFINITION_START and UB_CB_DEFINITION_END both have variants that take the register + space specifiers, so use those when appropriate
+		const FString StartEndSuffix = bUseRegister
+			? FString::Printf(TEXT("_REG(%s,%d,%d)"), UniformBufferName, UniformBufferSBLayout->CBVResourceIndex, UniformBufferSBLayout->RegisterSpace)
+			: FString::Printf(TEXT("(%s)"), UniformBufferName);
+
+		FString Result = FString::Printf(
+			TEXT("#pragma once\n")
+			TEXT("UB_CB_DEFINITION_START%s\n")
+			TEXT("%s")
+			TEXT("UB_CB_DEFINITION_END%s\n")
+			TEXT("%s")
+			TEXT("UniformBuffer %s\n")
+			TEXT("{\n")
+			TEXT("%s")
+			TEXT("};\n"),
+			*StartEndSuffix,
+			*Decl.ConstantBufferMembers,
+			*StartEndSuffix,
+			*Decl.ResourceMembers,
+			UniformBufferName,
+			*Decl.StructMembers
+		);
+
+		if (Decl.ResourceMembers.Len() == 0)
 		{
-			return FString::Printf(
-				TEXT("#pragma once\n")
-				TEXT("UB_CB_DEFINITION_START(%s)\n")
-				TEXT("%s")
-				TEXT("UB_CB_DEFINITION_END(%s)\n")
-				TEXT("%s")
-				TEXT("UniformBuffer %s\n")
-				TEXT("{\n")
-				TEXT("%s")
-				TEXT("};\n"),
-				UniformBufferName,
-				*Decl.ConstantBufferMembers,
-				UniformBufferName,
-				*Decl.ResourceMembers,
-				UniformBufferName,
-				*Decl.StructMembers
-			);
+			return Result.Replace(TEXT("UB_CB_"), TEXT("UB_CBO_"), ESearchCase::CaseSensitive);
 		}
+
+		return Result;
 	}
 
 	return FString(TEXT("\n"));

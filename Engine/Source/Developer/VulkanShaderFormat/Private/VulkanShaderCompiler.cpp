@@ -223,7 +223,7 @@ struct FVulkanShaderParameterParserPlatformConfiguration : public FShaderParamet
 		// Create a _RootShaderParameters and bind it in slot 0 like any other uniform buffer
 		if (Input.Target.GetFrequency() == SF_RayGen && Input.RootParametersStructure != nullptr)
 		{
-			ConstantBufferType = TEXTVIEW("cbuffer");
+			StableConstantBufferType = TEXTVIEW("cbuffer");
 			EnumAddFlags(Flags, EShaderParameterParserConfigurationFlags::UseStableConstantBuffer);
 		}
 

@@ -43,11 +43,11 @@ public:
 	struct FPlatformConfiguration
 	{
 		FPlatformConfiguration() = default;
-		FPlatformConfiguration(FStringView InConstantBufferType, EShaderParameterParserConfigurationFlags InFlags = EShaderParameterParserConfigurationFlags::None)
-			: ConstantBufferType(InConstantBufferType)
+		FPlatformConfiguration(FStringView InStableConstantBufferType, EShaderParameterParserConfigurationFlags InFlags = EShaderParameterParserConfigurationFlags::None)
+			: StableConstantBufferType(InStableConstantBufferType)
 			, Flags(InFlags)
 		{
-			if (InConstantBufferType.Len())
+			if (InStableConstantBufferType.Len())
 			{
 				EnumAddFlags(Flags, EShaderParameterParserConfigurationFlags::UseStableConstantBuffer);
 			}
@@ -70,9 +70,16 @@ public:
 			return FString();
 		}
 
+		/** Since the register/space for the global constant buffer can vary based on frequency, it's up to the shader format to communicate that to us */
+		virtual FString GetStableConstantBufferRegisterString(EShaderFrequency ShaderFrequency) const
+		{
+			// Not required to be overridden
+			return FString();
+		}
+
 		TConstArrayView<FStringView> ExtraSRVTypes;
 		TConstArrayView<FStringView> ExtraUAVTypes;
-		FStringView ConstantBufferType;
+		FStringView StableConstantBufferType;
 		EShaderParameterParserConfigurationFlags Flags = EShaderParameterParserConfigurationFlags::None;
 	};
 
@@ -217,6 +224,7 @@ protected:
 	/** Moves parsed parameters into the root constant buffer. */
 	RENDERCORE_API bool MoveShaderParametersToRootConstantBuffer(
 		const FShaderParametersMetadata* RootParametersStructure,
+		EShaderFrequency ShaderFrequency,
 		FString& PreprocessedShaderSource
 	);
 

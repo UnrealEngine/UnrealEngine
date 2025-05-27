@@ -1113,6 +1113,7 @@ static const TCHAR* GetConstantSwizzle(uint16 ByteOffset)
 
 bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 	const FShaderParametersMetadata* RootParametersStructure,
+	EShaderFrequency ShaderFrequency,
 	FString& PreprocessedShaderSource)
 {
 	bool bSuccess = true;
@@ -1122,7 +1123,7 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 	{
 		FStringBuilderBase ConstantBufferCode;
 
-		ConstantBufferCode << PlatformConfiguration.ConstantBufferType << TEXT(" ") << FShaderParametersMetadata::kRootUniformBufferBindingName << TEXT("\n{\n");
+		ConstantBufferCode << PlatformConfiguration.StableConstantBufferType << TEXT(" ") << FShaderParametersMetadata::kRootUniformBufferBindingName << PlatformConfiguration.GetStableConstantBufferRegisterString(ShaderFrequency) << TEXT("\n{\n");
 
 		IterateShaderParameterMembers(
 			*RootParametersStructure,
@@ -1236,7 +1237,7 @@ bool FShaderParameterParser::ParseAndModify(const FShaderCompilerInput& Compiler
 
 		if (bNeedToMoveToRootConstantBuffer)
 		{
-			bResult = MoveShaderParametersToRootConstantBuffer(CompilerInput.RootParametersStructure, PreprocessedShaderSource);
+			bResult = MoveShaderParametersToRootConstantBuffer(CompilerInput.RootParametersStructure, CompilerInput.Target.GetFrequency(), PreprocessedShaderSource);
 		}
 
 #if DO_GUARD_SLOW

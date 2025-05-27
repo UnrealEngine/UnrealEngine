@@ -67,25 +67,6 @@ static bool IsGlobalConstantBufferSupported(const FShaderTarget& Target)
 	}
 }
 
-static uint32 GetAutoBindingSpace(const FShaderTarget& Target)
-{
-	switch (Target.Frequency)
-	{
-	case SF_RayGen:
-		return UE_HLSL_SPACE_RAY_TRACING_GLOBAL;
-	case SF_RayMiss:
-	case SF_RayHitGroup:
-	case SF_RayCallable:
-		return UE_HLSL_SPACE_RAY_TRACING_LOCAL;
-	case SF_WorkGraphRoot:
-		return UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
-	case SF_WorkGraphComputeNode:
-		return UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
-	default:
-		return UE_HLSL_SPACE_DEFAULT;
-	}
-}
-
 // DXC specific error codes cannot be translated by FPlatformMisc::GetSystemErrorMessage, so do it manually.
 // Codes defines in <DXC>/include/dxc/Support/ErrorCodes.h
 static const TCHAR* DxcErrorCodeToString(HRESULT Code)
