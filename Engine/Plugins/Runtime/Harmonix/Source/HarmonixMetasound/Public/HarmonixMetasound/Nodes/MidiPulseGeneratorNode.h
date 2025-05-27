@@ -14,6 +14,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 	namespace Inputs
 	{
 		DECLARE_METASOUND_PARAM_ALIAS(MidiClock);
+		DECLARE_METASOUND_PARAM_EXTERN(DutyCycle);
 		DECLARE_METASOUND_PARAM_EXTERN(Interval);
 		DECLARE_METASOUND_PARAM_EXTERN(IntervalMultiplier);
 		DECLARE_METASOUND_PARAM_EXTERN(Offset);

@@ -12,6 +12,10 @@ namespace Harmonix
 		EMidiClockSubdivisionQuantization Offset = EMidiClockSubdivisionQuantization::Beat;
 		uint16 IntervalMultiplier = 1;
 		uint16 OffsetMultiplier = 0;
+
+		HARMONIXMETASOUND_API float GetIntervalBeats(const FTimeSignature& TimeSignature) const;
+
+		HARMONIXMETASOUND_API float GetOffsetBeats(const FTimeSignature& TimeSignature) const;
 	};
 
 	HARMONIXMETASOUND_API void IncrementTimestampByInterval(
@@ -23,4 +27,9 @@ namespace Harmonix
 			FMusicTimestamp& Timestamp,
 			const FMusicTimeInterval& Interval,
 			const FTimeSignature& TimeSignature);
+
+	HARMONIXMETASOUND_API void IncrementTimestampByBeats(
+		FMusicTimestamp& Timestamp,
+		float Beats,
+		const FTimeSignature& TimeSignature);
 }

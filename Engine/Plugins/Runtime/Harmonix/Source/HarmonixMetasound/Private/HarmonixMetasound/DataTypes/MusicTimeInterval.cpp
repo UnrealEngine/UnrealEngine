@@ -5,9 +5,22 @@
 
 namespace Harmonix
 {
-	float GetIntervalInBeats(const FMusicTimeInterval& Interval, const FTimeSignature& TimeSignature)
+	float FMusicTimeInterval::GetIntervalBeats(const FTimeSignature& TimeSignature) const
 	{
-		return Harmonix::Midi::Constants::SubdivisionToBeats(Interval.Interval, TimeSignature) * Interval.IntervalMultiplier;
+		return Midi::Constants::SubdivisionToBeats(Interval, TimeSignature) * IntervalMultiplier; 
+	}
+
+	float FMusicTimeInterval::GetOffsetBeats(const FTimeSignature& TimeSignature) const
+	{
+		const float IntervalBeats = GetIntervalBeats(TimeSignature);
+		
+		if (FMath::IsNearlyZero(IntervalBeats))
+		{
+			return 0.0f;
+		}
+		
+		const float OffsetBeats = Midi::Constants::SubdivisionToBeats(Offset, TimeSignature) * OffsetMultiplier;
+		return FMath::Fmod(OffsetBeats, IntervalBeats);
 	}
 
 	void IncrementTimestampByBeats(FMusicTimestamp& Timestamp, float Beats, const FTimeSignature& TimeSignature)
@@ -30,7 +43,7 @@ namespace Harmonix
 		const FTimeSignature& TimeSignature)
 	{
 		// Get the pulse interval in beats
-		const float IntervalBeats = GetIntervalInBeats(Interval, TimeSignature);
+		const float IntervalBeats = Interval.GetIntervalBeats(TimeSignature);
 
 		if (FMath::IsNearlyZero(IntervalBeats))
 		{
@@ -40,26 +53,13 @@ namespace Harmonix
 		IncrementTimestampByBeats(Timestamp, IntervalBeats, TimeSignature);
 	}
 
-	float GetOffsetInBeats(const FMusicTimeInterval& Interval, const FTimeSignature& TimeSignature)
-	{
-		const float IntervalBeats = GetIntervalInBeats(Interval, TimeSignature);
-		
-		if (FMath::IsNearlyZero(IntervalBeats))
-		{
-			return 0.0f;
-		}
-		
-		const float OffsetBeats = Harmonix::Midi::Constants::SubdivisionToBeats(Interval.Offset, TimeSignature) * Interval.OffsetMultiplier;
-		return FMath::Fmod(OffsetBeats, IntervalBeats);
-	}
-
 	void IncrementTimestampByOffset(
 		FMusicTimestamp& Timestamp,
 		const FMusicTimeInterval& Interval,
 		const FTimeSignature& TimeSignature)
 	{
 		// Get the offset in beats
-		const float OffsetBeats = GetOffsetInBeats(Interval, TimeSignature);
+		const float OffsetBeats = Interval.GetOffsetBeats(TimeSignature);
 
 		if (FMath::IsNearlyZero(OffsetBeats))
 		{

@@ -41,10 +41,15 @@ namespace HarmonixMetasound::Nodes::MidiClockSubdivisionTriggerNode::Tests
 			Generator->OnGenerateAudio(Buffer.GetData(), Buffer.Num());
 
 			TArray<int32> PulseGeneratorTriggers;
-			PulseGenerator.Process(*Clock.GetValue(), [&PulseGeneratorTriggers](const Harmonix::Midi::Ops::FPulseGenerator::FPulseInfo& Pulse)
-			{
-				PulseGeneratorTriggers.Add(Pulse.BlockFrameIndex);
-			});
+			PulseGenerator.Process(*Clock.GetValue(),
+				[&PulseGeneratorTriggers](const Harmonix::Midi::Ops::FPulseGenerator::FPulseInfo& Pulse)
+				{
+					PulseGeneratorTriggers.Add(Pulse.BlockFrameIndex);
+				},
+				[&PulseGeneratorTriggers](const Harmonix::Midi::Ops::FPulseGenerator::FPulseInfo& Pulse)
+				{
+					
+				});
 
 			const TArray<int32>& NodeTriggers = (*NodeTriggerOutput)->GetTriggeredFrames();
 			

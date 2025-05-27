@@ -29,6 +29,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 	{
 		DEFINE_METASOUND_PARAM_ALIAS(MidiClock, CommonPinNames::Inputs::MidiClock);
 		DEFINE_METASOUND_PARAM_ALIAS(Enable, CommonPinNames::Inputs::Enable);
+		DEFINE_INPUT_METASOUND_PARAM(DutyCycle, "Duty Cycle", "The pulse width as a percentage of the Interval [0.0, 1.0]")
 		DEFINE_INPUT_METASOUND_PARAM(Interval, "Interval", "The musical time interval at which to send out the pulse");
 		DEFINE_INPUT_METASOUND_PARAM(IntervalMultiplier, "Interval Multiplier", "Multiplies the interval, 1 to use just the value of Interval");
 		DEFINE_INPUT_METASOUND_PARAM(Offset, "Offset", "Offsets the pulse by a musical time");
@@ -83,6 +84,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 				FInputVertexInterface {
 					TInputDataVertex<FMidiClock>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::MidiClock)),
 					TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::Enable), true),
+					TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::DutyCycle), 1.0f),
 					TInputDataVertex<FEnumMidiClockSubdivisionQuantizationType>(
 						METASOUND_GET_PARAM_NAME_AND_METADATA(Inputs::Interval), static_cast<int32>(DefaultInterval.Interval)),
 					TInputDataVertex<int32>(
@@ -113,6 +115,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 		{
 			FMidiClockReadRef Clock;
 			Metasound::FBoolReadRef Enable;
+			Metasound::FFloatReadRef DutyCycle;
 			Metasound::FEnumMidiClockSubdivisionQuantizationReadRef Interval;
 			Metasound::FInt32ReadRef IntervalMultiplier;
 			Metasound::FEnumMidiClockSubdivisionQuantizationReadRef Offset;
@@ -134,6 +137,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 			{
 				InParams.InputData.GetOrCreateDefaultDataReadReference<FMidiClock>(Inputs::MidiClockName, InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<bool>(Inputs::EnableName, InParams.OperatorSettings),
+				InParams.InputData.GetOrCreateDefaultDataReadReference<float>(Inputs::DutyCycleName, InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<Metasound::FEnumMidiClockSubdivisionQuantizationType>(
 					Inputs::IntervalName, InParams.OperatorSettings),
 				InParams.InputData.GetOrCreateDefaultDataReadReference<int32>(Inputs::IntervalMultiplierName, InParams.OperatorSettings),
@@ -171,6 +175,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 		{
 			InVertexData.BindReadVertex(Inputs::MidiClockName, Inputs.Clock);
 			InVertexData.BindReadVertex(Inputs::EnableName, Inputs.Enable);
+			InVertexData.BindReadVertex(Inputs::DutyCycleName, Inputs.DutyCycle);
 			InVertexData.BindReadVertex(Inputs::IntervalName, Inputs.Interval);
 			InVertexData.BindReadVertex(Inputs::IntervalMultiplierName, Inputs.IntervalMultiplier);
 			InVertexData.BindReadVertex(Inputs::OffsetName, Inputs.Offset);
@@ -210,6 +215,7 @@ namespace HarmonixMetasound::Nodes::MidiPulseGeneratorNode
 					static_cast<uint16>(*Inputs.IntervalMultiplier),
 					static_cast<uint16>(*Inputs.OffsetMultiplier)
 				});
+			PulseGenerator.SetDutyCycle(*Inputs.DutyCycle);
 		}
 		
 		FInputs Inputs;

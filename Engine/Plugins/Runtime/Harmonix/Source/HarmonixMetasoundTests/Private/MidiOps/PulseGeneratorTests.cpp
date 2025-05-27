@@ -149,6 +149,7 @@ namespace Harmonix::Midi::Ops::Tests
 		{
 			constexpr int32 PulsesToDo = 10;
 			int32 NumPulsesReceived = 0;
+			int32 NumPulseOffReceived = 0;
 
 			Clock->SeekTo(0,0,0);
 			Clock->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
@@ -169,11 +170,18 @@ namespace Harmonix::Midi::Ops::Tests
 
 				// Process
 				TArray<FPulseGenerator::FPulseInfo> PulsesThisBlock;
-				PulseGenerator.Process(*Clock, [&PulsesThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
-				{
-					PulsesThisBlock.Add(Pulse);
-				});
+				TArray<FPulseGenerator::FPulseInfo> PulseOffThisBlock;
+				PulseGenerator.Process(*Clock,
+					[&PulsesThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
+					{
+						PulsesThisBlock.Add(Pulse);
+					},
+					[&PulseOffThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
+					{
+						PulseOffThisBlock.Add(Pulse);
+					});
 				NumPulsesReceived += PulsesThisBlock.Num();
+				NumPulseOffReceived += PulseOffThisBlock.Num();
 				
 				// If this is a block where we should get a pulse, check that we got it
 				if (Clock->GetLastProcessedMidiTick() >= Clock->GetSongMapEvaluator().MusicTimestampToTick(NextPulse))
@@ -188,6 +196,7 @@ namespace Harmonix::Midi::Ops::Tests
 			}
 			
 			UTEST_TRUE("Before seek: Got all the pulses at the right time", NumPulsesReceived >= PulsesToDo);
+			UTEST_TRUE("Before seek: Got all the \"pulse-off\" at the right time", NumPulseOffReceived >= PulsesToDo);
 
 			// Seek and reset the next pulse
 			Clock->SeekTo(0, 0, 0);
@@ -202,11 +211,19 @@ namespace Harmonix::Midi::Ops::Tests
 
 				// Process
 				TArray<FPulseGenerator::FPulseInfo> PulsesThisBlock;
-				PulseGenerator.Process(*Clock, [&PulsesThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
-				{
-					PulsesThisBlock.Add(Pulse);
-				});
+				TArray<FPulseGenerator::FPulseInfo> PulseOffThisBlock;
+				PulseGenerator.Process(*Clock,
+					[&PulsesThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
+					{
+						PulsesThisBlock.Add(Pulse);
+					},
+					[&PulseOffThisBlock](const FPulseGenerator::FPulseInfo& Pulse)
+					{
+						PulseOffThisBlock.Add(Pulse);
+					});
+				
 				NumPulsesReceived += PulsesThisBlock.Num();
+				NumPulseOffReceived += PulseOffThisBlock.Num();
 				
 				// If this is a block where we should get a pulse, check that we got it
 				if (Clock->GetLastProcessedMidiTick() >= Clock->GetSongMapEvaluator().MusicTimestampToTick(NextPulse))
@@ -221,6 +238,7 @@ namespace Harmonix::Midi::Ops::Tests
 			}
 			
 			UTEST_TRUE("After seek: Got all the notes at the right time", NumPulsesReceived >= PulsesToDo);
+			UTEST_TRUE("After seek: Gott all the \"pulse off\" at the right time", NumPulseOffReceived >= PulsesToDo);
 		}
 
 		return true;
