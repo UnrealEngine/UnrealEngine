@@ -14,6 +14,7 @@ void UAvaHideEmptyModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMet
 	InMetadata.SetName(TEXT("HideEmpty"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Hide Empty"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Hides a container when the text content is empty"));
 #endif
 

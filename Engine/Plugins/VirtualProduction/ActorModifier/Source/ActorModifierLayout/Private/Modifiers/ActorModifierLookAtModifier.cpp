@@ -179,6 +179,7 @@ void UActorModifierLookAtModifier::OnModifierCDOSetup(FActorModifierCoreMetadata
 	InMetadata.SetName(TEXT("LookAt"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Look At"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Rotates an actor to face another actor"));
 #endif
 }

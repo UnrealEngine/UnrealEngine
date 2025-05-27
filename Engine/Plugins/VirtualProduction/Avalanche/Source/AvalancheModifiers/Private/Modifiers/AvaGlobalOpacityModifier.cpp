@@ -136,6 +136,7 @@ void UAvaGlobalOpacityModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& I
 	InMetadata.SetName(TEXT("GlobalOpacity"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Global Opacity"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Sets global opacity parameters on an actor with Material Designer Instances generated with the Material Designer"));
 #endif
 }

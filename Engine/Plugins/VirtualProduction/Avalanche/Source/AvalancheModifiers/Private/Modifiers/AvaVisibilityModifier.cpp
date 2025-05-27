@@ -175,6 +175,7 @@ void UAvaVisibilityModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMe
 	InMetadata.SetName(TEXT("Visibility"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Visibility"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Controls the visibility of a range of child actors by index"));
 #endif
 }

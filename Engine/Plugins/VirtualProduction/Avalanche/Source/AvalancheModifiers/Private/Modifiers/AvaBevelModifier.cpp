@@ -19,6 +19,7 @@ void UAvaBevelModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadat
 	InMetadata.SetName(TEXT("Bevel"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Bevel"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Create chamfered or rounded corners on geometry that smooth edges and corners"));
 #endif
 }

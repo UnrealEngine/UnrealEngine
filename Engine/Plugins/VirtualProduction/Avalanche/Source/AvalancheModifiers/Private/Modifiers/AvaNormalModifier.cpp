@@ -16,6 +16,7 @@ void UAvaNormalModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetada
 	InMetadata.SetName(TEXT("Normal"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Normal"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Recompute the normals and split them based on different options"));
 #endif
 }

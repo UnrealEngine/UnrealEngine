@@ -83,6 +83,7 @@ void UActorModifierGridArrangeModifier::OnModifierCDOSetup(FActorModifierCoreMet
 	InMetadata.SetName(TEXT("GridArrange"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Grid Arrange"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Positions child actors in a 2D grid format"));
 #endif
 }

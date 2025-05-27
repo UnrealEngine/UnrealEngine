@@ -18,6 +18,7 @@ void UActorModifierJustifyModifier::OnModifierCDOSetup(FActorModifierCoreMetadat
 	InMetadata.SetName(TEXT("Justify"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Justify"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Aligns child actors according to the specified justification option, based on their bounding boxes"));
 #endif
 }

@@ -195,6 +195,7 @@ void UActorModifierAlignBetweenModifier::OnModifierCDOSetup(FActorModifierCoreMe
 	InMetadata.SetName(TEXT("AlignBetween"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Align Between"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Positions an actor between a group of weighted actors"));
 #endif
 }

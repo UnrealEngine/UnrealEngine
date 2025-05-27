@@ -193,6 +193,7 @@ void UActorModifierRadialArrangeModifier::OnModifierCDOSetup(FActorModifierCoreM
 	InMetadata.SetName(TEXT("RadialArrange"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Radial Arrange"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Positions child actors in a 2D radial format"));
 #endif
 }

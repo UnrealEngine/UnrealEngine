@@ -28,6 +28,7 @@ void UAvaTranslucentPriorityModifier::OnModifierCDOSetup(FActorModifierCoreMetad
 	InMetadata.SetName(TEXT("TranslucentSortPriority"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Translucent Sort Priority"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Set the translucency sort priority of a primitive component based on different modes"));
 #endif
 

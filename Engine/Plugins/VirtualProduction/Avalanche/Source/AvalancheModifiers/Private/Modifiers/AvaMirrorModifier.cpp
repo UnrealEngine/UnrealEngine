@@ -18,6 +18,7 @@ void UAvaMirrorModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetada
 	InMetadata.SetName(TEXT("Mirror"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Mirror"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Duplicates and mirrors a geometry shape along a plane"));
 #endif
 }

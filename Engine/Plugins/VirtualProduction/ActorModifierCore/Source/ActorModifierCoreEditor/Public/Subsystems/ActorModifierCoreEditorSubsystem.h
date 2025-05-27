@@ -17,6 +17,12 @@ class UActorModifierCoreBase;
 class UActorModifierCoreStack;
 class UActorModifierCoreSubsystem;
 
+struct FActorModifierCoreEditorCategoryMetadata
+{
+	FName Name;
+	FText DisplayName;
+};
+
 /** Singleton class that handles editor operations for modifiers */
 UCLASS()
 class UActorModifierCoreEditorSubsystem : public UEditorSubsystem
@@ -29,11 +35,6 @@ public:
 	UActorModifierCoreEditorSubsystem();
 
 	ACTORMODIFIERCOREEDITOR_API static UActorModifierCoreEditorSubsystem* Get();
-
-	//~ Begin USubsystem
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
-	//~ End USubsystem
 
 	/** Fills a menu based on context objects and menu options, will perform menu action transaction if wanted, returns true if the menu has been modified */
 	ACTORMODIFIERCOREEDITOR_API bool FillModifierMenu(UToolMenu* InMenu, const FActorModifierCoreEditorMenuContext& InContext, const FActorModifierCoreEditorMenuOptions& InMenuOptions) const;
@@ -61,12 +62,25 @@ public:
 	/** Creates a profiler widget for a modifier profiler, returns default widget if none was registered */
 	TSharedPtr<SActorModifierCoreEditorProfiler> CreateProfilerWidget(TSharedPtr<FActorModifierCoreProfiler> InProfiler);
 
+	/** Register a category for modifier */
+	ACTORMODIFIERCOREEDITOR_API bool RegisterModifierCategory(const FActorModifierCoreEditorCategoryMetadata& InCategoryMetadata);
+
+	/** Finds a category for modifier */
+	ACTORMODIFIERCOREEDITOR_API TSharedPtr<const FActorModifierCoreEditorCategoryMetadata> FindModifierCategory(FName InCategoryIdentifier) const;
+
 protected:
+	//~ Begin USubsystem
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	//~ End USubsystem
+
 	/** Modifier profiler pinned stats based on profiler type */
 	TMap<FName, TSet<FName>> ModifierProfilerStats;
 
 	/** Modifier profiler widgets */
 	TMap<FName, TFunction<TSharedRef<SActorModifierCoreEditorProfiler>(TSharedPtr<FActorModifierCoreProfiler>)>> ModifierProfilerWidgets;
+
+	/** Registered modifier category for menus and widgets */
+	TMap<FName, TSharedRef<const FActorModifierCoreEditorCategoryMetadata>> ModifierCategories;
 
 	/** Runtime subsystem for modifier factories */
 	TWeakObjectPtr<UActorModifierCoreSubsystem> EngineSubsystem = nullptr;

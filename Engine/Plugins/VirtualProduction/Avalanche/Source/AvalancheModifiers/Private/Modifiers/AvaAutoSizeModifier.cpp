@@ -41,6 +41,7 @@ void UAvaAutoSizeModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMeta
 	InMetadata.SetName(TEXT("AutoSize"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Auto Size"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "The modified actor will be resized to act as a background for a reference actor"));
 #endif
 

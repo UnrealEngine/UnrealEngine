@@ -166,6 +166,7 @@ void UActorModifierSplinePathModifier::OnModifierCDOSetup(FActorModifierCoreMeta
 	InMetadata.SetName(TEXT("SplinePath"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Spline Path"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Samples a spline for an actor to follow a path"));
 #endif
 

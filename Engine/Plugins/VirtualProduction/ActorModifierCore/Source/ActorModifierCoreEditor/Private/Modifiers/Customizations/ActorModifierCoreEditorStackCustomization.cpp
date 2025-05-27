@@ -251,20 +251,22 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 		/** Show last execution error messages if failed execution */
 		TAttribute<EOperatorStackEditorMessageType> MessageType = EOperatorStackEditorMessageType::None;
 		TAttribute<FText> MessageText = FText::GetEmpty();
-		FString HeaderLabel = bIsStack ? TEXT("Modifiers") : Modifier->GetModifierName().ToString();
+		FText HeaderLabel = bIsStack
+			? LOCTEXT("ModifierStackHeaderLabel", "Modifiers")
+			: FText::FromName(Modifier->GetModifierName());
 
 		ModifierSubsystem->ProcessModifierMetadata(
 			Modifier->GetModifierName(),
 			[&HeaderLabel](const FActorModifierCoreMetadata& InMetadata)->bool
 			{
-				HeaderLabel = InMetadata.GetDisplayName().ToString();
+				HeaderLabel = InMetadata.GetDisplayName();
 				return true;
 			}
 		);
 
 		if (InItem->GetValueCount() > 1)
 		{
-			HeaderLabel += TEXT(" (") + FString::FromInt(InItem->GetValueCount()) + TEXT(")");
+			HeaderLabel = FText::Format(LOCTEXT("ModifiersHeaderLabel", "{0} ({1})"), HeaderLabel, FText::AsNumber(InItem->GetValueCount()));
 
 			if (bIsStack)
 			{
@@ -320,7 +322,7 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 			.SetSearchKeywords(SearchKeywords)
 			.SetExpandable(!bIsStack)
 			.SetIcon(ModifierIcon.GetIcon())
-			.SetLabel(FText::FromString(HeaderLabel))
+			.SetLabel(HeaderLabel)
 			.SetTooltip(ModifierTooltip)
 			.SetBorderColor(ModifierColor)
 			.SetProperty(ModifierEnableProperty)

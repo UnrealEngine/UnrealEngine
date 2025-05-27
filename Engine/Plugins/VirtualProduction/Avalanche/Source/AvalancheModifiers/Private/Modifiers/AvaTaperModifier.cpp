@@ -18,6 +18,7 @@ void UAvaTaperModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadat
 	InMetadata.SetName(TEXT("Taper"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Taper"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Moves the vertices location of a geometry shape using a curve"));
 #endif
 

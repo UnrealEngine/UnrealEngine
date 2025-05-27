@@ -15,8 +15,11 @@
 void UE::ActorModifierCoreEditor::OnExtendAddModifierMenu(UToolMenu* InAddToolMenu, const FActorModifierCoreEditorMenuData& InData)
 {
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
+	const UActorModifierCoreEditorSubsystem* ModifierEditorSubsystem = UActorModifierCoreEditorSubsystem::Get();
 
-	if (!ModifierSubsystem || !InAddToolMenu)
+	if (!ModifierSubsystem
+		|| !ModifierEditorSubsystem
+		|| !InAddToolMenu)
 	{
 		return;
 	}
@@ -36,15 +39,16 @@ void UE::ActorModifierCoreEditor::OnExtendAddModifierMenu(UToolMenu* InAddToolMe
 	for (const FName& Modifier : ShowModifiers)
 	{
 		const FName ModifierCategory = ModifierSubsystem->GetModifierCategory(Modifier);
+		TSharedPtr<const FActorModifierCoreEditorCategoryMetadata> Category = ModifierEditorSubsystem->FindModifierCategory(ModifierCategory);
+		const FText ModifierDisplayCategory = Category ? Category->DisplayName : FText::FromName(ModifierCategory);
+
 		FText ModifierDisplayName = FText::FromName(Modifier);
-		FText ModifierDisplayCategory = FText::FromName(ModifierCategory);
 		FText ModifierDescription = FText::GetEmpty();
 		FSlateIcon ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 
-		ModifierSubsystem->ProcessModifierMetadata(Modifier, [&ModifierDisplayName, &ModifierDisplayCategory, &ModifierIcon, &ModifierDescription](const FActorModifierCoreMetadata& InMetadata)->bool
+		ModifierSubsystem->ProcessModifierMetadata(Modifier, [&ModifierDisplayName, &ModifierIcon, &ModifierDescription](const FActorModifierCoreMetadata& InMetadata)->bool
 		{
 			ModifierDisplayName = InMetadata.GetDisplayName();
-			ModifierDisplayCategory = FText::FromName(InMetadata.GetCategory());
 			ModifierIcon = InMetadata.GetIcon();
 			ModifierDescription = InMetadata.GetDescription();
 			return true;
@@ -86,8 +90,11 @@ void UE::ActorModifierCoreEditor::OnExtendAddModifierMenu(UToolMenu* InAddToolMe
 void UE::ActorModifierCoreEditor::OnExtendInsertModifierMenu(UToolMenu* InInsertToolMenu, const FActorModifierCoreEditorMenuData& InData)
 {
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
+	const UActorModifierCoreEditorSubsystem* ModifierEditorSubsystem = UActorModifierCoreEditorSubsystem::Get();
 
-	if (!ModifierSubsystem || !InInsertToolMenu)
+	if (!ModifierSubsystem
+		|| !ModifierEditorSubsystem
+		|| !InInsertToolMenu)
 	{
 		return;
 	}
@@ -115,15 +122,16 @@ void UE::ActorModifierCoreEditor::OnExtendInsertModifierMenu(UToolMenu* InInsert
 	for (const FName& Modifier : ShowModifiers)
 	{
 		const FName ModifierCategory = ModifierSubsystem->GetModifierCategory(Modifier);
+		TSharedPtr<const FActorModifierCoreEditorCategoryMetadata> Category = ModifierEditorSubsystem->FindModifierCategory(ModifierCategory);
+		const FText ModifierDisplayCategory = Category ? Category->DisplayName : FText::FromName(ModifierCategory);
+
 		FText ModifierDisplayName = FText::FromName(Modifier);
-		FText ModifierDisplayCategory = FText::FromName(ModifierCategory);
 		FText ModifierDescription = FText::GetEmpty();
 		FSlateIcon ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 
-		ModifierSubsystem->ProcessModifierMetadata(Modifier, [&ModifierDisplayName, &ModifierDisplayCategory, &ModifierIcon, &ModifierDescription](const FActorModifierCoreMetadata& InMetadata)->bool
+		ModifierSubsystem->ProcessModifierMetadata(Modifier, [&ModifierDisplayName, &ModifierIcon, &ModifierDescription](const FActorModifierCoreMetadata& InMetadata)->bool
 		{
 			ModifierDisplayName = InMetadata.GetDisplayName();
-			ModifierDisplayCategory = FText::FromName(InMetadata.GetCategory());
 			ModifierIcon = InMetadata.GetIcon();
 			ModifierDescription = InMetadata.GetDescription();
 			return true;
@@ -166,8 +174,11 @@ void UE::ActorModifierCoreEditor::OnExtendInsertModifierMenu(UToolMenu* InInsert
 void UE::ActorModifierCoreEditor::OnExtendRemoveModifierMenu(UToolMenu* InRemoveToolMenu, const FActorModifierCoreEditorMenuData& InData)
 {
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
+	const UActorModifierCoreEditorSubsystem* ModifierEditorSubsystem = UActorModifierCoreEditorSubsystem::Get();
 
-	if (!ModifierSubsystem || !InRemoveToolMenu)
+	if (!ModifierSubsystem
+		|| !ModifierEditorSubsystem
+		|| !InRemoveToolMenu)
 	{
 		return;
 	}
@@ -252,15 +263,12 @@ void UE::ActorModifierCoreEditor::OnExtendRemoveModifierMenu(UToolMenu* InRemove
 		}
 
 		const FName ModifierName = StackModifier->GetModifierName();
-		const FName ModifierCategory = ModifierSubsystem->GetModifierCategory(ModifierName);
 		FText ModifierDisplayName = FText::FromName(ModifierName);
-		FText ModifierDisplayCategory = FText::FromName(ModifierCategory);
 		FSlateIcon ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 
-		ModifierSubsystem->ProcessModifierMetadata(ModifierName, [&ModifierDisplayName, &ModifierDisplayCategory, &ModifierIcon](const FActorModifierCoreMetadata& InMetadata)->bool
+		ModifierSubsystem->ProcessModifierMetadata(ModifierName, [&ModifierDisplayName, &ModifierIcon](const FActorModifierCoreMetadata& InMetadata)->bool
 		{
 			ModifierDisplayName = InMetadata.GetDisplayName();
-			ModifierDisplayCategory = FText::FromName(InMetadata.GetCategory());
 			ModifierIcon = InMetadata.GetIcon();
 			return true;
 		});
@@ -287,8 +295,11 @@ void UE::ActorModifierCoreEditor::OnExtendRemoveModifierMenu(UToolMenu* InRemove
 void UE::ActorModifierCoreEditor::OnExtendMoveModifierMenu(UToolMenu* InMoveToolMenu, const FActorModifierCoreEditorMenuData& InData)
 {
 	const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
+	const UActorModifierCoreEditorSubsystem* ModifierEditorSubsystem = UActorModifierCoreEditorSubsystem::Get();
 
-	if (!ModifierSubsystem || !InMoveToolMenu)
+	if (!ModifierSubsystem
+		|| !ModifierEditorSubsystem
+		|| !InMoveToolMenu)
 	{
 		return;
 	}
@@ -347,15 +358,12 @@ void UE::ActorModifierCoreEditor::OnExtendMoveModifierMenu(UToolMenu* InMoveTool
 		}
 
 		const FName ModifierName = PositionModifier->GetModifierName();
-		const FName ModifierCategory = ModifierSubsystem->GetModifierCategory(ModifierName);
 		FText ModifierDisplayName = FText::FromName(ModifierName);
-		FText ModifierDisplayCategory = FText::FromName(ModifierCategory);
 		FSlateIcon ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 
-		ModifierSubsystem->ProcessModifierMetadata(ModifierName, [&ModifierDisplayName, &ModifierDisplayCategory, &ModifierIcon](const FActorModifierCoreMetadata& InMetadata)->bool
+		ModifierSubsystem->ProcessModifierMetadata(ModifierName, [&ModifierDisplayName, &ModifierIcon](const FActorModifierCoreMetadata& InMetadata)->bool
 		{
 			ModifierDisplayName = InMetadata.GetDisplayName();
-			ModifierDisplayCategory = FText::FromName(InMetadata.GetCategory());
 			ModifierIcon = InMetadata.GetIcon();
 			return true;
 		});

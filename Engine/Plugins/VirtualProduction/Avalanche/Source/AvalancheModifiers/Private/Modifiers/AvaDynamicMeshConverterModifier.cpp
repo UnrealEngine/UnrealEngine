@@ -49,6 +49,7 @@ void UAvaDynamicMeshConverterModifier::OnModifierCDOSetup(FActorModifierCoreMeta
 	InMetadata.SetCategory(TEXT("Conversion"));
 	InMetadata.AllowTick(true);
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Dynamic Mesh Converter"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Converts various actor mesh types into a single dynamic mesh, this is an heavy operation"));
 #endif
 	InMetadata.SetCompatibilityRule([](const AActor* InActor)->bool

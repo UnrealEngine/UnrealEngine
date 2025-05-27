@@ -153,6 +153,7 @@ void UAvaPlaneCutModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMeta
 	InMetadata.SetName(TEXT("PlaneCut"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Plane Cut"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Cuts a shape based on a 2D plane"));
 #endif
 }

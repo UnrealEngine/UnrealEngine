@@ -121,6 +121,7 @@ void UAvaMaterialParameterModifier::OnModifierCDOSetup(FActorModifierCoreMetadat
 	InMetadata.SetName(TEXT("MaterialParameter"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Material Parameter"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Sets specified dynamic materials parameters on an actor and its children"));
 #endif
 

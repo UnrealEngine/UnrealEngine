@@ -41,6 +41,7 @@ void UAvaBooleanModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetad
 	InMetadata.SetName(TEXT("Boolean"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Boolean"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Subtracts or intersects a geometry shape with another one when they collide"));
 #endif
 }

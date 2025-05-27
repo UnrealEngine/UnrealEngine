@@ -35,6 +35,7 @@ void UAvaPatternModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetad
 	InMetadata.SetName(TEXT("Pattern"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Pattern"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Repeats a geometry multiple times following a specific layout pattern"));
 #endif
 }

@@ -41,6 +41,7 @@ void UAvaExtrudeModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetad
 	InMetadata.SetName(TEXT("Extrude"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Extrude"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Duplicates and moves points and triangles following their normal direction"));
 #endif
 

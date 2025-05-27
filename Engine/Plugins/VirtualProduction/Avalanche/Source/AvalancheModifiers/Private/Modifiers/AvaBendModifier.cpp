@@ -17,6 +17,7 @@ void UAvaBendModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata
 	InMetadata.SetName(TEXT("Bend"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Bend"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Bend the current geometry shape with a transition between two sides"));
 #endif
 	InMetadata.AddDependency(TEXT("Subdivide"));

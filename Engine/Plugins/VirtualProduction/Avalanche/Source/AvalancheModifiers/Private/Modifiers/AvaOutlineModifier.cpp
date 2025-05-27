@@ -20,6 +20,7 @@ void UAvaOutlineModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetad
 	InMetadata.SetName(TEXT("Outline"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Outline"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Creates a new region inside or outside of a geometry shape"));
 #endif
 

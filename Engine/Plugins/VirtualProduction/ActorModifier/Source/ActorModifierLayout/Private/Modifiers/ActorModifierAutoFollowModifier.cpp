@@ -40,6 +40,7 @@ void UActorModifierAutoFollowModifier::OnModifierCDOSetup(FActorModifierCoreMeta
 	InMetadata.SetName(TEXT("AutoFollow"));
 	InMetadata.SetCategory(TEXT("Layout"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Auto Follow"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Positions an actor relative to another actor using their bounds"));
 #endif
 }

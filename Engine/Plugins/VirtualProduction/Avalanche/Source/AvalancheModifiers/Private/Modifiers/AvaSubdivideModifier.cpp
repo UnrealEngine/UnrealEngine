@@ -18,6 +18,7 @@ void UAvaSubdivideModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMet
 	InMetadata.SetName(TEXT("Subdivide"));
 	InMetadata.SetCategory(TEXT("Geometry"));
 #if WITH_EDITOR
+	InMetadata.SetDisplayName(LOCTEXT("ModifierDisplayName", "Subdivide"));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Adds resolution to the geometry shape by dividing faces or edges into smaller units"));
 #endif
 }
