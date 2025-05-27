@@ -2042,15 +2042,12 @@ void STableTreeView::InternalCreateGroupings()
 
 void STableTreeView::PreChangeGroupings()
 {
-	for (TSharedPtr<FTreeNodeGrouping>& GroupingPtr : CurrentGroupings)
+	// Show columns used in previous groupings.
+	for (const FName& ColumnId : GroupingHiddenColumns)
 	{
-		const FName& ColumnId = GroupingPtr->GetColumnId();
-		if (ColumnId != NAME_None)
-		{
-			// Show columns used in previous groupings.
-			ShowColumn(ColumnId);
-		}
+		ShowColumn(ColumnId);
 	}
+	GroupingHiddenColumns.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2092,7 +2089,12 @@ void STableTreeView::PostChangeGroupings()
 			}
 
 			// Hide columns used in groupings.
-			HideColumn(ColumnId);
+			FTableColumn& Column = *Table->FindColumnChecked(ColumnId);
+			if (Column.IsVisible())
+			{
+				GroupingHiddenColumns.Add(ColumnId);
+				HideColumn(Column);
+			}
 		}
 
 		if (bAdjustHierarchyColumnName)

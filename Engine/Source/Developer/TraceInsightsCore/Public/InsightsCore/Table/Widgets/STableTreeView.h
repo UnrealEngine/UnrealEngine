@@ -593,6 +593,9 @@ protected:
 	/** The groupings actually used in the Grouping async task. */
 	TArray<TSharedPtr<FTreeNodeGrouping>> CurrentAsyncOpGroupings;
 
+	/** The columns hidden when grouping is applied. */
+	TSet<FName> GroupingHiddenColumns;
+
 	//////////////////////////////////////////////////
 	// Sorting
 
