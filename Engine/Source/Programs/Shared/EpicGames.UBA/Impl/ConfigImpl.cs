@@ -43,7 +43,7 @@ namespace EpicGames.UBA.Impl
 			if (_handle != IntPtr.Zero)
 			{
 				//Config_Destroy(_handle); // instance acquired by Config_Load is owned by native side
-				_handle = IntPtr.Zero;
+				//_handle = IntPtr.Zero;
 			}
 		}
 		#endregion
