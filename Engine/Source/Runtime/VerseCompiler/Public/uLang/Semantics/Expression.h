@@ -2623,9 +2623,9 @@ public:
 
     virtual bool MayHaveAttributes() const override { return false; }
 
-    UE_API virtual bool CanFail(const CAstPackage* Package) const override { return false; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return false; }
 
-    UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return this; }
 };
 
 
