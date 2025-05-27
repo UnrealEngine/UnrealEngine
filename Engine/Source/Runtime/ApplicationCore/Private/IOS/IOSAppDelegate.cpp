@@ -1626,6 +1626,12 @@ FCriticalSection RenderSuspend;
 
 	FEmbeddedCommunication::KeepAwake(TEXT("Background"), false);
 
+	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
+	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+		UE_LOG(LogIOS, Warning, TEXT("Background task expired before completing FCoreDelegates::ApplicationWillEnterBackgroundDelegate broadcast"));
+        [[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
+    }];
+	
 	[FIOSAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
 		// the audio context should resume immediately after interrupt, if suspended
@@ -1634,6 +1640,7 @@ FCriticalSection RenderSuspend;
 		FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Broadcast();
 	
 		FEmbeddedCommunication::AllowSleep(TEXT("Background"));
+        [[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 		return true;
 	}];
 }

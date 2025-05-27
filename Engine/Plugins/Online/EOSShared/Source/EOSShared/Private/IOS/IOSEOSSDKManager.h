@@ -14,7 +14,12 @@ public:
 
 	virtual FString GetCacheDirBase() const override;
 private:
+	void OnApplicationForegroundChanged(bool bWillBeOnBackground);
 	void OnAudioInterruptedNotification(bool bInterrupted);
+	void UpdateApplicationStatus(bool bShouldTick);
+
+	bool bIsAppOnBackground;
+	bool bIsAudioInterrupted;
 };
 
 using FPlatformEOSSDKManager = FIOSEOSSDKManager;
