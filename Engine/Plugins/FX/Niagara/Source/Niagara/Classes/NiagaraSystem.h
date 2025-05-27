@@ -503,7 +503,7 @@ public:
 	UPROPERTY(meta = (SkipSystemResetOnChange = "true"))
 	TArray<FNiagaraAssetTagDefinitionReference> AssetTags;
 
-	UPROPERTY(EditAnywhere, Category="Preview", AssetRegistrySearchable, meta = (SkipSystemResetOnChange = "true", AllowedClasses="/Script/MediaAssets.FileMediaSource"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Asset Options", AssetRegistrySearchable, meta = (SkipSystemResetOnChange = "true", AllowedClasses="/Script/MediaAssets.FileMediaSource"))
 	FSoftObjectPath PreviewMoviePath;
 	
 	UPROPERTY()
