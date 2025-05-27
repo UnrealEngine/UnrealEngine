@@ -45,8 +45,8 @@
 #define UE_MT_SCOPED_INSTANCE_WRITE_ACCESS_DETECTOR()
 
 #if WITH_SMARTOBJECT_MT_INSTANCE_LOCK
-#define UE_MT_SCOPED_INSTANCE_READ_LOCK()	FScopeLock ScopedLock(&RuntimeInstanceLock)
-#define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()	FScopeLock ScopedLock(&RuntimeInstanceLock)
+#define UE_MT_SCOPED_INSTANCE_READ_LOCK()	UE::TScopeLock ScopedLock(RuntimeInstanceLock)
+#define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()	UE::TScopeLock ScopedLock(RuntimeInstanceLock)
 #else
 #define UE_MT_SCOPED_INSTANCE_READ_LOCK()
 #define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()

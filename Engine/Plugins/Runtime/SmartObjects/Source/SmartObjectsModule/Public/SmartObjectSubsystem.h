@@ -17,7 +17,7 @@
 #endif
 
 #if WITH_SMARTOBJECT_MT_INSTANCE_LOCK
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #endif
 
 #include "SmartObjectSubsystem.generated.h"
@@ -1619,7 +1619,7 @@ protected:
 
 #if WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 	/** Critical section used to protect read/write operations on a smart object instance and its slots */
-	mutable FCriticalSection RuntimeInstanceLock;
+	mutable FTransactionallySafeCriticalSection RuntimeInstanceLock;
 #endif // WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 
 	uint32 NextFreeUserID = 1;
