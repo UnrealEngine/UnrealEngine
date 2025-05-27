@@ -31,9 +31,6 @@ struct FNiagaraParameterBinding
 #if WITH_EDITORONLY_DATA
 	virtual ~FNiagaraParameterBinding() = default;
 
-	NIAGARA_API bool CanBindTo(FNiagaraTypeDefinition TypeDefinition) const;
-	NIAGARA_API bool CanBindTo(FNiagaraVariableBase InVariable, FNiagaraVariableBase& OutAliasedVariable, FStringView EmitterName) const;
-
 	NIAGARA_API void OnRenameEmitter(FStringView EmitterName);
 	NIAGARA_API void OnRenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, FStringView EmitterName);
 	NIAGARA_API void OnRemoveVariable(const FNiagaraVariableBase& OldVariable, FStringView EmitterName);
@@ -61,7 +58,7 @@ struct FNiagaraParameterBinding
 	TConstArrayView<UClass*> GetAllowedInterfaces() const { return MakeArrayView(AllowedInterfaces); }
 	TConstArrayView<FNiagaraTypeDefinition> GetAllowedTypeDefinitions() const { return MakeArrayView(AllowedTypeDefinitions); }
 
-	NIAGARA_API bool IsSetoToDefault() const;
+	NIAGARA_API bool IsSetToDefault() const;
 	NIAGARA_API void SetToDefault();
 
 	NIAGARA_API FString ToString() const;
