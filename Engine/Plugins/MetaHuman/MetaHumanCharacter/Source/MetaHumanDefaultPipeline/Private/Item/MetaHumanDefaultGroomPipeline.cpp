@@ -184,7 +184,8 @@ void UMetaHumanDefaultGroomPipeline::SetFaceMaterialParameters(
 
 static void TrySetScalarParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
-	if (const float* Value = InstanceParameters.GetValueFloat(PropertyName).TryGetValue())
+	TValueOrError<float, EPropertyBagResult> ValueFloat = InstanceParameters.GetValueFloat(PropertyName);
+	if (const float* Value = ValueFloat.TryGetValue())
 	{
 		Material->SetScalarParameterValueEditorOnly(ParameterName, *Value);
 	}
@@ -192,7 +193,8 @@ static void TrySetScalarParameterFromPropertyBag(UMaterialInstanceConstant* Mate
 
 static void TrySetBooleanScalarParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
-	if (const bool* Value = InstanceParameters.GetValueBool(PropertyName).TryGetValue())
+	TValueOrError<bool, EPropertyBagResult> ValueBool = InstanceParameters.GetValueBool(PropertyName);
+	if (const bool* Value = ValueBool.TryGetValue())
 	{
 		Material->SetScalarParameterValueEditorOnly(ParameterName, *Value ? 1.0f : 0.0f);
 	}
@@ -200,7 +202,8 @@ static void TrySetBooleanScalarParameterFromPropertyBag(UMaterialInstanceConstan
 
 static void TrySetVectorParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
-	if (const FStructView* Value = InstanceParameters.GetValueStruct(PropertyName, TBaseStructure<FLinearColor>::Get()).TryGetValue())
+	TValueOrError<FStructView, EPropertyBagResult> ValueStruct = InstanceParameters.GetValueStruct(PropertyName, TBaseStructure<FLinearColor>::Get());
+	if (const FStructView* Value = ValueStruct.TryGetValue())
 	{
 		Material->SetVectorParameterValueEditorOnly(ParameterName, Value->Get<FLinearColor>());
 	}
@@ -208,7 +211,8 @@ static void TrySetVectorParameterFromPropertyBag(UMaterialInstanceConstant* Mate
 
 static void TrySetTextureParameterFromPropertyBag(UMaterialInstanceConstant* Material, const FInstancedPropertyBag& InstanceParameters, FName ParameterName, FName PropertyName)
 {
-	if (UObject* const* Value = InstanceParameters.GetValueObject(PropertyName, UTexture::StaticClass()).TryGetValue())
+	TValueOrError<UObject*, EPropertyBagResult> ValueObject = InstanceParameters.GetValueObject(PropertyName, UTexture::StaticClass());
+	if (UObject* const* Value = ValueObject.TryGetValue())
 	{
 		Material->SetTextureParameterValueEditorOnly(ParameterName, CastChecked<UTexture>(*Value));
 	}
