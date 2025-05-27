@@ -674,11 +674,6 @@ TSharedRef<FEditorViewportClient> SBasePoseViewport::MakeEditorViewportClient()
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SBasePoseViewport::MakeViewportToolbar()
-{
-	return nullptr;
-}
-
 
 /////////////////////////////////////////////////
 // select folder dialog

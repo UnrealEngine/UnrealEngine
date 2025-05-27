@@ -218,12 +218,6 @@ TSharedRef<FEditorViewportClient> SPreviewTrajectoryViewport::MakeEditorViewport
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SPreviewTrajectoryViewport::MakeViewportToolbar()
-{
-	// Use an empty toolbar
-	return SEditorViewport::MakeViewportToolbar();
-}
-
 FPreviewTrajectoryViewportClient::FPreviewTrajectoryViewportClient(FPreviewScene& InPreviewScene, const TSharedRef<SPreviewTrajectoryViewport>& InPreviewTrajectoryViewport)
 	: FEditorViewportClient(nullptr, &InPreviewScene, StaticCastSharedRef<SEditorViewport>(InPreviewTrajectoryViewport))
 {

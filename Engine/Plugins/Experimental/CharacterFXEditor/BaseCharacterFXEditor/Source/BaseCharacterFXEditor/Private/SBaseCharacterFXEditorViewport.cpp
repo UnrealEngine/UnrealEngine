@@ -18,9 +18,4 @@ void SBaseCharacterFXEditorViewport::RemoveOverlayWidget(TSharedRef<SWidget> Ove
 	ViewportOverlay->RemoveSlot(OverlaidWidget);
 }
 
-TSharedPtr<SWidget> SBaseCharacterFXEditorViewport::MakeViewportToolbar()
-{
-	return SNew(SViewportToolBar);
-}
-
 #undef LOCTEXT_NAMESPACE

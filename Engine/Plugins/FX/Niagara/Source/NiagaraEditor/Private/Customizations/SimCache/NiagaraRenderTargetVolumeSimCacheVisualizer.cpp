@@ -61,7 +61,6 @@ public:
 protected:
 	/** SEditorViewport interface */
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual EVisibility OnGetViewportContentVisibility() const override;
 	virtual void BindCommands() override;
 
@@ -409,11 +408,6 @@ TSharedRef<FEditorViewportClient> SNiagaraVolumeTextureViewport::MakeEditorViewp
 	ViewportClient->VisibilityDelegate.BindSP( this, &SNiagaraVolumeTextureViewport::IsVisible );
 
 	return ViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SNiagaraVolumeTextureViewport::MakeViewportToolbar()
-{
-	return SNew(SBox);
 }
 
 EVisibility SNiagaraVolumeTextureViewport::OnGetViewportContentVisibility() const

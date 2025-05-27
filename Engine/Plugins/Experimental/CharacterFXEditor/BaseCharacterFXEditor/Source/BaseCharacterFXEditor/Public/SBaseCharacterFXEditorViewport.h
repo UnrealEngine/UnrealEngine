@@ -13,7 +13,4 @@ public:
 	// is not helpful here because that gets called just once.
 	virtual void AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, int32 ZOrder = INDEX_NONE);
 	virtual void RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget);
-
-	// SEditorViewport
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 };

@@ -755,11 +755,6 @@ TSharedRef<FEditorViewportClient> SRetargetPoseViewport::MakeEditorViewportClien
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SRetargetPoseViewport::MakeViewportToolbar()
-{
-	return nullptr;
-}
-
 UBatchRetargetSettings* UBatchRetargetSettings::GetInstance()
 {
 	if (!SingletonInstance)
