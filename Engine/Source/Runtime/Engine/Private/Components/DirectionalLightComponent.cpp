@@ -800,7 +800,7 @@ private:
 		const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
 
 		const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
-		const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
+		const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionNoAAMatrix();
 
 		const FVector CameraDirection = ViewMatrix.GetColumn(2);
 		const FVector LightDirection = -GetDirection();
