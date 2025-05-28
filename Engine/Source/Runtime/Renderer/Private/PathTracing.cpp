@@ -109,19 +109,42 @@ FAutoConsoleVariableRef CVarPathTracingVisualize(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingVisualizeLightSamples(
-	TEXT("r.PathTracing.Visualize.LightSamples"),
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeMaxBounces(
+	TEXT("r.PathTracing.Visualize.MaxBounces"),
 	1,
-	TEXT("Number of light samples for the path tracing light sampling visualize mode"),
+	TEXT("Number of light bounces for primary rays visualization mode"),
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingVisualizeIndirectSamples(
-	TEXT("r.PathTracing.Visualize.IndirectSamples"),
-	0,
-	TEXT("Number of indirect samples for the path tracing visualize mode"),
+TAutoConsoleVariable<bool> CVarPathTracingVisualizeEnableEmissive(
+	TEXT("r.PathTracing.Visualize.EnableEmissive"),
+	false,
+	TEXT("Indicates if emissive materials should contribute to scene lighting for primary rays visualization mode"),
 	ECVF_RenderThreadSafe
 );
+
+
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeSamplesPerPixel(
+	TEXT("r.PathTracing.Visualize.SamplesPerPixel"),
+	1,
+	TEXT("Number of samples for primary rays visualization mode"),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<bool> CVarPathTracingVisualizeIndirectGuiding(
+	TEXT("r.PathTracing.Visualize.IndirectGuiding"),
+	false,
+	TEXT("Should indirect rays use path guiding to improve quality?"),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeIndirectGuidingHashSize(
+	TEXT("r.PathTracing.Visualize.IndirectGuiding.HashSize"),
+	1024 * 1024,
+	TEXT("Size of the hash grid to use for storing path guiding information (automatically rounded up to nearest power of 2)"),
+	ECVF_RenderThreadSafe
+);
+
 
 TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
@@ -773,6 +796,7 @@ struct FPathTracingState
 	TRefCountPtr<IPooledRenderTarget> DepthRT;
 	TRefCountPtr<FRDGPooledBuffer> VarianceBuffer;
 	TRefCountPtr<IPooledRenderTarget> CloudAccelerationMap;
+	TRefCountPtr<FRDGPooledBuffer> MarkovChainStateGrid;
 
 	// Cache to improve the stability when frame denoising (SPP=r.pathtracing.SamplesPerPixel) is used in animation rendering
 	TRefCountPtr<IPooledRenderTarget> LastDenoisedRadianceRT;
@@ -1390,15 +1414,24 @@ class FPathTracingDebugRG : public FGlobalShader
 	SHADER_USE_ROOT_PARAMETER_STRUCT(FPathTracingDebugRG, FGlobalShader)
 
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSER>;
+	class FUsePrimaryRays : SHADER_PERMUTATION_BOOL("PATH_TRACER_PRIMARY_RAYS");
+	using FPermutationDomain = TShaderPermutationDomain<FUseSER, FUsePrimaryRays>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// Only compile SER extensions on platforms that could support it
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FUseSER>() && !FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(Parameters.Platform))
+		if (PermutationVector.Get<FUseSER>())
 		{
-			return false;
+			// SER only makes sense in the PrimaryRays mode
+			if (!PermutationVector.Get<FUsePrimaryRays>())
+			{
+				return false;
+			}
+			// Only compile SER extensions on platforms that could support it
+			if (!FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(Parameters.Platform))
+			{
+				return false;
+			}
 		}
 
 		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
@@ -1425,10 +1458,14 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  RWSceneDepth)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FMarkovChainState>, MarkovChainStateGrid)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER(int32, DebugMode)
-		SHADER_PARAMETER(int32, NumLightSamples)
-		SHADER_PARAMETER(int32, NumIndirectSamples)
+		SHADER_PARAMETER(int32, SamplesPerPixel)
+		SHADER_PARAMETER(int32, MaxBounces)
+		SHADER_PARAMETER(int32, EnableEmissive)
+		SHADER_PARAMETER(uint32, MarkovChainStateGridSize)
+		SHADER_PARAMETER(uint32, UsePathGuiding)
 
 
 		// scene lights
@@ -3239,12 +3276,12 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 	if (ViewFamily.EngineShowFlags.PathTracing
 		&& PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
 	{
-		if (GetPathTracingVisualizationMode() >= 0)
+		if (int DebugMode = GetPathTracingVisualizationMode(); DebugMode >= 0)
 		{
 			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-
 			FPathTracingDebugRG::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER);
+			PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS);
 			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
 			OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 		}
@@ -3443,16 +3480,34 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			TexCreate_ShaderResource | TexCreate_UAV);
 		FRDGTextureRef DepthTexture    = GraphBuilder.CreateTexture(DepthDesc, TEXT("PathTracer.Depth"));
 
+		FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
+		FRDGBuffer* MarkovChainStateGrid = nullptr;
+		uint32 MarkovChainStateGridHashSize = FMath::RoundUpToPowerOfTwo(CVarPathTracingVisualizeIndirectGuidingHashSize.GetValueOnRenderThread());
+		if (PathTracingState->MarkovChainStateGrid && PathTracingState->MarkovChainStateGrid->Desc.NumElements == MarkovChainStateGridHashSize)
+		{
+			// ok to re-use previous grid
+			MarkovChainStateGrid = GraphBuilder.RegisterExternalBuffer(PathTracingState->MarkovChainStateGrid, TEXT("PathTracer.MarkovChainStateGrid"));
+		}
+		else
+		{
+			// need to make a new grid and initialize it to all zeros
+			MarkovChainStateGrid = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FMarkovChainState), MarkovChainStateGridHashSize), TEXT("PathTracer.MarkovChainStateGrid"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MarkovChainStateGrid), 0);
+		}
 
 		FPathTracingDebugRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingDebugRG::FParameters>();
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneColorOutputTexture);
 		PassParameters->RWSceneDepth = GraphBuilder.CreateUAV(DepthTexture);
 		PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base);
+		PassParameters->UsePathGuiding = CVarPathTracingVisualizeIndirectGuiding.GetValueOnRenderThread();
+		PassParameters->MarkovChainStateGrid = GraphBuilder.CreateUAV(MarkovChainStateGrid);
+		PassParameters->MarkovChainStateGridSize = MarkovChainStateGridHashSize;
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->DebugMode = DebugMode;
 
-		PassParameters->NumLightSamples = CVarPathTracingVisualizeLightSamples.GetValueOnRenderThread();
-		PassParameters->NumIndirectSamples = CVarPathTracingVisualizeIndirectSamples.GetValueOnRenderThread();
+		PassParameters->SamplesPerPixel = CVarPathTracingVisualizeSamplesPerPixel.GetValueOnRenderThread();
+		PassParameters->MaxBounces = CVarPathTracingVisualizeMaxBounces.GetValueOnRenderThread();
+		PassParameters->EnableEmissive = CVarPathTracingVisualizeEnableEmissive.GetValueOnRenderThread();
 		SetLightParameters(
 			GraphBuilder,
 			Scene,
@@ -3471,9 +3526,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 
 		const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-		FPathTracingDebugRG::FPermutationDomain Permutation;
-		Permutation.Set<FPathTracingDebugRG::FUseSER>(bUseSER);
-		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, Permutation);
+		FPathTracingDebugRG::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER);
+		PermutationVector.Set<FPathTracingDebugRG::FUsePrimaryRays>(DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS);
+		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
 		ClearUnusedGraphResources(RayGenShader, PassParameters);
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Path Tracing Visualize"),
@@ -3518,6 +3574,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				DisplayParameters);
 		}
 
+		GraphBuilder.QueueBufferExtraction(MarkovChainStateGrid, &PathTracingState->MarkovChainStateGrid);
 		return;
 	}
 

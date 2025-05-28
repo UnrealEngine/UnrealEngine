@@ -88,6 +88,17 @@ struct FRayTracingDecal
 };
 HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure should be aligned to 32 bytes for optimal access on the GPU");
 
+struct FMarkovChainState
+{
+    float3 		WeightedTarget;
+    float 		WeightSum;
+	float 		WeightedCosine;
+    uint 		N;
+    uint        Hash2; // second hash for resolving collisions
+	uint        Padding0; // for alignment
+};
+HLSL_STATIC_ASSERT(sizeof(FMarkovChainState) == 32, "");
+
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
@@ -95,5 +106,6 @@ using FRTLightingData = UE::HLSL::FRTLightingData;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;
+using FMarkovChainState = UE::HLSL::FMarkovChainState;
 
 #endif
