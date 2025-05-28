@@ -34,7 +34,7 @@ using FStreamableDelegateWithHandle = TDelegate<void(TSharedPtr<struct FStreamab
 using FStreamableUpdateDelegate = TDelegate<void(TSharedRef<struct FStreamableHandle>)>;
 
 /** EXPERIMENTAL - download priority */
-using FStreamableDownloadPriority = int32;
+using FStreamableDownloadPriority = int16;
 
 namespace UE::StreamableManager::Private
 {
