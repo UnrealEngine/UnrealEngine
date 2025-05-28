@@ -180,6 +180,7 @@
 			__attribute__((always_inline)) TTSANSafeValue& operator=(const TTSANSafeValue& Other)
 			{
 				Value.store((T)Other, std::memory_order_relaxed);
+				return *this;
 			}
 
 			template <typename OtherType>
