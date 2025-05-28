@@ -38,6 +38,7 @@ namespace uba
 		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
+		virtual bool FlushWork(u32 timeoutMs = 0) = 0;
 
 		u32 TrackWorkStart(const StringView& desc, const Color& color);
 		void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0);
@@ -59,10 +60,10 @@ namespace uba
 	public:
 		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWrk"));
 		virtual ~WorkManagerImpl();
-		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override;
-		virtual u32 GetWorkerCount() override;
-		virtual void DoWork(u32 count = 1) override;
-		bool FlushWork(u32 timeoutMs = 0);
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
+		virtual u32 GetWorkerCount() override final;
+		virtual void DoWork(u32 count = 1) override final;
+		virtual bool FlushWork(u32 timeoutMs = 0) override final;
 
 	private:
 		struct Worker;

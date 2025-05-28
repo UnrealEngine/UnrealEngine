@@ -85,6 +85,7 @@ namespace uba
 		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, const Color& color = ColorWork, bool highPriority = false) override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual u32 GetWorkerCount() override final;
+		virtual bool FlushWork(u32 timeoutMs = 0) override final;
 
 		struct ClientStats
 		{

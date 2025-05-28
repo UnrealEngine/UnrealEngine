@@ -136,8 +136,8 @@ namespace uba
 		virtual ~StorageImpl();
 
 		bool LoadCasTable(bool logStats = true, bool alwaysCheckAllFiles = false, bool* outWasTerminated = nullptr);
-		bool CheckCasContent(u32 workerCount);
-		bool CheckFileTable(const tchar* searchPath, u32 workerCount);
+		bool CheckCasContent();
+		bool CheckFileTable(const tchar* searchPath);
 		const tchar* GetTempPath();
 
 		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) override;

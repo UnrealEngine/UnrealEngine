@@ -546,7 +546,7 @@ namespace uba
 		bool exit = false;
 		if (deleteCas)
 		{
-			WorkManagerImpl workManager(0);
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/DelCas"));
 			StorageImpl(StorageCreateInfo(g_rootDir.data, logWriter, workManager)).DeleteAllCas();
 			for (u32 i=0; i!=agentCount; ++i)
 			{
@@ -559,7 +559,7 @@ namespace uba
 
 		if (!addCas.empty())
 		{
-			WorkManagerImpl workManager(0);
+			WorkManagerImpl workManager(maxProcessCount);
 			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
@@ -572,26 +572,26 @@ namespace uba
 
 		if (checkCas)
 		{
-			WorkManagerImpl workManager(0);
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/ChkCasC"));
 			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
-			if (!storage.CheckCasContent(DefaultProcessorCount))
+			if (!storage.CheckCasContent())
 				return false;
 			exit = true;
 		}
 
 		if (!checkFileTable.empty())
 		{
-			WorkManagerImpl workManager(0);
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/ChkFTbl"));
 			StorageCreateInfo storageInfo(g_rootDir.data, logWriter, workManager);
 			storageInfo.casCapacityBytes = 0;
 			storageInfo.storeCompressed = storeCompressed;
 			StorageImpl storage(storageInfo);
 			if (!storage.LoadCasTable())
 				return false;
-			if (!storage.CheckFileTable(checkFileTable.data(), DefaultProcessorCount))
+			if (!storage.CheckFileTable(checkFileTable.data()))
 				return false;
 			exit = true;
 		}
@@ -621,7 +621,7 @@ namespace uba
 			if (!client.Init(cii))
 				return false;
 			bool success = true;
-			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWrk/ChkCas2"));
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/ChkCas2"));
 			storageServer.TraverseAllCasFiles([&](const CasKey& casKey, u64 size)
 				{
 					workManager.AddWork([&, casKey](const WorkContext&)
@@ -673,7 +673,7 @@ namespace uba
 		u64 testCompressOriginalSize = 0;
 		if (!testCompress.empty())
 		{
-			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWrk/TstComp"));
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/TstComp"));
 
 			FileAccessor fa(logger, testCompress.c_str());
 			if (!fa.OpenMemoryRead())
@@ -703,7 +703,7 @@ namespace uba
 
 		if (!testDecompress.empty())
 		{
-			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWrk/TstDecm"));
+			WorkManagerImpl workManager(maxProcessCount, TC("UbaWrk/TstDecm"));
 
 			FileAccessor fa(logger, testDecompress.c_str());
 			if (!fa.OpenMemoryRead())

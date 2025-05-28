@@ -983,6 +983,11 @@ namespace uba
 		return m_maxWorkerCount;
 	}
 
+	bool NetworkServer::FlushWork(u32 timeoutMs)
+	{
+		return m_logger.Error(TC("NetworkServer::FlushWork not implemented"));
+	}
+
 	MutableLogger& NetworkServer::GetLogger()
 	{
 		return m_logger;

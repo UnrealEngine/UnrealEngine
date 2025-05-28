@@ -1222,7 +1222,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::CheckCasContent(u32 workerCount)
+	bool StorageImpl::CheckCasContent()
 	{
 		StringBuffer<> casRoot;
 		casRoot.Append(m_rootDir.data, m_rootDir.count - 1);
@@ -1243,7 +1243,6 @@ namespace uba
 			};
 
 		m_logger.Info(TC("Traverse cas database..."));
-		WorkManagerImpl workManager(workerCount, TC("UbaWrk/ChkCasC"));
 		u32 entryCount = 0;
 		u32 errorCount = 0;
 		u64 newestWrittenError = 0;
@@ -1251,7 +1250,7 @@ namespace uba
 		TraverseAllCasFiles(casRoot.data, [&](const StringBufferBase& fullPath, const DirectoryEntry& e)
 			{
 				++entryCount;
-				workManager.AddWork([&, filePath = fullPath.ToString(), name = TString(e.name), lastWritten = e.lastWritten](const WorkContext&)
+				m_workManager.AddWork([&, filePath = fullPath.ToString(), name = TString(e.name), lastWritten = e.lastWritten](const WorkContext&)
 					{
 						StringBuffer<> timeStr;
 						writeTimeAgo(timeStr, lastWritten);
@@ -1303,7 +1302,7 @@ namespace uba
 			});
 		m_logger.Info(TC("Validating %u entries..."), entryCount);
 
-		workManager.FlushWork();
+		m_workManager.FlushWork();
 
 		StringBuffer<> newestLastWrittenStr;
 		writeTimeAgo(newestLastWrittenStr, newestWrittenError);
@@ -1315,10 +1314,9 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::CheckFileTable(const tchar* searchPath, u32 workerCount)
+	bool StorageImpl::CheckFileTable(const tchar* searchPath)
 	{
 		m_logger.Info(TC("Searching %s to check files against file table..."), searchPath);
-		WorkManagerImpl workManager(workerCount, TC("UbaWrk/ChkFTbl"));
 
 		List<TString> directories;
 		directories.push_back(searchPath);
@@ -1351,7 +1349,7 @@ namespace uba
 					u64 lastWritten = e.lastWritten;
 					u64 size = e.size;
 
-					workManager.AddWork([&, p = path.ToString(), lastWritten, size](const WorkContext&)
+					m_workManager.AddWork([&, p = path.ToString(), lastWritten, size](const WorkContext&)
 						{
 							++foundFiles;
 							StringKey key = ToStringKey(p.data(), p.size());
@@ -1388,7 +1386,7 @@ namespace uba
 						}, 1, TC("CheckFileTable"));
 				});
 		}
-		workManager.FlushWork();
+		m_workManager.FlushWork();
 
 		m_logger.Info(TC("Done. %u errors found. Searched %u files where %u was tracked and %u matched table."), errorCount.load(), foundFiles.load(), trackedFiles.load(), testedFiles.load(), TimeToText(GetTime() - startTime).str);
 
@@ -1432,14 +1430,13 @@ namespace uba
 	{
 		u32 deleteCount = 0;
 
-		WorkManagerImpl workManager(GetLogicalProcessorCount(), TC("UbaWrk/DelCas"));
 		{
 			Atomic<u32> atomicDeleteCount;
 			TraverseDir(m_logger, m_rootDir, [&](const DirectoryEntry& e)
 				{
 					if (!IsDirectory(e.attributes))
 						return;
-					workManager.AddWork([&, name = TString(e.name)](const WorkContext&)
+					m_workManager.AddWork([&, name = TString(e.name)](const WorkContext&)
 						{
 							StringBuffer<> fullPath;
 							fullPath.Append(m_rootDir).Append(name);
@@ -1448,7 +1445,7 @@ namespace uba
 							atomicDeleteCount += deleteCountTemp;
 						}, 1, TC("DeleteAllCas"));
 				});
-			workManager.FlushWork();
+			m_workManager.FlushWork();
 			deleteCount += atomicDeleteCount;
 		}
 
