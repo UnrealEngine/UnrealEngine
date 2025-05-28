@@ -35,9 +35,11 @@ public:
 		const bool IsFloat() const { return Type == 0; }
 		const bool IsInt32() const { return Type == 1; }
 		const uint32 GetOffset() const { return Offset; }
+		const uint32 GetNum() const { return Num; }
 
 		uint16	Type	: 1	 = 0;
 		uint16	Offset	: 15 = 0;
+		uint16	Num = 0;
 	};
 
 	struct FRequiredComponentOffset

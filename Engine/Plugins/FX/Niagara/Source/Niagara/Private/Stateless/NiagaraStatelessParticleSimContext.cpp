@@ -233,6 +233,50 @@ namespace NiagaraStateless
 			ModuleRandomSeed = Callback.RandomSeedOffset;
 			Callback.Function(*this);
 		}
+
+		// Perform compaction is needed
+		if (bNeedsParticleKillCompaction)
+		{
+			CompactDeadParticles();
+		}
+	}
+
+	void FParticleSimulationContext::CompactDeadParticles()
+	{
+		const FParticleSimulationExecData* ExecData = EmitterData->ParticleSimExecData;
+
+		int32* ParticleAlive = GetParticleAlive();
+		for (int32 iParticle=int32(NumInstances-1); iParticle >= 0; --iParticle)
+		{
+			if (ParticleAlive[iParticle] != 0)
+			{
+				continue;
+			}
+
+			--NumInstances;
+			if (iParticle >= int32(NumInstances))
+			{
+				continue;
+			}
+
+			for ( int32 iComponent=0; iComponent < int32(EParticleComponent::Num); ++iComponent )
+			{
+				uint32* ComponentData = static_cast<uint32*>(RequiredComponents[iComponent]);
+				ComponentData[iParticle] = ComponentData[NumInstances];
+			}
+			for (int32 iVariable=0; iVariable < VariableComponents.Num(); ++iVariable)
+			{
+				uint8* VariableOutput = VariableComponents[iVariable];
+
+				const uint32 NumComponents = ExecData->VariableComponentOffsets[iVariable].GetNum();
+				for (uint32 iComponent=0; iComponent < NumComponents; ++iComponent)
+				{
+					uint32* ComponentData = reinterpret_cast<uint32*>(VariableOutput);
+					ComponentData[iParticle] = ComponentData[NumInstances];
+					VariableOutput += BufferStride;
+				}
+			}
+		}
 	}
 
 	const FQuat4f& FParticleSimulationContext::GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const

@@ -54,6 +54,12 @@ void UNiagaraStatelessModule_CalculateAccurateVelocity::BuildEmitterData(const F
 	BuildContext.AddParticleSimulationExecSimulate(&ParticleSimulate);
 }
 
+void UNiagaraStatelessModule_CalculateAccurateVelocity::SetShaderParameters(const FNiagaraStatelessSetShaderParameterContext& SetShaderParameterContext) const
+{
+	using namespace NSMCalculateAccurateVelocityPrivate;
+
+	const FModuleBuiltData* ModuleBuiltData = SetShaderParameterContext.ReadBuiltData<FModuleBuiltData>();
+}
 
 #if WITH_EDITORONLY_DATA
 void UNiagaraStatelessModule_CalculateAccurateVelocity::GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const

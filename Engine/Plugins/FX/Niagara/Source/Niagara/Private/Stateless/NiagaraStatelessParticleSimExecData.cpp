@@ -21,12 +21,14 @@ namespace NiagaraStateless
 				check(VariableLayout.GetNumInt32Components() == 0 && VariableLayout.GetNumHalfComponents() == 0);
 				VariableComponentOffsets[i].Type	= 0;
 				VariableComponentOffsets[i].Offset	= VariableLayout.GetFloatComponentStart();
+				VariableComponentOffsets[i].Num		= VariableLayout.GetNumFloatComponents();
 			}
 			else if (VariableLayout.GetNumInt32Components() > 0)
 			{
 				check(VariableLayout.GetNumFloatComponents() == 0 && VariableLayout.GetNumHalfComponents() == 0);
 				VariableComponentOffsets[i].Type	= 1;
 				VariableComponentOffsets[i].Offset	= VariableLayout.GetInt32ComponentStart();
+				VariableComponentOffsets[i].Num		= VariableLayout.GetNumInt32Components();
 			}
 			else
 			{

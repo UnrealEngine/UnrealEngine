@@ -14,6 +14,7 @@ class UNiagaraStatelessModule_CalculateAccurateVelocity : public UNiagaraStatele
 
 public:
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
+	virtual void SetShaderParameters(const FNiagaraStatelessSetShaderParameterContext& SetShaderParameterContext) const override;
 
 #if WITH_EDITORONLY_DATA
 	virtual void GetOutputVariables(TArray<FNiagaraVariableBase>& OutVariables) const override;

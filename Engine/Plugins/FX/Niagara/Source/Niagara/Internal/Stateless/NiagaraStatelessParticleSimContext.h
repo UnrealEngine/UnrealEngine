@@ -42,6 +42,7 @@ public:
 
 private:
 	void SimulateInternal(int32 EmitterRandomSeed, float EmitterAge, float DeltaTime, FSpawnInfoShaderParameters& SpawnParameters, uint32 ActiveParticles);
+	void CompactDeadParticles();
 
 public:
 	uint32 GetNumInstances() const { return NumInstances; }
@@ -51,6 +52,9 @@ public:
 	float GetInvDeltaTime() const { return InvDeltaTime; }
 
 	const FQuat4f& GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const;
+
+	// When modifying particle alive you need to notify the simulation that it needs to compact killed instances or not
+	void SetNeedsParticleKillCompaction(bool bNeedsCompaction) const { bNeedsParticleKillCompaction |= bNeedsCompaction; }
 
 	// Get a pointer to required particle components
 	int32* GetParticleAlive() const { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::Alive)]); }
@@ -233,6 +237,8 @@ private:
 	uint32									BufferStride = 0;
 	uint8*									BufferFloatData = nullptr;
 	uint8*									BufferInt32Data = nullptr;
+
+	mutable bool							bNeedsParticleKillCompaction = false;
 
 	void*									RequiredComponents[int32(EParticleComponent::Num)] = {};
 	TArray<uint8*, TInlineAllocator<16>>	VariableComponents;
