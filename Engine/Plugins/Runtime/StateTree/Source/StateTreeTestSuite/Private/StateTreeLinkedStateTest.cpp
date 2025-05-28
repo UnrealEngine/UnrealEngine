@@ -932,12 +932,6 @@ struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		if (AutoRTFM::IsTransactional())
-		{
-			// AddExpectedError is currently not supported in AutoRTFM.
-			return true;
-		}
-
 		//Tree 1
 		//	Root
 		//		StateLinkedTree1 (Tree2) -> Next
@@ -1045,7 +1039,7 @@ struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
 			}
 
 			{
-				GetTestRunner().AddExpectedError(TEXT("Trying to recursively enter subtree"), EAutomationExpectedErrorFlags::Contains, 1);
+				GetTestRunner().AddExpectedErrorPlain(TEXT("Trying to recursively enter subtree"), EAutomationExpectedErrorFlags::Contains, 1);
 
 				EStateTreeRunStatus Status = Exec.Start();
 				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);

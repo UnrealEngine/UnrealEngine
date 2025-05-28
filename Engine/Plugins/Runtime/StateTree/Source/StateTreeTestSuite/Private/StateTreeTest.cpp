@@ -2057,12 +2057,6 @@ struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
 	{
-		if (AutoRTFM::IsTransactional())
-		{
-			// AddExpectedError is currently not supported in AutoRTFM.
-			return true;
-		}
-
 		//Tree 1
 		//	Root (with task that runs Tree 1)
 
@@ -2090,7 +2084,7 @@ struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
 			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 			{
-				GetTestRunner().AddExpectedError(TEXT("Trying to start a new parallel tree from the same tree"), EAutomationExpectedErrorFlags::Contains, 1);
+ 				GetTestRunner().AddExpectedErrorPlain(TEXT("Trying to start a new parallel tree from the same tree"), EAutomationExpectedErrorFlags::Contains, 1);
 
 				EStateTreeRunStatus Status = Exec.Start();
 				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
