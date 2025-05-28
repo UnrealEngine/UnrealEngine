@@ -296,7 +296,6 @@ private:
 	TSharedPtr<SCustomizableObjectEditorViewportTabBody> Viewport;
 	TSharedPtr<IDetailsView> CustomizableInstanceDetailsView;
 
-	TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> CustomizableObjectEditorAdvancedPreviewSettings;
 	
 	/** Level of Details Settings widget. */
 	TSharedPtr<SLevelOfDetailSettings> LevelOfDetailSettings;
@@ -326,7 +325,7 @@ private:
 	TObjectPtr<UUpdateClassWrapperClass> HelperCallback;
 
 	/** Scene preview settings widget */
-	TSharedPtr<SWidget> AdvancedPreviewSettingsWidget;
+	TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> AdvancedPreviewSettingsWidget;
 
 	/** Pose asset when doing drag and drop of an UPoseAsset to the viewport */
 	UPoseAsset* PoseAsset;

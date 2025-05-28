@@ -2,13 +2,8 @@
 
 #include "MuCOE/CustomizableObjectInstanceEditor.h"
 
-#include "AdvancedPreviewSceneModule.h"
-#include "Animation/AnimSingleNodeInstance.h"
-#include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/PoseAsset.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserModule.h"
-#include "CustomizableObjectCustomSettings.h"
 #include "CustomizableObjectEditor.h"
 #include "DetailsViewArgs.h"
 #include "FileHelpers.h"
@@ -17,7 +12,6 @@
 #include "IContentBrowserSingleton.h"
 #include "IDetailsView.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCOE/CustomizableObjectEditorActions.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
@@ -25,16 +19,12 @@
 #include "MuCOE/CustomizableObjectInstanceEditorActions.h"
 #include "MuCOE/CustomizableObjectPreviewScene.h"
 #include "MuCOE/SCustomizableObjectEditorTextureAnalyzer.h"
-#include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "PropertyEditorModule.h"
 #include "SCustomizableObjectEditorAdvancedPreviewSettings.h"
 #include "SCustomizableObjectEditorViewport.h"
-#include "Selection.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "Animation/SkeletalMeshActor.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 
 class FAdvancedPreviewScene;
@@ -283,37 +273,31 @@ void FCustomizableObjectInstanceEditor::InitCustomizableObjectInstanceEditor( co
 	bOnlyRelevantParameters = InCustomizableObjectInstance->GetPrivate()->bShowOnlyRelevantParameters;
 	bOnlyRuntimeParameters = InCustomizableObjectInstance->GetPrivate()->bShowOnlyRuntimeParameters;
 	
-	FAdvancedPreviewSceneModule& AdvancedPreviewSceneModule = FModuleManager::LoadModuleChecked<FAdvancedPreviewSceneModule>("AdvancedPreviewScene");
-
 	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = StaticCastSharedPtr<FAdvancedPreviewScene>(Viewport->GetPreviewScene());
 
-	CustomizableObjectEditorAdvancedPreviewSettings = SNew(SCustomizableObjectEditorAdvancedPreviewSettings, AdvancedPreviewScene.ToSharedRef())
+	AdvancedPreviewSettingsWidget = SNew(SCustomizableObjectEditorAdvancedPreviewSettings, AdvancedPreviewScene.ToSharedRef())
 		.CustomSettings(CustomSettings)
 		.CustomizableObjectEditor(SharedThis(this).ToWeakPtr());
 	
-	AdvancedPreviewSettingsWidget = CustomizableObjectEditorAdvancedPreviewSettings;
+	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectInstanceEditor_Layout_v2.2" );
 
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectInstanceEditor_Layout_v2.1" )
-	->AddArea
+	StandaloneDefaultLayout->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
 		->Split
 		(
 			FTabManager::NewStack()
-			->SetSizeCoefficient(0.8f)
+			->SetSizeCoefficient(0.7f)
+			->SetHideTabWell(true)
 			->AddTab(ViewportTabId, ETabState::OpenedTab)
 		)
 		->Split
 		(
 			FTabManager::NewStack()
-			->SetSizeCoefficient(0.2f)
+			->SetSizeCoefficient(0.3f)
 			->AddTab(InstancePropertiesTabId, ETabState::OpenedTab)
-		)
-		->Split
-		(
-			FTabManager::NewStack()
-			->SetSizeCoefficient(0.2f)
 			->AddTab(AdvancedPreviewSettingsTabId, ETabState::OpenedTab)
+			->SetForegroundTab(InstancePropertiesTabId)
 		)
 	);
 
@@ -327,7 +311,7 @@ void FCustomizableObjectInstanceEditor::InitCustomizableObjectInstanceEditor( co
 	RegenerateMenusAndToolbars();
 
 	// Clears selection highlight.
-	OnInstancePropertySelectionChanged(NULL);
+	OnInstancePropertySelectionChanged(nullptr);
 	
 	if (UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject())
 	{
@@ -337,7 +321,6 @@ void FCustomizableObjectInstanceEditor::InitCustomizableObjectInstanceEditor( co
 		OnCustomizableObjectStatusChanged(FCustomizableObjectStatusTypes::EState::Loading, CustomizableObjectPrivate->Status.Get()); // Fake we are still in the loading phase.
 
 		int32 StateParameterCount = CustomizableObject->GetStateParameterCount(CustomizableObjectInstance->GetCurrentState());
-		int32 ParameterCount = CustomizableObject->GetParameterCount();
 
 		if (StateParameterCount == 0)
 		{
@@ -588,7 +571,7 @@ UCustomizableObjectEditorProperties* FCustomizableObjectInstanceEditor::GetEdito
 
 TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> FCustomizableObjectInstanceEditor::GetAdvancedPreviewSettings()
 {
-	return CustomizableObjectEditorAdvancedPreviewSettings;
+	return AdvancedPreviewSettingsWidget;
 }
 
 

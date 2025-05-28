@@ -12,14 +12,12 @@
 #include "IDetailGroup.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "ScopedTransaction.h"
-#include "Serialization/BufferArchive.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Math/Transform.h"
 #include "PropertyCustomizationHelpers.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "AssetThumbnail.h"
@@ -31,7 +29,6 @@
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -227,16 +224,20 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 		.OnCheckStateChanged(this, &FCustomizableInstanceDetails::OnUseUIThumbnailsSelectionChanged)
 	];
 
-
-	TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
-	if (UCustomizableObjectEditorProperties* EditorProperties = Editor->GetEditorProperties())
+	// Gameplay filters property
 	{
-		IDetailPropertyRow* FilterPropertyRow = VisibilitySettingsCategory.AddExternalObjectProperty({ EditorProperties }, FName("Filter"));
-		FilterPropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::Refresh));
-
-		Filter = EditorProperties->Filter.GameplayTagsFilter;
-		FilterType = EditorProperties->Filter.GameplayTagsFilterType;
+		TSharedPtr<ICustomizableObjectInstanceEditor> Editor = GetEditorChecked();
+		if (UCustomizableObjectEditorProperties* EditorProperties = Editor->GetEditorProperties())
+		{
+			IDetailPropertyRow* FilterPropertyRow = VisibilitySettingsCategory.AddExternalObjectProperty({ EditorProperties }, GET_MEMBER_NAME_CHECKED(UCustomizableObjectEditorProperties, Filter));
+			check(FilterPropertyRow);
+			FilterPropertyRow->GetPropertyHandle()->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableInstanceDetails::Refresh));
+		
+			Filter = EditorProperties->Filter.GameplayTagsFilter;
+			FilterType = EditorProperties->Filter.GameplayTagsFilterType;
+		}
 	}
+
 
 	// Copy, Paste and Reset FParameters
 	ParametersCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_CopyPasteResetButtons", "Copy Paste Reset"))
@@ -270,7 +271,7 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 		[
 			SNew(SButton)
 			.HAlign(HAlign_Center)
-			.Text(LOCTEXT("Reset_Integer_Paramaters", "Reset parameters"))
+			.Text(LOCTEXT("Reset_Integer_Parameters", "Reset parameters"))
 			.OnClicked(this, &FCustomizableInstanceDetails::OnResetAllParameters)
 			.IsEnabled(CustomInstance->HasAnyParameters())
 			.ToolTipText(FText::FromString(FString("Clear the preview Instance parameters")))
@@ -278,13 +279,11 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	];
 
 	// FParameters Widgets
-	bool bHiddenParamsRuntime = GenerateParametersView(ParametersCategory);
-
-	if (bHiddenParamsRuntime)
+	if (bool bHiddenParamsRuntime = GenerateParametersView(ParametersCategory))
 	{
-		FText HiddenParamsRuntimeMessage = LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntime", "Parameters are hidden due to their Runtime type. \nUncheck the Only Runtime checkbox to see them.");
+		FText HiddenParamsRuntimeMessage = LOCTEXT("CustomizableInstanceDetails_HiddenParamsRuntime", "Parameters are hidden due to their Runtime type. \nUncheck the Only Runtime checkbox to see them.");
 
-		ParametersCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntimeRow", "Parameters are hidden"))
+		ParametersCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_HiddenParamsRuntimeRow", "Parameters are hidden"))
 		[
 			SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()

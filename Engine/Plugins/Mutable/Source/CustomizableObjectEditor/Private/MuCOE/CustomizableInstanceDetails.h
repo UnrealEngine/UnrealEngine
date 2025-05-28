@@ -194,14 +194,14 @@ private:
 	/** True when a slider is being edited*/
 	bool bUpdatingSlider = false;
 
-	/** Array to store dynamic brushes. Neede because an image widget only stores a pointer to a Brush. */
+	/** Array to store dynamic brushes. Needed because an image widget only stores a pointer to a Brush. */
 	TArray< TSharedPtr<class FDeferredCleanupSlateBrush> > DynamicBrushes;
 
-	// Unique transaction pointer to allow transactions that start and finish in different funtion scopes.
+	// Unique transaction pointer to allow transactions that start and finish in different function scopes.
 	TUniquePtr<FScopedTransaction> Transaction;
 
 	//** Editor gameplay tags filter and filter type. Used to filter int parameter options. */
 	FGameplayTagContainer Filter;
-	EGameplayContainerMatchType FilterType;
+	EGameplayContainerMatchType FilterType = EGameplayContainerMatchType::Any;
 };
 
