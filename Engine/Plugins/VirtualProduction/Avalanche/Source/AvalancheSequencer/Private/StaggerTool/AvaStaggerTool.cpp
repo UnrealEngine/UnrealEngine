@@ -616,7 +616,7 @@ void FAvaStaggerTool::Stagger()
 	}
 }
 
-bool FAvaStaggerTool::IsAutoAppying() const
+bool FAvaStaggerTool::IsAutoApplying() const
 {
 	return Settings->bAutoApply;
 }

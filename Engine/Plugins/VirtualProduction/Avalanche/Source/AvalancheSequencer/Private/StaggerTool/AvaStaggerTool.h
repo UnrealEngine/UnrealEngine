@@ -40,7 +40,7 @@ public:
 
 	void Stagger();
 
-	bool IsAutoAppying() const;
+	bool IsAutoApplying() const;
 
 	void OnSequencerSelectionChanged();
 
