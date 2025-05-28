@@ -82,9 +82,6 @@ namespace UnrealBuildTool
 
 		public string? OutputFile => Inner.OutputFile;
 
-		[Obsolete("Deprecated in UE5.5 - No longer used in engine.")]
-		public bool bUsesSteam => Inner.bUsesSteam;
-
 		public bool bUsesCEF3 => Inner.bUsesCEF3;
 
 		public bool bUsesSlate => Inner.bUsesSlate;
@@ -142,29 +139,11 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMVerify => Inner.bAutoRTFMVerify;
 		public bool bAutoRTFMClosedStaticLinkage => Inner.bAutoRTFMClosedStaticLinkage;
 
-		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
-		public bool bCompileChaos => Inner.bCompileChaos;
-
-		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
-		public bool bUseChaos => Inner.bUseChaos;
-
 		public bool bUseChaosMemoryTracking => Inner.bUseChaosMemoryTracking;
 
 		public bool bCompileChaosVisualDebuggerSupport => Inner.bCompileChaosVisualDebuggerSupport;
 
 		public bool bUseChaosChecked => Inner.bUseChaosChecked;
-
-		[Obsolete("Deprecated in UE5.1 - No longer used in engine.")]
-		public bool bCustomSceneQueryStructure => Inner.bCustomSceneQueryStructure;
-
-		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
-		public bool bCompilePhysX => Inner.bCompilePhysX;
-
-		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
-		public bool bCompileAPEX => Inner.bCompileAPEX;
-
-		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
-		public bool bCompileNvCloth => Inner.bCompileNvCloth;
 
 		public bool bCompileICU => Inner.bCompileICU;
 
@@ -181,9 +160,6 @@ namespace UnrealBuildTool
 		public bool bUseIris => Inner.bUseIris;
 
 		public bool bTrackRHIResourceInfoForTest => Inner.bTrackRHIResourceInfoForTest;
-
-		[Obsolete("Deprecated in UE5.4 - No longer used.")]
-		public bool bCompileIntelMetricsDiscovery => Inner.bCompileIntelMetricsDiscovery;
 
 		public bool bCompilePython => Inner.bCompilePython;
 
@@ -263,9 +239,6 @@ namespace UnrealBuildTool
 
 		public bool bUseDebugLiveCodingConsole => Inner.bUseDebugLiveCodingConsole;
 
-		[Obsolete("Deprecated in UE 5.6 - DirectXMath path was incompatible with LWC and unused since 5.0")]
-		public bool bWithDirectXMath => Inner.bWithDirectXMath;
-
 		public bool bWithFixedTimeStepSupport => Inner.bWithFixedTimeStepSupport;
 
 		public bool bUseLoggingInShipping => Inner.bUseLoggingInShipping;
@@ -289,9 +262,6 @@ namespace UnrealBuildTool
 		public bool bCompileFreeType => Inner.bCompileFreeType;
 
 		public bool bUseExecCommandsInShipping => Inner.bUseExecCommandsInShipping;
-
-		[Obsolete("Deprecated in UE5.1 - Please use OptimizationLevel instead.")]
-		public bool bCompileForSize => Inner.bCompileForSize;
 
 		public OptimizationMode OptimizationLevel => Inner.OptimizationLevel;
 
@@ -361,34 +331,7 @@ namespace UnrealBuildTool
 
 		public WarningLevel DefaultWarningLevel => Inner.DefaultWarningLevel;
 
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.DeprecationWarningLevel")]
-		public WarningLevel DeprecationWarningLevel => Inner.CppCompileWarningSettings.DeprecationWarningLevel;
-
 		public ReadOnlyCppCompileWarnings CppCompileWarningSettings { get; init; }
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel")]
-		public WarningLevel ShadowVariableWarningLevel => Inner.CppCompileWarningSettings.ShadowVariableWarningLevel;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.UnsafeTypeCastWarningLevel")]
-		public WarningLevel UnsafeTypeCastWarningLevel => Inner.CppCompileWarningSettings.UnsafeTypeCastWarningLevel;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel")]
-		public WarningLevel UndefinedIdentifierWarningLevel => Inner.CppCompileWarningSettings.UndefinedIdentifierWarningLevel;
-
-		[Obsolete("Deprecated in UE5.5 - Replace with ModuleRules.UndefinedIdentifierWarningLevel")]
-		public bool bUndefinedIdentifierErrors => Inner.bUndefinedIdentifierErrors;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel")]
-		public WarningLevel PCHPerformanceIssueWarningLevel => Inner.CppCompileWarningSettings.PCHPerformanceIssueWarningLevel;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.ModuleIncludePathWarningLevel")]
-		public WarningLevel ModuleIncludePathWarningLevel => Inner.CppCompileWarningSettings.ModuleIncludePathWarningLevel;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.ModuleIncludePrivateWarningLevel")]
-		public WarningLevel ModuleIncludePrivateWarningLevel => Inner.CppCompileWarningSettings.ModuleIncludePrivateWarningLevel;
-
-		[Obsolete("Deprecated in UE5.6 - Replace with ReadOnlyTargetRules.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel")]
-		public WarningLevel ModuleIncludeSubdirectoryWarningLevel => Inner.CppCompileWarningSettings.ModuleIncludeSubdirectoryWarningLevel;
 
 		public bool bShowIncludes => Inner.bShowIncludes;
 
@@ -401,12 +344,6 @@ namespace UnrealBuildTool
 		public bool bDisableModuleNumIncludedBytesPerUnityCPPOverride => Inner.bDisableModuleNumIncludedBytesPerUnityCPPOverride;
 
 		public bool bStressTestUnity => Inner.bStressTestUnity;
-
-		[Obsolete("Deprecated in UE5.6")]
-		public bool bDetailedUnityFiles => Inner.bDetailedUnityFiles;
-
-		[Obsolete("Deprecated in UE5.4 - Replace with ReadOnlyTargetRules.DebugInfo")]
-		public bool bDisableDebugInfo => Inner.bDisableDebugInfo;
 
 		public DebugInfoMode DebugInfo => Inner.DebugInfo;
 
@@ -481,9 +418,6 @@ namespace UnrealBuildTool
 		public bool bEnableCppModules => Inner.bEnableCppModules;
 
 		public bool bEnableProcessPriorityControl => Inner.bEnableProcessPriorityControl;
-
-		[Obsolete("Deprecated in UE5.3 - No longer used as MallocProfiler is removed in favor of UnrealInsights.")]
-		public bool bUseMallocProfiler => Inner.bUseMallocProfiler;
 
 		public bool bShaderCompilerWorkerTrace => Inner.bShaderCompilerWorkerTrace;
 
