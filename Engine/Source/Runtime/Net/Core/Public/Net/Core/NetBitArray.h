@@ -285,6 +285,10 @@ public:
 	template<typename T>
 	void ForAllSetBits(T&& Functor) const;
 
+	/** Iterate over all set bits and invoke functor with signature void(uint32 BitIndex). */
+	template<typename T>
+	void ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const;
+
 	/** Iterate over all the zero bits and invoke functor with signature void(uint32 BitIndex). */
 	template<typename T>
 	void ForAllUnsetBits(T&& Functor) const;
@@ -516,6 +520,10 @@ public:
 	/** Iterate over all set bits and invoke functor with signature void(uint32 BitIndex). */
 	template <typename T>
 	void ForAllSetBits(T&& Functor) const;
+
+	/** Iterate over all set bits from StartBit to EndBit (inclusive) and invoke functor with signature void(uint32 BitIndex). */
+	template <typename T>
+	void ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const;
 
 	/** Iterate over all the zero bits and invoke functor with signature void(uint32 BitIndex). */
 	template<typename T>
@@ -882,6 +890,38 @@ private:
 		for (uint32 WordIt = 0, CurrentBitIndex = 0; WordIt < WordCount; ++WordIt, CurrentBitIndex += WordBitCount)
 		{
 			StorageWordType CurrentWord = Storage[WordIt] & ((WordIt == LastWordIt) ? LastWordMask : ~0U);
+
+			// Test All bits in the CurrentWord and invoke functor if they are set
+			uint32 LocalBitIndex = CurrentBitIndex;
+			while (CurrentWord)
+			{
+				if (CurrentWord & 0x1)
+				{
+					Functor(LocalBitIndex);
+				}
+				CurrentWord >>= 1;
+				++LocalBitIndex;
+			}
+		}
+	}
+
+	//Calls Functor for every set bit from StartBit to EndBit (inclusive)
+	template<typename T> static void ForAllSetBitsInRange(const StorageWordType* Storage, const uint32 TotalWordCount, const uint32 TotalBitCount, const uint32 StartBit, const uint32 EndBit, T&& Functor)
+	{
+		check(StartBit < TotalBitCount);
+		check(EndBit < TotalBitCount);
+		const uint32 StartWord = StartBit / WordBitCount;
+		const uint32 EndWord = EndBit / WordBitCount;
+		const uint32 StartWordBitIndex = StartWord * WordBitCount;//Beginning bit of the StartWord (may be lower than StartBit)
+		const uint32 EndWordBitIndex = EndWord * WordBitCount;//Beginning bit of the EndWord (may be lower than EndBit)
+		const StorageWordType StartWordMask = ~StorageWordType(0) << (StartBit - StartWordBitIndex);
+		const uint32 EndWordBitCount = (EndBit - EndWordBitIndex) + 1;
+		const StorageWordType EndWordMask = ~StorageWordType(0) >> (WordBitCount - EndWordBitCount);
+
+		for (uint32 WordIt = StartWord, CurrentBitIndex = StartWordBitIndex; WordIt <= EndWord; ++WordIt, CurrentBitIndex += WordBitCount)
+		{
+			StorageWordType WordMask = (~StorageWordType(0) & ((WordIt == StartWord) ? StartWordMask : ~0U)) & ((WordIt == EndWord) ? EndWordMask : ~0U);
+			StorageWordType CurrentWord = Storage[WordIt] & WordMask;
 
 			// Test All bits in the CurrentWord and invoke functor if they are set
 			uint32 LocalBitIndex = CurrentBitIndex;
@@ -1310,6 +1350,11 @@ template<typename T> inline void FNetBitArray::ForAllSetBits(T&& Functor) const
 	FNetBitArrayHelper::ForAllSetBits(Storage.GetData(), Storage.Num(), BitCount, Functor);
 }
 
+template<typename T> inline void FNetBitArray::ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const
+{
+	FNetBitArrayHelper::ForAllSetBitsInRange(Storage.GetData(), Storage.Num(), BitCount, StartBit, EndBit, Functor);
+}
+
 template<typename T> inline void FNetBitArray::ForAllUnsetBits(T&& Functor) const
 {
 	FNetBitArrayHelper::ForAllUnsetBits(Storage.GetData(), Storage.Num(), BitCount, Functor);
@@ -1577,6 +1622,11 @@ template<typename WordOpFunctor1, typename WordOpFunctor2> inline void FNetBitAr
 template<typename T> inline void FNetBitArrayView::ForAllSetBits(T&& Functor) const
 {
 	FNetBitArrayHelper::ForAllSetBits(Storage, WordCount, BitCount, Functor);
+}
+
+template<typename T> inline void FNetBitArrayView::ForAllSetBitsInRange(const uint32 StartBit, const uint32 EndBit, T&& Functor) const
+{
+	FNetBitArrayHelper::ForAllSetBitsInRange(Storage, WordCount, BitCount, StartBit, EndBit, Functor);
 }
 
 template<typename T> inline void FNetBitArrayView::ForAllUnsetBits(T&& Functor) const

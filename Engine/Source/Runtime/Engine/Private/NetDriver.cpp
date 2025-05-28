@@ -294,6 +294,9 @@ namespace UE::Net::Private
 		{
 			OutParams.MaxNetObjectGroupCount = ReplicationSystemConfig.MaxNetObjectGroupCount;
 		}
+
+		OutParams.bAllowParallelTasks = ReplicationSystemConfig.bAllowParallelTasks;
+		OutParams.bAllowTasksInForegroundThread  = ReplicationSystemConfig.bAllowTasksInForegroundThread;
 	}
 #endif // UE_WITH_IRIS
 

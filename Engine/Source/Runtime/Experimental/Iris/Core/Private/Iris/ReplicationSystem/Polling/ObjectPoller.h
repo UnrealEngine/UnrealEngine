@@ -28,6 +28,8 @@ namespace UE::Net::Private
 /** Class that holds the required information needed to execute the poll phase on one or multiple replicated objects. */
 class FObjectPoller
 {
+	friend class FReplicationPollTask;
+
 public:
 
 	/** Holds statistics on how the polling went */
@@ -36,6 +38,13 @@ public:
 		uint32 PreUpdatedObjectCount = 0;
 		uint32 PolledObjectCount = 0;
 		uint32 PolledReferencesObjectCount = 0;
+
+		void Accumulate(const FPreUpdateAndPollStats& StatsToAdd)
+		{
+			PreUpdatedObjectCount += StatsToAdd.PreUpdatedObjectCount;
+			PolledObjectCount += StatsToAdd.PolledObjectCount;
+			PolledReferencesObjectCount += StatsToAdd.PolledReferencesObjectCount;
+		}
 	};
 
 	struct FInitParams
@@ -59,10 +68,10 @@ public:
 private:
 
 	/** Polls an object in every circumstance */
-	void ForcePollObject(FInternalNetRefIndex ObjectIndex);
+	void ForcePollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats);
 
 	/** Polls an object only if it is required or considered dirty */
-	void PushModelPollObject(FInternalNetRefIndex ObjectIndex);
+	void PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetStatsContext* InNetStatsContext, FPreUpdateAndPollStats& InPollStats);
 
 private:
 

@@ -4,7 +4,10 @@
 
 #include "HAL/Platform.h"
 #include "HAL/CriticalSection.h"
+#include "Logging/LogMacros.h"
 #include "Containers/Array.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogNetStats, Log, All);
 
 namespace UE::Net::Private
 {
@@ -182,14 +185,17 @@ public:
 
 	void Init(FInitParams& InitParams);
 
+	/** Called once a frame before stats collection starts in order to set up ChildStatsContexts */
+	void PreUpdateSetup();
+
 	/** Reset stats */
 	void ResetStats();
 		
 	/** Returns the TypeStatIndex associated with the Name or creates a new one if it does not exist */
 	int32 GetOrCreateTypeStats(FName Name);
 
-	/** Get default context if stats is enabled, once we decide to go wide we will need to expose methods to create and refresh StatsContexts per thread */
-	FNetStatsContext* GetNetStatsContext() { return IsEnabled() ?  StatsContext : nullptr; }
+	/** Get parent context if stats is enabled. Should not be called when in a parallel phase, as the ChildContexts should be used instead. */
+	FNetStatsContext* GetNetStatsContext() { check(!bIsInParallelPhase); return IsEnabled() ?  ParentStatsContext : nullptr; }
 
 	/** Updated every frame based on the state of the CSVProfiler */
 	bool IsEnabled() const { return bIsEnabled; }
@@ -200,14 +206,41 @@ public:
 	/** ReportCSVStats and reset context */
 	void ReportCSVStats();
 
+	/** Wipes the Child NetStatsContext Map, ready for the next frame */
+	void CleanupChildNetStatsContexts();
+
+	/** For each Child NetStatsContext, accumulate its values into the Parent NetStatsContext */
+	void AccumulateChildrenToParent();
+
+	/** Returns the next available ChildNetStatsContext which isn't being used by another task. (Thread-safe) */
+	FNetStatsContext* AcquireChildNetStatsContext();
+
+	/** Relinquishes a ChildNetStatsContext so it can be used by another task. (Thread-safe) */
+	void ReleaseChildNetStatsContext(FNetStatsContext* StatsContext);
+
+	/** Sets a flag used to guard against using non thread safe operations when we're running parallel tasks. */
+	void SetIsInParallelPhase(const bool InParallelPhase) { bIsInParallelPhase = InParallelPhase; }
+
 private:
 	FNetStatsContext* CreateNetStatsContext();
+
+	/** Creates a new FNetStatsContext and adds it to ChildStatsContext */
+	FNetStatsContext* CreateChildNetStatsContext();
+
 	void UpdateContext(FNetStatsContext& Context);
 
-	FNetStatsContext* StatsContext = nullptr;
+	FNetStatsContext* ParentStatsContext = nullptr;
+
+	/** Critical Section used to prevent multiple threads from accessing ChildStatsContext array simultaneously */
+	FCriticalSection ChildStatsContextCS;
+
+	/** NetStatsContexts that are used by sub tasks during a parallel phase. Are accumulated to ParentStatsContext at the end of a frame. */
+	TArray<FNetStatsContext*> ChildStatsContext;
+
 	FNetRefHandleManager* NetRefHandleManager = nullptr;
 	TArray<FName> TypeStatsNames;
 	bool bIsEnabled = false;
+	bool bIsInParallelPhase = false;
 };
 
 struct FReplicationStats

@@ -676,6 +676,17 @@ struct FNetDriverReplicationSystemConfig
 	/** Override the max group count. If 0 use the default system value. */
 	UPROPERTY()
 	uint32 MaxNetObjectGroupCount = 0;
+
+	/** 
+	*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
+	*   Only supported when bIsServer = true and bAllowObjectReplication = true
+	*/
+	UPROPERTY()
+	bool bAllowParallelTasks = false;	
+
+	/** When true, parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread */
+	UPROPERTY()
+	bool bAllowTasksInForegroundThread = true;
 };
 
 //

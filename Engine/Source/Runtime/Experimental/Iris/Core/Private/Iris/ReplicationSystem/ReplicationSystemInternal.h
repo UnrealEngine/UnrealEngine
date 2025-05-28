@@ -38,6 +38,8 @@ struct FReplicationSystemInternalInitParams
 	uint32 NetChunkedArrayCount;
 	uint32 MaxReplicationWriterObjectCount;
 	bool bUseRemoteObjectReferences;
+	bool bAllowParallelTasks;
+	bool bAllowTasksInForegroundThread;
 };
 
 class FReplicationSystemInternal
@@ -50,6 +52,8 @@ public:
 	, ReplicationBridge(nullptr)
 	, IrisObjectReferencePackageMap(nullptr)
 	, Id(Params.ReplicationSystemId)
+	, bAllowParallelTasks(Params.bAllowParallelTasks)
+	, bAllowTasksInForegroundThread(Params.bAllowTasksInForegroundThread)
 	{}
 
 	FReplicationProtocolManager& GetReplicationProtocolManager() { return ReplicationProtocolManager; }
@@ -134,6 +138,33 @@ public:
 
 	bool AreFilterChangesBlocked() const { return bBlockFilterChanges; }
 
+	bool AreParallelTasksAllowed() const { return bAllowParallelTasks; }
+
+	bool ShouldAllowTasksInForegroundThread() const { return bAllowTasksInForegroundThread; }
+
+	/** Used by subsystems such as ObjectPoller to indicate when we're running tasks simultaneously and need to be thread-safe
+		Must be called in-order and exclusively. We currently do not support simultaneous parallel phases (e.g running Write tasks whilst Polling is running) */
+	void StartParallelPhase() 
+	{ 
+		check(bAllowParallelTasks);
+		check(!bIsInParallelPhase);
+		bIsInParallelPhase = true;
+		TypeStats.SetIsInParallelPhase(true);
+	}
+
+	void StopParallelPhase()
+	{ 
+		check(bAllowParallelTasks); 
+		check(bIsInParallelPhase); 
+		bIsInParallelPhase = false; 
+		TypeStats.SetIsInParallelPhase(false); 
+	}
+
+	bool GetIsInParallelPhase() const
+	{
+		return bIsInParallelPhase;
+	}
+
 private:
 	FReplicationProtocolManager ReplicationProtocolManager;
 	FNetRefHandleManager NetRefHandleManager;
@@ -163,6 +194,19 @@ private:
 
 	/** When true this prevents any changes to the filter system. Enabled during times where adding filter options is unsupported. */
 	bool bBlockFilterChanges = false;
+
+public:
+	/**
+	*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
+	*   Only supported when bIsServer = true and bAllowObjectReplication = true
+	*/
+	bool bAllowParallelTasks = false;
+
+	/** Is true whilst a phase is running parallel tasks. If bAllowParallelTasks is false, this can never be true. */
+	bool bIsInParallelPhase = false;
+
+	/** True means parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread */
+	bool bAllowTasksInForegroundThread = true;
 };
 
 }

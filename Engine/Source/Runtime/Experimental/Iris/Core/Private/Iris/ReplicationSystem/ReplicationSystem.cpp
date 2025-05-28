@@ -92,6 +92,8 @@ public:
 			.NetChunkedArrayCount = Params.PreAllocatedMemoryBuffersObjectCount,
 			.MaxReplicationWriterObjectCount = Params.MaxReplicationWriterObjectCount,
 			.bUseRemoteObjectReferences = Params.bUseRemoteObjectReferences,
+			.bAllowParallelTasks = Params.bAllowParallelTasks,
+			.bAllowTasksInForegroundThread = Params.bAllowTasksInForegroundThread ,
 		}))
 	{
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");
@@ -860,6 +862,9 @@ void UReplicationSystem::NetUpdate(float DeltaSeconds)
 		FNetSendStats& SendStats = InternalSys.GetSendStats();
 		SendStats.Reset();
 		SendStats.SetNumberOfReplicatingConnections(ReplicatingConnections.CountSetBits());
+
+		FNetTypeStats& NetTypeStats = InternalSys.GetNetTypeStats();
+		NetTypeStats.PreUpdateSetup();
 	}
 	#endif
 	InternalSys.GetAccumulatedReplicationStats().Accumulate(InternalSys.GetTickReplicationStats());

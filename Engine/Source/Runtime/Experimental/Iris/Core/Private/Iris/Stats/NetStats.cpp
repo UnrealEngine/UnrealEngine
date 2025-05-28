@@ -7,6 +7,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Async/TaskGraphInterfaces.h"
+
+DEFINE_LOG_CATEGORY(LogNetStats);
 
 namespace UE::Net::Private
 {
@@ -108,7 +111,7 @@ FNetStatsContext::~FNetStatsContext() = default;
 
 FNetTypeStats::FNetTypeStats()
 {
-	StatsContext = CreateNetStatsContext();
+	ParentStatsContext = CreateNetStatsContext();
 	// Add default TypeStats
 	GetOrCreateTypeStats(TEXT("Undefined"));
 	GetOrCreateTypeStats(TEXT("OOBChannel"));
@@ -116,7 +119,9 @@ FNetTypeStats::FNetTypeStats()
 
 FNetTypeStats::~FNetTypeStats()
 {
-	delete StatsContext;
+	check(!bIsInParallelPhase);
+	CleanupChildNetStatsContexts();
+	delete ParentStatsContext;
 }
 
 void FNetTypeStats::Init(FInitParams& InitParams)
@@ -125,9 +130,29 @@ void FNetTypeStats::Init(FInitParams& InitParams)
 	ResetStats();
 }
 
+void FNetTypeStats::PreUpdateSetup()
+{
+	//Create child contexts if needed
+	FTaskGraphInterface& TaskGraphInterface = FTaskGraphInterface::Get();
+	const int32 MaxParallelThreads = TaskGraphInterface.GetNumWorkerThreads() + 1;//Include GameThread as TaskGraph can also run there in addition to Worker Threads
+	const int32 NewChildCount = MaxParallelThreads - ChildStatsContext.Num();
+	UE_CLOG(NewChildCount > 0, LogNetStats, Log, TEXT("FNetTypeStats Creating %i CreateChildNetStatsContexts"), NewChildCount);
+	for (int32 i = 0; i < NewChildCount; ++i)
+	{
+		CreateChildNetStatsContext();
+	}
+}
+
 void FNetTypeStats::ResetStats()
 {
-	UpdateContext(*StatsContext);
+	UpdateContext(*ParentStatsContext);
+	for (FNetStatsContext* ChildStatsContextPtr : ChildStatsContext)
+	{
+		if (ensure(ChildStatsContextPtr))
+		{
+			UpdateContext(*ChildStatsContextPtr);
+		}
+	}
 }
 
 int32 FNetTypeStats::GetOrCreateTypeStats(FName Name)
@@ -138,9 +163,16 @@ int32 FNetTypeStats::GetOrCreateTypeStats(FName Name)
 		return ExistingIndex;
 	}
 
+	checkf(!bIsInParallelPhase, TEXT("Trying to expand TypeStatsNames from within a parallel phase. This is not supported as the net object list should never expand during a parallel phase"));
+
+	//We're adding a new stat, which means all ChildStatsContexts will need to be expanded to match TypeStatsData
 	const int32 NewTypeStatsIndex = int32(TypeStatsNames.Num());
 	TypeStatsNames.Add(Name);
-	StatsContext->TypeStatsData.SetNum(TypeStatsNames.Num());
+	ParentStatsContext->TypeStatsData.SetNum(TypeStatsNames.Num());
+	for (int32 i = 0; i < ChildStatsContext.Num(); ++i)
+	{
+		ChildStatsContext[i]->TypeStatsData.SetNum(TypeStatsNames.Num());
+	}
 
 	return NewTypeStatsIndex;
 }
@@ -150,21 +182,97 @@ void FNetTypeStats::UpdateContext(FNetStatsContext& Context)
 	Context.ResetStats(TypeStatsNames.Num());
 	Context.NetRefHandleManager = NetRefHandleManager;
 	Context.bShouldIncludeSubObjectWithRoot = bCVARShouldIncludeSubObjectWithRoot;
-};
+}
 
 FNetStatsContext* FNetTypeStats::CreateNetStatsContext()
 {
 	FNetStatsContext* Context = new FNetStatsContext;
 	UpdateContext(*Context);
 	return Context;
-};
+}
+
+FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
+{
+	IRIS_PROFILER_SCOPE(FNetTypeStats_CreateChildNetStatsContext);
+
+	FScopeLock Lock(&ChildStatsContextCS);
+
+	//Set up new StatsContext for this ThreadId
+	FNetStatsContext* NewChildStatsContext = new FNetStatsContext;
+	NewChildStatsContext->ResetStats(TypeStatsNames.Num());
+	NewChildStatsContext->NetRefHandleManager = ParentStatsContext->NetRefHandleManager;
+	NewChildStatsContext->bShouldIncludeSubObjectWithRoot = bCVARShouldIncludeSubObjectWithRoot;
+
+	ChildStatsContext.Add(NewChildStatsContext);
+	return NewChildStatsContext;
+}
+
+FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
+{
+	int32 AvailableIndex = -1;
+	
+	ChildStatsContextCS.Lock();
+	for (int32 SearchIndex = 0; SearchIndex < ChildStatsContext.Num() && AvailableIndex == -1; SearchIndex++)
+	{
+		if (ChildStatsContext[SearchIndex]->CanAcquire())
+		{
+			AvailableIndex = SearchIndex;
+			ChildStatsContext[SearchIndex]->Acquire();
+		}
+	}
+	ChildStatsContextCS.Unlock();
+
+	//Fallback to create a new context if we've run out (PreUpdateSetup should have created enough)
+	ensureMsgf(AvailableIndex != -1, TEXT("Too many tasks accessing ChildNetStatsContext, creating a new one. This may cause unexpected memory usage. Current count: %i"), ChildStatsContext.Num());
+	if(AvailableIndex == -1)
+	{
+		FNetStatsContext* NewContext = CreateChildNetStatsContext();
+		check(NewContext);
+		NewContext->Acquire();
+		return NewContext;
+	}
+
+	return ChildStatsContext[AvailableIndex];
+}
+
+void FNetTypeStats::ReleaseChildNetStatsContext(FNetStatsContext* StatsContext)
+{
+	FScopeLock Lock(&ChildStatsContextCS);
+	check(!StatsContext->CanAcquire());
+	StatsContext->Release();
+}
+
+void FNetTypeStats::CleanupChildNetStatsContexts()
+{
+	for (int32 i = 0; i < ChildStatsContext.Num(); i++)
+	{
+		delete ChildStatsContext[i];
+	}
+	ChildStatsContext.Empty();
+}
+
+void FNetTypeStats::AccumulateChildrenToParent()
+{
+	IRIS_PROFILER_SCOPE(FNetTypeStats_AccumulateChildrenToParent);
+
+	checkf(!bIsInParallelPhase, TEXT("Trying to expand Accumulate ChildStatsContexts from within a parallel phase. This is not supported as this expects ChildStatsContexts to remain constant."));
+
+	for(TArray<FNetStatsContext*>::TIterator It = ChildStatsContext.CreateIterator(); It; ++It)
+	{
+		FNetStatsContext* StatsContext = *It;
+		if (ensure(StatsContext))
+		{
+			Accumulate(*StatsContext);
+		}
+	}
+}
 
 void FNetTypeStats::Accumulate(FNetStatsContext& Context)
 {
 	IRIS_PROFILER_SCOPE(FNetTypeStats_Accumulate);
 
 	// Skip default context as that is our target.
-	if (&Context == StatsContext)
+	if (&Context == ParentStatsContext)
 	{
 		return;
 	}
@@ -176,8 +284,8 @@ void FNetTypeStats::Accumulate(FNetStatsContext& Context)
 
 	// Accumulate stats
 	const FNetTypeStatsData* Src = Context.TypeStatsData.GetData();
-	FNetTypeStatsData* Dst = StatsContext->TypeStatsData.GetData();
-	for (int32 StatsIndex = 0, EndIndex = FMath::Min(Context.TypeStatsData.Num(), StatsContext->TypeStatsData.Num()); StatsIndex < EndIndex; ++StatsIndex)
+	FNetTypeStatsData* Dst = ParentStatsContext->TypeStatsData.GetData();
+	for (int32 StatsIndex = 0, EndIndex = FMath::Min(Context.TypeStatsData.Num(), ParentStatsContext->TypeStatsData.Num()); StatsIndex < EndIndex; ++StatsIndex)
 	{
 		Dst[StatsIndex].Accumulate(Src[StatsIndex]);
 	}
@@ -200,8 +308,11 @@ void FNetTypeStats::ReportCSVStats()
 	{
 		IRIS_PROFILER_SCOPE(FNetTypeStats_ReportCSVStats);
 
+		// Accumulate stats from child contexts into the parent one
+		AccumulateChildrenToParent();
+
 		// Report stats for this frame
-		FNetTypeStatsData* TypeStatsDatas = StatsContext->TypeStatsData.GetData();
+		FNetTypeStatsData* TypeStatsDatas = ParentStatsContext->TypeStatsData.GetData();
 		for (int32 StatsIndex = 0; StatsIndex < TypeStatsNames.Num(); ++StatsIndex)
 		{
 			const FName StatsName = TypeStatsNames[StatsIndex];

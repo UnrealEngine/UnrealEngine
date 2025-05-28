@@ -74,13 +74,31 @@ public:
 	static FNetTypeStatsData& GetTypeStatsDataForObject(FNetStatsContext& Context, FInternalNetRefIndex InternalIndex, uint32& OutUpdateCount);
 	static FNetTypeStatsData& GetTypeStatsDataForObject(FNetStatsContext& Context, FInternalNetRefIndex InternalIndex);
 	static FNetTypeStatsData& GetTypeStatsData(FNetStatsContext& Context, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, bool bTreatAsRoot);
-	
+
+	bool CanAcquire() const
+	{
+		return !bIsAcquiredByTask;
+	}
+
+protected:
+	void Acquire()
+	{
+		check(!bIsAcquiredByTask);
+		bIsAcquiredByTask = true;
+	}
+	void Release()
+	{
+		check(bIsAcquiredByTask);
+		bIsAcquiredByTask = false;
+	}
+
 private:
 	friend class FNetTypeStats;
 
 	const FNetRefHandleManager* NetRefHandleManager = nullptr;
 	TArray<FNetTypeStatsData> TypeStatsData;
 	bool bShouldIncludeSubObjectWithRoot = false;
+	bool bIsAcquiredByTask = false;//True if actively being used by a parallel task and cannot be acquired by another one
 };
 
 class FNetStatsTimer : public FNetTimer

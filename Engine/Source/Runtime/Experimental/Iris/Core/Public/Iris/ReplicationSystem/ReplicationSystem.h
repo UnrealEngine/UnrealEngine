@@ -136,6 +136,15 @@ public:
 		/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not TObjectPtr or TWeakObjectPtr properties are serialized as FRemoteObjectReferences */
 		bool bUseRemoteObjectReferences = false;
 
+		/** 
+		*   When true, allow subsystems to run parallel workloads, such as the PollAndCopy step running several asynchronous tasks to speed up game thread execution time.
+		*   Only supported when bIsServer = true and bAllowObjectReplication = true
+		*/
+		bool bAllowParallelTasks = false;
+
+		/** When true, parallel tasks will run on Foreground, Background and Game threads. False means it will not run tasks on the ForegroundThread*/
+		bool bAllowTasksInForegroundThread = true;
+
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 
