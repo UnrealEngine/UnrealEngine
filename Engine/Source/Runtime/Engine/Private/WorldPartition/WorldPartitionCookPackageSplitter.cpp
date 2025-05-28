@@ -138,8 +138,11 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 					GeneratedPackage.PackageDependencies.Reset(ActorPackageNames.Num());
 					for (FName ActorPackageName : ActorPackageNames)
 					{
+						//The logic here for the dependency property is:
+						// EditorOnly (no Game flag) : so the dependency is not added as a runtime dependency.
+						// Build : so the runtime dependencies of ActorPackageName are added as runtime dependencies.
 						GeneratedPackage.PackageDependencies.Add(FAssetDependency::PackageDependency(ActorPackageName,
-							UE::AssetRegistry::EDependencyProperty::Hard | UE::AssetRegistry::EDependencyProperty::Game));
+							UE::AssetRegistry::EDependencyProperty::Hard | UE::AssetRegistry::EDependencyProperty::Build));
 					}
 				}
 			}
