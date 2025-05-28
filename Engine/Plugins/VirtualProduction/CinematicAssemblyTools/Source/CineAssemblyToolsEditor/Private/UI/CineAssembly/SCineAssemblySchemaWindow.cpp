@@ -1195,7 +1195,7 @@ bool SCineAssemblySchemaWindow::ValidateFolderName(const FText& InText, FText& O
 
 	if (FoundItem && FoundItem != TreeItem)
 	{
-		OutErrorMessage = LOCTEXT("DuplicateNameErrorMessage", "A folder already exists at this location with this name");
+		OutErrorMessage = LOCTEXT("DuplicateFolderErrorMessage", "A folder already exists at this location with this name");
 		return false;
 	}
 
