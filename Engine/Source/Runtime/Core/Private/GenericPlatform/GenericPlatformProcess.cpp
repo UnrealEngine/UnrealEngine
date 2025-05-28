@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformProcess.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "Misc/Timespan.h"
 #include "HAL/PlatformProperties.h"
 #include "HAL/PlatformProcess.h"

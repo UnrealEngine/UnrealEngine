@@ -5,7 +5,7 @@
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
-#include "Async/Fundamental/Scheduler.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformAffinity.h"
