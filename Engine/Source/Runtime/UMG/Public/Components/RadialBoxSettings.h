@@ -19,6 +19,10 @@ struct FRadialBoxSettings
 	UPROPERTY(EditAnywhere, Category = "Items")
 	bool bDistributeItemsEvenly;
 
+	/* If enabled, Places*/
+	UPROPERTY(EditAnywhere, Category = "Items")
+	bool bClockwiseOrder;
+
 	/* Amount of Euler degrees that separate each item. Only used when bDistributeItemsEvenly is false */
 	UPROPERTY(EditAnywhere, Category = "Items", meta = (EditCondition = "!bDistributeItemsEvenly", ClampMin = 0, ClampMax = 360))
 	float AngleBetweenItems;
@@ -30,6 +34,7 @@ struct FRadialBoxSettings
 	FRadialBoxSettings()
 		: StartingAngle(0.f)
 		, bDistributeItemsEvenly(true)
+		, bClockwiseOrder(false)
 		, AngleBetweenItems(0.f)
 		, SectorCentralAngle(360.f)
 	{

@@ -40,6 +40,7 @@ public:
 		, _bDistributeItemsEvenly(true)
 		, _AngleBetweenItems(0.f)
 		, _SectorCentralAngle(360.f)
+		, _bClockwiseOrder(false)
 		{
 			_Visibility = EVisibility::SelfHitTestInvisible;
 		}
@@ -64,6 +65,9 @@ public:
 
 		/** If we need a section of a radial (for example half-a-radial) we can define a central angle < 360 (180 in case of half-a-radial). Used when bDistributeItemsEvenly is enabled. */
 		SLATE_ARGUMENT(float, SectorCentralAngle)
+
+		/** If true children will be arranged in a clockwise order from starting angle  */
+		SLATE_ARGUMENT(bool, bClockwiseOrder)
 
 	SLATE_END_ARGS()
 
@@ -124,6 +128,9 @@ private:
 
 	/** If true the box will have a preferred width equal to its alloted width  */
 	bool bUseAllottedWidth;
+
+	/** If true children will be arranged in a clockwise order from starting angle  */
+	bool bClockwiseOrder;
 
 	class FChildArranger;
 	friend class SRadialBox::FChildArranger;

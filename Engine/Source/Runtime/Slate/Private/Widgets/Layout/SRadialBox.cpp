@@ -30,6 +30,7 @@ void SRadialBox::Construct( const FArguments& InArgs )
 	bUseAllottedWidth = InArgs._UseAllottedWidth;
 	StartingAngle = InArgs._StartingAngle;
 	bDistributeItemsEvenly = InArgs._bDistributeItemsEvenly;
+	bClockwiseOrder = InArgs._bClockwiseOrder;
 	SectorCentralAngle = InternalNormalizeAngle(InArgs._SectorCentralAngle);
 	AngleBetweenItems = InArgs._AngleBetweenItems;
 
@@ -112,7 +113,8 @@ void SRadialBox::FChildArranger::Arrange()
 		ArrangementData.SlotSize.X = DesiredSizeOfSlot.X;
 		ArrangementData.SlotSize.Y = DesiredSizeOfSlot.Y;
 
-		DegreeOffset -= DegreeIncrements;
+		DegreeOffset += RadialBox.bClockwiseOrder ? DegreeIncrements : (-1 * DegreeIncrements);
+
 
 		OnSlotArranged(Slot, ArrangementData);
 	}

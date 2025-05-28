@@ -285,6 +285,7 @@ TSharedRef<SWidget> UDynamicEntryBoxBase::RebuildWidget()
 			.UseAllottedWidth(true)
 			.StartingAngle(RadialBoxSettings.StartingAngle)
 			.bDistributeItemsEvenly(RadialBoxSettings.bDistributeItemsEvenly)
+			.bClockwiseOrder(RadialBoxSettings.bClockwiseOrder)
 			.AngleBetweenItems(RadialBoxSettings.AngleBetweenItems)
 			.SectorCentralAngle(RadialBoxSettings.SectorCentralAngle);
 		break;
