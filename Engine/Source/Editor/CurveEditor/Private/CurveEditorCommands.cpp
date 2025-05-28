@@ -60,6 +60,7 @@ void FCurveEditorCommands::RegisterCommands()
 
 	// Tangent Visibility
 	UI_COMMAND(SetAllTangentsVisibility, "All Tangents", "Show all tangents in the curve editor.", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(SetUserTangentsVisibility, "User Tangents", "Show tangents that are user edited, i.e. set to user or break should be visible.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(SetSelectedKeysTangentVisibility, "Selected Keys", "Show tangents for selected keys in the curve editor.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(SetNoTangentsVisibility, "No Tangents", "Show no tangents in the curve editor.", EUserInterfaceActionType::RadioButton, FInputChord());
 

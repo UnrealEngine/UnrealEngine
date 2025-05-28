@@ -489,14 +489,15 @@ namespace UE::MovieSceneTools
 				const FKeyAttributes* KeyAttributesPtr = nullptr;
 				if (KeyAttributes.IsValidIndex(DataIndex))
 				{
-					if (TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys)
-					{
-						if (Selection.Contains(KeyHandle, ECurvePointType::Any))
-						{
-							KeyAttributesPtr = &KeyAttributes[DataIndex];
-						}
-					}
-					else if (TangentVisibility == ECurveEditorTangentVisibility::AllTangents)
+					static_assert(static_cast<int32>(ECurveEditorTangentVisibility::Num) == 4, "Update drawing algorithm");
+					const bool bSelectedKeys = TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys
+						&& Selection.Contains(KeyHandle, ECurvePointType::Any);
+					const bool bUserTangents = TangentVisibility == ECurveEditorTangentVisibility::UserTangents
+						&& KeyAttributes[DataIndex].HasTangentMode()
+						&& (KeyAttributes[DataIndex].GetTangentMode() == RCTM_User || KeyAttributes[DataIndex].GetTangentMode() == RCTM_Break);
+					const bool bAllTangents = TangentVisibility == ECurveEditorTangentVisibility::AllTangents;
+					
+					if (bSelectedKeys || bUserTangents || bAllTangents)
 					{
 						KeyAttributesPtr = &KeyAttributes[DataIndex];
 					}

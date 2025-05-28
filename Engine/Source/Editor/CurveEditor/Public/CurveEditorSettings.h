@@ -26,7 +26,12 @@ enum class ECurveEditorTangentVisibility : uint8
 	/** Only tangents from selected keys should be visible. */
 	SelectedKeys,
 	/** Don't display tangents. */
-	NoTangents
+	NoTangents,
+	/** Only tangents that are user edited, i.e. set to user or break should be visible. */
+	UserTangents,
+
+	// Add new entries above.
+	Num UMETA(Hidden)
 };
 
 /** Defines the position to center the zoom about in the curve editor. */

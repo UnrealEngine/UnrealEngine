@@ -24,7 +24,7 @@ namespace UE::CurveEditor
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCurveDrawParamsCache::Invalidate);
 
 		WeakCurveEditor = CurveEditorView->GetCurveEditor();
-
+		
 		UpdateCurveCacheFlags(CurveEditorView);
 		DrawCurves(CurveEditorView, ModelIDs);
 	}
@@ -106,7 +106,7 @@ namespace UE::CurveEditor
 
 		if (VisibleKeys.Num())
 		{
-			ECurveEditorTangentVisibility TangentVisibility = CurveEditor->GetSettings()->GetTangentVisibility();
+			const ECurveEditorTangentVisibility TangentVisibility = CurveEditor->GetSettings()->GetTangentVisibility();
 
 			TArray<FKeyPosition> AllKeyPositions;
 			TArray<FKeyAttributes> AllKeyAttributes;
@@ -122,12 +122,16 @@ namespace UE::CurveEditor
 				const FKeyPosition& KeyPosition = AllKeyPositions[Index];
 				const FKeyAttributes& Attributes = AllKeyAttributes[Index];
 
-				bool bShowTangents = TangentVisibility == ECurveEditorTangentVisibility::AllTangents ||
-					(TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys && SelectedKeys &&
-						(SelectedKeys->Contains(VisibleKeys[Index], ECurvePointType::Any)));
+				static_assert(static_cast<int32>(ECurveEditorTangentVisibility::Num) == 4, "Update drawing algorithm");
+				const bool bShowTangents = TangentVisibility == ECurveEditorTangentVisibility::AllTangents
+					|| (TangentVisibility == ECurveEditorTangentVisibility::SelectedKeys && SelectedKeys &&
+						(SelectedKeys->Contains(VisibleKeys[Index], ECurvePointType::Any)))
+					|| (TangentVisibility == ECurveEditorTangentVisibility::UserTangents && Attributes.HasTangentMode()
+						&& (Attributes.GetTangentMode() == RCTM_User || Attributes.GetTangentMode() == RCTM_Break))
+				;
 
-				double TimeScreenPos = CurveSpace.SecondsToScreen(KeyPosition.InputValue + InputOffset);
-				double ValueScreenPos = CurveSpace.ValueToScreen(KeyPosition.OutputValue);
+				const double TimeScreenPos = CurveSpace.SecondsToScreen(KeyPosition.InputValue + InputOffset);
+				const double ValueScreenPos = CurveSpace.ValueToScreen(KeyPosition.OutputValue);
 
 				// Add this key
 				FCurvePointInfo Key(KeyHandle);

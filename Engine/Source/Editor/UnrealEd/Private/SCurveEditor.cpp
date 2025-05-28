@@ -257,6 +257,11 @@ void SCurveEditor::Construct(const FArguments& InArgs)
 		FCanExecuteAction::CreateLambda( []{ return true; } ),
 		FIsActionChecked::CreateLambda( [this]{ return Settings->GetTangentVisibility() == ECurveEditorTangentVisibility::AllTangents; } ) );
 
+	Commands->MapAction(FCurveEditorCommands::Get().SetUserTangentsVisibility,
+		FExecuteAction::CreateLambda( [this]{ Settings->SetTangentVisibility( ECurveEditorTangentVisibility::UserTangents ); } ),
+		FCanExecuteAction::CreateLambda( []{ return true; } ),
+		FIsActionChecked::CreateLambda( [this]{ return Settings->GetTangentVisibility() == ECurveEditorTangentVisibility::UserTangents; } ) );
+	
 	Commands->MapAction(FCurveEditorCommands::Get().SetSelectedKeysTangentVisibility,
 		FExecuteAction::CreateLambda( [this]{ Settings->SetTangentVisibility( ECurveEditorTangentVisibility::SelectedKeys ); } ),
 		FCanExecuteAction::CreateLambda( []{ return true; } ),

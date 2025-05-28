@@ -75,6 +75,7 @@ public:
 	TSharedPtr<FUICommandInfo> SetPostInfinityExtrapConstant;
 
 	TSharedPtr<FUICommandInfo> SetAllTangentsVisibility;
+	TSharedPtr<FUICommandInfo> SetUserTangentsVisibility;
 	TSharedPtr<FUICommandInfo> SetSelectedKeysTangentVisibility;
 	TSharedPtr<FUICommandInfo> SetNoTangentsVisibility;
 
