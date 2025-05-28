@@ -1403,7 +1403,8 @@ static void BeginOcclusionTests(
 				}
 			}
 
-			if (View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
+			if (FeatureLevel == ERHIFeatureLevel::ES3_1 && 
+				View.ViewState && View.ViewState->OcclusionFeedback.IsInitialized())
 			{
 				SCOPED_DRAW_EVENT(RHICmdList, IndividualQueries);
 				View.ViewState->OcclusionFeedback.SubmitOcclusionDraws(RHICmdList, View);
