@@ -246,6 +246,9 @@ void FWindowsPlatformStackWalkExt::SetSymbolPathsFromModules()
 	if( FParse::Param( FCommandLine::Get(), TEXT( "SyncMicrosoftSymbols" ) ) )
 	{
 		FString BinariesDir = FString(FPlatformProcess::BaseDir());
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+		BinariesDir = FPaths::Combine(BinariesDir, TEXT("arm64"));
+#endif
 		if ( !FPaths::FileExists( FPaths::Combine(*BinariesDir, TEXT("symsrv.dll")) ) )
 		{
 			UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Error: symsrv.dll was not detected in: %s. Microsoft symbols will not be downloaded!" ), *BinariesDir );

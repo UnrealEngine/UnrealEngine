@@ -93,9 +93,10 @@ public class Core : ModuleRules
 			
 			if (Target.WindowsPlatform.bUseBundledDbgHelp)
 			{
+				string ArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64/" : "";
 				PublicDelayLoadDLLs.Add("DBGHELP.DLL");
 				PrivateDefinitions.Add("USE_BUNDLED_DBGHELP=1");
-				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/DbgHelp/dbghelp.dll");
+				RuntimeDependencies.Add($"$(EngineDir)/Binaries/ThirdParty/DbgHelp/{ArchDir}dbghelp.dll");
 			}
 			else
 			{

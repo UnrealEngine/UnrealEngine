@@ -903,7 +903,11 @@ void FWindowsPlatformMisc::PlatformPreInit()
 	if (IsWindows8OrGreater())
 	{
 		// Try to load a bundled copy of dbghelp.dll. A bug with Windows 10 version 1709 
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+		FString DbgHlpPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/DbgHelp/arm64/dbghelp.dll");
+#else
 		FString DbgHlpPath = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/DbgHelp/dbghelp.dll");
+#endif
 		FPlatformProcess::GetDllHandle(*DbgHlpPath);
 	}
 #endif
