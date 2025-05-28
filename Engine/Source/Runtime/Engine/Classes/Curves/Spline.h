@@ -156,6 +156,8 @@ private:
 	// Not ideal, but allows us to automatically populate the proxy
 	// at serialize time when we might otherwise not be able to.
 	friend class USplineComponent;
+	friend struct FPCGSplineStruct;
+	
 #if WITH_EDITOR
 	uint8 PreviousImplementation;
 #endif

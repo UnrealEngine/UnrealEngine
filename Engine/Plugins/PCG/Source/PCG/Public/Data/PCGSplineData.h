@@ -89,6 +89,11 @@ public:
 	/** Static helper to create an accessor on a data that doesn't yet exist, as accessors for spline data don't rely on existing data. */
 	static UE_API TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
 
+	/** Helper to create an accessor keys for data that doesn't yet exist. */
+	UE_API TUniquePtr<IPCGAttributeAccessorKeys> CreateAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
+	UE_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false) const;
+
+	
 	// Get the functions to the accessor factory
 	static UE_API FPCGAttributeAccessorMethods GetSplineAccessorMethods();
 

@@ -173,7 +173,7 @@ FTransform UPCGSplineData::GetTransformAtDistance(int SegmentIndex, FVector::FRe
 FVector::FReal UPCGSplineData::GetCurvatureAtDistance(int SegmentIndex, FVector::FReal Distance) const
 {
 	const float FullDistance = SplineStruct.GetDistanceAlongSplineAtSplinePoint(SegmentIndex) + Distance;
-	const float Param = SplineStruct.GetSplineRepramTable().Eval(FullDistance, 0.0f);
+	const float Param = SplineStruct.GetInputKeyAtDistanceAlongSpline(FullDistance);
 
 	// Since we need the first derivative (e.g. very similar to direction) to have its norm, we'll get the value directly
 	const FVector FirstDerivative = SplineStruct.GetSplinePointsPosition().EvalDerivative(Param, FVector::ZeroVector);
@@ -194,7 +194,7 @@ FVector::FReal UPCGSplineData::GetCurvatureAtDistance(int SegmentIndex, FVector:
 float UPCGSplineData::GetInputKeyAtDistance(int SegmentIndex, FVector::FReal Distance) const
 {
 	const float FullDistance = GetDistanceAtSegmentStart(SegmentIndex) + Distance;
-	return SplineStruct.GetSplineRepramTable().Eval(FullDistance, 0.0f);
+	return SplineStruct.GetInputKeyAtDistanceAlongSpline(FullDistance);
 }
 
 void UPCGSplineData::GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const
@@ -281,7 +281,6 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
 	static const FStructProperty* PCGSplineStructProperty = CastFieldChecked<FStructProperty>(UPCGSplineData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPCGSplineData, SplineStruct)));
-	static const FProperty* SplineCurveProperty = FPCGSplineStruct::StaticStruct()->FindPropertyByName(TEXT("SplineCurves"));
 
 	const FName DomainName = InSelector.GetDomainName();
 
@@ -321,28 +320,17 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 		{
 			return MakeUnique<FPCGControlPointsAccessor<FTransform, EPCGControlPointsAccessorTarget::Transform, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
 		}
-		else if (PropertyName == TEXT("LeaveTangent") || PropertyName == TEXT("ArriveTangent") || PropertyName == TEXT("InterpType"))
+		else if (PropertyName == TEXT("ArriveTangent"))
 		{
-			TArray<const FProperty*> ExtraProperties = {PCGSplineStructProperty, SplineCurveProperty};
-			
-			// Implementation note:
-			// Tangents and Interpolation type are all linked to the Position property on FSplineCurves, even if technically the rotation and the scale also have tangents and interpolation type.
-			// But in the spline details view, and everywhere we have tangents and interpolation, they are always related to the Position interp curve.
-			// If we need access to the rotation/scale tangents/interpolation modes, we can add them later on.
-			const FStructProperty* PositionProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(TEXT("Position")));
-			check(PositionProperty);
-			if (PropertyName == TEXT("LeaveTangent"))
-			{
-				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::LeaveTangent>>(PositionProperty, std::move(ExtraProperties));
-			}
-			else if (PropertyName == TEXT("ArriveTangent"))
-			{
-				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::ArriveTangent>>(PositionProperty, std::move(ExtraProperties));
-			}
-			else
-			{
-				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::InterpMode>>(PositionProperty, std::move(ExtraProperties));
-			}
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::ArriveTangent, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("LeaveTangent"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::LeaveTangent, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("InterpType"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FPCGEnumPropertyAccessor::Type, EPCGControlPointsAccessorTarget::InterpMode, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
 		}
 
 		if (!bQuiet)
@@ -367,6 +355,58 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 	return {};
 }
 
+TUniquePtr<IPCGAttributeAccessorKeys> UPCGSplineData::CreateAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+{
+    const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+	const FPCGMetadataDomainID DomainID = GetMetadataDomainIDFromSelector(InSelector);
+
+	// Global data
+	if (DomainID == PCGMetadataDomainID::Data && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysSplineData>(this, /*bInGlobalData=*/true);
+	}
+
+	// Control point data
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysSplineData>(this, /*bInGlobalData=*/false);
+	}
+
+	// Metadata in the control point domain
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && Selection == EPCGAttributePropertySelection::Attribute)
+	{
+		return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(this);
+	}
+	
+	return {};
+}
+
+TUniquePtr<const IPCGAttributeAccessorKeys> UPCGSplineData::CreateConstAccessorKeys(const FPCGAttributePropertySelector& InSelector, bool bQuiet) const
+{
+	const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+	const FPCGMetadataDomainID DomainID = GetMetadataDomainIDFromSelector(InSelector);
+
+	// Global data
+	if (DomainID == PCGMetadataDomainID::Data && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(this, /*bInGlobalData=*/true);
+	}
+
+	// Control point data
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty))
+	{
+		return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(this, /*bInGlobalData=*/false);
+	}
+
+	// Metadata in the control point domain
+	if ((DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements) && Selection == EPCGAttributePropertySelection::Attribute)
+	{
+		return MakeUnique<const FPCGAttributeAccessorKeysSplineDataEntries>(this);
+	}
+	
+	return {};
+}
+
 FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 {
 	auto CreateAccessorFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessor>
@@ -381,44 +421,12 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 
 	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessorKeys>
 	{
-		UPCGSplineData* SplineData = CastChecked<UPCGSplineData>(InData);
-		const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
-		
-		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
-		{
-			return MakeUnique<FPCGAttributeAccessorKeysSplineData>(SplineData, InSelector.GetDomainName() == PCGDataConstants::DataDomainName);
-		}
-		else if (Selection == EPCGAttributePropertySelection::Attribute)
-		{
-			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
-			if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
-			{
-				return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
-			}
-		}
-
-		return {};
+		return CastChecked<UPCGSplineData>(InData)->CreateAccessorKeys(InSelector, bQuiet);
 	};
 	
 	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
 	{
-		const UPCGSplineData* SplineData = CastChecked<UPCGSplineData>(InData);
-		
-		const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
-		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
-		{
-			return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(SplineData, InSelector.GetDomainName() == PCGDataConstants::DataDomainName);
-		}
-		else if (Selection == EPCGAttributePropertySelection::Attribute)
-		{
-			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
-			if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
-			{
-				return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
-			}
-		}
-
-		return {};
+		return CastChecked<UPCGSplineData>(InData)->CreateConstAccessorKeys(InSelector, bQuiet);
 	};
 	
 	FPCGAttributeAccessorMethods Methods

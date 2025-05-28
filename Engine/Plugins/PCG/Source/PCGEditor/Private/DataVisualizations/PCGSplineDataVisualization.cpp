@@ -31,9 +31,7 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithD
 	if (DomainID == PCGMetadataDomainID::Data)
 	{
 		// Column Sorting
-		FPCGAttributePropertySelector IndexSelector = FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index);
-		IndexSelector.SetDomainName(PCGDataConstants::DataDomainName);
-		
+		FPCGAttributePropertySelector IndexSelector = FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index, PCGDataConstants::DataDomainName);
 		AddColumnInfo(Info, SplineData, IndexSelector);
 		Info.SortingColumn = Info.ColumnInfos.Last().Id;
 
@@ -47,27 +45,28 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithD
 		return Info;
 	}
 	
-	// Column Sorting
-	AddColumnInfo(Info, SplineData, FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index));
-	Info.SortingColumn = Info.ColumnInfos.Last().Id;
-	
-	// Columns
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::Position);
-	AddPropertyEnumColumnInfo<FRotator>(Info, SplineData, EPCGSplineStructProperties::Rotation);
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::Scale);
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LocalPosition);
-	AddPropertyEnumColumnInfo<FRotator>(Info, SplineData, EPCGSplineStructProperties::LocalRotation);
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LocalScale);
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::ArriveTangent);
-	AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LeaveTangent);
-	AddPropertyEnumColumnInfo<int32>(Info, SplineData, EPCGSplineStructProperties::InterpType);
-	
-	// Add Metadata Columns
-	CreateMetadataColumnInfos(SplineData, Info, PCGMetadataDomainID::Elements);
-	
-	// Focus on data behavior
 	if (DomainID == PCGMetadataDomainID::Elements)
 	{
+		// Column Sorting
+		FPCGAttributePropertySelector IndexSelector = FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index, PCGSplineData::ControlPointDomainName);
+		AddColumnInfo(Info, SplineData, IndexSelector);
+		Info.SortingColumn = Info.ColumnInfos.Last().Id;
+	
+		// Columns
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::Position);
+		AddPropertyEnumColumnInfo<FRotator>(Info, SplineData, EPCGSplineStructProperties::Rotation);
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::Scale);
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LocalPosition);
+		AddPropertyEnumColumnInfo<FRotator>(Info, SplineData, EPCGSplineStructProperties::LocalRotation);
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LocalScale);
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::ArriveTangent);
+		AddPropertyEnumColumnInfo<FVector>(Info, SplineData, EPCGSplineStructProperties::LeaveTangent);
+		AddPropertyEnumColumnInfo<int32>(Info, SplineData, EPCGSplineStructProperties::InterpType);
+	
+		// Add Metadata Columns
+		CreateMetadataColumnInfos(SplineData, Info, PCGMetadataDomainID::Elements);
+
+		// Focus on data behavior
 		Info.FocusOnDataCallback = [](const UPCGData* Data, TArrayView<const int> Indices)
 		{
 			if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data))

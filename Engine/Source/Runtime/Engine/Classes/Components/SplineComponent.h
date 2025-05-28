@@ -364,6 +364,7 @@ public:
 
 	// Safe for caching spline data in the legacy format. Will auto convert data if necessary.
 	ENGINE_API FSplineCurves GetSplineCurves() const;
+	ENGINE_API FSpline GetSpline() const;
 	ENGINE_API void SetSpline(const FSpline& InSpline);
 	ENGINE_API void SetSpline(const FSplineCurves& InSplineCurves);
 	

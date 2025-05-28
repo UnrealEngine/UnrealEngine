@@ -35,7 +35,7 @@ namespace UE::SplineComponent
 {
 
 bool GUseSplineCurves = true;
-FAutoConsoleVariableRef CVarEnableDaySequenceModifierDeviceCustomization(
+FAutoConsoleVariableRef CVarUseSplineCurves(
 	TEXT("SplineComponent.UseSplineCurves"),
 	GUseSplineCurves,
 	TEXT("When true, SplineCurves is the 'source of truth'.")
@@ -2564,6 +2564,20 @@ FSplineCurves USplineComponent::GetSplineCurves() const
 	return UE::SplineComponent::GUseSplineCurves
 		? WarninglessSplineCurves()
 		: FSplineCurves::FromSplineInterface(Spline);
+}
+
+FSpline USplineComponent::GetSpline() const
+{
+	if (UE::SplineComponent::GUseSplineCurves)
+	{
+		FSpline Intermediate;
+		Intermediate = SplineCurves;
+		return Intermediate;
+	}
+	else
+	{
+		return Spline;
+	}
 }
 
 void USplineComponent::SetSpline(const FSpline& InSpline)
