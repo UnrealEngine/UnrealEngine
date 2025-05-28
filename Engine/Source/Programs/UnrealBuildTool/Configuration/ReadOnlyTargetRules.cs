@@ -571,6 +571,8 @@ namespace UnrealBuildTool
 
 		public bool bMergeModules => Inner.bMergeModules;
 
+		public IReadOnlySet<string> MergeAdditionalCommonModules => Inner.MergeAdditionalCommonModules;
+
 		public IReadOnlyList<string> MergePlugins => Inner.MergePlugins;
 
 		public IReadOnlyList<string> MergePluginsIgnored => Inner.MergePluginsIgnored;

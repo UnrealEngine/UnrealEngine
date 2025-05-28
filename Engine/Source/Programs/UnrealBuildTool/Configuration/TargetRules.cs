@@ -2622,6 +2622,13 @@ namespace UnrealBuildTool
 		public bool bMergeModules { get; set; }
 
 		/// <summary>
+		/// Experimental: List of modules to exclude from Engine to be placed in Common
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-MergeAdditionalCommonModules=", ListSeparator = '+')]
+		public HashSet<string> MergeAdditionalCommonModules { get; } = new();
+
+		/// <summary>
 		/// Experimental: List of plugins (and their dependencies) to each merge into separate libraries. Requires bMergeModules to be enabled
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -2658,7 +2665,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
 		/// </summary>
-		public bool MergeOnlyGameFeatures { get; } = true;
+		public bool MergeOnlyGameFeatures { get; set; } = true;
 
 		/// <summary>
 		/// Backing storage for the LinkType property.

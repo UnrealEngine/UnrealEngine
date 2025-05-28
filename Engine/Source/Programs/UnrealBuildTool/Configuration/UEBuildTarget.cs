@@ -3769,7 +3769,7 @@ namespace UnrealBuildTool
 					}
 
 					// There's only one entry here at this point
-					HashSet<UEBuildPlugin>? dependencies = group.Value.First().Dependencies;
+					HashSet<UEBuildPlugin>? dependencies = group.Value.FirstOrDefault()?.Dependencies;
 					if (dependencies != null)
 					{
 						ProcessPluginsRecursively(group.Key, dependencies);
@@ -3852,9 +3852,9 @@ namespace UnrealBuildTool
 					ConsumeModules(item.Key, pluginModules);
 				}
 			}
-			
+
 			// Merge remaining engine modules
-			IEnumerable<UEBuildModuleCPP> engineModules = allModules.Where(x => x.RulesFile.IsUnderDirectory(Unreal.EngineDirectory));
+			IEnumerable<UEBuildModuleCPP> engineModules = allModules.Where(x => x.RulesFile.IsUnderDirectory(Unreal.EngineDirectory) && !Rules.MergeAdditionalCommonModules.Contains(x.Name));
 			ConsumeModules("Engine", engineModules);
 
 			// Merge remaining modules to common set
