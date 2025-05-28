@@ -56,6 +56,27 @@ USoundConcurrency::USoundConcurrency(const FObjectInitializer& ObjectInitializer
 {
 }
 
+FSoundConcurrencySettings::FSoundConcurrencySettings()
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: MaxCount(16)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+{
+}
+
+FPerPlatformInt FSoundConcurrencySettings::GetMaxCount() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return MaxCount;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FSoundConcurrencySettings::SetMaxCount(FPerPlatformInt InMaxCount)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	MaxCount = MoveTemp(InMaxCount);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 float FSoundConcurrencySettings::GetVolumeScale() const
 {
 	return FMath::Clamp(VolumeScale, 0.0f, 1.0f);;
@@ -176,6 +197,43 @@ FConcurrencyGroupID FConcurrencyGroup::GenerateNewID()
 {
 	static FConcurrencyGroupID ConcurrencyGroupIDs = 0;
 	return ++ConcurrencyGroupIDs;
+}
+
+const TArray<FActiveSound*>& FConcurrencyGroup::GetActiveSounds() const
+{
+	return ActiveSounds;
+}
+
+FConcurrencyGroupID FConcurrencyGroup::GetGroupID() const
+{
+	return GroupID;
+}
+
+const int32 FConcurrencyGroup::GetNextGeneration() const
+{
+	return ActiveSounds.Num();
+}
+
+const FSoundConcurrencySettings& FConcurrencyGroup::GetSettings() const
+{
+	return Settings;
+}
+
+FConcurrencyObjectID FConcurrencyGroup::GetObjectID() const
+{
+	return ObjectID;
+}
+
+bool FConcurrencyGroup::IsEmpty() const
+{
+	return ActiveSounds.IsEmpty();
+}
+
+bool FConcurrencyGroup::IsFull() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Settings.MaxCount.GetValue() <= ActiveSounds.Num();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
@@ -319,10 +377,12 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 {
 	// Nothing to do if our active sound count is less than or equal to our max active sounds
 	// or if eviction is supported
-	if (ActiveSounds.Num() <= Settings.MaxCount)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (ActiveSounds.Num() <= Settings.MaxCount.GetValue())
 	{
 		return;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Comparator for sorting group's ActiveSounds according to their dynamic concurrency nature.
 	// Quieter/lower priority sounds will be at the front of the array.
@@ -385,7 +445,10 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 
 	// Need to make a new list when stopping the sounds since the process of stopping an active sound
 	// will remove the sound from this concurrency group's ActiveSounds array.
-	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.MaxCount;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const int32 NumSoundsToStop = ActiveSounds.Num() - Settings.MaxCount.GetValue();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	check(NumSoundsToStop > 0);
 	for (int32 i = 0; i < ActiveSounds.Num(); ++i)
 	{
@@ -524,7 +587,9 @@ FActiveSound* FSoundConcurrencyManager::CreateNewActiveSound(const FActiveSound&
 #if !UE_BUILD_SHIPPING
 	for (const FConcurrencyHandle& ConcurrencyHandle : ConcurrencyHandles)
 	{
-		check(ConcurrencyHandle.Settings.MaxCount > 0);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		check(ConcurrencyHandle.Settings.MaxCount.GetValue() > 0);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 
