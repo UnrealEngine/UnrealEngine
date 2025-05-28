@@ -17,6 +17,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UFUNCTION(BlueprintCallable, Category = "SpatialReadiness")
+	bool IsReady() const;
+
+	UFUNCTION(BlueprintCallable, Category = "SpatialReadiness")
 	void MarkReady();
 
 	UFUNCTION(BlueprintCallable, Category = "SpatialReadiness")

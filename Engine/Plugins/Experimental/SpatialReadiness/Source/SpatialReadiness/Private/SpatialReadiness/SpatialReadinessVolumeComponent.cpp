@@ -27,6 +27,11 @@ void USpatialReadinessVolumeComponent::EndPlay(const EEndPlayReason::Type EndPla
 	ReadinessVolume.MarkReady();
 }
 
+bool USpatialReadinessVolumeComponent::IsReady() const
+{
+	return ReadinessVolume.IsReady();
+}
+
 void USpatialReadinessVolumeComponent::MarkReady()
 {
 	ReadinessVolume.MarkReady();

@@ -52,7 +52,9 @@ struct FSpatialReadinessSimCallback
 		Chaos::ESimCallbackOptions::ParticleRegister |
 		Chaos::ESimCallbackOptions::MidPhaseModification |
 		Chaos::ESimCallbackOptions::PreIntegrate |
-		Chaos::ESimCallbackOptions::PostIntegrate>
+		Chaos::ESimCallbackOptions::PostIntegrate |
+		Chaos::ESimCallbackOptions::PreSolve |
+		Chaos::ESimCallbackOptions::PostSolve>
 {
 	using This = FSpatialReadinessSimCallback;
 
@@ -88,6 +90,8 @@ protected:
 	virtual void OnMidPhaseModification_Internal(Chaos::FMidPhaseModifierAccessor& Accessor) override;
 	virtual void OnPreIntegrate_Internal() override;
 	virtual void OnPostIntegrate_Internal() override;
+	virtual void OnPreSolve_Internal() override;
+	virtual void OnPostSolve_Internal() override;
 	/* end: TSimCallbackObject */
 
 	// Helpers

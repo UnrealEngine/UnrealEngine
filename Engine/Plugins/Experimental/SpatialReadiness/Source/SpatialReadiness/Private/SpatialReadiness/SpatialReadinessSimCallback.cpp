@@ -595,6 +595,16 @@ void FSpatialReadinessSimCallback::OnPostIntegrate_Internal()
 	UnFreezeParticles_PT();
 }
 
+void FSpatialReadinessSimCallback::OnPreSolve_Internal()
+{
+	FreezeParticles_PT();
+}
+
+void FSpatialReadinessSimCallback::OnPostSolve_Internal()
+{
+	UnFreezeParticles_PT();
+}
+
 uint32 FSpatialReadinessSimCallback::FHashMapTraits::GetElementID(const FUnreadyVolumeData_GT& Element)
 {
 	if (FSingleParticlePhysicsProxy* Proxy = Element.Proxy)
