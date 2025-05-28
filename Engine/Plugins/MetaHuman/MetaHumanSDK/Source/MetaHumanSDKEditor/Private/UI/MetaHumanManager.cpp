@@ -24,6 +24,7 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
+#include "Interfaces/IPluginManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
 
@@ -245,7 +246,7 @@ class FMetaHumanManagerImpl
 public:
 	void Initialize()
 	{
-		if (FSlateApplicationBase::IsInitialized())
+		if (FSlateApplicationBase::IsInitialized() && IPluginManager::Get().FindEnabledPlugin(TEXT("MetaHumanCharacter")) )
 		{
 			// Register UI entrypoints
 			InitializeStyle();
