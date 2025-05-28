@@ -54,7 +54,7 @@ public:
 	TSoftObjectPtr<USkeletalMesh> ReferenceValue;
 	
 	UPROPERTY()
-	FString ParameterName = "Mesh Param";
+	FString ParameterName = "Default Name";
 
 	UPROPERTY(EditAnywhere, Category = UI, meta = (DisplayName = "Parameter UI Metadata"))
 	FMutableParamUIMetadata ParamUIMetadata;

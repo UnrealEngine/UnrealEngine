@@ -113,7 +113,7 @@ public:
 
 protected:
 
-	UPROPERTY(EditAnywhere, Category=CustomizableObject)
+	UPROPERTY()
 	FString ObjectName;
 
 public:

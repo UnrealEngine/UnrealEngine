@@ -106,9 +106,6 @@ public:
 	 */
 	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, FName ComponentName, USkeletalMesh* SkeletalMesh) const {}
 	
-	UE_DEPRECATED(5.6, "This overload of OnSkeletalMeshCreated is deprecated and will be removed. Use ComponentName instead.")
-	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, int32 ObjectComponentIndex, USkeletalMesh* SkeletalMesh) const {}
-
 	/**
 	 * Note that the data registered here is completely independent of any Extension Data used in
 	 * the Customizable Object graph. Even though Extension Data and this Extension Instance Data

@@ -12,17 +12,6 @@
 CUSTOMIZABLEOBJECTEDITOR_API void ScheduleInstanceUpdateForBaking(UCustomizableObjectInstance& InInstance, FInstanceUpdateNativeDelegate& InInstanceUpdateDelegate);
 
 
-UE_DEPRECATED(5.6, "Use the function with the same name that uses an FBakingConfiguration as input instead.")
-CUSTOMIZABLEOBJECTEDITOR_API bool BakeCustomizableObjectInstance (UCustomizableObjectInstance& InInstance,
- const FString& FileName, 
- const FString& AssetPath,
- const bool bExportAllResources,
- const bool bGenerateConstantMaterialInstances, 
- bool bHasPermissionToOverride,
- bool bIsUnattendedExecution, 
- TArray<TPair<EPackageSaveResolutionType,UPackage*>>& OutSavedPackages);
-
-
 /**
  * Serializes onto disk the resources used by the targeted Customizable Object Instance. The operation can be configured in the FInstanceBakingSettings settings object.
  * @param InInstance The mutable COI instance whose resources we want to bake onto disk

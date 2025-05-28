@@ -997,9 +997,9 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 }
 
 
-int32 UCustomizableObject::FindState( const FString& Name ) const
+USkeletalMesh* UCustomizableObject::GetSkeletalMeshComponentReferenceSkeletalMesh(const FName& ComponentName) const
 {
-	return GetPrivate()->FindState(Name);
+	return GetComponentMeshReferenceSkeletalMesh(ComponentName);
 }
 
 
@@ -1035,8 +1035,10 @@ FString UCustomizableObjectPrivate::GetStateName(int32 StateIndex) const
 }
 
 
-int32 UCustomizableObject::GetStateParameterCount( int32 StateIndex ) const
+int32 UCustomizableObject::GetStateParameterCount(const FString& StateName) const
 {
+	int32 StateIndex = GetPrivate()->FindState(StateName);
+
 	int32 Result = 0;
 
 	if (Private->GetModel())
@@ -1047,33 +1049,11 @@ int32 UCustomizableObject::GetStateParameterCount( int32 StateIndex ) const
 	return Result;
 }
 
-int32 UCustomizableObject::GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const
-{
-	return GetPrivate()->GetStateParameterIndex(StateIndex, ParameterIndex);
-}
-
-
-int32 UCustomizableObject::GetStateParameterCount(const FString& StateName) const
-{
-	int32 StateIndex = GetPrivate()->FindState(StateName);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetStateParameterCount(StateIndex);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 
 FString UCustomizableObject::GetStateParameterName(const FString& StateName, int32 ParameterIndex) const
 {
 	int32 StateIndex = GetPrivate()->FindState(StateName);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetStateParameterName(StateIndex, ParameterIndex);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-FString UCustomizableObject::GetStateParameterName(int32 StateIndex, int32 ParameterIndex) const
-{
 	return GetParameterName(GetPrivate()->GetStateParameterIndex(StateIndex, ParameterIndex));
 }
 
@@ -1234,7 +1214,7 @@ bool UCustomizableObjectPrivate::IsPhysicsAssetMergeEnabled() const
 bool UCustomizableObjectPrivate::IsEnabledAnimBpPhysicsAssetsManipulation() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
-	return GetPublic()->bEnableAnimBpPhysicsAssetsManipualtion;
+	return GetPublic()->bEnableAnimBpPhysicsAssetsManipulation;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
@@ -1334,12 +1314,6 @@ FName UCustomizableObject::GetComponentName(int32 ComponentIndex) const
 int32 UCustomizableObject::GetParameterCount() const
 {
 	return GetPrivate()->ParameterProperties.Num();
-}
-
-
-EMutableParameterType UCustomizableObject::GetParameterType(int32 ParamIndex) const
-{
-	return GetPrivate()->GetParameterType(ParamIndex);
 }
 
 
@@ -1494,12 +1468,6 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 }
 
 
-int32 UCustomizableObject::GetIntParameterNumOptions(int32 ParamIndex) const
-{
-	return GetPrivate()->GetEnumParameterNumValues(ParamIndex);
-}
-
-
 int32 UCustomizableObject::GetEnumParameterNumValues(const FString& ParamName) const
 {
 	if (int32 ParamIndex = GetPrivate()->FindParameter(ParamName))
@@ -1538,18 +1506,6 @@ bool UCustomizableObject::ContainsEnumParameterValue(const FString& ParameterNam
 }
 
 
-const FString& UCustomizableObject::GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const
-{
-	return GetPrivate()->GetIntParameterAvailableOption(ParamIndex, K);
-}
-
-
-int32 UCustomizableObject::FindParameter(const FString& Name) const
-{
-	return GetPrivate()->FindParameter(Name);
-}
-
-
 bool UCustomizableObject::ContainsParameter(const FString& ParameterName) const
 {
 	return GetPrivate()->FindParameter(ParameterName) != INDEX_NONE;
@@ -1581,12 +1537,6 @@ int32 UCustomizableObjectPrivate::FindParameterTyped(const FString& Name, EMutab
 }
 
 
-int32 UCustomizableObject::FindIntParameterValue(int32 ParamIndex, const FString& Value) const
-{
-	return GetPrivate()->FindIntParameterValue(ParamIndex, Value);
-}
-
-
 int32 UCustomizableObjectPrivate::FindIntParameterValue(int32 ParamIndex, const FString& Value) const
 {
 	int32 MinValueIndex = INDEX_NONE;
@@ -1613,18 +1563,6 @@ int32 UCustomizableObjectPrivate::FindIntParameterValue(int32 ParamIndex, const 
 	}
 	
 	return MinValueIndex;
-}
-
-
-FString UCustomizableObject::FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const
-{
-	return GetPrivate()->FindIntParameterValueName(ParamIndex, ParamValue);
-}
-
-
-USkeletalMesh* UCustomizableObject::GetRefSkeletalMesh(int32 ObjectComponentIndex) const
-{
-	return GetComponentMeshReferenceSkeletalMesh(FName(FString::FromInt(ObjectComponentIndex)));
 }
 
 
@@ -1666,12 +1604,6 @@ FMutableParamUIMetadata UCustomizableObject::GetEnumParameterValueUIMetadata(con
 }
 
 
-FMutableParamUIMetadata UCustomizableObject::GetIntParameterOptionUIMetadata(const FString& ParamName, const FString& OptionName) const
-{
-	return GetEnumParameterValueUIMetadata(ParamName, OptionName);
-}
-
-
 ECustomizableObjectGroupType UCustomizableObject::GetEnumParameterGroupType(const FString& ParamName) const
 {
 	const UModelResources* ModelResources = Private->GetModelResources();
@@ -1692,12 +1624,6 @@ ECustomizableObjectGroupType UCustomizableObject::GetEnumParameterGroupType(cons
 	}
 
 	return ECustomizableObjectGroupType::COGT_TOGGLE;
-}
-
-
-ECustomizableObjectGroupType UCustomizableObject::GetIntParameterGroupType(const FString& ParamName) const
-{
-	return GetEnumParameterGroupType(ParamName);
 }
 
 
@@ -1735,12 +1661,6 @@ TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetEnumParameterValueDat
 	}
 	
 	return {};
-}
-
-
-TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetIntParameterOptionDataTable(const FString& ParamName, const FString& OptionName)
-{
-	return GetEnumParameterValueDataTable(ParamName, OptionName);
 }
 #endif
 
@@ -1782,12 +1702,6 @@ int32 UCustomizableObject::GetEnumParameterDefaultValue(const FString& InParamet
 	}
 	
 	return Model->GetIntDefaultValue(ParameterIndex);
-}
-
-
-int32 UCustomizableObject::GetIntParameterDefaultValue(const FString& InParameterName) const
-{
-	return GetEnumParameterDefaultValue(InParameterName);
 }
 
 
@@ -1853,21 +1767,6 @@ FTransform UCustomizableObject::GetTransformParameterDefaultValue(const FString&
 	const FMatrix44f Matrix = Model->GetMatrixDefaultValue(ParameterIndex);
 
 	return FTransform(FMatrix(Matrix));
-}
-
-
-void UCustomizableObject::GetProjectorParameterDefaultValue(const FString& InParameterName, FVector3f& OutPos,
-	FVector3f& OutDirection, FVector3f& OutUp, FVector3f& OutScale, float& OutAngle,
-	ECustomizableObjectProjectorType& OutType) const
-{
-	const FCustomizableObjectProjector Projector = GetProjectorParameterDefaultValue(InParameterName);
-		
-	OutType = Projector.ProjectionType;
-	OutPos = Projector.Position;
-	OutDirection = Projector.Direction;
-	OutUp = Projector.Up;
-	OutScale = Projector.Scale;
-	OutAngle = Projector.Angle;
 }
 
 
@@ -1938,12 +1837,6 @@ void UCustomizableObject::Compile(const FCompileParams& Params)
 		Params.Callback.ExecuteIfBound(CallbackParams);
 		Params.CallbackNative.ExecuteIfBound(CallbackParams);
 	}
-}
-
-
-bool UCustomizableObject::IsParameterMultidimensional(const int32& InParamIndex) const
-{
-	return GetPrivate()->IsParameterMultidimensional(InParamIndex);
 }
 
 

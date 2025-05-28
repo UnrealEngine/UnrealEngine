@@ -217,11 +217,7 @@ public:
 
 	UE_API bool IsOnlyGenerateRequestedLODsEnabled() const;
 	UE_API void SetOnlyGenerateRequestedLODsEnabled(bool bIsEnabled);
-
-#if WITH_EDITOR
-	UE_API void SetImagePixelFormatOverride(const mu::FImageOperator::FImagePixelFormatFunc&);
-#endif
-
+	
 	// Show a warning on-screen and via a notification (if in Editor) and log an error when a CustomizableObject is
 	// being used and it's not compiled.  Callers can add additional information to the error log.
 	UE_API void AddUncompiledCOWarning(const UCustomizableObject& InObject, FString const* OptionalLogInfo = nullptr);

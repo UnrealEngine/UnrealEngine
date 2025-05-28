@@ -2389,10 +2389,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		
 		for (const TPair<const UCustomizableObjectExtension*, TArray<FInputPinDataContainer>>& Pair : ExtensionToExtensionData)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Pair.Key->OnSkeletalMeshCreated(Pair.Value, ObjectComponentIndex.GetValue(), SkeletalMesh);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 			Pair.Key->OnSkeletalMeshCreated(Pair.Value, ComponentName, SkeletalMesh);
 		}
 		
@@ -2552,17 +2548,24 @@ void UCustomizableObjectInstance::LoadDescriptor(FArchive &Ar)
 
 const FString& UCustomizableObjectInstance::GetIntParameterSelectedOption(const FString& ParamName, const int32 RangeIndex) const
 {
-	return Descriptor.GetIntParameterSelectedOption(ParamName, RangeIndex);
+	return GetEnumParameterSelectedOption(ParamName, RangeIndex);
 }
 
 
-void UCustomizableObjectInstance::SetIntParameterSelectedOption(int32 IntParamIndex, const FString& SelectedOption, const int32 RangeIndex)
+const FString& UCustomizableObjectInstance::GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
 {
-	Descriptor.SetIntParameterSelectedOption(IntParamIndex, SelectedOption, RangeIndex);
+	return Descriptor.GetIntParameterSelectedOption(ParamName, RangeIndex);
+
 }
 
 
 void UCustomizableObjectInstance::SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, const int32 RangeIndex)
+{
+	SetEnumParameterSelectedOption(ParamName, SelectedOptionName, RangeIndex);
+}
+
+
+void UCustomizableObjectInstance::SetEnumParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex)
 {
 	Descriptor.SetIntParameterSelectedOption(ParamName, SelectedOptionName, RangeIndex);
 }
@@ -2745,6 +2748,12 @@ FCustomizableObjectProjector UCustomizableObjectInstance::GetProjector(const FSt
 
 bool UCustomizableObjectInstance::ContainsIntParameter(const FString& ParameterName) const
 {
+	return ContainsEnumParameter(ParameterName);
+}
+
+
+bool UCustomizableObjectInstance::ContainsEnumParameter(const FString& ParameterName) const
+{
 	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Int) != INDEX_NONE;
 }
 
@@ -2779,36 +2788,6 @@ bool UCustomizableObjectInstance::ContainsTransformParameter(const FString& Para
 }
 
 
-int32 UCustomizableObjectInstance::FindIntParameterNameIndex(const FString& ParamName) const
-{
-	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
-}
-
-
-int32 UCustomizableObjectInstance::FindFloatParameterNameIndex(const FString& ParamName) const
-{
-	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Float);
-}
-
-
-int32 UCustomizableObjectInstance::FindBoolParameterNameIndex(const FString& ParamName) const
-{
-	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Bool);
-}
-
-
-int32 UCustomizableObjectInstance::FindVectorParameterNameIndex(const FString& ParamName) const
-{
-	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Color);
-}
-
-
-int32 UCustomizableObjectInstance::FindProjectorParameterNameIndex(const FString& ParamName) const
-{
-	return Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Projector);
-}
-
-
 int32 UCustomizableInstancePrivate::FindIntParameterNameIndex(const FString& ParamName) const
 {
 	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
@@ -2840,7 +2819,6 @@ int32 UCustomizableInstancePrivate::FindProjectorParameterNameIndex(const FStrin
 
 
 #if WITH_EDITOR
-
 void UCustomizableInstancePrivate::UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority, TSharedPtr<FMutableSystemSettingsOverrides> MutableSystemSettingsOverride)
 {
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
@@ -5404,6 +5382,37 @@ FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescript
 }
 
 
+const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOverrideMaterials(int32 ComponentIndex) const
+{
+	UCustomizableObject* Object = GetCustomizableObject();
+	if (!Object)
+	{
+		return nullptr;
+	}
+
+	const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
+	if (!ModelResources)
+	{
+		return nullptr;
+	}
+
+	if (!ModelResources->ComponentNamesPerObjectComponent.IsValidIndex(ComponentIndex))
+	{
+		return nullptr;	
+	}
+	
+	const FName ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentIndex];
+
+	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
+	if (!ComponentData)
+	{
+		return nullptr;
+	}
+
+	return &ComponentData->OverrideMaterials;
+}
+
+
 TArray<UMaterialInterface*> UCustomizableObjectInstance::GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const
 {
 	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
@@ -6786,6 +6795,12 @@ USkeletalMesh* UCustomizableObjectInstance::GetComponentMeshSkeletalMesh(const F
 }
 
 
+USkeletalMesh* UCustomizableObjectInstance::GetSkeletalMeshComponentSkeletalMesh(const FName& ComponentName) const
+{
+	return GetComponentMeshSkeletalMesh(ComponentName);
+}
+
+
 bool UCustomizableObjectInstance::HasAnySkeletalMesh() const
 {
 	return !GetPrivate()->SkeletalMeshes.IsEmpty();
@@ -7072,14 +7087,7 @@ TSet<UAssetUserData*> UCustomizableObjectInstance::GetMergedAssetUserData(int32 
 }
 
 
-bool UCustomizableObjectInstance::CanUpdateInstance() const
-{
-	return GetPrivate()->CanUpdateInstance();
-}
-
-
 #if WITH_EDITORONLY_DATA
-
 void CalculateBonesToRemove(const FSkeletalMeshLODRenderData& LODResource, const FReferenceSkeleton& RefSkeleton, TArray<FBoneReference>& OutBonesToRemove)
 {
 	const int32 NumBones = RefSkeleton.GetNum();

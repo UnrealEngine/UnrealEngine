@@ -4479,18 +4479,6 @@ void UCustomizableObjectSystem::SetOnlyGenerateRequestedLODsEnabled(bool bIsEnab
 }
 
 
-#if WITH_EDITOR
-UE_DEPRECATED(5.6, "This method has been deprecated.")
-void UCustomizableObjectSystem::SetImagePixelFormatOverride(const mu::FImageOperator::FImagePixelFormatFunc& InFunc)
-{
-	if (Private != nullptr)
-	{
-		Private->ImageFormatOverrideFunc = InFunc;
-	}
-}
-#endif
-
-
 void UCustomizableObjectSystem::AddUncompiledCOWarning(const UCustomizableObject& InObject, FString const* OptionalLogInfo)
 {
 	FString Msg;

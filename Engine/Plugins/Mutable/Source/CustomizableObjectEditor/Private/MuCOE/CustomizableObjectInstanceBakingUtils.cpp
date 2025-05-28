@@ -343,31 +343,6 @@ void AddUniqueToSavePackage(TPair<UPackage*, EPackageSaveResolutionType> NewObje
 }
 
 
-bool BakeCustomizableObjectInstance(UCustomizableObjectInstance& InInstance, const FString& FileName, const FString& AssetPath,
-	const bool bExportAllResources, const bool bGenerateConstantMaterialInstances, bool bHasPermissionToOverride, bool bIsUnattendedExecution,
-	TArray<TPair<EPackageSaveResolutionType, UPackage*>>& OutSavedPackages)
-{
-	FBakingConfiguration BakingConfiguration;
-	BakingConfiguration.OutputPath = AssetPath;
-	BakingConfiguration.OutputFilesBaseName = FileName;
-	BakingConfiguration.bExportAllResourcesOnBake = bExportAllResources;
-	BakingConfiguration.bGenerateConstantMaterialInstancesOnBake = bGenerateConstantMaterialInstances;
-
-	TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
-	bool bWasOperationSuccessful = BakeCustomizableObjectInstance(InInstance, BakingConfiguration, bIsUnattendedExecution, SavedPackages);
-
-	// Generate the array this method expects as an output based on the "SavedPackages" map
-	OutSavedPackages.Reset(SavedPackages.Num());
-	for (TPair<UPackage*,EPackageSaveResolutionType> SavedPackagesEntry : SavedPackages)
-	{
-		TPair<EPackageSaveResolutionType, UPackage*> ArrayEntry = {SavedPackagesEntry.Value, SavedPackagesEntry.Key};
-		OutSavedPackages.Add(ArrayEntry);
-	}
-
-	return bWasOperationSuccessful;
-}
-
-
 bool BakeCustomizableObjectInstance(
 	UCustomizableObjectInstance& InInstance,
 	const FBakingConfiguration& Configuration,

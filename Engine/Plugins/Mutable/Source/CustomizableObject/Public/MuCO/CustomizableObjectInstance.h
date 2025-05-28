@@ -9,8 +9,6 @@
 
 #include "CustomizableObjectInstance.generated.h"
 
-#define UE_API CUSTOMIZABLEOBJECT_API
-
 namespace mu
 {
 	class FImage;
@@ -32,7 +30,7 @@ struct FGameplayTagContainer;
 struct FPropertyChangedEvent;
 struct FTexturePlatformData;
 struct FMutableModelImageProperties;
-struct FCustomizableObjectComponentIndex;
+
 
 /**
  * Represents what kind of saving procedure was performed to save the package
@@ -144,13 +142,6 @@ struct FBakingConfiguration
 	 */
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = CustomizableObjectInstanceBaker)
 	bool bGenerateConstantMaterialInstancesOnBake = false;
-	
-	/**
-	 * Flag that determines if we should override already exported files or if we should not. If we encounter files to override and we have not permission to override them then the baking operation will fail.
-	 */
-	UE_DEPRECATED(5.6, "The files will get automatically re-used instead")
-	UPROPERTY(meta = (DeprecatedProperty))
-	bool bAllowOverridingOfFiles_DEPRECATED = false;
 	
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString SkeletalMeshAssetPrefix = TEXT("SK_");
@@ -273,7 +264,7 @@ class UCustomizableObjectInstance : public UObject
 	friend FMutableUpdateCandidate;
 
 public:
-	UE_API UCustomizableObjectInstance();
+	CUSTOMIZABLEOBJECT_API UCustomizableObjectInstance();
 	
 	/** Broadcast when the Customizable Object Instance is updated. */
 	UPROPERTY(Transient, BlueprintAssignable, Category = CustomizableObjectInstance)
@@ -292,335 +283,331 @@ public:
 	
 	// UObject interface.
 #if WITH_EDITOR
-	UE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
-	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	CUSTOMIZABLEOBJECT_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
+	CUSTOMIZABLEOBJECT_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif //WITH_EDITOR
 
-	UE_API virtual void Serialize(FArchive& Ar) override;
-	UE_API virtual void PostLoad() override;
-	UE_API virtual void BeginDestroy() override;
-	UE_API virtual bool IsReadyForFinishDestroy() override;
-	UE_API virtual FString GetDesc() override;
-	UE_API virtual bool IsEditorOnly() const override;
-	UE_API virtual void PostInitProperties() override;
+	CUSTOMIZABLEOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
+	CUSTOMIZABLEOBJECT_API virtual void BeginDestroy() override;
+	CUSTOMIZABLEOBJECT_API virtual bool IsReadyForFinishDestroy() override;
+	CUSTOMIZABLEOBJECT_API virtual FString GetDesc() override;
+	CUSTOMIZABLEOBJECT_API virtual bool IsEditorOnly() const override;
+	CUSTOMIZABLEOBJECT_API virtual void PostInitProperties() override;
 
 	/** Set the CustomizableObject this instance will be generated from. 
 	  * It is usually not necessary to call this since instances are already generated from a CustomizableObject. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetObject(UCustomizableObject* InObject);
+	CUSTOMIZABLEOBJECT_API void SetObject(UCustomizableObject* InObject);
 
 	/** Get the CustomizableObject that this is an instance of. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API UCustomizableObject* GetCustomizableObject() const;
+	CUSTOMIZABLEOBJECT_API UCustomizableObject* GetCustomizableObject() const;
 
 	/** Return true if the parameter relevancy will be updated when this instance is generated. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool GetBuildParameterRelevancy() const;
+	CUSTOMIZABLEOBJECT_API bool GetBuildParameterRelevancy() const;
 
 	/** Set the flag that controls if parameter relevancy will be updated when this instance is generated. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetBuildParameterRelevancy(bool Value);
+	CUSTOMIZABLEOBJECT_API void SetBuildParameterRelevancy(bool Value);
 
 	/** Return the name of the current CustomizableObject state this is instance is set to. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FString GetCurrentState() const;
+	CUSTOMIZABLEOBJECT_API FString GetCurrentState() const;
 
 	/** Set the CustomizableObject state that this instance will be generated into. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetCurrentState(const FString& StateName);
+	CUSTOMIZABLEOBJECT_API void SetCurrentState(const FString& StateName);
 
-	// DEPRECATED: Use GetComponentMeshSkeletalMesh 
+	// DEPRECATED: Use GetSkeletalMeshComponentSkeletalMesh 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API USkeletalMesh* GetSkeletalMesh(int32 ComponentIndex = 0) const;
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMesh(int32 ComponentIndex = 0) const;
+
+	// DEPRECATED: Use GetSkeletalMeshComponentSkeletalMesh 
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetComponentMeshSkeletalMesh(const FName& ComponentName) const;
 
 	/** Given a Mesh Component name, return its generated Skeletal Mesh. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API USkeletalMesh* GetComponentMeshSkeletalMesh(const FName& ComponentName) const;
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshComponentSkeletalMesh(const FName& ComponentName) const;
+	
+	// DEPRECATED: Use GetSkeletalMeshComponentOverrideMaterials 
+	CUSTOMIZABLEOBJECT_API const TArray<TObjectPtr<UMaterialInterface>>* GetOverrideMaterials(int32 ComponentIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const;
 	
 	/** Return true if a skeletal mesh has been generated for any component of this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool HasAnySkeletalMesh() const;
+	CUSTOMIZABLEOBJECT_API bool HasAnySkeletalMesh() const;
 	
 	/** Return true if the instance has any parameters. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool HasAnyParameters() const;
+	CUSTOMIZABLEOBJECT_API bool HasAnyParameters() const;
 	
 	/** Set random values to the parameters. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetRandomValues();
+	CUSTOMIZABLEOBJECT_API void SetRandomValues();
 
 	/** Set random values to the parameters using a stream. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetRandomValuesFromStream(const FRandomStream& InStream);
+	CUSTOMIZABLEOBJECT_API void SetRandomValuesFromStream(const FRandomStream& InStream);
 
 	/** Sets a parameter to its default value */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetDefaultValue(const FString& ParamName);
+	CUSTOMIZABLEOBJECT_API void SetDefaultValue(const FString& ParamName);
 
 	/** Set all parameters to their default value. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetDefaultValues();
+	CUSTOMIZABLEOBJECT_API void SetDefaultValues();
 	
 	/** Returns the AssetUserData that was gathered from all the constituent mesh parts during the last update. 
 	  * It requires that the CustomizableObject had the bEnableAssetUserDataMerge set to true during compilation. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API TSet<UAssetUserData*> GetMergedAssetUserData(int32 ComponentIndex) const;
-
-	UE_DEPRECATED(5.6, "Use UCustomizableObject::IsLoading or UCustomizableObject::IsCompiling instead.")
-	UE_API bool CanUpdateInstance() const;
-
+	CUSTOMIZABLEOBJECT_API TSet<UAssetUserData*> GetMergedAssetUserData(int32 ComponentIndex) const;
+	
 	/** Generate the instance with the current parameters and update all the components Skeletal Meshes asynchronously. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void UpdateSkeletalMeshAsync(bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
+	CUSTOMIZABLEOBJECT_API void UpdateSkeletalMeshAsync(bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 		
 	/** Generate the instance with the current parameters and update all the components Skeletal Meshes asynchronously.
 	  * Callback will be called once the update finishes, even if it fails. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
+	CUSTOMIZABLEOBJECT_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 
-	UE_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
+	CUSTOMIZABLEOBJECT_API void UpdateSkeletalMeshAsyncResult(FInstanceUpdateNativeDelegate Callback, bool bIgnoreCloseDist = false, bool bForceHighPriority = false);
 
 	/** Clones the instance creating a new identical transient instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API UCustomizableObjectInstance* Clone();
+	CUSTOMIZABLEOBJECT_API UCustomizableObjectInstance* Clone();
 
 	/** Clones the instance creating a new identical static instance with the given Outer. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API UCustomizableObjectInstance* CloneStatic(UObject* Outer);
+	CUSTOMIZABLEOBJECT_API UCustomizableObjectInstance* CloneStatic(UObject* Outer);
 
 	/** Copy parameters from the given Instance. */
-	UE_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
+	CUSTOMIZABLEOBJECT_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
 
 	/** Immediately destroy the Mutable Core Live Update Instance attached to this (if exists). */
-	UE_API void DestroyLiveUpdateInstance();
+	CUSTOMIZABLEOBJECT_API void DestroyLiveUpdateInstance();
 
 	/** Return true if changing the parameter would affect the Instance given its current generation. */
-	UE_API bool IsParameterRelevant(int32 ParameterIndex) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterRelevant(int32 ParameterIndex) const;
 
 	/** Return true if the given parameter has any effect in the current object state, and considering the current values of the other parameters. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool IsParameterRelevant(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterRelevant(const FString& ParamName) const;
 
 	/** Return true if the parameter has changed but the Instance has not yet been updated. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool IsParameterDirty(const FString& ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API bool IsParameterDirty(const FString& ParamName, int32 RangeIndex = -1) const;
 	
 	/** For multidimensional parameters, return the number of dimensions that the given projector parameter supports. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 GetProjectorValueRange(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetProjectorValueRange(const FString& ParamName) const;
 
 	/** For multidimensional parameters, return the number of dimensions that the given int parameter supports. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 GetIntValueRange(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetIntValueRange(const FString& ParamName) const;
 
 	/** For multidimensional parameters, return the number of dimensions that the given float parameter supports. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 GetFloatValueRange(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetFloatValueRange(const FString& ParamName) const;
 
 	/** For multidimensional parameters, return the number of dimensions that the given texture parameter supports. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 GetTextureValueRange(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API int32 GetTextureValueRange(const FString& ParamName) const;
+
+	// DEPRECATED. Use GetEnumParameterSelectedOption instead.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Return the name of the option currently set in the given parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API const FString& GetIntParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
-
-	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
-	UE_API void SetIntParameterSelectedOption(int32 IntParamIndex, const FString& SelectedOption, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
+	
+	// DEPRECATED. Use SetEnumParameterSelectedOption instead.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
 
 	/** Set the currently selected option value for the given parameter, by parameter name and option name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
-
+	CUSTOMIZABLEOBJECT_API void SetEnumParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
+	
 	/** Gets the value of a float parameter with name "FloatParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API float GetFloatParameterSelectedOption(const FString& FloatParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API float GetFloatParameterSelectedOption(const FString& FloatParamName, int32 RangeIndex = -1) const;
 
 	/** Sets the float value "FloatValue" of a float parameter with index "FloatParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetFloatParameterSelectedOption(const FString& FloatParamName, float FloatValue, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetFloatParameterSelectedOption(const FString& FloatParamName, float FloatValue, int32 RangeIndex = -1);
 	
 	/** Gets the value of a texture parameter with name "TextureParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API UTexture* GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API UTexture* GetTextureParameterSelectedOption(const FString& TextureParamName, int32 RangeIndex = -1) const;
 
 	/** Sets the texture value "TextureValue" of a texture parameter with index "TextureParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetTextureParameterSelectedOption(const FString& TextureParamName, UTexture* TextureValue, int32 RangeIndex = -1);
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API USkeletalMesh* GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API USkeletalMesh* GetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, int32 RangeIndex = -1);
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetSkeletalMeshParameterSelectedOption(const FString& SkeletalMeshParamName, USkeletalMesh* SkeletalMeshValue, int32 RangeIndex = -1);
 	
 	/** Gets the value of a color parameter with name "ColorParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FLinearColor GetColorParameterSelectedOption(const FString& ColorParamName) const;
+	CUSTOMIZABLEOBJECT_API FLinearColor GetColorParameterSelectedOption(const FString& ColorParamName) const;
 
 	/** Sets the color value "ColorValue" of a color parameter with index "ColorParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetColorParameterSelectedOption(const FString& ColorParamName, const FLinearColor& ColorValue);
+	CUSTOMIZABLEOBJECT_API void SetColorParameterSelectedOption(const FString& ColorParamName, const FLinearColor& ColorValue);
 
 	/** Gets the bool value "BoolValue" of a bool parameter with name "BoolParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool GetBoolParameterSelectedOption(const FString& BoolParamName) const;
+	CUSTOMIZABLEOBJECT_API bool GetBoolParameterSelectedOption(const FString& BoolParamName) const;
 
 	/** Sets the bool value "BoolValue" of a bool parameter with name "BoolParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetBoolParameterSelectedOption(const FString& BoolParamName, bool BoolValue);
+	CUSTOMIZABLEOBJECT_API void SetBoolParameterSelectedOption(const FString& BoolParamName, bool BoolValue);
 
 	/** Sets the vector value "VectorValue" of a vector parameter with index "VectorParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetVectorParameterSelectedOption(const FString& VectorParamName, const FLinearColor& VectorValue);
+	CUSTOMIZABLEOBJECT_API void SetVectorParameterSelectedOption(const FString& VectorParamName, const FLinearColor& VectorValue);
 
 	/** Gets the value of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FTransform GetTransformParameterSelectedOption(const FString& TransformParamName) const;
+	CUSTOMIZABLEOBJECT_API FTransform GetTransformParameterSelectedOption(const FString& TransformParamName) const;
 
 	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
+	CUSTOMIZABLEOBJECT_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
 	
 	/** Sets the projector values of a projector parameter with index "ProjectorParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorValue(const FString& ProjectorParamName,
+	CUSTOMIZABLEOBJECT_API void SetProjectorValue(const FString& ProjectorParamName,
 		const FVector& OutPos, const FVector& OutDirection, const FVector& OutUp, const FVector& OutScale,
 		float OutAngle,
 		int32 RangeIndex = -1);
 
 	/** Set only the projector position keeping the rest of values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorPosition(const FString& ProjectorParamName, const FVector& Pos, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetProjectorPosition(const FString& ProjectorParamName, const FVector& Pos, int32 RangeIndex = -1);
 	
 	/** Set only the projector direction vector keeping the rest of values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorDirection(const FString& ProjectorParamName, const FVector& Direction, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetProjectorDirection(const FString& ProjectorParamName, const FVector& Direction, int32 RangeIndex = -1);
 	
 	/** Set only the projector up vector keeping the rest of values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorUp(const FString& ProjectorParamName, const FVector& Up, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetProjectorUp(const FString& ProjectorParamName, const FVector& Up, int32 RangeIndex = -1);
 
 	/** Set only the projector scale keeping the rest of values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorScale(const FString& ProjectorParamName, const FVector& Scale, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetProjectorScale(const FString& ProjectorParamName, const FVector& Scale, int32 RangeIndex = -1);
 
 	/** Set only the cylindrical projector angle keeping the rest of values. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetProjectorAngle(const FString& ProjectorParamName, float Angle, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API void SetProjectorAngle(const FString& ProjectorParamName, float Angle, int32 RangeIndex = -1);
 	
 	/** Get the projector values of a projector parameter with index "ProjectorParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void GetProjectorValue(const FString& ProjectorParamName,
+	CUSTOMIZABLEOBJECT_API void GetProjectorValue(const FString& ProjectorParamName,
 		FVector& OutPos, FVector& OutDirection, FVector& OutUp, FVector& OutScale,
 		float& OutAngle, ECustomizableObjectProjectorType& OutType,
 		int32 RangeIndex = -1) const;
 
-	UE_API void GetProjectorValueF(const FString& ProjectorParamName,
+	CUSTOMIZABLEOBJECT_API void GetProjectorValueF(const FString& ProjectorParamName,
 		FVector3f& Pos, FVector3f& Direction, FVector3f& Up, FVector3f& Scale,
 		float& Angle, ECustomizableObjectProjectorType& Type,
 		int32 RangeIndex = -1) const;
 
 	/** Get the current projector position for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FVector GetProjectorPosition(const FString & ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FVector GetProjectorPosition(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector direction vector for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FVector GetProjectorDirection(const FString & ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FVector GetProjectorDirection(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector up vector for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FVector GetProjectorUp(const FString & ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FVector GetProjectorUp(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector scale for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FVector GetProjectorScale(const FString & ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API FVector GetProjectorScale(const FString & ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current cylindrical projector angle for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API float GetProjectorAngle(const FString& ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API float GetProjectorAngle(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector type for the parameter with the given name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API ECustomizableObjectProjectorType GetProjectorParameterType(const FString& ParamName, int32 RangeIndex = -1) const;
+	CUSTOMIZABLEOBJECT_API ECustomizableObjectProjectorType GetProjectorParameterType(const FString& ParamName, int32 RangeIndex = -1) const;
 
 	/** Get the current projector for the parameter with the given name. */
-	UE_API FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex) const;
-	
+	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjector(const FString& ParamName, int32 RangeIndex) const;
+
+	// DEPRECATED. Use ContainsEnumParameter instead.
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsIntParameter(const FString& ParameterName) const;
+
 	/** Return true if the Int Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsIntParameter(const FString& ParameterName) const;
-
+	CUSTOMIZABLEOBJECT_API bool ContainsEnumParameter(const FString& ParameterName) const;
+	
 	/** Return true if the Float Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsFloatParameter(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsFloatParameter(const FString& ParameterName) const;
 
 	/** Return true if the Bool Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsBoolParameter(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsBoolParameter(const FString& ParameterName) const;
 
 	/** Return true if the Vector Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsVectorParameter(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsVectorParameter(const FString& ParameterName) const;
 
 	/** Return true if the Projector Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsProjectorParameter(const FString& ParameterName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsProjectorParameter(const FString& ParameterName) const;
 
 	/** Return true if the Transform Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API bool ContainsTransformParameter(const FString& ParameterName) const;
-
-	UE_DEPRECATED(5.6, "Use ContainsIntParameter instead")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 FindIntParameterNameIndex(const FString& ParamName) const;
-
-	UE_DEPRECATED(5.6, "Use ContainsFloatParameter instead")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 FindFloatParameterNameIndex(const FString& ParamName) const;
-
-	UE_DEPRECATED(5.6, "Use ContainsBoolParameter instead")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 FindBoolParameterNameIndex(const FString& ParamName) const;
-
-	UE_DEPRECATED(5.6, "Use ContainsVectorParameter instead")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 FindVectorParameterNameIndex(const FString& ParamName) const;
-
-	UE_DEPRECATED(5.6, "Use ContainsProjectorParameter instead")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
+	CUSTOMIZABLEOBJECT_API bool ContainsTransformParameter(const FString& ParameterName) const;
 	
 	/** Increases the range of values of the integer with ParamName and returns the index of the new integer value, -1 otherwise.
 	  * The added value is initialized with the first integer option and is the last one of the range. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 AddValueToIntRange(const FString& ParamName);
+	CUSTOMIZABLEOBJECT_API int32 AddValueToIntRange(const FString& ParamName);
 
 	/** Increases the range of values of the float with ParamName, returns the index of the new float value, -1 otherwise.
 	  * The added value is initialized with 0.5f and is the last one of the range. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 AddValueToFloatRange(const FString& ParamName);
+	CUSTOMIZABLEOBJECT_API int32 AddValueToFloatRange(const FString& ParamName);
 
 	/** Increases the range of values of the projector with ParamName, returns the index of the new projector value, -1 otherwise.
 	  * The added value is initialized with the default projector as set up in the editor and is the last one of the range. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 AddValueToProjectorRange(const FString& ParamName);
+	CUSTOMIZABLEOBJECT_API int32 AddValueToProjectorRange(const FString& ParamName);
 
 	/** Remove the FRangeIndex element of the integer range of values from the parameter ParamName. If RangeValue is -1 removes the last of the integer range of values.
 		Returns the index of the last valid integer, -1 if no values left. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	/** Remove the FRangeIndex element of the float range of values from the parameter ParamName. If RangeValue is -1 removes the last of the float range of values.
 		Returns the index of the last valid float, -1 if no values left. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 RemoveValueFromFloatRange(const FString& ParamName, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromFloatRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	/** Remove the FRangeIndex element of the projector range of values from the parameter ParamName. If RangeValue is -1 removes the last of the projector range of values.
 		Returns the index of the last valid projector, -1 if no values left. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 RemoveValueFromProjectorRange(const FString& ParamName, int32 RangeIndex = -1);
+	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromProjectorRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	// ------------------------------------------------------------
 	// Multilayer Projectors
@@ -630,106 +617,103 @@ public:
 
 	/** See FMultilayerProjector::NumLayers. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 MultilayerProjectorNumLayers(const FName& ProjectorParamName) const;
+	CUSTOMIZABLEOBJECT_API int32 MultilayerProjectorNumLayers(const FName& ProjectorParamName) const;
 
 	/** See FMultilayerProjector::CreateLayer. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void MultilayerProjectorCreateLayer(const FName& ProjectorParamName, int32 Index);
+	CUSTOMIZABLEOBJECT_API void MultilayerProjectorCreateLayer(const FName& ProjectorParamName, int32 Index);
 
 	/** See FMultilayerProjector::RemoveLayerAt. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void MultilayerProjectorRemoveLayerAt(const FName& ProjectorParamName, int32 Index);
+	CUSTOMIZABLEOBJECT_API void MultilayerProjectorRemoveLayerAt(const FName& ProjectorParamName, int32 Index);
 
 	/** See FMultilayerProjector::GetLayer. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FMultilayerProjectorLayer MultilayerProjectorGetLayer(const FName& ProjectorParamName, int32 Index) const;
+	CUSTOMIZABLEOBJECT_API FMultilayerProjectorLayer MultilayerProjectorGetLayer(const FName& ProjectorParamName, int32 Index) const;
 
 	/** See FMultilayerProjector::UpdateLayer. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void MultilayerProjectorUpdateLayer(const FName& ProjectorParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
+	CUSTOMIZABLEOBJECT_API void MultilayerProjectorUpdateLayer(const FName& ProjectorParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
 	
 	// ------------------------------------------------------------
 
 	/** Return the list of names of components generated for this instance. 
 	* This only has values when the instance has been completely generated. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API TArray<FName> GetComponentNames() const;
+	CUSTOMIZABLEOBJECT_API TArray<FName> GetComponentNames() const;
 
 	// ------------------------------------------------------------
 
 	/** Returns the animation BP for the parameter component and slot, gathered from all the meshes that compose this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API TSubclassOf<UAnimInstance> GetAnimBP(FName ComponentName, const FName& Slot) const;
+	CUSTOMIZABLEOBJECT_API TSubclassOf<UAnimInstance> GetAnimBP(FName ComponentName, const FName& Slot) const;
 
 	/** Return the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API const FGameplayTagContainer& GetAnimationGameplayTags() const;
+	CUSTOMIZABLEOBJECT_API const FGameplayTagContainer& GetAnimationGameplayTags() const;
 	
 	/** Execute a delegate for each animation instance involved in this customizable object instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const;
+	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const;
 
-	UE_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
+	CUSTOMIZABLEOBJECT_API void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
 
 	/** DEPRECATED: Use ForEachComponentAnimInstance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassDelegate Delegate) const;
+	CUSTOMIZABLEOBJECT_API void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassDelegate Delegate) const;
 
 	/** DEPRECATED: Use ForEachComponentAnimInstance. */
-	UE_API void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
+	CUSTOMIZABLEOBJECT_API void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
 
 	/** Check if the given UAnimInstance class requires to be fixed up. */
-	UE_API bool AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstance) const;
+	CUSTOMIZABLEOBJECT_API bool AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstance) const;
 
 	/** Fix the given UAnimInstance instance. */
-	UE_API void AnimInstanceFixup(UAnimInstance* AnimInstance) const;
+	CUSTOMIZABLEOBJECT_API void AnimInstanceFixup(UAnimInstance* AnimInstance) const;
 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API FInstancedStruct GetExtensionInstanceData(const UCustomizableObjectExtension* Extension) const;
+	CUSTOMIZABLEOBJECT_API FInstancedStruct GetExtensionInstanceData(const UCustomizableObjectExtension* Extension) const;
 	
 	/** See FCustomizableObjectInstanceDescriptor::SaveDescriptor. */
-	UE_API void SaveDescriptor(FArchive &CustomizableObjectDescriptor, bool bUseCompactDescriptor);
+	CUSTOMIZABLEOBJECT_API void SaveDescriptor(FArchive &CustomizableObjectDescriptor, bool bUseCompactDescriptor);
 
 	/** See FCustomizableObjectInstanceDescriptor::LoadDescriptor. */
-	UE_API void LoadDescriptor(FArchive &CustomizableObjectDescriptor);
+	CUSTOMIZABLEOBJECT_API void LoadDescriptor(FArchive &CustomizableObjectDescriptor);
 
 	/** Enable physics asset replacement so that generated skeletal meshes have the merged physics assets of their skeletal mesh parts and reference mesh. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API void SetReplacePhysicsAssets(bool bReplaceEnabled);
+	CUSTOMIZABLEOBJECT_API void SetReplacePhysicsAssets(bool bReplaceEnabled);
 
 	/** Enables the reuse of all possible textures when the instance is updated without any changes in geometry or state (the first update after creation doesn't reuse any)
 	  * It will only work if the textures aren't compressed, so set the instance to a Mutable state with texture compression disabled
 	  * WARNING! If texture reuse is enabled, do NOT keep external references to the textures of the instance. The instance owns the textures. */
-	UE_API void SetReuseInstanceTextures(bool bTextureReuseEnabled);
+	CUSTOMIZABLEOBJECT_API void SetReuseInstanceTextures(bool bTextureReuseEnabled);
 	
 	/** If enabled, low-priority textures will generate resident mipmaps too. */
-	UE_API void SetForceGenerateResidentMips(bool bForceGenerateResidentMips);
-
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API TArray<UMaterialInterface*> GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const;
+	CUSTOMIZABLEOBJECT_API void SetForceGenerateResidentMips(bool bForceGenerateResidentMips);
 	
 	// The following methods should only be used in an LOD management class
-	UE_API void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);
-	UE_API bool GetIsBeingUsedByComponentInPlay() const;
-	UE_API void SetIsDiscardedBecauseOfTooManyInstances(bool bIsDiscarded);
-	UE_API bool GetIsDiscardedBecauseOfTooManyInstances() const;
-	UE_API void SetIsPlayerOrNearIt(bool NewValue);
-	UE_API float GetMinSquareDistToPlayer() const;
-	UE_API void SetMinSquareDistToPlayer(float NewValue);
+	CUSTOMIZABLEOBJECT_API void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);
+	CUSTOMIZABLEOBJECT_API bool GetIsBeingUsedByComponentInPlay() const;
+	CUSTOMIZABLEOBJECT_API void SetIsDiscardedBecauseOfTooManyInstances(bool bIsDiscarded);
+	CUSTOMIZABLEOBJECT_API bool GetIsDiscardedBecauseOfTooManyInstances() const;
+	CUSTOMIZABLEOBJECT_API void SetIsPlayerOrNearIt(bool NewValue);
+	CUSTOMIZABLEOBJECT_API float GetMinSquareDistToPlayer() const;
+	CUSTOMIZABLEOBJECT_API void SetMinSquareDistToPlayer(float NewValue);
 
 	/** Return the total number of components that can be generated with the CustomizableObject (unrelated to this instance parameters). 
 	* DEPRECATED: Get the CO with GetCustomizableObect and get the components there with GetComponentCount.
 	* If the actual components of this instance are required, use GetComponents to get a list of names.
 	*/
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	UE_API int32 GetNumComponents() const;
+	CUSTOMIZABLEOBJECT_API int32 GetNumComponents() const;
 	
 	/** Sets an array of LODs to generate per component. Mutable will generate those plus the currently generated LODs (if any).
 	  * Requires mutable.EnableOnlyGenerateRequestedLODs and CurrentInstanceLODManagement->IsOnlyGenerateRequestedLODLevelsEnabled() to be true.
 	  * @param InMinLODs - MinLOD to generate per Component.
 	  * @param InFirstRequestedLOD - Requested LODs per component to generate. Key is the Component name. Value represents the first LOD to generate. Zero means all LODs.
 	  * @param InOutRequestedUpdates - Map from Instance to Update data that stores a request for the Instance to be updated, which will be either processed or discarded by priority (to be rerequested the next tick) */
-	UE_API void SetRequestedLODs(const TMap<FName, uint8>& InMinLODs, const TMap<FName, uint8>& InFirstRequestedLOD, FMutableInstanceUpdateMap& InOutRequestedUpdates);
+	CUSTOMIZABLEOBJECT_API void SetRequestedLODs(const TMap<FName, uint8>& InMinLODs, const TMap<FName, uint8>& InFirstRequestedLOD, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 
 #if WITH_EDITOR
 	/**
@@ -737,10 +721,10 @@ public:
 	 * @param InBakingConfiguration The configuration to be using for the baking operation
 	 */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceBaking)
-	UE_API void Bake(const FBakingConfiguration& InBakingConfiguration);
+	CUSTOMIZABLEOBJECT_API void Bake(const FBakingConfiguration& InBakingConfiguration);
 #endif
 	
-	UE_API UCustomizableInstancePrivate* GetPrivate() const;
+	CUSTOMIZABLEOBJECT_API UCustomizableInstancePrivate* GetPrivate() const;
 
 private:
 	UPROPERTY()
@@ -774,4 +758,3 @@ private:
 	bool bBuildParameterRelevancy_DEPRECATED = false;
 };
 
-#undef UE_API
