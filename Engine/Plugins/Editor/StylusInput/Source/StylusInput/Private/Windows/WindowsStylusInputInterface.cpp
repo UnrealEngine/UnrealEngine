@@ -40,7 +40,8 @@ namespace UE::StylusInput::Private::Windows
 			return nullptr;
 		}
 
-		FWindowsStylusInputInstance* NewInstance = Instances.Emplace(&Window, {MakeUnique<FWindowsStylusInputInstance>(OSWindowHandle), 1}).Instance.Get();
+		FWindowsStylusInputInstance* NewInstance = Instances.Emplace(
+			&Window, {MakeUnique<FWindowsStylusInputInstance>(NextInstanceID++, OSWindowHandle), 1}).Instance.Get();
 		if (!ensureMsgf(NewInstance, TEXT("WindowsStylusInputInterface: Failed to create stylus input instance.")))
 		{
 			Instances.Remove(&Window);
@@ -70,12 +71,12 @@ namespace UE::StylusInput::Private::Windows
 					// Delete if there are no references left
 					Instances.Remove(Entry.Key);
 				}
-					
+
 				return true;
 			}
 		}
 
-		ensureMsgf(false, TEXT("WindowsStylusInputInterface: Failed to find provied instance."));
+		ensureMsgf(false, TEXT("WindowsStylusInputInterface: Failed to find provided instance."));
 		return false;
 	}
 

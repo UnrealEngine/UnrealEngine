@@ -52,7 +52,7 @@ namespace UE::StylusInput::DebugWidget
 
 		TSharedPtr<SVerticalBox> TopLeftOverlay;
 		TSharedPtr<SVerticalBox> BottomLeftOverlay;
-		
+
 		ChildSlot
 			.VAlign(VAlign_Fill)
 			.HAlign(HAlign_Fill)
@@ -165,24 +165,34 @@ namespace UE::StylusInput::DebugWidget
 		};
 
 		AddToOverlay(TopLeftOverlay,
-		             [&TabletContext = LastPacketData.TabletContext]
-		             {
-			             return TabletContext
-				                    ? FText::Format(
-					                    LOCTEXT("TabletContextID", "Tablet Context ID: {0}"),
-					                    FText::FromString(FString::Printf(TEXT("%x"), TabletContext->GetID())))
-				                    : FText();
-		             });
+					 [&StylusInput = StylusInput]
+					 {
+						 return StylusInput
+							        ? FText::Format(LOCTEXT("Instance", "Instance: {0}"), StylusInput->GetName())
+							        : FText();
+					 });
 
 		AddToOverlay(TopLeftOverlay,
-		             [&TabletContext = LastPacketData.TabletContext]
-		             {
-			             return TabletContext
-				                    ? FText::Format(
-					                    LOCTEXT("TabletContextName", "Name: {0}"),
-					                    FText::FromString(TabletContext->GetName()))
-				                    : FText();
-		             });
+					 [&TabletContext = LastPacketData.TabletContext]
+					 {
+						 return TabletContext
+							        ? FText::Format(LOCTEXT("TabletID", "Tablet ID: {0}"), TabletContext->GetID())
+							        : FText();
+					 });
+
+		AddToOverlay(TopLeftOverlay,
+					 [&TabletContext = LastPacketData.TabletContext]
+					 {
+						 return TabletContext
+									? FText::Format(
+										LOCTEXT("TabletName", "Tablet Name: {0}"),
+										FText::FromString([&TabletContext]
+										{
+											const FString Name = TabletContext->GetName();
+											return !Name.IsEmpty() ? Name : "<empty>";
+										}()))
+									: FText();
+					 });
 
 		AddToOverlay(TopLeftOverlay,
 		             [&TabletContext = LastPacketData.TabletContext]
@@ -191,7 +201,7 @@ namespace UE::StylusInput::DebugWidget
 			             {
 				             const FIntRect InputRectangle = TabletContext->GetInputRectangle();
 				             return FText::Format(
-					             LOCTEXT("TabletContextInputRectangle", "Input Rectangle: ({0}, {1}) x ({2}, {3})"),
+					             LOCTEXT("TabletInputRectangle", "Tablet Input Rectangle: ({0}, {1}) x ({2}, {3})"),
 					             InputRectangle.Min.X, InputRectangle.Min.Y, InputRectangle.Max.X, InputRectangle.Max.Y);
 			             }
 			             return FText();
@@ -217,15 +227,15 @@ namespace UE::StylusInput::DebugWidget
 					             }
 					             if ((Capabilities & ETabletHardwareCapabilities::CursorMustTouch) != ETabletHardwareCapabilities::None)
 					             {
-						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "CursorMustTouch" : " & CursorMustTouch";
+						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "CursorMustTouch" : ", CursorMustTouch";
 					             }
 					             if ((Capabilities & ETabletHardwareCapabilities::HardProximity) != ETabletHardwareCapabilities::None)
 					             {
-						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "HardProximity" : " & HardProximity";
+						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "HardProximity" : ", HardProximity";
 					             }
 					             if ((Capabilities & ETabletHardwareCapabilities::CursorsHavePhysicalIds) != ETabletHardwareCapabilities::None)
 					             {
-						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "CursorsHavePhysicalIds" : " & CursorsHavePhysicalIds";
+						             CapabilitiesStr += CapabilitiesStr.IsEmpty() ? "CursorsHavePhysicalIds" : ", CursorsHavePhysicalIds";
 					             }
 				             }
 
@@ -238,7 +248,7 @@ namespace UE::StylusInput::DebugWidget
 				             }
 
 				             return FText::Format(
-					             LOCTEXT("TabletContextHardwareCapabilities", "Hardware Capabilities: {0}"), FText::FromString(CapabilitiesStr));
+					             LOCTEXT("TabletHardwareCapabilities", "Tablet Hardware Capabilities: {0}"), FText::FromString(CapabilitiesStr));
 			             }
 			             return FText();
 		             });
@@ -247,9 +257,7 @@ namespace UE::StylusInput::DebugWidget
 		             [&StylusInfo = LastPacketData.StylusInfo]
 		             {
 			             return StylusInfo
-				                    ? FText::Format(
-					                    LOCTEXT("StylusID", "Stylus ID: {0}"),
-					                    FText::FromString(FString::Printf(TEXT("%d"), StylusInfo->GetID())))
+				                    ? FText::Format(LOCTEXT("StylusID", "Stylus ID: {0}"), StylusInfo->GetID())
 				                    : FText();
 		             });
 
@@ -259,10 +267,14 @@ namespace UE::StylusInput::DebugWidget
 			             return StylusInfo
 				                    ? FText::Format(
 					                    LOCTEXT("StylusName", "Stylus Name: {0}"),
-					                    FText::FromString(StylusInfo->GetName()))
+					                    FText::FromString([&StylusInfo]
+					                    {
+						                    const FString Name = StylusInfo->GetName();
+						                    return !Name.IsEmpty() ? Name : "<empty>";
+					                    }()))
 				                    : FText();
 		             });
-		
+
 		AddToOverlay(TopLeftOverlay,
 		             [&StylusInfo = LastPacketData.StylusInfo]
 		             {
@@ -273,13 +285,14 @@ namespace UE::StylusInput::DebugWidget
 				             {
 					             if (const auto* Button = StylusInfo->GetButton(Index))
 					             {
+						             const FString Name = Button->GetName();
 						             if (Index == 0)
 						             {
-							             ButtonsString = Button->GetName();
+							             ButtonsString = !Name.IsEmpty() ? Name : "<unknown>";
 						             }
 						             else
 						             {
-							             ButtonsString += ", " + Button->GetName();
+							             ButtonsString += ", " + (!Name.IsEmpty() ? Name : "<unknown>");
 						             }
 					             }
 				             }
@@ -393,31 +406,31 @@ namespace UE::StylusInput::DebugWidget
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::XTiltOrientation,
 		                           [&XTiltOrientation = LastPacketData.Packet.XTiltOrientation]
 		                           {
-			                           return FText::Format(LOCTEXT("XTiltOrientation", "X Tilt Orientation: {0}"), XTiltOrientation);
+			                           return FText::Format(LOCTEXT("XTiltOrientation", "X Tilt Orientation: {0}\u00B0"), XTiltOrientation);
 		                           });
 
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::YTiltOrientation,
 		                           [&YTiltOrientation = LastPacketData.Packet.YTiltOrientation]
 		                           {
-			                           return FText::Format(LOCTEXT("YTiltOrientation", "Y Tilt Orientation: {0}"), YTiltOrientation);
+			                           return FText::Format(LOCTEXT("YTiltOrientation", "Y Tilt Orientation: {0}\u00B0"), YTiltOrientation);
 		                           });
 
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::AzimuthOrientation,
 		                           [&AzimuthOrientation = LastPacketData.Packet.AzimuthOrientation]
 		                           {
-			                           return FText::Format(LOCTEXT("AzimuthOrientation", "Azimuth Orientation: {0}"), AzimuthOrientation);
+			                           return FText::Format(LOCTEXT("AzimuthOrientation", "Azimuth Orientation: {0}\u00B0"), AzimuthOrientation);
 		                           });
 
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::AltitudeOrientation,
 		                           [&AltitudeOrientation = LastPacketData.Packet.AltitudeOrientation]
 		                           {
-			                           return FText::Format(LOCTEXT("AltitudeOrientation", "Altitude Orientation: {0}"), AltitudeOrientation);
+			                           return FText::Format(LOCTEXT("AltitudeOrientation", "Altitude Orientation: {0}\u00B0"), AltitudeOrientation);
 		                           });
 
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::TwistOrientation,
 		                           [&TwistOrientation = LastPacketData.Packet.TwistOrientation]
 		                           {
-			                           return FText::Format(LOCTEXT("TwistOrientation", "Twist Orientation: {0}"), TwistOrientation);
+			                           return FText::Format(LOCTEXT("TwistOrientation", "Twist Orientation: {0}\u00B0"), TwistOrientation);
 		                           });
 
 		AddToOverlayWithVisibility(BottomLeftOverlay, ETabletSupportedProperties::PitchRotation,
@@ -734,7 +747,7 @@ namespace UE::StylusInput::DebugWidget
 		const TSharedPtr<IStylusInputStylusInfo>* StylusInfo = StylusInfos.Find(StylusID);
 		if (!StylusInfo)
 		{
-			if (const TSharedPtr<IStylusInputStylusInfo>& NewStylusInfo = StylusInput->GetStylusInfo(StylusID))
+			if (const TSharedPtr<IStylusInputStylusInfo> NewStylusInfo = StylusInput->GetStylusInfo(StylusID))
 			{
 				StylusInfo = &StylusInfos.Emplace(StylusID, NewStylusInfo);
 			}

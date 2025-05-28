@@ -104,6 +104,13 @@ namespace UE::StylusInput
 		 * @returns Approximate number of stylus input packets processed per second, or -1 if there is no valid data available.
 		 */
 		virtual float GetPacketsPerSecond(EEventHandlerThread Thread) const { return -1.0f; }
+
+		/**
+		 * Provides the name of this instance for diagnostic purposes. 
+		 * 
+		 * @returns Name of this instance.
+		 */
+		virtual FText GetName() = 0;
 	};
 
 	/**

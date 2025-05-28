@@ -13,7 +13,7 @@ namespace UE::StylusInput
 	enum class EPenStatus : uint8
 	{
 		None				= 0b00000000,	///< There is no pen flag.
-		CursorIsTouching	= 0b00000001,	///< The pen cursor is touching the drawing surface. 
+		CursorIsTouching	= 0b00000001,	///< The pen cursor is touching the drawing surface.
 		CursorIsInverted	= 0b00000010,	///< The pen cursor is inverted, e.g. the eraser end of the pen is pointing toward the drawing surface.
 		NotUsed				= 0b00000100,	///< Not used.
 		BarrelButtonPressed = 0b00001000	///< The barrel button is pressed.
@@ -49,8 +49,8 @@ namespace UE::StylusInput
 		float X = 0.0f;
 		float Y = 0.0f;
 		float Z = 0.0f;
-		int32 TimerTick = 0;
-		int32 SerialNumber = 0;
+		uint32 TimerTick = 0;
+		uint32 SerialNumber = 0;
 		float NormalPressure = 0.0f;
 		float TangentPressure = 0.0f;
 		float ButtonPressure = 0.0f;
@@ -69,7 +69,7 @@ namespace UE::StylusInput
 	};
 
 	/* Bitwise operators for EPenStatus to be used as flags without additional casts. */
-	
+
 	inline EPenStatus operator|(EPenStatus A, EPenStatus B)
 	{
 		return static_cast<EPenStatus>(static_cast<std::underlying_type_t<EPenStatus>>(A) | static_cast<std::underlying_type_t<EPenStatus>>(B));

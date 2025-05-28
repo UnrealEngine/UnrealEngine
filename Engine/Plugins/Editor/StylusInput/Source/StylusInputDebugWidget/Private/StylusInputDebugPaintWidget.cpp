@@ -50,6 +50,11 @@ namespace UE::StylusInput::DebugWidget
 		return LayerId;
 	}
 
+	TOptional<EMouseCursor::Type> SStylusInputDebugPaintWidget::GetCursor() const
+	{
+		return EMouseCursor::Crosshairs;
+	}
+
 	int32 SStylusInputDebugPaintWidget::DrawPaintPackets(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 	{
 		if (PaintPackets.IsEmpty())

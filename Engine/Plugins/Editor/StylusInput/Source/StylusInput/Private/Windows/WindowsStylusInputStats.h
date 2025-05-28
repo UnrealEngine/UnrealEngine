@@ -6,7 +6,7 @@
 
 #if PLATFORM_WINDOWS
 
-#include "Windows/WindowsPlatformTime.h"
+#include <Windows/WindowsPlatformTime.h>
 
 namespace UE::StylusInput::Private::Windows
 {

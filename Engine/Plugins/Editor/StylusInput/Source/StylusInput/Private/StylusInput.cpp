@@ -6,7 +6,7 @@
 #include "StylusInputUtils.h"
 
 #if PLATFORM_WINDOWS
-#include <Windows/WindowsStylusInputInterface.h>
+	#include <Windows/WindowsStylusInputInterface.h>
 #endif
 
 namespace UE::StylusInput

@@ -8,6 +8,7 @@
 
 #include <StylusInputPacket.h>
 #include <StylusInputTabletContext.h>
+#include <StylusInputUtils.h>
 #include <Math/IntRect.h>
 #include <Math/Vector.h>
 
@@ -25,7 +26,7 @@ namespace UE::StylusInput::Private::Windows
 		Y, // The y-coordinate in the tablet coordinate space. Each packet contains this property by default. The origin (0,0) of the tablet is the upper-left corner.
 		Z, // The z-coordinate or distance of the pen tip from the tablet surface. The TabletPropertyMetricUnit enumeration type determines the unit of measurement for this property.
 		PacketStatus, // Contains one or more of the following flag values: The cursor is touching the drawing surface (Value = 1). The cursor is inverted. For example, the eraser end of the pen is pointing toward the surface (Value = 2). Not used (Value = 4). The barrel button is pressed (Value = 8).
-		TimerTick, // The time the packet was generated.
+		TimerTick, // The time the packet was generated in milliseconds since system start.
 		SerialNumber, // The packet property for identifying the packet. This is the same value you use to retrieve the packet from the packet queue.
 		NormalPressure, // The pressure of the pen tip perpendicular to the tablet surface. The greater the pressure on the pen tip, the more ink that is drawn.
 		TangentPressure, // The pressure of the pen tip along the plane of the tablet surface.
@@ -62,8 +63,6 @@ namespace UE::StylusInput::Private::Windows
 		Invalid_Enumerator = INDEX_NONE // THIS IS NOT A VALID ENUMERATOR, BUT IT CAN BE USED TO INDICATE THAT A PACKET PROPERTY ENTRY IS INVALID.
 	};
 
-	using FuncSetProperty = void(FStylusInputPacket&, int32, const int8*);
-
 	struct FPacketProperty
 	{
 		EPacketPropertyType Type = EPacketPropertyType::Invalid_Enumerator;
@@ -71,7 +70,12 @@ namespace UE::StylusInput::Private::Windows
 		int32 Minimum = 0;
 		int32 Maximum = 0;
 		float Resolution = 0.0f;
-		FuncSetProperty* SetProperty = nullptr;
+	};
+
+	struct FPacketPropertyHandler
+	{
+		using FFuncSetProperty = void(FStylusInputPacket&, int32, const int8*);
+		FFuncSetProperty* SetProperty = nullptr;
 
 		static constexpr int32 SetPropertyDataBufferLength = 24;
 		int8 SetPropertyData[SetPropertyDataBufferLength];
@@ -112,13 +116,14 @@ namespace UE::StylusInput::Private::Windows
 		FIntRect InputRectangle;
 		ETabletSupportedProperties SupportedProperties = ETabletSupportedProperties::None;
 		ETabletHardwareCapabilities HardwareCapabilities = ETabletHardwareCapabilities::None;
-		FPacketProperty PacketDescriptions[static_cast<uint32>(EPacketPropertyType::Num_Enumerators)];
+		FPacketProperty PacketProperties[static_cast<uint32>(EPacketPropertyType::Num_Enumerators)] = {};
+		FPacketPropertyHandler PacketPropertyHandlers[static_cast<uint32>(EPacketPropertyType::Num_Enumerators)] = {};
 	};
 
 	using FTabletContextContainer = TSharedRefDataContainer<FTabletContext, false>;
 	using FTabletContextThreadSafeContainer = TSharedRefDataContainer<FTabletContext, true>;
 
-	class FStylusButton final : IStylusInputStylusButton
+	class FStylusButton final : public IStylusInputStylusButton
 	{
 	public:
 		virtual FString GetID() const override { return ID; }

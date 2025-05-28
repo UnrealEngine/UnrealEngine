@@ -90,7 +90,7 @@ public:
 	 * Defaults to (0,0) if EStylusInputType::Size is not supported.
 	 */
 	FVector2D GetSize() const { return Size; }
-	
+
 	/**
 	 * Is the stylus inverted? Ie. the eraser part is pointing down. 
 	 * Defaults to false if EStylusInputType::Tilt is not supported.
@@ -122,7 +122,7 @@ public:
 	virtual ~IStylusInputDevice() {}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	
+
 	/**
 	 * Get the current stylus state.
 	 */
@@ -137,7 +137,7 @@ public:
 	 * Get the supported inputs of this tablet.
 	 */
 	const TArray<EStylusInputType>& GetSupportedInputs() const { return SupportedInputs; }
-	
+
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Update the input device. Not intended to be called externally. */ 

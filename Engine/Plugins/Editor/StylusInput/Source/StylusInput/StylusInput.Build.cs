@@ -7,22 +7,20 @@ namespace UnrealBuildTool.Rules
 		public StylusInput(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
+				[
 					"Core",
 					"CoreUObject",
 					"EditorSubsystem",
 					"Engine",
 					"Slate",
 					"UnrealEd",
-				}
+				]
 			);
 
 			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
+				[
 					"SlateCore",
-				}
+				]
 			);
 		}
 	}

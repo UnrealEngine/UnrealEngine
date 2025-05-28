@@ -16,7 +16,7 @@ namespace UE::StylusInput::Private::Windows
 		FWindowsStylusInputPluginSync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
 		                              FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, IStylusInputEventHandler* EventHandler);
 		~FWindowsStylusInputPluginSync();
-		
+
 		HRESULT CreateFreeThreadMarshaler();
 
 		// IUnknown
@@ -74,7 +74,7 @@ namespace UE::StylusInput::Private::Windows
 	protected:
 		// FWindowsStylusInputPluginBase
 		virtual FString GetName() const override { return "Asynchronous"; }
-		
+
 	private:
 		int32 RefCount = 1;
 

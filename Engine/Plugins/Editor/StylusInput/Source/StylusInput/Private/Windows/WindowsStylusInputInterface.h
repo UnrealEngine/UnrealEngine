@@ -38,6 +38,7 @@ namespace UE::StylusInput::Private::Windows
 		};
 
 		TMap<SWindow*, FRefCountedInstance> Instances;
+		uint32 NextInstanceID = 0;
 	};
 }
 

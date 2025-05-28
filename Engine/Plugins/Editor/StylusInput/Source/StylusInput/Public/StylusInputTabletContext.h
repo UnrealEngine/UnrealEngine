@@ -30,7 +30,7 @@ namespace UE::StylusInput
 		Y					    = 1 <<  1, ///< The y-coordinate in the coordinate space of the window that was used to create the stylus input instance. Each packet contains this property by default.
 		Z					    = 1 <<  2, ///< The z-coordinate or distance of the pen tip from the tablet surface. The TabletPropertyMetricUnit enumeration  type determines the unit of measurement for this property.
 		PacketStatus		    = 1 <<  3, ///< Contains one or more of the following flag values: The cursor is touching the drawing surface (Value = 1). The cursor is inverted. For example, the eraser end of the pen is pointing toward the surface (Value = 2). Not used (Value = 4). The barrel button is pressed (Value = 8).
-		TimerTick			    = 1 <<  4, ///< The time the packet was generated.
+		TimerTick			    = 1 <<  4, ///< The time the packet was generated in milliseconds since system start.
 		SerialNumber		    = 1 <<  5, ///< The packet property for identifying the packet. This is the same value you use to retrieve the packet from the packet queue.
 		NormalPressure		    = 1 <<  6, ///< The pressure of the pen tip perpendicular to the tablet surface. The greater the pressure on the pen tip, the  more ink that is drawn.
 		TangentPressure		    = 1 <<  7, ///< The pressure of the pen tip along the plane of the tablet surface.

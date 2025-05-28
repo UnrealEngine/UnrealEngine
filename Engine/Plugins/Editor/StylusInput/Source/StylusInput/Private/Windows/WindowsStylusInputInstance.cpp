@@ -17,12 +17,14 @@
 #define ASYNC_PLUGIN_INDEX 0
 #define SYNC_PLUGIN_INDEX 0
 
+#define LOCTEXT_NAMESPACE "WindowsStylusInputInstance"
 #define LOG_PREAMBLE "WindowsStylusInputInstance"
 
 namespace UE::StylusInput::Private::Windows
 {
-	FWindowsStylusInputInstance::FWindowsStylusInputInstance(const HWND OSWindowHandle)
-		: WindowsAPI(FWindowsStylusInputPlatformAPI::GetInstance())
+	FWindowsStylusInputInstance::FWindowsStylusInputInstance(const uint32 ID, const HWND OSWindowHandle)
+		: ID(ID)
+		, WindowsAPI(FWindowsStylusInputPlatformAPI::GetInstance())
 	{
 		Init(OSWindowHandle);
 	}
@@ -61,7 +63,7 @@ namespace UE::StylusInput::Private::Windows
 
 			return AsyncPlugin->AddEventHandler(EventHandler);
 		}
-		
+
 		if (Thread == EEventHandlerThread::Asynchronous)
 		{
 			if (!SyncPlugin)
@@ -94,7 +96,7 @@ namespace UE::StylusInput::Private::Windows
 		}
 
 		bool bWasRemoved = false;
-		
+
 		if (AsyncPlugin && AsyncPlugin->RemoveEventHandler(EventHandler))
 		{
 			bWasRemoved = true;
@@ -117,7 +119,7 @@ namespace UE::StylusInput::Private::Windows
 
 		if (!bWasRemoved)
 		{
-			LogError(LOG_PREAMBLE, FString::Format(TEXT("Event handler '%s' does not exist."), {EventHandler->GetName()}));
+			LogError(LOG_PREAMBLE, FString::Format(TEXT("Event handler {0} does not exist."), {EventHandler->GetName()}));
 		}
 
 		return bWasRemoved;
@@ -243,6 +245,11 @@ namespace UE::StylusInput::Private::Windows
 		return -1.0f;
 	}
 
+	FText FWindowsStylusInputInstance::GetName()
+	{
+		return FText::Format(LOCTEXT("WindowsRealTimeStylus", "Windows RealTimeStylus #{0}"), ID);
+	}
+
 	void FWindowsStylusInputInstance::SetupWindowContext(const HWND HWindow)
 	{
 		RECT WindowRectangle;
@@ -280,7 +287,7 @@ namespace UE::StylusInput::Private::Windows
 			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, HORZRES)),
 			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, VERTRES))
 		};
-		
+
 		if (!ensure(DisplaySizeInPixels.X > 0.0 && DisplaySizeInPixels.Y > 0.0))
 		{
 			LogError(LOG_PREAMBLE, "Display size in pixels is invalid; failed to setup device context!");
@@ -291,7 +298,7 @@ namespace UE::StylusInput::Private::Windows
 			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSX)),
 			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSY))
 		};
-		
+
 		if (!ensure(DisplayPixelsPerLogicalInch.X > 0.0 && DisplayPixelsPerLogicalInch.Y > 0.0))
 		{
 			LogError(LOG_PREAMBLE, "Display pixels per logical inch is invalid; failed to setup device context!");
@@ -327,15 +334,15 @@ namespace UE::StylusInput::Private::Windows
 		TabletContexts.Update(InTabletContexts);
 	}
 
-	void FWindowsStylusInputInstance::Init(HWND HWindow)
+	void FWindowsStylusInputInstance::Init(const HWND OSWindowHandle)
 	{
 		check(!RealTimeStylus.IsValid());
-		
-		SetupWindowContext(HWindow);
+
+		SetupWindowContext(OSWindowHandle);
 
 		void* OutInstance = nullptr;
 		if (Failed(WindowsAPI.CoCreateInstance(CLSID_RealTimeStylus, nullptr, CLSCTX_ALL, IID_IRealTimeStylus, &OutInstance), LOG_PREAMBLE))
-		{			
+		{
 			LogError(LOG_PREAMBLE, "Could not create RealTimeStylus COM object instance!");
 		}
 		RealTimeStylus = static_cast<IRealTimeStylus*>(OutInstance);
@@ -350,8 +357,8 @@ namespace UE::StylusInput::Private::Windows
 			{
 				LogError(LOG_PREAMBLE, "Could not set desired packet description!");
 			}
-			
-			if (Failed(RealTimeStylus->put_HWND(reinterpret_cast<HANDLE_PTR>(HWindow)), LOG_PREAMBLE))
+
+			if (Failed(RealTimeStylus->put_HWND(reinterpret_cast<HANDLE_PTR>(OSWindowHandle)), LOG_PREAMBLE))
 			{
 				LogError(LOG_PREAMBLE, "Could not set window handle!");
 			}
@@ -458,5 +465,6 @@ namespace UE::StylusInput::Private::Windows
 }
 
 #undef LOG_PREAMBLE
+#undef LOCTEXT_NAMESPACE
 
 #endif

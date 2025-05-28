@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <HAL/Platform.h>
+
 class SWindow;
 
 namespace UE::StylusInput

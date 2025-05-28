@@ -91,17 +91,17 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.X = Value / Scale / Maximum * WindowWidth;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyX)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyX)>);
 
 	void SetPropertyY(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
 		const double& Scale = reinterpret_cast<const double*>(Data)[0];
 		const double& Maximum = reinterpret_cast<const double*>(Data)[1];
 		const double& WindowHeight = reinterpret_cast<const double*>(Data)[2];
-		
+
 		Packet.Y = Value / Scale / Maximum * WindowHeight;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyY)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyY)>);
 
 	void SetPropertyZ(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -110,25 +110,30 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.Z = static_cast<float>(Value - Minimum) / (Maximum - Minimum);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyZ)>);
-	
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyZ)>);
+
 	void SetPropertyPacketStatus(FStylusInputPacket& Packet, const int32 Value, const int8*)
 	{
 		Packet.PenStatus = static_cast<EPenStatus>(Value);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyPacketStatus)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyPacketStatus)>);
 
 	void SetPropertyTimerTick(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
-		Packet.TimerTick = Value;
+#if 0
+		Packet.TimerTick = Value; // The value provided from the RealTimeStylus API seems to only be non-zero if the stylus is down.
+#else
+		FWindowsStylusInputPlatformAPI::FFuncGetTickCount* const FuncGetTickCount =	*reinterpret_cast<decltype(FuncGetTickCount)*>(Data);
+		Packet.TimerTick = FuncGetTickCount();
+#endif
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyTimerTick)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyTimerTick)>);
 
 	void SetPropertySerialNumber(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
 		Packet.SerialNumber = Value;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertySerialNumber)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertySerialNumber)>);
 
 	void SetPropertyNormalPressure(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -137,7 +142,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.NormalPressure = static_cast<float>(Value - Minimum) / (Maximum - Minimum);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyNormalPressure)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyNormalPressure)>);
 
 	void SetPropertyTangentPressure(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -146,7 +151,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.TangentPressure = static_cast<float>(Value - Minimum) / (Maximum - Minimum);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyTangentPressure)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyTangentPressure)>);
 
 	void SetPropertyButtonPressure(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -155,7 +160,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.ButtonPressure = static_cast<float>(Value - Minimum) / (Maximum - Minimum);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyButtonPressure)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyButtonPressure)>);
 
 	void SetPropertyXTiltOrientation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -163,7 +168,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.XTiltOrientation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyXTiltOrientation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyXTiltOrientation)>);
 
 	void SetPropertyYTiltOrientation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -171,7 +176,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.YTiltOrientation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyYTiltOrientation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyYTiltOrientation)>);
 
 	void SetPropertyAzimuthOrientation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -179,7 +184,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.AzimuthOrientation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyAzimuthOrientation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyAzimuthOrientation)>);
 
 	void SetPropertyAltitudeOrientation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -187,7 +192,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.AltitudeOrientation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyAltitudeOrientation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyAltitudeOrientation)>);
 
 	void SetPropertyTwistOrientation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -195,7 +200,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.TwistOrientation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyTwistOrientation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyTwistOrientation)>);
 
 	void SetPropertyPitchRotation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -203,7 +208,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.PitchRotation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyPitchRotation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyPitchRotation)>);
 
 	void SetPropertyRollRotation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -211,7 +216,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.RollRotation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyRollRotation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyRollRotation)>);
 
 	void SetPropertyYawRotation(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -219,7 +224,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.YawRotation = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyYawRotation)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyYawRotation)>);
 
 	void SetPropertyWidth(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -227,7 +232,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.Width = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyWidth)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyWidth)>);
 
 	void SetPropertyHeight(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -235,7 +240,7 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.Height = Value / Resolution;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyHeight)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyHeight)>);
 
 	void SetPropertyFingerContactConfidence(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
@@ -244,15 +249,15 @@ namespace UE::StylusInput::Private::Windows
 
 		Packet.FingerContactConfidence = static_cast<float>(Value - Minimum) / (Maximum - Minimum);
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyFingerContactConfidence)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyFingerContactConfidence)>);
 
 	void SetPropertyDeviceContactID(FStylusInputPacket& Packet, const int32 Value, const int8* Data)
 	{
 		Packet.DeviceContactID = Value;
 	}
-	static_assert(std::is_same_v<FuncSetProperty, decltype(SetPropertyDeviceContactID)>);
+	static_assert(std::is_same_v<FPacketPropertyHandler::FFuncSetProperty, decltype(SetPropertyDeviceContactID)>);
 
-	FuncSetProperty* GetSetPropertyFunc(const EPacketPropertyType Type)
+	FPacketPropertyHandler::FFuncSetProperty* GetSetPropertyFunc(const EPacketPropertyType Type)
 	{
 		switch (Type)
 		{
@@ -299,7 +304,7 @@ namespace UE::StylusInput::Private::Windows
 		case EPacketPropertyType::DeviceContactID:
 			return &SetPropertyDeviceContactID;
 		default:
-			checkSlow(false);
+			checkSlow(false)
 			return nullptr;
 		}
 	}
@@ -347,31 +352,33 @@ namespace UE::StylusInput::Private::Windows
 		case EPacketPropertyType::Height:
 			Add(Description.Resolution);
 			break;
-		case EPacketPropertyType::PacketStatus:
 		case EPacketPropertyType::TimerTick:
+			Add(FWindowsStylusInputPlatformAPI::GetInstance().GetTickCount);
+			break;
+		case EPacketPropertyType::PacketStatus:
 		case EPacketPropertyType::SerialNumber:
 		case EPacketPropertyType::DeviceContactID:
 			// do nothing
 			break;
 		default:
-			checkSlow(false);
+			checkSlow(false)
 		}
 
-		check(std::distance(Data, DataCurrent) <= DataBufferLength);
+		check(std::distance(Data, DataCurrent) <= DataBufferLength)
 	}
 
 	bool SetupTabletContextPacketDescriptionData(IRealTimeStylus* RealTimeStylus, const FWindowContext& WindowContext, FTabletContext& TabletContext)
 	{
 		const FWindowsStylusInputPlatformAPI& WindowsAPI = FWindowsStylusInputPlatformAPI::GetInstance();
 
-		auto InvalidatePacketDescriptions = [&PacketDescriptions = TabletContext.PacketDescriptions](const int32 StartingIndex)
+		auto InvalidatePacketDescriptions = [&PacketDescriptions = TabletContext.PacketProperties](const int32 StartingIndex)
 		{
 			for (int32 Index = StartingIndex; Index < static_cast<int32>(EPacketPropertyType::Num_Enumerators); ++Index)
 			{
 				PacketDescriptions[Index] = {};
 			}
 		};
-		
+
 		FLOAT InkToDeviceScaleX = 0.0f;
 		FLOAT InkToDeviceScaleY = 0.0f;
 		ULONG PropertiesCount = 0;
@@ -407,26 +414,28 @@ namespace UE::StylusInput::Private::Windows
 					{
 						const ETabletSupportedProperties SupportedProperty = static_cast<ETabletSupportedProperties>(
 							1 << static_cast<std::underlying_type_t<ETabletSupportedProperties>>(PropertyConstant.PacketPropertyType)
-						);						
-						TabletContext.SupportedProperties = TabletContext.SupportedProperties | SupportedProperty;							
+						);
+						TabletContext.SupportedProperties = TabletContext.SupportedProperties | SupportedProperty;
 
-						FPacketProperty& PropertyDescription = TabletContext.PacketDescriptions[Index];
+						FPacketProperty& PropertyProperty = TabletContext.PacketProperties[Index];
+						PropertyProperty.Type = static_cast<EPacketPropertyType>(PropertyConstant.PacketPropertyType);
+						PropertyProperty.Minimum = Property.PropertyMetrics.nLogicalMin;
+						PropertyProperty.Maximum = Property.PropertyMetrics.nLogicalMax;
+						PropertyProperty.MetricUnit = static_cast<ETabletPropertyMetricUnit>(Property.PropertyMetrics.Units);
+						PropertyProperty.Resolution = Property.PropertyMetrics.fResolution;
 
-						PropertyDescription.Type = static_cast<EPacketPropertyType>(PropertyConstant.PacketPropertyType);
-						PropertyDescription.Minimum = Property.PropertyMetrics.nLogicalMin;
-						PropertyDescription.Maximum = Property.PropertyMetrics.nLogicalMax;
-						PropertyDescription.MetricUnit = static_cast<ETabletPropertyMetricUnit>(Property.PropertyMetrics.Units);
-						PropertyDescription.Resolution = Property.PropertyMetrics.fResolution;
-						PropertyDescription.SetProperty = GetSetPropertyFunc(PropertyConstant.PacketPropertyType);
-						AssignSetPropertyData<FPacketProperty::SetPropertyDataBufferLength>(PropertyConstant.PacketPropertyType, PropertyDescription.SetPropertyData, WindowContext, PropertyDescription);
+						FPacketPropertyHandler& PropertyPropertyHandler = TabletContext.PacketPropertyHandlers[Index];
+						PropertyPropertyHandler.SetProperty = GetSetPropertyFunc(PropertyConstant.PacketPropertyType);
+						AssignSetPropertyData<FPacketPropertyHandler::SetPropertyDataBufferLength>(
+							PropertyConstant.PacketPropertyType, PropertyPropertyHandler.SetPropertyData, WindowContext, PropertyProperty);
 
-						if (static_cast<int8>(PropertyDescription.MetricUnit) >= static_cast<int8>(ETabletPropertyMetricUnit::Num_Enumerators))
+						if (static_cast<int8>(PropertyProperty.MetricUnit) >= static_cast<int8>(ETabletPropertyMetricUnit::Num_Enumerators))
 						{
-							PropertyDescription.MetricUnit = ETabletPropertyMetricUnit::Default;
+							PropertyProperty.MetricUnit = ETabletPropertyMetricUnit::Default;
 
 							LogWarning(LOG_PREAMBLE, FString::Format(
 									   TEXT("Encountered unknown metric unit value '{0}' while evaluating packet description data for TabletContext with ID {1}."),
-									   {static_cast<int8>(PropertyDescription.MetricUnit), TabletContext.ID}));
+									   {static_cast<int8>(PropertyProperty.MetricUnit), TabletContext.ID}));
 						}
 
 						bFoundProperty = true;
@@ -480,17 +489,17 @@ namespace UE::StylusInput::Private::Windows
 
 		return bSuccess;
 	}
-	
+
 	bool FWindowsStylusInputPluginBase::AddEventHandler(IStylusInputEventHandler* EventHandler)
 	{
-		check(EventHandler);
+		check(EventHandler)
 
 		if (EventHandlers.Contains(EventHandler))
 		{
 			LogWarning(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' already exists in {1} plugin."), {EventHandler->GetName(), GetName()}));
 			return false;
 		}
-		
+
 		EventHandlers.Add(EventHandler);
 
 		LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' was added to {1} plugin."), {EventHandler->GetName(), GetName()}));
@@ -498,10 +507,9 @@ namespace UE::StylusInput::Private::Windows
 		return true;
 	}
 
-	
 	bool FWindowsStylusInputPluginBase::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
 	{
-		check(EventHandler);
+		check(EventHandler)
 
 		const bool bWasRemoved = EventHandlers.Remove(EventHandler) > 0;
 
@@ -509,7 +517,7 @@ namespace UE::StylusInput::Private::Windows
 		{
 			LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Event handler '{0}' was removed from {1} plugin."), {EventHandler->GetName(), GetName()}));
 		}
-		
+
 		return bWasRemoved;
 	}
 
@@ -520,8 +528,8 @@ namespace UE::StylusInput::Private::Windows
 		, GetWindowContextCallback(MoveTemp(GetWindowContextCallback))
 		, UpdateTabletContextsCallback(MoveTemp(UpdateTabletContextsCallback)) 
 	{
-		check(this->GetWindowContextCallback.IsBound());
-		check(this->UpdateTabletContextsCallback.IsBound());
+		check(this->GetWindowContextCallback.IsBound())
+		check(this->UpdateTabletContextsCallback.IsBound())
 	}
 
 	void FWindowsStylusInputPluginBase::DebugEvent(const FString& Message) const
@@ -622,13 +630,13 @@ namespace UE::StylusInput::Private::Windows
 	}
 
 	HRESULT FWindowsStylusInputPluginBase::ProcessPackets(const StylusInfo* StylusInfo, uint32 PacketCount, uint32 PacketBufferLength, EPacketType Type,
-	                                                 const int32* PacketBuffer)
+	                                                      const int32* PacketBuffer)
 	{
-		checkSlow(StylusInfo);
-		checkSlow(PacketBuffer);
+		checkSlow(StylusInfo)
+		checkSlow(PacketBuffer)
 
-		const FPacketProperty* Descriptions = GetPacketDescriptions(StylusInfo->tcid);
-		if (!Descriptions)
+		const FPacketPropertyHandler* Handlers = GetPacketPropertyHandlers(StylusInfo->tcid);
+		if (!Handlers)
 		{
 			return E_FAIL;
 		}
@@ -641,13 +649,12 @@ namespace UE::StylusInput::Private::Windows
 			PacketStats.NewPacket();
 
 			FStylusInputPacket Packet{StylusInfo->tcid, StylusInfo->cid, Type};
-			
+
 			for (uint32 PropertyIndex = 0; PropertyIndex < PropertyCount; ++PropertyIndex)
 			{
-				const FPacketProperty& Description = Descriptions[PropertyIndex];
-				checkSlow(Description.SetProperty);
-
-				Description.SetProperty(Packet, PacketBuffer[PropertyIndex], Description.SetPropertyData);
+				const FPacketPropertyHandler& Handler = Handlers[PropertyIndex];
+				checkSlow(Handler.SetProperty)
+				Handler.SetProperty(Packet, PacketBuffer[PropertyIndex], Handler.SetPropertyData);
 			}
 
 			for (IStylusInputEventHandler* EventHandler : EventHandlers)
@@ -657,7 +664,7 @@ namespace UE::StylusInput::Private::Windows
 
 			PacketBuffer += PropertyCount;
 		}
-	
+
 		return S_OK;
 	}
 
@@ -679,7 +686,7 @@ namespace UE::StylusInput::Private::Windows
 
 	HRESULT FWindowsStylusInputPluginBase::ProcessTabletAdded(IInkTablet* Tablet)
 	{
-		// After a TabletAdded event, Windows Ink will fire a RealTimeStylusDisabled event directly followed by a RealTimeStylusEnabled event.
+		// After a TabletAdded event, a RealTimeStylusDisabled event will fire directly followed by a RealTimeStylusEnabled event.
 		// We are using these two events instead to update the tablet contexts.
 
 		return E_NOTIMPL;
@@ -688,22 +695,22 @@ namespace UE::StylusInput::Private::Windows
 	HRESULT FWindowsStylusInputPluginBase::ProcessTabletRemoved(LONG TabletIndex)
 	{
 		// For simplicity, we don't remove a tablet context when this event is received.
-		// However, sincere there are no more packets coming through for the removed tablet there should be nothing that's continuing to access the outdated
+		// However, since there are no more packets coming through for the removed tablet there should be nothing that's continuing to access the outdated
 		// tablet context data.
 
 		return E_NOTIMPL;
 	}
 
-	const FPacketProperty* FWindowsStylusInputPluginBase::GetPacketDescriptions(uint32 TabletContextId) const
+	const FPacketPropertyHandler* FWindowsStylusInputPluginBase::GetPacketPropertyHandlers(uint32 TabletContextID) const
 	{
-		const TSharedPtr<FTabletContext> TabletContext = TabletContexts.Get(TabletContextId);
-		return TabletContext ? TabletContext->PacketDescriptions : nullptr;
+		const TSharedPtr<FTabletContext> TabletContext = TabletContexts.Get(TabletContextID);
+		return TabletContext ? TabletContext->PacketPropertyHandlers : nullptr;
 	}
 
 	HRESULT FWindowsStylusInputPluginBase::UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs)
 	{
 		const FWindowContext& WindowContext = GetWindowContextCallback.Execute();
-		
+
 		bool bSuccess = true;
 
 		// Remove outdated tablet contexts

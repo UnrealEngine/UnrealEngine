@@ -52,6 +52,10 @@ namespace UE::StylusInput::Private::Windows
 			ExportHandle = static_cast<FFuncType>(FuncPtr);
 		};
 
+		const TCHAR* Kernel32DllNAme = TEXT("Kernel32.dll");
+		void* Kernel32DllHandle = GetDllHandle(Kernel32DllNAme);
+		GetDllExport(Kernel32DllNAme, Kernel32DllHandle, TEXT("GetTickCount"), GetTickCount);
+
 		const TCHAR* User32DllName = TEXT("User32.dll");
 		void* User32DllHandle = GetDllHandle(User32DllName);
 		GetDllExport(User32DllName, User32DllHandle, TEXT("GetClientRect"), GetClientRect);
@@ -132,6 +136,7 @@ namespace UE::StylusInput::Private::Windows
 		bool bSuccess = true;
 
 		bSuccess &= bInitializedComLibrary;
+		bSuccess &= GetTickCount != nullptr;
 		bSuccess &= GetClientRect != nullptr;
 		bSuccess &= GetDC != nullptr;
 		bSuccess &= ReleaseDC != nullptr;

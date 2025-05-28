@@ -23,6 +23,9 @@ namespace UE::StylusInput::Private::Windows
 
 		bool SatisfiesRequirements() const;
 
+		using FFuncGetTickCount = DWORD();
+		FFuncGetTickCount* GetTickCount = nullptr;
+
 		using FFuncGetClientRect = BOOL(HWND, LPRECT);
 		FFuncGetClientRect* GetClientRect = nullptr;
 
@@ -66,7 +69,7 @@ namespace UE::StylusInput::Private::Windows
 		bool bInitializedComLibrary = false;
 		bool bHasRTSComDllHandle = false;
 		bool bHasInkObjDllHandle = false;
-		
+
 	};
 }
 

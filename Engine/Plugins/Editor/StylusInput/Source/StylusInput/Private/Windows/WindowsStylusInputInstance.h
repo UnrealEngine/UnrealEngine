@@ -31,7 +31,7 @@ namespace UE::StylusInput::Private::Windows
 	class FWindowsStylusInputInstance : public IStylusInputInstance
 	{
 	public:
-		explicit FWindowsStylusInputInstance(HWND OSWindowHandle);
+		explicit FWindowsStylusInputInstance(uint32 ID, HWND OSWindowHandle);
 		virtual ~FWindowsStylusInputInstance() override;
 
 		virtual bool AddEventHandler(IStylusInputEventHandler* EventHandler, EEventHandlerThread Thread) override;
@@ -42,8 +42,10 @@ namespace UE::StylusInput::Private::Windows
 
 		virtual float GetPacketsPerSecond(EEventHandlerThread EventHandlerThread) const override;
 
+		virtual FText GetName() override;
+
 	private:
-		void Init(HWND HWindow);
+		void Init(HWND OSWindowHandle);
 
 		void EnablePlugin(EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler);
 		void DisablePlugin(EEventHandlerThread EventHandlerThread);
@@ -53,17 +55,16 @@ namespace UE::StylusInput::Private::Windows
 
 		void UpdateTabletContexts(const FTabletContextContainer& InTabletContexts);
 
-		TComPtr<IRealTimeStylus> RealTimeStylus;
-
+		const uint32 ID;
+		const FWindowsStylusInputPlatformAPI& WindowsAPI;
 		FWindowContext WindowContext;
 
+		TComPtr<IRealTimeStylus> RealTimeStylus;
 		TUniquePtr<FWindowsStylusInputPluginAsync> AsyncPlugin;
 		TUniquePtr<FWindowsStylusInputPluginSync> SyncPlugin;
 
 		FTabletContextThreadSafeContainer TabletContexts;
 		FStylusInfoThreadSafeContainer StylusInfos;
-
-		const FWindowsStylusInputPlatformAPI& WindowsAPI;
 	};
 }
 
