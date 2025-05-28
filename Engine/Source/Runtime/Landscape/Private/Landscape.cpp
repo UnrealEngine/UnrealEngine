@@ -6816,7 +6816,7 @@ void ALandscapeProxy::InvalidatePhysicalMaterial()
 {
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		Component->PhysicalMaterialHash = 0;
+		Component->InvalidatePhysicalMaterial();
 	}
 }
 

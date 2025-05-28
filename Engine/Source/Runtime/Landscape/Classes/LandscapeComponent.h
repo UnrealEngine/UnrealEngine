@@ -536,6 +536,9 @@ private:
 
 	bool bUndoChangedWeightmapAllocs = false;
 
+	// Physical material has been invalidated and no new physical material task has been started since then
+	bool bPendingPhysicalMaterialInvalidation = false;
+
 	/** Dirtied collision height region when painting (only used by Landscape Layer System) */
 	FIntRect LayerDirtyCollisionHeightData;
 #endif // WITH_EDITORONLY_DATA
@@ -1163,6 +1166,8 @@ public:
 	 */
 	LANDSCAPE_API void UpdateCollisionLayerData();
 
+	/** Invalidate current or pending physical material data */
+	void InvalidatePhysicalMaterial();
 	/** Returns true if we can currently update physical materials. */
 	bool CanUpdatePhysicalMaterial();
 	/** Update physical material render tasks. */
