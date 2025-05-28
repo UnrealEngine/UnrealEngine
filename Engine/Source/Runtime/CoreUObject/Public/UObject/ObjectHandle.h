@@ -60,7 +60,12 @@ namespace UE::CoreUObject::Private
 	struct FObjectHandlePrivate
 	{
 		//Stores either FPackedObjectRef or a UObject*
-		UPTRINT PointerOrRef;
+		TSAN_ATOMIC(UPTRINT) PointerOrRef;
+
+		FORCEINLINE UPTRINT GetPointerOrRef() const
+		{
+			return PointerOrRef;
+		}
 
 		explicit inline operator bool() const
 		{
@@ -271,7 +276,7 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
 		}
 		return GetTypeHash(PackedObjectRef.EncodedRef);
 	}
-	return GetTypeHash(Handle.PointerOrRef);
+	return GetTypeHash(Handle.GetPointerOrRef());
 }
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
@@ -517,7 +522,7 @@ namespace UE::CoreUObject::Private
 	inline UObject* ReadObjectHandlePointerNoCheck(FObjectHandle Handle)
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
-		return reinterpret_cast<UObject*>(Handle.PointerOrRef);
+		return reinterpret_cast<UObject*>(Handle.GetPointerOrRef());
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
 		return reinterpret_cast<UObject*>(Handle.PointerOrHandle);
 #else

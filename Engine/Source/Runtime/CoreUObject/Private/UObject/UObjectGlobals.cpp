@@ -4400,6 +4400,10 @@ void FObjectInitializer::PostConstructInit()
 	// need a fence to guarantee that the cleared flag is only visible to other threads
 	// after the other initialization-related writes
 	std::atomic_thread_fence(std::memory_order_release);
+	// TSAN doesn't recognize fence yet, so use annotations. 
+	// Any pointer would do as the fence is global, but needs to be paired with TSAN_AFTER
+	// on the same pointer before consuming any object properties.
+	TSAN_BEFORE(Obj); 
 	Obj->ClearFlags(RF_NeedInitialization);
 
 	// clear the object pointer so we can guard against running this function again

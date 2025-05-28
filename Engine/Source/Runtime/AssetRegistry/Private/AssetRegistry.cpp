@@ -6752,44 +6752,64 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData)
 
 	if (AssetClass)
 	{
+		bool bCompleted = false;
+
 		UObject* ClassDefaultObject = AssetClass->GetDefaultObject(false);
-		if (ClassDefaultObject && !ClassDefaultObject->HasAnyFlags(RF_NeedInitialization))
+		if (ClassDefaultObject)
 		{
-			// We are using RF_NeedInitialization to guarantee that ClassDefaultObject is fully initialized
-			// potentially on another thread. For weakly ordered memory platforms, we need to 
-			// ensure that our read of the vtable ptr isn't performed prior to the read of the class flags
-			// otherwise we might see a stale vtable despite seeing RF_NeedInit clear.
+			// The flag is only safe to read if we have a barrier between the time where the default object pointer is 
+			// published, and the time we read the flag. Otherwise, we could end up reading a stale flag that hasn't yet
+			// been set to RF_NeedInitialization. It needs to be paired with a release barrier when the default
+			// object is set.
 			std::atomic_thread_fence(std::memory_order_acquire);
-			TArray<UObject::FAssetRegistryTag> TagsToModify;
-			UObject::FPostLoadAssetRegistryTagsContext Context(*AssetData, TagsToModify);
-			ClassDefaultObject->ThreadedPostLoadAssetRegistryTags(Context);
-			if (TagsToModify.Num())
+			TSAN_AFTER(ClassDefaultObject); // TSAN doesn't understand fence yet, help it understand what's going on
+
+			if (!ClassDefaultObject->HasAnyFlags(RF_NeedInitialization))
 			{
-				FAssetDataTagMap TagsAndValues = AssetData->TagsAndValues.CopyMap();
-				for (const UObject::FAssetRegistryTag& Tag : TagsToModify)
+				// We are using RF_NeedInitialization to guarantee that ClassDefaultObject is fully initialized
+				// potentially on another thread. For weakly ordered memory platforms, we need to 
+				// ensure that our read of the vtable ptr isn't performed prior to the read of the class flags
+				// otherwise we might see a stale vtable despite seeing RF_NeedInit clear.
+				std::atomic_thread_fence(std::memory_order_acquire);
+				TSAN_AFTER(ClassDefaultObject); // TSAN doesn't understand fence yet, help it understand what's going on
+
+				TArray<UObject::FAssetRegistryTag> TagsToModify;
+				UObject::FPostLoadAssetRegistryTagsContext Context(*AssetData, TagsToModify);
+				ClassDefaultObject->ThreadedPostLoadAssetRegistryTags(Context);
+				if (TagsToModify.Num())
 				{
-					if (!Tag.Value.IsEmpty())
+					FAssetDataTagMap TagsAndValues = AssetData->TagsAndValues.CopyMap();
+					for (const UObject::FAssetRegistryTag& Tag : TagsToModify)
 					{
-						FString& Value = TagsAndValues.FindOrAdd(Tag.Name);
-						Value = Tag.Value;
+						if (!Tag.Value.IsEmpty())
+						{
+							FString& Value = TagsAndValues.FindOrAdd(Tag.Name);
+							Value = Tag.Value;
+						}
+						else
+						{
+							TagsAndValues.Remove(Tag.Name);
+						}
 					}
-					else
-					{
-						TagsAndValues.Remove(Tag.Name);
-					}
+					AssetData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(TagsAndValues));
 				}
-				AssetData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(TagsAndValues));
+
+				bCompleted = true;
 			}
 		}
-		else if (!bForceCompletionEvenIfPostLoadsFail)
+
+		if (!bCompleted)
 		{
-			bCouldPostLoadAssetRegistryTags = false;
-		}
-		else 
-		{
-			ensureMsgf(!bMakeFinalChecks,
-				TEXT("Unable to PostLoadAssetRegistryTags for '%s' because the CDO for ancestor class '%s' could not be found or was not ready."),
-				*AssetData->GetObjectPathString(), *AssetClassPath.ToString());
+			if (!bForceCompletionEvenIfPostLoadsFail)
+			{
+				bCouldPostLoadAssetRegistryTags = false;
+			}
+			else 
+			{
+				ensureMsgf(!bMakeFinalChecks,
+					TEXT("Unable to PostLoadAssetRegistryTags for '%s' because the CDO for ancestor class '%s' could not be found or was not ready."),
+					*AssetData->GetObjectPathString(), *AssetClassPath.ToString());
+			}
 		}
 	}
 	return bCouldPostLoadAssetRegistryTags;

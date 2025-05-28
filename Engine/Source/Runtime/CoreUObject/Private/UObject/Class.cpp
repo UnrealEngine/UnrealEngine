@@ -5000,7 +5000,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			{
 				// RF_ArchetypeObject flag is often redundant to RF_ClassDefaultObject, but we need to tag
 				// the CDO as RF_ArchetypeObject in order to propagate that flag to any default sub objects.
-				ClassDefaultObject = StaticAllocateObject(this, GetOuter(), NAME_None, EObjectFlags(RF_Public|RF_ClassDefaultObject|RF_ArchetypeObject));
+				UObject* NewClassDefaultObject = StaticAllocateObject(this, GetOuter(), NAME_None, EObjectFlags(RF_Public | RF_ClassDefaultObject | RF_ArchetypeObject));
+				// Make sure all memory writes that happened during static allocate objects are visible
+				// to a thread that would try to access it once stored in ClassDefaultObject.
+				// This is particularly important for asset registry that can try to read RF_NeedInitialization
+				// do determine if the class is ready.
+				std::atomic_thread_fence(std::memory_order_release);
+				// TSAN doesn't recognize fence yet, so use annotations. 
+				// Any pointer would do as the fence is global, but needs to be paired with TSAN_AFTER
+				// on the same pointer before consuming any object properties.
+				TSAN_BEFORE(NewClassDefaultObject);
+				ClassDefaultObject = NewClassDefaultObject;
 				check(ClassDefaultObject);
 				// Register the offsets of any sparse delegates this class introduces with the sparse delegate storage
 				for (TFieldIterator<FMulticastSparseDelegateProperty> SparseDelegateIt(this, EFieldIteratorFlags::ExcludeSuper, EFieldIteratorFlags::ExcludeDeprecated); SparseDelegateIt; ++SparseDelegateIt)
