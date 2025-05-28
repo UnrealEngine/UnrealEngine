@@ -11,7 +11,7 @@ class FConcertSyncSessionDatabase;
 namespace UE::ConcertSyncCore
 {
 	/** Describes the activities that must be considered when deleting an activity */
-	struct CONCERTSYNCCORE_API FHistoryAnalysisResult
+	struct FHistoryAnalysisResult
 	{
 		/** The activities that must be removed. */
 		TSet<FActivityID> HardDependencies;

@@ -4,6 +4,8 @@
 
 #include "ConcertDataStoreMessages.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FConcertSessionSerializedPayload;
 
 /**
@@ -45,7 +47,7 @@ struct FConcertSessionSerializedPayload;
  * }
  * @endcode
  */
-class CONCERTSYNCCORE_API FConcertDataStore
+class FConcertDataStore
 {
 public:
 	/** Defines how the store updates an existing value. */
@@ -79,7 +81,7 @@ public:
 	 *     - EConcertDataStoreResultCode::Fetched if the key was already taken and type matched. The result holds a pointer on the fetched value.
 	 *     - EConcertDataStoreResultCode::TypeMismatch if the key was already taken but the types did not match. The result holds a null pointer.
 	 */
-	FConcertDataStoreResult FetchOrAdd(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& SerializedValue);
+	UE_API FConcertDataStoreResult FetchOrAdd(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& SerializedValue);
 
 	/**
 	 * Looks up the specified key, if it doesn't exist yet, adds new key/value pair, else, if the stored value type matches
@@ -95,7 +97,7 @@ public:
 	 *     - EConcertDataStoreResultCode::TypeMismatch if the key was already taken but the value types did not match. The result holds a null pointer.
 	 * @see[The example in the class documentation.](@ref FConcertDataStore)
 	 */
-	FConcertDataStoreResult Store(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& SerializedValue, const TOptional<uint32>& Version = TOptional<uint32>());
+	UE_API FConcertDataStoreResult Store(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& SerializedValue, const TOptional<uint32>& Version = TOptional<uint32>());
 
 	/**
 	 * Looks up the specified key, if found and types match, fetches the corresponding value. If the key is not found
@@ -109,22 +111,22 @@ public:
 	 *     - EConcertDataStoreResultCode::TypeMismatch if the key was found, but the requested type did not match the stored type. The result holds a null pointer.
 	 * @see[The example in the class documentation.](@ref FConcertDataStore)
 	 */
-	FConcertDataStoreResult Fetch(const FName& Key, const FName& TypeName) const;
+	UE_API FConcertDataStoreResult Fetch(const FName& Key, const FName& TypeName) const;
 
 	/**
 	 * Visits all the key/value currently stored.
 	 * @param Visitor The function invoked for each key/value pair.
 	 */
-	void Visit(const TFunctionRef<void(const FName&, const FConcertDataStore_StoreValue&)>& Visitor) const;
+	UE_API void Visit(const TFunctionRef<void(const FName&, const FConcertDataStore_StoreValue&)>& Visitor) const;
 
 	/** Returns the version of the specified key if found. */
-	TOptional<uint32> GetVersion(const FName& Key) const;
+	UE_API TOptional<uint32> GetVersion(const FName& Key) const;
 
 	/** Returns the number of key/value pairs currently stored. */
 	int32 GetSize() const { return KeyValueMap.Num(); }
 
 private:
-	FConcertDataStoreResult InternalAdd(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& Value, uint32 Version);
+	UE_API FConcertDataStoreResult InternalAdd(const FName& Key, const FName& TypeName, const FConcertSessionSerializedPayload& Value, uint32 Version);
 
 	/** Defines how the values are updated in the store. */
 	EUpdatePolicy UpdatePolicy;
@@ -132,3 +134,5 @@ private:
 	/** Maps keyName/keyValue. */
 	TMap<FName, FConcertDataStoreValueRef> KeyValueMap;
 };
+
+#undef UE_API

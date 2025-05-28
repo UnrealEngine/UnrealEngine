@@ -7,6 +7,8 @@
 #include "UObject/StructOnScope.h"
 #include "ConcertSyncSessionTypes.generated.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 /** Types of connection events */
 UENUM()
 enum class EConcertSyncConnectionEventType : uint8
@@ -281,7 +283,7 @@ struct FConcertSyncPackageActivity : public FConcertSyncActivity
 
 /** Base summary for an activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncActivitySummary
+struct FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -294,16 +296,16 @@ public:
 	 * @param InUserDisplayName		The display name of the user the activity belongs to, or an empty text to skip the user information.
 	 * @param InUseRichText			True if the output should be suitable for consumption as rich-text, or false for plain-text.
 	 */
-	FText ToDisplayText(const FText InUserDisplayName, const bool InUseRichText = false) const;
+	UE_API FText ToDisplayText(const FText InUserDisplayName, const bool InUseRichText = false) const;
 
 protected:
-	virtual FText CreateDisplayText(const bool InUseRichText) const;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const;
 };
 
 /** Summary for a connection activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncConnectionActivitySummary : public FConcertSyncActivitySummary
+struct FConcertSyncConnectionActivitySummary : public FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -312,17 +314,17 @@ struct CONCERTSYNCCORE_API FConcertSyncConnectionActivitySummary : public FConce
 	EConcertSyncConnectionEventType ConnectionEventType = EConcertSyncConnectionEventType::Connected;
 
 	/** Create this summary from an connection event */
-	static FConcertSyncConnectionActivitySummary CreateSummaryForEvent(const FConcertSyncConnectionEvent& InEvent);
+	static UE_API FConcertSyncConnectionActivitySummary CreateSummaryForEvent(const FConcertSyncConnectionEvent& InEvent);
 
 protected:
 	//~ FConcertSyncActivitySummary interface
-	virtual FText CreateDisplayText(const bool InUseRichText) const override;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
 };
 
 /** Summary for a lock activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncLockActivitySummary : public FConcertSyncActivitySummary
+struct FConcertSyncLockActivitySummary : public FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -343,17 +345,17 @@ struct CONCERTSYNCCORE_API FConcertSyncLockActivitySummary : public FConcertSync
 	int32 NumResources = 0;
 
 	/** Create this summary from a lock event */
-	static FConcertSyncLockActivitySummary CreateSummaryForEvent(const FConcertSyncLockEvent& InEvent);
+	static UE_API FConcertSyncLockActivitySummary CreateSummaryForEvent(const FConcertSyncLockEvent& InEvent);
 
 protected:
 	//~ FConcertSyncActivitySummary interface
-	virtual FText CreateDisplayText(const bool InUseRichText) const override;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
 };
 
 /** Summary for a transaction activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncTransactionActivitySummary : public FConcertSyncActivitySummary
+struct FConcertSyncTransactionActivitySummary : public FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -382,17 +384,17 @@ struct CONCERTSYNCCORE_API FConcertSyncTransactionActivitySummary : public FConc
 	int32 NumActions = 0;
 
 	/** Create this summary from a transaction event */
-	static FConcertSyncTransactionActivitySummary CreateSummaryForEvent(const FConcertSyncTransactionEvent& InEvent);
+	static UE_API FConcertSyncTransactionActivitySummary CreateSummaryForEvent(const FConcertSyncTransactionEvent& InEvent);
 
 protected:
 	//~ FConcertSyncActivitySummary interface
-	virtual FText CreateDisplayText(const bool InUseRichText) const override;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
 };
 
 /** Summary for a package activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncPackageActivitySummary : public FConcertSyncActivitySummary
+struct FConcertSyncPackageActivitySummary : public FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -417,12 +419,12 @@ struct CONCERTSYNCCORE_API FConcertSyncPackageActivitySummary : public FConcertS
 	bool bPreSave = false;
 
 	/** Create this summary from a package event */
-	static FConcertSyncPackageActivitySummary CreateSummaryForEvent(const FConcertPackageInfo& InEvent);
+	static UE_API FConcertSyncPackageActivitySummary CreateSummaryForEvent(const FConcertPackageInfo& InEvent);
 
 protected:
 	//~ FConcertSyncActivitySummary interface
-	virtual FText CreateDisplayText(const bool InUseRichText) const override;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
 };
 
 struct FConcertSessionActivity
@@ -458,3 +460,5 @@ struct FConcertSessionActivity
 	 */
 	TUniquePtr<FConcertSessionSerializedPayload> EventPayload;
 };
+
+#undef UE_API

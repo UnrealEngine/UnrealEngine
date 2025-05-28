@@ -9,7 +9,7 @@
 namespace UE::ConcertSyncCore
 {
 	/** Enforces type-safe usage of IDs by avoiding implicit conversions. */
-	struct CONCERTSYNCCORE_API FActivityNodeID
+	struct FActivityNodeID
 	{
 		size_t ID;
 

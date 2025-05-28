@@ -6,6 +6,8 @@
 #include "Replication/Messages/ObjectReplication.h"
 #include "Trace/ConcertTraceConfig.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 class IConcertSession;
 
 namespace UE::ConcertSyncCore
@@ -13,7 +15,7 @@ namespace UE::ConcertSyncCore
 	/**
 	 * Sends object data to a specific endpoint ID.
 	 */
-	class CONCERTSYNCCORE_API FObjectReplicationSender : public FObjectReplicationProcessor
+	class FObjectReplicationSender : public FObjectReplicationProcessor
 	{
 	public:
 		
@@ -22,20 +24,20 @@ namespace UE::ConcertSyncCore
 		 * @param Session The session to use for sending
 		 * @param DataSource Source of the data that is to be sent
 		 */
-		FObjectReplicationSender(
+		UE_API FObjectReplicationSender(
 			const FGuid& TargetEndpointId,
 			IConcertSession& Session UE_LIFETIMEBOUND, 
 			IReplicationDataSource& DataSource UE_LIFETIMEBOUND
 			);
 		
 		//~ Begin FObjectReplicationProcessor Interface
-		virtual void ProcessObjects(const FProcessObjectsParams& Params) override;
+		UE_API virtual void ProcessObjects(const FProcessObjectsParams& Params) override;
 		//~ End FObjectReplicationProcessor Interface
 
 	protected:
 
 		//~ Begin FObjectReplicationProcessor Interface
-		virtual void ProcessObject(const FObjectProcessArgs& Args) override;
+		UE_API virtual void ProcessObject(const FObjectProcessArgs& Args) override;
 		//~ End FObjectReplicationProcessor Interface
 
 	private:
@@ -54,7 +56,9 @@ namespace UE::ConcertSyncCore
 		/** This event is filled in ProcessObjects and finally sent to TargetEndpointId. */
 		FConcertReplication_BatchReplicationEvent EventToSend;
 
-		void MarkObjectForTrace(const FConcertReplicatedObjectId& Object, FSequenceId Id);
-		void TraceStartSendingMarkedObjects();
+		UE_API void MarkObjectForTrace(const FConcertReplicatedObjectId& Object, FSequenceId Id);
+		UE_API void TraceStartSendingMarkedObjects();
 	};
 }
+
+#undef UE_API

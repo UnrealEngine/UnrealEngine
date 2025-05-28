@@ -4,6 +4,8 @@
 
 #include "IObjectReplicationFormat.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 namespace UE::ConcertSyncCore
 {
 	/**
@@ -17,15 +19,17 @@ namespace UE::ConcertSyncCore
 	 *
 	 * @see FFullObjectReplicationData
 	 */
-	class CONCERTSYNCCORE_API FFullObjectFormat : public IObjectReplicationFormat
+	class FFullObjectFormat : public IObjectReplicationFormat
 	{
 	public:
 
 		//~ Begin FFullObjectFormat Interface
-		virtual TOptional<FConcertSessionSerializedPayload> CreateReplicationEvent(UObject& Object, FAllowPropertyFunc IsPropertyAllowedFunc) override;
+		UE_API virtual TOptional<FConcertSessionSerializedPayload> CreateReplicationEvent(UObject& Object, FAllowPropertyFunc IsPropertyAllowedFunc) override;
 		virtual void ClearInternalCache(TArrayView<UObject> ObjectsToClear) override { /* There is no cache: Full object format has no smart building relying on past events - it always serializes everything */ }
-		virtual void CombineReplicationEvents(FConcertSessionSerializedPayload& Base, const FConcertSessionSerializedPayload& Newer) override;
-		virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload, const FOnPropertyVisitedFunc& OnPrePropertySerialized) override;
+		UE_API virtual void CombineReplicationEvents(FConcertSessionSerializedPayload& Base, const FConcertSessionSerializedPayload& Newer) override;
+		UE_API virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload, const FOnPropertyVisitedFunc& OnPrePropertySerialized) override;
 		//~ End FFullObjectFormat Interface
 	};
 }
+
+#undef UE_API

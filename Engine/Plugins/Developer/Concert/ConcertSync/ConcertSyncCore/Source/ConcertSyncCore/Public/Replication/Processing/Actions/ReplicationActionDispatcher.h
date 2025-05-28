@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Containers/BitArray.h"
+
+#define UE_API CONCERTSYNCCORE_API
 
 struct FConcertReplicationActionEntry;
 
@@ -11,17 +13,17 @@ namespace UE::ConcertSyncCore
 struct FReplicationActionArgs;
 
 /** Util that you can use when calling IObjectReplicationFormat::ApplyReplicationEvent to execute actions. */
-class CONCERTSYNCCORE_API FReplicationActionDispatcher
+class FReplicationActionDispatcher
 {
 public:
 
-	explicit FReplicationActionDispatcher(const TArray<FConcertReplicationActionEntry>& InActions UE_LIFETIMEBOUND, bool bDebugActions = false);
+	UE_API explicit FReplicationActionDispatcher(const TArray<FConcertReplicationActionEntry>& InActions UE_LIFETIMEBOUND, bool bDebugActions = false);
 
 	/** Checks whether InProperty should trigger actions. */
-	void OnReplicateProperty(const FProperty& InProperty);
+	UE_API void OnReplicateProperty(const FProperty& InProperty);
 
 	/** Call all properties have been processed using OnReplicateProperty. Triggers the actions that need to triggered.  */
-	void ExecuteActions(const FReplicationActionArgs& InArgs);
+	UE_API void ExecuteActions(const FReplicationActionArgs& InArgs);
 
 private:
 
@@ -35,3 +37,5 @@ private:
 	TBitArray<> ActionsToTrigger;
 };
 }
+
+#undef UE_API

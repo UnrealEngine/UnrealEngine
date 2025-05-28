@@ -6,18 +6,20 @@
 #include "IConcertSession.h"
 #include "ConcertMessages.h"
 
+#define UE_API CONCERT_API
+
 /**
  * Common implementation for Concert Client and Server sessions (@see IConcertSession for the API description).
  * @note	This doesn't inherit from any session interface, but does implement some of their API with a "Common" prefix on the function names.
  *			Interface implementations can also inherit from this common impl and then call the "Common" functions from the interface overrides.
  */
-class CONCERT_API FConcertSessionCommonImpl
+class FConcertSessionCommonImpl
 {
 public:
-	explicit FConcertSessionCommonImpl(const FConcertSessionInfo& InSessionInfo);
+	UE_API explicit FConcertSessionCommonImpl(const FConcertSessionInfo& InSessionInfo);
 
-	void CommonStartup();
-	void CommonShutdown();
+	UE_API void CommonStartup();
+	UE_API void CommonShutdown();
 
 	const FGuid& CommonGetId() const
 	{
@@ -39,26 +41,26 @@ public:
 		return SessionInfo;
 	}
 
-	TArray<FGuid> CommonGetSessionClientEndpointIds() const;
-	TArray<FConcertSessionClientInfo> CommonGetSessionClients() const;
-	bool CommonFindSessionClient(const FGuid& EndpointId, FConcertSessionClientInfo& OutSessionClientInfo) const;
+	UE_API TArray<FGuid> CommonGetSessionClientEndpointIds() const;
+	UE_API TArray<FConcertSessionClientInfo> CommonGetSessionClients() const;
+	UE_API bool CommonFindSessionClient(const FGuid& EndpointId, FConcertSessionClientInfo& OutSessionClientInfo) const;
 
-	FConcertScratchpadRef CommonGetScratchpad() const;
-	FConcertScratchpadPtr CommonGetClientScratchpad(const FGuid& ClientEndpointId) const;
+	UE_API FConcertScratchpadRef CommonGetScratchpad() const;
+	UE_API FConcertScratchpadPtr CommonGetClientScratchpad(const FGuid& ClientEndpointId) const;
 
-	FDelegateHandle CommonRegisterCustomEventHandler(const FName& EventMessageType, const TSharedRef<IConcertSessionCustomEventHandler>& Handler);
-	void CommonUnregisterCustomEventHandler(const FName& EventMessageType, const FDelegateHandle EventHandle);
-	void CommonUnregisterCustomEventHandler(const FName& EventMessageType, const void* EventHandler);
-	void CommonClearCustomEventHandler(const FName& EventMessageType);
-	void CommonHandleCustomEvent(const FConcertMessageContext& Context);
+	UE_API FDelegateHandle CommonRegisterCustomEventHandler(const FName& EventMessageType, const TSharedRef<IConcertSessionCustomEventHandler>& Handler);
+	UE_API void CommonUnregisterCustomEventHandler(const FName& EventMessageType, const FDelegateHandle EventHandle);
+	UE_API void CommonUnregisterCustomEventHandler(const FName& EventMessageType, const void* EventHandler);
+	UE_API void CommonClearCustomEventHandler(const FName& EventMessageType);
+	UE_API void CommonHandleCustomEvent(const FConcertMessageContext& Context);
 
-	void CommonRegisterCustomRequestHandler(const FName& RequestMessageType, const TSharedRef<IConcertSessionCustomRequestHandler>& Handler);
-	void CommonUnregisterCustomRequestHandler(const FName& RequestMessageType);
-	TFuture<FConcertSession_CustomResponse> CommonHandleCustomRequest(const FConcertMessageContext& Context);
+	UE_API void CommonRegisterCustomRequestHandler(const FName& RequestMessageType, const TSharedRef<IConcertSessionCustomRequestHandler>& Handler);
+	UE_API void CommonUnregisterCustomRequestHandler(const FName& RequestMessageType);
+	UE_API TFuture<FConcertSession_CustomResponse> CommonHandleCustomRequest(const FConcertMessageContext& Context);
 
-	static bool CommonBuildCustomEvent(const UScriptStruct* EventType, const void* EventData, const FGuid& SourceEndpointId, const TArray<FGuid>& DestinationEndpointIds, FConcertSession_CustomEvent& OutCustomEvent);
-	static bool CommonBuildCustomRequest(const UScriptStruct* RequestType, const void* RequestData, const FGuid& SourceEndpointId, const FGuid& DestinationEndpointId, FConcertSession_CustomRequest& OutCustomRequest);
-	static void CommonHandleCustomResponse(const FConcertSession_CustomResponse& Response, const TSharedRef<IConcertSessionCustomResponseHandler>& Handler);
+	static UE_API bool CommonBuildCustomEvent(const UScriptStruct* EventType, const void* EventData, const FGuid& SourceEndpointId, const TArray<FGuid>& DestinationEndpointIds, FConcertSession_CustomEvent& OutCustomEvent);
+	static UE_API bool CommonBuildCustomRequest(const UScriptStruct* RequestType, const void* RequestData, const FGuid& SourceEndpointId, const FGuid& DestinationEndpointId, FConcertSession_CustomRequest& OutCustomRequest);
+	static UE_API void CommonHandleCustomResponse(const FConcertSession_CustomResponse& Response, const TSharedRef<IConcertSessionCustomResponseHandler>& Handler);
 
 protected:
 	/** Information about this session */
@@ -81,3 +83,5 @@ protected:
 	/** Map of custom request handlers for this session */
 	TMap<FName, TSharedPtr<IConcertSessionCustomRequestHandler>> CustomRequestHandlers;
 };
+
+#undef UE_API

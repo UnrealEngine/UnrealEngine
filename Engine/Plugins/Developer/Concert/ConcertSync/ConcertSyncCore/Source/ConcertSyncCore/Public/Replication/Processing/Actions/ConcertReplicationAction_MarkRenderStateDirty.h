@@ -10,7 +10,7 @@
 
 /** Calls MarkRenderStateDirty on the object if it is a USceneComponent. */
 USTRUCT(DisplayName = "Mark Render State Dirty")
-struct CONCERTSYNCCORE_API FConcertReplicationAction_MarkRenderStateDirty : public FConcertReplicationAction
+struct FConcertReplicationAction_MarkRenderStateDirty : public FConcertReplicationAction
 {
 	GENERATED_BODY()
 

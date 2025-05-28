@@ -7,6 +7,8 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 class FProperty;
 struct FArchiveSerializedPropertyChain;
 struct FConcertPropertyChain;
@@ -27,7 +29,7 @@ namespace UE::ConcertSyncCore
 	 *		Format.CreateReplicationEvent(Object, [&Filter](const FArchiveSerializedPropertyChain* Chain, const FProperty&& Property){ return Filter.IsPropertyInSelection(Chain, Property); }
 	 *	}
 	 */
-	class CONCERTSYNCCORE_API FReplicationPropertyFilter
+	class FReplicationPropertyFilter
 	{
 		const FConcertPropertySelection& PropertySelection;
 		
@@ -38,13 +40,15 @@ namespace UE::ConcertSyncCore
 		TMap<FName, TArray<const FConcertPropertyChain*>> LeafToChain;
 	public:
 
-		FReplicationPropertyFilter(const FConcertPropertySelection& PropertySelection);
+		UE_API FReplicationPropertyFilter(const FConcertPropertySelection& PropertySelection);
 		
 		/**
 		 * @param Chain Can be nullptr or non-null and empty - both imply the Property is a root property.
 		 * @param Property The property that Chain leads to
 		 * @return Whether Property is in PropertySelection.
 		 */
-		bool ShouldSerializeProperty(const FArchiveSerializedPropertyChain* Chain, const FProperty& Property) const;
+		UE_API bool ShouldSerializeProperty(const FArchiveSerializedPropertyChain* Chain, const FProperty& Property) const;
 	};
 }
+
+#undef UE_API

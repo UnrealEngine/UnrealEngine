@@ -6,6 +6,8 @@
 #include "IdentifierTable/ConcertTransportArchives.h"
 #include "UObject/SoftObjectPath.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FLazyObjectPtr;
 struct FObjectPtr;
 struct FSoftObjectPtr;
@@ -68,7 +70,7 @@ CONCERTSYNCCORE_API const FSoftObjectPath& GetSkipObjectPath();
 }
 
 /** Util to handle remapping objects within the source world to be the equivalent objects in the destination world */
-class CONCERTSYNCCORE_API FConcertSyncWorldRemapper
+class FConcertSyncWorldRemapper
 {
 public:
 	FConcertSyncWorldRemapper() = default;
@@ -79,11 +81,11 @@ public:
 	{
 	}
 
-	FString RemapObjectPathName(const FString& InObjectPathName) const;
+	UE_API FString RemapObjectPathName(const FString& InObjectPathName) const;
 
-	bool ObjectBelongsToWorld(const FString& InObjectPathName) const;
+	UE_API bool ObjectBelongsToWorld(const FString& InObjectPathName) const;
 
-	bool HasMapping() const;
+	UE_API bool HasMapping() const;
 
 	FConcertSyncRemapObjectPath RemapDelegate;
 	FConcertSyncObjectPathBelongsToWorld ObjectPathBelongsToWorldDelegate;
@@ -94,27 +96,27 @@ private:
 };
 
 /** Archive for writing objects in a way that they can be sent to another instance via Concert */
-class CONCERTSYNCCORE_API FConcertSyncObjectWriter : public FConcertIdentifierWriter
+class FConcertSyncObjectWriter : public FConcertIdentifierWriter
 {
 public:
 
-	FConcertSyncObjectWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, UObject* InObj, TArray<uint8>& OutBytes, const bool InIncludeEditorOnlyData, const bool InSkipAssets, const FConcertSyncRemapObjectPath& InRemapDelegate);
-	FConcertSyncObjectWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, UObject* InObj, TArray<uint8>& OutBytes, const bool InIncludeEditorOnlyData, const bool InSkipAssets);
+	UE_API FConcertSyncObjectWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, UObject* InObj, TArray<uint8>& OutBytes, const bool InIncludeEditorOnlyData, const bool InSkipAssets, const FConcertSyncRemapObjectPath& InRemapDelegate);
+	UE_API FConcertSyncObjectWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, UObject* InObj, TArray<uint8>& OutBytes, const bool InIncludeEditorOnlyData, const bool InSkipAssets);
 
-	void SerializeObject(const UObject* InObject, const TArray<const FProperty*>* InPropertiesToWrite = nullptr, bool bAllowOuters = false);
-	void SerializeProperty(const FProperty* InProp, const UObject* InObject);
+	UE_API void SerializeObject(const UObject* InObject, const TArray<const FProperty*>* InPropertiesToWrite = nullptr, bool bAllowOuters = false);
+	UE_API void SerializeProperty(const FProperty* InProp, const UObject* InObject);
 
 	using FConcertIdentifierWriter::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(UObject*& Obj) override;
-	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
-	virtual FArchive& operator<<(FObjectPtr& Obj) override;
-	virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
-	virtual FString GetArchiveName() const override;
-	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
+	UE_API virtual FArchive& operator<<(UObject*& Obj) override;
+	UE_API virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
+	UE_API virtual FArchive& operator<<(FObjectPtr& Obj) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+	UE_API virtual FString GetArchiveName() const override;
+	UE_API virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 	//~ End FArchive Interface
 
 	void SetSerializeNestedObjects(bool bInSerializeNestedObjects)
@@ -132,25 +134,25 @@ private:
 };
 
 /** Archive for reading objects that have been received from another instance via Concert */
-class CONCERTSYNCCORE_API FConcertSyncObjectReader : public FConcertIdentifierReader
+class FConcertSyncObjectReader : public FConcertIdentifierReader
 {
 public:
-	FConcertSyncObjectReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertSyncWorldRemapper InWorldRemapper, const FConcertSessionVersionInfo* InVersionInfo, UObject* InObj, const TArray<uint8>& InBytes, const FConcertSyncEncounteredMissingObject& InEncounteredMissingObjectDelegate);
-	FConcertSyncObjectReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertSyncWorldRemapper InWorldRemapper, const FConcertSessionVersionInfo* InVersionInfo, UObject* InObj, const TArray<uint8>& InBytes);
+	UE_API FConcertSyncObjectReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertSyncWorldRemapper InWorldRemapper, const FConcertSessionVersionInfo* InVersionInfo, UObject* InObj, const TArray<uint8>& InBytes, const FConcertSyncEncounteredMissingObject& InEncounteredMissingObjectDelegate);
+	UE_API FConcertSyncObjectReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertSyncWorldRemapper InWorldRemapper, const FConcertSessionVersionInfo* InVersionInfo, UObject* InObj, const TArray<uint8>& InBytes);
 
-	void SerializeObject(UObject* InObject);
-	void SerializeProperty(const FProperty* InProp, UObject* InObject);
+	UE_API void SerializeObject(UObject* InObject);
+	UE_API void SerializeProperty(const FProperty* InProp, UObject* InObject);
 
 	using FConcertIdentifierReader::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(UObject*& Obj) override;
-	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
-	virtual FArchive& operator<<(FObjectPtr& Obj) override;
-	virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
-	virtual FString GetArchiveName() const override;
+	UE_API virtual FArchive& operator<<(UObject*& Obj) override;
+	UE_API virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
+	UE_API virtual FArchive& operator<<(FObjectPtr& Obj) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+	UE_API virtual FString GetArchiveName() const override;
 	//~ End FArchive Interface
 
 	void SetSerializeNestedObjects(bool bInSerializeNestedObjects)
@@ -168,24 +170,24 @@ private:
 };
 
 /** Archive for rewriting identifiers (currently names) so that they belong to a different identifier table */
-class CONCERTSYNCCORE_API FConcertSyncObjectRewriter : public FConcertIdentifierRewriter
+class FConcertSyncObjectRewriter : public FConcertIdentifierRewriter
 {
 public:
-	FConcertSyncObjectRewriter(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertLocalIdentifierTable* InRewriteIdentifierTable, const FConcertSessionVersionInfo* InVersionInfo, TArray<uint8>& InBytes);
+	UE_API FConcertSyncObjectRewriter(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertLocalIdentifierTable* InRewriteIdentifierTable, const FConcertSessionVersionInfo* InVersionInfo, TArray<uint8>& InBytes);
 
-	void RewriteObject(const UClass* InClass);
-	void RewriteProperty(const FProperty* InProp);
+	UE_API void RewriteObject(const UClass* InClass);
+	UE_API void RewriteProperty(const FProperty* InProp);
 
 	using FConcertIdentifierRewriter::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(UObject*& Obj) override;
-	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
-	virtual FArchive& operator<<(FObjectPtr& Obj) override;
-	virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
-	virtual FString GetArchiveName() const override;
+	UE_API virtual FArchive& operator<<(UObject*& Obj) override;
+	UE_API virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
+	UE_API virtual FArchive& operator<<(FObjectPtr& Obj) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+	UE_API virtual FString GetArchiveName() const override;
 	//~ End FArchive Interface
 
 protected:
@@ -195,3 +197,5 @@ protected:
 	/** Called with the result of OnObjectSerialized to get the object path to set on the in-memory object value (the output of operator<<) */
 	virtual FSoftObjectPath GetOutputObjectPath(const FSoftObjectPath& Obj) { return Obj; }
 };
+
+#undef UE_API

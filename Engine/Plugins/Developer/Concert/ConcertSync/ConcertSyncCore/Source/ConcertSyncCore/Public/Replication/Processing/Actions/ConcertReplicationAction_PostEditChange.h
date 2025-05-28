@@ -8,7 +8,7 @@
 
 /** Calls PostEditChange on the object. */
 USTRUCT(DisplayName = "Post Edit Change")
-struct CONCERTSYNCCORE_API FConcertReplicationAction_PostEditChange : public FConcertReplicationAction
+struct FConcertReplicationAction_PostEditChange : public FConcertReplicationAction
 {
 	GENERATED_BODY()
 

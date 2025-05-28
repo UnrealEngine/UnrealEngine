@@ -5,6 +5,8 @@
 #include "Misc/EBreakBehavior.h"
 #include "ConcertPropertySelection.generated.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 class UStruct;
 struct FArchiveSerializedPropertyChain;
 
@@ -13,19 +15,19 @@ struct FArchiveSerializedPropertyChain;
  * @see FConcertPropertyChain::PathToProperty.
  */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertPropertyChain
+struct FConcertPropertyChain
 {
 	GENERATED_BODY()
 
 	/** Constructs a FConcertPropertyChain from a path if it is valid. If you need to create many paths in one go, use PropertyUtils::BulkConstructConcertChainsFromPaths instead. */
-	static TOptional<FConcertPropertyChain> CreateFromPath(const UStruct& Class, const TArray<FName>& NamePath);
+	static UE_API TOptional<FConcertPropertyChain> CreateFromPath(const UStruct& Class, const TArray<FName>& NamePath);
 
 	FConcertPropertyChain() = default;
 	/**
 	 * @param OptionalChain The chain leading up to LeafProperty. If it is a root property it can either be empty or nullptr. This mimics the behaviours of FArchive.
 	 * @param LeafProperty The property the chain leads to. It will be the last property in PathToProperty. This can be the inner property of a container but ONLY for primitive types (float, etc.) or structs with a custom Serialize function. 
 	 */
-	FConcertPropertyChain(const FArchiveSerializedPropertyChain* OptionalChain, const FProperty& LeafProperty);
+	UE_API FConcertPropertyChain(const FArchiveSerializedPropertyChain* OptionalChain, const FProperty& LeafProperty);
 	
 	/** Gets the leaf property, which is the property the path leads towards. */
 	FName GetLeafProperty() const { return IsEmpty() ? NAME_None : PathToProperty[PathToProperty.Num() - 1]; }
@@ -37,9 +39,9 @@ struct CONCERTSYNCCORE_API FConcertPropertyChain
 	bool IsParentOf(const FConcertPropertyChain& ChildToCheck) const { return ChildToCheck.IsChildOf(*this); }
 	
 	/** @return Whether the leaf property is a child of the given property chain. */
-	bool IsChildOf(const FConcertPropertyChain& ParentToCheck) const;
+	UE_API bool IsChildOf(const FConcertPropertyChain& ParentToCheck) const;
 	/** @return Whether the leaf property is a direct child of the given property chain. */
-	bool IsDirectChildOf(const FConcertPropertyChain& ParentToCheck) const;
+	UE_API bool IsDirectChildOf(const FConcertPropertyChain& ParentToCheck) const;
 
 	/**
 	 * Utility for checking whether this path corresponds to OptionalChain leading to LeafProperty.
@@ -47,15 +49,15 @@ struct CONCERTSYNCCORE_API FConcertPropertyChain
 	 * @param OptionalChain Contains all properties leading up to the LeafProperty. You can skip inner container properties.
 	 * @param LeafProperty The last property
 	 * @return Whether OptionalChain and LeafProperty correspond to this path. */
-	bool MatchesExactly(const FArchiveSerializedPropertyChain* OptionalChain, const FProperty& LeafProperty) const;
+	UE_API bool MatchesExactly(const FArchiveSerializedPropertyChain* OptionalChain, const FProperty& LeafProperty) const;
 
 	/** @return Attempts to resolve this property given the class */
-	FProperty* ResolveProperty(const UStruct& Class, bool bLogOnFail = true) const;
+	UE_API FProperty* ResolveProperty(const UStruct& Class, bool bLogOnFail = true) const;
 
 	/** @return The property immediately before the current one in the chain */
-	FConcertPropertyChain GetParent() const;
+	UE_API FConcertPropertyChain GetParent() const;
 	/** @return The root-most parent in the chain. */
-	FConcertPropertyChain GetRootParent() const;
+	UE_API FConcertPropertyChain GetRootParent() const;
 	/** @return The property path */
 	const TArray<FName>& GetPathToProperty() const { return PathToProperty; }
 
@@ -64,7 +66,7 @@ struct CONCERTSYNCCORE_API FConcertPropertyChain
 		Path,
 		LeafProperty
 	};
-	FString ToString(EToStringMethod Method = EToStringMethod::Path) const;
+	UE_API FString ToString(EToStringMethod Method = EToStringMethod::Path) const;
 	
 	friend bool operator==(const FConcertPropertyChain& Left, const FConcertPropertyChain& Right) { return Left.PathToProperty == Right.PathToProperty; }
 	friend bool operator!=(const FConcertPropertyChain& Left, const FConcertPropertyChain& Right) { return !(Left == Right); }
@@ -128,7 +130,7 @@ private:
 
 /** List of properties to be replicated for a given object */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertPropertySelection
+struct FConcertPropertySelection
 {
 	GENERATED_BODY()
 
@@ -148,7 +150,7 @@ struct CONCERTSYNCCORE_API FConcertPropertySelection
 	 * Suppose ReplicatedProperties = { ["Vector", "X"] }.
 	 * After execution, it would be { ["Vector", "X"], ["Vector"] }
 	 */
-	void DiscoverAndAddImplicitParentProperties();
+	UE_API void DiscoverAndAddImplicitParentProperties();
 	
 	/**
 	 * Determines all properties that overlap.
@@ -156,7 +158,7 @@ struct CONCERTSYNCCORE_API FConcertPropertySelection
 	 * 
 	 * @return Whether there were any property overlaps.
 	 */
-	static bool EnumeratePropertyOverlaps(
+	static UE_API bool EnumeratePropertyOverlaps(
 		const TSet<FConcertPropertyChain>& First,
 		const TSet<FConcertPropertyChain>& Second,
 		TFunctionRef<EBreakBehavior(const FConcertPropertyChain&)> Callback = [](const FConcertPropertyChain&){ return EBreakBehavior::Break; }
@@ -186,3 +188,4 @@ inline uint32 GetTypeHash(const FConcertPropertyChain& Chain)
 	return UE::ConcertSyncCore::ComputeHashForPropertyChainContent(Chain.GetPathToProperty());
 }
 
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "HistoryEdition/ActivityGraphIDs.h"
 #include "Misc/Optional.h" // IWYU pragma: keep
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FScriptContainerElement;
 
 namespace UE::ConcertSyncCore
@@ -23,7 +25,7 @@ namespace UE::ConcertSyncCore
 	ENUM_CLASS_FLAGS(EActivityNodeFlags)
 
 	/** A node corresponds to an activity and can depend on preceding activity*/
-	class CONCERTSYNCCORE_API FActivityNode
+	class FActivityNode
 	{
 		friend FActivityDependencyGraph;
 	public:
@@ -35,12 +37,12 @@ namespace UE::ConcertSyncCore
 		{}
 
 		bool HasAnyDependency() const { return Dependencies.Num() > 0; }
-		bool DependsOnNode(FActivityNodeID NodeId, TOptional<EActivityDependencyReason> WithReason = {}, TOptional<EDependencyStrength> WithStrength = {}) const; 
-		bool DependsOnActivity(int64 InActivityId, const FActivityDependencyGraph& Graph, TOptional<EActivityDependencyReason> WithReason = {}, TOptional<EDependencyStrength> WithStrength = {}) const;
+		UE_API bool DependsOnNode(FActivityNodeID NodeId, TOptional<EActivityDependencyReason> WithReason = {}, TOptional<EDependencyStrength> WithStrength = {}) const; 
+		UE_API bool DependsOnActivity(int64 InActivityId, const FActivityDependencyGraph& Graph, TOptional<EActivityDependencyReason> WithReason = {}, TOptional<EDependencyStrength> WithStrength = {}) const;
 		
 		bool AffectsAnyActivity() const { return GetAffectedChildren().Num() > 0; }
 		bool AffectsNode(FActivityNodeID NodeID) const { return AffectedChildren.Contains(NodeID); }
-		bool AffectsActivity(int64 InActivityId, const FActivityDependencyGraph& Graph) const;
+		UE_API bool AffectsActivity(int64 InActivityId, const FActivityDependencyGraph& Graph) const;
 		
 		int64 GetActivityId() const { return ActivityId; }
 		FActivityNodeID GetNodeIndex() const { return NodeIndex; }
@@ -70,3 +72,5 @@ namespace UE::ConcertSyncCore
 		TArray<FActivityNodeID> AffectedChildren;
 	};
 }
+
+#undef UE_API

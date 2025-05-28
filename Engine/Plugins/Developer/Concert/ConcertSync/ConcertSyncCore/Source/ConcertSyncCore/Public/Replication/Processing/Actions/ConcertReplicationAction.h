@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -32,7 +32,7 @@ struct FReplicationActionArgs
  * i.e. UPROPERTY(Config) TInstancedStruct<FConcertReplicationAction>.
  */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertReplicationAction
+struct FConcertReplicationAction
 {
 	GENERATED_BODY()
 

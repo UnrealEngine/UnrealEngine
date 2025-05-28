@@ -6,6 +6,8 @@
 #include "Misc/EBreakBehavior.h"
 #include "Templates/PimplPtr.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 class FStructOnScope;
 enum class EConcertSyncActivityEventType : uint8;
 enum class EConcertSyncActivityFlags : uint8;
@@ -46,23 +48,23 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPackageSaved, const FName& PackageName);
  * Database of activities that have happened in a Concert Sync Session.
  * Stores the activity index and their associated data.
  */
-class CONCERTSYNCCORE_API FConcertSyncSessionDatabase
+class FConcertSyncSessionDatabase
 {
 public:
 	
-	FConcertSyncSessionDatabase();
-	~FConcertSyncSessionDatabase();
+	UE_API FConcertSyncSessionDatabase();
+	UE_API ~FConcertSyncSessionDatabase();
 
 	FConcertSyncSessionDatabase(const FConcertSyncSessionDatabase&) = delete;
 	FConcertSyncSessionDatabase& operator=(const FConcertSyncSessionDatabase&) = delete;
 
-	FConcertSyncSessionDatabase(FConcertSyncSessionDatabase&&);
-	FConcertSyncSessionDatabase& operator=(FConcertSyncSessionDatabase&&);
+	UE_API FConcertSyncSessionDatabase(FConcertSyncSessionDatabase&&);
+	UE_API FConcertSyncSessionDatabase& operator=(FConcertSyncSessionDatabase&&);
 
 	/**
 	 * Is this a valid database? (ie, has been successfully opened).
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Open (or create) a database file.
@@ -71,7 +73,7 @@ public:
 	 *
 	 * @return True if the database was opened, false otherwise.
 	 */
-	bool Open(const FString& InSessionPath);
+	UE_API bool Open(const FString& InSessionPath);
 
 	/**
 	 * Open (or create) a database file.
@@ -81,25 +83,25 @@ public:
 	 *
 	 * @return True if the database was opened, false otherwise.
 	 */
-	bool Open(const FString& InSessionPath, const ESQLiteDatabaseOpenMode InOpenMode);
+	UE_API bool Open(const FString& InSessionPath, const ESQLiteDatabaseOpenMode InOpenMode);
 
 	/**
 	 * Close an open database file.
 	 *
 	 * @param InDeleteDatabase			True if the session database and its associated data should be deleted after closing the database.
 	 */
-	bool Close(const bool InDeleteDatabase = false);
+	UE_API bool Close(const bool InDeleteDatabase = false);
 
 	/**
 	 * Get the filename of the currently open database, or an empty string.
 	 * @note The returned filename will be an absolute pathname.
 	 */
-	FString GetFilename() const;
+	UE_API FString GetFilename() const;
 
 	/**
 	 * Get the last error reported by this database.
 	 */
-	FString GetLastError() const;
+	UE_API FString GetLastError() const;
 
 	/**
 	 * Add a new connection activity to this database, assigning it both an activity and connection event ID.
@@ -112,7 +114,7 @@ public:
 	 *
 	 * @return True if the connection activity was added, false otherwise.
 	 */
-	bool AddConnectionActivity(const FConcertSyncConnectionActivity& InConnectionActivity, int64& OutActivityId, int64& OutConnectionEventId);
+	UE_API bool AddConnectionActivity(const FConcertSyncConnectionActivity& InConnectionActivity, int64& OutActivityId, int64& OutConnectionEventId);
 
 	/**
 	 * Add a new lock activity to this database, assigning it both an activity and lock event ID.
@@ -125,7 +127,7 @@ public:
 	 *
 	 * @return True if the lock activity was added, false otherwise.
 	 */
-	bool AddLockActivity(const FConcertSyncLockActivity& InLockActivity, int64& OutActivityId, int64& OutLockEventId);
+	UE_API bool AddLockActivity(const FConcertSyncLockActivity& InLockActivity, int64& OutActivityId, int64& OutLockEventId);
 
 	/**
 	 * Add a new transaction activity to this database, assigning it both an activity and transaction event ID.
@@ -138,7 +140,7 @@ public:
 	 *
 	 * @return True if the transaction activity was added, false otherwise.
 	 */
-	bool AddTransactionActivity(const FConcertSyncTransactionActivity& InTransactionActivity, int64& OutActivityId, int64& OutTransactionEventId);
+	UE_API bool AddTransactionActivity(const FConcertSyncTransactionActivity& InTransactionActivity, int64& OutActivityId, int64& OutTransactionEventId);
 
 	/**
 	 * Add a new package activity to this database, assigning it both an activity and package event ID.
@@ -153,7 +155,7 @@ public:
 	 *
 	 * @return True if the package activity was added, false otherwise.
 	 */
-	bool AddPackageActivity(const FConcertSyncActivity& InPackageActivity, const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream, int64& OutActivityId, int64& OutPackageEventId);
+	UE_API bool AddPackageActivity(const FConcertSyncActivity& InPackageActivity, const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream, int64& OutActivityId, int64& OutPackageEventId);
 
 	/**
 	 * Add a new replication activity to this database, assigning it both an activity and lock event ID.
@@ -166,12 +168,12 @@ public:
 	 *
 	 * @return True if the lock activity was added, false otherwise.
 	 */
-	bool AddReplicationActivity(const FConcertSyncReplicationActivity& InReplicationActivity, int64& OutActivityId, int64& OutReplicationEventId);
+	UE_API bool AddReplicationActivity(const FConcertSyncReplicationActivity& InReplicationActivity, int64& OutActivityId, int64& OutReplicationEventId);
 	
 	/**
 	 * Iterates the given range, calls UpdateCallback on each element, and commits the update.
 	 */
-	bool SetActivities(const TSet<int64>& ActivityIds, TFunctionRef<void(FConcertSyncActivity&)> UpdateCallback);
+	UE_API bool SetActivities(const TSet<int64>& ActivityIds, TFunctionRef<void(FConcertSyncActivity&)> UpdateCallback);
 	
 	/**
 	 * Set a connection activity in this database, creating or replacing it.
@@ -182,7 +184,7 @@ public:
 	 *
 	 * @return True if the connection activity was set, false otherwise.
 	 */
-	bool SetConnectionActivity(const FConcertSyncConnectionActivity& InConnectionActivity);
+	UE_API bool SetConnectionActivity(const FConcertSyncConnectionActivity& InConnectionActivity);
 
 	/**
 	 * Set a lock activity in this database, creating or replacing it.
@@ -193,7 +195,7 @@ public:
 	 *
 	 * @return True if the lock activity was set, false otherwise.
 	 */
-	bool SetLockActivity(const FConcertSyncLockActivity& InLockActivity);
+	UE_API bool SetLockActivity(const FConcertSyncLockActivity& InLockActivity);
 
 	/**
 	 * Set a transaction activity in this database, creating or replacing it.
@@ -205,7 +207,7 @@ public:
 	 *
 	 * @return True if the transaction activity was set, false otherwise.
 	 */
-	bool SetTransactionActivity(const FConcertSyncTransactionActivity& InTransactionActivity, const bool bMetaDataOnly = false);
+	UE_API bool SetTransactionActivity(const FConcertSyncTransactionActivity& InTransactionActivity, const bool bMetaDataOnly = false);
 
 	/**
 	 * Set a package activity in this database, creating or replacing it.
@@ -218,7 +220,7 @@ public:
 	 *
 	 * @return True if the package activity was set, false otherwise.
 	 */
-	bool SetPackageActivity(const FConcertSyncActivity& InPackageActivity, FConcertSyncPackageEventData& InPackageActivityEvent, const bool bMetaDataOnly = false);
+	UE_API bool SetPackageActivity(const FConcertSyncActivity& InPackageActivity, FConcertSyncPackageEventData& InPackageActivityEvent, const bool bMetaDataOnly = false);
 
 	/**
 	 * Set a replication activity in this database, creating or replacing it.
@@ -229,7 +231,7 @@ public:
 	 *
 	 * @return True if the transaction activity was set, false otherwise.
 	 */
-	bool SetReplicationActivity(const FConcertSyncReplicationActivity& InReplicationActivity);
+	UE_API bool SetReplicationActivity(const FConcertSyncReplicationActivity& InReplicationActivity);
 	
 	/**
 	 * Get the generic part of an activity from this database.
@@ -239,7 +241,7 @@ public:
 	 *
 	 * @return True if the activity was found, false otherwise.
 	 */
-	bool GetActivity(const int64 InActivityId, FConcertSyncActivity& OutActivity) const;
+	UE_API bool GetActivity(const int64 InActivityId, FConcertSyncActivity& OutActivity) const;
 
 	/**
 	 * Get a connection activity from this database.
@@ -249,7 +251,7 @@ public:
 	 *
 	 * @return True if the connection activity was found, false otherwise.
 	 */
-	bool GetConnectionActivity(const int64 InActivityId, FConcertSyncConnectionActivity& OutConnectionActivity) const;
+	UE_API bool GetConnectionActivity(const int64 InActivityId, FConcertSyncConnectionActivity& OutConnectionActivity) const;
 
 	/**
 	 * Get a lock activity from this database.
@@ -259,7 +261,7 @@ public:
 	 *
 	 * @return True if the lock activity was found, false otherwise.
 	 */
-	bool GetLockActivity(const int64 InActivityId, FConcertSyncLockActivity& OutLockActivity) const;
+	UE_API bool GetLockActivity(const int64 InActivityId, FConcertSyncLockActivity& OutLockActivity) const;
 
 	/**
 	 * Get a transaction activity from this database.
@@ -269,7 +271,7 @@ public:
 	 *
 	 * @return True if the transaction activity was found, false otherwise.
 	 */
-	bool GetTransactionActivity(const int64 InActivityId, FConcertSyncTransactionActivity& OutTransactionActivity) const;
+	UE_API bool GetTransactionActivity(const int64 InActivityId, FConcertSyncTransactionActivity& OutTransactionActivity) const;
 
 	/**
 	 * Get a package activity from this database.
@@ -280,7 +282,7 @@ public:
 	 *
 	 * @return True if the package activity was found, false otherwise.
 	 */
-	bool GetPackageActivity(const int64 InActivityId, FConsumePackageActivityFunc PackageActivityFn) const;
+	UE_API bool GetPackageActivity(const int64 InActivityId, FConsumePackageActivityFunc PackageActivityFn) const;
 
 	/**
 	 * Get a replication activity from this database.
@@ -290,7 +292,7 @@ public:
 	 *
 	 * @return True if the replication activity was found, false otherwise.
 	 */
-	bool GetReplicationActivity(const int64 InActivityId, FConcertSyncReplicationActivity& OutReplicationActivity) const;
+	UE_API bool GetReplicationActivity(const int64 InActivityId, FConcertSyncReplicationActivity& OutReplicationActivity) const;
 
 	/**
 	 * Get a replication activity from this database by its event ID
@@ -300,7 +302,7 @@ public:
 	 *
 	 * @return True if the replication activity was found, false otherwise.
 	 */
-	bool GetReplicationActivityForEvent(const int64 InEventId, FConcertSyncReplicationActivity& OutReplicationActivity) const;
+	UE_API bool GetReplicationActivityForEvent(const int64 InEventId, FConcertSyncReplicationActivity& OutReplicationActivity) const;
 	
 	/**
 	 * Get the type of an activity in this database.
@@ -310,7 +312,7 @@ public:
 	 *
 	 * @return True if the activity was found, false otherwise.
 	 */
-	bool GetActivityEventType(const int64 InActivityId, EConcertSyncActivityEventType& OutEventType) const;
+	UE_API bool GetActivityEventType(const int64 InActivityId, EConcertSyncActivityEventType& OutEventType) const;
 	
 	/**
 	 * Get the generic part of an activity for an event in this database.
@@ -321,7 +323,7 @@ public:
 	 *
 	 * @return True if the activity was found, false otherwise.
 	 */
-	bool GetActivityForEvent(const int64 InEventId, const EConcertSyncActivityEventType InEventType, FConcertSyncActivity& OutActivity) const;
+	UE_API bool GetActivityForEvent(const int64 InEventId, const EConcertSyncActivityEventType InEventType, FConcertSyncActivity& OutActivity) const;
 
 	/**
 	 * Get a connection activity for an event in this database.
@@ -331,7 +333,7 @@ public:
 	 *
 	 * @return True if the connection activity was found, false otherwise.
 	 */
-	bool GetConnectionActivityForEvent(const int64 InConnectionEventId, FConcertSyncConnectionActivity& OutConnectionActivity) const;
+	UE_API bool GetConnectionActivityForEvent(const int64 InConnectionEventId, FConcertSyncConnectionActivity& OutConnectionActivity) const;
 
 	/**
 	 * Get a lock activity for an event in this database.
@@ -341,7 +343,7 @@ public:
 	 *
 	 * @return True if the lock activity was found, false otherwise.
 	 */
-	bool GetLockActivityForEvent(const int64 InLockEventId, FConcertSyncLockActivity& OutLockActivity) const;
+	UE_API bool GetLockActivityForEvent(const int64 InLockEventId, FConcertSyncLockActivity& OutLockActivity) const;
 
 	/**
 	 * Get a transaction activity for an event in this database.
@@ -351,7 +353,7 @@ public:
 	 *
 	 * @return True if the transaction activity was found, false otherwise.
 	 */
-	bool GetTransactionActivityForEvent(const int64 InTransactionEventId, FConcertSyncTransactionActivity& OutTransactionActivity) const;
+	UE_API bool GetTransactionActivityForEvent(const int64 InTransactionEventId, FConcertSyncTransactionActivity& OutTransactionActivity) const;
 
 	/**
 	 * Get a package activity for an event in this database.
@@ -362,7 +364,7 @@ public:
 	 *
 	 * @return True if the package activity was found, false otherwise.
 	 */
-	bool GetPackageActivityForEvent(const int64 InPackageEventId, FIteratePackageActivityFunc PackageActivityFn) const;
+	UE_API bool GetPackageActivityForEvent(const int64 InPackageEventId, FIteratePackageActivityFunc PackageActivityFn) const;
 
 	/**
 	 * Enumerate the generic part of the activities in this database.
@@ -371,7 +373,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivities(FIterateActivityFunc InCallback) const;
+	UE_API bool EnumerateActivities(FIterateActivityFunc InCallback) const;
 
 	/**
 	 * Enumerate all the connection activities in this database.
@@ -380,7 +382,7 @@ public:
 	 *
 	 * @return True if the connection activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateConnectionActivities(TFunctionRef<bool(FConcertSyncConnectionActivity&&)> InCallback) const;
+	UE_API bool EnumerateConnectionActivities(TFunctionRef<bool(FConcertSyncConnectionActivity&&)> InCallback) const;
 
 	/**
 	 * Enumerate all the lock activities in this database.
@@ -389,7 +391,7 @@ public:
 	 *
 	 * @return True if the lock activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateLockActivities(TFunctionRef<bool(FConcertSyncLockActivity&&)> InCallback) const;
+	UE_API bool EnumerateLockActivities(TFunctionRef<bool(FConcertSyncLockActivity&&)> InCallback) const;
 
 	/**
 	 * Enumerate all the transaction activities in this database.
@@ -398,7 +400,7 @@ public:
 	 *
 	 * @return True if the transaction activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateTransactionActivities(TFunctionRef<bool(FConcertSyncTransactionActivity&&)> InCallback) const;
+	UE_API bool EnumerateTransactionActivities(TFunctionRef<bool(FConcertSyncTransactionActivity&&)> InCallback) const;
 
 	/**
 	 * Enumerate all the package activities in this database.
@@ -407,7 +409,7 @@ public:
 	 *
 	 * @return True if the package activities were enumerated without error, false otherwise.
 	 */
-	bool EnumeratePackageActivities(FIteratePackageActivityFunc InCallback) const;
+	UE_API bool EnumeratePackageActivities(FIteratePackageActivityFunc InCallback) const;
 
 	/**
 	 * Enumerate all the replication activities in this database.
@@ -416,7 +418,7 @@ public:
 	 *
 	 * @return True if the replication activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateReplicationActivities(TFunctionRef<bool(FConcertSyncReplicationActivity&&)> InCallback) const;
+	UE_API bool EnumerateReplicationActivities(TFunctionRef<bool(FConcertSyncReplicationActivity&&)> InCallback) const;
 
 	/**
 	 * Enumerate all the activities in this database of the given type.
@@ -426,7 +428,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivitiesForEventType(const EConcertSyncActivityEventType InEventType, FIterateActivityFunc InCallback) const;
+	UE_API bool EnumerateActivitiesForEventType(const EConcertSyncActivityEventType InEventType, FIterateActivityFunc InCallback) const;
 
 	/**
 	 * Enumerate all the activities in this database in the given range.
@@ -437,7 +439,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivitiesInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, FIterateActivityFunc InCallback) const;
+	UE_API bool EnumerateActivitiesInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, FIterateActivityFunc InCallback) const;
 
 	/**
 	 * Enumerate the IDs and event types of all the activities in this database.
@@ -446,7 +448,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivityIdsAndEventTypes(TFunctionRef<bool(int64, EConcertSyncActivityEventType)> InCallback) const;
+	UE_API bool EnumerateActivityIdsAndEventTypes(TFunctionRef<bool(int64, EConcertSyncActivityEventType)> InCallback) const;
 
 	/**
 	 * Enumerate the IDs and event types of the activities in this database in the given range.
@@ -457,7 +459,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivityIdsAndEventTypesInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, TFunctionRef<bool(int64, EConcertSyncActivityEventType)> InCallback) const;
+	UE_API bool EnumerateActivityIdsAndEventTypesInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, TFunctionRef<bool(int64, EConcertSyncActivityEventType)> InCallback) const;
 
 	/**
 	 * Enumerate the IDs, event types and flags of the activities in this database in the given range.
@@ -468,7 +470,7 @@ public:
 	 *
 	 * @return True if the activities were enumerated without error, false otherwise.
 	 */
-	bool EnumerateActivityIdsWithEventTypesAndFlagsInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, TFunctionRef<bool(int64, EConcertSyncActivityEventType, EConcertSyncActivityFlags)> InCallback) const;
+	UE_API bool EnumerateActivityIdsWithEventTypesAndFlagsInRange(const int64 InFirstActivityId, const int64 InMaxNumActivities, TFunctionRef<bool(int64, EConcertSyncActivityEventType, EConcertSyncActivityFlags)> InCallback) const;
 	
 	/**
 	 * Get the maximum ID of the activities in this database.
@@ -477,7 +479,7 @@ public:
 	 *
 	 * @return True if the activity ID was resolved, false otherwise.
 	 */
-	bool GetActivityMaxId(int64& OutActivityId) const;
+	UE_API bool GetActivityMaxId(int64& OutActivityId) const;
 
 	/**
 	 * Set an endpoint in this database, creating or replacing it.
@@ -487,7 +489,7 @@ public:
 	 *
 	 * @return True if the endpoint was set, false otherwise.
 	 */
-	bool SetEndpoint(const FGuid& InEndpointId, const FConcertSyncEndpointData& InEndpointData);
+	UE_API bool SetEndpoint(const FGuid& InEndpointId, const FConcertSyncEndpointData& InEndpointData);
 
 	/**
 	 * Get an endpoint from this database.
@@ -497,7 +499,7 @@ public:
 	 *
 	 * @return True if the endpoint was found, false otherwise.
 	 */
-	bool GetEndpoint(const FGuid& InEndpointId, FConcertSyncEndpointData& OutEndpointData) const;
+	UE_API bool GetEndpoint(const FGuid& InEndpointId, FConcertSyncEndpointData& OutEndpointData) const;
 
 	/**
 	 * Enumerate all the endpoints in this database.
@@ -506,7 +508,7 @@ public:
 	 *
 	 * @return True if the endpoints were enumerated without error, false otherwise.
 	 */
-	bool EnumerateEndpoints(TFunctionRef<bool(FConcertSyncEndpointIdAndData&&)> InCallback) const;
+	UE_API bool EnumerateEndpoints(TFunctionRef<bool(FConcertSyncEndpointIdAndData&&)> InCallback) const;
 
 	/**
 	 * Enumerate all the endpoint IDs in this database.
@@ -515,7 +517,7 @@ public:
 	 *
 	 * @return True if the endpoint IDs were enumerated without error, false otherwise.
 	 */
-	bool EnumerateEndpointIds(TFunctionRef<bool(FGuid)> InCallback) const;
+	UE_API bool EnumerateEndpointIds(TFunctionRef<bool(FGuid)> InCallback) const;
 
 	/**
 	 * Get a connection event from this database.
@@ -525,7 +527,7 @@ public:
 	 *
 	 * @return True if the connection event was found, false otherwise.
 	 */
-	bool GetConnectionEvent(const int64 InConnectionEventId, FConcertSyncConnectionEvent& OutConnectionEvent) const;
+	UE_API bool GetConnectionEvent(const int64 InConnectionEventId, FConcertSyncConnectionEvent& OutConnectionEvent) const;
 
 	/**
 	 * Get a lock event from this database.
@@ -535,7 +537,7 @@ public:
 	 *
 	 * @return True if the lock event was found, false otherwise.
 	 */
-	bool GetLockEvent(const int64 InLockEventId, FConcertSyncLockEvent& OutLockEvent) const;
+	UE_API bool GetLockEvent(const int64 InLockEventId, FConcertSyncLockEvent& OutLockEvent) const;
 
 	/**
 	 * Get a transaction event from this database.
@@ -546,7 +548,7 @@ public:
 	 *
 	 * @return True if the transaction event was found, false otherwise.
 	 */
-	bool GetTransactionEvent(const int64 InTransactionEventId, FConcertSyncTransactionEvent& OutTransactionEvent, const bool InMetaDataOnly = false) const;
+	UE_API bool GetTransactionEvent(const int64 InTransactionEventId, FConcertSyncTransactionEvent& OutTransactionEvent, const bool InMetaDataOnly = false) const;
 
 	/**
 	 * Get a replication event from this database.
@@ -556,7 +558,7 @@ public:
 	 *
 	 * @return True if the replication event was found, false otherwise.
 	 */
-	bool GetReplicationEvent(const int64 InReplicationEventId, FConcertSyncReplicationEvent& OutReplicationEvent) const;
+	UE_API bool GetReplicationEvent(const int64 InReplicationEventId, FConcertSyncReplicationEvent& OutReplicationEvent) const;
 
 	/**
 	 * Get the maximum ID of the transaction events in this database.
@@ -565,7 +567,7 @@ public:
 	 *
 	 * @return True if the transaction event ID was resolved, false otherwise.
 	 */
-	bool GetTransactionMaxEventId(int64& OutTransactionEventId) const;
+	UE_API bool GetTransactionMaxEventId(int64& OutTransactionEventId) const;
 
 	/**
 	 * Check whether the given transaction event ID is currently for a live transaction event.
@@ -575,7 +577,7 @@ public:
 	 *
 	 * @return True if the transaction event ID was queried successfully, false otherwise.
 	 */
-	bool IsLiveTransactionEvent(const int64 InTransactionEventId, bool& OutIsLive) const;
+	UE_API bool IsLiveTransactionEvent(const int64 InTransactionEventId, bool& OutIsLive) const;
 
 	/**
 	 * Get the IDs of any live transaction events.
@@ -584,7 +586,7 @@ public:
 	 *
 	 * @return True if the live transaction event IDs were resolved, false otherwise.
 	 */
-	bool GetLiveTransactionEventIds(TArray<int64>& OutTransactionEventIds) const;
+	UE_API bool GetLiveTransactionEventIds(TArray<int64>& OutTransactionEventIds) const;
 
 	/**
 	 * Get the IDs of any live transaction events for the given package name.
@@ -594,7 +596,7 @@ public:
 	 *
 	 * @return True if the live transaction event IDs were resolved, false otherwise.
 	 */
-	bool GetLiveTransactionEventIdsForPackage(const FName InPackageName, TArray<int64>& OutTransactionEventIds) const;
+	UE_API bool GetLiveTransactionEventIdsForPackage(const FName InPackageName, TArray<int64>& OutTransactionEventIds) const;
 
 	/**
 	 * Get if a Package has any live transactions
@@ -604,7 +606,7 @@ public:
 	 *
 	 * @return True if query was resolved correctly, false otherwise.
 	 */
-	bool PackageHasLiveTransactions(const FName InPackageName, bool& OutHasLiveTransaction) const;
+	UE_API bool PackageHasLiveTransactions(const FName InPackageName, bool& OutHasLiveTransaction) const;
 
 	/**
 	 * Enumerate the IDs of any live transaction events for the given package name.
@@ -614,7 +616,7 @@ public:
 	 *
 	 * @return True if the live transaction event IDs were enumerated without error, false otherwise.
 	 */
-	bool EnumerateLiveTransactionEventIdsForPackage(const FName InPackageName, TFunctionRef<bool(int64)> InCallback) const;
+	UE_API bool EnumerateLiveTransactionEventIdsForPackage(const FName InPackageName, TFunctionRef<bool(int64)> InCallback) const;
 
 	/**
 	 * Enumerate the names of of any packages that have live transaction events.
@@ -623,7 +625,7 @@ public:
 	 *
 	 * @return True if the package names were enumerated without error, false otherwise.
 	 */
-	bool EnumeratePackageNamesWithLiveTransactions(TFunctionRef<bool(FName)> InCallback) const;
+	UE_API bool EnumeratePackageNamesWithLiveTransactions(TFunctionRef<bool(FName)> InCallback) const;
 
 	/**
 	 * Add a new dummy package event to this database, assigning it a package event ID.
@@ -634,7 +636,7 @@ public:
 	 *
 	 * @return True if the package event was added, false otherwise.
 	 */
-	bool AddDummyPackageEvent(const FName InPackageName, int64& OutPackageEventId);
+	UE_API bool AddDummyPackageEvent(const FName InPackageName, int64& OutPackageEventId);
 
 	/**
 	 * Get a package event meta data (omitting the package data itself) from this database.
@@ -645,7 +647,7 @@ public:
 	 *
 	 * @return True if the package event was found, false otherwise.
 	 */
-	bool GetPackageEventMetaData(const int64 InPackageEventId, int64& OuptPackageRevision, FConcertPackageInfo& OutPackageInfo) const;
+	UE_API bool GetPackageEventMetaData(const int64 InPackageEventId, int64& OuptPackageRevision, FConcertPackageInfo& OutPackageInfo) const;
 
 	/**
 	 * Get Package Event Id from Package Name.  The event id will be from the head revision of the package.
@@ -655,7 +657,7 @@ public:
 	 *
 	 * @return True if the package event was found, false otherwise
 	 */
-	bool GetPackageHeadEventFromName(const FName InPackageName, int64& OutPackageEventId);
+	UE_API bool GetPackageHeadEventFromName(const FName InPackageName, int64& OutPackageEventId);
 
 	/**
 	 * Get a package event from this database.
@@ -665,7 +667,7 @@ public:
 	 *
 	 * @return True if the package event was found, false otherwise.
 	 */
-	bool GetPackageEvent(const int64 InPackageEventId, const TFunctionRef<void(FConcertSyncPackageEventData&)>& PackageEventFn) const;
+	UE_API bool GetPackageEvent(const int64 InPackageEventId, const TFunctionRef<void(FConcertSyncPackageEventData&)>& PackageEventFn) const;
 
 	/**
 	 * Enumerate package names for packages with a head revision (at least one package event)
@@ -675,7 +677,7 @@ public:
 	 *
 	 * @return True if the package data was enumerated without error, false otherwise.
 	 */
-	bool EnumeratePackageNamesWithHeadRevision(TFunctionRef<bool(FName)> InCallback, bool IgnorePersisted) const;
+	UE_API bool EnumeratePackageNamesWithHeadRevision(TFunctionRef<bool(FName)> InCallback, bool IgnorePersisted) const;
 
 	/**
 	 * Enumerate the head revision package data for all packages in this database.
@@ -684,7 +686,7 @@ public:
 	 *
 	 * @return True if the package data was enumerated without error, false otherwise.
 	 */
-	bool EnumerateHeadRevisionPackageData(TFunctionRef<bool(const FConcertPackageInfo&, FConcertPackageDataStream&)> InCallback) const;
+	UE_API bool EnumerateHeadRevisionPackageData(TFunctionRef<bool(const FConcertPackageInfo&, FConcertPackageDataStream&)> InCallback) const;
 
 	/**
 	 * Get the data from this database for the given package name for the given revision.
@@ -695,7 +697,7 @@ public:
 	 *
 	 * @return True if package data could be found for the given revision, false otherwise.
 	 */
-	bool GetPackageInfoForRevision(const FName InPackageName, FConcertPackageInfo& OutPackageInfo, const int64* InPackageRevision = nullptr) const;
+	UE_API bool GetPackageInfoForRevision(const FName InPackageName, FConcertPackageInfo& OutPackageInfo, const int64* InPackageRevision = nullptr) const;
 	
 	/**
 	 * Get the data from this database for the given package name for the given revision.
@@ -706,7 +708,7 @@ public:
 	 *
 	 * @return True if package data could be found for the given revision, false otherwise.
 	 */
-	bool GetPackageDataForRevision(const FName InPackageName, const TFunctionRef<void(const FConcertPackageInfo&, FConcertPackageDataStream&)>& InCallback, const int64* InPackageRevision = nullptr) const;
+	UE_API bool GetPackageDataForRevision(const FName InPackageName, const TFunctionRef<void(const FConcertPackageInfo&, FConcertPackageDataStream&)>& InCallback, const int64* InPackageRevision = nullptr) const;
 
 	/**
 	 * Gets the package size in bytes of a package
@@ -716,7 +718,7 @@ public:
 	 *
 	 * @return True if package data could be found for the given revision, false otherwise.
 	 */
-	TOptional<int64> GetPackageSizeForRevision(const FName InPackageName, const int64* InPackageRevision = nullptr) const;
+	UE_API TOptional<int64> GetPackageSizeForRevision(const FName InPackageName, const int64* InPackageRevision = nullptr) const;
 	
 	/**
 	 * Get the head revision in this database for the given package name.
@@ -726,7 +728,7 @@ public:
 	 *
 	 * @return True if the head revision was resolved, false otherwise.
 	 */
-	bool GetPackageHeadRevision(const FName InPackageName, int64& OutRevision) const;
+	UE_API bool GetPackageHeadRevision(const FName InPackageName, int64& OutRevision) const;
 
 	/**
 	 * Check whether the given package event ID is currently for the head revision of the package in the event.
@@ -736,7 +738,7 @@ public:
 	 *
 	 * @return True if the package event ID was queried successfully, false otherwise.
 	 */
-	bool IsHeadRevisionPackageEvent(const int64 InPackageEventId, bool& OutIsHeadRevision) const;
+	UE_API bool IsHeadRevisionPackageEvent(const int64 InPackageEventId, bool& OutIsHeadRevision) const;
 
 	/**
 	 * Get the maximum ID of the replication events in this database that was triggered by EndpointId and had ActivityType.
@@ -747,7 +749,7 @@ public:
 	 *
 	 * @return True if the replication event ID was resolved, false otherwise.
 	 */
-	bool GetReplicationMaxEventIdByClientAndType(const FGuid& EndpointId, EConcertSyncReplicationActivityType ActivityType, int64& OutReplicationEventId) const;
+	UE_API bool GetReplicationMaxEventIdByClientAndType(const FGuid& EndpointId, EConcertSyncReplicationActivityType ActivityType, int64& OutReplicationEventId) const;
 
 	/**
 	 * Add a package event ID for the head revision to the persist events in this database, if not already existing.
@@ -757,7 +759,7 @@ public:
 	 *
 	 * @return True if the persist event was added, false otherwise.
 	 */
-	bool AddPersistEventForHeadRevision(FName InPackageName, int64& OutPersistEventId);
+	UE_API bool AddPersistEventForHeadRevision(FName InPackageName, int64& OutPersistEventId);
 
 	/**
 	 * Update the specified transaction event.
@@ -766,7 +768,7 @@ public:
 	 * @param InTransactionEvent		The event to store.
 	 * @return True if the transaction was updated.
 	 */
-	bool UpdateTransactionEvent(const int64 InTransactionEventId, const FConcertSyncTransactionEvent& InTransactionEvent);
+	UE_API bool UpdateTransactionEvent(const int64 InTransactionEventId, const FConcertSyncTransactionEvent& InTransactionEvent);
 
 	/**
 	 * Update the specified package event.
@@ -775,22 +777,22 @@ public:
 	 * @param PackageEvent				The event to store.
 	 * @return True if the package was updated.
 	 */
-	bool UpdatePackageEvent(const int64 InPackageEventId, FConcertSyncPackageEventData& PackageEvent);
+	UE_API bool UpdatePackageEvent(const int64 InPackageEventId, FConcertSyncPackageEventData& PackageEvent);
 
 	/**
 	 * Check Asynchronous Tasks Status
 	 */
-	void UpdateAsynchronousTasks();
+	UE_API void UpdateAsynchronousTasks();
 
 	/**
 	 * Flush any ongoing asynchronous tasks.
 	 */
-	void FlushAsynchronousTasks();
+	UE_API void FlushAsynchronousTasks();
 
 	/**
 	 * Has all asynchronous package tasks completed.
 	 */
-	bool HasWritePackageTasksCompleted() const;
+	UE_API bool HasWritePackageTasksCompleted() const;
 
 	FOnActivityProduced& OnActivityProduced() { return ActivityProducedEvent; }
 	
@@ -798,10 +800,10 @@ private:
 
 	using FProcessPackageRequest = TFunctionRef<bool(const FConcertPackageInfo& PackageInfo, const FString& DataFilename)>;
 	/** Helper function which obtains package information and passes it to HandleFunc. */
-	bool HandleRequestPackageRequest(const FName InPackageName, const int64* InPackageRevision, FProcessPackageRequest HandleFunc) const;
+	UE_API bool HandleRequestPackageRequest(const FName InPackageName, const int64* InPackageRevision, FProcessPackageRequest HandleFunc) const;
 
 	/** Helper functions that for getting a package revision for an optional package revision argument */
-	TOptional<int64> GetSpecifiedOrHeadPackageRevision(FName InPackageName, const int64* InPackageRevision) const;
+	UE_API TOptional<int64> GetSpecifiedOrHeadPackageRevision(FName InPackageName, const int64* InPackageRevision) const;
 
 	/**
 	 * Schedule an asynchronous write for the given Package Stream.  The stream must be in-memory. File sharing
@@ -811,7 +813,7 @@ private:
 	 * @param InDstPackageBlobPathName  Full path of the destination package.
 	 * @param InPackageDataStream       The package data stream.
 	 **/
-	void ScheduleAsyncWrite(const FName& InPackageName, const FString& InDstPackageBlobPathname, FConcertPackageDataStream& InPackageDataStream);
+	UE_API void ScheduleAsyncWrite(const FName& InPackageName, const FString& InDstPackageBlobPathname, FConcertPackageDataStream& InPackageDataStream);
 
 	/**
 	 * Set the active ignored state for the given activity.
@@ -821,7 +823,7 @@ private:
 	 *
 	 * @return True if the ignored state was set, false otherwise.
 	 */
-	bool SetActivityIgnoredState(const int64 InActivityId, const bool InIsIgnored);
+	UE_API bool SetActivityIgnoredState(const int64 InActivityId, const bool InIsIgnored);
 
 	/**
 	 * Add a new connection event to this database, assigning it a connection event ID.
@@ -831,7 +833,7 @@ private:
 	 *
 	 * @return True if the connection event was added, false otherwise.
 	 */
-	bool AddConnectionEvent(const FConcertSyncConnectionEvent& InConnectionEvent, int64& OutConnectionEventId);
+	UE_API bool AddConnectionEvent(const FConcertSyncConnectionEvent& InConnectionEvent, int64& OutConnectionEventId);
 
 	/**
 	 * Set a connection event in this database, creating or replacing it.
@@ -841,7 +843,7 @@ private:
 	 *
 	 * @return True if the connection event was set, false otherwise.
 	 */
-	bool SetConnectionEvent(const int64 InConnectionEventId, const FConcertSyncConnectionEvent& InConnectionEvent);
+	UE_API bool SetConnectionEvent(const int64 InConnectionEventId, const FConcertSyncConnectionEvent& InConnectionEvent);
 
 	/**
 	 * Add a new lock event to this database, assigning it a lock event ID.
@@ -851,7 +853,7 @@ private:
 	 *
 	 * @return True if the lock event was added, false otherwise.
 	 */
-	bool AddLockEvent(const FConcertSyncLockEvent& InLockEvent, int64& OutLockEventId);
+	UE_API bool AddLockEvent(const FConcertSyncLockEvent& InLockEvent, int64& OutLockEventId);
 
 	/**
 	 * Set a lock event in this database, creating or replacing it.
@@ -861,7 +863,7 @@ private:
 	 *
 	 * @return True if the lock event was set, false otherwise.
 	 */
-	bool SetLockEvent(const int64 InLockEventId, const FConcertSyncLockEvent& InLockEvent);
+	UE_API bool SetLockEvent(const int64 InLockEventId, const FConcertSyncLockEvent& InLockEvent);
 
 	/**
 	 * Add a new transaction event to this database, assigning it a transaction event ID.
@@ -871,7 +873,7 @@ private:
 	 *
 	 * @return True if the transaction event was added, false otherwise.
 	 */
-	bool AddTransactionEvent(const FConcertSyncTransactionEvent& InTransactionEvent, int64& OutTransactionEventId);
+	UE_API bool AddTransactionEvent(const FConcertSyncTransactionEvent& InTransactionEvent, int64& OutTransactionEventId);
 
 	/**
 	 * Set a transaction event in this database, creating or replacing it.
@@ -882,7 +884,7 @@ private:
 	 *
 	 * @return True if the transaction event was set, false otherwise.
 	 */
-	bool SetTransactionEvent(const int64 InTransactionEventId, const FConcertSyncTransactionEvent& InTransactionEvent, const bool bMetaDataOnly = false);
+	UE_API bool SetTransactionEvent(const int64 InTransactionEventId, const FConcertSyncTransactionEvent& InTransactionEvent, const bool bMetaDataOnly = false);
 
 	/**
 	 * Enumerate the IDs of any live transaction events for the given package name ID.
@@ -892,7 +894,7 @@ private:
 	 *
 	 * @return True if the live transaction event IDs were enumerated without error, false otherwise.
 	 */
-	bool EnumerateLiveTransactionEventIdsForPackage(const int64 InPackageNameId, TFunctionRef<bool(int64)> InCallback) const;
+	UE_API bool EnumerateLiveTransactionEventIdsForPackage(const int64 InPackageNameId, TFunctionRef<bool(int64)> InCallback) const;
 
 	/**
 	 * Add a new package event to this database, assigning it a package event ID.
@@ -903,7 +905,7 @@ private:
 	 *
 	 * @return True if the package event was added, false otherwise.
 	 */
-	bool AddPackageEvent(const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream, int64& OutPackageEventId);
+	UE_API bool AddPackageEvent(const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream, int64& OutPackageEventId);
 
 	/**
 	 * Set a package event in this database, creating or replacing it.
@@ -915,7 +917,7 @@ private:
 	 *
 	 * @return True if the package event was set, false otherwise.
 	 */
-	bool SetPackageEvent(const int64 InPackageEventId, int64 PackageRevision, const FConcertPackageInfo& PackageInfo, FConcertPackageDataStream* InPackageDataStream);
+	UE_API bool SetPackageEvent(const int64 InPackageEventId, int64 PackageRevision, const FConcertPackageInfo& PackageInfo, FConcertPackageDataStream* InPackageDataStream);
 
 	/**
 	 * Add a new replication event to this database, assigning it a replication event ID.
@@ -925,7 +927,7 @@ private:
 	 *
 	 * @return True if the replication event was added, false otherwise.
 	 */
-	bool AddReplicationEvent(const FConcertSyncReplicationEvent& InReplicationEvent, int64& OutReplicationEventId);
+	UE_API bool AddReplicationEvent(const FConcertSyncReplicationEvent& InReplicationEvent, int64& OutReplicationEventId);
 
 	/**
 	 * Set a replication event in this database, creating or replacing it.
@@ -935,7 +937,7 @@ private:
 	 *
 	 * @return True if the replication event was set, false otherwise.
 	 */
-	bool SetReplicationEvent(const int64 InReplicationEventId, const FConcertSyncReplicationEvent& InReplicationEvent);
+	UE_API bool SetReplicationEvent(const int64 InReplicationEventId, const FConcertSyncReplicationEvent& InReplicationEvent);
 	
 	/**
 	 * Get the maximum ID of the package events in this database.
@@ -944,7 +946,7 @@ private:
 	 *
 	 * @return True if the package event ID was resolved, false otherwise.
 	 */
-	bool GetPackageMaxEventId(int64& OutPackageEventId) const;
+	UE_API bool GetPackageMaxEventId(int64& OutPackageEventId) const;
 
 	/**
 	 * Get the object path name from this database that matches the given object name ID.
@@ -954,7 +956,7 @@ private:
 	 *
 	 * @return True if the object path name was resolved, false otherwise.
 	 */
-	bool GetObjectPathName(const int64 InObjectNameId, FName& OutObjectPathName) const;
+	UE_API bool GetObjectPathName(const int64 InObjectNameId, FName& OutObjectPathName) const;
 
 	/**
 	 * Get the object name ID from this database that matches the given object path name.
@@ -964,7 +966,7 @@ private:
 	 *
 	 * @return True if the object name ID name was resolved, false otherwise.
 	 */
-	bool GetObjectNameId(const FName InObjectPathName, int64& OutObjectNameId) const;
+	UE_API bool GetObjectNameId(const FName InObjectPathName, int64& OutObjectNameId) const;
 
 	/**
 	 * Ensure that an object name ID in this database matches the given object path name, creating it if required.
@@ -974,7 +976,7 @@ private:
 	 *
 	 * @return True if the object name ID name was resolved, false otherwise.
 	 */
-	bool EnsureObjectNameId(const FName InObjectPathName, int64& OutObjectNameId);
+	UE_API bool EnsureObjectNameId(const FName InObjectPathName, int64& OutObjectNameId);
 
 	/**
 	 * Get the package name from this database that matches the given package name ID.
@@ -984,7 +986,7 @@ private:
 	 *
 	 * @return True if the package name was resolved, false otherwise.
 	 */
-	bool GetPackageName(const int64 InPackageNameId, FName& OutPackageName) const;
+	UE_API bool GetPackageName(const int64 InPackageNameId, FName& OutPackageName) const;
 
 	/**
 	 * Get the package name ID from this database that matches the given package name.
@@ -994,7 +996,7 @@ private:
 	 *
 	 * @return True if the package name ID name was resolved, false otherwise.
 	 */
-	bool GetPackageNameId(const FName InPackageName, int64& OutPackageNameId) const;
+	UE_API bool GetPackageNameId(const FName InPackageName, int64& OutPackageNameId) const;
 
 	/**
 	 * Ensure that a package name ID in this database matches the given package name, creating it if required.
@@ -1004,7 +1006,7 @@ private:
 	 *
 	 * @return True if the package name ID name was resolved, false otherwise.
 	 */
-	bool EnsurePackageNameId(const FName InPackageName, int64& OutPackageNameId);
+	UE_API bool EnsurePackageNameId(const FName InPackageName, int64& OutPackageNameId);
 
 	/**
 	 * Map the resource names so that they have an association with the given lock event ID in this database.
@@ -1014,7 +1016,7 @@ private:
 	 *
 	 * @return True if the resource name references were mapped, false otherwise.
 	 */
-	bool MapResourceNamesForLock(const int64 InLockEventId, const TArray<FName>& InResourceNames);
+	UE_API bool MapResourceNamesForLock(const int64 InLockEventId, const TArray<FName>& InResourceNames);
 
 	/**
 	 * Map the package names in the given transaction so that they have an association with the given transaction event ID in this database.
@@ -1024,7 +1026,7 @@ private:
 	 *
 	 * @return True if the package name references were mapped, false otherwise.
 	 */
-	bool MapPackageNamesForTransaction(const int64 InTransactionEventId, const FConcertTransactionFinalizedEvent& InTransactionEvent);
+	UE_API bool MapPackageNamesForTransaction(const int64 InTransactionEventId, const FConcertTransactionFinalizedEvent& InTransactionEvent);
 
 	/**
 	 * Map the object path names in the given transaction so that they have an association with the given transaction event ID in this database.
@@ -1034,7 +1036,7 @@ private:
 	 *
 	 * @return True if the object path name references were mapped, false otherwise.
 	 */
-	bool MapObjectNamesForTransaction(const int64 InTransactionEventId, const FConcertTransactionFinalizedEvent& InTransactionEvent);
+	UE_API bool MapObjectNamesForTransaction(const int64 InTransactionEventId, const FConcertTransactionFinalizedEvent& InTransactionEvent);
 
 	/**
 	 * Save and cache the given transaction data with the given filename.
@@ -1044,7 +1046,7 @@ private:
 	 *
 	 * @return True if the transaction data was saved, false otherwise.
 	 */
-	bool SaveTransaction(const FString& InTransactionFilename, const FStructOnScope& InTransaction) const;
+	UE_API bool SaveTransaction(const FString& InTransactionFilename, const FStructOnScope& InTransaction) const;
 
 	/**
 	 * Load and cache the transaction data for the given filename.
@@ -1054,7 +1056,7 @@ private:
 	 *
 	 * @return True if the transaction data was loaded, false otherwise.
 	 */
-	bool LoadTransaction(const FString& InTransactionFilename, FStructOnScope& OutTransaction) const;
+	UE_API bool LoadTransaction(const FString& InTransactionFilename, FStructOnScope& OutTransaction) const;
 
 	/**
 	 * Save and cache the given package data with the given filename.
@@ -1065,7 +1067,7 @@ private:
 	 *
 	 * @return True if the package data was saved, false otherwise.
 	 */
-	bool SavePackage(const FString& InDstPackageBlobPathname, const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream);
+	UE_API bool SavePackage(const FString& InDstPackageBlobPathname, const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream);
 
 	/**
 	 * Load the package data for the given filename.
@@ -1075,7 +1077,7 @@ private:
 	 * @note The archive passed as output is only valid during the callback, its position is set at the beginning of the data (not necessarily zero) and may contain data passed the supplied size.
 	 * @return True if the package data was loaded, false otherwise.
 	 */
-	bool LoadPackage(const FString& InPackageBlobFilename, const TFunctionRef<void(FConcertPackageDataStream&)>& PackageDataStreamFn) const;
+	UE_API bool LoadPackage(const FString& InPackageBlobFilename, const TFunctionRef<void(FConcertPackageDataStream&)>& PackageDataStreamFn) const;
 	
 	/** Called when an activity is produced */
 	FOnActivityProduced ActivityProducedEvent;
@@ -1130,3 +1132,5 @@ namespace ConcertSyncSessionDatabaseFilterUtil
 	CONCERTSYNCCORE_API bool PackageEventPassesFilter(const int64 InPackageEventId, const FConcertSessionFilter& InSessionFilter, const FConcertSyncSessionDatabase& InDatabase);
 
 } // namespace ConcertSyncSessionDatabaseFilterUtil
+
+#undef UE_API

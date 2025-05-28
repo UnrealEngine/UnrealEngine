@@ -4,6 +4,8 @@
 
 #include "ActivityNode.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 template <typename FuncType> class TFunctionRef;
 template <typename OptionalType> struct TOptional;
 
@@ -57,28 +59,30 @@ namespace UE::ConcertSyncCore
 	 *       I
 	 *       5
 	 */
-	class CONCERTSYNCCORE_API FActivityDependencyGraph
+	class FActivityDependencyGraph
 	{
 	public:
 		
 		/** Adds a node. Invalidates the results of GetNodeById. */
-		FActivityNodeID AddActivity(int64 ActivityIndex, EActivityNodeFlags NodeFlags = EActivityNodeFlags::None);
+		UE_API FActivityNodeID AddActivity(int64 ActivityIndex, EActivityNodeFlags NodeFlags = EActivityNodeFlags::None);
 		
 		/** Adds a dependency from an existing node to another existing node */
-		bool AddDependency(FActivityNodeID From, FActivityDependencyEdge To);
+		UE_API bool AddDependency(FActivityNodeID From, FActivityDependencyEdge To);
 		
 		/** Tries to find a corresponding node for an activity ID. */
-		TOptional<FActivityNodeID> FindNodeByActivity(int64 ActivityID) const;
+		UE_API TOptional<FActivityNodeID> FindNodeByActivity(int64 ActivityID) const;
 
 		/** Gets the node identified by the given ID, if it is valid. Only valid as long as no new node is added.*/
-		const FActivityNode& GetNodeById(FActivityNodeID ID) const;
+		UE_API const FActivityNode& GetNodeById(FActivityNodeID ID) const;
 
-		void ForEachNode(TFunctionRef<void(const FActivityNode&)> ConsumerFunc) const;
+		UE_API void ForEachNode(TFunctionRef<void(const FActivityNode&)> ConsumerFunc) const;
 		
 	private:
 
 		TArray<FActivityNode> Nodes;
 		
-		FActivityNode& GetNodeByIdInternal(FActivityNodeID ID);
+		UE_API FActivityNode& GetNodeByIdInternal(FActivityNodeID ID);
 	};
 }
+
+#undef UE_API

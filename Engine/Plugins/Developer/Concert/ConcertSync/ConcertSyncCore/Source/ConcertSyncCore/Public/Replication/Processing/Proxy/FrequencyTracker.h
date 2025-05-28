@@ -8,6 +8,8 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformTime.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FDateTime;
 
 namespace UE::ConcertSyncCore
@@ -20,7 +22,7 @@ namespace UE::ConcertSyncCore
 	 * You must periodically call CleanseOutdatedObjects() to avoid leaking objects that are no longer sent.
 	 * @see FFrequencyTracker_CleanByTick
 	 */
-	class CONCERTSYNCCORE_API FFrequencyTracker
+	class FFrequencyTracker
 	{
 	public:
 
@@ -41,7 +43,7 @@ namespace UE::ConcertSyncCore
 		 * 
 		 * @return Whether the object can be processed now
 		 */
-		ECanProcessObject TrackAndCheckObject(
+		UE_API ECanProcessObject TrackAndCheckObject(
 			const FConcertObjectInStreamID& ObjectPath,
 			const FConcertObjectReplicationSettings& ReplicationSettings,
 			const FPlatformSecondsTimestamp NowAsPlatformSeconds = FPlatformTime::Seconds()
@@ -54,13 +56,13 @@ namespace UE::ConcertSyncCore
 		 * @param Object The object that was processed
 		 * @param NowAsPlatformSeconds The current time - result of FPlatformTime::Seconds(). Pass this in to avoid excessive time spent on timing.
 		 */
-		void OnProcessObject(const FConcertObjectInStreamID& Object, const FPlatformSecondsTimestamp NowAsPlatformSeconds = FPlatformTime::Seconds());
+		UE_API void OnProcessObject(const FConcertObjectInStreamID& Object, const FPlatformSecondsTimestamp NowAsPlatformSeconds = FPlatformTime::Seconds());
 		
 		/**
 		 * Removes all tracked objects were last processed before CutoffTime.
 		 * @param CutoffTime A past value of FPlatformTime::Seconds()
 		 */
-		void CleanseOutdatedObjects(const FPlatformSecondsTimestamp CutoffTime);
+		UE_API void CleanseOutdatedObjects(const FPlatformSecondsTimestamp CutoffTime);
 
 	protected:
 
@@ -74,7 +76,7 @@ namespace UE::ConcertSyncCore
 	};
 
 	/** Subclass of FFrequencyTracker that you call Tick on. Every x seconds, this will call CleanseOutdatedObjects itself. */
-	class CONCERTSYNCCORE_API FFrequencyTracker_CleanByTick : public FFrequencyTracker
+	class FFrequencyTracker_CleanByTick : public FFrequencyTracker
 	{
 	public:
 
@@ -82,7 +84,7 @@ namespace UE::ConcertSyncCore
 			: CleanUpIntervalSeconds(InCleanUpInterval)
 		{}
 
-		void Tick(float DeltaTime, const FPlatformSecondsTimestamp NowAsPlatformSeconds = FPlatformTime::Seconds());
+		UE_API void Tick(float DeltaTime, const FPlatformSecondsTimestamp NowAsPlatformSeconds = FPlatformTime::Seconds());
 
 	private:
 
@@ -90,3 +92,5 @@ namespace UE::ConcertSyncCore
 		double SecondsSinceLastCleanse = 0.f;
 	};
 }
+
+#undef UE_API

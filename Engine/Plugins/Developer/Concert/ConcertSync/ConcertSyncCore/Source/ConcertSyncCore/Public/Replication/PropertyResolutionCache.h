@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Containers/Map.h"
 #include "Data/ConcertPropertySelection.h"
+
+#define UE_API CONCERTSYNCCORE_API
 
 class UStruct;
 
@@ -15,12 +17,12 @@ namespace UE::ConcertSyncCore::PropertyChain
 	 * This caches look-up results of native classes.
 	 * By default, properties in Blueprint classes are not cached because they can change at runtime and leave dangling FProperty pointers.
 	 */
-	class CONCERTSYNCCORE_API FPropertyResolutionCache
+	class FPropertyResolutionCache
 	{
 	public:
 
 		/** Resolves the property chain and caches the result; */
-		FProperty* ResolveAndCache(const UStruct& Struct, const FConcertPropertyChain& Chain);
+		UE_API FProperty* ResolveAndCache(const UStruct& Struct, const FConcertPropertyChain& Chain);
 
 		/** Removes the class from the cache.*/
 		void Invalidate(const UStruct& Struct) { CachedProperties.Remove(&Struct); }
@@ -37,3 +39,5 @@ namespace UE::ConcertSyncCore::PropertyChain
 		TMap<const UStruct*, FClassCache> CachedProperties;
 	};
 }
+
+#undef UE_API

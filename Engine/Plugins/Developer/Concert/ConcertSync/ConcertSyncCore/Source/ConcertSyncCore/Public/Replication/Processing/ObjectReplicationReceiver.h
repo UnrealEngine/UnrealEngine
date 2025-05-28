@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 class IConcertSession;
 struct FConcertReplication_BatchReplicationEvent;
 struct FConcertReplication_ObjectReplicationEvent;
@@ -15,12 +17,12 @@ namespace UE::ConcertSyncCore
 	class FObjectReplicationCache;
 	
 	/** Receives replicated object data from all message endpoints and stores it in a FObjectReplicationCache. */
-	class CONCERTSYNCCORE_API FObjectReplicationReceiver
+	class FObjectReplicationReceiver
 	{
 	public:
 
-		FObjectReplicationReceiver(IConcertSession& Session UE_LIFETIMEBOUND, FObjectReplicationCache& ReplicationCache UE_LIFETIMEBOUND);
-		virtual ~FObjectReplicationReceiver();
+		UE_API FObjectReplicationReceiver(IConcertSession& Session UE_LIFETIMEBOUND, FObjectReplicationCache& ReplicationCache UE_LIFETIMEBOUND);
+		UE_API virtual ~FObjectReplicationReceiver();
 
 	protected:
 
@@ -34,6 +36,8 @@ namespace UE::ConcertSyncCore
 		/** Where received data is stored. */
 		FObjectReplicationCache& ReplicationCache;
 
-		void HandleBatchReplicationEvent(const FConcertSessionContext& SessionContext, const FConcertReplication_BatchReplicationEvent& Event);
+		UE_API void HandleBatchReplicationEvent(const FConcertSessionContext& SessionContext, const FConcertReplication_BatchReplicationEvent& Event);
 	};
 }
+
+#undef UE_API

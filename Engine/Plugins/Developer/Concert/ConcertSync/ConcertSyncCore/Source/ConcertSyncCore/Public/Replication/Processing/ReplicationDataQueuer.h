@@ -5,6 +5,8 @@
 #include "IReplicationDataSource.h"
 #include "ObjectReplicationCache.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 namespace UE::ConcertSyncCore
 {
 	/**
@@ -17,7 +19,7 @@ namespace UE::ConcertSyncCore
 	 * Child classes need to implement IReplicationCacheUser::WantsToAcceptObject.
 	 * TODO: Remove object data if the object is is meant for becomes unavailable.
 	 */
-	class CONCERTSYNCCORE_API FReplicationDataQueuer
+	class FReplicationDataQueuer
 		: public IReplicationDataSource
 		, public IReplicationCacheUser
 		, public TSharedFromThis<FReplicationDataQueuer>
@@ -25,14 +27,14 @@ namespace UE::ConcertSyncCore
 	public:
 
 		//~ Begin IReplicationDataSource Interface
-		virtual void ForEachPendingObject(TFunctionRef<void(const FPendingObjectReplicationInfo&)> ProcessItemFunc) const override;
-		virtual int32 NumObjects() const override;
-		virtual bool ExtractReplicationDataForObject(const FConcertReplicatedObjectId& Object, TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable, TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable) override;
+		UE_API virtual void ForEachPendingObject(TFunctionRef<void(const FPendingObjectReplicationInfo&)> ProcessItemFunc) const override;
+		UE_API virtual int32 NumObjects() const override;
+		UE_API virtual bool ExtractReplicationDataForObject(const FConcertReplicatedObjectId& Object, TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable, TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable) override;
 		//~ End IReplicationDataSource Interface
 		
 		//~ Begin IReplicationCacheUser Interface
-		virtual void OnDataCached(const FConcertReplicatedObjectId& Object, FSequenceId SequenceId, TSharedRef<const FConcertReplication_ObjectReplicationEvent> Data) override;
-		virtual void OnCachedDataUpdated(const FConcertReplicatedObjectId& Object, FSequenceId SequenceId) override;
+		UE_API virtual void OnDataCached(const FConcertReplicatedObjectId& Object, FSequenceId SequenceId, TSharedRef<const FConcertReplication_ObjectReplicationEvent> Data) override;
+		UE_API virtual void OnCachedDataUpdated(const FConcertReplicatedObjectId& Object, FSequenceId SequenceId) override;
 		//~ End IReplicationCacheUser Interface
 
 	protected:
@@ -41,7 +43,7 @@ namespace UE::ConcertSyncCore
 		 * Called by subclass factory functions.
 		 * @param InReplicationCache The cache that the data is sent to. The caller ensures it outlives the lifetime of the widget.
 		 */
-		void BindToCache(FObjectReplicationCache& InReplicationCache);
+		UE_API void BindToCache(FObjectReplicationCache& InReplicationCache);
 		
 	private:
 
@@ -60,3 +62,5 @@ namespace UE::ConcertSyncCore
 		FObjectReplicationCache* ReplicationCache = nullptr;
 	};
 }
+
+#undef UE_API

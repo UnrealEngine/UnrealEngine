@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API CONCERTTRANSPORT_API
+
 /** Scratchpad of id -> value pairs corresponding to a particular client */
-class CONCERTTRANSPORT_API FConcertScratchpad
+class FConcertScratchpad
 {
 private:
 	/** Scratchpad value interface */
@@ -43,7 +45,7 @@ public:
 	/**
 	 * Does the scratchpad have a value for the given key?
 	 */
-	bool HasValue(const FName& InId) const;
+	UE_API bool HasValue(const FName& InId) const;
 
 	/**
 	 * Set the scratchpad value associated with the given key.
@@ -109,15 +111,17 @@ private:
 	/**
 	 * Set the internal scratchpad value associated with the given key.
 	 */
-	void InternalSetValue(const FName& InId, IScratchpadValuePtr&& InValue);
+	UE_API void InternalSetValue(const FName& InId, IScratchpadValuePtr&& InValue);
 
 	/**
 	 * Get the internal scratchpad value associated with the given key (if any).
 	 */
-	IScratchpadValuePtr InternalGetValue(const FName& InId) const;
+	UE_API IScratchpadValuePtr InternalGetValue(const FName& InId) const;
 
 	/** Critical section protecting concurrent access to ScratchpadValues */
 	mutable FCriticalSection ScratchpadValuesCS;
 	/** Map of values (id -> value) */
 	TMap<FName, IScratchpadValuePtr> ScratchpadValues;
 };
+
+#undef UE_API

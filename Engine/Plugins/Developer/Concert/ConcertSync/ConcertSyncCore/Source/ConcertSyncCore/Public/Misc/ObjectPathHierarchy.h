@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,6 +9,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
+
+#define UE_API CONCERTSYNCCORE_API
 
 namespace UE::ConcertSyncCore
 {
@@ -49,15 +51,15 @@ namespace UE::ConcertSyncCore
 	};
 	
 	/** Keeps track of the outer tree hierarchy of FSoftObjectPath. */
-	class CONCERTSYNCCORE_API FObjectPathHierarchy
+	class FObjectPathHierarchy
 		// This class cannot be shallowly copied because the nodes' referenced dynamic allocations - we don't expect instances to be copied, so we won't bother implementing a deep copy.
 		: public FNoncopyable
 	{
 	public:
 
 		FObjectPathHierarchy() = default;
-		FObjectPathHierarchy(FObjectPathHierarchy&& Other);
-		FObjectPathHierarchy& operator=(FObjectPathHierarchy&& Other);
+		UE_API FObjectPathHierarchy(FObjectPathHierarchy&& Other);
+		UE_API FObjectPathHierarchy& operator=(FObjectPathHierarchy&& Other);
 
 		/**
 		 * Traverses the hierarchy in pre-order (root first, then its children), starting at an optional parent object.
@@ -81,7 +83,7 @@ namespace UE::ConcertSyncCore
 		 * @param Callback The callback to invoke 
 		 * @param Start The object at which to start walking down the hierarchy
 		 */
-		void TraverseTopToBottom(TFunctionRef<ETreeTraversalBehavior(const FChildRelation& Relation)> Callback, const FSoftObjectPath& Start = {}) const;
+		UE_API void TraverseTopToBottom(TFunctionRef<ETreeTraversalBehavior(const FChildRelation& Relation)> Callback, const FSoftObjectPath& Start = {}) const;
 
 		/**
 		 * Traverses the hierarchy in post-order (children first, then the root), starting at an optional parent object.
@@ -105,14 +107,14 @@ namespace UE::ConcertSyncCore
 		 * @param Callback The callback to invoke 
 		 * @param Start The object at which to start walking up the hierarchy
 		 */
-		void TraverseBottomToTop(TFunctionRef<EBreakBehavior(const FChildRelation& Relation)> Callback, const FSoftObjectPath& Start = {}) const;
+		UE_API void TraverseBottomToTop(TFunctionRef<EBreakBehavior(const FChildRelation& Relation)> Callback, const FSoftObjectPath& Start = {}) const;
 
 		/** @return A valid TOptional if the object is in the hierarchy with the value indicating whether implicitly or explicitly. Unset if the object does not appear in the hierarchy.*/
-		TOptional<EHierarchyObjectType> IsInHierarchy(const FSoftObjectPath& Object) const;
+		UE_API TOptional<EHierarchyObjectType> IsInHierarchy(const FSoftObjectPath& Object) const;
 		/** @return Whether Object has any subobjects in the hierarchy. */
-		bool HasChildren(const FSoftObjectPath& Object) const;
+		UE_API bool HasChildren(const FSoftObjectPath& Object) const;
 		/** @return Whether Object is an asset, i.e. a top-level asset that has never have any parents. */
-		bool IsAssetInHierarchy(const FSoftObjectPath& Object) const;
+		UE_API bool IsAssetInHierarchy(const FSoftObjectPath& Object) const;
 
 		/** Checks there is an hierarchy. */
 		bool IsEmpty() const { return AssetNodes.IsEmpty(); }
@@ -122,7 +124,7 @@ namespace UE::ConcertSyncCore
 		 * Henceforth, the object shall be tracked as EHierarchyObjectType::Explicit.
 		 * Calling this more than once has no effect.
 		 */
-		void AddObject(const FSoftObjectPath& ObjectPath);
+		UE_API void AddObject(const FSoftObjectPath& ObjectPath);
 
 		/**
 		 * Removes Object from the hierarchy.
@@ -130,7 +132,7 @@ namespace UE::ConcertSyncCore
 		 * If the object has no children, the object is removed entirely.
 		 * If the object has children, it shall henceforth be tacked as EHierarchyObjectType::Implicit.
 		 */
-		void RemoveObject(const FSoftObjectPath& Object);
+		UE_API void RemoveObject(const FSoftObjectPath& Object);
 
 		/** Empties the entire hierarchy to the empty state. */
 		void Clear() { AssetNodes.Reset(); CachedNodes.Reset(); }
@@ -159,15 +161,17 @@ namespace UE::ConcertSyncCore
 		/** Maps every path to the corresponding node. */
 		TMap<FSoftObjectPath, FTreeNode*> CachedNodes;
 
-		static ETreeTraversalBehavior TraverseTopToBottomInternal(
+		static UE_API ETreeTraversalBehavior TraverseTopToBottomInternal(
 			const FObjectHierarchyInfo& Owner,
 			const TArray<TUniquePtr<FTreeNode>>& Nodes,
 			TFunctionRef<ETreeTraversalBehavior(const FChildRelation& Relation)> Callback
 			);
-		static EBreakBehavior TraverseBottomToTopInternal(
+		static UE_API EBreakBehavior TraverseBottomToTopInternal(
 			const FObjectHierarchyInfo& Owner,
 			const TArray<TUniquePtr<FTreeNode>>& Nodes,
 			TFunctionRef<EBreakBehavior(const FChildRelation& Relation)> Callback
 			);
 	};
 }
+
+#undef UE_API

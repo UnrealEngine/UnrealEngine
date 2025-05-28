@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
+
+#define UE_API CONCERTSYNCCORE_API
 
 struct FConcertObjectInStreamID;
 struct FConcertReplicatedObjectId;
@@ -19,7 +21,7 @@ namespace UE::ConcertSyncCore
 	 * Holds the outer hierarchy of all objects registered in any stream.
 	 * Updates the hierarchy when a relevant event changing stream content happens.
 	 */
-	class CONCERTSYNCCORE_API FReplicatedObjectHierarchyCache : FObjectPathHierarchy
+	class FReplicatedObjectHierarchyCache : FObjectPathHierarchy
 	{
 	public:
 
@@ -31,7 +33,7 @@ namespace UE::ConcertSyncCore
 		using FObjectPathHierarchy::IsEmpty;
 
 		/** Removes all saved state. */
-		void Clear();
+		UE_API void Clear();
 
 		/**
 		 * Checks whether the object is registered by any client (except for this in IgnoredClients).
@@ -42,12 +44,12 @@ namespace UE::ConcertSyncCore
 		 * - IsObjectReferencedDirectly(/Game/Maps.Map:PersistentLevel.Cube) == false
 		 * but e.g. TraverseTopToBottom would list both paths.
 		 */
-		bool IsObjectReferencedDirectly(const FSoftObjectPath& ObjectPath, TConstArrayView<FGuid> IgnoredClients = {}) const;
+		UE_API bool IsObjectReferencedDirectly(const FSoftObjectPath& ObjectPath, TConstArrayView<FGuid> IgnoredClients = {}) const;
 
 		// Validated network events that modify the known hierarchy of objects.
-		void OnJoin(const FGuid& ClientId, const FConcertReplication_Join_Request& Request);
-		void OnPostClientLeft(const FGuid& ClientId, TConstArrayView<FConcertReplicationStream> Streams);
-		void OnChangeStreams(const FGuid& ClientId, TConstArrayView<FConcertObjectInStreamID> AddedObjects, TConstArrayView<FConcertObjectInStreamID> RemovedObjects);
+		UE_API void OnJoin(const FGuid& ClientId, const FConcertReplication_Join_Request& Request);
+		UE_API void OnPostClientLeft(const FGuid& ClientId, TConstArrayView<FConcertReplicationStream> Streams);
+		UE_API void OnChangeStreams(const FGuid& ClientId, TConstArrayView<FConcertObjectInStreamID> AddedObjects, TConstArrayView<FConcertObjectInStreamID> RemovedObjects);
 
 	private:
 
@@ -68,8 +70,10 @@ namespace UE::ConcertSyncCore
 		
 		TMap<FSoftObjectPath, FObjectMetaData> ObjectMetaData;
 
-		void AddObjectInternal(const FConcertReplicatedObjectId& ObjectInfo);
-		void RemoveObjectInternal(const FConcertReplicatedObjectId& Object);
-		bool RemoveMetaData(const FConcertReplicatedObjectId& Object);
+		UE_API void AddObjectInternal(const FConcertReplicatedObjectId& ObjectInfo);
+		UE_API void RemoveObjectInternal(const FConcertReplicatedObjectId& Object);
+		UE_API bool RemoveMetaData(const FConcertReplicatedObjectId& Object);
 	};
 }
+
+#undef UE_API

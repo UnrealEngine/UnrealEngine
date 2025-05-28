@@ -32,7 +32,7 @@ namespace UE::ConcertSyncCore
 
 /** Specifies replication frequency settings for a single object. */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertObjectReplicationSettings
+struct FConcertObjectReplicationSettings
 {
 	GENERATED_BODY()
 	
@@ -116,7 +116,7 @@ struct CONCERTSYNCCORE_API FConcertObjectReplicationSettings
 
 /** Specifies replication frequency settings for an entire stream. */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertStreamFrequencySettings
+struct FConcertStreamFrequencySettings
 {
 	GENERATED_BODY()
 

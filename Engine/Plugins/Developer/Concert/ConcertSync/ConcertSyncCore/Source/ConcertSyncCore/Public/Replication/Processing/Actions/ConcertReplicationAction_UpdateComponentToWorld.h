@@ -10,7 +10,7 @@
 
 /** Calls ConcertReplicationAction_UpdateComponentToWorld on the object if it is a USceneComponent. */
 USTRUCT(DisplayName = "Update Component To World")
-struct CONCERTSYNCCORE_API FConcertReplicationAction_UpdateComponentToWorld : public FConcertReplicationAction
+struct FConcertReplicationAction_UpdateComponentToWorld : public FConcertReplicationAction
 {
 	GENERATED_BODY()
 

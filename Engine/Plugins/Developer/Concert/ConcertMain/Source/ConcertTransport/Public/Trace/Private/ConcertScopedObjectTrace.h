@@ -12,7 +12,7 @@
 
 namespace UE::ConcertTrace
 {
-	class CONCERTTRANSPORT_API FConcertScopedObjectTrace : public FNoncopyable
+	class FConcertScopedObjectTrace : public FNoncopyable
 	{
 		const bool bShouldTrace;
 		
@@ -23,8 +23,8 @@ namespace UE::ConcertTrace
 		
 	public:
 
-		FConcertScopedObjectTrace(uint8 InProtocol, uint32 InSequenceId, const ANSICHAR* InEventName, FSoftObjectPath InObjectPath);
-		~FConcertScopedObjectTrace();
+		CONCERTTRANSPORT_API FConcertScopedObjectTrace(uint8 InProtocol, uint32 InSequenceId, const ANSICHAR* InEventName, FSoftObjectPath InObjectPath);
+		CONCERTTRANSPORT_API ~FConcertScopedObjectTrace();
 	};
 }
 #endif

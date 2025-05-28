@@ -95,7 +95,7 @@ namespace UE::ConcertSyncCore
 
 
 	/** Describes a dependency from one activity to an earlier activity. */
-	class CONCERTSYNCCORE_API FActivityDependencyEdge
+	class FActivityDependencyEdge
 	{
 	public:
 		

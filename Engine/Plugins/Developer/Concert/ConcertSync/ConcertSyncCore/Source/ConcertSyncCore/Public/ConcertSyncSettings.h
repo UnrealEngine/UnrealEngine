@@ -8,7 +8,7 @@
 #include "ConcertSyncSettings.generated.h"
 
 USTRUCT()
-struct CONCERTSYNCCORE_API FTransactionClassFilter
+struct FTransactionClassFilter
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ struct CONCERTSYNCCORE_API FTransactionClassFilter
 };
 
 USTRUCT()
-struct CONCERTSYNCCORE_API FPackageClassFilter
+struct FPackageClassFilter
 {
 	GENERATED_BODY()
 
@@ -56,8 +56,8 @@ enum class EShowPresenceInGame
 	VisibleInGameAlways
 };
 
-UCLASS(config=ConcertSyncCore)
-class CONCERTSYNCCORE_API UConcertSyncConfig : public UObject
+UCLASS(MinimalAPI, config=ConcertSyncCore)
+class UConcertSyncConfig : public UObject
 {
 	GENERATED_BODY()
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,6 +9,8 @@
 #include "Replication/Data/ObjectIds.h"
 #include "Replication/Data/ReplicationStream.h"
 #include "ReplicationActivity.generated.h"
+
+#define UE_API CONCERTSYNCCORE_API
 
 class FText;
 
@@ -187,7 +189,7 @@ struct FConcertSyncReplicationActivity : public FConcertSyncActivity
 
 /** Summary for a lock activity entry in a Concert Sync Session */
 USTRUCT()
-struct CONCERTSYNCCORE_API FConcertSyncReplicationActivitySummary : public FConcertSyncActivitySummary
+struct FConcertSyncReplicationActivitySummary : public FConcertSyncActivitySummary
 {
 	GENERATED_BODY()
 
@@ -211,15 +213,17 @@ struct CONCERTSYNCCORE_API FConcertSyncReplicationActivitySummary : public FConc
 	}
 
 	/** Create this summary from a replication event */
-	static FConcertSyncReplicationActivitySummary CreateSummaryForEvent(const FConcertSyncReplicationEvent& InEvent);
+	static UE_API FConcertSyncReplicationActivitySummary CreateSummaryForEvent(const FConcertSyncReplicationEvent& InEvent);
 
 	/** Gets the title for this summary */
-	FText ToDisplayTitle() const;
+	UE_API FText ToDisplayTitle() const;
 
 protected:
 	
 	//~ Begin FConcertSyncActivitySummary Interface
-	virtual FText CreateDisplayText(const bool InUseRichText) const override;
-	virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayText(const bool InUseRichText) const override;
+	UE_API virtual FText CreateDisplayTextForUser(const FText InUserDisplayName, const bool InUseRichText) const override;
 	//~ End FConcertSyncActivitySummary Interface
 };
+
+#undef UE_API

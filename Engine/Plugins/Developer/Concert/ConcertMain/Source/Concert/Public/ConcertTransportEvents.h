@@ -27,7 +27,7 @@ enum class EConcertLogMessageAction : uint8
 };
 
 USTRUCT()
-struct CONCERT_API FConcertLog
+struct FConcertLog
 {
 	GENERATED_BODY()
 

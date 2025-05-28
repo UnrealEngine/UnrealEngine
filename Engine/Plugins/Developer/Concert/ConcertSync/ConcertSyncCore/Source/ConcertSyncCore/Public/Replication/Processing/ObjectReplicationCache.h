@@ -10,6 +10,8 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FConcertReplication_ObjectReplicationEvent;
 struct FSoftObjectPath;
 struct FGuid;
@@ -22,7 +24,7 @@ namespace UE::ConcertSyncCore
 	 * Interface for objects that want to latently use received FConcertObjectReplicationEvent data.
 	 * The data is continuously updated until it is consumed.
 	 */
-	class CONCERTSYNCCORE_API IReplicationCacheUser
+	class IReplicationCacheUser
 	{
 	public:
 
@@ -67,11 +69,11 @@ namespace UE::ConcertSyncCore
 	 * This allows multiple systems to reuse replication data. For example, on the server the same data may need to be distributed to different clients but
 	 * the clients send the data at different times.
 	 */
-	class CONCERTSYNCCORE_API FObjectReplicationCache : public TSharedFromThis<FObjectReplicationCache>
+	class FObjectReplicationCache : public TSharedFromThis<FObjectReplicationCache>
 	{
 	public:
 
-		FObjectReplicationCache(IObjectReplicationFormat& ReplicationFormat UE_LIFETIMEBOUND);
+		UE_API FObjectReplicationCache(IObjectReplicationFormat& ReplicationFormat UE_LIFETIMEBOUND);
 		
 		/**
 		 * Called when new data is received for an object and shares it with any IObjectCacheUser that is possibly interested in it.
@@ -81,11 +83,11 @@ namespace UE::ConcertSyncCore
 		 * @param ObjectReplicationEvent The data that was replicated
 		 * @return The number of cache users that accepted this event. 
 		 */
-		FCacheStoreStats StoreUntilConsumed(const FGuid& SendingEndpointId, const FGuid& OriginStreamId, const FSequenceId SequenceId, const FConcertReplication_ObjectReplicationEvent& ObjectReplicationEvent);
+		UE_API FCacheStoreStats StoreUntilConsumed(const FGuid& SendingEndpointId, const FGuid& OriginStreamId, const FSequenceId SequenceId, const FConcertReplication_ObjectReplicationEvent& ObjectReplicationEvent);
 
 		/** Registers a new user, which will start receiving data for any new data received from now on. */
-		void RegisterDataCacheUser(TSharedRef<IReplicationCacheUser> User);
-		void UnregisterDataCacheUser(const TSharedRef<IReplicationCacheUser>& User);
+		UE_API void RegisterDataCacheUser(TSharedRef<IReplicationCacheUser> User);
+		UE_API void UnregisterDataCacheUser(const TSharedRef<IReplicationCacheUser>& User);
 
 	private:
 
@@ -116,7 +118,7 @@ namespace UE::ConcertSyncCore
 		 * Combines old data that cache users may have associated for ObjectId with the NewData and notifies the users with OnCachedDataUpdated.
 		 * @return Number of cache users that were updated
 		 */
-		uint32 CombineCachedDataWithNewData(
+		UE_API uint32 CombineCachedDataWithNewData(
 			const FConcertReplicatedObjectId& ObjectId,
 			FSequenceId NewSequenceId,
 			const FConcertReplication_ObjectReplicationEvent& NewData,
@@ -124,3 +126,5 @@ namespace UE::ConcertSyncCore
 			) const;
 	};
 }
+
+#undef UE_API

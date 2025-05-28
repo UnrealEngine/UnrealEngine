@@ -21,7 +21,7 @@ namespace UE::ConcertSyncCore
 	 * - full-object format that serializes all replicated properties and never does any combining (inefficient).
 	 * - partial-object format that keeps track of past properties and only sends changed replicated properties.
 	 */
-	class CONCERTSYNCCORE_API IObjectReplicationFormat
+	class IObjectReplicationFormat
 	{
 	public:
 

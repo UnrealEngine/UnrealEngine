@@ -6,20 +6,22 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 
+#define UE_API CONCERTTRANSPORT_API
+
 class FConcertLocalIdentifierTable;
 
 /** Archive for writing identifiers (currently names) in a way that avoids duplication by caching them against their internal key, which can then be mapped over the network */
-class CONCERTTRANSPORT_API FConcertIdentifierWriter : public FMemoryWriter
+class FConcertIdentifierWriter : public FMemoryWriter
 {
 public:
-	FConcertIdentifierWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, TArray<uint8>& InBytes, bool bIsPersistent = false);
+	UE_API FConcertIdentifierWriter(FConcertLocalIdentifierTable* InLocalIdentifierTable, TArray<uint8>& InBytes, bool bIsPersistent = false);
 
 	using FMemoryWriter::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(FName& Name) override;
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual FString GetArchiveName() const override;
+	UE_API virtual FArchive& operator<<(FName& Name) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual FString GetArchiveName() const override;
 	//~ End FArchive Interface
 
 protected:
@@ -30,17 +32,17 @@ private:
 };
 
 /** Archive for reading identifiers (currently names) in a way that avoids duplication by caching them against their internal key, which can then be mapped over the network */
-class CONCERTTRANSPORT_API FConcertIdentifierReader : public FMemoryReader
+class FConcertIdentifierReader : public FMemoryReader
 {
 public:
-	FConcertIdentifierReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, const TArray<uint8>& InBytes, bool bIsPersistent = false);
+	UE_API FConcertIdentifierReader(const FConcertLocalIdentifierTable* InLocalIdentifierTable, const TArray<uint8>& InBytes, bool bIsPersistent = false);
 
 	using FMemoryReader::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(FName& Name) override;
-	FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual FString GetArchiveName() const override;
+	UE_API virtual FArchive& operator<<(FName& Name) override;
+	UE_API FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual FString GetArchiveName() const override;
 	//~ End FArchive Interface
 
 protected:
@@ -51,19 +53,19 @@ private:
 };
 
 /** Archive for rewriting identifiers (currently names) so that they belong to a different identifier table */
-class CONCERTTRANSPORT_API FConcertIdentifierRewriter : public FMemoryArchive
+class FConcertIdentifierRewriter : public FMemoryArchive
 {
 public:
-	FConcertIdentifierRewriter(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertLocalIdentifierTable* InRewriteIdentifierTable, TArray<uint8>& InBytes, bool bIsPersistent = false);
+	UE_API FConcertIdentifierRewriter(const FConcertLocalIdentifierTable* InLocalIdentifierTable, FConcertLocalIdentifierTable* InRewriteIdentifierTable, TArray<uint8>& InBytes, bool bIsPersistent = false);
 
 	using FMemoryArchive::operator<<; // For visibility of the overloads we don't override
 
 	//~ Begin FArchive Interface
-	virtual FArchive& operator<<(FName& Name) override;
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
-	virtual int64 TotalSize() override final;
-	virtual void Serialize(void* Data, int64 Num) override final;
-	virtual FString GetArchiveName() const override;
+	UE_API virtual FArchive& operator<<(FName& Name) override;
+	UE_API virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override;
+	UE_API virtual int64 TotalSize() override final;
+	UE_API virtual void Serialize(void* Data, int64 Num) override final;
+	UE_API virtual FString GetArchiveName() const override;
 	//~ End FArchive Interface
 
 protected:
@@ -102,3 +104,5 @@ private:
 	TArray<uint8>& Bytes;
 	TArray<uint8> ScratchBytes;
 };
+
+#undef UE_API

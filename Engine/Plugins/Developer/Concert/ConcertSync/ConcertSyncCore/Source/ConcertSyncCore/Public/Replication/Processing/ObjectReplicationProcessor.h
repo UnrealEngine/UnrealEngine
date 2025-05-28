@@ -8,6 +8,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
 
+#define UE_API CONCERTSYNCCORE_API
+
 struct FConcertObjectReplicationSettings;
 struct FConcertObjectInStreamID;
 
@@ -36,17 +38,17 @@ namespace UE::ConcertSyncCore
 	 *  
 	 * FObjectReplicationProcessor is backed by an IReplicationDataSource, which is a source of replicated object data.
 	 */
-	class CONCERTSYNCCORE_API FObjectReplicationProcessor
+	class FObjectReplicationProcessor
 	{
 	public:
 		
 		/**
 		 * @param DataSource Source of the data that is to be sent
 		 */
-		FObjectReplicationProcessor(IReplicationDataSource& DataSource UE_LIFETIMEBOUND);
+		UE_API FObjectReplicationProcessor(IReplicationDataSource& DataSource UE_LIFETIMEBOUND);
 		virtual ~FObjectReplicationProcessor() = default;
 		
-		virtual void ProcessObjects(const FProcessObjectsParams& Params);
+		UE_API virtual void ProcessObjects(const FProcessObjectsParams& Params);
 		
 	protected:
 
@@ -67,3 +69,5 @@ namespace UE::ConcertSyncCore
 		IReplicationDataSource& DataSource;
 	};
 }
+
+#undef UE_API

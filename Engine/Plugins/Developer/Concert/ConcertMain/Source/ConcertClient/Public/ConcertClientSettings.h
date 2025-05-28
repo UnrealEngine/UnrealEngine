@@ -13,6 +13,8 @@
 
 #include "ConcertClientSettings.generated.h"
 
+#define UE_API CONCERTCLIENT_API
+
 USTRUCT()
 struct FConcertClientSettings
 {
@@ -120,12 +122,12 @@ enum class EConcertServerType
 	Slate
 };
 
-UCLASS(config=Engine)
-class CONCERTCLIENT_API UConcertClientConfig : public UObject
+UCLASS(MinimalAPI, config=Engine)
+class UConcertClientConfig : public UObject
 {
 	GENERATED_BODY()
 public:
-	UConcertClientConfig();
+	UE_API UConcertClientConfig();
 
 	/*
 	 * Mark this setting object as editor only.
@@ -237,3 +239,5 @@ public:
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="Endpoint Settings", meta=(ShowOnlyInnerProperties))
 	FConcertEndpointSettings EndpointSettings;
 };
+
+#undef UE_API
