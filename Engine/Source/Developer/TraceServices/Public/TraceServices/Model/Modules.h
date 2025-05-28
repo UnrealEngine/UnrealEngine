@@ -212,8 +212,11 @@ public:
 	 */
 	virtual void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const = 0;
 
-	/** Gets statistics from provider */
+	/** Gets statistics from provider. */
 	virtual void GetStats(FStats* OutStats) const = 0;
+
+	/** Checks if all symbols have been resolved in resolver queues. Only useful after analysis has completed (e.g., OnAnalysisComplete). */
+	virtual bool HasFinishedResolving() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

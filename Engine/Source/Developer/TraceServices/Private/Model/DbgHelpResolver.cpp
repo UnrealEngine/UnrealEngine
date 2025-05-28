@@ -210,6 +210,13 @@ void FDbgHelpResolver::GetStats(IModuleProvider::FStats* OutStats) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FDbgHelpResolver::HasFinishedResolving() const
+{
+	return LoadSymbolsQueue.IsEmpty() && ResolveQueue.IsEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FDbgHelpResolver::EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const
 {
 	{

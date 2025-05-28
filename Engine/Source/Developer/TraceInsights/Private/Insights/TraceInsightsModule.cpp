@@ -465,11 +465,11 @@ TSharedPtr<const TraceServices::IAnalysisSession> FTraceInsightsModule::GetAnaly
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit)
+void FTraceInsightsModule::StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit, bool InWaitForSymbolResolver)
 {
 	if (InTraceId != 0)
 	{
-		FInsightsManager::Get()->LoadTrace(InTraceId, InAutoQuit);
+		FInsightsManager::Get()->LoadTrace(InTraceId, InAutoQuit, InWaitForSymbolResolver);
 	}
 	UpdateAppTitle();
 }
@@ -484,11 +484,11 @@ void FTraceInsightsModule::StartAnalysisForLastLiveSession(float InRetryTime)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit)
+void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit, bool InWaitForSymbolResolver)
 {
 	if (InTraceFile != nullptr)
 	{
-		FInsightsManager::Get()->LoadTraceFile(FString(InTraceFile), InAutoQuit);
+		FInsightsManager::Get()->LoadTraceFile(FString(InTraceFile), InAutoQuit, InWaitForSymbolResolver);
 	}
 	UpdateAppTitle();
 }

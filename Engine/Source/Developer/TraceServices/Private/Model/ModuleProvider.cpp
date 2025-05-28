@@ -71,6 +71,7 @@ public:
 	FGraphEventRef LoadSymbolsForModuleUsingPath(uint64 Base, const TCHAR* Path) override;
 	void EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const override;
 	void GetStats(FStats* OutStats) const override;
+	bool HasFinishedResolving() const override;
 
 	// Analysis interface
 	void OnModuleLoad(const FStringView& Module, uint64 Base, uint32 Size, const uint8* Checksum, uint32 ChecksumSize) override;
@@ -324,6 +325,14 @@ void TModuleProvider<SymbolResolverType>::GetStats(FStats* OutStats) const
 	OutStats->SymbolsDiscovered = SymbolsDiscovered.load();
 	// Add the cached symbols (the resolver doesn't know about them)
 	OutStats->SymbolsResolved += NumCachedSymbols;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+	
+template<typename SymbolResolverType>
+bool TModuleProvider<SymbolResolverType>::HasFinishedResolving() const
+{
+	return Resolver->HasFinishedResolving();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

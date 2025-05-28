@@ -29,6 +29,7 @@
 // TraceServices
 #include "TraceServices/AnalysisService.h"
 #include "TraceServices/Model/Diagnostics.h"
+#include "TraceServices/Model/Modules.h"
 #include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsightsCore
@@ -394,6 +395,19 @@ void FInsightsManager::UpdateSessionDuration()
 
 			OnSessionAnalysisCompleted();
 		}
+
+		if (bIsAnalysisComplete && !bIsSymbolResolvingComplete)
+		{
+			const TraceServices::IModuleProvider* ModuleProvider = ReadModuleProvider(*Session.Get());
+			if (ModuleProvider)
+			{
+				if (ModuleProvider->HasFinishedResolving())
+				{
+					bIsSymbolResolvingComplete = true;
+					OnSessionSymbolResolverCompleted();
+				}
+			}
+		}
 	}
 }
 
@@ -468,6 +482,7 @@ void FInsightsManager::ResetSession(bool bNotify)
 
 	bIsSessionInfoSet = false;
 	bIsAnalysisComplete = false;
+	bIsSymbolResolvingComplete = false;
 	SessionDuration = 0.0;
 	AnalysisStopwatch.Restart();
 	AnalysisDuration = 0.0;
@@ -713,7 +728,7 @@ void FInsightsManager::LoadLastLiveSession(float RetryTime)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsManager::LoadTrace(uint32 InTraceId, bool InAutoQuit)
+void FInsightsManager::LoadTrace(uint32 InTraceId, bool InAutoQuit, bool InWaitForSymbolResolver)
 {
 	ResetSession();
 
@@ -770,6 +785,7 @@ void FInsightsManager::LoadTrace(uint32 InTraceId, bool InAutoQuit)
 		bIsSessionInfoSet = false;
 		OnSessionChanged();
 		bSessionAnalysisCompletedAutoQuit = InAutoQuit;
+		bWaitForSymbolResolver = InAutoQuit && InWaitForSymbolResolver;
 	}
 	else if (InAutoQuit)
 	{
@@ -790,7 +806,7 @@ void FInsightsManager::LoadTraceFile()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsManager::LoadTraceFile(const FString& InTraceFilename, bool InAutoQuit)
+void FInsightsManager::LoadTraceFile(const FString& InTraceFilename, bool InAutoQuit, bool InWaitForSymbolResolver)
 {
 	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
 	if (!PlatformFile.FileExists(*InTraceFilename))
@@ -810,6 +826,7 @@ void FInsightsManager::LoadTraceFile(const FString& InTraceFilename, bool InAuto
 		bIsSessionInfoSet = false;
 		OnSessionChanged();
 		bSessionAnalysisCompletedAutoQuit = InAutoQuit;
+		bWaitForSymbolResolver = InAutoQuit && InWaitForSymbolResolver;
 	}
 	else if (InAutoQuit)
 	{
@@ -976,9 +993,20 @@ void FInsightsManager::OnSessionAnalysisCompleted()
 	}
 #endif
 
-	if (bSessionAnalysisCompletedAutoQuit)
+	if (bSessionAnalysisCompletedAutoQuit && !bWaitForSymbolResolver)
 	{
 		bSessionAnalysisCompletedAutoQuit = false;
+		RequestEngineExit(AutoQuitMsg);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsManager::OnSessionSymbolResolverCompleted()
+{
+	if (bWaitForSymbolResolver)
+	{
+		bWaitForSymbolResolver = false;
 		RequestEngineExit(AutoQuitMsg);
 	}
 }

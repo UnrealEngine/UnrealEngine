@@ -254,8 +254,9 @@ public:
 	 *
 	 * @param InTraceId The id of the trace to analyze.
 	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
+	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter.
 	 */
-	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false) = 0;
+	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) = 0;
 
 	/**
 	 * Starts analysis of the last live session. Called when the application starts in "Viewer" mode.
@@ -270,8 +271,9 @@ public:
 	 *
 	 * @param InTraceFile The filename (*.utrace) of the trace to analyze.
 	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
+	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter.
 	 */
-	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false) = 0;
+	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) = 0;
 
 	/**
 	 * Starts analysis for a direct connection from the tracing application (might be self). Notice that

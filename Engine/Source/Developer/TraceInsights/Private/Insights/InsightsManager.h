@@ -209,8 +209,9 @@ public:
 	 * Replaces the current analysis session.
 	 * @param TraceId - The id of the trace to analyze
 	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
+	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter
 	 */
-	void LoadTrace(uint32 TraceId, bool InAutoQuit = false);
+	void LoadTrace(uint32 TraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false);
 
 	/**
 	 * Shows the open file dialog and creates a new analysis session instance for the chosen trace file.
@@ -223,8 +224,9 @@ public:
 	 * Replaces the current analysis session.
 	 * @param TraceFilename - The trace file to analyze
 	 * @param InAutoQuit - The Application will close when session analysis is complete or fails to start
+	 * @param InWaitForSymbolResolver - The Application will automatically close when both session analysis is complete and symbols have been resolved. Must be set together with the InAutoQuit parameter
 	 */
-	void LoadTraceFile(const FString& TraceFilename, bool InAutoQuit = false);
+	void LoadTraceFile(const FString& TraceFilename, bool InAutoQuit = false, bool InWaitForSymbolResolver = false);
 
 
 	uint16 ListenForDirectTrace();
@@ -296,6 +298,7 @@ private:
 
 	void OnSessionChanged();
 	void OnSessionAnalysisCompleted();
+	void OnSessionSymbolResolverCompleted();
 
 	void SpawnAndActivateTabs();
 
@@ -362,6 +365,9 @@ private:
 
 	bool bIsAnalysisComplete = false;
 	bool bSessionAnalysisCompletedAutoQuit = false;
+	
+	bool bIsSymbolResolvingComplete = false;
+	bool bWaitForSymbolResolver = false;
 
 	float RetryLoadLastLiveSessionTimer = 0.0f;
 	bool bIsAutoLoadLiveSessionEnabled = false;

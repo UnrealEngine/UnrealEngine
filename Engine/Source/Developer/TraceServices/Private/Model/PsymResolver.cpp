@@ -190,6 +190,12 @@ void FPsymResolver::GetStats(IModuleProvider::FStats* OutStats) const
 }
 
 /////////////////////////////////////////////////////////////////////
+bool FPsymResolver::HasFinishedResolving() const
+{
+	return LoadSymbolsQueue.IsEmpty() && ResolveQueue.IsEmpty();
+}
+
+/////////////////////////////////////////////////////////////////////
 void FPsymResolver::EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const
 {
 	FScopeLock _(&SymbolSearchPathsLock);

@@ -222,6 +222,9 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 		// This parameter will cause the application to close when analysis fails to start or completes successfully.
 		const bool bAutoQuit = FParse::Param(FCommandLine::Get(), TEXT("AutoQuit"));
 
+		// This parameter will prevent the application from closing until analysis is completed and symbols have been resolved. Must be used with the -AutoQuit flag to work.
+		const bool bWaitForSymbolResolver = FParse::Param(FCommandLine::Get(), TEXT("WaitForSymbolResolver"));
+
 		const bool bInitializeTesting = FParse::Param(FCommandLine::Get(), TEXT("InsightsTest"));
 		if (bInitializeTesting)
 		{
@@ -261,11 +264,11 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 		if (bUseTraceId)
 		{
 			TraceInsightsModule.ConnectToStore(*StoreHost, StorePort);
-			TraceInsightsModule.StartAnalysisForTrace(TraceId, bAutoQuit);
+			TraceInsightsModule.StartAnalysisForTrace(TraceId, bAutoQuit, bWaitForSymbolResolver);
 		}
 		else
 		{
-			TraceInsightsModule.StartAnalysisForTraceFile(*TraceFileToOpen, bAutoQuit);
+			TraceInsightsModule.StartAnalysisForTraceFile(*TraceFileToOpen, bAutoQuit, bWaitForSymbolResolver);
 		}
 	}
 	else // frontend mode

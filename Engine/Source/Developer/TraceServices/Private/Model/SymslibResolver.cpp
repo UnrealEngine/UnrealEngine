@@ -780,6 +780,17 @@ void FSymslibResolver::GetStats(IModuleProvider::FStats* OutStats) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+bool FSymslibResolver::HasFinishedResolving() const
+{
+	if (CleanupTask)
+	{
+		return CleanupTask->IsComplete();
+	}
+	return false;
+}
+	
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FSymslibResolver::EnumerateSymbolSearchPaths(TFunctionRef<void(FStringView Path)> Callback) const
 {
 	{

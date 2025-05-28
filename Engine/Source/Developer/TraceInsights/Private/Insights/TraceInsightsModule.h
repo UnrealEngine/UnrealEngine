@@ -55,9 +55,9 @@ public:
 	virtual void CreateSessionViewer(bool bAllowDebugTools = false) override;
 
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const override;
-	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false) override;
+	virtual void StartAnalysisForTrace(uint32 InTraceId, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) override;
 	virtual void StartAnalysisForLastLiveSession(float InRetryTime = 1.0f) override;
-	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false) override;
+	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false, bool InWaitForSymbolResolver = false) override;
 	virtual uint16 StartAnalysisWithDirectTrace() override;
 
 	virtual void ShutdownUserInterface() override;
