@@ -215,7 +215,8 @@ void SMemAllocTableTreeView::InternalCreateGroupings()
 	if (AllocationsProvider)
 	{
 		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingByHeap>(*AllocationsProvider), Index++);
-		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySwapPage>(*AllocationsProvider), Index++);
+		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySwapPage>(*AllocationsProvider, true, bIsCallstackGroupingByFunction), Index++);
+		AvailableGroupings.Insert(MakeShared<FMemAllocGroupingBySwapPage>(*AllocationsProvider, false, bIsCallstackGroupingByFunction), Index++);
 	}
 }
 
@@ -235,7 +236,8 @@ void SMemAllocTableTreeView::InitAvailableViewPresets()
 	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, false, false));
 	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateCallstackViewPreset(*this, true, false));
 	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreatePlatformPageViewPreset(*this));
-	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateSwapViewPreset(*this));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateSwapViewPreset(*this, true));
+	AvailableViewPresets.Add(FMemAllocTableViewPresets::CreateSwapViewPreset(*this, false));
 
 	SelectedViewPreset = AvailableViewPresets[0];
 }

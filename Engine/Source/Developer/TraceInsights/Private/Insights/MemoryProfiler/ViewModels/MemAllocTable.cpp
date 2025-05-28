@@ -22,7 +22,7 @@
 #include "Insights/MemoryProfiler/ViewModels/MemAllocFilterValueConverter.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocGroupingByTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocNode.h"
-#include "Insights/MemoryProfiler/ViewModels/MemAllocInSwapNode.h"
+#include "Insights/MemoryProfiler/ViewModels/MemAllocValueNode.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemAllocTable"
@@ -741,16 +741,33 @@ void FMemAllocTable::AddDefaultColumns()
 
 		class FSizeInSwapColumnValueGetter : public FAggregatedValueGetter
 		{
-		public:
-			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
-			{
-				if (Node.Is<FMemAllocInSwapNode>())
+			public:
+				virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 				{
-					const FMemAllocInSwapNode& MemAllocInSwapNode = Node.As<FMemAllocInSwapNode>();
-					return FTableCellValue(static_cast<int64>(MemAllocInSwapNode.GetBytesInSwapPage()));
+ 					if (Node.Is<FMemAllocValueNode>())
+					{
+						const FMemAllocValueNode& SwappedNode = Node.As<FMemAllocValueNode>();
+						return FTableCellValue(SwappedNode.GetValueI64());
+					}
+					else
+					{
+ 						return FAggregatedValueGetter::GetValue(Column, Node);
+ 					}
 				}
-				return TOptional<FTableCellValue>();
-			}
+
+				virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
+				{
+					if (Node.Is<FMemAllocNode>())
+					{
+						const FMemAllocNode& MemAllocNode = Node.As<FMemAllocNode>();
+						const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
+						if (Alloc && Alloc->IsSwap())
+						{
+							return FTableCellValue(static_cast<int64>(Alloc->GetSize()));
+						}
+					}
+					return TOptional<FTableCellValue>();
+				}
 		};
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FSizeInSwapColumnValueGetter>();
 		Column.SetValueGetter(Getter);
@@ -801,8 +818,10 @@ void FMemAllocTable::AddDefaultColumns()
 					{
 						if (Alloc->IsSwap())
 						{
-							const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
-							return FTableCellValue(static_cast<int64>(MemAllocTable.GetPlatformPageSize()));
+							//Do not give swap nodes a size. The size is aggregated with allocations and pollutes the column.
+							return FTableCellValue(0LL);
+							// const FMemAllocTable& MemAllocTable = MemAllocNode.GetMemTableChecked();
+							// return FTableCellValue(static_cast<int64>(MemAllocTable.GetPlatformPageSize()));
 						}
 						else
 						{

@@ -564,35 +564,43 @@ TSharedRef<ITableTreeViewPreset> FMemAllocTableViewPresets::CreatePlatformPageVi
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Swap Breakdown View
 
-TSharedRef<ITableTreeViewPreset> FMemAllocTableViewPresets::CreateSwapViewPreset(SMemAllocTableTreeView& TableTreeView)
+TSharedRef<ITableTreeViewPreset> FMemAllocTableViewPresets::CreateSwapViewPreset(SMemAllocTableTreeView& TableTreeView, bool bIsInverted )
 {
 	class FSwapViewPreset : public ITableTreeViewPreset
 	{
 	public:
+		FSwapViewPreset(bool bIsInverted)
+			: bIsInvertedCallstack(bIsInverted)
+		{
+		}
 		virtual FText GetName() const override
 		{
-			return LOCTEXT("Swap_PresetName", "Swap");
+			return bIsInvertedCallstack ? LOCTEXT("InvertedSwap_PresetName", "Inverted In-Swap Callstack") : LOCTEXT("Swap_PresetName", "In-Swap Callstack");
 		}
 		virtual FText GetToolTip() const override
 		{
-			return LOCTEXT("Swap_PresetToolTip", "Swap Usage Breakdown View\nConfigure the tree view to show a breakdown of allocations by their swap page.\nIt groups allocs into corresponding swap pages.");
+			return bIsInvertedCallstack ?
+				LOCTEXT("InvertedSwap_PresetToolTip", "Inverted Swap Usage Breakdown View\nConfigure the tree view to show a breakdown of allocations by their swap page.\nIt shows allocs by inverted callstack in which some or all of the allocation was moved into swap pages.") :
+				LOCTEXT("Swap_PresetToolTip", "Swap Usage Breakdown View\nConfigure the tree view to show a breakdown of allocations by their swap page.\nIt shows allocs by callstack in which some or all of the allocation was moved into swap pages.");
 		}
 		virtual FName GetSortColumn() const override
 		{
-			return FTable::GetHierarchyColumnId();
+			return FMemAllocTableColumns::SwapSizeColumnId;
 		}
 		virtual EColumnSortMode::Type GetSortMode() const override
 		{
-			return EColumnSortMode::Type::Ascending;
+			return EColumnSortMode::Type::Descending;
 		}
 		virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const override
 		{
 			InOutCurrentGroupings.Reset();
+			const bool bIsInverted = bIsInvertedCallstack;
 
 			const TSharedPtr<FTreeNodeGrouping>* HeapGrouping = InAvailableGroupings.FindByPredicate(
-				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
+				[bIsInverted](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FMemAllocGroupingBySwapPage>();
+					return Grouping->Is<FMemAllocGroupingBySwapPage>() && 
+ 						Grouping->As<FMemAllocGroupingBySwapPage>().IsInverted() == bIsInverted;
 				});
 			if (HeapGrouping)
 			{
@@ -601,19 +609,20 @@ TSharedRef<ITableTreeViewPreset> FMemAllocTableViewPresets::CreateSwapViewPreset
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
 		{
-			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 200.0f });
+			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),                    true, 400.0f });
 			InOutConfigSet.Add({ FMemAllocTableColumns::StartTimeColumnId,          true, 100.0f });
 			InOutConfigSet.Add({ FMemAllocTableColumns::EndTimeColumnId,            true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,            true, 120.0f });
+			InOutConfigSet.Add({ FMemAllocTableColumns::AddressColumnId,            true, 100.0f });
 			InOutConfigSet.Add({ FMemAllocTableColumns::CountColumnId,              true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::CompressedSwapSizeColumnId, true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::SwapSizeColumnId,           true, 100.0f });
+			InOutConfigSet.Add({ FMemAllocTableColumns::SwapSizeColumnId,           true, 120.0f });
 			InOutConfigSet.Add({ FMemAllocTableColumns::SizeColumnId,               true, 100.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,                true, 120.0f });
-			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId,      true, 400.0f });
+			InOutConfigSet.Add({ FMemAllocTableColumns::TagColumnId,                true, 130.0f });
+			InOutConfigSet.Add({ FMemAllocTableColumns::AllocFunctionColumnId,      true, 200.0f });
 		}
+	private:
+		bool bIsInvertedCallstack;
 	};
-	return MakeShared<FSwapViewPreset>();
+	return MakeShared<FSwapViewPreset>(bIsInverted);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

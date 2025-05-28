@@ -66,24 +66,35 @@ INSIGHTS_IMPLEMENT_RTTI(FMemAllocGroupingByCallstack)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FMemAllocGroupingByCallstack::FMemAllocGroupingByCallstack(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon, bool bInIsAllocCallstack, bool bInIsInverted, bool bInIsGroupingByFunction)
+	: FTreeNodeGrouping(InShortName, InTitleName, InDescription, InIcon)
+		, bIsAllocCallstack(bInIsAllocCallstack)
+		, bIsInverted(bInIsInverted)
+		, bIsGroupingByFunction(bInIsGroupingByFunction)
+		, bShouldSkipFilteredFrames(bIsInverted)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FMemAllocGroupingByCallstack::FMemAllocGroupingByCallstack(bool bInIsAllocCallstack, bool bInIsInverted, bool bInIsGroupingByFunction)
-	: FTreeNodeGrouping(
+	: FMemAllocGroupingByCallstack(
 		bInIsAllocCallstack
-		? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_ShortName", "Inverted Alloc Callstack")
-						 : LOCTEXT("Grouping_ByCallstack1_ShortName", "Alloc Callstack"))
-		: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_ShortName", "Inverted Free Callstack")
-						 : LOCTEXT("Grouping_ByCallstack3_ShortName", "Free Callstack")),
-		bInIsAllocCallstack
-		? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_TitleName", "By Inverted Alloc Callstack")
-						 : LOCTEXT("Grouping_ByCallstack1_TitleName", "By Alloc Callstack"))
-		: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_TitleName", "By Inverted Free Callstack")
-						 : LOCTEXT("Grouping_ByCallstack3_TitleName", "By Free Callstack")),
-		LOCTEXT("Grouping_Callstack_Desc", "Creates a tree based on callstack of each allocation."),
-		nullptr)
-	, bIsAllocCallstack(bInIsAllocCallstack)
-	, bIsInverted(bInIsInverted)
-	, bIsGroupingByFunction(bInIsGroupingByFunction)
-	, bShouldSkipFilteredFrames(bIsInverted)
+			? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_ShortName", "Inverted Alloc Callstack")
+							 : LOCTEXT("Grouping_ByCallstack1_ShortName", "Alloc Callstack"))
+			: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_ShortName", "Inverted Free Callstack")
+							 : LOCTEXT("Grouping_ByCallstack3_ShortName", "Free Callstack"))
+		, bInIsAllocCallstack
+			? (bInIsInverted ? LOCTEXT("Grouping_ByCallstack2_TitleName", "By Inverted Alloc Callstack")
+							 : LOCTEXT("Grouping_ByCallstack1_TitleName", "By Alloc Callstack"))
+			: (bInIsInverted ? LOCTEXT("Grouping_ByCallstack4_TitleName", "By Inverted Free Callstack")
+							 : LOCTEXT("Grouping_ByCallstack3_TitleName", "By Free Callstack"))
+		,LOCTEXT("Grouping_Callstack_Desc", "Creates a tree based on callstack of each allocation.")
+		,nullptr
+	, bInIsAllocCallstack
+	, bInIsInverted
+	, bInIsGroupingByFunction
+	)
 {
 }
 
@@ -101,12 +112,31 @@ void FMemAllocGroupingByCallstack::GroupNodes(
 	TWeakPtr<FTable> InParentTable,
 	IAsyncOperationProgress& InAsyncOperationProgress) const
 {
+	GroupNodesInternal(Nodes, ParentGroup, InParentTable, InAsyncOperationProgress, [](FTableTreeNodePtr& InTableTreeNodePtr) { return InTableTreeNodePtr; });
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemAllocGroupingByCallstack::GroupNodesInternal(
+	const TArray<FTableTreeNodePtr>& Nodes,
+	FTableTreeNode& ParentGroup,
+	TWeakPtr<FTable> InParentTable,
+	IAsyncOperationProgress& InAsyncOperationProgress,
+	TUniqueFunction<FTableTreeNodePtr(FTableTreeNodePtr&)> ProcessNode) const
+{
 	const bool bLocalIsGroupingByFunction = bIsGroupingByFunction;
 	const bool bLocalShouldSkipFilteredFrames = bShouldSkipFilteredFrames;
 
 	ParentGroup.ClearChildren();
 
 	TArray<FCallstackGroup*> CallstackGroups;
+	ON_SCOPE_EXIT
+	{
+		for (FCallstackGroup* Group : CallstackGroups)
+		{
+			delete Group;
+		}
+	};
 
 	FCallstackGroup* Root = new FCallstackGroup();
 	Root->Node = &ParentGroup;
@@ -130,15 +160,26 @@ void FMemAllocGroupingByCallstack::GroupNodes(
 			continue;
 		}
 
+		if (!NodePtr->Is<FMemAllocNode>())
+		{
+			continue;
+		}
+
 		FCallstackGroup* GroupPtr = Root;
 		bool bIsEmptyCallstack = false;
 		bool bIsDefaultEmptyCallstack = false;
 
-		const FMemAllocNode& MemAllocNode = static_cast<const FMemAllocNode&>(*NodePtr);
+		const FMemAllocNode& MemAllocNode = NodePtr->As<FMemAllocNode>();
 		const FMemoryAlloc* Alloc = MemAllocNode.GetMemAlloc();
 		if (Alloc)
 		{
 			const TraceServices::FCallstack* Callstack = bIsAllocCallstack ? Alloc->GetAllocCallstack() : Alloc->GetFreeCallstack();
+
+			NodePtr = ProcessNode(NodePtr);
+			if (!NodePtr.IsValid())
+			{
+				continue;
+			}
 
 			FCallstackGroup** FoundGroupPtrPtr = GroupMapByCallstack.Find(Callstack);
 			if (FoundGroupPtrPtr)
@@ -245,11 +286,6 @@ void FMemAllocGroupingByCallstack::GroupNodes(
 			}
 			UnsetGroupPtr->AddChildAndSetParent(NodePtr);
 		}
-	}
-
-	for (FCallstackGroup* Group : CallstackGroups)
-	{
-		delete Group;
 	}
 }
 
