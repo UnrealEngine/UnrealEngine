@@ -851,6 +851,11 @@ namespace AutomationTool
 			Logger.LogWarning("UpdatePackagingParameters() not needed on platform {Arg0}", PlatformType.ToString());
 			return false;
 		}
+		public virtual bool BuildAdditionalApps(string ProjectRoot, string Configuration, string OutputDir, string AdditionalOptions)
+		{
+			Logger.LogWarning("BuildAdditionalApps() not needed on platform {Arg0}", PlatformType.ToString());
+			return false;
+		}
 
 		/// <summary>
 		/// When overridden, returns the directory structure of the platform's symbol server.
