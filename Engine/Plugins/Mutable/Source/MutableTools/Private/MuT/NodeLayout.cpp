@@ -9,6 +9,7 @@
 #include "MuR/MeshPrivate.h"
 #include "MuR/MutableMath.h"
 #include "MuR/OpImageGrow.h"
+#include "MuR/OpMeshPrepareLayout.h"
 #include "Math/IntPoint.h"
 #include "Misc/AssertionMacros.h"
 
@@ -19,6 +20,41 @@ namespace mu
 	FNodeType NodeLayout::StaticType = FNodeType(Node::EType::Layout, Node::GetStaticType() );
 
 
+	TSharedPtr<FLayout> NodeLayout::BuildRuntimeLayout(uint32 BlockIDPrefix) const
+	{
+		TSharedPtr<FLayout> GeneratedLayout = MakeShared<FLayout>();
+		GeneratedLayout->Size = Size;
+		GeneratedLayout->MaxSize = MaxSize;
+		GeneratedLayout->Strategy = Strategy;
+		GeneratedLayout->ReductionMethod = ReductionMethod;
+
+		const int32 BlockCount = Blocks.Num();
+		GeneratedLayout->Blocks.SetNum(BlockCount);
+		for (int32 BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
+		{
+			const FSourceLayoutBlock& From = Blocks[BlockIndex];
+			FLayoutBlock& To = GeneratedLayout->Blocks[BlockIndex];
+			To.Min = From.Min;
+			To.Size = From.Size;
+			To.Priority = From.Priority;
+			To.bReduceBothAxes = From.bReduceBothAxes;
+			To.bReduceByTwo = From.bReduceByTwo;
+
+			// TODO: Optimize the format to RLE 1-bit
+			if (From.Mask)
+			{
+				To.MaskIndex = GeneratedLayout->Masks.AddUnique(From.Mask);
+			}
+
+			// Assign unique ids to each layout block
+			uint64 Id = uint64(BlockIDPrefix) << 32 | uint64(BlockIndex);
+			To.Id = Id;
+		}
+
+		return GeneratedLayout;
+	}
+
+
 	void NodeLayout::GenerateLayoutBlocks(const TSharedPtr<FMesh>& Mesh, int32 LayoutIndex )
 	{
 		if (!(Mesh && LayoutIndex >= 0 && Size.X > 0 && Size.Y > 0))
@@ -26,12 +62,31 @@ namespace mu
 			return;
 		}
 
+		int32 VertexCount = Mesh->VertexBuffers.GetElementCount();
+		
+		TArray<bool> VerticesAlreadyClassified;
+		{
+			VerticesAlreadyClassified.SetNumZeroed(VertexCount);
+
+			TSharedPtr<FLayout> RuntimeLayout = BuildRuntimeLayout(0);
+			FMutableLayoutClassifyResult ClassifyResult;
+			bool bNormalizeUVs = false;
+			bool bClampUVIslands = true;
+			if (ClassifyMeshVerticesInLayout(*Mesh, *RuntimeLayout, LayoutIndex, bNormalizeUVs, bClampUVIslands, ClassifyResult))
+			{
+				for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+				{
+					VerticesAlreadyClassified[VertexIndex] = ClassifyResult.LayoutData[VertexIndex] != FMutableLayoutClassifyResult::NullBlockId;
+				}
+			}
+		}
+
 		int32 IndexCount = Mesh->GetIndexCount();
 		TArray< FVector2f > UVs;
 
 		// Extract all the triangle edges
 		{
-			UVs.SetNumUninitialized(IndexCount * 2);
+			UVs.Reserve(IndexCount * 2);
 
 			UntypedMeshBufferIteratorConst IndexIt(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex, 0);
 			UntypedMeshBufferIteratorConst TexIt(Mesh->GetVertexBuffers(), EMeshBufferSemantic::TexCoords, LayoutIndex);
@@ -46,18 +101,25 @@ namespace mu
 				uint32 VertexIndex3 = IndexIt.GetAsUINT32();
 				IndexIt++;
 
+				// If any vertex belongs to a user-provided block, ignore the triangle: it will be assigned to the 
+				// block owning the mask.
+				if (VerticesAlreadyClassified[VertexIndex1] || VerticesAlreadyClassified[VertexIndex2] || VerticesAlreadyClassified[VertexIndex3])
+				{
+					continue;
+				}
+
 				FVector2f UV1 = (TexIt + VertexIndex1).GetAsVec2f();
 				FVector2f UV2 = (TexIt + VertexIndex2).GetAsVec2f();
 				FVector2f UV3 = (TexIt + VertexIndex3).GetAsVec2f();
 
-				UVs[TriangleIndex * 6 + 0] = UV1;
-				UVs[TriangleIndex * 6 + 1] = UV2;
+				UVs.Add( UV1 );
+				UVs.Add( UV2 );
 
-				UVs[TriangleIndex * 6 + 2] = UV2;
-				UVs[TriangleIndex * 6 + 3] = UV3;
+				UVs.Add( UV2 );
+				UVs.Add( UV3 );
 
-				UVs[TriangleIndex * 6 + 4] = UV3;
-				UVs[TriangleIndex * 6 + 5] = UV1;
+				UVs.Add( UV3 );
+				UVs.Add( UV1 );
 			}
 		}
 			
@@ -74,7 +136,7 @@ namespace mu
 		}
 
 		// Generate blocks by iterating all the edges
-		int32 EdgeCount = IndexCount;
+		int32 EdgeCount = UVs.Num()/2;
 		for (int32 EdgeIndex = 0; EdgeIndex < EdgeCount; ++EdgeIndex)
 		{
 			FVector2f APosition = UVs[EdgeIndex * 2];
@@ -101,6 +163,12 @@ namespace mu
 			
 				for (int32 BlockIndex = 0; BlockIndex < BlockRects.Num(); ++BlockIndex)
 				{
+					// ignore blocks with masks here.
+					if (Blocks.IsValidIndex(BlockIndex) && Blocks[BlockIndex].Mask)
+					{
+						continue;
+					}
+
 					if (BlockRects[BlockIndex].Contains(AGrid) || BlockRects[BlockIndex].Contains(BGrid))
 					{
 						bIsContained = true;

@@ -43,31 +43,27 @@ namespace mu
 		}
 
 	};
-
-
-	void MeshPrepareLayout(
-		FMesh& Mesh,
+	
+	bool ClassifyMeshVerticesInLayout(
+		const FMesh& Mesh,
 		const FLayout& InLayout,
 		int32 LayoutChannel,
 		bool bNormalizeUVs,
 		bool bClampUVIslands,
-		bool bEnsureAllVerticesHaveLayoutBlock,
-		bool bUseAbsoluteBlockIds
+		FMutableLayoutClassifyResult& OutResult
 	)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(MeshPrepareLayout);
+		MUTABLE_CPUPROFILER_SCOPE(ClassifyMeshVerticesInLayout);
 
 		if (Mesh.GetVertexCount() == 0)
 		{
-			return;
+			return false;
 		}
 
-		TSharedPtr<FLayout> Layout = InLayout.Clone();
+		const FLayout* Layout = &InLayout;
 
 		// The layout must have block ids.
 		check(Layout->Blocks.IsEmpty() || Layout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
-
-		Mesh.AddLayout(Layout);
 
 		const int32 NumVertices = Mesh.GetVertexCount();
 		const int32 NumBlocks = Layout->GetBlockCount();
@@ -85,46 +81,31 @@ namespace mu
 		TArray2D<int32> GridBlockBlockId;
 		GridBlockBlockId.Init(MAX_uint16, WorkingGrid.X, WorkingGrid.Y);
 
-		// 
-		TArray<box<FVector2f>> BlockRects;
-		BlockRects.SetNumUninitialized(NumBlocks);
-
 		// Create an array of block index per cell
 		TArray<int32> OverlappingBlocks;
+		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(CreateGrid);
+			bool bBlockHasMask = Layout->Blocks[BlockIndex].MaskIndex != FLayoutBlock::InvalidMaskIndex;
 
-			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+			// Fill the block rect
+			const FIntVector2& Min = Layout->Blocks[BlockIndex].Min;
+			const FIntVector2& Size = Layout->Blocks[BlockIndex].Size;
+
+			// Fill the block index per cell array
+			// Ignore the block in this stage if it has a mask, because blocks with masks will very likely overlap other blocks
+			if (!bBlockHasMask)
 			{
-				// TODO
-				bool bBlockHasMask = false; // GeneratedLayout.Source->Blocks[BlockIndex].Mask != nullptr;
-
-				// Fill the block rect
-				FIntVector2 Min = Layout->Blocks[BlockIndex].Min;
-				FIntVector2 Size = Layout->Blocks[BlockIndex].Size;
-
-				box<FVector2f>& BlockRect = BlockRects[BlockIndex];
-				BlockRect.min[0] = float(Min.X) / float(LayoutGrid.X);
-				BlockRect.min[1] = float(Min.Y) / float(LayoutGrid.Y);
-				BlockRect.size[0] = float(Size.X) / float(LayoutGrid.X);
-				BlockRect.size[1] = float(Size.Y) / float(LayoutGrid.Y);
-
-				// Fill the block index per cell array
-				// Ignore the block in this stage if it has a mask, because blocks with masks will very likely overlap other blocks
-				if (!bBlockHasMask)
+				for (uint16 Y = Min.Y; Y < Min.Y + Size.Y; ++Y)
 				{
-					for (uint16 Y = Min.Y; Y < Min.Y + Size.Y; ++Y)
+					for (uint16 X = Min.X; X < Min.X + Size.X; ++X)
 					{
-						for (uint16 X = Min.X; X < Min.X + Size.X; ++X)
+						if (GridBlockBlockId.Get(X, Y) == MAX_uint16)
 						{
-							if (GridBlockBlockId.Get(X, Y) == MAX_uint16)
-							{
-								GridBlockBlockId.Set(X, Y, BlockIndex);
-							}
-							else
-							{
-								OverlappingBlocks.AddUnique(BlockIndex);
-							}
+							GridBlockBlockId.Set(X, Y, BlockIndex);
+						}
+						else
+						{
+							OverlappingBlocks.AddUnique(BlockIndex);
 						}
 					}
 				}
@@ -147,29 +128,23 @@ namespace mu
 		{
 			// This is actually fine when using shared materials across LODs
 			UE_LOG(LogMutableCore, Log, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
-			return;
+			return false;
 		}
-
-		check(TexCoordsBufferIndex >= 0);
-		check(TexCoordsChannelIndex >= 0);
 
 		const FMeshBufferChannel& TexCoordsChannel = Mesh.VertexBuffers.Buffers[TexCoordsBufferIndex].Channels[TexCoordsChannelIndex];
 		check(TexCoordsChannel.Semantic == EMeshBufferSemantic::TexCoords);
 
-		uint8* TexCoordData = Mesh.GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
-		int32 TexElemSize = Mesh.GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
-		int32 channelOffset = TexCoordsChannel.Offset;
-		TexCoordData += channelOffset;
+		const uint8* TexCoordData = Mesh.GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
+		int32 TexCoordElemSize = Mesh.GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
+		int32 TexCoordChannelOffset = TexCoordsChannel.Offset;
+		TexCoordData += TexCoordChannelOffset;
 
 		// Get a copy of the UVs as FVector2f to work with them. 
-		TArray<FVector2f> TexCoords;
+		TArray<FVector2f>& TexCoords = OutResult.TexCoords;
 		{
 			MUTABLE_CPUPROFILER_SCOPE(CopyUVs);
 
 			TexCoords.SetNumUninitialized(NumVertices);
-
-			bool bNonNormalizedUVs = false;
-			const bool bIsOverlayLayout = Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay;
 
 			const uint8* pVertices = TexCoordData;
 			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -185,20 +160,31 @@ namespace mu
 					UV = FVector2f(float(pUV[0]), float(pUV[1]));
 				}
 
+				pVertices += TexCoordElemSize;
+			}
+		}
+
+		const bool bIsOverlayLayout = Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay;
+		if (bNormalizeUVs && !bIsOverlayLayout)
+		{
+			MUTABLE_CPUPROFILER_SCOPE(NormalizeUVs);
+			bool bNonNormalizedUVs = false;
+
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				FVector2f& UV = TexCoords[VertexIndex];
+
 				// Check that UVs are normalized. If not, clamp the values and throw a warning.
-				if (bNormalizeUVs && !bIsOverlayLayout
-					&& (UV[0] < 0.f || UV[0] > 1.f || UV[1] < 0.f || UV[1] > 1.f))
+				if (UV[0] < 0.f || UV[0] > 1.f || UV[1] < 0.f || UV[1] > 1.f)
 				{
 					UV[0] = FMath::Clamp(UV[0], 0.f, 1.f);
 					UV[1] = FMath::Clamp(UV[1], 0.f, 1.f);
 					bNonNormalizedUVs = true;
 				}
-
-				pVertices += TexElemSize;
 			}
 
 			// Mutable does not support non-normalized UVs
-			if (bNonNormalizedUVs && !bIsOverlayLayout)
+			if (bNonNormalizedUVs)
 			{
 				UE_LOG(LogMutableCore, Warning, TEXT("Source mesh has non-normalized UVs index %d"), LayoutChannel);
 			}
@@ -209,65 +195,86 @@ namespace mu
 		const uint32 MaxGridY = bNormalizeUVs ? MAX_uint32 : WorkingGrid.Y - 1;
 
 		// Allocate the per-vertex layout block data
-		TArray<uint16> LayoutData;
-		constexpr uint16 NullBlockId = MAX_uint16 - 1;
-		LayoutData.SetNumUninitialized(NumVertices);
+		OutResult.LayoutData.SetNumUninitialized(NumVertices);
 
 		// Assign a block to each vertex
 		{
-			MUTABLE_CPUPROFILER_SCOPE(Assign);
 
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			if (Layout->Masks.IsEmpty())
 			{
-				uint16 BlockIndex = NullBlockId;
-
-				FVector2f UV = TexCoords[VertexIndex];
-
-				int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
-				int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
-
-				// First: Assign the vertices to masked blocks in order
-				for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
+				MUTABLE_CPUPROFILER_SCOPE(Assign);
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
-					// TODO
-					const mu::FImage* Mask = nullptr; // GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.Get();
-					if (Mask)
+					FVector2f& UV = TexCoords[VertexIndex];
+
+					int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
+					int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
+					uint32 ClampedX = FMath::Min<uint32>(MaxGridX, VertexWorkingGridX);
+					uint32 ClampedY = FMath::Min<uint32>(MaxGridY, VertexWorkingGridY);
+
+					OutResult.LayoutData[VertexIndex] = GridBlockBlockId.Get(ClampedX, ClampedY);
+				}
+			}
+			else
+			{
+				MUTABLE_CPUPROFILER_SCOPE(AssignWithMask);
+				// TODO Optimize (6x slower)
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+				{
+					uint16 BlockIndex = FMutableLayoutClassifyResult::NullBlockId;
+
+					FVector2f& UV = TexCoords[VertexIndex];
+
+					int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
+					int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
+
+					// First: Assign the vertices to masked blocks in order
+					for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
 					{
-						// First discard with block limits.
-						FIntVector2 Min = Layout->Blocks[CandidateBlockIndex].Min;
-						FIntVector2 Size = Layout->Blocks[CandidateBlockIndex].Size;
-
-						bool bInBlock =
-							(VertexWorkingGridX >= Min.X && VertexWorkingGridX < Min.X + Size.X)
-							&&
-							(VertexWorkingGridY >= Min.Y && VertexWorkingGridY < Min.Y + Size.Y);
-
-						if (bInBlock)
+						const mu::FImage* Mask = nullptr;
+						int32 MaskIndex = Layout->Blocks[CandidateBlockIndex].MaskIndex;
+						if (Layout->Masks.IsValidIndex(MaskIndex))
 						{
-							// TODO: This always clamps the UVs
-							FVector2f SampleUV;
-							SampleUV.X = FMath::Fmod(UV.X, 1.0);
-							SampleUV.Y = FMath::Fmod(UV.Y, 1.0);
+							Mask = Layout->Masks[MaskIndex].Get();
+						}
 
-							FVector4f MaskValue = Mask->Sample(SampleUV);
-							if (MaskValue.X > 0.5f)
+						if (Mask)
+						{
+							// First discard with block limits.
+							FIntVector2 Min = Layout->Blocks[CandidateBlockIndex].Min;
+							FIntVector2 Size = Layout->Blocks[CandidateBlockIndex].Size;
+
+							bool bInBlock =
+								(VertexWorkingGridX >= Min.X && VertexWorkingGridX < Min.X + Size.X)
+								&&
+								(VertexWorkingGridY >= Min.Y && VertexWorkingGridY < Min.Y + Size.Y);
+
+							if (bInBlock)
 							{
-								BlockIndex = CandidateBlockIndex;
-								break;
+								FVector2f SampleUV;
+								SampleUV.X = FMath::Fmod(UV.X, 1.0);
+								SampleUV.Y = FMath::Fmod(UV.Y, 1.0);
+
+								FVector4f MaskValue = Mask->Sample(SampleUV);
+								if (MaskValue.X > 0.5f)
+								{
+									BlockIndex = CandidateBlockIndex;
+									break;
+								}
 							}
 						}
 					}
-				}
 
-				// Second: Assign to non-masked blocks if not assigned yet
-				if (BlockIndex == NullBlockId)
-				{
-					uint32 ClampedX = FMath::Min<uint32>(MaxGridX, FMath::Max<uint32>(0, VertexWorkingGridX));
-					uint32 ClampedY = FMath::Min<uint32>(MaxGridY, FMath::Max<uint32>(0, VertexWorkingGridY));
-					BlockIndex = GridBlockBlockId.Get(ClampedX, ClampedY);
-				}
+					// Second: Assign to non-masked blocks if not assigned yet
+					if (BlockIndex == FMutableLayoutClassifyResult::NullBlockId)
+					{
+						uint32 ClampedX = FMath::Min<uint32>(MaxGridX, FMath::Max<uint32>(0, VertexWorkingGridX));
+						uint32 ClampedY = FMath::Min<uint32>(MaxGridY, FMath::Max<uint32>(0, VertexWorkingGridY));
+						BlockIndex = GridBlockBlockId.Get(ClampedX, ClampedY);
+					}
 
-				LayoutData[VertexIndex] = BlockIndex;
+					OutResult.LayoutData[VertexIndex] = BlockIndex;
+				}
 			}
 		}
 
@@ -279,24 +286,43 @@ namespace mu
 		{
 			MUTABLE_CPUPROFILER_SCOPE(DetectConflictiveTriangles);
 
-			UntypedMeshBufferIteratorConst ItIndices(Mesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
+			UntypedMeshBufferIteratorConst IndicesBegin(Mesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 
-			for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
+			const EMeshBufferFormat IndicesFormat = IndicesBegin.GetFormat();
+			check(IndicesBegin.GetFormat() == EMeshBufferFormat::UInt32 || IndicesBegin.GetFormat() == EMeshBufferFormat::UInt16);
+
+			if (IndicesBegin.GetFormat() == EMeshBufferFormat::UInt32)
 			{
-				uint32 Index0 = ItIndices.GetAsUINT32();
-				++ItIndices;
-				uint32 Index1 = ItIndices.GetAsUINT32();
-				++ItIndices;
-				uint32 Index2 = ItIndices.GetAsUINT32();
-				++ItIndices;
-
-				const uint16 BlockIndexV0 = LayoutData[Index0];
-				const uint16 BlockIndexV1 = LayoutData[Index1];
-				const uint16 BlockIndexV2 = LayoutData[Index2];
-
-				if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
+				const uint32* Indices = reinterpret_cast<const uint32*>(IndicesBegin.ptr());
+				for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 				{
-					ConflictiveTriangles.Add(TriangleIndex);
+					const uint16 BlockIndexV0 = OutResult.LayoutData[Indices[0]];
+					const uint16 BlockIndexV1 = OutResult.LayoutData[Indices[1]];
+					const uint16 BlockIndexV2 = OutResult.LayoutData[Indices[2]];
+
+					if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
+					{
+						ConflictiveTriangles.Add(TriangleIndex);
+					}
+
+					Indices += 3;
+				}
+			}
+			else if (IndicesBegin.GetFormat() == EMeshBufferFormat::UInt16)
+			{
+				const uint16* Indices = reinterpret_cast<const uint16*>(IndicesBegin.ptr());
+				for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
+				{
+					const uint16 BlockIndexV0 = OutResult.LayoutData[Indices[0]];
+					const uint16 BlockIndexV1 = OutResult.LayoutData[Indices[1]];
+					const uint16 BlockIndexV2 = OutResult.LayoutData[Indices[2]];
+
+					if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
+					{
+						ConflictiveTriangles.Add(TriangleIndex);
+					}
+
+					Indices += 3;
 				}
 			}
 		}
@@ -314,13 +340,10 @@ namespace mu
 			TMultiMap<int32, uint32> VertexToFaceMap;
 
 			// Find Unique Vertices
-			if (bClampUVIslands)
-			{
-				VertexToFaceMap.Reserve(NumTriangles * 3);
-				Triangles.SetNumUninitialized(NumTriangles);
+			VertexToFaceMap.Reserve(NumTriangles * 3);
+			Triangles.SetNumUninitialized(NumTriangles);
 
-				MeshCreateCollapsedVertexMap(&Mesh, CollapsedVertices);
-			}
+			MeshCreateCollapsedVertexMap(&Mesh, CollapsedVertices);
 
 			UntypedMeshBufferIteratorConst ItIndices(Mesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 			{
@@ -335,9 +358,9 @@ namespace mu
 					uint32 Index2 = ItIndices.GetAsUINT32();
 					++ItIndices;
 
-					const uint16 BlockIndexV0 = LayoutData[Index0];
-					const uint16 BlockIndexV1 = LayoutData[Index1];
-					const uint16 BlockIndexV2 = LayoutData[Index2];
+					const uint16 BlockIndexV0 = OutResult.LayoutData[Index0];
+					const uint16 BlockIndexV1 = OutResult.LayoutData[Index1];
+					const uint16 BlockIndexV2 = OutResult.LayoutData[Index2];
 
 					FTriangleInfo& Triangle = Triangles[TriangleIndex];
 
@@ -433,7 +456,7 @@ namespace mu
 							FVector2f& UV = TexCoords[UVIndex];
 							UV[0] = FMath::Clamp(UV[0], MinX, MaxX);
 							UV[1] = FMath::Clamp(UV[1], MinY, MaxY);
-							LayoutData[UVIndex] = BlockIndex;
+							OutResult.LayoutData[UVIndex] = BlockIndex;
 						}
 
 						OtherTriangle.bUVsFixed = true;
@@ -465,6 +488,47 @@ namespace mu
 		//		UE_LOG(LogMutableCore, Warning, TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d in UVs index %d"), UnassignedUVs.Num(), LayoutChannel);
 		//	}
 		//}
+
+		return true;
+	}
+
+
+	void MeshPrepareLayout(
+		FMesh& Mesh,
+		const FLayout& InLayout,
+		int32 LayoutChannel,
+		bool bNormalizeUVs,
+		bool bClampUVIslands,
+		bool bEnsureAllVerticesHaveLayoutBlock,
+		bool bUseAbsoluteBlockIds
+	)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(MeshPrepareLayout);
+
+		if (Mesh.GetVertexCount() == 0)
+		{
+			return;
+		}
+
+		TSharedPtr<FLayout> Layout = InLayout.Clone();
+
+		// The layout must have block ids.
+		check(Layout->Blocks.IsEmpty() || Layout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
+
+		Mesh.AddLayout(Layout);
+
+		const int32 NumVertices = Mesh.GetVertexCount();
+		const int32 NumBlocks = Layout->GetBlockCount();
+
+		FMutableLayoutClassifyResult ClassifyResult;
+		if (!ClassifyMeshVerticesInLayout(Mesh, *Layout, LayoutChannel,
+			bNormalizeUVs,
+			bClampUVIslands,
+			ClassifyResult))
+		{
+			// Classify mesh vertices failed. Missing texture coords?
+			return;
+		}
 
 		{
 			MUTABLE_CPUPROFILER_SCOPE(CreateBuffers);
@@ -498,11 +562,31 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(LayoutAndHomogenize);
 
+				// 
+				const  FIntPoint& LayoutGrid = Layout->GetGridSize();
+				TArray<box<FVector2f>> BlockRects;
+				BlockRects.SetNumUninitialized(NumBlocks);
+				for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
+				{
+					bool bBlockHasMask = Layout->Blocks[BlockIndex].MaskIndex != FLayoutBlock::InvalidMaskIndex;
+
+					// Fill the block rect
+					const FIntVector2& Min = Layout->Blocks[BlockIndex].Min;
+					const FIntVector2& Size = Layout->Blocks[BlockIndex].Size;
+
+					box<FVector2f>& BlockRect = BlockRects[BlockIndex];
+					BlockRect.min[0] = float(Min.X) / float(LayoutGrid.X);
+					BlockRect.min[1] = float(Min.Y) / float(LayoutGrid.Y);
+					BlockRect.size[0] = float(Size.X) / float(LayoutGrid.X);
+					BlockRect.size[1] = float(Size.Y) / float(LayoutGrid.Y);
+				}
+
+
 				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
-					FVector2f& UV = TexCoords[VertexIndex];
+					FVector2f& UV = ClassifyResult.TexCoords[VertexIndex];
 
-					uint16 LayoutBlockIndex = LayoutData[VertexIndex];
+					uint16 LayoutBlockIndex = ClassifyResult.LayoutData[VertexIndex];
 					if (Layout->Blocks.IsValidIndex(LayoutBlockIndex))
 					{
 						uint64 LayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
@@ -541,10 +625,31 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(CopyUVs);
 
-				// Copy UVs
-				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32 && TexElemSize==sizeof(float)*2)
+				// Get the information about the texture coordinates channel
+				int32 TexCoordsBufferIndex = -1;
+				int32 TexCoordsChannelIndex = -1;
+				Mesh.GetVertexBuffers().FindChannel(EMeshBufferSemantic::TexCoords, LayoutChannel, &TexCoordsBufferIndex, &TexCoordsChannelIndex);
+
+				if (TexCoordsBufferIndex < 0 || TexCoordsChannelIndex < 0)
 				{
-					FMemory::Memcpy(TexCoordData, TexCoords.GetData(), sizeof(float) * 2 * NumVertices);
+					// This is actually fine when using shared materials across LODs
+					UE_LOG(LogMutableCore, Log, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
+					return;
+				}
+
+				const FMeshBufferChannel& TexCoordsChannel = Mesh.VertexBuffers.Buffers[TexCoordsBufferIndex].Channels[TexCoordsChannelIndex];
+				check(TexCoordsChannel.Semantic == EMeshBufferSemantic::TexCoords);
+
+				uint8* TexCoordData = Mesh.GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
+				int32 TexCoordElemSize = Mesh.GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
+				int32 TexCoordChannelOffset = TexCoordsChannel.Offset;
+				TexCoordData += TexCoordChannelOffset;
+
+
+				// Copy UVs
+				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32 && TexCoordElemSize ==sizeof(float)*2)
+				{
+					FMemory::Memcpy(TexCoordData, ClassifyResult.TexCoords.GetData(), sizeof(float) * 2 * NumVertices);
 				}
 				else
 				{
@@ -552,7 +657,7 @@ namespace mu
 
 					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 					{
-						FVector2f& UV = TexCoords[VertexIndex];
+						FVector2f& UV = ClassifyResult.TexCoords[VertexIndex];
 
 						if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
 						{
@@ -566,7 +671,7 @@ namespace mu
 							pUV[1] = FFloat16(UV[1]);
 						}
 
-						TexCoordData += TexElemSize;
+						TexCoordData += TexCoordElemSize;
 					}
 				}
 			}

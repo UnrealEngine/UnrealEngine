@@ -1626,6 +1626,8 @@ enum class ECustomizableObjectVersions : int32
 
 	SwitchOpCompactRepresentation,
 
+	AddedBlockMasksToRuntimeLayouts,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

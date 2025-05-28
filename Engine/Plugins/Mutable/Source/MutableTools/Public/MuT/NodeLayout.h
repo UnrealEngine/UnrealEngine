@@ -67,6 +67,9 @@ namespace mu
 
 		// Own interface
 
+		/** */
+		TSharedPtr<FLayout> BuildRuntimeLayout(uint32 BlockIDPrefix) const;
+
 		/** Generate the blocks of a layout using the UV of the meshes. 
 		* A list of existing blocks may be provided to specify starting blocks that shouldn't be modified unless it is mandatory because they contain partial face islands. 
 		*/

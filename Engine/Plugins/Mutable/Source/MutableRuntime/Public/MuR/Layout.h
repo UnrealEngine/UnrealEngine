@@ -34,6 +34,7 @@ namespace mu
 	struct FLayoutBlock
 	{
 		static constexpr uint64 InvalidBlockId = TNumericLimits<uint64>::Max();
+		static constexpr uint64 InvalidMaskIndex = TNumericLimits<uint16>::Max();
 
 		FIntVector2 Min = { 0, 0 };
 		FIntVector2 Size = { 0, 0 };
@@ -45,13 +46,21 @@ namespace mu
 		int32 Priority;
 
 		//! Value to control the method to reduce the block
-		uint32 bReduceBothAxes : 1;
+		uint16 bReduceBothAxes : 1;
 
 		//! Value to control if a block has to be reduced by two in an unitary reduction strategy
-		uint32 bReduceByTwo : 1;
+		uint16 bReduceByTwo : 1;
 
 		/** Explicit padding to prevent uninitialized memory in this POD. */
-		uint32 UnusedPadding : 30;
+		uint16 UnusedPadding : 14;
+
+		/** Index of the block mask used to classify the vertices and decide if they belong to the block.
+		* The image is stored in the Masks array of the FLayout object. 
+		* It is interpreted as covering the space of the entire layout grid.
+		* If the mask is null, all the vertices inside the block rect belong to the block.
+		* The image may be shared among several blocks and also among several layouts.
+		*/
+		uint16 MaskIndex = InvalidMaskIndex;
 
 		/** */
 		FLayoutBlock(FIntVector2 InMin = {}, FIntVector2 InSize = {})
@@ -78,7 +87,8 @@ namespace mu
 				(Size == o.Size) &&
 				(Priority == o.Priority) &&
 				(bReduceBothAxes == o.bReduceBothAxes) &&
-				(bReduceByTwo == o.bReduceByTwo);
+				(bReduceByTwo == o.bReduceByTwo) &&
+				(MaskIndex==o.MaskIndex);
 		}
 	};
 
@@ -100,13 +110,19 @@ namespace mu
 		*/
 		FIntVector2 MaxSize = FIntVector2(0, 0);
 
+		/** */
+		EPackStrategy Strategy = EPackStrategy::Resizeable;
+
+		/** */
+		EReductionMethod ReductionMethod = EReductionMethod::Halve;
+
 		//!
 		TArray<FLayoutBlock> Blocks;
 
-		//! Packing strategy
-		EPackStrategy Strategy = EPackStrategy::Resizeable;
-
-		EReductionMethod ReductionMethod = EReductionMethod::Halve;
+		/** List of masks that may be used by the blocks for finer-grade selection of vertices. 
+		* The masks may be shared by multiple blocks and also across layouts. 
+		*/
+		TArray<TSharedPtr<const FImage>> Masks;
 
 	public:
 

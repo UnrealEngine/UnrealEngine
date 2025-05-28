@@ -416,28 +416,7 @@ namespace mu
 			return *CachedLayout;
 		}
 
-		TSharedPtr<FLayout> GeneratedLayout = MakeShared<FLayout>();
-		GeneratedLayout->Size = SourceLayout->Size;
-		GeneratedLayout->MaxSize = SourceLayout->MaxSize;
-		GeneratedLayout->Strategy = SourceLayout->Strategy;
-		GeneratedLayout->ReductionMethod = SourceLayout->ReductionMethod;
-
-		const int32 BlockCount = SourceLayout->Blocks.Num();
-		GeneratedLayout->Blocks.SetNum(BlockCount);
-		for (int32 BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
-		{
-			const FSourceLayoutBlock& From = SourceLayout->Blocks[BlockIndex];
-			FLayoutBlock& To = GeneratedLayout->Blocks[BlockIndex];
-			To.Min = From.Min;
-			To.Size = From.Size;
-			To.Priority = From.Priority;
-			To.bReduceBothAxes = From.bReduceBothAxes;
-			To.bReduceByTwo = From.bReduceByTwo;
-
-			// Assign unique ids to each layout block
-			uint64 Id = uint64(MeshIDPrefix) << 32 | uint64(BlockIndex);
-			To.Id = Id;
-		}
+		TSharedPtr<FLayout> GeneratedLayout = SourceLayout->BuildRuntimeLayout(MeshIDPrefix);
 
 		check(GeneratedLayout->Blocks.IsEmpty() || GeneratedLayout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
 		GenerateLayoutConstantState.GeneratedLayouts.Add({ SourceLayout,MeshIDPrefix }, GeneratedLayout);
@@ -996,10 +975,9 @@ namespace mu
 					MeshDynamicOptions.OverrideLayouts = BaseMeshResult->GeneratedLayouts;
 				}
 
-				// Ensure UV islands remain within their main layout block on lower LODs to avoid unexpected reordering 
-				// of the layout blocks when reusing a surface between LODs. Used to fix small displacements on vertices
+				// Ensure UV islands remain within their main layout block to fix small displacements on vertices
 				// that may cause them to fall on a different block.
-				MeshDynamicOptions.bClampUVIslands = BaseMeshResult != nullptr;
+				MeshDynamicOptions.bClampUVIslands = true; // bShareSurface;
 
 				return MeshDynamicOptions;
 			},

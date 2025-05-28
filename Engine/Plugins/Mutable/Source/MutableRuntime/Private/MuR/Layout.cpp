@@ -6,6 +6,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Math/IntPoint.h"
 #include "MuR/MutableMath.h"
+#include "MuR/Image.h"
 #include "MuR/SerialisationPrivate.h"
 
 
@@ -39,6 +40,7 @@ namespace mu {
 		Result->Blocks = Blocks;
 		Result->Strategy = Strategy;
 		Result->ReductionMethod = ReductionMethod;
+		Result->Masks = Masks;
 		return Result;
 	}
 
@@ -123,18 +125,17 @@ namespace mu {
 	void FLayout::Serialise(FOutputArchive& arch) const
 	{
 		arch << Size;
-		arch << Blocks;
-
 		arch << MaxSize;
 		arch << uint32(Strategy);
 		arch << uint32(ReductionMethod);
+		arch << Blocks;
+		arch << Masks;
 	}
 
 	
 	void FLayout::Unserialise(FInputArchive& arch)
 	{
 		arch >> Size;
-		arch >> Blocks;
 		arch >> MaxSize;
 
 		uint32 Temp;
@@ -143,6 +144,9 @@ namespace mu {
 
 		arch >> Temp;
 		ReductionMethod = EReductionMethod(Temp);
+
+		arch >> Blocks;
+		arch >> Masks;
 	}
 
 

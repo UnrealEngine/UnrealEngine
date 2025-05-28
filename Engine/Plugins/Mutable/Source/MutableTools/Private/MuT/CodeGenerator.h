@@ -588,7 +588,7 @@ namespace mu
 			* layout blocks will be clamped to fit the one with more vertices belonging to the UV island.
 			* Mainly used to keep consistent layouts when reusing textures between LODs. 
 			*/
-			bool bClampUVIslands = false;
+			bool bClampUVIslands = true;
 
 			/** If true, UVs will be normalized. Normalize UVs should be done in cases where we operate with Images and Layouts */
 			bool bNormalizeUVs = false;
