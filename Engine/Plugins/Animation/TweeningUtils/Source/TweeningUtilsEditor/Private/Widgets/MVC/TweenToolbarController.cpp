@@ -93,8 +93,12 @@ FTweenToolbarController::~FTweenToolbarController()
 	{
 		CommandList->UnmapAction(TweenModels->GetCommandForModel(InTweenModel));
 	});
-	
-	CommandList->UnmapAction(FTweeningUtilsCommands::Get().ToggleOvershootMode);
+
+	// If the command is invalid, we're shutting down and this doesn't need to be run.
+	if (FTweeningUtilsCommands::IsRegistered())
+	{
+		CommandList->UnmapAction(FTweeningUtilsCommands::Get().ToggleOvershootMode);
+	}
 }
 
 void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMakeWidgetArgs InArgs) const
