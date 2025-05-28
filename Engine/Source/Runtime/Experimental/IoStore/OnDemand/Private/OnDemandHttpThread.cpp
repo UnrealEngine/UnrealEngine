@@ -95,7 +95,7 @@ static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
 	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
 );
 
-bool GIasHttpAllowChunkedXfer = false;
+bool GIasHttpAllowChunkedXfer = true;
 static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
 	TEXT("ias.HttpAllowChunkedXfer"),
 	GIasHttpAllowChunkedXfer,
@@ -383,12 +383,11 @@ void FOnDemandHttpThread::TickRequests()
 								FOnDemandIoBackendStats::Get()->OnHttpRetry(HttpRequest->Type);
 							}
 
-							FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(HttpRequest->Type, HttpResponse.CDNCacheStatus);
-
 							if (HttpResponse.IsOk())
 							{
 								HttpRequest->HostGroup().OnSuccessfulResponse();
 
+								FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(HttpRequest->Type, HttpResponse.CDNCacheStatus);
 								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpRequest->Type, HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
 								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, MoveTemp(HttpResponse.Body));

@@ -25,10 +25,20 @@
 namespace UE::IoStore
 {
 
-FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded); 
+namespace HTTP { class FTicketStatus; }
+
+FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded);
+
+/** Returns if a Http status code is okay (2XX) or not */
 inline bool IsHttpStatusOk(uint32 StatusCode)
 {
-	return StatusCode > 199 && StatusCode < 300;
+	return StatusCode >= 200 && StatusCode < 300;
+}
+
+/** Returns if a Http status code indicates a server error (5XX) or not */
+inline bool IsHttpServerError(uint32 StatusCode)
+{
+	return StatusCode >= 500 && StatusCode < 600;
 }
 
 enum class EHttpRedirects
@@ -50,6 +60,8 @@ struct FMultiEndpointHttpClientConfig
 	EHttpRedirects				Redirects = EHttpRedirects::Follow;
 	bool						bEnableThreadSafetyChecks = false;
 	bool						bAllowChunkedTransfer = true;
+	/** When true the client will return the response body for requests outside of the 2XX range. When false only requests within the 2XX range will return the response body */
+	bool						bResponseBodyOnError = false;
 	/** Logging will be disabled if this is set to a nullptr, it is up to the calling system to assign a LogCategory */
 	const UE_LOG_CATEGORY_TYPE*	LogCategory = nullptr;
 	ELogVerbosity::Type			LogVerbosity = ELogVerbosity::Log;
@@ -118,11 +130,20 @@ private:
 		FAnsiString			RelativeUrl;
 		FIoOffsetAndLength	Range;
 		FConnection&		Connection;
+		/** Stored the response body */
 		FIoBuffer			Body;
+		/**
+		 * Stores each chunk being sent if the response uses chunked transfer, the chunks will be combined
+		 * together so that the final result will be in Body once all chunks are processed.
+		 */
+		FIoBuffer			Chunk;
+		/** Stores the response message if the StatusCode indicates a problem */
+		FString				ResponseMessage;
 		uint64				StartTime = 0;
 		uint32				RetryCount = 0;
 		uint32				StatusCode = 0;
 		int32				Host = INDEX_NONE;
+		bool				bIsChunkedTransfer = false;
 		int8				CDNCacheStatus = -1;
 	};
 
@@ -136,7 +157,7 @@ private:
 
 	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 
-	void								Log(const FRequest& Request) const;
+	void								Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const;
 
 	FMultiEndpointHttpClientConfig		Config;
 	TArray<TUniquePtr<FConnection>>		Connections;

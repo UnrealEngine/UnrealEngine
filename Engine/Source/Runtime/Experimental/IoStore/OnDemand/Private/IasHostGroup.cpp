@@ -256,7 +256,7 @@ bool FIASHostGroup::OnFailedResponse()
 	const float Average = Impl->HttpErrorHistory.AvgSetBits();
 	const bool bAboveHighWaterMark = Average > GIasHttpErrorHighWater;
 
-	UE_LOG(LogIas, Log, TEXT("[%s] %.2f%% the last %d HTTP requests failed"), *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
+	UE_LOG(LogIas, Verbose, TEXT("[%s] %.2f%% the last %d HTTP requests failed"), *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
 
 	if (bAboveHighWaterMark && IsConnected())
 	{

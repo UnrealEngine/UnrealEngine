@@ -20,6 +20,25 @@
 namespace UE::IoStore
 {
 
+/** Not intended as a long term cvar, only including so that we can revert the new behavior easily if needed */
+bool GIaxWarnOnFailure = true;
+static FAutoConsoleVariableRef CVar_IaxWarnOnFailure(
+	TEXT("iax.HttpWarnOnFailure"),
+	GIaxWarnOnFailure,
+	TEXT("When enabled FMultiEndpointHttpClient will log failed requests as warnings instead of the config verbosity")
+);
+
+/** Utility function to join two FIoBuffers together and return the combined result as a new FIoBuffer */
+static FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS)
+{
+	const uint64 TotalSize = LHS.GetSize() + RHS.GetSize();
+	FIoBuffer Output(TotalSize);
+
+	Output.GetMutableView().CopyFrom(LHS.GetView()).CopyFrom(RHS.GetView());
+
+	return Output;
+}
+
 static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 {
 #if !UE_BUILD_TEST
@@ -274,56 +293,86 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 	auto HttpSink = [this, Request = MoveTemp(Request)](const FTicketStatus& TicketStatus) mutable
 	{
-		const uint64 DurationMs = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime));
-
 		switch (TicketStatus.GetId())
 		{
 			case FTicketStatus::EId::Response:
 			{
 				FResponse& HttpResponse = TicketStatus.GetResponse();
-				Request.StatusCode		= HttpResponse.GetStatusCode();
-				HttpResponse.SetDestination(&Request.Body);
-				Request.CDNCacheStatus = TrackCdnCacheStats(HttpResponse);
+
+				Request.StatusCode = HttpResponse.GetStatusCode();
+				Request.bIsChunkedTransfer = HttpResponse.GetContentLength() == -1;
+
+				if (IsHttpStatusOk(Request.StatusCode))
+				{
+					Request.CDNCacheStatus = TrackCdnCacheStats(HttpResponse);
+				}
+				else
+				{
+					Request.ResponseMessage = FString(HttpResponse.GetStatusMessage().TrimEnd());
+				}
+				
+				HttpResponse.SetDestination(Request.bIsChunkedTransfer == false ? &Request.Body : &Request.Chunk);
+				
 				break;
 			}
 			case FTicketStatus::EId::Content:
+			{
+				// ::DataSize of zero means that all the chunks have been transfered and FRequest::Body should be complete
+				if (Request.bIsChunkedTransfer && Request.Chunk.DataSize() != 0)
+				{
+					if (IsHttpStatusOk(Request.StatusCode) || Config.bResponseBodyOnError)
+					{
+						// Could consider using FRequest::Range to presize FRequest::Body and copy the chunks
+						// into it rather than resizing each time.
+						Request.Body = JoinIoBuffers(Request.Body, Request.Chunk);
+					}
+					return;
+				}
+			}
 			case FTicketStatus::EId::Error:
 			case FTicketStatus::EId::Cancelled:
 			{
-				Log(Request);
+				Log(Request, TicketStatus);
 
-				const bool bError		= TicketStatus.GetId() == FTicketStatus::EId::Error;
-				const bool bServerError = Request.StatusCode > 499 && Request.StatusCode < 600;
+				// We only want to retry the request if there was an internal or server problem. There is no point retrying a 404 error for example/
+				const bool bError = IsHttpServerError(Request.StatusCode) || TicketStatus.GetId() == FTicketStatus::EId::Error;
 
-				if ((bError || bServerError) && Request.RetryCount < GetRetryLimitForRequest(Request))
+				if (bError && Request.RetryCount < GetRetryLimitForRequest(Request))
 				{
 					RetryRequest(MoveTemp(Request));
 				}
 				else
 				{
-					
 					FMultiEndpointHttpClientResponse Response
 					{
-						.Body					= MoveTemp(Request.Body),
-						.DurationMilliseconds	= DurationMs,
+						.DurationMilliseconds	= uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
 						.StatusCode				= Request.StatusCode,
 						.RetryCount				= Request.RetryCount,
 						.HostIndex				= Request.Host,
 						.CDNCacheStatus			= Request.CDNCacheStatus
 					};
 
+					if (IsHttpStatusOk(Request.StatusCode) || Config.bResponseBodyOnError)
+					{
+						Response.Body = MoveTemp(Request.Body);
+					}
+
 					if (TicketStatus.GetId() == FTicketStatus::EId::Content)
 					{
 						Response.Sample = TicketStatus.GetPerf().GetSample();
 					}
-
-					if (bError)
+					
+					if (TicketStatus.GetId() == FTicketStatus::EId::Error)
 					{
 						Response.Reason = TicketStatus.GetError().Reason;
 					}
 					else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 					{
 						Response.Reason = TEXT("Cancelled");
+					}
+					else if (!Request.ResponseMessage.IsEmpty())
+					{
+						Response.Reason = MoveTemp(Request.ResponseMessage);
 					}
 
 					FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
@@ -437,10 +486,15 @@ uint32 FMultiEndpointHttpClient::GetRetryLimitForRequest(const FRequest& Request
 	return Config.MaxRetryCount == -1 ? Request.Connection.HostGroup.Hosts().Num() : Config.MaxRetryCount;
 }
 
-void FMultiEndpointHttpClient::Log(const FRequest& Request) const
+void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const
 {
 #if !NO_LOGGING
-	if (Config.LogCategory == nullptr || Config.LogCategory->IsSuppressed(Config.LogVerbosity))
+
+	using namespace UE::IoStore::HTTP;
+	 
+	const ELogVerbosity::Type Verbosity = !GIaxWarnOnFailure || IsHttpStatusOk(Request.StatusCode) ? Config.LogVerbosity : ELogVerbosity::Type::Warning;
+
+	if (Config.LogCategory == nullptr || Config.LogCategory->IsSuppressed(Verbosity))
 	{
 		return;
 	}
@@ -448,15 +502,30 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 	const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime);
 	const uint64 Size = Request.Body.GetSize() >> 10;
 
-	FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), Config.LogVerbosity,
-		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)"),
+	TStringBuilder<256> Reason;
+	if (TicketStatus.GetId() == FTicketStatus::EId::Error)
+	{
+		Reason << TEXT(" ") << TicketStatus.GetError().Reason;
+	}
+	else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
+	{
+		Reason << TEXT(" Cancelled");
+	}
+	else if (!Request.ResponseMessage.IsEmpty())
+	{
+		Reason << TEXT(" ") << Request.ResponseMessage;
+	}
+
+	FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), Verbosity,
+		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)%s"),
 		Request.StatusCode,
 		DurationMs,
 		Size,
 		CDNCacheStatusToString(Request.CDNCacheStatus),
 		WriteToString<512>(Request.Connection.HostGroup.Host(Request.Host), Request.RelativeUrl).ToString(),
 		Request.RetryCount,
-		GetRetryLimitForRequest(Request)
+		GetRetryLimitForRequest(Request),
+		*Reason
 	);
 
 #endif //!NO_LOGGING
