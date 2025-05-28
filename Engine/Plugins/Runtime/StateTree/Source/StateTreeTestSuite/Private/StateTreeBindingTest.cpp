@@ -339,11 +339,8 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 		ObjectB = nullptr;
 		Source.Object = nullptr;
 
-		// Run a garbage collection pass here when possible. (Garbage collection isn't allowed inside an AutoRTFM transaction.)
-		if (!AutoRTFM::IsTransactional())
-		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		}
+		// @todo: Avoid relying on GC within this test.
+		TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 		FStateTreeTest_PropertyCopyObjects TargetC;
 		bool bCopyResultC = true;

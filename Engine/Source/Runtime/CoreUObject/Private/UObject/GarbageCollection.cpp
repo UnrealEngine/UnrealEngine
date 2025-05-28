@@ -7,6 +7,7 @@
 #include "UObject/GarbageCollection.h"
 #include "Algo/Find.h"
 #include "Async/UniqueLock.h"
+#include "AutoRTFM.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/Deque.h"
 #include "Containers/StaticBitArray.h"
@@ -6195,7 +6196,14 @@ bool TryCollectGarbage(EObjectFlags KeepFlags, bool bPerformFullPurge)
 	if (GIsInitialLoad)
 	{
 		// During initial load classes may not yet have their GC token streams assembled
-		UE_LOG(LogGarbage, Log, TEXT("Skipping CollectGarbage() call during initial load. It's not safe."));
+		UE_LOG(LogGarbage, Log, TEXT("Skipping TryCollectGarbage() call during initial load. It's not safe."));
+		return false;
+	}
+
+	if (AutoRTFM::IsTransactional())
+	{
+		// Memory cannot be freed within a transaction as this would prevent us from rolling back to the initial state.
+		UE_LOG(LogGarbage, Log, TEXT("TryCollectGarbage: skipping garbage collection because an AutoRTFM transaction is active."));
 		return false;
 	}
 
