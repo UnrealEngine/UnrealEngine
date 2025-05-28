@@ -794,6 +794,26 @@ EGraphZoomLimitHandling UNiagaraEditorSettings::GetScriptEditorZoomLimitHandling
 	return ScriptGraphZoomLimitHandling;
 }
 
+bool UNiagaraEditorSettings::IsCurveInputSnapEnabled() const
+{
+	return CurveEditorSharedSettings.bCurveInputSnapEnabled;
+}
+
+bool UNiagaraEditorSettings::IsCurveOutputSnapEnabled() const
+{
+	return CurveEditorSharedSettings.bCurveOutputSnapEnabled;
+}
+
+void UNiagaraEditorSettings::SetCurveInputSnapEnabled(bool bEnabled)
+{
+	CurveEditorSharedSettings.bCurveInputSnapEnabled = bEnabled;
+}
+
+void UNiagaraEditorSettings::SetCurveOutputSnapEnabled(bool bEnabled)
+{
+	CurveEditorSharedSettings.bCurveOutputSnapEnabled = bEnabled;
+}
+
 bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& InObject, TSet<const UObject*>& CheckedObjects) const
 {
 	CheckedObjects.Add(&InObject);

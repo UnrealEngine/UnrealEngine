@@ -862,9 +862,16 @@ public:
 			InitializeView();
 		}
 
+		UNiagaraEditorSettings* EditorSettings = GetMutableDefault<UNiagaraEditorSettings>();
 		CurveEditor = MakeShared<FCurveEditor>();
 		FCurveEditorInitParams InitParams;
 		CurveEditor->InitCurveEditor(InitParams);
+		TAttribute<bool>::FGetter InputSnapEnabledGetter = TAttribute<bool>::FGetter::CreateUObject(EditorSettings, &UNiagaraEditorSettings::IsCurveInputSnapEnabled);
+		TAttribute<bool>::FGetter OutputSnapEnabledGetter = TAttribute<bool>::FGetter::CreateUObject(EditorSettings, &UNiagaraEditorSettings::IsCurveOutputSnapEnabled);
+		CurveEditor->InputSnapEnabledAttribute = TAttribute<bool>::Create(InputSnapEnabledGetter);
+		CurveEditor->OutputSnapEnabledAttribute = TAttribute<bool>::Create(OutputSnapEnabledGetter);
+		CurveEditor->OnInputSnapEnabledChanged.BindUObject(EditorSettings, &UNiagaraEditorSettings::SetCurveInputSnapEnabled);
+		CurveEditor->OnOutputSnapEnabledChanged.BindUObject(EditorSettings, &UNiagaraEditorSettings::SetCurveOutputSnapEnabled);
 		CurveEditor->GridLineLabelFormatXAttribute = LOCTEXT("GridXLabelFormat", "{0}");
 
 		// Initialize our bounds at slightly larger than default to avoid clipping the tabs on the color widget.

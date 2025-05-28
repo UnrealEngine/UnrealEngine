@@ -318,6 +318,18 @@ struct FNiagaraViewportSharedSettings
 	bool bShowStatelessInfo = true;
 };
 
+USTRUCT()
+struct FNiagaraCurveEditorSharedSettings
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(Config)
+	bool bCurveInputSnapEnabled = false;
+
+	UPROPERTY(Config)
+	bool bCurveOutputSnapEnabled = false;
+};
+
 FORCEINLINE uint32 GetTypeHash(const FNiagaraNamespaceMetadata& NamespaceMetaData)
 {
 	return GetTypeHash(NamespaceMetaData.GetGuid());
@@ -405,7 +417,7 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Niagara Graph")
 	EGraphZoomLimitHandling ScriptGraphZoomLimitHandling = EGraphZoomLimitHandling::Default;
-
+	
 	NIAGARAEDITOR_API TArray<float> GetPlaybackSpeeds() const;
 
 	/** Gets whether or not auto-compile is enabled in the editors. */
@@ -533,6 +545,12 @@ public:
 	NIAGARAEDITOR_API bool GetForceSilentLoadingOfCachedAssets() const { return bForceSilentLoadingOfCachedAssets; }
 
 	NIAGARAEDITOR_API EGraphZoomLimitHandling GetScriptEditorZoomLimitHandling() const;
+
+	NIAGARAEDITOR_API bool IsCurveInputSnapEnabled() const;
+	NIAGARAEDITOR_API bool IsCurveOutputSnapEnabled() const;
+	NIAGARAEDITOR_API void SetCurveInputSnapEnabled(bool bEnabled);
+	NIAGARAEDITOR_API void SetCurveOutputSnapEnabled(bool bEnabled);
+
 private:
 	NIAGARAEDITOR_API bool IsAllowedObjectByClassUsageInternal(const UObject& InObject, TSet<const UObject*>& CheckedObjects) const;
 	NIAGARAEDITOR_API bool IsAllowedAssetObjectByClassUsageInternal(const UObject& InAssetObject, TSet<const UObject*>& CheckedAssetObjects) const;
@@ -609,6 +627,9 @@ private:
 
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	TArray<FNiagaraCurveTemplate> CurveTemplates;
+
+	UPROPERTY(config)
+	FNiagaraCurveEditorSharedSettings CurveEditorSharedSettings;
 	
 	UPROPERTY(config)
 	FNiagaraViewportSharedSettings ViewportSettings;
