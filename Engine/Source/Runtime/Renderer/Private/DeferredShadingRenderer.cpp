@@ -2833,7 +2833,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 		}
 
-		if (bUseGBuffer)
+		if (bRenderDeferredLighting)
 		{
 			// mark GBufferA for saving for next frame if it's needed
 			ExtractNormalsForNextFrameReprojection(GraphBuilder, SceneTextures, Views);
