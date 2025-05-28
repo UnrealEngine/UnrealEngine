@@ -119,12 +119,16 @@ protected:
 	uint32 CountSourceFiles(FMemAllocNode& MemAllocNode);
 
 	virtual void ExtendMenu(TSharedRef<FExtender> Extender) override;
-	bool BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuilder, const TraceServices::FCallstack& Callstack);
-	void BuildOpenSourceSubMenu(FMenuBuilder& MenuBuilder, bool bIsAllocCallstack);
+	enum class ESourceSubMenuType : uint8 { OpenInSourceEditor, CopyToClipboard };
+	bool BuildOpenSourceSubMenuItems(FMenuBuilder& MenuBuilder, const TraceServices::FCallstack& Callstack, ESourceSubMenuType SourceSubMenuType);
+	void BuildOpenSourceSubMenu(FMenuBuilder& MenuBuilder, bool bIsAllocCallstack, ESourceSubMenuType SourceSubMenuType);
 	bool CanOpenCallstackFrameSourceFileInIDE() const;
 	void OpenCallstackFrameSourceFileInIDE();
 	FText GetSelectedCallstackFrameFileName() const;
 	void OpenSourceFileInIDE(const TCHAR* File, uint32 Line) const;
+	void CopySourceFileToClipboard(const TCHAR* File, uint32 Line) const;
+	void CopySelectedFilePathToClipboard() const;
+
 	void ExportMemorySnapshot() const;
 	bool IsExportMemorySnapshotAvailable() const;
 
