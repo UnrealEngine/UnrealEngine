@@ -122,6 +122,7 @@ struct FNiagaraRendererVariableInfo
 		check(int32(InGPUBufferOffset) < TNumericLimits<uint16>::Max());
 		check(int32(InNumComponents) <= TNumericLimits<uint16>::Max());
 	}
+	NIAGARA_API FNiagaraRendererVariableInfo(const FNiagaraDataSetCompiledData* CompiledData, const FNiagaraVariableBase& Variable);
 
 	FORCEINLINE int32 GetNumComponents() const { return NumComponents; }
 
