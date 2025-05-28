@@ -43,7 +43,7 @@ void SGraphTitleBarAddNewBookmark::Construct(const FArguments& InArgs)
 	Args.ButtonContent()
 	[
 		SNew(SImage)
-		.Image(FAppStyle::Get().GetBrush("GraphEditor.Bookmark"))
+		.Image(this, &SGraphTitleBarAddNewBookmark::GetAddButtonIcon)
 		.ColorAndOpacity(FSlateColor::UseForeground())
 	]
 	.MenuContent()
@@ -229,7 +229,7 @@ FText SGraphTitleBarAddNewBookmark::GetDefaultNameText() const
 	return ResultText;
 }
 
-FText SGraphTitleBarAddNewBookmark::GetAddButtonGlyph() const
+const FSlateBrush* SGraphTitleBarAddNewBookmark::GetAddButtonIcon() const
 {
 	TSharedPtr<FBlueprintEditor> EditorContext = EditorContextPtr.Pin();
 	if (EditorContext.IsValid())
@@ -238,11 +238,10 @@ FText SGraphTitleBarAddNewBookmark::GetAddButtonGlyph() const
 		EditorContext->GetViewBookmark(CurrentBookmarkId);
 		if (CurrentBookmarkId.IsValid())
 		{
-			return FText::FromString(FString(TEXT("\xf005"))); /*fa-star*/
+			return FAppStyle::Get().GetBrush("GraphEditor.Bookmark"); // Filled bookmark icon
 		}
 	}
-
-	return FText::FromString(FString(TEXT("\xf006"))); /*fa-star-o*/
+	return FAppStyle::Get().GetBrush("GraphEditor.Bookmark.Outline"); // Hollow bookmark icon
 }
 
 FText SGraphTitleBarAddNewBookmark::GetAddButtonLabel() const

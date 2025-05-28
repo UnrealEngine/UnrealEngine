@@ -4557,6 +4557,7 @@ void FStarshipEditorStyle::FStyle::SetupGraphEditorStyles()
 		
 		Set( "GraphEditor.ToggleHideUnrelatedNodes", new IMAGE_BRUSH_SVG( "Starship/GraphEditors/HideUnrelated", Icon20x20 ) );
 		Set( "GraphEditor.Bookmark", new IMAGE_BRUSH_SVG("Starship/Common/Bookmarks", Icon16x16) );
+		Set( "GraphEditor.Bookmark.Outline", new IMAGE_BRUSH_SVG("Starship/Common/BookmarksOutline", Icon16x16));
 
 		// Graph editor widgets
 		{

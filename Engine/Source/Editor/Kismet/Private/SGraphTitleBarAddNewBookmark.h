@@ -23,9 +23,9 @@ public:
 	void Construct(const FArguments& InArgs);
 
 protected:
-	FText GetAddButtonGlyph() const;
 	FText GetPopupTitleText() const;
 	FText GetDefaultNameText() const;
+	const FSlateBrush* GetAddButtonIcon() const;
 	FText GetAddButtonLabel() const;
 
 	void OnComboBoxOpened();
