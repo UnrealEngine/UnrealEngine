@@ -311,7 +311,7 @@ FGenericPlatformMallocCrash& FGenericPlatformMallocCrash::Get( FMalloc* MainMall
 void FGenericPlatformMallocCrash::SetAsGMalloc()
 {
 	InternalLock.Lock();
-	UE::Private::GMalloc = this;
+	FPlatformAtomics::InterlockedExchangePtr((void**)&UE::Private::GMalloc, this);
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
 		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
