@@ -98,6 +98,15 @@ class UCurveLinearColorAtlas : public UTexture2D
 	UFUNCTION(BlueprintCallable, Category = "Math|Curves")
 	ENGINE_API bool GetCurvePosition(UCurveLinearColor* InCurve, float& Position);
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	uint32 bIsDirty : 1;
+
+	uint32	bHasAnyDirtyTextures : 1;
+	uint32	bShowDebugColorsForNullGradients : 1;	// Renders alternate blue/yellow lines for empty gradients. Good for debugging, but turns off optimization for selective updates to gradients.
+
+	TArray<FFloat16Color> SrcData;
+#endif
 	UPROPERTY(EditAnywhere, Category = "Curves", DisplayName = "Texture Width")
 	uint32	TextureSize;						// Width of the lookup textures
 
@@ -130,4 +139,7 @@ protected:
 	ENGINE_API void RestoreCachedColorAdjustments();
 #endif
 
+#if WITH_EDITORONLY_DATA
+	FVector2D SizeXY;
+#endif
 };
