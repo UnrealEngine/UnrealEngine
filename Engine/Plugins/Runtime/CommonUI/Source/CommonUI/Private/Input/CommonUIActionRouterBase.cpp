@@ -1745,7 +1745,7 @@ void UCommonUIActionRouterBase::RefreshActionDomainLeafNodeConfig()
 		}
 		else
 		{
-			SetActiveUIInputConfig(FUIInputConfig(ActionDomainTable->InputMode, ActionDomainTable->MouseCaptureMode), ActionDomainTable);
+			SetActiveUIInputConfig(FUIInputConfig(ActionDomainTable->InputMode, ActionDomainTable->MouseCaptureMode, ActionDomainTable->bHideCursorDuringViewportCapture), ActionDomainTable);
 		}
 	}
 }
