@@ -4,6 +4,7 @@
 
 #include "ContentSources/IContentSource.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Experimental/ContentBrowserViewExtender.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
@@ -16,7 +17,7 @@ namespace UE::Editor::DataStorage
 
 	namespace QueryStack
 	{
-		class FRowViewNode;
+		class FRowArrayNode;
 	}
 }
 
@@ -145,10 +146,7 @@ namespace UE::Editor::ContentBrowser
 		TSharedPtr<DataStorage::ITableViewer> TableViewer;
 		
 		// Query stack used by the table viewer
-		TSharedPtr<DataStorage::QueryStack::FRowViewNode> RowQueryStack;
-
-		// The row handles of the items currently in the list
-		TArray<DataStorage::RowHandle> Rows;
+		TSharedPtr<DataStorage::QueryStack::FRowArrayNode> RowQueryStack;
 
 		// A map from row handle -> FAssetView item for lookups
 		TMap<DataStorage::RowHandle, TWeakPtr<FAssetViewItem>> ContentBrowserItemMap;

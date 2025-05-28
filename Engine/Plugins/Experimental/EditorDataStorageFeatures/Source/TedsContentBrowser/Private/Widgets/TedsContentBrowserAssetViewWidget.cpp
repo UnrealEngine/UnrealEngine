@@ -2,6 +2,8 @@
 
 #include "TedsContentBrowserAssetViewWidget.h"
 
+#include "TedsQueryNode.h"
+#include "TedsRowQueryResultsNode.h"
 #include "TedsRowViewNode.h"
 #include "ContentSources/IContentSource.h"
 #include "ContentSources/Columns/ContentSourcesColumns.h"
@@ -28,13 +30,11 @@ public:
 		using namespace UE::Editor::DataStorage;
 		Storage = Arguments._Storage;
 
-		FQueryDescription QueryDescription = Arguments._InitParams.QueryDescription;
-		
-		QueryHandle = Storage->RegisterQuery(MoveTemp(QueryDescription));
-		
-		RowView = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+		TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, Arguments._InitParams.QueryDescription);
 
+		// For now we just refresh the query on update every frame since this is a prototype, in the future we can use a monitor node if perf is a concern
+		RowView = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+		
 		TSharedPtr<SWidget> ChildWidget;
 
 		switch (Arguments._InitParams.TableViewMode)
@@ -65,34 +65,6 @@ public:
 		];
 	}
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
-	{
-		// On tick, we run the query again and update the query stack if the rows changed
-		
-		TSet<UE::Editor::DataStorage::RowHandle> NewRows;
-
-		using namespace UE::Editor::DataStorage;
-
-		Storage->RunQuery(QueryHandle,
-			Queries::CreateDirectQueryCallbackBinding([&NewRows]
-				(const UE::Editor::DataStorage::IDirectQueryContext& Context, const RowHandle*)
-				{
-					NewRows.Append(Context.GetRowHandles());
-				}));
-
-		// Check if the two sets are equal, i.e no changes and no need to update the table viewer
-		const bool bSetsEqual = (Rows_Set.Num() == NewRows.Num()) && Rows_Set.Includes(NewRows);
-
-		if (!bSetsEqual)
-		{
-			Rows_Set = NewRows;
-			Rows = Rows_Set.Array();
-			
-			RowView->ResetView(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
-				FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
-		}
-	}
-
 	virtual ~STableViewerWrapper() override
 	{
 		Storage->UnregisterQuery(QueryHandle);
@@ -102,7 +74,7 @@ private:
 	UE::Editor::DataStorage::QueryHandle QueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	TArray<UE::Editor::DataStorage::RowHandle> Rows;
 	TSet<UE::Editor::DataStorage::RowHandle> Rows_Set;
-	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowViewNode> RowView;
+	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowQueryResultsNode> RowView;
 	UE::Editor::DataStorage::ICoreProvider* Storage = nullptr;
 	
 };

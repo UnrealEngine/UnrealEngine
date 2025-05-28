@@ -16,6 +16,7 @@
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsRowArrayNode.h"
 #include "TedsRowViewNode.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -121,7 +122,12 @@ namespace UE::Editor::ContentBrowser
 			return;
 		}
 
-		Rows.Empty();
+		FRowHandleArray* Rows = RowQueryStack->GetMutableRows();
+		if (ensureMsgf(Rows, TEXT("Expected the row query stack to be mutable since it is used in the table viewer")))
+		{
+			Rows->Empty();
+		}
+		
 		ContentBrowserItemMap.Empty();
 
 		for(TSharedPtr<FAssetViewItem> Item : *InItemsSource)
@@ -134,8 +140,7 @@ namespace UE::Editor::ContentBrowser
 			AddRow(Item);
 		}
 
-		RowQueryStack->ResetView(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+		RowQueryStack->MarkDirty();
 	}
 
 	void FTedsContentBrowserViewExtender::AddRow(const TSharedPtr<FAssetViewItem>& Item)
@@ -145,7 +150,12 @@ namespace UE::Editor::ContentBrowser
 		if(DataStorage->IsRowAssigned(RowHandle))
 		{
 			ContentBrowserItemMap.Emplace(RowHandle, Item);
-			Rows.Add(RowHandle);
+			
+			FRowHandleArray* Rows = RowQueryStack->GetMutableRows();
+			if (ensureMsgf(Rows, TEXT("Expected the row query stack to be mutable since it is used in the table viewer")))
+			{
+				Rows->Add(RowHandle);
+			}
 		}
 	}
 
@@ -432,8 +442,7 @@ namespace UE::Editor::ContentBrowser
 		using namespace UE::Editor::DataStorage;
 		DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		
-		RowQueryStack = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
-			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+		RowQueryStack = MakeShared<QueryStack::FRowArrayNode>();
 	}
 
 	TSharedRef<SWidget> FTedsContentBrowserViewExtender::CreateView(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource)
