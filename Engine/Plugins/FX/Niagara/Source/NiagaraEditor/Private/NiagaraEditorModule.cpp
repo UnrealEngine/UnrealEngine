@@ -42,6 +42,7 @@
 #include "TypeEditorUtilities/NiagaraDataInterfaceCurveTypeEditorUtilities.h"
 #include "TypeEditorUtilities/NiagaraDistributionPropertyEditorUtilities.h"
 
+#include "NiagaraActorPlacement.h"
 #include "NiagaraSystemCompilingManager.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorCommands.h"
@@ -1631,6 +1632,8 @@ void FNiagaraEditorModule::StartupModule()
 
 void FNiagaraEditorModule::ShutdownModule()
 {
+	FNiagaraActorPlacement::Unregister();
+
 	MenuExtensibilityManager.Reset();
 	ToolBarExtensibilityManager.Reset();
 
@@ -1765,6 +1768,8 @@ void FNiagaraEditorModule::OnPostEngineInit()
 {
 	if (GIsEditor)
 	{
+		FNiagaraActorPlacement::Register();
+
 		UThumbnailManager::Get().RegisterCustomRenderer(UNiagaraEmitter::StaticClass(), UNiagaraEmitterThumbnailRenderer::StaticClass());
 		UThumbnailManager::Get().RegisterCustomRenderer(UNiagaraSystem::StaticClass(), UNiagaraSystemThumbnailRenderer::StaticClass());
 		bThumbnailRenderersRegistered = true;

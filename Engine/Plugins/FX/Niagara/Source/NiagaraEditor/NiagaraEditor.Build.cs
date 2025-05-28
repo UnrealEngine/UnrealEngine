@@ -53,6 +53,7 @@ public class NiagaraEditor : ModuleRules
 				"AssetTools",
 				"LevelSequence",
 				"SparseVolumeTexture",
+				"PlacementMode",
 				"EngineSettings",
 				"EditorConfig"
 			}
