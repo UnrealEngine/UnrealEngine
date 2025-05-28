@@ -3,6 +3,7 @@
 #include "SNiagaraOverviewInlineParameterBox.h"
 #include "Engine/Texture2D.h"
 #include "INiagaraEditorTypeUtilities.h"
+#include "Logging/StructuredLog.h"
 #include "NiagaraEditorWidgetsStyle.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraScriptSource.h"
