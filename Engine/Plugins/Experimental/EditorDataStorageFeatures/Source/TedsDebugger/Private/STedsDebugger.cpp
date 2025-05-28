@@ -35,7 +35,7 @@ STedsDebugger::~STedsDebugger()
 
 void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
-	// Create the tab manager for our sub tabsa
+	// Create the tab manager for our sub tabs
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(ConstructUnderMajorTab);
 	TabManager->SetAllowWindowMenuBar(true);
 
