@@ -80,28 +80,15 @@ static FLinearColor ClampNonNegative(const FLinearColor & InColor)
 
 FLinearColor UCurveLinearColor::GetLinearColorValue( float InTime ) const
 {
-	return GetAdjustedColorValue(InTime, false);
-	}
-
-FLinearColor UCurveLinearColor::GetClampedLinearColorValue(float InTime) const
-{
-	return GetAdjustedColorValue(InTime, true);
-}
-
-FLinearColor UCurveLinearColor::GetAdjustedColorValue(float InTime, bool bClampOver1Always) const
-{
-	// Logic copied from .\Engine\Source\Developer\TextureCompressor\Private\TextureCompressorModule.cpp , from AdjustColorsOld
-	//  @todo : see fixes in AdjustColorsNew
+	// Logic copied from .\Engine\Source\Developer\TextureCompressor\Private\TextureCompressorModule.cpp
 	FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
 	
 	// allow > 1.0 at this point but not < 0.0
 	//	we're just about to convert this RGB to HSV, that doesn't support negatives
 	OriginalColor = ClampNonNegative(OriginalColor);
 
-	// if bClampOver1Always , always clamp to stay in[ 0,1]
-	// else, Only clamp value if the color is input RGB <= 1 (fuzzy)
-	const bool bShouldClampValue = bClampOver1Always || 
-		( FMath::Max3(OriginalColor.R,OriginalColor.G,OriginalColor.B) < 1.0f+UE_KINDA_SMALL_NUMBER );
+	// Only clamp value if the color is RGB < 1
+	const bool bShouldClampValue = (OriginalColor.R <= 1.0f && OriginalColor.G <= 1.0f && OriginalColor.B <= 1.0f);
 
 	// Convert to HSV
 	FLinearColor HSVColor = OriginalColor.LinearRGBToHSV();
@@ -140,11 +127,93 @@ FLinearColor UCurveLinearColor::GetAdjustedColorValue(float InTime, bool bClampO
 	PixelHue += AdjustHue;
 
 	// Clamp HSV values
-	// HSVToLinearRGB now does the needed clamps, except for Value
+	{
+		PixelHue = FMath::Fmod(PixelHue, 360.0f);
+		if (PixelHue < 0.0f)
+		{
+			// Keep the hue value positive as HSVToLinearRGB prefers that
+			PixelHue += 360.0f;
+		}
+		PixelSaturation = FMath::Clamp(PixelSaturation, 0.0f, 1.0f);
+
 		if (bShouldClampValue)
 		{
 			PixelValue = FMath::Clamp(PixelValue, 0.0f, 1.0f);
 		}
+	}
+
+	// Convert back to a linear color
+	FLinearColor LinearColor = HSVColor.HSVToLinearRGB();
+
+	// Remap the alpha channel
+	LinearColor.A = FMath::Lerp(AdjustMinAlpha, AdjustMaxAlpha, OriginalColor.A);
+	return LinearColor;
+}
+
+
+FLinearColor UCurveLinearColor::GetClampedLinearColorValue(float InTime) const
+{
+	// Logic copied from .\Engine\Source\Developer\TextureCompressor\Private\TextureCompressorModule.cpp
+	FLinearColor OriginalColor = GetUnadjustedLinearColorValue(InTime);
+	
+	// allow > 1.0 at this point but not < 0.0
+	//	we're just about to convert this RGB to HSV, that doesn't support negatives
+	OriginalColor = ClampNonNegative(OriginalColor);
+
+	// Always clamp value
+	const bool bShouldClampValue = true;
+
+	// Convert to HSV
+	FLinearColor HSVColor = OriginalColor.LinearRGBToHSV();
+	float& PixelHue = HSVColor.R;
+	float& PixelSaturation = HSVColor.G;
+	float& PixelValue = HSVColor.B;
+
+	// Apply brightness adjustment
+	PixelValue *= AdjustBrightness;
+
+	// Apply brightness power adjustment
+	if (!FMath::IsNearlyEqual(AdjustBrightnessCurve, 1.0f, (float)UE_KINDA_SMALL_NUMBER) && AdjustBrightnessCurve != 0.0f)
+	{
+		// Raise HSV.V to the specified power
+		PixelValue = FMath::Pow(PixelValue, AdjustBrightnessCurve);
+	}
+
+	// Apply "vibrancy" adjustment
+	if (!FMath::IsNearlyZero(AdjustVibrance, (float)UE_KINDA_SMALL_NUMBER))
+	{
+		const float SatRaisePow = 5.0f;
+		const float InvSatRaised = FMath::Pow(1.0f - PixelSaturation, SatRaisePow);
+
+		const float ClampedVibrance = FMath::Clamp(AdjustVibrance, 0.0f, 1.0f);
+		const float HalfVibrance = ClampedVibrance * 0.5f;
+
+		const float SatProduct = HalfVibrance * InvSatRaised;
+
+		PixelSaturation += SatProduct;
+	}
+
+	// Apply saturation adjustment
+	PixelSaturation *= AdjustSaturation;
+
+	// Apply hue adjustment
+	PixelHue += AdjustHue;
+
+	// Clamp HSV values
+	{
+		PixelHue = FMath::Fmod(PixelHue, 360.0f);
+		if (PixelHue < 0.0f)
+		{
+			// Keep the hue value positive as HSVToLinearRGB prefers that
+			PixelHue += 360.0f;
+		}
+		PixelSaturation = FMath::Clamp(PixelSaturation, 0.0f, 1.0f);
+
+		if (bShouldClampValue)
+		{
+			PixelValue = FMath::Clamp(PixelValue, 0.0f, 1.0f);
+		}
+	}
 
 	// Convert back to a linear color
 	FLinearColor LinearColor = HSVColor.HSVToLinearRGB();
