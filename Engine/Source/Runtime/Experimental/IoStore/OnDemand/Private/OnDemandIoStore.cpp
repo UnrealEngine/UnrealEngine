@@ -1124,14 +1124,33 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 				if (NewHostGroup.IsOk())
 				{
 					Container->HostGroup = NewHostGroup.ConsumeValueOrDie();
-					if (FIoStatus Status = Container->HostGroup.Resolve(Args.HostGroup.Hosts()); !Status.IsOk())
+					TConstArrayView<FAnsiString> Hosts = Args.HostGroup.Hosts();
+#if !UE_BUILD_SHIPPING
+					TArray<FAnsiString> HostsOverride;
+					if (Container->HostGroupName == FOnDemandHostGroup::DefaultName)
+					{
+						FString HostValue;
+						if (FParse::Value(FCommandLine::Get(), TEXT("Iax.DefaultHostGroup="), HostValue))
+						{
+							TArray<FString> HostArray;
+							HostValue.ParseIntoArray(HostArray, TEXT(","), true);
+							for (FString& Host : HostArray)
+							{
+								Host.TrimStartAndEndInline();
+								HostsOverride.Add(FAnsiString(StringCast<ANSICHAR>(*Host)));
+							}
+							Hosts = HostsOverride; 
+						}
+					}
+#endif
+					if (FIoStatus Status = Container->HostGroup.Resolve(Hosts); !Status.IsOk())
 					{
 						return Status;
 					}
 
 					{
 						const FOnDemandHostGroup& HostGroup = Container->HostGroup.GetUnderlyingHostGroup();
-						TConstArrayView<FAnsiString> Hosts	= HostGroup.Hosts();
+						Hosts								= HostGroup.Hosts();
 						TStringBuilder<128> Sb;
 
 						UE_LOG(LogIoStoreOnDemand, Log, TEXT("Created new host group '%s'"), *Container->HostGroupName.ToString());

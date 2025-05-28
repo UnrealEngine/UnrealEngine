@@ -306,6 +306,20 @@ TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* Command
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
+	FString HostsOverride;
+	if (FParse::Value(CommandLine, TEXT("Iax.DefaultHostGroup="), HostsOverride))
+	{
+		OutConfig.DistributionUrl.Empty();
+		OutConfig.ServiceUrls.Empty();
+		HostsOverride.ParseIntoArray(OutConfig.ServiceUrls, TEXT(","), true);
+		for (FString& Host : OutConfig.ServiceUrls)
+		{
+			Host.TrimStartAndEndInline();
+		}
+	}
+#endif
+
 	return OutConfig;
 }
 
