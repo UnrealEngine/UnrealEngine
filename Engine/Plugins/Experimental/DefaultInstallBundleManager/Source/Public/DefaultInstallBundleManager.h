@@ -570,6 +570,7 @@ protected:
 
 	UE_API virtual TArray<TPair<FString, FPakMountOptions>> GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo);
 
+	virtual void OnPaksMountingInternal(FContentRequestRef Request, FBundleInfo& BundleInfo) {}
 	virtual void OnPaksMountedInternal(FContentRequestRef Request, FBundleInfo& BundleInfo) {}
 	virtual void OnPaksUnmountedInternal(FContentReleaseRequestRef Request, FBundleInfo& BundleInfo) {};
 
