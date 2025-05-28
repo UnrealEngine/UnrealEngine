@@ -187,10 +187,8 @@ class LIDARPOINTCLOUDRUNTIME_API ULidarPointCloudFileIO : public UExporter
 	GENERATED_UCLASS_BODY()
 
 private:
-	static ULidarPointCloudFileIO* Instance;
-
 	/** Links extensions to file handlers. */
-	TMap<FString, FLidarPointCloudFileIOHandler*> RegisteredHandlers;
+	static TMap<FString, FLidarPointCloudFileIOHandler*> RegisteredHandlers;
 
 public:
 	/**
