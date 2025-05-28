@@ -109,9 +109,9 @@ void FDataStreamTestUtil::AddDataStreamDefinition(const TCHAR* StreamName, const
 }
 
 // FReplicationSystemTestNode implementation
-FReplicationSystemTestNode::FReplicationSystemTestNode(bool bIsServer, const TCHAR* Name)
+FReplicationSystemTestNode::FReplicationSystemTestNode(bool bIsServer, const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
 {
-	Setup(bIsServer, Name);
+	Setup(bIsServer, Name, ParamsOverride);
 }
 
 FReplicationSystemTestNode::FReplicationSystemTestNode(FReplicationSystemTestNode::EDelaySetup)
@@ -155,6 +155,7 @@ void FReplicationSystemTestNode::Setup(bool bIsServer, const TCHAR* Name, const 
 		Params.InitialNetObjectListCount = ParamsOverride->InitialNetObjectListCount > 0 ? ParamsOverride->InitialNetObjectListCount : Params.InitialNetObjectListCount;
 		Params.NetObjectListGrowCount = ParamsOverride->NetObjectListGrowCount > 0 ? ParamsOverride->NetObjectListGrowCount : Params.NetObjectListGrowCount;
 		Params.bUseRemoteObjectReferences = ParamsOverride->bUseRemoteObjectReferences;
+		Params.bAllowParallelTasks = ParamsOverride->bAllowParallelTasks;
 	}
 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
@@ -519,8 +520,8 @@ bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* S
 // Class FReplicationSystemTestServer
 //*****************************************************************************
 
-FReplicationSystemTestServer::FReplicationSystemTestServer(const TCHAR* Name)
-	: FReplicationSystemTestNode(true, Name)
+FReplicationSystemTestServer::FReplicationSystemTestServer(const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride)
+	: FReplicationSystemTestNode(true, Name, ParamsOverride)
 {
 }
 
@@ -581,7 +582,7 @@ void FReplicationSystemServerClientTestFixture::SetUp()
 
 	NetTokenDataStoreUtil.SetUp();
 
-	Server = new FReplicationSystemTestServer(GetName());
+	Server = new FReplicationSystemTestServer(GetName(), &ServerParamsOverride);
 }
 
 void FReplicationSystemServerClientTestFixture::TearDown()
