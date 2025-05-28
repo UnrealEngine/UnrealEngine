@@ -2278,9 +2278,7 @@ UCurveLinearColorAtlasFactory::UCurveLinearColorAtlasFactory(const FObjectInitia
 	bEditAfterNew = true;
 	bEditorImport = false;
 
-	Width = 256;
-	Height = 256;
-	Format = 0;
+	Width = 64;
 }
 
 FText UCurveLinearColorAtlasFactory::GetDisplayName() const
@@ -2295,17 +2293,9 @@ uint32 UCurveLinearColorAtlasFactory::GetMenuCategories() const
 
 UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	// Do not create a texture with bad dimensions.
-	if ((Width & (Width - 1)) || (Height & (Height - 1)))
-	{
-		return nullptr;
-	}
-
 	UCurveLinearColorAtlas* Object = NewObject<UCurveLinearColorAtlas>(InParent, Class, Name, Flags);
-
-	Object->TextureSize = Width;
-	Object->TextureHeight = Height;
-	Object->bSquareResolution = (Width == Height);
+	
+	Object->TextureSize = FMath::Max(Width,2);
 
 	Object->UpdateTextures();
 
