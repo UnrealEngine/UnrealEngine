@@ -151,10 +151,10 @@ void UK2Node_HttpRequest::ExpandNode(FKismetCompilerContext& CompilerContext, UE
 		CallFromStructFunctionNode->AllocateDefaultPins();
 		CompilerContext.MessageLog.NotifyIntermediateObjectCreation(CallFromStructFunctionNode, this);
 
-		UEdGraphPin* InStructPin = CallFromStructFunctionNode->FindPinChecked(TEXT("InStruct"));
+		UEdGraphPin* InStructPin = CallFromStructFunctionNode->FindPinChecked(TEXT("Struct"));
 		InStructPin->PinType = GetBodyPin()->PinType;
 		
-		UEdGraphPin* OutJsonPin = CallFromStructFunctionNode->FindPinChecked(TEXT("OutJson"));
+		UEdGraphPin* OutJsonPin = CallFromStructFunctionNode->FindPinChecked(TEXT("OutJsonString"));
 
 		CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *CallFromStructFunctionNode->GetExecPin());
 		CompilerContext.MovePinLinksToIntermediate(*GetBodyPin(), *InStructPin);
