@@ -1592,9 +1592,6 @@ extern "C" {
 		BEGIN_HANDLE_INSTRUMENTATION(return);
 
 		AddCallstackFrame(Context, _ReturnAddress());
-		bool bHasAddedCallstackFrame = true;
-		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_RELEASE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
-
 		FSyncObjectRef Atomic = GetSyncObject(Context, addr);
 		Atomic->SyncRelease(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensBefore"));
 		Context.IncrementClock();
@@ -1608,9 +1605,6 @@ extern "C" {
 		BEGIN_HANDLE_INSTRUMENTATION(return);
 
 		AddCallstackFrame(Context, _ReturnAddress());
-		bool bHasAddedCallstackFrame = true;
-		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_ACQUIRE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
-
 		FSyncObjectRef Atomic = GetSyncObject(Context, addr);
 		Atomic->SyncAcquire(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensAfter"));
 		Context.IncrementClock();
