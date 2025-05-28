@@ -2773,8 +2773,13 @@ void FCookGenerationInfo::LegacyIterativeCookValidateOrClear(FGenerationHelper& 
 	}
 	bool bShouldLegacyIterativelySkip = bOutLegacyIterativeUnmodified;
 	ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(TargetPlatform);
-	PackageWriter.UpdatePackageModificationStatus(PackageData->GetPackageName(), bOutLegacyIterativeUnmodified,
-		bShouldLegacyIterativelySkip);
+	ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
+	Context.PackageName = PackageData->GetPackageName();
+	Context.bIncrementallyUnmodified = bOutLegacyIterativeUnmodified;
+	Context.bPreviouslyCooked = true;
+	Context.bInOutShouldIncrementallySkip = bShouldLegacyIterativelySkip;
+	PackageWriter.UpdatePackageModifiedStatus(Context);
+	bShouldLegacyIterativelySkip = Context.bInOutShouldIncrementallySkip;
 	if (bShouldLegacyIterativelySkip)
 	{
 		PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded);

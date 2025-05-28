@@ -113,10 +113,9 @@ public:
 	{
 		Inner->RemoveCookedPackages();
 	}
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-		bool& bInOutShouldIncrementallySkip) override
+	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context) override
 	{
-		Inner->UpdatePackageModificationStatus(PackageName, bIncrementallyUnmodified, bInOutShouldIncrementallySkip);
+		Inner->UpdatePackageModifiedStatus(Context);
 	}
 	virtual EPackageWriterResult BeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info) override
 	{

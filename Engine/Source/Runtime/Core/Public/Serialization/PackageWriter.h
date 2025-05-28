@@ -440,14 +440,25 @@ public:
 	 */
 	virtual void RemoveCookedPackages() = 0;
 
-	UE_DEPRECATED(5.4, "No longer called; override UpdatePackageModificationStatus instead")
-	virtual void MarkPackagesUpToDate(TArrayView<const FName> UpToDatePackages) {}
+	struct FUpdatePackageModifiedStatusContext
+	{
+		FName PackageName;
+		bool bIncrementallyUnmodified = false;
+		bool bPreviouslyCooked = false;
+		bool bInOutShouldIncrementallySkip = false;
+	};
 	/**
 	 * During incremental cooking, signal the cooked package has been checked for changes,
 	 * and decide whether it should be incrementally skipped.
 	 */
+	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
+	{
+	}
+	UE_DEPRECATED(5.4, "No longer called; override UpdatePackageModifiedStatus instead")
 	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-		bool& bInOutShouldIncrementallySkip) = 0;
+		bool& bInOutShouldIncrementallySkip)
+	{
+	}
 
 	struct FDeleteByFree
 	{

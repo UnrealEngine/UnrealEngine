@@ -7873,8 +7873,13 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 						PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
 					}
 					bool bShouldLegacyIterativeSkip = bLegacyIterativelyUnmodified;
-					PackageWriter.UpdatePackageModificationStatus(PackageName, bLegacyIterativelyUnmodified,
-						bShouldLegacyIterativeSkip);
+					ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
+					Context.PackageName = PackageName;
+					Context.bIncrementallyUnmodified = bLegacyIterativelyUnmodified;
+					Context.bPreviouslyCooked = true;
+					Context.bInOutShouldIncrementallySkip = bShouldLegacyIterativeSkip;
+					PackageWriter.UpdatePackageModifiedStatus(Context);
+					bShouldLegacyIterativeSkip = Context.bInOutShouldIncrementallySkip;
 					if (bShouldLegacyIterativeSkip && !bLegacyIterativelyUnmodified)
 					{
 						// Override the PackageWriter's request to skip the modified generator package, because we

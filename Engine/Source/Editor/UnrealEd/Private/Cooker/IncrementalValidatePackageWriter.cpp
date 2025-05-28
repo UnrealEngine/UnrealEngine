@@ -620,17 +620,16 @@ void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 	Super::Initialize(CookInfo);
 }
 
-void FIncrementalValidatePackageWriter::UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-	bool& bInOutShouldIncrementallySkip)
+void FIncrementalValidatePackageWriter::UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
 {
 	// We need to not skip previously cooked generator packages, if they were modified and we're read only we still
 	// need to cook them so we can investigate their generated packages. Look up whether they were a generator in
 	// the previous cook results.
 	bool bKnownGenerator = false;
-	if (bIncrementallyUnmodified)
+	if (Context.bIncrementallyUnmodified)
 	{
 		// GenerationHelpers were created for previously cooked generators by UCOTFS::PopulateCookedPackages.
-		UE::Cook::FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
+		UE::Cook::FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(Context.PackageName);
 		if (PackageData)
 		{
 			TRefCountPtr<UE::Cook::FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
@@ -645,31 +644,45 @@ void FIncrementalValidatePackageWriter::UpdatePackageModificationStatus(FName Pa
 	{
 	case EPhase::AllInOnePhase:		
 		// Save the input value for bIncrementallyUnmodified, and report skippable for the modified if possible
-		if (bIncrementallyUnmodified)
+		if (Context.bIncrementallyUnmodified)
 		{
-			SetPackageStatus(PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
-			bInOutShouldIncrementallySkip = false;
+			SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
+			Context.bInOutShouldIncrementallySkip = false;
 		}
 		else
 		{
-			SetPackageStatus(PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
+			if (Context.bPreviouslyCooked)
+			{
+				SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_Cooked);
+			}
+			else
+			{
+				SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_NotCooked);
+			}
 			if (!bKnownGenerator && bReadOnly)
 			{
-				bInOutShouldIncrementallySkip = true;
+				Context.bInOutShouldIncrementallySkip = true;
 			}
 		}
 		break;
 	case EPhase::Phase1:
 		// Save the incrementally unmodified packages to verify their diffs. Skip the non-generator incrementally
 		// modified packages. Do not skip generator packages; we need to save them to test their generated packages.
-		bInOutShouldIncrementallySkip = !bIncrementallyUnmodified && !bKnownGenerator;
-		if (!bIncrementallyUnmodified)
+		Context.bInOutShouldIncrementallySkip = !Context.bIncrementallyUnmodified && !bKnownGenerator;
+		if (!Context.bIncrementallyUnmodified)
 		{
-			SetPackageStatus(PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
+			if (Context.bPreviouslyCooked)
+			{
+				SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_Cooked);
+			}
+			else
+			{
+				SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_NotCooked);
+			}
 		}
 		else
 		{
-			SetPackageStatus(PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
+			SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
 		}
 		break;
 	case EPhase::Phase2:
@@ -679,8 +692,8 @@ void FIncrementalValidatePackageWriter::UpdatePackageModificationStatus(FName Pa
 		// is responsible for getting those resaved. Reexecute save for the packages that were IncrementalFailed
 		// from phase1, so we can test whether they are indeterministic. Always save generators so we can
 		// test their generated packages.
-		EPackageStatus PackageStatus = GetPackageStatus(PackageName);
-		bInOutShouldIncrementallySkip =
+		EPackageStatus PackageStatus = GetPackageStatus(Context.PackageName);
+		Context.bInOutShouldIncrementallySkip =
 			(PackageStatus == EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified
 				|| PackageStatus == EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList)
 			&& !bKnownGenerator;
@@ -691,10 +704,11 @@ void FIncrementalValidatePackageWriter::UpdatePackageModificationStatus(FName Pa
 		break;
 	}
 
-	bool bInnerIncrementallyUnmodified = bInOutShouldIncrementallySkip;
-	bool bInnerInOutShouldIncrementallySkip = bInOutShouldIncrementallySkip;
-	Inner->UpdatePackageModificationStatus(PackageName, bInnerIncrementallyUnmodified, bInnerInOutShouldIncrementallySkip);
-	checkf(bInnerInOutShouldIncrementallySkip == bInnerIncrementallyUnmodified,
+	FUpdatePackageModifiedStatusContext InnerContext = Context;
+	InnerContext.bIncrementallyUnmodified = Context.bInOutShouldIncrementallySkip;
+	InnerContext.bInOutShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
+	Inner->UpdatePackageModifiedStatus(InnerContext);
+	checkf(InnerContext.bInOutShouldIncrementallySkip == InnerContext.bIncrementallyUnmodified,
 		TEXT("FIncrementalValidatePackageWriter is not supported with an Inner that modifies bInOutShouldIncrementallySkip."));
 }
 
@@ -745,7 +759,7 @@ void FIncrementalValidatePackageWriter::BeginCook(const FCookInfo& Info)
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 				LogIncrementalValidate, Display,
 				TEXT("%d packages were found during Phase1 to be modified or new and will be resaved."),
-				StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify]);
+				StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked]);
 			break;
 		}
 	default:
@@ -770,7 +784,7 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
 			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositive: %d."),
-			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify], 
+			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList],
@@ -840,7 +854,7 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
 			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositiveOrIndeterminism: %d."),
-			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify],
+			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList],
@@ -858,7 +872,7 @@ void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
 			LogIncrementalValidate, Display,
 			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. Indeterminism: %d. IncrementalSkipFalsePositive: %d."),
-			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify],
+			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify_Cooked],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList],
@@ -978,12 +992,11 @@ bool FIncrementalValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackage
 			}
 			else if (!bNewPackage)
 			{
-
 				SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified);
 			}
 			else
 			{
-				SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
+				SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_Cooked);
 			}
 
 			if (bReadOnly)
@@ -1049,7 +1062,7 @@ bool FIncrementalValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackage
 			// New packages need to be resaved in Phase2; for our purposes they are equivalent
 			// to a package that the IncrementalCook detected as modified.
 			// Do not add an entry for it in our results for incremental packages, and do not resave it in this pass
-			SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
+			SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredModified_WillNotVerify_Cooked);
 			return false;
 		}
 	case EPhase::Phase2:
@@ -1218,7 +1231,8 @@ void FIncrementalValidatePackageWriter::SetPackageStatus(FName PackageName, EPac
 	switch (NewStatus)
 	{
 	case EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified: [[fallthrough]];
-	case EPackageStatus::DeclaredModified_WillNotVerify:
+	case EPackageStatus::DeclaredModified_WillNotVerify_Cooked: [[fallthrough]];
+	case EPackageStatus::DeclaredModified_WillNotVerify_NotCooked:
 		// For the non-error cases, clear the AssetClass so that we don't waste bandwidth or diskspace to store it.
 		Info.AssetClass = FTopLevelAssetPath();
 		break;

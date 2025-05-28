@@ -45,16 +45,13 @@ public:
 	// ICookedPackageWriter
 	virtual FCookCapabilities GetCookCapabilities() const override;
 	virtual void Initialize(const FCookInfo& CookInfo) override;
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-		bool& bInOutShouldIncrementallySkip) override;
+	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context) override;
 	virtual void BeginCook(const FCookInfo& Info) override;
 	virtual void EndCook(const FCookInfo& Info) override;
 	virtual void UpdateSaveArguments(FSavePackageArgs& SaveArgs) override;
 	virtual bool IsAnotherSaveNeeded(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs) override;
 
 protected:
-	enum class EPackageStatus : uint8;
-
 	enum class ESaveAction : uint8
 	{
 		CheckForDiffs,
@@ -71,7 +68,8 @@ protected:
 		DeclaredUnmodified_FoundModified_FalsePositive,
 		DeclaredUnmodified_FoundModified_OnIgnoreList,
 		DeclaredUnmodified_NotYetProcessed,
-		DeclaredModified_WillNotVerify,
+		DeclaredModified_WillNotVerify_NotCooked,
+		DeclaredModified_WillNotVerify_Cooked,
 		Count
 	};
 

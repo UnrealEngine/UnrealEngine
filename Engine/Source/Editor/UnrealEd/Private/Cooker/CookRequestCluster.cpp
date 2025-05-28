@@ -2170,6 +2170,9 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 		ECookResult CookResult =
 			QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
 			? ECookResult::Succeeded : ECookResult::Failed;
+		bool bPreviouslyCooked =
+			(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
+			| (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error);
 		if (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error)
 		{
 			// Recook packages with errors even if they have not changed, so that the error is not hidden from
@@ -2192,8 +2195,38 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 
 		if (Cluster.TraversalMarkCookable())
 		{
-			PackageWriter->UpdatePackageModificationStatus(PackageName, bIncrementallyUnmodified,
-				bShouldIncrementallySkip);
+			ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
+			Context.PackageName = PackageName;
+			check(!bIncrementallyUnmodified || !QueryPlatformData.bIncrementallyModifiedInstigated);
+			Context.bIncrementallyUnmodified = bIncrementallyUnmodified;
+			Context.bPreviouslyCooked = bPreviouslyCooked;
+			Context.bInOutShouldIncrementallySkip = bShouldIncrementallySkip;
+			PackageWriter->UpdatePackageModifiedStatus(Context);
+			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
+		
+#if ENABLE_COOK_STATS
+			if (PlatformIndex == FirstSessionPlatformIndex && QueryPlatformData.bIncrementallyModifiedInstigated &&
+				bPreviouslyCooked)
+			{
+				FTopLevelAssetPath AssetClassPath;
+				FARFilter PackageNameFilter;
+				PackageNameFilter.PackageNames.Add(PackageData->GetPackageName());
+				Cluster.AssetRegistry.EnumerateAssets(PackageNameFilter, [&AssetClassPath](const FAssetData& AssetData)
+					{
+						AssetClassPath = AssetData.AssetClassPath;
+						return false;
+					});
+
+				if (AssetClassPath.IsValid())
+				{
+					++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
+				}
+				else
+				{
+					++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
+				}
+			}
+#endif
 		}
 
 		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;
@@ -2273,28 +2306,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						false /* bIncrementallySkipped */);
 				}
-
-#if ENABLE_COOK_STATS
-				if (PlatformIndex == FirstSessionPlatformIndex &&
-					QueryPlatformData.bIncrementallyModifiedInstigated &&
-					(QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
-						|| QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error))
-				{
-					FTopLevelAssetPath AssetClassPath;
-					FARFilter PackageNameFilter;
-					PackageNameFilter.PackageNames.Add(PackageData->GetPackageName());
-					Cluster.AssetRegistry.EnumerateAssets(PackageNameFilter, [&AssetClassPath](const FAssetData& AssetData)
-						{
-							AssetClassPath = AssetData.AssetClassPath;
-							return false;
-						});
-
-					if (AssetClassPath.IsValid())
-					{
-						++DetailedCookStats::NumPackagesIncrementallyModifiedByClass.FindOrAdd(AssetClassPath, 0);
-					}
-				}
-#endif
 			}
 		}
 	}

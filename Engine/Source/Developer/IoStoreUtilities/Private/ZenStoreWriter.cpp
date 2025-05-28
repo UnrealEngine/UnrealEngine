@@ -1371,12 +1371,11 @@ void FZenStoreWriter::RemoveCookedPackages()
 	PackageNameToIndex.Empty();
 }
 
-void FZenStoreWriter::UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
-	bool& bInOutShouldIncrementallySkip)
+void FZenStoreWriter::UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::UpdatePackageModificationStatus);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FZenStoreWriter::UpdatePackageModifiedStatus);
 
-	if (!bIncrementallyUnmodified)
+	if (!Context.bIncrementallyUnmodified)
 	{
 		return;
 	}
@@ -1385,13 +1384,13 @@ void FZenStoreWriter::UpdatePackageModificationStatus(FName PackageName, bool bI
 
 	{
 		FWriteScopeLock _(EntriesLock);
-		int32* Index = PackageNameToIndex.Find(PackageName);
+		int32* Index = PackageNameToIndex.Find(Context.PackageName);
 		if (!Index)
 		{
-			if (!FPackageName::IsScriptPackage(WriteToString<128>(PackageName)))
+			if (!FPackageName::IsScriptPackage(WriteToString<128>(Context.PackageName)))
 			{
-				UE_LOG(LogZenStoreWriter, Verbose, TEXT("UpdatePackageModificationStatus called with package %s that is not in the oplog."),
-					*PackageName.ToString());
+				UE_LOG(LogZenStoreWriter, Verbose, TEXT("UpdatePackageModifiedStatus called with package %s that is not in the oplog."),
+					*Context.PackageName.ToString());
 			}
 			return;
 		}

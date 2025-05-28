@@ -506,11 +506,6 @@ void FLooseCookedPackageWriter::RemoveCookedPackagesByPackageName(TArrayView<con
 	}
 }
 
-void FLooseCookedPackageWriter::UpdatePackageModificationStatus(FName PackageName,
-	bool bIncrementallyUnmodified, bool& bInOutShouldIncrementallySkip)
-{
-}
-
 TFuture<FCbObject> FLooseCookedPackageWriter::WriteMPCookMessageForPackage(FName PackageName)
 {
 	FCbFieldIterator OplogEntryField;

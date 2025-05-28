@@ -1160,7 +1160,8 @@ void OutputIncrementalCookStats()
 		UE_LOG(LogCookStats, Display, TEXT("\tTotal, %u"), NumPackagesIncrementallyModifiedByClassSum);
 		for (const TPair<FTopLevelAssetPath, uint32>& Pair : ClassAndNums)
 		{
-			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"), *Pair.Key.ToString(), Pair.Value);
+			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"),
+				Pair.Key.IsValid() ? *Pair.Key.ToString() : TEXT("<UnknownClass>"), Pair.Value);
 		}
 	}
 }
