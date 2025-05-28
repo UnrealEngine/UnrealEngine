@@ -3,7 +3,6 @@
 #include "SStaticMeshEditorViewport.h"
 
 #include "AdvancedPreviewSceneMenus.h"
-#include "SStaticMeshEditorViewportToolBar.h"
 #include "StaticMeshViewportLODCommands.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -91,7 +90,7 @@ void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ov
 	Overlay->AddSlot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Left)
-		.Padding(TAttribute<FMargin>(this, &SStaticMeshEditorViewport::GetOverlayMargin))
+		.Padding(6.f)
 		[
 			SNew(SBorder)
 			.BorderImage( FAppStyle::Get().GetBrush( "FloatingBorder" ) )
@@ -323,13 +322,6 @@ void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
 	{
 		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
 	}
-}
-
-FMargin SStaticMeshEditorViewport::GetOverlayMargin() const
-{
-	return UE::UnrealEd::ShowOldViewportToolbars()
-			 ? FMargin(6.0f, 36.0f, 6.0f, 6.0f)
-			 : FMargin(6.0f);
 }
 
 void SStaticMeshEditorViewport::UpdatePreviewSocketMeshes()
@@ -740,30 +732,6 @@ TSharedRef<FEditorViewportClient> SStaticMeshEditorViewport::MakeEditorViewportC
 	EditorViewportClient->VisibilityDelegate.BindSP( this, &SStaticMeshEditorViewport::IsVisible );
 
 	return EditorViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SStaticMeshEditorViewport::MakeViewportToolbar()
-{
-	TSharedRef<SStaticMeshEditorViewportToolbar> OldViewportToolbar =
-		SNew(SStaticMeshEditorViewportToolbar, SharedThis(this))
-			.Visibility_Lambda(
-				[this]() -> EVisibility
-				{
-					return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-				}
-			);
-
-	// clang-format off
-	return SNew(SVerticalBox)
-		.Visibility( EVisibility::SelfHitTestInvisible )
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0, 1.0f, 0, 0)
-		.VAlign(VAlign_Top)
-		[
-			OldViewportToolbar
-		];
-	// clang-format on
 }
 
 TSharedPtr<IPreviewProfileController> SStaticMeshEditorViewport::CreatePreviewProfileController()

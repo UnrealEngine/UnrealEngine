@@ -31,7 +31,6 @@ public:
 
 	// SAssetEditorViewport
 	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual bool IsVisible() const override;

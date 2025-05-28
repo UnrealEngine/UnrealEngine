@@ -28,7 +28,6 @@
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraSystemEditorViewportToolbarSections.h"
 #include "PreviewProfileController.h"
-#include "SNiagaraSystemViewportToolBar.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
@@ -1235,12 +1234,6 @@ TSharedRef<FEditorViewportClient> SNiagaraSystemViewport::MakeEditorViewportClie
 	return SystemViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SNiagaraSystemViewport::MakeViewportToolbar()
-{
-	// return SNew(SNiagaraSystemViewportToolBar)
-	//.Viewport(SharedThis(this));
-	return SNew(SBox);
-}
 TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 {
 	// Register the viewport toolbar if another viewport hasn't already (it's shared).
@@ -1383,20 +1376,6 @@ FText SNiagaraSystemViewport::GetViewportCompileStatusText() const
 
 void SNiagaraSystemViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
 {
-	// clang-format off
-	Overlay->AddSlot()
-	.VAlign(VAlign_Top)
-	[
-		SNew(SNiagaraSystemViewportToolBar, SharedThis(this))
-		.Sequencer(Sequencer)
-		.Visibility_Lambda([]()
-			{
-				return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-			}
-		)
-	];
-	// clang-format on
-
 	Overlay->AddSlot()
 	.VAlign(VAlign_Center)
 	.HAlign(HAlign_Center)
@@ -1627,13 +1606,6 @@ TSharedRef<FEditorViewportClient> SNiagaraBaselineViewport::MakeEditorViewportCl
 	return SystemViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SNiagaraBaselineViewport::MakeViewportToolbar()
-{
-	//return SNew(SNiagaraSystemViewportToolBar)
-	//.Viewport(SharedThis(this));
-	return SNew(SBox);
-}
-
 EVisibility SNiagaraBaselineViewport::OnGetViewportContentVisibility() const
 {
 	EVisibility BaseVisibility = SEditorViewport::OnGetViewportContentVisibility();
@@ -1642,15 +1614,6 @@ EVisibility SNiagaraBaselineViewport::OnGetViewportContentVisibility() const
 		return BaseVisibility;
 	}
 	return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-void SNiagaraBaselineViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
-{
-// 	Overlay->AddSlot()
-// 		.VAlign(VAlign_Top)
-// 		[
-// 			SNew(SNiagaraSystemViewportToolBar, SharedThis(this))
-// 		];
 }
 
 void SNiagaraBaselineViewport::Init(TSharedPtr<SWindow>& InOwnerWindow)

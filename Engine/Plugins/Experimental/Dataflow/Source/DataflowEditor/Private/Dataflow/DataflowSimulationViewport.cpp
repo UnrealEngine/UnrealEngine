@@ -14,7 +14,6 @@
 #include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationPanel.h"
-#include "Dataflow/DataflowSimulationViewportToolbar.h"
 #include "Dataflow/DataflowSimulationVisualization.h"
 #include "ToolMenus.h"
 #include "LODSyncInterface.h"
@@ -117,11 +116,6 @@ FText SDataflowSimulationViewport::GetDisplayString() const
 	}
 	
 	return DisplayText;
-}
-
-TSharedPtr<SWidget> SDataflowSimulationViewport::MakeViewportToolbar()
-{
-	return SNew(SDataflowSimulationViewportToolBar, SharedThis(this)).CommandList(CommandList);
 }
 
 TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()

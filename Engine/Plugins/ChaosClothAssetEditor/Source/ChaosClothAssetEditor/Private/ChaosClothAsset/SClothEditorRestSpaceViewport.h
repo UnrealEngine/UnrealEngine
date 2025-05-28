@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
-#include "SClothEditorRestSpaceViewportToolBar.h"
 
 class UChaosClothAssetEditorMode;
 namespace UE::Chaos::ClothAsset { class FChaosClothEditorRestSpaceViewportClient; }
@@ -23,7 +22,6 @@ public:
 
 	// SEditorViewport
 	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual void OnFocusViewportToSelection() override;

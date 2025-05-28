@@ -339,11 +339,6 @@ TSharedRef<FEditorViewportClient> STG_EditorViewport::MakeEditorViewportClient()
 	return EditorViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> STG_EditorViewport::MakeViewportToolbar()
-{
-	return SNew(STG_EditorViewportToolBar, SharedThis(this));
-}
-
 TSharedPtr<SWidget> STG_EditorViewport::BuildViewportToolbar()
 {
 	const FName ToolbarName = FName("TextureGraph.ViewportToolbar");

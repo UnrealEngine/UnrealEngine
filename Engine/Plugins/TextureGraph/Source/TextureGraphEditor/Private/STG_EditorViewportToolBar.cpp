@@ -140,42 +140,4 @@ void STG_EditorViewportRenderModeToolBar::Init()
 #endif 
 }
 
-// STG_EditorViewportToolBar
-
-void STG_EditorViewportToolBar::Construct(const FArguments& InArgs, TSharedPtr<class STG_EditorViewport> InViewport)
-{
-	SCommonEditorViewportToolbarBase::Construct(SCommonEditorViewportToolbarBase::FArguments().PreviewProfileController(MakeShared<FPreviewProfileController>()), InViewport);
-}
-
-TSharedRef<SWidget> STG_EditorViewportToolBar::GenerateShowMenu() const
-{
-	GetInfoProvider().OnFloatingButtonClicked();
-
-	TSharedRef<SEditorViewport> ViewportRef = GetInfoProvider().GetViewportWidget();
-
-	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder ShowMenuBuilder(bInShouldCloseWindowAfterMenuSelection, ViewportRef->GetCommandList());
-	{
-		auto Commands = FTG_EditorCommands::Get();
-
-		ShowMenuBuilder.AddMenuEntry(Commands.TogglePreviewGrid);
-		ShowMenuBuilder.AddMenuEntry(Commands.TogglePreviewBackground);
-	}
-
-	return ShowMenuBuilder.MakeWidget();
-}
-
-bool STG_EditorViewportToolBar::IsViewModeSupported(EViewModeIndex ViewModeIndex) const 
-{
-	switch (ViewModeIndex)
-	{
-	case VMI_PrimitiveDistanceAccuracy:
-	case VMI_MeshUVDensityAccuracy:
-	case VMI_RequiredTextureResolution:
-		return false;
-	default:
-		return true;
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

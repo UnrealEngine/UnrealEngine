@@ -4,8 +4,6 @@
 
 #include "ClothEditorViewportToolbarSections.h"
 #include "ChaosClothAsset/ClothEditorRestSpaceViewportClient.h"
-#include "SViewportToolBar.h"
-#include "ChaosClothAsset/SClothEditorRestSpaceViewportToolBar.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "EditorModeManager.h"
@@ -294,13 +292,6 @@ void SChaosClothAssetEditorRestSpaceViewport::BindCommands()
 
 }
 
-TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::MakeViewportToolbar()
-{
-	return SNew(SChaosClothAssetEditorRestSpaceViewportToolBar, SharedThis(this))
-		.CommandList(CommandList)
-		.RestSpaceViewportClient(RestSpaceViewportClient);
-}
-
 TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::BuildViewportToolbar()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -367,14 +358,7 @@ TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::BuildViewportToolba
 void SChaosClothAssetEditorRestSpaceViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 {
 	Overlay->AddSlot()
-	.Padding(TAttribute<FMargin>::CreateLambda([]
-	{
-		if (UE::UnrealEd::ShowOldViewportToolbars())
-		{
-			return FMargin(4.f, 36.f, 0.f, 0.f);
-		}
-		return FMargin(4.f, 4.f, 0.f, 0.f); 
-	}))
+	.Padding(FMargin(4.f, 4.f, 0.f, 0.f))
 	[
 		SNew(SRichTextBlock)
 		.DecoratorStyleSet(&FAppStyle::Get())

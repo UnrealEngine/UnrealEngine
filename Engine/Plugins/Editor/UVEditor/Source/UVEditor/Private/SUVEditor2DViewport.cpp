@@ -3,7 +3,6 @@
 #include "SUVEditor2DViewport.h"
 
 #include "EditorViewportCommands.h"
-#include "SUVEditor2DViewportToolBar.h"
 #include "UVEditor2DViewportClient.h"
 #include "UVEditorCommands.h"
 #include "UVEditorStyle.h"
@@ -148,13 +147,6 @@ void SUVEditor2DViewport::AddOverlayWidget(TSharedRef<SWidget> OverlaidWidget, i
 void SUVEditor2DViewport::RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget)
 {
 	ViewportOverlay->RemoveSlot(OverlaidWidget);
-}
-
-TSharedPtr<SWidget> SUVEditor2DViewport::MakeViewportToolbar()
-{
-	return SNew(SUVEditor2DViewportToolBar)
-		.CommandList(CommandList)
-		.Viewport2DClient(StaticCastSharedPtr<FUVEditor2DViewportClient>(Client));
 }
 
 TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()

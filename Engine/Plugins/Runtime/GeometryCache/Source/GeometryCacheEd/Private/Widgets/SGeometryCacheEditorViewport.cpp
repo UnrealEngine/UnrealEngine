@@ -205,22 +205,6 @@ TSharedRef<FEditorViewportClient> SGeometryCacheEditorViewport::MakeEditorViewpo
 	return SystemViewportClient.ToSharedRef();
 }
 
-TSharedPtr<SWidget> SGeometryCacheEditorViewport::MakeViewportToolbar()
-{
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush("EditorViewportToolBar.Background"))
-				.Cursor(EMouseCursor::Default)
-				[
-					SNew(SCommonEditorViewportToolbarBase, SharedThis(this))
-				]
-		];
-}
-
-
 TSharedPtr<SWidget> SGeometryCacheEditorViewport::BuildViewportToolbar()
 {
 	const FName ViewportToolbarName = "GeometryCacheEditor.ViewportToolbar";
@@ -316,27 +300,9 @@ void SGeometryCacheEditorViewport::PopulateViewportOverlays(TSharedRef<class SOv
 {
 	SEditorViewport::PopulateViewportOverlays(Overlay);
 
-	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
-
-	const TAttribute<FMargin> Padding = TAttribute<FMargin>::CreateLambda(
-		[]() -> FMargin
-		{
-			// The old viewport toolbar draws inside the viewport, so we need to pad to not overlap it.
-			const float TopPadding = UE::UnrealEd::ShowOldViewportToolbars() ? 29.0f : 0;
-			return FMargin(0, TopPadding, 0, 0);
-		}
-	);
-
 	Overlay->AddSlot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Fill)
-		.Padding(Padding)
-		[
-			VerticalBox
-		];
-
-	VerticalBox->AddSlot()
-		.AutoHeight()
 		.Padding(FMargin(4.0f, 3.0f, 0.0f, 0.0f))
 		[
 			SNew(SRichTextBlock)

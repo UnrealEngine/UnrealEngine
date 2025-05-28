@@ -6,7 +6,6 @@
 #include "ClothEditorSimulationVisualization.h"
 #include "ClothEditorViewportToolbarSections.h"
 #include "ChaosClothAsset/ClothEditor3DViewportClient.h"
-#include "ChaosClothAsset/SClothEditor3DViewportToolBar.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
 #include "ChaosClothAsset/ClothEditorPreviewScene.h"
@@ -169,12 +168,6 @@ void SChaosClothAssetEditor3DViewport::BindCommands()
 
 }
 
-TSharedPtr<SWidget> SChaosClothAssetEditor3DViewport::MakeViewportToolbar()
-{
-	return SNew(SChaosClothAssetEditor3DViewportToolBar, SharedThis(this))
-		.CommandList(ToolkitCommandList);
-}
-
 TSharedPtr<SWidget> SChaosClothAssetEditor3DViewport::BuildViewportToolbar()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -267,11 +260,6 @@ void SChaosClothAssetEditor3DViewport::PopulateViewportOverlays(TSharedRef<SOver
 	.Padding(FMargin(4.0f, 3.0f, 0.0f, 0.0f))
 	[
 		SNew(SBox)
-		.Visibility_Lambda([]
-		{
-			// Don't show this while the legacy toolbars are visible.
-			return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Collapsed : EVisibility::Visible;
-		})
 		[
 			SNew(SRichTextBlock)
 			.DecoratorStyleSet(&FAppStyle::Get())

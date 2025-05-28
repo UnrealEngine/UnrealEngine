@@ -22,7 +22,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GroomEditorCommands.h"
-#include "GroomEditorViewportToolBar.h"
 #include "GroomVisualizationMenuCommands.h"
 #include "EditorViewportCommands.h"
 #include "AssetViewerSettings.h"
@@ -345,11 +344,6 @@ TSharedRef<FEditorViewportClient> SGroomEditorViewport::MakeEditorViewportClient
 	SystemViewportClient->VisibilityDelegate.BindSP( this, &SGroomEditorViewport::IsVisible );
 	
 	return SystemViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SGroomEditorViewport::MakeViewportToolbar()
-{	
-	return SNew(SGroomEditorViewportToolbar, SharedThis(this));
 }
 
 TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()

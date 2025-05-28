@@ -28,7 +28,6 @@ public:
 	// SEditorViewport
 	virtual void BindCommands() override;
 	virtual bool IsVisible() const override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void OnFocusViewportToSelection() override;

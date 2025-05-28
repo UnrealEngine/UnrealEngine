@@ -5,7 +5,6 @@
 #include "EditorViewportCommands.h"
 #include "PreviewProfileController.h"
 #include "SmartObjectAssetEditorViewportClient.h"
-#include "SSmartObjectViewportToolbar.h"
 #include "SmartObjectAssetToolkit.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -40,11 +39,6 @@ void SSmartObjectViewport::BindCommands()
 TSharedRef<FEditorViewportClient> SSmartObjectViewport::MakeEditorViewportClient()
 {
 	return ViewportClient.ToSharedRef();
-}
-
-TSharedPtr<SWidget> SSmartObjectViewport::MakeViewportToolbar()
-{
-	return SAssignNew(ViewportToolbar, SSmartObjectViewportToolBar, SharedThis(this));
 }
 
 TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()

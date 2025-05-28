@@ -3,7 +3,6 @@
 #include "SUVEditor3DViewport.h"
 
 #include "EditorViewportClient.h"
-#include "SUVEditor3DViewportToolBar.h"
 #include "UVEditorCommands.h"
 #include "UVEditor3DViewportClient.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -42,12 +41,6 @@ void SUVEditor3DViewport::BindCommands()
 		FCanExecuteAction::CreateLambda([this]() { 
 			return true;
 		}));
-}
-
-TSharedPtr<SWidget> SUVEditor3DViewport::MakeViewportToolbar()
-{
-	return SNew(SUVEditor3DViewportToolBar, SharedThis(this))
-		.CommandList(CommandList);
 }
 
 TSharedPtr<SWidget> SUVEditor3DViewport::BuildViewportToolbar()

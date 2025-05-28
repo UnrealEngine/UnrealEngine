@@ -138,7 +138,6 @@ protected:
 	virtual void BindCommands() override;
 	virtual void OnFocusViewportToSelection() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
@@ -205,8 +204,6 @@ private:
 
 	void SetFloorAndEnvironmentVisibility(bool bVisible);
 
-	/** Returns the appropriate margin for the overlay, based on the current viewport toolbar configuration */
-	FMargin GetOverlayMargin() const;
 private:
 	
 	/** The parent tab where this viewport resides */

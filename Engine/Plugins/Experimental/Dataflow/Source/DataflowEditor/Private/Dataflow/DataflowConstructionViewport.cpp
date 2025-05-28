@@ -10,7 +10,6 @@
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "EditorModeManager.h"
 #include "Dataflow/DataflowContent.h"
-#include "Dataflow/DataflowConstructionViewportToolbar.h"
 #include "Dataflow/DataflowConstructionScene.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
@@ -46,12 +45,6 @@ FDataflowConstructionScene* SDataflowConstructionViewport::GetConstructionScene(
 		}
 	}
 	return nullptr;
-}
-
-TSharedPtr<SWidget> SDataflowConstructionViewport::MakeViewportToolbar()
-{
-	return SNew(SDataflowConstructionViewportSelectionToolBar, SharedThis(this))
-		.CommandList(CommandList);
 }
 
 TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
@@ -261,7 +254,7 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 	Overlay->AddSlot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Left)
-		.Padding(TAttribute<FMargin>(this, &SDataflowConstructionViewport::GetOverlayMargin))
+		.Padding(6.0f)
 		[
 			SNew(SBorder)
 				.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
@@ -280,13 +273,6 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 		[
 			BuildFeatureLevelWidget()
 		];
-}
-
-FMargin SDataflowConstructionViewport::GetOverlayMargin() const
-{
-	return UE::UnrealEd::ShowOldViewportToolbars()
-		? FMargin(6.0f, 36.0f, 6.0f, 6.0f) 
-		: FMargin(6.0f, 6.0f, 6.0f, 6.0f);
 }
 
 FText SDataflowConstructionViewport::GetOverlayText() const

@@ -29,7 +29,6 @@ public:
 
 	// SEditorViewport
 	virtual void BindCommands() override;
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual bool IsVisible() const override;
@@ -44,8 +43,6 @@ public:
 	FText GetOverlayText() const;
 
 private:
-	FMargin GetOverlayMargin() const;
-
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
 
