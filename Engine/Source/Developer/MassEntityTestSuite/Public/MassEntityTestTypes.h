@@ -377,7 +377,7 @@ public:
 struct FExecutionTestBase : FAITestBase
 {
 	TSharedPtr<FMassEntityManager> EntityManager;
-	bool bMakeWorldEntityManagersOwner = false;
+	bool bMakeWorldEntityManagersOwner = true;
 
 	UE_API virtual bool SetUp() override;
 };

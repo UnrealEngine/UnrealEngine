@@ -19,6 +19,7 @@ bool FExecutionTestBase::SetUp()
 	EntityManager = MakeShareable(new FMassEntityManager(bMakeWorldEntityManagersOwner ? FAITestHelpers::GetWorld() : nullptr));
 	EntityManager->SetDebugName(TEXT("MassEntityTestSuite"));
 	EntityManager->Initialize();
+	EntityManager->PostInitialize();
 
 	return true;
 }
