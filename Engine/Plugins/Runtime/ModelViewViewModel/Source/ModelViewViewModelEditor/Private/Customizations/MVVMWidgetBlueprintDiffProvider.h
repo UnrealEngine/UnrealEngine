@@ -8,7 +8,7 @@
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMWidgetBlueprintDiff.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
-#include "Widgets\SMVVMViewBindingListView.h"
+#include "Widgets/SMVVMViewBindingListView.h"
 
 class FMVVMDiffCustomObject_View : public IDiffCustomObject
 {
