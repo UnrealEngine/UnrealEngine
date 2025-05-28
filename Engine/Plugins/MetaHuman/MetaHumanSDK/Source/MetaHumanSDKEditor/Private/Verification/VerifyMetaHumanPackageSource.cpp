@@ -250,7 +250,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 						if (!IFileManager::Get().FileExists(*DependencyFilename))
 						{
 							Args.Add(TEXT("DependencyFileName"), FText::FromString(DependencyFilename));
-							Report->AddWarning({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
+							Report->AddError({FText::Format(LOCTEXT("DependencyOnMissingAsset", "The Asset {SourceName} is attempting to reference {DependencyName} which does not seem to be a file on disk ({DependencyFileName} is missing)."), Args), ToVerify});
 						}
 					}
 
