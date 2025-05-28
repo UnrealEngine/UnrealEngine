@@ -92,6 +92,9 @@ public:
 	/** @return The Sequence this binding belongs to */
 	UMovieSceneSequence* GetSequence() const;
 
+	/** @return The Movie Scene this binding belongs to */
+	UMovieScene* GetMovieScene() const;
+
 	/** @return The cached object that is bound in sequencer. */
 	UObject* GetCachedBoundObject() const;
 

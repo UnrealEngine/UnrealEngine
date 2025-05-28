@@ -6,11 +6,11 @@
 #include "Items/NavigationToolItemUtils.h"
 #include "Items/NavigationToolSequence.h"
 #include "MovieScene.h"
-#include "ScopedTransaction.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "NavigationToolScopedSelection.h"
+#include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
@@ -61,7 +61,11 @@ void FNavigationToolBinding::FindChildren(TArray<FNavigationToolItemPtr>& OutChi
 
 FText FNavigationToolBinding::GetDisplayName() const
 {
-	return FText::FromString(Binding.GetName());
+	if (UMovieScene* const MovieScene = GetMovieScene())
+	{
+		return MovieScene->GetObjectDisplayName(Binding.GetObjectGuid());
+	}
+	return FText::GetEmpty();
 }
 
 FText FNavigationToolBinding::GetClassName() const
@@ -276,6 +280,15 @@ UMovieSceneSequence* FNavigationToolBinding::GetSequence() const
 	if (const TSharedPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin())
 	{
 		return ParentSequenceItem->GetSequence();
+	}
+	return nullptr;
+}
+
+UMovieScene* FNavigationToolBinding::GetMovieScene() const
+{
+	if (UMovieSceneSequence* const Sequence = GetSequence())
+	{
+		return Sequence->GetMovieScene();
 	}
 	return nullptr;
 }
