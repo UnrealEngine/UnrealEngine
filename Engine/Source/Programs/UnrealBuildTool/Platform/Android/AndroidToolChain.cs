@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -770,9 +770,13 @@ namespace UnrealBuildTool
 				Result += " -march=armv8-a";
 			}
 
+			if (TargetRules?.bIdenticalCodeFolding == true)
+			{
+				Result += "-Wl,--icf=all";
+			}
+
 			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
 			{
-				Result += " -Wl,--icf=all"; // Enables ICF (Identical Code Folding). [all, safe] safe == fold functions that can be proven not to have their address taken.
 				Result += " -Wl,-O3";
 			}
 

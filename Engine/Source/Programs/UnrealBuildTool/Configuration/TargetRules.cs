@@ -2295,6 +2295,7 @@ namespace UnrealBuildTool
 		/// This option is provided to facilitate evaluation of the feature.
 		/// Expect the name of the option to change. Use of coroutines in with UE is untested and unsupported.
 		/// </summary>
+		[Obsolete("CppCoroutines are not supported")]
 		public bool bEnableCppCoroutinesForEvaluation { get; set; }
 
 		/// <summary>
@@ -2471,6 +2472,17 @@ namespace UnrealBuildTool
 		[CommandLine("-PublicSymbolsByDefault")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bPublicSymbolsByDefault { get; set; }
+
+		/// <summary>
+		/// Enables Identical Code Folding (Clang toolchains)
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bIdenticalCodeFolding
+		{
+			get => bIdenticalCodeFoldingPrivate ?? Configuration == UnrealTargetConfiguration.Shipping;
+			set => bIdenticalCodeFoldingPrivate = value;
+		}
+		private bool? bIdenticalCodeFoldingPrivate;
 
 		/// <summary>
 		/// Disable supports for inlining gen.cpps

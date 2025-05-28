@@ -848,9 +848,13 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (TargetRules?.bIdenticalCodeFolding == true)
+			{
+				Arguments.Add("-Wl,--icf=all");
+			}
+
 			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
 			{
-				Arguments.Add("-Wl,--icf=all"); // Enables ICF (Identical Code Folding). [all, safe] safe == fold functions that can be proven not to have their address taken.
 				Arguments.Add("-Wl,-O3");
 			}
 		}

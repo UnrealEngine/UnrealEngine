@@ -480,8 +480,6 @@ namespace UnrealBuildTool
 
 		public bool bEnableCppModules => Inner.bEnableCppModules;
 
-		public bool bEnableCppCoroutinesForEvaluation => Inner.bEnableCppCoroutinesForEvaluation;
-
 		public bool bEnableProcessPriorityControl => Inner.bEnableProcessPriorityControl;
 
 		[Obsolete("Deprecated in UE5.3 - No longer used as MallocProfiler is removed in favor of UnrealInsights.")]
@@ -538,6 +536,8 @@ namespace UnrealBuildTool
 		public bool bParseTimingInfoForTracing => Inner.bParseTimingInfoForTracing;
 
 		public bool bPublicSymbolsByDefault => Inner.bPublicSymbolsByDefault;
+
+		public bool bIdenticalCodeFolding => Inner.bIdenticalCodeFolding;
 
 		public string? ToolChainName => Inner.ToolChainName;
 

@@ -5869,12 +5869,6 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("WITH_CPP_MODULES=0");
 			}
 
-			// Whether C++20 coroutines are enabled
-			if (Rules.bEnableCppCoroutinesForEvaluation)
-			{
-				Log.TraceInformationOnce($"NOTE: C++ coroutine experimental support is no longer available");
-			}
-
 			if (Rules.bEnableProcessPriorityControl)
 			{
 				GlobalCompileEnvironment.Definitions.Add("WITH_PROCESS_PRIORITY_CONTROL=1");
