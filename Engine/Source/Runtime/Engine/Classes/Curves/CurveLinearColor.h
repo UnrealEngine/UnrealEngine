@@ -40,12 +40,17 @@ class UCurveLinearColor : public UCurveBase
 	ENGINE_API virtual TArray<FRichCurveEditInfo> GetCurves() override;
 	virtual bool IsLinearColorCurve() const override { return true; }
 
+	// GetLinearColorValue allows RGB > 1 for HDR
+	//	 if the input curves are LDR (<= 1) then the output is clamped to stay LDR, even if Adjustments would have changed it
 	UFUNCTION(BlueprintCallable, Category="Math|Curves")
 	ENGINE_API virtual FLinearColor GetLinearColorValue(float InTime) const override;
 
+	// GetClampedLinearColorValue always clamps RGB in [0,1] , eg. returns LDR colors
 	UFUNCTION(BlueprintCallable, Category = "Math|Curves")
 	ENGINE_API virtual FLinearColor GetClampedLinearColorValue(float InTime) const override;
 
+	// GetUnadjustedLinearColorValue returns the raw curve values without color adjustments
+	//	also does NOT clamp in [0,1] , beware how the RGBA is used, you may want clamping, at least >= 0
 	UFUNCTION(BlueprintCallable, Category = "Math|Curves")
 	ENGINE_API FLinearColor GetUnadjustedLinearColorValue(float InTime) const;
 
@@ -101,5 +106,11 @@ public:
 	UE_DEPRECATED(4.26, "OnUpdateGradient is deprecated. Please use UCurveBase::OnUpdateCurve instead")
 	FOnUpdateGradient OnUpdateGradient;
 #endif
+
+private:
+
+	// if bClampOver1Always is true, clamping in [0,1] is always done
+	// if bClampOver1Always is false, clamp in [0,1] is still done if the source RGB is in [0,1] , but NOT if source RGB is > 1
+	FLinearColor GetAdjustedColorValue(float InTime, bool bClampOver1Always) const;
 };
 

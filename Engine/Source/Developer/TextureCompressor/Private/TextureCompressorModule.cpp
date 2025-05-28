@@ -2873,21 +2873,10 @@ static inline void AdjustColorsNew(FLinearColor* Colors, int64 Count, const FTex
 			OriginalColor.R = FMath::Clamp(OriginalColor.R, 0.0f, 1.f);
 			OriginalColor.G = FMath::Clamp(OriginalColor.G, 0.0f, 1.f);
 			OriginalColor.B = FMath::Clamp(OriginalColor.B, 0.0f, 1.f);
+			// A will be clamped later when used
 		}
 		else
-		{
-			/*
-			if ( OriginalColor.R < 0 || OriginalColor.G < 0 || OriginalColor.B < 0 )
-			{
-				// need to log texture name for this to be of any use :
-				UE_CALL_ONCE( [&](){
-					UE_LOG(LogTextureCompressor, Warning,
-						TEXT("Negative pixel values (%f, %f, %f) are not expected"),
-						OriginalColor.R, OriginalColor.G, OriginalColor.B);
-				} );
-			}
-			*/
-			
+		{			
 			// yes HDR source, but we don't support negatives in Adjust
 			// clamp to >= 0 :
 			OriginalColor.R = FMath::Max(OriginalColor.R, 0.0f);
@@ -2896,10 +2885,10 @@ static inline void AdjustColorsNew(FLinearColor* Colors, int64 Count, const FTex
 		}
 
 		// Convert to HSV
-		FLinearColor HSVColor = OriginalColor.LinearRGBToHSV();
-		float& PixelHue = HSVColor.R;
-		float& PixelSaturation = HSVColor.G;
-		float& PixelValue = HSVColor.B;
+		const FLinearColor OriginalHSVColor = OriginalColor.LinearRGBToHSV();
+		float PixelHue = OriginalHSVColor.R;
+		float PixelSaturation = OriginalHSVColor.G;
+		float PixelValue = OriginalHSVColor.B;
 
 		if ( bAdjustValue )
 		{
@@ -2941,23 +2930,15 @@ static inline void AdjustColorsNew(FLinearColor* Colors, int64 Count, const FTex
 
 			// Apply saturation adjustment
 			PixelSaturation *= Params.AdjustSaturation;
-			PixelSaturation = FMath::Clamp(PixelSaturation, 0.0f, 1.0f);
 		}
 
 		// Apply hue adjustment
-		if ( AdjustHue != 0.f )
-		{
-			// PixelHue is [0,360) but AdjustHue is [0,360]
-			PixelHue += AdjustHue;
-
-			// Clamp HSV values
-			if ( PixelHue >= 360.f )
-			{
-				PixelHue -= 360.f;
-			}
-		}
+		// PixelHue is [0,360) but AdjustHue is [0,360]
+		PixelHue += AdjustHue;
 
 		// Convert back to a linear color
+		FLinearColor HSVColor(PixelHue,PixelSaturation,PixelValue);
+		// HSVToLinearRGB does the clamping/fmod for you
 		FLinearColor LinearColor = HSVColor.HSVToLinearRGB();
 
 		// Apply RGB curve adjustment (linear space)
