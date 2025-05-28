@@ -70,6 +70,7 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		FStringBuilderBase Builder;
 		CHECK(Builder.Len() == 0);
 		CHECK(Builder == TEXTVIEW(""));
+		CHECK(**Builder == TEXT('\0'));
 	}
 
 	SECTION("Empty with Buffer")
@@ -85,6 +86,8 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		Builder.AppendChar(TEXT('A'));
 		CHECK(Builder.Len() == 1);
 		CHECK(Builder == TEXTVIEW("A"));
+		CHECK_FALSE(Builder.GetData() == FStringBuilderBase().GetData());
+		CHECK(**Builder == TEXT('A'));
 	}
 
 	SECTION("Append Char")
@@ -341,6 +344,24 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		Builder.Reset();
 		Builder.JoinQuoted(TSet<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "}, TAppendable{'"'});
 		CHECK(Builder == TEXTVIEW(R"("1", "2", "3")"));
+	}
+
+	SECTION("Appendf")
+	{
+		TStringBuilder<64> Builder;
+		const TCHAR* HexDigits = TEXT("0123456789abcdef");
+		Builder.Appendf(TEXT("%s%s%s%s%s%s%s%s"), HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits, HexDigits);
+		CHECK(Builder == TEXTVIEW("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+	}
+
+	SECTION("NullTerminator")
+	{
+		// Validate that space for a null terminator is only allocated when null termination is requested.
+		TStringBuilder<16> Builder;
+		const TCHAR* ExpectedData = Builder.GetData();
+		Builder.Append(TEXTVIEW("0123456789abcdef"));
+		CHECK(Builder.GetData() == ExpectedData);
+		CHECK_FALSE(*Builder == ExpectedData);
 	}
 }
 
