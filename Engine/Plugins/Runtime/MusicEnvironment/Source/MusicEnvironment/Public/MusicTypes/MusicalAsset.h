@@ -40,8 +40,8 @@ class IMusicHandle;
  * UMusicalAsset: The UInterface derived class needed to support Unreal's interface system. This
  *                class definition stays empty.
  */
-UINTERFACE(BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class UE_API UMusicalAsset : public UMusicMapSource
+UINTERFACE(MinimalAPI, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+class UMusicalAsset : public UMusicMapSource
 {
 	GENERATED_BODY()
 };
@@ -52,13 +52,13 @@ class UE_API UMusicalAsset : public UMusicMapSource
  *                FrameBasedMusicMap and can be played as music (returning a 
  *                'music handle' that becomes owned by the caller.)
  */
-class UE_API IMusicalAsset : public IMusicMapSource
+class IMusicalAsset : public IMusicMapSource
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Music", Meta = (DefaultToSelf = "PlaybackContext"))
-	virtual TScriptInterface<IMusicHandle> PrepareToPlay(UObject* PlaybackContext, 
+	UE_API virtual TScriptInterface<IMusicHandle> PrepareToPlay(UObject* PlaybackContext, 
 		UAudioComponent* OnComponent = nullptr,
 		float FromSeconds = 0.0f,
 		bool BecomeAuthoritativeClock = false,
@@ -66,7 +66,7 @@ public:
 		bool IsAudition = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Music", Meta = (DefaultToSelf = "PlaybackContext"))
-	virtual TScriptInterface<IMusicHandle> Play(UObject* PlaybackContext,
+	UE_API virtual TScriptInterface<IMusicHandle> Play(UObject* PlaybackContext,
 		UAudioComponent* OnComponent = nullptr,
 		float FromSeconds = 0.0f,
 		bool BecomeAuthoritativeClock = false,

@@ -27,7 +27,7 @@ namespace mu
 
 
 	/** Store the result of a layout vertex classify operation. */
-	struct MUTABLERUNTIME_API FMutableLayoutClassifyResult
+	struct FMutableLayoutClassifyResult
 	{
 		/** The tex coords of every mesh vertex. They could be modified during the classify operation due to forced block clamping. */
 		TArray<FVector2f> TexCoords;
