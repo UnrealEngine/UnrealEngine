@@ -300,7 +300,7 @@ VValue VMapBase::FreezeMeltImpl(FAllocationContext Context, TranslationFunc&& Fu
 	{
 		PairType* Pair = PairTable + SequenceTable[I];
 		VValue Key = Pair->Key.Get();
-		VValue Val = Func(Context, Pair->Value.Get());
+		VValue Val = Func(Context, Pair->Value.Get().Follow());
 		if (Val.IsPlaceholder())
 		{
 			return Val;

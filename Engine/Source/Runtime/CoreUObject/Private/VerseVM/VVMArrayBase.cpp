@@ -112,7 +112,7 @@ VValue VArrayBase::MeltImpl(FAllocationContext Context)
 	VMutableArray& MeltedArray = VMutableArray::New(Context, 0, Num(), EArrayType::VValue);
 	for (uint32 I = 0; I < Num(); ++I)
 	{
-		VValue Result = VValue::Melt(Context, GetValue(I));
+		VValue Result = VValue::Melt(Context, GetValue(I).Follow());
 		if (Result.IsPlaceholder())
 		{
 			return Result;
