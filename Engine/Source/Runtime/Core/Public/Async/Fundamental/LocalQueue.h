@@ -178,28 +178,48 @@ public:
 		friend class TLocalQueueRegistry;
 
 	public:
-		TLocalQueue(TLocalQueueRegistry& InRegistry, ELocalQueueType InQueueType) : Registry(&InRegistry), QueueType(InQueueType)
+		TLocalQueue() = default;
+			
+		TLocalQueue(TLocalQueueRegistry& InRegistry, ELocalQueueType InQueueType)
 		{
-			// Local queues are never unregistered, everything is shutdown at once.
-			Registry->AddLocalQueue(this);
-			for (int32 PriorityIndex = 0; PriorityIndex < int32(ETaskPriority::Count); ++PriorityIndex)
+			Init(InRegistry, InQueueType);
+		}
+
+		void Init(TLocalQueueRegistry& InRegistry, ELocalQueueType InQueueType)
+		{
+			if (bIsInitialized.exchange(true, std::memory_order_relaxed))
 			{
-				DequeueHazards[PriorityIndex] = Registry->OverflowQueues[PriorityIndex].getHeadHazard();
+				checkf(false, TEXT("Trying to initialize local queue more than once"));
+			}
+			else
+			{
+				Registry = &InRegistry;
+				QueueType = InQueueType;
+
+				// Local queues are never unregistered, everything is shutdown at once.
+				Registry->AddLocalQueue(this);
+				for (int32 PriorityIndex = 0; PriorityIndex < int32(ETaskPriority::Count); ++PriorityIndex)
+				{
+					DequeueHazards[PriorityIndex] = Registry->OverflowQueues[PriorityIndex].getHeadHazard();
+				}
 			}
 		}
 
 		~TLocalQueue()
 		{
-			for (int32 PriorityIndex = 0; PriorityIndex < int32(ETaskPriority::Count); PriorityIndex++)
+			if (bIsInitialized.exchange(false, std::memory_order_relaxed))
 			{
-				while (true)
+				for (int32 PriorityIndex = 0; PriorityIndex < int32(ETaskPriority::Count); PriorityIndex++)
 				{
-					FTask* Item;
-					if (!LocalQueues[PriorityIndex].Get(Item))
+					while (true)
 					{
-						break;
+						FTask* Item;
+						if (!LocalQueues[PriorityIndex].Get(Item))
+						{
+							break;
+						}
+						Registry->OverflowQueues[PriorityIndex].enqueue(Item);
 					}
-					Registry->OverflowQueues[PriorityIndex].enqueue(Item);
 				}
 			}
 		}
@@ -274,10 +294,11 @@ public:
 		static constexpr uint32    InvalidIndex = ~0u;
 		FLocalQueueType            LocalQueues[uint32(ETaskPriority::Count)];
 		DequeueHazard              DequeueHazards[uint32(ETaskPriority::Count)];
-		TLocalQueueRegistry*       Registry;
+		TLocalQueueRegistry*       Registry = nullptr;
 		uint32                     CachedRandomIndex = InvalidIndex;
 		uint32                     CachedPriorityIndex = 0;
 		ELocalQueueType            QueueType;
+		std::atomic<bool>          bIsInitialized = false;
 	};
 
 	TLocalQueueRegistry()

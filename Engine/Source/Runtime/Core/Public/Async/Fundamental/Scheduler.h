@@ -158,9 +158,8 @@ namespace LowLevelTasks
 	private:
 		Private::FWaitingQueue                         WaitingQueue[2] = { { WorkerEvents, OversubscriptionLimitReachedEvent }, { WorkerEvents, OversubscriptionLimitReachedEvent } };
 		FSchedulerTls::FQueueRegistry                  QueueRegistry;
-		UE::FPlatformRecursiveMutex                    WorkerCreationCS;
 		UE::FPlatformRecursiveMutex                    WorkerThreadsCS;
-		TArray<std::atomic<FThread*>>                  WorkerThreads;
+		TUniquePtr<std::atomic<FThread*>[]>            WorkerThreads;
 		TAlignedArray<FSchedulerTls::FLocalQueueType>  WorkerLocalQueues;
 		TAlignedArray<Private::FWaitEvent>             WorkerEvents;
 		TUniquePtr<FSchedulerTls::FLocalQueueType>     GameThreadLocalQueue;

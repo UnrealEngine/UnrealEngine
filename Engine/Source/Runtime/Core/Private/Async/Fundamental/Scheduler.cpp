@@ -261,7 +261,7 @@ namespace LowLevelTasks
 		if (OldActiveWorkers == 0 && bSupportsMultithreading && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, NumForegroundWorkers + NumBackgroundWorkers, std::memory_order_relaxed))
 		{
 			UE::TUniqueLock Lock(WorkerThreadsCS);
-			check(!WorkerThreads.Num());
+			check(!WorkerThreads);
 			check(!WorkerLocalQueues.Num());
 			check(!WorkerEvents.Num());
 			check(NextWorkerId == 0);
@@ -281,13 +281,13 @@ namespace LowLevelTasks
 			FSchedulerTls::GetTlsValuesRef().LocalQueue = GameThreadLocalQueue.Get();
 
 			WorkerEvents.SetNum(MaxWorkers);
-			WorkerLocalQueues.Reserve(MaxWorkers);
-			WorkerThreads.SetNum(MaxWorkers);
+			WorkerLocalQueues.SetNum(MaxWorkers);
+			WorkerThreads.Reset(new std::atomic<FThread*>[MaxWorkers]);
 
 			auto CreateThread =
 				[this, IsForkable](Private::ELocalQueueType LocalQueueType, const TCHAR* ThreadGroup, const TCHAR* Prefix, std::atomic<int32>& CreationIndex, int32 NumWorkers, int32 NumMaxWorkers, EThreadPriority Priority, uint64 Affinity)
 				{
-					UE::TUniqueLock Lock(WorkerCreationCS);
+					TRACE_CPUPROFILER_EVENT_SCOPE(CreateWorkerThread);
 					LLM_SCOPE_BYNAME(TEXT("EngineMisc/WorkerThreads"));
 
 					// Thread creation can end up waiting, we don't want to recursively oversubscribe if that happens.
@@ -308,7 +308,7 @@ namespace LowLevelTasks
 
 					uint32 WorkerId = NextWorkerId++;
 					UE::Trace::ThreadGroupBegin(ThreadGroup);
-					WorkerLocalQueues.Emplace(QueueRegistry, LocalQueueType);
+					WorkerLocalQueues[WorkerId].Init(QueueRegistry, LocalQueueType);
 					WorkerEvents[WorkerId].bIsStandby = bIsStandbyWorker;
 					WorkerThreads[WorkerId] =
 						CreateWorker(
@@ -444,7 +444,7 @@ namespace LowLevelTasks
 
 			// We wait on threads to exit, once we're done with that
 			// it means no more threads can possibly get created.
-			for (std::atomic<FThread*>& ThreadEntry : WorkerThreads)
+			for (std::atomic<FThread*>& ThreadEntry : TArrayView<std::atomic<FThread*>>(WorkerThreads.Get(), WorkerLocalQueues.Num()))
 			{
 				if (FThread* Thread = ThreadEntry.exchange(nullptr))
 				{
