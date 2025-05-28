@@ -45,4 +45,10 @@ protected:
 
 	/** Helper to call UpdateViewToTransformCurves from internal methods */
 	void InternalUpdateViewToTransformCurves();
+
+	/**
+	 * Limits OutMin and OutMax to the time controller playback range, i.e. OutMin >= TimeController's min and OutMax <= TimeController's max.
+	 * This corresponds green, left and red, right horizontal lines on the frame ruler.
+	 */
+	void ClampToTimeController(double& OutMin, double& OutMax) const;
 };
