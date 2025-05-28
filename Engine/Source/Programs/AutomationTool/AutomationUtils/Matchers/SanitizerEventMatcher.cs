@@ -64,7 +64,7 @@ namespace AutomationUtils.Matchers
 		// TSAN: SUMMARY: ThreadSanitizer: data race /some/path.cpp:169:33 in MyType::Foo()
 		public static readonly Regex SummaryPattern = new Regex(
 			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
-			@"(?<SummaryReason>[\w\s]+)\s" +
+			@"(?<SummaryReason>[\w\s\-\(\)]+)\s" +
 			@"\(?(?<SourceFile>(\/|\w:).+?)\)?" +
 			@"(:(?<Line>\d+?))?" +
 			@"(:(?<Column>\d+?))?" +
