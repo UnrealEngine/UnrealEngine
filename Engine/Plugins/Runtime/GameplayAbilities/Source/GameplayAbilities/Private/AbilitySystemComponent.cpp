@@ -925,12 +925,18 @@ FActiveGameplayEffectHandle UAbilitySystemComponent::ApplyGameplayEffectSpecToSe
 	if (!bSuppressGameplayCues && !Spec.Def->bSuppressStackingCues && bFoundExistingStackableGE && AppliedEffect && !AppliedEffect->bIsInhibited)
 	{
 		ensureMsgf(OurCopyOfSpec, TEXT("OurCopyOfSpec will always be valid if bFoundExistingStackableGE"));
-		if (OurCopyOfSpec && OurCopyOfSpec->GetStackCount() > Spec.GetStackCount())
+		if (OurCopyOfSpec && OurCopyOfSpec->GetStackCount() >= Spec.GetStackCount())
 		{
-			// Because PostReplicatedChange will get called from modifying the stack count
-			// (and not PostReplicatedAdd) we won't know which GE was modified.
-			// So instead we need to explicitly RPC the client so it knows the GC needs updating
-			UAbilitySystemGlobals::Get().GetGameplayCueManager()->InvokeGameplayCueAddedAndWhileActive_FromSpec(this, *OurCopyOfSpec, PredictionKey);
+			// If we're predicting we want to activate on ourselves
+			if (!IsOwnerActorAuthoritative() && PredictionKey.IsLocalClientKey())
+			{
+				InvokeGameplayCueEvent(*OurCopyOfSpec, EGameplayCueEvent::OnActive);
+				InvokeGameplayCueEvent(*OurCopyOfSpec, EGameplayCueEvent::WhileActive);
+			}
+			else
+			{
+				UAbilitySystemGlobals::Get().GetGameplayCueManager()->InvokeGameplayCueAddedAndWhileActive_FromSpec(this, *OurCopyOfSpec, PredictionKey);
+			}
 		}
 	}
 	

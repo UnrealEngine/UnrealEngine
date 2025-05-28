@@ -600,7 +600,7 @@ public: // the tests
 				// Unexpected behavior:  We can never predict a stacked application (why?!) so it ends up with 1.
 				const bool bPredicting = !DestComponent->IsOwnerActorAuthoritative();
 				bool bExpectedAdded = (!DestComponent->bSuppressGameplayCues);
-				int ExpectedOnActive = bExpectedAdded ? (bPredicting ? 1 : StackLimitCount) : 0; // can only predict the first cue
+				int ExpectedOnActive = bExpectedAdded ? StackLimitCount : 0;
 				int ExpectedOnExecute = 0;
 				int ExpectedWhileActive = ExpectedOnActive;
 				int ExpectedOnRemove = (ExpectedOnActive > 0) ? 1 : 0;		// Even with stacking, the GameplayCue is actually only applied once (and therefore removed once when fully unstacked)
