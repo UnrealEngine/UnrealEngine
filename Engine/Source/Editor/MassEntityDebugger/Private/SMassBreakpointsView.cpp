@@ -181,7 +181,7 @@ TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<F
 					? LOCTEXT("SelectedEntity", "Selected Entity")
 					: FText::FromString(InItem->Entity.DebugGetDescription()))
 				.ToolTip(FSlateApplicationBase::Get().MakeToolTip(InItem->bBreakForSelectedEntity
-					? LOCTEXT("SelectedEntity", "Selected Entity (Gameplay Debugger)")
+					? LOCTEXT("SelectedEntityGameplayDebugger", "Selected Entity (Gameplay Debugger)")
 					: FText::FromString(InItem->Entity.DebugGetDescription())))
             ]
 #else

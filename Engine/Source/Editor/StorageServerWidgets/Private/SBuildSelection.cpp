@@ -638,7 +638,7 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildSelection_CopyCommit", "Copy commit"),
-		LOCTEXT("BuildSelection_CopyCommit", "Copies the commit or changelist number"),
+		LOCTEXT("BuildSelection_CopyCommit_ToolTip", "Copies the commit or changelist number"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([this]
@@ -1403,14 +1403,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						}
 					}
 				}
-				if (VisibleItemCount == 1)
-				{
-					return LOCTEXT("BuildSelection_ResultDescriptionMultiple", "1 item");
-				}
-				else
-				{
-					return FText::Format(LOCTEXT("BuildSelection_ResultDescriptionMultiple", "{0} items"), FText::AsNumber(VisibleItemCount));
-				}
+				return FText::Format(LOCTEXT("BuildSelection_ResultDescription", "{0} {0}|plural(one=item,other=items)"), FText::AsNumber(VisibleItemCount));
 			})
 	];
 
