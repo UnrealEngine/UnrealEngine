@@ -130,6 +130,3 @@ void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty(int32 InTimeIn
 		StructProperty->CopyCompleteValue(ArrayHelper.GetElementPtr(Index), Value.GetMemory());
 	}
 }
-
-template class CONTROLRIG_API FSampleTrack<FInstancedStruct>;
-template class CONTROLRIG_API FSampleTrack<TArray<FInstancedStruct>>;
