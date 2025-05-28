@@ -241,6 +241,12 @@ bool FCollection::IsClassSupported(const TArray<const UClass*>& AllowClasses, co
 		return false;
 	}
 
+	// Ignore skeleton classes
+	if (FKismetEditorUtilities::IsClassABlueprintSkeleton(Class))
+	{
+		return false;
+	}
+
 	if (!Class->HasAnyClassFlags(CLASS_Deprecated | CLASS_Hidden | CLASS_NewerVersionExists) && Class->GetPackage() != GetTransientPackage())
 	{
 		if (Class->IsChildOf(UUserWidget::StaticClass()))

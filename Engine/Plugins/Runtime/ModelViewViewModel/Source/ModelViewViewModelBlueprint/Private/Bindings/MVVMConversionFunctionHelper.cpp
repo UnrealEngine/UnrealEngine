@@ -453,6 +453,7 @@ namespace NamedNodes
 					UMVVMBlueprintView* View = Private::GetView(Blueprint);
 					const FMVVMBlueprintViewModelContext* Context = View ? View->FindViewModel(PropertyPath.GetViewModelId()) : nullptr;
 					RootProperty = Context ? Blueprint->SkeletonGeneratedClass->FindPropertyByName(Context->GetViewModelName()) : nullptr;
+					ensureAlwaysMsgf(RootProperty, TEXT("Could not find root property %s in blueprint %s"), *Context->GetViewModelName().ToString(), *GetNameSafe(Blueprint));
 					break;
 				}
 				case EMVVMBlueprintFieldPathSource::Widget:
@@ -467,6 +468,7 @@ namespace NamedNodes
 					}
 
 					RootProperty = Blueprint->SkeletonGeneratedClass->FindPropertyByName(PropertyPath.GetWidgetName());
+					ensureAlwaysMsgf(RootProperty, TEXT("Could not find root property %s in blueprint %s"), *PropertyPath.GetWidgetName().ToString(), *GetNameSafe(Blueprint));
 					break;
 				default:
 					check(false);
