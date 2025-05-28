@@ -9,9 +9,9 @@
 #include "LumenPosition.ush"
 #include "LumenRadianceCacheMarkCommon.ush"
 #include "LumenRadianceCacheCommon.ush"
-#include "LumenReflectionsCombine.ush"
 #include "../ClearCoatCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
+#include "LumenReflectionsCombine.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1

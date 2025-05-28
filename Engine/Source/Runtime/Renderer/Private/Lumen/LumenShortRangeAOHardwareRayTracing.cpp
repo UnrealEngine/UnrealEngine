@@ -62,11 +62,11 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWScreenBentNormal)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWShortRangeAO)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledSceneWorldNormal)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledWorldNormal)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
@@ -157,6 +157,7 @@ void RenderHardwareRayTracingShortRangeAO(
 	const FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	const FSceneTextureParameters& SceneTextureParameters,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenScreenSpaceBentNormalParameters& BentNormalParameters,
 	const FBlueNoise& BlueNoise,
 	float MaxScreenTraceFraction,
@@ -175,8 +176,8 @@ void RenderHardwareRayTracingShortRangeAO(
 	{
 		FLumenShortRangeAOHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenShortRangeAOHardwareRayTracing::FParameters>();
 		PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
-		PassParameters->RWDownsampledSceneDepth = BentNormalParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneDepth) : nullptr;
-		PassParameters->RWDownsampledSceneWorldNormal = BentNormalParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneWorldNormal) : nullptr;
+		PassParameters->DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth.GetRenderTarget();
+		PassParameters->DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal.GetRenderTarget();
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;

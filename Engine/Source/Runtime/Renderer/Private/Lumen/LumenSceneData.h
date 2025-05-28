@@ -963,6 +963,8 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT DownsampledSceneDepth;
 	FLumenSharedRT DownsampledWorldNormal;
 
+	FLumenSharedRT LumenTileBitmask;
+
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information
 	FRDGBufferSRVRef DebugData = nullptr;

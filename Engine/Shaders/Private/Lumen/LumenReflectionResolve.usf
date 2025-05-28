@@ -16,7 +16,6 @@ RWTexture2D<float3> RWBackgroundVisibility;
 Texture2DArray<float3> TraceBackgroundVisibility;
 
 float2 ReflectionTracingBufferInvSize;
-Texture2DArray<uint> ResolveTileUsed;
 
 Texture2D<float> DownsampledClosureIndex;
 

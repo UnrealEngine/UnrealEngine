@@ -145,13 +145,13 @@ class FScreenSpaceShortRangeAOCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, RWShortRangeAO)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledSceneWorldNormal)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightingChannelsTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledWorldNormal)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
@@ -216,6 +216,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGBuilder& GraphBuilder, 
 	const FScene* Scene,
 	const FViewInfo& View, 
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,
@@ -240,17 +241,6 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		FRDGTextureDesc::Create2DArray(ShortRangeAOBufferSize, LumenShortRangeAO::GetTextureFormat(), FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 		TEXT("Lumen.ScreenProbeGather.ShortRangeAO"));
 
-	if (DownsampleFactor != 1)
-	{
-		OutParameters.DownsampledSceneDepth = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(ShortRangeAOBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("Lumen.ScreenProbeGather.DownsampledSceneDepth"));
-
-		OutParameters.DownsampledSceneWorldNormal = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(ShortRangeAOBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("Lumen.ScreenProbeGather.DownsampledSceneWorldNormal"));
-	}
-
 	int32 NumPixelRays = 4;
 
 	if (View.FinalPostProcessSettings.LumenFinalGatherQuality >= 6.0f)
@@ -269,6 +259,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			Scene,
 			SceneTextures,
 			SceneTextureParameters,
+			FrameTemporaries,
 			OutParameters,
 			BlueNoise,
 			MaxScreenTraceFraction,
@@ -286,8 +277,8 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		{
 			FScreenSpaceShortRangeAOCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceShortRangeAOCS::FParameters>();
 			PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
-			PassParameters->RWDownsampledSceneDepth = OutParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(OutParameters.DownsampledSceneDepth) : nullptr;
-			PassParameters->RWDownsampledSceneWorldNormal = OutParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(OutParameters.DownsampledSceneWorldNormal) : nullptr;
+			PassParameters->DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth.GetRenderTarget();
+			PassParameters->DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal.GetRenderTarget();
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->SceneTextures = SceneTextureParameters;

@@ -10,6 +10,7 @@
 #include "../ClearCoatCommon.ush"
 #include "../FastMath.ush"
 #include "LumenRadianceCacheCommon.ush"
+#include "LumenScreenProbeTileClassication.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -43,9 +44,6 @@ void InitReflectionIndirectArgsCS(
 RWTexture2DArray<float> RWDownsampledDepth;
 RWTexture2D<float> RWDownsampledClosureIndex;
 
-groupshared uint SharedTileNeedsResolve[4][4];
-groupshared uint SharedTileNeedsTracing;
-
 // Must match cpp GReflectionResolveTileSize
 #define RESOLVE_TILE_SIZE 8
 
@@ -53,64 +51,14 @@ groupshared uint SharedTileNeedsTracing;
 #define PERMUTATION_OVERFLOW_TILE 0
 #endif
 
-RWTexture2DArray<uint> RWResolveTileUsed;
-
-groupshared uint SharedTileClassification;
-
-[numthreads(RESOLVE_TILE_SIZE, RESOLVE_TILE_SIZE, 1)] 
-void ReflectionTileClassificationMarkCS(
-	uint2 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint2 GroupThreadId : SV_GroupThreadID)
-{
-	if (all(GroupThreadId == 0))
-	{
-		SharedTileClassification = 0;
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	bool bIsValid = all(DispatchThreadId.xy < View.ViewRectMinAndSize.zw);
-	bool bIsAnyValid = bIsValid;
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId.xy + View.ViewRectMinAndSize.xy, DispatchThreadId.z);
-	const uint3 FlattenTileCoord = uint3(GroupId, Coord.ClosureIndex);
-
-	const uint2 DownSampleDepthCoord = DispatchThreadId.xy / ReflectionDownsampleFactorXY + ReflectionTracingViewMin;
-	const bool bIsDownSampleDepthCoordValid = all(DownSampleDepthCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
-
-#if SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
-	if (bIsValid && Coord.ClosureIndex > 0)
-	{
-		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
-		FSubstratePixelHeader SubstratePixelHeader= UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
-		bIsValid = Coord.ClosureIndex < SubstratePixelHeader.ClosureCount;
-	}
-#endif
-
-	if (bIsValid)
-	{
-		const FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace), false /*bTopLayerRoughness*/);
-		if (NeedRayTracedReflections(Material.Roughness, Material))
-		{
-			// Metal compiler issue: it requires `+=` instead of `=` to record the tile as of UE 5.0
-			SharedTileClassification += 1;
-		}
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (all(GroupThreadId == 0) && bIsAnyValid)
-	{
-		RWResolveTileUsed[FlattenTileCoord] = SharedTileClassification > 0 ? 1u : 0;
-	}
-}
-
 RWBuffer<uint> RWReflectionClearTileData;
 RWBuffer<uint> RWReflectionTileIndirectArgs;
 RWBuffer<uint> RWReflectionTileData;
-Texture2DArray<uint> ResolveTileUsed;
+Texture2DArray<uint> LumenTileBitmask;
 
+uint2 TileViewportMin;
 uint2 TileViewportDimensions;
+uint2 ResolveTileViewportMin;
 uint2 ResolveTileViewportDimensions;
 
 groupshared uint SharedNumTiles;
@@ -127,7 +75,7 @@ void ReflectionTileClassificationBuildListsCS(
 {
 	const uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
 
-	// When generating downsampled trace tiles we need to downsample ResolveTileUsed to shared memory first
+	// When generating downsampled trace tiles we need to downsample LumenTileBitmask to shared memory first
 #if SUPPORT_DOWNSAMPLE_FACTOR
 	SharedTileUsed[ThreadIndex] = 0;
 
@@ -142,11 +90,14 @@ void ReflectionTileClassificationBuildListsCS(
 	{
 		for (uint X = 0; X < ReflectionDownsampleFactorXY.x; X++)
 		{
-			uint2 ResolveTileCoordinate = TileCoordinate * ReflectionDownsampleFactorXY + uint2(X, Y);
+			uint2 ResolveTileCoordinate = TileCoordinate * ReflectionDownsampleFactorXY + uint2(X, Y) + ResolveTileViewportMin;
 
-			if (all(ResolveTileCoordinate < ResolveTileViewportDimensions))
+			if (all(ResolveTileCoordinate < ResolveTileViewportDimensions + ResolveTileViewportMin))
 			{
-				TileUsed = TileUsed || ResolveTileUsed[uint3(ResolveTileCoordinate, ClosureIndex)];
+				if (LumenTileBitmask[uint3(ResolveTileCoordinate, ClosureIndex)] & LUMEN_TILE_BITMASK_REFLECTIONS)
+				{
+					TileUsed = true;
+				}
 			}
 		}
 	}
@@ -187,8 +138,8 @@ void ReflectionTileClassificationBuildListsCS(
 	#if SUPPORT_DOWNSAMPLE_FACTOR
 		bTileUsed = SharedTileUsed[ThreadOffset.y * THREADGROUP_SIZE + ThreadOffset.x];
 	#else
-		const uint3 TileCoordFlatten = uint3(TileData.Coord, TileData.ClosureIndex);
-		bTileUsed = ResolveTileUsed[TileCoordFlatten];
+		const uint3 TileCoordFlatten = uint3(TileData.Coord + ResolveTileViewportMin, TileData.ClosureIndex);
+		bTileUsed = LumenTileBitmask[TileCoordFlatten] & LUMEN_TILE_BITMASK_REFLECTIONS;
 	#endif
 
 		// Active tiles
@@ -267,8 +218,8 @@ void ReflectionTileClassificationBuildListsCS(
 				#if SUPPORT_DOWNSAMPLE_FACTOR
 					bTileUsed = SharedTileUsed[ThreadOffset.y * THREADGROUP_SIZE + ThreadOffset.x];
 				#else
-					const uint3 TileCoordFlatten = uint3(TileData.Coord, TileData.ClosureIndex);
-					bTileUsed = ResolveTileUsed[TileCoordFlatten];
+					const uint3 TileCoordFlatten = uint3(TileData.Coord + ResolveTileViewportMin, TileData.ClosureIndex);
+					bTileUsed = LumenTileBitmask[TileCoordFlatten] & LUMEN_TILE_BITMASK_REFLECTIONS;
 				#endif
 
 				if (bTileUsed)
@@ -537,7 +488,7 @@ void ReflectionClearNeighborTileCS(uint3 GroupId : SV_GroupID, uint2 GroupThread
 	const uint LayerIndex = GroupId.z + 1; // Layer0 is correctly cleared by previous passes. This pass only process layers [1..N]
 
 	// If the tile is used, no need to clear it.
-	const bool bCurrentTileUsed = ResolveTileUsed[uint3(TileCoord, LayerIndex)] > 0;
+	const bool bCurrentTileUsed = LumenTileBitmask[uint3(TileCoord, LayerIndex)] & LUMEN_TILE_BITMASK_REFLECTIONS;
 	if (bCurrentTileUsed)
 	{
 		return;
@@ -557,7 +508,7 @@ void ReflectionClearNeighborTileCS(uint3 GroupId : SV_GroupID, uint2 GroupThread
 		const uint2 Coord = int2(TileCoord) + Offset;
 		if (all(Coord < ResolveTileViewportDimensions))
 		{
-			const uint bUsed = ResolveTileUsed[uint3(Coord, LayerIndex)] > 0 ? 1u : 0u;
+			const uint bUsed = LumenTileBitmask[uint3(Coord, LayerIndex)]  & LUMEN_TILE_BITMASK_REFLECTIONS ? 1u : 0u;
 			InterlockedMax(SharedbIsTileUsed, bUsed);
 		}
 	}

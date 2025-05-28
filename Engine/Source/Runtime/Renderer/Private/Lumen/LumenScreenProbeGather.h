@@ -13,6 +13,11 @@ struct FEngineShowFlags;
 class FSceneViewState;
 enum class ERDGPassFlags : uint16;
 
+namespace Lumen
+{
+	class FTileClassifyParameters;
+}
+
 namespace LumenRadianceCache
 {
 	class FRadianceCacheInterpolationParameters;
@@ -32,6 +37,12 @@ enum class EScreenProbeIrradianceFormat : uint8
 
 namespace LumenScreenProbeGather 
 {
+	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
+		SHADER_PARAMETER(uint32, DefaultDiffuseIntegrationMethod)
+		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)
+		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecularForFoliage)
+	END_SHADER_PARAMETER_STRUCT()
+
 	extern int32 GetTracingOctahedronResolution(const FViewInfo& View);
 	extern int32 IsProbeTracingResolutionSupportedForImportanceSampling(int32 TracingResolution);
 	extern bool UseImportanceSampling(const FViewInfo& View);
@@ -45,6 +56,8 @@ namespace LumenScreenProbeGather
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	uint32 GetStateFrameIndex(const FSceneViewState* ViewState);
 	uint32 GetRequestedIntegrateDownsampleFactor();
+	void SetupTileClassifyParameters(const FViewInfo& View, LumenScreenProbeGather::FTileClassifyParameters& OutParameters);
+	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
 
 	// Must match LumenScreenProbeCommon.ush
 	constexpr uint32 IrradianceProbeRes = 6;
@@ -212,6 +225,7 @@ extern void RenderHardwareRayTracingShortRangeAO(
 	const FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	const FSceneTextureParameters& SceneTextureParameters,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenScreenSpaceBentNormalParameters& BentNormalParameters,
 	const FBlueNoise& BlueNoise,
 	float MaxScreenTraceFraction,
@@ -231,6 +245,7 @@ extern FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const FViewInfo& View,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FBlueNoise& BlueNoise,

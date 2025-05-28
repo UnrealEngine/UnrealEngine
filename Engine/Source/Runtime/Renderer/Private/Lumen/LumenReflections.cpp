@@ -15,6 +15,7 @@
 #include "RayTracedTranslucency.h"
 #include "FirstPersonSceneExtension.h"
 #include "LumenScreenProbeGather.h"
+#include "StochasticLighting/StochasticLighting.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -406,15 +407,22 @@ bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffu
 		&& ReflectionsMethod == EReflectionsMethod::Lumen;
 }
 
-void LumenReflections::SetupCompositeParameters(const FViewInfo& View, LumenReflections::FCompositeParameters& OutParameters)
+void LumenReflections::SetupCompositeParameters(const FViewInfo& View, EReflectionsMethod ReflectionsMethod, LumenReflections::FCompositeParameters& OutParameters)
 {
 	OutParameters.MaxRoughnessToTrace = FMath::Min(View.FinalPostProcessSettings.LumenMaxRoughnessToTraceReflections, CVarLumenReflectionMaxRoughnessToTraceClamp.GetValueOnRenderThread());
 	OutParameters.InvRoughnessFadeLength = 1.0f / FMath::Clamp(GLumenReflectionRoughnessFadeLength, 0.001f, 1.0f);
 	OutParameters.MaxRoughnessToTraceForFoliage = CVarLumenReflectionsMaxRoughnessToTraceForFoliage.GetValueOnRenderThread();
+	OutParameters.ReflectionSmoothBias = GLumenReflectionSmoothBias;
 
 	if (CVarLumenReflectionMaxRoughnessToTrace.GetValueOnRenderThread() >= 0.0f)
 	{
 		OutParameters.MaxRoughnessToTrace = CVarLumenReflectionMaxRoughnessToTrace.GetValueOnRenderThread();
+	}
+
+	if (ReflectionsMethod == EReflectionsMethod::SSR)
+	{
+		// SSR may not have a hit for any pixel, we need to have rough reflections to fall back to
+		OutParameters.MaxRoughnessToTrace = -1.0f;
 	}
 }
 
@@ -481,44 +489,6 @@ IMPLEMENT_GLOBAL_SHADER(FInitReflectionIndirectArgsCS, "/Engine/Private/Lumen/Lu
 // Must match usf RESOLVE_TILE_SIZE
 const int32 GReflectionResolveTileSize = 8;
 
-class FReflectionTileClassificationMarkCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FReflectionTileClassificationMarkCS)
-	SHADER_USE_PARAMETER_STRUCT(FReflectionTileClassificationMarkCS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWResolveTileUsed)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenFrontLayerTranslucencyGBufferParameters, FrontLayerTranslucencyGBufferParameters)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
-		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
-	END_SHADER_PARAMETER_STRUCT()
-
-	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
-	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	using FPermutationDomain = TShaderPermutationDomain<FFrontLayerTranslucency, FOverflowTile>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FOverflowTile>() && !Substrate::IsSubstrateEnabled())
-		{
-			return false;
-		}
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FReflectionTileClassificationMarkCS, "/Engine/Private/Lumen/LumenReflections.usf", "ReflectionTileClassificationMarkCS", SF_Compute);
-
-
 class FReflectionTileClassificationBuildListsCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FReflectionTileClassificationBuildListsCS)
@@ -529,11 +499,13 @@ class FReflectionTileClassificationBuildListsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionClearTileData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionTileIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionTileData)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, ResolveTileUsed)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LumenTileBitmask)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
+		SHADER_PARAMETER(FIntPoint, TileViewportMin)
 		SHADER_PARAMETER(FIntPoint, TileViewportDimensions)
+		SHADER_PARAMETER(FIntPoint, ResolveTileViewportMin)
 		SHADER_PARAMETER(FIntPoint, ResolveTileViewportDimensions)
 		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
@@ -588,7 +560,7 @@ class FReflectionClearNeighborTileCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWSpecularAndSecondMoment)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWSpecularIndirect)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, ResolveTileUsed)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LumenTileBitmask)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER(FIntPoint, TileViewportDimensions)
@@ -797,20 +769,23 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FMinimalSceneTextures& SceneTextures,
+	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,
-	const FLumenFrontLayerTranslucencyGBufferParameters& FrontLayerReflectionGBuffer,
+	const FLumenFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
 	ERDGPassFlags ComputePassFlags)
 {
 	FLumenReflectionTileParameters ReflectionTileParameters;
 
-	const bool bFrontLayer = FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth != nullptr;
+	const bool bFrontLayer = FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth != nullptr;
 	const FIntPoint EffectiveTextureResolution = bFrontLayer ? SceneTextures.Config.Extent : Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive(View.GetShaderPlatform())) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 
+	const FIntPoint ResolveTileViewportMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, GReflectionResolveTileSize);
 	const FIntPoint ResolveTileViewportDimensions = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GReflectionResolveTileSize);
 	const FIntPoint ResolveTileBufferDimensions = FIntPoint::DivideAndRoundUp(EffectiveTextureResolution, GReflectionResolveTileSize);
 
 	const FIntPoint TracingTileSize = ReflectionTracingParameters.ReflectionDownsampleFactorXY * GReflectionResolveTileSize;
+	const FIntPoint TracingTileViewportMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, TracingTileSize);
 	const FIntPoint TracingTileViewportDimensions = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), TracingTileSize);
 	const FIntPoint TracingTileBufferDimensions = FIntPoint::DivideAndRoundUp(EffectiveTextureResolution, TracingTileSize);
 
@@ -824,9 +799,6 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	FRDGBufferRef ReflectionResolveTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.ResolveTileIndirectArgs"));
 	FRDGBufferRef ReflectionClearUnusedTracingTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.ClearUnusedTracingTileIndirectArgs"));
 	FRDGBufferRef ReflectionTracingTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.TracingTileIndirectArgs"));
-
-	FRDGTextureDesc ResolveTileUsedDesc = FRDGTextureDesc::Create2DArray(ResolveTileBufferDimensions, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount);
-	FRDGTextureRef ResolveTileUsed = GraphBuilder.CreateTexture(ResolveTileUsedDesc, TEXT("Lumen.Reflections.ResolveTileUsed"));
 
 	{
 		FInitReflectionIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitReflectionIndirectArgsCS::FParameters>();
@@ -846,43 +818,27 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 			FIntVector(1, 1, 1));
 	}
 
+	// Opaque was already tile classified
+	FRDGTextureRef LumenTileBitmask = FrameTemporaries.LumenTileBitmask.GetRenderTarget();
+
+	if (bFrontLayer)
 	{
-		FRDGTextureUAVRef RWDownsampledClosureIndex = !bFrontLayer && Substrate::IsStochasticLightingEnabled(View.GetShaderPlatform()) ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-		FRDGTextureUAVRef RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth), ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGBufferUAVRef RWReflectionClearTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionClearTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGBufferUAVRef RWReflectionResolveTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionResolveTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGBufferUAVRef RWReflectionTracingTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionTracingTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGTextureUAVRef RWResolveTileUsed = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ResolveTileUsed), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		LumenTileBitmask = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2DArray(ResolveTileBufferDimensions, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount),
+			TEXT("Lumen.Reflections.LumenTileBitmask"));
 
-		auto ReflectionTileClassificationMark = [&](bool bOverflow)
-		{
-			FReflectionTileClassificationMarkCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionTileClassificationMarkCS::FParameters>();
-			PassParameters->RWResolveTileUsed = RWResolveTileUsed;
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-			PassParameters->FrontLayerTranslucencyGBufferParameters = FrontLayerReflectionGBuffer;
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
-
-			FReflectionTileClassificationMarkCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FReflectionTileClassificationMarkCS::FOverflowTile>(bOverflow);
-			PermutationVector.Set<FReflectionTileClassificationMarkCS::FFrontLayerTranslucency>(bFrontLayer);
-			auto ComputeShader = View.ShaderMap->GetShader<FReflectionTileClassificationMarkCS>(PermutationVector);
-
-			checkf(ResolveTileViewportDimensions.X > 0 && ResolveTileViewportDimensions.Y > 0, TEXT("FReflectionTileClassificationMarkCS needs non-zero dispatch to clear next pass's indirect args"));
-
-			{
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("TileClassificationMark(%dx%d)", View.ViewRect.Size().X, View.ViewRect.Size().Y),
-					ComputePassFlags,
-					ComputeShader,
-					PassParameters,
-					FIntVector(ResolveTileViewportDimensions.X, ResolveTileViewportDimensions.Y, TracedClosureCount));
-			}
-		};
-
-		ReflectionTileClassificationMark(false);
+		StochasticLighting::TileClassificationMark(
+			GraphBuilder,
+			View,
+			SceneTextures,
+			FrontLayerTranslucencyGBuffer,
+			EReflectionsMethod::Lumen,
+			/*DepthHistory*/ nullptr,
+			/*NormalHistory*/ nullptr,
+			/*DownsampledSceneDepth*/ nullptr,
+			/*DownsampledWorldNormal*/ nullptr,
+			GraphBuilder.CreateUAV(LumenTileBitmask),
+			ComputePassFlags);
 	}
 
 	// Classification for reflection tiles
@@ -893,10 +849,12 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		PassParameters->RWReflectionClearTileData = GraphBuilder.CreateUAV(ReflectionClearTileData, PF_R32_UINT);
 		PassParameters->RWReflectionTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionResolveTileIndirectArgs, PF_R32_UINT);
 		PassParameters->RWReflectionTileData = GraphBuilder.CreateUAV(ReflectionResolveTileData, PF_R32_UINT);
-		PassParameters->ResolveTileUsed = ResolveTileUsed;
+		PassParameters->LumenTileBitmask = LumenTileBitmask;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->TileViewportMin = ResolveTileViewportMin;
 		PassParameters->TileViewportDimensions = ResolveTileViewportDimensions;
+		PassParameters->ResolveTileViewportMin = ResolveTileViewportMin;
 		PassParameters->ResolveTileViewportDimensions = ResolveTileViewportDimensions;
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 
@@ -957,10 +915,12 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		PassParameters->RWReflectionClearTileData = GraphBuilder.CreateUAV(ReflectionClearUnusedTracingTileData, PF_R32_UINT);
 		PassParameters->RWReflectionTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionTracingTileIndirectArgs, PF_R32_UINT);
 		PassParameters->RWReflectionTileData = GraphBuilder.CreateUAV(ReflectionTracingTileData, PF_R32_UINT);
-		PassParameters->ResolveTileUsed = ResolveTileUsed;
+		PassParameters->LumenTileBitmask = LumenTileBitmask;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->TileViewportMin = TracingTileViewportMin;
 		PassParameters->TileViewportDimensions = TracingTileViewportDimensions;
+		PassParameters->ResolveTileViewportMin = ResolveTileViewportMin;
 		PassParameters->ResolveTileViewportDimensions = ResolveTileViewportDimensions;
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 
@@ -982,7 +942,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 			DispatchCount);
 	}
 
-	ReflectionTileParameters.ResolveTileUsed = ResolveTileUsed;
+	ReflectionTileParameters.LumenTileBitmask = LumenTileBitmask;
 	ReflectionTileParameters.ClearIndirectArgs = ReflectionClearTileIndirectArgs;
 	ReflectionTileParameters.ResolveIndirectArgs = ReflectionResolveTileIndirectArgs;
 	ReflectionTileParameters.ClearUnusedTracingTileIndirectArgs = ReflectionClearUnusedTracingTileIndirectArgs;
@@ -1191,6 +1151,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const bool bFrontLayer = ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency;
 	const bool bSingleLayerWater = ReflectionPass == ELumenReflectionPass::SingleLayerWater;
 	const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
+	const EReflectionsMethod ReflectionsMethod = GetViewPipelineState(View).ReflectionsMethod;
 
 	check(ShouldRenderLumenReflections(View));
 	if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
@@ -1207,7 +1168,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 	FLumenReflectionTracingParameters ReflectionTracingParameters;
 	{
-		LumenReflections::SetupCompositeParameters(View, ReflectionTracingParameters.ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
 		ReflectionTracingParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		ReflectionTracingParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		uint32 StateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
@@ -1263,7 +1224,6 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
 	ReflectionTracingParameters.MaxRayIntensity = CVarLumenReflectionMaxRayIntensity.GetValueOnRenderThread();
-	ReflectionTracingParameters.ReflectionSmoothBias = GLumenReflectionSmoothBias;
 	ReflectionTracingParameters.ReflectionPass = (uint32)ReflectionPass;
 	ReflectionTracingParameters.UseJitter = bTemporal ? 1 : 0;
 	ReflectionTracingParameters.UseHighResSurface = CVarLumenReflectionsHiResSurface.GetValueOnRenderThread() != 0 ? 1 : 0;
@@ -1304,11 +1264,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		ReflectionTileParameters.ResolveIndirectArgs = ReflectionsConfig.TiledReflection->DispatchIndirectParametersBuffer;
 		ReflectionTileParameters.TracingIndirectArgs = ReflectionsConfig.TiledReflection->DispatchDownsampledIndirectParametersBuffer;
 		ReflectionTileParameters.ClearUnusedTracingTileIndirectArgs = ReflectionsConfig.TiledReflection->DispatchDownsampledClearIndirectParametersBuffer;
-		ReflectionTileParameters.ResolveTileUsed = nullptr;
+		ReflectionTileParameters.LumenTileBitmask = nullptr;
 	}
 	else
 	{
-		ReflectionTileParameters = ReflectionTileClassification(GraphBuilder, View, SceneTextures, ReflectionTracingParameters, ReflectionsConfig.FrontLayerReflectionGBuffer, ComputePassFlags);
+		ReflectionTileParameters = ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, ReflectionsConfig.FrontLayerReflectionGBuffer, ComputePassFlags);
 	}
 
 	const bool bUseRadianceCache = RadianceCacheParameters.RadianceProbeIndirectionTexture != nullptr && LumenReflections::UseRadianceCache() && ReflectionPass == ELumenReflectionPass::Opaque;
@@ -1504,7 +1464,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 	// Clear neighboring tile
 	const float SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
-	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ResolvedClosureCount > 1 && ReflectionTileParameters.ResolveTileUsed;
+	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ResolvedClosureCount > 1 && ReflectionTileParameters.LumenTileBitmask;
 	if (bClearNeighborTiles)
 	{
 		const uint32 KernelRadiusInPixels = FMath::CeilToInt(LumenReflectionDownsampleFactorXY.X * SpatialReconstructionKernelRadius);
@@ -1514,11 +1474,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		//PassParameters->RWResolvedSpecularIndirect = //GraphBuilder.CreateUAV(ResolvedSpecularIndirect);  TO BE DONE
 		PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
 		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
-		PassParameters->ResolveTileUsed = ReflectionTileParameters.ResolveTileUsed;
+		PassParameters->LumenTileBitmask = ReflectionTileParameters.LumenTileBitmask;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-		PassParameters->TileViewportDimensions = ReflectionTileParameters.ResolveTileUsed->Desc.Extent;
-		PassParameters->ResolveTileViewportDimensions = ReflectionTileParameters.ResolveTileUsed->Desc.Extent;
+		PassParameters->TileViewportDimensions = ReflectionTileParameters.LumenTileBitmask->Desc.Extent;
+		PassParameters->ResolveTileViewportDimensions = ReflectionTileParameters.LumenTileBitmask->Desc.Extent;
 		PassParameters->KernelRadiusInTiles = KernelRadiusInTiles;
 
 		FReflectionClearNeighborTileCS::FPermutationDomain PermutationVector;
@@ -1541,7 +1501,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	{
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
 		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
-		PassParameters->RWSpecularIndirectDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ResolvedSpecularIndirectDepth));
+		PassParameters->RWSpecularIndirectDepth = GraphBuilder.CreateUAV(ResolvedSpecularIndirectDepth);
 		PassParameters->RWBackgroundVisibility = nullptr;
 		PassParameters->TraceBackgroundVisibility = nullptr;
 		PassParameters->NumSpatialReconstructionSamples = NumReconstructionSamples;
@@ -1838,7 +1798,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	FLumenReflectionTracingParameters ReflectionTracingParameters;
 	{
-		LumenReflections::SetupCompositeParameters(View, ReflectionTracingParameters.ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
 		ReflectionTracingParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		ReflectionTracingParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		uint32 StateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
@@ -1874,7 +1834,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
 	ReflectionTracingParameters.MaxRayIntensity = CVarRayTracedTranslucencyMaxRayIntensity.GetValueOnRenderThread();
-	ReflectionTracingParameters.ReflectionSmoothBias = GLumenReflectionSmoothBias;
 	ReflectionTracingParameters.ReflectionPass = (uint32)ELumenReflectionPass::FrontLayerTranslucency;
 	ReflectionTracingParameters.UseJitter = bDenoise && GLumenReflectionTemporalFilter ? 1 : 0;
 	ReflectionTracingParameters.UseHighResSurface = CVarLumenReflectionsHiResSurface.GetValueOnRenderThread() != 0 ? 1 : 0;
@@ -1905,7 +1864,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth = FrontLayerTranslucencyData.SceneDepth;
 
 	const FLumenReflectionTileParameters ReflectionTileParameters =
-		ReflectionTileClassification(GraphBuilder, View, SceneTextures, ReflectionTracingParameters, FrontLayerReflectionGBuffer, ComputePassFlags);
+		ReflectionTileClassification(GraphBuilder, View, SceneTextures, FrameTemporaries, ReflectionTracingParameters, FrontLayerReflectionGBuffer, ComputePassFlags);
 
 	{
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();

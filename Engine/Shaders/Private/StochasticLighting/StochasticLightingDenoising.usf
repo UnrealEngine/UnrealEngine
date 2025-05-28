@@ -1,33 +1,157 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
+#define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
 
 #include "../Common.ush"
 #include "../Lumen/LumenMaterial.ush"
+#include "../Lumen/LumenReflectionCommon.ush"
+#include "../Lumen/LumenScreenProbeTileClassication.ush"
+#include "StochasticLightingUpsample.ush"
 #include "StochasticLightingCommon.ush"
+
+#define DOWNSAMPLE_FACTOR	2
+#define TILE_SIZE			8
 
 RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
+RWTexture2DArray<uint> RWLumenTileBitmask;
+
+#if TILE_CLASSIFY_LUMEN
+	 groupshared uint SharedLumenTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
+#endif
+
+#if DOWNSAMPLE_DEPTH_AND_NORMAL
+	RWTexture2D<float> RWDownsampledSceneDepth;
+	RWTexture2D<UNORM float3> RWDownsampledWorldNormal;
+#endif
 
 /**
- * Copy depth and normal for opaque before it gets overwritten by water or other translucency writing depth
+ * Load GBuffer data once and transform it for subsequent lighting passes
+ * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
  */
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void StoreSceneHistoryCS(
+void StochasticLightingTileClassificationMarkCS(
+	uint2 GroupId : SV_GroupID,
+	uint2 GroupThreadId : SV_GroupThreadID,
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint2 ScreenCoord = DispatchThreadId + View.ViewRectMinAndSize.xy;
-	FLumenMaterialData LumenMaterial = ReadMaterialData(ScreenCoord);
+	uint LinearThreadIndex = GroupThreadId.x + THREADGROUP_SIZE * GroupThreadId.y;
 
-	RWDepthTexture[DispatchThreadId + View.ViewRectMinAndSize.xy] = ConvertToDeviceZ(LumenMaterial.SceneDepth);
+#if TILE_CLASSIFY_LUMEN
+	SharedLumenTileBitmask[LinearThreadIndex] = 0;
 
-	#if PERMUTATION_STORE_NORMAL
+	GroupMemoryBarrierWithGroupSync();
+#endif
+
+	FLumenMaterialData Material = (FLumenMaterialData) 0;
+	Material.SceneDepth = -1.0f;
+
+	bool bIsValid = false;
+	bool bIsAnyValid = false;
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
+
+	if (bIsValid)
 	{
-		FNormalAndShadingInfo Info;
-		Info.Normal = LumenMaterial.WorldNormal;
-		Info.bIsHair = LumenMaterial.bIsHair;
-		Info.bHasBackfaceDiffuse = LumenMaterial.bHasBackfaceDiffuse;
-		RWNormalTexture[DispatchThreadId + View.ViewRectMinAndSize.xy] = PackNormalAndShadingInfo(Info);
+		Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
 	}
-	#endif
+
+#if COPY_DEPTH_AND_NORMAL
+	if (Coord.ClosureIndex == 0)
+	{
+		RWDepthTexture[Coord.SvPosition] = ConvertToDeviceZ(Material.SceneDepth);
+
+		FNormalAndShadingInfo Info;
+		Info.Normal = Material.WorldNormal;
+		Info.bIsHair = Material.bIsHair;
+		Info.bHasBackfaceDiffuse = Material.bHasBackfaceDiffuse;
+		RWNormalTexture[Coord.SvPosition] = PackNormalAndShadingInfo(Info);
+	}
+#endif
+
+#if DOWNSAMPLE_DEPTH_AND_NORMAL
+	if (Coord.ClosureIndex == 0)
+	{
+		const uint2 DownsampledScreenCoord = Coord.SvPosition / DOWNSAMPLE_FACTOR;
+		const uint2 Jitter = GetDownsampleJitter2x2(DownsampledScreenCoord);
+
+		if (all(Jitter == Coord.SvPosition % DOWNSAMPLE_FACTOR))
+		{
+			RWDownsampledSceneDepth[DownsampledScreenCoord] = IsValid(Material) ? Material.SceneDepth : -1.0f;
+			RWDownsampledWorldNormal[DownsampledScreenCoord] = EncodeNormal(Material.WorldNormal);
+		}
+	}
+#endif
+
+#if TILE_CLASSIFY_LUMEN
+	if (bIsValid && IsValid(Material))
+	{
+		uint DiffuseIntegrationMethod = GetDiffuseIntegrationMethod(Material);
+		const float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
+
+		if (IsHair(Material))
+		{
+			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_ALL;
+		}
+		else if (DiffuseIntegrationMethod == DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF || DiffuseLerp < 1.0f)
+		{
+			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_IMPORTANCE_SAMPLE_BRDF;
+		}
+		else
+		{
+			SharedLumenTileBitmask[LinearThreadIndex] = LUMEN_TILE_BITMASK_GI_SIMPLE_DIFFUSE;
+		}
+
+		Material = ApplySmoothBias(Material, false /*bTopLayerRoughness*/);
+		if (NeedRayTracedReflections(Material.Roughness, Material))
+		{
+			SharedLumenTileBitmask[LinearThreadIndex] |= LUMEN_TILE_BITMASK_REFLECTIONS;
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	// GroupShared reduction
+	if (LinearThreadIndex < 32)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 32];
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (LinearThreadIndex < 16)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 16];
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (LinearThreadIndex < 8)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 8];
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (LinearThreadIndex < 4)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 4];
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (LinearThreadIndex < 2)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 2];
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (LinearThreadIndex < 1)
+	{
+		SharedLumenTileBitmask[LinearThreadIndex] = SharedLumenTileBitmask[LinearThreadIndex] | SharedLumenTileBitmask[LinearThreadIndex + 1];
+
+		RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = SharedLumenTileBitmask[0];
+	}
+#endif
 }

@@ -2897,6 +2897,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, Scene, SceneTextures, Views);
 		}
 
+		StochasticLightingTileClassificationMark(GraphBuilder, LumenFrameTemporaries, SceneTextures);
+
 		// Copy lighting channels out of stencil before deferred decals which overwrite those values
 		TArray<FRDGTextureRef, TInlineAllocator<2>> NaniteShadingMask;
 		if (bNaniteEnabled && Views.Num() > 0)
@@ -3145,9 +3147,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					LightingChannelsTexture,
 					SortedLightSet);
 			}
-
-			// Copy depth history without water and translucency for ray traced lighting denoising
-			StoreStochasticLightingSceneHistory(GraphBuilder, LumenFrameTemporaries, SceneTextures);
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
 
@@ -3755,7 +3754,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					else
 					{
 						const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
-						const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
 						FScreenPassTexture TSRFlickeringInput;
 						if (ViewIndex < TSRFlickeringInputTextures.Num())
@@ -3767,7 +3765,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							GraphBuilder,
 							View, ViewIndex,
 							GetSceneUniforms(),
-							bAnyLumenActive,
 							ViewPipelineState.DiffuseIndirectMethod,
 							ViewPipelineState.ReflectionsMethod,
 							PostProcessingInputs,

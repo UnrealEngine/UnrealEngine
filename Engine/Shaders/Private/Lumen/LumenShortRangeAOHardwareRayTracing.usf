@@ -29,10 +29,8 @@ RaytracingAccelerationStructure TLAS;
 	RWTexture2DArray<UNORM float> RWShortRangeAO;
 #endif
 
-#if DOWNSAMPLE_FACTOR != 1
-	RWTexture2D<float> RWDownsampledSceneDepth;
-	RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
-#endif
+Texture2D<float> DownsampledSceneDepth;
+Texture2D<UNORM float3> DownsampledWorldNormal;
 
 uint NumRays;
 float NormalBias;
@@ -52,18 +50,34 @@ RAY_TRACING_ENTRY_RAYGEN(LumenShortRangeAOHardwareRayTracing)
 	if (Coord.bIsValid)
 	{
 		const float2 ScreenUV = (Coord.SvPosition + .5f) * View.BufferSizeAndInvSize.zw;
-		const float SceneDepth = CalcSceneDepth(ScreenUV);
 
-		const float DummyMaxRoughnessToTrace = 0.5f;
-		const FLumenMaterialData Material = ReadMaterialData(Coord, DummyMaxRoughnessToTrace);
+		float SceneDepth = -1.0f;
+		float3 WorldNormal = float3(0, 0, 1);
 
+		#if DOWNSAMPLE_FACTOR == 2
+		{
+			SceneDepth = DownsampledSceneDepth[Coord.DownsampledCoord.xy];
+			WorldNormal = normalize(DecodeNormal(DownsampledWorldNormal[Coord.DownsampledCoord.xy]));
+		}
+		#else
+		{
+			const float DummyMaxRoughnessToTrace = 0.5f;
+			const FLumenMaterialData Material = ReadMaterialData(Coord, DummyMaxRoughnessToTrace);
+			if (IsValid(Material))
+			{
+				SceneDepth = Material.SceneDepth;
+				WorldNormal = Material.WorldNormal;
+			}
+		}
+		#endif
+
+		float3 BentNormal = WorldNormal;
 		float AmbientOcclusion = 1.0f;
-		float3 BentNormal = Material.WorldNormal;
 
-		if (IsValid(Material))
+		if (SceneDepth >= 0.0f)
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			float3x3 TangentBasis = GetTangentBasis(Material.WorldNormal);
+			float3x3 TangentBasis = GetTangentBasis(WorldNormal);
 			float TraceDistance = MaxScreenTraceFraction * 2.0 * GetScreenRayLengthMultiplierForProjectionType(SceneDepth).x;
 
 			float3 UnoccludedSum = 0;
@@ -86,7 +100,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenShortRangeAOHardwareRayTracing)
 					Ray.Direction = RayDirection;
 					Ray.TMax = TraceDistance;
 
-					ApplyCameraRelativeDepthBias(Ray, Coord.SvPosition, ConvertToDeviceZ(SceneDepth), Material.WorldNormal, NormalBias);
+					ApplyCameraRelativeDepthBias(Ray, Coord.SvPosition, ConvertToDeviceZ(SceneDepth), WorldNormal, NormalBias);
 
 					uint RayFlags = RAY_FLAG_SKIP_CLOSEST_HIT_SHADER | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH;
 					const uint InstanceInclusionMask = RAY_TRACING_MASK_OPAQUE;
@@ -149,13 +163,5 @@ RAY_TRACING_ENTRY_RAYGEN(LumenShortRangeAOHardwareRayTracing)
 	#else
 		RWShortRangeAO[ShortRangeAOCoord] = AmbientOcclusion;
 	#endif
-
-		#if DOWNSAMPLE_FACTOR != 1
-		if (ShortRangeAOCoord.z == 0)
-		{
-			RWDownsampledSceneDepth[ShortRangeAOCoord.xy] = SceneDepth;
-			RWDownsampledSceneWorldNormal[ShortRangeAOCoord.xy] = Material.WorldNormal;
-		}
-		#endif
 	}
 }

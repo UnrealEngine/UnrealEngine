@@ -7,6 +7,7 @@
 #include "../DeferredShadingCommon.ush"
 #include "../BRDF.ush"
 #include "LumenScreenProbeCommon.ush"
+#include "LumenScreenProbeTileClassication.ush"
 #include "../MonteCarlo.ush"
 #include "../ShadingModelsSampling.ush"
 #include "../SHCommon.ush"
@@ -475,56 +476,6 @@ RWTexture2DArray<float3> RWDiffuseIndirect;
 RWTexture2DArray<UNORM float> RWLightIsMoving;
 RWTexture2DArray<float3> RWBackfaceDiffuseIndirect;
 RWTexture2DArray<float3> RWRoughSpecularIndirect;
-RWTexture2DArray<uint> RWTileClassificationModes;
-
-uint DefaultDiffuseIntegrationMethod;
-float MaxRoughnessToEvaluateRoughSpecular;
-float MaxRoughnessToEvaluateRoughSpecularForFoliage;
-
-// Computes the lerp factor to diffuse for rough specular, as an optimization to skip rough specular computations
-// 1 = fully diffuse and rough reflection computation can be skipped
-float RoughReflectionsDiffuseLerp(FLumenMaterialData Material)
-{
-	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
-
-	// Can skip rough reflections if this will be anyway handled by the dedicated Lumen reflections
-	const float LumenSpecularRayAlpha = LumenCombineReflectionsAlpha(Material.Roughness, bHasBackfaceDiffuse);
-	if (LumenSpecularRayAlpha >= 1.0f && !NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)))
-	{
-		return 1.0f;
-	}
-
-	float FadeLength = 0.2f;
-	return saturate((Material.Roughness - (bHasBackfaceDiffuse ? MaxRoughnessToEvaluateRoughSpecularForFoliage : MaxRoughnessToEvaluateRoughSpecular) + FadeLength) / FadeLength);
-}
-
-groupshared uint SharedTileClassification[TILE_CLASSIFICATION_NUM];
-
-// Highest quality and fastest for diffuse
-#define DIFFUSE_INTEGRATION_SPHERICAL_HARMONIC 0
-// Noisy and slow, but handles any shading model and GBuffer bent normal AO
-#define DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF 1
-// Slow reference
-#define DIFFUSE_INTEGRATION_NUMERICAL_INTEGRAL 2
-
-uint GetDiffuseIntegrationMethod(FLumenMaterialData In)
-{
-	uint DiffuseIntegrationMethod = DefaultDiffuseIntegrationMethod;
-
-	if (In.bRequiresBxDFImportanceSampling)
-	{
-		DiffuseIntegrationMethod = DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF;
-	}
-
-#if GBUFFER_HAS_DIFFUSE_SAMPLE_OCCLUSION
-	if (In.DiffuseIndirectSampleOcclusion != 0)
-	{
-		DiffuseIntegrationMethod = DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF;
-	}
-#endif
-
-	return DiffuseIntegrationMethod;
-}
 
 #ifndef PERMUTATION_OVERFLOW_TILE
 #define PERMUTATION_OVERFLOW_TILE 0
@@ -579,98 +530,14 @@ void InitScreenProbeTileIndirectArgsCS(
 	}
 }
 
-#ifdef ScreenProbeTileClassificationMarkCS
-
-#if OUTPUT_DOWNSAMPLED_DEPTH
-	RWTexture2D<float> RWDownsampledSceneDepth;
-	RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
-#endif
-
-[numthreads(INTEGRATE_TILE_SIZE, INTEGRATE_TILE_SIZE, 1)] 
-void ScreenProbeTileClassificationMarkCS(
-	uint2 GroupId : SV_GroupID,
-	uint2 DispatchThreadId : SV_DispatchThreadID,
-	uint2 GroupThreadId : SV_GroupThreadID)
-{
-	if (GroupThreadId.x < TILE_CLASSIFICATION_NUM)
-	{
-		SharedTileClassification[GroupThreadId.x] = 0;
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoordDownsampled(DispatchThreadId, GroupId, GroupThreadId, INTEGRATE_DOWNSAMPLE_FACTOR, IntegrateViewMin, IntegrateViewSize);
-	const uint3 IntegrateCoord = Coord.DownsampledCoord;
-	const uint3 FlattenTileCoord = uint3(uint2(IntegrateCoord.xy - IntegrateViewMin) >> INTEGRATE_TILE_SIZE_DIV_AS_SHIFT, Coord.ClosureIndex);
-
-	if (Coord.bIsValid)
-	{
-		const FLumenMaterialData Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
-
-		if (IsValid(Material))
-		{
-			uint TileClassification = TILE_CLASSIFICATION_SIMPLE_DIFFUSE;
-
-			if (IsHair(Material))
-			{
-				TileClassification = TILE_CLASSIFICATION_SUPPORT_ALL;
-			}
-			else 
-			{
-				uint DiffuseIntegrationMethod = GetDiffuseIntegrationMethod(Material);
-
-				if (DiffuseIntegrationMethod == DIFFUSE_INTEGRATION_IMPORTANCE_SAMPLE_BRDF)
-				{
-					TileClassification = TILE_CLASSIFICATION_SUPPORT_IMPORTANCE_SAMPLE_BRDF;
-				}
-
-				const float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
-				if (DiffuseLerp < 1.0f)
-				{
-					TileClassification = TILE_CLASSIFICATION_SUPPORT_IMPORTANCE_SAMPLE_BRDF;
-				}
-			}
-
-			SharedTileClassification[TileClassification] = 1;
-		}
-
-		#if OUTPUT_DOWNSAMPLED_DEPTH && INTEGRATE_DOWNSAMPLE_FACTOR != 1
-		{
-			if (IntegrateCoord.z == 0)
-			{
-				RWDownsampledSceneDepth[IntegrateCoord.xy] = Material.SceneDepth;
-				RWDownsampledSceneWorldNormal[IntegrateCoord.xy] = EncodeNormal(Material.WorldNormal);
-			}
-		}
-		#endif
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	uint MaxTileClassification = 0xFF;
-
-	UNROLL
-	for (uint i = 0; i < TILE_CLASSIFICATION_NUM; i++)
-	{
-		if (SharedTileClassification[i] > 0)
-		{
-			MaxTileClassification = i;
-		}
-	}
-
-	if (all(GroupThreadId == 0) && Coord.bIsAnyValid)
-	{
-		RWTileClassificationModes[FlattenTileCoord] = MaxTileClassification;
-	}
-}
-
-#endif
-
 RWStructuredBuffer<uint> RWIntegrateTileData;
-Texture2DArray<uint> TileClassificationModes;
+Texture2DArray<uint> LumenTileBitmask;
 
+uint2 ViewportTileMin;
 uint2 ViewportTileDimensions;
 uint2 ViewportTileDimensionsWithOverflow;
+uint2 ViewportIntegrateTileMin;
+uint2 ViewportIntegrateTileDimensions;
 uint MaxClosurePerPixel;
 
 groupshared uint SharedNumClearTiles;
@@ -700,6 +567,37 @@ uint GetTileDataOffset(uint2 InViewportIntegrateTileDimensions, uint InMode, boo
 
 #ifdef ScreenProbeTileClassificationBuildListsCS
 
+uint GetLumenTileMode(FScreenProbeIntegrateTileData TileData)
+{
+	uint TileBitmask = 0;
+	for (uint Y = 0; Y < INTEGRATE_DOWNSAMPLE_FACTOR; ++Y)
+	{
+		for (uint X = 0; X < INTEGRATE_DOWNSAMPLE_FACTOR; ++X)
+		{
+			uint3 TileCoord = uint3(TileData.Coord * INTEGRATE_DOWNSAMPLE_FACTOR + uint2(X, Y) + ViewportTileMin, TileData.ClosureIndex);
+			if (all(TileCoord.xy < ViewportTileMin + ViewportTileDimensions))
+			{
+				TileBitmask |= LumenTileBitmask[TileCoord];
+			}
+		}
+	}
+
+	if (TileBitmask & LUMEN_TILE_BITMASK_GI_ALL)
+	{
+		return TILE_CLASSIFICATION_SUPPORT_ALL;
+	}
+	else if (TileBitmask & LUMEN_TILE_BITMASK_GI_IMPORTANCE_SAMPLE_BRDF)
+	{
+		return TILE_CLASSIFICATION_SUPPORT_IMPORTANCE_SAMPLE_BRDF;
+	}
+	else if (TileBitmask & LUMEN_TILE_BITMASK_GI_SIMPLE_DIFFUSE)
+	{
+		return TILE_CLASSIFICATION_SIMPLE_DIFFUSE;
+	}
+
+	return 0xFF;
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)] 
 void ScreenProbeTileClassificationBuildListsCS(
 	uint2 GroupId : SV_GroupID,
@@ -721,18 +619,18 @@ void ScreenProbeTileClassificationBuildListsCS(
 		TileData.Coord = Tile.TileCoord;
 		TileData.ClosureIndex = Tile.ClosureIndex;
 	}
-	const bool bIsValid = bIsTileValid && all(TileData.Coord < ViewportTileDimensions);
+	const bool bIsValid = bIsTileValid && all(TileData.Coord < ViewportIntegrateTileDimensions);
 #else
 	const uint2 ThreadOffset = ZOrder2D(GroupThreadId, log2(8));
 	FScreenProbeIntegrateTileData TileData;
 	TileData.Coord = GroupId * 8 + ThreadOffset;
 	TileData.ClosureIndex = 0;
-	const bool bIsValid = all(TileData.Coord < ViewportTileDimensions);
+	const bool bIsValid = all(TileData.Coord < ViewportIntegrateTileDimensions);
 #endif
 
 	if (bIsValid)
 	{
-		uint Mode = TileClassificationModes[uint3(TileData.Coord, TileData.ClosureIndex)];
+		uint Mode = GetLumenTileMode(TileData);
 
 		// Hierarchical view of RWIntegrateIndirectArgs and RWIntegrateTileData layout
 		//  [              Primary space              ] [              Overflow space             ]
@@ -817,7 +715,7 @@ void ScreenProbeTileClassificationBuildListsCS(
 
 			if (bIsValid)
 			{
-				uint Mode = TileClassificationModes[uint3(TileData.Coord, TileData.ClosureIndex)];
+				uint Mode = GetLumenTileMode(TileData);
 
 				if (Mode != 0xFF)
 				{
@@ -1641,7 +1539,6 @@ void ScreenProbeIntegrateCS(
 #include "../ShaderPrint.ush"
 
 uint LayerCount;
-int2 ViewportIntegrateTileDimensions;
 Buffer<uint> IntegrateIndirectArgs;
 
 // Return the number of tile
@@ -1665,7 +1562,10 @@ void PrintTile(inout FShaderPrintContext Context, uint LinearCoord, uint InMode,
 		const FScreenProbeIntegrateTileData TileData = UnpackScreenProbeIntegrateTileData(IntegrateTileData[TileDataOffset]);
 		if (TileData.ClosureIndex == TileIndexFilter)
 		{
-			AddFilledQuadSS(TileData.Coord * INTEGRATE_TILE_SIZE, TileData.Coord * INTEGRATE_TILE_SIZE + INTEGRATE_TILE_SIZE, TileColor);
+			// Rescale from internal resolution to output resolution
+			uint2 RectMin = ((TileData.Coord + 0) * INTEGRATE_TILE_SIZE) / View.ViewResolutionFraction;
+			uint2 RectMax = ((TileData.Coord + 1) * INTEGRATE_TILE_SIZE) / View.ViewResolutionFraction;
+			AddFilledQuadSS(RectMin, RectMax, TileColor);
 		}
 	}
 }

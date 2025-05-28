@@ -25,10 +25,8 @@
 	RWTexture2DArray<UNORM float> RWShortRangeAO;
 #endif
 
-#if DOWNSAMPLE_FACTOR != 1
-	RWTexture2D<float> RWDownsampledSceneDepth;
-	RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
-#endif
+Texture2D<float> DownsampledSceneDepth;
+Texture2D<UNORM float3> DownsampledWorldNormal;
 
 float SlopeCompareToleranceScale;
 float MaxScreenTraceFraction;
@@ -48,18 +46,34 @@ void ScreenSpaceShortRangeAOCS(
 	if (Coord.bIsValid)
 	{
 		const float2 ScreenUV = (Coord.SvPosition + .5f) * View.BufferSizeAndInvSize.zw;
-		const float SceneDepth = CalcSceneDepth(ScreenUV);
 
-		const float DummyMaxRoughnessToTrace = 0.5f;
-		const FLumenMaterialData Material = ReadMaterialData(Coord, DummyMaxRoughnessToTrace);
+		float SceneDepth = -1.0f;
+		float3 WorldNormal = float3(0, 0, 1);
 
-		float3 BentNormal = Material.WorldNormal;
+		#if DOWNSAMPLE_FACTOR == 2
+		{
+			SceneDepth = DownsampledSceneDepth[Coord.DownsampledCoord.xy];
+			WorldNormal = normalize(DecodeNormal(DownsampledWorldNormal[Coord.DownsampledCoord.xy]));
+		}
+		#else
+		{
+			const float DummyMaxRoughnessToTrace = 0.5f;
+			const FLumenMaterialData Material = ReadMaterialData(Coord, DummyMaxRoughnessToTrace);
+			if (IsValid(Material))
+			{
+				SceneDepth = Material.SceneDepth;
+				WorldNormal = Material.WorldNormal;
+			}
+		}
+		#endif
+
+		float3 BentNormal = WorldNormal;
 		float AmbientOcclusion = 1.0f;
 
-		if (IsValid(Material))
+		if (SceneDepth >= 0.0f)
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
-			float3x3 TangentBasis = GetTangentBasis(Material.WorldNormal);
+			float3x3 TangentBasis = GetTangentBasis(WorldNormal);
 			float TraceDistance = MaxScreenTraceFraction * 2.0 * GetScreenRayLengthMultiplierForProjectionType(SceneDepth).x;
 			float DepthThresholdScale = GetScreenTraceDepthThresholdScale(ScreenUV);
 			uint NumPixelSamples = NUM_PIXEL_RAYS;
@@ -202,13 +216,5 @@ void ScreenSpaceShortRangeAOCS(
 	#else
 		RWShortRangeAO[ShortRangeAOCoord] = AmbientOcclusion;
 	#endif
-
-		#if DOWNSAMPLE_FACTOR != 1
-		if (ShortRangeAOCoord.z == 0)
-		{
-			RWDownsampledSceneDepth[ShortRangeAOCoord.xy] = Material.SceneDepth;
-			RWDownsampledSceneWorldNormal[ShortRangeAOCoord.xy] = EncodeNormal(Material.WorldNormal);
-		}
-		#endif
 	}
 }

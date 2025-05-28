@@ -1337,7 +1337,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 			PSParameters->BufferUVToOutputPixelPosition = BufferExtent;
 			PSParameters->EyeAdaptation = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
-			LumenReflections::SetupCompositeParameters(View, PSParameters->ReflectionsCompositeParameters);
+			LumenReflections::SetupCompositeParameters(View, ViewPipelineState.ReflectionsMethod, PSParameters->ReflectionsCompositeParameters);
 			PSParameters->ScreenBentNormalParameters = ScreenBentNormalParameters;
 			PSParameters->bLumenSupportBackfaceDiffuse = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && DenoiserOutputs.Textures[1] != SystemTextures.Black;
 			PSParameters->bLumenReflectionInputIsSSR = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && ViewPipelineState.ReflectionsMethod == EReflectionsMethod::SSR;
@@ -1742,6 +1742,7 @@ static void AddSkyReflectionPass(
 	FRDGTextureRef ReflectionsColor,
 	FSceneTextureParameters& SceneTextureParameters,
 	const FScreenSpaceReflectionTileClassification& ScreenSpaceReflectionTileClassification,
+	EReflectionsMethod ReflectionsMethod,
 	bool bSkyLight, 
 	bool bDynamicSkyLight, 
 	bool bApplySkyShadowing,
@@ -1837,7 +1838,7 @@ static void AddSkyReflectionPass(
 			PassParameters->PS.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 		}
 
-		LumenReflections::SetupCompositeParameters(View, PassParameters->PS.ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, PassParameters->PS.ReflectionsCompositeParameters);
 	}
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
@@ -2152,6 +2153,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 					ReflectionsColor,
 					SceneTextureParameters,
 					ScreenSpaceReflectionTileClassification,
+					ViewPipelineState.ReflectionsMethod,
 					bSkyLight,
 					bDynamicSkyLight,
 					bApplySkyShadowing,
@@ -2167,6 +2169,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 					ReflectionsColor,
 					SceneTextureParameters,
 					ScreenSpaceReflectionTileClassification,
+					ViewPipelineState.ReflectionsMethod,
 					bSkyLight,
 					bDynamicSkyLight,
 					bApplySkyShadowing,
@@ -2182,6 +2185,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 					ReflectionsColor,
 					SceneTextureParameters,
 					ScreenSpaceReflectionTileClassification,
+					ViewPipelineState.ReflectionsMethod,
 					bSkyLight,
 					bDynamicSkyLight,
 					bApplySkyShadowing,
@@ -2197,6 +2201,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 					ReflectionsColor,
 					SceneTextureParameters,
 					ScreenSpaceReflectionTileClassification,
+					ViewPipelineState.ReflectionsMethod,
 					bSkyLight,
 					bDynamicSkyLight,
 					bApplySkyShadowing,
@@ -2215,6 +2220,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 					ReflectionsColor,
 					SceneTextureParameters,
 					ScreenSpaceReflectionTileClassification,
+					ViewPipelineState.ReflectionsMethod,
 					bSkyLight,
 					bDynamicSkyLight,
 					bApplySkyShadowing,
