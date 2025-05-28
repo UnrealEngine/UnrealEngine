@@ -9,7 +9,6 @@
 #include "Templates/SharedPointer.h"
 
 class FName;
-class FMessageLog;
 
 namespace UE {
 namespace Trace {
@@ -96,8 +95,6 @@ public:
 	virtual void AddMetadata(FName InName, double InValue) = 0;
 	virtual void AddMetadata(FName InName, FString InValue) = 0;
 
-	UE_DEPRECATED(5.3, "No longer used.")
-	virtual FMessageLog* GetLog() const = 0;
 	/** Get the number of pending messages. Can be called without lock */
 	virtual uint32 GetNumPendingMessages() const = 0;
 	/** Moves pending messages to the return array. */

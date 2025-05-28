@@ -59,7 +59,6 @@ public:
 	virtual void AddMetadata(FName InName, double InValue) override;
 	virtual void AddMetadata(FName InName, FString InValue) override;
 
-	virtual FMessageLog* GetLog() const override {return nullptr;};
 	virtual uint32 GetNumPendingMessages() const override;
 	virtual TArray<FAnalysisMessage> DrainPendingMessages() override;
 
