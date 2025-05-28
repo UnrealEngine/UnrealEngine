@@ -6,6 +6,7 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 
+#include "Async/ParallelFor.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
 #include "Templates/IsMemberPointer.h"
@@ -151,22 +152,45 @@ private:
 
   public:
 
+	enum class ERefinementMethod
+	{
+		HierarchicalSplit,
+		
+		Custom
+	};
+
 	using RealType = typename MeshT::RealType; // the field related to the vector-space
 	using VecType  = typename MeshT::VecType;  // for positions and normals
+
+	struct FOptions
+	{
+		// target error to achieve (with respect to error defined by displacement policy)
+		RealType TargetError; 
+
+		// one-dimensional rate (edge-length) at which features are sampled. triangles with edg	e-length smaller than
+		// this value will not be refined
+		RealType SampleRate; 
+
+		// vertices with same positions are considered to be identical and stay at the same position after displacement
+		bool bCrackFree { true };
+
+		// apply displacement to the tessellated mesh
+		bool bFinalDisplace { true };
+
+		// upper bound on the number of triangles of the tessellated mesh
+		uint32 MaxTriangles { 10'000'000u };
+
+		ERefinementMethod RefinementMethod { ERefinementMethod::HierarchicalSplit };
+	};
 
     // Initialize and run adaptive tessellation
 	FAdaptiveTessellator(
 		MeshT& InMesh,                                //< mesh interface
 		DisplacementPolicyT& InDisplacementPolicy,    //< displacement and error interface
-		RealType	InTargetError,                    //< target error to achieve (with respect to error defined by displacement policy)
-		RealType	InSampleRate,                     //< one-dimensional rate (edge-length) at which features are sampled. triangles with edge-length smaller than
-		                                              //< this value will not be refined
-		bool		bCrackFree,                       //< vertices with same positions are considered to be identical and stay at the same position after displacement
-		bool        bFinalDisplace)                   //< apply displacement to the tessellated mesh
+		const FOptions& InOptions)                   
 		: Mesh(InMesh)
 		, DisplacementPolicy(InDisplacementPolicy)
-		, TargetError(InTargetError)
-		, SampleRate(InSampleRate)
+		, Options(InOptions)
 	{
 		TriSplitRecords.AddUninitialized( Mesh.MaxTriID() );
 		Displacements.Init( VecType( std::numeric_limits<RealType>::signaling_NaN(), 
@@ -194,54 +218,74 @@ private:
 			}
 		}
 
-		SplitRequests.SetNum(TriSplitRecords.Num() );
+		SplitRequests.SetNum( TriSplitRecords.Num() );
 		NumSplits = 0;
 		
-		ParallelFor( TEXT("FAdaptiveTessellator2.FindSplitBVH.PF"), TriSplitRecords.Num(), 32,
+		NumNewTriangles.store(0);
+
+		if ( static_cast<uint32>(Mesh.MaxTriID()) >= Options.MaxTriangles )
+		{
+			return;
+		}
+		
+		ParallelFor( TEXT("FAdaptiveTessellator.FindSplitBVH.PF"), TriSplitRecords.Num(), 32,
 		[&]( uint32 TriIndex )
 		{
-			FindSplitBVH( TriIndex );
+			CheckSplitAndEnqueue( TriIndex, 0 );
 		} );
-				
+	
+		int32 Iter = 0;
 		while( NumSplits )
 		{
 			// Size to atomic count and sort for deterministic order
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator2.SortSplits.SF");
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator.SortSplits.SF");
 				SplitRequests.SetNum( NumSplits, EAllowShrinking::No );
 				SplitRequests.Sort();
 			}
 
 			for( int32 i = 0; i < SplitRequests.Num(); i++ )
+			{
 				TriSplitRecords[ SplitRequests[i] ].RequestIndex = i;
+			}
 	
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator2.SplitTriangles.SF");
-				while( SplitRequests.Num() )
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("FAdaptiveTessellator.SplitTriangles.SF");
+				while( SplitRequests.Num() ) 
+				{
 					SplitTriangle( SplitRequests.Pop() );
+				}
+			}
+
+			if ( static_cast<uint32>(Mesh.MaxTriID()) >= Options.MaxTriangles)
+			{
+				break;
 			}
 
 			SplitRequests.SetNum( TriSplitRecords.Num() );
 			NumSplits = 0;
 
-			ParallelFor( TEXT("FAdaptiveTessellator2.FindSplitBVH.PF"), FindRequests.Num(), 32,
+			NumNewTriangles.store(0);
+
+			ParallelFor( TEXT("FAdaptiveTessellator.FindSplitBVH.PF"), FindRequests.Num(), 32,
 				[&]( uint32 i )
 				{
-					uint32 TriIndex = FindRequests[i];
-					FindSplitBVH( TriIndex );
- 				} );
+					CheckSplitAndEnqueue( FindRequests[i], Iter );
+				} );
 				
 			FindRequests.Reset();
+
+			Iter++;
 		}
 
-		if( bCrackFree && Mesh.IsTriangleSoup())
+		if( Options.bCrackFree && Mesh.IsTriangleSoup())
 		{
 			TArray<VecType> OldDisplacements;
 			OldDisplacements.AddUninitialized( Displacements.Num() );
 			Swap( Displacements, OldDisplacements );
 
 			FHashTable HashTable( 1 << FMath::FloorLog2( Mesh.MaxVertexID() ), Mesh.MaxVertexID() );
-			ParallelFor( TEXT("FAdaptiveTessellator2.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 i )
 				{
 					if (Mesh.IsValidVertex(i))
@@ -251,7 +295,7 @@ private:
 					}
 				} );
 
-			ParallelFor( TEXT("FAdaptiveTessellator2.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 VID )
 				{
 					if (!Mesh.IsValidVertex(VID))
@@ -276,9 +320,9 @@ private:
 				} );
 		}
 
-		if (bFinalDisplace)
+		if (Options.bFinalDisplace)
 		{
-			ParallelFor(TEXT("FAdaptiveTessellator2.Displace.PF"), Mesh.MaxVertexID(), 4096,
+			ParallelFor(TEXT("FAdaptiveTessellator.Displace.PF"), Mesh.MaxVertexID(), 4096,
 				[&](int32 VID)
 				{
 					if (Mesh.IsValidVertex(VID))
@@ -356,15 +400,17 @@ private:
 
 	void AddFindRequest(int32 TriIndex);
 
+	void CheckSplitAndEnqueue( int32 TriIndex, int32 Level ); // thread-safe
+
+	void EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics ); // thread-safe
+
 	void RemoveSplitRequest(int32 TriIndex);
 
-	void TryDelaunayFlip(int32 TriIndex, int TriEdgeIndex);
+	void TryDelaunayFlip( int32 TriIndex, int TriEdgeIndex );
 
 	MeshT&               Mesh;
 	DisplacementPolicyT& DisplacementPolicy;
-
-	const RealType       TargetError;
-	const RealType       SampleRate;
+	const FOptions&      Options;
 
 	TArray<VecType>      Displacements;
 	TArray<FTriSplit>	 TriSplitRecords;
@@ -372,12 +418,12 @@ private:
 	TArray<uint32>		 SplitRequests; // triangle indices
 
 	std::atomic<uint32>	 NumSplits;
+	std::atomic<uint32>  NumNewTriangles;
 };
 
 template <typename MeshT, typename DisplacementPolicyT>
 inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint32 TriIndex )
 {
-	TriSplitRecords[ TriIndex ].RequestIndex = -1;
 	const VecType P0 = Mesh.GetVertexPosition(TriIndex, 0);
 	const VecType P1 = Mesh.GetVertexPosition(TriIndex, 1);
 	const VecType P2 = Mesh.GetVertexPosition(TriIndex, 2);
@@ -388,9 +434,9 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 
 	const VecType EdgeLengths( Edge01.Length(), Edge12.Length(), Edge20.Length() );
 
-	if( EdgeLengths[0] < SampleRate &&
-		EdgeLengths[1] < SampleRate &&
-		EdgeLengths[2] < SampleRate )
+	if( EdgeLengths[0] < Options.SampleRate &&
+		EdgeLengths[1] < Options.SampleRate &&
+		EdgeLengths[2] < Options.SampleRate )
 	{
 		return;
 	}
@@ -398,7 +444,7 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 	const float TriArea = 0.5f * ( Edge01 ^ Edge20 ).Size();
 
 	// area of equilateral triangle with edgelength = SampleRate. We want to have 1 sample per triangle of this size
-	const float SampleArea = EquilateralArea( SampleRate );
+	const float SampleArea = EquilateralArea( Options.SampleRate );
 	
 	const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
 
@@ -452,10 +498,10 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 		Node.ErrorMax = ErrorBounds.Y;
 	}
 
-	RealType ErrorMinimum = TargetError;
+	RealType ErrorMinimum = Options.TargetError;
 
 	while(	Node.ErrorMax >= ErrorMinimum &&
-			Node.ErrorMax > BestError * 1.25f + TargetError )
+			Node.ErrorMax > BestError * 1.25f + Options.TargetError )
 	{
 		for( uint32 ChildIndex = 0; ChildIndex < 4; ChildIndex++ )
 		{
@@ -511,11 +557,11 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 			if( ErrorMinimum < ChildNode.ErrorMin )
 				ErrorMinimum = ChildNode.ErrorMin;
 
-			if( ChildNode.ErrorMax > BestError * 1.25f + TargetError )
+			if( ChildNode.ErrorMax > BestError * 1.25f + Options.TargetError )
 			{
 				int32 NumSamples = 64;
 
-				bool bStopTraversal = ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < TargetError;
+				bool bStopTraversal = ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < Options.TargetError;
 				if( !bStopTraversal )
 				{
 					RealType ChildArea = SubtriangleArea<RealType>( Barycentrics[0], Barycentrics[1], Barycentrics[2], TriArea );
@@ -543,7 +589,6 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 						UE::Math::TVector2<RealType> Random;
 
 						// todo see UniformSampleTrianglePoint
-
 						Random.X = RealType( i + 1 ) / RealType( NumSamples + 1 );
 						Random.Y = RealType( Reverse >> 8 ) * 0x1p-24f;
 
@@ -576,15 +621,15 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 						CA_ASSUME(e1 <= 2);
 						CA_ASSUME(e2 <= 2);
 
-						bool bTooCloseToEdge = DistToEdge[ e0 ] < 0.5f * SampleRate;
+						bool bTooCloseToEdge = DistToEdge[ e0 ] < 0.5f * Options.SampleRate;
 						if( bTooCloseToEdge && !bCouldFlipEdge[ e0 ] )
 						{
 							Split[ e0 ] = Split[ e0 ] / ( Split[ e0 ] + Split[ e1 ] );
 							Split[ e1 ] = 1.0f - Split[ e0 ];
 							Split[ e2 ] = 0.0f;
 
-							bool bTooCloseToEdge1 = !bCouldFlipEdge[ e1 ] && DistanceToEdge<RealType>( Split[ e0 ], EdgeLengths[ e1 ], TriArea ) < 0.5f * SampleRate;
-							bool bTooCloseToEdge2 = !bCouldFlipEdge[ e2 ] && DistanceToEdge<RealType>( Split[ e1 ], EdgeLengths[ e2 ], TriArea ) < 0.5f * SampleRate;
+							bool bTooCloseToEdge1 = !bCouldFlipEdge[ e1 ] && DistanceToEdge<RealType>( Split[ e0 ], EdgeLengths[ e1 ], TriArea ) < 0.5f * Options.SampleRate;
+							bool bTooCloseToEdge2 = !bCouldFlipEdge[ e2 ] && DistanceToEdge<RealType>( Split[ e1 ], EdgeLengths[ e2 ], TriArea ) < 0.5f * Options.SampleRate;
 							bTooCloseToEdge = bTooCloseToEdge1 || bTooCloseToEdge2;
 						}
 
@@ -629,11 +674,9 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 			}, EAllowShrinking::No );
 	}
 
-	if( BestError > TargetError )
+	if( BestError > Options.TargetError )
 	{
-		TriSplitRecords[ TriIndex ].SplitBarycentrics = BestSplit;
-		TriSplitRecords[ TriIndex ].RequestIndex = NumSplits++;
-		SplitRequests[ TriSplitRecords[ TriIndex ].RequestIndex ] = TriIndex;
+		EnqueueSplitRequest( TriIndex, BestSplit );
 	}
 }
 
@@ -642,11 +685,11 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uin
 {
 	const VecType Barycentrics = TriSplitRecords[ TriIndex ].SplitBarycentrics;
 	TriSplitRecords[ TriIndex ].RequestIndex = -1;
-	
+
 	// first check whether we are splitting along an edge
 	for( uint32 EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++ )
 	{
-		if( Barycentrics[ ( EdgeIndex + 2 ) % 3 ] == 0.0f )
+		if( Barycentrics[ ( EdgeIndex + 2 ) % 3 ] == RealType(0) )
 		{
 			if (!Mesh.AllowEdgeSplit(TriIndex, EdgeIndex))
 			{
@@ -705,7 +748,6 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::SplitTriangle( uin
 	const VecType NewDisplacement = DisplacementPolicy.GetDisplacement( Barycentrics, TriIndex );
 	const FPokeInfo pokeInfo = Mesh.PokeTriangle(TriIndex, Barycentrics);
 
-	// also true for DynamicMesh
 	check(pokeInfo.NewTriIndex[0] == TriIndex);
 	
 	GrowTriRecords(FMath::Max(pokeInfo.NewTriIndex[1], pokeInfo.NewTriIndex[2])+1);
@@ -731,6 +773,48 @@ inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::AddFindRequest( in
 		check( RequestIndex == -1 );
 		FindRequests.Add( TriIndex );
 		RequestIndex = -2;
+	}
+}
+
+template <typename MeshT, typename DisplacementPolicyT>
+inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnqueue( const int32 TriIndex, const int32 Level )
+{
+	TriSplitRecords[ TriIndex ].RequestIndex = -1;
+
+	if ( Options.RefinementMethod == ERefinementMethod::HierarchicalSplit )
+	{
+		FindSplitBVH( TriIndex );
+	}
+	else
+	{
+		VecType SplitVertexBary;
+
+		const FIndex3i Triangle = Mesh.GetTriangle( TriIndex );
+		const VecType& Displacement0 = Displacements[ Triangle.A ];
+		const VecType& Displacement1 = Displacements[ Triangle.B ];
+		const VecType& Displacement2 = Displacements[ Triangle.C ];
+
+		if (DisplacementPolicy.ShouldRefine( TriIndex, Displacement0, Displacement1, Displacement2, SplitVertexBary, Level ))
+		{
+			EnqueueSplitRequest( TriIndex, SplitVertexBary );
+		}
+	}
+}
+
+template <typename MeshT, typename DisplacementPolicyT>
+inline void FAdaptiveTessellator<MeshT, DisplacementPolicyT>::EnqueueSplitRequest( int32 TriIndex, VecType Barycentrics )
+{
+	uint32 AddTrianglesPerRefine = 3;
+	if (Barycentrics[0] == RealType(0) || Barycentrics[1] == RealType(0) || Barycentrics[2] == RealType(0) )
+	{
+		AddTrianglesPerRefine = 2;
+	}
+
+	if ( NumNewTriangles.fetch_add(AddTrianglesPerRefine) < Options.MaxTriangles - Mesh.MaxTriID() )
+	{
+		TriSplitRecords[ TriIndex ].SplitBarycentrics = Barycentrics;
+		TriSplitRecords[ TriIndex ].RequestIndex = NumSplits++;
+		SplitRequests[ TriSplitRecords[ TriIndex ].RequestIndex ] = TriIndex;
 	}
 }
 
