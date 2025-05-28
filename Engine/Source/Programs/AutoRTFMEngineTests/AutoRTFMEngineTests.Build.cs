@@ -32,6 +32,10 @@ public class AutoRTFMEngineTests : ModuleRules
 				"SlateNullRenderer",
 				"SlateRHIRenderer",
 				"ProfileVisualizer",
+				"UnrealEngineExperimental",
+				"Verse",
+				"VerseColors",
+				"VersePrint",
 			}
 		);
 	}

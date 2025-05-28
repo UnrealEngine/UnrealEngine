@@ -295,6 +295,9 @@ static void LoadModules()
 	// The ConvexHull solver requires initializing the Shewchuk Exact Predicates, which is part of the GeometryCore init.
 	FModuleManager::Get().LoadModule(TEXT("GeometryCore"));
 
+	FModuleManager::Get().LoadModule(TEXT("UnrealEngineExperimental"));
+	FModuleManager::Get().LoadModule(TEXT("VersePrint"));
+
 	//FModuleManager::Get().LoadModule(TEXT("IrisCore"));
 }
 
