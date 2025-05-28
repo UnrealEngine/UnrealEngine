@@ -1460,7 +1460,6 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 				if (LoadedShaderMap->Serialize(Ctx))
 				{
 					GameThreadShaderMap = MoveTemp(LoadedShaderMap);
-					GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
 #if WITH_EDITOR
 					GameThreadShaderMap->AssociateWithAsset(GetAssetPath());
 #endif
