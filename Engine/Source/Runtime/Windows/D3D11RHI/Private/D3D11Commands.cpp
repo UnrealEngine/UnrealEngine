@@ -1727,16 +1727,55 @@ void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUM
 		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
 		// the RHI thread is done with all prior commands.
 		//
-		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
-		{
-			if (!Event->IsComplete())
-			{
-				PollFencesUntil(Event);
-			}
-		});
-		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 
-		Event->Wait();
+		//
+		// Debug code to investigate FORT-856705 and FORT-900082
+		// 
+		//  - Canary value to determine if the below EnqueueLambda command has actually executed before the hang detector fires.
+		//  - Volatile to ensure this appears in the minidump on the render thread's stack.
+		//  - Critical section and TSharedPtr logic to ensure the RHI thread doesn't set the value on the RT's stack if the RT returns before the command runs.
+		//
+		volatile uint64 Canary = 0x3344334433443344;
+
+		struct FDebugScope
+		{
+			FCriticalSection CS;
+			volatile uint64* Ptr = nullptr;
+		};
+
+		TSharedPtr<FDebugScope> ScopeRef = MakeShared<FDebugScope>();
+		ScopeRef->Ptr = &Canary;
+
+		{
+			RHICmdList.EnqueueLambda([Event = Event, Ref = ScopeRef.ToWeakPtr()](FRHICommandListImmediate&)
+			{
+				if (Event == nullptr)
+				{
+					UE_LOG(LogD3D11RHI, Fatal, TEXT("FD3D11GPUFence::Wait Lambda - Event is nullptr."));
+				}
+				else if (!Event->IsComplete())
+				{
+					PollFencesUntil(Event);
+				}
+
+				// Mark this command as having executed
+				if (TSharedPtr<FDebugScope> Ptr = Ref.Pin())
+				{
+					FScopeLock Lock(&Ptr->CS);
+					if (Ptr->Ptr != nullptr)
+					{
+						*Ptr->Ptr = 0x7788778877887788;
+					}
+				}
+			});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+			Event->Wait();
+		}
+
+		FScopeLock Lock(&ScopeRef->CS);
+		ScopeRef->Ptr = nullptr;
+		Canary = 0x5566556655665566;
 	}
 }
 
@@ -1782,7 +1821,7 @@ void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
 		}
 	}
 
-	checkf(!Target, TEXT("Attempt to poll for a specific fence, but it was not found in the queue."));
+	UE_CLOG(Target, LogD3D11RHI, Fatal, TEXT("FD3D11GPUFence::PollFencesUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue."), Target);
 }
 
 void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
