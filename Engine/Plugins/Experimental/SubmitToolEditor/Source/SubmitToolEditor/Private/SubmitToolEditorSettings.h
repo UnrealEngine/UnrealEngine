@@ -28,7 +28,10 @@ public:
 
 	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
 	bool bSubmitToolEnabled;
-
+	
+	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
+	bool bForceSubmitTool = true;
+	
 	UPROPERTY(config, Category = "Submit Tool", EditDefaultsOnly)
 	bool bEnforceDataValidation;
 };

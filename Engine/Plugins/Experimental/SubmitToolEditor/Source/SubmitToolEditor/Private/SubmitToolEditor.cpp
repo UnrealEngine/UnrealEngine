@@ -33,6 +33,10 @@ FAutoConsoleCommand CVarCommandEnableSubmitTool = FAutoConsoleCommand(
 				Settings->SubmitToolArguments = Args[1];
 			}
 
+			if (Args.Num() >= 3)
+			{
+				Settings->bForceSubmitTool = Args[2].ToBool();
+			}
 		}
 
 		Settings->bSubmitToolEnabled = true;
@@ -156,13 +160,14 @@ FSubmitOverrideReply FSubmitToolEditorModule::OnSubmitToolOverrideCallback(SSubm
 	if (!FPaths::FileExists(NormalizedPath) && !FPaths::DirectoryExists(NormalizedPath))
 	{
 		UE_LOG(LogSubmitToolEditor, Error, TEXT("The path is invalid: file does not exist - '%s'"), *NormalizedPath);
-		return FSubmitOverrideReply::Error;
+		return Settings->bForceSubmitTool ? FSubmitOverrideReply::Error : FSubmitOverrideReply::ProviderNotSupported;
 	}
 
 	if (!FPaths::FileExists(NormalizedPath) && !FPaths::DirectoryExists(NormalizedPath))
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("The path is invalid: file does not exist - '%s'"), *NormalizedPath);
-		return FSubmitOverrideReply::Error;
+		UE_LOG(LogSubmitToolEditor, Error, TEXT("The path is invalid: file does not exist - '%s'"), *NormalizedPath);		
+		return Settings->bForceSubmitTool ? FSubmitOverrideReply::Error : FSubmitOverrideReply::ProviderNotSupported;
+
 	}
 
 	if (InParameters.ToSubmit.HasSubtype<FString>())
