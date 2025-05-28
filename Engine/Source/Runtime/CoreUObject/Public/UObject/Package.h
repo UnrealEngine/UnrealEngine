@@ -319,7 +319,7 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	/** Package Flags */
-	uint32 PackageFlagsPrivate;
+	std::atomic<uint32> PackageFlagsPrivate;
 	
 	/** Globally unique id */
 	FPackageId PackageId;
@@ -749,27 +749,113 @@ public:
 	*/
 	FORCEINLINE void SetPackageFlagsTo( uint32 NewFlags )
 	{
-		PackageFlagsPrivate = NewFlags;
+		uint32 OldFlags = GetPackageFlags();
+
+		// Fast path without atomics if already set
+		if (NewFlags == OldFlags)
+		{
+			return;
+		}
+
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN
+			{
+				OldFlags = PackageFlagsPrivate.exchange(NewFlags, std::memory_order_relaxed);
+			};
+
+			// If we abort we undo setting the flags we just set.
+			AutoRTFM::OnAbort([this, OldFlags]
+				{
+					PackageFlagsPrivate.store(OldFlags, std::memory_order_relaxed);
+				});
+		}
+		else
+		{
+			PackageFlagsPrivate.store(NewFlags, std::memory_order_relaxed);
+		}
 	}
 
 	/**
 	* Set the specified flags to true. Does not affect any other flags.
 	*
-	* @param	NewFlags		Package flags to enable
+	* @param	FlagsToSet		Package flags to enable
 	*/
-	FORCEINLINE void SetPackageFlags( uint32 NewFlags )
+	FORCEINLINE void SetPackageFlags( uint32 FlagsToSet )
 	{
-		SetPackageFlagsTo(PackageFlagsPrivate | NewFlags);
+		uint32 OldFlags = GetPackageFlags();
+		uint32 NewFlags = OldFlags | FlagsToSet;
+
+		// Fast path without atomics if already set
+		if (NewFlags == OldFlags)
+		{
+			return;
+		}
+
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN
+			{
+				OldFlags = PackageFlagsPrivate.fetch_or(FlagsToSet, std::memory_order_relaxed);
+			};
+
+			// If we abort we undo setting the flags we just set.
+			AutoRTFM::OnAbort([this, OldFlags, FlagsToSet]
+				{
+					uint32 MaskFlags = OldFlags;
+
+					// Now just extract out the old flags that mattered (the ones we were setting).
+					MaskFlags &= FlagsToSet;
+					// And unmask the flags we didn't mention.
+					MaskFlags |= ~FlagsToSet;
+
+					PackageFlagsPrivate.fetch_and(MaskFlags, std::memory_order_relaxed);
+				});
+		}
+		else
+		{
+			PackageFlagsPrivate.fetch_or(FlagsToSet, std::memory_order_relaxed);
+		}
 	}
 
 	/**
 	* Set the specified flags to false. Does not affect any other flags.
 	*
-	* @param	NewFlags		Package flags to disable
+	* @param	FlagsToClear		Package flags to disable
 	*/
-	FORCEINLINE void ClearPackageFlags( uint32 NewFlags )
+	FORCEINLINE void ClearPackageFlags( uint32 FlagsToClear )
 	{
-		SetPackageFlagsTo(PackageFlagsPrivate & ~NewFlags);
+		uint32 OldFlags = GetPackageFlags();
+		uint32 NewFlags = OldFlags & ~FlagsToClear;
+
+		// Fast path without atomics if already cleared
+		if (NewFlags == OldFlags)
+		{
+			return;
+		}
+
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN 
+			{
+				OldFlags = PackageFlagsPrivate.fetch_and(~FlagsToClear, std::memory_order_relaxed);
+			};
+
+			// If we abort we undo clearing the flags we just unset.
+			AutoRTFM::OnAbort([this, OldFlags, FlagsToClear]
+			{
+				int32 MaskFlags = OldFlags;
+
+				// Now just extract out the old flags that mattered (the ones we were setting).
+				MaskFlags &= FlagsToClear;
+
+				PackageFlagsPrivate.fetch_or(MaskFlags, std::memory_order_relaxed);
+			});
+		}
+		else
+		{
+			PackageFlagsPrivate.fetch_and(~FlagsToClear, std::memory_order_relaxed);
+		}
 	}
 
 	/**
@@ -782,7 +868,7 @@ public:
 	*/
 	FORCEINLINE bool HasAnyPackageFlags( uint32 FlagsToCheck ) const
 	{
-		return (PackageFlagsPrivate & FlagsToCheck) != 0;
+		return (GetPackageFlags() & FlagsToCheck) != 0;
 	}
 
 	/**
@@ -793,7 +879,7 @@ public:
 	*/
 	FORCEINLINE bool HasAllPackagesFlags( uint32 FlagsToCheck ) const
 	{
-		return ((PackageFlagsPrivate & FlagsToCheck) == FlagsToCheck);
+		return ((GetPackageFlags() & FlagsToCheck) == FlagsToCheck);
 	}
 
 	/**
@@ -803,7 +889,14 @@ public:
 	*/
 	FORCEINLINE uint32 GetPackageFlags() const
 	{
-		return PackageFlagsPrivate;
+		uint32 Result = 0;
+
+		UE_AUTORTFM_OPEN
+		{
+			Result = PackageFlagsPrivate.load(std::memory_order_relaxed);
+		};
+
+		return Result;
 	}
 
 	/**
@@ -827,11 +920,11 @@ public:
 	/** Gets how package can be referenced from other plugins and mount points */
 	FORCEINLINE EAssetAccessSpecifier GetAssetAccessSpecifier() const
 	{
-		if (PackageFlagsPrivate & PKG_NotExternallyReferenceable)
+		if (HasAnyPackageFlags(PKG_NotExternallyReferenceable))
 		{
 			return EAssetAccessSpecifier::Private;
 		}
-		else if (PackageFlagsPrivate & PKG_AccessSpecifierEpicInternal)
+		else if (HasAnyPackageFlags(PKG_AccessSpecifierEpicInternal))
 		{
 			return EAssetAccessSpecifier::EpicInternal;
 		}

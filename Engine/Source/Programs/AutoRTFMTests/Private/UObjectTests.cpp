@@ -11,10 +11,7 @@
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectThreadContext.h"
 
-THIRD_PARTY_INCLUDES_START
 #include "Catch2Includes.h"
-THIRD_PARTY_INCLUDES_END
-
 
 TEST_CASE("UObject.NewObject")
 {
