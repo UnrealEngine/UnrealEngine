@@ -202,13 +202,14 @@ bool UGameplayTasksComponent::ReplicateSubobjects(UActorChannel* Channel, class 
 	return WroteSomething;
 }
 
-void UGameplayTasksComponent::OnRep_SimulatedTasks(const TArray<UGameplayTask*>& PreviousSimulatedTasks)
+void UGameplayTasksComponent::OnRep_SimulatedTasks()
 {
 	if (IsUsingRegisteredSubObjectList())
 	{
 		// Find if any tasks got removed
-		for (UGameplayTask* OldSimulatedTask : PreviousSimulatedTasks)
+		for (TWeakObjectPtr<UGameplayTask> OldSimulatedTaskPtr : PreviousOnRepSimulatedTasks)
 		{
+			UGameplayTask* OldSimulatedTask = OldSimulatedTaskPtr.Get();
 			if (OldSimulatedTask)
 			{
 				const bool bIsRemoved = SimulatedTasks.Find(OldSimulatedTask) == INDEX_NONE;
@@ -241,7 +242,7 @@ void UGameplayTasksComponent::OnRep_SimulatedTasks(const TArray<UGameplayTask*>&
 			// See if it's a new task that needs to be registered
 			if (IsUsingRegisteredSubObjectList())
 			{
-				const bool bIsNew = PreviousSimulatedTasks.Find(SimulatedTask) == INDEX_NONE;
+				const bool bIsNew = PreviousOnRepSimulatedTasks.Find(SimulatedTask) == INDEX_NONE;
 				if (bIsNew)
 				{
 					AddReplicatedSubObject(SimulatedTask, COND_SkipOwner);
@@ -249,6 +250,9 @@ void UGameplayTasksComponent::OnRep_SimulatedTasks(const TArray<UGameplayTask*>&
 			}
 		}
 	}
+	
+	PreviousOnRepSimulatedTasks.Empty();
+	PreviousOnRepSimulatedTasks.Append(SimulatedTasks);
 }
 
 void UGameplayTasksComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction)

@@ -118,7 +118,7 @@ public:
 	GAMEPLAYTASKS_API UGameplayTasksComponent(const FObjectInitializer& ObjectInitializer);
 	
 	UFUNCTION()
-	GAMEPLAYTASKS_API void OnRep_SimulatedTasks(const TArray<UGameplayTask*>& PreviousSimulatedTasks);
+	GAMEPLAYTASKS_API void OnRep_SimulatedTasks();
 
 	GAMEPLAYTASKS_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const override;
 	GAMEPLAYTASKS_API virtual bool ReplicateSubobjects(UActorChannel *Channel, FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
@@ -207,8 +207,11 @@ private:
 	GAMEPLAYTASKS_API void SetSimulatedTasksNetDirty();
 
 	/** Tasks that run on simulated proxies */
-	UPROPERTY(ReplicatedUsing = OnRep_SimulatedTasks)
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SimulatedTasks)
 	TArray<TObjectPtr<UGameplayTask>> SimulatedTasks;
+
+	/** Previously replicated tasks that run on simulated proxies */
+	TArray<TWeakObjectPtr<UGameplayTask>> PreviousOnRepSimulatedTasks;
 
 };
 
