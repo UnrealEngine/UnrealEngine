@@ -14,6 +14,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LooseFilesCookArtifactReader.h"
+#include "Serialization/BasePackageWriter.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
@@ -159,6 +160,13 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		{
 			return false;
 		}
+		virtual void WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+			FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
+			IPackageWriter::EWriteOptions WriteOptions) override
+		{
+			UE::PackageWriter::Private::HashAndWrite(FileData, AccumulatedHash, PackageHashes, WriteOptions);
+		}
+
 	};
 	FCookerInterface CookerInterface;
 

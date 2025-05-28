@@ -281,6 +281,12 @@ struct FWriteFileData
 	 * file.
 	 */
 	bool bContributeToHash = true;
+	/**
+	 * True only if the file is known to have a filename specific to the package saving the file, so that two
+	 * packages cannot both try to write the same file. If it is true we can write the file directly on CookWorkers
+	 * during MPCook without the possibility of two CookWorkers writing the file at the same time.
+	 */
+	bool bPackageSpecificFilename = false;
 	FIoChunkId ChunkId = FIoChunkId::InvalidChunkId;
 };
 
@@ -296,6 +302,8 @@ public:
 	virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) = 0;
 	virtual bool IsDeterminismDebug() const = 0;
+	virtual void WriteFileOnCookDirector(const FWriteFileData& FileData, FMD5& AccumulatedHash,
+		const TRefCountPtr<FPackageHashes>& PackageHashes, IPackageWriter::EWriteOptions WriteOptions) = 0;
 
 protected:
 	~ICookerInterface() = default;

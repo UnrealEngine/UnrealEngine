@@ -56,7 +56,11 @@ void FLooseCookedPackageWriter::CommitPackageInternal(FPackageWriterRecords::FPa
 {
 	{
 		FFilePackageWriterUtil::FRecord& Record = static_cast<FFilePackageWriterUtil::FRecord&>(BaseRecord);
-		FFilePackageWriterUtil::FWritePackageParameters Parameters(Record, Info, &AllPackageHashes, &PackageHashesLock, bProvidePerPackageResults);
+		FFilePackageWriterUtil::FWritePackageParameters Parameters(Record, Info);
+		Parameters.Cooker = Cooker;
+		Parameters.AllPackageHashes = &AllPackageHashes;
+		Parameters.PackageHashesLock = &PackageHashesLock;
+		Parameters.bProvidePerPackageResult = bProvidePerPackageResults;
 		FFilePackageWriterUtil::WritePackage(Parameters);
 	}
 

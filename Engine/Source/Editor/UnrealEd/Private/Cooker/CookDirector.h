@@ -31,6 +31,7 @@ namespace UE::Cook { class FCookWorkerServer; }
 namespace UE::Cook { struct FAssignPackageExtraData; }
 namespace UE::Cook { struct FCookWorkerProfileData; }
 namespace UE::Cook { struct FDirectorEventMessage; }
+namespace UE::Cook { struct FFileTransferMessage; }
 namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::Cook { struct FHeartbeatMessage; }
@@ -150,6 +151,13 @@ public:
 	/** The message CookWorkerServer sends to the remote process once it is ready to connect. */
 	const FInitialConfigMessage& GetInitialConfigMessage();
 
+	/**
+	 * This function is called from the Director's local Worker. It is for FileTransfers that have to be synchronized
+	 * to avoid file write collisions, across all CookWorkers including the Director's local Worker.
+	 * Messages from Remote workers instead go through HandleFileTransferMessage.
+	 */
+	void ReportFileTransferFromLocalWorker(FStringView TempFileName, FStringView TargetFileName);
+
 private:
 	enum class ELoadBalanceAlgorithm
 	{
@@ -231,6 +239,9 @@ private:
 	/** Log the occurrence of a heartbeat message from a CookWorker. */
 	void HandleHeartbeatMessage(FMPCollectorServerMessageContext& Context, bool bReadSuccessful,
 		FHeartbeatMessage&& Message);
+	void HandleFileTransferMessage(FCookWorkerServer& FromWorker, FFileTransferMessage&& Message);
+	void MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR* TargetFileName,
+		FWorkerId WorkerId, uint32 WorkerProfileId);
 
 	/** Move the given worker from active workers to the list of workers shutting down. */
 	void AbortWorker(FWorkerId WorkerId, ECookDirectorThread TickThread);
@@ -311,6 +322,9 @@ private:
 	TArray<FPackageData*> DeferredPackagesToReassign;
 	TUniquePtr<FRetractionHandler> RetractionHandler;
 	bool bWorkersActive = false;
+
+	// FileTransfers (they have their own critical section to synchronize IO from multiple CookWorkers)
+	mutable FCriticalSection FileTransferLock;
 
 	friend class UE::Cook::FCookWorkerServer;
 };

@@ -1077,6 +1077,17 @@ void FCookDirector::ShutdownCookSession()
 	// Kill any connections that had just been made and not yet assigned to a Server
 	PendingConnections.Reset();
 
+	// Delete temp directories
+	{
+		FScopeLock FileTransferScopeLock(&FileTransferLock);
+		for (const ITargetPlatform* TargetPlatform : COTFS.PlatformManager->GetSessionPlatforms())
+		{
+			FString FileTransferRoot = FPaths::Combine(COTFS.GetCookOutputFolder(TargetPlatform),
+				UE::Cook::MPCookTransferRootRelPath);
+			IFileManager::Get().DeleteDirectory(*FileTransferRoot, false /* bRequireExists */, true /* bTree */);
+		}
+	}
+
 	// Restore the FCookDirector to its original state so that it is ready for a new session
 	bWorkersInitialized = false;
 	bIsFirstAssignment = true;
@@ -1189,6 +1200,42 @@ void FCookDirector::HandleHeartbeatMessage(FMPCollectorServerMessageContext& Con
 	Context.GetCookWorkerServer()->SetLastReceivedHeartbeatNumberInLock(Message.HeartbeatNumber);
 }
 
+void FCookDirector::HandleFileTransferMessage(FCookWorkerServer& FromWorker, FFileTransferMessage&& Message)
+{
+	MoveFileSynchronized(*Message.TempFileName, *Message.TargetFileName, FromWorker.GetWorkerId(),
+		FromWorker.GetProfileId());
+
+}
+
+void FCookDirector::ReportFileTransferFromLocalWorker(FStringView TempFileName, FStringView TargetFileName)
+{
+	FScopeLock FileTransferScopeLock(&FileTransferLock);
+	TStringBuilder<256> TempFileNameStr(InPlace, TempFileName);
+	TStringBuilder<256> TargetFileNameStr(InPlace, TargetFileName);
+	MoveFileSynchronized(*TempFileNameStr, *TargetFileNameStr, FWorkerId::Local(), (uint32)-1);
+}
+
+void FCookDirector::MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR* TargetFileName,
+	FWorkerId WorkerId, uint32 WorkerProfileId)
+{
+	// This function can called within the lock of a CookWorkerServer, and we're blocking on a critical section.
+	// Currently the work done is a little bit of IO to rename files within the Saved\Cooked directory.
+	// If it becomes more contended or does more work, we could create a new thread or use AsyncTasks to do the work;
+	// we would need to make sure that Director finalization includes waiting on the thread or Tasks,
+	// and if using multiple tasks, they would need to synchronize to avoid trying to write to the same TargetFile at
+	// once.
+	FScopeLock FileTransferScopeLock(&FileTransferLock);
+	bool bMoveSucceeded = IFileManager::Get().Move(TargetFileName, TempFileName, true /* bReplace */,
+		false /* EvenIfReadOnly */);
+	if (!bMoveSucceeded)
+	{
+		UE_LOG(LogCook, Error,
+			TEXT("Could not move UObject::CookAdditionalFilesOverride file transferred from CookWorker %s from %s -> %s. ")
+			TEXT("The file will be missing from cook output."),
+			WorkerId.IsLocal() ? TEXT("Local") : *FString::Printf(TEXT("%u"), WorkerProfileId),
+			TempFileName, TargetFileName);
+	}
+}
 
 FCookDirector::FPendingConnection::FPendingConnection(FPendingConnection&& Other)
 {

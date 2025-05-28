@@ -386,48 +386,52 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 	FPendingPackageState& ExistingState = GetPendingPackage(Info.PackageName);
 
 	FFileDataEntry& FileEntry = ExistingState.FileData.AddDefaulted_GetRef();
-	
-	FileData.EnsureOwned();
 
-	auto WriteToFile = [](const FString& Filename, const FIoBuffer& FileData)
+	// TODO: Change FileData into FIoBuffer&&.
+	// SavePackage currently allows us to destroy not only the FileData structure but even the data it points to,
+	// but it would be nice to indicate that contract in the function call.
+	FSharedBuffer FileDataSharedBuffer = IoBufferToSharedBuffer(const_cast<FIoBuffer&>(FileData));
+
+#if !WITH_EDITOR
+	// ZenStoreWriter is only used on editor, and we've added some dependencies on editor-only functionality of
+	// SavePackage.
+	checkNoEntry();
+#else
+	UE::SavePackageUtilities::IncrementOutstandingAsyncWrites();
+	FileEntry.CompressedPayload = Async(EAsyncExecution::TaskGraph,
+		[this, FileDataSharedBuffer, Filename=Info.Filename]()
 	{
 		ON_SCOPE_EXIT
 		{
 			UE::SavePackageUtilities::DecrementOutstandingAsyncWrites();
 		};
 
-		IFileManager& FileManager = IFileManager::Get();
-		int64 DataSize = IntCastChecked<int64>(FileData.DataSize());
+		UE::PackageWriter::Private::FWriteFileData WriteFileData;
+		WriteFileData.Filename = Filename;
+		WriteFileData.Buffer = FCompositeBuffer(FileDataSharedBuffer);
+		WriteFileData.bIsSidecar = true;
+		WriteFileData.bContributeToHash = false;
+		// For robustness, we handle all AdditionalFiles reported by UObject::CookAdditionalFiles as if they might be
+		// written by multiple packages, without regard for their filename.
+		WriteFileData.bPackageSpecificFilename = false;
 
-		for (int Tries = 0; Tries < 3; ++Tries)
+		// WriteFileOnCookDirector or HashAndWrite will calculate the hash for us if we pass in
+		// EWriteOptions::WriteHash, but we need a different hash - the hash of the compressed file that we store
+		// in ZenServer. So omit WriteHash and just pass in unused placeholders for the hash output.
+		FMD5 UnusedHash;
+		TRefCountPtr<FPackageHashes> UnusedHashes;
+		if (Cooker)
 		{
-			if (FArchive* Ar = FileManager.CreateFileWriter(*Filename))
-			{
-				Ar->Serialize(const_cast<uint8*>(FileData.GetData()), DataSize);
-				bool bArchiveError = Ar->IsError();
-				delete Ar;
-
-				int64 ActualSize = FileManager.FileSize(*Filename);
-				if (ActualSize != DataSize)
-				{
-					FileManager.Delete(*Filename);
-
-					UE_LOG(LogZenStoreWriter, Fatal, TEXT("Could not save to %s! Tried to write %" INT64_FMT " bytes but resultant size was %" INT64_FMT ".%s"),
-						*Filename, DataSize, ActualSize, bArchiveError ? TEXT(" Ar->Serialize failed.") : TEXT(""));
-				}
-				return;
-			}
+			Cooker->WriteFileOnCookDirector(WriteFileData, UnusedHash, UnusedHashes, EWriteOptions::Write);
+		}
+		else
+		{
+			UE::PackageWriter::Private::HashAndWrite(WriteFileData, UnusedHash, UnusedHashes, EWriteOptions::Write);
 		}
 
-		UE_LOG(LogZenStoreWriter, Fatal, TEXT("Could not write to %s!"), *Filename);
-	};
-
-	UE::SavePackageUtilities::IncrementOutstandingAsyncWrites();
-	FileEntry.CompressedPayload = Async(EAsyncExecution::TaskGraph, [this, Info, FileData, WriteToFile]()
-	{
-		WriteToFile(Info.Filename, FileData);
-		return FCompressedBuffer::Compress(FSharedBuffer::MakeView(FileData.GetView()), Compressor, CompressionLevel);
+		return FCompressedBuffer::Compress(FileDataSharedBuffer, Compressor, CompressionLevel);
 	});
+#endif
 
 	const FZenFileSystemManifestEntry& ManifestEntry = ZenFileSystemManifest->CreateManifestEntry(Info.Filename);
 	FileEntry.Info					= Info;

@@ -480,6 +480,7 @@ namespace UE::Cook
 
 	extern FGuid CookIncrementalVersion;
 
+	constexpr FStringView MPCookTransferRootRelPath(TEXTVIEW("MPCookTransfer"));
 } // namespace UE::Cook
 
 bool LexTryParseString(FPlatformMemoryStats::EMemoryPressureStatus& OutValue, FStringView Text);

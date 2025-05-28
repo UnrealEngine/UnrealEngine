@@ -24,15 +24,20 @@ public:
 	{
 		FRecord& Record;
 		const IPackageWriter::FCommitPackageInfo& Info;
-		TMap<FName, TRefCountPtr<FPackageHashes>>* AllPackageHashes;
-		FCriticalSection* PackageHashesLock;
-		bool bProvidePerPackageResult;
+		UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
+		TMap<FName, TRefCountPtr<FPackageHashes>>* AllPackageHashes = nullptr;
+		FCriticalSection* PackageHashesLock = nullptr;
+		bool bProvidePerPackageResult = false;
 
+		UE_DEPRECATED(5.7, "Use constructor that takes only the non-null parameters, and set other parameters individually.")
 		FWritePackageParameters(FRecord& InRecord,
 			const IPackageWriter::FCommitPackageInfo& InInfo,
 			TMap<FName, TRefCountPtr<FPackageHashes>>* InAllPackageHashes,
 			FCriticalSection* InPackageHashesLock,
 			bool bInProvidePerPackageResult);
+
+		FWritePackageParameters(FRecord& InRecord,
+			const IPackageWriter::FCommitPackageInfo& InInfo);
 	};
 
 	static void WritePackage(FWritePackageParameters& Parameters);
@@ -52,6 +57,7 @@ private:
 		const IPackageWriter::FCommitPackageInfo& Info;
 		TArray<TArray<FExportBuffer>> ExportsBuffers;
 		TArray<UE::PackageWriter::Private::FWriteFileData> OutputFiles;
+		UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
 	};
 
 	static void AsyncSave(FWritePackageParameters& Parameters);

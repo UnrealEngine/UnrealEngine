@@ -552,4 +552,24 @@ private:
 	static FGuid MessageType;
 };
 
+/**
+ * Message from CookWorker requesting that a file written from the CookWorker be moved into its target path
+ * in the cook output directory on the CookDirector. Used for extra files specified by
+ * UObject::CookAdditionalFilesOverride. The same file might be specified by multiple packages, so even though
+ * CookWorkers and CookDirector are on the same machine, we need to have them moved to final location by the
+ * CookDirector to avoid the possibility of multiple CookWorkers trying to write the same file at once.
+ */
+struct FFileTransferMessage : public IMPCollectorMessage
+{
+	virtual void Write(FCbWriter& Writer) const override;
+	virtual bool TryRead(FCbObjectView Object) override;
+	virtual FGuid GetMessageType() const override { return MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("FileTransferMessage"); }
+
+public:
+	FString TempFileName;
+	FString TargetFileName;
+	static FGuid MessageType;
+};
+
 }

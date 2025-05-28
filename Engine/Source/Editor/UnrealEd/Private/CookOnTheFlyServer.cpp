@@ -6715,7 +6715,7 @@ FString UCookOnTheFlyServer::GetCookOutputFolder(const ITargetPlatform* TargetPl
 	{
 		return FString();
 	}
-	if (!PlatformManager->GetSessionPlatforms().Contains(TargetPlatform))
+	if (!PlatformManager->HasSessionPlatform(TargetPlatform))
 	{
 		return FString();
 	}
@@ -6800,6 +6800,67 @@ void UCookOnTheFlyServer::RegisterDeterminismHelper(ICookedPackageWriter* Packag
 bool UCookOnTheFlyServer::IsDeterminismDebug() const
 {
 	return bDeterminismDebug || DiffModeHelper->IsDeterminismDebug();
+}
+
+void UCookOnTheFlyServer::WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+	FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
+	IPackageWriter::EWriteOptions WriteOptions)
+{
+	// This function can be called from Async threads, so we can only call cooker functions that are threadsafe;
+	// many cooker functions are read/write only from scheduler thread.
+	if (CookWorkerClient || CookDirector)
+	{
+		FString CookRoot;
+		FStringView RelPath;
+		const ITargetPlatform* TargetPlatform = nullptr;
+		FString TargetFileNameAbsPath = FPaths::ConvertRelativePathToFull(FileData.Filename);
+
+		{
+			UE::Cook::FPlatformManager::FReadScopeLock PlatformScopeLock(PlatformManager->ReadLockPlatforms());
+			PlatformManager->EnumerateSessionPlatforms(
+				[&CookRoot, &RelPath, &TargetPlatform, &TargetFileNameAbsPath, this]
+				(const ITargetPlatform* IterTargetPlatform)
+				{
+					if (!TargetPlatform)
+					{
+						CookRoot = FPaths::ConvertRelativePathToFull(GetCookOutputFolder(IterTargetPlatform));
+						if (FPathViews::TryMakeChildPathRelativeTo(TargetFileNameAbsPath, CookRoot, RelPath))
+						{
+							TargetPlatform = IterTargetPlatform;
+						}
+					}
+				});
+		}
+
+		if (!TargetPlatform)
+		{
+			UE_LOG(LogCook, Error,
+				TEXT("Output file requested during cooking from CookAdditionalFilesOverride was invalid. ")
+				TEXT("Output files must be under the platform's cooked root output, such as %s. ")
+				TEXT("File %s is not under the cooked root for any platform being cooked. The file will be missing from the cooked output."),
+				!CookRoot.IsEmpty() ? *CookRoot : TEXT("<UnknownBecauseNoSessionPlatforms>"),
+				*FileData.Filename);
+			return;
+		}
+		FString FileTransferRoot = FPaths::Combine(CookRoot, UE::Cook::MPCookTransferRootRelPath);
+		FString TempFileName = FPaths::CreateTempFilename(*FileTransferRoot);
+
+		UE::PackageWriter::Private::FWriteFileData TempFileData = FileData;
+		TempFileData.Filename = TempFileName;
+		UE::PackageWriter::Private::HashAndWrite(TempFileData, AccumulatedHash, PackageHashes, WriteOptions);
+		if (CookWorkerClient)
+		{
+			CookWorkerClient->ReportFileTransfer(TempFileName, FileData.Filename);
+		}
+		else
+		{
+			CookDirector->ReportFileTransferFromLocalWorker(TempFileName, FileData.Filename);
+		}
+	}
+	else
+	{
+		UE::PackageWriter::Private::HashAndWrite(FileData, AccumulatedHash, PackageHashes, WriteOptions);
+	}
 }
 
 void UCookOnTheFlyServer::DumpStats()

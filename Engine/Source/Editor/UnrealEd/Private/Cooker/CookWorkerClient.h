@@ -20,6 +20,7 @@ namespace UE::Cook { struct FAssignPackagesMessage; }
 namespace UE::Cook { struct FDirectorConnectionInfo; }
 namespace UE::Cook { struct FDirectorEventMessage; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
+namespace UE::Cook { struct FFileTransferMessage; }
 namespace UE::Cook { struct FHeartbeatMessage; }
 namespace UE::Cook { struct FInitialConfigMessage; }
 namespace UE::Cook { struct FGenerationHelper; }
@@ -72,6 +73,7 @@ public:
 	void ReportDiscoveredPackage(const FPackageData& PackageData, const FInstigator& Instigator,
 		FDiscoveredPlatformSet&& ReachablePlatforms, FGenerationHelper* ParentGenerationHelper, EUrgency Urgency);
 	void ReportLogMessage(const FReplicatedLogData& LogData);
+	void ReportFileTransfer(FStringView TempFileName, FStringView TargetFileName);
 
 	/**
 	 * Queue a message to the server that a PackageGenerator queued its generated packages for cooking, and will
@@ -184,6 +186,10 @@ private:
 	FCriticalSection PendingResultsLock;
 	TArray<TUniquePtr<FPackageRemoteResult>> PendingResults;
 	TMap<FPackageRemoteResult*, FPendingResultNeedingAsyncWork> PendingResultsNeedingAsyncWork;
+
+	// Variables Read/Write only within FileTransferLock
+	FCriticalSection FileTransferLock;
+	TArray<FFileTransferMessage> PendingFileTransfers;
 };
 
 }

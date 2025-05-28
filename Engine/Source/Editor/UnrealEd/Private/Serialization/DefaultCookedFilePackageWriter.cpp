@@ -36,7 +36,7 @@ void FDefaultCookedFilePackageWriter::WriteBulkData(const IPackageWriter::FBulkD
 void FDefaultCookedFilePackageWriter::CommitPackageInternal(FPackageWriterRecords::FPackage&& BaseRecord, const FCommitPackageInfo& Info)
 {
 	FFilePackageWriterUtil::FRecord& Record = static_cast<FFilePackageWriterUtil::FRecord&>(BaseRecord);
-	FFilePackageWriterUtil::FWritePackageParameters Parameters(Record, Info, nullptr, nullptr, false);
+	FFilePackageWriterUtil::FWritePackageParameters Parameters(Record, Info);
 	FFilePackageWriterUtil::WritePackage(Parameters);
 }
 

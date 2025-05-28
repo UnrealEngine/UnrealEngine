@@ -13,12 +13,19 @@ FFilePackageWriterUtil::FWritePackageParameters::FWritePackageParameters(FRecord
 	TMap<FName, TRefCountPtr<FPackageHashes>>* InAllPackageHashes,
 	FCriticalSection* InPackageHashesLock,
 	bool bInProvidePerPackageResult)
+	: FWritePackageParameters(InRecord, InInfo)
+{
+	AllPackageHashes = InAllPackageHashes;
+	PackageHashesLock = InPackageHashesLock;
+	bProvidePerPackageResult = bInProvidePerPackageResult;
+}
+
+FFilePackageWriterUtil::FWritePackageParameters::FWritePackageParameters(FRecord& InRecord,
+	const IPackageWriter::FCommitPackageInfo& InInfo)
 	: Record(InRecord)
 	, Info(InInfo)
-	, AllPackageHashes(InAllPackageHashes)
-	, PackageHashesLock(InPackageHashesLock)
-	, bProvidePerPackageResult(bInProvidePerPackageResult)
-{}
+{
+}
 
 void FFilePackageWriterUtil::WritePackage(FWritePackageParameters& Parameters)
 {
@@ -31,6 +38,7 @@ void FFilePackageWriterUtil::WritePackage(FWritePackageParameters& Parameters)
 void FFilePackageWriterUtil::AsyncSave(FWritePackageParameters& Parameters)
 {
 	FCommitContext Context{ Parameters.Info };
+	Context.Cooker = Parameters.Cooker;
 
 	// The order of these collection calls is important, both for ExportsBuffers (affects the meaning of offsets
 	// to those buffers) and for OutputFiles (affects the calculation of the Hash for the set of PackageData)
@@ -77,6 +85,7 @@ void FFilePackageWriterUtil::CollectForSaveBulkData(FRecord& Record, FCommitCont
 			OutputFile.bIsSidecar = true;
 			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
 			OutputFile.bContributeToHash = BulkRecord.Info.MultiOutputIndex == 0;
+			OutputFile.bPackageSpecificFilename = true;
 			OutputFile.ChunkId = BulkRecord.Info.ChunkId;
 		}
 	}
@@ -106,6 +115,9 @@ void FFilePackageWriterUtil::CollectForSaveAdditionalFileRecords(FRecord& Record
 		OutputFile.bIsSidecar = true;
 		// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
 		OutputFile.bContributeToHash = AdditionalRecord.Info.MultiOutputIndex == 0;
+		// For robustness, we handle all AdditionalFiles reported by UObject::CookAdditionalFiles as if they might be
+		// written by multiple packages, without regard for their filename.
+		OutputFile.bPackageSpecificFilename = false;
 		OutputFile.ChunkId = AdditionalRecord.Info.ChunkId;
 	}
 }
@@ -164,6 +176,7 @@ void FFilePackageWriterUtil::CollectForSaveExportsBuffers(FRecord& Record, FComm
 			OutputFile.bIsSidecar = false;
 			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
 			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0;
+			OutputFile.bPackageSpecificFilename = true;
 		}
 
 		// Exports + AllAppendedData (.uexp)
@@ -173,6 +186,7 @@ void FFilePackageWriterUtil::CollectForSaveExportsBuffers(FRecord& Record, FComm
 			OutputFile.bIsSidecar = false;
 			// Only calculate the CookHash for files in the main package output. Ignore it for the Optional package output.
 			OutputFile.bContributeToHash = Package.Info.MultiOutputIndex == 0;
+			OutputFile.bPackageSpecificFilename = true;
 
 			int32 NumBuffers = ExportsBuffers.Num();
 			TArray<FSharedBuffer> BuffersForComposition;
@@ -256,14 +270,22 @@ void FFilePackageWriterUtil::AsyncSaveOutputFiles(FCommitContext& Context,
 	UE::Tasks::Launch(TEXT("HashAndWriteCookedFile"),
 		[OutputFiles = MoveTemp(Context.OutputFiles), WriteOptions = Context.Info.WriteOptions,
 		ThisPackageHashes = MoveTemp(ThisPackageHashes),
-		PackageHashesCompletionPromise = MoveTemp(PackageHashesCompletionPromise)]
+		PackageHashesCompletionPromise = MoveTemp(PackageHashesCompletionPromise),
+		Cooker = Context.Cooker]
 		() mutable
 		{
 			FMD5 AccumulatedHash;
 			for (const UE::PackageWriter::Private::FWriteFileData& OutputFile : OutputFiles)
 			{
-				UE::PackageWriter::Private::HashAndWrite(OutputFile, AccumulatedHash, ThisPackageHashes,
-					WriteOptions);
+				if (!OutputFile.bPackageSpecificFilename && Cooker)
+				{
+					Cooker->WriteFileOnCookDirector(OutputFile, AccumulatedHash, ThisPackageHashes, WriteOptions);
+				}
+				else
+				{
+					UE::PackageWriter::Private::HashAndWrite(
+						OutputFile, AccumulatedHash, ThisPackageHashes, WriteOptions);
+				}
 			}
 
 			if (EnumHasAnyFlags(WriteOptions, IPackageWriter::EWriteOptions::ComputeHash))

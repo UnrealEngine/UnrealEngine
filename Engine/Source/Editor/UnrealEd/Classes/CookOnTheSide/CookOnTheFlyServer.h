@@ -707,6 +707,9 @@ public:
 	UNREALED_API virtual void RegisterDeterminismHelper(ICookedPackageWriter* PackageWriter, UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 	UNREALED_API virtual bool IsDeterminismDebug() const override;
+	UNREALED_API virtual void WriteFileOnCookDirector(const UE::PackageWriter::Private::FWriteFileData& FileData,
+		FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes,
+		IPackageWriter::EWriteOptions WriteOptions) override;
 	// End UE::PackageWriter::Private::ICookerInterface
 
 	/** Dumps cooking stats to the log. Run from the exec command "Cook stats". */

@@ -339,6 +339,14 @@ void FCookWorkerClient::ReportLogMessage(const FReplicatedLogData& LogData)
 	LogMessageHandler->ClientReportLogMessage(LogData);
 }
 
+void FCookWorkerClient::ReportFileTransfer(FStringView TempFileName, FStringView TargetFileName)
+{
+	FScopeLock FileTransferScopeLock(&FileTransferLock);
+	FFileTransferMessage& Message = PendingFileTransfers.Emplace_GetRef();
+	Message.TempFileName = TempFileName;
+	Message.TargetFileName = TargetFileName;
+}
+
 void FCookWorkerClient::ReportGeneratorQueuedGeneratedPackages(FGenerationHelper& GenerationHelper)
 {
 	PendingGeneratorEvents.Add(FGeneratorEventMessage(EGeneratorEvent::QueuedGeneratedPackages,
@@ -678,6 +686,16 @@ void FCookWorkerClient::SendPendingResults()
 			SendMessage(GeneratorMessage);
 		}
 		PendingGeneratorEvents.Reset();
+	}
+
+	TArray<FFileTransferMessage> LocalPendingFileTransfers;
+	{
+		FScopeLock FileTransferScopeLock(&FileTransferLock);
+		Swap(LocalPendingFileTransfers, PendingFileTransfers);
+	}
+	for (FFileTransferMessage& FileTransferMessage : LocalPendingFileTransfers)
+	{
+		SendMessage(FileTransferMessage);
 	}
 }
 

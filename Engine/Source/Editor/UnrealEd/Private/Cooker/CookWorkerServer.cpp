@@ -874,6 +874,18 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 				HandleGeneratorMessage(GeneratorMessage);
 			}
 		}
+		else if (Message.MessageType == FFileTransferMessage::MessageType)
+		{
+			FFileTransferMessage FileTransferMessage;
+			if (!FileTransferMessage.TryRead(Message.Object))
+			{
+				LogInvalidMessage(TEXT("FFileTransferMessage"));
+			}
+			else
+			{
+				Director.HandleFileTransferMessage(*this, MoveTemp(FileTransferMessage));
+			}
+		}
 		else
 		{
 			TRefCountPtr<IMPCollector>* Collector = Director.Collectors.Find(Message.MessageType);
@@ -1996,4 +2008,20 @@ void FPackageWriterMPCollector::ServerReceiveMessage(FMPCollectorServerMessageCo
 
 FGuid FPackageWriterMPCollector::MessageType(TEXT("D2B1CE3FD26644AF9EC28FBADB1BD331"));
 
+void FFileTransferMessage::Write(FCbWriter& Writer) const
+{
+	Writer << "S" << TempFileName;
+	Writer << "T" << TargetFileName;
 }
+
+bool FFileTransferMessage::TryRead(FCbObjectView Object)
+{
+	bool bOk = true;
+	bOk = LoadFromCompactBinary(Object["S"], TempFileName) & bOk;
+	bOk = LoadFromCompactBinary(Object["T"], TargetFileName) & bOk;
+	return bOk;
+}
+
+FGuid FFileTransferMessage::MessageType(0x49205105, 0x9D62427F, 0xAA3F2F7C, 0x118152E0);
+
+} // namespace UE::Cook
