@@ -1216,7 +1216,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FStateTreeReferenceOverrides LinkedAssetStateTreeOverrides;
 	
 	/** Data view of the context data. */
-	TArray<FStateTreeDataView, FNonconcurrentLinearArrayAllocator> ContextAndExternalDataViews;
+	TArray<FStateTreeDataView> ContextAndExternalDataViews;
 
 	FOnCollectStateTreeExternalData CollectExternalDataDelegate;
 
@@ -1225,7 +1225,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const UStateTree* StateTree = nullptr;
 		FStateTreeIndex16 BaseIndex;
 	};
-	TArray<FCollectedExternalDataCache, FNonconcurrentLinearArrayAllocator> CollectedExternalCache;
+	TArray<FCollectedExternalDataCache> CollectedExternalCache;
 
 	bool bActiveExternalDataCollected = false;
 
