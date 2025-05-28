@@ -514,6 +514,30 @@ FValueRef FEmitter::ConstantBool(bool InX)
 	return InX ? ConstantTrue() : ConstantFalse();
 }
 
+FValueRef FEmitter::ConstantBool2(bool InX, bool InY)
+{
+	FValueRef X = ConstantBool(InX);
+	FValueRef Y = ConstantBool(InY);
+	return Vector2(X, Y);
+}
+
+FValueRef FEmitter::ConstantBool3(bool InX, bool InY, bool InZ)
+{
+	FValueRef X = ConstantBool(InX);
+	FValueRef Y = ConstantBool(InY);
+	FValueRef Z = ConstantBool(InZ);
+	return Vector3(X, Y, Z);
+}
+
+FValueRef FEmitter::ConstantBool4(bool InX, bool InY, bool InZ, bool InW)
+{
+	FValueRef X = ConstantBool(InX);
+	FValueRef Y = ConstantBool(InY);
+	FValueRef Z = ConstantBool(InZ);
+	FValueRef W = ConstantBool(InW);
+	return Vector4(X, Y, Z, W);
+}
+
 FValueRef FEmitter::ConstantInt(TInteger InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_Int));
@@ -689,6 +713,24 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 				}
 			}
 			return ConstantBool(Metadata.Value.Bool[0]);
+		}
+
+		case EMaterialParameterType::StaticComponentMask:
+		{
+			// Apply eventual parameter override
+			for (const FStaticComponentMaskParameter& Param : StaticParameterSet->EditorOnly.StaticComponentMaskParameters)
+			{
+				if (Param.IsOverride() && Param.ParameterInfo.Name == Name)
+				{
+					Metadata.Value.Bool[0] = Param.R;
+					Metadata.Value.Bool[1] = Param.G;
+					Metadata.Value.Bool[2] = Param.B;
+					Metadata.Value.Bool[3] = Param.A;
+					break;
+				}
+			}
+
+			return ConstantBool4(Metadata.Value.Bool[0], Metadata.Value.Bool[1], Metadata.Value.Bool[2], Metadata.Value.Bool[3]);
 		}
 
 		default:
@@ -1932,7 +1974,11 @@ FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 	}
 
 	// At least one component must have been specified.
-	check(Mask.NumComponents > 0);
+	if (Mask.NumComponents <= 0)
+	{
+		Errorf(Value, TEXT("Swizzle mask has no components."));
+		return Value.ToPoison();
+	}
 
 	// We can only swizzle on non-matrix primitive types.
 	const FPrimitiveType* PrimitiveType = Value->Type->AsVector();

@@ -264,6 +264,15 @@ public:
 	// Returns the given constant boolean scalar.
 	FValueRef ConstantBool(bool InX);
 
+	// Emits a constant bool 2D column vector and returns it.
+	FValueRef ConstantBool2(bool InX, bool InY);
+
+	// Emits a constant bool 3D column vector and returns it.
+	FValueRef ConstantBool3(bool InX, bool InY, bool InZ);
+
+	// Emits a constant bool 4D column vector and returns it.
+	FValueRef ConstantBool4(bool InX, bool InY, bool InZ, bool InW);
+
 	// Returns the given constant integer scalar.
 	FValueRef ConstantInt(TInteger InX);
 	

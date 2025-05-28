@@ -397,6 +397,40 @@ void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)
 	Em.Output(0, Value);
 }
 
+void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
+	const MIR::FDimensional* Dimensional = Value->As<MIR::FDimensional>();
+
+	// BuildMaterialExpressionParameter should return this as a constant 4 dimensional bool.
+	check(Dimensional);
+	check(Dimensional->AreComponentsConstant());
+
+	MIR::FSwizzleMask Mask;
+
+	TConstArrayView<MIR::FValue*> Components = Dimensional->GetComponents();
+	check(Components.Num() == 4);
+
+	if (Components[0]->IsTrue())
+	{
+		Mask.Append(MIR::EVectorComponent::X);
+	}
+	if (Components[1]->IsTrue())
+	{
+		Mask.Append(MIR::EVectorComponent::Y);
+	}
+	if (Components[2]->IsTrue())
+	{
+		Mask.Append(MIR::EVectorComponent::Z);
+	}
+	if (Components[3]->IsTrue())
+	{
+		Mask.Append(MIR::EVectorComponent::W);
+	}
+	
+	Em.Output(0, Em.Swizzle(Em.Input(&Input), Mask));
+}
+
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
 	bool bCondition = Em.ConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
@@ -569,19 +603,19 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Em)
 	MIR::FSwizzleMask Mask;
 	if (R)
 	{
-		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::X;
+		Mask.Append(MIR::EVectorComponent::X);
 	}
 	if (G)
 	{
-		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::Y;
+		Mask.Append(MIR::EVectorComponent::Y);
 	}
 	if (B)
 	{
-		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::Z;
+		Mask.Append(MIR::EVectorComponent::Z);
 	}
 	if (A)
 	{
-		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::W;
+		Mask.Append(MIR::EVectorComponent::W);
 	}
 
 	Em.Output(0, Em.Swizzle(Value, Mask));
