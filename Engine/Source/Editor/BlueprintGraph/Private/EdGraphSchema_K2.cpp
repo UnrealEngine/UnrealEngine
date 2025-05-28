@@ -7339,7 +7339,12 @@ void UEdGraphSchema_K2::SplitPin(UEdGraphPin* Pin, const bool bNotify) const
 {
 	// Under some circumstances we can get here when PinSubCategoryObject is not set, so we just can't split the pin in that case
 	UScriptStruct* StructType = Cast<UScriptStruct>(Pin->PinType.PinSubCategoryObject.Get());
-	if (StructType == nullptr)
+	const bool bCanSplit =
+		(StructType != nullptr) &&
+		(!Pin->PinType.IsContainer())
+	;
+
+	if (!bCanSplit)
 	{
 		return;
 	}
