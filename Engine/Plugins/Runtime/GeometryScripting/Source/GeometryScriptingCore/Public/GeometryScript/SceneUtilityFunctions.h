@@ -104,7 +104,7 @@ public:
 	/**
 	 * Extract the Collision Geometry from FromObject and copy/approximate it with meshes stored in ToDynamicMesh.
 	 * For Simple Collision, FromObject can be a StaticMesh Asset or any PrimitiveComponent
-	 * For Complex Collision, FromObject can be a StaticMesh Asset, StaticMeshComponent, or DynamicMeshComponent
+	 * For Complex Collision, FromObject can be a Static/Skeletal Mesh Asset/Component, Dynamic Mesh Component, or other Component w/ complex collision support
 	 * @param bTransformToWorld if true, output mesh is in World space
 	 * @param LocalToWorld local-to-world transform is returned here (whether mesh is in local or world space)
 	 * @param bUseComplexCollision if true, complex collision is extracted, otherwise Simple collision shapes are meshed

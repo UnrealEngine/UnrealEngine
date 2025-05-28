@@ -142,25 +142,30 @@ UDynamicMesh* UGeometryScriptLibrary_SceneUtilityFunctions::CopyCollisionMeshesF
 		AccumulatedMesh.EnableMatchingAttributes(ReadMesh, true);
 	});
 
+	// Get the transform from the component (if applicable)
+	LocalToWorld = FTransform::Identity;
+	if (USceneComponent* SceneComponent = Cast<USceneComponent>(FromObject))
+	{
+		LocalToWorld = SceneComponent->GetComponentTransform();
+	}
+
 	if (bUseComplexCollision)
 	{
 		// find the Complex Collision mesh interface
-		IInterface_CollisionDataProvider* CollisionProvider = nullptr;
-		if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(FromObject))
+		IInterface_CollisionDataProvider* CollisionProvider = Cast<IInterface_CollisionDataProvider>(FromObject);
+		// For static and skeletal mesh cases, try pulling from the asset if the component didn't give us collision data
+		if (!CollisionProvider || !CollisionProvider->ContainsPhysicsTriMeshData(true))
 		{
-			LocalToWorld = StaticMeshComp->GetComponentTransform();
-			UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
-			CollisionProvider = (IInterface_CollisionDataProvider*)StaticMesh;
-		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(FromObject))
-		{
-			LocalToWorld = FTransform::Identity;
-			CollisionProvider = (IInterface_CollisionDataProvider*)StaticMesh;
-		}
-		else if (UPrimitiveComponent* DynamicMeshComp = Cast<UDynamicMeshComponent>(FromObject))
-		{
-			LocalToWorld = DynamicMeshComp->GetComponentTransform();
-			CollisionProvider = (IInterface_CollisionDataProvider*)DynamicMeshComp;
+			if (USkeletalMeshComponent* SkeletalMeshComp = Cast<USkeletalMeshComponent>(FromObject))
+			{
+				USkeletalMesh* SkeletalMesh = SkeletalMeshComp->GetSkeletalMeshAsset();
+				CollisionProvider = Cast<IInterface_CollisionDataProvider>(SkeletalMesh);
+			}
+			else if (UStaticMeshComponent* StaticMeshComp = Cast<UStaticMeshComponent>(FromObject))
+			{
+				UStaticMesh* StaticMesh = StaticMeshComp->GetStaticMesh();
+				CollisionProvider = Cast<IInterface_CollisionDataProvider>(StaticMesh);
+			}
 		}
 
 		if (CollisionProvider == nullptr)
@@ -184,12 +189,10 @@ UDynamicMesh* UGeometryScriptLibrary_SceneUtilityFunctions::CopyCollisionMeshesF
 		const UBodySetup* BodySetup = nullptr;
 		if (UPrimitiveComponent* AnyComponent = Cast<UPrimitiveComponent>(FromObject))
 		{
-			LocalToWorld = AnyComponent->GetComponentTransform();
 			BodySetup = AnyComponent->GetBodySetup();
 		}
 		else if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(FromObject))
 		{
-			LocalToWorld = FTransform::Identity;
 			BodySetup = StaticMesh->GetBodySetup();
 		}
 
