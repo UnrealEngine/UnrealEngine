@@ -83,6 +83,16 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	FFormatNamedArguments Args;
 	UObject* MainObject = nullptr;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
+
+	if(ZipReader->GetFileNames().ContainsByPredicate([](const FString& PackageName){ return FPaths::GetBaseFilename(PackageName).StartsWith(TEXT("WI_"));}) && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
+	{
+		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
+		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "This package contains a MetaHuman Wardrobe Item and can not be imported without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow the import of this asset.")});
+		UnProcessedFiles.Empty();
+		ArchiveContents.ContainedArchives.Empty();
+		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
+	}
+
 	bool bIsFirst = true;
 	for (const FString& FileRoot : ArchiveContents.ContainedArchives)
 	{
@@ -238,6 +248,11 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	else
 	{
 		FSlateApplication::Get().AddWindow(ReportView);
+	}
+
+	if (!MainObject)
+	{
+		OutCanceled = true;
 	}
 
 	return MainObject;
