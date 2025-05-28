@@ -1592,6 +1592,15 @@ bool UEnhancedInputUserSettings::RegisterKeyMappingsToProfile(UEnhancedPlayerMap
 			continue;
 		}
 
+		// Only mappings with empty profile or the current profile should be added - same as it's done by IEnhancedInputSubsystemInterface::RebuildControlMappings
+		const UPlayerMappableKeySettings* KeySettings = KeyMapping.GetPlayerMappableKeySettings();
+		
+		// If this mapping has specified a specific key profile, and the current profile isn't it, then don't add this key mapping
+		if (KeySettings && !KeySettings->SupportedKeyProfileIds.IsEmpty() && !KeySettings->SupportedKeyProfileIds.Contains(Profile.GetProfileIdString()))
+		{
+			continue;
+		}
+
 		// Get the unique FName for the "Mapping name". This is set on the UInputAction
 		// but can be overridden on each FEnhancedActionKeyMapping to create multiple
 		// mapping options for a single Input Action. 

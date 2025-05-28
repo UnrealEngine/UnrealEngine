@@ -679,6 +679,7 @@ public:
 
 	/** Fired when you equip a different key profile  */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMappableKeyProfileChanged, const UEnhancedPlayerMappableKeyProfile*, NewProfile);
+	UPROPERTY(BlueprintAssignable, Transient, Category = "Enhanced Input|User Settings")
 	FMappableKeyProfileChanged OnKeyProfileChanged;
 	
 	/**
