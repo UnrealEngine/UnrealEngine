@@ -49,7 +49,7 @@ public:
 	static UMG_API void ReleaseEntry(UUserWidget& ListEntryWidget);
 	static UMG_API void UpdateItemSelection(UUserWidget& ListEntryWidget, bool bIsSelected);
 	static UMG_API void UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsExpanded);
-	static UMG_API void UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, EItemDropZone DropZone);
+	static UMG_API void UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, TOptional<EItemDropZone> DropZone);
 	static UMG_API void UpdateEntryDragOverState(UUserWidget& ListEntryWidget, bool bIsDraggingOver);
 	static UMG_API void EndEntryDropOperation(UUserWidget& ListEntryWidget, bool bSuccess);
 	static UMG_API void HandleEntryDropped(UUserWidget& ListEntryWidget, UDragDropOperation* Operation);

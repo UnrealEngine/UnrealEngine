@@ -491,7 +491,7 @@ public:
 
 			if (WidgetObject)
 			{
-				IUserListEntry::UpdateEntryDropIndicator(*WidgetObject, ItemDropZone.GetValue());
+				IUserListEntry::UpdateEntryDropIndicator(*WidgetObject, ItemDropZone);
 			}
 		}
 

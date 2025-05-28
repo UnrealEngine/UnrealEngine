@@ -51,9 +51,9 @@ void IUserListEntry::UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsE
 	}
 }
 
-UMG_API void IUserListEntry::UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, EItemDropZone DropZone)
+UMG_API void IUserListEntry::UpdateEntryDropIndicator(UUserWidget& ListEntryWidget, TOptional<EItemDropZone> DropZone)
 {
-	if (ListEntryWidget.Implements<UUserListEntry>())
+	if (ListEntryWidget.Implements<UUserListEntry>() && DropZone.IsSet())
 	{
 		Execute_BP_OnUpdateEntryDropIndicator(&ListEntryWidget, UDragDropOperation::ConvertSlateDropZoneToUMG(DropZone));
 	}
