@@ -15,6 +15,8 @@ class UMVVMBlueprintViewEvent;
 class UMVVMBlueprintViewCondition;
 class FWidgetBlueprintEditor;
 
+struct FMVVMBlueprintPinId;
+
 namespace UE::MVVM
 {
 class SBindingsPanel;
@@ -49,6 +51,11 @@ public:
 	void SetBindingsExpansion(bool InIsExpanded);
 
 	void SetSelection(TConstArrayView<const TSharedPtr<FBindingEntry>> InEntries);
+
+	void SelectBinding(FGuid BindingId, bool bShouldScrollIntoView);
+	void SelectEvent(const UMVVMBlueprintViewEvent* Event, bool bShouldScrollIntoView);
+	void SelectCondition(const UMVVMBlueprintViewCondition* Condition, bool bShouldScrollIntoView);
+	void SelectParameter(const FMVVMBlueprintPinId& PinId, bool bShouldScrollIntoView);
 
 private:
 	TSharedRef<ITableRow> GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);

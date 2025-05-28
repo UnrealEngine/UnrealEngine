@@ -970,6 +970,17 @@ bool UWidgetBlueprint::FindDiffs(const UBlueprint* OtherBlueprint, FDiffResults&
 		}
 	}
 
+	for (const TObjectPtr<UBlueprintExtension>& Extension : GetExtensions())
+	{
+		if (Extension->IsA<UWidgetBlueprintExtension>())
+		{
+			if (UWidgetBlueprintExtension* WidgetExtension = StaticCast<UWidgetBlueprintExtension*>(Extension.Get()))
+			{
+				WidgetExtension->FindDiffs(this, OtherWidgetBP, Results);
+			}
+		}
+	}
+
 	// Add info warning
 	if (Results.CanStoreResults())
 	{

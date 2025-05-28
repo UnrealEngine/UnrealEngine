@@ -69,13 +69,13 @@ public:
 
 	void SetOperation(EMVVMConditionOperation Operation);
 
-	float GetOperationValue()
+	float GetOperationValue() const
 	{
 		return Value;
 	}
 	void SetOperationValue(float NewValue);
 
-	float GetOperationMaxValue()
+	float GetOperationMaxValue() const
 	{
 		return MaxValue;
 	}

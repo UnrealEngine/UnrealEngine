@@ -65,6 +65,10 @@ public:
 	/** Get the WidgetBlueprint that hosts this extension */
 	UWidgetBlueprint* GetWidgetBlueprint() const;
 
+#if WITH_EDITOR
+	virtual void FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const {}
+#endif //WITH_EDITOR
+
 protected:
 	/** 
 	 * Override point called when a compiler context is created for the WidgetBlueprint

@@ -64,7 +64,7 @@ namespace Private
 		return TSharedPtr<FBindingEntry>();
 	}
 	
-	TSharedPtr<FBindingEntry> FindEvent(UMVVMBlueprintViewEvent* Event, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
+	TSharedPtr<FBindingEntry> FindEvent(const UMVVMBlueprintViewEvent* Event, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
 	{
 		for (const TSharedPtr<FBindingEntry>& Entry : Entries)
 		{
@@ -81,7 +81,7 @@ namespace Private
 		return TSharedPtr<FBindingEntry>();
 	}
 
-	TSharedPtr<FBindingEntry> FindCondition(UMVVMBlueprintViewCondition* Condition, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
+	TSharedPtr<FBindingEntry> FindCondition(const UMVVMBlueprintViewCondition* Condition, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
 	{
 		for (const TSharedPtr<FBindingEntry>& Entry : Entries)
 		{
@@ -90,6 +90,34 @@ namespace Private
 				return Entry;
 			}
 			TSharedPtr<FBindingEntry> Result = FindCondition(Condition, Entry->GetAllChildren());
+			if (Result)
+			{
+				return Result;
+			}
+		}
+		return TSharedPtr<FBindingEntry>();
+	}
+
+	TSharedPtr<FBindingEntry> FindParameter(FMVVMBlueprintPinId PinId, TConstArrayView<TSharedPtr<FBindingEntry>> Entries)
+	{
+		for (const TSharedPtr<FBindingEntry>& Entry : Entries)
+		{
+			if (Entry->GetRowType() == FBindingEntry::ERowType::ConditionParameter)
+			{
+				if (Entry->GetConditionParameterId() == PinId)
+				{
+					return Entry;
+				}
+			}
+			else if (Entry->GetRowType() == FBindingEntry::ERowType::EventParameter)
+			{
+				if (Entry->GetEventParameterId() == PinId)
+				{
+					return Entry;
+				}
+			}
+
+			TSharedPtr<FBindingEntry> Result = FindParameter(PinId, Entry->GetAllChildren());
 			if (Result)
 			{
 				return Result;
@@ -705,6 +733,9 @@ TSharedRef<ITableRow> SBindingsList::GenerateEntryRow(TSharedPtr<FBindingEntry> 
 				break;
 			}
 		}
+	
+		//If this row was not spawned from the blueprint editor. Disable modifying, visual only
+		Row->GetContent()->SetEnabled(WeakBlueprintEditor.IsValid());
 
 		return Row.ToSharedRef();
 	}
@@ -758,6 +789,70 @@ void SBindingsList::RequestNavigateToCondition(UMVVMBlueprintViewCondition* Cond
 	if (Entry && TreeView)
 	{
 		TreeView->RequestNavigateToItem(Entry);
+	}
+}
+
+void SBindingsList::SelectBinding(FGuid BindingId, bool bShouldScrollIntoView)
+{	
+	if (TSharedPtr<FBindingEntry> Entry = Private::FindBinding(BindingId, FilteredRootGroups))
+	{
+		SetSelection(MakeConstArrayView({Entry}));
+		if (bShouldScrollIntoView && TreeView)
+		{
+			TreeView->RequestNavigateToItem(Entry);
+		}
+	}
+	else
+	{
+		SetSelection(MakeConstArrayView<TSharedPtr<FBindingEntry>>({}));
+	}
+}
+
+void SBindingsList::SelectEvent(const UMVVMBlueprintViewEvent* Event, bool bShouldScrollIntoView)
+{	
+	if (TSharedPtr<FBindingEntry> Entry = Private::FindEvent(Event, FilteredRootGroups))
+	{
+		SetSelection(MakeConstArrayView({Entry}));
+		if (bShouldScrollIntoView && TreeView)
+		{
+			TreeView->RequestNavigateToItem(Entry);
+		}
+	}
+	else
+	{
+		SetSelection(MakeConstArrayView<TSharedPtr<FBindingEntry>>({}));
+	}
+}
+
+void SBindingsList::SelectCondition(const UMVVMBlueprintViewCondition* Condition, bool bShouldScrollIntoView)
+{	
+	if (TSharedPtr<FBindingEntry> Entry = Private::FindCondition(Condition, FilteredRootGroups))
+	{
+		SetSelection(MakeConstArrayView({Entry}));
+		if (bShouldScrollIntoView && TreeView)
+		{
+			TreeView->RequestNavigateToItem(Entry);
+		}
+	}
+	else
+	{
+		SetSelection(MakeConstArrayView<TSharedPtr<FBindingEntry>>({}));
+	}
+}
+
+void SBindingsList::SelectParameter(const FMVVMBlueprintPinId& PinId, bool bShouldScrollIntoView)
+{
+	if (TSharedPtr<FBindingEntry> Entry = Private::FindParameter(PinId, FilteredRootGroups))
+	{
+		SetSelection(MakeConstArrayView({Entry}));
+		if (bShouldScrollIntoView && TreeView)
+		{
+			TreeView->RequestNavigateToItem(Entry);
+		}
+	}
+	else
+	{
+		SetSelection(MakeConstArrayView<TSharedPtr<FBindingEntry>>({}));
 	}
 }
 

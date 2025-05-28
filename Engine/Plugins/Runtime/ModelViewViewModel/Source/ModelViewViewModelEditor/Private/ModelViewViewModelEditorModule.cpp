@@ -12,6 +12,7 @@
 #include "Customizations/MVVMListViewBaseExtensionCustomizationExtender.h"
 #include "Customizations/MVVMPanelWidgetExtensionCustomizationExtender.h"
 #include "Customizations/MVVMPropertyBindingExtension.h"
+#include "Customizations/MVVMWidgetBlueprintDiffProvider.h"
 #include "Customizations/MVVMWidgetContextMenuExtension.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -90,11 +91,14 @@ void FModelViewViewModelEditorModule::StartupModule()
 	FWidgetBlueprintGeneratedClassDelegates::CollectSaveOverrides.AddRaw(this, &FModelViewViewModelEditorModule::HandleCollectSaveOverrides);
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FModelViewViewModelEditorModule::HandleRegisterMenus));
-}
 
+	UE::MVVM::FMVVMWidgetBlueprintDiff::RegisterCustomDiff(MakeShared<FMVVMWidgetBlueprintDiffProvider>());
+}
 
 void FModelViewViewModelEditorModule::ShutdownModule()
 {
+	UE::MVVM::FMVVMWidgetBlueprintDiff::UnregisterCustomDiff();
+
 	UnregisterMenus();
 
 	FWidgetBlueprintGeneratedClassDelegates::CollectSaveOverrides.RemoveAll(this);
@@ -317,6 +321,7 @@ void FModelViewViewModelEditorModule::UnregisterMenus()
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(this);
 }
+
 
 IMPLEMENT_MODULE(FModelViewViewModelEditorModule, ModelViewViewModelEditor);
 

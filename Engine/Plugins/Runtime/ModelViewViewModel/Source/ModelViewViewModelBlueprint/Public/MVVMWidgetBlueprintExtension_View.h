@@ -94,6 +94,10 @@ public:
 	virtual void HandleFinishCompilingClass(UWidgetBlueprintGeneratedClass* Class) override;
 	virtual void HandleEndCompilation() override;
 	virtual FSearchData HandleGatherSearchData(const UBlueprint* OwningBlueprint) const override;
+
+#if WITH_EDITOR
+	virtual void FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const override;
+#endif //WITH_EDITOR
 	//~ End UWidgetBlueprintExtension interface
 
 	void VerifyWidgetExtensions();

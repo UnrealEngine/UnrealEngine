@@ -186,6 +186,17 @@ struct FBlueprintTypeDiffControl : public TSharedFromThis<FBlueprintTypeDiffCont
 		{}
 	};
 
+	struct FDiffCustomObject
+	{
+		FDiffSingleResult SourceResult;
+		TSharedPtr<IDiffCustomObject> DiffWidget;
+		TArray<TSharedPtr<FBlueprintDifferenceTreeEntry>> Diffs;
+		FDiffCustomObject(const FDiffSingleResult& InSourceResult, TSharedPtr<IDiffCustomObject> DiffWidget)
+			: SourceResult(InSourceResult)
+			, DiffWidget(DiffWidget)
+		{}
+	};
+
 	FBlueprintTypeDiffControl(const UBlueprint* InBlueprintOld, const UBlueprint* InBlueprintNew, FOnDiffEntryFocused InSelectionCallback);
 
 	/** Generate difference tree widgets */
@@ -214,8 +225,14 @@ private:
 	/** Handle selecting a diff */
 	void OnSelectSubobjectDiff(FPropertySoftPath Identifier, TSharedPtr<FSubObjectDiff> SubObjectDiff);
 
+	/** Handle selecting a custom object diff */
+	void OnSelectDiffCustomObject(TSharedPtr<IDiffCustomProperty> CustomProperty, TSharedPtr<FDiffCustomObject> DiffCustomObject);
+
 	/** List of objects with differences */
 	TArray<TSharedPtr<FSubObjectDiff>> SubObjectDiffs;
+	
+	/** List of custom object differences */
+	TArray<TSharedPtr<FDiffCustomObject>> DiffCustomObjects;
 
 	/** Source for list view */
 	TArray<TSharedPtr<FDiffResultItem>> DiffListSource;

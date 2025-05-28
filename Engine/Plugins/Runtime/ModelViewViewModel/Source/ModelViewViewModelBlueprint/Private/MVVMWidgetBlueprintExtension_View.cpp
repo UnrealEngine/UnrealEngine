@@ -3,6 +3,7 @@
 #include "MVVMWidgetBlueprintExtension_View.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Bindings/MVVMConversionFunctionHelper.h"
 #include "Extensions/MVVMBlueprintViewExtension.h"
 #include "FindInBlueprintManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -12,9 +13,9 @@
 #include "MVVMBlueprintViewModel.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMViewBlueprintCompiler.h"
+#include "MVVMWidgetBlueprintDiff.h"
 #include "ScopedTransaction.h"
 #include "View/MVVMViewClass.h"
-
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMWidgetBlueprintExtension_View)
 
@@ -424,6 +425,14 @@ UMVVMWidgetBlueprintExtension_View::FSearchData UMVVMWidgetBlueprintExtension_Vi
 	return SearchData;
 }
 
+#if WITH_EDITOR
+
+void UMVVMWidgetBlueprintExtension_View::FindDiffs(const UWidgetBlueprint* OwningBlueprint, const UWidgetBlueprint* OtherBlueprint, FDiffResults& Results) const
+{
+	UE::MVVM::FMVVMWidgetBlueprintDiff::FindDiffs(OwningBlueprint, OtherBlueprint, Results);
+}
+
+#endif //WITH_EDITOR
 
 void UMVVMWidgetBlueprintExtension_View::SetFilterSettings(FMVVMViewBindingFilterSettings InFilterSettings)
 {
