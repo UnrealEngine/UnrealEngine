@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "AudioInsightsUtils.h"
 #include "DSP/Dsp.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutService.h"
@@ -15,6 +16,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -111,7 +113,7 @@ namespace UE::Audio::Insights
 
 	const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& FMixerSourceDashboardViewFactory::GetColumns() const
 	{
-		auto CreateColumnData = []()
+		auto CreateColumnData = [this]()
 		{
 			return TMap<FName, FTraceTableDashboardViewFactory::FColumnData>
 			{
@@ -137,10 +139,14 @@ namespace UE::Audio::Insights
 					"Amplitude",
 					{
 						LOCTEXT("Source_EnvColumnDisplayName", "Amp (Peak)"),
-						[](const IDashboardDataViewEntry& InData)
+						[this](const IDashboardDataViewEntry& InData)
 						{
 							const ::Audio::TCircularAudioBuffer<FDataPoint>& EnvelopeDataPoints = MixerSourcePrivate::CastEntry(InData).EnvelopeDataPoints;
-							return FText::AsNumber(MixerSourcePrivate::GetLastEntryArrayValue(EnvelopeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+							const float Amplitude = MixerSourcePrivate::GetLastEntryArrayValue(EnvelopeDataPoints);
+
+							return bDisplayAmpPeakInDb 
+								? AudioInsightsUtils::ConvertToDecibelsText(Amplitude)
+								: FText::AsNumber(Amplitude, FSlateStyle::Get().GetAmpFloatFormat());
 						},
 						false /* bDefaultHidden */,
 						0.12f /* FillWidth */
@@ -544,17 +550,33 @@ namespace UE::Audio::Insights
 
 					const ::Audio::DisjointedArrayView<const FDataPoint> TimeStampedValuesDisjointedArrayView = TimeStampedValues.PeekInPlace(TimeStampedValues.Num());
 					
-					for (const auto& [Timestamp, Value] : TimeStampedValuesDisjointedArrayView.FirstBuffer)
+					if (bDisplayAmpPeakInDb)
 					{
-						CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
+						for (const auto& [Timestamp, Value] : TimeStampedValuesDisjointedArrayView.FirstBuffer)
+						{
+							CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 
 #if WITH_EDITOR
-						const double DataPointTime = Timestamp - BeginTimestamp;
+							const double DataPointTime = Timestamp - BeginTimestamp;
 #else
-						const double DataPointTime = Timestamp;
+							const double DataPointTime = Timestamp;
 #endif // WITH_EDITOR
+							DataPoints->Emplace(DataPointTime, ::Audio::ConvertToDecibels(Value));
+						}
+					}
+					else
+					{
+						for (const auto& [Timestamp, Value] : TimeStampedValuesDisjointedArrayView.FirstBuffer)
+						{
+							CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 
-						DataPoints->Emplace(DataPointTime, Value);
+#if WITH_EDITOR
+							const double DataPointTime = Timestamp - BeginTimestamp;
+#else
+							const double DataPointTime = Timestamp;
+#endif // WITH_EDITOR
+							DataPoints->Emplace(DataPointTime, Value);
+						}
 					}
 				}
 			}
@@ -920,7 +942,7 @@ namespace UE::Audio::Insights
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.HAlign(EHorizontalAlignment::HAlign_Center)
-			.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+			.Padding(4.0f, 10.0f, 0.0f, 0.0f)
 			[
 				SAssignNew(MuteToggleButton, SCheckBox)
 				.HAlign(EHorizontalAlignment::HAlign_Center)
@@ -968,6 +990,41 @@ namespace UE::Audio::Insights
 		}
 	}
 #endif // WITH_EDITOR
+
+	
+	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakeAmpDisplayModeWidget()
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Margin(FMargin(0.0, 6.0, 5.0, 0.0))
+				.Text(LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_Text", "Amp (Peak) Display Mode:"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SSegmentedControl<bool>)
+				.OnValueChanged_Lambda([this](bool bInValue)
+				{
+					bDisplayAmpPeakInDb = bInValue;
+				})
+				.Value_Lambda([this]
+				{
+					return bDisplayAmpPeakInDb;
+				})
+				// Decibels mode
+				+SSegmentedControl<bool>::Slot(true)
+				.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_Text", "dB"))
+				.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_ToolTipText", "Displays amplitude values in decibels."))
+				// Linear mode
+				+ SSegmentedControl<bool>::Slot(false)
+				.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Lin"))
+				.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Displays amplitude values in linear scale."))
+			];
+	}
 
 	TSharedRef<SWidget> FMixerSourceDashboardViewFactory::MakePlotsButtonWidget()
 	{
@@ -1043,6 +1100,14 @@ namespace UE::Audio::Insights
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.HAlign(HAlign_Right)
+					.Padding(0.0f, 6.0f, 30.0f, 0.0f)
+					[
+						MakeAmpDisplayModeWidget()
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.Padding(0.0f, 6.0f, 0.0f, 0.0f)
 					[
 						MakePlotsButtonWidget()
 					]

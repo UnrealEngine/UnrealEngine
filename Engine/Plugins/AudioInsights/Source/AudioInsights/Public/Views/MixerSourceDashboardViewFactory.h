@@ -89,6 +89,7 @@ namespace UE::Audio::Insights
 		void SaveLayoutToConfig();
 #endif // WITH EDITOR
 
+		TSharedRef<SWidget> MakeAmpDisplayModeWidget();
 		TSharedRef<SWidget> MakePlotsButtonWidget();
 		void TogglePlotsTabVisibility(ECheckBoxState InCheckboxState);
 
@@ -136,6 +137,8 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<FTabManager> MixerSourcesTabManager;
 		TSharedPtr<FWorkspaceItem> MixerSourcesWorkspace;
+
+		bool bDisplayAmpPeakInDb = true;
 
 #if WITH_EDITOR
 		// State of the mute and solo buttons

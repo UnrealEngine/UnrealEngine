@@ -135,7 +135,8 @@ namespace UE::Audio::Insights
 		void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
 		void SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate);
 
-		TSharedRef<SWidget> MakeShowRecentlyStoppedSoundsWidget();
+		TSharedRef<SWidget> OnGetSettingsMenuContent();
+		TSharedRef<SWidget> MakeSettingsButtonWidget();
 
 #if WITH_EDITOR
 		TSharedRef<SWidget> MakeMuteSoloWidget();
@@ -204,5 +205,6 @@ namespace UE::Audio::Insights
 		bool bIsPinnedCategoryFilterEnabled = true;
 		bool bShowRecentlyStoppedSounds = false;
 		bool bTreeViewModeChanged = false;
+		bool bDisplayAmpPeakInDb = true;
 	};
 } // namespace UE::Audio::Insights

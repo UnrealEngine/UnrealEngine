@@ -4,11 +4,13 @@
 #include "Algo/Accumulate.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "AudioInsightsUtils.h"
 #include "Messages/SoundTraceMessages.h"
 #include "Misc/EnumClassFlags.h"
 #include "Providers/SoundTraceProvider.h"
 #include "SoundDashboardCommands.h"
 #include "Views/SAudioFilterBar.h"
+#include "Widgets/Input/SSegmentedControl.h"
 
 #if WITH_EDITOR
 #include "Audio/AudioDebug.h"
@@ -744,12 +746,12 @@ namespace UE::Audio::Insights
 			// Empty Spacing
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
-			// Show recently stopped sounds button
+			// Settings button
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Right)
 			.AutoWidth()
 			[
-				MakeShowRecentlyStoppedSoundsWidget()
+				MakeSettingsButtonWidget()
 			];
 	}
 #endif // WITH_EDITOR
@@ -892,7 +894,7 @@ namespace UE::Audio::Insights
 			.HAlign(HAlign_Right)
 			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
 			[
-				MakeShowRecentlyStoppedSoundsWidget()
+				MakeSettingsButtonWidget()
 			]
 #endif // WITH_EDITOR
 			+ SVerticalBox::Slot()
@@ -1530,7 +1532,7 @@ namespace UE::Audio::Insights
 			{
 				"Amplitude",
 				{
-					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
+					.GetDisplayValue = [this](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
 						if (SoundDashboardEntry.bIsCategory)
@@ -1538,7 +1540,11 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.AmplitudeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+						const float AmplitudeValue = GetLastEntryArrayValue(SoundDashboardEntry.AmplitudeDataPoints);
+
+						return bDisplayAmpPeakInDb 
+							? AudioInsightsUtils::ConvertToDecibelsText(AmplitudeValue) 
+							: FText::AsNumber(AmplitudeValue, FSlateStyle::Get().GetAmpFloatFormat());
 					}
 				}
 			},
@@ -1861,92 +1867,158 @@ namespace UE::Audio::Insights
 		RecursiveSort(DataViewEntries, Predicate);
 	}
 
-	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowRecentlyStoppedSoundsWidget()
+	TSharedRef<SWidget> FSoundDashboardViewFactory::OnGetSettingsMenuContent()
 	{
-		using namespace FSoundDashboardViewFactoryPrivate;
+		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, nullptr /*CommandList*/);
 
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.0f, 8.0f)
-			[
-				SNew(SCheckBox)
-				.HAlign(EHorizontalAlignment::HAlign_Center)
-				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
-				.ToolTipText(LOCTEXT("SoundsDashboard_ShowCategoriesTooltip", "Toggle whether categories are visible"))
-				.IsChecked(TreeViewingMode == ETreeViewingOptions::FullTree ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+		MenuBuilder.BeginSection("SoundDashboardSettingActions", LOCTEXT("SoundDashboard_SettingActions_HeaderText", "Settings"));
+
+		{
+			// Amp (Peak) Display Mode Display Mode toggle
+			MenuBuilder.AddMenuEntry(
+				FUIAction(FExecuteAction::CreateLambda([this]()
 				{
-					TreeViewingMode = NewState == ECheckBoxState::Checked ? ETreeViewingOptions::FullTree : ETreeViewingOptions::ExcludingCategories;
+					bDisplayAmpPeakInDb = !bDisplayAmpPeakInDb;
+				})),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(0.0, 4.0, 5.0, 0.0))
+					.Text(LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_Text", "Amp (Peak) Display Mode"))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SSegmentedControl<bool>)
+					.OnValueChanged_Lambda([this](bool bInValue)
+					{
+						bDisplayAmpPeakInDb = bInValue;
+					})
+					.Value_Lambda([this]
+					{
+						return bDisplayAmpPeakInDb;
+					})
+					// Decibels mode
+					+SSegmentedControl<bool>::Slot(true)
+					.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_Text", "dB"))
+					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_dB_ToolTipText", "Displays amplitude values in decibels."))
+					// Linear mode
+					+ SSegmentedControl<bool>::Slot(false)
+					.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Lin"))
+					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Displays amplitude values in linear scale."))
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// Show Stopped Sounds checkbox
+			MenuBuilder.AddMenuEntry(
+				FUIAction(FExecuteAction::CreateLambda([this]()
+				{
+					bShowRecentlyStoppedSounds = !bShowRecentlyStoppedSounds;
+				})),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("SoundsDashboard_ShowStoppedSounds", "Show Stopped Sounds"))
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(27.0, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SImage)
+				 	.Image_Lambda([this]()
+				 	{
+				 		const FName IconName = bShowRecentlyStoppedSounds ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
+		 
+				 		return FSlateStyle::Get().GetBrush(IconName);
+				 	})
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_ShowStoppedSoundsTooltip", "Shows sounds that have recently stopped playing"),
+				EUserInterfaceActionType::CollapsedButton
+			);
+
+			// Show/Hide categories checkbox
+			MenuBuilder.AddMenuEntry(
+				FUIAction(FExecuteAction::CreateLambda([this]()
+				{
+					if (TreeViewingMode == ETreeViewingOptions::FullTree)
+					{
+						TreeViewingMode = ETreeViewingOptions::ExcludingCategories;
+					}
+					else if (TreeViewingMode == ETreeViewingOptions::ExcludingCategories)
+					{
+						TreeViewingMode = ETreeViewingOptions::FullTree;
+					}
+
 					UpdateFilterReason = EProcessReason::FilterUpdated;
 					ClearSelection();
 
 					bTreeViewModeChanged = true;
-				})
+				})),
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(SImage)
-				 		.Image_Lambda([this]()
-				 		{
-				 			const FName IconName = TreeViewingMode == ETreeViewingOptions::FullTree ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
-				 			return FSlateStyle::Get().GetBrush(IconName);
-				 		})
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SoundsDashboard_ShowCategories", "Show Categories"))
-					]
+					SNew(STextBlock)
+					.Text(LOCTEXT("SoundsDashboard_ShowCategories", "Show Categories"))
 				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(8.0f, 8.0f)
-			[
-				SNew(SCheckBox)
-				.HAlign(EHorizontalAlignment::HAlign_Center)
-				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
-				.ToolTipText(LOCTEXT("SoundsDashboard_ShowStoppedSoundsTooltip", "Shows sounds that have recently stopped playing"))
-				.IsChecked(bShowRecentlyStoppedSounds ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
-				{
-					bShowRecentlyStoppedSounds = NewState == ECheckBoxState::Checked;
-				})
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(27.0, 0.0f, 0.0f, 0.0f)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(SImage)
-				 		.Image_Lambda([this]()
-				 		{
-				 			const FName IconName = bShowRecentlyStoppedSounds ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
-		 
-				 			return FSlateStyle::Get().GetBrush(IconName);
-				 		})
-					]
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(2.0f, 0.0f)
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("SoundsDashboard_ShowStoppedSounds", "Show Stopped"))
-					]
+					SNew(SImage)
+				 	.Image_Lambda([this]()
+				 	{
+				 		const FName IconName = TreeViewingMode == ETreeViewingOptions::FullTree ? "AudioInsights.Icon.SoundDashboard.Visible" : "AudioInsights.Icon.SoundDashboard.Invisible";
+				 		
+						return FSlateStyle::Get().GetBrush(IconName);
+				 	})
+				],
+				NAME_None /*InExtensionHook*/,
+				LOCTEXT("SoundsDashboard_ShowCategoriesTooltip", "Toggle whether categories are visible"),
+				EUserInterfaceActionType::CollapsedButton
+			);
+		}
+
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeSettingsButtonWidget()
+	{
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			.OnGetMenuContent(this, &FSoundDashboardViewFactory::OnGetSettingsMenuContent)
+			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+			.HasDownArrow(false)
+			.ToolTipText(LOCTEXT("SoundsDashboard_Settings_TooltipText", "Sound dashboard settings"))
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0, 0.0f)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Settings"))
 				]
 			];
 	}
