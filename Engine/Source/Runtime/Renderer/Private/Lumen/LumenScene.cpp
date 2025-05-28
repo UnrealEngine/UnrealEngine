@@ -889,34 +889,45 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 		{
 			for (int32 PrimitiveGroupIndex : RemoveInfo.LumenPrimitiveGroupIndices)
 			{
-				FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
-
-				if (PrimitiveGroup.bHeightfield)
+				if (LumenSceneData->PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
 				{
-					LumenSceneData->LandscapePrimitives.RemoveSingleSwap(RemoveInfo.Primitive);
-				}
+					FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData->PrimitiveGroups[PrimitiveGroupIndex];
+					bool bPrimitiveRemoved = false;
 
-				for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveGroup.Primitives.Num(); ++PrimitiveIndex)
-				{
-					if (PrimitiveGroup.Primitives[PrimitiveIndex] == RemoveInfo.Primitive)
+					if (PrimitiveGroup.bHeightfield)
 					{
-						PrimitiveGroup.Primitives.RemoveAtSwap(PrimitiveIndex, EAllowShrinking::No);
-						break;
+						LumenSceneData->LandscapePrimitives.RemoveSingleSwap(RemoveInfo.Primitive);
 					}
-				}
 
-				if (PrimitiveGroup.RayTracingGroupMapElementId.IsValid())
-				{
-					// Removal of multi-component primitive groups are deferred because they may not be empty after the removal
-					PrimitiveGroupsToRemove.Add(PrimitiveGroupIndex);
-				}
-				else
-				{
-					check(PrimitiveGroup.Primitives.Num() == 0);
-					LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
-					LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
-					LumenSceneData->PrimitiveGroups.RemoveAt(PrimitiveGroupIndex);
-					LumenSceneData->PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+					for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveGroup.Primitives.Num(); ++PrimitiveIndex)
+					{
+						if (PrimitiveGroup.Primitives[PrimitiveIndex] == RemoveInfo.Primitive)
+						{
+							PrimitiveGroup.Primitives.RemoveAtSwap(PrimitiveIndex, EAllowShrinking::No);
+							bPrimitiveRemoved = true;
+							break;
+						}
+					}
+
+					// FPrimitiveSceneInfo::LumenPrimitiveGroupIndices may have primitive group indices from different Lumen scenes
+					// (e.g. a default one and another one for split screen) so make sure this primitive group actually contain the
+					// primitive being removed before removing the group
+					if (bPrimitiveRemoved)
+					{
+						if (PrimitiveGroup.RayTracingGroupMapElementId.IsValid())
+						{
+							// Removal of multi-component primitive groups are deferred because they may not be empty after the removal
+							PrimitiveGroupsToRemove.Add(PrimitiveGroupIndex);
+						}
+						else
+						{
+							check(PrimitiveGroup.Primitives.Num() == 0);
+							LumenSceneData->RemoveMeshCards(PrimitiveGroupIndex, /*bUpdateCullingInfo*/ false);
+							LumenSceneData->RemovePrimitiveGroupCullingInfo(PrimitiveGroup);
+							LumenSceneData->PrimitiveGroups.RemoveAt(PrimitiveGroupIndex);
+							LumenSceneData->PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+						}
+					}
 				}
 			}
 		}

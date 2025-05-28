@@ -209,7 +209,73 @@ template <typename ElementType, uint32 BytesPerChunk = 2 * 1024 * 1024>
 class TChunkedSparseArray
 {
 public:
+	TChunkedSparseArray() = default;
+
+	TChunkedSparseArray(const TChunkedSparseArray& Other)
+	{
+		*this = Other;
+	}
+
+	TChunkedSparseArray(TChunkedSparseArray&& Other)
+	{
+		*this = MoveTemp(Other);
+	}
+
+	TChunkedSparseArray& operator=(const TChunkedSparseArray& Other)
+	{
+		if (&Other != this)
+		{
+			Empty();
+
+			FreeElementIndexHint = Other.FreeElementIndexHint;
+			NumAllocatedElements = Other.NumAllocatedElements;
+			MaxAllocatedElementIndexPlusOne = Other.MaxAllocatedElementIndexPlusOne;
+			AllocatedElementsBitArray = Other.AllocatedElementsBitArray;
+
+			const int32 NumElementChunks = Other.ElementChunks.Num();
+			ElementChunks.Reserve(NumElementChunks);
+			for (int32 ChunkIndex = 0; ChunkIndex < NumElementChunks; ++ChunkIndex)
+			{
+				ElementChunks.Add((ElementType*)FMemory::Malloc(BytesPerChunk));
+			}
+
+			for (TConstSetBitIterator It(AllocatedElementsBitArray); It && It.GetIndex() < GetMaxSize(); ++It)
+			{
+				const int32 ElementIndex = It.GetIndex();
+				ElementType& Element = (*this)[ElementIndex];
+				new (&Element) ElementType(Other[ElementIndex]);
+			}
+		}
+
+		return *this;
+	}
+
+	TChunkedSparseArray& operator=(TChunkedSparseArray&& Other)
+	{
+		if (&Other != this)
+		{
+			Empty();
+			
+			FreeElementIndexHint = Other.FreeElementIndexHint;
+			NumAllocatedElements = Other.NumAllocatedElements;
+			MaxAllocatedElementIndexPlusOne = Other.MaxAllocatedElementIndexPlusOne;
+			Other.FreeElementIndexHint = 0;
+			Other.NumAllocatedElements = 0;
+			Other.MaxAllocatedElementIndexPlusOne = 0;
+
+			AllocatedElementsBitArray = MoveTemp(Other.AllocatedElementsBitArray);
+			ElementChunks = MoveTemp(Other.ElementChunks);
+		}
+
+		return *this;
+	}
+
 	~TChunkedSparseArray()
+	{
+		Empty();
+	}
+
+	void Empty()
 	{
 		for (ElementType& Element : *this)
 		{
