@@ -212,6 +212,15 @@ void UEditorUtilitySubsystem::HandleStartupAssets()
 
 		for (const FAssetData& StartupAsset : StartupAssets)
 		{
+			const FString& AssetPath = FPackageName::LongPackageNameToFilename(StartupAsset.PackagePath.ToString());
+			if (FPaths::IsUnderDirectory(AssetPath, FPaths::GameDevelopersDir()))
+			{
+				if (!FPaths::IsUnderDirectory(AssetPath, FPaths::GameUserDeveloperDir()))
+				{
+					continue;
+				}
+			}
+
 			UObject* Object = StartupAsset.GetAsset();
 			if (!Object || Object->IsUnreachable())
 			{

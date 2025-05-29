@@ -578,9 +578,10 @@ void FBlutilityMenuExtensions::GetBlutilityClasses(TArray<FAssetData>& OutAssets
 		if (Result.IsSet())
 		{
 			// If it's a menu extension blutility, don't include ones from other peoples developer folders, just your own.
-			if (FPaths::IsUnderDirectory(Asset.PackagePath.ToString(), FPaths::GameDevelopersDir()))
+			const FString& AssetPath = FPackageName::LongPackageNameToFilename(Asset.PackagePath.ToString());
+			if (FPaths::IsUnderDirectory(AssetPath, FPaths::GameDevelopersDir()))
 			{
-				if (!FPaths::IsUnderDirectory(Asset.PackagePath.ToString(), FPaths::GameUserDeveloperFolderName()))
+				if (!FPaths::IsUnderDirectory(AssetPath, FPaths::GameUserDeveloperDir()))
 				{
 					continue;
 				}
