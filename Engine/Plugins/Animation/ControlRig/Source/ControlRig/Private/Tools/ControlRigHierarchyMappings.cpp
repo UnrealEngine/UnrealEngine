@@ -146,7 +146,7 @@ void FControlRigHierarchyMappings::UpdateInput(UControlRig* ControlRig
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-	if (Hierarchy == nullptr)
+	if (!IsValid(Hierarchy))
 	{
 		return;
 	}
@@ -333,7 +333,7 @@ void FControlRigHierarchyMappings::UpdateOutput(UControlRig* ControlRig
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-	if (Hierarchy == nullptr)
+	if (!IsValid(Hierarchy))
 	{
 		return;
 	}
