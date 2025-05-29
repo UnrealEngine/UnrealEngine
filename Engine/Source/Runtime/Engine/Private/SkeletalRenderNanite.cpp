@@ -40,6 +40,9 @@ int32 FDynamicSkelMeshObjectDataNanite::Reset()
 	PreviousBoneTransforms.Reset();
 	Size += PreviousBoneTransforms.Max();
 
+	PreviousReferenceToLocal.Reset();
+	Size += PreviousReferenceToLocal.Max();
+
 	CurrentBoneTransforms.Reset();
 	Size += CurrentBoneTransforms.Max();
 
@@ -144,12 +147,12 @@ void FDynamicSkelMeshObjectDataNanite::BuildBoneTransforms(FDynamicSkelMeshObjec
 
 	if (PreviousBoneTransforms.IsEmpty())
 	{
-		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious || PreviousDynamicData == nullptr)
 		{
 			PreviousBoneTransforms = CurrentBoneTransforms;
 		}
 		// Pull previous bone transforms from previous dynamic data if available.
-		else if (PreviousDynamicData != nullptr)
+		else
 		{
 			PreviousBoneTransforms = MoveTemp(PreviousDynamicData->CurrentBoneTransforms);
 			PreviousRevisionNumber = PreviousDynamicData->RevisionNumber;
