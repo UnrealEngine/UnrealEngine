@@ -242,6 +242,9 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 	auto RegisterTools = [this]()
 	{
 		FScriptableToolsEditorModeManagerCommands::Register();
+
+		// Rebind mode commands.
+		BindCommands();
 		
 		FScriptableToolsEditorModeManagerCommands& ToolManagerCommands = const_cast<FScriptableToolsEditorModeManagerCommands&>(FScriptableToolsEditorModeManagerCommands::Get());
 		// register each of them with ToolManager
