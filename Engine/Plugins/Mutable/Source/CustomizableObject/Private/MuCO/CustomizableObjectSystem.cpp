@@ -3543,9 +3543,10 @@ namespace impl
 			Operation->bLevelBegunPlay = GWorld->GetBegunPlay();
 		}
 
-		Operation->StartUpdateTime = FPlatformTime::Seconds();
-		
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		
+		Operation->StartUpdateTime = FPlatformTime::Seconds();
+
 		if (!System)
 		{
 			Operation->UpdateResult = EUpdateResult::Error;
