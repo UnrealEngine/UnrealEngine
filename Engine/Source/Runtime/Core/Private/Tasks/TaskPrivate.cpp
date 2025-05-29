@@ -388,6 +388,15 @@ namespace UE::Tasks
 		return false;
 	}
 
+	FTaskPriorityCVar::FTaskPriorityCVar(const TCHAR* Name, const TCHAR* Help, ETaskPriority DefaultPriority, EExtendedTaskPriority DefaultExtendedPriority)
+		: RawSetting(ConfigStringFromPriorities(DefaultPriority, DefaultExtendedPriority))
+		, FullHelpText(CreateFullHelpText(Name, Help))
+		, Variable(Name, RawSetting, *FullHelpText, FConsoleVariableDelegate::CreateRaw(this, &FTaskPriorityCVar::OnSettingChanged), ECVF_Default)
+		, Priority(DefaultPriority)
+		, ExtendedPriority(DefaultExtendedPriority)
+	{
+	}
+
 	FString FTaskPriorityCVar::CreateFullHelpText(const TCHAR* Name, const TCHAR* OriginalHelp)
 	{
 		TStringBuilder<1024> TaskPriorities;

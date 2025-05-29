@@ -437,6 +437,18 @@ static ENamedThreads::Type ThreadPriorityFromChar(TCHAR InChar)
 	return ENamedThreads::BackgroundThreadPriority;
 }
 
+FAutoConsoleTaskPriority::FAutoConsoleTaskPriority(const TCHAR* Name, const TCHAR* Help, ENamedThreads::Type DefaultThreadPriority, ENamedThreads::Type DefaultTaskPriority, ENamedThreads::Type DefaultTaskPriorityIfForcedToNormalThreadPriority)
+	: RawSetting(ConfigStringFromPriorities(DefaultThreadPriority, DefaultTaskPriority, DefaultTaskPriorityIfForcedToNormalThreadPriority))
+	, FullHelpText(CreateFullHelpText(Name, Help))
+	, Variable(Name, RawSetting, *FullHelpText, FConsoleVariableDelegate::CreateRaw(this, &FAutoConsoleTaskPriority::OnSettingChanged), ECVF_Default)
+	, ThreadPriority(DefaultThreadPriority)
+	, TaskPriority(DefaultTaskPriority)
+	, TaskPriorityIfForcedToNormalThreadPriority(DefaultTaskPriorityIfForcedToNormalThreadPriority)
+{
+	// if you are asking for a hi or background thread priority, you must provide a separate task priority to use if those threads are not available.
+	check(TaskPriorityIfForcedToNormalThreadPriority != ENamedThreads::UnusedAnchor || ThreadPriority == ENamedThreads::NormalThreadPriority);
+}
+
 FString FAutoConsoleTaskPriority::CreateFullHelpText(const TCHAR* Name, const TCHAR* OriginalHelp)
 {
 	return FString::Printf(

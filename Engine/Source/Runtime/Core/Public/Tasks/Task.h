@@ -522,14 +522,7 @@ namespace UE::Tasks
 	class FTaskPriorityCVar
 	{
 	public:
-		FTaskPriorityCVar(const TCHAR* Name, const TCHAR* Help, ETaskPriority DefaultPriority, EExtendedTaskPriority DefaultExtendedPriority)
-			: RawSetting(ConfigStringFromPriorities(DefaultPriority, DefaultExtendedPriority))
-			, FullHelpText(CreateFullHelpText(Name, Help))
-			, Variable(Name, RawSetting, *FullHelpText, FConsoleVariableDelegate::CreateRaw(this, &FTaskPriorityCVar::OnSettingChanged), ECVF_Default)
-			, Priority(DefaultPriority)
-			, ExtendedPriority(DefaultExtendedPriority)
-		{
-		}
+		CORE_API FTaskPriorityCVar(const TCHAR* Name, const TCHAR* Help, ETaskPriority DefaultPriority, EExtendedTaskPriority DefaultExtendedPriority);
 
 		ETaskPriority GetTaskPriority() const
 		{
