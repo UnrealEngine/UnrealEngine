@@ -110540,7 +110540,7 @@
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/BP_ShooterPlayerController.uasset" Hash="18680fc66af9fd7facce4aa032395812aa9e3392" />
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/BP_ShooterPickup.uasset" Hash="3e3d81008d68b18f69a9f29be3954a865b3dfd5f" />
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/BP_ShooterWeaponBase.uasset" Hash="ee8d526dc59d1c08018616062f4b22f529eee2ee" />
-    <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/DT_WeaponData.uasset" Hash="46812e692c7efd8ae291efb89fd67585b07c138f" />
+    <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/DT_WeaponData.uasset" Hash="20a39196516f02168177dead6ad8eef545f810ff" />
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/Projectiles/BP_ShooterProjectile_Bullet.uasset" Hash="23a70a27fbfe133839f337e963eecedb950ed544" />
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/Projectiles/BP_ShooterProjectile_Grenade.uasset" Hash="5fa6c5ebf465e3e7f086c610971bb813df026b7b" />
     <File Name="Templates/TP_FirstPerson/Content/Variant_Shooter/Blueprints/Pickups/Projectiles/Meshes/SM_FoamBullet.uasset" Hash="2a8397251fd3cb41268c1dc20dd10a18c0e0ae29" />
@@ -121863,6 +121863,7 @@
     <Blob Hash="20a1f38823e47d77fde8c627acaed7ee4bc2e673" Size="7063" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="1869808" />
     <Blob Hash="20a219d764da89dc01d7821ef1448f33fd1eba47" Size="65800" PackHash="2b611b1a88d3eb633c28cf23574798833ede72ac" PackOffset="1392792" />
     <Blob Hash="20a23d2fe8128b3130a77d6b1dbcb3f73562cd78" Size="6947" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="159698" />
+    <Blob Hash="20a39196516f02168177dead6ad8eef545f810ff" Size="3350" PackHash="7f5068ab1ad939252ce251471e20ed7317e2dd58" PackOffset="8" />
     <Blob Hash="20a468df39f6adcd47698c84cc2b603b60c4eba0" Size="58974" PackHash="021547fda697414441560e7202b7779538f1c490" PackOffset="1011007" />
     <Blob Hash="20a50da1aaa6ff89858bdef3f45ccce9d823139e" Size="7731" PackHash="a6b6a117b373dfd1ac959c95cc7a6a99142a7a9b" PackOffset="168301" />
     <Blob Hash="20a53495ed4969cea8224b021d041c867892f447" Size="5943" PackHash="40a3e33a9b8af8885949ea9785c924d137ed2fb4" PackOffset="1890273" />
@@ -132341,7 +132342,6 @@
     <Blob Hash="467fdb35da23a60e3c17ef4795ee06763d5fbbcf" Size="2012" PackHash="75a0908e1c6d1d53f3a9c1536bb1c1e83d740c8a" PackOffset="2059863" />
     <Blob Hash="46802f292b87fdbc1ed2c1bb2742567aab7a1f90" Size="238" PackHash="a138e255d7e8683ce2b8cf2a2188d54657037a55" PackOffset="265" />
     <Blob Hash="46808a71c2e86b0c355be08947bcbc4ba4baff98" Size="308" PackHash="e4fa8a4ca2b121d4c8c3fb34e20af0e86644add3" PackOffset="2096824" />
-    <Blob Hash="46812e692c7efd8ae291efb89fd67585b07c138f" Size="3042" PackHash="998401c1beb6bb71bceb19cfb6fd0cc21ffb13d0" PackOffset="8" />
     <Blob Hash="46814bca51f252cc8a88e3589f349f04d23f8c91" Size="18686" PackHash="dd96d4839230d33af54b544692ae913c184bbbd0" PackOffset="1480814" />
     <Blob Hash="468300c6bb89359ad52b74579403d401d2fe8bff" Size="1312750" PackHash="863b69d651b44cbd3fb0bf560d222d9531477feb" PackOffset="8" />
     <Blob Hash="468440df8c9ef8639616aaeb2ff041d8e7f30669" Size="2364208" PackHash="8cc36245070fcdb4a2f47857ec561a69a1f75bd1" PackOffset="8" />
@@ -188838,6 +188838,7 @@
     <Pack Hash="7f3bfc010c1fc0db1b755e77d2541a78cf2de005" Size="1844680" CompressedSize="710885" RemotePath="UnrealEngine-41162457" />
     <Pack Hash="7f3d701070a2a93c0b5f9d3f8e892abc9f58852c" Size="123148" CompressedSize="116774" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7f4ff5e2c6a9c3e47a8deea6f17f752b08e3b1fa" Size="74588" CompressedSize="16871" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="7f5068ab1ad939252ce251471e20ed7317e2dd58" Size="3358" CompressedSize="1318" RemotePath="UnrealEngine-43079542" />
     <Pack Hash="7f51b9f5d2536aafc056aa1fd8a3adcd07003bbe" Size="14531261" CompressedSize="14532240" RemotePath="UnrealEngine-33804138" />
     <Pack Hash="7f5932c472119dec2f2d384e612b38444706fafc" Size="2062772" CompressedSize="318203" RemotePath="UnrealEngine-37272668" />
     <Pack Hash="7f59a055efc34bbcf4a6c8fd85cd2c99255acf7a" Size="11372804" CompressedSize="11355846" RemotePath="UnrealEngine-25357016" />

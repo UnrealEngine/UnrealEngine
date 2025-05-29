@@ -56,7 +56,7 @@ void AShooterPickup::BeginPlay()
 	if (FWeaponTableRow* WeaponData = WeaponType.GetRow<FWeaponTableRow>(FString()))
 	{
 		// copy the weapon class
-		WeaponClass = WeaponData->WeaponClass.LoadSynchronous();
+		WeaponClass = WeaponData->WeaponToSpawn;
 	}
 }
 

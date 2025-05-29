@@ -26,7 +26,7 @@ struct FWeaponTableRow : public FTableRowBase
 
 	/** Weapon class to grant on pickup */
 	UPROPERTY(EditAnywhere)
-	TSoftClassPtr<AShooterWeapon> WeaponClass;
+	TSubclassOf<AShooterWeapon> WeaponToSpawn;
 };
 
 /**
