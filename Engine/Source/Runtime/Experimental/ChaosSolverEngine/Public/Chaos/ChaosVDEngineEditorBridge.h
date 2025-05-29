@@ -47,6 +47,7 @@ private:
 	void AddOnScreenRecordingMessage();
 	void RemoveOnScreenRecordingMessage();
 	void HandleCVDRecordingStarted();
+	void HandleCVDPostRecordingStarted();
 	void HandleCVDRecordingStopped();
 	void HandleCVDRecordingStartFailed(const FText& InFailureReason) const;
 	void HandlePIEStarted(UGameInstance* GameInstance);
@@ -58,6 +59,7 @@ private:
 	bool BroadcastSessionStatus(float DeltaTime);
 
 	FDelegateHandle RecordingStartedHandle;
+	FDelegateHandle PostRecordingStartedHandle;
 	FDelegateHandle RecordingStoppedHandle;
 	FDelegateHandle RecordingStartFailedHandle;
 	uint64 CVDRecordingMessageKey = 0;

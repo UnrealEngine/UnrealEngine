@@ -60,6 +60,12 @@ public:
 		return RecordingStartedDelegate.Add(InCallback);
 	}
 
+	static FDelegateHandle RegisterPostRecordingStartedCallback(const FChaosVDRecordingStateChangedDelegate::FDelegate& InCallback)
+	{
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
+		return PostRecordingStartedDelegate.Add(InCallback);
+	}
+
 	static FDelegateHandle RegisterRecordingStopCallback(const FChaosVDRecordingStateChangedDelegate::FDelegate& InCallback)
 	{
 		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
@@ -82,6 +88,12 @@ public:
 	{
 		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStartedDelegate.Remove(InDelegateToRemove);
+	}
+	
+	static bool RemovePostRecordingStartedCallback(const FDelegateHandle& InDelegateToRemove)
+	{
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
+		return PostRecordingStartedDelegate.Remove(InDelegateToRemove);
 	}
 
 	static bool RemoveRecordingStopCallback(const FDelegateHandle& InDelegateToRemove)
@@ -148,6 +160,7 @@ private:
 	FTSTicker::FDelegateHandle RecordingTimerHandle;
 
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStartedDelegate;
+	static UE_API FChaosVDRecordingStateChangedDelegate PostRecordingStartedDelegate;
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStopDelegate;
 	static UE_API FChaosVDRecordingStartFailedDelegate RecordingStartFailedDelegate;
 	static UE_API FChaosVDCaptureRequestDelegate PerformFullCaptureDelegate;

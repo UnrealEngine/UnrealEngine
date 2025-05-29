@@ -10,6 +10,7 @@
 #include "Components/MeshComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Settings/ChaosVDParticleVisualizationSettings.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Visualizers/ChaosVDParticleDataComponentVisualizer.h"
 

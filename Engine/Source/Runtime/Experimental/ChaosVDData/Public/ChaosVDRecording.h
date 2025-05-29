@@ -682,6 +682,19 @@ struct CHAOSVDDATA_API FChaosVDRecording
 		return AvailableTrackIDForRemapping++;
 	}
 
+	FChaosVDCustomFrameData& GetCustomDataHandler()
+	{
+		return CustomData;
+	}
+	
+	const FChaosVDCustomFrameData& GetCustomDataHandler() const
+	{
+		return CustomData;
+	}
+
+private:
+	FChaosVDCustomFrameData CustomData;
+
 protected:
 
 	/** Adds an Implicit Object to the recording and takes ownership of it */

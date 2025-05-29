@@ -2,6 +2,7 @@
 
 #include "ChaosVDPlaybackViewportClient.h"
 
+#include "CanvasTypes.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSkySphereInterface.h"
@@ -177,6 +178,39 @@ bool FChaosVDPlaybackViewportClient::Internal_InputKey(const FInputKeyEventArgs&
 	return FEditorViewportClient::Internal_InputKey(EventArgs);
 }
 
+void FChaosVDPlaybackViewportClient::ExecuteVisualizationCallback(const TSharedRef<SChaosVDMainTab>& InMainTabToolkitHostRef,
+	const TSharedRef<FChaosVDScene>& SceneRef, const TFunction<void(const UActorComponent*, const TSharedRef<FComponentVisualizer>&)>& VisitorCallback)
+{
+	//TODO: Currently we can safely assume that any component in these actors is meant to have a visualizer, but we might need a proper interface for these components in the future
+	TInlineComponentArray<const UActorComponent*> ComponentsToVisualize;
+
+	TConstArrayView<TObjectPtr<AChaosVDDataContainerBaseActor>> DataContainerActors = SceneRef->GetDataContainerActorsView();
+	for (const TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : DataContainerActors)
+	{
+		if (DataContainerActor)
+		{
+			constexpr bool bIncludeFromChildActors = false;
+			DataContainerActor->ForEachComponent(bIncludeFromChildActors, [&ComponentsToVisualize](UActorComponent* Component)
+			{
+				ComponentsToVisualize.Emplace(Component);
+			});
+		}
+	}
+
+	for (const UActorComponent* Component : ComponentsToVisualize)
+	{
+		if (!FChaosVDDebugDrawUtils::CanDebugDraw())
+		{
+			break;
+		}
+
+		if (const TSharedPtr<FComponentVisualizer> Visualizer = InMainTabToolkitHostRef->FindComponentVisualizer(Component->GetClass()))
+		{
+			VisitorCallback(Component, Visualizer.ToSharedRef());
+		}
+	}
+}
+
 void FChaosVDPlaybackViewportClient::HandleFocusRequest(FBox BoxToFocusOn)
 {
 	FocusViewportOnBox(BoxToFocusOn);
@@ -300,35 +334,12 @@ void FChaosVDPlaybackViewportClient::Draw(const FSceneView* View, FPrimitiveDraw
 	{
 		ScenePtr->UpdateWorldStreamingLocation(GetViewLocation());
 
-		//TODO: Currently we can safely assume that any component in these actors is meant to have a visualizer, but we might need a proper interface for these components in the future
-		TInlineComponentArray<const UActorComponent*> ComponentsToVisualize;
-
-
-		TConstArrayView<TObjectPtr<AChaosVDDataContainerBaseActor>> DataContainerActors = ScenePtr->GetDataContainerActorsView();
-		for (const TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : DataContainerActors)
+		auto DrawComponentVisualization = [&View, &PDI](const UActorComponent* Component, const TSharedRef<FComponentVisualizer>& InVisualizer)
 		{
-			if (DataContainerActor)
-			{
-				constexpr bool bIncludeFromChildActors = false;
-				DataContainerActor->ForEachComponent(bIncludeFromChildActors, [&ComponentsToVisualize](UActorComponent* Component)
-				{
-					ComponentsToVisualize.Emplace(Component);
-				});
-			}
-		}
+			InVisualizer->DrawVisualization(Component, View, PDI);
+		};
 
-		for (const UActorComponent* Component : ComponentsToVisualize)
-		{
-			if (!FChaosVDDebugDrawUtils::CanDebugDraw())
-			{
-				break;
-			}
-
-			if (const TSharedPtr<FComponentVisualizer> Visualizer = MainTabToolkitHost->FindComponentVisualizer(Component->GetClass()))
-			{
-				Visualizer->DrawVisualization(Component, View, PDI);
-			}
-		}
+		ExecuteVisualizationCallback(MainTabToolkitHost.ToSharedRef(), ScenePtr.ToSharedRef(), DrawComponentVisualization);
 	}
 
 	FEditorViewportClient::Draw(View, PDI);
@@ -341,4 +352,20 @@ void FChaosVDPlaybackViewportClient::DrawCanvas(FViewport& InViewport, FSceneVie
 	FEditorViewportClient::DrawCanvas(InViewport, View, Canvas);
 
 	FChaosVDDebugDrawUtils::DrawCanvas(InViewport, View, Canvas);
+
+	{
+		
+		const TSharedPtr<SChaosVDMainTab> MainTabToolkitHost = ModeTools.IsValid() ? StaticCastSharedPtr<SChaosVDMainTab>(ModeTools->GetToolkitHost()) : nullptr;
+		const TSharedPtr<FChaosVDScene> ScenePtr = CVDScene.Pin();
+
+		if (MainTabToolkitHost && ScenePtr)
+		{
+			auto DrawComponentHUDVisualization = [&View, &Canvas, &InViewport](const UActorComponent* Component, const TSharedRef<FComponentVisualizer>& InVisualizer)
+			{
+				InVisualizer->DrawVisualizationHUD(Component, &InViewport, &View, &Canvas);
+			};
+
+			ExecuteVisualizationCallback(MainTabToolkitHost.ToSharedRef(), ScenePtr.ToSharedRef(), DrawComponentHUDVisualization);
+		}
+	}
 }

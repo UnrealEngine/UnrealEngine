@@ -47,6 +47,12 @@ struct FChaosVDScopedParticleHitProxy
 	FPrimitiveDrawInterface* PDIPtr = nullptr;
 };
 
+bool FChaosVDParticleDataVisualizationContext::IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags Flag) const
+{
+	const EChaosVDParticleDataVisualizationFlags FlagsAsParticleFlags = static_cast<EChaosVDParticleDataVisualizationFlags>(VisualizationFlags);
+	return EnumHasAnyFlags(FlagsAsParticleFlags, Flag);
+}
+
 FChaosVDParticleDataComponentVisualizer::FChaosVDParticleDataComponentVisualizer()
 {
 	FChaosVDParticleDataComponentVisualizer::RegisterVisualizerMenus();

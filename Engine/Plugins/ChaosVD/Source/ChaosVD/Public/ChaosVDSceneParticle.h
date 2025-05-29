@@ -89,7 +89,7 @@ public:
 		return bIsActive;
 	}
 
-	FBox GetBoundingBox() const;
+	CHAOSVD_API FBox GetBoundingBox() const;
 	FBox GetInflatedBoundingBox() const;
 	Chaos::TAABB<double, 3> GetChaosBoundingBox() const;
 

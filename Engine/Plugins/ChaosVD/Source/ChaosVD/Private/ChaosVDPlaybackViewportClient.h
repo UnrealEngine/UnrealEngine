@@ -3,6 +3,8 @@
 #pragma once
 #include "EditorViewportClient.h"
 
+class SChaosVDMainTab;
+class FComponentVisualizer;
 class UChaosVDCoreSettings;
 struct FChaosVDGameFrameData;
 class FChaosVDScene;
@@ -69,6 +71,9 @@ protected:
 	virtual bool Internal_InputKey(const FInputKeyEventArgs& EventArgs) override;
 
 private:
+
+	void ExecuteVisualizationCallback(const TSharedRef<SChaosVDMainTab>& InMainTabToolkitHostRef,
+		const TSharedRef<FChaosVDScene>& SceneRef, const TFunction<void(const UActorComponent*, const TSharedRef<FComponentVisualizer>&)>& VisitorCallback);
 
 	void HandleFocusRequest(FBox BoxToFocusOn);
 	void HandleActorMoving(AActor* MovedActor) const;

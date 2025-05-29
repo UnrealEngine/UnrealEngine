@@ -5,7 +5,6 @@
 #include "Visualizers/ChaosVDComponentVisualizerBase.h"
 #include "ComponentVisualizer.h"
 #include "HAL/Platform.h"
-#include "Settings/ChaosVDParticleVisualizationSettings.h"
 #include "Templates/SharedPointer.h"
 
 struct FChaosVDSceneParticle;
@@ -14,6 +13,8 @@ class UChaosVDParticleVisualizationDebugDrawSettings;
 
 struct FChaosParticleDataDebugDrawSettings;
 struct FChaosVDParticleDataWrapper;
+
+enum class EChaosVDParticleDataVisualizationFlags : uint32;
 
 namespace Chaos
 {
@@ -31,11 +32,7 @@ struct FChaosVDParticleDataVisualizationContext : public FChaosVDVisualizationCo
 
 	const UChaosVDParticleVisualizationDebugDrawSettings* DebugDrawSettings = nullptr;
 
-	bool IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags Flag) const
-	{
-		const EChaosVDParticleDataVisualizationFlags FlagsAsParticleFlags = static_cast<EChaosVDParticleDataVisualizationFlags>(VisualizationFlags);
-		return EnumHasAnyFlags(FlagsAsParticleFlags, Flag);
-	}
+	bool IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags Flag) const;
 };
 
 /**

@@ -126,9 +126,9 @@ private:
 
 	FString GenerateFormattedStringListFromSet(const TSet<FString>& StringsSet);
 
-	int32 RemapSolverID(int32 SolverID);
-
 public:
+	CHAOSVD_API int32 RemapSolverID(int32 SolverID);
+
 	virtual void BeginEdit() const override{};
 	virtual void EndEdit() const override{};
 	virtual void EditAccessCheck() const override{};

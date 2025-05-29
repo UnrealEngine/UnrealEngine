@@ -47,19 +47,17 @@ void FChaosVDEngineEditorBridge::RemoveOnScreenRecordingMessage()
 
 void FChaosVDEngineEditorBridge::HandleCVDRecordingStarted()
 {
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float DeltaTime)
-	{
-		// We need to wait at least one frame to serialize the collision channel names to ensure the Archive header used for the whole session is traced
-		FChaosVDEngineEditorBridge::Get().SerializeCollisionChannelsNames();
-		return false;
-	}));
-
 	AddOnScreenRecordingMessage();
 
 	BroadcastSessionStatus(FApp::GetDeltaTime());
 
 	constexpr float UpdateInterval = 0.5f;
 	RecordingStatusUpdateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::BroadcastSessionStatus), UpdateInterval);
+}
+
+void FChaosVDEngineEditorBridge::HandleCVDPostRecordingStarted()
+{
+	SerializeCollisionChannelsNames();
 }
 
 void FChaosVDEngineEditorBridge::HandleCVDRecordingStopped()
@@ -87,6 +85,7 @@ void FChaosVDEngineEditorBridge::HandlePIEStarted(UGameInstance* GameInstance)
 	if (FChaosVDRuntimeModule::Get().IsRecording())
 	{
 		HandleCVDRecordingStarted();
+		HandleCVDPostRecordingStarted();
 	}
 }
 
@@ -159,6 +158,7 @@ void FChaosVDEngineEditorBridge::Initialize()
 	RemoteSessionsManager->Initialize();
 
 	RecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStarted));
+	PostRecordingStartedHandle = FChaosVDRuntimeModule::Get().RegisterPostRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDPostRecordingStarted));
 	RecordingStoppedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStopped));
 	RecordingStartFailedHandle = FChaosVDRuntimeModule::Get().RegisterRecordingStartFailedCallback(FChaosVDRecordingStartFailedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStartFailed));
 
@@ -172,6 +172,7 @@ void FChaosVDEngineEditorBridge::Initialize()
 	if (FChaosVDRuntimeModule::Get().IsRecording())
 	{
 		HandleCVDRecordingStarted();
+		HandleCVDPostRecordingStarted();
 	}
 }
 
@@ -185,6 +186,7 @@ void FChaosVDEngineEditorBridge::TearDown()
 	if (FChaosVDRuntimeModule::IsLoaded())
 	{
 		FChaosVDRuntimeModule::Get().RemoveRecordingStartedCallback(RecordingStartedHandle);
+		FChaosVDRuntimeModule::Get().RemovePostRecordingStartedCallback(PostRecordingStartedHandle);
 		FChaosVDRuntimeModule::Get().RemoveRecordingStopCallback(RecordingStoppedHandle);
 
 #if WITH_EDITOR

@@ -3,7 +3,7 @@
 #include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
 
 #include "ChaosVDCharacterGroundConstraintDataProviderInterface.h"
-#include "ChaosVDParticleDataComponent.h"
+#include "Components/ChaosVDParticleDataComponent.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSettingsManager.h"
 #include "Selection.h"

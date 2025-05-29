@@ -62,7 +62,7 @@ public:
 		return ParticleSceneContainersByType;
 	}
 
-	FChaosVDSceneParticle* GetSelectedParticle() const;
+	CHAOSVD_API FChaosVDSceneParticle* GetSelectedParticle() const;
 
 	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation) override;
 
