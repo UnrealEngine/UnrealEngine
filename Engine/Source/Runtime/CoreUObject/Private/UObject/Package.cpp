@@ -280,6 +280,16 @@ TArray<UPackage*> UPackage::GetExternalPackages() const
  */
 FMetaData& UPackage::GetMetaData()
 {
+	if (UDEPRECATED_MetaData* DeprecatedMetaData = FindObjectFast<UDEPRECATED_MetaData>(this, FName(NAME_PackageMetaData)))
+	{
+		if (DeprecatedMetaData->HasAnyFlags(RF_NeedLoad))
+		{
+			FLinkerLoad* MetaDataLinker = DeprecatedMetaData->GetLinker();
+			check(MetaDataLinker);
+			MetaDataLinker->Preload(DeprecatedMetaData);
+		}
+	}
+
 	return MetaData;
 }
 #endif
