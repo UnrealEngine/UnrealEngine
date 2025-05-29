@@ -40,6 +40,7 @@
 #include "Editor/AssetGuideline.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
+#include "Misc/UObjectToken.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -550,6 +551,18 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 		{
 			FString ComponentName = SkelMeshComponent->GetName();
 			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
+
+			if (USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
+			{
+				// Check if the referenced skel mesh is mounted to the UEFN project
+				if (!(SkeletalMesh->GetPackage() && FPackageName::GetPackageMountPoint(SkeletalMesh->GetPackage()->GetName(), /*InWithoutSlashes =*/ false).ToString() == MountingPoint))
+				{
+					// Invalid skeletal mesh package
+					FMessageLog(UE::MetaHuman::MessageLogName).Warning(LOCTEXT("UEFNExportWarning_InvalidSkeletalMesh", "Skeletal Mesh was not mounted to the UEFN project; all references to it will be cleared in the exported assets."))
+						->AddToken(FUObjectToken::Create(SkeletalMesh));
+					SkelMeshComponent->SetSkeletalMeshAsset(nullptr);
+				}
+			}
 
 			if (ComponentName == TEXT("Face"))
 			{
