@@ -23,6 +23,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Templates/Casts.h"
+#include "Templates/Greater.h"
 #include "UObject/GCObject.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"

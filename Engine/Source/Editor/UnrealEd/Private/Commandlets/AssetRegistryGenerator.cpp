@@ -52,6 +52,7 @@
 #include "String/Find.h"
 #include "String/ParseTokens.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Templates/Greater.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/SoftObjectPath.h"
 #include "Logging/StructuredLog.h"

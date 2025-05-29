@@ -4,6 +4,7 @@
 #include "AbilitySystemLog.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemStats.h"
+#include "Templates/Greater.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilityTask)
 

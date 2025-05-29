@@ -104,6 +104,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "Spatial/PointHashGrid3.h"
 #include "Engine/Texture2DArray.h"
 #include "Async/ParallelFor.h"
+#include "Templates/Greater.h"
 
 DEFINE_LOG_CATEGORY(LogLandscape);
 DEFINE_LOG_CATEGORY(LogLandscapeBP);

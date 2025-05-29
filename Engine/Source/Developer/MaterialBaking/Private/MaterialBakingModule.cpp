@@ -31,6 +31,7 @@
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
 #endif
+#include "Templates/Greater.h"
 
 IMPLEMENT_MODULE(FMaterialBakingModule, MaterialBaking);
 

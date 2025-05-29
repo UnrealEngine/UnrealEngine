@@ -10,6 +10,7 @@
 #include "Containers/Set.h"
 #include "Containers/ArrayView.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/Greater.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

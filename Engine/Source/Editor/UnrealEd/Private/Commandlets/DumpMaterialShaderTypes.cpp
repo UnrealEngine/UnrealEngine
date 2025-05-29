@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialDependencyWalker.h"
+#include "Templates/Greater.h"
 #include "MaterialShared.h"
 #include "CollectionManagerTypes.h"
 #include "ICollectionManager.h"

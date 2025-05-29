@@ -11,6 +11,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Templates/Function.h"
+#include "Templates/Greater.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimBoneCompressionCodec.h"
 #include "AnimationUtils.h"

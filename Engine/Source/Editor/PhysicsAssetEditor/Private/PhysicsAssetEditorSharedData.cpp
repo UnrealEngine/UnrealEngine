@@ -51,6 +51,7 @@
 #include "Factories.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "SPrimaryButton.h"
+#include "Templates/Greater.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorShared"
 

@@ -41,6 +41,7 @@ FSimpleMulticastDelegate UGameplayTagsManager::OnEditorRefreshGameplayTagTree;
 #include "HAL/RunnableThread.h"
 #include "Containers/Queue.h"
 #include "Templates/Function.h"
+#include "Templates/Greater.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Async/Async.h"
 

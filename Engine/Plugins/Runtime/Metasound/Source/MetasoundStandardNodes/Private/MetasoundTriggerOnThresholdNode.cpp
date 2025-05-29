@@ -13,6 +13,7 @@
 #include "MetasoundTrigger.h"
 #include "MetasoundVertex.h"
 #include "MetasoundStandardNodesCategories.h"
+#include "Templates/Greater.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes"
 

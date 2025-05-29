@@ -88,6 +88,7 @@
 #include "Serialization/ZenPackageHeader.h"
 #include "String/ParseTokens.h"
 #include "Tasks/Task.h"
+#include "Templates/Greater.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, IoStoreUtilities);
 

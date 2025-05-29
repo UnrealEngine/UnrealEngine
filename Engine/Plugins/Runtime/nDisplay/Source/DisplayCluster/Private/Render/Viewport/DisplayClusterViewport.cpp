@@ -43,6 +43,8 @@
 
 #include "Misc/DisplayClusterLog.h"
 
+#include "Templates/Greater.h"
+
 int32 GDisplayClusterMultiGPUEnable = 1;
 static FAutoConsoleVariableRef CVarDisplayClusterMultiGPUEnable(
 	TEXT("DC.MultiGPU"),

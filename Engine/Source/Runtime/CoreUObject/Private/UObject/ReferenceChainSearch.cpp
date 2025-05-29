@@ -9,6 +9,7 @@
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Misc/FeedbackContext.h"
+#include "Templates/Greater.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/GCObject.h"

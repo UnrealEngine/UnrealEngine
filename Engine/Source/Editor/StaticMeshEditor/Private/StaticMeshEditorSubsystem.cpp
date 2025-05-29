@@ -35,6 +35,7 @@
 #include "Async/Async.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/FeedbackContext.h"
+#include "Templates/Greater.h"
 
 #include "StaticMeshResources.h"
 #include "UnrealEdGlobals.h"

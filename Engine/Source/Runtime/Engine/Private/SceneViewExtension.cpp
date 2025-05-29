@@ -2,6 +2,7 @@
 
 #include "SceneViewExtension.h"
 #include "Engine/Engine.h"
+#include "Templates/Greater.h"
 
 //
 // FSceneViewExtensionBase

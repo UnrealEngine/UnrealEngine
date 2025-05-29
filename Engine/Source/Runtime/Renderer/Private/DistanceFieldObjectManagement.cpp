@@ -24,6 +24,7 @@
 #include "UnrealEngine.h"
 #include "InstanceDataSceneProxy.h"
 #include "Lumen/Lumen.h"
+#include "Templates/Greater.h"
 
 DECLARE_GPU_STAT(DistanceFields);
 

@@ -22,6 +22,7 @@
 #include "Misc/AssertionMacros.h"
 #include "SCurveEditorPanel.h"
 #include "Slate/SRetainerWidget.h"
+#include "Templates/Greater.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 

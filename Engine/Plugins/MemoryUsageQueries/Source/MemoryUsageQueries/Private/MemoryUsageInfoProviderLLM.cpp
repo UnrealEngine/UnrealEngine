@@ -3,6 +3,7 @@
 #include "MemoryUsageInfoProviderLLM.h"
 #include "MemoryUsageQueries.h"
 #include "MemoryUsageQueriesPrivate.h"
+#include "Templates/Greater.h"
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 

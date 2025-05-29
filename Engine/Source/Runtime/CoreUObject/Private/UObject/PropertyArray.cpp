@@ -3,6 +3,7 @@
 #include "UObject/UnrealType.h"
 
 #include "Misc/ScopeExit.h"
+#include "Templates/Greater.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyHelper.h"

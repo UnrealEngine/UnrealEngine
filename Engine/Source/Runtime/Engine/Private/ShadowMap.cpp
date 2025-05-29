@@ -16,6 +16,7 @@
 #include "Misc/QueuedThreadPool.h"
 #include "Modules/ModuleManager.h"
 #include "GameFramework/WorldSettings.h"
+#include "Templates/Greater.h"
 
 #if WITH_EDITOR
 

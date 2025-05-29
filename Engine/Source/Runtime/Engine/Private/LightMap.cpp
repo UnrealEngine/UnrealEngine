@@ -30,6 +30,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "StaticMeshLight.h"
 #include "Engine/InstancedStaticMesh.h"
+#include "Templates/Greater.h"
 
 #define VISUALIZE_PACKING 0
 

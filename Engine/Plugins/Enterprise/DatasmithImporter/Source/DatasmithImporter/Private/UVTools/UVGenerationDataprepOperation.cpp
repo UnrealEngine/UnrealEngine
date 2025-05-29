@@ -11,6 +11,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "MeshDescription.h"
 #include "OverlappingCorners.h"
+#include "Templates/Greater.h"
 
 void UUVGenerationFlattenMappingOperation::OnExecution_Implementation(const FDataprepContext& InContext)
 {

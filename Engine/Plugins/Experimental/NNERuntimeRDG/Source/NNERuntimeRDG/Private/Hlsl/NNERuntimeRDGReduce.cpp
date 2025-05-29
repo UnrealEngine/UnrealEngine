@@ -5,6 +5,7 @@
 #include "Algo/Sort.h"
 #include "Helper/NNERuntimeRDGOperatorHelper.h"
 #include "Misc/EnumerateRange.h"
+#include "Templates/Greater.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersReduceCS.h"
 #include "NNERuntimeRDGHlslHelper.h"

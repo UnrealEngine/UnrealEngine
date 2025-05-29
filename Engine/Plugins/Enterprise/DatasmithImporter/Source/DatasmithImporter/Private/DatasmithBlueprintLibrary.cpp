@@ -42,6 +42,7 @@
 #include "StaticMeshCompiler.h"
 #include "SourceUri.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Templates/Greater.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
