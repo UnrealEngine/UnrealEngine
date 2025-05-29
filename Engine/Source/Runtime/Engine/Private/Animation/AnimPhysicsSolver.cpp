@@ -46,6 +46,15 @@ DEFINE_STAT(STAT_AnimDynamicsLimitUpdate);
 bool FAnimPhys::bEnableDetailedStats = false;
 static FAutoConsoleVariableRef CVarAnimDynamicsDetailedStats(TEXT("p.AnimDynamicsDetailedStats"), FAnimPhys::bEnableDetailedStats, TEXT("When set to 1, will enable more detailed stats."));
 
+float FAnimPhys::CentrifugalAlpha = 1.0f;
+static FAutoConsoleVariableRef CVarAnimDynamicsSimSpaceCentrifugalAlpha(TEXT("p.AnimDynamics.SimSpaceCentrifugalAlpha"), FAnimPhys::CentrifugalAlpha, TEXT("Settings for centrifugal force alpha for anim dynamics nodes"));
+
+float FAnimPhys::CoriolisAlpha = 0.5f;
+static FAutoConsoleVariableRef CVarAnimDynamicsSimSpaceCoriolisAlpha(TEXT("p.AnimDynamics.SimSpaceCoriolisAlpha"), FAnimPhys::CoriolisAlpha, TEXT("Settings for centrifugal force alpha for anim dynamics nodes"));
+
+float FAnimPhys::EulerAlpha = 1.0f;
+static FAutoConsoleVariableRef CVarAnimDynamicsSimSpaceEulerAlpha(TEXT("p.AnimDynamics.SimSpaceEulerAlpha"), FAnimPhys::EulerAlpha, TEXT("Settings for euler force alpha for anim dynamics nodes"));
+
 //////////////////////////////////////////////////////////////////////////
 // FAnimPhysShape - Defines a set of vertices that make a shape with volume and CoM
 
@@ -180,7 +189,7 @@ FAnimPhysRigidBody::FAnimPhysRigidBody(TArray<FAnimPhysShape>& InShapes, const F
 		}
 	}
 
-	FMatrix InertiaTensor = FAnimPhys::CalculateInertia(Shapes, CenterOfMass);
+	InertiaTensor = FAnimPhys::CalculateInertia(Shapes, CenterOfMass);
 	InverseMass = 1.0f / Mass;
 	InverseTensorWithoutMass = InertiaTensor.InverseFast();
 	InverseWorldSpaceTensor = InverseTensorWithoutMass * InverseMass;
@@ -476,6 +485,7 @@ void FAnimPhys::ScaleRigidBodyMass(FAnimPhysRigidBody* InOutRigidBody, float Sca
 	InOutRigidBody->InverseMass *= 1.0f / Scale;
 	InOutRigidBody->AngularMomentum *= Scale;
 	InOutRigidBody->InverseWorldSpaceTensor *= 1.0f / Scale;
+	InOutRigidBody->InertiaTensor *= Scale;
 }
 
 FQuat FAnimPhys::DiffQ(const FQuat& InOrientation, const FMatrix &InInverseTensor, const FVector& InAngularMomentum)
@@ -909,7 +919,7 @@ void FAnimPhys::UpdatePose(FAnimPhysRigidBody* InBody)
 	InBody->InverseWorldSpaceTensor = OrientAsMatrix * InBody->InverseTensorWithoutMass * InBody->InverseMass * OrientAsMatrix.GetTransposed();
 }
 
-void FAnimPhys::PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodies, TArray<FAnimPhysLinearLimit>& LinearLimits, TArray<FAnimPhysAngularLimit>& AngularLimits, TArray<FAnimPhysSpring>& Springs, const FVector& GravityDirection, const FVector& ExternalForce, const FVector& ExternalLinearAcc, int32 NumPreIterations, int32 NumPostIterations)
+void FAnimPhys::PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodies, TArray<FAnimPhysLinearLimit>& LinearLimits, TArray<FAnimPhysAngularLimit>& AngularLimits, TArray<FAnimPhysSpring>& Springs, const FVector& GravityDirection, const FVector& ExternalForce, const FVector& ExternalLinearAcc, const FVector& ExternalAngularAcc, const FVector& ExternalAngularVelocity, int32 NumPreIterations, int32 NumPostIterations)
 {
 	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AnimDynamicsUpdate, bEnableDetailedStats);
 
@@ -927,7 +937,7 @@ void FAnimPhys::PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodi
 		}
 	}
 
-	// apply external acceleration
+	// Apply external acceleration
 	if (!ExternalLinearAcc.IsNearlyZero())
 	{
 		for (FAnimPhysRigidBody* Body : Bodies)
@@ -938,6 +948,32 @@ void FAnimPhys::PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodi
 			}
 		}
 	}
+
+	// Apply fictitious Forces
+	if(!(ExternalAngularVelocity.IsNearlyZero() && ExternalAngularAcc.IsNearlyZero()))
+	{
+		for (FAnimPhysRigidBody* Body : Bodies)
+		{
+			const FVector Velocity = Body->LinearMomentum * Body->InverseMass;
+			const FVector AngularVelocity = Body->Spin();
+
+			const FVector WxR = FVector::CrossProduct(ExternalAngularVelocity, Body->Pose.Position);
+			const FVector WxWxR = FVector::CrossProduct(ExternalAngularVelocity, WxR);
+			const FVector WxV = FVector::CrossProduct(ExternalAngularVelocity, Velocity);
+			const FVector AxR = FVector::CrossProduct(ExternalAngularAcc, Body->Pose.Position);
+
+			// Calculate the phantom forces
+			const FVector CoriolisAcc = CoriolisAlpha * 2.0f * WxV;
+			const FVector CentrifugalAcc = CentrifugalAlpha * WxWxR;
+			const FVector EulerAcc = EulerAlpha * AxR;
+			const FVector AngularAcc = AngularAccelerationAlpha * ExternalAngularAcc;
+
+			// Apply the phantom forces
+			Body->LinearMomentum -= (CoriolisAcc + CentrifugalAcc + EulerAcc) / Body->InverseMass * DeltaTime;
+			Body->AngularMomentum -= Body->InertiaTensor.TransformPosition(AngularAcc) * DeltaTime;
+		}
+	}
+	
 
 	for (FAnimPhysSpring& Spring : Springs)
 	{

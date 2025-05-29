@@ -115,15 +115,24 @@ struct FAnimPhysPose
 {
 	FVector Position;
 	FQuat Orientation;
+	float Scale;
 
 	FAnimPhysPose(const FVector& InPosition, const FQuat& InOrient)
 		: Position(InPosition)
 		, Orientation(InOrient)
+		, Scale(1.0)
+	{}
+
+	FAnimPhysPose(const FVector& InPosition, const FQuat& InOrient, const float& InScale)
+		: Position(InPosition)
+		, Orientation(InOrient)
+		, Scale(InScale)
 	{}
 
 	FAnimPhysPose()
 		: Position(FVector::ZeroVector)
 		, Orientation(FQuat::Identity)
+		, Scale(1.0)
 	{
 
 	}
@@ -220,6 +229,8 @@ class FAnimPhysRigidBody : public FAnimPhysState
 
 	// Full (with mass) inverse tensor in world space
 	FMatrix				InverseWorldSpaceTensor;    // Inverse Inertia Tensor rotated into world space 
+
+	FMatrix				InertiaTensor;
 
 	// Maintained state, Start/Prev/Next
 	FVector				NextPosition;
@@ -414,8 +425,20 @@ class FAnimPhys
 {
 public:
 
-	// Runtime cvar toggle for detailed/verbose profiling
+	// Runtime CVar toggle for detailed/verbose profiling
 	static ENGINE_API bool bEnableDetailedStats;
+
+	// How much of the coriolis force to apply to the sim bodies
+	static ENGINE_API float CoriolisAlpha;
+
+	// How much of the centrifugal force to apply to the sim bodies
+	static ENGINE_API float CentrifugalAlpha;
+
+	// How much of the euler force to apply to the sim bodies
+	static ENGINE_API float EulerAlpha;
+
+	// How much of the simulation frame's angular acceleration to pass onto the sim bodies.
+	static constexpr float AngularAccelerationAlpha = 1.0f;
 
 	/** Calculates the volume of a shape
 	 *  @param InVertices Verts in the shape
@@ -475,7 +498,7 @@ public:
 	*  @param NumPreIterations Number of times to iterate the limits before performing the integration
 	*  @param NumPostIterations Number of times to iterae the limits after performing the integration
 	*/
-	static ENGINE_API void PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodies, TArray<FAnimPhysLinearLimit>& LinearLimits, TArray<FAnimPhysAngularLimit>& AngularLimits, TArray<FAnimPhysSpring>& Springs, const FVector& GravityDirection, const FVector& ExternalForce, const FVector& ExternalLinearAcc, int32 NumPreIterations = 8, int32 NumPostIterations = 2);
+	static ENGINE_API void PhysicsUpdate(float DeltaTime, TArray<FAnimPhysRigidBody*>& Bodies, TArray<FAnimPhysLinearLimit>& LinearLimits, TArray<FAnimPhysAngularLimit>& AngularLimits, TArray<FAnimPhysSpring>& Springs, const FVector& GravityDirection, const FVector& ExternalForce, const FVector& ExternalLinearAcc, const FVector& ExternalAngularAcc, const FVector& ExternalAngularVelocity, int32 NumPreIterations = 8, int32 NumPostIterations = 2);
 
 	//////////////////////////////////////////////////////////////////////////
 	// Constraint functions

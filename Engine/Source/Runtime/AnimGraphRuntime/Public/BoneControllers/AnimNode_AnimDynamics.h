@@ -294,6 +294,57 @@ struct FAnimConstraintOffsetPair
 	FVector Body1Offset;
 };
 
+/**
+ * Settings for the system which passes rotational motion of the simulation's space into the simulation. This allows the simulation to pass a 
+ * fraction of the world space motion onto the bodies which allows Bone-Space and Component-Space simulations to react to world-space 
+ * movement in a controllable way.
+ */
+template <> struct TIsPODType<FAnimPhysSimSpaceSettings> { enum { Value = true }; };
+
+USTRUCT(BlueprintType)
+struct FAnimPhysSimSpaceSettings
+{
+	GENERATED_BODY()
+
+	ANIMGRAPHRUNTIME_API FAnimPhysSimSpaceSettings();
+
+	~FAnimPhysSimSpaceSettings() = default;
+	FAnimPhysSimSpaceSettings(FAnimPhysSimSpaceSettings const&) = default;
+	FAnimPhysSimSpaceSettings& operator=(const FAnimPhysSimSpaceSettings&) = default;
+
+	/**
+	 * Global multipler on the effects of simulation space rotational movement. Must be in range[0, 1].If SimSpaceAngularAlpha = 0.0, the system is disabled and the simulation will
+	 * be fully local (i.e., world-space actor movement and rotation does not affect the simulation).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SimSpaceAngularAlpha;
+
+	/**
+	 * A clamp on the effective world-space angular velocity that is passed to the simulation. Units are radian/s, so a value of about 6.0 is one rotation per second.
+	 * The default value effectively means "unlimited". You would reduce this (and MaxAngularAcceleration) to limit how much bodies "fly out" when the actor spins on the spot.
+	 * This is especially useful if you have characters than can rotate very quickly and you would probably want values around or less than 10 in this case.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0"))
+	float MaxAngularVelocity;
+	
+	/**
+	 * A clamp on the effective world-space angular accleration that is passed to the simulation. Units are radian/s/s. The default value effectively means "unlimited".
+	 * This has a similar effect to MaxAngularVelocity, except that it is related to the flying out of bodies when the rotation speed suddenly changes. Typical limits for
+	 * a character might be around 100.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0"))
+	float MaxAngularAcceleration;
+
+	/**
+	 * Additional angular velocity that is added to the component angular velocity. This can be used to make the simulation act as if the actor is rotating
+	 * even when it is not. E.g., to apply physics to a character on a podium as the camera rotates around it, to emulate the podium itself rotating.
+	 * Vector is in world space. Units are rad/s.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	FVector ExternalAngularVelocity;
+
+};
+
 
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
@@ -317,6 +368,7 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	// Previous component & actor transforms, used to account for teleports
 	FTransform PreviousCompWorldSpaceTM;
 	FTransform PreviousActorWorldSpaceTM;
+	FTransform PreviousSimSpaceTM;
 
 	/** When in BoneRelative sim space, the simulation will use this bone as the origin */
 	UPROPERTY(EditAnywhere, Category = Setup, meta=(DisplayAfter="SimulationSpace", EditCondition = "SimulationSpace == AnimPhysSimSpaceType::BoneRelative"))
@@ -371,6 +423,19 @@ struct FAnimNode_AnimDynamics : public FAnimNode_SkeletalControlBase
 	/** When using non-world-space sim, this is an overall clamp on acceleration derived from ComponentLinearAccScale and ComponentLinearVelScale, to ensure it is not too large. */
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector	ComponentAppliedLinearAccClamp;
+
+	/**
+	 * Settings for the system which passes motion of the simulation's space
+	 * into the simulation. This allows the simulation to pass a
+	 * fraction of the world space motion onto the bodies which allows Bone-Space
+	 * and Component-Space simulations to react to world-space movement in a
+	 * controllable way.
+	 * This system is a superset of the functionality provided by ComponentLinearAccScale,
+	 * ComponentLinearVelScale, and ComponentAppliedLinearAccClamp. In general
+	 * you should not have both systems enabled.
+	 */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	FAnimPhysSimSpaceSettings SimSpaceSettings;
 
 	/** Overridden angular bias value
 	 *  Angular bias is essentially a twist reduction for chain forces and defaults to a value to keep chains stability
@@ -540,13 +605,20 @@ private:
 	ANIMGRAPHRUNTIME_API FTransform GetComponentSpaceTransformFromSimSpace(AnimPhysSimSpaceType SimSpace, FComponentSpacePoseContext& Output, const FTransform& InSimTransform, const FTransform& InCompWorldSpaceTM, const FTransform& InActorWorldSpaceTM) const;
 	ANIMGRAPHRUNTIME_API FTransform GetComponentSpaceTransformFromSimSpace(AnimPhysSimSpaceType SimSpace, const USkeletalMeshComponent* const SkelComp, const FTransform& InSimTransform) const;
 
+	FTransform GetSimToWorldSpaceTransform(AnimPhysSimSpaceType SimSpace, FComponentSpacePoseContext& Output) const;
+
 	// Given a transform in component space, convert it to the current sim space
 	ANIMGRAPHRUNTIME_API FTransform GetSimSpaceTransformFromComponentSpace(AnimPhysSimSpaceType SimSpace, FComponentSpacePoseContext& Output, const FTransform& InComponentTransform) const;
 
 	// Given a world-space vector, convert it into the current simulation space
 	ANIMGRAPHRUNTIME_API FVector TransformWorldVectorToSimSpace(FComponentSpacePoseContext& Output, const FVector& InVec) const;
 
+	ANIMGRAPHRUNTIME_API FVector TransformWorldVectorToSimSpaceScaled(FComponentSpacePoseContext& Output, const FVector& InVec) const;
+
 	ANIMGRAPHRUNTIME_API void ConvertSimulationSpace(FComponentSpacePoseContext& Output, AnimPhysSimSpaceType From, AnimPhysSimSpaceType To) const;
+
+	void CalculateSimulationSpaceMotion(AnimPhysSimSpaceType Space, FAnimPhysSimSpaceSettings Settings, FComponentSpacePoseContext& Output, const float Dt,
+		FVector& SpaceAngularVel, FVector& SpaceAngularAcc);
 
 	// Maximum time to consider when accumulating time debt to avoid spiraling
 	static ANIMGRAPHRUNTIME_API const float MaxTimeDebt;
@@ -598,6 +670,9 @@ private:
 
 	// Previous linear velocity to resolve world accelerations when not using world space simulation
 	FVector PreviousComponentLinearVelocity;
+
+	// Previous angular velocity to resolve world angular acceleration when not using world space simulation
+	FVector PreviousSimSpaceAngularVelocity;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Live debug
