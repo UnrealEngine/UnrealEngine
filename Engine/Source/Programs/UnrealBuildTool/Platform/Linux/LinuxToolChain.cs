@@ -457,7 +457,11 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bHideSymbolsByDefault)
 			{
-				Arguments.Add("-fvisibility-ms-compat");
+				if (!bMergeModules) // With merge modules we use version-script to control visibility instead.
+				{
+					Arguments.Add("-fvisibility-ms-compat");
+				}
+
 				Arguments.Add("-fvisibility-inlines-hidden");
 			}
 		}
