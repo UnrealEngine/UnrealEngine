@@ -10,6 +10,7 @@
 #include "LatentActions.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/Timeout.h"
 
 #if WITH_EDITOR
@@ -278,6 +279,9 @@ protected:
 	TArray<int32> AsyncRequestIDs;
 
 private:
+	/** Used to get the CurrentState from an async task while it can be modified by the gamethread */
+	mutable FTransactionallySafeRWLock CurrentStateLock;
+
 	/** What the current streamed state of the streaming level is */
 	ELevelStreamingState CurrentState;
 
@@ -361,10 +365,10 @@ public:
 	/** Returns the current loaded/visible state of the streaming level. */
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.2, "ULevelStreaming::ECurrentState has been replaced by ELevelStreamingState. Use GetLevelStreamingState instead.")
-	ECurrentState GetCurrentState() const { return (ECurrentState)CurrentState; }
+	ECurrentState GetCurrentState() const { return (ECurrentState)GetLevelStreamingState(); }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	ELevelStreamingState GetLevelStreamingState() const { return CurrentState; }
+	ENGINE_API ELevelStreamingState GetLevelStreamingState() const;
 
 protected:	
 	/** Updates the current state of the streaming level and notifies any observers. */

@@ -34,6 +34,7 @@
 #include "Streaming/LevelStreamingDelegates.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "WorldPartition/WorldPartition.h"
+#include "Misc/ScopeRWLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelStreaming)
 
@@ -589,10 +590,20 @@ void ULevelStreaming::OnLevelRemoved()
 	SetCurrentState(ELevelStreamingState::Removed);
 }
 
+ELevelStreamingState ULevelStreaming::GetLevelStreamingState() const
+{
+	UE::TReadScopeLock ReadLock(CurrentStateLock);
+	return CurrentState;
+}
+
 void ULevelStreaming::SetCurrentState(ELevelStreamingState NewState)
 {
-	ELevelStreamingState OldState = CurrentState;
-	CurrentState = NewState;
+	ELevelStreamingState OldState;
+	{
+		UE::TWriteScopeLock WriteLock(CurrentStateLock);
+		OldState = CurrentState;
+		CurrentState = NewState;
+	}
 
 	if (OldState != NewState)
 	{
@@ -2402,21 +2413,23 @@ bool ULevelStreaming::IsValidStreamingLevel() const
 
 EStreamingStatus ULevelStreaming::GetLevelStreamingStatus() const
 {
-	if (CurrentState == ELevelStreamingState::FailedToLoad)
+	// This function can be called from an async task (when wp.runtime.UpdateStreaming.EnableAsyncUpdate = true)
+	ELevelStreamingState LocalState = GetLevelStreamingState();
+	if (LocalState == ELevelStreamingState::FailedToLoad)
 	{
 		return LEVEL_FailedToLoad;
 	}
-	else if (CurrentState == ELevelStreamingState::MakingInvisible)
+	else if (LocalState == ELevelStreamingState::MakingInvisible)
 	{
 		return LEVEL_MakingInvisible;
 	}
 	else if (LoadedLevel)
 	{
-		if (CurrentState == ELevelStreamingState::LoadedVisible)
+		if (LocalState == ELevelStreamingState::LoadedVisible)
 		{
 			return LEVEL_Visible;
 		}
-		else if ((CurrentState == ELevelStreamingState::MakingVisible) && (GetWorld()->IsLevelMakingVisible(LoadedLevel)))
+		else if ((LocalState == ELevelStreamingState::MakingVisible) && (GetWorld()->IsLevelMakingVisible(LoadedLevel)))
 		{
 			return LEVEL_MakingVisible;
 		}
@@ -2424,12 +2437,12 @@ EStreamingStatus ULevelStreaming::GetLevelStreamingStatus() const
 	}
 	else
 	{
-		if (CurrentState == ELevelStreamingState::Loading)
+		if (LocalState == ELevelStreamingState::Loading)
 		{
 			return LEVEL_Loading;
 		}
 
-		check(CurrentState == ELevelStreamingState::Removed || CurrentState == ELevelStreamingState::Unloaded);
+		check(LocalState == ELevelStreamingState::Removed || LocalState == ELevelStreamingState::Unloaded);
 
 		// We can't use FindObjectFast() while the GC is running... Let's treat the level as unloaded at this point.
 		if (IsGarbageCollecting())
