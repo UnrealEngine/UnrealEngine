@@ -763,21 +763,37 @@ namespace Chaos
 			C2 = P2 + T * D2;
 		}
 
+		namespace
+		{
+			// Use dot product with a barrier to avoid fma to generate inaccuracy results
+			template<typename T>
+			T DotWithoutFMA(const TVec3<T>& A, const TVec3<T>& B)
+			{
+				T X = A.X * B.X;
+				T Y = A.Y * B.Y;
+				T Z = A.Z * B.Z;
+#if defined(_MSC_VER) && !defined(__clang__)
+				_ReadWriteBarrier();
+#endif
+				return X + Y + Z;
+			}
+		}
+
 		template<typename T>
 		inline T ClosestTimeOnLineSegment(const TVec3<T>& Point, const TVec3<T>& StartPoint, const TVec3<T>& EndPoint)
 		{
 			const TVec3<T> Segment = EndPoint - StartPoint;
 			const TVec3<T> VectToPoint = Point - StartPoint;
 
-			// See if closest point is before StartPoint
-			const T Dot1 = TVec3<T>::DotProduct(VectToPoint, Segment);
-			if (Dot1 <= 0)
+			// See if closet point is before StartPoint
+			const T Dot1 = DotWithoutFMA<T>(VectToPoint, Segment);
+			if (Dot1 <= T(0))
 			{
 				return T(0);
 			}
 
 			// See if closest point is beyond EndPoint
-			const T Dot2 = TVec3<T>::DotProduct(Segment, Segment);
+			const T Dot2 = DotWithoutFMA<T>(Segment, Segment);
 			if (Dot2 <= Dot1)
 			{
 				return T(1);

@@ -117,7 +117,7 @@ namespace Chaos
 			// @todo(chaos) this would be much simpler if the sphere's were always at the origin and capsules were at the origin and axis aligned
 			const FRigidTransform3f SphereToCapsuleTransform = FRigidTransform3f(SphereTransform.GetRelativeTransformNoScale(CapsuleTransform));
 			const FVec3f SpherePos = SphereToCapsuleTransform.TransformPositionNoScale(Sphere.GetCenterf());
-			const FRealSingle NearPosT = Utilities::ClosestTimeOnLineSegment(SpherePos, Capsule.GetX1f(), Capsule.GetX2f());
+			const FRealSingle NearPosT = Utilities::ClosestTimeOnLineSegment<FRealSingle>(SpherePos, Capsule.GetX1f(), Capsule.GetX2f());
 
 			// Add the closest contact point to the manifold
 			const FVec3f NearPos = FMath::Lerp(Capsule.GetX1f(), Capsule.GetX2f(), NearPosT);
@@ -131,7 +131,7 @@ namespace Chaos
 					const FVec3 NearPosDir = NearPosDelta / NearPosDistance;
 					const FRealSingle NearPhi = NearPosDistance - Sphere.GetRadiusf() - Capsule.GetRadiusf();
 
-					FContactPoint NearContactPoint;
+					FContactPointf NearContactPoint;
 					NearContactPoint.ShapeContactPoints[0] = SphereToCapsuleTransform.InverseTransformPositionNoScale(SpherePos - Sphere.GetRadiusf() * NearPosDir);
 					NearContactPoint.ShapeContactPoints[1] = NearPos + Capsule.GetRadiusf() * NearPosDir;
 					NearContactPoint.ShapeContactNormal = NearPosDir;
