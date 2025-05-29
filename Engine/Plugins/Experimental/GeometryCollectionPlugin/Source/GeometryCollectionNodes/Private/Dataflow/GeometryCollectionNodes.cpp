@@ -500,39 +500,39 @@ void FGetRootIndexFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 
 void FGetCentroidsFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<TArray<FVector>>(&Centroids))
+	if (Out->IsA(&Centroids))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		const FDataflowTransformSelection& InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
+		TArray<FVector> OutCentroids;
+
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
+
+		const bool bIsSelectionConnected = IsConnected(&TransformSelection);
 
 		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
-		const TArray<FVector>& InCentroids = BoundsFacade.GetCentroids();
-
 		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
-
-		TArray<FVector> CentroidsArr;
-		for (int32 Idx = 0; Idx < InCentroids.Num(); ++Idx)
+		if (BoundsFacade.IsValid() && TransformFacade.IsValid())
 		{
-			const FVector PositionInBoneSpace(InCentroids[Idx]);
+			const TArray<FVector>& InCentroids = BoundsFacade.GetCentroids();
+			const TManagedArray<int32>& TransformToGeometryIndex = BoundsFacade.GetTransformToGeometryIndex();
 
-			// Transform from BoneSpace to CollectionSpace
-			const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(Idx);
-			const FVector PositionInCollectionSpace = CollectionSpaceTransform.TransformPosition(PositionInBoneSpace);
-
-			if (IsConnected<FDataflowTransformSelection>(&TransformSelection))
+			const int32 NumTransforms = InCollection.NumElements(FTransformCollection::TransformGroup);
+			for (int32 TransformIdx = 0; TransformIdx < NumTransforms; ++TransformIdx)
 			{
-				if (InTransformSelection.IsSelected(Idx))
+				const int32 GeometryIndex = TransformToGeometryIndex.IsValidIndex(TransformIdx)? TransformToGeometryIndex[TransformIdx]: INDEX_NONE;
+				if (InCentroids.IsValidIndex(GeometryIndex))
 				{
-					CentroidsArr.Add(PositionInCollectionSpace);
+					const FVector PositionInBoneSpace(InCentroids[GeometryIndex]);
+					const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(TransformIdx);
+					const FVector PositionInCollectionSpace = CollectionSpaceTransform.TransformPosition(PositionInBoneSpace);
+					if (!bIsSelectionConnected || TransformIdx >= InTransformSelection.Num() || InTransformSelection.IsSelected(TransformIdx))
+					{
+						OutCentroids.Add(PositionInCollectionSpace);
+					}
 				}
 			}
-			else
-			{
-				CentroidsArr.Add(PositionInCollectionSpace);
-			}
 		}
-
-		SetValue(Context, MoveTemp(CentroidsArr), &Centroids);
+		SetValue(Context, MoveTemp(OutCentroids), &Centroids);
 	}
 }
 

@@ -44,7 +44,10 @@ namespace GeometryCollection::Facades
 		/** BoundingBox access */
 		const TManagedArray< FBox >& GetBoundingBoxes() const { return BoundingBoxAttribute.Get(); }
 
-		/** Centroids (Centers of BoundingBoxes) access */
+		/** 
+		* Get center of bounding boxes 
+		* warning : this is indexed on the geometry group not the transform group
+		*/
 		CHAOS_API TArray<FVector> GetCentroids() const;
 
 		/** BoundingBox for the whole collection in Collection space */
