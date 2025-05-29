@@ -101,6 +101,12 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 				{
 					*Actor = nullptr;
 				}
+				else if (USceneComponent* OldRootComponent = (*Actor)->GetRootComponent(); OldRootComponent && !IsValid(OldRootComponent))
+				{
+					USceneComponent* NewRootComponent = NewObject<USceneComponent>(*Actor);
+					NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
+					(*Actor)->SetRootComponent(NewRootComponent);
+				}
 			}
 		}
 	}
