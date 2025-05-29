@@ -26,6 +26,7 @@
 #include "MetasoundParameterTransmitter.h"
 #include "MetasoundPrimitives.h"
 #include "MetasoundReceiveNode.h"
+#include "MetasoundSettings.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -45,6 +46,26 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
+namespace Metasound::MetasoundPrivate
+{
+	Frontend::FMetaSoundAssetRegistrationOptions GetInitRegistrationOptions()
+	{
+		Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+		RegOptions.bForceReregister = false;
+#if !WITH_EDITOR 
+		// When without editor, don't AutoUpdate or remove template nodes at runtime. This only happens at cook or save.
+		// When with editor, those are needed because sounds are not necessarily saved before previewing.
+		RegOptions.bAutoUpdate = false;
+#endif // !WITH_EDITOR
+		if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+		{
+			RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
+			RegOptions.PageOrder = Settings->GetPageOrder();
+		}
+
+		return RegOptions;
+	}
+}
 
 int32 UMetasoundEditorGraphBase::GetHighestMessageSeverity() const
 {
@@ -210,6 +231,17 @@ void UMetaSoundPatch::SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAs
 	Metasound::Engine::FAssetHelper::SetReferencedAssets(*this, MoveTemp(InAssetRefs));
 }
 #endif
+
+TSharedPtr<Audio::IProxyData> UMetaSoundPatch::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
+{
+	if (!IsRegistered())
+	{
+		// Make sure the metasound is registered and ready to go before making a proxy.
+		UpdateAndRegisterForExecution(Metasound::MetasoundPrivate::GetInitRegistrationOptions());
+	}
+
+	return FMetasoundAssetBase::CreateProxyData(InitParams);
+}
 
 TArray<FMetasoundAssetBase*> UMetaSoundPatch::GetReferencedAssets()
 {

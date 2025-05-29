@@ -23,7 +23,7 @@ namespace Metasound
 		namespace MetasoundFrontendProxyDataCachePrivate
 		{
 			template<typename DocElementType>
-			void CreateAndCacheProxies(FProxyDataCache& InCache, const DocElementType& InDocElement)
+			void CreateAndCacheProxies(FProxyDataCache& InCache, const DocElementType& InDocElement, TArrayView<const FGuid> InPageOrder)
 			{
 				checkf(IsInGameThread() || IsInAudioThread(), TEXT("Proxies should only be created in the game thread or audio thread"));
 				IDataTypeRegistry& DataRegistry = IDataTypeRegistry::Get();
@@ -61,26 +61,26 @@ namespace Metasound
 						}
 					}
 				};
-				ForEachLiteral(InDocElement, CreateProxies);
+				ForEachLiteral(InDocElement, CreateProxies, InPageOrder);
 			}
 		}
 
-		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendDocument& InDocument)
+		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendDocument& InDocument, TArrayView<const FGuid> InPageOrder)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FProxyDataCache::CreateAndCacheProxies_Document)
-			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InDocument);
+			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InDocument, InPageOrder);
 		}
 
-		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendGraphClass& InGraphClass)
+		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendGraphClass& InGraphClass, TArrayView<const FGuid> InPageOrder)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FProxyDataCache::CreateAndCacheProxies_GraphClass)
-			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InGraphClass);
+			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InGraphClass, InPageOrder);
 		}
 
-		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendClass& InClass)
+		void FProxyDataCache::CreateAndCacheProxies(const FMetasoundFrontendClass& InClass, TArrayView<const FGuid> InPageOrder)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FProxyDataCache::CreateAndCacheProxies_Class)
-			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InClass);
+			MetasoundFrontendProxyDataCachePrivate::CreateAndCacheProxies(*this, InClass, InPageOrder);
 		}
 
 		bool FProxyDataCache::Contains(const UObject* InUObject) const

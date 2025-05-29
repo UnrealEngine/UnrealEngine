@@ -20,6 +20,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendGraphBuilder.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundFrontendTransform.h"
@@ -75,9 +76,7 @@ namespace Metasound::Engine
 			}
 			else if (const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = Builder.FindNodeClassInputDefaults(InNodeID, VertexName))
 			{
-				const FGuid PageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*ClassDefaults);
-				auto MatchesPageID = [&PageID](const FMetasoundFrontendClassInputDefault& InputDefault) { return InputDefault.PageID == PageID; };
-				if (const FMetasoundFrontendClassInputDefault* ClassDefault = ClassDefaults->FindByPredicate(MatchesPageID))
+				if (const FMetasoundFrontendClassInputDefault* ClassDefault = Frontend::FindPreferredPage(*ClassDefaults, UMetaSoundSettings::GetPageOrder()))
 				{
 					DefaultLiteral = ClassDefault->Literal;
 				}
@@ -378,7 +377,13 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 	});
 
 	const IMetaSoundDocumentInterface& DocInterface = GetConstBuilder().GetConstDocumentInterfaceChecked();
-	TargetPageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(DocInterface.GetConstDocument().RootGraph);
+
+	// Determine which graph page is being worked on. 
+	TargetPageID = Metasound::Frontend::DefaultPageID;
+	if (const FMetasoundFrontendGraph* GraphPage = Metasound::Frontend::FindPreferredPage(DocInterface.GetConstDocument().RootGraph.GetConstGraphPages(), UMetaSoundSettings::GetPageOrder()))
+	{
+		TargetPageID = GraphPage->PageID;
+	}
 
 	FEdgeModifyDelegates& EdgeDelegates = OutDocumentDelegates.FindEdgeDelegatesChecked(TargetPageID);
 	EdgeDelegates.OnEdgeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnEdgeAdded);
@@ -450,7 +455,7 @@ void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 
 		constexpr bool bCreateUObjectProxies = true;
 		UMetaSoundSource& Source = GetMetaSoundSource();
-		Source.RuntimeInputData.InputMap.Add(NewInput.Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies));
+		Source.RuntimeInputData.InputMap.Add(NewInput.Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
 
 		for (uint64 AudioComponentID : LiveComponentIDs)
 		{

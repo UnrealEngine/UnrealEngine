@@ -85,27 +85,27 @@ public:
 	virtual void SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InClassInfo) { }
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.5, "Moved to IMetaSoundDocumentInterface::ConformObjectToDocument")
-	UE_API virtual bool ConformObjectDataToInterfaces();
+	UE_DEPRECATED(5.7, "Use method which requires a FMetaSoundAssetRegistrationOptions")
+	UE_API void UpdateAndRegisterForExecution();
 
 	// Registers the root graph of the given asset with the MetaSound Frontend. Unlike 'UpdateAndRegisterForSerialization", this call
 	// generates all necessary runtime data to execute the given graph (i.e. INodes).
-	UE_API virtual void UpdateAndRegisterForExecution(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions = Metasound::Frontend::FMetaSoundAssetRegistrationOptions());
-
-	UE_DEPRECATED(5.5, "Moved to UpdateAndRegisterForExecution.")
-	UE_API virtual void RegisterGraphWithFrontend(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions = Metasound::Frontend::FMetaSoundAssetRegistrationOptions());
+	UE_API virtual void UpdateAndRegisterForExecution(const Metasound::Frontend::FMetaSoundAssetRegistrationOptions& InRegistrationOptions);
 
 	// Unregisters the root graph of the given asset with the MetaSound Frontend.
 	UE_API void UnregisterGraphWithFrontend();
 
-	UE_DEPRECATED(5.5, "Moved to UpdateAndRegisterForSerialization instead, which is only in builds set to load editor-only data.")
-	UE_API void CookMetaSound();
-
 #if WITH_EDITORONLY_DATA
 	// Updates and registers this and referenced MetaSound document objects with the NodeClass Registry. AutoUpdates and
 	// optimizes aforementioned documents for serialization. Unlike 'UpdateAndRegisterForRuntime', does not generate required
-	// runtime data for graph execution. If CookPlatformName is set, used to strip data not required for the provided platform.
+	// runtime data for graph execution. 
+	UE_DEPRECATED(5.7, "Use method which passes in FMetaSoundAssetCookOptions")
 	UE_API void UpdateAndRegisterForSerialization(FName CookPlatformName = { });
+
+	// Updates and registers this and referenced MetaSound document objects with the NodeClass Registry. AutoUpdates and
+	// optimizes aforementioned documents for serialization. Unlike 'UpdateAndRegisterForRuntime', does not generate required
+	// runtime data for graph execution. 
+	UE_API void UpdateAndRegisterForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -131,9 +131,6 @@ public:
 
 	UE_API bool AddingReferenceCausesLoop(const FMetasoundAssetBase& InMetaSound) const;
 
-	UE_DEPRECATED(5.5, "Use overload that is provided an AssetBase")
-	UE_API bool AddingReferenceCausesLoop(const FSoftObjectPath& InReferencePath) const;
-
 	UE_API bool IsReferencedAsset(const FMetasoundAssetBase& InAssetToCheck) const;
 
 	UE_API bool IsRegistered() const;
@@ -152,17 +149,11 @@ public:
 	UE_API Metasound::Frontend::FGraphHandle GetRootGraphHandle();
 	UE_API Metasound::Frontend::FConstGraphHandle GetRootGraphHandle() const;
 
-	UE_DEPRECATED(5.5, "Direct mutation of the document is no longer supported via AssetBase.")
-	UE_API void SetDocument(FMetasoundFrontendDocument InDocument, bool bMarkDirty = true);
-
 	UE_API virtual const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
 
 	// Soft deprecated.  Document layer should not be directly mutated via asset base in anticipation
 	// of moving all mutable document calls to the Frontend/Subsystem Document Builder API.
 	UE_API FMetasoundFrontendDocument& GetDocumentChecked();
-
-	UE_DEPRECATED(5.5, "Use GetConstDocument from casting Owning Asset to IMetaSoundDocumentInterface (See 'GetOwningAsset') instead.")
-	UE_API const FMetasoundFrontendDocument& GetDocumentChecked() const;
 
 	UE_API const Metasound::Frontend::FGraphRegistryKey& GetGraphRegistryKey() const;
 
@@ -175,9 +166,6 @@ public:
 	UE_API void CacheRegistryMetadata();
 
 	UE_API FMetasoundFrontendDocumentModifyContext& GetModifyContext();
-
-	UE_DEPRECATED(5.5, "Use GetConstModifyContext")
-	UE_API const FMetasoundFrontendDocumentModifyContext& GetModifyContext() const;
 
 	UE_API const FMetasoundFrontendDocumentModifyContext& GetConstModifyContext() const;
 #endif // WITH_EDITOR
@@ -205,9 +193,6 @@ public:
 	UE_API void SetVersionedOnLoad();
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.5, "Use IMetaSoundDocumentInterface 'IsActivelyBuilding' instead")
-	virtual bool IsBuilderActive() const { checkNoEntry(); return false; }
-
 protected:
 	UE_API void OnNotifyBeginDestroy();
 
@@ -219,10 +204,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) = 0;
 #endif
-
-	// Get information for communicating asynchronously with MetaSound running instance.
-	UE_DEPRECATED(5.3, "MetaSounds no longer communicate using FSendInfo.")
-	UE_API TArray<FSendInfoAndVertexName> GetSendInfos(uint64 InInstanceID) const;
 
 #if WITH_EDITORONLY_DATA
 	UE_API FText GetDisplayName(FString&& InTypeName) const;
@@ -236,18 +217,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Returns an access pointer to the document.
 	virtual Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const = 0;
 
-	UE_DEPRECATED(5.5, "AutoUpdate implementation now private and implemented within 'Version Dependencies'")
-	UE_API bool AutoUpdate(bool bInLogWarningsOnDroppedConnection);
-
-	UE_DEPRECATED(5.5, "Moved to private, non-cook specific implementation")
-	UE_API void CookReferencedMetaSounds();
-
 	// Ensures all referenced graph classes are registered (or re-registers depending on options).
 	UE_API void RegisterAssetDependencies(const Metasound::Frontend::FMetaSoundAssetRegistrationOptions & InRegistrationOptions);
 
 private:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "Call version of function which accepts FMetaSoundAssetCookOptions.")
 	UE_API void UpdateAndRegisterReferencesForSerialization(FName CookPlatformName);
+
+	UE_API void UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions);
 #endif // WITH_EDITORONLY_DATA
 
 	// Checks if version is up-to-date. If so, returns true. If false, updates the interfaces within the given asset's document to the most recent version.

@@ -22,7 +22,7 @@ struct FMetasoundFrontendDocument;
 
 namespace Metasound::Engine
 {
-	struct FPageResolutionEditorResults;
+	struct FTargetPageOverride;
 } // namespace Metasound::Engine
 
 
@@ -135,6 +135,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = General)
 	FString DefaultAuthor;
 
+private:
 	/* Currently set page audition mode. Set by the MetaSound Asset Editor. */
 	UPROPERTY(EditAnywhere, config, Category = "Audition (Experimental)", meta = (DisplayName = "Page Audition Mode"))
 	EAuditionPageMode AuditionPageMode = EAuditionPageMode::Focused;
@@ -158,6 +159,39 @@ public:
 		GetOptions = "MetasoundEditor.MetasoundEditorSettings.GetAuditionPageNames")
 	)
 	FName AuditionPage = Metasound::Frontend::DefaultPageName;
+public:
+#if WITH_EDITOR
+	/* Currently set page audition mode. */
+	void SetAuditionPageMode(EAuditionPageMode InMode);
+	EAuditionPageMode GetAuditionPageMode() const;
+
+	/** Name of platform to mock when previewing playback. This will limit playback
+	  * to fallback only to paged data that are cooked for the given platform.
+	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order)
+	  * If set to 'Editor', ignores cook settings and allows fallback to all page.
+	  */
+	void SetAuditionPlatform(FName InPlatform);
+	
+	/** Name of platform to mock when previewing playback. This will limit playback
+	  * to fallback only to paged data that are cooked for the given platform.
+	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order)
+	  * If set to 'Editor', ignores cook settings and allows fallback to all page.
+	  */
+	FName GetAuditionPlatform() const;
+	
+	/** Name of the page to audition in editor. If unimplemented on the auditioned MetaSound, uses order of cooked pages
+	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order) falling back to lower index-ordered page implemented
+	  * in MetaSound asset.
+	  */
+	void SetAuditionPage(FName InPage);
+	
+	/** Name of the page to audition in editor. If unimplemented on the auditioned MetaSound, uses order of cooked pages
+	  * (see project 'MetaSound' Settings --> 'Page Settings' array for order) falling back to lower index-ordered page implemented
+	  * in MetaSound asset.
+	  */
+	FName GetAuditionPage() const;
+#endif
+
 
 	/** Maps Pin Category To Pin Color */
 	TMap<FName, FLinearColor> CustomPinTypeColors;
@@ -268,7 +302,10 @@ public:
 #endif // WITH_EDITOR
 	//~UObject
 	
-	Metasound::Engine::FPageResolutionEditorResults ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
+	/** Returns the page override data derived from the AuditionPlatform and AuditionPage */
+	Metasound::Engine::FTargetPageOverride GetPageForAudition() const;
+
+	Metasound::Engine::FTargetPageOverride ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
 	
 	/** Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
 	FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const;

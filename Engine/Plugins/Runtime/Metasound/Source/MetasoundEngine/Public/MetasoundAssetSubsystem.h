@@ -92,7 +92,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 		UE_API void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
 
-		UE_DEPRECATED(5.6, "Implementation has been privitized")
+		UE_DEPRECATED(5.6, "Implementation has been privatized")
 		void OnAssetScanComplete() { }
 
 		UE_API void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
@@ -155,6 +155,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
 
+		Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const;
 	private:
 		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);
 

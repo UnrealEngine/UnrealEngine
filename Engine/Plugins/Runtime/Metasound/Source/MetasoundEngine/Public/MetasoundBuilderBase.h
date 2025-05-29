@@ -9,6 +9,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
+#include "MetasoundSettings.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
@@ -642,7 +643,9 @@ protected:
 
 		if (BuilderOptions.bAddToRegistry)
 		{
-			MetaSound->UpdateAndRegisterForExecution();
+			Metasound::Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+			RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
+			MetaSound->UpdateAndRegisterForExecution(RegOptions);
 		}
 
 		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound '%s' built from '%s'"), *BuilderOptions.Name.ToString(), *GetFullName());

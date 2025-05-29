@@ -19,6 +19,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundFrontendTransform.h"
@@ -600,7 +601,9 @@ void UMetaSoundBuilderBase::ConvertToPreset(const TScriptInterface<IMetaSoundDoc
 	// Ensure the referenced node is registered
 	if (FMetasoundAssetBase* ReferencedMetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(ReferencedObject))
 	{
-		ReferencedMetaSoundAsset->UpdateAndRegisterForExecution();
+		Metasound::Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+		RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
+		ReferencedMetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
 	}
 
 	const FMetasoundFrontendDocument& ReferencedDocument = ReferencedInterface->GetConstDocument();
@@ -1090,6 +1093,7 @@ void UMetaSoundBuilderBase::RegisterGraphIfOutstandingTransactions(UObject& InMe
 	FMetaSoundAssetRegistrationOptions Options;
 	Options.bForceReregister = false;
 	Options.bRegisterDependencies = false; // Function handles registration via own recursive functionality below
+	Options.PageOrder = UMetaSoundSettings::GetPageOrder();
 
 	TArray<FMetasoundAssetBase*> References = MetaSoundAsset->GetReferencedAssets();
 	for (FMetasoundAssetBase* Reference : References)
@@ -1392,13 +1396,7 @@ FMetasoundFrontendLiteral UMetaSoundBuilderBase::GetNodeInputClassDefault(const 
 	{
 		if (const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = Builder.FindNodeClassInputDefaults(InputHandle.NodeID, Vertex->Name))
 		{
-			const FGuid ResolvedPageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*ClassDefaults);
-			OutResult = EMetaSoundBuilderResult::Succeeded;
-			auto MatchesPageID = [&ResolvedPageID](const FMetasoundFrontendClassInputDefault& Default)
-			{
-				return Default.PageID == ResolvedPageID;
-			};
-			if (const FMetasoundFrontendClassInputDefault* Default = ClassDefaults->FindByPredicate(MatchesPageID))
+			if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Frontend::FindPreferredPage(*ClassDefaults, UMetaSoundSettings::GetPageOrder()))
 			{
 				OutResult = EMetaSoundBuilderResult::Succeeded;
 				return Default->Literal;

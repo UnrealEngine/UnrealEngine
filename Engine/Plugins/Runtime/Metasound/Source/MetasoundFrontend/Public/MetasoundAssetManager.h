@@ -119,6 +119,21 @@ namespace Metasound::Frontend
 		// No longer used. Memory management of document (i.e. copying or using object's version) inferred internally
 		bool bRegisterCopyIfAsync = false;
 #endif // WITH_EDITOR
+
+		// Contains a ranking of the preferred page to use with the most preferred page ID being first. 
+		TArrayView<const FGuid> PageOrder;
+	};
+
+	struct FMetaSoundAssetCookOptions
+	{
+		// If true, any unused page will get removed during cook.
+		bool bStripUnusedPages = false; 
+
+		// Which PageIDs are going to available for targeting after cook. 
+		TArray<FGuid> PagesToTarget; 
+
+		// The PageOrder to use when cooking.
+		TArray<FGuid> PageOrder;
 	};
 
 

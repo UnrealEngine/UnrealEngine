@@ -20,6 +20,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
 #include "MetasoundSettings.h"
@@ -82,6 +83,8 @@ namespace Metasound::Editor
 		// avoids 'Reset To Default' action from being enabled when the default is equal)
 		void SetOrClearIfLiteralMatchesNodeVertexDefault(FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendVertexHandle& VertexHandle, const FMetasoundFrontendLiteral& InDefaultLiteral)
 		{
+			using namespace Frontend; 
+
 			const FMetasoundFrontendVertex* Vertex = InBuilder.FindNodeInput(VertexHandle.NodeID, VertexHandle.VertexID);
 			check(Vertex);
 
@@ -89,9 +92,7 @@ namespace Metasound::Editor
 			const TArray<FMetasoundFrontendClassInputDefault>* ClassDefaults = InBuilder.FindNodeClassInputDefaults(VertexHandle.NodeID, Vertex->Name);
 			if (ClassDefaults)
 			{
-				const FGuid PageID = Engine::FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*ClassDefaults);
-				auto MatchesPageID = [&PageID](const FMetasoundFrontendClassInputDefault& InputDefault) { return InputDefault.PageID == PageID; };
-				if (const FMetasoundFrontendClassInputDefault* ClassDefault = ClassDefaults->FindByPredicate(MatchesPageID))
+				if (const FMetasoundFrontendClassInputDefault* ClassDefault = FindPreferredPage(*ClassDefaults, UMetaSoundSettings::GetPageOrder()))
 				{
 					bClearLiteral = ClassDefault->Literal.IsEqual(InDefaultLiteral);
 				}
@@ -709,6 +710,7 @@ void UMetasoundEditorGraphMemberDefaultLiteral::PostEditUndo()
 bool UMetasoundEditorGraphMemberDefaultLiteral::TryGetPreviewPageID(FGuid& OutPreviewPageID) const
 {
 	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
 
 	const UMetasoundEditorGraphMember* Member = FindMember();
 	if (!ensure(Member))
@@ -720,17 +722,18 @@ bool UMetasoundEditorGraphMemberDefaultLiteral::TryGetPreviewPageID(FGuid& OutPr
 	const FMetaSoundFrontendDocumentBuilder& Builder = Member->GetFrontendBuilderChecked();
 	if (const FMetasoundFrontendClassInput* Input = Builder.FindGraphInput(Member->GetMemberName()))
 	{
-		const FGuid PageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*Input);
-
 		const UMetasoundEditorSettings* EdSettings = ::GetDefault<UMetasoundEditorSettings>();
 		const UMetaSoundSettings* Settings = ::GetDefault<UMetaSoundSettings>();
 		if (Settings && EdSettings)
 		{
-			if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(EdSettings->AuditionPage))
+			const FMetasoundFrontendClassInputDefault* DefaultLiteral = FindPreferredPage(Input->GetDefaults(), Settings->GetPageOrder());
+			const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(EdSettings->GetAuditionPage());
+
+			if (DefaultLiteral && PageSettings)
 			{
-				if (PageID == PageSettings->UniqueId)
+				if (DefaultLiteral->PageID == PageSettings->UniqueId)
 				{
-					OutPreviewPageID = PageID;
+					OutPreviewPageID = PageSettings->UniqueId;
 					return true;
 				}
 			}

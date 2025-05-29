@@ -266,7 +266,17 @@ namespace Metasound::Engine
 				}
 				const bool bIsDeterministic = SerializationRequiresDeterminism(bIsCooking);
 				FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
-				InMetaSound.UpdateAndRegisterForSerialization(PlatformName);
+
+
+				FMetaSoundAssetCookOptions CookOptions;
+				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>(); ensure(Settings))
+				{
+					CookOptions.bStripUnusedPages = true;
+					CookOptions.PagesToTarget = Settings->GetCookedTargetPageIDs(PlatformName);
+					CookOptions.PageOrder = Settings->GetCookedPageOrder(PlatformName);
+				}
+				
+				InMetaSound.UpdateAndRegisterForSerialization(CookOptions);
 			}
  			else if (FApp::CanEverRenderAudio())
 			{

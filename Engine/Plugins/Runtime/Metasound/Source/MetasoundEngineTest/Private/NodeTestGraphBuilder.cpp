@@ -155,7 +155,7 @@ namespace Metasound::Test
 			if (const FMetasoundFrontendLiteral* Default = InputToConnect->GetClassDefaultLiteral(); nullptr != Default)
 			{
 				const FGuid InputId = Builder.RootGraph->GetVertexIDForInputVertex(Input->GetName());
-				Builder.RootGraph->SetDefaultInput(InputId, *Default);
+				Builder.RootGraph->SetDefaultInput(InputId, *Default, {});
 			}
 
 			if (!InputToConnect->Connect(*OutputToConnect))

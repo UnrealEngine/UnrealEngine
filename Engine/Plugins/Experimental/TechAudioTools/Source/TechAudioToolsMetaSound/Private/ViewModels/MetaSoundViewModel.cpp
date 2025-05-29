@@ -4,7 +4,9 @@
 
 #include "Logging/StructuredLog.h"
 #include "MetasoundDocumentBuilderRegistry.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundOutputSubsystem.h"
+#include "MetasoundSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaSoundViewModel)
 
@@ -170,12 +172,14 @@ void UMetaSoundInputViewModel::InitializeInput(UMetaSoundBuilderBase* InBuilder,
 	UE_MVVM_SET_PROPERTY_VALUE(InputName, InInput.Name);
 	UE_MVVM_SET_PROPERTY_VALUE(DataType, InInput.TypeName);
 
-	const FGuid PageID = Metasound::Engine::FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(InInput);
-	const FMetasoundFrontendLiteral& DefaultLiteral = InInput.FindConstDefaultChecked(PageID);
+	if (const FMetasoundFrontendClassInputDefault* Default = Metasound::Frontend::FindPreferredPage(InInput.GetDefaults(), UMetaSoundSettings::GetPageOrder()); ensure(Default))
+	{
+		const FMetasoundFrontendLiteral& DefaultLiteral = Default->Literal;
 
-	UE_MVVM_SET_PROPERTY_VALUE(LiteralType, DefaultLiteral.GetType());
-	UE_MVVM_SET_PROPERTY_VALUE(Literal, DefaultLiteral);
-	UE_MVVM_SET_PROPERTY_VALUE(bIsArray, DefaultLiteral.IsArray());
+		UE_MVVM_SET_PROPERTY_VALUE(LiteralType, DefaultLiteral.GetType());
+		UE_MVVM_SET_PROPERTY_VALUE(Literal, DefaultLiteral);
+		UE_MVVM_SET_PROPERTY_VALUE(bIsArray, DefaultLiteral.IsArray());
+	}
 
 	SetIsInitialized(true);
 }

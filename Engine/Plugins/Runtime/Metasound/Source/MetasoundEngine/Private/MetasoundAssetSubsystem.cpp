@@ -230,6 +230,20 @@ namespace Metasound::Engine
 		return AddOrUpdateFromObjectInternal(InObject);
 	}
 
+	Frontend::FMetaSoundAssetRegistrationOptions FMetaSoundAssetManager::GetRegistrationOptions() const
+	{
+		Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+
+		if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+		{
+			RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
+			RegOptions.PageOrder = Settings->GetPageOrder();
+		}
+
+		// nrvo
+		return RegOptions;
+	}
+
 	FMetaSoundAssetKey FMetaSoundAssetManager::AddOrUpdateFromObjectInternal(const UObject& InObject)
 	{
 		using namespace AssetSubsystemPrivate;
@@ -778,7 +792,7 @@ namespace Metasound::Engine
 			AssetSubsystemPrivate::AddClassInfo(TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo(*DocInterface));
 		}
 
-		AssetBase->UpdateAndRegisterForExecution();
+		AssetBase->UpdateAndRegisterForExecution(GetRegistrationOptions());
 		return true;
 
 #else // !WITH_EDITORONLY_DATA
@@ -933,18 +947,14 @@ namespace Metasound::Engine
 		TArray<FDirectoryPath> Directories;
 		Algo::Transform(InDirectories, Directories, [](const FMetaSoundAssetDirectory& AssetDir) { return AssetDir.Directory; });
 
-		SearchAndIterateDirectoryAssets(Directories, [this](const FAssetData& AssetData)
+		Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetRegistrationOptions();
+
+		SearchAndIterateDirectoryAssets(Directories, [this, RegOptions](const FAssetData& AssetData)
 		{
-			AddOrLoadAndUpdateFromObjectAsync(AssetData, [](FMetaSoundAssetKey, UObject& AssetObject)
+			AddOrLoadAndUpdateFromObjectAsync(AssetData, [RegOptions](FMetaSoundAssetKey, UObject& AssetObject)
 			{
 				FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
 				check(MetaSoundAsset);
-
-				Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
-				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
-				{
-					RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
-				}
 				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
 			});
 		});
@@ -1130,11 +1140,13 @@ namespace Metasound::Engine
 			}
 		}
 
+		Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetRegistrationOptions();
+
 		// Handled in second loop to avoid re-registering referenced graphs more than once
 		for (FMetasoundAssetBase* AssetToReregister : ToReregister)
 		{
 			check(AssetToReregister);
-			AssetToReregister->UpdateAndRegisterForExecution();
+			AssetToReregister->UpdateAndRegisterForExecution(RegOptions);
 		}
 	}
 
@@ -1446,20 +1458,15 @@ void UMetaSoundAssetSubsystem::PostInitAssetScanInternal()
 	if (ensureAlways(Settings))
 	{
 		FMetaSoundAssetManager& Manager = FMetaSoundAssetManager::GetChecked();
-		Manager.SearchAndIterateDirectoryAssets(Settings->DirectoriesToRegister, [&Manager](const FAssetData& AssetData)
+		FMetaSoundAssetRegistrationOptions RegOptions = Manager.GetRegistrationOptions();
+		Manager.SearchAndIterateDirectoryAssets(Settings->DirectoriesToRegister, [&Manager, &RegOptions](const FAssetData& AssetData)
 		{
 			using namespace Metasound;
 
-			Manager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [](FMetaSoundAssetKey, UObject& AssetObject)
+			Manager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [RegOptions](FMetaSoundAssetKey, UObject& AssetObject)
 			{
 				FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
 				check(MetaSoundAsset);
-
-				Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
-				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
-				{
-					RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
-				}
 				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
 			});
 		});

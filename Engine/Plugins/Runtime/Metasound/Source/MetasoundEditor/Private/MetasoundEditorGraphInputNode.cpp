@@ -257,7 +257,7 @@ FText UMetasoundEditorGraphInputNode::GetTooltipText() const
 									"Showing platform/platform group '{1}' fallback '{2}'.\r\n"
 									"(See 'Audition' menu or 'MetaSound' Editor Preferences to change 'Audition Platform')."),
 								FText::FromName(PageSettings->Name),
-								FText::FromName(EditorSettings->AuditionPlatform),
+								FText::FromName(EditorSettings->GetAuditionPlatform()),
 								FText::FromName(FallbackSettings->Name));
 						}
 					}

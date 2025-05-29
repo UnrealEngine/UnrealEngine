@@ -221,12 +221,12 @@ namespace Metasound::Editor
 						if (!Settings->GetProjectPageSettings().IsEmpty())
 						{
 							const FText AuditionPageHeader = LOCTEXT("AuditionPageActive_DebugFormat", "Auditioning Page: {0}");
-							AuditionPage = FText::Format(AuditionPageHeader, FText::FromName(EditorSettings->AuditionPage));
+							AuditionPage = FText::Format(AuditionPageHeader, FText::FromName(EditorSettings->GetAuditionPage()));
 
-							if (EditorSettings->AuditionPlatform != "Editor")
+							if (EditorSettings->GetAuditionPlatform() != "Editor")
 							{
 								const FText AuditionPlatformHeader = LOCTEXT("AuditionPlatformActive_DebugFormat", "Auditioning Platform: {0}");
-								AuditionPlatform = FText::Format(AuditionPlatformHeader, FText::FromName(EditorSettings->AuditionPlatform));
+								AuditionPlatform = FText::Format(AuditionPlatformHeader, FText::FromName(EditorSettings->GetAuditionPlatform()));
 							}
 						}
 					}

@@ -20,13 +20,31 @@
 struct FMetasoundFrontendClassName;
 struct FPropertyChangedChainEvent;
 
-#if WITH_EDITORONLY_DATA
 namespace Metasound::Engine
 {
+#if WITH_EDITORONLY_DATA
 	DECLARE_MULTICAST_DELEGATE(FOnSettingsDefaultConformed);
 	DECLARE_MULTICAST_DELEGATE(FOnPageSettingsUpdated);
-} // namespace Metasound::Engine
+
+#if WITH_EDITOR
+	struct FTargetPageOverride
+	{
+		FName PlatformName;
+		TOptional<FGuid> PageID;
+	};
+
+
+	using FPageResolutionEditorResults UE_DEPRECATED(5.7, "Use FTargetPageOverride instead.") = FTargetPageOverride;
+
+	UE_DEPRECATED(5.7, "Use FOverrideTargetPageSettings instead.")
+	DECLARE_DELEGATE_RetVal_OneParam(FTargetPageOverride, FOnResolveEditorPage, const TArray<FGuid>& /* InPageIDs */);
+
+#endif // WITH_EDITOR
 #endif // WITH_EDITORONLY_DATA
+
+	UE_DEPRECATED(5.7, "This is no longer supported.")
+	DECLARE_DELEGATE_RetVal_OneParam(FGuid, FOnResolvePage, const TArray<FGuid>& /* InPageIDs */);
+} // namespace Metasound::Engine
 
 UENUM()
 enum class EMetaSoundMessageLevel : uint8
@@ -203,10 +221,24 @@ private:
 #if WITH_EDITORONLY_DATA
 	mutable FCriticalSection CookPlatformTargetCritSec;
 	mutable TArray<FGuid> CookPlatformTargetPageIDs;
+	mutable TArray<FGuid> CookPlatformPageOrder;
 	mutable FName CookPlatformTargetPage;
 #endif // WITH_EDITORONLY_DATA
+	   
+	// Generates the page order for a current configured platform and target ID
+	TArray<FGuid> GeneratePageOrder() const;
+
+	// Generates the page order for a given platform and desired target page ID
+	TArray<FGuid> GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const;
+
+	// Updates the cached page order with the latest settings.
+	TArray<FGuid> CachedPageOrder;
+	void UpdateCachedPageOrder();
 
 public:
+	// Returns a cached global version of the PageOrder from the UMetaSoundSettings Default Object.
+	static UE_API TArrayView<const FGuid> GetPageOrder();
+
 	// Returns the page settings with the provided name. If there are multiple settings
 	// with the same name, selection within the duplicates is undefined.
 	UE_API const FMetaSoundPageSettings* FindPageSettings(FName Name) const;
@@ -226,6 +258,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	// Returns PageIDs to be cooked to the given platform/platform group.
 	UE_API TArray<FGuid> GetCookedTargetPageIDs(FName PlatformName) const;
+	UE_API TArray<FGuid> GetCookedPageOrder(FName PlatformName) const;
 
 	// Iterates PageIDs cooked to the given platform/platform group.
 	UE_API void IterateCookedTargetPageIDs(FName PlatformName, TFunctionRef<void(const FGuid&)> Iter) const;
@@ -243,6 +276,10 @@ public:
 	UE_API const FMetaSoundPageSettings& GetTargetPageSettings() const;
 
 	const TArray<FMetaSoundQualitySettings>& GetQualitySettings() const { return QualitySettings; }
+
+#if WITH_EDITOR
+	UE_API void OverrideTargetPageSettings(TOptional<Metasound::Engine::FTargetPageOverride> InOverride);
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 	UE_API Metasound::Engine::FOnSettingsDefaultConformed& GetOnDefaultRenamedDelegate();
@@ -279,7 +316,8 @@ public:
 
 private:
 #if WITH_EDITORONLY_DATA
-	UE_API const TArray<FGuid>& GetCookedTargetPageIDsInternal(FName PlatformName) const;
+	void CacheCookedPageIDs(const FName InPlatformName) const;
+	
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -287,6 +325,11 @@ private:
 
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	const FMetaSoundPageSettings* GetTargetPageSettingsFromOverride(const FName InTargetPageName) const;
+	TArray<FGuid> GeneratePageOrderFromOverride() const;
+	
+	TOptional<Metasound::Engine::FTargetPageOverride> PageOverrideData;
 #endif // WITH_EDITOR
 
 	UE_API virtual void PostInitProperties() override;

@@ -2,6 +2,7 @@
 
 #include "MetasoundSettings.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "HAL/IConsoleManager.h"
 #include "MetasoundFrontendDocument.h"
@@ -234,6 +235,7 @@ void UMetaSoundSettings::ConformPageSettings(bool bNotifyDefaultRenamed)
 }
 #endif // WITH_EDITOR
 
+
 const FMetaSoundPageSettings* UMetaSoundSettings::FindPageSettings(FName Name) const
 {
 	if (Name == Metasound::Frontend::DefaultPageName)
@@ -284,15 +286,30 @@ TArray<FName> UMetaSoundSettings::GetAllPlatformNamesImplementingTargets() const
 TArray<FGuid> UMetaSoundSettings::GetCookedTargetPageIDs(FName PlatformName) const
 {
 	FScopeLock Lock(&CookPlatformTargetCritSec);
-	return GetCookedTargetPageIDsInternal(PlatformName);
+	CacheCookedPageIDs(PlatformName);
+	return CookPlatformTargetPageIDs;
 }
 
-const TArray<FGuid>& UMetaSoundSettings::GetCookedTargetPageIDsInternal(FName PlatformName) const
+TArray<FGuid> UMetaSoundSettings::GetCookedPageOrder(FName PlatformName) const
 {
-	if ((PlatformName != CookPlatformTargetPage) || (PlatformName.IsNone() && CookPlatformTargetPageIDs.IsEmpty()))
+	FScopeLock Lock(&CookPlatformTargetCritSec);
+	CacheCookedPageIDs(PlatformName);
+	return CookPlatformPageOrder;
+}
+
+void UMetaSoundSettings::CacheCookedPageIDs(FName PlatformName) const
+{
+	/* Cache the CookPlatformTargetPageIDs and CookPlatformPageOrder to 
+	 * avoid rebuilding these for every asset being cooked. */
+
+	if ((PlatformName != CookPlatformTargetPage) || (PlatformName.IsNone() && CookPlatformTargetPageIDs.IsEmpty() && CookPlatformPageOrder.IsEmpty()))
 	{
 		CookPlatformTargetPage = PlatformName;
 		CookPlatformTargetPageIDs.Reset();
+		CookPlatformPageOrder.Reset();
+
+		/* Cache CookPlatformTargetPageIDs by finding all target pages for the 
+		 * given platform. */
 		auto CanTargetPage = [&PlatformName](const FMetaSoundPageSettings& PageSetting)
 		{
 #if WITH_EDITOR
@@ -333,42 +350,120 @@ const TArray<FGuid>& UMetaSoundSettings::GetCookedTargetPageIDsInternal(FName Pl
 
 			CookPlatformTargetPageIDs.Add(Metasound::Frontend::DefaultPageID);
 		}
-	}
 
-	return CookPlatformTargetPageIDs;
+
+		/* Cache cook target page order by filtering out all pages that are
+		 * excluded from the platform and filtering out all pages that come before
+		 * any of the cook target page IDs. */
+		constexpr bool bReverse = true;
+		bool bFoundAnyTargetPage = false;
+		IteratePageSettings([&](const FMetaSoundPageSettings& PageSettings) 
+			{
+#if WITH_EDITOR
+				// Skip this page if it explicitly excluded from cooking.
+				if (PageSettings.GetExcludeFromCook(PlatformName))
+				{
+					return;
+				}
+#endif // !WITH_EDITOR
+				
+				// Skip any pages that occur before the any of the target pages.
+				if (!bFoundAnyTargetPage)
+				{
+					// Sets flag to true if any of the CookPlatformTargetPageIDs equal PageSettings.PageID
+					bFoundAnyTargetPage = Algo::AnyOf(CookPlatformTargetPageIDs, [&PageSettings](const FGuid& InTargetPageID) { return InTargetPageID == PageSettings.UniqueId; });
+				}
+
+				if (bFoundAnyTargetPage)
+				{
+					CookPlatformPageOrder.Add(PageSettings.UniqueId);
+				}
+
+			}, bReverse);
+
+		if (CookPlatformPageOrder.IsEmpty())
+		{
+#if WITH_EDITOR
+			// Allow default page to be in page order if no platform name is provided.
+			// This can occur when generating reflection code for a MetaSound
+			// in a cloud cooker. 
+			const bool bCanCookDefault = PlatformName.IsNone() || !DefaultPageSettings.ExcludeFromCook.GetValueForPlatform(PlatformName);
+#else // !WITH_EDITOR
+			const bool bCanCookDefault = !DefaultPageSettings.ExcludeFromCook.GetValue();
+#endif // !WITH_EDITOR
+
+			if (!PageSettings.IsEmpty() && !bCanCookDefault)
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("No pages set to be cook for platform '%s', forcing 'Default' page as only cooked page"), *PlatformName.ToString());
+			}
+
+			CookPlatformPageOrder.Add(Metasound::Frontend::DefaultPageID);
+		}
+	}
 }
 
 void UMetaSoundSettings::IterateCookedTargetPageIDs(FName PlatformName, TFunctionRef<void(const FGuid&)> Iter) const
 {
 	FScopeLock Lock(&CookPlatformTargetCritSec);
-	const TArray<FGuid>& CookPlatforms = GetCookedTargetPageIDsInternal(PlatformName);
-	for (const FGuid& CookPlatform : CookPlatforms)
+	CacheCookedPageIDs(PlatformName);
+
+	for (const FGuid& CookPlatform : CookPlatformTargetPageIDs)
 	{
 		Iter(CookPlatform);
 	}
 }
 #endif // WITH_EDITORONLY_DATA
 
+TArray<FGuid> UMetaSoundSettings::GeneratePageOrder() const
+{
+#if WITH_EDITOR
+	if (PageOverrideData.IsSet())
+	{
+		return GeneratePageOrderFromOverride();
+	}
+#endif // WITH_EDITOR
+
+	FName PlatformName = FPlatformProperties::IniPlatformName();
+
+	return GeneratePageOrderInternal(PlatformName, GetTargetPageSettings().UniqueId);
+};
+
+TArrayView<const FGuid> UMetaSoundSettings::GetPageOrder()
+{
+	check(IsInGameThread());
+	if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+	{
+		return Settings->CachedPageOrder;
+	}
+	return {};
+}
+
 const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 {
-	const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
-
-#if !NO_LOGGING
 	auto WarnIfUninitialized = [this](const FMetaSoundPageSettings& SettingsSet)
 	{
+#if !NO_LOGGING
 		if (bWarnAccessBeforeInit)
 		{
 			UE_LOG(LogMetaSound, Display, TEXT("Target Page Settings accessed prior to 'PostInitProperties' being called.  Uninitialized PageSettings '%s' being returned."), *SettingsSet.Name.ToString());
 			bWarnAccessBeforeInit = false;
 		}
-	};
 #endif // !NO_LOGGING
+	};
+
+	const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
+
+#if WITH_EDITOR
+	if (const FMetaSoundPageSettings* TargetSettings = GetTargetPageSettingsFromOverride(TargetPage))
+	{
+		WarnIfUninitialized(*TargetSettings);
+		return *TargetSettings;
+	}
+#endif // WITH_EDITOR
 
 	if (const FMetaSoundPageSettings* TargetSettings = FindPageSettings(TargetPage))
 	{
-#if !NO_LOGGING
 		WarnIfUninitialized(*TargetSettings);
-#endif // !NO_LOGGING
 		return *TargetSettings;
 	}
 
@@ -376,15 +471,11 @@ const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 	// try and return any page setting set as a valid target.
 	if (PageSettings.Num() > 0)
 	{
-#if !NO_LOGGING
 		WarnIfUninitialized(PageSettings[0]);
-#endif // !NO_LOGGING
 		return PageSettings[0];
 	}
 
-#if !NO_LOGGING
 	WarnIfUninitialized(DefaultPageSettings);
-#endif // !NO_LOGGING
 	return DefaultPageSettings;
 }
 
@@ -413,8 +504,67 @@ void UMetaSoundSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	{
 		OnPageSettingsUpdated.Broadcast();
 	}
+	UpdateCachedPageOrder();
 
 	DenyListCacheChangeID++;
+}
+
+const FMetaSoundPageSettings* UMetaSoundSettings::GetTargetPageSettingsFromOverride(const FName InTargetPage) const
+{
+	const FMetaSoundPageSettings* TargetSettings = nullptr;
+
+	if (PageOverrideData.IsSet())
+	{
+		// The override can optionally reference a specific PageID. In that case,
+		// the specific page settings are returned. 
+		if (PageOverrideData->PageID.IsSet())
+		{
+			TargetSettings = FindPageSettings(*PageOverrideData->PageID);
+			if (TargetSettings)
+			{
+				return TargetSettings;
+			}
+		}
+
+		// If the PageID is not explicitly overridden, then search the page settings
+		// to find a page that is supported by the platform. 
+		constexpr bool bReverse = true;
+		bool bFoundTargetPage = false;
+		bool bFoundPageSupportedByPlatform = false;
+
+		IteratePageSettings([&](const FMetaSoundPageSettings& PageSettings)
+		{
+			bFoundTargetPage |= PageSettings.Name == InTargetPage;
+			if (bFoundTargetPage && !bFoundPageSupportedByPlatform)
+			{
+				const bool bIsCooked = !PageSettings.GetExcludeFromCook(PageOverrideData->PlatformName);
+				if (bIsCooked)
+				{
+					bFoundPageSupportedByPlatform = true;
+					TargetSettings = &PageSettings;
+				}
+			}
+		}, bReverse);
+	}
+
+	return TargetSettings;
+}
+
+TArray<FGuid> UMetaSoundSettings::GeneratePageOrderFromOverride() const
+{
+	check(PageOverrideData.IsSet());
+	FGuid TargetPageID;
+
+	if (PageOverrideData->PageID.IsSet())
+	{
+		TargetPageID = *PageOverrideData->PageID;
+	}
+	else
+	{
+		TargetPageID = GetTargetPageSettings().UniqueId;
+	}
+
+	return GeneratePageOrderInternal(PageOverrideData->PlatformName, TargetPageID);
 }
 #endif // WITH_EDITOR
 
@@ -449,6 +599,8 @@ void UMetaSoundSettings::PostInitProperties()
 			TargetPageName = PageSettings.Last().Name;
 		}
 	}
+
+	UpdateCachedPageOrder();
 }
 
 bool UMetaSoundSettings::SetTargetPage(FName PageName)
@@ -490,6 +642,13 @@ FName UMetaSoundSettings::GetQualitySettingPropertyName()
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+
+void UMetaSoundSettings::OverrideTargetPageSettings(TOptional<Metasound::Engine::FTargetPageOverride> InOverride)
+{
+	PageOverrideData = MoveTemp(InOverride);
+	UpdateCachedPageOrder();
+}
+
 TArray<FName> UMetaSoundSettings::GetPageNames()
 {
 	if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
@@ -518,6 +677,47 @@ TArray<FName> UMetaSoundSettings::GetQualityNames()
 	return { };
 }
 #endif // WITH_EDITOR
+
+void UMetaSoundSettings::UpdateCachedPageOrder()
+{
+	CachedPageOrder = GeneratePageOrder();
+}
+
+TArray<FGuid> UMetaSoundSettings::GeneratePageOrderInternal(const FName& InPlatformName, const FGuid& InTargetPageID) const
+{
+	// Reverse iterate over page settings to build the priority stack. Every page
+	// that exists before the TargetPageID is discarded. Ever page after the TargetPageID
+	// is a fallback in case the TargetPageID does not exist for a given element. 
+	TArray<FGuid> PageOrder;
+
+	constexpr bool bReverse = true;
+	bool bFoundTargetPage = false;
+
+	IteratePageSettings([&](const FMetaSoundPageSettings& PageSettings)
+	{
+		bFoundTargetPage |= PageSettings.UniqueId == InTargetPageID;
+		if (bFoundTargetPage)
+		{
+#if WITH_EDITOR
+			const bool bIsCooked = !PageSettings.GetExcludeFromCook(InPlatformName);
+			if (bIsCooked)
+			{
+				PageOrder.Add(PageSettings.UniqueId);
+			}
+#else
+			PageOrder.Add(PageSettings.UniqueId);
+#endif // WITH_EDITOR
+		}
+	}, bReverse);
+
+	if (PageOrder.Num() < 1)
+	{
+		PageOrder.Add(Metasound::Frontend::DefaultPageID);
+	}
+
+	// rvo
+	return PageOrder;
+}
 
 void UMetaSoundSettings::IteratePageSettings(TFunctionRef<void(const FMetaSoundPageSettings&)> Iter, bool bReverse) const
 {

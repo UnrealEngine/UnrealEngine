@@ -843,8 +843,18 @@ namespace Metasound
 			virtual FGuid GetVertexIDForInputVertex(const FVertexName& InInputName) const = 0;
 			virtual FGuid GetVertexIDForOutputVertex(const FVertexName& InOutputName) const = 0;
 
+			UE_DEPRECATED(5.7, "Use version which provides page order")
 			virtual FMetasoundFrontendLiteral GetDefaultInput(const FGuid& InVertexID) const = 0;
+
+			virtual FMetasoundFrontendLiteral GetDefaultInput(const FGuid& InVertexID, TArrayView<const FGuid> InPageOrder) const = 0;
+
+			// These can be used to set the default value for a given input on this graph.
+			// @returns false if the input name couldn't be found, or if the literal type was incompatible with the Data Type of this input.
+
+			UE_DEPRECATED(5.7, "Use version which provides page order")
 			virtual bool SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral) = 0;
+
+			virtual bool SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral, TArrayView<const FGuid> InPageOrder) = 0;
 
 			/** Set the default value for the graph input.
 			 *
@@ -963,9 +973,6 @@ namespace Metasound
 			 * @return Handle to the subgraph node. On error, the handle is invalid.
 			 */
 			virtual FNodeHandle CreateEmptySubgraph(const FMetasoundFrontendClassMetadata& InInfo) = 0;
-
-			UE_DEPRECATED(5.5, "Building graph operator is implemented internally and now supports pages")
-			virtual TUniquePtr<IOperator> BuildOperator(const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment, FBuildResults& OutResults) const { return { }; }
 
 			/** Returns a handle to the document owning this graph. */
 			virtual FDocumentHandle GetOwningDocument() = 0;

@@ -32,6 +32,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendQuerySteps.h"
 #include "MetasoundFrontendRegistries.h"
@@ -1242,9 +1243,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						const TArray<FMetasoundFrontendClassInputDefault>* ClassInputDefaults = Builder.FindNodeClassInputDefaults(InputHandle.NodeID, Vertex->Name);
 						if (ClassInputDefaults)
 						{
-							const FGuid PageID = Engine::FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*ClassInputDefaults);
-							auto MatchesPageID = [&PageID](const FMetasoundFrontendClassInputDefault& InputDefault) { return PageID == InputDefault.PageID; };
-							if (const FMetasoundFrontendClassInputDefault* ClassDefault = ClassInputDefaults->FindByPredicate(MatchesPageID))
+							if (const FMetasoundFrontendClassInputDefault* ClassDefault = FindPreferredPage(*ClassInputDefaults, UMetaSoundSettings::GetPageOrder()))
 							{
 								if (ClassDefault->Literal.GetType() == EMetasoundFrontendLiteralType::None)
 								{
@@ -1564,6 +1563,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FMetaSoundAssetRegistrationOptions RegOptions;
 			RegOptions.bForceReregister = true;
 			RegOptions.bForceViewSynchronization = bInForceViewSynchronization;
+			RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
 			
 			// if EditedReferencingMetaSounds is empty, then no MetaSounds are open
 			// that reference this MetaSound, so just register this asset. Otherwise,

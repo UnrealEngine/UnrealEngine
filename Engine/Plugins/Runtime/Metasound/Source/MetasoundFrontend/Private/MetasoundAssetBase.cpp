@@ -25,6 +25,7 @@
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -261,19 +262,16 @@ namespace Metasound
 
 const FString FMetasoundAssetBase::FileExtension(TEXT(".metasound"));
 
-bool FMetasoundAssetBase::ConformObjectDataToInterfaces()
-{
-	return false;
-}
-
 TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
 {
 	using namespace Metasound::Frontend;
 	
 	if (!IsRegistered())
 	{
-		UpdateAndRegisterForExecution();
+		UE_LOG(LogMetaSound, Error, TEXT("Cannot make proxy for MetaSound %s. Derived classes should ensure that they are registered before calling into FMetasoundAssetBase::CreateProxyData"), *GetOwningAssetName());
+		return nullptr;
 	}
+
 	const FGraphRegistryKey& Key = GetGraphRegistryKey();
 	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
 
@@ -320,12 +318,18 @@ TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::
 	return Proxy;
 }
 
-void FMetasoundAssetBase::RegisterGraphWithFrontend(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions)
+void FMetasoundAssetBase::UpdateAndRegisterForExecution()
 {
-	UpdateAndRegisterForExecution(MoveTemp(InRegistrationOptions));
+	// This is handling the case of a call where no registration options have been
+	// explicitly set. As a fallback, use the default page ID. 
+	Metasound::Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+	TArray<FGuid> PageOrder({Metasound::Frontend::DefaultPageID});
+	RegOptions.PageOrder = PageOrder;
+	
+	UpdateAndRegisterForExecution(RegOptions);
 }
 
-void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions)
+void FMetasoundAssetBase::UpdateAndRegisterForExecution(const Metasound::Frontend::FMetaSoundAssetRegistrationOptions& InRegistrationOptions)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -407,7 +411,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 	}
 #endif // WITH_EDITOR
 
-	GraphRegistryKey = FNodeClassRegistry::Get().RegisterGraph(Owner);
+	GraphRegistryKey = FNodeClassRegistry::Get().RegisterGraph(Owner, InRegistrationOptions.PageOrder);
 	if (!GraphRegistryKey.IsValid())
 	{
 		UClass* Class = Owner->GetClass();
@@ -418,15 +422,26 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 	}
 }
 
-void FMetasoundAssetBase::CookMetaSound()
-{
-#if WITH_EDITORONLY_DATA
-	UpdateAndRegisterForSerialization();
-#endif // WITH_EDITORONLY_DATA
-}
 
 #if WITH_EDITORONLY_DATA
-void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformName)
+void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName InCookPlatformName)
+{
+	using namespace Metasound::Frontend;
+	FMetaSoundAssetCookOptions CookOptions{ .bStripUnusedPages = !InCookPlatformName.IsNone() };
+
+	if (CookOptions.bStripUnusedPages)
+	{
+		const IDocumentBuilderRegistry& DocBuilderRegistry = IDocumentBuilderRegistry::GetChecked();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CookOptions.PagesToTarget = DocBuilderRegistry.GetCookedTargetPages(InCookPlatformName);
+		CookOptions.PageOrder = DocBuilderRegistry.GetCookedPageOrder(InCookPlatformName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UpdateAndRegisterForSerialization(CookOptions);
+			
+}
+void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -439,7 +454,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 		return;
 	}
 
-	UpdateAndRegisterReferencesForSerialization(CookPlatformName);
+	UpdateAndRegisterReferencesForSerialization(InCookOptions);
 
 	UObject* Owner = GetOwningAsset();
 	check(Owner);
@@ -448,9 +463,10 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 	bool bDidUpdate = false;
 
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
-	if (CookPlatformName.IsValid())
+
+	if (InCookOptions.bStripUnusedPages)
 	{
-		bDidUpdate |= IDocumentBuilderRegistry::GetChecked().CookPages(CookPlatformName, DocBuilder);
+		bDidUpdate |= StripUnusedPages(DocBuilder, InCookOptions.PagesToTarget, InCookOptions.PageOrder);
 	}
 
 	// Auto update must be done after all referenced asset classes are registered
@@ -565,21 +581,6 @@ bool FMetasoundAssetBase::IsInterfaceDeclared(const FMetasoundFrontendVersion& I
 	return DocInterface->GetConstDocument().Interfaces.Contains(InVersion);
 }
 
-void FMetasoundAssetBase::SetDocument(FMetasoundFrontendDocument InDocument, bool bMarkDirty)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	*Document = MoveTemp(InDocument);
-	if (bMarkDirty)
-	{
-		UObject* OwningAsset = GetOwningAsset();
-		check(OwningAsset);
-		OwningAsset->MarkPackageDirty();
-	}
-}
-
 #if WITH_EDITORONLY_DATA
 bool FMetasoundAssetBase::VersionAsset(FMetaSoundFrontendDocumentBuilder& Builder)
 {
@@ -653,12 +654,6 @@ const FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetConstModi
 	return DocInterface->GetConstDocument().Metadata.ModifyContext;
 }
 
-const FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetModifyContext() const
-{
-	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
-	check(DocInterface.GetObject());
-	return DocInterface->GetConstDocument().Metadata.ModifyContext;
-}
 #endif // WITH_EDITOR
 
 bool FMetasoundAssetBase::IsRegistered() const
@@ -713,24 +708,6 @@ bool FMetasoundAssetBase::AddingReferenceCausesLoop(const FMetasoundAssetBase& I
 	});
 
 	return bCausesLoop;
-}
-
-bool FMetasoundAssetBase::AddingReferenceCausesLoop(const FSoftObjectPath& InReferencePath) const
-{
-	using namespace Metasound::Frontend;
-
-	const FMetasoundAssetBase* ReferenceAsset = IMetaSoundAssetManager::GetChecked().TryLoadAsset(InReferencePath);
-	if (!ensureAlways(ReferenceAsset))
-	{
-		return false;
-	}
-
-	return AddingReferenceCausesLoop(*ReferenceAsset);
-}
-
-TArray<FMetasoundAssetBase::FSendInfoAndVertexName> FMetasoundAssetBase::GetSendInfos(uint64 InInstanceID) const
-{
-	return TArray<FSendInfoAndVertexName>();
 }
 
 #if WITH_EDITOR
@@ -847,13 +824,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return *Document;
 }
 
-const FMetasoundFrontendDocument& FMetasoundAssetBase::GetDocumentChecked() const
-{
-	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
-	check(DocInterface.GetObject());
-	return DocInterface->GetConstDocument();
-}
-
 const Metasound::Frontend::FGraphRegistryKey& FMetasoundAssetBase::GetGraphRegistryKey() const
 {
 	return GraphRegistryKey;
@@ -894,15 +864,25 @@ void FMetasoundAssetBase::RegisterAssetDependencies(const Metasound::Frontend::F
 	}
 }
 
-void FMetasoundAssetBase::CookReferencedMetaSounds()
-{
 #if WITH_EDITORONLY_DATA
-	UpdateAndRegisterReferencesForSerialization({ });
-#endif // WITH_EDITORONLY_DATA
+void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(FName InCookPlatformName)
+{
+	using namespace Metasound::Frontend;
+	Metasound::Frontend::FMetaSoundAssetCookOptions CookOptions{ .bStripUnusedPages = !InCookPlatformName.IsNone() };
+
+	if (CookOptions.bStripUnusedPages)
+	{
+		const IDocumentBuilderRegistry& DocBuilderRegistry = IDocumentBuilderRegistry::GetChecked();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CookOptions.PagesToTarget = DocBuilderRegistry.GetCookedTargetPages(InCookPlatformName);
+		CookOptions.PageOrder = DocBuilderRegistry.GetCookedPageOrder(InCookPlatformName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UpdateAndRegisterReferencesForSerialization(CookOptions);
 }
 
-#if WITH_EDITORONLY_DATA
-void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(FName CookPlatformName)
+void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions)
 {
 	using namespace Metasound::Frontend;
 
@@ -911,26 +891,11 @@ void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(FName Cook
 	{
 		if (!Reference->IsRegistered())
 		{
-			Reference->UpdateAndRegisterForSerialization(CookPlatformName);
+			Reference->UpdateAndRegisterForSerialization(InCookOptions);
 		}
 	}
 }
 #endif // WITH_EDITORONLY_DATA
-
-bool FMetasoundAssetBase::AutoUpdate(bool bInLogWarningsOnDroppedConnection)
-{
-	using namespace Metasound::Frontend;
-
-	UObject* Owner = GetOwningAsset();
-	check(Owner);
-
-#if WITH_EDITORONLY_DATA
-	FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
-	return VersionDependencies(DocBuilder, bInLogWarningsOnDroppedConnection);
-#else // !WITH_EDITORONLY_DATA
-	return false;
-#endif // !WITH_EDITORONLY_DATA
-}
 
 bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder)
 {

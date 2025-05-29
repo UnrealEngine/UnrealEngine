@@ -169,6 +169,8 @@ public:
 
 	virtual bool ConformObjectToDocument() override { return false; }
 
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+
 	virtual const TSet<FString>& GetReferencedAssetClassKeys() const override
 	{
 		return ReferencedAssetClassKeys;

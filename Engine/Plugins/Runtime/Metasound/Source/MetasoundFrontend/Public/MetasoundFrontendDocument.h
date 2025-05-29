@@ -2080,25 +2080,38 @@ namespace Metasound::Frontend
 	using FForEachLiteralFunctionRef = TFunctionRef<void(const FName& InDataTypeName, const FMetasoundFrontendLiteral&)>;
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendDocument.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendDocument& InDoc, FForEachLiteralFunctionRef OnLiteral);
-
-	/** Execute the provided function for each literal on a FMetasoundFrontendDocument filtered by the given PageID.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendDocument& InDoc, FForEachLiteralFunctionRef OnLiteral, const FGuid& InPageID);
+	UE_DEPRECATED(5.7, "Use version which requires a PageOrder")
+	UE_API void ForEachLiteral(const FMetasoundFrontendDocument& InDoc, FForEachLiteralFunctionRef OnLiteral);
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendGraphClass.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendGraphClass& InGraphClass, FForEachLiteralFunctionRef OnLiteral);
-
-	/** Execute the provided function for each literal on a FMetasoundFrontendGraphClass filtered by the given PageID.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendGraphClass& InGraphClass, FForEachLiteralFunctionRef OnLiteral, const FGuid& InPageID);
+	UE_DEPRECATED(5.7, "Use version which requires a PageOrder")
+	UE_API void ForEachLiteral(const FMetasoundFrontendGraphClass& InGraphClass, FForEachLiteralFunctionRef OnLiteral);
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendClass.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendClass& InClass, FForEachLiteralFunctionRef OnLiteral);
-
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendClassInterface& InClassInterface, FForEachLiteralFunctionRef OnLiteral);
-
+	UE_DEPRECATED(5.7, "Use version which requires a PageOrder")
+	UE_API void ForEachLiteral(const FMetasoundFrontendClass& InClass, FForEachLiteralFunctionRef OnLiteral);
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendNode.*/
-	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendNode& InNode, FForEachLiteralFunctionRef OnLiteral);
+	UE_DEPRECATED(5.7, "Use version which requires a PageOrder")
+	UE_API void ForEachLiteral(const FMetasoundFrontendNode& InNode, FForEachLiteralFunctionRef OnLiteral);
+
+	UE_DEPRECATED(5.7, "Use version which requires a PageOrder")
+	UE_API void ForEachLiteral(const FMetasoundFrontendClassInterface& InClassInterface, FForEachLiteralFunctionRef OnLiteral);
+
+	/** Execute the provided function for each literal on a FMetasoundFrontendDocument.*/
+	UE_API void ForEachLiteral(const FMetasoundFrontendDocument& InDoc, FForEachLiteralFunctionRef OnLiteral, TArrayView<const FGuid> InPageOrder);
+	
+	/** Execute the provided function for each literal on a FMetasoundFrontendGraphClass.*/
+	UE_API void ForEachLiteral(const FMetasoundFrontendGraphClass& InGraphClass, FForEachLiteralFunctionRef OnLiteral, TArrayView<const FGuid> InPageOrder);
+	
+	/** Execute the provided function for each literal on a FMetasoundFrontendClass.*/
+	UE_API void ForEachLiteral(const FMetasoundFrontendClass& InClass, FForEachLiteralFunctionRef OnLiteral, TArrayView<const FGuid> InPageOrder);
+
+	/** Execute the provided function for each literal on a FMetasoundFrontendClassInterface.*/
+	UE_API void ForEachLiteral(const FMetasoundFrontendClassInterface& InClassInterface, FForEachLiteralFunctionRef OnLiteral, TArrayView<const FGuid> InPageOrder);
+
+	/** Execute the provided function for each literal on a FMetasoundFrontendNode.*/
+	UE_API void ForEachLiteral(const FMetasoundFrontendNode& InNode, FForEachLiteralFunctionRef OnLiteral, TArrayView<const FGuid> InPageOrder);
 
 #if WITH_EDITORONLY_DATA
 	// Provides list of interface members that have been added or removed

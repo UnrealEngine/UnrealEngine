@@ -142,11 +142,18 @@ namespace Metasound
 			// For inputs whose preferred literal type is UObject or UObjectArray, this can be used to determine the UObject corresponding to that input's datatype.
 			UClass* GetSupportedClassForInputVertex(const FVertexName& InInputName) override;
 
-			FMetasoundFrontendLiteral GetDefaultInput(const FGuid& InVertexID) const override;
+			UE_DEPRECATED(5.7, "Use version which provides page order")
+			virtual FMetasoundFrontendLiteral GetDefaultInput(const FGuid& InVertexID) const override;
+
+			virtual FMetasoundFrontendLiteral GetDefaultInput(const FGuid& InVertexID, TArrayView<const FGuid> InPageOrder) const override;
 
 			// These can be used to set the default value for a given input on this graph.
 			// @returns false if the input name couldn't be found, or if the literal type was incompatible with the Data Type of this input.
-			bool SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral) override;
+
+			UE_DEPRECATED(5.7, "Use version which provides page order")
+			virtual bool SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral) override;
+
+			virtual bool SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral, TArrayView<const FGuid> InPageOrder) override;
 			bool SetDefaultInputToDefaultLiteralOfType(const FGuid& InVertexID) override;
 
 #if WITH_EDITOR
@@ -199,8 +206,6 @@ namespace Metasound
 			void SetGraphMetadata(const FMetasoundFrontendClassMetadata& InClassMetadata) override;
 
 			FNodeHandle CreateEmptySubgraph(const FMetasoundFrontendClassMetadata& InInfo) override;
-
-			TUniquePtr<IOperator> BuildOperator(const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment, FBuildResults& OutBuildErrors) const override;
 
 			FDocumentHandle GetOwningDocument() override;
 			FConstDocumentHandle GetOwningDocument() const override;

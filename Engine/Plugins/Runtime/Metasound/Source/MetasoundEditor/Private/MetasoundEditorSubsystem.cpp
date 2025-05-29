@@ -398,7 +398,7 @@ bool UMetaSoundEditorSubsystem::IsPageAuditionPlatformCookTarget(const FGuid& In
 			{
 				bIsAuditionable |= PlatformTargetPageID == InPageID;
 			};
-			Settings->IterateCookedTargetPageIDs(EditorSettings->AuditionPlatform, PageIsTargetable);
+			Settings->IterateCookedTargetPageIDs(EditorSettings->GetAuditionPlatform(), PageIsTargetable);
 			return bIsAuditionable;
 		}
 	}
@@ -484,12 +484,12 @@ bool UMetaSoundEditorSubsystem::SetFocusedPageInternal(FName PageName, const FGu
 	// audition target page.
 	UMetasoundEditorSettings* EditorSettings = GetMutableDefault<UMetasoundEditorSettings>();
 	check(EditorSettings);
-	if (EditorSettings->AuditionPageMode == EAuditionPageMode::Focused)
+	if (EditorSettings->GetAuditionPageMode() == EAuditionPageMode::Focused)
 	{
-		if (EditorSettings->AuditionPage != PageName)
+		if (EditorSettings->GetAuditionPage() != PageName)
 		{
 			EditorSettings->Modify();
-			EditorSettings->AuditionPage = PageName;
+			EditorSettings->SetAuditionPage(PageName);
 			bAuditionPageSet = true;
 		}
 	}

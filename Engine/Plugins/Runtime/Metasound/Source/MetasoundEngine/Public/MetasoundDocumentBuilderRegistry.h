@@ -8,29 +8,14 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundLog.h"
+#include "MetasoundSettings.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
 
 #define UE_API METASOUNDENGINE_API
 
-
-// Forward Declarations
-class UMetaSoundSettings;
-
 namespace Metasound::Engine
 {
-#if WITH_EDITOR
-	struct FPageResolutionEditorResults
-	{
-		FName PlatformName;
-		TOptional<FGuid> PageID;
-	};
-
-	DECLARE_DELEGATE_RetVal_OneParam(FPageResolutionEditorResults, FOnResolveEditorPage, const TArray<FGuid>& /* InPageIDs */);
-#endif // WITH_EDITOR
-
-	DECLARE_DELEGATE_RetVal_OneParam(FGuid, FOnResolvePage, const TArray<FGuid>& /* InPageIDs */);
-
 	class FDocumentBuilderRegistry : public Frontend::IDocumentBuilderRegistry
 	{
 		mutable TMultiMap<FMetasoundFrontendClassName, TWeakObjectPtr<UMetaSoundBuilderBase>> Builders;
@@ -128,7 +113,7 @@ namespace Metasound::Engine
 		// platform, allowing users to optimize away data and scale the amount of memory required for
 		// initial load of input UObjects and graph topology, which can also positively effect runtime
 		// performance as well, etc. Returns true if builder modified the document, false if not.
-		UE_API virtual bool CookPages(FName PlatformName, FMetaSoundFrontendDocumentBuilder& Builder) const override;
+		UE_DEPRECATED(5.7, "Use Metasound::Frontend::StripUnusedPages(...) instead") UE_API virtual bool CookPages(FName PlatformName, FMetaSoundFrontendDocumentBuilder& Builder) const override;
 		UE_API virtual FMetaSoundFrontendDocumentBuilder& FindOrBeginBuilding(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) override;
 #endif // WITH_EDITORONLY_DATA
 
@@ -153,17 +138,34 @@ namespace Metasound::Engine
 		UE_API TArray<UMetaSoundBuilderBase*> FindBuilderObjects(const FMetasoundFrontendClassName& InClassName) const;
 
 #if WITH_EDITOR
-		UE_API FOnResolveEditorPage& GetOnResolveAuditionPageDelegate();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.7, "Use UMetaSoundSettings::GetOnResolveAuditionPageDelegate() instead.") UE_API FOnResolveEditorPage& GetOnResolveAuditionPageDelegate();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
-		UE_API FOnResolvePage& GetOnResolveProjectPageOverrideDelegate();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.7, "This is no longer supported") UE_API FOnResolvePage& GetOnResolveProjectPageOverrideDelegate();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UE_API bool ReloadBuilder(const FMetasoundFrontendClassName& InClassName) const override;
 
 		// Given the provided document and its respective pages, returns the PageID to be used for runtime IGraph and proxy generation.
-		UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendGraphClass& InGraphClass) const override;
-		UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendClassInput& InClassInput) const override;
-		UE_API virtual FGuid ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& Defaults) const override;
+		UE_DEPRECATED(5.7, "This is no longer supported.") UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendGraphClass& InGraphClass) const override;
+		UE_DEPRECATED(5.7, "This is no longer supported.") UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendClassInput& InClassInput) const override;
+		UE_DEPRECATED(5.7, "This is no longer supported.") UE_API virtual FGuid ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& Defaults) const override;
+
+		UE_DEPRECATED(5.7, "Retrieve page order from UMetaSoundSettings.") UE_API FGuid ResolveTargetPageID(const TArray<FGuid>& PageIdsToResolve) const;
+
+		UE_DEPRECATED(5.7, "This method exist only to supported deprecated functionality in FrontendNodeControllers and should not be in any new code.")
+		virtual TArrayView<const FGuid> GetPageOrder() const override;
+
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.7, "This is only used to support existing deprecated functionality in FMetasoundAssetBase cooking and should not be used in any new code.")
+		virtual TArray<FGuid> GetCookedTargetPages(FName InPlatformName) const override;
+
+		UE_DEPRECATED(5.7, "This is only used to support existing deprecated functionality in FMetasoundAssetBase cooking and should not be used in any new code.")
+		virtual TArray<FGuid> GetCookedPageOrder(FName InPlatformName) const override;
+#endif // WITH_EDITORONLY_DATA
 
 		UE_API void SetEventLogVerbosity(ELogEvent Event, ELogVerbosity::Type Verbosity);
 
@@ -171,14 +173,17 @@ namespace Metasound::Engine
 		UE_API void AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const;
 		UE_API bool CanPostEventLog(ELogEvent Event, ELogVerbosity::Type Verbosity) const;
 		UE_API void FinishBuildingInternal(UMetaSoundBuilderBase& Builder, bool bForceUnregisterNodeClass) const;
-		UE_API FGuid ResolveTargetPageIDInternal(const TArray<FGuid>& PageIdsToResolve) const;
 		UE_API FGuid ResolveTargetPageIDInternal(const UMetaSoundSettings& Settings, const TArray<FGuid>& PageIdsToResolve, const FGuid& TargetPageID, FName PlatformName) const;
 
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FOnResolveEditorPage OnResolveAuditionPage;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FOnResolvePage OnResolveProjectPage;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Reuseable scratch array of pages to resolve, which is used to
 		// optimize/reduce number of allocations required when resolving document.

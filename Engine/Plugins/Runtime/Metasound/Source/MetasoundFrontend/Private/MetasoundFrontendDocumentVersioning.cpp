@@ -196,6 +196,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	#if WITH_EDITOR
 				FGraphHandle GraphHandle = InDocument->GetRootGraph();
 				TArray<FNodeHandle> FrontendNodes = GraphHandle->GetNodes();
+				TArray<FGuid> PageOrder({DefaultPageID}); // pages did not exist at this point in the history of metasound development.
 
 				// Before literals could be stored on node inputs directly, they were stored
 				// by creating hidden input nodes. Update the doc by finding all hidden input
@@ -211,7 +212,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						// Get literal value from input node.
 						const FGuid VertexID = GraphHandle->GetVertexIDForInputVertex(NodeHandle->GetNodeName());
-						const FMetasoundFrontendLiteral DefaultLiteral = GraphHandle->GetDefaultInput(VertexID);
+						const FMetasoundFrontendLiteral DefaultLiteral = GraphHandle->GetDefaultInput(VertexID, PageOrder);
 
 						// Apply literal value to downstream node's inputs.
 						TArray<FOutputHandle> OutputHandles = NodeHandle->GetOutputs();

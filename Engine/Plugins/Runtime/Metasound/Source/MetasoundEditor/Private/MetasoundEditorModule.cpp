@@ -712,6 +712,8 @@ namespace Metasound::Editor
 				return;
 			}
 
+			const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>();
+			
 			if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
 			{
 				Settings->GetOnDefaultRenamedDelegate().AddLambda([]()
@@ -724,21 +726,18 @@ namespace Metasound::Editor
 				});
 			}
 
-			const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>();
-			FDocumentBuilderRegistry::GetChecked().GetOnResolveAuditionPageDelegate().BindUObject(EditorSettings, &UMetasoundEditorSettings::ResolveAuditionPage);
-
 			FEditorDelegates::PreBeginPIE.AddWeakLambda(EditorSettings, [this](const bool /* bSimulating */)
 			{
 				using namespace Metasound::Frontend;
 
 				if (const UMetasoundEditorSettings* EdSettings = GetDefault<UMetasoundEditorSettings>())
 				{
-					FOnResolveEditorPage& OnResolveAuditionPage = FDocumentBuilderRegistry::GetChecked().GetOnResolveAuditionPageDelegate();
-					if (OnResolveAuditionPage.IsBoundToObject(EdSettings))
+					if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
 					{
 						if (!EdSettings->bApplyAuditionSettingsInPIE)
 						{
-							OnResolveAuditionPage.Unbind();
+
+							Settings->OverrideTargetPageSettings({}); // Clear out page override if we want it disabled in PIE
 						}
 					}
 
@@ -747,12 +746,12 @@ namespace Metasound::Editor
 			});
 			FEditorDelegates::EndPIE.AddWeakLambda(EditorSettings, [](const bool /* bSimulating */)
 			{
+
 				if (const UMetasoundEditorSettings* EdSettings = GetDefault<UMetasoundEditorSettings>())
 				{
-					FOnResolveEditorPage& OnResolveAuditionPage = FDocumentBuilderRegistry::GetChecked().GetOnResolveAuditionPageDelegate();
-					if (!OnResolveAuditionPage.IsBoundToObject(EdSettings))
+					if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
 					{
-						OnResolveAuditionPage.BindUObject(EdSettings, &UMetasoundEditorSettings::ResolveAuditionPage);
+						Settings->OverrideTargetPageSettings(EdSettings->GetPageForAudition());
 					}
 				}
 			});
@@ -1027,6 +1026,14 @@ namespace Metasound::Editor
 
 			RegisterSettingsDelegates();
 			RegisterFolderBulkOperations();
+
+			// Set page auditioning overrides
+			const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>();
+			UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>();
+			if (Settings && EditorSettings)
+			{
+				Settings->OverrideTargetPageSettings(EditorSettings->GetPageForAudition());
+			}
 		}
 
 		virtual void ShutdownModule() override

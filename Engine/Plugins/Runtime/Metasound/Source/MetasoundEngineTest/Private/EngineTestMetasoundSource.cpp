@@ -396,7 +396,7 @@ bool FAudioMetasoundSourceTest::RunTest(const FString& Parameters)
 	{
 		// TODO: Move to using builder to swap in doc
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MetaSoundSource->SetDocument(CreateMonoSourceDocument());
+		MetaSoundSource->GetDocumentChecked() = CreateMonoSourceDocument();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (UAudioComponent* AudioComponent = CreateTestComponent(*this, MetaSoundSource))

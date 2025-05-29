@@ -58,15 +58,85 @@ void UMetasoundEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		Info.bUseThrobber = true;
 		FSlateNotificationManager::Get().AddNotification(Info);
 	}
+
+	// Update the page override if relevant settings have changed. 
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, AuditionPlatform)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetasoundEditorSettings, AuditionPage))
+	{
+		if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
+		{
+			Settings->OverrideTargetPageSettings(GetPageForAudition());
+		}
+	}
 }
+void UMetasoundEditorSettings::SetAuditionPageMode(EAuditionPageMode InMode)
+{
+	AuditionPageMode = InMode;
+	if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
+	{
+		Settings->OverrideTargetPageSettings(GetPageForAudition());
+	}
+}
+
+EAuditionPageMode UMetasoundEditorSettings::GetAuditionPageMode() const
+{
+	return AuditionPageMode;
+}
+
+void UMetasoundEditorSettings::SetAuditionPlatform(FName InPlatform)
+{
+	AuditionPlatform = InPlatform;
+	if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
+	{
+		Settings->OverrideTargetPageSettings(GetPageForAudition());
+	}
+}
+
+FName UMetasoundEditorSettings::GetAuditionPlatform() const
+{
+	return AuditionPlatform;
+}
+
+void UMetasoundEditorSettings::SetAuditionPage(FName InPage)
+{
+	AuditionPage = InPage;
+	if (UMetaSoundSettings* Settings = GetMutableDefault<UMetaSoundSettings>())
+	{
+		Settings->OverrideTargetPageSettings(GetPageForAudition());
+	}
+}
+
+FName UMetasoundEditorSettings::GetAuditionPage() const
+{
+	return AuditionPage;
+}
+
 #endif // WITH_EDITOR
 
-Metasound::Engine::FPageResolutionEditorResults UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const
+Metasound::Engine::FTargetPageOverride UMetasoundEditorSettings::GetPageForAudition() const
 {
 	using namespace Metasound;
 	using namespace Metasound::Engine;
 
-	FPageResolutionEditorResults PreviewInfo { .PlatformName = AuditionPlatform };
+	FTargetPageOverride AuditionOverride{ .PlatformName = AuditionPlatform, .PageID = Frontend::DefaultPageID };
+
+	if(const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+	{
+		if (const FMetaSoundPageSettings* AuditionPageSettings = Settings->FindPageSettings(AuditionPage))
+		{
+			AuditionOverride.PageID = AuditionPageSettings->UniqueId;
+		}
+	}
+
+	return AuditionOverride;
+}
+
+Metasound::Engine::FTargetPageOverride UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Engine;
+
+	FTargetPageOverride PreviewInfo { .PlatformName = AuditionPlatform };
 
 	if (AuditionPage == Frontend::DefaultPageName)
 	{

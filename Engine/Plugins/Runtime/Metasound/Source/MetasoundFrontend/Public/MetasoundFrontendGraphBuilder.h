@@ -61,6 +61,10 @@ namespace Metasound::Frontend
 			/** Optional subgraph map. Subgraphs are not fully supported in MetaSound
 			 * so this is kept optional to avoid creation of unused TMap<>s. */
 			const TMap<FGuid, TSharedPtr<const IGraph>>* Subgraphs = nullptr;
+
+			/** An array of preferred pages where most preferred pages occur before
+			 * less preferred. */
+			TArrayView<const FGuid> PageOrder = {};
 		};
 
 		/** Create a INode from a document representation of the node. 
@@ -75,20 +79,15 @@ namespace Metasound::Frontend
 		 *
 		 * @return True if all dependencies are C++ classes. False otherwise.
 		 */
-		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static UE_API bool IsFlat(const FMetasoundFrontendDocument& InDocument);
-
-		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static UE_API bool IsFlat(const FMetasoundFrontendGraphClass& InRoot, const TArray<FMetasoundFrontendClass>& InDependencies);
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName);
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder = {});
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument retrieving proxies from a FProxyDataCache.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId(), TArrayView<const FGuid> InPageOrder = {});
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects.*/
-		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName);
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder = {});
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects, retrieving proxies from a FProxyDataCache.*/
 		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
@@ -97,7 +96,8 @@ namespace Metasound::Frontend
 			const TArray<FMetasoundFrontendClass>& InDependencies,
 			const Frontend::FProxyDataCache& InProxyDataCache,
 			const FString& InDebugAssetName,
-			const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
+			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(), 
+			TArrayView<const FGuid> InPageOrder = {});
 
 	};
 }

@@ -415,16 +415,20 @@ namespace Metasound::Engine
 	}
 
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FOnResolveEditorPage& FDocumentBuilderRegistry::GetOnResolveAuditionPageDelegate()
 	{
 		return OnResolveAuditionPage;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FOnResolvePage& FDocumentBuilderRegistry::GetOnResolveProjectPageOverrideDelegate()
 	{
 		return OnResolveProjectPage;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FDocumentBuilderRegistry::ReloadBuilder(const FMetasoundFrontendClassName& InClassName) const
 	{
@@ -463,7 +467,9 @@ namespace Metasound::Engine
 			TargetPageResolveScratch.Add(PageGraph.PageID);
 		});
 
-		return ResolveTargetPageIDInternal(TargetPageResolveScratch);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ResolveTargetPageID(TargetPageResolveScratch);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FGuid FDocumentBuilderRegistry::ResolveTargetPageID(const FMetasoundFrontendClassInput& InClassInput) const
@@ -490,7 +496,9 @@ namespace Metasound::Engine
 			TargetPageResolveScratch.Add(PageID);
 		});
 
-		return ResolveTargetPageIDInternal(TargetPageResolveScratch);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ResolveTargetPageID(TargetPageResolveScratch);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FGuid FDocumentBuilderRegistry::ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& InClassDefaults) const
@@ -512,17 +520,21 @@ namespace Metasound::Engine
 		FScopeLock Lock(&TargetPageResolveScratchCritSec);
 		TargetPageResolveScratch.Reset();
 		Algo::Transform(InClassDefaults, TargetPageResolveScratch, [](const FMetasoundFrontendClassInputDefault& ClassDefault) { return ClassDefault.PageID; });
-		return ResolveTargetPageIDInternal(TargetPageResolveScratch);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ResolveTargetPageID(TargetPageResolveScratch);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FGuid FDocumentBuilderRegistry::ResolveTargetPageIDInternal(const TArray<FGuid>& InPageIDsToResolve) const
+	FGuid FDocumentBuilderRegistry::ResolveTargetPageID(const TArray<FGuid>& InPageIDsToResolve) const
 	{
 		FName PlatformName = FPlatformProperties::IniPlatformName();
 
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (OnResolveAuditionPage.IsBound())
 		{
 			FPageResolutionEditorResults PreviewInfo = OnResolveAuditionPage.Execute(InPageIDsToResolve);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (PreviewInfo.PageID.IsSet())
 			{
 				return PreviewInfo.PageID.GetValue();
@@ -532,9 +544,11 @@ namespace Metasound::Engine
 		}
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (OnResolveProjectPage.IsBound())
 		{
 			const FGuid ResolvedPageID = OnResolveProjectPage.Execute(InPageIDsToResolve);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			check (InPageIDsToResolve.Contains(ResolvedPageID));
 			return ResolvedPageID;
 		}
@@ -547,6 +561,34 @@ namespace Metasound::Engine
 
 		return Frontend::DefaultPageID;
 	}
+
+	/** These methods exist to support deprecated funtions. It allows MetaSound Settings data to be
+	 * accessed in the MetasoundFrontend module via a singleton IDocumentBuilderRegistry::Get(). Once
+	 * the deprecated callsites are removed, these methods can be removed as well. */
+	TArrayView<const FGuid> FDocumentBuilderRegistry::GetPageOrder() const
+	{
+		return UMetaSoundSettings::GetPageOrder();
+	}
+
+#if WITH_EDITORONLY_DATA
+	TArray<FGuid> FDocumentBuilderRegistry::GetCookedTargetPages(FName InPlatformName) const
+	{
+		if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>(); ensure(Settings))
+		{
+			return Settings->GetCookedTargetPageIDs(InPlatformName);
+		}
+		return TArray<FGuid>{Frontend::DefaultPageID};
+	}
+
+	TArray<FGuid> FDocumentBuilderRegistry::GetCookedPageOrder(FName InPlatformName) const
+	{
+		if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>(); ensure(Settings))
+		{
+			return Settings->GetCookedPageOrder(InPlatformName);
+		}
+		return TArray<FGuid>{Frontend::DefaultPageID};
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	FGuid FDocumentBuilderRegistry::ResolveTargetPageIDInternal(const UMetaSoundSettings& Settings, const TArray<FGuid>& InPageIDsToResolve, const FGuid& TargetPageID, FName PlatformName) const
 	{

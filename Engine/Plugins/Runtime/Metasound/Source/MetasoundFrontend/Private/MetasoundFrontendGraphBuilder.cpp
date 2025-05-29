@@ -13,6 +13,7 @@
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundGraph.h"
@@ -37,6 +38,7 @@ namespace Metasound::Frontend
 			const FString& DebugAssetName;
 			const Frontend::IDataTypeRegistry& DataTypeRegistry;
 			const Frontend::FProxyDataCache* ProxyDataCache;
+			TArrayView<const FGuid> PageOrder;
 		};
 
 		// Context related to the document being built. 
@@ -56,26 +58,12 @@ namespace Metasound::Frontend
 			const FBuildDocumentContext& BuildDocumentContext;
 		};
 
-		template <typename ResolveType>
-		FGuid ResolveTargetPageID(const ResolveType& InToResolve)
-		{
-			// Registry is not available in tests, so for now resolution is considered successful at this level
-			// if registry is not initialized and providing a resolved page ID. TODO: Add a test implementation
-			// that returns the default page (or whatever page behavior is desired for testing).
-			if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
-			{
-				return IDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(InToResolve);
-			}
-
-			return Frontend::DefaultPageID;
-		}
-
 		bool InterfacesHaveEqualSize(const FMetasoundFrontendClassInterface& InClassInterface, const FMetasoundFrontendNodeInterface& InNodeInterface)
 		{
 			return (InClassInterface.Inputs.Num() == InNodeInterface.Inputs.Num()) && (InClassInterface.Outputs.Num() == InNodeInterface.Outputs.Num());
 		}
 
-		const FMetasoundFrontendLiteral* FindLiteralForInputVertex(const FVertexName& InVertexName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClassInput& InNodeClassInput)
+		const FMetasoundFrontendLiteral* FindLiteralForInputVertex(const FBuildContext& InContext, const FVertexName& InVertexName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClassInput& InNodeClassInput)
 		{
 			using namespace Frontend;
 
@@ -103,13 +91,12 @@ namespace Metasound::Frontend
 			// Check for default value on node class
 			if (nullptr == Literal)
 			{
-				const FGuid PageID = GraphBuilderPrivate::ResolveTargetPageID(InNodeClassInput);
-				const FMetasoundFrontendLiteral* DefaultLiteral = InNodeClassInput.FindConstDefault(PageID);
-				if (ensure(DefaultLiteral))
+				const FMetasoundFrontendClassInputDefault* InputDefault= FindPreferredPage(InNodeClassInput.GetDefaults(), InContext.PageOrder);
+				if (ensure(InputDefault))
 				{
-					if (DefaultLiteral->IsValid())
+					if (InputDefault->Literal.IsValid())
 					{
-						Literal = DefaultLiteral;
+						Literal = &InputDefault->Literal;
 					}
 				}
 			}
@@ -117,7 +104,7 @@ namespace Metasound::Frontend
 			return Literal;
 		}
 
-		const FMetasoundFrontendLiteral* FindInputLiteralForInputNode(const FMetasoundFrontendNode& InInputNode, const FMetasoundFrontendClassInterface& InInputNodeClassInterface, const FMetasoundFrontendClassInput& InOwningGraphClassInput)
+		const FMetasoundFrontendLiteral* FindInputLiteralForInputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InInputNode, const FMetasoundFrontendClassInterface& InInputNodeClassInterface, const FMetasoundFrontendClassInput& InOwningGraphClassInput)
 		{
 			using namespace Frontend;
 
@@ -151,11 +138,13 @@ namespace Metasound::Frontend
 			if (nullptr == Literal)
 			{
 				// Find Class Default that is not invalid
-				const FGuid PageID = GraphBuilderPrivate::ResolveTargetPageID(InOwningGraphClassInput);
-				const FMetasoundFrontendLiteral& DefaultLiteral = InOwningGraphClassInput.FindConstDefaultChecked(PageID);
-				if (DefaultLiteral.IsValid())
+				const FMetasoundFrontendClassInputDefault* InputDefault = FindPreferredPage(InOwningGraphClassInput.GetDefaults(), InContext.PageOrder);
+				if (ensure(InputDefault))
 				{
-					Literal = &DefaultLiteral;
+					if (InputDefault->Literal.IsValid())
+					{
+						Literal = &InputDefault->Literal;
+					}
 				}
 			}
 
@@ -163,11 +152,13 @@ namespace Metasound::Frontend
 			if (nullptr == Literal && ensure(InInputNodeClassInterface.Inputs.Num() == 1))
 			{
 				const FMetasoundFrontendClassInput& InputNodeClassInput = InInputNodeClassInterface.Inputs.Last();
-				const FGuid PageID = GraphBuilderPrivate::ResolveTargetPageID(InputNodeClassInput);
-				const FMetasoundFrontendLiteral& DefaultLiteral = InputNodeClassInput.FindConstDefaultChecked(PageID);
-				if (DefaultLiteral.IsValid())
+				const FMetasoundFrontendClassInputDefault* InputDefault = FindPreferredPage(InputNodeClassInput.GetDefaults(), InContext.PageOrder);
+				if (ensure(InputDefault))
 				{
-					Literal = &DefaultLiteral;
+					if (InputDefault->Literal.IsValid())
+					{
+						Literal = &InputDefault->Literal;
+					}
 				}
 			}
 
@@ -328,7 +319,7 @@ namespace Metasound::Frontend
 								check(InNode.Interface.Inputs.Num() == 1);
 								const FMetasoundFrontendVertex& NodeInputVertex = InNode.Interface.Inputs[0];
 								const FMetasoundFrontendClassInput& ClassInputVertex = InClassInterface.Inputs[0];
-								const FMetasoundFrontendLiteral* FrontendLiteral = FindInputLiteralForInputNode(InNode, InClassInterface, *InOwningGraphClassInput);
+								const FMetasoundFrontendLiteral* FrontendLiteral = FindInputLiteralForInputNode(InContext, InNode, InClassInterface, *InOwningGraphClassInput);
 								
 								// NOTE: The access type reported on the ClassInputVertex may be incorrect. When the access type is changed in the editor,
 								// the access type of the input node's FMetasoundFrontendClass is not updated. 
@@ -344,7 +335,7 @@ namespace Metasound::Frontend
 								{
 									const FMetasoundFrontendVertex& NodeInputVertex = InNode.Interface.Inputs[0];
 									const FMetasoundFrontendClassInput& ClassInputVertex = InClassInterface.Inputs[0];
-									const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(NodeInputVertex.Name, InNode, ClassInputVertex);
+									const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(InContext, NodeInputVertex.Name, InNode, ClassInputVertex);
 									// NOTE: The access type reported on the ClassInputVertex may be incorrect. When the access type is changed in the editor,
 									// the access type of the output node's FMetasoundFrontendClass is not updated. 
 									Vertices.Add(MakeVertex(NodeInputVertex.Name, NodeInputVertex.TypeName, InOwningGraphClassOutput->AccessType, FrontendLiteral));
@@ -370,7 +361,7 @@ namespace Metasound::Frontend
 							// node config is done as a feature. 
 							for (const FMetasoundFrontendClassInput& ClassInput : InClassInterface.Inputs)
 							{
-								const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(ClassInput.Name, InNode, ClassInput);
+								const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(InContext, ClassInput.Name, InNode, ClassInput);
 								Vertices.Add(MakeVertex(ClassInput.Name, ClassInput.TypeName, ClassInput.AccessType, FrontendLiteral));
 							}
 						}
@@ -603,7 +594,8 @@ namespace Metasound::Frontend
 						InGraphContext.GraphClass,
 						InGraphContext.BuildContext.ProxyDataCache, 
 						&InGraphContext.BuildContext.DataTypeRegistry,
-						&InGraphContext.BuildDocumentContext.Graphs
+						&InGraphContext.BuildDocumentContext.Graphs,
+						InGraphContext.BuildContext.PageOrder
 					};
 					TUniquePtr<INode> Node = FGraphBuilder::CreateNode(CreateNodeParams);
 
@@ -784,13 +776,18 @@ namespace Metasound::Frontend
 		{
 			const FString GraphName = InContext.DebugAssetName;
 
-			const FGuid PageID = GraphBuilderPrivate::ResolveTargetPageID(InGraphClass);
-			const FMetasoundFrontendGraph& PageGraph = InGraphClass.FindConstGraphChecked(PageID);
+			const FMetasoundFrontendGraph* PageGraph = FindPreferredPage(InGraphClass.GetConstGraphPages(), InContext.PageOrder);
+			if (!PageGraph)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Cannot create FrontendGraph because could not find preferred graph page."));
+				return nullptr;
+			}
+
 			FBuildGraphContext BuildGraphContext
 			{
 				MakeUnique<FFrontendGraph>(GraphName, InGraphId),
 				InGraphClass,
-				PageGraph,
+				*PageGraph,
 				InContext,
 				InDocumentContext
 			};
@@ -839,7 +836,8 @@ namespace Metasound::Frontend
 		{
 			InParams.DebugAssetName,
 			InParams.DataTypeRegistry ? *InParams.DataTypeRegistry : IDataTypeRegistry::Get(),
-			InParams.ProxyDataCache
+			InParams.ProxyDataCache,
+			InParams.PageOrder
 		};
 
 		switch (InParams.FrontendNodeClass.Metadata.GetType())
@@ -932,53 +930,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Node;
 	}
 
-	/** Check that all dependencies are C++ class dependencies. */
-	bool FGraphBuilder::IsFlat(const FMetasoundFrontendDocument& InDocument)
-	{
-		if (InDocument.Subgraphs.Num() > 0)
-		{
-			return false;
-		}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return IsFlat(InDocument.RootGraph, InDocument.Dependencies);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	bool FGraphBuilder::IsFlat(const FMetasoundFrontendGraphClass& InRoot, const TArray<FMetasoundFrontendClass>& InDependencies)
-	{
-		// All dependencies are external dependencies in a flat graph
-		auto IsClassExternal = [&](const FMetasoundFrontendClass& InDesc) 
-		{
-			const bool bIsExternal = (InDesc.Metadata.GetType() == EMetasoundFrontendClassType::External) ||
-				(InDesc.Metadata.GetType() == EMetasoundFrontendClassType::Template) ||
-				(InDesc.Metadata.GetType() == EMetasoundFrontendClassType::Input) ||
-				(InDesc.Metadata.GetType() == EMetasoundFrontendClassType::Output);
-			return bIsExternal;
-		};
-		const bool bIsEveryDependencyExternal = Algo::AllOf(InDependencies, IsClassExternal);
-
-		if (!bIsEveryDependencyExternal)
-		{
-			return false;
-		}
-
-		// All the dependencies are met 
-		TSet<FGuid> AvailableDependencies;
-		Algo::Transform(InDependencies, AvailableDependencies, [](const FMetasoundFrontendClass& InDesc) { return InDesc.ID; });
-
-		auto IsDependencyMet = [&](const FMetasoundFrontendNode& InNode) 
-		{ 
-			return AvailableDependencies.Contains(InNode.ClassID);
-		};
-
-		const bool bIsEveryDependencyMet = Algo::AllOf(InRoot.GetConstDefaultGraph().Nodes, IsDependencyMet);
-
-		return bIsEveryDependencyMet;
-	}
-
-
-	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const Frontend::FProxyDataCache& InProxyDataCache, const FString& InDebugAssetName, const FGuid InGraphId)
+	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const Frontend::FProxyDataCache& InProxyDataCache, const FString& InDebugAssetName, const FGuid InGraphId, TArrayView<const FGuid> InPageOrder)
 	{
 		using namespace GraphBuilderPrivate;
 
@@ -987,6 +940,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			InDebugAssetName, 					// DebugAssetName
 			Frontend::IDataTypeRegistry::Get(), // DataTypeRegistry
 			&InProxyDataCache, 					// ProxyDataCache
+			InPageOrder                         // Page resolution order
 		};
 
 		FBuildDocumentContext DocumentContext;
@@ -1031,37 +985,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CreateGraphInternal(Context, DocumentContext, InGraph, InGraphId);
 	}
 
-	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName)
+	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder)
 	{
 		// Create proxies before creating graph.
 		Frontend::FProxyDataCache ProxyDataCache;
-		ProxyDataCache.CreateAndCacheProxies(InDocument);
+		ProxyDataCache.CreateAndCacheProxies(InDocument, InPageOrder);
 		
-		return CreateGraph(InDocument, ProxyDataCache, InDebugAssetName, Frontend::CreateLocallyUniqueId());
+		return CreateGraph(InDocument, ProxyDataCache, InDebugAssetName, Frontend::CreateLocallyUniqueId(), InPageOrder);
 	}
 
-	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName)
+	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder)
 	{
 		// Create proxies before building graph
 		Frontend::FProxyDataCache ProxyDataCache;
-		ProxyDataCache.CreateAndCacheProxies(InGraph);
+		ProxyDataCache.CreateAndCacheProxies(InGraph, InPageOrder);
 
 		for (const FMetasoundFrontendGraphClass& SubgraphClass : InSubgraphs)
 		{
-			ProxyDataCache.CreateAndCacheProxies(SubgraphClass);
+			ProxyDataCache.CreateAndCacheProxies(SubgraphClass, InPageOrder);
 		}
 
 		for (const FMetasoundFrontendClass& DependencyClass : InDependencies)
 		{
-			ProxyDataCache.CreateAndCacheProxies(DependencyClass);
+			ProxyDataCache.CreateAndCacheProxies(DependencyClass, InPageOrder);
 		}
 
-		return CreateGraph(InGraph, InSubgraphs, InDependencies, ProxyDataCache, InDebugAssetName, Frontend::CreateLocallyUniqueId());
+		return CreateGraph(InGraph, InSubgraphs, InDependencies, ProxyDataCache, InDebugAssetName, Frontend::CreateLocallyUniqueId(), InPageOrder);
 	}
 
-	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxyDataCache, const FString& InDebugAssetName, const FGuid InGraphId)
+	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxyDataCache, const FString& InDebugAssetName, const FGuid InGraphId, TArrayView<const FGuid> InPageOrder)
 	{
-		return CreateGraph(InDocument.RootGraph, InDocument.Subgraphs, InDocument.Dependencies, InProxyDataCache, InDebugAssetName, InGraphId);
+		return CreateGraph(InDocument.RootGraph, InDocument.Subgraphs, InDocument.Dependencies, InProxyDataCache, InDebugAssetName, InGraphId, InPageOrder);
 	}
 }
 

@@ -13,6 +13,7 @@
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeController.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendSubgraphNodeController.h"
 #include "MetasoundFrontendInvalidController.h"
@@ -1260,33 +1261,51 @@ namespace Metasound
 
 		FMetasoundFrontendLiteral FGraphController::GetDefaultInput(const FGuid& InVertexID) const
 		{
+			TArray<FGuid> PageOrder;
+			if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				PageOrder = DocRegistry->GetPageOrder();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			return GetDefaultInput(InVertexID, PageOrder);
+		}
+
+		FMetasoundFrontendLiteral FGraphController::GetDefaultInput(const FGuid& InVertexID, TArrayView<const FGuid> InPageOrder) const
+		{
 			if (const FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithVertexID(InVertexID))
 			{
-				FGuid TargetPageID = Frontend::DefaultPageID;
-				if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+				if (const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(Desc->GetDefaults(), InPageOrder))
 				{
-					TargetPageID = DocRegistry->ResolveTargetPageID(*Desc);
+					return Default->Literal;
 				}
-				const FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindConstDefaultChecked(TargetPageID);
-				return DefaultLiteral;
 			}
 			return FMetasoundFrontendLiteral{};
 		}
 
 		bool FGraphController::SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral)
 		{
+			TArray<FGuid> PageOrder;
+			if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				PageOrder = DocRegistry->GetPageOrder();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			return SetDefaultInput(InVertexID, InLiteral, PageOrder);
+		}
+
+		bool FGraphController::SetDefaultInput(const FGuid& InVertexID, const FMetasoundFrontendLiteral& InLiteral, TArrayView<const FGuid> InPageOrder)
+		{
 			if (FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithVertexID(InVertexID))
 			{
 				if (ensure(IDataTypeRegistry::Get().IsLiteralTypeSupported(Desc->TypeName, InLiteral.GetType())))
 				{
-					FGuid TargetPageID = Frontend::DefaultPageID;
-					if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+					if (const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(Desc->GetDefaults(), InPageOrder))
 					{
-						TargetPageID = DocRegistry->ResolveTargetPageID(*Desc);
+						Desc->FindDefaultChecked(Default->PageID) = InLiteral;
+						return true;
 					}
-					FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindDefaultChecked(TargetPageID);
-					DefaultLiteral = InLiteral;
-					return true;
 				}
 				else
 				{
@@ -1638,35 +1657,6 @@ namespace Metasound
 			}
 			
 			return INodeController::GetInvalidHandle();
-		}
-
-		TUniquePtr<IOperator> FGraphController::BuildOperator(const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment, FBuildResults& OutResults) const
-		{
-			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-			{
-				const TArray<FMetasoundFrontendGraphClass>& Subgraphs = OwningDocument->GetSubgraphs();
-				const TArray<FMetasoundFrontendClass>& Dependencies = OwningDocument->GetDependencies();
-
-				FString UnknownAsset = TEXT("UnknownAsset");
-				FProxyDataCache ProxyCache;
-				const FMetasoundFrontendDocument& Doc = *(OwningDocument->GetDocumentPtr().Get());
-				ProxyCache.CreateAndCacheProxies(Doc);
-
-				TUniquePtr<FFrontendGraph> Graph = FGraphBuilder::CreateGraph(*GraphClass, Subgraphs, Dependencies, ProxyCache, UnknownAsset, Frontend::CreateLocallyUniqueId());
-
-				if (!Graph.IsValid())
-				{
-					return TUniquePtr<IOperator>(nullptr);
-				}
-
-				FInputVertexInterfaceData InterfaceData;
-				FBuildGraphOperatorParams BuildParams { *Graph, InSettings, InterfaceData, InEnvironment };
-				return FOperatorBuilder(FOperatorBuilderSettings::GetDefaultSettings()).BuildGraphOperator(BuildParams, OutResults);
-			}
-			else
-			{
-				return TUniquePtr<IOperator>(nullptr);
-			}
 		}
 
 		FDocumentHandle FGraphController::GetOwningDocument()

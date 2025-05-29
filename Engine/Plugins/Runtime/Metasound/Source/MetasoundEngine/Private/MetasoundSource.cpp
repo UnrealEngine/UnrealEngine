@@ -27,6 +27,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendQuerySteps.h"
 #include "MetasoundFrontendTransform.h"
@@ -109,6 +110,7 @@ namespace Metasound
 			if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
 			{
 				RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
+				RegOptions.PageOrder = Settings->GetPageOrder();
 			}
 
 			return RegOptions;
@@ -862,7 +864,7 @@ void UMetaSoundSource::InitParameters(TArray<FAudioParameter>& ParametersToInit,
 		// stored there will not be used. The necessary proxies in the ParametersToInit 
 		// will be created and used instead. 
 		constexpr bool bCreateUObjectProxiesInRuntimeInputMap = false; 
-		InitParametersInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap), ParametersToInit, InFeatureName);
+		InitParametersInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap, UMetaSoundSettings::GetPageOrder()), ParametersToInit, InFeatureName);
 	}
 	else
 	{
@@ -884,7 +886,7 @@ void UMetaSoundSource::InitParameters(TArray<FAudioParameter>& ParametersToInit,
 			// stored there will not be used. The necessary proxies in the ParametersToInit 
 			// will be created and used instead. 
 			constexpr bool bCreateUObjectProxiesInRuntimeInputMap = false; 
-			InitParametersInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap), ParametersToInit, InFeatureName);
+			InitParametersInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap, UMetaSoundSettings::GetPageOrder()), ParametersToInit, InFeatureName);
 		}
 	}
 }
@@ -925,7 +927,25 @@ void UMetaSoundSource::InitResources()
 	}
 }
 
-void UMetaSoundSource::UpdateAndRegisterForExecution(Metasound::Frontend::FMetaSoundAssetRegistrationOptions InRegistrationOptions)
+TSharedPtr<Audio::IProxyData> UMetaSoundSource::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)
+{
+	if (!IsRegistered())
+	{
+		// Make sure the metasound is registered and ready to go before making a proxy.
+		InitResources();
+	}
+
+	if (IsRegistered())
+	{
+		return FMetasoundAssetBase::CreateProxyData(InitParams);
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+void UMetaSoundSource::UpdateAndRegisterForExecution(const Metasound::Frontend::FMetaSoundAssetRegistrationOptions& InRegistrationOptions)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -937,7 +957,7 @@ void UMetaSoundSource::UpdateAndRegisterForExecution(Metasound::Frontend::FMetaS
 	// Runtime data does not need to and should not be created in builds that don't execute graphs
 	if (!bIsRuntimeInputDataValid && Metasound::CanEverExecuteGraph())
 	{
-		CacheRuntimeInputData();
+		CacheRuntimeInputData(InRegistrationOptions.PageOrder);
 	}
 }
 
@@ -1156,7 +1176,7 @@ bool UMetaSoundSource::GetAllDefaultParameters(TArray<FAudioParameter>& OutParam
 		// Non executable contexts do not have cached runtime data and need their 
 		// parameters created each time they are requested. 
 		constexpr bool bCreateUObjectProxies = false;
-		TSortedVertexNameMap<FRuntimeInput> InputMap = CreateRuntimeInputMap(bCreateUObjectProxies);
+		TSortedVertexNameMap<FRuntimeInput> InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder());
 
 		for(const TPair<FVertexName, FRuntimeInput>& Pair : InputMap)
 		{
@@ -1494,7 +1514,7 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		// stored there will not be used. The necessary proxies in the ParametersToInit 
 		// will be created and used instead. 
 		constexpr bool bCreateUObjectProxiesInRuntimeInputMap = false; 
-		return CreateParameterTransmitterInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap), InParams);
+		return CreateParameterTransmitterInternal(CreateRuntimeInputMap(bCreateUObjectProxiesInRuntimeInputMap, UMetaSoundSettings::GetPageOrder()), InParams);
 	}
 	else
 	{
@@ -1768,7 +1788,7 @@ TSharedPtr<Metasound::DynamicGraph::FDynamicOperatorTransactor> UMetaSoundSource
 	return DynamicTransactor;
 }
 
-UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies)
+UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metasound::Frontend::IDataTypeRegistry& Registry, const FMetasoundFrontendClassInput& Input, bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -1783,14 +1803,23 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 		UE_LOG(LogMetaSound, Warning, TEXT("Failed to find data type '%s' in registry. Assuming data type is not transmittable"), *Input.TypeName.ToString());
 	}
 
-	const FGuid PageID = Engine::FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(Input);
-	const FMetasoundFrontendLiteral& DefaultLiteral = Input.FindConstDefaultChecked(PageID);
-	FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, DefaultLiteral, bCreateUObjectProxies);
+	if (const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(Input.GetDefaults(), InPageOrder))
+	{
+		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, Default->Literal, bCreateUObjectProxies);
 
-	return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
+		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
+	}
+	else
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Failed to find default literal for parameter %s"), *Input.Name.ToString());
+		FMetasoundFrontendLiteral FrontendLiteral;
+		FrontendLiteral.SetFromLiteral(Registry.CreateDefaultLiteral(Input.TypeName));
+		FAudioParameter DefaultParameter = SourcePrivate::MakeAudioParameter(Registry, Input.Name, Input.TypeName, FrontendLiteral, bCreateUObjectProxies);
+		return FRuntimeInput { Input.Name, Input.TypeName, Input.AccessType, DefaultParameter, bIsTransmittable };
+	}
 }
 
-Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(bool bCreateUObjectProxies) const
+Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSource::CreateRuntimeInputMap(bool bCreateUObjectProxies, TArrayView<const FGuid> InPageOrder) const
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -1826,7 +1855,7 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	{
 		if (!PrivateInputs.Contains(Input.Name))
 		{
-			PublicInputs.Add(Input.Name, CreateRuntimeInput(Registry, Input, bCreateUObjectProxies));
+			PublicInputs.Add(Input.Name, CreateRuntimeInput(Registry, Input, bCreateUObjectProxies, InPageOrder));
 		}
 	}
 
@@ -1839,12 +1868,12 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	return PublicInputs;
 }
 
-void UMetaSoundSource::CacheRuntimeInputData()
+void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder)
 {
 	using namespace Metasound;
 
 	constexpr bool bCreateUObjectProxies = true; 
-	RuntimeInputData.InputMap = CreateRuntimeInputMap(bCreateUObjectProxies);
+	RuntimeInputData.InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, InPageOrder);
 
 	// Determine if preset graph inflation is possible 
 	//
