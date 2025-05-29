@@ -321,8 +321,8 @@ struct TTest : TBaseTest<AsserterType>
 	};                                                   \
 	void _TestName::_TestName##_Method()
 
-#define ASSERT_THAT(_assertion) if (!Assert._assertion) {return;}
-#define ASSERT_FAIL(_Msg) Assert.Fail(_Msg); return;
+#define ASSERT_THAT(_assertion) if (!this->Assert._assertion) {return;}
+#define ASSERT_FAIL(_Msg) this->Assert.Fail(_Msg); return;
 
 #define BEFORE_ALL() static void BeforeAll(const FString&)
 #define BEFORE_EACH() virtual void Setup() override

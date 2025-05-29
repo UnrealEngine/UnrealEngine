@@ -64,6 +64,11 @@ struct TCustomBaseClass : public TTest<Derived, AsserterType>
 	{
 		BaseValue = 0;
 	}
+
+	void AssertInBase()
+	{
+		ASSERT_THAT(AreEqual(42, SpecialValue));
+	}
 };
 
 #define CUSTOM_BASE_TEST_CLASS(_ClassName, _TestDir) TEST_CLASS_WITH_BASE(_ClassName, _TestDir, TCustomBaseClass)
@@ -93,6 +98,11 @@ CUSTOM_BASE_TEST_CLASS(DerivedTest, "TestFramework.CQTest.Core")
 	{
 		ASSERT_THAT(AreEqual(42, BaseValue));
 		ASSERT_THAT(AreEqual(BaseValue, DerivedValue));
+	}
+
+	TEST_METHOD(DerivedTestClass_WithFunctionThatAssertsInBase_CanAssertInBase)
+	{
+		AssertInBase();
 	}
 };
 
