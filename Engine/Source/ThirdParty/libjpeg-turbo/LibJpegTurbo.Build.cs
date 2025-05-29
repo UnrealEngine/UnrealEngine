@@ -19,7 +19,8 @@ public class LibJpegTurbo : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", "Release", "turbojpeg-static.lib"));
+			string ArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", ArchDir, "Release", "turbojpeg-static.lib"));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
