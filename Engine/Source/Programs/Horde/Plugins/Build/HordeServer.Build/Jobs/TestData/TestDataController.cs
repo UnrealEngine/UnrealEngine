@@ -465,12 +465,40 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Retrieve list of testdata ids run within a job step
+		/// </summary>
+		/// <param name="jobId">job Id from which the test was run in</param>
+		/// <param name="stepId">step Id from which the test was run in</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of testdata ids</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/")]
+		[ProducesResponseType(typeof(List<GetJobStepTestDataIDResponse>), 200)]
+		public async Task<ActionResult<List<GetJobStepTestDataIDResponse>>> GetJobStepTestDataV2Async([FromQuery] string jobId, [FromQuery] string stepId, CancellationToken cancellationToken = default)
+		{
+			if (!await _jobService.AuthorizeAsync(JobId.Parse(jobId), JobAclAction.ViewJob, User, _buildConfig.Value, cancellationToken))
+			{
+				return Forbid();
+			}
+
+			IReadOnlyList<ITestData> testData = await _testDataService.GetJobStepTestDataV2Async(JobId.Parse(jobId), JobStepId.Parse(stepId), cancellationToken);
+			IReadOnlyList<ITestNameRef> tests = await _testDataService.FindTestNameRefsV2Async(keys: testData.Select(x => x.Key).ToArray(), cancellationToken: cancellationToken);
+
+			return testData.Select(item => new GetJobStepTestDataIDResponse() {
+				TestDataId = item.Id.ToString(),
+				TestKey = item.Key,
+				TestName = tests.FirstOrDefault(t => t.Key == item.Key)?.Name ?? item.Key,
+				TestNameRef = tests.FirstOrDefault(t => t.Key == item.Key)?.Id.ToString() ?? item.Id.ToString(),
+			}).ToList();
+		}
+
+		/// <summary>
 		/// Retrieve information about a specific issue
 		/// </summary>
 		/// <param name="testDataId">Id of the document to get information about</param>
 		/// <param name="filter">Filter for the properties to return</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>List of matching agents</returns>
+		/// <returns>the testdata information</returns>
 		[HttpGet]
 		[Route("/api/v3/testdata/{testDataId}")]
 		[ProducesResponseType(typeof(GetTestDataResponse), 200)]

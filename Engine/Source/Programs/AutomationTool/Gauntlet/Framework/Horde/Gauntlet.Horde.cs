@@ -3,7 +3,9 @@
 using AutomationTool;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 
 namespace Gauntlet
 {
@@ -33,6 +35,13 @@ namespace Gauntlet
 				return Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
 			}
 		}
+		public class JobStepReport
+		{
+			public string scope { get; } = "Step";
+			public string name { get; set; }
+			public string placement { get; } = "Summary";
+			public string fileName { get; set; }
+		}
 
 		public static void GenerateSummary(string ArtifactPath)
 		{
@@ -47,38 +56,21 @@ namespace Gauntlet
 
 				string MarkdownFilename = "GauntletStepDetails.md";
 
+				StringBuilder Markdown = new StringBuilder();
+
 				// file:// is attractive here, and file://\\computer\share\folder\file.txt does work ok in Chrome, but it does not Firefox
 				// so, lacking a uniform way to link to a network filesystem, just put the path here as static text and escaped for markdown
-				string Markdown = System.Text.RegularExpressions.Regex.Replace($"Gauntlet Artifacts: {ArtifactPath}", @"([|\\*\+])", @"\$1");
-
-				File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown);
-
-				StringBuilder Builder = new StringBuilder();
-
-				Builder.Append("{\n");
-
-				Builder.Append("\"scope\": \"Step\",\n");
-				Builder.Append("\"name\": \"Gauntlet Step Details\",\n");
-				Builder.Append("\"placement\": \"Summary\",\n");
-				Builder.AppendFormat("\"fileName\": \"{0}\"\n", MarkdownFilename);
-
-				Builder.Append("}\n");
-
-				File.WriteAllText(Path.Combine(LogFolder, "GauntletStepDetails.report.json"), Builder.ToString());
-
-				/*
-				using (JsonWriter Writer = new JsonWriter(new FileReference(Path.Combine(LogFolder, "GauntletStepDetails.report.json"))))
+				Markdown.Append($"* **Netshare Artifacts**: {System.Text.RegularExpressions.Regex.Replace(ArtifactPath, @"([|\\*\+])", @"\$1")}");
+				// detect if any testdata was generated
+				if (Globals.Params.ParseParam("UseTestDataV2")
+					&& Directory.GetFiles(Path.Combine(CommandUtils.CmdEnv.EngineSavedFolder, "TestData"), "*.json", SearchOption.TopDirectoryOnly).Any())
 				{
-					Writer.WriteObjectStart();
-
-					Writer.WriteValue("scope", "Step");
-					Writer.WriteValue("name", "Gauntlet Step Details");
-					Writer.WriteValue("placement", "Summary");
-					Writer.WriteValue("fileName", MarkdownFilename);
-
-					Writer.WriteObjectEnd();
+					Markdown.Append($"\n* **Test Results**: [Open report](/test-automation?job={JobId}&step={StepId})");
 				}
-				*/
+				File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown.ToString());
+
+				JobStepReport report = new JobStepReport() { name="Gauntlet Step Details", fileName=MarkdownFilename };
+				File.WriteAllText(Path.Combine(LogFolder, "GauntletStepDetails.report.json"), JsonSerializer.Serialize(report));
 			}
 			catch (Exception Ex)
 			{

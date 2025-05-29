@@ -427,6 +427,7 @@ namespace HordeServer.Jobs.TestData
 			_logger = logger;
 
 			List<MongoIndex<TestDataDocument>> indexes = new List<MongoIndex<TestDataDocument>>();
+			indexes.Add(keys => keys.Descending(x => x.JobId).Descending(x => x.StepId));
 			_testDataDocuments = mongoService.GetCollection<TestDataDocument>("TestDataV2", indexes);
 
 			List<MongoIndex<TestMetadataDocument>> metaIndexes = new List<MongoIndex<TestMetadataDocument>>();
@@ -670,6 +671,12 @@ namespace HordeServer.Jobs.TestData
 			}
 
 			return documents;
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId stepId, CancellationToken cancellationToken)
+		{
+			return await _testDataDocuments.Find(x => x.JobId == jobId && x.StepId == stepId).ToListAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>

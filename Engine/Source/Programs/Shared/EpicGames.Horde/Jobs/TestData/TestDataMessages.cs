@@ -113,6 +113,32 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Response object containing the testdata id and the associated test
+	/// </summary>
+	public class GetJobStepTestDataIDResponse
+	{
+		/// <summary>
+		/// The unique testdata id
+		/// </summary>
+		public string TestDataId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test key related to the testdata
+		/// </summary>
+		public string TestKey { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test name related to the testdata
+		/// </summary>
+		public string TestName { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test name reference id related to the testdata
+		/// </summary>
+		public string TestNameRef { get; set; } = String.Empty;
+	}
+
+	/// <summary>
 	/// Response object describing test results
 	/// </summary>
 	public class GetTestDataResponse

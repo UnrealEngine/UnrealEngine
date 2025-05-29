@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Threading;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
@@ -181,6 +182,15 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The new testdata document</returns>
 		Task<IReadOnlyList<ITestData>> AddAsync(IJob job, IJobStep step, (string key, BsonDocument value)[] data, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Gets testdata ids run within a job step
+		/// </summary>
+		/// <param name="jobId">Unique id of the job</param>
+		/// <param name="stepId">Unique id of the step</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The testdata ids</returns>
+		Task<IReadOnlyList<ITestData>> GetJobStepTestDataAsync(JobId jobId, JobStepId stepId, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets a testdata by ID

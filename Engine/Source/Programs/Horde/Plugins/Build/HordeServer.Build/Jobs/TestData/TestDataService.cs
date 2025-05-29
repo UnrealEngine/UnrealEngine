@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -172,6 +173,18 @@ namespace HordeServer.Jobs.TestData
 		public async Task<IReadOnlyList<ITestDataDetails>> FindTestDetailsAsync(TestRefId[] ids, CancellationToken cancellationToken = default)
 		{
 			return await _testData.FindTestDetailsAsync(ids, cancellationToken);
+		}
+
+		/// <summary>
+		/// Gets testdata ids run within a job step
+		/// </summary>
+		/// <param name="jobId">Unique id of the job</param>
+		/// <param name="stepId">Unique id of the step</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The testdata ids</returns>
+		public async Task<IReadOnlyList<ITestData>> GetJobStepTestDataV2Async(JobId jobId, JobStepId stepId, CancellationToken cancellationToken)
+		{
+			return await _testDataV2.GetJobStepTestDataAsync(jobId, stepId, cancellationToken);
 		}
 
 		/// <summary>

@@ -454,6 +454,13 @@ namespace HordeServer.Tests.Jobs.TestData
 			ActionResult<object> testdata =  await TestDataController.GetTestDataV2Async(sessions[0].TestDataId.ToString());
 			Assert.IsNotNull(testdata);
 			Assert.IsNotNull(testdata.Value);
+
+			ActionResult<List<GetJobStepTestDataIDResponse>> testDataIds = await TestDataController.GetJobStepTestDataV2Async(job3.Id.ToString(), step3.Id.ToString());
+			Assert.IsNotNull(testDataIds);
+			Assert.IsNotNull(testDataIds.Value);
+			Assert.AreEqual(3, testDataIds.Value.Count);
+			Assert.IsTrue(testDataIds.Value.All(item => sessions.Any(s => s.TestDataId == item.TestDataId)));
+			Assert.IsTrue(testDataIds.Value.All(item => sessions.First(s => s.TestDataId == item.TestDataId).NameRef == item.TestNameRef));
 		}
 
 		private readonly string[] _simpleTestDataLines =
