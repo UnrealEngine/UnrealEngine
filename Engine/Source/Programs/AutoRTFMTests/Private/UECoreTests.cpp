@@ -36,6 +36,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringOutputDevice.h"
 #include "StructUtils/PropertyBag.h"
 
 #include <thread>
