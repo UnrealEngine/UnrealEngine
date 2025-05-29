@@ -73,6 +73,7 @@
 #include "Misc/Attribute.h"
 #include "Misc/CString.h"
 #include "Misc/Guid.h"
+#include "Misc/StringOutputDevice.h"
 #include "ObjectEditorUtils.h"
 #include "ObjectTools.h"
 #include "SBlueprintPalette.h"

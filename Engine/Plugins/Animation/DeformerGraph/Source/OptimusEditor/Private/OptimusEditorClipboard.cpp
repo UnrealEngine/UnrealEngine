@@ -16,6 +16,7 @@
 #include "UnrealExporter.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/StringOutputDevice.h"
 #include "OptimusCore/Private/Nodes/OptimusNode_SubGraphReference.h"
 
 static TArray<const IOptimusGeneratedClassDefiner*> CollectClassDefiners(const TArray<UOptimusNode*>& InNodes , const TArray<UOptimusNodeSubGraph*> InSubGraphs)

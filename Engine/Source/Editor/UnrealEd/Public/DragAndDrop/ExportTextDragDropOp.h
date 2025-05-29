@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "Input/DragAndDrop.h"
 #include "Editor.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PropertyPortFlags.h"
 #include "Exporters/Exporter.h"

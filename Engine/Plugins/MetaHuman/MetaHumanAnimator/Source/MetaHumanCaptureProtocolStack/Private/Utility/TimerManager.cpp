@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TimerManager.h"
+#include "Misc/StringOutputDevice.h"
 
 const float FCPSTimerManager::IdealTimeResolution = 0.1f;
 

@@ -2,8 +2,9 @@
 
 #include "IOSRuntimeSettings.h"
 #include "HAL/FileManager.h"
-#include "Misc/Paths.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 

@@ -11,6 +11,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "Misc/StringOutputDevice.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 #include "UnrealExporter.h"

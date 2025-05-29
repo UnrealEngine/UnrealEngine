@@ -278,140 +278,6 @@ namespace StringConv
 	CORE_API void InlineCombineSurrogates(FString& Str);
 }
 
-/*----------------------------------------------------------------------------
-	Special archivers.
-----------------------------------------------------------------------------*/
-
-//
-// String output device.
-//
-class FStringOutputDevice : public FString, public FOutputDevice
-{
-public:
-	FStringOutputDevice( const TCHAR* OutputDeviceName=TEXT("") ):
-		FString( OutputDeviceName )
-	{
-		bAutoEmitLineTerminator = false;
-	}
-	virtual void Serialize( const TCHAR* InData, ELogVerbosity::Type Verbosity, const class FName& Category ) override
-	{
-		FString::operator+=((TCHAR*)InData);
-		if(bAutoEmitLineTerminator)
-		{
-			*this += LINE_TERMINATOR;
-		}
-	}
-
-	FStringOutputDevice(FStringOutputDevice&&) = default;
-	FStringOutputDevice(const FStringOutputDevice&) = default;
-	FStringOutputDevice& operator=(FStringOutputDevice&&) = default;
-	FStringOutputDevice& operator=(const FStringOutputDevice&) = default;
-
-	// Make += operator virtual.
-	virtual FString& operator+=(const FString& Other)
-	{
-		return FString::operator+=(Other);
-	}
-};
-
-template <>
-struct TIsContiguousContainer<FStringOutputDevice>
-{
-	enum { Value = true };
-};
-
-//
-// String output device.
-//
-class FStringOutputDeviceCountLines : public FStringOutputDevice
-{
-	typedef FStringOutputDevice Super;
-
-	int32 LineCount;
-public:
-	FStringOutputDeviceCountLines( const TCHAR* OutputDeviceName=TEXT("") )
-	:	Super( OutputDeviceName )
-	,	LineCount(0)
-	{}
-
-	virtual void Serialize(const TCHAR* InData, ELogVerbosity::Type Verbosity, const class FName& Category) override
-	{
-		Super::Serialize(InData, Verbosity, Category);
-		int32 TermLength = FCString::Strlen(LINE_TERMINATOR);
-		for (;;)
-		{
-			InData = FCString::Strstr(InData, LINE_TERMINATOR);
-			if (!InData)
-			{
-				break;
-			}
-			LineCount++;
-			InData += TermLength;
-		}
-
-		if (bAutoEmitLineTerminator)
-		{
-			LineCount++;
-		}
-	}
-
-	/**
-	 * Appends other FStringOutputDeviceCountLines object to this one.
-	 */
-	virtual FStringOutputDeviceCountLines& operator+=(const FStringOutputDeviceCountLines& Other)
-	{
-		FString::operator+=(static_cast<const FString&>(Other));
-
-		LineCount += Other.GetLineCount();
-
-		return *this;
-	}
-
-	/**
-	 * Appends other FString (as well as its specializations like FStringOutputDevice)
-	 * object to this.
-	 */
-	virtual FString& operator+=(const FString& Other) override
-	{
-		Log(Other);
-
-		return *this;
-	}
-
-	int32 GetLineCount() const
-	{
-		return LineCount;
-	}
-
-	FStringOutputDeviceCountLines(const FStringOutputDeviceCountLines&) = default;
-	FStringOutputDeviceCountLines& operator=(const FStringOutputDeviceCountLines&) = default;
-
-	FORCEINLINE FStringOutputDeviceCountLines(FStringOutputDeviceCountLines&& Other)
-		: Super    ((Super&&)Other)
-		, LineCount(Other.LineCount)
-	{
-		Other.LineCount = 0;
-	}
-
-	FORCEINLINE FStringOutputDeviceCountLines& operator=(FStringOutputDeviceCountLines&& Other)
-	{
-		if (this != &Other)
-		{
-			(Super&)*this = (Super&&)Other;
-			LineCount     = Other.LineCount;
-
-			Other.LineCount = 0;
-		}
-		return *this;
-	}
-};
-
-template <>
-struct TIsContiguousContainer<FStringOutputDeviceCountLines>
-{
-	enum { Value = true };
-};
-
 struct FTextRange
 {
 	FTextRange()
@@ -479,3 +345,7 @@ namespace UE::Core::Private
 }
 
 #include "Misc/StringFormatArg.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Misc/StringOutputDevice.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7

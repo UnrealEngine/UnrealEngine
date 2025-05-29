@@ -18,6 +18,7 @@
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"

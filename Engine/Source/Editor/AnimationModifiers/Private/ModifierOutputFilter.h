@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Misc/OutputDeviceHelper.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/NameTypes.h"
 
 class FCategoryLogOutputFilter : public FStringOutputDevice

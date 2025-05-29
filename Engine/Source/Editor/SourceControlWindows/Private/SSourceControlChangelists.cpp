@@ -40,6 +40,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/StringOutputDevice.h"
 #include "PackageSourceControlHelper.h"
 #include "Algo/AnyOf.h"
 #include "HAL/PlatformTime.h"

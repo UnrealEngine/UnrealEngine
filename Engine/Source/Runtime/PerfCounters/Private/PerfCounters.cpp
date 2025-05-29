@@ -11,6 +11,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonWriter.h"
 #include "Stats/Stats.h"
 #include "ZeroLoad.h"

@@ -6,6 +6,7 @@
 #include "UnrealExporter.h"
 #include "Exporters/Exporter.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/StringOutputDevice.h"
 #include "Factories.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/Skeleton.h"

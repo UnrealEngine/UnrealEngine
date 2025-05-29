@@ -7,6 +7,7 @@
 #include "AutoRTFM.h"
 #include "IVersePrintModule.h"
 #include "Misc/OptionalFwd.h"
+#include "Misc/StringOutputDevice.h"
 #include "Colors/VerseColor.h"
 #include "VerseLogging.h" // for LogVerse
 #include "CoreGlobals.h" // for GLog

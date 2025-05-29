@@ -13,6 +13,7 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/StringOutputDevice.h"
 #include "Misc/FrameRate.h"
 #include "Misc/FrameTime.h"
 #include "Misc/QualifiedFrameTime.h"

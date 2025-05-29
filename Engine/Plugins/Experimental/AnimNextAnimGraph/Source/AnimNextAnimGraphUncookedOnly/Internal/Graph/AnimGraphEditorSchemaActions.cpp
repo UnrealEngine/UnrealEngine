@@ -6,6 +6,7 @@
 #include "AnimNextEdGraphNode.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
+#include "Misc/StringOutputDevice.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "EdGraphSchema_K2.h"

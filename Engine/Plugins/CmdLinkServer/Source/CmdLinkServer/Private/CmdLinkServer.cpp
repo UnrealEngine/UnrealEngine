@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Async/Async.h"
 #include "Misc/CString.h"
+#include "Misc/StringOutputDevice.h"
 #include "Features/IModularFeatures.h"
 
 #define LOCTEXT_NAMESPACE "FCmdLinkServerModule"

@@ -12,6 +12,7 @@
 #include "PhysicsEngine/RigidBodyIndexPair.h"
 #include "Math/Axis.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SWindow.h"

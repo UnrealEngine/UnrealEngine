@@ -7,6 +7,7 @@
 #include "DetailTreeNode.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "InstanceDataObjectFixupDetailCustomization.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"

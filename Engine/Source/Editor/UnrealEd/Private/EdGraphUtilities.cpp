@@ -22,6 +22,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Math/IntRect.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/StringOutputDevice.h"
 #include "Stats/Stats.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"

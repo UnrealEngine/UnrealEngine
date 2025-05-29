@@ -17,6 +17,7 @@
 #include "UObject/UObjectHash.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "GameFramework/WorldSettings.h"
+#include "Misc/StringOutputDevice.h"
 
 #if WITH_EDITOR
 #include "Algo/Accumulate.h"

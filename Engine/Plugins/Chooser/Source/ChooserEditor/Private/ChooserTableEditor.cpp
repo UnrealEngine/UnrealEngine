@@ -33,6 +33,7 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/StringOutputDevice.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"

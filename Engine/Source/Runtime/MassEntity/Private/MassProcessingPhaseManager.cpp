@@ -12,6 +12,7 @@
 #include "MassCommandBuffer.h"
 #include "MassEntityTrace.h"
 #include "MassProcessingContext.h"
+#include "Misc/StringOutputDevice.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 

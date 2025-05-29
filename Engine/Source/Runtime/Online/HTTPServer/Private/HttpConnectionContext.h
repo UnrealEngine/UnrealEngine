@@ -2,6 +2,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "HttpServerConstants.h"
+#include "Misc/StringOutputDevice.h"
 
 enum class EHttpConnectionContextState
 {

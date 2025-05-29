@@ -3,6 +3,7 @@
 
 #include "SSkeletonTree.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectGlobals.h"

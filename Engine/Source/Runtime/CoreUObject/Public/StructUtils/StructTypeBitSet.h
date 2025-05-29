@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/BitArray.h"
+#include "Misc/StringOutputDevice.h"
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/FunctionFwd.h"

@@ -5,8 +5,9 @@
 #include "MassExecutionContext.h"
 #include "MassEntitySettings.h"
 #include "MassDebugger.h"
-#include "Misc/StringBuilder.h"
 #include "MassRequirements.h"
+#include "Misc/StringBuilder.h"
+#include "Misc/StringOutputDevice.h"
 
 DECLARE_CYCLE_STAT(TEXT("Mass Archetype BatchAdd"), STAT_Mass_ArchetypeBatchAdd, STATGROUP_Mass);
 

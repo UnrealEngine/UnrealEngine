@@ -9,6 +9,7 @@
 #include "SourceControlOperations.h"
 #include "SubmitToolEditorSettings.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Containers/Ticker.h"
 
 #define LOCTEXT_NAMESPACE "FSubmitToolEditor"

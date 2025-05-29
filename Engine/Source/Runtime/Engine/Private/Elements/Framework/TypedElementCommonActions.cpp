@@ -6,6 +6,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementUtil.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/StringOutputDevice.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TypedElementCommonActions)

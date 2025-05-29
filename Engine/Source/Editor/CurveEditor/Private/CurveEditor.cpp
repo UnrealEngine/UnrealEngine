@@ -40,6 +40,7 @@
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
 #include "Misc/KeyPasteArgs.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "SCurveEditor.h" // for access to LogCurveEditor
 #include "SCurveEditorPanel.h"

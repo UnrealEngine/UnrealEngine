@@ -12,6 +12,7 @@
 #include "Exporters/Exporter.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "Misc/StringOutputDevice.h"
 #include "Components/DecalComponent.h"
 #include "ScopedTransaction.h"
 #include "EdGraphSchema_K2.h"

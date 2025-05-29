@@ -5,6 +5,7 @@
 #include "UObject/TextProperty.h"
 #include "Engine/DataTable.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/EnumProperty.h"
 #include "DataTableJSON.h"

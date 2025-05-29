@@ -21,6 +21,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"

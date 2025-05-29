@@ -5,6 +5,7 @@
 #include "Debugger/StateTreeTrace.h"
 #include "Debugger/StateTreeTraceTypes.h"
 #include "Exporters/Exporter.h"
+#include "Misc/StringOutputDevice.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "ObjectTrace.h"

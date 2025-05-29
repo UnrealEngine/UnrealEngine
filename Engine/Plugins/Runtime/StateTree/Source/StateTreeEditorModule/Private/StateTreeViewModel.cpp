@@ -19,6 +19,7 @@
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeScopedEditorDataFixer.h"
 #include "Misc/NotNull.h"
+#include "Misc/StringOutputDevice.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 

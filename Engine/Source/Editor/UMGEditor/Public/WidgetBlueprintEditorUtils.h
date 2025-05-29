@@ -6,6 +6,7 @@
 #include "WidgetBlueprintEditor.h"
 #include "WidgetBlueprint.h"
 #include "WidgetReference.h"
+#include "Misc/StringOutputDevice.h"
 
 class FDragDropOperation;
 class FHittestGrid;

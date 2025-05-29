@@ -7,9 +7,9 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "HAL/IConsoleManager.h"
 #include "Chaos/PBDJointConstraints.h"
-#include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Chaos/Island/IslandManager.h"
 
 namespace Chaos

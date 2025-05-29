@@ -15,6 +15,7 @@
 #include "Editor.h"
 #include "PropertyBagDetails.h"
 #include "ScopedTransaction.h"
+#include "Misc/StringOutputDevice.h"
 #include "Settings/EditorStyleSettings.h"
 
 #define LOCTEXT_NAMESPACE "DataflowAssetEditUtils"

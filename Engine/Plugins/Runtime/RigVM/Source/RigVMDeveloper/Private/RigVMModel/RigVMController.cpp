@@ -21,6 +21,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/Package.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/StringOutputDevice.h"
 #include "Algo/Count.h"
 #include "Algo/Reverse.h"
 #include "Algo/Transform.h"

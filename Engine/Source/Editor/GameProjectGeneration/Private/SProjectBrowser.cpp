@@ -47,6 +47,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
+#include "Misc/StringOutputDevice.h"
 #include "Misc/UProjectInfo.h"
 #include "Modules/ModuleManager.h"
 #include "PlatformInfo.h"

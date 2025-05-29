@@ -5,6 +5,7 @@
 #include "PaperTileLayer.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/StringOutputDevice.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Views/SListView.h"
 #include "Exporters/Exporter.h"
