@@ -282,7 +282,9 @@ struct FStatUnitData
 	float GPUFrameTime[MAX_NUM_GPUS];
 	float GPUClockFraction[MAX_NUM_GPUS];
 	float GPUUsageFraction[MAX_NUM_GPUS];
+	uint64 GPUMemoryUsage[MAX_NUM_GPUS];
 	float GPUExternalUsageFraction[MAX_NUM_GPUS];
+	uint64 GPUExternalMemoryUsage[MAX_NUM_GPUS];
 	float FrameTime;
 	float RHITTime;
 	float InputLatencyTime;
@@ -295,7 +297,9 @@ struct FStatUnitData
 	float RawGPUFrameTime[MAX_NUM_GPUS];
 	float RawGPUClockFraction[MAX_NUM_GPUS];
 	float RawGPUUsageFraction[MAX_NUM_GPUS];
+	uint64 RawGPUMemoryUsage[MAX_NUM_GPUS];
 	float RawGPUExternalUsageFraction[MAX_NUM_GPUS];
+	uint64 RawGPUExternalMemoryUsage[MAX_NUM_GPUS];
 	float RawFrameTime;
 	float RawRHITTime;
 	float RawInputLatencyTime;

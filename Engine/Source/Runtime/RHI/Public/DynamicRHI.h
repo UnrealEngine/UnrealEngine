@@ -1421,15 +1421,21 @@ struct FRHIGPUUsageFractions
 	float ClockScaling = 1.0f;
 
 	// Fraction of GPU resource dedicated for our own process at current clock scaling.
-	float CurrentProcess = 0.0f;
+	float CurrentProcessMHz = 0.0f;
 
 	// Fraction of GPU resource dedicated for other processes at current clock scaling.
-	float ExternalProcesses = 0.0f;
+	float ExternalProcessesMHz = 0.0f;
+
+	// Amount of VRAM used by the process in bytes.
+	uint64_t CurrentProcessMemoryUsage = 0;
+
+	// Amount of VRAM used by other processes in bytes.
+	uint64_t ExternalProcessMemoryUsage = 0;
 
 	// Remaining fraction of GPU resource that is idle.
 	inline float GetUnused()
 	{
-		return FMath::Clamp(1.0f - CurrentProcess - ExternalProcesses, 0.0f, 1.0f);
+		return FMath::Clamp(1.0f - CurrentProcessMHz - ExternalProcessesMHz, 0.0f, 1.0f);
 	}
 };
 

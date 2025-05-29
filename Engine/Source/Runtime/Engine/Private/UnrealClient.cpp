@@ -403,11 +403,17 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			RawGPUClockFraction[GPUIndex] = GPUUsageFractions.ClockScaling;
 			GPUClockFraction[GPUIndex] = 0.9 * GPUClockFraction[GPUIndex] + 0.1 * RawGPUClockFraction[GPUIndex];
 
-			RawGPUUsageFraction[GPUIndex] = GPUUsageFractions.CurrentProcess;
+			RawGPUUsageFraction[GPUIndex] = GPUUsageFractions.CurrentProcessMHz;
 			GPUUsageFraction[GPUIndex] = 0.9 * GPUUsageFraction[GPUIndex] + 0.1 * RawGPUUsageFraction[GPUIndex];
 
-			RawGPUExternalUsageFraction[GPUIndex] = GPUUsageFractions.ExternalProcesses;
+			RawGPUMemoryUsage[GPUIndex] = GPUUsageFractions.CurrentProcessMemoryUsage;
+			GPUMemoryUsage[GPUIndex] = 0.9 * GPUMemoryUsage[GPUIndex] + 0.1 * RawGPUMemoryUsage[GPUIndex];
+
+			RawGPUExternalUsageFraction[GPUIndex] = GPUUsageFractions.ExternalProcessesMHz;
 			GPUExternalUsageFraction[GPUIndex] = 0.9 * GPUExternalUsageFraction[GPUIndex] + 0.1 * RawGPUExternalUsageFraction[GPUIndex];
+
+			RawGPUExternalMemoryUsage[GPUIndex] = GPUUsageFractions.ExternalProcessMemoryUsage;
+			GPUExternalMemoryUsage[GPUIndex] = 0.9 * GPUExternalUsageFraction[GPUIndex] + 0.1 * RawGPUExternalMemoryUsage[GPUIndex];
 		}
 	}
 
@@ -672,7 +678,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 		{
 			const int32 ColumnPerGPU = ColumnCount;
 			const bool bDisplayGPUIndexes = GNumExplicitGPUsForRendering > 1 || GVirtualMGPU;
-			const int32 GPURowCount = 1 + (GRHISupportsGPUUsage ? 3 : 0) + (bDisplayGPUIndexes ? 1 : 0);
+			const int32 GPURowCount = 1 + (GRHISupportsGPUUsage ? 5 : 0) + (bDisplayGPUIndexes ? 1 : 0);
 			const int32 GPUColumnCount = ColumnCount * GNumExplicitGPUsForRendering;
 
 			// Draw the different timings:
@@ -684,7 +690,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				{
 					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPU Clock"), NoUnitGraphColor);
 					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPU Usage"), NoUnitGraphColor);
-					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPU External"), NoUnitGraphColor);
+					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPU Mem"), NoUnitGraphColor);
+					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPUExt Usage"), NoUnitGraphColor);
+					DrawRowTitle(GPURowId++, GPUColumnCount, TEXT("GPUExt Mem"), NoUnitGraphColor);
 				}
 				check(GPURowId == GPURowCount);
 			}
@@ -731,6 +739,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				}
 				else if (GRHISupportsGPUUsage)
 				{
+					constexpr float GIGABYTE = 1024.0f * 1024.0f * 1024.0f;
 					{
 						const FColor Color = (GPUClockFraction[GPUIndex] < 0.5f) ? StatRed : ((GPUClockFraction[GPUIndex] < 0.75f) ? StatOrange : StatGreen);
 						DrawCell(
@@ -746,10 +755,24 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 					}
 
 					{
-						const FColor Color = (GPUExternalUsageFraction[GPUIndex] > 0.2f) ? StatRed : ((GPUExternalUsageFraction[GPUIndex] > 0.1f) ? StatOrange : StatGreen);
+						const FColor Color = (GPUMemoryUsage[GPUIndex] > GIGABYTE * 3) ? StatRed : ((GPUMemoryUsage[GPUIndex] > GIGABYTE * 2) ? StatOrange : StatGreen);
+						DrawCell(
+							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
+							GetMemoryString((double)GPUMemoryUsage[GPUIndex]), Color);
+					}
+
+					{
+						const FColor Color = (GPUExternalUsageFraction[GPUIndex] > 0.5f) ? StatRed : ((GPUExternalUsageFraction[GPUIndex] > 0.25f) ? StatOrange : StatGreen);
 						DrawCell(
 							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
 							FString::Printf(STATUNIT_FORMAT_PERCEMT, 100.0f * GPUExternalUsageFraction[GPUIndex]), Color);
+					}
+
+					{
+						const FColor Color = (GPUExternalMemoryUsage[GPUIndex] > GIGABYTE * 3) ? StatRed : ((GPUExternalMemoryUsage[GPUIndex] > GIGABYTE * 2) ? StatOrange : StatGreen);
+						DrawCell(
+							GPURowId++, GPUIndex* ColumnPerGPU + AvgUnitColumnId, GPUColumnCount,
+							GetMemoryString((double)GPUExternalMemoryUsage[GPUIndex]), Color);
 					}
 				}
 				check(GPURowId == GPURowCount);
