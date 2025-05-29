@@ -616,7 +616,7 @@ namespace EpicGames.UHT.Parsers
 				if (topScope.ScopeType is UhtClass classObj)
 				{
 					using UhtTokenRecorder recorder = new(topScope, ref token);
-					topScope.TokenReader.SkipDeclaration(ref token);
+					topScope.SkipDeclaration(token);
 					if (recorder.Stop())
 					{
 						if (classObj.Declarations != null)
@@ -639,7 +639,7 @@ namespace EpicGames.UHT.Parsers
 				}
 				else
 				{
-					topScope.TokenReader.SkipDeclaration(ref token);
+					topScope.SkipDeclaration(token);
 				}
 			}
 			return true;

@@ -539,8 +539,7 @@ namespace EpicGames.UHT.Parsers
 						else if (topScope.TokenReader.TryPeekOptional('{'))
 						{
 							// Skip inline function bodies
-							UhtToken tokenCopy = new();
-							topScope.TokenReader.SkipDeclaration(ref tokenCopy);
+							topScope.SkipDeclaration(new());
 						}
 					}
 				}

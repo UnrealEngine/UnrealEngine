@@ -34,7 +34,7 @@ namespace EpicGames.UHT.Parsers
 					return UhtParseResult.Handled;
 				}
 			}
-			return topScope.TokenReader.SkipDeclaration(ref token) ? UhtParseResult.Handled : UhtParseResult.Invalid;
+			return UhtParseResult.Unhandled;
 		}
 
 		[UhtKeyword(Extends = UhtTableNames.NativeInterface)]
