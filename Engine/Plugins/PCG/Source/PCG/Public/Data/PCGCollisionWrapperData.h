@@ -88,12 +88,17 @@ protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	// ~End UPCGSpatialData interface
 
+public:
 	// For performance reasons, we keep a raw pointer to the point data in editor.
 #if WITH_EDITOR
 	inline const UPCGBasePointData* GetPointData() const { return RawPointData; }
 #else
 	inline const UPCGBasePointData* GetPointData() const { return PointData.Get(); }
 #endif
+
+	// Some helper functions when this is used in different contexts
+	EPCGCollisionQueryFlag GetCollisionFlag() const { return CollisionQueryFlag; }
+	const FPCGCollisionWrapper& GetCollisionWrapper() const { return CollisionWrapper; }
 
 private:
 	const PhysicsInterfaceTypes::FInlineShapeArray& GetCachedShapes(int32 EntryIndex) const;

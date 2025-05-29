@@ -30,4 +30,6 @@ namespace PCGGeometryHelpers
 	 * @param OptionalMappings: Optional mappings if we want to update a subset of the triangles in the mesh.
 	 */
 	void RemapMaterials(UE::Geometry::FDynamicMesh3& InMesh, const TArray<UMaterialInterface*>& FromMaterials, TArray<TObjectPtr<UMaterialInterface>>& ToMaterials, const UE::Geometry::FMeshIndexMappings* OptionalMappings = nullptr);
+
+	bool ConvertDataToDynMeshes(const UPCGData* InData, FPCGContext* Context, TArray<UDynamicMesh*>& OutMeshes, bool bMergeMeshes, UGeometryScriptDebug* DynamicMeshDebug = nullptr);
 }

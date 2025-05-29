@@ -45,6 +45,9 @@ public:
 	virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	// ~End UPCGSpatialDataWithPointCache implementation
 
+	const FTransform& GetTransform() const { return Transform; }
+	const FCollisionShape& GetCollisionShape() const { return Shape; }
+
 private:
 	virtual const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 

@@ -28,7 +28,6 @@ namespace PCGPrimitiveCrossSection::Constants
 {
 	const FName DefaultExtrusionVectorAttributeName(TEXT("ExtrusionVector"));
 	static constexpr FGeometryScriptMeshPlaneCutOptions CutPlaneOptions{.bFillHoles = false, .bFillSpans = false, .bFlipCutSide = true};
-	static constexpr FGeometryScriptCopyMeshFromComponentOptions CopyMeshFromComponentOptions{.bWantNormals = false, .bWantTangents = false};
 }
 
 struct FCrossSection
@@ -74,24 +73,7 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 		return true;
 	}
 
-	// TODO: Could also take in PCGVolume
-	TArray<const UPCGPrimitiveData*> PrimitiveDataCollection;
-	PrimitiveDataCollection.Reserve(PrimitiveInputs.Num());
-
-	for (const FPCGTaggedData& TaggedData : PrimitiveInputs)
-	{
-		if (const UPCGPrimitiveData* PrimitiveData = Cast<UPCGPrimitiveData>(TaggedData.Data))
-		{
-			PrimitiveDataCollection.Add(PrimitiveData);
-		}
-	}
-
-	if (PrimitiveDataCollection.IsEmpty())
-	{
-		return true;
-	}
-
-	TArray<UDynamicMesh*, TInlineAllocator<16>> DynamicMeshes;
+	TArray<UDynamicMesh*> DynamicMeshes;
 #if WITH_EDITOR
 	UGeometryScriptDebug* DynamicMeshDebug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(Context);
 #else
@@ -99,29 +81,14 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 #endif // WITH_EDITOR
 
 	// Collect all the primitives and append them to the dynamic mesh
-	for (const UPCGPrimitiveData* PrimitiveData : PrimitiveDataCollection)
+	for (const FPCGTaggedData& TaggedData : PrimitiveInputs)
 	{
-		TWeakObjectPtr<UPrimitiveComponent> PrimitivePtr = PrimitiveData->GetComponent();
-		if (!PrimitivePtr.IsValid())
-		{
-			continue;
-		}
+		PCGGeometryHelpers::ConvertDataToDynMeshes(TaggedData.Data, Context, DynamicMeshes, /*bMergeMeshes=*/false, DynamicMeshDebug);
+	}
 
-		// Convert from scene component to mesh and begin boolean operation
-		if (USceneComponent* SceneComponent = Cast<USceneComponent>(PrimitivePtr.Pin().Get()))
-		{
-			EGeometryScriptOutcomePins Outcome;
-			FTransform PrimitiveTransform;
-			// TODO: If we have repeats, ie. components that match content/transform, we could skip them.
-			UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent(
-				SceneComponent,
-				DynamicMeshes.Emplace_GetRef(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context)),
-				PCGPrimitiveCrossSection::Constants::CopyMeshFromComponentOptions,
-				/*bTransformToWorld=*/true,
-				PrimitiveTransform,
-				Outcome,
-				DynamicMeshDebug);
-		}
+	if (DynamicMeshes.IsEmpty())
+	{
+		return true;
 	}
 
 	// Dissolve the meshes down until there are none intersecting.
@@ -219,7 +186,7 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 
 		int32 LastGroupIndex = 0;
 		int32 CurrentIndex = 1;
-		while (CurrentIndex < ProjectionScalars.Num() - 1)
+		while (CurrentIndex < ProjectionScalars.Num())
 		{
 			// Consecutive value falls within the threshold. Merge them.
 			if (ProjectionScalars[CurrentIndex] - ProjectionScalars[LastGroupIndex] >= MergingThreshold)
@@ -247,7 +214,7 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 		SlicePlaneTransform.SetRotation(AdjustedRotation);
 
 		TArray<FCrossSection> CrossSections;
-		for (int TierIndex = 0; TierIndex < TierHeights.Num() - 1; ++TierIndex)
+		for (int TierIndex = 0; TierIndex < TierHeights.Num(); ++TierIndex)
 		{
 			FVector SliceLocation = SliceOrigin + SliceDirection * TierHeights[TierIndex];
 			SlicePlaneTransform.SetLocation(SliceLocation);
@@ -256,9 +223,8 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 			UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshPlaneCut(DynamicMesh, SlicePlaneTransform, PCGPrimitiveCrossSection::Constants::CutPlaneOptions, DynamicMeshDebug);
 
 			// Break now as there is no point in continuing along this invalid mesh
-			if (!ensure(DynamicMesh->GetTriangleCount() >= 1))
+			if (DynamicMesh->GetTriangleCount() == 0)
 			{
-				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("DynamicMeshInvalid", "Dynamic Mesh Invalid at tier: {0}"), FText::AsNumber(TierIndex)), Context);
 				break;
 			}
 

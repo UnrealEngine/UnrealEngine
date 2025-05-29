@@ -45,6 +45,8 @@ public:
 	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	// ~End UPCGSpatialDataWithPointCache interface
 
+	TWeakObjectPtr<AVolume> GetVolumeActor() const { return Volume; }
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	FVector VoxelSize = FVector(100.0, 100.0, 100.0);
 
