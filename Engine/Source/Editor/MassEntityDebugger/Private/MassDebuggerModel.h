@@ -27,7 +27,7 @@ enum class EMassDebuggerSelectionMode : uint8
 	Archetype,
 	// @todo future:
 	// Fragment
-	MAX
+	MAX	
 };
 
 enum class EMassDebuggerProcessorSelection : uint8
@@ -176,6 +176,7 @@ struct FMassDebuggerEnvironment
 
 	FString GetDisplayName() const;
 	TSharedPtr<const FMassEntityManager> GetEntityManager() const;
+	TSharedPtr<FMassEntityManager> GetMutableEntityManager() const;
 	bool IsWorldValid() const { return World.IsValid(); }
 	bool NeedsValidWorld() const { return bNeedsValidWorld; }
 	
@@ -215,7 +216,12 @@ struct FMassDebuggerModel
 	void CacheProcessorsData(const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap, TArray<TNotNull<const UMassCompositeProcessor*>>& OutCompositeProcessors);
 	void CacheProcessingGraphs(TConstArrayView<TNotNull<const UMassCompositeProcessor*>> InCompositeProcessors);
 
+	void CacheFragmentData(
+		TArray<TSharedPtr<FMassDebuggerFragmentData>>& OutData,
+		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes
+	);
 	void CacheFragmentData();
+	void CacheTagData();
 
 	float MinDistanceToSelectedArchetypes(const TSharedPtr<FMassDebuggerArchetypeData>& InArchetypeData) const;
 
@@ -265,6 +271,7 @@ public:
 		TArray<TSharedPtr<FMassDebuggerProcessorData>> Container;
 	};
 
+	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedTagData;
 	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedFragmentData;
 	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors;
@@ -288,6 +295,7 @@ protected:
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
 	TArray<TWeakPtr<SMassEntitiesView>> EntityViews;
 	FName SelectedFragmentName;
+
 public:
 	UE_DEPRECATED(5.6, "CachedProcessors property is now deprecated. Use CachedProcessorCollections instead. ")
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> CachedProcessors;

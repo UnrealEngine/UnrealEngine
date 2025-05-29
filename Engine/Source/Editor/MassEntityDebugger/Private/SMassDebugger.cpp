@@ -7,6 +7,7 @@
 #include "SMassArchetypesView.h"
 #include "SMassEntitiesView.h"
 #include "SMassFragmentsView.h"
+#include "SMassQueryEditorView.h"
 #include "MassDebuggerModel.h"
 #include "Engine/Engine.h"
 #include "CoreGlobals.h"
@@ -40,6 +41,7 @@ namespace UE::Mass::Debugger::Private
 	const FLazyName FragmentsTabId("Fragments");
 	const FLazyName ArchetypesTabId("Archetypes");
 	const FLazyName EntitiesTabId("Entities");
+	const FLazyName QueryEditorTabId("QueryEditor");
 
 	bool IsSupportedWorldType(const EWorldType::Type WorldType)
 	{
@@ -113,6 +115,10 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		.SetDisplayName(LOCTEXT("EntitiesTabTitle", "Entities"))
 		.SetGroup(AppMenuGroup);
 
+	TabManager->RegisterTabSpawner(QueryEditorTabId, FOnSpawnTab::CreateRaw(this, &SMassDebugger::SpawnQueryEditorTab))
+		.SetDisplayName(LOCTEXT("QueryEditorTabTitle", "Query Editor"))
+		.SetGroup(AppMenuGroup);
+
 	// Default Layout
 	TSharedRef<FTabManager::FLayout> Layout = CreateDefaultLayout();
 
@@ -141,7 +147,7 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 TSharedRef<FTabManager::FLayout> SMassDebugger::CreateDefaultLayout()
 {
 	using namespace UE::Mass::Debugger::Private;
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MassDebuggerLayout_v1.2")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MassDebuggerLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -166,6 +172,7 @@ TSharedRef<FTabManager::FLayout> SMassDebugger::CreateDefaultLayout()
 						->AddTab(ProcessorsTabId, ETabState::OpenedTab)
 						->AddTab(ProcessingGraphTabId, ETabState::OpenedTab)
 						->AddTab(FragmentsTabId, ETabState::OpenedTab)
+						->AddTab(QueryEditorTabId, ETabState::OpenedTab)
 						->SetForegroundTab(ProcessorsTabId.Resolve())
 					)
 					->Split
@@ -254,6 +261,7 @@ TSharedRef<SWidget> SMassDebugger::GenerateWindowMenu()
 	FUIAction FragmentsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowFragmentsView));
 	FUIAction BreakpointsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowBreakpointsView));
 	FUIAction EntitesUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowEntitesView));
+	FUIAction QueryEditorUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowQueryEditorView));
 	FUIAction ResetLayoutUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ResetLayout));
 
 	MenuBuilder.BeginSection(TEXT("Tabs"));
@@ -263,6 +271,7 @@ TSharedRef<SWidget> SMassDebugger::GenerateWindowMenu()
 	MenuBuilder.AddMenuEntry(LOCTEXT("FragmentsTabLabel", "Fragments"), LOCTEXT("FragmentsTabTooltip", "Show Fragments"), FSlateIcon(), FragmentsUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("BreakpointsTabLabel", "Breakpoints"), LOCTEXT("BreakpointsTabTooltip", "Show Breakpoints Tab"), FSlateIcon(), BreakpointsUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("EntitiesTabLabel", "Entities"), LOCTEXT("EntitiesTabTooltip", "Show Entities Tab"), FSlateIcon(), EntitesUIAction);
+	MenuBuilder.AddMenuEntry(LOCTEXT("QueryEditorTabLabel", "Query Editor"), LOCTEXT("QueryEditoTabTooltip", "Show Query Editor Tab"), FSlateIcon(), QueryEditorUIAction);
 	MenuBuilder.AddSeparator();
 	MenuBuilder.AddMenuEntry(LOCTEXT("ResetLayoutLabel", "Reset Layout"), LOCTEXT("ResetLayoutTooltip", "Reset the Mass Debugger Layout"), FSlateIcon(), ResetLayoutUIAction);
 
@@ -435,6 +444,17 @@ TSharedRef<SDockTab> SMassDebugger::SpawnEntitiesTab(const FSpawnTabArgs& Args)
 	return MajorTab;
 }
 
+TSharedRef<SDockTab> SMassDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab);
+
+	TSharedPtr<SWidget> TabContent = SNew(UE::MassDebugger::SQueryEditorView, DebuggerModel);
+	MajorTab->SetContent(TabContent.ToSharedRef());
+
+	return MajorTab;
+}
+
 bool SMassDebugger::CanRefreshData()
 {
 	return DebuggerModel->HasEnvironmentSelected();
@@ -480,6 +500,11 @@ void SMassDebugger::ShowEntitesView() const
 	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::EntitiesTabId.Resolve());
 }
 
+void SMassDebugger::ShowQueryEditorView() const
+{
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::QueryEditorTabId.Resolve());
+}
+
 void SMassDebugger::ResetLayout()
 {
 	TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
@@ -494,7 +519,6 @@ void SMassDebugger::ShowSelectedView() const
 {
 	
 }
-
 
 void SMassDebugger::BindDelegates()
 {

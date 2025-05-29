@@ -64,6 +64,7 @@ public:
 	void ShowEntitesView() const;
 	void ResetLayout();
 	void ShowSelectedView() const;
+	void ShowQueryEditorView() const;
 
 protected:
 	TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
@@ -73,6 +74,7 @@ protected:
 	TSharedRef<SDockTab> SpawnArchetypesTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnBreakpointsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnEntitiesTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args);
 
 	TSharedRef<FTabManager::FLayout> CreateDefaultLayout();
 	TSharedRef<SWidget> GenerateWindowMenu();

@@ -23,6 +23,14 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"ApplicationCore",
+					"Json",
+					"ToolWidgets"
+				}
+			);
+
 			if (Target.bBuildEditor == true)
 			{
 				PublicDependencyModuleNames.AddRange(

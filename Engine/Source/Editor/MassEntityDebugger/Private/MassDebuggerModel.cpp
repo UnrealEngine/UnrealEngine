@@ -96,6 +96,19 @@ TSharedPtr<const FMassEntityManager> FMassDebuggerEnvironment::GetEntityManager(
 	return EntityManager.Pin();
 }
 
+TSharedPtr<FMassEntityManager> FMassDebuggerEnvironment::GetMutableEntityManager() const
+{
+	if (TSharedPtr<const FMassEntityManager> SharedConstEntityManager = GetEntityManager())
+	{
+		FMassDebugger::FEnvironment* Environment = FMassDebugger::FindEnvironmentForEntityManager(*SharedConstEntityManager);
+		if (Environment)
+		{
+			return Environment->MutableEntityManager.Pin();
+		}
+	}
+	return nullptr;
+}
+
 //----------------------------------------------------------------------//
 // FMassDebuggerQueryData
 //----------------------------------------------------------------------//
@@ -456,6 +469,7 @@ void FMassDebuggerModel::RefreshAll()
 		CacheProcessorsData(TransientArchetypesMap, CompositeProcessors);
 		CacheProcessingGraphs(CompositeProcessors);
 		CacheFragmentData();
+		CacheTagData();
 
 		ClearArchetypeSelection();
 
@@ -625,14 +639,17 @@ void FMassDebuggerModel::CacheProcessingGraphs(TConstArrayView<TNotNull<const UM
 	}
 }
 
-void FMassDebuggerModel::CacheFragmentData()
+void FMassDebuggerModel::CacheFragmentData(
+	TArray<TSharedPtr<FMassDebuggerFragmentData>>& OutData,
+	const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes
+)
 {
-	CachedFragmentData.Reset();
+	OutData.Reset();
 
 #if WITH_MASSENTITY_DEBUG
 	TMap<const UScriptStruct*, TSharedPtr<FMassDebuggerFragmentData>> TempFragmentDataMap;
 
-	for (const TWeakObjectPtr<const UScriptStruct>& WeakStruct : FMassFragmentBitSet::DebugGetAllStructTypes())
+	for (const TWeakObjectPtr<const UScriptStruct>& WeakStruct : FragmentTypes)
 	{
 		if (WeakStruct.IsValid())
 		{
@@ -663,16 +680,16 @@ void FMassDebuggerModel::CacheFragmentData()
 		});
 	}
 
-	CachedFragmentData.Reserve(TempFragmentDataMap.Num());
+	OutData.Reserve(TempFragmentDataMap.Num());
 	for (auto const& [FragmentStruct, FragmentData] : TempFragmentDataMap)
 	{
-		CachedFragmentData.Add(FragmentData);
+		OutData.Add(FragmentData);
 	}
 
 	if (IsCurrentEnvironmentValid())
 	{
 		TWeakPtr<const FMassEntityManager> EntityManager = Environment->GetEntityManager().ToWeakPtr();
-		for (TSharedPtr<FMassDebuggerFragmentData>& FragmentData : CachedFragmentData)
+		for (TSharedPtr<FMassDebuggerFragmentData>& FragmentData : OutData)
 		{
 			FragmentData->EntityManager = EntityManager;
 		}
@@ -682,8 +699,18 @@ void FMassDebuggerModel::CacheFragmentData()
 	{
 		return A->Name.CompareTo(B->Name) <= 0;
 	};
-	CachedFragmentData.Sort(SortPredicate);
+	OutData.Sort(SortPredicate);
 #endif
+}
+
+void FMassDebuggerModel::CacheFragmentData()
+{
+	CacheFragmentData(CachedFragmentData, FMassFragmentBitSet::DebugGetAllStructTypes());
+}
+
+void FMassDebuggerModel::CacheTagData()
+{
+	CacheFragmentData(CachedTagData, FMassTagBitSet::DebugGetAllStructTypes());
 }
 
 void FMassDebuggerModel::CacheArchetypesData(TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap)

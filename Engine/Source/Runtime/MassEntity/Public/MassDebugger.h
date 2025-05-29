@@ -142,6 +142,7 @@ struct FMassDebugger
 	struct FEnvironment
 	{
 		TWeakPtr<const FMassEntityManager> EntityManager;
+		TWeakPtr<FMassEntityManager> MutableEntityManager;
 		TMap<FName, UE::Mass::Debug::FProcessorProviderFunction> ProcessorProviders;
 		FMassEntityHandle SelectedEntity;
 		FMassEntityHandle HighlightedEntity;
@@ -156,7 +157,7 @@ struct FMassDebugger
 		FDelegateHandle TraceStartedDelegateHandle;
 #endif
 
-		explicit FEnvironment(const FMassEntityManager& InEntityManager);
+		explicit FEnvironment(FMassEntityManager& InEntityManager);
 		~FEnvironment();
 
 		bool IsValid() const { return EntityManager.IsValid(); }

@@ -143,8 +143,8 @@ void SFragmentsView::RefreshFragmentList()
 	{
 		auto SortName = [bAscending = bSortAscending](const TSharedPtr<FMassDebuggerFragmentData>& A, const TSharedPtr<FMassDebuggerFragmentData>& B)
 		{
-			const int32 Compare = A->Name.CompareTo(B->Name) <= 0;
-			return bAscending ? Compare > 0 : Compare <= 0;
+			const int32 Compare = A->Name.CompareTo(B->Name);
+			return bAscending ? Compare < 0 : Compare >= 0;
 		};
 		FragmentListItemsSource.StableSort(SortName);
 	}

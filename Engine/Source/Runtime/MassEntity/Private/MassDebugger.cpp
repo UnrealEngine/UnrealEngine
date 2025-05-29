@@ -1389,8 +1389,9 @@ FMassDebugger::FEnvironment* FMassDebugger::GetActiveEnvironment(const FMassEnti
 	return &ActiveEnvironments[Index];
 }
 
-FMassDebugger::FEnvironment::FEnvironment(const FMassEntityManager& InEntityManager)
+FMassDebugger::FEnvironment::FEnvironment(FMassEntityManager& InEntityManager)
 	: EntityManager(InEntityManager.AsWeak())
+	, MutableEntityManager(InEntityManager.AsWeak())
 {
 #if UE_MASS_TRACE_ENABLED
 	TraceStartedDelegateHandle = FTraceAuxiliary::OnTraceStarted.AddLambda([WeakEntityManager = EntityManager](FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
