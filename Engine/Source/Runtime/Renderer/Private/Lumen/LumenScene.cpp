@@ -1993,7 +1993,7 @@ bool FLumenSceneData::EvictOldestAllocation(uint32 MaxFramesSinceLastUsed, TSpar
 	return false;
 }
 
-void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveGroups)
+void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldSceneData, bool bDumpMeshDistanceFields, bool bDumpPrimitiveCullingInfos, bool bDumpPrimitiveGroups)
 {
 	const FIntPoint PageAtlasSizeInPages = GetDesiredPhysicalAtlasSizeInPages(SurfaceCacheResolution);
 	const int32 NumPhysicalPages = PageAtlasSizeInPages.X * PageAtlasSizeInPages.Y;
@@ -2124,6 +2124,36 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	if (bDumpMeshDistanceFields)
 	{
 		DistanceFieldSceneData.ListMeshDistanceFields(true);
+	}
+
+	if (bDumpPrimitiveCullingInfos)
+	{
+#if STATS
+		UE_LOG(LogRenderer, Log, TEXT("*** LumenScene PrimitiveCullingInfos ***"));
+
+		for (const FLumenPrimitiveGroupCullingInfo& CullingInfo : PrimitiveCullingInfos)
+		{
+			if (CullingInfo.PrimitiveGroupIndex > 0)
+			{
+				if (PrimitiveGroups.IsAllocated(CullingInfo.PrimitiveGroupIndex))
+				{
+					const FLumenPrimitiveGroup& PrimitiveGroup = PrimitiveGroups[CullingInfo.PrimitiveGroupIndex];
+					if (PrimitiveGroup.Primitives.Num() > 0)
+					{
+						const FPrimitiveSceneInfo* ScenePrimitive = PrimitiveGroup.Primitives[0];
+						if (ScenePrimitive && ScenePrimitive->Proxy)
+						{
+							UE_LOG(LogRenderer, Log, TEXT("NumInstances:%d FarField:%d Heightfield:%d %s"),
+								CullingInfo.NumInstances,
+								PrimitiveGroup.bFarField ? 1 : 0,
+								PrimitiveGroup.bHeightfield ? 1 : 0,
+								*ScenePrimitive->Proxy->GetStatId().GetName().ToString());
+						}
+					}
+				}
+			}
+		}
+#endif
 	}
 
 	if (bDumpPrimitiveGroups)

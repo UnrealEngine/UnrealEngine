@@ -265,7 +265,10 @@ int32 GLumenSceneDumpStats = 0;
 FAutoConsoleVariableRef CVarLumenSceneDumpStats(
 	TEXT("r.LumenScene.DumpStats"),
 	GLumenSceneDumpStats,
-	TEXT("Whether to log Lumen scene stats on the next frame. 2 - dump mesh DF. 3 - dump LumenScene objects."),
+	TEXT("Whether to log Lumen scene stats on the next frame.\n")
+	TEXT("2 - dump mesh DF\n")
+	TEXT("3 - dump LumenScene primitive culling infos\n")
+	TEXT("4 - dump LumenScene objects"),
 	ECVF_RenderThreadSafe
 );
 
@@ -867,7 +870,8 @@ void FDeferredShadingSceneRenderer::RenderLumenMiscVisualizations(FRDGBuilder& G
 		LumenSceneData.DumpStats(
 			DistanceFieldSceneData,
 			/*bDumpMeshDistanceFields*/ GLumenSceneDumpStats == 2,
-			/*bDumpPrimitiveGroups*/ GLumenSceneDumpStats == 3);
+			/*bDumpPrimitiveCullingInfos*/ GLumenSceneDumpStats == 3,
+			/*bDumpPrimitiveGroups*/ GLumenSceneDumpStats == 4);
 
 		GLumenSceneDumpStats = 0;
 	}
