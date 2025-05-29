@@ -3,6 +3,7 @@
 #include "AvaSequenceExporter.h"
 #include "AvaSequencer.h"
 #include "GameFramework/Actor.h"
+#include "Misc/StringOutputDevice.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "AvaSequence.h"

@@ -20,6 +20,7 @@
 #include "IO/DMXPortManager.h"
 #include "Library/DMXEntityFixturePatch.h"
 #include "Library/DMXLibrary.h"
+#include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
 #include "SDMXChannelConnector.h"
 #include "SDMXFixturePatchFragment.h"

@@ -16,6 +16,7 @@
 #include "ScopedTransaction.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/StringOutputDevice.h"
 #include "UnrealExporter.h"
 #include "Editor/Transactor.h"
 #include "Editor/TransBuffer.h"
