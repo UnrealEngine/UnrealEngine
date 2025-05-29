@@ -1,49 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
 
 public class metis : ModuleRules
 {
-	public metis(ReadOnlyTargetRules Target) : base(Target)
-	{
-		Type = ModuleType.External;
+    protected string Version { get => Target.Platform == UnrealTargetPlatform.Win64 ? "5.2.1" : "5.1.0"; }
+    protected string VersionPath { get => Path.Combine(ModuleDirectory, Version); }
+    protected string LibraryPath { get => Path.Combine(VersionPath, Target.Platform == UnrealTargetPlatform.Win64 ? "lib" : "libmetis"); }
+    protected string BuildConfig { get => Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release"; }
 
-        string MetisPath = Target.UEThirdPartySourceDirectory + "metis/5.1.0";
+    public metis(ReadOnlyTargetRules Target) : base(Target)
+    {
+        Type = ModuleType.External;
 
-		PublicSystemIncludePaths.Add(MetisPath + "/include" );
+        PublicSystemIncludePaths.Add(Path.Combine(VersionPath, "include"));
 
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-            string LibFolder = "/libmetis";
-            if (LibFolder != "")
-            {
-                bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug);// && Target.bDebugBuildsActuallyUseDebugCRT);
-                string ConfigFolder = bDebug ? "/Debug" : "/Release";
-
-                PublicAdditionalLibraries.Add(MetisPath + LibFolder + ConfigFolder + "/metis.lib");
-            }
-        }
-		else if (Target.Platform == UnrealTargetPlatform.Mac)
+        if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-            string LibFolder = "/libmetis/Mac";
-            if (LibFolder != "")
-            {
-                bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug);// && Target.bDebugBuildsActuallyUseDebugCRT);
-                string ConfigFolder = bDebug ? "/Debug" : "/Release";
+            PrivateDependencyModuleNames.AddRange(
+                new string[] {
+                    "GKlib"
+                }
+            );
 
-                PublicAdditionalLibraries.Add(MetisPath + LibFolder + ConfigFolder + "/libmetis.a");
-            }
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, BuildConfig, "metis.lib"));
         }
-		else if (Target.Platform == UnrealTargetPlatform.Linux)
+        else if (Target.Platform == UnrealTargetPlatform.Mac)
         {
-            string LibFolder = "/libmetis/Linux/x86_64-unknown-linux-gnu";
-            if (LibFolder != "")
-            {
-                bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug);// && Target.bDebugBuildsActuallyUseDebugCRT);
-                string ConfigFolder = bDebug ? "/Debug" : "/Release";
-
-                PublicAdditionalLibraries.Add(MetisPath + LibFolder + ConfigFolder + "/libmetis.a");
-            }
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Mac", BuildConfig, "libmetis.a"));
+        }
+        else if (Target.Platform == UnrealTargetPlatform.Linux)
+        {
+            PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Linux", "x86_64-unknown-linux-gnu", BuildConfig, "libmetis.a"));
         }
     }
 }
