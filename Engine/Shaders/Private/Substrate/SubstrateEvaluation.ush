@@ -269,9 +269,9 @@ half Substrate_D_GGX_Aniso(float ax, float ay, float NoH, float XoH, float YoH)
 half Substrate_Vis_GGX(half Roughness, half a2, half NoV, half NoL)
 {
 #if SUBSTRATE_SHADING_QUALITY > 1
-	return Vis_SmithJoint(a2, NoV, NoL);
-#else
 	return Vis_SmithJointApprox(a2, NoV, NoL);
+#else
+	return Vis_SmithJoint(a2, NoV, NoL);
 #endif
 }
 

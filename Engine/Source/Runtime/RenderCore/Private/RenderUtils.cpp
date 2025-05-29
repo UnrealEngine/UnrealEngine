@@ -2094,6 +2094,13 @@ namespace Substrate
 		return CVarSubstrateRoughDiffuse.GetValueOnAnyThread() > 0;
 	}
 
+	bool IsRoughDiffuseEnabled(EShaderPlatform InPlatform)
+	{
+		// Variant for shader compilation per platform
+		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.RoughDiffuse"));
+		return CVar.Get(InPlatform) > 0;
+	}
+
 	bool IsGlintEnabled()
 	{
 		return IsSubstrateEnabled() && CVarSubstrateGlints.GetValueOnAnyThread() > 0;

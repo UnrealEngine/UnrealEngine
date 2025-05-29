@@ -3886,7 +3886,7 @@ void GlobalBeginCompileShader(
 			const bool bLowQuality = SubstrateShadingQuality > 1;
 			SET_SHADER_DEFINE(Input.Environment, USE_ACHROMATIC_BXDF_ENERGY, bLowQuality ? 1u : 0u);
 
-			const uint32 SubstrateSheenQuality = Substrate::GetSheenQuality();
+			const uint32 SubstrateSheenQuality = Substrate::GetSheenQuality(Target.GetPlatform());
 			Input.Environment.SetDefine(TEXT("SUBSTRATE_SHEEN_QUALITY"), bLowQuality ? 2 : SubstrateSheenQuality);
 
 			const uint32 SubstrateNormalQuality = Substrate::GetNormalQuality();
@@ -3938,7 +3938,7 @@ void GlobalBeginCompileShader(
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.RoughDiffuse"));
 		const bool bMaterialRoughDiffuse = CVar && CVar->GetInt() != 0;
-		const bool bSubstrateRoughDiffuse = Substrate::IsRoughDiffuseEnabled() && !Substrate::IsBackCompatibilityEnabled();
+		const bool bSubstrateRoughDiffuse = Substrate::IsRoughDiffuseEnabled(Target.GetPlatform()) && !Substrate::IsBackCompatibilityEnabled();
 		SET_SHADER_DEFINE(Input.Environment, MATERIAL_ROUGHDIFFUSE, (bSubstrate ? bSubstrateRoughDiffuse : bMaterialRoughDiffuse) ? 1 : 0);
 	}
 
