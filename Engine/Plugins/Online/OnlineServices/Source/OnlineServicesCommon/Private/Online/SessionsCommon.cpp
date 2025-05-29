@@ -372,20 +372,22 @@ namespace UE::Online {
 			return Op->GetHandle();
 		}
 
-		Op->Then([this, WeakThis = AsWeak(), ImplFunc](TOnlineAsyncOp<MethodStruct>& Op)
+		Op->Then([this, ImplFunc](TOnlineAsyncOp<MethodStruct>& Op)
 			{
-				if (TSharedPtr<ISessions> StrongThis = WeakThis.Pin())
+				const typename MethodStruct::Params& OpParams = Op.GetParams();
+
+				TPromise<void> Promise;
+				TFuture<void> Future = Promise.GetFuture();
+
+				if (TOptional<FOnlineError> StateCheck = CheckState(Op.GetParams()))
 				{
-					const typename MethodStruct::Params& OpParams = Op.GetParams();
-
-					if (TOptional<FOnlineError> StateCheck = CheckState(Op.GetParams()))
-					{
-						Op.SetError(MoveTemp(StateCheck.GetValue()));
-						return;
-					}
-
+					Op.SetError(MoveTemp(StateCheck.GetValue()));
+					Promise.EmplaceValue();
+				}
+				else
+				{
 					(this->*ImplFunc)(OpParams)
-						.Next([WeakOp = Op.AsWeak()](const TOnlineResult<MethodStruct>& Result)
+						.Next([WeakOp = Op.AsWeak(), MovedPromise = MoveTemp(Promise)](const TOnlineResult<MethodStruct>& Result) mutable
 							{
 								if (TOnlineAsyncOpPtr<MethodStruct> StrongOp = WeakOp.Pin())
 								{
@@ -398,8 +400,11 @@ namespace UE::Online {
 										StrongOp->SetError(FOnlineError(Result.GetErrorValue()));
 									}
 								}
+								MovedPromise.EmplaceValue();
 							});
 				}
+
+				return Future;
 			})
 			.Enqueue(bUseParallelQueue ? Services.GetParallelQueue() : GetSerialQueue());
 
@@ -736,7 +741,7 @@ namespace UE::Online {
 
 		FoundSession->SessionMembers.Emplace(Params.LocalAccountId);
 
-		return TOnlineResult<FAddSessionMember>();
+		return TOnlineResult<FAddSessionMember>(FAddSessionMember::Result());
 	}
 
 	TOptional<FOnlineError> FSessionsCommon::CheckParams(const FAddSessionMember::Params& Params) const
@@ -785,7 +790,7 @@ namespace UE::Online {
 
 		FoundSession->SessionMembers.Remove(Params.LocalAccountId);
 
-		return TOnlineResult<FRemoveSessionMember>();
+		return TOnlineResult<FRemoveSessionMember>(FRemoveSessionMember::Result());
 	}
 
 	TOptional<FOnlineError> FSessionsCommon::CheckParams(const FRemoveSessionMember::Params& Params) const

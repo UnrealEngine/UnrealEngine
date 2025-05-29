@@ -1477,7 +1477,7 @@ public:
 		{
 			const int32 StepToExecute = NextStep;
 			++NextStep;
-			if (StepToExecute < Steps.Num())
+			if (ensureMsgf(StepToExecute < Steps.Num(), TEXT("All OnlineAsyncOp steps completed but no error or result was set")))
 			{
 				Execute(Steps[StepToExecute]->GetExecutionPolicy(),
 					[this, StepToExecute, WeakThis = TWeakPtr<TOnlineAsyncOp<OpType>>(this->AsShared())]()
@@ -1496,7 +1496,7 @@ public:
 		if (!IsComplete())
 		{
 			const int32 StepToExecute = NextStep == 0 ? 0 : NextStep - 1;
-			if (StepToExecute < Steps.Num())
+			if (ensureMsgf(StepToExecute < Steps.Num(), TEXT("All OnlineAsyncOp steps completed but no error or result was set")))
 			{
 				Execute(Steps[StepToExecute]->GetExecutionPolicy(),
 					[this, StepToExecute, WeakThis = TWeakPtr<TOnlineAsyncOp<OpType>>(this->AsShared())]()
