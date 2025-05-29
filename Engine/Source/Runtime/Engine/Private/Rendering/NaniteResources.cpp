@@ -2526,6 +2526,10 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	bReverseCulling = false;// InComponent->bReverseCulling;
 
+#if RHI_RAYTRACING
+	bHasRayTracingRepresentation = IsRayTracingAllowed() && SkinnedAsset->GetSupportRayTracing();
+#endif
+
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();
 	UpdateLumenCardsFromBounds(bMostlyTwoSided);

@@ -808,7 +808,7 @@ public:
 
 	virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const;
 
-	virtual bool HasRayTracingRepresentation() const override { return true; }
+	virtual bool HasRayTracingRepresentation() const override { return bHasRayTracingRepresentation; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return !bDynamicRayTracingGeometry; }
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
@@ -853,6 +853,7 @@ protected:
 
 	uint8 bHasScale : 1 = false;
 	uint8 bDynamicRayTracingGeometry : 1 = true;
+	uint8 bHasRayTracingRepresentation : 1 = true;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FLinearColor> DebugDrawColor;
