@@ -6,7 +6,6 @@
 
 #include <StylusInput.h>
 #include <StylusInputUtils.h>
-#include <Windows/WindowsApplication.h>
 #include <Framework/Application/SlateApplication.h>
 
 #include "WintabAPI.h"

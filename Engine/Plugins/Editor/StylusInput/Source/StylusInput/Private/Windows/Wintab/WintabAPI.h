@@ -17,6 +17,7 @@
 #define PACKETDATA (/*PK_CONTEXT |*/ PK_STATUS | PK_TIME | /*PK_CHANGED |*/ PK_SERIAL_NUMBER | PK_CURSOR | PK_BUTTONS | PK_X | PK_Y | PK_Z | PK_NORMAL_PRESSURE | PK_TANGENT_PRESSURE | PK_ORIENTATION | PK_ROTATION)
 #define PACKETMODE PK_BUTTONS
 #include <PKTDEF.H>
+#undef INT // WINTAB.H defines an INT macro that collides with a macro definition in AllowWindowsPlatformTypes.h when using Unity builds.
 
 #define WTINFO_WORKAROUND_FOR_OUTPUT_BUFFER_SIZE_BUG 0
 
