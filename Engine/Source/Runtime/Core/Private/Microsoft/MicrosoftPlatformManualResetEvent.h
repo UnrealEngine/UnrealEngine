@@ -3,34 +3,57 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/MonotonicTime.h"
 
 #include <atomic>
-
-#define UE_API CORE_API
-
-namespace UE { struct FMonotonicTimePoint; }
 
 namespace UE::HAL::Private
 {
 
 /** @see FGenericPlatformManualResetEvent */
-class FMicrosoftPlatformManualResetEvent
+class FMicrosoftManualResetEvent
 {
 public:
-	FMicrosoftPlatformManualResetEvent() = default;
-	FMicrosoftPlatformManualResetEvent(const FMicrosoftPlatformManualResetEvent&) = delete;
-	FMicrosoftPlatformManualResetEvent& operator=(const FMicrosoftPlatformManualResetEvent&) = delete;
+	FMicrosoftManualResetEvent() = default;
+	FMicrosoftManualResetEvent(const FMicrosoftManualResetEvent&) = delete;
+	FMicrosoftManualResetEvent& operator=(const FMicrosoftManualResetEvent&) = delete;
 
-	void Reset() { bWait.store(true, std::memory_order_relaxed); }
+	inline void Reset()
+	{
+		bWait.store(true, std::memory_order_relaxed);
+	}
 
-	UE_API void Wait();
-	UE_API bool WaitUntil(FMonotonicTimePoint WaitTime);
-	UE_API void Notify();
+	inline bool Poll()
+	{
+		return !bWait.load(std::memory_order_acquire);
+	}
+
+	inline void Wait()
+	{
+		if (bWait.load(std::memory_order_acquire))
+		{
+			WaitSlow();
+		}
+	}
+
+	inline bool WaitFor(FMonotonicTimeSpan WaitTime)
+	{
+		return !bWait.load(std::memory_order_acquire) || WaitForSlow(WaitTime);
+	}
+
+	inline bool WaitUntil(FMonotonicTimePoint WaitTime)
+	{
+		return !bWait.load(std::memory_order_acquire) || WaitUntilSlow(WaitTime);
+	}
+
+	void Notify();
 
 private:
+	void WaitSlow();
+	bool WaitForSlow(FMonotonicTimeSpan WaitTime);
+	bool WaitUntilSlow(FMonotonicTimePoint WaitTime);
+
 	std::atomic<bool> bWait = true;
 };
 
 } // UE::HAL::Private
-
-#undef UE_API

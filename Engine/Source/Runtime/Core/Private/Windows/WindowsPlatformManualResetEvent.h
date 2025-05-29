@@ -4,4 +4,4 @@
 
 #include "Microsoft/MicrosoftPlatformManualResetEvent.h"
 
-namespace UE { using FPlatformManualResetEvent = UE::HAL::Private::FMicrosoftPlatformManualResetEvent; }
+namespace UE { using FPlatformManualResetEvent = UE::HAL::Private::FMicrosoftManualResetEvent; }
