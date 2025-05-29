@@ -149,6 +149,8 @@ public:
 	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
 	virtual bool ShowingContentVersePath() const override;
 	virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() override;
+	virtual const FString& GetUserFacingPluginName(const IPlugin& Plugin) const override;
+	virtual FString GetUserFacingPluginName(FStringView PluginName) const override;
 	virtual FString GetUserFacingLongPackagePath(FStringView LongPackagePath) const override;
 	virtual FString GetUserFacingLongPackageName(FName PackageName) const override;
 	virtual TArray<FString> GetUserFacingLongPackageNames(TConstArrayView<FName> PackageNames) const override;

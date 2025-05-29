@@ -6503,6 +6503,26 @@ UE::AssetTools::FShowingContentVersePath& UAssetToolsImpl::GetOnShowingContentVe
 	return ShowingContentVersePathDelegate;
 }
 
+const FString& UAssetToolsImpl::GetUserFacingPluginName(const IPlugin& Plugin) const
+{
+	if (!Plugin.GetVersePath().IsEmpty() && ShowingContentVersePath())
+	{
+		return Plugin.GetVersePath();
+	}
+
+	return Plugin.GetFriendlyName();
+}
+
+FString UAssetToolsImpl::GetUserFacingPluginName(FStringView PluginName) const
+{
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
+	{
+		return GetUserFacingPluginName(*Plugin);
+	}
+
+	return FString(PluginName);
+}
+
 FString UAssetToolsImpl::GetUserFacingLongPackagePath(FStringView LongPackagePath) const
 {
 	if (!LongPackagePath.IsEmpty() && ShowingContentVersePath())

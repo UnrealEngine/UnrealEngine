@@ -23,6 +23,7 @@ class IAssetTools;
 class IAssetTypeActions;
 class IClassTypeActions;
 class ILocalizedAssetTools;
+class IPlugin;
 class UFactory;
 class UAssetImportTask;
 class UAdvancedCopyCustomization;
@@ -676,6 +677,18 @@ public:
 
 	/** Delegate to control whether we are showing content Verse paths or not */
 	UE_INTERNAL virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given plugin.
+	 * Attempts to convert the folder to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual const FString& GetUserFacingPluginName(const IPlugin& Plugin) const = 0;
+
+	/**
+	 * Return the path to display to the user in editor UI for the given plugin.
+	 * Attempts to convert the folder to a Verse path if ShowingContentVersePath is true.
+	 */
+	UE_INTERNAL virtual FString GetUserFacingPluginName(FStringView PluginName) const = 0;
 
 	/**
 	 * Return the path to display to the user in editor UI for the given package path.
