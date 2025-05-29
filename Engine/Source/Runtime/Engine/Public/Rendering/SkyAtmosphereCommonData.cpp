@@ -25,6 +25,30 @@ FTentDistribution GetTentDistribution(const FSkyAtmosphereDynamicState& Ds)
 	return D;
 }
 
+
+void FAtmosphereSetup::ComputeAtmosphereVersion()
+{
+	uint32 Crc = 0;
+	Crc = FCrc::MemCrc32((void*)&BottomRadiusKm,					sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&TopRadiusKm,						sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&MultiScatteringFactor,				sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&RayleighScattering.R,				4 * sizeof(float),	Crc);
+	Crc = FCrc::MemCrc32((void*)&RayleighDensityExpScale,			sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&MieScattering.R,					4 * sizeof(float),	Crc);
+	Crc = FCrc::MemCrc32((void*)&MieExtinction.R,					4 * sizeof(float),	Crc);
+	Crc = FCrc::MemCrc32((void*)&MieAbsorption.R,					4 * sizeof(float),	Crc);
+	Crc = FCrc::MemCrc32((void*)&MieDensityExpScale,				sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&MiePhaseG,							sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionExtinction.R,			4 * sizeof(float),	Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionDensity0LayerWidth,		sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionDensity0ConstantTerm,	sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionDensity0LinearTerm,		sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionDensity1ConstantTerm,	sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&AbsorptionDensity1LinearTerm,		sizeof(float),		Crc);
+	Crc = FCrc::MemCrc32((void*)&GroundAlbedo.R,					4 * sizeof(float),	Crc);
+	TransmittanceAndMultiScatteringLUTsVersion = Crc;
+}
+
 template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereComponent)
 {
 	// Convert Tent distribution to linear curve coefficients.
@@ -117,6 +141,8 @@ template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereC
 	TransmittanceMinLightElevationAngle = SkyAtmosphereComponent.TransmittanceMinLightElevationAngle;
 
 	UpdateTransform(SkyAtmosphereComponent.GetComponentTransform(), uint8(SkyAtmosphereComponent.TransformMode));
+
+	ComputeAtmosphereVersion();
 }
 
 

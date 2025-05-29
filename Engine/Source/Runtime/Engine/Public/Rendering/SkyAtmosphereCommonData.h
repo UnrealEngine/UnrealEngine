@@ -58,6 +58,16 @@ struct FAtmosphereSetup
 	ENGINE_API void ComputeViewData(
 		const FVector& WorldCameraOrigin, const FVector& PreViewTranslation, const FVector3f& ViewForward, const FVector3f& ViewRight,
 		FVector3f& SkyCameraTranslatedWorldOrigin, FVector4f& SkyPlanetTranslatedWorldCenterAndViewHeight, FMatrix44f& SkyViewLutReferential) const;
+
+	uint32 GetTransmittanceAndMultiScatteringLUTsVersion() const
+	{
+		return TransmittanceAndMultiScatteringLUTsVersion;
+	}
+
+private:
+	uint32 TransmittanceAndMultiScatteringLUTsVersion; // A version to know if we have to recompute the transmittance and multiple scattering LUTs.
+
+	void ComputeAtmosphereVersion();
 };
 
 
