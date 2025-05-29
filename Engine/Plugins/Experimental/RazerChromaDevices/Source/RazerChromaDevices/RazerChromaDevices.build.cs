@@ -30,7 +30,7 @@ namespace UnrealBuildTool.Rules
 
 			// Determine if this platform can support Razer Chroma
 			// TODO: This check may need to get more complicated.
-			bool bPlatformSupportsChroma = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
+			bool bPlatformSupportsChroma = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && (Target.Architecture != UnrealArch.Arm64);
 			
 			// This module should _compile_ on all platforms, that way you can safely reference content 
 			// from it and packaged to all platforms still. But it should only actually attempt to run 
