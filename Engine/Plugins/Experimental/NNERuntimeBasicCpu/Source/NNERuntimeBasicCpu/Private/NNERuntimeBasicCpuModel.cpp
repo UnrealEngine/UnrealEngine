@@ -422,6 +422,105 @@ namespace UE::NNE::RuntimeBasic
 #endif
 		}
 
+		static inline void OperatorConv1d(
+			float* RESTRICT Output, 
+			const float* RESTRICT Input,
+			const float* RESTRICT Weights,
+			const float* RESTRICT Biases,
+			const uint32 BatchSize,
+			const uint32 InChannels,
+			const uint32 OutChannels,
+			const uint32 InputLength,
+			const uint32 KernelSize,
+			const uint32 Padding,
+			const FModelBuilder::EPaddingMode PaddingMode,
+			const uint32 OutputStride,
+			const uint32 InputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorConv1d);
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZES(Output, Input, (InputLength + 2 * Padding - KernelSize + 1) * OutChannels, InputLength * InChannels);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorConv1d(
+				Output,
+				Input,
+				Weights,
+				Biases,
+				BatchSize,
+				InChannels,
+				OutChannels,
+				InputLength,
+				KernelSize,
+				Padding,
+				static_cast<uint32>(PaddingMode),
+				OutputStride,
+				InputStride);
+#else
+			check(KernelSize <= InputLength + 2 * Padding);
+			const uint32 OutputLength = InputLength + 2 * Padding - KernelSize + 1;
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				const float* InputItr = Input + BatchIdx * InputStride;
+				float* OutputItr = Output + BatchIdx * OutputStride;
+				
+				for (uint32 OutChannelsIdx = 0; OutChannelsIdx < OutChannels; OutChannelsIdx++)
+				{
+					const float* WeightsItr = Weights + OutChannelsIdx * InChannels * KernelSize;
+					float* OutChannelsItr = OutputItr + OutChannelsIdx * OutputLength;
+					
+					for (uint32 OutputIdx = 0; OutputIdx < OutputLength; OutputIdx++)
+					{
+						float Sum = Biases[OutChannelsIdx];
+
+						for (uint32 InChannelsIdx = 0; InChannelsIdx < InChannels; InChannelsIdx++)
+						{
+							const float* WeightsInChannelsItr = WeightsItr + InChannelsIdx * KernelSize;
+							const float* InChannelsItr = InputItr + InChannelsIdx * InputLength;
+							
+							for (uint32 KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+							{
+								int32 Idx = static_cast<int32_t>(OutputIdx) + static_cast<int32_t>(KernelIdx) - static_cast<int32_t>(Padding);
+								float Val;
+
+								switch (PaddingMode)
+								{
+								case FModelBuilder::EPaddingMode::Circular:
+								{
+									Idx = Idx % static_cast<int32_t>(InputLength);
+									if (Idx < 0)
+									{
+										Idx += static_cast<int32_t>(InputLength);
+									}
+									Val = InChannelsItr[Idx];
+									break;
+								}
+								case FModelBuilder::EPaddingMode::Zeros:
+								{
+									if (Idx < 0 or Idx >= static_cast<int32_t>(InputLength))
+									{
+										Val = 0.f;
+									}
+									else
+									{
+										Val = InChannelsItr[Idx];
+									}
+									break;
+								}
+								default:
+								{
+									checkNoEntry();
+								}
+								}
+								Sum += Val * WeightsInChannelsItr[KernelIdx];
+							}
+						}
+						OutChannelsItr[OutputIdx] = Sum;
+					}
+				}
+			}
+#endif
+		}
+
 		static inline void OperatorLinear(
 			float* RESTRICT Output,
 			const float* RESTRICT Input,
@@ -1664,6 +1763,7 @@ namespace UE::NNE::RuntimeBasic
 			Residual = 26,
 			FiLM = 27,
 			GRUCell = 28,
+			Conv1d = 29,
 		};
 
 		//--------------------------------------------------------------------------
@@ -4985,6 +5085,144 @@ namespace UE::NNE::RuntimeBasic
 
 
 		//--------------------------------------------------------------------------
+
+		struct FConv1dLayer;
+
+		struct FConv1dInstance : public ILayerInstance
+		{
+			FConv1dInstance(const FConv1dLayer& InConv1dLayer);
+
+			void SetMaxBatchSize(const uint32 MaxBatchSize) override final;
+			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv1d; }
+
+			const FConv1dLayer& Conv1dLayer;
+			TSharedPtr<ILayerInstance> SubLayerInstance;
+			TArray<float> SubLayerOutputBuffer;
+		};
+
+		struct FConv1dLayer : public ILayer
+		{
+			virtual TSharedPtr<ILayerInstance> MakeInstance() const { return MakeShared<FConv1dInstance>(*this); };
+			virtual ELayerType GetLayerType() const override final { return ELayerType::Conv1d; }
+			virtual uint32 GetInputSize() const override final { return SubLayer->GetInputSize(); }
+			virtual uint32 GetOutputSize() const override final 
+			{ 
+				uint32 OutputLength = InputLength + 2 * Padding - KernelSize + 1;
+				return OutputLength * OutChannels;
+			}
+			uint32 GetPaddingMode() const { return static_cast<uint32_t>(PaddingMode); }
+			
+			void SerializationLoadPaddingMode(uint64& InOutOffset, TConstArrayView<uint8> Data) 
+			{
+				uint32 LoadedMode;
+				Serialization::Load(InOutOffset, LoadedMode, Data);
+				PaddingMode = static_cast<FModelBuilder::EPaddingMode>(LoadedMode);
+			}
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, InputLength);
+				Serialization::Size(InOutOffset, InChannels);
+				Serialization::Size(InOutOffset, OutChannels);
+				Serialization::Size(InOutOffset, KernelSize);
+				Serialization::Size(InOutOffset, Padding);
+				Serialization::Size(InOutOffset, GetPaddingMode());
+				Serialization::Size(InOutOffset, Weights);
+				Serialization::Size(InOutOffset, Biases);
+				Serialization::Size(InOutOffset, SubLayer);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, InputLength, Data);
+				Serialization::Load(InOutOffset, InChannels, Data);
+				Serialization::Load(InOutOffset, OutChannels, Data);
+				Serialization::Load(InOutOffset, KernelSize, Data);
+				Serialization::Load(InOutOffset, Padding, Data);
+				SerializationLoadPaddingMode(InOutOffset, Data);
+				Serialization::Load(InOutOffset, Weights, Data, KernelSize * InChannels * OutChannels);
+				Serialization::Load(InOutOffset, Biases, Data, OutChannels);
+				Serialization::Load(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, InputLength, Data);
+				Serialization::Save(InOutOffset, InChannels, Data);
+				Serialization::Save(InOutOffset, OutChannels, Data);
+				Serialization::Save(InOutOffset, KernelSize, Data);
+				Serialization::Save(InOutOffset, Padding, Data);
+				Serialization::Save(InOutOffset, GetPaddingMode(), Data);
+				Serialization::Save(InOutOffset, Weights, Data);
+				Serialization::Save(InOutOffset, Biases, Data);
+				Serialization::Save(InOutOffset, SubLayer, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FConv1dLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance && Instance->GetLayerType() == GetLayerType());
+
+				FConv1dInstance* Conv1dLayerInstance = StaticCast<FConv1dInstance*>(Instance);
+
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				SubLayer->Evaluate(
+					Conv1dLayerInstance->SubLayerInstance.Get(),
+					Conv1dLayerInstance->SubLayerOutputBuffer.GetData(),
+					InputBuffer,
+					BatchSize,
+					SubLayer->GetOutputSize(),
+					SubLayer->GetInputSize(),
+					SubLayer->GetOutputSize(), 
+					SubLayer->GetInputSize());
+
+				OperatorConv1d(
+					OutputBuffer,
+					Conv1dLayerInstance->SubLayerOutputBuffer.GetData(),
+					Weights.GetData(),
+					Biases.GetData(),
+					BatchSize,
+					InChannels,
+					OutChannels,
+					InputLength,
+					KernelSize,
+					Padding,
+					PaddingMode,
+					OutputBufferStride,
+					InputLength * InChannels);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+			uint32 InputLength, InChannels, OutChannels, KernelSize, Padding;
+			FModelBuilder::EPaddingMode PaddingMode;
+			TConstArrayView<float> Weights, Biases;
+			TSharedPtr<ILayer> SubLayer;
+		};
+
+		FConv1dInstance::FConv1dInstance(const FConv1dLayer& InConv1dLayer) : Conv1dLayer(InConv1dLayer)
+		{
+			SubLayerInstance = Conv1dLayer.SubLayer->MakeInstance();
+		}
+
+		void FConv1dInstance::SetMaxBatchSize(const uint32 MaxBatchSize)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FConv1dLayerInstance::SetMaxBatchSize);
+			SubLayerInstance->SetMaxBatchSize(MaxBatchSize);
+			SubLayerOutputBuffer.SetNumUninitialized(MaxBatchSize * Conv1dLayer.SubLayer->GetOutputSize(), EAllowShrinking::No);
+		}
+		
+		//--------------------------------------------------------------------------
 		// Layer Serialization
 		//--------------------------------------------------------------------------
 
@@ -5040,6 +5278,7 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::Residual: OutLayer = MakeShared<FResidualLayer>(); break;
 					case ELayerType::FiLM: OutLayer = MakeShared<FFiLMLayer>(); break;
 					case ELayerType::GRUCell: OutLayer = MakeShared<FGRUCellLayer>(); break;
+					case ELayerType::Conv1d: OutLayer = MakeShared<FConv1dLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -6226,6 +6465,39 @@ namespace UE::NNE::RuntimeBasic
 		Layer->ConditionLayer = Condition.Layer;
 		Layer->PostfixLayer = Postfix.Layer;
 		return StaticCastSharedPtr<Private::ILayer>(Layer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeConv1d(
+		const uint32 InputLength,
+		const uint32 InChannels,
+		const uint32 OutChannels,
+		const uint32 KernelSize,
+		const uint32 Padding,
+		const EPaddingMode PaddingMode,
+		const EActivationFunction ActivationFunction,
+		const TConstArrayView<float> Weights,
+		const TConstArrayView<float> Biases,
+		const FModelBuilderElement& SubLayer)
+	{
+		check(Weights.Num() == InChannels * OutChannels * KernelSize);
+		check(Biases.Num() == OutChannels);
+
+		const TSharedPtr<Private::FConv1dLayer> Conv1dLayer = MakeShared<Private::FConv1dLayer>();
+		Conv1dLayer->InputLength = InputLength;
+		Conv1dLayer->InChannels = InChannels;
+		Conv1dLayer->OutChannels = OutChannels;
+		Conv1dLayer->KernelSize = KernelSize;
+		Conv1dLayer->Padding = Padding;
+		Conv1dLayer->PaddingMode = PaddingMode;
+		Conv1dLayer->Weights = Weights;
+		Conv1dLayer->Biases = Biases;
+		Conv1dLayer->SubLayer = SubLayer.Layer;
+
+		TArray<FModelBuilderElement, TInlineAllocator<32>> Layers;
+		Layers.Emplace(StaticCastSharedPtr<Private::ILayer>(Conv1dLayer));
+		Layers.Emplace(MakeActivation(InputLength * OutChannels, ActivationFunction));
+		
+		return MakeSequence(Layers);
 	}
 
 	void FModelBuilder::Reset()

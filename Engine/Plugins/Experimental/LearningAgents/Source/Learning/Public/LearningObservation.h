@@ -22,10 +22,10 @@ namespace UE::Learning::Observation
 	enum class EType : uint8
 	{
 		// Empty Observation
-		Null		= 0,	
+		Null = 0,
 
 		// Vector of continuous float observations
-		Continuous	= 1,	
+		Continuous = 1,
 
 		// Set of exclusive discrete actions
 		DiscreteExclusive = 2,
@@ -40,7 +40,7 @@ namespace UE::Learning::Observation
 		NamedDiscreteInclusive = 5,
 
 		// Combination of multiple observations
-		And			= 6,
+		And = 6,
 
 		// Exclusive choice from a set of observations
 		OrExclusive = 7,
@@ -49,19 +49,22 @@ namespace UE::Learning::Observation
 		OrInclusive = 8,
 
 		// Fixed sized array of observations
-		Array		= 9,
+		Array = 9,
 
 		// Variable sized, unordered set of observations
-		Set			= 10,
+		Set = 10,
 
 		// Encoding of another observation 
-		Encoding	= 11,
+		Encoding = 11,
+
+		// 1d convolution of another observation 
+		Conv1d = 12,
 	};
 
 	/**
 	 * Observation Schema Element
 	 *
-	 * A single element in the observation schema representing a part of an observation. Internally this consists of a index used by the schema to 
+	 * A single element in the observation schema representing a part of an observation. Internally this consists of a index used by the schema to
 	 * look up the associated observation data and a generation id which can be used to check when this index is no longer valid.
 	 */
 	struct FSchemaElement { int32 Index = INDEX_NONE; uint32 Generation = INDEX_NONE; };
@@ -174,6 +177,13 @@ namespace UE::Learning::Observation
 		GELU = 3,
 	};
 
+	/** Enum of Padding Mode */
+	enum class EPaddingMode : uint8
+	{
+		Zeros = 0,
+		Circular = 1,
+	};
+
 	struct FSchemaEncodingParameters
 	{
 		// The sub-element.
@@ -189,11 +199,38 @@ namespace UE::Learning::Observation
 		EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ELU;
 	};
 
+	struct FSchemaConv1dParameters
+	{
+		// The sub-element.
+		FSchemaElement Element;
+
+		// Length of the 1d convolution input.
+		int32 InputLength;
+
+		// Number of input channels.
+		int32 InChannels;
+
+		// Number of output channels after convolution.
+		int32 OutChannels;
+
+		// Size of the convolving kernel.
+		int32 KernelSize;
+
+		// The amount of padding to add to both sides of the input.
+		int32 Padding;
+
+		// Zeros or Circular.
+		EPaddingMode PaddingMode = EPaddingMode::Zeros;
+
+		// The activation function to use for the convolution layer.
+		EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
+	};
+
 	/**
 	 * Observation Schema
 	 *
-	 * This object allows you to construct a description of the kind of observations you might want to provide as input to a policy. Internally this 
-	 * object contains a pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is 
+	 * This object allows you to construct a description of the kind of observations you might want to provide as input to a policy. Internally this
+	 * object contains a pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is
 	 * therefore required to access any data about the individual observation elements that are created.
 	 */
 	struct LEARNING_API FSchema
@@ -210,6 +247,7 @@ namespace UE::Learning::Observation
 		FSchemaElement CreateArray(const FSchemaArrayParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateSet(const FSchemaSetParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateConv1d(const FSchemaConv1dParameters Parameters, const FName Tag = NAME_None);
 
 		FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
@@ -222,6 +260,7 @@ namespace UE::Learning::Observation
 		FSchemaArrayParameters GetArray(const FSchemaElement Element) const;
 		FSchemaSetParameters GetSet(const FSchemaElement Element) const;
 		FSchemaEncodingParameters GetEncoding(const FSchemaElement Element) const;
+		FSchemaConv1dParameters GetConv1d(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
 		bool IsValid(const FSchemaElement Element) const;
@@ -325,6 +364,18 @@ namespace UE::Learning::Observation
 			EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ELU;
 		};
 
+		struct FConv1dData
+		{
+			int32 ElementIndex = INDEX_NONE;
+			int32 InputLength = INDEX_NONE;
+			int32 InChannels = INDEX_NONE;
+			int32 OutChannels = INDEX_NONE;
+			int32 KernelSize = INDEX_NONE;
+			int32 Padding = INDEX_NONE;
+			EPaddingMode PaddingMode = EPaddingMode::Zeros;
+			EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
+		};
+
 		uint32 Generation = 0;
 
 		/** These have entries for each Schema Element */
@@ -333,7 +384,7 @@ namespace UE::Learning::Observation
 		TArray<int32> ObservationVectorSizes;
 		TArray<int32> EncodedVectorSizes;
 		TArray<int32> TypeDataIndices;
-		
+
 		/** These are indexed based on the Type using TypeDataIndices */
 		TArray<FContinuousData> ContinuousData;
 		TArray<FDiscreteExclusiveData> DiscreteExclusiveData;
@@ -346,6 +397,7 @@ namespace UE::Learning::Observation
 		TArray<FArrayData> ArrayData;
 		TArray<FSetData> SetData;
 		TArray<FEncodingData> EncodingData;
+		TArray<FConv1dData> Conv1dData;
 
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
@@ -355,7 +407,7 @@ namespace UE::Learning::Observation
 	/**
 	 * Observation Object Element
 	 *
-	 * A single element in the observation object representing part of an observation. Internally this consists of a index used by the object to look 
+	 * A single element in the observation object representing part of an observation. Internally this consists of a index used by the object to look
 	 * up the associated observation data and a generation id which can be used to check when this index is no longer valid.
 	 */
 	struct FObjectElement { int32 Index = INDEX_NONE; uint32 Generation = INDEX_NONE; };
@@ -435,6 +487,12 @@ namespace UE::Learning::Observation
 		FObjectElement Element;
 	};
 
+	struct FObjectConv1dParameters
+	{
+		// Encoded sub-element.
+		FObjectElement Element;
+	};
+
 	/**
 	 * Observation Object
 	 *
@@ -456,6 +514,7 @@ namespace UE::Learning::Observation
 		FObjectElement CreateArray(const FObjectArrayParameters Parametes, const FName Tag = NAME_None);
 		FObjectElement CreateSet(const FObjectSetParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateConv1d(const FObjectConv1dParameters Parameters, const FName Tag = NAME_None);
 
 		FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -468,6 +527,7 @@ namespace UE::Learning::Observation
 		FObjectArrayParameters GetArray(const FObjectElement Element) const;
 		FObjectSetParameters GetSet(const FObjectElement Element) const;
 		FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
+		FObjectConv1dParameters GetConv1d(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		bool IsValid(const FObjectElement Element) const;

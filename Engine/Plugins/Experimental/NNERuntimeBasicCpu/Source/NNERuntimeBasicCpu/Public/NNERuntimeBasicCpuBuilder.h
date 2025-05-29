@@ -76,6 +76,15 @@ namespace UE::NNE::RuntimeBasic
 			KaimingUniform = 1,
 		};
 
+		/** Padding Mode for Convolutions */
+		enum class EPaddingMode : uint8
+		{
+			// The input will be padded with zeroes on both sides
+			Zeros = 0, 
+			// The input will be padded with wrap around values
+			Circular = 1,
+		};
+
 		/*
 		 * There is a clang compiler bug that requires the following classes to declare a default constructor in the cpp file as a workaround:
 		 * 
@@ -87,7 +96,7 @@ namespace UE::NNE::RuntimeBasic
 		struct FWeightInitializationSettings
 		{
 			// Workaround for clang compiler bug...
-			FWeightInitializationSettings();
+			UE_API FWeightInitializationSettings();
 
 			// Type of initialization to use
 			EWeightInitializationType Type = EWeightInitializationType::KaimingGaussian;
@@ -548,6 +557,30 @@ namespace UE::NNE::RuntimeBasic
 			const FModelBuilderElement& Prefix,
 			const FModelBuilderElement& Condition,
 			const FModelBuilderElement& Postfix);
+		
+		/**
+		 * Make a new 1D Convolution Layer.
+		 *
+		 * @param InputLength			Length of 1 dimensional input
+		 * @param InChannels			Number of channels in the input
+		 * @param OutChannels			Number of channels produced by the convolution
+		 * @param KernelSize			Size of the convolving kernel
+		 * @param Padding				The amount of padding added to both sides of the input
+		 * @param PaddingMode			"Zeros" or "Circular"
+		 * @param Weights				Convolutional layer weights
+		 * @param Biases				Convolutional layer biases
+		 */
+		UE_API FModelBuilderElement MakeConv1d(
+			const uint32 InputLength,
+			const uint32 InChannels,
+			const uint32 OutChannels,
+			const uint32 KernelSize,
+			const uint32 Padding, 
+			const EPaddingMode PaddingMode,
+			const EActivationFunction ActivationFunction, 
+			const TConstArrayView<float> Weights,
+			const TConstArrayView<float> Biases,
+			const FModelBuilderElement& SubLayer);
 
 	public:
 

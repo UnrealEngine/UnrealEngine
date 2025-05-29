@@ -298,6 +298,33 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+	FSchemaElement FSchema::CreateConv1d(const FSchemaConv1dParameters Parameters, const FName Tag)
+	{
+		FConv1dData ElementData;
+		ElementData.ElementIndex = SubElementObjects.Num();
+		ElementData.InputLength = Parameters.InputLength;
+		ElementData.InChannels = Parameters.InChannels;
+		ElementData.OutChannels = Parameters.OutChannels;
+		ElementData.KernelSize = Parameters.KernelSize;
+		ElementData.Padding = Parameters.Padding;
+		ElementData.PaddingMode = Parameters.PaddingMode;
+		ElementData.ActivationFunction = Parameters.ActivationFunction;
+
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.Element);
+
+		const int32 Index = Types.Add(EType::Conv1d);
+		Tags.Add(Tag);
+		
+		ObservationVectorSizes.Add(GetObservationVectorSize(Parameters.Element));
+		int32 OutputLength = Parameters.InputLength + 2 * Parameters.Padding - Parameters.KernelSize + 1;
+		EncodedVectorSizes.Add(OutputLength * Parameters.OutChannels);
+
+		TypeDataIndices.Add(Conv1dData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
 	bool FSchema::IsValid(const FSchemaElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -449,6 +476,23 @@ namespace UE::Learning::Observation
 		Parameters.Element = SubElementObjects[ElementData.ElementIndex];
 		Parameters.EncodingSize = ElementData.EncodingSize;
 		Parameters.LayerNum = ElementData.LayerNum;
+		Parameters.ActivationFunction = ElementData.ActivationFunction;
+		return Parameters;
+	}
+
+	FSchemaConv1dParameters FSchema::GetConv1d(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::Conv1d);
+		const FConv1dData& ElementData = Conv1dData[TypeDataIndices[Element.Index]];
+
+		FSchemaConv1dParameters Parameters;
+		Parameters.Element = SubElementObjects[ElementData.ElementIndex];
+		Parameters.InputLength = ElementData.InputLength;
+		Parameters.InChannels = ElementData.InChannels;
+		Parameters.OutChannels = ElementData.OutChannels;
+		Parameters.KernelSize = ElementData.KernelSize;
+		Parameters.Padding = ElementData.Padding;
+		Parameters.PaddingMode = ElementData.PaddingMode;
 		Parameters.ActivationFunction = ElementData.ActivationFunction;
 		return Parameters;
 	}
@@ -773,6 +817,28 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+	FObjectElement FObject::CreateConv1d(const FObjectConv1dParameters Parameters, const FName Tag)
+	{
+		check(IsValid(Parameters.Element));
+
+		const int32 Index = Types.Add(EType::Conv1d);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(1);
+
+		SubElementNames.Add(NAME_Name);
+		SubElementObjects.Add(Parameters.Element);
+
+		return { Index, Generation };
+	}
+
 	bool FObject::IsValid(const FObjectElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -892,6 +958,15 @@ namespace UE::Learning::Observation
 		return Parameters;
 	}
 
+	FObjectConv1dParameters FObject::GetConv1d(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::Conv1d);
+
+		FObjectConv1dParameters Parameters;
+		Parameters.Element = SubElementObjects[SubElementDataOffsets[Element.Index]];
+		return Parameters;
+	}
+
 	uint32 FObject::GetGeneration() const
 	{
 		return Generation;
@@ -957,6 +1032,16 @@ namespace UE::Learning::Observation
 			case EEncodingActivationFunction::TanH: return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
 			case EEncodingActivationFunction::GELU: return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
 			default: checkNoEntry(); return NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
+			}
+		}
+
+		static inline NNE::RuntimeBasic::FModelBuilder::EPaddingMode GetNNEPaddingMode(const EPaddingMode PaddingMode)
+		{
+			switch (PaddingMode)
+			{
+			case EPaddingMode::Zeros: return NNE::RuntimeBasic::FModelBuilder::EPaddingMode::Zeros;
+			case EPaddingMode::Circular: return NNE::RuntimeBasic::FModelBuilder::EPaddingMode::Circular;
+			default: checkNoEntry(); return NNE::RuntimeBasic::FModelBuilder::EPaddingMode::Zeros;
 			}
 		}
 
@@ -1083,6 +1168,19 @@ namespace UE::Learning::Observation
 		{
 			const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
 			return GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt);
+		}
+
+		case EType::Conv1d:
+		{
+			const FSchemaConv1dParameters Parameters = Schema.GetConv1d(SchemaElement);
+			return Private::HashCombine({
+				Hash, 
+				Private::HashInt(Parameters.InputLength), 
+				Private::HashInt(Parameters.InChannels), 
+				Private::HashInt(Parameters.OutChannels), 
+				Private::HashInt(Parameters.KernelSize),
+				Private::HashInt(Parameters.Padding),
+				GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
 		}
 
 		default:
@@ -1230,6 +1328,19 @@ namespace UE::Learning::Observation
 			return false;
 		}
 
+		case EType::Conv1d:
+		{
+			const FSchemaConv1dParameters ParametersA = SchemaA.GetConv1d(SchemaElementA);
+			const FSchemaConv1dParameters ParametersB = SchemaB.GetConv1d(SchemaElementB);
+
+			return (ParametersA.InputLength == ParametersB.InputLength)
+				&& (ParametersA.InChannels == ParametersB.InChannels)
+				&& (ParametersA.OutChannels == ParametersB.OutChannels)
+				&& (ParametersA.KernelSize == ParametersB.KernelSize)
+				&& (ParametersA.Padding == ParametersB.Padding)
+				&& AreSchemaObjectsCompatible(SchemaA, ParametersA.Element, SchemaB, ParametersB.Element);
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -1350,7 +1461,7 @@ namespace UE::Learning::Observation
 
 				switch (NetworkSettings.WeightInitialization)
 				{
-				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
 					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
 				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
 					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
@@ -1389,7 +1500,7 @@ namespace UE::Learning::Observation
 
 				switch (NetworkSettings.WeightInitialization)
 				{
-				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
 					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
 				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
 					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
@@ -1439,7 +1550,7 @@ namespace UE::Learning::Observation
 
 			switch (NetworkSettings.WeightInitialization)
 			{
-			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
 			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
@@ -1475,7 +1586,7 @@ namespace UE::Learning::Observation
 
 			switch (NetworkSettings.WeightInitialization)
 			{
-			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
 			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
 				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
@@ -1494,6 +1605,38 @@ namespace UE::Learning::Observation
 					LinearLayerSettings)
 				});
 
+			break;
+		}
+
+		case EType::Conv1d:
+		{
+			const FSchemaConv1dParameters Parameters = Schema.GetConv1d(SchemaElement);
+			const int32 SubElementEncodedSize = Schema.GetEncodedVectorSize(Parameters.Element);
+			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
+			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
+			
+			NNE::RuntimeBasic::FModelBuilder::FWeightInitializationSettings WeightInitializationSettings;
+			switch (NetworkSettings.WeightInitialization)
+			{
+			case EWeightInitialization::KaimingGaussian: WeightInitializationSettings.Type =
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+			case EWeightInitialization::KaimingUniform: WeightInitializationSettings.Type =
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+			default: checkNoEntry();
+			}
+
+			OutElement = Builder.MakeConv1d(
+				Parameters.InputLength,
+				Parameters.InChannels,
+				Parameters.OutChannels,
+				Parameters.KernelSize,
+				Parameters.Padding,
+				Private::GetNNEPaddingMode(Parameters.PaddingMode),
+				Private::GetNNEActivationFunction(Parameters.ActivationFunction),
+				Builder.MakeInitialWeights(Parameters.InChannels * Parameters.KernelSize, Parameters.OutChannels, WeightInitializationSettings),
+				Builder.MakeInitialBiases(Parameters.OutChannels, WeightInitializationSettings),
+				BuilderSubElement);
+			
 			break;
 		}
 
@@ -1814,6 +1957,21 @@ namespace UE::Learning::Observation
 		{
 			const FSchemaEncodingParameters SchemaParameters = Schema.GetEncoding(SchemaElement);
 			const FObjectEncodingParameters ObjectParameters = Object.GetEncoding(ObjectElement);
+
+			SetVectorFromObject(
+				OutObservationVector,
+				Schema,
+				SchemaParameters.Element,
+				Object,
+				ObjectParameters.Element);
+
+			return;
+		}
+
+		case EType::Conv1d:
+		{
+			const FSchemaConv1dParameters SchemaParameters = Schema.GetConv1d(SchemaElement);
+			const FObjectConv1dParameters ObjectParameters = Object.GetConv1d(ObjectElement);
 
 			SetVectorFromObject(
 				OutObservationVector,
@@ -2158,6 +2316,22 @@ namespace UE::Learning::Observation
 			return;
 		}
 
+		case EType::Conv1d:
+		{
+			const FSchemaConv1dParameters Parameters = Schema.GetConv1d(SchemaElement);
+
+			FObjectElement SubElement;
+			GetObjectFromVector(
+				OutObject,
+				SubElement,
+				Schema,
+				Parameters.Element,
+				ObservationVector);
+
+			OutObjectElement = OutObject.CreateConv1d({ SubElement }, SchemaElementTag);
+			return;
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -2317,7 +2491,7 @@ namespace UE::Learning::Observation
 			{
 				AddGaussianNoiseToVector(
 					InOutRandomState,
-					InOutObservationVector.Slice(ElementIdx* SubElementSize, SubElementSize),
+					InOutObservationVector.Slice(ElementIdx * SubElementSize, SubElementSize),
 					Schema,
 					Parameters.Element,
 					NoiseScale);
@@ -2360,6 +2534,18 @@ namespace UE::Learning::Observation
 				InOutObservationVector,
 				Schema,
 				Schema.GetEncoding(SchemaElement).Element,
+				NoiseScale);
+
+			return;
+		}
+
+		case EType::Conv1d:
+		{
+			AddGaussianNoiseToVector(
+				InOutRandomState,
+				InOutObservationVector,
+				Schema,
+				Schema.GetConv1d(SchemaElement).Element,
 				NoiseScale);
 
 			return;

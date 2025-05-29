@@ -112,6 +112,14 @@ enum class ELearningAgentsOptionalObservation : uint8
 	Valid,
 };
 
+/** Padding Modes for Convolutions. */
+UENUM(BlueprintType, Category = "LearningAgents")
+enum class ELearningAgentsPaddingMode : uint8
+{
+	Zeros = 0	UMETA(DisplayName = "Zeros"),
+	Circular = 1	UMETA(DisplayName = "Circular"),
+};
+
 UCLASS()
 class LEARNINGAGENTS_API ULearningAgentsObservations : public UBlueprintFunctionLibrary
 {
@@ -523,6 +531,21 @@ public:
 	static FLearningAgentsObservationSchemaElement SpecifyBoolObservation(ULearningAgentsObservationSchema* Schema, const FName Tag = TEXT("BoolObservation"));
 
 	/**
+	 * Specifies a new 1d convolution observation of another observation.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param Element The sub-observation to be convolved.
+	 * @param InputLength Length of the convolution input.
+	 * @param InChannels Number of channels in the input.
+	 * @param OutChannels Number of channels produced by the convolution.
+	 * @param KernelSize Size of the convolving kernel.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 9))
+	static FLearningAgentsObservationSchemaElement SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag = TEXT("Conv1dObservation"));
+
+	/**
 	 * Specifies a new float observation. A simple observation which can be used as a catch-all for situations where a
 	 * type-specific observation does not exist.
 	 *
@@ -653,6 +676,17 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1))
 	static FLearningAgentsObservationSchemaElement SpecifyProportionAlongRayObservation(ULearningAgentsObservationSchema* Schema, const FName Tag = TEXT("ProportionAlongRayObservation"));
+	
+	/**
+	 * Specifies a new LiDAR observation. This observes how far a you can travel along a ray before collision. Rays that can travel 
+	 * the full distance are encoded as one, while rays that collide instantly are encoded as zero.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1))
+	static FLearningAgentsObservationSchemaElement SpecifyLidarObservation(ULearningAgentsObservationSchema* Schema, const FName Tag = TEXT("LidarObservation"));
 
 public:
 
@@ -1235,6 +1269,17 @@ public:
 		const FLinearColor VisualLoggerColor = FLinearColor::Red);
 
 	/**
+	 * Make a new 1d convolution observation.
+	 *
+	 * @param Object The Observation Object
+	 * @param Element The Observation Element to be encoded.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	static FLearningAgentsObservationObjectElement MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv1dObservation"));
+
+
+	/**
 	 * Make a new float observation.
 	 *
 	 * @param Object The Observation Object
@@ -1618,6 +1663,38 @@ public:
 		const FVector VisualLoggerLocation = FVector::ZeroVector,
 		const FLinearColor VisualLoggerColor = FLinearColor::Red);
 
+	/**
+	 * Make a new LiDAR observation. 
+	 *
+	 * @param Object The Observation Object
+	 * @param RayStart The local ray start location.
+	 * @param RayEnd The local ray end location.
+	 * @param RayTransform The transform to use to transform the local ray starts and ends into the world space.
+	 * @param CollisionChannel The collision channel to collide against.
+	 * @param ActorToIgnore The actor to ignore in the raycast.
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
+	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
+	 * @param VisualLoggerAgentId The agent id associated with this observation.
+	 * @param VisualLoggerLocation A location for the visual logger information in the world.
+	 * @param VisualLoggerColor The color for the visual logger display.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6, DefaultToSelf = "VisualLoggerListener"))
+	static FLearningAgentsObservationObjectElement MakeLidarObservation(
+		ULearningAgentsObservationObject* Object,
+		const FVector RayStart,
+		const FVector RayEnd,
+		const FTransform RayTransform = FTransform(),
+		const ECollisionChannel CollisionChannel = ECollisionChannel::ECC_WorldStatic,
+		const AActor* ActorToIgnore = nullptr,
+		const FName Tag = TEXT("LidarObservation"),
+		const bool bVisualLoggerEnabled = false,
+		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
+		const int32 VisualLoggerAgentId = -1,
+		const FVector VisualLoggerLocation = FVector::ZeroVector,
+		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+
 public:
 
 	// Get Basic Observations
@@ -1782,6 +1859,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
 	static bool GetProportionAlongRayObservation(float& OutProportion, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("ProportionAlongRayObservation"));
 
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static bool GetConv1dObservation(FLearningAgentsObservationObjectElement& OutElement, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("Conv1dObservation"));
 };
 
 

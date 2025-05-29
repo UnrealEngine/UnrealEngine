@@ -415,6 +415,18 @@ namespace UE::Learning::Agents::Observation::Private
 				ObjectParameters.Element);
 		}
 
+		case Learning::Observation::EType::Conv1d:
+		{
+			const Learning::Observation::FSchemaConv1dParameters SchemaParameters = Schema.GetConv1d(SchemaElement);
+			const Learning::Observation::FObjectConv1dParameters ObjectParameters = Object.GetConv1d(ObjectElement);
+
+			return ValidateObservationObjectMatchesSchema(
+				Schema,
+				SchemaParameters.Element,
+				Object,
+				ObjectParameters.Element);
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -574,6 +586,16 @@ namespace UE::Learning::Agents::Observation::Private
 			FMath::Exp(V.X),
 			FMath::Exp(V.Y),
 			FMath::Exp(V.Z));
+	}
+
+	static inline Learning::Observation::EPaddingMode GetPaddingMode(const ELearningAgentsPaddingMode PaddingMode)
+	{
+		switch (PaddingMode)
+		{
+		case ELearningAgentsPaddingMode::Zeros: return Learning::Observation::EPaddingMode::Zeros;
+		case ELearningAgentsPaddingMode::Circular: return Learning::Observation::EPaddingMode::Circular;
+		default: checkNoEntry(); return Learning::Observation::EPaddingMode::Zeros;
+		}
 	}
 
 	static inline Learning::Observation::EEncodingActivationFunction GetEncodingActivationFunction(const ELearningAgentsActivationFunction ActivationFunction)
@@ -1203,6 +1225,63 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyBool
 	return SpecifyContinuousObservation(Schema, 1, 1.0f, Tag);
 }
 
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv1dObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 InputLength, const int32 InChannels, const int32 OutChannels, const int32 KernelSize, const int32 Padding, const ELearningAgentsPaddingMode PaddingMode, const ELearningAgentsActivationFunction ActivationFunction, const FName Tag /*= TEXT("Conv1dObservation")*/)
+{
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Object."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (InputLength < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InputLength '%i' - must be greater than zero."), InputLength);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (InChannels < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), InChannels);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (OutChannels < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), OutChannels);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (KernelSize < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), KernelSize);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (Padding < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Padding);
+		return FLearningAgentsObservationSchemaElement();
+	}
+	if (KernelSize > InputLength + 2 * Padding)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid KernelSize '%i' - Kernel size is too large."), KernelSize);
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	return { Schema->ObservationSchema.CreateConv1d(
+	{
+		Element.SchemaElement,
+		InputLength,
+		InChannels,
+		OutChannels,
+		KernelSize,
+		Padding,
+		UE::Learning::Agents::Observation::Private::GetPaddingMode(PaddingMode),
+		UE::Learning::Agents::Observation::Private::GetEncodingActivationFunction(ActivationFunction)
+	},
+	Tag) };
+}
+
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyFloatObservation(ULearningAgentsObservationSchema* Schema, const float FloatScale, const FName Tag)
 {
 	return SpecifyContinuousObservation(Schema, 1, FloatScale, Tag);
@@ -1280,6 +1359,11 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyDire
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyProportionAlongRayObservation(ULearningAgentsObservationSchema* Schema, const FName Tag)
+{
+	return SpecifyFloatObservation(Schema, 1.0f, Tag);
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyLidarObservation(ULearningAgentsObservationSchema* Schema, const FName Tag)
 {
 	return SpecifyFloatObservation(Schema, 1.0f, Tag);
 }
@@ -2111,6 +2195,23 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeBoolObs
 	return MakeContinuousObservationFromArrayView(Object, { EncodedBool }, Tag);
 }
 
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv1dObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag /*= TEXT("Conv1dObservation")*/)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeConv1dObservation: Object is nullptr."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeConv1dObservation: Invalid Observation Object."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	return { Object->ObservationObject.CreateConv1d({ Element.ObjectElement }, Tag) };
+}
+
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeFloatObservation(
 	ULearningAgentsObservationObject* Object,
 	const float Value,
@@ -2724,6 +2825,85 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeProport
 	return MakeFloatObservation(Object, Encoded, Tag);
 }
 
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeLidarObservation(
+	ULearningAgentsObservationObject* Object, 
+	const FVector RayStart,
+	const FVector RayEnd,
+	const FTransform RayTransform, 
+	const ECollisionChannel CollisionChannel, 
+	const AActor* ActorToIgnore,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	const FVector RayStartWorld = RayTransform.TransformPosition(RayStart);
+	const FVector RayEndWorld = RayTransform.TransformPosition(RayEnd);
+	const float RayRange = FVector::Dist(RayEndWorld, RayStartWorld);
+
+	if (RayRange <= 0)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeLiDARObservation: Ray range cannot be 0."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	FCollisionObjectQueryParams ObjectQueryParams;
+	ObjectQueryParams.AddObjectTypesToQuery(CollisionChannel);
+
+	FCollisionQueryParams TraceParams;
+	TraceParams.AddIgnoredActor(ActorToIgnore);
+
+	FHitResult TraceHit;
+	const bool bHit = Object->GetWorld()->LineTraceSingleByObjectType(TraceHit, RayStartWorld, RayEndWorld, ObjectQueryParams, TraceParams);
+
+	const float Encoded = bHit ? TraceHit.Distance / RayRange : 1.0f; 
+
+#if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
+	if (bVisualLoggerEnabled && VisualLoggerListener)
+	{
+		const ULearningAgentsVisualLoggerObject* VisualLoggerObject = VisualLoggerListener->GetOrAddVisualLoggerObject(Tag);
+
+		UE_LEARNING_AGENTS_VLOG_SEGMENT(VisualLoggerObject, LogLearning, Display,
+			RayStartWorld,
+			RayEndWorld,
+			VisualLoggerColor.ToFColor(true),
+			TEXT(""));
+
+		if (bHit)
+		{
+			UE_LEARNING_AGENTS_VLOG_LOCATION(VisualLoggerObject, LogLearning, Display,
+				TraceHit.Location,
+				10.f,
+				VisualLoggerColor.ToFColor(true),
+				TEXT(""));
+		}
+
+		UE_LEARNING_AGENTS_VLOG_TRANSFORM(VisualLoggerObject, LogLearning, Display,
+			RayTransform.GetTranslation(),
+			RayTransform.GetRotation(),
+			VisualLoggerColor.ToFColor(true),
+			TEXT(""));
+
+		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
+			VisualLoggerColor.ToFColor(true),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nRay Start: [% 6.1f % 6.1f % 6.1f]\nRay End: [% 6.1f % 6.1f % 6.1f]\nRay Start World: [% 6.1f % 6.1f % 6.1f]\nRay End World: [% 6.1f % 6.1f % 6.1f]\nCollision Channel: [%s]\nHit: [%s]\nEncoded: [% 6.2f]"),
+			*VisualLoggerListener->GetName(),
+			*Tag.ToString(),
+			VisualLoggerAgentId,
+			RayStart.X, RayStart.Y, RayStart.Z,
+			RayEnd.X, RayEnd.Y, RayEnd.Z,
+			RayStartWorld.X, RayStartWorld.Y, RayStartWorld.Z,
+			RayEndWorld.X, RayEndWorld.Y, RayEndWorld.Z,
+			*StaticEnum<ECollisionChannel>()->GetNameStringByValue(CollisionChannel),
+			bHit ? TEXT("true") : TEXT("false"),
+			Encoded);
+	}
+#endif
+
+	return MakeFloatObservation(Object, Encoded, Tag);
+}
 
 bool ULearningAgentsObservations::GetNullObservation(const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
 {
@@ -4364,6 +4544,42 @@ bool ULearningAgentsObservations::GetProportionAlongRayObservation(float& OutPro
 	}
 
 	OutProportion = 1.0f - OutProportion;
+	return true;
+}
+
+bool ULearningAgentsObservations::GetConv1dObservation(FLearningAgentsObservationObjectElement& OutElement, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Object is nullptr."));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Invalid Observation Object."));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetConv1dObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Conv1d)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Conv1d));
+		OutElement = FLearningAgentsObservationObjectElement();
+		return false;
+	}
+
+	OutElement = { Object->ObservationObject.GetConv1d(Element.ObjectElement).Element };
+
 	return true;
 }
 

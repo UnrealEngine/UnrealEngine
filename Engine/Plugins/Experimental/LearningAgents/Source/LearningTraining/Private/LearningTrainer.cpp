@@ -102,7 +102,6 @@ namespace UE::Learning
 
 namespace UE::Learning::Trainer
 {
-
 	TSharedPtr<FJsonObject> ConvertObservationSchemaToJSON(
 		const Observation::FSchema& ObservationSchema,
 		const Observation::FSchemaElement& ObservationSchemaElement)
@@ -264,6 +263,20 @@ namespace UE::Learning::Trainer
 
 			Object->SetStringField(TEXT("Type"), TEXT("Encoding"));
 			Object->SetNumberField(TEXT("EncodingSize"), Parameters.EncodingSize);
+			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
+			break;
+		}
+
+		case Observation::EType::Conv1d:
+		{
+			const Observation::FSchemaConv1dParameters Parameters = ObservationSchema.GetConv1d(ObservationSchemaElement);
+			Object->SetStringField(TEXT("Type"), TEXT("Conv1d"));
+			Object->SetNumberField(TEXT("InputLength"), Parameters.InputLength);
+			Object->SetNumberField(TEXT("InChannels"), Parameters.InChannels);
+			Object->SetNumberField(TEXT("OutChannels"), Parameters.OutChannels);
+			Object->SetNumberField(TEXT("KernelSize"), Parameters.KernelSize);
+			Object->SetNumberField(TEXT("Padding"), Parameters.Padding);
+			Object->SetNumberField(TEXT("PaddingMode"), (uint32)Parameters.Padding);
 			Object->SetObjectField(TEXT("Element"), ConvertObservationSchemaToJSON(ObservationSchema, Parameters.Element));
 			break;
 		}
@@ -671,6 +684,18 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
 
 			if (Object->GetStringField(TEXT("Type")) != TEXT("Encoding"))
+			{
+				return false;
+			}
+
+			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+		}
+
+		case Observation::EType::Conv1d:
+		{
+			const Observation::FSchemaConv1dParameters Parameters = ObservationSchema.GetConv1d(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("Conv1d"))
 			{
 				return false;
 			}

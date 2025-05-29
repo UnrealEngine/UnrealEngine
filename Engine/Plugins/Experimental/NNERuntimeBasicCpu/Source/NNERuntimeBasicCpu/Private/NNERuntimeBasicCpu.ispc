@@ -691,3 +691,66 @@ export void NNERuntimeBasicCPUOperatorLayerFiLM(
 			Condition[BatchIdx * ConditionStride + InputOutputNum + Idx];
 	}
 }
+
+export void NNERuntimeBasicCPUOperatorConv1d(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const float Weights[],
+	uniform const float Biases[],
+	uniform const int BatchNum,
+	uniform const int InChannelsNum,
+	uniform const int OutChannelsNum,
+	uniform const int InputNum,
+	uniform const int KernelSize,
+	uniform const int Padding,
+	uniform const int PaddingMode,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	uniform int OutputNum = InputNum + 2 * Padding - KernelSize + 1;
+
+	for (uniform int BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
+	{
+		uniform const float* InputItr = Input + BatchIdx * InputStride;
+		uniform float* OutputItr = Output + BatchIdx * OutputStride;
+
+		for (uniform int OutChannelsIdx = 0; OutChannelsIdx < OutChannelsNum; OutChannelsIdx++)
+		{
+			uniform const float* WeightsItr = Weights + OutChannelsIdx * InChannelsNum * KernelSize;
+			uniform float* OutChannelsItr = OutputItr + OutChannelsIdx * OutputNum;
+			uniform float Bias = Biases[OutChannelsIdx];
+
+			foreach (OutputIdx = 0 ... OutputNum)
+			{
+				float Sum = Bias;
+
+				for (uniform int InChannelsIdx = 0; InChannelsIdx < InChannelsNum; InChannelsIdx++)
+				{
+					uniform const float* WeightsInChannelsItr = WeightsItr + InChannelsIdx * KernelSize;
+					uniform const float* InChannelsItr = InputItr + InChannelsIdx * InputNum;
+
+					if (PaddingMode == 0) //Zeros
+					{
+						for (uniform int KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+						{
+							int Idx = OutputIdx + KernelIdx - Padding;
+							float Val = (Idx < 0 || Idx >= InputNum) ? 0.0f : InChannelsItr[Idx];
+							Sum += Val * WeightsInChannelsItr[KernelIdx];
+						}
+					}
+					else if (PaddingMode == 1) //Circular
+					{
+						for (uniform int KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+						{
+							int Idx = OutputIdx + KernelIdx - Padding;
+							Idx = Idx % InputNum;
+							if (Idx < 0) {Idx += InputNum;}
+							Sum += InChannelsItr[Idx] * WeightsInChannelsItr[KernelIdx];
+						}
+					}
+				}
+				OutChannelsItr[OutputIdx] = Sum;
+			}
+		}
+	}
+}
