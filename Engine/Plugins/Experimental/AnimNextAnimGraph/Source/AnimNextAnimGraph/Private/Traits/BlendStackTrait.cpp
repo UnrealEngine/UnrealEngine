@@ -9,6 +9,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Injection/ModuleInjectionDataInterfaceAdapter.h"
+#include <limits>
 #include "Logging/StructuredLog.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/ExecutionContext.h"
@@ -379,7 +380,7 @@ namespace UE::AnimNext
 			}
 			else
 			{
-				return FTimelineState(ActiveGraph.Lifetime, INFINITY, 1.0f, false);
+				return FTimelineState(ActiveGraph.Lifetime, std::numeric_limits<float>::infinity(), 1.0f, false);
 			}
 		}
 

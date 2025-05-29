@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimSequenceBase.h"
+#include <limits>
 #include "Misc/MemStack.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
@@ -95,7 +96,7 @@ namespace UE::AnimNext
 			{
 				return Duration != 0.0f ? FMath::Clamp(Position / Duration, 0.0f, 1.0f) : 0.0f;
 			}
-			return INFINITY;
+			return std::numeric_limits<float>::infinity();
 		}
 
 		// Returns the time left to play in the timeline
@@ -106,7 +107,7 @@ namespace UE::AnimNext
 			{
 				return PlayRate >= 0.0f ? (Duration - Position) : Position;
 			}
-			return INFINITY;
+			return std::numeric_limits<float>::infinity();
 		}
 
 		// Returns the timeline duration in seconds
@@ -120,7 +121,7 @@ namespace UE::AnimNext
 		bool IsLooping() const { return bIsLooping; }
 
 		// Returns whether or not this timeline is finite
-		bool IsFinite() const { return Duration != INFINITY; }
+		bool IsFinite() const { return Duration != std::numeric_limits<float>::infinity(); }
 
 		// Creates a new instance of the timeline state with the supplied debug name
 		[[nodiscard]] FTimelineState WithDebugName(FName InDebugName) const

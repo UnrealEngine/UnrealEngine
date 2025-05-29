@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 #include "Spline.h"
 #include "InterpolationPolicies.h"
 #include "SplineMath.h"
@@ -1090,7 +1091,7 @@ protected:
             // Try moving left if still in valid range
             if (bSearchLeft)
             {
-                Left = std::nextafter(Left, -INFINITY);
+                Left = std::nextafter(Left, -std::numeric_limits<float>::infinity());
                 
                 // Stop if we've moved outside the parameter space
                 if (Left < ParamSpace.Min)
@@ -1119,7 +1120,7 @@ protected:
             // Try moving right if still in valid range
             if (bSearchRight)
             {
-                Right = std::nextafter(Right, INFINITY);
+                Right = std::nextafter(Right, std::numeric_limits<float>::infinity());
                 
                 // Stop if we've moved outside the parameter space
                 if (Right > ParamSpace.Max)

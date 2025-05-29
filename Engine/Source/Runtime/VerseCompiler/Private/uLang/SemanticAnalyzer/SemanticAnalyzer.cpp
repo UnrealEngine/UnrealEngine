@@ -10048,7 +10048,7 @@ private:
 
                 if (&Expression.As<CExprIdentifierData>()->_DataDefinition == _Program->_InfDefinition)
                 {
-                    BoundOut = IsNegative ? -INFINITY : INFINITY;
+                    BoundOut = IsNegative ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
                     return true;
                 }
             }
