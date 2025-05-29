@@ -693,19 +693,19 @@ TArray<FGuid> UMetaSoundSettings::GeneratePageOrderInternal(const FName& InPlatf
 	constexpr bool bReverse = true;
 	bool bFoundTargetPage = false;
 
-	IteratePageSettings([&](const FMetaSoundPageSettings& PageSettings)
+	IteratePageSettings([&](const FMetaSoundPageSettings& InPageSettings)
 	{
-		bFoundTargetPage |= PageSettings.UniqueId == InTargetPageID;
+		bFoundTargetPage |= InPageSettings.UniqueId == InTargetPageID;
 		if (bFoundTargetPage)
 		{
 #if WITH_EDITOR
-			const bool bIsCooked = !PageSettings.GetExcludeFromCook(InPlatformName);
+			const bool bIsCooked = !InPageSettings.GetExcludeFromCook(InPlatformName);
 			if (bIsCooked)
 			{
-				PageOrder.Add(PageSettings.UniqueId);
+				PageOrder.Add(InPageSettings.UniqueId);
 			}
 #else
-			PageOrder.Add(PageSettings.UniqueId);
+			PageOrder.Add(InPageSettings.UniqueId);
 #endif // WITH_EDITOR
 		}
 	}, bReverse);
