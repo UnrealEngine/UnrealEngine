@@ -127,9 +127,9 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 				Request.Key = ModelStreamableBulkData->DDCKey;
 				Request.Policy = PolicyBuilder.Build();
 
-				TSharedPtr<UE::DerivedData::FRequestOwner>& DDCRequest = HeapMemory->DDCReadRequest.Add_GetRef(MakeShared<FRequestOwner>(EPriority::High));
+				HeapMemory->DDCReadRequest = MakeShared<FRequestOwner>(EPriority::High);
 
-				GetCache().Get(MakeArrayView(&Request, 1), *DDCRequest,
+				GetCache().Get(MakeArrayView(&Request, 1), *HeapMemory->DDCReadRequest,
 					[HeapMemory, BlockReadInfos = MoveTemp(BlockReadInfos), CapturedResourceIds = MoveTemp(ResourceIds)](FCacheGetResponse&& Response) mutable
 					{
 						bool bSuccess = Response.Status == EStatus::Ok;
@@ -157,6 +157,8 @@ UE::Tasks::FTask FMutableStreamRequest::Stream()
 								}
 							}
 						}
+
+						HeapMemory->DDCReadRequest->KeepAlive();
 
 						for (UE::Tasks::FTaskEvent& CompletionEvent : HeapMemory->CompletionEvents)
 						{

@@ -66,7 +66,7 @@ private:
 		TArray<TSharedPtr<IBulkDataIORequest>> BulkReadRequests;
 
 #if WITH_EDITORONLY_DATA
-		TArray<TSharedPtr<UE::DerivedData::FRequestOwner>> DDCReadRequest;
+		TSharedPtr<UE::DerivedData::FRequestOwner> DDCReadRequest;
 #endif
 
 		bool bIsCancelled = false;
