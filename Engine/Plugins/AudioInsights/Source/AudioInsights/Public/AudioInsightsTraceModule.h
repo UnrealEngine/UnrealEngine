@@ -13,7 +13,7 @@
 
 namespace UE::Audio::Insights
 {
-	class FRewindDebugger : public IRewindDebuggerRuntimeExtension
+	class FRewindDebuggerAudioInsightsRuntime : public IRewindDebuggerRuntimeExtension
 	{
 	public:
 		virtual void RecordingStarted() override;
@@ -79,7 +79,7 @@ namespace UE::Audio::Insights
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
-		FRewindDebugger RewindDebugger;
+		FRewindDebuggerAudioInsightsRuntime RewindDebugger;
 
 		bool bTraceAnalysisHasStarted = false;
 		bool bStopTracingAfterAudioInsightsIsFinished = false;

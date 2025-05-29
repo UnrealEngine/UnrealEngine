@@ -51,7 +51,7 @@ namespace UE::Audio::Insights
 	private:
 		TSharedPtr<FDashboardFactory> DashboardFactory;
 		TUniquePtr<FTraceModule> TraceModule;
-		TUniquePtr<FRewindDebugger> RewindDebuggerExtension;
+		TUniquePtr<FRewindDebuggerAudioInsightsRuntime> RewindDebuggerExtension;
 
 #if !WITH_EDITOR
 		TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent;

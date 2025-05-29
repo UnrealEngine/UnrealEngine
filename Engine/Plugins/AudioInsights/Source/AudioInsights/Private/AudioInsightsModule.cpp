@@ -31,7 +31,7 @@ namespace UE::Audio::Insights
 		if (!IsRunningCommandlet())
 		{
 			TraceModule = MakeUnique<FTraceModule>();
-			RewindDebuggerExtension = MakeUnique<FRewindDebugger>();
+			RewindDebuggerExtension = MakeUnique<FRewindDebuggerAudioInsightsRuntime>();
 
 			IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 			IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
