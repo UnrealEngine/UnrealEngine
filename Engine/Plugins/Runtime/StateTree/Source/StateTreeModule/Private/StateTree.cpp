@@ -7,6 +7,7 @@
 #include "StateTreeEvaluatorBase.h"
 #include "StateTreeConditionBase.h"
 #include "StateTreeConsiderationBase.h"
+#include "StateTreeModuleImpl.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/ScopeRWLock.h"
 #include "StateTreeDelegates.h"
@@ -21,7 +22,6 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "StateTreeModuleImpl.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/LinkerLoad.h"
@@ -173,6 +173,45 @@ bool UStateTree::HasCompatibleContextData(const UStateTree& Other) const
 	return true;
 }
 
+#if WITH_EDITOR || WITH_STATETREE_DEBUG
+void UStateTree::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		OnObjectsReinstancedHandle = FStateTreeModule::OnObjectsReinstanced.AddUObject(this, &UStateTree::OnObjectsReinstanced);
+		OnUserDefinedStructReinstancedHandle = FStateTreeModule::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTree::OnUserDefinedStructReinstanced);
+		OnPreBeginPIEHandle = FStateTreeModule::OnPreBeginPIE.AddUObject(this, &UStateTree::OnPreBeginPIE);
+	}
+#endif
+
+#if WITH_STATETREE_DEBUG
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		PreGCHandle = FStateTreeModule::OnPreRuntimeValidationInstanceData.AddUObject(this, &UStateTree::HandleRuntimeValidationPreGC);
+		PostGCHandle = FStateTreeModule::OnPostRuntimeValidationInstanceData.AddUObject(this, &UStateTree::HandleRuntimeValidationPostGC);
+	}
+#endif
+}
+
+void UStateTree::BeginDestroy()
+{
+#if WITH_EDITOR
+	FStateTreeModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+	FStateTreeModule::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
+	FStateTreeModule::OnPreBeginPIE.Remove(OnPreBeginPIEHandle);
+#endif
+
+#if WITH_STATETREE_DEBUG
+	FStateTreeModule::OnPreRuntimeValidationInstanceData.Remove(PreGCHandle);
+	FStateTreeModule::OnPostRuntimeValidationInstanceData.Remove(PostGCHandle);
+#endif
+
+	Super::BeginDestroy();
+}
+#endif //WITH_EDITOR || WITH_STATETREE_DEBUG
 
 #if WITH_EDITOR
 namespace UE::StateTree::Compiler
@@ -334,27 +373,6 @@ void UStateTree::OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDe
 			UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *GetPathName());
 		}
 	}
-}
-
-void UStateTree::PostInitProperties()
-{
-	Super::PostInitProperties();
-	
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		OnObjectsReinstancedHandle = FStateTreeModule::OnObjectsReinstanced.AddUObject(this, &UStateTree::OnObjectsReinstanced);
-		OnUserDefinedStructReinstancedHandle = FStateTreeModule::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTree::OnUserDefinedStructReinstanced);
-		OnPreBeginPIEHandle = FStateTreeModule::OnPreBeginPIE.AddUObject(this, &UStateTree::OnPreBeginPIE);
-	}
-}
-
-void UStateTree::BeginDestroy()
-{
-	FStateTreeModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
-	FStateTreeModule::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
-	FStateTreeModule::OnPreBeginPIE.Remove(OnPreBeginPIEHandle);
-
-	Super::BeginDestroy();
 }
 
 void UStateTree::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -1522,3 +1540,88 @@ FString UStateTree::DebugInternalLayoutAsString() const
 }
 #endif // WITH_EDITOR || WITH_STATETREE_DEBUG
 
+#if WITH_STATETREE_DEBUG
+namespace UE::StateTree::Debug::Private
+{
+	IConsoleVariable* FindCVarInstanceDataGC()
+	{
+		IConsoleVariable* FoundVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("StateTree.RuntimeValidation.InstanceDataGC"));
+		check(FoundVariable);
+		return FoundVariable;
+	}
+}
+void UStateTree::HandleRuntimeValidationPreGC()
+{
+	GCObjectDatas.Reset();
+	auto AddInstanceObject = [this](const FStateTreeInstanceStorage& InstanceData, int32 PerThreadSharedIndex, FDebugInstanceData::EContainer Container)
+		{
+			const int32 NumObject = InstanceData.Num();
+			for (int32 Index = 0; Index < NumObject; ++Index)
+			{
+				FConstStructView Instance = InstanceData.GetStruct(Index);
+				if (!Instance.IsValid())
+				{
+					const TCHAR* Msg = (Container == FDebugInstanceData::EContainer::SharedInstance) ? TEXT("A shared") : TEXT("An");
+					ensureAlwaysMsgf(false, TEXT("%s instance data is invalid. InstanceDataIndex:%d. PerThreadSharedIndex:%d."), Msg, Index, PerThreadSharedIndex);
+					UE::StateTree::Debug::Private::FindCVarInstanceDataGC()->Set(false);
+					break;
+				}
+
+				if (const FStateTreeInstanceObjectWrapper* Wrapper = Instance.GetPtr<const FStateTreeInstanceObjectWrapper>())
+				{
+					if (!IsValid(Wrapper->InstanceObject))
+					{
+						const TCHAR* Msg = (Container == FDebugInstanceData::EContainer::SharedInstance) ? TEXT("A shared") : TEXT("An");
+						ensureAlwaysMsgf(false, TEXT("%s instance data object is invalid. InstanceDataIndex:%d. PerThreadSharedIndex:%d."), Msg, Index, PerThreadSharedIndex);
+						UE::StateTree::Debug::Private::FindCVarInstanceDataGC()->Set(false);
+						break;
+					}
+
+					GCObjectDatas.Emplace(FWeakObjectPtr(Wrapper->InstanceObject), Index, PerThreadSharedIndex, Container, FDebugInstanceData::EObjectType::ObjectInstance);
+				}
+				else
+				{
+					GCObjectDatas.Emplace(FWeakObjectPtr(Instance.GetScriptStruct()), Index, PerThreadSharedIndex, Container, FDebugInstanceData::EObjectType::Struct);
+				}
+			}
+		};
+
+	AddInstanceObject(DefaultInstanceData.GetStorage(), INDEX_NONE, FDebugInstanceData::EContainer::DefaultInstance);
+	AddInstanceObject(SharedInstanceData.GetStorage(), INDEX_NONE, FDebugInstanceData::EContainer::SharedInstance);
+
+	{
+		UE::TReadScopeLock ReadLock(PerThreadSharedInstanceDataLock);
+		for (int32 Index = 0; Index < PerThreadSharedInstanceData.Num(); ++Index)
+		{
+			TSharedPtr<FStateTreeInstanceData>& SharedInstance = PerThreadSharedInstanceData[Index];
+			if (ensureMsgf(SharedInstance, TEXT("The shared instance data is invalid. Index %d"), Index))
+			{
+				AddInstanceObject(SharedInstance->GetStorage(), Index, FDebugInstanceData::EContainer::SharedInstance);
+			}
+		}
+	}
+}
+
+void UStateTree::HandleRuntimeValidationPostGC()
+{
+	for (const FDebugInstanceData& Data : GCObjectDatas)
+	{
+		if (Data.Object.IsStale())
+		{
+			if (Data.Type == FDebugInstanceData::EObjectType::ObjectInstance)
+			{
+				const TCHAR* Msg = (Data.Container == FDebugInstanceData::EContainer::SharedInstance) ? TEXT("A shared") : TEXT("An");
+				ensureAlwaysMsgf(false, TEXT("%s instance data object is GCed. InstDataIndex:%d. SharedIndex:%d."), Msg, Data.InstanceDataStructIndex, Data.SharedInstanceDataIndex);
+			}
+			else
+			{
+				const TCHAR* Msg = (Data.Container == FDebugInstanceData::EContainer::SharedInstance) ? TEXT("A shared") : TEXT("An");
+				ensureAlwaysMsgf(false, TEXT("%s instance data struct type is GCed. InstDataIndex:%d. SharedIndex:%d."), Msg, Data.InstanceDataStructIndex, Data.SharedInstanceDataIndex);
+			}
+			UE::StateTree::Debug::Private::FindCVarInstanceDataGC()->Set(false);
+			break;
+		}
+	}
+	GCObjectDatas.Reset();
+}
+#endif

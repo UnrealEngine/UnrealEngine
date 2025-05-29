@@ -5,6 +5,7 @@
 #include "StateTreeModule.h"
 #include "Debugger/StateTreeTraceModule.h"
 #include "HAL/IConsoleManager.h"
+#include "StateTreeTypes.h"
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
@@ -42,11 +43,21 @@ public:
 	static FOnUserDefinedStructReinstanced OnUserDefinedStructReinstanced;
 #endif
 
+#if WITH_STATETREE_DEBUG
+	static FTSSimpleMulticastDelegate OnPreRuntimeValidationInstanceData;
+	static FTSSimpleMulticastDelegate OnPostRuntimeValidationInstanceData;
+#endif
+
 private:
 #if WITH_EDITOR
 	void HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 	void HandlePreBeginPIE(const bool bIsSimulating);
 	void HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
+#endif
+
+#if WITH_STATETREE_DEBUG
+	void HandlePreGC();
+	void HandlePostGC();
 #endif
 
 #if WITH_STATETREE_TRACE_DEBUGGER
@@ -79,5 +90,10 @@ private:
 	FDelegateHandle OnObjectsReinstancedHandle;
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FDelegateHandle OnPreBeginPIEHandle;
-#endif 
+#endif
+
+#if WITH_STATETREE_DEBUG
+	FDelegateHandle PreGCHandle;
+	FDelegateHandle PostGCHandle;
+#endif
 };

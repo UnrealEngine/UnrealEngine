@@ -26,7 +26,8 @@ public:
 	void NodeExitState(FGuid NodeID, FActiveFrameID FrameID);
 
 private:
-	void ValidatesTreeNodes(const UStateTree* InNewStateTree) const;
+	void ValidateTreeNodes(const UStateTree* NewStateTree) const;
+	void ValidateInstanceData(const UStateTree* NewStateTree);
 
 private:
 	enum class EState : uint8

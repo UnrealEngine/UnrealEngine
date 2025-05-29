@@ -257,13 +257,16 @@ protected:
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
-	
+
+#if WITH_EDITOR || WITH_STATETREE_DEBUG
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostInitProperties() override;
+#endif
+
 #if WITH_EDITOR
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
 	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
 	UE_API void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
-	UE_API virtual void PostInitProperties() override;
-	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 protected:
@@ -428,6 +431,35 @@ private:
 #if WITH_EDITORONLY_DATA
 	/** List of Struct that are out of date and waiting to be replaced with the new instance. */
 	TSet<FObjectKey> OutOfDateStructs;
+#endif
+
+private:
+#if WITH_STATETREE_DEBUG
+	//~ Info for RuntimeValidation InstanceData GC
+	struct FDebugInstanceData
+	{
+		FWeakObjectPtr Object;
+		int32 InstanceDataStructIndex = INDEX_NONE;
+		int32 SharedInstanceDataIndex = INDEX_NONE;
+		enum class EContainer : uint8
+		{
+			DefaultInstance,
+			SharedInstance,
+		};
+		EContainer Container = EContainer::DefaultInstance;
+		enum class EObjectType : uint8
+		{
+			ObjectInstance,
+			Struct,
+		};
+		EObjectType Type = EObjectType::ObjectInstance;
+	};
+	TArray<FDebugInstanceData> GCObjectDatas;
+	FDelegateHandle PreGCHandle;
+	FDelegateHandle PostGCHandle;
+
+	void HandleRuntimeValidationPreGC();
+	void HandleRuntimeValidationPostGC();
 #endif
 
 	friend struct FStateTreeInstance;

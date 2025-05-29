@@ -33,6 +33,10 @@
 #include "StructUtilsDelegates.h"
 #endif
 
+#if WITH_STATETREE_DEBUG
+#include "UObject/UObjectGlobals.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "StateTree"
 
 #if WITH_EDITOR
@@ -40,6 +44,23 @@ FStateTreeModule::FOnObjectsReinstanced FStateTreeModule::OnObjectsReinstanced;
 FStateTreeModule::FOnPIEEvent FStateTreeModule::OnPreBeginPIE;
 FStateTreeModule::FOnUserDefinedStructReinstanced FStateTreeModule::OnUserDefinedStructReinstanced;
 #endif
+
+#if WITH_STATETREE_DEBUG
+FTSSimpleMulticastDelegate FStateTreeModule::OnPreRuntimeValidationInstanceData;
+FTSSimpleMulticastDelegate FStateTreeModule::OnPostRuntimeValidationInstanceData;
+#endif
+
+#if WITH_STATETREE_DEBUG
+namespace UE::StateTree::Debug::Private
+{
+	bool bRuntimeValidationInstanceDataGC = false;
+	static FAutoConsoleVariableRef CVarRuntimeValidationInstanceDataGC(
+		TEXT("StateTree.RuntimeValidation.InstanceDataGC"),
+		bRuntimeValidationInstanceDataGC,
+		TEXT("Test after each GC if nodes were properly GCed.")
+	);
+} // namespace UE::StateTree::Debug::Private
+#endif //WITH_STATETREE_DEBUG
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 UE::Trace::FStoreClient* FStateTreeModule::GetStoreClient()
@@ -126,10 +147,20 @@ void FStateTreeModule::StartupModule()
 		return false;
 	 });
 #endif //WITH_EDITOR
+
+#if WITH_STATETREE_DEBUG
+	 PreGCHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FStateTreeModule::HandlePreGC);
+	 PostGCHandle = FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().AddRaw(this, &FStateTreeModule::HandlePostGC);
+#endif
 }
 
 void FStateTreeModule::ShutdownModule()
 {
+#if WITH_STATETREE_DEBUG
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGCHandle);
+	FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().Remove(PostGCHandle);
+#endif
+
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 	UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.Remove(OnUserDefinedStructReinstancedHandle);
@@ -294,6 +325,24 @@ void FStateTreeModule::HandlePreBeginPIE(const bool bIsSimulating)
 void FStateTreeModule::HandleUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct)
 {
 	OnUserDefinedStructReinstanced.Broadcast(UserDefinedStruct);
+}
+#endif
+
+#if WITH_STATETREE_DEBUG
+void FStateTreeModule::HandlePreGC()
+{
+	if (UE::StateTree::Debug::Private::bRuntimeValidationInstanceDataGC)
+	{
+		OnPreRuntimeValidationInstanceData.Broadcast();
+	}
+}
+
+void FStateTreeModule::HandlePostGC()
+{
+	if (UE::StateTree::Debug::Private::bRuntimeValidationInstanceDataGC)
+	{
+		OnPostRuntimeValidationInstanceData.Broadcast();
+	}
 }
 #endif
 
