@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGPoint.h"
+#include "Algo/Count.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGAttributeFilter.h"
 #include "Metadata/PCGMetadata.h"
@@ -19,6 +20,14 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGPointFilterDensityRange, FPCGTestBas
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilterInt, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Params.Int", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilterIntRange, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Params.IntRange", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilterSkipTestBug, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.SkipTestBug", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_Points_GenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Points.GenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_PointsRange_GenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.PointsRange.GenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_Attributes_GenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Params.GenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_AttributesRange_GenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.ParamsRange.GenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_Points_NoGenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Points.NoGenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_PointsRange_NoGenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.PointsRange.NoGenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_Attributes_NoGenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.Params.NoGenerateEmptyOutput", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributeFilter_AttributesRange_NoGenerateEmptyOutput, FPCGTestBaseClass, "Plugins.PCG.AttributeFilter.ParamsRange.NoGenerateEmptyOutput", PCGTestsCommon::TestFlags)
 
 namespace PCGPointFilterTest
 {
@@ -46,6 +55,19 @@ namespace PCGPointFilterTest
 		return PointData;
 	}
 
+	UPCGBasePointData* GeneratePointDataWithSingleDensity(const float Density)
+	{
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateEmptyBasePointData();
+
+		PointData->SetNumPoints(1);
+		PointData->AllocateProperties(EPCGPointNativeProperties::Density);
+
+		FPCGPointValueRanges ValueRanges(PointData, /*bAllocate=*/false);
+		ValueRanges.DensityRange[0] = Density;
+
+		return PointData;
+	}
+
 	static const FName IntAttributeName = TEXT("Int");
 
 	UPCGParamData* GenerateAttributeSetWithRandomInt(int32 InNumEntries, int32 InRandomSeed)
@@ -64,6 +86,39 @@ namespace PCGPointFilterTest
 		}
 
 		return ParamData;
+	}
+
+	static const FName DoubleAttributeName = TEXT("Double");
+
+	UPCGParamData* GenerateAttributeSetWithSingleValue(const double Value)
+	{
+		UPCGParamData* ParamData = NewObject<UPCGParamData>();
+		check(ParamData && ParamData->Metadata);
+		FPCGMetadataAttribute<double>* Attribute = ParamData->Metadata->CreateAttribute<double>(DoubleAttributeName, 0, true, false);
+		check(Attribute)
+
+		const PCGMetadataEntryKey Key = ParamData->Metadata->AddEntry();
+		Attribute->SetValue(Key, Value);
+
+		return ParamData;
+	}
+
+	int GetNumEmptyData(const TArray<FPCGTaggedData>& InDataArray)
+	{
+		return Algo::CountIf(InDataArray, [](const FPCGTaggedData& Data)
+		{
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Data.Data))
+			{
+				return PointData->IsEmpty();
+			}
+			else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Data.Data))
+			{
+				check(ParamData->Metadata)
+				return ParamData->Metadata->GetAttributeCount() == 0 || ParamData->Metadata->GetItemCountForChild() == 0;
+			}
+
+			return false;
+		});
 	}
 }
 
@@ -385,6 +440,548 @@ bool FPCGAttributeFilterSkipTestBug::RunTest(const FString& Parameters)
 	// We should have the inside filter with half the points and the outside filter to the rest
 	UTEST_EQUAL(TEXT("InFilter data has the right number of points"), InFilterPointData->GetNumPoints(), HalfNumPoints);
 	UTEST_EQUAL(TEXT("OutFilter data has the right number of points"), OutFilterPointData->GetNumPoints(), HalfNumPoints);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_Points_GenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->Operator = EPCGAttributeFilterOperator::Greater;
+	Settings->TargetAttribute.SetPointProperty(EPCGPointProperties::Density);
+	Settings->bUseConstantThreshold = true;
+	Settings->AttributeTypes.Type = EPCGMetadataTypes::Float;
+
+	// Generate 4 point data, each with 1 point that has a normalized density based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GeneratePointDataWithSingleDensity((1.0 + I) / 4.0);
+	}
+
+	Settings->bGenerateOutputDataEvenIfEmpty = true;
+
+	// All are > 0.0
+	Settings->AttributeTypes.FloatValue = 0.f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 4);
+
+	// None are > 1.0
+	Settings->AttributeTypes.FloatValue = 1.f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 4);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_PointsRange_GenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringRangeSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringRangeSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->TargetAttribute.SetPointProperty(EPCGPointProperties::Density);
+	Settings->MinThreshold.bUseConstantThreshold = true;
+	Settings->MaxThreshold.bUseConstantThreshold = true;
+	Settings->MinThreshold.AttributeTypes.Type = EPCGMetadataTypes::Float;
+	Settings->MaxThreshold.AttributeTypes.Type = EPCGMetadataTypes::Float;
+	Settings->MinThreshold.bInclusive = true;
+	Settings->MaxThreshold.bInclusive = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized density based on its data index: 0, .25, .5, 0.75
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GeneratePointDataWithSingleDensity((1.0 + I) / 4.0);
+	}
+
+	// Check unfiltered empty data.
+	Settings->bGenerateOutputDataEvenIfEmpty = true;
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 1.0f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// All, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 4);
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 0.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 4);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_Attributes_GenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->Operator = EPCGAttributeFilterOperator::Greater;
+	Settings->TargetAttribute.SetAttributeName(PCGPointFilterTest::DoubleAttributeName);
+	Settings->AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->bUseConstantThreshold = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized value based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GenerateAttributeSetWithSingleValue((1.0 + I) / 4.0);
+	}
+
+	// Check unfiltered empty data.
+	Settings->bGenerateOutputDataEvenIfEmpty = true;
+
+	// All are > 0.0
+	Settings->AttributeTypes.DoubleValue = 0.f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 4);
+
+	// None are > 1.0
+	Settings->AttributeTypes.DoubleValue = 1.f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 4);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_AttributesRange_GenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringRangeSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringRangeSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->TargetAttribute.SetAttributeName(PCGPointFilterTest::DoubleAttributeName);
+	Settings->MinThreshold.bUseConstantThreshold = true;
+	Settings->MaxThreshold.bUseConstantThreshold = true;
+	Settings->MinThreshold.AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->MaxThreshold.AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->MinThreshold.bInclusive = true;
+	Settings->MaxThreshold.bInclusive = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized value based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GenerateAttributeSetWithSingleValue((1.0 + I) / 4.0);
+	}
+
+	// Check unfiltered empty data.
+	Settings->bGenerateOutputDataEvenIfEmpty = true;
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 1.0f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// All, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 4);
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 0.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 4);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_Points_NoGenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->Operator = EPCGAttributeFilterOperator::Greater;
+	Settings->TargetAttribute.SetPointProperty(EPCGPointProperties::Density);
+	Settings->bUseConstantThreshold = true;
+	Settings->AttributeTypes.Type = EPCGMetadataTypes::Float;
+
+	// Generate 4 point data, each with 1 point that has a normalized density based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GeneratePointDataWithSingleDensity((1.0 + I) / 4.0);
+	}
+
+	Settings->bGenerateOutputDataEvenIfEmpty = false;
+
+	// All > 0.0
+	Settings->AttributeTypes.FloatValue = 0.f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// .25, .5, .75 and 1 > 0
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 0);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+
+	Settings->AttributeTypes.FloatValue = 0.333f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// .5, .75, 1 > 0.333
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 3);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 1);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->AttributeTypes.FloatValue = 1.f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None > 1
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 0);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_PointsRange_NoGenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringRangeSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringRangeSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->TargetAttribute.SetPointProperty(EPCGPointProperties::Density);
+	Settings->MinThreshold.bUseConstantThreshold = true;
+	Settings->MaxThreshold.bUseConstantThreshold = true;
+	Settings->MinThreshold.AttributeTypes.Type = EPCGMetadataTypes::Float;
+	Settings->MaxThreshold.AttributeTypes.Type = EPCGMetadataTypes::Float;
+	Settings->MinThreshold.bInclusive = true;
+	Settings->MaxThreshold.bInclusive = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized density based on its data index: 0, .25, .5, 0.75
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GeneratePointDataWithSingleDensity((1.0 + I) / 4.0);
+	}
+
+	// Check unfiltered empty data.
+	Settings->bGenerateOutputDataEvenIfEmpty = false;
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 1.0f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// All, inclusive
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 0);
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 0.2f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 0.6f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// .2f <= .25, .5 <= .6
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 2);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 2);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 1.0f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 1.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// 1 >= 1, inclusive
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 1);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 3);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->MinThreshold.bInclusive = false;
+	Settings->MaxThreshold.bInclusive = false;
+
+	Settings->MinThreshold.AttributeTypes.FloatValue = 1.0f;
+	Settings->MaxThreshold.AttributeTypes.FloatValue = 1.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None > 1, exclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 0);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_Attributes_NoGenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->Operator = EPCGAttributeFilterOperator::Greater;
+	Settings->TargetAttribute.SetAttributeName(PCGPointFilterTest::DoubleAttributeName);
+	Settings->AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->bUseConstantThreshold = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized value based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GenerateAttributeSetWithSingleValue((1.0 + I) / 4.0);
+	}
+
+	Settings->bGenerateOutputDataEvenIfEmpty = false;
+
+	Settings->AttributeTypes.DoubleValue = 0.f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// All
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 0);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+
+	Settings->AttributeTypes.DoubleValue = 0.333f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// .5, .75, 1 > .333
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 3);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 1);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->AttributeTypes.DoubleValue = 1.f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None > 1
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 0);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	return true;
+}
+
+bool FPCGAttributeFilter_AttributesRange_NoGenerateEmptyOutput::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGAttributeFilteringRangeSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGAttributeFilteringRangeSettings>(TestData);
+	check(Settings);
+
+	const FPCGElementPtr TestElement = TestData.Settings->GetElement();
+
+	Settings->TargetAttribute.SetAttributeName(PCGPointFilterTest::DoubleAttributeName);
+	Settings->MinThreshold.bUseConstantThreshold = true;
+	Settings->MaxThreshold.bUseConstantThreshold = true;
+	Settings->MinThreshold.AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->MaxThreshold.AttributeTypes.Type = EPCGMetadataTypes::Double;
+	Settings->MinThreshold.bInclusive = true;
+	Settings->MaxThreshold.bInclusive = true;
+
+	// Generate 4 point data, each with 1 point that has a normalized value based on its data index: .25, .5, .75, 1.0
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
+		TaggedData.Data = PCGPointFilterTest::GenerateAttributeSetWithSingleValue((1.0 + I) / 4.0);
+	}
+
+	// Check unfiltered empty data.
+	Settings->bGenerateOutputDataEvenIfEmpty = false;
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 0.0f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 1.0f;
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	// When always generating output, all data should exist in both
+	TArray<FPCGTaggedData> InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	TArray<FPCGTaggedData> OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// All, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 4);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 0);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 0.2f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 0.6f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// 0.2 < .25, .5 < .6
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 2);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 2);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 1.0f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 1.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// 1 >= 1, inclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 1);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 3);
+
+	UTEST_EQUAL(TEXT("InFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(InFilterOutput), 0);
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
+
+	Settings->MinThreshold.bInclusive = false;
+	Settings->MaxThreshold.bInclusive = false;
+
+	Settings->MinThreshold.AttributeTypes.DoubleValue = 1.0f;
+	Settings->MaxThreshold.AttributeTypes.DoubleValue = 1.0f;
+	Context = TestData.InitializeTestContext();
+	while (!TestElement->Execute(Context.Get())) {}
+	InFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::InsideFilterLabel);
+	OutFilterOutput = Context->OutputData.GetInputsByPin(PCGPointFilterTest::OutsideFilterLabel);
+
+	// None >= 1, exclusive.
+	UTEST_EQUAL(TEXT("InFilter pin has correct number of outputs"), InFilterOutput.Num(), 0);
+	UTEST_EQUAL(TEXT("OutFilter pin has correct number of outputs"), OutFilterOutput.Num(), 4);
+
+	UTEST_EQUAL(TEXT("OutFilter data has correct number of empty outputs"), PCGPointFilterTest::GetNumEmptyData(OutFilterOutput), 0);
 
 	return true;
 }
