@@ -11,7 +11,8 @@ ACombatDummy::ACombatDummy()
  	PrimaryActorTick.bCanEverTick = true;
 
 	// create the root
-	RootComponent = Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
 
 	// create the base plate
 	BasePlate = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Base Plate"));
@@ -24,7 +25,7 @@ ACombatDummy::ACombatDummy()
 	Dummy->SetSimulatePhysics(true);
 
 	// create the physics constraint
-	PhysicsConstraint = CreateEditorOnlyDefaultSubobject<UPhysicsConstraintComponent>(TEXT("Physics Constraint"));
+	PhysicsConstraint = CreateDefaultSubobject<UPhysicsConstraintComponent>(TEXT("Physics Constraint"));
 	PhysicsConstraint->SetupAttachment(RootComponent);
 
 	PhysicsConstraint->SetConstrainedComponents(BasePlate, NAME_None, Dummy, NAME_None);

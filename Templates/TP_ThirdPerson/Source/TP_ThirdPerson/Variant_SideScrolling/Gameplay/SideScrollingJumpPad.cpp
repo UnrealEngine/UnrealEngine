@@ -15,11 +15,11 @@ ASideScrollingJumpPad::ASideScrollingJumpPad()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
 	// create the bounding box
-	Box = CreateEditorOnlyDefaultSubobject<UBoxComponent>(TEXT("Box"));
+	Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
 	Box->SetupAttachment(RootComponent);
 
 	// configure the bounding box
-	Box->SetBoxExtent(FVector(115.0f, 90.0f, 20.0f));
+	Box->SetBoxExtent(FVector(115.0f, 90.0f, 20.0f), false);
 	Box->SetRelativeLocation(FVector(0.0f, 0.0f, 16.0f));
 
 	Box->SetCollisionObjectType(ECC_WorldDynamic);
