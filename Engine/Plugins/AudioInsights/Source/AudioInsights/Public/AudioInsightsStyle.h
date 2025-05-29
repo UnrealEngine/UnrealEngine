@@ -215,6 +215,11 @@ namespace UE::Audio::Insights
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);
 		}
+
+		~FSlateStyle()
+		{
+			FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+		}
 	};
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE
