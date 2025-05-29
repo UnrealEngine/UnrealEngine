@@ -12,13 +12,13 @@
 #include <Math/IntRect.h>
 #include <Math/Vector.h>
 
-#include "WindowsStylusInputUtils.h"
+#include "RealTimeStylusUtils.h"
 
 // The following includes are needed for 'GUID' type.
 #include <Windows/AllowWindowsPlatformTypes.h>
 #include <Windows/HideWindowsPlatformTypes.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	enum class EPacketPropertyType : int8
 	{

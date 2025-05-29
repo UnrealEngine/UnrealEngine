@@ -9,8 +9,8 @@
 #include <StylusInputPacket.h>
 #include <Delegates/Delegate.h>
 
-#include "WindowsStylusInputStats.h"
-#include "WindowsStylusInputTabletContext.h"
+#include "RealTimeStylusStats.h"
+#include "RealTimeStylusTabletContext.h"
 
 #include <Windows/AllowWindowsPlatformTypes.h>
 	#include <Microsoft/COMPointer.h>
@@ -23,14 +23,14 @@ namespace UE::StylusInput
 	class IStylusInputInstance;
 }
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	class FWindowsStylusInputPlatformAPI;
+	class FRealTimeStylusAPI;
 
 	DECLARE_DELEGATE_RetVal(const FWindowContext&, FGetWindowContextCallback);
 	DECLARE_DELEGATE_OneParam(FUpdateTabletContextsCallback, const FTabletContextContainer&);
 
-	class FWindowsStylusInputPluginBase
+	class FRealTimeStylusPluginBase
 	{
 	public:
 		bool AddEventHandler(IStylusInputEventHandler* EventHandler);
@@ -40,9 +40,9 @@ namespace UE::StylusInput::Private::Windows
 		float GetPacketsPerSecond() const { return PacketStats.GetPacketsPerSecond(); }
 
 	protected:
-		FWindowsStylusInputPluginBase(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContextCallback,
-		                              FUpdateTabletContextsCallback&& UpdateTabletContextsCallback);
-		~FWindowsStylusInputPluginBase() = default;
+		FRealTimeStylusPluginBase(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContextCallback,
+		                          FUpdateTabletContextsCallback&& UpdateTabletContextsCallback);
+		~FRealTimeStylusPluginBase() = default;
 
 		virtual FString GetName() const = 0;
 

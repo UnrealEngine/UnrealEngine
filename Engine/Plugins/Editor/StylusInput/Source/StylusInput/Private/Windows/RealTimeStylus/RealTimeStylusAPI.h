@@ -14,12 +14,12 @@
 	#include <Unknwn.h>
 #include <Windows/HideWindowsPlatformTypes.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	class FWindowsStylusInputPlatformAPI
+	class FRealTimeStylusAPI
 	{
 	public:
-		static const FWindowsStylusInputPlatformAPI& GetInstance();
+		static const FRealTimeStylusAPI& GetInstance();
 
 		bool SatisfiesRequirements() const;
 
@@ -61,8 +61,8 @@ namespace UE::StylusInput::Private::Windows
 
 	private:
 
-		FWindowsStylusInputPlatformAPI();
-		~FWindowsStylusInputPlatformAPI();
+		FRealTimeStylusAPI();
+		~FRealTimeStylusAPI();
 
 		TArray<void*> DllHandles;
 

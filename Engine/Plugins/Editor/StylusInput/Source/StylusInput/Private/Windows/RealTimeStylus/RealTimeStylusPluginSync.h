@@ -6,25 +6,32 @@
 
 #if PLATFORM_WINDOWS
 
-#include "WindowsStylusInputPluginBase.h"
+#include "RealTimeStylusPluginBase.h"
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	class FWindowsStylusInputPluginAsync final : public IStylusAsyncPlugin, public FWindowsStylusInputPluginBase
+	class FRealTimeStylusPluginSync final : public IStylusSyncPlugin, public FRealTimeStylusPluginBase
 	{
 	public:
-		FWindowsStylusInputPluginAsync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
-		                               FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, IStylusInputEventHandler* EventHandler);
-		~FWindowsStylusInputPluginAsync();
+		FRealTimeStylusPluginSync(IStylusInputInstance* Instance, FGetWindowContextCallback&& GetWindowContext,
+		                              FUpdateTabletContextsCallback&& UpdateTabletContextsCallback, IStylusInputEventHandler* EventHandler);
+		~FRealTimeStylusPluginSync();
+
+		HRESULT CreateFreeThreadMarshaler();
 
 		// IUnknown
 		virtual HRESULT QueryInterface(REFIID InterfaceID, void** InterfaceObject) override
 		{
-			if (InterfaceID == IID_IStylusAsyncPlugin || InterfaceID == IID_IUnknown)
+			if (InterfaceID == IID_IStylusSyncPlugin || InterfaceID == IID_IUnknown)
 			{
 				*InterfaceObject = this;
 				AddRef();
 				return S_OK;
+			}
+
+			if (InterfaceID == IID_IMarshal && FreeThreadedMarshaler)
+			{
+				return FreeThreadedMarshaler->QueryInterface(InterfaceID, InterfaceObject);
 			}
 
 			*InterfaceObject = nullptr;
@@ -65,10 +72,13 @@ namespace UE::StylusInput::Private::Windows
 		virtual HRESULT DataInterest(RealTimeStylusDataInterest* DataInterest) override;
 
 	protected:
-		virtual FString GetName() const override { return "OnGameThread"; }
+		// FRealTimeStylusPluginBase
+		virtual FString GetName() const override { return "Asynchronous"; }
 
 	private:
 		int32 RefCount = 1;
+
+		IUnknown* FreeThreadedMarshaler = nullptr;
 	};
 }
 

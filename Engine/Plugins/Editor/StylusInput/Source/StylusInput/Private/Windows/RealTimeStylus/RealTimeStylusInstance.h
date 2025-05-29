@@ -15,24 +15,24 @@
 	#include <RTSCom.h>
 #include <Windows/HideWindowsPlatformTypes.h>
 
-#include "WindowsStylusInputTabletContext.h"
+#include "RealTimeStylusTabletContext.h"
 
 namespace UE::StylusInput
 {
 	class IStylusInputEventHandler;
 }
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	class FWindowsStylusInputPluginSync;
-	class FWindowsStylusInputPluginAsync;
-	class FWindowsStylusInputPlatformAPI;
+	class FRealTimeStylusPluginSync;
+	class FRealTimeStylusPluginAsync;
+	class FRealTimeStylusAPI;
 
-	class FWindowsStylusInputInstance : public IStylusInputInstance
+	class FRealTimeStylusInstance : public IStylusInputInstance
 	{
 	public:
-		explicit FWindowsStylusInputInstance(uint32 ID, HWND OSWindowHandle);
-		virtual ~FWindowsStylusInputInstance() override;
+		explicit FRealTimeStylusInstance(uint32 ID, HWND OSWindowHandle);
+		virtual ~FRealTimeStylusInstance() override;
 
 		virtual bool AddEventHandler(IStylusInputEventHandler* EventHandler, EEventHandlerThread Thread) override;
 		virtual bool RemoveEventHandler(IStylusInputEventHandler* EventHandler) override;
@@ -56,12 +56,12 @@ namespace UE::StylusInput::Private::Windows
 		void UpdateTabletContexts(const FTabletContextContainer& InTabletContexts);
 
 		const uint32 ID;
-		const FWindowsStylusInputPlatformAPI& WindowsAPI;
+		const FRealTimeStylusAPI& RealTimeStylusAPI;
 		FWindowContext WindowContext;
 
 		TComPtr<IRealTimeStylus> RealTimeStylus;
-		TUniquePtr<FWindowsStylusInputPluginAsync> AsyncPlugin;
-		TUniquePtr<FWindowsStylusInputPluginSync> SyncPlugin;
+		TUniquePtr<FRealTimeStylusPluginAsync> AsyncPlugin;
+		TUniquePtr<FRealTimeStylusPluginSync> SyncPlugin;
 
 		FTabletContextThreadSafeContainer TabletContexts;
 		FStylusInfoThreadSafeContainer StylusInfos;

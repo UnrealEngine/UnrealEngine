@@ -10,7 +10,7 @@
 #include <Misc/ScopeRWLock.h>
 #include <Templates/SharedPointer.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	void LogCOMError(const FString& Preamble, HRESULT Result);
 

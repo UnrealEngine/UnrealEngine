@@ -6,7 +6,7 @@
 #include "StylusInputUtils.h"
 
 #if PLATFORM_WINDOWS
-	#include <Windows/WindowsStylusInputInterface.h>
+	#include <Windows/RealTimeStylus/RealTimeStylusInterface.h>
 #endif
 
 namespace UE::StylusInput
@@ -60,7 +60,7 @@ namespace UE::StylusInput
 		private:
 			using FPlatformInterface =
 #if PLATFORM_WINDOWS
-				Windows::FWindowsStylusInputInterface
+				RealTimeStylus::FRealTimeStylusInterface
 #else
 				FNotSupportedStylusInputInterface
 #endif

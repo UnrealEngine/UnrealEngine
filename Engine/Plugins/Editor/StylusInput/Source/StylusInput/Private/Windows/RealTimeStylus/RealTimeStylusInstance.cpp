@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputInstance.h"
+#include "RealTimeStylusInstance.h"
 
 #if PLATFORM_WINDOWS
 
@@ -8,35 +8,35 @@
 #include <StylusInputUtils.h>
 #include <Algo/Transform.h>
 
-#include "WindowsStylusInputPlatformAPI.h"
-#include "WindowsStylusInputPluginAsync.h"
-#include "WindowsStylusInputPluginSync.h"
-#include "WindowsStylusInputUtils.h"
+#include "RealTimeStylusAPI.h"
+#include "RealTimeStylusPluginAsync.h"
+#include "RealTimeStylusPluginSync.h"
+#include "RealTimeStylusUtils.h"
 
 // Fixed indices at which the plugins are installed; we only ever have one each.
 #define ASYNC_PLUGIN_INDEX 0
 #define SYNC_PLUGIN_INDEX 0
 
-#define LOCTEXT_NAMESPACE "WindowsStylusInputInstance"
-#define LOG_PREAMBLE "WindowsStylusInputInstance"
+#define LOCTEXT_NAMESPACE "RealTimeStylusInstance"
+#define LOG_PREAMBLE "RealTimeStylusInstance"
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	FWindowsStylusInputInstance::FWindowsStylusInputInstance(const uint32 ID, const HWND OSWindowHandle)
+	FRealTimeStylusInstance::FRealTimeStylusInstance(const uint32 ID, const HWND OSWindowHandle)
 		: ID(ID)
-		, WindowsAPI(FWindowsStylusInputPlatformAPI::GetInstance())
+		, RealTimeStylusAPI(FRealTimeStylusAPI::GetInstance())
 	{
 		Init(OSWindowHandle);
 	}
 
-	FWindowsStylusInputInstance::~FWindowsStylusInputInstance()
+	FRealTimeStylusInstance::~FRealTimeStylusInstance()
 	{
 		RealTimeStylus->RemoveAllStylusAsyncPlugins();
 		RealTimeStylus->RemoveAllStylusSyncPlugins();
 		RealTimeStylus->Release();
 	}
 
-	bool FWindowsStylusInputInstance::AddEventHandler(IStylusInputEventHandler* EventHandler, const EEventHandlerThread Thread)
+	bool FRealTimeStylusInstance::AddEventHandler(IStylusInputEventHandler* EventHandler, const EEventHandlerThread Thread)
 	{
 		if (!EventHandler)
 		{
@@ -87,7 +87,7 @@ namespace UE::StylusInput::Private::Windows
 		return false;
 	}
 
-	bool FWindowsStylusInputInstance::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
+	bool FRealTimeStylusInstance::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
 	{
 		if (!EventHandler)
 		{
@@ -125,12 +125,12 @@ namespace UE::StylusInput::Private::Windows
 		return bWasRemoved;
 	}
 
-	const TSharedPtr<IStylusInputTabletContext> FWindowsStylusInputInstance::GetTabletContext(const uint32 TabletContextID)
+	const TSharedPtr<IStylusInputTabletContext> FRealTimeStylusInstance::GetTabletContext(const uint32 TabletContextID)
 	{
 		return TabletContexts.Get(TabletContextID);
 	}
 
-	const TSharedPtr<IStylusInputStylusInfo> FWindowsStylusInputInstance::GetStylusInfo(uint32 StylusID)
+	const TSharedPtr<IStylusInputStylusInfo> FRealTimeStylusInstance::GetStylusInfo(uint32 StylusID)
 	{
 		TSharedPtr<FStylusInfo> StylusInfo = StylusInfos.Get(StylusID);
 		if (StylusInfo.IsValid())
@@ -147,7 +147,7 @@ namespace UE::StylusInput::Private::Windows
 			if (Succeeded(InkCursor->get_Name(&String), LOG_PREAMBLE))
 			{
 				StylusInfo->Name = String;
-				WindowsAPI.SysFreeString(String);
+				RealTimeStylusAPI.SysFreeString(String);
 			}
 			else
 			{
@@ -168,7 +168,7 @@ namespace UE::StylusInput::Private::Windows
 					for (long ButtonIndex = 0; ButtonIndex < NumButtons; ++ButtonIndex)
 					{
 						VARIANT ButtonIdentifier;
-						WindowsAPI.VariantInit(&ButtonIdentifier);
+						RealTimeStylusAPI.VariantInit(&ButtonIdentifier);
 
 						ButtonIdentifier.vt = VT_INT;
 						ButtonIdentifier.lVal = ButtonIndex;
@@ -181,7 +181,7 @@ namespace UE::StylusInput::Private::Windows
 							if (Succeeded(Button->get_Id(&String), LOG_PREAMBLE))
 							{
 								NewButton.ID = String;
-								WindowsAPI.SysFreeString(String);
+								RealTimeStylusAPI.SysFreeString(String);
 							}
 							else
 							{
@@ -192,7 +192,7 @@ namespace UE::StylusInput::Private::Windows
 							if (Succeeded(Button->get_Name(&String), LOG_PREAMBLE))
 							{
 								NewButton.Name = String;
-								WindowsAPI.SysFreeString(String);
+								RealTimeStylusAPI.SysFreeString(String);
 							}
 							else
 							{
@@ -211,7 +211,7 @@ namespace UE::StylusInput::Private::Windows
 										 TEXT("Could not get button {0} for stylus with ID {1}."), {static_cast<int32>(ButtonIndex), StylusID}));
 						}
 
-						WindowsAPI.VariantClear(&ButtonIdentifier);
+						RealTimeStylusAPI.VariantClear(&ButtonIdentifier);
 					}
 
 					StylusInfo->Buttons = MoveTemp(StylusInfoButtons);
@@ -230,7 +230,7 @@ namespace UE::StylusInput::Private::Windows
 		return StylusInfo;
 	}
 
-	float FWindowsStylusInputInstance::GetPacketsPerSecond(const EEventHandlerThread EventHandlerThread) const
+	float FRealTimeStylusInstance::GetPacketsPerSecond(const EEventHandlerThread EventHandlerThread) const
 	{
 		if (EventHandlerThread == EEventHandlerThread::Asynchronous)
 		{
@@ -245,15 +245,15 @@ namespace UE::StylusInput::Private::Windows
 		return -1.0f;
 	}
 
-	FText FWindowsStylusInputInstance::GetName()
+	FText FRealTimeStylusInstance::GetName()
 	{
-		return FText::Format(LOCTEXT("WindowsRealTimeStylus", "Windows RealTimeStylus #{0}"), ID);
+		return FText::Format(LOCTEXT("RealTimeStylus", "RealTimeStylus #{0}"), ID);
 	}
 
-	void FWindowsStylusInputInstance::SetupWindowContext(const HWND HWindow)
+	void FRealTimeStylusInstance::SetupWindowContext(const HWND HWindow)
 	{
 		RECT WindowRectangle;
-		if (!ensure(WindowsAPI.GetClientRect(HWindow, &WindowRectangle)))
+		if (!ensure(RealTimeStylusAPI.GetClientRect(HWindow, &WindowRectangle)))
 		{
 			LogError(LOG_PREAMBLE, "Could not retrieve window rectangle; failed to setup device context!");
 			return;
@@ -265,7 +265,7 @@ namespace UE::StylusInput::Private::Windows
 			return;
 		}
 
-		const HDC HWindowDeviceContext = WindowsAPI.GetDC(HWindow);
+		const HDC HWindowDeviceContext = RealTimeStylusAPI.GetDC(HWindow);
 		if (!ensure(HWindowDeviceContext))
 		{
 			LogError(LOG_PREAMBLE, "Could not retrieve window device context; failed to setup device context!");
@@ -273,8 +273,8 @@ namespace UE::StylusInput::Private::Windows
 		}
 
 		const FVector2d DisplaySizeInMillimeters = {
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, HORZSIZE)),
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, VERTSIZE))
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, HORZSIZE)),
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, VERTSIZE))
 		};
 
 		if (!ensure(DisplaySizeInMillimeters.X > 0.0 && DisplaySizeInMillimeters.Y > 0.0))
@@ -284,8 +284,8 @@ namespace UE::StylusInput::Private::Windows
 		}
 
 		const FVector2d DisplaySizeInPixels = {
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, HORZRES)),
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, VERTRES))
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, HORZRES)),
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, VERTRES))
 		};
 
 		if (!ensure(DisplaySizeInPixels.X > 0.0 && DisplaySizeInPixels.Y > 0.0))
@@ -295,8 +295,8 @@ namespace UE::StylusInput::Private::Windows
 		}
 
 		const FVector2d DisplayPixelsPerLogicalInch = {
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSX)),
-			static_cast<double>(WindowsAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSY))
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSX)),
+			static_cast<double>(RealTimeStylusAPI.GetDeviceCaps(HWindowDeviceContext, LOGPIXELSY))
 		};
 
 		if (!ensure(DisplayPixelsPerLogicalInch.X > 0.0 && DisplayPixelsPerLogicalInch.Y > 0.0))
@@ -319,29 +319,29 @@ namespace UE::StylusInput::Private::Windows
 		WindowContext.XYMaximum = WindowSizeInMillimeters * FVector2d{100.0} + FVector2d{0.5};
 		WindowContext.WindowSize = WindowSizeInPixels;
 
-		WindowsAPI.ReleaseDC(HWindow, HWindowDeviceContext);
+		RealTimeStylusAPI.ReleaseDC(HWindow, HWindowDeviceContext);
 
 		LogVerbose(LOG_PREAMBLE, "Successfully setup window context.");
 	}
 
-	const FWindowContext& FWindowsStylusInputInstance::GetWindowContext() const
+	const FWindowContext& FRealTimeStylusInstance::GetWindowContext() const
 	{
 		return WindowContext;
 	}
 
-	void FWindowsStylusInputInstance::UpdateTabletContexts(const FTabletContextContainer& InTabletContexts)
+	void FRealTimeStylusInstance::UpdateTabletContexts(const FTabletContextContainer& InTabletContexts)
 	{
 		TabletContexts.Update(InTabletContexts);
 	}
 
-	void FWindowsStylusInputInstance::Init(const HWND OSWindowHandle)
+	void FRealTimeStylusInstance::Init(const HWND OSWindowHandle)
 	{
 		check(!RealTimeStylus.IsValid());
 
 		SetupWindowContext(OSWindowHandle);
 
 		void* OutInstance = nullptr;
-		if (Failed(WindowsAPI.CoCreateInstance(CLSID_RealTimeStylus, nullptr, CLSCTX_ALL, IID_IRealTimeStylus, &OutInstance), LOG_PREAMBLE))
+		if (Failed(RealTimeStylusAPI.CoCreateInstance(CLSID_RealTimeStylus, nullptr, CLSCTX_ALL, IID_IRealTimeStylus, &OutInstance), LOG_PREAMBLE))
 		{
 			LogError(LOG_PREAMBLE, "Could not create RealTimeStylus COM object instance!");
 		}
@@ -368,20 +368,20 @@ namespace UE::StylusInput::Private::Windows
 				LogError(LOG_PREAMBLE, "Could not enable real time stylus input!");
 			}
 
-			LogVerbose(LOG_PREAMBLE, "Successfully initialized WindowsRealTimeStylus COM object.");
+			LogVerbose(LOG_PREAMBLE, "Successfully initialized RealTimeStylus COM object.");
 		}
 	}
 
-	void FWindowsStylusInputInstance::EnablePlugin(const EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler)
+	void FRealTimeStylusInstance::EnablePlugin(const EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler)
 	{
 		check(RealTimeStylus.IsValid());
 
 		if (EventHandlerThread == EEventHandlerThread::OnGameThread)
 		{
-			AsyncPlugin = MakeUnique<FWindowsStylusInputPluginAsync>(
+			AsyncPlugin = MakeUnique<FRealTimeStylusPluginAsync>(
 				this,
-				FGetWindowContextCallback::CreateRaw(this, &FWindowsStylusInputInstance::GetWindowContext),
-				FUpdateTabletContextsCallback::CreateRaw(this, &FWindowsStylusInputInstance::UpdateTabletContexts),
+				FGetWindowContextCallback::CreateRaw(this, &FRealTimeStylusInstance::GetWindowContext),
+				FUpdateTabletContextsCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateTabletContexts),
 				EventHandler
 			);
 
@@ -398,10 +398,10 @@ namespace UE::StylusInput::Private::Windows
 
 		if (EventHandlerThread == EEventHandlerThread::Asynchronous)
 		{
-			SyncPlugin = MakeUnique<FWindowsStylusInputPluginSync>(
+			SyncPlugin = MakeUnique<FRealTimeStylusPluginSync>(
 				this,
-				FGetWindowContextCallback::CreateRaw(this, &FWindowsStylusInputInstance::GetWindowContext),
-				FUpdateTabletContextsCallback::CreateRaw(this, &FWindowsStylusInputInstance::UpdateTabletContexts),
+				FGetWindowContextCallback::CreateRaw(this, &FRealTimeStylusInstance::GetWindowContext),
+				FUpdateTabletContextsCallback::CreateRaw(this, &FRealTimeStylusInstance::UpdateTabletContexts),
 				EventHandler
 			);
 
@@ -425,7 +425,7 @@ namespace UE::StylusInput::Private::Windows
 		}
 	}
 
-	void FWindowsStylusInputInstance::DisablePlugin(const EEventHandlerThread EventHandlerThread)
+	void FRealTimeStylusInstance::DisablePlugin(const EEventHandlerThread EventHandlerThread)
 	{
 		check(RealTimeStylus.IsValid());
 

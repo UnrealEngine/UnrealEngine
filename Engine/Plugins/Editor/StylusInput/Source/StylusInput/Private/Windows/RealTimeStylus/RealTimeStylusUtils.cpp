@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputUtils.h"
+#include "RealTimeStylusUtils.h"
 
 #if PLATFORM_WINDOWS
 
@@ -10,7 +10,7 @@
 
 #include <StylusInputUtils.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	FString GetCOMErrorMessage(const HRESULT Result)
 	{

@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputInterface.h"
+#include "RealTimeStylusInterface.h"
 
 #if PLATFORM_WINDOWS
 
@@ -15,12 +15,12 @@
 	#include <RTSCOM_i.c>
 #include <Windows/HideWindowsPlatformTypes.h>
 
-#include "WindowsStylusInputInstance.h"
-#include "WindowsStylusInputPlatformAPI.h"
+#include "RealTimeStylusInstance.h"
+#include "RealTimeStylusAPI.h"
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	IStylusInputInstance* FWindowsStylusInputInterface::CreateInstance(SWindow& Window)
+	IStylusInputInstance* FRealTimeStylusInterface::CreateInstance(SWindow& Window)
 	{
 		if (FRefCountedInstance* ExistingRefCountedInstance = Instances.Find(&Window))
 		{
@@ -36,13 +36,13 @@ namespace UE::StylusInput::Private::Windows
 
 		if (!OSWindowHandle)
 		{
-			LogError("WindowsStylusInputInterface", "Could not get native window handle.");
+			LogError("RealTimeStylusInterface", "Could not get native window handle.");
 			return nullptr;
 		}
 
-		FWindowsStylusInputInstance* NewInstance = Instances.Emplace(
-			&Window, {MakeUnique<FWindowsStylusInputInstance>(NextInstanceID++, OSWindowHandle), 1}).Instance.Get();
-		if (!ensureMsgf(NewInstance, TEXT("WindowsStylusInputInterface: Failed to create stylus input instance.")))
+		FRealTimeStylusInstance* NewInstance = Instances.Emplace(
+			&Window, {MakeUnique<FRealTimeStylusInstance>(NextInstanceID++, OSWindowHandle), 1}).Instance.Get();
+		if (!ensureMsgf(NewInstance, TEXT("RealTimeStylusInterface: Failed to create stylus input instance.")))
 		{
 			Instances.Remove(&Window);
 			return nullptr;
@@ -51,18 +51,18 @@ namespace UE::StylusInput::Private::Windows
 		return NewInstance;
 	}
 
-	bool FWindowsStylusInputInterface::ReleaseInstance(IStylusInputInstance* Instance)
+	bool FRealTimeStylusInterface::ReleaseInstance(IStylusInputInstance* Instance)
 	{
 		check(Instance);
 
-		FWindowsStylusInputInstance *const WindowsInstance = static_cast<FWindowsStylusInputInstance*>(Instance);
+		FRealTimeStylusInstance *const RealTimeStylusInstance = static_cast<FRealTimeStylusInstance*>(Instance);
 
 		// Find existing instance
 		for (TTuple<SWindow*, FRefCountedInstance>& Entry : Instances)
 		{
 			FRefCountedInstance& RefCountedInstance = Entry.Get<1>();
 
-			if (RefCountedInstance.Instance.Get() == WindowsInstance)
+			if (RefCountedInstance.Instance.Get() == RealTimeStylusInstance)
 			{
 				// Decrease reference count
 				check(RefCountedInstance.RefCount > 0);
@@ -76,16 +76,16 @@ namespace UE::StylusInput::Private::Windows
 			}
 		}
 
-		ensureMsgf(false, TEXT("WindowsStylusInputInterface: Failed to find provided instance."));
+		ensureMsgf(false, TEXT("RealTimeStylusInterface: Failed to find provided instance."));
 		return false;
 	}
 
-	TUniquePtr<IStylusInputInterface> FWindowsStylusInputInterface::Create()
+	TUniquePtr<IStylusInputInterface> FRealTimeStylusInterface::Create()
 	{
-		if (FWindowsStylusInputPlatformAPI::GetInstance().SatisfiesRequirements())
+		if (FRealTimeStylusAPI::GetInstance().SatisfiesRequirements())
 		{
-			TUniquePtr<FWindowsStylusInputInterface> WindowsImpl = MakeUnique<FWindowsStylusInputInterface>();
-			return TUniquePtr<IStylusInputInterface>(MoveTemp(WindowsImpl));
+			TUniquePtr<FRealTimeStylusInterface> RealTimeStylusInterface = MakeUnique<FRealTimeStylusInterface>();
+			return TUniquePtr<IStylusInputInterface>(MoveTemp(RealTimeStylusInterface));
 		}
 
 		return nullptr;

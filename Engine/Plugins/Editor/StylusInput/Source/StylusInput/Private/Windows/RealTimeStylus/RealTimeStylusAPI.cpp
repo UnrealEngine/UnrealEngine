@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputPlatformAPI.h"
+#include "RealTimeStylusAPI.h"
 
 #if PLATFORM_WINDOWS
 
@@ -9,13 +9,13 @@
 #include <StylusInputUtils.h>
 #include <Windows/WindowsPlatformProcess.h>
 
-#include "WindowsStylusInputUtils.h"
+#include "RealTimeStylusUtils.h"
 
-#define LOG_PREAMBLE "WindowsPlatformAPI"
+#define LOG_PREAMBLE "RealTimeStylusAPI"
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	FWindowsStylusInputPlatformAPI::FWindowsStylusInputPlatformAPI()
+	FRealTimeStylusAPI::FRealTimeStylusAPI()
 	{
 		bInitializedComLibrary = FWindowsPlatformMisc::CoInitialize();
 		if (!bInitializedComLibrary)
@@ -112,7 +112,7 @@ namespace UE::StylusInput::Private::Windows
 		}
 	}
 
-	FWindowsStylusInputPlatformAPI::~FWindowsStylusInputPlatformAPI()
+	FRealTimeStylusAPI::~FRealTimeStylusAPI()
 	{
 		for (void* DllHandle : DllHandles)
 		{
@@ -125,13 +125,13 @@ namespace UE::StylusInput::Private::Windows
 		}
 	}
 
-	const FWindowsStylusInputPlatformAPI& FWindowsStylusInputPlatformAPI::GetInstance()
+	const FRealTimeStylusAPI& FRealTimeStylusAPI::GetInstance()
 	{
-		static FWindowsStylusInputPlatformAPI PlatformAPI;
-		return PlatformAPI;
+		static FRealTimeStylusAPI API;
+		return API;
 	}
 
-	bool FWindowsStylusInputPlatformAPI::SatisfiesRequirements() const
+	bool FRealTimeStylusAPI::SatisfiesRequirements() const
 	{
 		bool bSuccess = true;
 

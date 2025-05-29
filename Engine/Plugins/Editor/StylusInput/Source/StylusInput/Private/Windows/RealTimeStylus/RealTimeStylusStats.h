@@ -8,7 +8,7 @@
 
 #include <Windows/WindowsPlatformTime.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	class FPacketStats
 	{

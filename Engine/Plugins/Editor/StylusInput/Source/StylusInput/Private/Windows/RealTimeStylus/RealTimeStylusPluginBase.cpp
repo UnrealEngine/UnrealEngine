@@ -1,26 +1,26 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputPluginBase.h"
+#include "RealTimeStylusPluginBase.h"
 
 #if PLATFORM_WINDOWS
 
 #include <StylusInput.h>
 #include <StylusInputUtils.h>
 
-#include "WindowsStylusInputPlatformAPI.h"
-#include "WindowsStylusInputUtils.h"
+#include "RealTimeStylusAPI.h"
+#include "RealTimeStylusUtils.h"
 
 #include <Windows/AllowWindowsPlatformAtomics.h>
 	#include <comdef.h>
 #include <Windows/HideWindowsPlatformAtomics.h>
 
-#define LOG_PREAMBLE "WindowsStylusInputPluginBase"
+#define LOG_PREAMBLE "RealTimeStylusPluginBase"
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	bool SetupTabletContextMetadata(IInkTablet& InkTablet, FTabletContext& TabletContext)
 	{
-		const FWindowsStylusInputPlatformAPI& WindowsAPI = FWindowsStylusInputPlatformAPI::GetInstance();
+		const FRealTimeStylusAPI& RealTimeStylusAPI = FRealTimeStylusAPI::GetInstance();
 
 		bool bSuccess = true;
 
@@ -28,7 +28,7 @@ namespace UE::StylusInput::Private::Windows
 		if (Succeeded(InkTablet.get_Name(&String), LOG_PREAMBLE))
 		{
 			TabletContext.Name = String;
-			WindowsAPI.SysFreeString(String);
+			RealTimeStylusAPI.SysFreeString(String);
 		}
 		else
 		{
@@ -39,7 +39,7 @@ namespace UE::StylusInput::Private::Windows
 		if (Succeeded(InkTablet.get_PlugAndPlayId(&String), LOG_PREAMBLE))
 		{
 			TabletContext.PlugAndPlayID = FString(String);
-			WindowsAPI.SysFreeString(String);
+			RealTimeStylusAPI.SysFreeString(String);
 		}
 		else
 		{
@@ -123,7 +123,7 @@ namespace UE::StylusInput::Private::Windows
 #if 0
 		Packet.TimerTick = Value; // The value provided from the RealTimeStylus API seems to only be non-zero if the stylus is down.
 #else
-		FWindowsStylusInputPlatformAPI::FFuncGetTickCount* const FuncGetTickCount =	*reinterpret_cast<decltype(FuncGetTickCount)*>(Data);
+		FRealTimeStylusAPI::FFuncGetTickCount* const FuncGetTickCount =	*reinterpret_cast<decltype(FuncGetTickCount)*>(Data);
 		Packet.TimerTick = FuncGetTickCount();
 #endif
 	}
@@ -353,7 +353,7 @@ namespace UE::StylusInput::Private::Windows
 			Add(Description.Resolution);
 			break;
 		case EPacketPropertyType::TimerTick:
-			Add(FWindowsStylusInputPlatformAPI::GetInstance().GetTickCount);
+			Add(FRealTimeStylusAPI::GetInstance().GetTickCount);
 			break;
 		case EPacketPropertyType::PacketStatus:
 		case EPacketPropertyType::SerialNumber:
@@ -369,7 +369,7 @@ namespace UE::StylusInput::Private::Windows
 
 	bool SetupTabletContextPacketDescriptionData(IRealTimeStylus* RealTimeStylus, const FWindowContext& WindowContext, FTabletContext& TabletContext)
 	{
-		const FWindowsStylusInputPlatformAPI& WindowsAPI = FWindowsStylusInputPlatformAPI::GetInstance();
+		const FRealTimeStylusAPI& RealTimeStylusAPI = FRealTimeStylusAPI::GetInstance();
 
 		auto InvalidatePacketDescriptions = [&PacketDescriptions = TabletContext.PacketProperties](const int32 StartingIndex)
 		{
@@ -446,7 +446,7 @@ namespace UE::StylusInput::Private::Windows
 				if (!bFoundProperty)
 				{
 					wchar_t GUIDStringBuffer[64];
-					const int32 GUIDStringLength = WindowsAPI.StringFromGUID2(Property.guid, GUIDStringBuffer, std::size(GUIDStringBuffer));
+					const int32 GUIDStringLength = RealTimeStylusAPI.StringFromGUID2(Property.guid, GUIDStringBuffer, std::size(GUIDStringBuffer));
 					if (ensure(GUIDStringLength > 0))
 					{
 						LogWarning(LOG_PREAMBLE, FString::Format(
@@ -456,7 +456,7 @@ namespace UE::StylusInput::Private::Windows
 				}
 			}
 
-			WindowsAPI.CoTaskMemFree(Properties);
+			RealTimeStylusAPI.CoTaskMemFree(Properties);
 
 			InvalidatePacketDescriptions(PropertiesCount);
 		}
@@ -490,7 +490,7 @@ namespace UE::StylusInput::Private::Windows
 		return bSuccess;
 	}
 
-	bool FWindowsStylusInputPluginBase::AddEventHandler(IStylusInputEventHandler* EventHandler)
+	bool FRealTimeStylusPluginBase::AddEventHandler(IStylusInputEventHandler* EventHandler)
 	{
 		check(EventHandler)
 
@@ -507,7 +507,7 @@ namespace UE::StylusInput::Private::Windows
 		return true;
 	}
 
-	bool FWindowsStylusInputPluginBase::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
+	bool FRealTimeStylusPluginBase::RemoveEventHandler(IStylusInputEventHandler* EventHandler)
 	{
 		check(EventHandler)
 
@@ -521,7 +521,7 @@ namespace UE::StylusInput::Private::Windows
 		return bWasRemoved;
 	}
 
-	FWindowsStylusInputPluginBase::FWindowsStylusInputPluginBase(IStylusInputInstance* Instance,
+	FRealTimeStylusPluginBase::FRealTimeStylusPluginBase(IStylusInputInstance* Instance,
 	                                                             FGetWindowContextCallback&& GetWindowContextCallback,
 	                                                             FUpdateTabletContextsCallback&& UpdateTabletContextsCallback)
 		: Instance(Instance)
@@ -532,7 +532,7 @@ namespace UE::StylusInput::Private::Windows
 		check(this->UpdateTabletContextsCallback.IsBound())
 	}
 
-	void FWindowsStylusInputPluginBase::DebugEvent(const FString& Message) const
+	void FRealTimeStylusPluginBase::DebugEvent(const FString& Message) const
 	{
 		for (IStylusInputEventHandler* EventHandler : EventHandlers)
 		{
@@ -540,7 +540,7 @@ namespace UE::StylusInput::Private::Windows
 		}
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessDataInterest(RealTimeStylusDataInterest* DataInterest)
+	HRESULT FRealTimeStylusPluginBase::ProcessDataInterest(RealTimeStylusDataInterest* DataInterest)
 	{
 		constexpr bool bGetAllData = false;
 
@@ -565,7 +565,7 @@ namespace UE::StylusInput::Private::Windows
 		return S_OK;
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessError(RealTimeStylusDataInterest DataInterest, const HRESULT ErrorCode)
+	HRESULT FRealTimeStylusPluginBase::ProcessError(RealTimeStylusDataInterest DataInterest, const HRESULT ErrorCode)
 	{
 		constexpr bool bShowAllErrors = false;
 
@@ -629,8 +629,8 @@ namespace UE::StylusInput::Private::Windows
 		return S_OK;
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessPackets(const StylusInfo* StylusInfo, uint32 PacketCount, uint32 PacketBufferLength, EPacketType Type,
-	                                                      const int32* PacketBuffer)
+	HRESULT FRealTimeStylusPluginBase::ProcessPackets(const StylusInfo* StylusInfo, uint32 PacketCount, uint32 PacketBufferLength, EPacketType Type,
+	                                                  const int32* PacketBuffer)
 	{
 		checkSlow(StylusInfo)
 		checkSlow(PacketBuffer)
@@ -668,7 +668,7 @@ namespace UE::StylusInput::Private::Windows
 		return S_OK;
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessRealTimeStylusEnabled(IRealTimeStylus* RealTimeStylus, const uint32 TabletContextIDsCount,
+	HRESULT FRealTimeStylusPluginBase::ProcessRealTimeStylusEnabled(IRealTimeStylus* RealTimeStylus, const uint32 TabletContextIDsCount,
 																   const TABLET_CONTEXT_ID* TabletContextIDs)
 	{
 		DebugEvent("Stylus input was enabled (RealTimeStylusEnabled event).");
@@ -676,7 +676,7 @@ namespace UE::StylusInput::Private::Windows
 		return UpdateTabletContexts(RealTimeStylus, TabletContextIDsCount, TabletContextIDs);
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessRealTimeStylusDisabled(IRealTimeStylus* RealTimeStylus, const uint32 TabletContextIDsCount,
+	HRESULT FRealTimeStylusPluginBase::ProcessRealTimeStylusDisabled(IRealTimeStylus* RealTimeStylus, const uint32 TabletContextIDsCount,
 																	const TABLET_CONTEXT_ID* TabletContextIDs)
 	{
 		DebugEvent("Stylus input was disabled (RealTimeStylusDisabled event).");
@@ -684,7 +684,7 @@ namespace UE::StylusInput::Private::Windows
 		return UpdateTabletContexts(RealTimeStylus, TabletContextIDsCount, TabletContextIDs);
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessTabletAdded(IInkTablet* Tablet)
+	HRESULT FRealTimeStylusPluginBase::ProcessTabletAdded(IInkTablet* Tablet)
 	{
 		// After a TabletAdded event, a RealTimeStylusDisabled event will fire directly followed by a RealTimeStylusEnabled event.
 		// We are using these two events instead to update the tablet contexts.
@@ -692,7 +692,7 @@ namespace UE::StylusInput::Private::Windows
 		return E_NOTIMPL;
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::ProcessTabletRemoved(LONG TabletIndex)
+	HRESULT FRealTimeStylusPluginBase::ProcessTabletRemoved(LONG TabletIndex)
 	{
 		// For simplicity, we don't remove a tablet context when this event is received.
 		// However, since there are no more packets coming through for the removed tablet there should be nothing that's continuing to access the outdated
@@ -701,13 +701,13 @@ namespace UE::StylusInput::Private::Windows
 		return E_NOTIMPL;
 	}
 
-	const FPacketPropertyHandler* FWindowsStylusInputPluginBase::GetPacketPropertyHandlers(uint32 TabletContextID) const
+	const FPacketPropertyHandler* FRealTimeStylusPluginBase::GetPacketPropertyHandlers(uint32 TabletContextID) const
 	{
 		const TSharedPtr<FTabletContext> TabletContext = TabletContexts.Get(TabletContextID);
 		return TabletContext ? TabletContext->PacketPropertyHandlers : nullptr;
 	}
 
-	HRESULT FWindowsStylusInputPluginBase::UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs)
+	HRESULT FRealTimeStylusPluginBase::UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs)
 	{
 		const FWindowContext& WindowContext = GetWindowContextCallback.Execute();
 

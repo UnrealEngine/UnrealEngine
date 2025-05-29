@@ -1,13 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WindowsStylusInputTabletContext.h"
+#include "RealTimeStylusTabletContext.h"
 
 #if PLATFORM_WINDOWS
 
 #include <Microsoft/COMPointer.h>
 #include <msinkaut.h>
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
 	FPacketPropertyConstant PacketPropertyConstants[] = {
 		{EPacketPropertyType::X,                       GUID_PACKETPROPERTY_GUID_X,                        STR_GUID_X                      },

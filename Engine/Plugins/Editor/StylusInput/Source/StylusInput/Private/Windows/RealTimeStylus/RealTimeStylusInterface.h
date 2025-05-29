@@ -16,11 +16,11 @@ namespace UE::StylusInput::Private
 	class FStylusInputImpl;
 }
 
-namespace UE::StylusInput::Private::Windows
+namespace UE::StylusInput::Private::RealTimeStylus
 {
-	class FWindowsStylusInputInstance;
+	class FRealTimeStylusInstance;
 
-	class FWindowsStylusInputInterface : public IStylusInputInterface
+	class FRealTimeStylusInterface : public IStylusInputInterface
 	{
 	public:
 		virtual IStylusInputInstance* CreateInstance(SWindow& Window) override;
@@ -33,7 +33,7 @@ namespace UE::StylusInput::Private::Windows
 
 		struct FRefCountedInstance
 		{
-			TUniquePtr<FWindowsStylusInputInstance> Instance;
+			TUniquePtr<FRealTimeStylusInstance> Instance;
 			int32 RefCount;
 		};
 
