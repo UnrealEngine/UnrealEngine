@@ -20,6 +20,7 @@
 #include "MediaAssets/ProxyMediaOutput.h"
 #include "MediaAssets/ProxyMediaSource.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/StringOutputDevice.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfileSettings.h"
 #include "Styling/SlateIconFinder.h"
