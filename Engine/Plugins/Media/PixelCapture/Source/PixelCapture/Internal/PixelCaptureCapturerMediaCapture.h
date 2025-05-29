@@ -149,9 +149,7 @@ private:
 
 	void InvalidateOutputBuffer(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 
-	UPROPERTY(Transient)
 	TObjectPtr<UPixelCaptureMediaCapture> MediaCapture = nullptr;
 
-	UPROPERTY(Transient)
 	TObjectPtr<UPixelCaptureMediaOuput> MediaOutput = nullptr;
 };

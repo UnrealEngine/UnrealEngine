@@ -430,7 +430,6 @@ private:
 	bool bScalabilityManagersLocked = false;
 #endif
 
-	UPROPERTY(transient)
 	TMap<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager> ScalabilityManagers;
 
 	FNiagaraDeferredMethodQueue DeferredMethods;

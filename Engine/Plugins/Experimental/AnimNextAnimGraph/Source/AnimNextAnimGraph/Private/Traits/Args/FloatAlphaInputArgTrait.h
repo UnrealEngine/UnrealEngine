@@ -40,7 +40,6 @@ namespace UE::AnimNext
 	 *
 	 * See 'FAlphaInputArgCoreTrait'. Float input only version.
 	 */
-	USTRUCT(meta = (DisplayName = "Float Alpha Input Arg"))
 	struct FFloatAlphaInputArgTrait : FAdditiveTrait, IUpdate, IAlphaInputArgs
 	{
 		DECLARE_ANIM_TRAIT(FFloatAlphaInputArgTrait, FAdditiveTrait)

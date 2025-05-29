@@ -212,14 +212,12 @@ public:
 	void PlayAnimationAsset(UAnimationAsset* AssetToPlay);
 	
 	// all modifications to the data model should go through this controller
-	UPROPERTY(transient)
 	TObjectPtr<UIKRigController> AssetController;
 
 	// viewport skeletal mesh 
 	UDebugSkelMeshComponent* SkelMeshComponent;
 
 	// viewport anim instance 
-	UPROPERTY(transient, NonTransactional)
 	TObjectPtr<UIKRigAnimInstance> AnimInstance;
 
 	// the persona toolkit 
@@ -274,7 +272,6 @@ private:
 
 	EIKRigSelectionType LastSelectedType;
 
-	UPROPERTY()
 	TObjectPtr<UIKRigBoneDetails> BoneDetails;
 
 	// remove delegate when closing editor 

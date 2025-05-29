@@ -171,7 +171,6 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::AnimNext
 {
 
-USTRUCT(meta = (DisplayName = "Control Rig"))
 struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCollection
 {
 	typedef FBaseTrait Super;

@@ -26,20 +26,19 @@ namespace UE::MetaHuman::Pipeline
 			FailedToTrack
 		};
 
-		UENUM()
 		enum class ETrackerType : uint8
 		{
-			FaceTracker = 0	UMETA(DisplayName = "FaceTracker"), 
-			FaceDetector	UMETA(DisplayName = "FaceDetector"),
-			EyebrowTracker	UMETA(DisplayName = "EyebrowTracker"),
-			EyeTracker		UMETA(DisplayName = "EyeTracker"),
-			LipsTracker		UMETA(DisplayName = "LipsTracker"),
-			LipzipTracker	UMETA(DisplayName = "LipzipTracker"),
-			NasoLabialTracker	UMETA(DisplayName = "NasoLabialTracker"),
-			ChinTracker		UMETA(DisplayName = "ChinTracker"), 
-			TeethTracker	UMETA(DisplayName = "TeethTracker"), 
-			LipsNasoNoseTeethTracker	UMETA(DisplayName = "LipsNasoNoseTeethTracker"),
-			TeethConfidenceTracker		UMETA(DisplayName = "TeethConfidenceTracker"),
+			FaceTracker = 0, 
+			FaceDetector,
+			EyebrowTracker,
+			EyeTracker,
+			LipsTracker,
+			LipzipTracker,
+			NasoLabialTracker,
+			ChinTracker, 
+			TeethTracker, 
+			LipsNasoNoseTeethTracker,
+			TeethConfidenceTracker,
 		};
 
 		struct Interval

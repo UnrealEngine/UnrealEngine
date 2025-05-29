@@ -30,8 +30,8 @@ namespace ECrowdAvoidanceQuality
 enum class ECrowdSimulationState : uint8
 {
 	Enabled,
-	ObstacleOnly	UMETA(DisplayName="Disabled, avoided by others"),
-	Disabled		UMETA(DisplayName="Disabled, ignored by others"),
+	ObstacleOnly, // Disabled, avoided by others
+	Disabled, // Disabled, ignored by others
 };
 
 UCLASS(BlueprintType, MinimalAPI)

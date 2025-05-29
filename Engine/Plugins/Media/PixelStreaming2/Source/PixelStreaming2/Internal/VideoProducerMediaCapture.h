@@ -67,7 +67,6 @@ namespace UE::PixelStreaming2
 		void OnCaptureActiveViewportStateChanged();
 
 	private:
-		UPROPERTY(Transient)
 		TObjectPtr<UPixelStreaming2MediaIOCapture> MediaCapture = nullptr;
 
 		TOptional<FDelegateHandle> OnFrameEndDelegateHandle;

@@ -74,7 +74,6 @@ struct FPassthroughBlendTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::AnimNext
 {
 
-USTRUCT(meta = (DisplayName = "Passthrough Blend"))
 struct FPassthroughBlendTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
 	typedef FBaseTrait Super;

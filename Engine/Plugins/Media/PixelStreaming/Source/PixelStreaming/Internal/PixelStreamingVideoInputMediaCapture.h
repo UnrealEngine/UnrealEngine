@@ -63,7 +63,6 @@ private:
 	void OnCaptureActiveViewportStateChanged();
 
 private:
-	UPROPERTY(Transient)
 	TObjectPtr<UPixelStreamingMediaIOCapture> MediaCapture = nullptr;
 
 	TOptional<FDelegateHandle> OnFrameEndDelegateHandle;

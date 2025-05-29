@@ -280,7 +280,6 @@ namespace Geometry
 		Manual
 	};
 
-	UENUM()
 	enum class EUVEditorTranslationModeBackend
 	{
 		Relative,

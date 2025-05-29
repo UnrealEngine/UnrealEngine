@@ -34,7 +34,6 @@ enum class EPerQualityLevels : uint8
 
 namespace QualityLevelProperty
 {
-	UENUM()
 	enum class UE_DEPRECATED(5.1, "Use EPerQualityLevels instead since we need to expose as an ENUM in blueprint.") EQualityLevels : uint8
 	{
 		Low,

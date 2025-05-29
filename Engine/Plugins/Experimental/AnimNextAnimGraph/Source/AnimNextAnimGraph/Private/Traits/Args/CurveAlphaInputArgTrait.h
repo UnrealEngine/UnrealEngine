@@ -38,7 +38,6 @@ namespace UE::AnimNext
 	 *
 	 * See 'FAlphaInputArgCoreTrait'. Curve input only version.
 	 */
-	USTRUCT(meta = (DisplayName = "Curve Alpha Input Arg"))
 	struct FCurveAlphaInputArgTrait : FAdditiveTrait, IUpdate, IAlphaInputArgs
 	{
 		DECLARE_ANIM_TRAIT(FCurveAlphaInputArgTrait, FAdditiveTrait)

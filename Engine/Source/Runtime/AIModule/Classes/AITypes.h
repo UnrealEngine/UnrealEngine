@@ -99,7 +99,7 @@ namespace EAIForceParam
 		Force,
 		DoNotForce,
 
-		MAX UMETA(Hidden)
+		MAX
 	};
 }
 

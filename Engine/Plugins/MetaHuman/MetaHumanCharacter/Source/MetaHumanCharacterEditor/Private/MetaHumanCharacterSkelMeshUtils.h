@@ -26,10 +26,9 @@ enum class EVertexPositionsAndNormals : uint8
 // Helper with utility functions to modify Skeletal Mesh assets
 struct FMetaHumanCharacterSkelMeshUtils
 {
-	UENUM(meta = Bitflags)
 	enum class EUpdateFlags : uint32
 	{
-		None = 0 UMETA(Hidden),
+		None = 0,
 		BaseMesh = 1 << 0,
 		Joints = 1 << 1,
 		SkinWeights = 1 << 2,

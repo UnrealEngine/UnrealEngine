@@ -105,7 +105,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogFbx, Log, All);
 namespace UnFbx
 {
 
-UENUM()
 enum EFBXReimportDialogReturnOption
 {
 	FBXRDRO_Ok,

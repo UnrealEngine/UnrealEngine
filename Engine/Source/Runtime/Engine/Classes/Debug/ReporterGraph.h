@@ -59,7 +59,6 @@ struct FGraphThreshold
 	FLinearColor Color;
 
 	/** The Threshold name. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FCombatEventData)
 	FString ThresholdName;
 
 	FGraphThreshold()
@@ -95,7 +94,6 @@ struct FGraphLine
 	FVector2D RightExtreme;
 
 	/** The event name. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FCombatEventData)
 	FString LineName;
 };
 

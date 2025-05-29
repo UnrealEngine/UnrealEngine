@@ -34,7 +34,6 @@ namespace UE::AnimNext
 	 *
 	 * See 'FAlphaInputArgCoreTrait'. Simple Float input only version. Alpha is always updated.
 	 */
-	USTRUCT(meta = (DisplayName = "Simple Float Alpha Input Arg"))
 	struct FSimpleFloatAlphaInputArgTrait : FAdditiveTrait, IAlphaInputArgs
 	{
 		DECLARE_ANIM_TRAIT(FSimpleFloatAlphaInputArgTrait, FAdditiveTrait)

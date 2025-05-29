@@ -42,7 +42,6 @@ namespace UE::AnimNext
 	 * 
 	 * Note: Does not implement IContinousBlend as cannot resolve trait-specific child index handling.
 	 */
-	USTRUCT(meta = (DisplayName = "Alpha Input Arg Core"))
 	struct FAlphaInputArgCoreTrait : FAdditiveTrait, IUpdate, IAlphaInputArgs
 	{
 		DECLARE_ANIM_TRAIT(FAlphaInputArgCoreTrait, FAdditiveTrait)

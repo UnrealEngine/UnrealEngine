@@ -23,7 +23,7 @@ class UStaticMeshComponent;
 /** Enumerates all component type that can be converted */
 enum class ECEMeshBuilderComponentType : uint16
 {
-	None = 0 UMETA(Hidden),
+	None = 0,
 	DynamicMeshComponent = 1 << 1,
 	SkeletalMeshComponent = 1 << 2,
 	BrushComponent = 1 << 3,

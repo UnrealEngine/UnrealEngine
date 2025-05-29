@@ -39,7 +39,6 @@ namespace Chaos::VisualDebugger::Utils
 				];
 	}
 
-	UENUM()
 	enum class EChaosVDSaveSettingsOptions
 	{
 		None = 0,

@@ -91,9 +91,12 @@ enum class EInterchangeAnimatedProperty : uint8
  */
 enum class EInterchangeAimationCompletionMode : uint8
 {
-	KeepState UMETA(DisplayName = "Keep State", ToolTip = "Keep the animated property at the state set at the end of the animation track."),
-	RestoreState UMETA(DisplayName = "Restore State", ToolTip = "Restore the animated property to its state before the start of the animation track."),
-	ProjectDefault UMETA(DisplayName = "Project Default", ToolTip = "Restore the animated property to the state set in the project for that property."),
+	/** Keep the animated property at the state set at the end of the animation track. */
+	KeepState,
+	/** Restore the animated property to its state before the start of the animation track. */
+	RestoreState,
+	/** Restore the animated property to the state set in the project for that property. */
+	ProjectDefault,
 };
 
 /**

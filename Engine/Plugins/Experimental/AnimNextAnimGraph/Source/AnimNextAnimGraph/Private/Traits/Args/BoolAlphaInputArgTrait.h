@@ -37,7 +37,6 @@ namespace UE::AnimNext
 	 *
 	 * See 'FAlphaInputArgCoreTrait'. Bool input only version.
 	 */
-	USTRUCT(meta = (DisplayName = "Bool Alpha Input Arg"))
 	struct FBoolAlphaInputArgTrait : FAdditiveTrait, IUpdate, IAlphaInputArgs
 	{
 		DECLARE_ANIM_TRAIT(FBoolAlphaInputArgTrait, FAdditiveTrait)

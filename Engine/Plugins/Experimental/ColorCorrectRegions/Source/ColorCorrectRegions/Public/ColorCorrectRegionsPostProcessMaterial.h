@@ -127,7 +127,6 @@ public:
 class FColorCorrectGenericPS : public FColorCorrectRegionsPostProcessMaterialShader
 {
 public:
-	UENUM(BlueprintType)
 	enum class ETemperatureType : uint8
 	{
 		LegacyTemperature = static_cast<uint8>(EColorCorrectRegionTemperatureType::LegacyTemperature),

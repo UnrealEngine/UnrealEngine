@@ -152,7 +152,6 @@ public:
 	friend FArchive& operator<<(FArchive& Ar, FPopulationClassSampler& Sampler);
 };
 
-UENUM()
 enum class EPopulationSamplerType : uint8
 {
 	NONE,
