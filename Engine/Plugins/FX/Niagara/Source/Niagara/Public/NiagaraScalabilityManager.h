@@ -49,6 +49,8 @@ struct FNiagaraScalabilityManager
 {
 	GENERATED_USTRUCT_BODY()
 
+	FNiagaraWorldManager* WorldMan = nullptr;
+
 	UPROPERTY(transient)
 	TObjectPtr<UNiagaraEffectType> EffectType;
 
@@ -64,9 +66,10 @@ struct FNiagaraScalabilityManager
 
 	bool bRefreshOwnerAllowsScalability = false;
 
+	FNiagaraScalabilityManager(FNiagaraWorldManager* InOwner);
 	FNiagaraScalabilityManager();
 	~FNiagaraScalabilityManager();
-	void Update(FNiagaraWorldManager* Owner, float DeltaSeconds, bool bNewOnly);
+	void Update(float DeltaSeconds, bool bNewOnly);
 	void Register(UNiagaraComponent* Component);
 	void Unregister(UNiagaraComponent* Component);
 
@@ -95,9 +98,9 @@ private:
 	void UnregisterAt(int32 IndexToRemove);
 	bool HasPendingUpdates() const { return DefaultContext.ComponentRequiresUpdate.Num() > 0; }
 
-	void UpdateInternal(FNiagaraWorldManager* WorldMan, FComponentIterationContext& Context);
-	bool EvaluateCullState(FNiagaraWorldManager* WorldMan, FComponentIterationContext& Context, int32 ComponentIndex, int32& UpdateCounter);
-	void ProcessSignificance(FNiagaraWorldManager* WorldMan, UNiagaraSignificanceHandler* SignificanceHandler, FComponentIterationContext& Context);
+	void UpdateInternal(FComponentIterationContext& Context);
+	bool EvaluateCullState(FComponentIterationContext& Context, int32 ComponentIndex, int32& UpdateCounter);
+	void ProcessSignificance(UNiagaraSignificanceHandler* SignificanceHandler, FComponentIterationContext& Context);
 	bool ApplyScalabilityState(int32 ComponentIndex, ENiagaraCullReaction CullReaction, bool bNewOnly);
 
 	FNiagaraScalabilitySystemData& GetSystemData(int32 ComponentIndex, bool bForceRefresh=false);

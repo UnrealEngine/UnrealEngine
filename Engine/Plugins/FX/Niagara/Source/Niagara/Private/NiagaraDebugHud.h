@@ -119,6 +119,8 @@ class FNiagaraDebugHud
 		
 		int32		TotalPlayerSystems = 0;
 
+		FNiagaraSystemScalabilityKillCounts ScalabilityKillCounts;
+
 		void Reset()
 		{
 			bShowInWorld = false;
@@ -273,6 +275,8 @@ private:
 	int32 GlobalTotalCulledByBudget = 0;
 
 	int32 GlobalTotalPlayerSystems = 0;
+
+	FNiagaraSystemScalabilityKillCounts GlobalScalabiltiyKillCounts;
 
 	FString LongestSystemPrettyName;
 	TMap<FName, FSystemDebugInfo>	PerSystemDebugInfo;

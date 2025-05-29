@@ -74,3 +74,48 @@ struct FNiagaraScalabilityState
 	UPROPERTY(VisibleAnywhere, Category = "Scalability")
 	uint8 bCulledByGlobalBudget : 1;
 };
+
+#if WITH_NIAGARA_DEBUGGER
+/** 
+Debug tracking for scalability culling that kills systems rather than having them sleep.
+Displayed in the debug hud per system to help track down culling issues.
+*/
+struct FNiagaraSystemScalabilityKillCounts
+{
+	int32 Total = 0;
+	int32 Distance = 0;
+	int32 InstanceCounts = 0;
+	int32 Visibility = 0;
+	int32 GlobalBudget = 0;
+
+	inline void Reset()
+	{
+		Total = 0;
+		Distance = 0;
+		InstanceCounts = 0;
+		Visibility = 0;
+		GlobalBudget = 0;
+	}
+
+	inline void Add(const FNiagaraScalabilityState& State)
+	{
+		if (State.bCulled)
+		{
+			++Total;
+			Distance += State.bCulledByDistance ? 1 : 0;
+			InstanceCounts += State.bCulledByInstanceCount ? 1 : 0;
+			Visibility += State.bCulledByVisibility ? 1 : 0;
+			GlobalBudget += State.bCulledByGlobalBudget ? 1 : 0;
+		}
+	}
+
+	inline void Add(const FNiagaraSystemScalabilityKillCounts& InCounts)
+	{
+		Total += InCounts.Total;
+		Distance += InCounts.Distance;
+		InstanceCounts += InCounts.InstanceCounts;
+		Visibility += InCounts.Visibility;
+		GlobalBudget += InCounts.GlobalBudget;
+	}
+};
+#endif

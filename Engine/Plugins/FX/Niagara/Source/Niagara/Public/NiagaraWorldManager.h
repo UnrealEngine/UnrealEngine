@@ -251,6 +251,8 @@ public:
 #if WITH_NIAGARA_DEBUGGER
 	class FNiagaraDebugHud* GetNiagaraDebugHud() { return NiagaraDebugHud.Get(); }
 	NIAGARA_API void AddDebugHUDMessage(FName Key, const FNiagaraDebugMessage& Message);
+	FNiagaraSystemScalabilityKillCounts& GetSystemScalabilityKillCounts(UNiagaraSystem* System) { return SystemScalabilityKillCounts.FindOrAdd(System); }
+	const TMap<TWeakObjectPtr<UNiagaraSystem>, FNiagaraSystemScalabilityKillCounts>& GetSystemScalabilityKillCounts() const{ return SystemScalabilityKillCounts; }
 #endif
 
 	class FNiagaraDeferredMethodQueue& GetDeferredMethodQueue() { return DeferredMethods; }
@@ -449,6 +451,7 @@ private:
 
 #if WITH_NIAGARA_DEBUGGER
 	TUniquePtr<class FNiagaraDebugHud> NiagaraDebugHud;
+	TMap<TWeakObjectPtr<UNiagaraSystem>, FNiagaraSystemScalabilityKillCounts> SystemScalabilityKillCounts;
 #endif
 #if WITH_NIAGARA_LEAK_DETECTOR
 	TUniquePtr<class FNiagaraComponentLeakDetector> ComponentLeakDetector;

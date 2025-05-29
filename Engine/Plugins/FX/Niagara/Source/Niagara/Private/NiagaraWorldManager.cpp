@@ -878,6 +878,16 @@ void FNiagaraWorldManager::PostGarbageCollect()
 	//Clear out and scalability managers who's EffectTypes have been GCd.
 	while (ScalabilityManagers.Remove(nullptr)) {}
 
+	#if WITH_NIAGARA_DEBUGGER
+	for (auto It = SystemScalabilityKillCounts.CreateIterator(); It; ++It)
+	{
+		if (It.Key().IsValid() == false)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	#endif
+
 #if WITH_NIAGARA_LEAK_DETECTOR
 	if (ComponentLeakDetector.IsValid() && HasActiveWorld())
 	{
@@ -1750,11 +1760,11 @@ void FNiagaraWorldManager::UpdateScalabilityManagers(float DeltaSeconds, bool bN
 
 		if (bNewSpawnsOnly)
 		{
-			ScalabilityMan.Update(this, DeltaSeconds, true);
+			ScalabilityMan.Update(DeltaSeconds, true);
 		}
 		else
 		{
-			ScalabilityMan.Update(this, DeltaSeconds, false);
+			ScalabilityMan.Update(DeltaSeconds, false);
 		}
 	}
 }
@@ -1776,7 +1786,7 @@ void FNiagaraWorldManager::RegisterWithScalabilityManager(UNiagaraComponent* Com
 		#if DO_CHECK
 			ensureMsgf(bScalabilityManagersLocked == false, TEXT("ScalabilityManagers modified while iterating, by Component (%s) System (%s)"), *GetNameSafe(Component), *GetNameSafe(Component ? Component->GetAsset() : nullptr));
 		#endif
-			ScalabilityManager = &ScalabilityManagers.Add(EffectType);
+			ScalabilityManager = &ScalabilityManagers.Emplace(EffectType, this);
 			ScalabilityManager->EffectType = EffectType;
 		}
 
@@ -1813,6 +1823,9 @@ bool FNiagaraWorldManager::ShouldPreCull(UNiagaraSystem* System, UNiagaraCompone
 				FNiagaraScalabilityState State;
 				const FNiagaraSystemScalabilitySettings& ScalabilitySettings = System->GetScalabilitySettings();
 				CalculateScalabilityState(System, ScalabilitySettings, EffectType, Component, true, FFXBudget::GetWorstAdjustedUsage(), State);
+				#if WITH_NIAGARA_DEBUGGER
+				GetSystemScalabilityKillCounts(System).Add(State);				
+				#endif
 				return State.bCulled;
 			}
 		}

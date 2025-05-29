@@ -1298,6 +1298,22 @@ void FNiagaraDebugHud::GatherSystemInfo()
 			SystemDebugInfo.FramesSinceVisible++;
 		}
 	}
+
+	GlobalScalabiltiyKillCounts.Reset();
+
+	if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
+	{
+		const TMap<TWeakObjectPtr<UNiagaraSystem>, FNiagaraSystemScalabilityKillCounts>& SystemKillCounts = WorldMan->GetSystemScalabilityKillCounts();
+		for (auto& KillCountEntry : SystemKillCounts)
+		{
+			if (UNiagaraSystem* System = KillCountEntry.Key.Get())
+			{
+				GlobalScalabiltiyKillCounts.Add(KillCountEntry.Value);
+				FSystemDebugInfo& SystemDebugInfo = PerSystemDebugInfo.FindOrAdd(System->GetFName());
+				SystemDebugInfo.ScalabilityKillCounts = KillCountEntry.Value;
+			}
+		}
+	}
 }
 
 const FNiagaraDataSet* FNiagaraDebugHud::GetParticleDataSet(FNiagaraSystemInstance* SystemInstance, FNiagaraEmitterInstance* EmitterInstance, int32 iEmitter)
@@ -1800,6 +1816,7 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 		}
 		else if (Settings.OverviewMode == ENiagaraDebugHUDOverviewMode::Scalability)
 		{
+			FString ScalabilitySleepVsKilledFmt(TEXT("%d | %d"));
 			OverviewColumns.Emplace(TEXT("TotalActive:"), FString::FromInt(GlobalTotalActive), TEXT("# Active"), ColumnOffset, Font, TEXT("0000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
@@ -1820,54 +1837,59 @@ void FNiagaraDebugHud::DrawOverview(class FNiagaraWorldManager* WorldManager, FC
 					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalScalability), Font, RowColor);
 				});
 
-			OverviewColumns.Emplace(TEXT("TotalCulled:"), FString::FromInt(GlobalTotalCulled), TEXT("# Culled"), ColumnOffset, Font, TEXT("000"),
+			OverviewColumns.Emplace(TEXT("TotalCulled:"), FString::Printf(TEXT("%d | %d"), GlobalTotalCulled, GlobalScalabiltiyKillCounts.Total), TEXT("# Culled (Asleep | Killed)"), ColumnOffset, Font, TEXT("000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
 					FLinearColor RowBGColor = SystemInfo.UniqueColor;
 					RowBGColor.A = Settings.SystemColorTableOpacity;
 					Canvas->DrawTile(X, Y, Col.MaxWidth, fAdvanceHeight, 0, 0, 0, 0, RowBGColor);
 					const FLinearColor RowColor = SystemInfo.bShowInWorld ? DetailHighlightColor : DetailColor;
-					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalCulled), Font, RowColor);
+					FString ValueStr = FString::Printf(TEXT("%d | %d"), SystemInfo.TotalCulled, SystemInfo.ScalabilityKillCounts.Total);
+					Canvas->DrawShadowedString(X, Y, *ValueStr, Font, RowColor);
 				});
 
-			OverviewColumns.Emplace(TEXT("Distance:"), FString::FromInt(GlobalTotalCulledByDistance), TEXT("# Distance"), ColumnOffset, Font, TEXT("000"),
+			OverviewColumns.Emplace(TEXT("Distance:"), FString::Printf(TEXT("%d | %d"), GlobalTotalCulledByDistance, GlobalScalabiltiyKillCounts.Distance), TEXT("# Distance (Asleep | Killed)"), ColumnOffset, Font, TEXT("000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
 					FLinearColor RowBGColor = SystemInfo.UniqueColor;
 					RowBGColor.A = Settings.SystemColorTableOpacity;
 					Canvas->DrawTile(X, Y, Col.MaxWidth, fAdvanceHeight, 0, 0, 0, 0, RowBGColor);
 					const FLinearColor RowColor = SystemInfo.bShowInWorld ? DetailHighlightColor : DetailColor;
-					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalCulledByDistance), Font, RowColor);
+					FString ValueStr = FString::Printf(TEXT("%d | %d"), SystemInfo.TotalCulledByDistance, SystemInfo.ScalabilityKillCounts.Distance);
+					Canvas->DrawShadowedString(X, Y, *ValueStr, Font, RowColor);
 				});
 
-			OverviewColumns.Emplace(TEXT("Visibility:"), FString::FromInt(GlobalTotalCulledByVisibility), TEXT("# Visibility"), ColumnOffset, Font, TEXT("000"),
+			OverviewColumns.Emplace(TEXT("Visibility:"), FString::Printf(TEXT("%d | %d"), GlobalTotalCulledByVisibility, GlobalScalabiltiyKillCounts.Visibility), TEXT("# Visibility (Asleep | Killed)"), ColumnOffset, Font, TEXT("000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
 					FLinearColor RowBGColor = SystemInfo.UniqueColor;
 					RowBGColor.A = Settings.SystemColorTableOpacity;
 					Canvas->DrawTile(X, Y, Col.MaxWidth, fAdvanceHeight, 0, 0, 0, 0, RowBGColor);
 					const FLinearColor RowColor = SystemInfo.bShowInWorld ? DetailHighlightColor : DetailColor;
-					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalCulledByVisibility), Font, RowColor);
+					FString ValueStr = FString::Printf(TEXT("%d | %d"), SystemInfo.TotalCulledByVisibility, SystemInfo.ScalabilityKillCounts.Visibility);
+					Canvas->DrawShadowedString(X, Y, *ValueStr, Font, RowColor);
 				});
 
-			OverviewColumns.Emplace(TEXT("InstanceCount:"), FString::FromInt(GlobalTotalCulledByInstanceCount), TEXT("# Inst Count"), ColumnOffset, Font, TEXT("000"),
+			OverviewColumns.Emplace(TEXT("InstanceCount:"), FString::Printf(TEXT("%d | %d"), GlobalTotalCulledByInstanceCount, GlobalScalabiltiyKillCounts.InstanceCounts), TEXT("# Inst Count (Asleep | Killed)"), ColumnOffset, Font, TEXT("000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
 					FLinearColor RowBGColor = SystemInfo.UniqueColor;
 					RowBGColor.A = Settings.SystemColorTableOpacity;
 					Canvas->DrawTile(X, Y, Col.MaxWidth, fAdvanceHeight, 0, 0, 0, 0, RowBGColor);
 					const FLinearColor RowColor = SystemInfo.bShowInWorld ? DetailHighlightColor : DetailColor;
-					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalCulledByInstanceCount), Font, RowColor);
+					FString ValueStr = FString::Printf(TEXT("%d | %d"), SystemInfo.TotalCulledByInstanceCount, SystemInfo.ScalabilityKillCounts.InstanceCounts);
+					Canvas->DrawShadowedString(X, Y, *ValueStr, Font, RowColor);
 				});
 
-			OverviewColumns.Emplace(TEXT("Budget:"), FString::FromInt(GlobalTotalCulledByBudget), TEXT("# Budget"), ColumnOffset, Font, TEXT("000"),
+			OverviewColumns.Emplace(TEXT("Budget:"), FString::Printf(TEXT("%d | %d"), GlobalTotalCulledByBudget, GlobalScalabiltiyKillCounts.GlobalBudget), TEXT("# Budget (Asleep | Killed)"), ColumnOffset, Font, TEXT("000"),
 				[&DetailColor, &DetailHighlightColor, &fAdvanceHeight](FCanvas* Canvas, UFont* Font, float X, float Y, FOverviewColumn& Col, const FSystemDebugInfo& SystemInfo)
 				{
 					FLinearColor RowBGColor = SystemInfo.UniqueColor;
 					RowBGColor.A = Settings.SystemColorTableOpacity;
 					Canvas->DrawTile(X, Y, Col.MaxWidth, fAdvanceHeight, 0, 0, 0, 0, RowBGColor);
 					const FLinearColor RowColor = SystemInfo.bShowInWorld ? DetailHighlightColor : DetailColor;
-					Canvas->DrawShadowedString(X, Y, *FString::FromInt(SystemInfo.TotalCulledByBudget), Font, RowColor);
+					FString ValueStr = FString::Printf(TEXT("%d | %d"), SystemInfo.TotalCulledByBudget, SystemInfo.ScalabilityKillCounts.GlobalBudget);
+					Canvas->DrawShadowedString(X, Y, *ValueStr, Font, RowColor);
 				});
 
 			OverviewColumns.Emplace(TEXT("Player FX:"), FString::FromInt(GlobalTotalPlayerSystems), TEXT("# Player"), ColumnOffset, Font, TEXT("000"),
