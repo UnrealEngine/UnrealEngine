@@ -1547,9 +1547,11 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 
 		if (Notification.IsValid())
 		{
-			int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
-			FString ImportTaskNumberStr = TEXT(" (") + FString::FromInt(ImportTaskNumber) + TEXT(")");
-			Notification->SetProgressText(FText::FromString(ImportTaskNumberStr));
+			const int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
+			Notification->SetProgressText(FText::Format(
+				NSLOCTEXT("Interchange", "Asynchronous_pending_import_tasks", "Importing ({0})"),
+					ImportTaskNumber)
+				);
 		}
 		else
 		{
@@ -2794,8 +2796,8 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		}
 	}
 
-	int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
-	FString ImportTaskNumberStr = TEXT(" (") + FString::FromInt(ImportTaskNumber) + TEXT(")");
+	const int32 ImportTaskNumber = GetImportTaskCount() + QueueTaskCount;
+
 	if (ImportTaskNumber == 0)
 	{
 		SetActiveMode(false);
@@ -2807,7 +2809,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			{
 				TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_canceled", "Import Canceled");
 				bSucceeded = true; // Mark the "cancelation" as a success so that the notification goes away
-				Notification->SetProgressText(FText::FromString("Operation was canceled by user."));
+				Notification->SetProgressText(NSLOCTEXT("Interchange", "Asynchronous_operation_cancelled", "Operation was cancelled by user."));
 			}
 			else
 			{
@@ -2820,7 +2822,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 					TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_failed", "Import Failed");
 				}
 
-				Notification->SetProgressText(FText::FromString("Operation completed."));
+				Notification->SetProgressText(NSLOCTEXT("Interchange", "Asynchronous_operation_completed", "Operation Completed."));
 			}
 									
 			Notification->SetComplete(TitleText, FText::GetEmpty(), bSucceeded);
@@ -2841,7 +2843,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 	}
 	else if(Notification.IsValid())
 	{
-		Notification->SetProgressText(FText::FromString(ImportTaskNumberStr));
+		Notification->SetProgressText(FText::Format(NSLOCTEXT("Interchange", "Asynchronous_pending_import_tasks", "Importing ({0})"), ImportTaskNumber));
 	}
 
 	//Start some task if there is some waiting
