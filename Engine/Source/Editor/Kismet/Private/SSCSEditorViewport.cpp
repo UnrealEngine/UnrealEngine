@@ -59,14 +59,6 @@ struct FGeometry;
 namespace UE::SCSEditor::Private
 {
 
-void CreateCameraSpeedMenu(UToolMenu* InMenu, TWeakPtr<FSCSEditorViewportClient> InWeakViewportClient)
-{
-	FToolMenuSection& PositioningSection =
-		InMenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
-
-	PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
-}
-
 bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 {
 	switch (InViewModeIndex)

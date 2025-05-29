@@ -3204,8 +3204,6 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			FToolMenuEntry& FrameEntry = MovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
 			FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
 		}
-
-		MovementSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(EditorViewport->GetViewportClient());
 	}
 
 	// View
@@ -4241,24 +4239,25 @@ FToolMenuEntry CreateCameraSpeedMenu()
 						}
 					);
 
-					// Don't show camera speed raised entry if viewport is orthographic (or missing)
-					Entry.SetShowInToolbarTopLevel(
-						TAttribute<bool>::CreateLambda(
-							[WeakViewport = Context->Viewport]() -> bool
+					TAttribute<bool> IsPerspectiveLambda = TAttribute<bool>::CreateLambda(
+						[WeakViewport = Context->Viewport]() -> bool
+						{
+							if (const TSharedPtr<SEditorViewport>& ViewportPinned = WeakViewport.Pin())
 							{
-								if (const TSharedPtr<SEditorViewport>& ViewportPinned = WeakViewport.Pin())
+								if (const TSharedPtr<FEditorViewportClient>& ViewportClient =
+										ViewportPinned->GetViewportClient())
 								{
-									if (const TSharedPtr<FEditorViewportClient>& ViewportClient =
-											ViewportPinned->GetViewportClient())
-									{
-										return ViewportClient->IsPerspective();
-									}
+									return ViewportClient->IsPerspective();
 								}
-
-								return false;
 							}
-						)
+
+							return false;
+						}
 					);
+
+					// Don't show camera speed entries (in-menu and raised) if viewport is orthographic (or missing)
+					Entry.SetShowInToolbarTopLevel(true);
+					Entry.Visibility = IsPerspectiveLambda;
 				}
 
 				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;

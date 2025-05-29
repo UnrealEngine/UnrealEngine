@@ -613,37 +613,51 @@ FToolMenuEntry CreateCameraMovementSubmenu(const TWeakPtr<::SLevelViewport>& Lev
 		LOCTEXT("CameraMovementSubmenu", "Camera Movement"),
 		LOCTEXT("CameraMovementSubmenu_ToolTip", "Camera movement options"),
 		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu)
+			[LevelViewportWeak](UToolMenu* InMenu)
 			{
 				{
-					FToolMenuSection& CameraMovementSection =
-						InMenu->FindOrAddSection("CameraMovement", LOCTEXT("CameraMovementLabel", "Camera Movement"));
-
-					CameraMovementSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
-
-					// Frame Selection
+					// Camera Movement
 					{
-						FToolMenuEntry& FrameEntry = CameraMovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
-						FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+						FToolMenuSection& CameraMovementSection =
+							InMenu->FindOrAddSection("CameraMovement", LOCTEXT("CameraMovementLabel", "Camera Movement"));
+
+						// This entry is created as perspective view only
+						CameraMovementSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
+
+						// Frame Selection (both perspective and orthographic)
+						{
+							FToolMenuEntry& FrameEntry =
+								CameraMovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
+							FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
+						}
+
+						// The following entries are perspective view only
+						{
+							FToolMenuSection& PerspectiveOnlySection =
+								InMenu->FindOrAddSection("CameraMovement_Perspective");
+
+							PerspectiveOnlySection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
+							PerspectiveOnlySection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
+							PerspectiveOnlySection.AddMenuEntry(FLevelEditorCommands::Get().OrbitCameraAroundSelection);
+
+							PerspectiveOnlySection.Visibility = GetIsPerspectiveAttribute(LevelViewportWeak);
+						}
 					}
 
-					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
-					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
-					CameraMovementSection.AddMenuEntry(FLevelEditorCommands::Get().OrbitCameraAroundSelection);
+					// Orthographic
+					{
+						FToolMenuSection& OrthoSection =
+							InMenu->FindOrAddSection("Orthographic", LOCTEXT("OrthographicSectionLabel", "Orthographic"));
 
-					FToolMenuSection& OrthoSection =
-						InMenu->FindOrAddSection("Orthographic", LOCTEXT("OrthographicSectionLabel", "Orthographic"));
-
-					OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().LinkOrthographicViewports);
-					OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().OrthoZoomToCursor);
+						OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().LinkOrthographicViewports);
+						OrthoSection.AddMenuEntry(FLevelEditorCommands::Get().OrthoZoomToCursor);
+					}
 				}
 			}
 		),
 		false,
 		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent"))
 	);
-
-	Entry.Visibility = GetIsPerspectiveAttribute(LevelViewportWeak);
 
 	return Entry;
 }
