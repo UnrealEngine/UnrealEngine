@@ -45,6 +45,9 @@ namespace uba
 		// Is set to true once file has been tracked to prevent tracking same file multiple times
 		bool tracked = false;
 
+		// If set to true, this means file was created during process group lifetime (which means it has its own file id etc)
+		bool created = false;
+
 		// File mapping handle coming from session process (Set in NtCreateFile)
 		void* trueFileMapHandle = 0;
 
@@ -62,8 +65,6 @@ namespace uba
 		u32 fileMapDesiredAccess = PAGE_READONLY;
 		u32 fileMapViewDesiredAccess = FILE_MAP_READ; // This is the parameter to MapViewOfFile
 		bool mappingChecked = false;
-		#else
-		bool isWritten = false;
 		#endif
 	};
 

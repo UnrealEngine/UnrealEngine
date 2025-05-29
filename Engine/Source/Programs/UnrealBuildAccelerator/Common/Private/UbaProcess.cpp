@@ -1004,9 +1004,10 @@ namespace uba
 	bool ProcessImpl::HandleUpdateTables(BinaryReader& reader, BinaryWriter& writer)
 	{
 		UBA_ASSERT(!m_shared.firstOverflowMessage);
+		bool isInit = reader.ReadBool();
 		writer.WriteU32(m_session.GetDirectoryTableSize());
 		writer.WriteU32(m_session.GetFileMappingSize());
-		return HandleGetWrittenFiles(reader, writer);
+		return HandleGetWrittenFiles(isInit, writer);
 	}
 
 	struct ProcessImpl::OverflowedWrittenFilesMessage
@@ -1017,6 +1018,12 @@ namespace uba
 	};
 
 	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
+	{
+		bool isInit = reader.ReadBool();
+		return HandleGetWrittenFiles(isInit, writer);
+	}
+
+	bool ProcessImpl::HandleGetWrittenFiles(bool isInit, BinaryWriter& writer)
 	{
 		if (auto msg = m_shared.firstOverflowMessage)
 		{
@@ -1040,8 +1047,20 @@ namespace uba
 		for (auto& kv : m_shared.writtenFiles)
 		{
 			WrittenFile& wf = kv.second;
-			if (wf.owner == this)
-				continue;
+
+			UBA_ASSERT(wf.owner);
+
+			if (!isInit)
+			{
+				// If file is owned by ancestor we also skip re-fetching it.. since we expect ancestor
+				// not to write to file while child process exists. if this changes we need to change approach
+				// and track write file stamp or something on the file and track what child processes have
+				bool ownedByThisOrAncestor = false;
+				for (ProcessImpl* it = this; it && !ownedByThisOrAncestor; it=it->m_parentProcess)
+					ownedByThisOrAncestor = wf.owner == it;
+				if (ownedByThisOrAncestor)
+					continue;
+			}
 
 			u64 fileSize;
 			if (wf.mappingHandle.IsValid())
@@ -1435,33 +1454,6 @@ namespace uba
 	bool ProcessImpl::HandleCheckRemapping(BinaryReader& reader, BinaryWriter& writer)
 	{
 		m_session.CheckRemapping(*this, reader, writer);
-		return true;
-	}
-
-	bool ProcessImpl::HandleTakeFileOwnership(BinaryReader& reader, BinaryWriter& writer)
-	{
-		StringKey fileNameKey = reader.ReadStringKey();
-		StringBuffer<> fileName;
-		reader.ReadString(fileName);
-
-		bool isOwner = false;
-		FileMappingHandle mappingHandle;
-		u64 mappingWritten = 0;
-
-		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
-		auto findIt = m_shared.writtenFiles.find(fileNameKey);
-		if (findIt != m_shared.writtenFiles.end())
-		{
-			WrittenFile& file = findIt->second;
-			isOwner = file.owner == this;
-			mappingHandle = file.mappingHandle;
-			mappingWritten = file.mappingWritten;
-			file.owner = this;
-			file.originalMappingHandle = {};
-		}
-		writer.WriteBool(isOwner);
-		writer.WriteU64(mappingHandle.ToU64());
-		writer.WriteU64(mappingWritten);
 		return true;
 	}
 

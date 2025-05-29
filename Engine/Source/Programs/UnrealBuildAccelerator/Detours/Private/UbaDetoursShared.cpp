@@ -463,6 +463,9 @@ namespace uba
 
 		memset(&outAttr.data, 0, sizeof(outAttr.data));
 
+		bool foundMapping = false;
+		u64 fileSize = InvalidValue;
+
 		#if PLATFORM_WINDOWS
 		if (fileName[1] == ':' && fileName[3] == 0 && (ToLower(fileName[0]) == ToLower(g_virtualWorkingDir[0]) || ToLower(fileName[0]) == g_systemRoot[0]))
 		{
@@ -501,16 +504,21 @@ namespace uba
 				//outAttr.fileIndex = 
 
 #if PLATFORM_WINDOWS
+				foundMapping = true;
+				fileSize = fi.size;
 				outAttr.useCache = true;
 				outAttr.exists = true;
 				outAttr.lastError = ErrorSuccess;
-				LARGE_INTEGER li = ToLargeInteger(fi.size);
+				LARGE_INTEGER li = ToLargeInteger(fileSize);
 				outAttr.data.nFileSizeLow = li.LowPart;
 				outAttr.data.nFileSizeHigh = li.HighPart;
 				outAttr.data.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-				return fileName.data;
+				if (fi.created)
+					return fileName.data;
+				// We can't exit here because we need fileIndex and volume serial among other things.
+				// TODO: make sure fi.created is correct on windows everywhere. CopyFile/MoveFile should probably set this in certain conditions
 #else
-				if (fi.isWritten)
+				if (fi.created)
 				{
 					outAttr.useCache = true;
 					outAttr.exists = true;
@@ -525,6 +533,8 @@ namespace uba
 
 		if (!g_allowDirectoryCache || fileName.StartsWith(g_systemTemp.data)) // We need to skip SystemTemp.. lots of stuff going on there.
 		{
+			if (foundMapping)
+				return fileName.data;
 			outAttr.useCache = false;
 			return fileName.data;
 		}
@@ -536,6 +546,8 @@ namespace uba
 
 		if (dirTableOffset == ~u32(0))
 		{
+			if (foundMapping)
+				return fileName.data;
 			outAttr.useCache = true;
 			outAttr.exists = false;
 			outAttr.lastError = ErrorFileNotFound;
@@ -547,6 +559,8 @@ namespace uba
 
 		if (!info.attributes)
 		{
+			if (foundMapping)
+				return fileName.data;
 			// File used to exist but was deleted
 			outAttr.useCache = true;
 			outAttr.exists = false;
@@ -554,7 +568,8 @@ namespace uba
 			return fileName.data;
 		}
 
-		u64 fileSize = info.size;
+		if (fileSize == InvalidValue)
+			fileSize = info.size;
 
 		// Could be compressed and then directory table size is wrong
 		if (CouldBeCompressedFile(fileName))

@@ -605,7 +605,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 		struct stat attr;
 		TRUE_WRAPPER(fstat)(fd, &attr); // is this safe? not sure about fflush and user space FILE* streams
 		fi.size = attr.st_size;
-		fi.isWritten = true;
+		fi.created = true; // TODO: Should be set earlier
 		closeGuard.Execute();
 		//for (auto& kv : g_fileHandles)
 		//	UBA_ASSERT(&fi != kv.second.fileObject->fileInfo);
@@ -1739,7 +1739,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 			info = findIt->second;
 		info.originalName = g_memoryBlock.Strdup(fixedNewPath).data;
 		info.name = info.originalName;
-		info.isWritten = true;
+		info.created = true;
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);

@@ -869,7 +869,7 @@ DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistan
 		}
 
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
 	}
 
 	DEBUG_LOG_TRUE(L"SetFilePointer", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
@@ -918,7 +918,7 @@ DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PL
 			return TRUE;
 		}
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, TC("SetFilePointer got detoured handle %llu that was not memory file or filemap (%ls)"), uintptr_t(hFile), HandleToName(hFile));
 	}
 	DEBUG_LOG_TRUE(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
 	return True_SetFilePointerEx(trueHandle, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtSetInformationFile

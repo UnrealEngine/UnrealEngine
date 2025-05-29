@@ -1304,15 +1304,17 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 					return res2;
 				}
 
-				LARGE_INTEGER fileSize2;
-				if (!GetFileSizeEx(fileHandle, &fileSize2))
+				BY_HANDLE_FILE_INFORMATION fileInfo2;
+				if (!GetFileInformationByHandle(fileHandle, &fileInfo2))
 				{
-					UBA_ASSERTF(false, TC("%s"), fileName.data);
+					UBA_ASSERTF(false, TC("GetFileInformationByHandle failed when in NtCreateFile and open file for write (%s)"), fileName.data);
 					return STATUS_OBJECT_NAME_EXISTS;
 				}
+				u64 fileSize2 = ToLargeInteger(fileInfo2.nFileSizeHigh, fileInfo2.nFileSizeLow).QuadPart;
+
 				DetouredHandle tempDh(HandleType_File, INVALID_HANDLE_VALUE);
-				mf->EnsureCommitted(tempDh, fileSize2.QuadPart);
-				u64 left = fileSize2.QuadPart;
+				mf->EnsureCommitted(tempDh, fileSize2);
+				u64 left = fileSize2;
 				u8* writePos = mf->baseAddress;
 				while (left)
 				{
@@ -1328,7 +1330,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				}
 				NtClose(fileHandle);
 		
-				mf->writtenSize = fileSize2.QuadPart;
+				mf->writtenSize = fileSize2;
+				mf->fileTime = ToLargeInteger(fileInfo2.ftCreationTime.dwHighDateTime, fileInfo2.ftCreationTime.dwLowDateTime).QuadPart;
+				mf->volumeSerial = fileInfo2.dwVolumeSerialNumber;
+				mf->fileIndex = ToLargeInteger(fileInfo2.nFileIndexHigh, fileInfo2.nFileIndexLow).QuadPart;
 			}
 			else
 			{
@@ -1336,17 +1341,18 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				{
 					UBA_ASSERTF(false, TC("Trying to open %s with openif. This is not supported"), fileName.data);
 				}
+
+				// TODO: Time should be in sync with host machine!
+				FILETIME ft;
+				SYSTEMTIME st;
+				GetSystemTime(&st);
+				SystemTimeToFileTime(&st, &ft);
+				mf->fileTime = (u64&)ft;
+				mf->volumeSerial = 1;
+				mf->fileIndex = InterlockedDecrement(&g_memoryFileIndexCounter);
 			}
 
-			// TODO: Time should be in sync with host machine!
-			FILETIME ft;
-			SYSTEMTIME st;
-			GetSystemTime(&st);
-			SystemTimeToFileTime(&st, &ft);
-			mf->fileTime = (u64&)ft;
-			mf->volumeSerial = 1;
-			mf->fileIndex = InterlockedDecrement(&g_memoryFileIndexCounter);
-
+			info.created = true;
 			info.memoryFile = mf;
 		}
 		else

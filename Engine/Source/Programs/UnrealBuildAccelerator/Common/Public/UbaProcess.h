@@ -79,6 +79,7 @@ namespace uba
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleSpecialApplication();
+		bool HandleGetWrittenFiles(bool isInit, BinaryWriter& writer);
 
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES

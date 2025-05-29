@@ -189,10 +189,7 @@ namespace uba
 			u64 fileSize = reader.Read7BitEncoded();
 			info.fileNameKey = key;
 			info.size = fileSize;
-
-			#if !PLATFORM_WINDOWS
-			info.isWritten = true;
-			#endif
+			info.created = true;
 
 			if (mappingHandle.IsValid())
 				backedName.Clear().Append(':').AppendBase62(mappingHandle.ToU64());
@@ -200,8 +197,11 @@ namespace uba
 			if (!info.name || !backedName.Equals(info.name))
 				info.name = g_mappedFileTable.m_memoryBlock.Strdup(backedName).data;
 
+			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
+
 			if (auto mf = info.memoryFile) // Memory file is now wrong.. we need to delete it (or should we create a new one with the new mapping?)
 			{
+				UBA_ASSERTF(!info.refCount, TC("File has memory file and refcount. This is not supported. %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
 				#if PLATFORM_WINDOWS
 				if (!mf->isLocalOnly)
 				{
@@ -214,17 +214,16 @@ namespace uba
 				// delete mf; // Let them leak
 				info.memoryFile = nullptr;
 			}
-
-			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
 		}
 		return overflow == 0;
 	}
 
-	void Rpc_GetWrittenFilesNoLock()
+	void Rpc_GetWrittenFilesNoLock(bool isInit)
 	{
 		while (true)
 		{
 			RPC_MESSAGE_NO_LOCK(GetWrittenFiles, updateTables)
+			writer.WriteBool(isInit);
 			writer.Flush();
 			BinaryReader reader;
 			if (UpdateWrittenFiles(reader))
@@ -240,6 +239,7 @@ namespace uba
 		bool done;
 		{
 			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
+			writer.WriteBool(false);
 			writer.Flush();
 			BinaryReader reader;
 			directoryTableSize = reader.ReadU32();
@@ -249,7 +249,7 @@ namespace uba
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
 		if (!done)
-			Rpc_GetWrittenFilesNoLock();
+			Rpc_GetWrittenFilesNoLock(false);
 
 		pcs.Leave();
 
@@ -260,7 +260,7 @@ namespace uba
 	void Rpc_GetWrittenFiles()
 	{
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		Rpc_GetWrittenFilesNoLock();
+		Rpc_GetWrittenFilesNoLock(true);
 	}
 
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
