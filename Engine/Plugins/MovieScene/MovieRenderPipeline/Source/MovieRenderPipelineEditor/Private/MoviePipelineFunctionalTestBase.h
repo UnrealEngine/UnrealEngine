@@ -51,7 +51,12 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
 	FImageTolerance CustomImageTolerance;
-	
+
+	/**
+	* Boolean flag to toggle screenshot pixel comparison of rendered versus ground truth images.
+	* True - screenshot pixel comparison will be performed.
+	* False - screenshot pixel comparison will not be performed.  Expects ground truth images to exist to verify that the required number of images were rendered, even if those ground truth images are not used in diffs.
+	*/	
 	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
 	bool bPerformDiff;
 
