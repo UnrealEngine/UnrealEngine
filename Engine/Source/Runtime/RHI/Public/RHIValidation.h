@@ -764,9 +764,9 @@ public:
 
 	// Only relevant with an RHI thread, this advances the backbuffer for the purpose of GetViewportBackBuffer
 	// FlushType: Thread safe
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport) override final
+	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) override final
 	{
-		RHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport);
+		RHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, bPresent);
 	}
 
 	virtual void RHIAcquireThreadOwnership() override final

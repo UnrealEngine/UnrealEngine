@@ -1941,7 +1941,7 @@ void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool b
 		}
 	}
 
-	RHIAdvanceFrameForGetViewportBackBuffer(Viewport);
+	GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, bPresent);
 }
 
 void FRHICommandListImmediate::EndFrame()

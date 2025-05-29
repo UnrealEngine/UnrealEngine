@@ -698,7 +698,7 @@ public:
 
 	// Only relevant with an RHI thread, this advances the backbuffer for the purpose of GetViewportBackBuffer
 	// FlushType: Thread safe
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport) = 0;
+	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) = 0;
 
 	//
 	// Acquires or releases ownership of the platform-specific rendering context for the calling thread.
@@ -1271,9 +1271,10 @@ FORCEINLINE uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeig
 	return GDynamicRHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
 }
 
+UE_DEPRECATED(5.7, "RHIAdvanceFrameForGetViewportBackBuffer is deprecated. This happens automatically when RHIEndDrawingViewport is called. Remove calls to this function.")
 FORCEINLINE void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
 {
-	return GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport);
+	return GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, true);
 }
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);
