@@ -5,7 +5,7 @@
 #include "Logging/LogMacros.h"
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
-PHYSICSCONTROL_API DECLARE_LOG_CATEGORY_EXTERN(LogPhysicsControl, Log, Warning);
+PHYSICSCONTROL_API DECLARE_LOG_CATEGORY_EXTERN(LogPhysicsControl, Warning, Warning);
 #else
 PHYSICSCONTROL_API DECLARE_LOG_CATEGORY_EXTERN(LogPhysicsControl, Log, All);
 #endif

@@ -13,7 +13,7 @@
 #define LOCTEXT_NAMESPACE "AnimNode_SkeletalControlBase"
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
-	DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalControlBase, Log, Warning);
+	DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalControlBase, Warning, Warning);
 #else
 	DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalControlBase, Log, All);
 #endif

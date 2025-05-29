@@ -23,7 +23,7 @@
 namespace Chaos
 {
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
-	CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(LogChaosMinEvolution, Log, Warning);
+	CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(LogChaosMinEvolution, Warning, Warning);
 #else
 	CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(LogChaosMinEvolution, Log, All);
 #endif

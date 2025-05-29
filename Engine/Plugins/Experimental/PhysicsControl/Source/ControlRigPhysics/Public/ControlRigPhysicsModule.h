@@ -7,7 +7,7 @@
 #include "Modules/ModuleManager.h"
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
-DECLARE_LOG_CATEGORY_EXTERN(LogControlRigPhysics, Log, Warning);
+DECLARE_LOG_CATEGORY_EXTERN(LogControlRigPhysics, Warning, Warning);
 #else
 DECLARE_LOG_CATEGORY_EXTERN(LogControlRigPhysics, Log, All);
 #endif
