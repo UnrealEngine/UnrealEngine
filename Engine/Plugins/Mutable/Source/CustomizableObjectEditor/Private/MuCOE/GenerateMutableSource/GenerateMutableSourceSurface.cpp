@@ -97,6 +97,12 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 	if (UCustomizableObjectNodeMaterialBase* TypedNodeMat = Cast<UCustomizableObjectNodeMaterialBase>(Node))
 	{
+		if (GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
+			&& TypedNodeMat->GetMeshSectionMaxLOD() != INDEX_NONE && TypedNodeMat->GetMeshSectionMaxLOD() < GenerationContext.CurrentLOD)
+		{
+			return Result;
+		}
+
 		bool bGeneratingImplicitComponent = GenerationContext.ComponentMeshOverride.get() != nullptr;
 
 		const UEdGraphPin* ConnectedMaterialPin = FollowInputPin(*TypedNodeMat->GetMeshPin());

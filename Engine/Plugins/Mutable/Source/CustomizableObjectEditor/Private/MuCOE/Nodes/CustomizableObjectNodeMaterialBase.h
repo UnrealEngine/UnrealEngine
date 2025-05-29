@@ -62,6 +62,9 @@ public:
 		return const_cast<UCustomizableObjectNodeMaterial*>(ConstThis->GetMaterialNode());
 	}
 
+	// Max LOD to propagate this section to, when using automatic LODs.
+	int32 GetMeshSectionMaxLOD() const;
+
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetLayouts, return {}; );
 	
 	virtual UMaterialInterface* GetMaterial() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterial, return {}; );
@@ -152,5 +155,11 @@ public:
 
 	// UEdGraphNode interface
 	virtual FLinearColor GetNodeTitleColor() const override;
+
+private:
+	
+	/* Max LOD to propagate this section to, when using automatic LODs. */
+	UPROPERTY(EditAnywhere, Category = AdvancedSettings)
+	int32 MaxLOD = INDEX_NONE;
 };
 
