@@ -70,7 +70,7 @@ public:
 	//~ END IGameplayTaskOwnerInterface
 
 	//~ BEGIN IStateTreeSchemaProvider
-	UE_API TSubclassOf<UStateTreeSchema> GetSchema() const override;
+	UE_API virtual TSubclassOf<UStateTreeSchema> GetSchema() const override;
 	//~ END
 
 	/**
@@ -105,7 +105,7 @@ public:
 	UE_API void RemoveLinkedStateTreeOverrides(const FGameplayTag StateTag);
 	
 	/**
-	 * Sets whether the State Tree is started automatically on being play.
+	 * Sets whether the State Tree is started automatically on begin play.
 	 * This function sets the bStartLogicAutomatically property, and should be used mostly from constructions scripts.
 	 * If you wish to start the logic manually, call StartLogic(). 
 	 */
@@ -144,7 +144,7 @@ protected:
 	UE_API virtual void PostLoad() override;
 #endif
 	/**
-	 * Called during initialize, will validate the state tree reference and create a context from the state tree to check it's validity
+	 * Called during initialize, will validate the state tree reference and create a context from the state tree to check its validity
 	 * Override this function for custom state tree validation.
 	 * Note: Override without calling super if the state tree reference is dynamically set after initialization
 	 */
@@ -182,7 +182,7 @@ protected:
 	UPROPERTY(Transient)
 	FStateTreeInstanceData InstanceData;
 
-	/** If true, the StateTree logic is started on begin play. Otherwise StartLogic() needs to be called. */
+	/** If true, the StateTree logic is started on begin play. Otherwise, StartLogic() needs to be called. */
 	UPROPERTY(EditAnywhere, Category = AI)
 	bool bStartLogicAutomatically = true;
 

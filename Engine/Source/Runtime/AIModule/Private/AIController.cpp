@@ -1008,7 +1008,7 @@ bool AAIController::RunBehaviorTree(UBehaviorTree* BTAsset)
 		{
 			UE_VLOG(this, LogBehaviorTree, Log, TEXT("RunBehaviorTree: spawning BehaviorTreeComponent.."));
 
-			BTComp = NewObject<UBehaviorTreeComponent>(this, TEXT("BTComponent"));
+			BTComp = NewObject<UBehaviorTreeComponent>(this);
 			BTComp->RegisterComponent();
 			REDIRECT_OBJECT_TO_VLOG(BTComp, this);
 		}

@@ -83,7 +83,7 @@ bool UStateTreeComponent::SetContextRequirements(FStateTreeExecutionContext& Con
 {
 	Context.SetLinkedStateTreeOverrides(LinkedStateTreeOverrides);
 	Context.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateUObject(this, &UStateTreeComponent::CollectExternalData));
-	return UStateTreeComponentSchema::SetContextRequirements(*this, Context);
+	return UStateTreeComponentSchema::SetContextRequirements(*this, Context, bLogErrors);
 }
 
 void UStateTreeComponent::BeginPlay()
@@ -165,7 +165,7 @@ void UStateTreeComponent::StartTree()
 	}
 
 	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-	if (SetContextRequirements(Context))
+	if (SetContextRequirements(Context, /*bLogErrors*/true))
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
 
@@ -261,7 +261,7 @@ void UStateTreeComponent::ScheduleTickFrame(const FStateTreeScheduledTick& NextT
 	{
 		if (!UE::GameplayStateTree::Private::bScheduledTickAllowed)
 		{
-			// Make sure the component tick is enabled. It ticks every frames.
+			// Make sure the component tick is enabled. It ticks every frame.
 			if (!IsComponentTickEnabled())
 			{
 				SetComponentTickEnabled(true);
@@ -290,7 +290,7 @@ void UStateTreeComponent::ScheduleTickFrame(const FStateTreeScheduledTick& NextT
 			else
 			{
 				// We need to force a small dt to tell the TickTaskManager we might not want to be tick every frame.
-				const float FORCE_TICK_INTERVAL_DT = UE_KINDA_SMALL_NUMBER;
+				constexpr float FORCE_TICK_INTERVAL_DT = UE_KINDA_SMALL_NUMBER;
 				const float NextTickDeltaTime = !NextTick.ShouldTickOnceNextFrame() ? NextTick.GetTickRate() : FORCE_TICK_INTERVAL_DT;
 				if (!FMath::IsNearlyEqual(GetComponentTickInterval(), NextTickDeltaTime))
 				{
@@ -342,8 +342,7 @@ AActor* UStateTreeComponent::GetGameplayTaskOwner(const UGameplayTask* Task) con
 		return GetAIOwner();
 	}
 
-	const UAITask* AITask = Cast<const UAITask>(Task);
-	if (AITask)
+	if (const UAITask* AITask = Cast<const UAITask>(Task))
 	{
 		return AITask->GetAIController();
 	}
@@ -359,8 +358,7 @@ AActor* UStateTreeComponent::GetGameplayTaskAvatar(const UGameplayTask* Task) co
 		return GetAIOwner() ? GetAIOwner()->GetPawn() : nullptr;
 	}
 
-	const UAITask* AITask = Cast<const UAITask>(Task);
-	if (AITask)
+	if (const UAITask* AITask = Cast<const UAITask>(Task))
 	{
 		return AITask->GetAIController() ? AITask->GetAIController()->GetPawn() : nullptr;
 	}
@@ -380,7 +378,7 @@ void UStateTreeComponent::OnGameplayTaskInitialized(UGameplayTask& Task)
 	if (AITask && (AITask->GetAIController() == nullptr))
 	{
 		// this means that the task has either been created without specifying 
-		// UAITAsk::OwnerController's value (like via BP's Construct Object node)
+		// UAITask::OwnerController's value (like via BP's Construct Object node)
 		// or it has been created in C++ with inappropriate function
 		UE_LOG(LogStateTree, Error, TEXT("Missing AIController in AITask %s"), *AITask->GetName());
 	}
