@@ -6,8 +6,9 @@
 
 #include "MaterialExpressionSwizzle.generated.h"
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
-class UMaterialExpressionMaterialXSwizzle : public UMaterialExpression
+UCLASS()
+class UE_DEPRECATED(5.7, "UMaterialExpressionMaterialXSwizzle is now deprecated since <swizzle> node has been removed from MaterialX 1.39.3. Please use UMaterialExpressionComponent instead.")
+UMaterialExpressionMaterialXSwizzle : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 

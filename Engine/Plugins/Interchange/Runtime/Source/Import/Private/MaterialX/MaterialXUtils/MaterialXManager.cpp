@@ -72,8 +72,8 @@ FMaterialXManager::FMaterialXManager()
 	   {{TEXT(""),                            TEXT("valuebr")},     ExpressionInput(UE::Expressions::Inputs::D)},
 	   {{TEXT(""),                            TEXT("value1")},      ExpressionInput(UE::Expressions::Inputs::A)},
 	   {{TEXT(""),                            TEXT("value2")},      ExpressionInput(UE::Expressions::Inputs::B)},
-	   {{mx::Category::Atan2,                 TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::Y)},
-	   {{mx::Category::Atan2,                 TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::X)},
+	   {{mx::Category::Atan2,                 TEXT("iny")},         ExpressionInput(UE::Expressions::Inputs::Y)},
+	   {{mx::Category::Atan2,                 TEXT("inx")},         ExpressionInput(UE::Expressions::Inputs::X)},
 	   {{mx::Category::HeightToNormal,        TEXT("scale")},       ExpressionInput(*UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString())},
 	   {{mx::Category::IfGreater,             TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AGreaterThanB)},
 	   {{mx::Category::IfGreater,             TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     //another input is added for the case 'equal', see ConnectIfGreater
@@ -114,6 +114,11 @@ FMaterialXManager::FMaterialXManager()
 	   {{mx::Category::Switch,                TEXT("in3")},         ExpressionInput(UE::Expressions::Inputs::in3)},
 	   {{mx::Category::Switch,                TEXT("in4")},         ExpressionInput(UE::Expressions::Inputs::in4)},
 	   {{mx::Category::Switch,                TEXT("in5")},         ExpressionInput(UE::Expressions::Inputs::in5)},
+	   {{mx::Category::Switch,                TEXT("in6")},         ExpressionInput(UE::Expressions::Inputs::in6)},
+	   {{mx::Category::Switch,                TEXT("in7")},         ExpressionInput(UE::Expressions::Inputs::in7)},
+	   {{mx::Category::Switch,                TEXT("in8")},         ExpressionInput(UE::Expressions::Inputs::in8)},
+	   {{mx::Category::Switch,                TEXT("in9")},         ExpressionInput(UE::Expressions::Inputs::in9)},
+	   {{mx::Category::Switch,                TEXT("in10")},        ExpressionInput(UE::Expressions::Inputs::in10)},
 	   {{mx::Category::Switch,                TEXT("which")},       ExpressionInput(UE::Expressions::Inputs::SwitchValue)},
 	}
 	, MatchingMaterialExpressions {
@@ -132,6 +137,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::DotProduct,   UE::Expressions::Names::Dotproduct},
 		{mx::Category::Exp,          UE::Expressions::Names::Exponential},
 		{mx::Category::Floor,        UE::Expressions::Names::Floor},
+		{mx::Category::Fract,        UE::Expressions::Names::Frac},
 		{mx::Category::Invert,       UE::Expressions::Names::Subtract},
 		{mx::Category::Ln,           UE::Expressions::Names::Logarithm},
 		{mx::Category::Magnitude,    UE::Expressions::Names::Length},
@@ -254,7 +260,8 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Checkerboard,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxCheckerboard}},
 		{mx::Category::Circle,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxCircle}},
 		{mx::Category::Line,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxLine}},
-		{mx::Category::RandomFloat,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomFloat}},
+		{mx::Category::Ramp,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRamp}},
+		{mx::Category::RampGradient,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRampGradient}},
 		{mx::Category::RandomColor,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomColor}},
 		{mx::Category::TiledCircles,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxTiledCircles}},
 		{mx::Category::UnifiedNoise3D,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxUnifiedNoise3D}},
@@ -271,6 +278,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Circle,
 		mx::Category::ColorCorrect,
 		mx::Category::Contrast,
+		mx::Category::Convert,
 		mx::Category::Distance,
 		mx::Category::Extract,
 		mx::Category::Fractal3D,
@@ -284,6 +292,8 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::OpenPBRSurface,
 		mx::Category::Overlay,
 		mx::Category::Place2D,
+		mx::Category::Ramp,
+		mx::Category::RampGradient,
 		mx::Category::Ramp4,
 		mx::Category::RandomFloat,
 		mx::Category::RandomColor,
@@ -296,6 +306,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::SrgbDisplayP3ToLinRec709,
 		mx::Category::SrgbTextureToLinRec709,
 		mx::Category::StandardSurface,
+		mx::Category::Switch,
 		mx::Category::TiledCircles,
 		mx::Category::Time, // since 1.39.3, they added a nodegraph in stdlib/genglsl/stdlib_genglsl_impl.mtlx instead of stdlib_ng.mtlx
 		mx::Category::UnifiedNoise3D,
@@ -734,6 +745,8 @@ namespace UE::Interchange::MaterialX
 																UE::MaterialFunctions::Path::MxTiledCircles,
 																UE::MaterialFunctions::Path::MxUnifiedNoise3D,
 																UE::MaterialFunctions::Path::MxLine,
+																UE::MaterialFunctions::Path::MxRamp,
+																UE::MaterialFunctions::Path::MxRampGradient,
 															  });
 
 		return bPackagesLoaded;

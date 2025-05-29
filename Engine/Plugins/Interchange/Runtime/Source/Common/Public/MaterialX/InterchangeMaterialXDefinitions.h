@@ -158,6 +158,7 @@ namespace UE
 			static constexpr const TCHAR* Dotproduct = TEXT("Dotproduct");
 			static constexpr const TCHAR* Exponential = TEXT("Exponential");
 			static constexpr const TCHAR* Floor = TEXT("Floor");
+			static constexpr const TCHAR* Frac = TEXT("Frac");
 			static constexpr const TCHAR* HsvToRgb = TEXT("HsvToRgb");
 			static constexpr const TCHAR* If = TEXT("If");
 			static constexpr const TCHAR* Logarithm = TEXT("Logarithm");
@@ -251,6 +252,11 @@ namespace UE
 			static constexpr const TCHAR* in3 = TEXT("in3");
 			static constexpr const TCHAR* in4 = TEXT("in4");
 			static constexpr const TCHAR* in5 = TEXT("in5");
+			static constexpr const TCHAR* in6 = TEXT("in6");
+			static constexpr const TCHAR* in7 = TEXT("in7");
+			static constexpr const TCHAR* in8 = TEXT("in8");
+			static constexpr const TCHAR* in9 = TEXT("in9");
+			static constexpr const TCHAR* in10 = TEXT("in10");
 			static constexpr const TCHAR* Input = TEXT("Input");
 			static constexpr const TCHAR* InputLow = TEXT("InputLow");
 			static constexpr const TCHAR* InputHigh = TEXT("InputHigh");
@@ -302,6 +308,8 @@ namespace UE
 			constexpr const TCHAR* MxLinearAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709");
 			constexpr const TCHAR* MxLinearDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709");
 			constexpr const TCHAR* MxPlace2D = TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D");
+			constexpr const TCHAR* MxRamp = TEXT("/InterchangeAssets/Functions/MX_Ramp.MX_Ramp");
+			constexpr const TCHAR* MxRampGradient = TEXT("/InterchangeAssets/Functions/MX_RampGradient.MX_RampGradient");
 			constexpr const TCHAR* MxRandomFloat = TEXT("/InterchangeAssets/Functions/MX_RandomFloat.MX_RandomFloat");
 			constexpr const TCHAR* MxRandomColor = TEXT("/InterchangeAssets/Functions/MX_RandomColor.MX_RandomColor");
 			constexpr const TCHAR* MxRoughnesAnisotropy = TEXT("/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy");
@@ -664,6 +672,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* DotProduct = "dotproduct";
 		static constexpr const char* Exp = "exp";
 		static constexpr const char* Floor = "floor";
+		static constexpr const char* Fract = "fract";
 		static constexpr const char* Invert = "invert";
 		static constexpr const char* InvertMatrix = "invertmatrix";
 		static constexpr const char* Ln = "ln";
@@ -735,6 +744,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Line = "line";
 		static constexpr const char* Noise2D = "noise2d";
 		static constexpr const char* Ramp4 = "ramp4";
+		static constexpr const char* Ramp = "ramp";
+		static constexpr const char* RampGradient = "ramp_gradient";
 		static constexpr const char* RampLR = "ramplr";
 		static constexpr const char* RampTB = "ramptb";
 		static constexpr const char* RandomFloat = "randomfloat";

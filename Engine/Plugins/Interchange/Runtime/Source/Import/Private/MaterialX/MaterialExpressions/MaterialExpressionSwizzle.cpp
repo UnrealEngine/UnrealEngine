@@ -139,9 +139,8 @@ void UMaterialExpressionMaterialXSwizzle::GetCaption(TArray<FString>& OutCaption
 
 void UMaterialExpressionMaterialXSwizzle::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
-	ConvertToMultilineToolTip(TEXT("Perform an arbitrary permutation of the channels of the input stream, returning a new "
-								   "stream of the specified type. Individual channels may be replicated or omitted, and the output "
-								   "stream may have a different number of channels than the input."), 40, OutToolTip);
+	ConvertToMultilineToolTip(TEXT("UMaterialExpressionMaterialXSwizzle is now deprecated since <swizzle> node has been removed from MaterialX 1.39.3")
+							  TEXT("Please use UMaterialExpressionComponent instead."), 40, OutToolTip);
 }
 
 #endif
