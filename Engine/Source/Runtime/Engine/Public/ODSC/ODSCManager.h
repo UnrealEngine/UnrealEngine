@@ -110,6 +110,10 @@ public:
 	static void RegisterMaterialInstance(const UMaterialInstance* MI);
 	static void UnregisterMaterialInstance(const UMaterialInstance* MI);
 
+	/** Check options to see if ODSC could be active in this session */
+	static bool IsODSCEnabled();
+
+	/** Check if it is currently running */
 	static inline bool IsODSCActive();
 	static inline bool ShouldForceRecompile(const FMaterialShaderMap* MaterialShaderMap, const FMaterial* Material);
 

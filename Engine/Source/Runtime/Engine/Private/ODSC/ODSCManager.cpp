@@ -99,11 +99,11 @@ void FODSCManager::ResetCurrentPrimitiveSceneInfo()
 FODSCManager::FODSCManager()
 	: FTSTickerObjectBase(0.0f, FTSBackgroundableTicker::GetCoreTicker())
 {
-	FString Host;
-	const bool bODSCEnabled = FParse::Value(FCommandLine::Get(), TEXT("-odschost="), Host);
-
-	if (IsRunningCookOnTheFly() || bODSCEnabled)
+	if (IsODSCEnabled())
 	{
+		FString Host;
+		const bool bHostSet = FParse::Value(FCommandLine::Get(), TEXT("-odschost="), Host);
+
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FODSCManager::OnEnginePreExit);
 		Thread = new FODSCThread(Host);
 		Thread->StartThread();
@@ -268,6 +268,18 @@ void FODSCManager::AddThreadedShaderPipelineRequest(
 		Thread->AddShaderPipelineRequest(ShaderPlatform, FeatureLevel, QualityLevel, Material, ODSCManagerPrivate::CurrentPrimitiveSceneInfo, VertexFactoryName, PipelineName, ShaderTypeNames, PermutationId, RequestShaderIds);
 	}
 #endif
+}
+
+bool FODSCManager::IsODSCEnabled()
+{
+	FString Host;
+	const bool bODSCEnabled = FParse::Value(FCommandLine::Get(), TEXT("-odschost="), Host);
+
+	if (IsRunningCookOnTheFly() || bODSCEnabled)
+	{
+		return true;
+	}
+	return false;
 }
 
 void FODSCManager::RegisterMaterialInstance(const UMaterialInstance* MaterialInstance)
