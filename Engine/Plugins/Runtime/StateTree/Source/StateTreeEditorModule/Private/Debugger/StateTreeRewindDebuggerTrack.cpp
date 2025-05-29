@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeRewindDebuggerTrack"
@@ -58,9 +59,17 @@ bool FRewindDebuggerTrackCreator::IsChildElementSupportedInternal() const
 	return true;
 }
 
+bool FRewindDebuggerTrackCreator::IsCreatingPrimaryChildTrackInternal() const
+{
+	return true;
+}
+
 FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AssociatedObjectName("MassStateTreeSubsystem");
+	// Statetree instance can be executed by multiple systems so 
+	// we want to process all objects tracks but we early out in 
+	// FRewindDebuggerTrackCreator::HasDebugInfoInternal if not a child element
+	static const FName AssociatedObjectName("Object");
 	return AssociatedObjectName;
 }
 
@@ -70,6 +79,7 @@ FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 FRewindDebuggerTrack::FRewindDebuggerTrack(const RewindDebugger::FObjectId& InObjectId)
 	: EventCollection(FStateTreeInstanceDebugId(InObjectId.GetChildElementId()))
 	, InstanceTrackHelper(new FInstanceTrackHelper(EventCollection.InstanceId, IRewindDebugger::Instance()->GetCurrentViewRange()))
+	, Icon(FSlateIconFinder::FindIconForClass(UStateTree::StaticClass()))
 	, ObjectId(InObjectId)
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -95,7 +105,8 @@ FText FRewindDebuggerTrack::GetDisplayNameInternal() const
 {
 	if (Descriptor.IsValid())
 	{
-		return FText::FromString(Descriptor->Name);
+		return FText::FromString(FString::Printf(TEXT("StateTree (%s)")
+			, *GetNameSafe(Descriptor->StateTree.Get())));
 	}
 
 	return LOCTEXT("StateTreeRewindDebuggerTrackName", "StateTreeInstance");

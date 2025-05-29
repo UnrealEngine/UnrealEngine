@@ -18,6 +18,14 @@ struct FToolMenuSection;
 
 namespace RewindDebugger
 {
+enum class ETrackHiddenFlags : uint8
+{
+	None = 0,
+	HiddenByCode = 1 << 0,
+	HiddenByUI = 1 << 1,
+	AnyFlag = 0xFF
+};
+ENUM_CLASS_FLAGS(ETrackHiddenFlags);
 
 class FRewindDebuggerTrack
 {
@@ -147,14 +155,37 @@ public:
 		return HandleDoubleClickInternal();
 	}
 
-	bool IsVisible() const
+	void SetHiddenFlag(const ETrackHiddenFlags Flag)
 	{
-		return bVisible;
+		EnumAddFlags(HiddenFlags, Flag);
 	}
 
+	void UnsetHiddenFlag(const ETrackHiddenFlags Flag)
+	{
+		EnumRemoveFlags(HiddenFlags, Flag);
+	}
+
+	bool HasAnyFlags(const ETrackHiddenFlags Flags) const
+	{
+		return EnumHasAnyFlags(HiddenFlags, Flags);
+	}
+
+	bool IsVisible() const
+	{
+		return HiddenFlags == ETrackHiddenFlags::None;
+	}
+
+	UE_DEPRECATED(5.7, "Use SetHiddenFlag/UnsetHiddenFlag instead.")
 	void SetIsVisible(const bool bInIsVisible)
 	{
-		bVisible = bInIsVisible;
+		if (bInIsVisible)
+		{
+			UnsetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
+		}
+		else
+		{
+			SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
+		}
 	}
 
 	/** Called to generate context menu for the current selected track */
@@ -217,11 +248,12 @@ private:
 		return true;
 	};
 
+	ETrackHiddenFlags HiddenFlags = ETrackHiddenFlags::None;
+
 	bool bSelected : 1 = false;
 	bool bTrackHovered : 1 = false;
 	bool bTreeHovered : 1 = false;
 	bool bExpanded : 1 = true;
-	bool bVisible : 1 = true;
 };
 
 } // namespace RewindDebugger

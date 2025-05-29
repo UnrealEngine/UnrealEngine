@@ -482,7 +482,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 										[
 											TimelinesView.ToSharedRef()
 										]
-										+ SOverlay::Slot().HAlign(EHorizontalAlignment::HAlign_Right)
+										+ SOverlay::Slot().HAlign(HAlign_Right)
 										[
 											ScrollBar.ToSharedRef()
 										]
@@ -495,9 +495,16 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 
 bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
 {
+	using namespace RewindDebugger;
 	if (FilteredTrackTypes.Contains(Track->GetName()))
 	{
-		Track->SetIsVisible(false);
+		Track->SetHiddenFlag(ETrackHiddenFlags::HiddenByUI);
+		return false;
+	}
+
+	// No need to test for UI filtering if track is hidden for any other reason
+	if (Track->HasAnyFlags(ETrackHiddenFlags::AnyFlag & ~ETrackHiddenFlags::HiddenByUI))
+	{
 		return false;
 	}
 
@@ -507,16 +514,23 @@ bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const 
 	const bool bThisFilterPassed = (!bStringFilterEmpty && bStringFilterPassed);
 
 	bool bAnyChildVisible = false;
-	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> ChildTrack)
+	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](TSharedPtr<FRewindDebuggerTrack> ChildTrack)
 		{
 			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
 			bAnyChildVisible |= bChildIsVisible;
 		});
 
 	const bool bVisible = bAnyChildVisible || ((!bRemoveNoData || Track->HasDebugData()) && bStringFilterPassed);
+	if (bVisible)
+	{
+		Track->UnsetHiddenFlag(ETrackHiddenFlags::HiddenByUI);
+	}
+	else
+	{
+		Track->SetHiddenFlag(ETrackHiddenFlags::HiddenByUI);
+	}
 
-	Track->SetIsVisible(bVisible);
-	return bVisible;
+	return Track->IsVisible();
 }
 
 void SRewindDebugger::RefreshTracks()

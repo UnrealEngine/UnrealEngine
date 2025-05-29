@@ -31,34 +31,12 @@ private:
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
 	virtual bool UpdateInternal() override;
 	virtual void IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction) override;
-
-	virtual FName GetNameInternal() const override
-	{
-		return "";
-	}
-
-	virtual FSlateIcon GetIconInternal() override
-	{
-		return Icon;
-	}
-
+	virtual FName GetNameInternal() const override;
+	virtual FSlateIcon GetIconInternal() override;
 	virtual FText GetDisplayNameInternal() const override;
-
-	virtual uint64 GetObjectIdInternal() const override
-	{
-		return ObjectId.GetMainId();
-	}
-
-	virtual uint64 GetChildElementIdInternal() const override
-	{
-		return ObjectId.GetChildElementId();
-	}
-
-	virtual bool HasDebugDataInternal() const override
-	{
-		return false;
-	}
-
+	virtual uint64 GetObjectIdInternal() const override;
+	virtual uint64 GetChildElementIdInternal() const override;
+	virtual bool HasDebugDataInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
 
 	mutable FText DisplayName;
@@ -66,8 +44,11 @@ private:
 	FSlateIcon Icon;
 	TSharedPtr<SEventTimelineView::FTimelineEventData> ExistenceRange;
 	FObjectId ObjectId;
-	TArray<FTrackCreatorAndTrack> TrackChildren;
+	TArray<FTrackCreatorAndTrack> ChildTrackCreators;
 	TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
+
+	/** This child track will be used by the current object track to replace its own appearance and timeline values */
+	TSharedPtr<FRewindDebuggerTrack> PrimaryChildTrack;
 
 	bool bAddController;
 	mutable bool bDisplayNameValid;

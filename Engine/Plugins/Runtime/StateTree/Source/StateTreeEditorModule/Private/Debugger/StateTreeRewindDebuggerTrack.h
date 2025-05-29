@@ -26,6 +26,7 @@ protected:
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool IsChildElementSupportedInternal() const override;
+	virtual bool IsCreatingPrimaryChildTrackInternal() const override;
 };
 
 /**
@@ -37,7 +38,7 @@ struct FRewindDebuggerTrack : RewindDebugger::FRewindDebuggerTrack, ITraceReader
 
 private:
 	//~ Begin UE::StateTreeDebugger::ITraceReader interface
-	virtual UE::StateTreeDebugger::FInstanceEventCollection* GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId) override;
+	virtual FInstanceEventCollection* GetOrCreateEventCollection(FStateTreeInstanceDebugId InstanceId) override;
 	//~ End UE::StateTreeDebugger::ITraceReader interface
 
 	//~ Begin RewindDebugger::FRewindDebuggerTrack interface

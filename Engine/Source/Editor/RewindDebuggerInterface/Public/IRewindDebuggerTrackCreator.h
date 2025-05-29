@@ -100,6 +100,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return IsChildElementSupportedInternal();
 	}
 
+	/** @return Whether the track created will be used by its parent track to replace its representation and timeline values */
+	bool IsCreatingPrimaryChildTrack() const
+	{
+		return IsCreatingPrimaryChildTrackInternal();
+	}
+
 private:
 
 	/** get the UObject type name this Creator will create child tracks for */
@@ -149,6 +155,11 @@ private:
 	}
 
 	virtual bool IsChildElementSupportedInternal() const
+	{
+		return false;
+	}
+
+	virtual bool IsCreatingPrimaryChildTrackInternal() const
 	{
 		return false;
 	}

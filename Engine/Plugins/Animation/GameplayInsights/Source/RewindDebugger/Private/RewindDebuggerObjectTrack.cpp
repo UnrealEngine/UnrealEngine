@@ -49,7 +49,7 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 
 	if (TArray<const TCHAR*> TypeNames; GetTypeHierarchyNames(InObjectId.GetMainId(), *Session, TypeNames))
 	{
-		FRewindDebuggerTrackCreators::EnumerateCreators([&TrackChildren = TrackChildren, &TypeNames, IsChildElementTrack = InObjectId.IsChildElement()](const IRewindDebuggerTrackCreator* Creator)
+		FRewindDebuggerTrackCreators::EnumerateCreators([&Creators = ChildTrackCreators, &TypeNames, IsChildElementTrack = InObjectId.IsChildElement()](const IRewindDebuggerTrackCreator* Creator)
 			{
 				if (IsChildElementTrack && !Creator->IsChildElementSupported())
 				{
@@ -58,13 +58,13 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 
 				if (TypeNames.FindByPredicate([TargetTypeName = Creator->GetTargetTypeName()](const TCHAR* TypeName) { return TargetTypeName == TypeName; }))
 				{
-					TrackChildren.Push({ Creator, /*Track*/nullptr });
+					Creators.Push({ Creator, /*Track*/nullptr });
 				}
 			});
 	}
 
 	// sort by creators by priority + name
-	TrackChildren.Sort([](const FTrackCreatorAndTrack& A, const FTrackCreatorAndTrack& B)
+	ChildTrackCreators.Sort([](const FTrackCreatorAndTrack& A, const FTrackCreatorAndTrack& B)
 		{
 			const int32 SortOrderPriorityA = A.Creator->GetSortOrderPriority();
 			const int32 SortOrderPriorityB = B.Creator->GetSortOrderPriority();
@@ -80,6 +80,14 @@ FRewindDebuggerObjectTrack::FRewindDebuggerObjectTrack(const FObjectId& InObject
 
 TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 {
+	if (PrimaryChildTrack.IsValid())
+	{
+		if (TSharedPtr<SWidget> TimelineViewOverride = PrimaryChildTrack->GetTimelineView())
+		{
+			return TimelineViewOverride;
+		}
+	}
+
 	return SNew(SEventTimelineView)
 		.ViewRange_Lambda([]() { return IRewindDebugger::Instance()->GetCurrentViewRange(); })
 		.EventData_Raw(this, &FRewindDebuggerObjectTrack::GetExistenceRange);
@@ -87,6 +95,15 @@ TSharedPtr<SWidget> FRewindDebuggerObjectTrack::GetTimelineViewInternal()
 
 bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 {
+	// Allow primary child track to handle double-click
+	if (PrimaryChildTrack.IsValid())
+	{
+		if (PrimaryChildTrack->HandleDoubleClick())
+		{
+			return true;
+		}
+	}
+
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
 	static const FName HandlerFeatureName = IRewindDebuggerDoubleClickHandler::ModularFeatureName;
 
@@ -128,10 +145,9 @@ bool FRewindDebuggerObjectTrack::HandleDoubleClickInternal()
 	return true;
 }
 
-
 void FRewindDebuggerObjectTrack::IterateSubTracksInternal(TFunction<void(TSharedPtr<FRewindDebuggerTrack> SubTrack)> IteratorFunction)
 {
-	for (FTrackCreatorAndTrack& TrackChild : TrackChildren)
+	for (FTrackCreatorAndTrack& TrackChild : ChildTrackCreators)
 	{
 		if (TrackChild.Track.IsValid())
 		{
@@ -143,10 +159,47 @@ void FRewindDebuggerObjectTrack::IterateSubTracksInternal(TFunction<void(TShared
 	{
 		IteratorFunction(Track);
 	}
+}
+
+FName FRewindDebuggerObjectTrack::GetNameInternal() const
+{
+	if (PrimaryChildTrack.IsValid())
+	{
+		const FName NameOverride = PrimaryChildTrack->GetName();
+		if (!NameOverride.IsNone())
+		{
+			return NameOverride;
+		}
+	}
+
+	return NAME_None;
+}
+
+FSlateIcon FRewindDebuggerObjectTrack::GetIconInternal()
+{
+	if (PrimaryChildTrack.IsValid())
+	{
+		const FSlateIcon IconOverride = PrimaryChildTrack->GetIcon();
+		if (IconOverride.IsSet())
+		{
+			return IconOverride;
+		}
+	}
+
+	return Icon;
 };
 
 FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 {
+	if (PrimaryChildTrack.IsValid())
+	{
+		const FText DisplayNameOverride = PrimaryChildTrack->GetDisplayName();
+		if (!DisplayNameOverride.IsEmpty())
+		{
+			return DisplayNameOverride;
+		}
+	}
+
 	if (!bDisplayNameValid)
 	{
 		if (ObjectId.IsSet())
@@ -180,6 +233,25 @@ FText FRewindDebuggerObjectTrack::GetDisplayNameInternal() const
 	return DisplayName;
 }
 
+uint64 FRewindDebuggerObjectTrack::GetObjectIdInternal() const
+{
+	return ObjectId.GetMainId();
+}
+
+uint64 FRewindDebuggerObjectTrack::GetChildElementIdInternal() const
+{
+	return ObjectId.GetChildElementId();
+}
+
+bool FRewindDebuggerObjectTrack::HasDebugDataInternal() const
+{
+	if (PrimaryChildTrack.IsValid())
+	{
+		return PrimaryChildTrack->HasDebugData();
+	}
+	return false;
+}
+
 bool FRewindDebuggerObjectTrack::UpdateInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateInternal);
@@ -196,7 +268,12 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	ExistenceRange->Windows.SetNum(0, EAllowShrinking::No);
 	if (Existence.HasLowerBound() && Existence.HasUpperBound())
 	{
-		ExistenceRange->Windows.Add({ Existence.GetLowerBoundValue(), Existence.GetUpperBoundValue(), LOCTEXT("Object Existence","Object Existence"), LOCTEXT("Object Existence","Object Existence"), FLinearColor(0.1f,0.11f,0.1f) });
+		double EndTime = Existence.GetUpperBoundValue();
+		if (EndTime == std::numeric_limits<double>::infinity())
+		{
+			EndTime = GameplayProvider->GetRecordingDuration();
+		}
+		ExistenceRange->Windows.Add({ Existence.GetLowerBoundValue(), EndTime, LOCTEXT("Object Existence","Object Existence"), LOCTEXT("Object Existence","Object Existence"), FLinearColor(0.1f,0.11f,0.1f) });
 	}
 
 	if (!bIconSearched)
@@ -219,18 +296,27 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 	FoundObjects.Add(ObjectId); // prevent debug views from being removed
 
-	// add debug views as children
+	// add debug views as children and make sure primary child track is up-to-date
+	PrimaryChildTrack.Reset();
 
-	for (FTrackCreatorAndTrack& TrackChild : TrackChildren)
+	for (FTrackCreatorAndTrack& CreatorAndTrack : ChildTrackCreators)
 	{
-		const bool bHasDebugInfo = TrackChild.Creator->HasDebugInfo(ObjectId);
+		const bool bHasDebugInfo = CreatorAndTrack.Creator->HasDebugInfo(ObjectId);
 
-		if (TrackChild.Track.IsValid())
+		if (CreatorAndTrack.Track.IsValid())
 		{
+			if (CreatorAndTrack.Creator->IsCreatingPrimaryChildTrack())
+			{
+				ensureMsgf(!PrimaryChildTrack.IsValid(), TEXT("Multiple primary tracks is not supported yet."));
+				PrimaryChildTrack = CreatorAndTrack.Track;
+				// Hide the track since its data will be exposed by the current Object track
+				PrimaryChildTrack->SetHiddenFlag(ETrackHiddenFlags::HiddenByCode);
+			}
+
 			if (!bHasDebugInfo)
 			{
 				bChanged = true;
-				TrackChild.Track.Reset();
+				CreatorAndTrack.Track.Reset();
 			}
 		}
 		else
@@ -238,7 +324,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 			if (bHasDebugInfo)
 			{
 				bChanged = true;
-				TrackChild.Track = TrackChild.Creator->CreateTrack(ObjectId);
+				CreatorAndTrack.Track = CreatorAndTrack.Creator->CreateTrack(ObjectId);
 			}
 		}
 	}
@@ -362,7 +448,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 	}
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebuggerObjectTrack::UpdateTrackChilden);
-		for (auto& TrackChild : TrackChildren)
+		for (auto& TrackChild : ChildTrackCreators)
 		{
 			if (TrackChild.Track.IsValid())
 			{
