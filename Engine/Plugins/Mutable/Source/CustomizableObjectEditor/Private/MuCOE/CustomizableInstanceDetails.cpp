@@ -641,6 +641,73 @@ struct FParameterInfo
 
 // PARAMETERS WIDGET GENERATION -----------------------------------------------------------------------------------------------------------------
 
+void FCustomizableInstanceDetails::SortParametersAndUISections(const UCustomizableObject& CustomizableObject, TArray<FParameterInfo>& ParametersToSort) const
+{
+	// Sort the parameter tree not based in the type defined sorting behaviour but using for it the name of the section that the parameters are part of
+	ParametersToSort.Sort([&CustomizableObject, DefaultSectionName = this->DefaultSectionName](const FParameterInfo& A,const FParameterInfo& B)
+	{
+		const FMutableParamUIMetadata AParamIMetadata = CustomizableObject.GetParameterUIMetadata(A.ParamName);
+		const FMutableParamUIMetadata BParamIMetadata = CustomizableObject.GetParameterUIMetadata(B.ParamName);
+
+		const FString AParameterSectionName = !AParamIMetadata.UISectionName.IsEmpty() ? AParamIMetadata.UISectionName : DefaultSectionName;
+		const FString BParameterSectionName = !BParamIMetadata.UISectionName.IsEmpty() ? BParamIMetadata.UISectionName : DefaultSectionName;
+		
+		return AParameterSectionName < BParameterSectionName;
+	});
+
+	// Now that the parameters are sorted by section make sure each section has its parameters sorted
+	
+	// Key is section name and the amount of parameters of this section
+	TMap<FString, uint32> SectionParameterMap;
+	for (const FParameterInfo& ParameterInfo : ParametersToSort)
+	{
+		FString ParamSectionName = CustomizableObject.GetParameterUIMetadata(ParameterInfo.ParamName).UISectionName;
+		
+		// Sections with no name should use the default Section Name.
+		if (ParamSectionName.IsEmpty())
+		{
+			ParamSectionName = DefaultSectionName;
+		}
+		
+		if (SectionParameterMap.Contains(ParamSectionName))
+		{
+			SectionParameterMap[ParamSectionName] ++;
+		}
+		else
+		{
+			SectionParameterMap.Add(ParamSectionName, 1);
+		}
+	}
+
+	// Locate the section of parameters that need to be sorted from the ones found in the actual UI section
+	uint32 SectionStartIndex = 0;
+	for (const TPair<FString, uint32>& SectionAndParamIndex : SectionParameterMap)
+	{
+		const uint32 SectionParametersCount = SectionAndParamIndex.Value;
+
+		// Capture the parameters of the section so we can sort them
+		TArray<FParameterInfo> SectionParameters;
+		for (uint32 ParamIndex = SectionStartIndex; ParamIndex < SectionStartIndex + SectionParametersCount; ++ParamIndex)
+		{
+			SectionParameters.Add(ParametersToSort[ParamIndex]);
+		}
+
+		// Sort the section parameters
+		SectionParameters.Sort();
+
+		// Replace the unsorted (ParametersToSort) parameters with the sorted ones (SectionParameters)
+		int32 SectionParametersIndex = 0;
+		for (uint32 ParamIndex = SectionStartIndex; ParamIndex < SectionStartIndex + SectionParametersCount; ++ParamIndex)
+		{
+			ParametersToSort[ParamIndex] = SectionParameters[SectionParametersIndex++];
+		}
+		
+		// Move the starting index forward for the next section
+		SectionStartIndex += SectionParametersCount;
+	}
+}
+
+
 bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder& DetailsCategory)
 {
 	ParamChildren.Empty();
@@ -680,7 +747,16 @@ bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder
 			}
 		}
 
-		ParametersTree.Sort();
+		if (CustomInstance->GetPrivate()->bShowUISections)
+		{
+			// Sort the parameter tree using for it the name of the section that the parameters are part of
+			SortParametersAndUISections(*CustomizableObject, ParametersTree);
+		}
+		else
+		{
+			// Sort the parameters using for it the UIOrder and the name of them.
+			ParametersTree.Sort();
+		}
 
 		for (int32 ParamIndex = 0; ParamIndex < ParametersTree.Num(); ++ParamIndex)
 		{
@@ -737,9 +813,18 @@ bool FCustomizableInstanceDetails::GenerateParametersView(IDetailCategoryBuilder
 				ParametersTree.Add(ParameterSortInfo);
 			}
 		}
-
-		ParametersTree.Sort();
-
+		
+		if (CustomInstance->GetPrivate()->bShowUISections)
+		{
+			// Sort the parameter tree using for it the name of the section that the parameters are part of
+			SortParametersAndUISections(*CustomizableObject, ParametersTree);
+		}
+		else
+		{
+			// Sort the parameters using for it the UIOrder and the name of them.
+			ParametersTree.Sort();
+		}
+		
 		for (int32 ParamIndexInObject = 0; ParamIndexInObject < ParametersTree.Num(); ++ParamIndexInObject)
 		{
 			FillChildrenMap(ParametersTree[ParamIndexInObject].ParamIndexInObject);
@@ -910,7 +995,7 @@ bool FCustomizableInstanceDetails::IsMultidimensionalProjector(int32 ParamIndexI
 IDetailGroup* FCustomizableInstanceDetails::GenerateParameterSection(IDetailCategoryBuilder& DetailsCategory, const UCustomizableObject& CustomizableObject, const FString& ParamName)
 {
 	const FMutableParamUIMetadata UIMetadata = CustomizableObject.GetParameterUIMetadata(ParamName);
-	const FString SectionName = UIMetadata.UISectionName.IsEmpty() ? "Miscellaneous" : UIMetadata.UISectionName;
+	const FString SectionName = UIMetadata.UISectionName.IsEmpty() ? DefaultSectionName : UIMetadata.UISectionName;
 	IDetailGroup* CurrentSection = nullptr;
 
 	if (GeneratedSections.Contains(SectionName))
