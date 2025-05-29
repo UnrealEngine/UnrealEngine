@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMRestValue.h"
 
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMPlaceholder.h"
 
 namespace Verse
