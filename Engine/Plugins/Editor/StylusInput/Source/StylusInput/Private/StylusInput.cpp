@@ -6,7 +6,10 @@
 #include "StylusInputUtils.h"
 
 #if PLATFORM_WINDOWS
-	#include <Windows/RealTimeStylus/RealTimeStylusInterface.h>
+	#if STYLUSINPUT_USE_WINTAB
+		#include "Windows/Wintab/WintabInterface.h"
+	#endif
+	#include "Windows/RealTimeStylus/RealTimeStylusInterface.h"
 #endif
 
 namespace UE::StylusInput
@@ -15,10 +18,10 @@ namespace UE::StylusInput
 	{
 		class FStylusInputImpl;
 
-		class FNotSupportedStylusInputInterface final : public IStylusInputInterface
+		class FNotSupportedInterface final : public IStylusInputInterface
 		{
 		public:
-			virtual ~FNotSupportedStylusInputInterface() override = default;
+			virtual ~FNotSupportedInterface() override = default;
 
 			virtual IStylusInputInstance* CreateInstance(SWindow& Window) override { return nullptr; }
 
@@ -37,7 +40,7 @@ namespace UE::StylusInput
 		{
 		public:
 			FStylusInputImpl()
-				: Interface(FPlatformInterface::Create())
+				: Interface(SelectInterface())
 			{
 			}
 
@@ -58,13 +61,30 @@ namespace UE::StylusInput
 			}
 
 		private:
-			using FPlatformInterface =
+			static TUniquePtr<IStylusInputInterface> SelectInterface()
+			{
 #if PLATFORM_WINDOWS
-				RealTimeStylus::FRealTimeStylusInterface
+	#if STYLUSINPUT_USE_WINTAB
+
+				// Prefer using Wintab, and fall back to RealTimeStylus if not available.
+				TUniquePtr<IStylusInputInterface> Interface = Wintab::FWintabInterface::Create();
+				if (!Interface)
+				{
+					Interface = RealTimeStylus::FRealTimeStylusInterface::Create();
+				}
+				return Interface;
+
+	#else
+
+				return RealTimeStylus::FRealTimeStylusInterface::Create();
+
+	#endif
 #else
-				FNotSupportedStylusInputInterface
+
+				return FNotSupportedInterface::Create();
+
 #endif
-				;
+			}
 
 			TUniquePtr<IStylusInputInterface> Interface;
 		};

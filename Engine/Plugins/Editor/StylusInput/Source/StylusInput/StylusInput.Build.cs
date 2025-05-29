@@ -22,6 +22,17 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 				]
 			);
+
+			const bool bUseWintab = false;
+
+#pragma warning disable CS0162
+			if (Target.Platform == UnrealTargetPlatform.Win64 && bUseWintab)
+			{
+				PrivateDependencyModuleNames.Add("Wintab");
+			}
+#pragma warning restore CS0162
+
+			PublicDefinitions.Add(bUseWintab ? "STYLUSINPUT_USE_WINTAB=1" : "STYLUSINPUT_USE_WINTAB=0");
 		}
 	}
 }
