@@ -90,4 +90,6 @@ namespace UE::StylusInput::Private::Wintab
 	}
 }
 
+#undef LOCTEXT_NAMESPACE
+
 #endif
