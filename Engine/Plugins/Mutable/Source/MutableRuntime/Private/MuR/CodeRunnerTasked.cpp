@@ -2205,20 +2205,19 @@ namespace mu
 
 		TArray<UE::Tasks::FTask> ReadCompleteEvents;
 
-		ReadCompleteEvents.Reserve(LODIndexCount); 
+		ReadCompleteEvents.Reserve(FMath::Max(0, ImageIndexEnd - ImageIndexBegin));
 
-		for (int32 LODIndex = 0; LODIndex < LODIndexCount; ++LODIndex)
+		for (int32 ImageIndex = ImageIndexBegin; ImageIndex < ImageIndexEnd; ++ImageIndex)
 		{
-			const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
-			const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
+			const FConstantResourceIndex ImageConstantResourceIndex = Program.ConstantImageLODIndices[ImageIndex];
 
-			if (!CurrentIndex.Streamable)
+			if (!ImageConstantResourceIndex.Streamable)
 			{
 				// This data is always resident.
 				continue;
 			}
 
-			int32 RomIndex = CurrentIndex.Index;
+			int32 RomIndex = ImageConstantResourceIndex.Index;
 			check(RomIndex < Program.Roms.Num());
 
 			++ModelCache->PendingOpsPerRom[RomIndex];
@@ -2339,26 +2338,28 @@ namespace mu
 		// Process the constant op normally, now that the rom is loaded.	
 		bool bSuccess = Runner->RunCode_ConstantResource(Op, Runner->Model.Get());
 
-		for (int32 LODIndex = 0; bSuccess && (LODIndex < LODIndexCount); ++LODIndex)
+		if (bSuccess)
 		{
-			int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
-			FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
-
-			if (!CurrentIndex.Streamable)
+			for (int32 ImageIndex = ImageIndexBegin; ImageIndex < ImageIndexEnd; ++ImageIndex)
 			{
-				// This data is always resident.
-				continue;
-			}
+				FConstantResourceIndex ImageConstantResourceIndex = Program.ConstantImageLODIndices[ImageIndex];
 
-			int32 RomIndex = CurrentIndex.Index;
-			check(RomIndex < Program.Roms.Num());
+				if (!ImageConstantResourceIndex.Streamable)
+				{
+					// This data is always resident.
+					continue;
+				}
 
-			Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
-			--ModelCache->PendingOpsPerRom[RomIndex];
+				int32 RomIndex = ImageConstantResourceIndex.Index;
+				check(RomIndex < Program.Roms.Num());
 
-			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-			{
-				UE_LOG(LogMutableCore, Log, TEXT("FLoadImageRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
+				--ModelCache->PendingOpsPerRom[RomIndex];
+
+				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
+				{
+					UE_LOG(LogMutableCore, Log, TEXT("FLoadImageRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+				}
 			}
 		}
 
@@ -2511,37 +2512,45 @@ namespace mu
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
-	TSharedPtr<CodeRunner::FIssuedTask> CodeRunner::IssueOp(FScheduledOp item)
+	TSharedPtr<CodeRunner::FIssuedTask> CodeRunner::IssueOp(FScheduledOp Item)
 	{
 		TSharedPtr<FIssuedTask> Issued;
 
 		FProgram& Program = Model->GetPrivate()->Program;
 
-		EOpType type = Program.GetOpType(item.At);
+		EOpType type = Program.GetOpType(Item.At);
 
 		switch (type)
 		{
 		case EOpType::ME_CONSTANT:
 		{
-			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
+			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
 		
 			const FMeshContentRange MeshContentRange = Program.ConstantMeshes[Args.Value];
-			const EMeshContentFlags ContentFilterFlags = static_cast<EMeshContentFlags>(item.ExecutionOptions);
+			const EMeshContentFlags ContentFilterFlags = static_cast<EMeshContentFlags>(Item.ExecutionOptions);
 			
-			Issued = MakeShared<FLoadMeshRomTask>(item, 
+			Issued = MakeShared<FLoadMeshRomTask>(Item, 
 					MeshContentRange.GetFirstIndex(), MeshContentRange.GetContentFlags(), ContentFilterFlags);
 			break;
 		}
 
 		case EOpType::IM_CONSTANT:
 		{
-			OP::ResourceConstantArgs args = Program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
-			int32 MipsToSkip = item.ExecutionOptions;
+			OP::ResourceConstantArgs args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
+			int32 MipsToSkip = Item.ExecutionOptions;
 			int32 ImageIndex = args.value;
 			int32 ReallySkip = FMath::Min(MipsToSkip, Program.ConstantImages[ImageIndex].LODCount - 1);
-			int32 LODIndexIndex = Program.ConstantImages[ImageIndex].FirstIndex + ReallySkip;
-			int32 LODIndexCount = Program.ConstantImages[ImageIndex].LODCount - ReallySkip;
-			check(LODIndexCount > 0);
+
+			const int32 NumLODs         = Program.ConstantImages[ImageIndex].LODCount;
+			const int32 NumLODsInTail   = Program.ConstantImages[ImageIndex].NumLODsInTail;
+			const int32 FirstImageIndex = Program.ConstantImages[ImageIndex].FirstIndex;
+			const int32 FirstLODInTailIndex  = FirstImageIndex + NumLODs - NumLODsInTail;
+
+			check(NumLODs >= NumLODsInTail);
+
+			int32 ImageIndexBegin = FMath::Min(FirstImageIndex + ReallySkip, FirstLODInTailIndex);
+			int32 ImageIndexEnd   = FirstLODInTailIndex + 1; 
+			check(NumLODs > 0);
 
 			// We always need to follow this path, or roms may not be protected for long enough and might be unloaded 
 			// because of memory budget contraints.
@@ -2559,7 +2568,7 @@ namespace mu
 
 			if (bAnyMissing)
 			{
-				Issued = MakeShared<FLoadImageRomsTask>(item, LODIndexIndex, LODIndexCount);
+				Issued = MakeShared<FLoadImageRomsTask>(Item, ImageIndexBegin, ImageIndexEnd);
 
 				if (DebugRom && (DebugRomAll || ImageIndex == DebugImageIndex))
 					UE_LOG(LogMutableCore, Log, TEXT("Issuing image %d skipping %d ."), ImageIndex, ReallySkip);
@@ -2575,37 +2584,37 @@ namespace mu
 
 		case EOpType::IM_PARAMETER:
 		{
-			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), args.variable);
+			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Params, Model.Get(), args.variable);
 
 			UTexture* Image = Params->GetImageValue(args.variable, Index.Get());
 
 			check(ImageLOD < TNumericLimits<uint8>::Max() && ImageLOD >= 0);
-			check(ImageLOD + static_cast<int32>(item.ExecutionOptions) < TNumericLimits<uint8>::Max());
+			check(ImageLOD + static_cast<int32>(Item.ExecutionOptions) < TNumericLimits<uint8>::Max());
 
-			const uint8 MipmapsToSkip = item.ExecutionOptions + static_cast<uint8>(ImageLOD);
+			const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
 
 			CodeRunner::FExternalResourceId FullId;
 			FullId.ImageParameter = Image;
-			Issued = MakeShared<FImageExternalLoadTask>(item, MipmapsToSkip, FullId);
+			Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
 
 			break;
 		}
 
 		case EOpType::IM_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(item.At);
+			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
 
 			// We only convert references to images if indicated in the operation.
 			if (Args.ForceLoad)
 			{
-				check(item.Stage==0);
+				check(Item.Stage==0);
 
-				const uint8 MipmapsToSkip = item.ExecutionOptions + static_cast<uint8>(ImageLOD);
+				const uint8 MipmapsToSkip = Item.ExecutionOptions + static_cast<uint8>(ImageLOD);
 
 				FExternalResourceId FullId;
 				FullId.ReferenceResourceId = Args.ID;
-				Issued = MakeShared<FImageExternalLoadTask>(item, MipmapsToSkip, FullId);
+				Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
 			}
 
 			break;
@@ -2613,8 +2622,8 @@ namespace mu
 
 		case EOpType::ME_PARAMETER:
 		{
-			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), Args.variable);
+			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Params, Model.Get(), Args.variable);
 
 			USkeletalMesh* Id = Params->GetMeshValue(Args.variable, Index.Get());
 
@@ -2623,19 +2632,19 @@ namespace mu
 
 			CodeRunner::FExternalResourceId FullId;
 			FullId.MeshParameter = Id;
-			Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex, Args.MeshID);
+			Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.MeshID);
 
 			break;
 		}
 
 		case EOpType::ME_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(item.At);
+			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
 
 			// We only convert references to meshes if indicated in the operation.
 			if (Args.ForceLoad)
 			{
-				check(item.Stage == 0);
+				check(Item.Stage == 0);
 
 				FExternalResourceId FullId;
 				FullId.ReferenceResourceId = Args.ID;
@@ -2645,7 +2654,7 @@ namespace mu
 				int32 SectionIndex = 0;
 				int32 MeshID = 0;
 
-				Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex, MeshID);
+				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, MeshID);
 			}
 
 			break;
@@ -2653,105 +2662,105 @@ namespace mu
 
 		case EOpType::IM_PIXELFORMAT:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(item.At);
-				Issued = MakeShared<FImagePixelFormatTask>(item, Args);
+				OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(Item.At);
+				Issued = MakeShared<FImagePixelFormatTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_LAYERCOLOUR:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(item.At);
-				Issued = MakeShared<FImageLayerColourTask>(item, Args);
+				OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(Item.At);
+				Issued = MakeShared<FImageLayerColourTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_LAYER:
 		{
-			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && item.Stage == 2)
+			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && Item.Stage == 2)
 				||
-				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && item.Stage == 1)
+				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && Item.Stage == 1)
 				)
 			{
-				OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(item.At);
-				Issued = MakeShared<FImageLayerTask>(item, Args);
+				OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(Item.At);
+				Issued = MakeShared<FImageLayerTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_MIPMAP:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(item.At);
-				Issued = MakeShared<FImageMipmapTask>(item, Args);
+				OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(Item.At);
+				Issued = MakeShared<FImageMipmapTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_SWIZZLE:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(item.At);
-				Issued = MakeShared<FImageSwizzleTask>(item, Args);
+				OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(Item.At);
+				Issued = MakeShared<FImageSwizzleTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_SATURATE:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(item.At);
-				Issued = MakeShared<FImageSaturateTask>(item, Args);
+				OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(Item.At);
+				Issued = MakeShared<FImageSaturateTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_INVERT:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(item.At);
-				Issued = MakeShared<FImageInvertTask>(item, Args);
+				OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(Item.At);
+				Issued = MakeShared<FImageInvertTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_RESIZE:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(item.At);
-				Issued = MakeShared<FImageResizeTask>(item, Args);
+				OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(Item.At);
+				Issued = MakeShared<FImageResizeTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_RESIZEREL:
 		{
-			if (item.Stage == 1)
+			if (Item.Stage == 1)
 			{
-				OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(item.At);
-				Issued = MakeShared<FImageResizeRelTask>(item, Args);
+				OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(Item.At);
+				Issued = MakeShared<FImageResizeRelTask>(Item, Args);
 			}
 			break;
 		}
 
 		case EOpType::IM_COMPOSE:
 		{
-			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && item.Stage == 3) ||
-				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && item.Stage == 2))
+			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && Item.Stage == 3) ||
+				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && Item.Stage == 2))
 			{
-				OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(item.At);
-				TSharedPtr<const FLayout> ComposeLayout = StaticCastSharedPtr<const FLayout>( HeapData[item.CustomState].Resource);
-				Issued = MakeShared<FImageComposeTask>(item, Args, ComposeLayout);
+				OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
+				TSharedPtr<const FLayout> ComposeLayout = StaticCastSharedPtr<const FLayout>( HeapData[Item.CustomState].Resource);
+				Issued = MakeShared<FImageComposeTask>(Item, Args, ComposeLayout);
 			}
 			break;
 		}

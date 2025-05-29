@@ -9,6 +9,8 @@
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
 
+#include "ImageCore.h"
+
 namespace mu
 {
 
@@ -97,47 +99,78 @@ namespace mu
 
 	TSharedPtr<FImage> FImageOperator::ExtractMip(const FImage* This, int32 Mip)
 	{
+		MUTABLE_CPUPROFILER_SCOPE(ExtractMip);
+		
 		if (Mip == 0 && This->GetLODCount() == 1)
 		{
 			return CloneImage(This);
 		}
 
 		FIntVector2 MipSize = This->CalculateMipSize(Mip);
-
-		constexpr int32 Quality = 4;
-
-		if (This->GetLODCount() > Mip)
+		
+		if (Mip < This->GetLODCount())
 		{
-			TArrayView<const uint8> SrcView = This->DataStorage.GetLOD(Mip); 
+			TSharedPtr<FImage> Result = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
+			Result->Flags = This->Flags;
 
-			TSharedPtr<FImage> ResultImage = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
-			ResultImage->Flags = This->Flags;
-			
-			// Probably an RLE texture, resize.
-			if (ResultImage->DataStorage.IsEmpty())
+			// RLE formats will not allocate memory when created. Resize manually.
+			if (Result->DataStorage.IsEmpty())
 			{
-				ResultImage->DataStorage.ResizeLOD(0, SrcView.Num());
+				Result->DataStorage.ResizeLOD(0, This->DataStorage.GetLOD(Mip).Num());
 			}
 
-			TArrayView<uint8> DestView = ResultImage->DataStorage.GetLOD(0);
+			TArrayView<const uint8> SrcView = This->DataStorage.GetLOD(Mip);
+			TArrayView<uint8> DstView = Result->DataStorage.GetLOD(0);
 			
-			check(DestView.Num() == SrcView.Num())
-			FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());
-			
-			return ResultImage;
+			check(SrcView.Num() == DstView.Num());
+			FMemory::Memcpy(DstView.GetData(), SrcView.GetData(), DstView.Num());
+
+			return Result;	
 		}
 
-		// We need to generate the mip
-		// \TODO: optimize, quality
-
 		TSharedPtr<FImage> Resized = CreateImage(MipSize.X, MipSize.Y, 1, This->GetFormat(), EInitializationType::NotInitialized);
-		ImageResizeLinear(Resized.Get(), Quality, This);
 		
-		//TODO: Do we realy need to extract the mip again? The resized Image looks already to be what we want.
-		TSharedPtr<FImage> Result = ExtractMip(Resized.Get(), 0);
-		ReleaseImage(Resized);
+		::FImageView SourceView;
+		::FImageView DestView;
 
-		return Result;
+		// We don't know the gamma space here, set to linear so no conversions are done to be consistent
+		// with old behaviour.  
+		switch(This->GetFormat())
+		{
+		case EImageFormat::L_UByte:
+		{
+			SourceView = ::FImageView((void*)This->DataStorage.GetLOD(0).GetData(),
+					This->GetSizeX(), This->GetSizeY(), 1, ERawImageFormat::Type::G8, EGammaSpace::Linear);
+
+			DestView = ::FImageView((void*)Resized->DataStorage.GetLOD(0).GetData(),
+					Resized->GetSizeX(), Resized->GetSizeY(), 1, ERawImageFormat::Type::G8, EGammaSpace::Linear);
+
+			break;
+		}
+		case EImageFormat::RGBA_UByte:
+		case EImageFormat::BGRA_UByte:
+		{
+			SourceView = ::FImageView((void*)This->DataStorage.GetLOD(0).GetData(),
+					This->GetSizeX(), This->GetSizeY(), 1, ERawImageFormat::Type::BGRA8, EGammaSpace::Linear);
+
+			DestView = ::FImageView((void*)Resized->DataStorage.GetLOD(0).GetData(),
+					Resized->GetSizeX(), Resized->GetSizeY(), 1, ERawImageFormat::Type::BGRA8, EGammaSpace::Linear);
+
+			break;
+		}
+		default:
+			
+			checkf(false, TEXT("Image format not supported."));
+		}		
+
+		if (SourceView.RawData && DestView.RawData)
+		{
+			// TODO: Consider using a better resize filter.
+			MUTABLE_CPUPROFILER_SCOPE(ImageResize);
+			FImageCore::ResizeImage(SourceView, DestView, FImageCore::EResizeImageFilter::Bilinear);
+		}
+
+		return Resized;
 	}
 	
 	uint16 FImage::GetSizeX() const

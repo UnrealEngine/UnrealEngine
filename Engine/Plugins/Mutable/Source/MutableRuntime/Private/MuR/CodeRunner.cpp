@@ -1080,14 +1080,14 @@ namespace mu
         case EOpType::IM_CONSTANT:
         {
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-            OP::ADDRESS cat = Args.value;
 
 			int32 MipsToSkip = Item.ExecutionOptions;
             TSharedPtr<const FImage> Source;
-			Program.GetConstant(cat, Source, MipsToSkip, [this](int32 x, int32 y, int32 m, EImageFormat f, EInitializationType i)
-				{
-					return CreateImage(x, y, m, f, i);
-				});
+			Program.GetConstant(Args.value, Source, MipsToSkip, 
+			[this](int32 SizeX, int32 SizeY, int32 NumLODs, EImageFormat Format, EInitializationType InitPolicy)
+			{
+				return CreateImage(SizeX, SizeY, NumLODs, Format, InitPolicy);
+			});
 
 			// Assume the ROM has been loaded previously in a task generated at IssueOp
 			if (!Source)

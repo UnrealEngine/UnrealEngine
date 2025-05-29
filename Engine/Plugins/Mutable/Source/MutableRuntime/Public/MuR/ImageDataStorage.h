@@ -119,7 +119,7 @@ public:
 	/**
 	 * Resizes LODIndex Data to NewSizeBytes
 	 */
-	MUTABLERUNTIME_API void ResizeLOD(int32 LODIndex, int32 NewSizeBytes);
+	MUTABLERUNTIME_API void ResizeLOD(int32 LODIndex, int32 NewSizeBytes, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 
 	FORCEINLINE const FImageArray& GetInternalArray(int32 LODIndex) const
 	{	

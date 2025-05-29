@@ -86,11 +86,12 @@ namespace mu
 	//!
 	struct FImageLODRange
 	{
-		int32 FirstIndex = 0;
-		uint16 ImageSizeX = 0;
-		uint16 ImageSizeY = 0;
-		uint16 _Padding = 0;
-		uint8 LODCount = 0;
+		int32 FirstIndex    = 0;
+		uint16 ImageSizeX   = 0;
+		uint16 ImageSizeY   = 0;
+		uint8 LODCount      = 0;
+		uint8 NumLODsInTail = 0; 
+		uint8 Flags         = 0;
 		EImageFormat ImageFormat = EImageFormat::None;
 	};
 	MUTABLE_DEFINE_POD_SERIALISABLE(FImageLODRange);
@@ -698,102 +699,152 @@ namespace mu
 			return Mip;
 		}
 
-
         /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary. */
 		template <typename CreateImageFunc>
-        void GetConstant( uint32 ConstantIndex, TSharedPtr<const FImage>& res, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
+        void GetConstant(uint32 ConstantIndex, TSharedPtr<const FImage>& Result, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
         {
-			int32 ReallySkippedLODs = FMath::Min(ConstantImages[ConstantIndex].LODCount - 1, MipsToSkip);
-			int32 FirstLODIndexIndex = ConstantImages[ConstantIndex].FirstIndex;
+			const int32 NumLODs = ConstantImages[ConstantIndex].LODCount;
 
-			// Get the first mip
-			int32 ResultLODIndexIndex = FirstLODIndexIndex + ReallySkippedLODs;
-			FConstantResourceIndex ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex];
-			TSharedPtr<const FImage> CurrentMip = GetImageLOD(ResultLODIndex);
-
-			// We may need to skip more LODs if they are not loaded
-			while (!CurrentMip)
-			{
-				++ReallySkippedLODs;
-				
-				if (ReallySkippedLODs >= ConstantImages[ConstantIndex].LODCount)
-				{
-					// We don't have a single mip loaded for the image that was requested
-					ensure(false);
-					break;
-				}
-
-				++ResultLODIndexIndex;
-				ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex];
-				CurrentMip = GetImageLOD(ResultLODIndex);
-			}
-
-			int32 FinalLODs = ConstantImages[ConstantIndex].LODCount - ReallySkippedLODs;
-			check(FinalLODs > 0);
-
-			// Shortcut if we only want one mip
-			if (FinalLODs == 1)
-			{
-				res = CurrentMip;
-				return;
-			}
+			check(NumLODs > 0);
+			const int32 ReallySkippedLODs = FMath::Min(NumLODs - 1, MipsToSkip);
+			const int32 FirstLODIndexIndex = ConstantImages[ConstantIndex].FirstIndex;
+			const int32 FirstTailLOD = ConstantImages[ConstantIndex].LODCount - ConstantImages[ConstantIndex].NumLODsInTail;
 
 			// Compose the result image
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ComposeConstantImage);
 
-				TSharedPtr<FImage> Result = CreateImage(CurrentMip->GetSizeX(), CurrentMip->GetSizeY(), FinalLODs, CurrentMip->GetFormat(), EInitializationType::NotInitialized);
-				Result->Flags = CurrentMip->Flags;
+				TSharedPtr<FImage> ResultImage = nullptr;
 
-				// Some non-block pixel formats require separate memory size calculation
-				if (Result->DataStorage.IsEmpty())
+				int32 LOD = ReallySkippedLODs;
+
+				// Find first availabe LOD.
+				for (; LOD <= FirstTailLOD; ++LOD)
 				{
-					for (int32 LOD = 0; LOD < FinalLODs; ++LOD)
-					{
-						FConstantResourceIndex LODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD];
-
-						TSharedPtr<const FImage> Image = GetImageLOD(LODIndex);
-
-						// This could happen in the case of missing data files
-						if (!Image)
-						{
-							break;
-						}
-
-						int32 MipSizeBytes = Image->GetLODDataSize(0);
-						Result->DataStorage.ResizeLOD(LOD, MipSizeBytes);
-					}
-				}
-
-				for (int32 LOD = 0; LOD < FinalLODs; ++LOD)
-				{
-					check(CurrentMip->GetLODCount() == 1);
-					check(CurrentMip->GetFormat() == Result->GetFormat());
-
-					TArrayView<uint8> ResultLODView = Result->DataStorage.GetLOD(LOD);
-					TArrayView<const uint8> CurrentMipView = CurrentMip->DataStorage.GetLOD(0);
+					MUTABLE_CPUPROFILER_SCOPE(Search_FisrtValid);
+					 TSharedPtr<const FImage> FirstValidLODImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
 					
-					check(CurrentMipView.Num() == ResultLODView.Num());
-
-					FMemory::Memcpy(ResultLODView.GetData(), CurrentMipView.GetData(), ResultLODView.Num());
-
-					if (LOD + 1 < FinalLODs)
+					if (FirstValidLODImage)
 					{
-						ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD + 1];
-						CurrentMip = GetImageLOD(ResultLODIndex);
-
-						// This could only happen if missing or corrupted data.
-						if (!CurrentMip)
-						{
-							break;
-						}
+						break;
 					}
 				}
+			
+				if (LOD < NumLODs)
+				{						
+					int32 SizeX = ConstantImages[ConstantIndex].ImageSizeX; 
+					int32 SizeY = ConstantImages[ConstantIndex].ImageSizeY; 
 
-				res = Result;
+					for (int32 I = 0; I < ReallySkippedLODs; ++I)
+					{
+						SizeX = FMath::DivideAndRoundUp(SizeX, 2);
+						SizeY = FMath::DivideAndRoundUp(SizeY, 2);
+					}
+					 
+					EImageFormat Format = ConstantImages[ConstantIndex].ImageFormat; 
+
+					ResultImage = CreateImage(SizeX, SizeY, NumLODs - LOD, Format, EInitializationType::NotInitialized);
+					ResultImage->Flags = ConstantImages[ConstantIndex].Flags;
+				}
+	
+				check(ResultImage);
+
+				// Some non-block pixel formats require manual resize.
+				const bool bFormatNeedsDataResize = ResultImage->DataStorage.IsEmpty();
+				
+				int32 DestLOD = 0;
+				// Process hi-res separeted mips.
+				for (; LOD < FirstTailLOD; ++LOD, ++DestLOD)
+				{
+					MUTABLE_CPUPROFILER_SCOPE(NonTailLODs);
+					TSharedPtr<const FImage> Image = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
+
+					if (bFormatNeedsDataResize)
+					{
+						ResultImage->DataStorage.ResizeLOD(DestLOD, Image->DataStorage.GetLOD(0).Num());
+					}
+
+					TArrayView<uint8> ResultLODView = ResultImage->DataStorage.GetLOD(DestLOD);
+					TArrayView<const uint8> ImageLODView = Image->DataStorage.GetLOD(0);
+
+					check(ResultLODView.Num() == ImageLODView.Num())
+					FMemory::Memcpy(ResultLODView.GetData(), ImageLODView.GetData(), ResultLODView.Num());
+				}
+
+				// Process compacted tail.
+				// NOTE: The rom tail data storage can have multiple image buffers.
+				if (LOD < NumLODs)
+				{
+					MUTABLE_CPUPROFILER_SCOPE(TailLODs);
+					TSharedPtr<const FImage> TailLODsImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + FirstTailLOD]);
+
+					if (!ensureAlwaysMsgf(TailLODsImage, TEXT("Missing tail image rom, setting image to black.")))
+					{
+						ResultImage->InitToBlack();
+						Result = ResultImage;
+						return;
+					}
+
+					check(TailLODsImage->DataStorage.GetNumLODs() >= NumLODs - LOD);		
+	
+					int32 FirstTailImageTailLOD = FMath::Min(
+							TailLODsImage->DataStorage.ComputeFirstCompactedTailLOD(),
+							TailLODsImage->DataStorage.GetNumLODs());
+
+					int32 TailImageLOD = FMath::Max(0, ReallySkippedLODs - FirstTailLOD);
+					for (; TailImageLOD < FirstTailImageTailLOD; ++TailImageLOD, ++LOD, ++DestLOD)
+					{
+						MUTABLE_CPUPROFILER_SCOPE(TailLODCopy);
+						if (bFormatNeedsDataResize)
+						{
+							ResultImage->DataStorage.ResizeLOD(DestLOD, TailLODsImage->DataStorage.GetLOD(TailImageLOD).Num());
+						}
+
+						TArrayView<uint8> ResultLODView = ResultImage->DataStorage.GetLOD(DestLOD);
+						TArrayView<const uint8> ImageLODView = TailLODsImage->DataStorage.GetLOD(TailImageLOD);
+
+						check(ResultLODView.Num() == ImageLODView.Num());
+						FMemory::Memcpy(ResultLODView.GetData(), ImageLODView.GetData(), ResultLODView.Num());
+					}	
+
+					if (LOD < NumLODs)
+					{
+						MUTABLE_CPUPROFILER_SCOPE(TailTailCopy);
+						check(DestLOD >= ResultImage->DataStorage.ComputeFirstCompactedTailLOD());
+						check(TailImageLOD >= TailLODsImage->DataStorage.ComputeFirstCompactedTailLOD());
+
+						TArrayView<const uint8> FirstTailLODView = TailLODsImage->DataStorage.GetLOD(TailImageLOD);
+						TArrayView<const uint8> LastTailLODView  = TailLODsImage->DataStorage.GetLOD(TailLODsImage->DataStorage.GetNumLODs() - 1);
+					
+						// The tail is stored compacted in memory.
+						int64 NumBytesInTail = LastTailLODView.GetData() + LastTailLODView.Num() - FirstTailLODView.GetData();
+						check(NumBytesInTail >= 0);
+						
+						if (bFormatNeedsDataResize)
+						{
+							const int32 NumLODsToResize = ResultImage->DataStorage.GetNumLODs() - DestLOD;
+							check(NumLODsToResize == TailLODsImage->DataStorage.GetNumLODs() - TailImageLOD);
+
+							ResultImage->DataStorage.GetInternalArray(DestLOD).Reserve(NumBytesInTail);
+
+							for (int32 LODOffset = 0; LODOffset < NumLODsToResize; ++LODOffset)
+							{
+								int32 TailLODSizeInBytes = TailLODsImage->DataStorage.GetLOD(LODOffset + TailImageLOD).Num();
+								ResultImage->DataStorage.ResizeLOD(LODOffset + DestLOD, TailLODSizeInBytes);
+							}
+						}
+
+						TArrayView<uint8> ResultLODView = ResultImage->DataStorage.GetLOD(DestLOD);
+
+						check((int64)ResultImage->DataStorage.GetInternalArray(DestLOD).Num() >= NumBytesInTail);
+						FMemory::Memcpy(ResultLODView.GetData(), FirstTailLODView.GetData(), NumBytesInTail);
+					}
+				}
+	
+				Result = ResultImage;
 			}
-		}
-		
+		}		
+
 		template<class CreateMeshFunc>
         void GetConstant(
 				uint32 MeshConstantIndex, 
@@ -1070,5 +1121,4 @@ namespace mu
     };
 
 }
-
 #undef UE_API

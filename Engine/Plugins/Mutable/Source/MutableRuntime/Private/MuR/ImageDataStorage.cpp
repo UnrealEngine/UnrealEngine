@@ -319,7 +319,7 @@ namespace mu
 		}
 	}
 
-	void FImageDataStorage::ResizeLOD(int32 LODIndex, int32 NewSizeBytes)
+	void FImageDataStorage::ResizeLOD(int32 LODIndex, int32 NewSizeBytes, EAllowShrinking AllowShrinking)
 	{
 		check(!IsVoid());
 		check(NewSizeBytes >= 0);
@@ -329,7 +329,7 @@ namespace mu
 
 		if (LODIndex < FirstCompactedTailLOD)
 		{
-			Buffer.SetNum(NewSizeBytes);
+			Buffer.SetNum(NewSizeBytes, AllowShrinking);
 			return;
 		}
 
@@ -345,7 +345,7 @@ namespace mu
 		// If the buffer is growing we need to resize before moving the content. 
 		if (SizeDifference > 0)
 		{
-			Buffer.SetNum(NewBufferSize);
+			Buffer.SetNum(NewBufferSize, AllowShrinking);
 		}
 
 		// Move content and update tail offsets.
@@ -365,7 +365,7 @@ namespace mu
 		// If the buffer is shrinking we need to resize after moving the content. 
 		if (SizeDifference < 0)
 		{
-			Buffer.SetNum(NewBufferSize);
+			Buffer.SetNum(NewBufferSize, AllowShrinking);
 		}
 
 		// Tail buffer offsets are represented with uint16 for compactness, check any overflow.

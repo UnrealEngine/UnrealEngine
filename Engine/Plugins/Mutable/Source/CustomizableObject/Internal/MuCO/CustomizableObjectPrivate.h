@@ -1628,6 +1628,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddedBlockMasksToRuntimeLayouts,
 
+	StoreMipTailInASingleRom,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1893,7 +1895,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x1a376aa8;
+	static constexpr int32 DerivedDataVersion = 0x28f3f788;
 };
 
 #if WITH_EDITOR

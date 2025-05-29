@@ -25,6 +25,7 @@
 #include "Containers/Map.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformCrt.h"
+#include "HAL/PlatformTime.h"
 #include "Hash/CityHash.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -429,6 +430,7 @@ namespace mu
     {
         MUTABLE_CPUPROFILER_SCOPE(Compile);
 
+		double StartTimeSeconds = FPlatformTime::Seconds();
 
         TArray< FStateCompilationData > States;
         TSharedPtr<FErrorLog> GenErrorLog;
@@ -694,6 +696,8 @@ namespace mu
 			Program.Serialise(ProgramMemoryArch);
 		}
 
+		UE_LOG(LogMutableCore, Log, TEXT("Compilation Time: %lfs"), FPlatformTime::Seconds() - StartTimeSeconds);
+
 		const double ProgramSize  = double(ProgramSizeStream.GetBufferSize());
 		const double ByteCodeSize = double(Program.ByteCode.Num() + Program.OpAddress.Num() * sizeof(uint32));
 		constexpr double ByteToMiB = 1.0/(1024.0*1024.0); 
@@ -795,7 +799,8 @@ namespace mu
                                 NumTotalLODs - (FirstOptionalLOD - OptionalLODBias), FMath::Max<int32>(0, NumTotalLODs - NumNonOptionalLODs));
                     }
 
-					for (int32 LODRangeIndex = NumOptionalMips; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+					int32 NumLODImages = LODRange.LODCount - LODRange.NumLODsInTail + 1; 
+					for (int32 LODRangeIndex = NumOptionalMips; LODRangeIndex < NumLODImages; ++LODRangeIndex)
 					{
 						FConstantResourceIndex LODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
 						check(!LODIndex.Streamable); // Not classified yet
@@ -805,7 +810,7 @@ namespace mu
 					// Moreover, at least one mip of each image has to be non-highres
 					if (LODRange.LODCount > 0)
 					{
-						FConstantResourceIndex LastLODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRange.LODCount - 1];
+						FConstantResourceIndex LastLODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + NumLODImages - 1];
 						check(!LastLODIndex.Streamable); // Not classified yet
 						IsLODHighRes[LastLODIndex.Index] = false;
 					}
@@ -834,7 +839,9 @@ namespace mu
 
 					uint32 SourceId = AdditionalData.SourceImagePerConstant[ImageIndex].SourceId;
 
-					for (int32 LODRangeIndex = 0; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+					
+					int32 NumLODImages = LODRange.LODCount - LODRange.NumLODsInTail + 1; 
+					for (int32 LODRangeIndex = 0; LODRangeIndex < NumLODImages; ++LODRangeIndex)
 					{
 						FConstantResourceIndex ResourceIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
 						check(!ResourceIndex.Streamable); // Not classified yet

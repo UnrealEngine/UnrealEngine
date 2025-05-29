@@ -286,11 +286,11 @@ namespace  mu
 		class FLoadImageRomsTask : public CodeRunner::FIssuedTask
 		{
 		public:
-			FLoadImageRomsTask(const FScheduledOp& InOp, int32 InLODIndexIndex, int32 InLODIndexCount )
+			FLoadImageRomsTask(const FScheduledOp& InOp, int32 InImageIndexBegin, int32 InImageIndexEnd)
 				: FIssuedTask(InOp)
+				, ImageIndexBegin(InImageIndexBegin)
+				, ImageIndexEnd(InImageIndexEnd)
 			{
-				LODIndexIndex = InLODIndexIndex;
-				LODIndexCount = InLODIndexCount;
 			}
 
 			// FIssuedTask interface
@@ -298,8 +298,8 @@ namespace  mu
 			virtual bool Complete(CodeRunner*) override;
 
 		private:
- 			int32 LODIndexIndex = -1;
-			int32 LODIndexCount = -1;
+ 			int32 ImageIndexBegin = -1;
+			int32 ImageIndexEnd = -1;
 
 			TArray<int32> RomIndices;
 		};
