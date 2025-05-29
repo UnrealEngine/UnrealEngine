@@ -24,6 +24,8 @@ public:
 	using ObjectRegistrationFilter = TFunction<bool(const ICompatibilityProvider&, const UObject*)>;
 	using ObjectToRowDealiaser = TFunction<RowHandle(const ICompatibilityProvider&, const UObject*)>;
 	
+	inline static const FName ObjectMappingDomain = "Object";
+
 	/**
 	 * @section Type-agnostic functions
 	 * These allow compatibility with any type. These do eventually fall back to the explicit versions.

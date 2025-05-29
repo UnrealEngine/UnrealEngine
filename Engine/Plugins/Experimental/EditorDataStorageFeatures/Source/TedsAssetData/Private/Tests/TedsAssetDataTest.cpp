@@ -70,7 +70,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 	
 	for (const TPair<FName, int32>& PathAndAssetCount : AssetRegistryPathsAndAssetCount)
 	{
-		RowHandle Row = Database->LookupMappedRow(FMapKeyView(PathAndAssetCount.Key));
+		RowHandle Row = Database->LookupMappedRow(AssetData::MappingDomain, FMapKeyView(PathAndAssetCount.Key));
 		bool bHadError = false;
 		bHadError |= !TestTrue(TEXT("Asset registry folder/path is indexed in TEDS"), Row != InvalidRowHandle);
 
@@ -103,7 +103,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 		// Verse package don't emit asset added event so we will ignore those for the test to avoid false errors
 		if (!FPackageName::IsVersePackage(Builder))
 		{ 
-			RowHandle Row = Database->LookupMappedRow(FMapKey(AssetData.GetSoftObjectPath()));
+			RowHandle Row = Database->LookupMappedRow(AssetData::MappingDomain, FMapKey(AssetData.GetSoftObjectPath()));
 
 			bool bHadError = false;
 

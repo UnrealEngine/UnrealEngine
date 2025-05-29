@@ -1154,29 +1154,33 @@ void UEditorDataStorage::ActivateQueries(FName ActivationName)
 	}
 }
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorage::LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::LookupMappedRow(
+	const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& Key) const
 {
-	return Environment->GetMappingTable().Lookup(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
+	return Environment->GetMappingTable().Lookup(UE::Editor::DataStorage::EGlobalLockScope::Public, Domain, Key);
 }
 
-void UEditorDataStorage::MapRow(UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row)
+void UEditorDataStorage::MapRow(const FName& Domain, UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row)
 {
-	Environment->GetMappingTable().Map(UE::Editor::DataStorage::EGlobalLockScope::Public, MoveTemp(Key), Row);
+	Environment->GetMappingTable().Map(UE::Editor::DataStorage::EGlobalLockScope::Public, Domain, MoveTemp(Key), Row);
 }
 
-void UEditorDataStorage::BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs)
+void UEditorDataStorage::BatchMapRows(
+	const FName& Domain, TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs)
 {
-	Environment->GetMappingTable().BatchMap(UE::Editor::DataStorage::EGlobalLockScope::Public, MapRowPairs);
+	Environment->GetMappingTable().BatchMap(UE::Editor::DataStorage::EGlobalLockScope::Public, Domain, MapRowPairs);
 }
 
-void UEditorDataStorage::RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey)
+void UEditorDataStorage::RemapRow(
+	const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey)
 {
-	Environment->GetMappingTable().Remap(UE::Editor::DataStorage::EGlobalLockScope::Public, OriginalKey, MoveTemp(NewKey));
+	Environment->GetMappingTable().Remap(UE::Editor::DataStorage::EGlobalLockScope::Public, Domain, OriginalKey, MoveTemp(NewKey));
 }
 
-void UEditorDataStorage::RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key)
+void UEditorDataStorage::RemoveRowMapping(
+	const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& Key)
 {
-	Environment->GetMappingTable().Remove(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
+	Environment->GetMappingTable().Remove(UE::Editor::DataStorage::EGlobalLockScope::Public, Domain, Key);
 }
 
 UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdate()

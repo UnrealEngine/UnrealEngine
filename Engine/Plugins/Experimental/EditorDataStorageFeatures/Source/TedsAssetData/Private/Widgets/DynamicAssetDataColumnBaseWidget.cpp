@@ -69,7 +69,7 @@ TSharedPtr<SWidget> FDynamicAssetDataColumnBaseWidgetConstructor::CreateWidget(U
 	const TAttribute<FAssetData>& AssetDataAttribute = Binder.BindData(*DynamicTemplates, &FItemStringAttributeColumn_Experimental::Value, [DataStorage] (const FString& InValue)
 		{
 			const FMapKey ReferencedAssetRowKey = FMapKey(FSoftObjectPath(InValue));
-			const RowHandle ReferencedRow = DataStorage->LookupMappedRow(ReferencedAssetRowKey);
+			const RowHandle ReferencedRow = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, ReferencedAssetRowKey);
 			if (ReferencedRow != InvalidRowHandle)
 			{
 				FAttributeBinder Binder(ReferencedRow, DataStorage);

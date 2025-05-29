@@ -251,15 +251,14 @@ void UTedsActorFolderFactory::OnLevelAdded(ULevel* InLevel, UWorld* InWorld)
 
 void UTedsActorFolderFactory::OnFolderMoved(UWorld& InWorld, const FFolder& InOldFolder, const FFolder& InNewFolder)
 {
-	UE::Editor::DataStorage::FMapKey OldIndex(static_cast<uint64>(GetTypeHash(InOldFolder)));
-	UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(OldIndex);
+	using namespace UE::Editor::DataStorage;
 
-	// Remove the mapping to the old folder
-	DataStorage->RemoveRowMapping(OldIndex);
-	
-	// Map this row to the new folder information
-	UE::Editor::DataStorage::FMapKey NewIndex(static_cast<uint64>(GetTypeHash(InNewFolder)));
-	DataStorage->MapRow(NewIndex, Row);
+	FMapKey OldIndex(static_cast<uint64>(GetTypeHash(InOldFolder)));
+	RowHandle Row = DataStorage->LookupMappedRow(ActorFolders::MappingDomain, OldIndex);
+
+	// Remap this row to the new folder information
+	FMapKey NewIndex(static_cast<uint64>(GetTypeHash(InNewFolder)));
+	DataStorage->RemapRow(ActorFolders::MappingDomain, OldIndex, NewIndex);
 
 	// Update the default columns in TEDS as the data could have changed after the folder moved
 	SetFolderColumns(Row, InWorld, InNewFolder);
@@ -268,27 +267,29 @@ void UTedsActorFolderFactory::OnFolderMoved(UWorld& InWorld, const FFolder& InOl
 // Register the folder and fill in the columns with data (World, FFolder, Parent, ActorFolder etc)
 UE::Editor::DataStorage::RowHandle UTedsActorFolderFactory::RegisterFolder(UWorld& World, const FFolder& Folder)
 {
+	using namespace UE::Editor::DataStorage;
+
 	// Don't register invalid folders
 	if(Folder.IsNone())
 	{
 		return UE::Editor::DataStorage::InvalidRowHandle;
 	}
 
-	UE::Editor::DataStorage::FMapKey Index(static_cast<uint64>(GetTypeHash(Folder)));
-	UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(Index);
+	FMapKey Index(static_cast<uint64>(GetTypeHash(Folder)));
+	RowHandle Row = DataStorage->LookupMappedRow(ActorFolders::MappingDomain, Index);
 	
 	if (!DataStorage->IsRowAvailable(Row))
 	{
 		// Add and index the row
-		static UE::Editor::DataStorage::RowHandle Table = DataStorage->FindTable(UE::TedsActorFolderFactory::Local::TableName);
+		static RowHandle Table = DataStorage->FindTable(UE::TedsActorFolderFactory::Local::TableName);
 
-		if(Table == UE::Editor::DataStorage::InvalidTableHandle)
+		if(Table == InvalidTableHandle)
 		{
-			return UE::Editor::DataStorage::InvalidRowHandle;
+			return InvalidRowHandle;
 		}
 	
 		Row = DataStorage->AddRow(Table);
-		DataStorage->MapRow(Index, Row);
+		DataStorage->MapRow(ActorFolders::MappingDomain, Index, Row);
 
 		SetFolderColumns(Row, World,  Folder);
 	}
@@ -326,8 +327,9 @@ void UTedsActorFolderFactory::SetFolderColumns(UE::Editor::DataStorage::RowHandl
 
 void UTedsActorFolderFactory::UnregisterFolder(const FFolder& Folder)
 {
-	UE::Editor::DataStorage::FMapKey Index(static_cast<uint64>(GetTypeHash(Folder)));
-	UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(Index);
+	using namespace UE::Editor::DataStorage;
+	FMapKey Index(static_cast<uint64>(GetTypeHash(Folder)));
+	RowHandle Row = DataStorage->LookupMappedRow(ActorFolders::MappingDomain, Index);
 
 	if (DataStorage->IsRowAvailable(Row))
 	{

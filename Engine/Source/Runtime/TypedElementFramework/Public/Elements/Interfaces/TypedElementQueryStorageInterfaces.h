@@ -363,8 +363,8 @@ namespace UE::Editor::DataStorage
 		virtual void GetDependencies(TArrayView<UObject*> RetrievedAddresses, TConstArrayView<TWeakObjectPtr<const UClass>> DependencyTypes,
 			TConstArrayView<EQueryAccessType> AccessTypes) = 0;
 
-		/** Retrieves the row for a mapped object. Returns an invalid row handle if the key wasn't found. */
-		virtual RowHandle LookupMappedRow(const FMapKeyView& Index) const = 0;
+		/** Retrieves the row for a mapped object in the provided domain. Returns an invalid row handle if the key wasn't found. */
+		virtual RowHandle LookupMappedRow(const FName& Domain, const FMapKeyView& Index) const = 0;
 
 		/**
 		 * Runs a previously created query. This version takes an arbitrary query, but is limited to running queries that do not directly
@@ -390,8 +390,10 @@ namespace UE::Editor::DataStorage
 		 */
 		virtual FQueryResult RunSubquery(int32 SubqueryIndex, RowHandle Row, SubqueryCallbackRef Callback) = 0;
 
-		UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+		/*UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 		inline RowHandle FindIndexedRow(IndexHash Index) const;
+		UE_DEPRECATED(5.7, "Use the version of this 'LookupMappedRow' that uses a domain.")
+		inline RowHandle LookupMappedRow(const FMapKeyView& Index) const;*/
 	};
 } // namespace UE::Editor::DataStorage
 
@@ -694,9 +696,14 @@ namespace UE::Editor::DataStorage
 	// IQueryContext
 	//
 
-	RowHandle IQueryContext::FindIndexedRow(IndexHash Index) const
+	/*RowHandle IQueryContext::FindIndexedRow(IndexHash Index) const
 	{
-		return LookupMappedRow(FMapKeyView(Index));
+		return LookupMappedRow(NAME_None, FMapKeyView(Index));
 	}
+
+	RowHandle IQueryContext::LookupMappedRow(const FMapKeyView& Index) const
+	{
+		return LookupMappedRow(NAME_None, FMapKeyView(Index));
+	}*/
 
 } // namespace UE::Editor::DataStorage

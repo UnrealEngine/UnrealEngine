@@ -2059,6 +2059,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Queries;
+		using namespace UE::Editor::RevisionControl;
 
 		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (!DataStorage)
@@ -2080,12 +2081,12 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 			Filename = FPaths::ConvertRelativePathToFull(Filename);
 			
 			FMapKey Key = FMapKey(Filename);
-			RowHandle Row = DataStorage->LookupMappedRow(Key);
+			RowHandle Row = DataStorage->LookupMappedRow(MappingDomain, Key);
 
 			if (!DataStorage->IsRowAvailable(Row))
 			{
 				Row = DataStorage->AddRow(RevisionControlTable);
-				DataStorage->MapRow(Key, Row);
+				DataStorage->MapRow(MappingDomain, Key, Row);
 			}
 			return Row;
 		};

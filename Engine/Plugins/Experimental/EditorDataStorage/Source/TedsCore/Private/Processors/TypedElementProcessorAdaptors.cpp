@@ -1194,12 +1194,12 @@ namespace UE::Editor::DataStorage
 				}
 			}
 	
-			RowHandle LookupMappedRow(const FMapKeyView& Key) const
+			RowHandle LookupMappedRow(const FName& Domain, const FMapKeyView& Key) const
 			{
 				EGlobalLockScope Scope = FGlobalLock::GetLockStatus(EGlobalLockScope::Internal) == EGlobalLockStatus::Unlocked
 					? EGlobalLockScope::Public // There's no internal lock so use a public lock instead.
 					: EGlobalLockScope::Internal; // There's an internal lock set so use that.
-				return Environment.GetMappingTable().Lookup(Scope, Key);
+				return Environment.GetMappingTable().Lookup(Scope, Domain, Key);
 			}
 
 			UE::Editor::DataStorage::FQueryResult RunQuery(QueryHandle Query)
@@ -1290,7 +1290,7 @@ namespace UE::Editor::DataStorage
 			const UObject* GetDependency(const UClass* DependencyClass) override { return Implementation.GetDependency(DependencyClass); }
 			UObject* GetMutableDependency(const UClass* DependencyClass) override { return Implementation.GetMutableDependency(DependencyClass); }
 			void GetDependencies(TArrayView<UObject*> RetrievedAddresses, TConstArrayView<TWeakObjectPtr<const UClass>> DependencyTypes, TConstArrayView<EQueryAccessType> AccessTypes) override { return Implementation.GetDependencies(RetrievedAddresses, DependencyTypes, AccessTypes); }
-			RowHandle LookupMappedRow(const FMapKeyView& Index) const override { return Implementation.LookupMappedRow(Index); }
+			RowHandle LookupMappedRow(const FName& Domain, const FMapKeyView& Index) const override { return Implementation.LookupMappedRow(Domain, Index); }
 			FQueryResult RunQuery(QueryHandle Query) override { return Implementation.RunQuery(Query); }
 			FQueryResult RunSubquery(int32 SubqueryIndex) override { return Implementation.RunSubquery(SubqueryIndex); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Callback); }

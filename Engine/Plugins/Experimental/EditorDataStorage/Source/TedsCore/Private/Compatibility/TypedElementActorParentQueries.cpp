@@ -46,7 +46,7 @@ void UActorParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataSto
 					if (AActor* Parent = ActorInstance->GetAttachParentActor())
 					{
 						FMapKeyView IdKey = FMapKeyView(Parent);
-						RowHandle ParentRow = Context.LookupMappedRow(IdKey);
+						RowHandle ParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 						if (Context.IsRowAvailable(ParentRow))
 						{
 							Context.AddColumn(Row, FTableRowParentColumn{ .Parent = ParentRow });
@@ -80,7 +80,7 @@ void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Edit
 					if (AActor* ParentActor = ActorInstance->GetAttachParentActor())
 					{
 						FMapKeyView IdKey = FMapKeyView(ParentActor);
-						RowHandle ParentRow = Context.LookupMappedRow(IdKey);
+						RowHandle ParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 
 						if (Parent.Parent != ParentRow)
 						{

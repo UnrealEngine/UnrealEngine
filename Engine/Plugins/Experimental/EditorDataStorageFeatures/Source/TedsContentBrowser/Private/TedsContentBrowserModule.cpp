@@ -183,12 +183,12 @@ namespace UE::Editor::ContentBrowser
 		if (Item->GetItem().Legacy_TryGetAssetData(ItemAssetData))
 		{
 			FMapKey Key = FMapKey(ItemAssetData.GetSoftObjectPath());
-			RowHandle = DataStorage->LookupMappedRow(Key);
+			RowHandle = DataStorage->LookupMappedRow(AssetData::MappingDomain, Key);
 		}
 		else if(Item->GetItem().Legacy_TryGetPackagePath(PackagePath))
 		{
 			FMapKeyView Key = FMapKeyView(PackagePath);
-			RowHandle = DataStorage->LookupMappedRow(Key);
+			RowHandle = DataStorage->LookupMappedRow(AssetData::MappingDomain, Key);
 		}
 
 		return RowHandle;

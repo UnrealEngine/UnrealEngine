@@ -17,6 +17,11 @@
 
 #include "TedsAssetDataColumns.generated.h"
 
+namespace UE::Editor::AssetData
+{
+	inline static const FName MappingDomain = "Asset";
+}
+
 USTRUCT()
 struct FAssetPathColumn_Experimental : public FEditorDataStorageColumn
 {

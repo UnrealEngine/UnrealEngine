@@ -405,21 +405,25 @@ public:
 	 * one or more key to be created for a row for fast retrieval.
 	 */
 
-	/** Retrieves the row for a mapped object. Returns an invalid row handle if the no row with the provided key was found. */
-	virtual RowHandle LookupMappedRow(const FMapKeyView& Key) const = 0;
-	/** 
-	 * Registers a row under a key. The same row can be registered multiple, but an key can only be associated with a single row.
-	 */
-	virtual void MapRow(FMapKey Key, RowHandle Row) = 0;
 	/**
-	 * Register multiple rows under their key. The same row can be registered multiple times, but key can only be associated with a single
-	 * row. During processing the keys will be moved out into the final location.
+	 * Retrieves the row for a mapped object. Returns an invalid row handle if the no row with the provided key was found in the provided 
+	 * domain. 
 	 */
-	virtual void BatchMapRows(TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs) = 0;
-	/** Updates the key of a row to a new value. Effectively this is the same as removing a key and adding a new one. */
-	virtual void RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey) = 0;
-	/** Removes a previously registered key from the mapping table or does nothing if the key no longer exists. */
-	virtual void RemoveRowMapping(const FMapKeyView& Key) = 0;
+	virtual RowHandle LookupMappedRow(const FName& Domain, const FMapKeyView& Key) const = 0;
+	/**
+	 * Registers a row under a key in the provided domain. The same row can be registered multiple, but an key can only be associated with
+	 * a single row.
+	 */
+	virtual void MapRow(const FName& Domain, FMapKey Key, RowHandle Row) = 0;
+	/**
+	 * Register multiple rows under their key in the provided domain. The same row can be registered multiple times, but the key can only
+	 * be associated with a single row in the domain. During processing the keys will be moved out into the final location.
+	 */
+	virtual void BatchMapRows(const FName& Domain, TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs) = 0;
+	/** Updates the key of a row in the provided domain to a new value. Effectively this is the same as removing a key and adding a new one. */
+	virtual void RemapRow(const FName& Domain, const FMapKeyView& OriginalKey, FMapKey NewKey) = 0;
+	/** Removes a previously registered key in the provided domain from the mapping table or does nothing if the key no longer exists. */
+	virtual void RemoveRowMapping(const FName& Domain, const FMapKeyView& Key) = 0;
 	
 	/**
 	 * @section Miscellaneous
@@ -457,7 +461,7 @@ public:
 	/**
 	 * @section Deprecated
 	 */
-	UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
+	/*UE_DEPRECATED(5.6, "Use 'LookUpMappedRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 	inline RowHandle FindIndexedRow(IndexHash Index) const;
 	UE_DEPRECATED(5.6, "Use 'MapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 	inline void IndexRow(IndexHash Index, RowHandle Row);
@@ -467,9 +471,19 @@ public:
 	inline void Reindex(IndexHash OriginalIndex, IndexHash NewIndex);
 	UE_DEPRECATED(5.6, "Use 'RemovedRowMapping' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions.")
 	inline void RemoveIndex(IndexHash Index);
-
 	UE_DEPRECATED(5.6, "Use 'RemapRow' instead and use the new FMapKey(View) instead of the explicit 'GenerateIndexHash'-functions. The Row argument is no longer used.")
 	inline void ReindexRow(IndexHash OriginalIndex, IndexHash NewIndex, RowHandle Row);
+
+	UE_DEPRECATED(5.7, "Use the version of 'LookupMappedRow' that uses a domain.")
+	inline RowHandle LookupMappedRow(const FMapKeyView& Key) const;
+	UE_DEPRECATED(5.7, "Use the version of 'MapRow' that uses a domain.")
+	inline void MapRow(FMapKey Key, RowHandle Row);
+	UE_DEPRECATED(5.7, "Use the version of 'BatchMapRows' that uses a domain.")
+	inline void BatchMapRows(TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs);
+	UE_DEPRECATED(5.7, "Use the version of 'RemapRow' that uses a domain.")
+	inline void RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey);
+	UE_DEPRECATED(5.7, "Use the version of 'RemoveRowMapping' that uses a domain.")
+	inline void RemoveRowMapping(const FMapKeyView& Key);*/
 };
 
 // Implementations
@@ -709,39 +723,64 @@ SystemType* ICoreProvider::GetExternalSystem()
 	return reinterpret_cast<SystemType*>(GetExternalSystemAddress(SystemType::StaticClass()));
 }
 
-void ICoreProvider::ReindexRow(
+/*void ICoreProvider::ReindexRow(
 	IndexHash OriginalIndex, IndexHash NewIndex, RowHandle Row)
 {
-	RemapRow(FMapKeyView(OriginalIndex), FMapKey(NewIndex));
+	RemapRow(NAME_None, FMapKeyView(OriginalIndex), FMapKey(NewIndex));
 }
 
 RowHandle ICoreProvider::FindIndexedRow(IndexHash Index) const
 {
-	return LookupMappedRow(FMapKeyView(Index));
+	return LookupMappedRow(NAME_None, FMapKeyView(Index));
 }
 
 void ICoreProvider::IndexRow(IndexHash Index, RowHandle Row)
 {
-	MapRow(FMapKey(Index), Row);
+	MapRow(NAME_None, FMapKey(Index), Row);
 }
 
 void ICoreProvider::BatchIndexRows(TConstArrayView<TPair<IndexHash, RowHandle>> IndexRowPairs)
 {
 	for (const TPair<IndexHash, RowHandle>& Pair : IndexRowPairs)
 	{
-		MapRow(FMapKey(Pair.Key), Pair.Value);
+		MapRow(NAME_None, FMapKey(Pair.Key), Pair.Value);
 	}
 }
 
 void ICoreProvider::Reindex(IndexHash OriginalIndex, IndexHash NewIndex)
 {
-	RemapRow(FMapKeyView(OriginalIndex), FMapKey(NewIndex));
+	RemapRow(NAME_None, FMapKeyView(OriginalIndex), FMapKey(NewIndex));
 }
 
 void ICoreProvider::RemoveIndex(IndexHash Index)
 {
-	RemoveRowMapping(FMapKeyView(Index));
+	RemoveRowMapping(NAME_None, FMapKeyView(Index));
 }
+
+RowHandle ICoreProvider::LookupMappedRow(const FMapKeyView& Key) const
+{
+	return LookupMappedRow(NAME_None, Key);
+}
+
+void ICoreProvider::MapRow(FMapKey Key, RowHandle Row)
+{
+	MapRow(NAME_None, Key, Row);
+}
+
+void ICoreProvider::BatchMapRows(TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs)
+{
+	BatchMapRows(NAME_None, MapRowPairs);
+}
+
+void ICoreProvider::RemapRow(const FMapKeyView& OriginalKey, FMapKey NewKey)
+{
+	RemapRow(NAME_None, OriginalKey, NewKey);
+}
+
+void ICoreProvider::RemoveRowMapping(const FMapKeyView& Key)
+{
+	RemoveRowMapping(NAME_None, Key);
+}*/
 
 template<TDynamicColumnTemplate DynamicColumnTemplateType>
 void ICoreProvider::ForEachDynamicColumn(TFunctionRef<void(const UScriptStruct& Type)> Callback) const

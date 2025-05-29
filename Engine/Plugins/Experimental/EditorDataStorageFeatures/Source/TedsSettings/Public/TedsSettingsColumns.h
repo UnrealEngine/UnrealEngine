@@ -7,6 +7,11 @@
 
 #include "TedsSettingsColumns.generated.h"
 
+namespace UE::Editor::DataStorage::Settings
+{
+	inline static const FName MappingDomain = "Settings";
+}
+
 USTRUCT(meta = (DisplayName = "Settings Container Reference"))
 struct FSettingsContainerReferenceColumn final : public FEditorDataStorageColumn
 {

@@ -97,7 +97,7 @@ void UEditorDataStorageUi::PostInitialize(UE::Editor::DataStorage::ICoreProvider
 
 		if (ensureMsgf(UnresolvedParent, TEXT("Expected valid parent for row in query with TColumn<FUnresolvedTableRowParentColumn>()")))
 		{
-			RowHandle ParentRow = StorageInterface->LookupMappedRow(UnresolvedParent->ParentIdKey);
+			RowHandle ParentRow = StorageInterface->LookupMappedRow(IUiProvider::PurposeMappingDomain, UnresolvedParent->ParentIdKey);
 			
 			if (Storage->IsRowAvailable(ParentRow))
 			{
@@ -107,7 +107,7 @@ void UEditorDataStorageUi::PostInitialize(UE::Editor::DataStorage::ICoreProvider
 		}
 	}
 
-	// Post Init, there is a processer run to resolve parent rows automatically so we don't need this query anymore
+	// Post Init, there is a processor run to resolve parent rows automatically so we don't need this query anymore
 	StorageInterface->UnregisterQuery(PurposesQuery);
 }
 
@@ -121,7 +121,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::RegisterWidgetPurpose(c
 
 	// If a purpose is already registered against this name, let the user know
 	const FMapKey Key = FMapKey(PurposeID);
-	RowHandle ExistingRow = Storage->LookupMappedRow(Key);
+	RowHandle ExistingRow = Storage->LookupMappedRow(PurposeMappingDomain, Key);
 	if (Storage->IsRowAvailable(ExistingRow))
 	{
 		ensureMsgf(false, TEXT("Existing purpose found registered with name: %s"), *PurposeID.ToString());
@@ -130,7 +130,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::RegisterWidgetPurpose(c
 
 	// Add the row and register the mapping
 	RowHandle PurposeRowHandle = Storage->AddRow(WidgetPurposeTable);
-	Storage->MapRow(Key, PurposeRowHandle);
+	Storage->MapRow(PurposeMappingDomain, Key, PurposeRowHandle);
 
 	// Setup the relevant columns
 	if (FWidgetPurposeColumn* PurposeColumn = Storage->GetColumn<FWidgetPurposeColumn>(PurposeRowHandle))
@@ -541,7 +541,7 @@ void UEditorDataStorageUi::RegisterWidgetPurpose(FName Purpose, EPurposeType Typ
 
 bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 
 	if (Storage->IsRowAvailable(PurposeRow))
 	{
@@ -557,7 +557,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, const UScriptStr
 bool UEditorDataStorageUi::RegisterWidgetFactory(
 	FName Purpose, const UScriptStruct* Constructor, UE::Editor::DataStorage::Queries::FConditions Columns)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	
 	if (Storage->IsRowAvailable(PurposeRow))
 	{
@@ -572,7 +572,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(
 
 bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	if (Storage->IsRowAvailable(PurposeRow))
 	{
 		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor));
@@ -586,7 +586,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FType
 bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
 	UE::Editor::DataStorage::Queries::FConditions Columns)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	
 	if (Storage->IsRowAvailable(PurposeRow))
 	{
@@ -601,7 +601,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FType
 void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	CreateWidgetConstructors(PurposeRow, Arguments, Callback);
 }
 
@@ -609,14 +609,14 @@ void UEditorDataStorageUi::CreateWidgetConstructors(FName Purpose, EMatchApproac
 	TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 	const WidgetConstructorCallback& Callback)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments, Callback);
 }
 
 void UEditorDataStorageUi::ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 	const WidgetCreatedCallback& ConstructionCallback)
 {
-	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(Purpose));
+	UE::Editor::DataStorage::RowHandle PurposeRow = Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(Purpose));
 	ConstructWidgets(PurposeRow, Arguments, ConstructionCallback);
 }
 
@@ -791,7 +791,7 @@ UE::Editor::DataStorage::IUiProvider::FPurposeID UEditorDataStorageUi::GetGenera
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorageUi::FindPurpose(const FPurposeID& PurposeID) const
 {
-	return Storage->LookupMappedRow(UE::Editor::DataStorage::FMapKey(PurposeID));
+	return Storage->LookupMappedRow(PurposeMappingDomain, UE::Editor::DataStorage::FMapKey(PurposeID));
 }
 
 void UEditorDataStorageUi::CreateStandardArchetypes()

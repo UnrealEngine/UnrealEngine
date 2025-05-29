@@ -6,6 +6,11 @@
 
 #include "TypedElementRevisionControlColumns.generated.h"
 
+namespace UE::Editor::RevisionControl
+{
+	inline static const FName MappingDomain = "SourceControl";
+}
+
 USTRUCT(meta = (DisplayName = "In a changelist"))
 struct FSCCInChangelistTag final : public FEditorDataStorageTag
 {

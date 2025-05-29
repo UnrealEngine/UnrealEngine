@@ -85,7 +85,7 @@ void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataS
 							ParentColumn.ParentObject = DefaultRoot->GetTedsRowHandle();
 
 							FMapKeyView IdKey = FMapKeyView(CVDActor);
-							RowHandle ActorRow = Context.LookupMappedRow(IdKey);
+							RowHandle ActorRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 							ParentData->ChildrenSet.Emplace(ActorRow);
 							Context.AddColumn(Row, MoveTemp(ParentColumn));
 						}
@@ -122,7 +122,7 @@ void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Ed
 					else if (AChaosVDSolverInfoActor* NewParentActor = Cast<AChaosVDSolverInfoActor>(Particle->GetParentActor()))
 					{
 						FMapKeyView IdKey = FMapKeyView(NewParentActor);
-						NewParentRowHandle = Context.LookupMappedRow(IdKey);
+						NewParentRowHandle = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 					}
 
 					UpdateParentData(DataStorage, Context, ParentColumn, Row, NewParentRowHandle);
@@ -146,7 +146,7 @@ void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Ed
 					if (AActor* ParentActor = ActorPtr->GetAttachParentActor())
 					{
 						FMapKeyView IdKey = FMapKeyView(ParentActor);
-						NewParentRowHandle = Context.LookupMappedRow(IdKey);
+						NewParentRowHandle = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
 					}
 					
 					UpdateParentData(DataStorage, Context, Parent, Row, NewParentRowHandle);

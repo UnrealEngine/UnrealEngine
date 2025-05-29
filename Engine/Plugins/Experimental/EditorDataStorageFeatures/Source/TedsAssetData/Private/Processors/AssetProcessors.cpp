@@ -238,7 +238,7 @@ void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& 
 void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {
 	const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(FName(Path));
-	const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(PathKey);
+	const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, PathKey);
 
 	if (DataStorage->IsRowAvailable(Row))
 	{
@@ -251,7 +251,7 @@ void UTedsAssetDataFactory::OnFavoritesChanged(const FContentBrowserItemPath& It
 	if (ItemPath.HasInternalPath())
 	{
 		const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(ItemPath.GetInternalPathName());
-		const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(PathKey);
+		const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(UE::Editor::AssetData::MappingDomain, PathKey);
 
 		if (DataStorage->IsRowAvailable(Row))
 		{

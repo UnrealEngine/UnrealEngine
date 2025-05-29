@@ -7,6 +7,11 @@
 
 #include "ActorFolderColumns.generated.h"
 
+namespace UE::Editor::DataStorage::ActorFolders
+{
+	inline static const FName MappingDomain = "ActorFolders";
+}
+
 /**
  * Column that stores a constructed FFolder
  */

@@ -149,11 +149,16 @@ public:
 		UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
 	virtual void ActivateQueries(FName ActivationName) override;
 
-	virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const override;
-	virtual void MapRow(UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row) override;
-	virtual void BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs) override;
-	virtual void RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey) override;
-	virtual void RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key) override;
+	virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(
+		const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& Key) const override;
+	virtual void MapRow(
+		const FName& Domain, UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row) override;
+	virtual void BatchMapRows(
+		const FName& Domain, TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs) override;
+	virtual void RemapRow(
+		const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey) override;
+	virtual void RemoveRowMapping(
+		const FName& Domain, const UE::Editor::DataStorage::FMapKeyView& Key) override;
 
 	virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdate() override;
 	virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdateCompleted() override;

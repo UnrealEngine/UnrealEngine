@@ -37,7 +37,7 @@ FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAs
 	FPopulateAssetDataRowArgs Output;
 	Output.ObjectPathKey = FMapKey(InAssetData.GetSoftObjectPath());
 
-	if (Database.IsRowAssigned(Database.LookupMappedRow(Output.ObjectPathKey)))
+	if (Database.IsRowAssigned(Database.LookupMappedRow(MappingDomain, Output.ObjectPathKey)))
 	{
 		// No need to initialize the rest of the row here. The invalid's asset data will be used as flag to skip the data generated here.
 		return Output;
@@ -212,7 +212,7 @@ FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabas
 		{
 			KeysToReservedPathRows[Index] = TPair<FMapKey, RowHandle>(PopulatePathRowArgs[Index].AssetRegistryPathKey, ReservedPopulatePathRows[Index]);
 		});
-	Database.BatchMapRows(KeysToReservedPathRows);
+	Database.BatchMapRows(MappingDomain, KeysToReservedPathRows);
 
 	// Populate Path Rows
 	Database.BatchAddRow(PathsTable, ReservedPopulatePathRows, [PathRowArgs = MoveTemp(PopulatePathRowArgs), Index = 0, this](RowHandle InRowHandle) mutable
@@ -236,7 +236,7 @@ FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabas
 		{
 			KeysToResevedAssetRows[Index] = TPair<FMapKey, RowHandle>(MoveTemp(PopulateAssetDataRowArgs[Index].ObjectPathKey), ReservedAssetDataRows[Index]);
 		});
-	Database.BatchMapRows(KeysToResevedAssetRows);
+	Database.BatchMapRows(MappingDomain, KeysToResevedAssetRows);
 
 	// Populate Asset Rows
 	Database.BatchAddRow(AssetsDataTable, ReservedAssetDataRows,  [AssetDataRowArgs = MoveTemp(PopulateAssetDataRowArgs), Index = 0, this](RowHandle InRowHandle) mutable
@@ -274,7 +274,7 @@ FTedsAssetData::~FTedsAssetData()
 			AssetRegistry->EnumerateAllCachedPaths([this](FName InPath)
 				{
 					const FMapKeyView PathKey = FMapKeyView(InPath);
-					const RowHandle Row = Database.LookupMappedRow(PathKey);
+					const RowHandle Row = Database.LookupMappedRow(MappingDomain, PathKey);
 					Database.RemoveRow(Row);
 					return true;
 				});
@@ -282,7 +282,7 @@ FTedsAssetData::~FTedsAssetData()
 			AssetRegistry->EnumerateAllAssets([this](const FAssetData& InAssetData)
 				{
 					const FMapKey AssetPathKey = FMapKey(InAssetData.GetSoftObjectPath());
-					const RowHandle Row = Database.LookupMappedRow(AssetPathKey);
+					const RowHandle Row = Database.LookupMappedRow(MappingDomain, AssetPathKey);
 					Database.RemoveRow(Row);
 					return true;
 				});
@@ -354,7 +354,7 @@ void FTedsAssetData::OnAssetsAdded(TConstArrayView<FAssetData> InAssetsAdded)
 				++Index;
 			});
 
-		Database.BatchMapRows(KeyToRow);
+		Database.BatchMapRows(MappingDomain, KeyToRow);
 	}
 }
 
@@ -372,7 +372,7 @@ void FTedsAssetData::OnAssetsRemoved(TConstArrayView<FAssetData> InAssetsRemoved
 	for (const FAssetData& Asset : InAssetsRemoved)
 	{
 		const FMapKey AssetKey = FMapKey(Asset.GetSoftObjectPath());
-		const RowHandle AssetRow = Database.LookupMappedRow(AssetKey);
+		const RowHandle AssetRow = Database.LookupMappedRow(MappingDomain, AssetKey);
 		if (Database.IsRowAssigned(AssetRow))
 		{
 			RowsToRemove.Add(AssetRow);
@@ -393,7 +393,7 @@ void FTedsAssetData::OnAssetsUpdated(TConstArrayView<FAssetData> InAssetsUpdated
 	for (const FAssetData& Asset : InAssetsUpdated)
 	{
 		const FMapKey AssetKey = FMapKey(Asset.GetSoftObjectPath());
-		const RowHandle Row = Database.LookupMappedRow(AssetKey);
+		const RowHandle Row = Database.LookupMappedRow(MappingDomain, AssetKey);
 		if (Database.IsRowAssigned(Row))
 		{
 			Database.GetColumn<FAssetDataColumn_Experimental>(Row)->AssetData = Asset;
@@ -413,7 +413,7 @@ void FTedsAssetData::OnAssetsUpdatedOnDisk(TConstArrayView<FAssetData> InAssetsU
 	for (const FAssetData& Asset : InAssetsUpdated)
 	{
 		const FMapKey AssetKey = FMapKey(Asset.GetSoftObjectPath());
-		const RowHandle Row = Database.LookupMappedRow(AssetKey);
+		const RowHandle Row = Database.LookupMappedRow(MappingDomain, AssetKey);
 		if (Database.IsRowAssigned(Row))
 		{
 			Database.GetColumn<FAssetDataColumn_Experimental>(Row)->AssetData = Asset;
@@ -434,7 +434,7 @@ void FTedsAssetData::OnAssetRenamed(const FAssetData& InAsset, const FString& In
 
 	FMapKey NewAssetHash = FMapKey(InAsset.GetSoftObjectPath());
 	const FMapKey OldAssetHash = FMapKey(FSoftObjectPath(InOldObjectPath));
-	const RowHandle Row = Database.LookupMappedRow(OldAssetHash);
+	const RowHandle Row = Database.LookupMappedRow(MappingDomain, OldAssetHash);
 	if (Database.IsRowAssigned(Row))
 	{
 		Database.GetColumn<FAssetDataColumn_Experimental>(Row)->AssetData = InAsset;
@@ -452,7 +452,7 @@ void FTedsAssetData::OnAssetRenamed(const FAssetData& InAsset, const FString& In
 		const FMapKey OldFolderHash = FMapKey(FName(OldPackagePath));
 
 		Database.AddColumn<FUpdatedPathTag>(Row);
-		Database.RemapRow(OldAssetHash, MoveTemp(NewAssetHash));
+		Database.RemapRow(MappingDomain, OldAssetHash, MoveTemp(NewAssetHash));
 	}
 }
 
@@ -475,7 +475,7 @@ void FTedsAssetData::OnPathsAdded(TConstArrayView<FStringView> InPathsAdded)
 			FMapKey AssetRegistryPathKey = FMapKey(PathName);
 			FPopulatePathRowArgs RowArgs;
 
-			if (Database.LookupMappedRow(AssetRegistryPathKey) != InvalidRowHandle)
+			if (Database.LookupMappedRow(MappingDomain, AssetRegistryPathKey) != InvalidRowHandle)
 			{
 				RowArgs.MarkAsInvalid();
 			}
@@ -518,7 +518,7 @@ void FTedsAssetData::OnPathsAdded(TConstArrayView<FStringView> InPathsAdded)
 			++RowCount;
 		}
 
-		Database.BatchMapRows(KeysAndRows);
+		Database.BatchMapRows(MappingDomain, KeysAndRows);
 
 		int32 Index = 0;
 		Database.BatchAddRow(PathsTable, ReservedRow, [&PopulateRowArgs, &Index, this](RowHandle InRowHandle)
@@ -547,7 +547,7 @@ void FTedsAssetData::OnPathsRemoved(TConstArrayView<FStringView> InPathsRemoved)
 	for (const FStringView Path : InPathsRemoved)
 	{
 		FMapKey PathKey = FMapKey(FName(Path));
-		Database.RemoveRow(Database.LookupMappedRow(PathKey));
+		Database.RemoveRow(Database.LookupMappedRow(MappingDomain, PathKey));
 	}
 }
 } // namespace UE::Editor::AssetData::Private

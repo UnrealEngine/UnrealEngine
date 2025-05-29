@@ -265,7 +265,7 @@ namespace UE::Editor::DataStorage
 		if (Command.ObjectRow == InvalidRowHandle)
 		{
 			FMapKeyView Key = FMapKeyView(Command.Object);
-			Command.ObjectRow = Storage.LookupMappedRow(Key);
+			Command.ObjectRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, Key);
 			if (!Storage.IsRowAvailable(Command.ObjectRow))
 			{
 				Commands.ReplaceCommand<FNopCommand>(CurrentIndex);
@@ -276,7 +276,7 @@ namespace UE::Editor::DataStorage
 	void FPrepareCommands::operator()(FRemoveCompatibleExternalObject& Command)
 	{
 		FMapKeyView Key = FMapKeyView(Command.Object);
-		Command.ObjectRow = Storage.LookupMappedRow(Key);
+		Command.ObjectRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, Key);
 		if (!Storage.IsRowAvailable(Command.ObjectRow))
 		{
 			Commands.ReplaceCommand<FNopCommand>(CurrentIndex);

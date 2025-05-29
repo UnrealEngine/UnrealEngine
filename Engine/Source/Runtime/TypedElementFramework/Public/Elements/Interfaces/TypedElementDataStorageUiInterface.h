@@ -266,6 +266,8 @@ namespace UE::Editor::DataStorage
 	class IUiProvider : public IModularFeature
 	{
 	public:
+		inline static const FName PurposeMappingDomain = "WidgetPurpose";
+
 		enum class EPurposeType : uint8
 		{
 			/** General purpose name which allows multiple factory registrations. */
