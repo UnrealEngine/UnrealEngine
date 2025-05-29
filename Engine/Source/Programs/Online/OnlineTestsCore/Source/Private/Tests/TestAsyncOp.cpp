@@ -76,11 +76,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns the same joinable op when the p
 			Params1.Index = 0;
 			TOnlineAsyncOpRef<FTestOpWithParams> Op = ServicesCommon.GetJoinableOp<FTestOpWithParams>(MoveTemp(Params1));
 			CHECK(!Op->IsReady());
-			Op->Then([Promise](TOnlineAsyncOp<FTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FTestOpWithParams::Result());
-				Promise->SetValue(true);
-			})
+			Op->Then([Promise](FOnlineAsyncOp&) { Promise->SetValue(true); })
 			.Enqueue(ServicesCommon.GetParallelQueue());
 
 			FTestOpWithParams::Params Params2;
@@ -102,21 +98,14 @@ ASYNCOP_TEST_CASE("Verify that the cache returns different joinable ops when the
 			Params1.Index = 1;
 			TOnlineAsyncOpRef<FTestOpWithParams> Op = ServicesCommon.GetJoinableOp<FTestOpWithParams>(MoveTemp(Params1));
 			CHECK(!Op->IsReady());
-			Op->Then([](TOnlineAsyncOp<FTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FTestOpWithParams::Result());
-			})
+			Op->Then([](FOnlineAsyncOp&) {})
 			.Enqueue(ServicesCommon.GetParallelQueue());
 
 			FTestOpWithParams::Params Params2;
 			Params2.Index = 2;
 			TOnlineAsyncOpRef<FTestOpWithParams> Op2 = ServicesCommon.GetJoinableOp<FTestOpWithParams>(MoveTemp(Params2));
 			CHECK(!Op2->IsReady());
-			Op2->Then([Promise](TOnlineAsyncOp<FTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FTestOpWithParams::Result());
-				Promise->SetValue(true);
-			})
+			Op2->Then([Promise](FOnlineAsyncOp&) { Promise->SetValue(true); })
 			.Enqueue(ServicesCommon.GetParallelQueue());
 		});
 
@@ -133,11 +122,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns the same mergeable op when the 
 			Params1.Index = 0;
 			TOnlineAsyncOpRef<FMergeableTestOpWithParams> Op = ServicesCommon.GetMergeableOp<FMergeableTestOpWithParams>(MoveTemp(Params1));
 			CHECK(!Op->IsReady());
-			Op->Then([Promise](TOnlineAsyncOp<FMergeableTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FMergeableTestOpWithParams::Result());
-				Promise->SetValue(true);
-			})
+			Op->Then([Promise](FOnlineAsyncOp&) { Promise->SetValue(true); })
 			.Enqueue(ServicesCommon.GetParallelQueue());
 
 			FMergeableTestOpWithParams::Params Params2;
@@ -159,21 +144,14 @@ ASYNCOP_TEST_CASE("Verify that the cache returns different mergeable ops when th
 			Params1.Index = 1;
 			TOnlineAsyncOpRef<FMergeableTestOpWithParams> Op = ServicesCommon.GetMergeableOp<FMergeableTestOpWithParams>(MoveTemp(Params1));
 			CHECK(!Op->IsReady());
-			Op->Then([](TOnlineAsyncOp<FMergeableTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FMergeableTestOpWithParams::Result());
-			})
+			Op->Then([](FOnlineAsyncOp&) {})
 			.Enqueue(ServicesCommon.GetParallelQueue());
 
 			FMergeableTestOpWithParams::Params Params2;
 			Params2.Index = 2;
 			TOnlineAsyncOpRef<FMergeableTestOpWithParams> Op2 = ServicesCommon.GetMergeableOp<FMergeableTestOpWithParams>(MoveTemp(Params2));
 			CHECK(!Op2->IsReady());
-			Op2->Then([Promise](TOnlineAsyncOp<FMergeableTestOpWithParams>& InOp)
-			{
-				InOp.SetResult(FMergeableTestOpWithParams::Result());
-				Promise->SetValue(true);
-			})
+			Op2->Then([Promise](FOnlineAsyncOp&) { Promise->SetValue(true); })
 			.Enqueue(ServicesCommon.GetParallelQueue());
 		});
 
