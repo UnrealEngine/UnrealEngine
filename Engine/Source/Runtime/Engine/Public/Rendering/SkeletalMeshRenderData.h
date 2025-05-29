@@ -11,7 +11,6 @@ struct FMeshUVChannelInfo;
 class USkeletalMesh;
 class USkinnedAsset;
 struct FSkeletalMaterial;
-class UMorphTarget;
 struct FResourceSizeEx;
 
 class FSkeletalMeshRenderData
@@ -73,7 +72,7 @@ public:
 	ENGINE_API void Serialize(FArchive& Ar, USkinnedAsset* Owner);
 
 	/** Initializes rendering resources. */
-	ENGINE_API void InitResources(bool bNeedsVertexColors, TArray<UMorphTarget*>& InMorphTargets, USkinnedAsset* Owner);
+	ENGINE_API void InitResources(bool bNeedsVertexColors, USkinnedAsset* Owner);
 
 	/** Releases rendering resources. */
 	ENGINE_API void ReleaseResources();

@@ -230,8 +230,7 @@ void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFact
 			else if (!SkelMeshRenderData->RequiresCPUSkinning(FeatureLevel, LODIndex))
 			{
 				// Add all the vertex factories which can be used for gpu skinning
-				bool bHasMorphTargets = GetMorphTargets().Num() > 0;
-				FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(SkelMeshRenderData, LODIndex, SkinnedMeshComponent, RenderSection, FeatureLevel, bHasMorphTargets, VFsPerMaterial->VertexFactoryDataList);
+				FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(SkelMeshRenderData, LODIndex, SkinnedMeshComponent, RenderSection, FeatureLevel, VFsPerMaterial->VertexFactoryDataList);
 			}
 		}
 	}

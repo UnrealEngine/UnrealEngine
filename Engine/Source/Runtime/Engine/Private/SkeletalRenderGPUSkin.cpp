@@ -2270,7 +2270,6 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
 	USkinnedMeshComponent* SkinnedMeshComponent,
 	FSkelMeshRenderSection& RenderSection,
 	ERHIFeatureLevel::Type InFeatureLevel,
-	bool bHasMorphTargets,
 	FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList)
 {
 	FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];

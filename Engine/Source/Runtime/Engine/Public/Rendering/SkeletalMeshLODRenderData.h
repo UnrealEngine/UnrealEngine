@@ -188,7 +188,7 @@ public:
 	*
 	* @param Parent Parent mesh
 	*/
-	void InitResources(bool bNeedsVertexColors, int32 LODIndex, TArray<class UMorphTarget*>& InMorphTargets, USkinnedAsset* Owner);
+	void InitResources(bool bNeedsVertexColors, int32 LODIndex, USkinnedAsset* Owner);
 
 	void InitMorphResources();
 

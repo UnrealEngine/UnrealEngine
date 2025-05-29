@@ -614,7 +614,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, TArray<UMorphTarget*>& InMorphTargets, USkinnedAsset* Owner)
+void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, USkinnedAsset* Owner)
 {
 	if (!bInitialized)
 	{
@@ -636,7 +636,7 @@ void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, TArray<UMor
 
 			if(RenderData.GetNumVertices() > 0)
 			{
-				RenderData.InitResources(bNeedsVertexColors, LODIndex, InMorphTargets, Owner);
+				RenderData.InitResources(bNeedsVertexColors, LODIndex, Owner);
 			}
 		}
 
