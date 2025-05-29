@@ -10273,7 +10273,7 @@ static void VerifyObjectLoadFlagsWhenFinishedLoading()
 	TRACE_CPUPROFILER_EVENT_SCOPE(VerifyObjectLoadFlagsWhenFinishedLoading);
 
 	const EInternalObjectFlags AsyncFlags =
-		EInternalObjectFlags::Async | EInternalObjectFlags_AsyncLoading;
+		EInternalObjectFlags_AsyncLoading;
 
 	const EObjectFlags LoadIntermediateFlags = 
 		EObjectFlags::RF_NeedLoad | EObjectFlags::RF_WillBeLoaded |
