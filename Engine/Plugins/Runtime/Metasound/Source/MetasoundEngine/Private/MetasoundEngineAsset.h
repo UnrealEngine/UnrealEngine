@@ -303,7 +303,7 @@ namespace Metasound::Engine
 
 			bool bVersionedAsset = false;
 
-			if (InArchive.IsLoading())
+			if (InArchive.IsLoading() && !InArchive.IsTransacting())
 			{
 				const bool bIsTransacting = InArchive.IsTransacting();
 				TStrongObjectPtr<UMetaSoundBuilderBase> Builder;
