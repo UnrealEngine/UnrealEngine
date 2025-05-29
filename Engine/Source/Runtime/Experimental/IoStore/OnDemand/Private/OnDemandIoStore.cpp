@@ -1691,12 +1691,6 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	}
 }
 
-TBitArray<> FOnDemandIoStore::GetReferencedContent(const FSharedOnDemandContainer& Container)
-{
-	UE::TUniqueLock Lock(ContainerMutex);
-	return Container->GetReferencedChunkEntries();
-}
-
 void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const
 {
 	UE::TUniqueLock Lock(ContainerMutex);
