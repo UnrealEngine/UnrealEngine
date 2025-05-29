@@ -201,6 +201,8 @@ private:
 	TRefCountPtr<FTickState> TickState{ new FTickState };
 	FTSTicker::FDelegateHandle UpdateTimerHandle;
 
+	TWeakObjectPtr<UWorld> WorldRef;
+
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	RENDERER_API static void ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context);

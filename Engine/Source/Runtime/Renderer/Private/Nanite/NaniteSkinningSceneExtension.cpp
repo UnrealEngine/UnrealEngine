@@ -167,6 +167,7 @@ bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
 :	ISceneExtension(InScene)
 {
+	WorldRef = InScene.GetWorld();
 	UpdateTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSkinningSceneExtension::Tick));
 }
 
@@ -513,7 +514,7 @@ bool FSkinningSceneExtension::Tick(float InDeltaTime)
 
 UWorld* FSkinningSceneExtension::GetWorld() const
 {
-	return Scene.GetWorld();
+	return WorldRef.Get();
 }
 
 void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
