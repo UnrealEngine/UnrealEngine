@@ -273,7 +273,7 @@ void FTriangulateCurvesOp::CalculateResult(FProgressCancel* Progress)
 					PolygonsToAdd, PolygonsToAdd,
 					true,
 					MiterLimit,
-					EPolygonOffsetJoinType::Square, // TODO: convert this from inputs
+					ConvertOffsetJoinType(OffsetJoinMethod),
 					OffsetClosedMethod == EOffsetClosedCurvesMethod::OffsetOuterSide ? EPolygonOffsetEndType::Polygon : EPolygonOffsetEndType::Joined);
 			}
 			GetPolygonsGroup(CurveIdx).Append(PolygonsToAdd);
