@@ -459,6 +459,39 @@ public:
 
 };
 
+/**
+ * Get the local geometric bounding box a dynamic mesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetMeshBoundingBoxDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetMeshBoundingBoxDataflowNode, "GetMeshBoundingBox", "Mesh", "Bounds Size Dimensions Extents Center")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FBox"), "BoundingBox")
+
+private:
+	/** dynamic mesh to compute the bouning box from */
+	UPROPERTY(meta = (DataflowInput))
+	TObjectPtr<const UDynamicMesh> Mesh = nullptr;
+
+	/** Geometric bounding box of the input dynamic mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Center of the resulting bounding box */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Center = FVector::ZeroVector;
+
+	/** Dimensions of the resulting bounding box in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FGetMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+};
 
 /**
  *

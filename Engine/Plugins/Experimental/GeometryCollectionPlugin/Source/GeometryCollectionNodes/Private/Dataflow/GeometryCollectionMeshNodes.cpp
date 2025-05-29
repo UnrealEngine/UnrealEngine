@@ -50,6 +50,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
@@ -337,7 +338,41 @@ void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 #endif
 }
 
+///////////////////////////////////////////////////////////////////////////////////////
 
+FGetMeshBoundingBoxDataflowNode::FGetMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid) 
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&Dimensions);
+}
+
+void FGetMeshBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
+	{
+		FBox OutBoundingBox(ForceInit);
+
+		if (const TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			if (InMesh->GetMeshPtr())
+			{
+				const UE::Geometry::FAxisAlignedBox3d LocalBounds = InMesh->GetMeshPtr()->GetBounds();
+				OutBoundingBox.Min = LocalBounds.Min;
+				OutBoundingBox.Max = LocalBounds.Max;
+			}
+		}
+
+		SetValue(Context, OutBoundingBox, &BoundingBox);
+		SetValue(Context, OutBoundingBox.GetCenter(), &Center);
+		SetValue(Context, OutBoundingBox.GetSize(), &Dimensions);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////
 void FMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<TObjectPtr<UDynamicMesh>>(&Mesh))

@@ -10,8 +10,18 @@ namespace UE::Dataflow
 	void RegisterStaticMeshNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetStaticMeshBoundingBoxDataflowNode);
+
 		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UStaticMesh, FGetStaticMeshDataflowNode);
 	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+
+FGetStaticMeshDataflowNode::FGetStaticMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterOutputConnection(&StaticMesh);
 }
 
 void FGetStaticMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -47,6 +57,35 @@ void FGetStaticMeshDataflowNode::SetAssetProperty(UObject* Asset)
 	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(Asset))
 	{
 		StaticMesh = StaticMeshAsset;
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+
+FGetStaticMeshBoundingBoxDataflowNode::FGetStaticMeshBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&StaticMesh);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&Dimensions);
+}
+
+void FGetStaticMeshBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
+	{
+		FBox OutBoundingBox(ForceInit);
+
+		if (const TObjectPtr<const UStaticMesh> InStaticMesh = GetValue(Context, &StaticMesh))
+		{
+			OutBoundingBox = InStaticMesh->GetBounds().GetBox();
+		}
+
+		SetValue(Context, OutBoundingBox, &BoundingBox);
+		SetValue(Context, OutBoundingBox.GetCenter(), &Center);
+		SetValue(Context, OutBoundingBox.GetSize(), &Dimensions);
 	}
 }
 

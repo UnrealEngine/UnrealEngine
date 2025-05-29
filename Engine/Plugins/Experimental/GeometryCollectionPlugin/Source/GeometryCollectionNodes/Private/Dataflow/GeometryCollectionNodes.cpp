@@ -214,11 +214,21 @@ void FLogStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
 
+FBoundingBoxDataflowNode::FBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&Dimensions);
+}
 
 void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FBox>(&BoundingBox))
+	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
 	{
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 
@@ -226,8 +236,12 @@ void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
 
 		SetValue(Context, BoundingBoxInCollectionSpace, &BoundingBox);
+		SetValue(Context, BoundingBoxInCollectionSpace.GetCenter(), &Center);
+		SetValue(Context, BoundingBoxInCollectionSpace.GetSize(), &Dimensions);
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////
 
 void FGetBoxLengthsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
