@@ -129,6 +129,7 @@ FStringView FType::GetSpelling() const
 		{
 			case ObjectKind_Texture2D: return TEXT("Texture2D");
 			case ObjectKind_SubstrateData: return TEXT("SubstrateData");
+			case ObjectKind_VTPageTableResult: return TEXT("VTPageTableResult");
 		}
 	}
 	UE_MIR_UNREACHABLE();
@@ -216,7 +217,7 @@ bool FType::IsTexture() const
 {
 	if (const FObjectType* ObjectPtr = AsObject())
 	{
-		return true;
+		return ObjectPtr->ObjectKind == ObjectKind_Texture2D;
 	}
 	return false; 
 }
@@ -404,6 +405,12 @@ const FType* FObjectType::GetTexture2D()
 const FType* FObjectType::GetSubstrateData()
 {
 	static const FObjectType Instance{ { TypeKind_Object }, ObjectKind_SubstrateData };
+	return &Instance;
+}
+
+const FType* FObjectType::GetVTPageTableResult()
+{
+	static const FObjectType Instance{ { TypeKind_Object }, ObjectKind_VTPageTableResult };
 	return &Instance;
 }
 

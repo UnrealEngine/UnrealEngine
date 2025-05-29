@@ -8,6 +8,7 @@
 #include "VT/VirtualTextureScalability.h"
 #include "Engine/Engine.h"
 #include "MaterialDomain.h"
+#include "MaterialSharedPrivate.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -2965,7 +2966,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		else
 		{
 			// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
-			const FMaterialVirtualTextureStack& Stack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[i];
 			FString PageTableValue = FString::Printf(TEXT("Material.VirtualTexturePageTable0_%d"), i);
 			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::LOCAL_TABLE1)
 			{
@@ -7100,17 +7100,6 @@ void FHLSLMaterialTranslator::SetPotentiallyManipulateTexCoords()
 	bPotentiallyManipulateTexCoords = true;
 }
 
-static const TCHAR* GetVTAddressMode(TextureAddress Address)
-{
-	switch (Address)
-	{
-	case TA_Wrap: return TEXT("VTADDRESSMODE_WRAP");
-	case TA_Clamp: return TEXT("VTADDRESSMODE_CLAMP");
-	case TA_Mirror: return TEXT("VTADDRESSMODE_MIRROR");
-	default: checkNoEntry(); return nullptr;
-	}
-}
-
 uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	ETextureMipValueMode MipValueMode, 
 	TextureAddress AddressU, TextureAddress AddressV, 
@@ -7123,6 +7112,8 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	const FString& UV_Ddy,
 	bool bAdaptive, bool bGenerateFeedback, bool bMeshPaint, bool bMaterialCache)
 {
+	using namespace UE::MaterialTranslatorUtils;
+
 	const uint64 CoordinateHash = GetParameterHash(CoordinateIndex);
 	const uint64 MipValue0Hash = GetParameterHash(MipValue0Index);
 	const uint64 MipValue1Hash = GetParameterHash(MipValue1Index);
@@ -7413,6 +7404,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	bool EnableFeedback
 )
 {
+	using namespace UE::MaterialTranslatorUtils;
+
 	if (TextureIndex == INDEX_NONE || CoordinateIndex == INDEX_NONE)
 	{
 		return INDEX_NONE;
@@ -7638,47 +7631,10 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		}
 	}
 
-	// StaticAddress mode at time of compile
-	// This may not be 100% correct, if SamplerSource is set to 'SSM_FromTextureAsset', as texture parameter may change the address mode in a derived instance
 	TextureAddress StaticAddressX = TA_Wrap;
 	TextureAddress StaticAddressY = TA_Wrap;
 	TextureAddress StaticAddressZ = TA_Wrap;
-	if (Texture && Texture->Source.GetNumBlocks() > 1)
-	{
-		// UDIM (multi-block) texture are forced to use wrap address mode
-		// This is important for supporting VT stacks made from UDIMs with differing number of blocks, as this requires wrapping vAddress for certain layers
-		StaticAddressX = TA_Wrap;
-		StaticAddressY = TA_Wrap;
-		StaticAddressZ = TA_Wrap;
-	}
-	else
-	{
-		switch (SamplerSource)
-		{
-		case SSM_FromTextureAsset:
-			if (Texture)
-			{
-				StaticAddressX = Texture->GetTextureAddressX();
-				StaticAddressY = Texture->GetTextureAddressY();
-				StaticAddressZ = Texture->GetTextureAddressZ();
-			}
-			break;
-		case SSM_Wrap_WorldGroupSettings:
-			StaticAddressX = TA_Wrap;
-			StaticAddressY = TA_Wrap;
-			StaticAddressZ = TA_Wrap;
-			break;
-		case SSM_Clamp_WorldGroupSettings:
-		case SSM_TerrainWeightmapGroupSettings:
-			StaticAddressX = TA_Clamp;
-			StaticAddressY = TA_Clamp;
-			StaticAddressZ = TA_Clamp;
-			break;
-		default:
-			checkNoEntry();
-			break;
-		}
-	}
+	GetTextureAddressForSamplerSource(Texture, SamplerSource, StaticAddressX, StaticAddressY, StaticAddressZ);
 
 	EMaterialValueType UVsType;
 	switch (TextureType)

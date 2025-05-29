@@ -401,12 +401,20 @@ struct FMaterialIRModuleBuilderImpl
 				// Connect output properties with substrate parameter if a FrontMaterial property is provided
 				if (Output->Property == MP_FrontMaterial)
 				{
-					if (MIR::FSubstrateParameter* SubstrateParameter = Output->Arg->As<MIR::FSubstrateParameter>())
+					if (MIR::FPromoteSubstrateParameter* SubstrateParameter = Output->Arg->As<MIR::FPromoteSubstrateParameter>())
 					{
 						for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 						{
 							SubstrateParameter->PropertyArgs[PropertyIndex] = FindIRModuleOutputValue(*Module, MIR::EStage::Stage_Pixel, static_cast<EMaterialProperty>(PropertyIndex));
 						}
+
+						// Store separate value for normal vector transformed into world-space for Substrate
+						MIR::FValue* TangentSpaceNormal = SubstrateParameter->PropertyArgs[MP_Normal];
+						MIR::FValue* WorldSpaceNormal = Emitter->InlineHLSL(TangentSpaceNormal->Type, TEXT("TransformTangentNormalToWorld(Parameters.TangentToWorld, $0)"), { TangentSpaceNormal });
+						SubstrateParameter->WorldSpaceTangentsAndNormals[0] = WorldSpaceNormal;
+						SubstrateParameter->WorldSpaceTangentsAndNormals[1] = WorldSpaceNormal;
+						SubstrateParameter->WorldSpaceTangentsAndNormals[2] = WorldSpaceNormal;
+						SubstrateParameter->WorldSpaceTangentsAndNormals[3] = WorldSpaceNormal;
 					}
 				}
 
@@ -520,8 +528,25 @@ struct FMaterialIRModuleBuilderImpl
 		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
 		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
 
+		// Derive additional defines from the final state of the IR analysis
+		DeriveEnvironmentDefinesFromAnalysisState();
+
 		// Move final environemnt defines from analyzer into output module
 		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
+	}
+
+	void DeriveEnvironmentDefinesFromAnalysisState()
+	{
+		// Virtual texturing defines
+		int32 NumVirtualTextureFeedbackRequests = 0;
+		for (const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
+		{
+			if (VTStack.bGenerateFeedback)
+			{
+				++NumVirtualTextureFeedbackRequests;
+			}
+		}
+		Module->CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
 	}
 
 	void Step_AnalyzeBuiltinDefines()

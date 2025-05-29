@@ -78,7 +78,7 @@ MIR::FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMater
 		case MCT_UInt:
 		case MCT_UInt4: return Emitter.ConstantInt4({ (TInteger)DefaultValue.X, (TInteger)DefaultValue.Y, (TInteger)DefaultValue.Z, (TInteger)DefaultValue.W });
 
-		case MCT_Substrate: return Emitter.SubstrateParameter();
+		case MCT_Substrate: return Emitter.PromoteSubstrateParameter();
 
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -93,6 +93,7 @@ EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialV
 		case MCT_TextureCube: return EMaterialTextureParameterType::Cube;
 		case MCT_TextureCubeArray: return EMaterialTextureParameterType::ArrayCube;
 		case MCT_VolumeTexture: return EMaterialTextureParameterType::Volume;
+		case MCT_TextureVirtual: return EMaterialTextureParameterType::Virtual;
 		default: UE_MIR_UNREACHABLE();
 	}
 }

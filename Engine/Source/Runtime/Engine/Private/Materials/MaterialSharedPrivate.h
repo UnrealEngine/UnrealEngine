@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "Engine/TextureDefines.h"
 #include "MaterialShared.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
@@ -48,6 +49,13 @@ struct FRecordedMaterialResourceForCooking
 };
 
 } // namespace UE::MaterialInterface::Private
+
+/** Utility functions shared between the old and new material translator. */
+namespace UE::MaterialTranslatorUtils
+{
+	const TCHAR* GetVTAddressMode(TextureAddress Address);
+	void GetTextureAddressForSamplerSource(const UTexture* InTexture, ESamplerSourceMode InSamplerSource, TextureAddress& OutStaticAddressX, TextureAddress& OutStaticAddressY, TextureAddress& OutStaticAddressZ);
+} // /namespace UE::MaterialTranslatorUtils
 
 ///////////////////////////////////////////////////////
 // CompactBinary interface for FRecordedMaterialResourceForCooking

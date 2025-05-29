@@ -7,6 +7,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
+#include "MaterialSharedPrivate.h"
 #include "MaterialExpressionIO.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -620,16 +621,25 @@ FValueRef FEmitter::ExternalInput(EExternalInput Id)
 
 FValueRef FEmitter::TextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
 {
-	if (Texture->GetMaterialType() != MCT_Texture2D)
+	switch (Texture->GetMaterialType())
 	{
-		Error(TEXT("Only Textures 2D are supported for now."));
-		return Poison();
-	}
+		case MCT_Texture2D:
+		case MCT_TextureVirtual:
+		{
+			FTextureObject Proto = MakePrototype<FTextureObject>(FObjectType::GetTexture2D());
+			Proto.Texture = Texture;
+			Proto.SamplerType = SamplerType;
+			return EmitPrototype(*this, Proto);
+		}
+		break;
 
-	FTextureObject Proto = MakePrototype<FTextureObject>(FObjectType::GetTexture2D());
-	Proto.Texture = Texture;
-	Proto.SamplerType = SamplerType;
-	return EmitPrototype(*this, Proto);
+		default:
+		{
+			Error(TEXT("Only 2D and Virtual Textures are supported for now."));
+		}
+		break;
+	}
+	return Poison();
 }
 
 FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType)
@@ -689,16 +699,25 @@ FValueRef FEmitter::Parameter(FName Name, FMaterialParameterMetadata& Metadata, 
 
 		case EMaterialParameterType::Texture:
 		{
-			if (Metadata.Value.Texture->GetMaterialType() != MCT_Texture2D)
+			switch (Metadata.Value.Texture->GetMaterialType())
 			{
-				Errorf(TEXT("Unsupported texture type"));
-				return MIR::FPoison::Get();
-			}
+				case MCT_Texture2D:
+				case MCT_TextureVirtual:
+				{
+					MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FObjectType::GetTexture2D());
+					Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
+					Prototype.SamplerType = SamplerType;
+					return EmitPrototype(*this, Prototype);
+				}
+				break;
 
-			MIR::FUniformParameter Prototype = MakePrototype<MIR::FUniformParameter>(FObjectType::GetTexture2D());
-			Prototype.ParameterIdInModule = RegisterParameter(Module, Info, Metadata);
-			Prototype.SamplerType = SamplerType;
-			return EmitPrototype(*this, Prototype);
+				default:
+				{
+					Errorf(TEXT("Unsupported texture type"));
+				}
+				break;
+			}
+			return MIR::FPoison::Get();
 		}
 
 		case EMaterialParameterType::StaticSwitch:
@@ -742,12 +761,6 @@ FValueRef FEmitter::CustomPrimitiveData(uint32 PrimitiveDataIndex)
 {
 	// UE_MIR_TODO();
 	return {};
-}
-
-FValueRef FEmitter::SubstrateParameter()
-{
-	MIR::FSubstrateParameter Prototype = MakePrototype<MIR::FSubstrateParameter>(FObjectType::GetSubstrateData());
-	return EmitPrototype(*this, Prototype);
 }
 
 /*------------------------------ Instruction emission ------------------------------*/
@@ -2280,6 +2293,19 @@ FValueRef FEmitter::StageSwitch(const FType* Type, TConstArrayView<FValueRef> Va
 	return EmitPrototype(*this, Prototype);
 }
 
+static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, ESamplerSourceMode SamplerSourceMode, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy)
+{
+	MIR::FTextureObject* TextureObject = Texture->As<MIR::FTextureObject>();
+	check(TextureObject);
+
+	TextureAddress StaticAddressX = TA_Wrap;
+	TextureAddress StaticAddressY = TA_Wrap;
+	TextureAddress StaticAddressZ = TA_Wrap;
+	UE::MaterialTranslatorUtils::GetTextureAddressForSamplerSource(TextureObject->Texture, SamplerSourceMode, StaticAddressX, StaticAddressY, StaticAddressZ);
+
+	return Em.VTPageTableLoad(Texture, StaticAddressX, StaticAddressY, TexCoord, TexCoordDdx, TexCoordDdy);
+}
+
 FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextureReadMode GatherMode, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
 {
 	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
@@ -2295,6 +2321,11 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	Prototype.Mode = GatherMode;
 	Prototype.SamplerSourceMode = SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
+
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, Prototype.TexCoord, {}, {});
+	}
 
 	return EmitPrototype(*this, Prototype);
 }
@@ -2329,6 +2360,12 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		PrototypeAn.TexCoordDdy = Operator(BO_Multiply, PrototypeAn.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
 	}
 
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		PrototypeHw.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeHw.TexCoord, {}, {});
+		PrototypeAn.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeAn.TexCoord, PrototypeAn.TexCoordDdx, PrototypeAn.TexCoordDdy);
+	}
+
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
 	StageSwitch.SetArgs(EmitPrototype(*this, PrototypeHw), EmitPrototype(*this, PrototypeAn));
 
@@ -2353,6 +2390,11 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	if (bAutomaticViewMipBias)
 	{
 		Prototype.MipValue = Operator(BO_Add, MipLevel, ExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+	}
+
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, Prototype.TexCoord, {}, {});
 	}
 
 	return EmitPrototype(*this, Prototype);
@@ -2385,6 +2427,12 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypeAn.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
 	PrototypeAn.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);	
 
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		PrototypeHw.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeHw.TexCoord, {}, {});
+		PrototypeAn.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, PrototypeAn.TexCoord, PrototypeAn.TexCoordDdx, PrototypeAn.TexCoordDdy);
+	}
+
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
 	StageSwitch.SetArgs(EmitPrototype(*this, PrototypeHw), EmitPrototype(*this, PrototypeAn));
 
@@ -2414,6 +2462,25 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		Prototype.TexCoordDdy = Operator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
 	}
 
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		Prototype.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, SamplerSourceMode, Prototype.TexCoord, Prototype.TexCoordDdx, Prototype.TexCoordDdy);
+	}
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::VTPageTableLoad(FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bEnableFeedback)
+{
+	// VT stack and layer indices are initializes during IR analysis
+	FVTPageTableRead Prototype = MakePrototype<MIR::FVTPageTableRead>(FObjectType::GetVTPageTableResult());
+	Prototype.TextureObject = Texture;
+	Prototype.TexCoord = TexCoord;
+	Prototype.TexCoordDdx = TexCoordDdx;
+	Prototype.TexCoordDdy = TexCoordDdy;
+	Prototype.AddressU = AddressU;
+	Prototype.AddressV = AddressV;
+	Prototype.bEnableFeedback = bEnableFeedback;
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -2826,6 +2893,12 @@ FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExterna
 	check(InExternalCodeDeclaration != nullptr);
 	const FType* ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
 	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, nullptr, InputValues, ValueFlags, UsedGraphProperties);
+}
+
+FValueRef FEmitter::PromoteSubstrateParameter()
+{
+	MIR::FPromoteSubstrateParameter Prototype = MakePrototype<MIR::FPromoteSubstrateParameter>(FObjectType::GetSubstrateData());
+	return EmitPrototype(*this, Prototype);
 }
 
 const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)

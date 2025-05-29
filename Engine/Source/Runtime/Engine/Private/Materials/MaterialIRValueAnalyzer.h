@@ -15,6 +15,16 @@
 
 struct FMaterialIRValueAnalyzer
 {
+	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
+	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
+	struct FVTStackEntry
+	{
+		MIR::FValue* TexCoord{};
+		bool bGenerateFeedback{};
+		TextureAddress AddressU{ TA_MAX };
+		TextureAddress AddressV{ TA_MAX };
+	};
+
 	//
 	void Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
 		
@@ -44,6 +54,9 @@ struct FMaterialIRValueAnalyzer
 		
 	//
 	FMaterialInsights* Insights{}; // Optional
+
+	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
+	TArray<FVTStackEntry> VTStacks;
 };
 
 #endif // #if WITH_EDITOR

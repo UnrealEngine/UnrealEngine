@@ -42,7 +42,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_ExternalInput: return TEXT("ExternalInput");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
-		case VK_SubstrateParameter: return TEXT("SubstrateParameter");
 		case VK_Dimensional: return TEXT("Dimensional");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_Operator: return TEXT("Operator");
@@ -50,7 +49,9 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Scalar: return TEXT("Scalar");
 		case VK_TextureRead: return TEXT("TextureRead");
+		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
 		case VK_InlineHLSL: return TEXT("InlineHLSL");
+		case VK_PromoteSubstrateParameter: return TEXT("PromoteSubstrateParameter");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
 		/* invalid entries */
@@ -100,7 +101,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ExternalInput: return sizeof(FExternalInput);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
-		case VK_SubstrateParameter: return sizeof(VK_SubstrateParameter);
 		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
@@ -108,7 +108,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Subscript: return sizeof(FSubscript);
 		case VK_Scalar: return sizeof(FScalar);
 		case VK_TextureRead: return sizeof(FTextureRead);
+		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
 		case VK_InlineHLSL: return sizeof(FInlineHLSL);
+		case VK_PromoteSubstrateParameter: return sizeof(FPromoteSubstrateParameter);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
 		/* invalid entries */
@@ -199,10 +201,22 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->TextureObject, FTextureRead::NumStaticUses };
 		}
 
+		case VK_VTPageTableRead:
+		{
+			auto This = static_cast<const FVTPageTableRead*>(this);
+			return { &This->TextureObject, FVTPageTableRead::NumStaticUses };
+		}
+
 		case VK_InlineHLSL:
 		{
 			auto This = static_cast<const FInlineHLSL*>(this);
 			return { This->Arguments, This->NumArguments };
+		}
+
+		case VK_PromoteSubstrateParameter:
+		{
+			auto This = static_cast<const FPromoteSubstrateParameter*>(this);
+			return { This->WorldSpaceTangentsAndNormals, FPromoteSubstrateParameter::NumStaticUses };
 		}
 
 		case VK_StageSwitch:

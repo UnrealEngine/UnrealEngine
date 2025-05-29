@@ -23,6 +23,7 @@ enum EObjectKind
 {
 	ObjectKind_Texture2D,
 	ObjectKind_SubstrateData,
+	ObjectKind_VTPageTableResult,
 };
 
 const TCHAR* TypeKindToString(ETypeKind Kind);
@@ -182,6 +183,7 @@ struct FObjectType : FType
 
 	static const FType* GetTexture2D();
 	static const FType* GetSubstrateData();
+	static const FType* GetVTPageTableResult();
 };
 
 } // namespace MIR

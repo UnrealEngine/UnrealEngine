@@ -770,6 +770,7 @@ public:
 		EstimatedNumVirtualTextureLookups(0),
 		NumUsedUVScalars(0),
 		NumUsedCustomInterpolatorScalars(0),
+		NumVirtualTextureFeedbackRequests(0),
 #endif
 		SubstrateMaterialCompilationOutput(),
 		UsedDBufferTextures(0),
@@ -885,6 +886,9 @@ public:
 
 	/** Number of used custom vertex interpolation scalars. */
 	LAYOUT_FIELD_EDITORONLY(uint8, NumUsedCustomInterpolatorScalars);
+
+	/** Number of feedback requests used for virtual texturing. */
+	LAYOUT_FIELD_EDITORONLY(uint8, NumVirtualTextureFeedbackRequests);
 
 	/** The Substrate material layout */
 	LAYOUT_FIELD(FSubstrateMaterialCompilationOutput, SubstrateMaterialCompilationOutput);

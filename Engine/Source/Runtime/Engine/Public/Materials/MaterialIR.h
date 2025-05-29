@@ -3,6 +3,7 @@
 
 #include "Materials/MaterialIRCommon.h"
 #include "Materials/MaterialParameters.h"
+#include "Engine/TextureDefines.h"
 
 #if WITH_EDITOR
 
@@ -89,7 +90,6 @@ enum EValueKind
 	VK_ExternalInput,
 	VK_TextureObject,
 	VK_UniformParameter,
-	VK_SubstrateParameter,
 
 	// Instructions
 
@@ -102,7 +102,9 @@ enum EValueKind
 	VK_Subscript,
 	VK_Scalar,
 	VK_TextureRead,
+	VK_VTPageTableRead,
 	VK_InlineHLSL,
+	VK_PromoteSubstrateParameter,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
 
@@ -425,14 +427,6 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	uint32 Analysis_UniformParameterIndex;
 };
 
-// Material IR representation of the FSubstrateData shader parameter to transition legacy materials into Substrate.
-struct FSubstrateParameter : TValue<VK_SubstrateParameter>
-{
-	FValue* PropertyArgs[MP_MAX];
-
-	bool bIsUnlit;
-};
-
 /*------------------------------------ Instructions ------------------------------------*/
 
 // A block of instructions.
@@ -553,6 +547,19 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 		// The arbitrary inlined HLSL code snippet
 		const TCHAR* Code;
 	};
+};
+
+// Material IR representation of the FSubstrateData shader parameter to transition legacy materials into Substrate.
+struct FPromoteSubstrateParameter : TInstruction<VK_PromoteSubstrateParameter, 4>
+{
+	// Extra IR values for tangent and normal vectors that are transformed into world-space specifically for Substrate conversion.
+	FValue* WorldSpaceTangentsAndNormals[4];
+
+	// IR values for all property arguments that forwarded to the Substrate conversion function.
+	FValue* PropertyArgs[MP_MAX];
+
+	// Specifies what Substrate BSDF to select, default or unlit.
+	bool bIsUnlit;
 };
 
 // Operator enumeration.
@@ -764,7 +771,7 @@ enum class ETextureReadMode
 const TCHAR* LexToString(ETextureReadMode Mode);
 
 // This instruction performs texture read operaation (sample or gather).
-struct FTextureRead : TInstruction<VK_TextureRead, 5>
+struct FTextureRead : TInstruction<VK_TextureRead, 6>
 {
 	// The texture object to sample.
 	FValue* TextureObject;
@@ -781,6 +788,9 @@ struct FTextureRead : TInstruction<VK_TextureRead, 5>
 	// Optional. The analytical partial derivative of the coordinates along the Y axis.
 	FValue* TexCoordDdy;
 
+	// Only required for virtual textures. Must point to FVTPageTableRead value.
+	FValue* VTPageTable;
+
 	// The mip value mode to use for sampling.
 	ETextureReadMode Mode : 8;
 
@@ -789,6 +799,42 @@ struct FTextureRead : TInstruction<VK_TextureRead, 5>
 
 	// The sampler type to use for sampling.
 	EMaterialSamplerType SamplerType : 8;
+
+	// Used for VTs whether anisotropic filtering is used or not.
+	bool bUseAnisoSampler : 1;
+};
+
+struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 4>
+{
+	// The texture object to load the page table for.
+	FValue* TextureObject;
+
+	// The texture coordinate at which to sample.
+	FValue* TexCoord;
+
+	// Optional. The analytical partial derivative of the coordinates along the X axis.
+	FValue* TexCoordDdx;
+
+	// Optional. The analytical partial derivative of the coordinates along the Y axis.
+	FValue* TexCoordDdy;
+
+	// Index of the virtual texture slot. This is determined in the analysis stage.
+	int32 VTStackIndex : 16;
+
+	// Index of the VT layer within the stack. This is determined in the analysis stage.
+	int32 VTLayerIndex : 16;
+
+	// Index of the VT feedback request. This is determined in the analysis stage.
+	int32 VTFeedbackRequestIndex : 16;
+
+	// Texture address mode for U axis.
+	TextureAddress AddressU : 8;
+
+	// Texture address mode for V axis.
+	TextureAddress AddressV : 8;
+
+	// Enables VT texture sampling feedback
+	bool bEnableFeedback : 1;
 };
 
 // Utility value for selecting a different value based on the execution stage.

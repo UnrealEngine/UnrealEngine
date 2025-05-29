@@ -313,9 +313,6 @@ public:
 
 	// Emits a custom primitive data value with given index.
 	FValueRef CustomPrimitiveData(uint32 PrimitiveDataIndex);
-
-	// Emits a parameter that encodes MCT_Substrate as IR value.
-	FValueRef SubstrateParameter();
 	
 	/*----------------------------- Instructions emission -----------------------------*/
 
@@ -422,11 +419,22 @@ public:
 	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
-	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space y axis.
+	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
 	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
 	// @param SamplerSourceMode Which sampler source mode to use.
 	// @param SamplerType Which sampler type to use.
 	FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+
+	// Emits the virtual texture page load instruction.
+	//
+	// @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid virtual texture.
+	// @param AddressU Texture address mode for the U-coordinate.
+	// @param AddressV Texture address mode for the V-coordinate.
+	// @param TexCoord The UV coordinates at which to sample the virtual texture.
+	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
+	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
+	// @param bEnableFeedback Specifies whether to enable virtual texture sampling feedback. This is only used for pixel shaders. Enabled by default.
+	FValueRef VTPageTableLoad(FValueRef Texture, TextureAddress AddressU, TextureAddress AddressV, FValueRef TexCoord, FValueRef TexCoordDdx = {}, FValueRef TexCoordDdy = {}, bool bEnableFeedback = true);
 	
 	// Emits the partial derivative of given value.
 	// This function differentiates the given value with respect to the given axis.
@@ -458,6 +466,9 @@ public:
 	// @param InputValues An array of input values required by the HLSL code.
 	// @param UsedGraphProperties Properties used during graph processing (default is None).
 	FValueRef InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
+
+	// Emits an instruction that promotes a Substrate parameter, encoded as MCT_Substrate.
+	FValueRef PromoteSubstrateParameter();
 
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 

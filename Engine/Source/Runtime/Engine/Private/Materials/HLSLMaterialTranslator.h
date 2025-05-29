@@ -169,28 +169,6 @@ struct FShaderCodeChunk
 	{}
 };
 
-struct FMaterialVTStackEntry
-{
-	uint64 ScopeID;
-	uint64 CoordinateHash;
-	uint64 MipValue0Hash;
-	uint64 MipValue1Hash;
-	ETextureMipValueMode MipValueMode;
-	TextureAddress AddressU;
-	TextureAddress AddressV;
-	int32 DebugCoordinateIndex;
-	int32 DebugMipValue0Index;
-	int32 DebugMipValue1Index;
-	int32 PreallocatedStackTextureIndex;
-	bool bAdaptive;
-	bool bGenerateFeedback;
-	bool bMeshPaint;
-	bool bMaterialCache;
-	float AspectRatio;
-
-	int32 CodeIndex;
-};
-
 struct FMaterialCustomExpressionEntry
 {
 	uint64 ScopeID;
@@ -256,6 +234,29 @@ class FHLSLMaterialTranslator : public FMaterialCompiler
 {
 	friend class FMaterialDerivativeAutogen;
 protected:
+	/** Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet. */
+	struct FMaterialVTStackEntry
+	{
+		uint64 ScopeID;
+		uint64 CoordinateHash;
+		uint64 MipValue0Hash;
+		uint64 MipValue1Hash;
+		ETextureMipValueMode MipValueMode;
+		TextureAddress AddressU;
+		TextureAddress AddressV;
+		int32 DebugCoordinateIndex;
+		int32 DebugMipValue0Index;
+		int32 DebugMipValue1Index;
+		int32 PreallocatedStackTextureIndex;
+		bool bAdaptive;
+		bool bGenerateFeedback;
+		bool bMeshPaint;
+		bool bMaterialCache;
+		float AspectRatio;
+
+		int32 CodeIndex;
+	};
+
 	/** Data that is different for the finite and anlytical partial derivative options. **/
 	FMaterialDerivativeVariation DerivativeVariations[CompiledPDV_MAX];
 

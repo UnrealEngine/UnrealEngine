@@ -6,6 +6,7 @@
 #include "Materials/MaterialIR.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "MaterialIRInternal.h"
+#include "MaterialSharedPrivate.h"
 
 #include "ShaderCore.h"
 #include "MaterialShared.h"
@@ -192,11 +193,31 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 	}
 }
 
-static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
+static bool InstructionUsesPhiValue(const MIR::FInstruction* Instr, MIR::EStage Stage)
 {
 	if (auto Branch = Instr->As<MIR::FBranch>())
 	{
-		return !Branch->TrueBlock[Stage].Instructions && !Branch->FalseBlock[Stage].Instructions;
+		return Branch->TrueBlock[Stage].Instructions
+			|| Branch->FalseBlock[Stage].Instructions;
+	}
+	return false;
+}
+
+static bool IsFoldable(const MIR::FInstruction* Instr, MIR::EStage Stage)
+{
+	// Instructions that use Phi values cannot be folded/inlined.
+	if (InstructionUsesPhiValue(Instr, Stage))
+	{
+		return false;
+	}
+
+	// Don't fold instructions that become very long to improve readability
+	switch (Instr->Kind)
+	{
+	case MIR::VK_VTPageTableRead:
+		return false;
+	default:
+		break;
 	}
 
 	return true;
@@ -277,7 +298,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			if (Substrate::IsSubstrateEnabled())
 			{
 				Printer << TEXT("// Substrate normal and tangent") << NewLine;
-				Printer << TEXT("Parameters.SharedLocalBases.Normals[0] = Parameters.TangentToWorld[2]") << EndOfStatement;
+				Printer << TEXT("Parameters.SharedLocalBases.Normals[0] = TransformTangentNormalToWorld(Parameters.TangentToWorld, PixelMaterialInputs.Normal)") << EndOfStatement;
 				Printer << TEXT("#if MATERIAL_TANGENTSPACENORMAL") << NewLine;
 				Printer << TEXT("Parameters.SharedLocalBases.Normals[0] *= Parameters.TwoSidedSign") << EndOfStatement;
 				Printer << TEXT("#endif") << NewLine;
@@ -322,9 +343,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
                 Printer << LowerType(Instr->Type) << TEXT(" ") << LocalStr;
 
                 LocalIdentifier.Add(Instr, MoveTemp(LocalStr));
-                if (IsFoldable(Instr, CurrentStage))
+                if (!InstructionUsesPhiValue(Instr, CurrentStage))
 				{
-                    Printer << TEXT(" = ";)
+                    Printer << TEXT(" = ");
                 }
             }
 
@@ -375,25 +396,26 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
 			case MIR::VK_TextureObject: LowerTextureObject(static_cast<const MIR::FTextureObject*>(InValue)); break;
 			case MIR::VK_UniformParameter: LowerUniformParameter(static_cast<const MIR::FUniformParameter*>(InValue)); break;
-			case MIR::VK_SubstrateParameter: LowerSubstrateParameter(static_cast<const MIR::FSubstrateParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
 		return NoOp;
 	}
 
-	ENoOp LowerInstruction(MIR::FInstruction* Instr)
+	ENoOp LowerInstruction(const MIR::FInstruction* Instr)
 	{
 		switch (Instr->Kind)
 		{
-			case MIR::VK_Dimensional: LowerDimensional(static_cast<MIR::FDimensional*>(Instr)); break;
-			case MIR::VK_SetMaterialOutput: LowerSetMaterialOutput(static_cast<MIR::FSetMaterialOutput*>(Instr)); break;
-			case MIR::VK_Operator: LowerOperator(static_cast<MIR::FOperator*>(Instr)); break;
-			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
-			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
-			case MIR::VK_Scalar: LowerScalar(static_cast<MIR::FScalar*>(Instr)); break;
-			case MIR::VK_TextureRead: LowerTextureRead(static_cast<MIR::FTextureRead*>(Instr)); break;
+			case MIR::VK_Dimensional: LowerDimensional(static_cast<const MIR::FDimensional*>(Instr)); break;
+			case MIR::VK_SetMaterialOutput: LowerSetMaterialOutput(static_cast<const MIR::FSetMaterialOutput*>(Instr)); break;
+			case MIR::VK_Operator: LowerOperator(static_cast<const MIR::FOperator*>(Instr)); break;
+			case MIR::VK_Branch: LowerBranch(static_cast<const MIR::FBranch*>(Instr)); break;
+			case MIR::VK_Subscript: LowerSubscript(static_cast<const MIR::FSubscript*>(Instr)); break;
+			case MIR::VK_Scalar: LowerScalar(static_cast<const MIR::FScalar*>(Instr)); break;
+			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
+			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
+			case MIR::VK_PromoteSubstrateParameter: LowerPromoteSubstrateParameter(static_cast<const MIR::FPromoteSubstrateParameter*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
@@ -643,9 +665,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			{ MIR::FPrimitiveType::GetFloat3(), TEXT("ColorScaleBehindWater"), MP_MAX, TEXT("(float3)1.0f") },
 			{ MIR::FPrimitiveType::GetInt(), TEXT("ShadingModel"), MP_MAX, TEXT("1") },
 			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
 			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawClearCoatNormal"), MP_Normal, TEXT("Parameters.TangentToWorld[2]") },
-			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawCustomTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[2]") },
+			{ MIR::FPrimitiveType::GetFloat3(), TEXT("RawCustomTangent"), MP_Tangent, TEXT("Parameters.TangentToWorld[0]") },
 			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisIndex"), MP_MAX, nullptr },
 			{ MIR::FPrimitiveType::GetInt(), TEXT("ClearCoatBottomNormal_SharedLocalBasisIndex"), MP_MAX, nullptr },
 			{ MIR::FPrimitiveType::GetInt(), TEXT("SharedLocalBasisTypes"), MP_MAX, TEXT("Parameters.SharedLocalBases.Types") },
@@ -664,7 +686,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		return LegacyArguments;
 	}
 
-	void LowerSubstrateParameter(const MIR::FSubstrateParameter* SubstrateParameter)
+	void LowerPromoteSubstrateParameter(const MIR::FPromoteSubstrateParameter* SubstrateParameter)
 	{
 		Printer << TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator") << BeginArgs;
 		Printer.Tabs++;
@@ -678,34 +700,53 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			Printer << ListSeparator << NewLine << TEXT("/*") << Argument.ParameterName << TEXT("*/ ");
 
-			if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
+			switch (Argument.MaterialProperty)
 			{
-				LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
-			}
-			else if (Argument.DefaultInlineHLSL)
-			{
-				Printer << Argument.DefaultInlineHLSL;
-			}
-			else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
-			{
-				if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
+				case MP_Normal:
 				{
-					Printer << TEXT("0.0f");
+					LowerValue(SubstrateParameter->WorldSpaceTangentsAndNormals[0]);
 				}
-				else
+				break;
+
+				case MP_Tangent:
 				{
-					LowerType(Argument.ParameterType);
-					Printer << BeginArgs;
-					for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+					LowerValue(SubstrateParameter->WorldSpaceTangentsAndNormals[1]);
+				}
+				break;
+
+				default:
+				{
+					if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
 					{
-						Printer << ListSeparator << TEXT("0.0f");
+						LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
 					}
-					Printer << EndArgs;
+					else if (Argument.DefaultInlineHLSL)
+					{
+						Printer << Argument.DefaultInlineHLSL;
+					}
+					else if (const MIR::FPrimitiveType* PrimitiveType = Argument.ParameterType->AsPrimitive())
+					{
+						if (const MIR::FPrimitiveType* ScalarType = Argument.ParameterType->AsScalar())
+						{
+							Printer << TEXT("0.0f");
+						}
+						else
+						{
+							LowerType(Argument.ParameterType);
+							Printer << BeginArgs;
+							for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumRows; ++ComponentIndex)
+							{
+								Printer << ListSeparator << TEXT("0.0f");
+							}
+							Printer << EndArgs;
+						}
+					}
+					else
+					{
+						UE_MIR_UNREACHABLE();
+					}
 				}
-			}
-			else
-			{
-				UE_MIR_UNREACHABLE();
+				break;
 			}
 		}
 
@@ -816,7 +857,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MP_Specular:			Printer << TEXT("0"); break;
 				case MP_Roughness:			Printer << TEXT("0"); break;
 				case MP_Anisotropy:			Printer << TEXT("0"); break;
-				case MP_Normal:				Printer << TEXT("float3(0.0f, 0.0f, 1.0f)"); break;
+				case MP_Normal:				LowerValue(Output->Arg); break;
 				case MP_Tangent:			Printer << TEXT("0"); break;
 				case MP_SubsurfaceColor:	Printer << TEXT("0"); break;
 				case MP_AmbientOcclusion:	Printer << TEXT("1.0f"); break;
@@ -974,9 +1015,10 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Printer << LowerType(Scalar->Type) << "(" << LowerValue(Scalar->Arg) << ")";
 	}
 
-	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
+	void LowerStandardTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		bool bSamplerNeedsBrackets = LowerSamplerType(TextureRead->SamplerType);
+		bool bSamplerNeedsBrackets = false;
+		LowerSamplerType(TextureRead->SamplerType, bSamplerNeedsBrackets);
 		if (bSamplerNeedsBrackets)
 		{
 			Printer << TEXT("(");
@@ -1022,7 +1064,132 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	bool LowerSamplerType(EMaterialSamplerType SamplerType)
+	void LowerVirtualTextureRead(const MIR::FTextureRead* TextureRead)
+	{
+		checkf(
+			TextureRead->TextureObject->Type->AsObject()->ObjectKind == MIR::ObjectKind_Texture2D,
+			TEXT("Texture object type must be a 2D texture for virtual texture sampling in new material translator")
+		);
+
+		checkf(TextureRead->VTPageTable, TEXT("Missing page table for virtual texture read instruction"));
+		const MIR::FVTPageTableRead* VTPageTableResult = TextureRead->VTPageTable->As<MIR::FVTPageTableRead>();
+
+		const MIR::FTextureObject* TextureObject = TextureRead->TextureObject->As<MIR::FTextureObject>();
+
+		const int32 VirtualTextureIndex = TextureObject->Analysis_UniformParameterIndex;
+		//const int32 VTStackIndex = VTPageTableResult->VTStackIndex;
+		const int32 VTLayerIndex = VTPageTableResult->VTLayerIndex;
+
+		// Sampling function
+		Printer << TEXT("TextureVirtualSample");
+
+		// Sampling function argument list
+		FString SamplerExpression;
+		if (TextureRead->SamplerSourceMode != SSM_FromTextureAsset)
+		{
+			// VT doesn't care if the shared sampler is wrap or clamp. It only cares if it is aniso or not.
+			// The wrap/clamp/mirror operation is handled in the shader explicitly.
+			const TCHAR* SharedSamplerName = TextureRead->bUseAnisoSampler ? TEXT("View.SharedBilinearAnisoClampedSampler") : TEXT("View.SharedBilinearClampedSampler");
+			SamplerExpression = FString::Printf(TEXT("GetMaterialSharedSampler(Material.VirtualTexturePhysical_%dSampler, %s)"), VirtualTextureIndex, SharedSamplerName);
+		}
+		else
+		{
+			SamplerExpression = FString::Printf(TEXT("Material.VirtualTexturePhysical_%dSampler"), VirtualTextureIndex);
+		}
+
+		// VT page information
+		FString VTPageTableResultExpression;
+		FString VTPackedUniformName;
+
+		VTPackedUniformName = FString::Printf(TEXT("Material.VTPackedUniform[%d]"), VirtualTextureIndex);
+
+		// 'Texture name/sampler', 'PageTableResult', 'LayerIndex', 'PackedUniform'
+		Printer
+			<< BeginArgs
+			<< ListSeparator << LowerValue(TextureRead->TextureObject)
+			<< ListSeparator << SamplerExpression
+			<< ListSeparator << LowerValue(TextureRead->VTPageTable)
+			<< ListSeparator << VTLayerIndex
+			<< ListSeparator << TEXT("VTUniform_Unpack(") << VTPackedUniformName << TEXT(")")
+			<< EndArgs
+			;
+	}
+
+	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
+	{
+		bool bSamplerNeedsBrackets = false;
+		LowerSamplerType(TextureRead->SamplerType, bSamplerNeedsBrackets);
+		if (bSamplerNeedsBrackets)
+		{
+			Printer << TEXT("(");
+		}
+
+		if (IsVirtualSamplerType(TextureRead->SamplerType))
+		{
+			LowerVirtualTextureRead(TextureRead);
+		}
+		else
+		{
+			LowerStandardTextureRead(TextureRead);
+		}
+
+		if (bSamplerNeedsBrackets)
+		{
+			Printer << TEXT(")");
+		}
+	}
+
+	void LowerVTPageTableRead(const MIR::FVTPageTableRead* VTPageTableRead)
+	{
+		using namespace UE::MaterialTranslatorUtils;
+
+		const TCHAR* VTPageTableReadFunctionName = TEXT("TextureLoadVirtualPageTable");
+
+		const bool bHasDerivativeTexCoords = VTPageTableRead->TexCoordDdx != nullptr && VTPageTableRead->TexCoordDdy != nullptr;
+
+		if (bHasDerivativeTexCoords)
+		{
+			Printer
+				<< VTPageTableReadFunctionName << TEXT("Grad")
+				<< BeginArgs
+				<< ListSeparator << FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTPageTableRead->VTStackIndex)
+				<< ListSeparator << FString::Printf(TEXT("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d)"), VTPageTableRead->VTStackIndex)
+				<< ListSeparator << LowerValue(VTPageTableRead->TexCoord)
+				<< ListSeparator << GetVTAddressMode(VTPageTableRead->AddressU)
+				<< ListSeparator << GetVTAddressMode(VTPageTableRead->AddressV)
+				<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdx)
+				<< ListSeparator << LowerValue(VTPageTableRead->TexCoordDdy)
+				;
+		}
+		else
+		{
+			Printer
+				<< VTPageTableReadFunctionName
+				<< BeginArgs
+				<< ListSeparator << FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTPageTableRead->VTStackIndex)
+				<< ListSeparator << FString::Printf(TEXT("VTPageTableUniform_Unpack(VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d)"), VTPageTableRead->VTStackIndex)
+				<< ListSeparator << LowerValue(VTPageTableRead->TexCoord)
+				<< ListSeparator << GetVTAddressMode(VTPageTableRead->AddressU)
+				<< ListSeparator << GetVTAddressMode(VTPageTableRead->AddressV)
+				;
+		}
+
+		// VT feedback
+		const bool bGenerateFeedback = VTPageTableRead->VTFeedbackRequestIndex != INDEX_NONE;
+
+		if (bGenerateFeedback)
+		{
+			Printer
+				<< ListSeparator << 0
+				<< ListSeparator << TEXT("Parameters.SvPosition.xy")
+				<< ListSeparator << VTPageTableRead->VTFeedbackRequestIndex << TEXT("u + LIGHTMAP_VT_ENABLED")
+				<< ListSeparator << TEXT("Parameters.VirtualTextureFeedback")
+				<< EndArgs
+				;
+		}
+	}
+
+	void LowerSamplerType(EMaterialSamplerType SamplerType, bool& bOutSamplerNeedsBrackets)
 	{
 		switch (SamplerType)
 		{
@@ -1068,13 +1235,14 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case SAMPLERTYPE_Masks:
 			case SAMPLERTYPE_VirtualMasks:
 			case SAMPLERTYPE_Data:
-				return false;
+				bOutSamplerNeedsBrackets = false;
+				break;
 
 			default:
 				UE_MIR_UNREACHABLE();
 		}
 
-		return true;
+		bOutSamplerNeedsBrackets = true;
 	}
 
 	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
@@ -1110,6 +1278,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		switch (TextureType)
 		{
 			case MCT_Texture2D: Printer << TEXT("Texture2D_"); break;
+			case MCT_TextureVirtual: Printer << TEXT("VirtualTexturePhysical_"); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -1258,6 +1427,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			switch (ObjectType->ObjectKind)
 			{
 				case MIR::ObjectKind_SubstrateData: Printer << TEXT("FSubstrateData"); break;
+				case MIR::ObjectKind_VTPageTableResult: Printer << TEXT("VTPageTableResult"); break;
 				default: UE_MIR_UNREACHABLE(); break;
 			}
 		}
@@ -1299,9 +1469,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		OutEnvironment.SetDefine(TEXT("MATERIAL_FULLY_ROUGH"), false);
 		OutEnvironment.SetDefine(TEXT("MATERIAL_USES_ANISOTROPY"), false);
 		OutEnvironment.SetDefine(TEXT("MATERIAL_NEURAL_POST_PROCESS"), (CompilationOutput.bUsedWithNeuralNetworks || Material->IsUsedWithNeuralNetworks()) && Material->IsPostProcessMaterial());
-		OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), 0);
-		OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), false);
+		OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), CompilationOutput.UniformExpressionSet.GetVTStacks().Num());
+		OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS"), CompilationOutput.NumVirtualTextureFeedbackRequests);
+		OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), CompilationOutput.NumVirtualTextureFeedbackRequests > 0);
 		OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
+		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_OUTPUT"), CompilationOutput.bHasRuntimeVirtualTextureOutputNode != 0);
 
 		// Set all defines that are defined by the module.
 		// Any conditional exemption via material properties, such as 'Material->IsUsedWithInstancedStaticMeshes()', are handled during the material IR analysis.
@@ -1400,6 +1572,19 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), false);
 			OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), 1);
+		}
+
+		for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
+		{
+			const FMaterialVirtualTextureStack& VTStack = CompilationOutput.UniformExpressionSet.GetVTStack(VTStackIndex);
+
+			// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
+			FString PageTableValue = FString::Printf(TEXT("Material.VirtualTexturePageTable0_%d"), VTStackIndex);
+			OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), VTStackIndex), *PageTableValue);
+
+			// Setup page table uniform defines.
+			FString PageTableUniformValue = FString::Printf(TEXT("Material.VTPackedPageTableUniform[%d*2], Material.VTPackedPageTableUniform[%d*2+1]"), VTStackIndex, VTStackIndex);
+			OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), VTStackIndex), *PageTableUniformValue);
 		}
 	}
 };

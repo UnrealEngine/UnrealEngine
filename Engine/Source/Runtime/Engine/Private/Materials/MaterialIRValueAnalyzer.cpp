@@ -75,6 +75,75 @@ static void AnalyzeInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHL
 	}
 }
 
+static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, int32 TextureUniformIndex, bool bGenerateFeedback)
+{
+	// Try to find matching VT stack entry
+	const uint64 CoordinateHash = CityHash64(reinterpret_cast<const char*>(&VTPageTableRead.TexCoord), sizeof(VTPageTableRead.TexCoord));
+
+	for (int32 VTStackIndex = 0; VTStackIndex < Analyzer.VTStacks.Num(); ++VTStackIndex)
+	{
+		const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
+		if (VTStack.TexCoord == VTPageTableRead.TexCoord &&
+			VTStack.bGenerateFeedback == bGenerateFeedback &&
+			VTStack.AddressU == VTPageTableRead.AddressU &&
+			VTStack.AddressV == VTPageTableRead.AddressV)
+		{
+			return VTStackIndex;
+		}
+	}
+
+	// Add new VT stack entry
+	FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks.AddDefaulted_GetRef();
+	VTStack.TexCoord = VTPageTableRead.TexCoord;
+	VTStack.bGenerateFeedback = bGenerateFeedback;
+	VTStack.AddressU = VTPageTableRead.AddressU;
+	VTStack.AddressV = VTPageTableRead.AddressV;
+
+	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(INDEX_NONE);
+}
+
+static void PropagateStateInStageVTPageTableRead(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
+{
+	check(VTPageTableRead->TextureObject);
+	MIR::FTextureObject* Texture = VTPageTableRead->TextureObject->As<MIR::FTextureObject>();
+	check(Texture);
+
+	const int32 TextureUniformIndex = (int32)Texture->Analysis_UniformParameterIndex;
+	check(TextureUniformIndex >= 0);
+
+	// Only support GPU feedback from pixel shader
+	const bool bGenerateFeedback = VTPageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
+
+	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, TextureUniformIndex, bGenerateFeedback);
+
+	VTPageTableRead->VTStackIndex = VTStackIndex;
+	VTPageTableRead->VTFeedbackRequestIndex = INDEX_NONE;
+
+	// Acquire VT layer
+	int32 VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
+	if (VTLayerIndex == INDEX_NONE)
+	{
+		VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
+	}
+	VTPageTableRead->VTLayerIndex = VTLayerIndex;
+
+	// Acquire VT feedback request index
+	if (bGenerateFeedback)
+	{
+		// Exclude current stack
+		int32 VTFeedbackRequestIndex = 0;
+		for (int32 VTStackSearchIndex = 0; VTStackSearchIndex + 1 < Analyzer.VTStacks.Num(); ++VTStackSearchIndex)
+		{
+			const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackSearchIndex];
+			if (VTStack.bGenerateFeedback)
+			{
+				++VTFeedbackRequestIndex;
+			}
+		}
+		VTPageTableRead->VTFeedbackRequestIndex = VTFeedbackRequestIndex;
+	}
+}
+
 static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureObject* TextureObject)
 {
 	EMaterialTextureParameterType ParamType = MIR::Internal::TextureMaterialValueTypeToParameterType(TextureObject->Texture->GetMaterialType());
@@ -285,6 +354,7 @@ void FMaterialIRValueAnalyzer::PropagateStateInStage(MIR::FValue* Value, MIR::ES
 	switch (Value->Kind)
 	{
 		EXPAND_CASE(InlineHLSL);
+		EXPAND_CASE(VTPageTableRead);
 		default: break;
 	}
 
