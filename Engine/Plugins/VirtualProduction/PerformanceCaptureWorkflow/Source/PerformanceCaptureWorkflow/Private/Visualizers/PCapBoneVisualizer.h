@@ -4,9 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "LiveLinkBoneVisualizer.generated.h"
-
-#define UE_API LIVELINK_API
+#include "PCapBoneVisualizer.generated.h"
 
 class USkeletalMeshComponent;
 class UMaterialInstanceDynamic;
@@ -19,23 +17,23 @@ enum class EBoneVisualType : uint8
 };
 
 /** Instanced Static Mesh Component for drawing bones and joints on Skeletal Mesh. Only usable with SkeletalMesh Actors*/
-UCLASS(MinimalAPI, ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "PerformanceCaptureVisualizer")
-class ULiveLinkBoneVisualizer : public UInstancedStaticMeshComponent
+UCLASS(ClassGroup=(PerformanceCapture), meta=(BlueprintSpawnableComponent),Transient, DisplayName = "PerformanceCaptureVisualizer")
+class PERFORMANCECAPTUREWORKFLOW_API UPCapBoneVisualiser : public UInstancedStaticMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 	// Sets default values for this component's properties
-	UE_API ULiveLinkBoneVisualizer(const FObjectInitializer& ObjectInitializer);
+	UPCapBoneVisualiser(const FObjectInitializer& ObjectInitializer);
 	
 	// Called every frame
-	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Get all the transforms from the skelmesh. */
-	UE_API TArray<FTransform> GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
+	TArray<FTransform> GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
 
 	/** Get all the bones' transforms for drawing a joint (point to point mesh). */
-	UE_API TArray<FTransform> GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
+	TArray<FTransform> GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
 	
 	/** Whether to draw joints along the length of the bone, or just at the pivot or scaled by the distance to the parent bone. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PerformanceCapture|Visualization")
@@ -54,19 +52,19 @@ public:
 	 * @param NewColor New color to apply in the material.
 	 */
 	UFUNCTION(BlueprintCallable, Category="PerformanceCapture|Visualization")
-	UE_API void UpdateColor(FLinearColor NewColor);
+	void UpdateColor(FLinearColor NewColor);
 
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	
 #endif
 
 protected:
-	UE_API virtual void OnRegister() override;
-	UE_API virtual void OnUnregister() override;
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
 
 private:
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> SkelmeshComponent;
 };
-
-#undef UE_API

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "LiveLinkBoneVisualizer.h"
+#include "PCapBoneVisualizer.h"
 #include "AnimationCoreLibrary.h"
 #include "SkeletalMeshAttributes.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -10,7 +10,7 @@
 
 
 // Sets default values for this component's properties
-ULiveLinkBoneVisualizer::ULiveLinkBoneVisualizer(const FObjectInitializer& ObjectInitializer)
+UPCapBoneVisualiser::UPCapBoneVisualiser(const FObjectInitializer& ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	bTickInEditor = true; //make this component tick in editor
@@ -21,7 +21,7 @@ ULiveLinkBoneVisualizer::ULiveLinkBoneVisualizer(const FObjectInitializer& Objec
 	SetCastShadow(false);
 }
 
-void ULiveLinkBoneVisualizer::OnRegister()
+void UPCapBoneVisualiser::OnRegister()
 {
 	Super::OnRegister();
 
@@ -53,14 +53,14 @@ void ULiveLinkBoneVisualizer::OnRegister()
 	}
 }
 
-void ULiveLinkBoneVisualizer::OnUnregister()
+void UPCapBoneVisualiser::OnUnregister()
 {
 	Super::OnUnregister();
 
 	ClearInstances();
 }
 
-void ULiveLinkBoneVisualizer::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UPCapBoneVisualiser::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	
@@ -85,7 +85,7 @@ void ULiveLinkBoneVisualizer::TickComponent(float DeltaTime, ELevelTick TickType
 	}
 }
 
-TArray<FTransform> ULiveLinkBoneVisualizer::GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
+TArray<FTransform> UPCapBoneVisualiser::GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
 {
 	TArray<FTransform> FoundTransforms;
 
@@ -101,7 +101,7 @@ TArray<FTransform> ULiveLinkBoneVisualizer::GetJointTransforms(USkeletalMeshComp
 	return FoundTransforms;
 }
 
-TArray<FTransform> ULiveLinkBoneVisualizer::GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
+TArray<FTransform> UPCapBoneVisualiser::GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const
 {
 	TArray<FTransform> FoundTransforms;
 
@@ -124,7 +124,7 @@ TArray<FTransform> ULiveLinkBoneVisualizer::GetBoneTransforms(USkeletalMeshCompo
 	return FoundTransforms;
 }
 
-void ULiveLinkBoneVisualizer::UpdateColor(FLinearColor NewColor)
+void UPCapBoneVisualiser::UpdateColor(FLinearColor NewColor)
 {
 	Color = NewColor;
 	if(DynamicMaterial)
@@ -133,17 +133,16 @@ void ULiveLinkBoneVisualizer::UpdateColor(FLinearColor NewColor)
 	}
 }
 
-#if WITH_EDITOR
-void ULiveLinkBoneVisualizer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UPCapBoneVisualiser::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if(PropertyChangedEvent.Property != nullptr)
 	{
-		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(ULiveLinkBoneVisualizer, Color))
+		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapBoneVisualiser, Color))
 		{
 			UpdateColor(Color);
 		}
 	}
 }
-#endif
+

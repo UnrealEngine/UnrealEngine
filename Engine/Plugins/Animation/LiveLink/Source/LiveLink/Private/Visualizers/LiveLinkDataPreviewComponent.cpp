@@ -6,7 +6,6 @@
 #include "AnimationCoreLibrary.h"
 #include "CanvasTypes.h"
 #include "ILiveLinkClient.h"
-#include "LiveLinkBoneVisualizer.h"
 #include "LiveLinkClient.h"
 #include "Features/IModularFeatures.h"
 #include "Roles/LiveLinkAnimationRole.h"
