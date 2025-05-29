@@ -4,6 +4,7 @@
 #include "RequiredProgramMainCPPInclude.h"
 #include "DesktopPlatformModule.h"
 #include "PlatformInstallation.h"
+#include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonSerializer.h"
 
 IMPLEMENT_APPLICATION(UnrealVersionSelector, "UnrealVersionSelector")
@@ -406,7 +407,7 @@ int Main(const TArray<FString>& Arguments)
 	#include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Shellapi.h>
 
-	int WINAPI WinMain(HINSTANCE hCurrInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int ShowCmd)
+	int WINAPI WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevInstance*/, _In_ LPSTR /*lpCmdLine*/, _In_ int /*nShowCmd*/)
 	{
 		int ArgC;
 		LPWSTR* ArgV = ::CommandLineToArgvW(GetCommandLineW(), &ArgC);

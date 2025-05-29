@@ -2,6 +2,7 @@
 
 #include "Tests/TextImportTest.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_TESTS
