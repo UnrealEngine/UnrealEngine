@@ -19,6 +19,7 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "Audio/AudioDebug.h"
 #include "Audio/AudioDebugDraw.h"
 #include "IO/IoBuffer.h"
+#include "Templates/Greater.h"
 
 DEFINE_LOG_CATEGORY(LogAudioStreamCaching);
 

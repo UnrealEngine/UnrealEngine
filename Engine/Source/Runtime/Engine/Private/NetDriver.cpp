@@ -51,6 +51,7 @@
 #include "Net/NetworkMetricsConfig.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 #include "Net/NetworkGranularMemoryLogging.h"
+#include "Templates/Greater.h"
 #include "UObject/RemoteExecutor.h"
 #include "UObject/Stack.h"
 #if UE_WITH_IRIS
