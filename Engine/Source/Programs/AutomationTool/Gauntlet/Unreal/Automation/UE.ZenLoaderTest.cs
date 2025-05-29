@@ -57,6 +57,7 @@ namespace UE
 			out string ExitReason, out int ExitCode)
 		{
 			InitStagingOutputConditions();
+			InLog.EngineInitializedPattern = "Starting Game";
 
 			if (!IsStagingOutputValid())
 			{
