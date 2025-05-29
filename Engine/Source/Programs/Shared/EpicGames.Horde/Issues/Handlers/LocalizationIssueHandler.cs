@@ -156,47 +156,43 @@ namespace EpicGames.Horde.Issues.Handlers
 				}
 			}
 
-			ConvertLocationToFileAndLineNumber(data);
+			ConvertLocationToFile(data);
 			RemoveFilesExtension(data);
 
 			return data;
 		}
 
 		/// <summary>
-		/// Location data in LocalizationData may contain file and line information. We can try to parse it.
+		/// Location data in LocalizationData may contain file information. We can try to parse it.
 		/// </summary>
 		/// <param name="data">The localization data</param>
-		private static void ConvertLocationToFileAndLineNumber(LocalizationData data)
+		private static void ConvertLocationToFile(LocalizationData data)
 		{
-			if (!System.String.IsNullOrEmpty(data._location))
+			try
 			{
-				// If the TextLocation contains a '(', we assume it is a format: "/Path/To/File.cpp(10)" where 10 is a line number that can be parsed
-				int startLineIndex = data._location.IndexOf('(', System.StringComparison.Ordinal);
-				// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
-				int startExtensionIndex = data._location.IndexOf('.', System.StringComparison.Ordinal);
-				if (startLineIndex > 0 && data._line == -1)
+				if (!System.String.IsNullOrEmpty(data._location))
 				{
-					data._line = Int32.Parse(data._location.Substring(startLineIndex + 1, data._location.Length - startLineIndex - 2));
+					// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
+					int startExtensionIndex = data._location.IndexOf('.', System.StringComparison.Ordinal);
+					if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._file))
+					{
+						data._file = data._location.Substring(0, startExtensionIndex);
+					}
 				}
-				if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._file))
+				if (!System.String.IsNullOrEmpty(data._conflictLocation))
 				{
-					data._file = data._location.Substring(0, startExtensionIndex);
+					// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
+					int startExtensionIndex = data._conflictLocation.IndexOf('.', System.StringComparison.Ordinal);
+					if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._conflictFile))
+					{
+						data._conflictFile = data._conflictLocation.Substring(0, startExtensionIndex);
+					}
 				}
 			}
-			if (!System.String.IsNullOrEmpty(data._conflictLocation))
+			catch
 			{
-				// If the TextLocation contains a '(', we assume it is a format: "/Path/To/File.cpp(10)" where 10 is a line number that can be parsed
-				int startLineIndex = data._conflictLocation.IndexOf('(', System.StringComparison.Ordinal);
-				// If the TextLocation contains a '.', we assume it is a format: "/Path/To/Filename.*" where the filename can be retrieved
-				int startExtensionIndex = data._conflictLocation.IndexOf('.', System.StringComparison.Ordinal);
-				if (startLineIndex > 0 && data._conflictLine == -1)
-				{
-					data._conflictLine = Int32.Parse(data._conflictLocation.Substring(startLineIndex + 1, data._conflictLocation.Length - startLineIndex - 2));
-				}
-				if (startExtensionIndex > 0 && System.String.IsNullOrEmpty(data._conflictFile))
-				{
-					data._conflictFile = data._conflictLocation.Substring(0, startExtensionIndex);
-				}
+				data._file = "";
+				data._conflictFile = "";
 			}
 		}
 
