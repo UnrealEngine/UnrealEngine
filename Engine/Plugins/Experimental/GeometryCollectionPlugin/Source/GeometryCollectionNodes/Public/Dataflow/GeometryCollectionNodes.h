@@ -638,11 +638,11 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** The centroids will be output for the bones selected in the TransformSelection  */
-	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection"))
+	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection TransformSelection;
 
 	/** Output centroids */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput, DisplayName = "Points"))
 	TArray<FVector> Centroids = TArray<FVector>();
 
 	FGetCentroidsFromCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
