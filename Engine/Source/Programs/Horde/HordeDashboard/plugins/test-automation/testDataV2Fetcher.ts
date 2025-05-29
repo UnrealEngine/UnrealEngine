@@ -1,10 +1,27 @@
-import { getStreamTestsV2, GetTestMetadataResponse, GetTestNameResponse, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse } from "./api";
-import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef } from "./testData"
+import { EventEntry, GetPhaseResponse, getStreamTestsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, PhaseSessionDetailsResponse, TestData, TestSessionDetailsResponse } from "./api";
+import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher } from "./testData"
 
 const minuteInWeek = 10080;
 
-export class TestDataV2 {
-    get version() { return "TestData Version 2" }
+class TestPhaseStatusV2 extends TestPhaseStatus {
+
+    constructor(phase: PhaseSessionDetailsResponse, devices: DeviceRef[], parent: TestSessionDetails) {
+        super(phase.key, phase.name, new Date(phase.dateTime), phase.timeElapseSec, devices, phase.outcome, parent)
+        this._eventStreamPath = phase.eventStreamPath;
+        this.hasWarning = phase.hasWarning;
+    }
+
+    async fetchEventStream(): Promise<EventEntry[] | undefined> {
+        if (!this._eventStreamPath) return;
+        return await this.artifacts?.fetch(this._eventStreamPath);
+    }
+
+    private _eventStreamPath?: string;
+
+}
+
+export class TestDataV2 implements TestVersionFetcher {
+    get version() { return 2 }
 
     async fetchStreamsInfo(testStreams: Map<string, TestStreamRef>) {
 
@@ -34,8 +51,8 @@ export class TestDataV2 {
     async fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void) {
 
         const streamId = streamRef.id;
-        const tests: Map<string, TestNameRef> = new Map(streamRef.tests.filter((t) => t.version >= 2).map((t) => [t.id, t]));
-        const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= 2).map((m) => [m.id, m]));
+        const tests: Map<string, TestNameRef> = new Map(streamRef.tests.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
+        const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
         const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
         const maxQueryDate = new Date();
@@ -58,6 +75,52 @@ export class TestDataV2 {
 
     }
 
+    async fetchTestData(testDataId: string): Promise<TestSessionDetails | undefined> {
+
+        const response = await getTestDataV2(testDataId);
+        if (!!response) {
+            const sessionDetails = this.createSessionDetails(response);
+            return sessionDetails;
+        }
+
+        return undefined;
+
+    }
+
+    async fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean> {
+
+        const streamId = streamRef.id;
+        const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
+
+        if (!status.test.phases) {
+            const responses = await getTestPhasesV2([status.test.id]);
+            status.test.phases = new Map(responses.map(i => i.phases.map(p => this.createPhaseRef(p))).flat().map(p => [p.key, p]));
+        }
+        
+        const phaseId = status.test.phases.get(phaseKey)?.id;
+        if (phaseId) {
+            const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
+            const maxQueryDate = new Date();
+    
+            const responses = await getTestPhaseSessionsV2([streamId], [phaseId], minQueryDate.toISOString(), maxQueryDate.toISOString());
+            responses.forEach((session) => {
+                if (session.streamId !== streamId) {
+                    return;
+                }
+                const phaseSession = this.createPhaseSession(session);
+                const metadataRef = meta.get(phaseSession.metadataId);
+                if (!!metadataRef) {
+                    status.addPhaseSession(metadataRef, phaseKey, phaseSession);
+                }
+            });
+
+            return true;
+        }
+
+        return false;
+
+    }
+
     private testNameRefMap: Map<string, TestNameRef> = new Map();
     private metadataRefMap: Map<string, MetadataRef> = new Map();
     private testTageRefMap: Map<string, TestTagRef> = new Map();
@@ -66,7 +129,7 @@ export class TestDataV2 {
         const globalKey = test.id;
         let item = this.testNameRefMap.get(globalKey);
         if (!item) {
-            item = new TestNameRef(test.id, test.key, test.name, 2);
+            item = new TestNameRef(test.id, test.key, test.name, this.version);
             this.testNameRefMap.set(globalKey, item);
         }
 
@@ -77,7 +140,7 @@ export class TestDataV2 {
         const globalKey = item.id;
         let meta = this.metadataRefMap.get(globalKey);
         if (!meta) {
-            meta = new MetadataRef(item.id, item.entries, 2);
+            meta = new MetadataRef(item.id, item.entries, this.version);
             this.metadataRefMap.set(globalKey, meta);
         }
 
@@ -88,21 +151,64 @@ export class TestDataV2 {
         const globalKey = item.id;
         let tag = this.testTageRefMap.get(globalKey);
         if (!tag) {
-            tag = new TestTagRef(item.id, item.name, 2);
+            tag = new TestTagRef(item.id, item.name, this.version);
             this.testTageRefMap.set(globalKey, tag);
         }
 
         return tag;
     }
 
+    private createPhaseRef(item: GetPhaseResponse): TestPhaseRef {
+        return new TestPhaseRef(item.id, item.key, item. name, this.version);
+    }
+
     private createTestSession(test: GetTestSessionResponse): TestSessionResult {
         const start = new Date(test.startDateTime);
-        const result = new TestSessionResult(test.id, start, test.duration, test.commitId, test.commitOrder, test.nameRef, test.metadataId, test.streamId, test.outcome);
+        const result = new TestSessionResult(test.id, start, test.duration, test.commitId, test.commitOrder, test.nameRef, test.metadataId, test.streamId, test.outcome, test.testDataId);
         result.phaseSucceededCount = test.phasesSucceededCount;
         result.phaseFailedCount = test.phasesFailedCount;
         result.phaseUnspecifiedCount = test.phasesUndefinedCount;
         result.jobId = test.jobId;
         result.stepId = test.stepId;
+
+        return result;
+    }
+
+    private createPhaseSession(phase: GetTestPhaseSessionResponse): PhaseSessionResult {
+        const start = new Date(phase.startDateTime);
+        const result = new PhaseSessionResult(phase.id, start, phase.duration, phase.commitId, phase.commitOrder, phase.sessionId, phase.phaseRef, phase.metadataId, phase.streamId, phase.outcome);
+        result.hasWarning = phase.hasWarning;
+        result.errorFingerprint = phase.errorFingerprint;
+        result.jobId = phase.jobId;
+        result.stepId = phase.stepId;
+
+        return result;
+    }
+
+    private createSessionDetails(testData: TestData) {
+        const testDetails = testData.data as TestSessionDetailsResponse;
+        const start = new Date(testDetails.summary.dateTime);
+        const result = new TestSessionDetails(testData.key, testDetails.summary.testName, start, testDetails.summary.timeElapseSec, testData.commitId.name, testData.commitId.order, testData.streamId, testData.jobId, testData.stepId);
+        Object.entries(testDetails.devices).forEach(([key, d]) => {
+            result.devices.set(key, new DeviceRef(d.name, d.appInstanceLogPath, d.metadata, this.version));
+        });
+        result.phases.push(...testDetails.phases.map(p => this.createPhaseStatus(p, result.devices, result)));
+
+        // search for known metadata
+        const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));
+        const metaRef = this.metadataRefMap.values().find((meta) => Object.keys(meta.entries).length === metaFilter.size &&  meta.isMatch(metaFilter)) ?? this.createMetadataRef({id: testData.id, entries: testDetails.metadata});
+        result.meta = metaRef;
+
+        // search for known test name
+        const testNameRef = this.testNameRefMap.values().find((nameRef) => nameRef.key === testData.key) ?? this.createTestNameRef({id: testData.id, key: testData.key, name: result.name});
+        result.test = testNameRef;
+
+        return result;
+    }
+
+    private createPhaseStatus(phase: PhaseSessionDetailsResponse, deviceRefs: Map<string, DeviceRef>, parent: TestSessionDetails) {
+        const devices = phase.deviceKeys.map(key => deviceRefs.get(key) ?? new DeviceRef(key));
+        const result = new TestPhaseStatusV2(phase, devices, parent);
 
         return result;
     }

@@ -4,7 +4,7 @@ import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionR
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { SessionStatusBar, SessionValues } from "./testAutomationCommon";
+import { SessionValues } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
 
@@ -14,6 +14,7 @@ const _d3 = d3 as any;
 type SelectionType = d3.Selection<SVGGElement, unknown, null, undefined>;
 type DivSelectionType = d3.Selection<HTMLDivElement, unknown, null, undefined>;
 
+const clampMin = (x: number) => x !== 0 && x <= 0.3? 0.3: x;
 
 export class TestHistoryGraph {
 
@@ -193,7 +194,7 @@ export class TestHistoryGraph {
             .append("g")
             .attr("class", "circleScale")
             .attr("id", i => `circleScale${sessions[i as any].id}`)
-            .each((d, i, nodes) => SessionPieChart(nodes[i], sessions[d as any], 5));
+            .each((d, i, nodes) => SessionConcentricCircle(nodes[i], sessions[d as any], 5));
 
         const tooltip = this.tooltip = d3.select(container)
             .append("div")
@@ -357,10 +358,10 @@ export class TestHistoryGraph {
     tooltipSessionId?: string;
 }
 
-type PieChartStack = {value: number, name: string, color: string, title?: boolean};
+type ItemStack = {value: number, name: string, color: string, title?: boolean};
 
-const PieChart = (container: SVGGElement, data: PieChartStack[], radius: number, innerRadius: number = 0, padAngle: number = 0) => {
-    const pie = d3.pie<PieChartStack>().padAngle(padAngle).value((d) => d.value).sort(null);
+const PieChart = (container: SVGGElement, data: ItemStack[], radius: number, innerRadius: number = 0, padAngle: number = 0) => {
+    const pie = d3.pie<ItemStack>().padAngle(padAngle).value((d) => d.value).sort(null);
     const arc = d3.arc().innerRadius(innerRadius).outerRadius(radius);
     const color = d3.scaleOrdinal()
         .domain(data.map(d => d.name))
@@ -387,7 +388,7 @@ const SessionPieChart = (container: SVGGElement, session: TestSessionResult, rad
 
     const statusColors = dashboard.getStatusColors();
 
-    const stack: PieChartStack[] = [
+    const stack: ItemStack[] = [
         {
             value: metaUnspecifiedFactor * 100,
             name: "Unspecified",
@@ -406,4 +407,53 @@ const SessionPieChart = (container: SVGGElement, session: TestSessionResult, rad
     ];
 
     return PieChart(container, stack, radius, innerRadius, padAngle);
+}
+
+const ConcentricCircle = (container: SVGGElement, data: ItemStack[], radius: number) => {
+    const color = d3.scaleOrdinal()
+        .domain(data.map(d => d.name))
+        .range(data.map(d => d.color));
+    
+    const g = d3.select(container)
+        .selectAll("centric")
+        .data(data)
+        .join("circle")
+            .attr("class", "centric")
+            .attr("fill", d => color(d.name) as any)
+            .attr("r", d => radius * d.value)
+        .append("title")
+            .text(d => d.title? `${Math.ceil(d.value)}% ${d.name}` : "");
+
+    return g;
+}
+
+const SessionConcentricCircle = (container: SVGGElement, session: TestSessionResult, radius: number) => {
+
+    const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
+    const metaFailedFactor = Math.ceil(clampMin(session.phaseFailedCount / (sessionTotalCount || 1)) * 5) / 5;
+    const metaUnspecifiedFactor = Math.ceil(clampMin(session.phaseUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
+    let metaSuccessFactor = 1 - (metaFailedFactor + metaUnspecifiedFactor);
+    metaSuccessFactor = metaSuccessFactor < 0? 0 : metaSuccessFactor
+
+    const statusColors = dashboard.getStatusColors();
+
+    const stack: ItemStack[] = [
+        {
+            value: metaSuccessFactor && 1,
+            name: "Passed",
+            color: statusColors.get(StatusColor.Success)!
+        },
+        {
+            value: metaUnspecifiedFactor && ((metaSuccessFactor && (metaFailedFactor + metaUnspecifiedFactor)) || 1),
+            name: "Unspecified",
+            color: statusColors.get(StatusColor.Unspecified)!,
+        },
+        {
+            value: metaFailedFactor,
+            name: "Failure",
+            color: statusColors.get(StatusColor.Failure)!,
+        },
+    ];
+
+    return ConcentricCircle(container, stack, radius);
 }

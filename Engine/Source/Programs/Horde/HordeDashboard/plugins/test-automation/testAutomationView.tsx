@@ -1,14 +1,15 @@
-import { Stack, FontIcon, IComboBox, IComboBoxOption, ComboBox, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker } from "@fluentui/react";
+import { Stack, FontIcon, IComboBoxOption, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker, IPickerItemProps, PrimaryButton } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
 import { observer } from "mobx-react-lite";
 import { useSearchParams } from "react-router-dom";
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
 import { MultiOptionChooser } from "./testAutomationCommon";
+import { TestPhasesView } from "./testAutomationPhaseView";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
 
@@ -40,12 +41,27 @@ const StreamChooser: React.FC = observer(() => {
 
     return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Stream</Label>
-            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname : "Select"} />
+            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname ?? stream : "Select"} />
         </Stack>   
-    });
+});
 
-const onRenderSuggestionItem = (props: ITag) => {
-    return <TagItemSuggestion style={{height: 'auto', whiteSpace: 'normal', maxWidth: 500}}>{props.name}</TagItemSuggestion>
+const onRenderSuggestionsItem = (item: ITag) => {
+    return <Stack style={{height: 24, padding: 4}}>
+                <Text title={item.name} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: 300, fontSize: 12}}>{item.name}</Text>
+            </Stack>
+}
+
+const onRenderItem = (props: IPickerItemProps<ITag>) => {
+    const item = props.item;
+    return <Stack style={{ marginTop: 2, marginLeft: 3 }} key={`picker_item_${item.name}`}>
+        <PrimaryButton
+            iconProps={{ iconName: "Cancel", styles: { root: { fontSize: 12, margin: 0, padding: 0 } } }}
+            styles={{label: { textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', minWidth: 0, maxWidth: 150, margin: 0, paddingLeft: 3 }}}
+            style={{ padding: 2, paddingLeft: 5, paddingRight: 5, fontSize: 12, height: "unset"}}
+            text={item.name}
+            title={item.name}
+            onClick={props.onRemoveItem} />
+    </Stack>;
 }
 
 const getTextFromTag = (item: ITag) => item.name;
@@ -66,45 +82,45 @@ const TestChooser: React.FC = observer(() => {
         }
     }, [handler.searchUpdated]);
 
-    if (!streamTests.length) {
-            return null;
-    }
-
-    const testTags: ITag[] = streamTests.map(t => ({key: `#${t.toLowerCase()}`, name: `#${t}`}))
-
-    const filterSelectedTests = (filterText: string, tagList: ITag[]): ITag[] => {
-        if (!filterText) return [];
+    const testTags: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
+    const filterSelectedTests = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
-        const closestTags = testTags.filter((tag) => tag.key.toString().indexOf(lowerText) >= 0);
+        const closestTags = testTags.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
         const isTagExist = closestTags.find((tag) => tag.key === lowerText);
         if (!isTagExist) closestTags.splice(0, 0, {key: lowerText, name: filterText});
         return closestTags;
+    }, [handler.queryLoading]);
+
+    if (!streamTests.length) {
+        return null;
     }
+
     const selectedItems: ITag[] = testsSelection.keys().toArray().map((key) => ({key: key.toLowerCase(), name: key} as ITag));
 
     return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tests</Label>
             <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
                 <TagPicker
-                        styles={{ input: { height: 28 }, itemsWrapper: { height: 28 } }}
-                        onRenderSuggestionsItem={onRenderSuggestionItem}
-                        removeButtonAriaLabel="Remove"
-                        selectionAriaLabel="Selected tests"
-                        selectedItems={selectedItems}
-                        onResolveSuggestions={filterSelectedTests}
-                        getTextFromItem={getTextFromTag}
-                        onChange={(tags) => {
-                            if (!!tags) {
-                                const keys = tags!.map(getTextFromTag);
-                                keys.forEach((key) => handler.addTest(key));
-                                testsSelection.difference(new Set(keys)).values().forEach(key => handler.removeTest(key));
-                            } else {
-                                testsSelection.values().forEach(key => handler.removeTest(key));
-                            }
-                            setTestsSelection(new Set(handler.filterState.tests ?? []));
-                        }}
-                />
-                
+                    styles={{ input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+                    onRenderItem={onRenderItem}
+                    onRenderSuggestionsItem={onRenderSuggestionsItem}
+                    removeButtonAriaLabel="Remove"
+                    selectionAriaLabel="Selected tests"
+                    selectedItems={selectedItems}
+                    onResolveSuggestions={filterSelectedTests}
+                    getTextFromItem={getTextFromTag}
+                    onChange={(tags) => {
+                        if (!!tags) {
+                            const keys = tags!.map(getTextFromTag);
+                            keys.forEach((key) => handler.addTest(key));
+                            testsSelection.difference(new Set(keys)).values().forEach(key => handler.removeTest(key));
+                        } else {
+                            testsSelection.values().forEach(key => handler.removeTest(key));
+                        }
+                        setTestsSelection(new Set(handler.filterState.tests ?? []));
+                    }}
+                />                
             </Stack>
         </Stack>
 });
@@ -194,7 +210,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     const [metaKeys, setMetaKeys] = useState<string[]>(filterMetaKeys);
     const { hordeClasses } = getHordeStyling();
 
-    const updateMetaKey = (key: string) => {
+    const updateMetaKey = useCallback((key: string) => {
         const idx = metaKeys.indexOf(key);
         if (idx < 0) {
             metaKeys.push(key);
@@ -202,7 +218,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
             metaKeys.splice(idx, 1);
         }
         setMetaKeys([...metaKeys]);
-    }
+    }, [metaKeys]);
 
     useEffect(() => {
         // keep search filter in sync
@@ -270,6 +286,8 @@ export const TestAutomationView: React.FC = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const [initialized, setInitialized] = useState(false);
 
+    const testDataId = searchParams.get('session');
+
     useEffect(() => {
         handler.initialize(searchParams.toString(), (search: string) => {setSearchParams(search)}).then(() => {setInitialized(true)});
         return () => {
@@ -288,11 +306,14 @@ export const TestAutomationView: React.FC = () => {
                 <TopNav />
                 <Breadcrumbs items={[{ text: 'Test Automation Hub' }]} />
                 <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 148px)', overflow: 'auto' } } horizontalAlign='center'>
-                    {initialized && !!handler.availableStreams.length &&
+                    {initialized && !!testDataId &&
+                        <TestPhasesView testDataId={testDataId!} handler={handler} onDismiss={() => {handler.removeSearchParam('session'); handler.removeSearchParam('phase')}} />
+                    }
+                    {initialized && !testDataId && !!handler.availableStreams.length &&
                         <Stack horizontal grow>
                             <TestAutomationSidebarLeft/>
                             <Stack style={{ minWidth: 1024 }}>
-                                <TestAutomationPanel />
+                                <TestAutomationPanel/>
                             </Stack>
                         </Stack>
                     }

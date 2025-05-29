@@ -1,5 +1,5 @@
 import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps, IComboBoxOption } from "@fluentui/react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, memo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus } from "./testData";
 import { TestOutcome } from './api';
@@ -18,11 +18,8 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
     const [state, setState] = useState<{ graph?: TestHistoryGraph }>({});
 
     useEffect(() => {
-        const setup = async () => {
-            const graph = new TestHistoryGraph(test, stream, handler, commonMetaKeys, onClick);
-            setState({ graph: graph });
-        }
-        setup();
+        const graph = new TestHistoryGraph(test, stream, handler, commonMetaKeys, onClick);
+        setState({ graph: graph });
     }, []);
 
     useEffect(() => {
@@ -52,7 +49,7 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
             </Stack>
 }
 
-const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string }> = ({ streams, onClick, selected }) => {
+const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = ({ streams, onClick, selected, disabled }) => {
     const options: IContextualMenuItem[] = [];
     streams.forEach(a => {
         options.push({
@@ -69,7 +66,7 @@ const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) =>
         items: options,
     };
 
-    return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }} menuProps={menuProps} text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}/>
+    return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }} menuProps={menuProps} text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"} disabled={disabled}/>
 }
 
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
@@ -161,11 +158,11 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>
                     <Stack style={{ width: 170 }}>
                         <MultiOptionChooser style={{height: 22, fontSize: 11}} placeholder="Filter by metadata"
-                            options={metaOptions} initialSelection={selectedMeta.keys().toArray()}
+                            options={metaOptions} initialSelection={selectedMeta.keys().toArray()} disabled={metaOptions.length <= 1}
                             updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
                     </Stack>
                     <Stack>
-                        <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={(targetStream: string) => {
+                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={(targetStream: string) => {
                             setStreams({...streams, toCompare: undefined});
                             handler.query(targetStream, true).catch((reason) => console.error(reason)).finally(() => setStreams({...streams, toCompare: targetStream}))
                         }} />
@@ -205,7 +202,7 @@ const TestHistoryModal: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
         </Modal>
 }
 
-const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = ({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
+const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, TestSessionResult][], metaKeyMask: string[] | undefined, handler: TestDataHandler, onDetailsClick: SessionCallback, onHistoryClick: HistorySessionCallback }> = memo(({ test, sessions, metaKeyMask, handler, onDetailsClick, onHistoryClick }) => {
     const [expanded, setExpanded] = useState(false);
  
     const { hordeClasses, modeColors } = getHordeStyling();
@@ -310,8 +307,8 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
         );
     });
  
-    const testFailedFactor = Math.ceil(testFailed / (testTotal || 1) * 20) / 20;
-    const testUnspecifiedFactor = Math.ceil(testUnspecified / (testTotal || 1) * 20) / 20;
+    const testFailedFactor = Math.ceil(testFailed / (testTotal || 1) * 50) / 50;
+    const testUnspecifiedFactor = Math.ceil(testUnspecified / (testTotal || 1) * 50) / 50;
     const testStack: StatusBarStack[] = [
         {
             value: testUnspecifiedFactor * 100,
@@ -348,8 +345,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
             <Stack>
                 <Stack style={{ paddingTop: 4 }}>
                     {StatusBar(testStack, 308, 10, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
-                </Stack>
-        
+                </Stack>        
             </Stack>
             {!!expanded &&
                 <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 4 }}>
@@ -357,7 +353,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
                 </Stack>
             }
             </Stack>
-}
+});
 
 const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], Map<string, string[]>] => {
     const filteredMetadata = handler.filteredMetadata;
@@ -417,11 +413,19 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
 
 export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler }) => {
     const [historyState, setHistoryState] = useState<{test?: TestNameRef, onClick?: SessionCallback}>({});
-
     const searchTestId = handler.getSearchParam('history');
     if (!searchTestId) {
         historyState.test = historyState.onClick = undefined;
     }
+    
+    const onDetailsClick = useCallback((session: TestSessionResult) => {
+        if (session.testDataId) {
+            handler.setSearchParam('session', session.testDataId);
+        }
+        else if (session.jobId && session.stepId) {
+            window.open(`/job/${session.jobId}?step=${session.stepId}`, '_blank');
+        }
+    }, []);
 
     const testStatus = handler.selectedStatusStream;
     if (!testStatus?.tests.size) {
@@ -437,13 +441,7 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
 
     const tests = testSessions.map(([test, sessions]) => {
 
-        const onDetailsClick = (session: TestSessionResult) => {
-            if (session.jobId && session.stepId) {
-                window.open(`/job/${session.jobId}?step=${session.stepId}`, '_blank');
-            }
-        }
-
-        if (searchTestId && test.id === searchTestId) {
+        if (searchTestId && !historyState.test && test.id === searchTestId) {
             historyState.test = test;
             historyState.onClick = onDetailsClick;
         }

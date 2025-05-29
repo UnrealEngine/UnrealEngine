@@ -1,9 +1,10 @@
 import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType } from "@fluentui/react";
-import { TestSessionResult } from "./testData";
+import { TestPhaseStatus, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { useEffect, useState } from "react";
+import { TestPhaseOutcome } from "./api";
 
-export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any }> = ({ options, initialSelection, updateKeys, placeholder, style }) => {
+export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];
 
@@ -20,7 +21,7 @@ export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSe
 
     optionsWithSelectAll.unshift({ key: 'selectAll', text: 'Select All', itemType: SelectableOptionMenuItemType.SelectAll });
 
-    return <ComboBox styles={{ root: style }} placeholder={placeholder ?? "None"} selectedKey={selection} multiSelect options={optionsWithSelectAll}
+    return <ComboBox styles={{ root: style }} placeholder={placeholder ?? "None"} selectedKey={selection} multiSelect options={optionsWithSelectAll} disabled={disabled}
         onChange={(_, option) => {
             if (option) {
                 if (option.itemType === SelectableOptionMenuItemType.SelectAll) {
@@ -53,7 +54,7 @@ const styles = mergeStyleSets({
 export type StatusBarStack = {
     value: number,
     title?: string,
-    titleValue?: number,
+    titleValue?: string,
     color?: string,
     onClick?: () => void,
     stripes?: boolean,
@@ -64,7 +65,7 @@ export const StatusBar = (stack: StatusBarStack[], width: number, height: number
     stack = stack.filter(s => s.value > 0);
 
     const mainTitle = stack.map((item) => {
-        return item.titleValue === undefined ? `${Math.ceil(item.value)}% ${item.title}` : `${item.titleValue} ${item.title}`
+        return !item.titleValue ? `${Math.ceil(item.value)}% ${item.title}` : `${item.titleValue} ${item.title}`
     }).join(' ');
 
     return (
@@ -85,10 +86,10 @@ export const StatusBar = (stack: StatusBarStack[], width: number, height: number
 
 export const SessionStatusBar = (session: TestSessionResult, width: number, height: number): JSX.Element | undefined => {
     const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 20) / 20;
-    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 20) / 20;
+    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 50) / 50;
+    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 50) / 50;
 
-    const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && (metaFailedFactor + metaUnspecifiedFactor) < 1;
+    const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && metaFailedFactor < 1 && metaUnspecifiedFactor < 1;
     if (!bDisplayBar) return undefined
 
     const statusColors = dashboard.getStatusColors();
@@ -97,12 +98,14 @@ export const SessionStatusBar = (session: TestSessionResult, width: number, heig
         {
             value: metaUnspecifiedFactor * 100,
             title: "Unspecified",
+            titleValue: `${ Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Unspecified)!,
             stripes: true
         },
         {
             value: metaFailedFactor * 100,
             title: "Failure",
+            titleValue: `${ Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Failure)!,
             stripes: true
         }
@@ -111,7 +114,7 @@ export const SessionStatusBar = (session: TestSessionResult, width: number, heig
     return StatusBar(stack, width, height, statusColors.get(StatusColor.Success)!, { margin: '3px !important' });
 }
 
-export const StatusPie = (stack: StatusBarStack[], radius: number, basecolor?: string, style?: any): JSX.Element => {
+export const StatusPie = (stack: StatusBarStack[], radius: number, style?: any): JSX.Element => {
 
     const width = radius * 2;
     const height = width;
@@ -144,8 +147,8 @@ export const StatusPie = (stack: StatusBarStack[], radius: number, basecolor?: s
 
 export const SessionStatusPie = (session: TestSessionResult, radius: number): JSX.Element | undefined => {
     const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 20) / 20;
-    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 20) / 20;
+    const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 100) / 100;
+    const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 100) / 100;
 
     const bDisplayBar = (metaFailedFactor + metaUnspecifiedFactor) > 0 && (metaFailedFactor + metaUnspecifiedFactor) < 1;
     if (!bDisplayBar) return;
@@ -156,17 +159,61 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
         {
             value: metaUnspecifiedFactor * 100,
             title: "Unspecified",
-            color: statusColors.get(StatusColor.Unspecified)!,
-            stripes: true
+            color: statusColors.get(StatusColor.Unspecified)!
         },
         {
             value: metaFailedFactor * 100,
             title: "Failure",
-            color: statusColors.get(StatusColor.Failure)!,
-            stripes: true
+            color: statusColors.get(StatusColor.Failure)!
         },
         {
             value: (1 - (metaFailedFactor + metaUnspecifiedFactor)) * 100,
+            title: "Passed",
+            color: statusColors.get(StatusColor.Success)!
+        }
+    ];
+
+    return StatusPie(stack, radius);
+}
+
+export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.Element | undefined => {
+    let totalCount = phases.length || 1;
+    let phaseFailedCount = 0;
+    let phaseUnspecifiedCount = 0;
+    phases.forEach(p => {
+        switch (p.outcome) {
+            case TestPhaseOutcome.Skipped:
+                --totalCount;
+                break;
+            case TestPhaseOutcome.Failed:
+            case TestPhaseOutcome.Interrupted:
+                ++phaseFailedCount;
+                break;
+            case TestPhaseOutcome.Unknown:
+            case TestPhaseOutcome.NotRun:
+                ++phaseUnspecifiedCount;
+                break;
+        }
+    });
+
+    const failedFactor = Math.ceil(phaseFailedCount / totalCount * 100) / 100;
+    const unspecifiedFactor = Math.ceil(phaseUnspecifiedCount / totalCount * 100) / 100;
+
+    const statusColors = dashboard.getStatusColors();
+
+    const stack: StatusBarStack[] = [
+        {
+            value: unspecifiedFactor * 100,
+            title: "Unspecified",
+            color: statusColors.get(StatusColor.Unspecified)!
+        },
+        {
+            value: failedFactor * 100,
+            title: "Failure",
+            color: statusColors.get(StatusColor.Failure)!
+        },
+        {
+            value: (1 - (failedFactor + unspecifiedFactor)) * 100,
             title: "Passed",
             color: statusColors.get(StatusColor.Success)!
         }

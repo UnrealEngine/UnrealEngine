@@ -1,7 +1,8 @@
 import { isNumber } from '@datadog/browser-core';
-import { action, makeObservable, observable, reaction } from 'mobx';
-import { TestOutcome } from './api';
+import { action, makeObservable, observable, reaction, when } from 'mobx';
+import { EventEntry, TestOutcome, TestPhaseOutcome } from './api';
 import { projectStore } from 'horde/backend/ProjectStore';
+import backend from 'horde/backend';
 
 const defaultQueryWeeks = 2;
 const filterRefreshMS = 200;
@@ -11,17 +12,25 @@ type TestId = string;
 type MetaId = string;
 type TagId = string;
 type TestSessionId = string;
+type TestDataId = string;
+type PhaseKey = string;
 
 // TestData Version registration
-interface TestVersionFetcher {
+export interface TestVersionFetcher {
 
-    get version(): string;
+    get version(): number;
 
     /// fetch stream information and populate stream map
     fetchStreamsInfo(streamMap: Map<string, TestStreamRef>): Promise<void>;
 
     /// fetch test sessions and populate test status session
     fetchTestSessions(streamRef: TestStreamRef, status: TestStatus, weeks: number, onAdd?: (session: TestSessionResult) => void): Promise<void>;
+
+    /// fetch test data and run the test session details
+    fetchTestData(testDataId: TestDataId): Promise<TestSessionDetails | undefined>;
+
+    /// fetch test phase sessions and populate test status phase session
+    fetchPhaseSessions(streamRef: TestStreamRef, status: TestMetaStatus, phaseKey: string, weeks: number): Promise<boolean>;
 
 }
 
@@ -31,7 +40,7 @@ export class TestDataVersionRegistrar {
 
     static register(fetcher: TestVersionFetcher) {
         if (TestDataVersionRegistrar._manifest.find(f => f.version === fetcher.version)) {
-            console.warn(`${fetcher.version} already registered`);
+            console.warn(`TestData fetcher version ${fetcher.version} already registered`);
         } else {
             TestDataVersionRegistrar._manifest.push(fetcher);
         }
@@ -43,8 +52,38 @@ export class TestDataVersionRegistrar {
 
 }
 
+export class PhaseSessionResult {
+    constructor(id: string, start: Date, duration: number, commitId: string, commitOrder: number, sessionId: string, phaseRef: string, metadataId: string, streamId: string, outcome: TestPhaseOutcome) {
+        this.id = id;
+        this.sessionId = sessionId;
+        this.commitId = commitId;
+        this.commitOrder = commitOrder;
+        this.start = start;
+        this.duration = duration;
+        this.streamId = streamId;
+        this.metadataId = metadataId;
+        this.phaseRef = phaseRef;
+        this.outcome = outcome;
+    }
+
+    id: string;
+    streamId: string;
+    metadataId: string;
+    sessionId: string;
+    commitId: string;
+    commitOrder: number;
+    duration: number;
+    start: Date;
+    phaseRef: string;
+    outcome: TestPhaseOutcome;
+    jobId?: string;
+    stepId?: string;
+    hasWarning?: boolean;
+    errorFingerprint?: string;
+}
+
 export class TestSessionResult {
-    constructor(id: string, start: Date, duration: string, commitId: string, commitOrder: number, nameRef: string, metadataId: string, streamId: string, outcome: TestOutcome, testDataId?: string) {
+    constructor(id: string, start: Date, duration: number, commitId: string, commitOrder: number, nameRef: string, metadataId: string, streamId: string, outcome: TestOutcome, testDataId?: string) {
         this.id = id;
         this.start = start;
         this.duration = duration;
@@ -60,9 +99,16 @@ export class TestSessionResult {
         this.phaseUnspecifiedCount = 0;
     }
 
+    get artifacts(): ArtifactFactory | undefined {
+        if (!this._artifactFactory && this.jobId && this.stepId) {
+            this._artifactFactory = new ArtifactFactory(this.jobId, this.stepId);
+        }
+        return this._artifactFactory;
+    }
+
     id: TestSessionId;
     start: Date;
-    duration: string;
+    duration: number;
     commitId: string;
     commitOrder: number;
     nameRef: TestId;
@@ -75,12 +121,15 @@ export class TestSessionResult {
     jobId?: string;
     stepId?: string;
     testDataId?: string;
+
+    private _artifactFactory?: ArtifactFactory;
 }
 
 export class TestSessionStatus {
     constructor(test: TestNameRef) {
         this.test = test;
         this.history = [];
+        this.phaseHistories = new Map();
     }
 
     addSession(session: TestSessionResult) {
@@ -94,12 +143,40 @@ export class TestSessionStatus {
         return this.history[0];
     }
 
+    getPreviousSession(session: TestSessionResult): TestSessionResult | undefined {
+        const index = this.history.indexOf(session);
+        if (index === -1) return;
+        if (index + 1 === this.history.length) return;
+
+        return this.history[index + 1];
+    }
+
     sortSessions() {
         /// sort session history by commit order descending
         this.history.sort((a, b) => b.commitOrder - a.commitOrder);
     }
 
+    addPhaseSession(phaseKey: PhaseKey, session: PhaseSessionResult) {
+        if (!this.phaseHistories.has(phaseKey)) {
+            this.phaseHistories.set(phaseKey, []);
+        }
+        this.phaseHistories.get(phaseKey)!.push(session);
+    }
+
+    getPhaseSessions(phaseKey: PhaseKey): PhaseSessionResult[] | undefined {
+        if (!this.phaseHistories.get(phaseKey)?.length) {
+            return;
+        }
+        return this.phaseHistories.get(phaseKey)!;
+    }
+
+    sortPhaseSessions(phaseId: string) {
+        /// sort phase session history by commit order descending
+        this.phaseHistories.get(phaseId)?.sort((a, b) => b.commitOrder - a.commitOrder);
+    }
+
     history: TestSessionResult[];
+    phaseHistories: Map<PhaseKey, PhaseSessionResult[]>;
     test: TestNameRef;
 }
 
@@ -134,10 +211,161 @@ export class TestTagRef {
     private lowerName: string;
 }
 
+export class TestPhaseRef {
+    constructor(id: string, key: string, name: string, version: number) {
+        this.id = id;
+        this.key = key;
+        this.name = name;
+        this.version = version;
+        this.lowerName = this.name.toLowerCase();
+    }
+
+    isMatch(toMatch: string): boolean {
+        return toMatch.charAt(0) === '@'? this.lowerName === toMatch.substring(1) : this.lowerName.includes(toMatch);
+    }
+
+    id: string;
+    name: string;
+    key: string;
+    version: number;
+
+    private lowerName: string;
+}
+
+export class DeviceRef {
+    constructor(name: string, logPath?: string, metadata?: Metadata, version?: number) {
+        this.name = name;
+        this.version = version ?? 0;
+        this.logPath = logPath;
+        this.metadata = metadata ?? {};
+    }
+
+    name: MetaId;
+    version: number;
+    logPath?: string;
+    metadata: Metadata;
+}
+
+export abstract class TestPhaseStatus {
+    constructor (key: string, name: string, start: Date, duration: number, devices: DeviceRef[], outcome: TestPhaseOutcome, sessionDetails: TestSessionDetails) {
+        this.key = key;
+        this._name = name;
+        this._start = start;
+        this._duration = duration;
+        this.devices = devices;
+        this.outcome = outcome;
+        this._sessionDetails = sessionDetails;
+    }
+
+    associateSession(phaseSessions?: PhaseSessionResult[]) {
+        if (!this.testSession) return;
+        this.session = phaseSessions?.find(s => s.sessionId === this.testSession!.id);
+    }
+
+    isMatch(items: string[]) {
+        if (items.length === 0) return true;
+
+        const lowerName = this.name.toLowerCase();
+        return items.some(i => i.charAt(0) === '@'? lowerName === i.substring(1) : lowerName.includes(i));
+    }
+
+    get name() {
+        return this.phaseRef?.name ?? this._name;
+    }
+
+    get testSession() {
+        return this._sessionDetails.session;
+    }
+
+    get artifacts() {
+        return this._sessionDetails.artifacts;
+    }
+
+    get testMetadata() {
+        return this._sessionDetails.meta;
+    }
+
+    get test() {
+        return this._sessionDetails.test;
+    }
+    get start() {
+        return this.session?.start ?? this._start;
+    }
+
+    get duration() {
+        return this.session?.duration ?? this._duration;
+    }
+
+    abstract fetchEventStream():  Promise<EventEntry[] | undefined>;
+
+    devices: DeviceRef[];
+    key: PhaseKey;
+    outcome: TestPhaseOutcome;
+
+    phaseRef?: TestPhaseRef;
+    session?: PhaseSessionResult;
+    componentRef?: any;
+    hasWarning?: boolean;
+
+    private _name: string;
+    private _start: Date;
+    private _duration: number;
+    private _sessionDetails: TestSessionDetails;
+}
+
+export class TestSessionDetails {
+    constructor(key: string, name: string, start: Date, duration: number, commitId: string, commitOrder: number, streamId: string, jobId: string, stepId: string) {
+        this.key = key;
+        this.name = name;
+        this._start = start;
+        this._duration = duration;
+        this.commitId = commitId;
+        this.commitOrder = commitOrder
+        this.streamId = streamId;
+        this.jobId = jobId;
+        this.stepId = stepId;
+        this.devices = new Map();
+        this.phases = [];
+    }
+
+    get start() {
+        return this.session?.start ?? this._start;
+    }
+
+    get duration() {
+        return this.session?.duration ?? this._duration;
+    }
+
+    get artifacts(): ArtifactFactory | undefined {
+        if (!this._artifactFactory && this.jobId && this.stepId) {
+            this._artifactFactory = new ArtifactFactory(this.jobId, this.stepId);
+        }
+        return this._artifactFactory;
+    }
+
+    key: string;
+    name: string;
+    commitId: string;
+    commitOrder: number;
+    jobId: string;
+    stepId: string;
+    streamId: string;
+    devices: Map<string, DeviceRef>;
+    phases: TestPhaseStatus[];
+    
+    test?: TestNameRef;
+    meta?: MetadataRef;
+    session?: TestSessionResult;
+
+    private _start: Date;
+    private _duration: number;
+    private _artifactFactory?: ArtifactFactory;
+}
+
 export class TestNameRef {
     constructor(id: string, key: string, name: string, version: number) {
         this.id = id;
-        this.key = name;
+        this.key = key;
         this.name = name;
         this.version = version;
         this.lowerKey = this.key.toLowerCase();
@@ -145,7 +373,7 @@ export class TestNameRef {
     }
 
     isMatch(toMatch: string): boolean {
-        return toMatch.charAt(0) === '#'? this.lowerName === toMatch.substring(1) || this.lowerKey === toMatch.substring(1) : this.lowerName.includes(toMatch) || this.lowerKey.includes(toMatch);
+        return toMatch.charAt(0) === '@'? this.lowerName === toMatch.substring(1) || this.lowerKey === toMatch.substring(1) : this.lowerName.includes(toMatch) || this.lowerKey.includes(toMatch);
     }
 
     updateTags(tags: TestTagRef[]) {
@@ -162,6 +390,7 @@ export class TestNameRef {
     name: string;
     version: number;
     tagRefs?: Set<TestTagRef>;
+    phases?: Map<PhaseKey, TestPhaseRef>;
 
     private lowerKey: string;
     private lowerName: string;
@@ -230,8 +459,6 @@ export class MetadataRef {
     private static keysOrderPriority = ["Project", "BuildTarget", "Platform"]; // Should those be set from a config?
     private static valuesToIgnore = new Set(["default", "Default"]);
 
-    private static globalMap: Map<string, MetadataRef> = new Map();
-
     static identifyCommonKeys(items: MetadataRef[]): string[] {
         if (!items.length) return [];
         const first = items[0].entries;
@@ -267,6 +494,29 @@ export class TestMetaStatus {
         return this.sessions.get(metaRef)?.getLastSession();
     }
 
+    getPreviousSession(metaRef: MetadataRef, session: TestSessionResult): TestSessionResult | undefined {
+        return this.sessions.get(metaRef)?.getPreviousSession(session);
+    }
+
+    addPhaseSession(metaRef: MetadataRef, phaseKey: PhaseKey, session: PhaseSessionResult) {
+        if (!this.sessions.has(metaRef)) {
+            this.sessions.set(metaRef, new TestSessionStatus(this.test));
+        }
+
+        this.sessions.get(metaRef)!.addPhaseSession(phaseKey, session);
+    }
+
+    getPhaseSessions(phaseKey: PhaseKey, metaRef?: MetadataRef): PhaseSessionResult[] | undefined {
+        if (!metaRef) {
+            return this.sessions.values().map(m => m.getPhaseSessions(phaseKey)).filter(m => m?.length).toArray().flat() as PhaseSessionResult[];
+        }
+        return this.sessions.get(metaRef)?.getPhaseSessions(phaseKey);
+    }
+
+    hasPhaseSession(phaseKey: PhaseKey) {
+        return this.sessions.values().some((s) => !!s.phaseHistories.get(phaseKey));
+    }
+
     getMetadata(): MetadataRef[] {
         return this.sessions.keys().toArray();
     }
@@ -289,6 +539,12 @@ export class TestMetaStatus {
         }
     }
 
+    sortPhaseSessions(phaseKey: PhaseKey) {
+        for (const status of this.sessions.values()) {
+            status.sortPhaseSessions(phaseKey);
+        }
+    }
+
     sessions: Map<MetadataRef, TestSessionStatus>;
     test: TestNameRef;
 }
@@ -308,6 +564,22 @@ export class TestStatus {
 
     getLastSession(testNameRef: TestNameRef, metaRef: MetadataRef): TestSessionResult | undefined {
         return this.tests.get(testNameRef)?.getLastSession(metaRef);
+    }
+
+    getPreviousSession(testNameRef: TestNameRef, metaRef: MetadataRef, session: TestSessionResult): TestSessionResult | undefined {
+        return this.tests.get(testNameRef)?.getPreviousSession(metaRef, session);
+    }
+
+    addPhaseSession(testNameRef: TestNameRef, metaRef: MetadataRef, phaseKey: PhaseKey, session: PhaseSessionResult) {
+        if (!this.tests.has(testNameRef)) {
+            this.tests.set(testNameRef, new TestMetaStatus(testNameRef));
+        }
+
+        this.tests.get(testNameRef)!.addPhaseSession(metaRef, phaseKey, session);
+    }
+
+    getPhaseSessions(testNameRef: TestNameRef, phaseKey: PhaseKey, metaRef?: MetadataRef): PhaseSessionResult[] | undefined {
+        return this.tests.get(testNameRef)?.getPhaseSessions(phaseKey, metaRef);
     }
 
     getMatchingTests(testNameRefs: Set<TestNameRef>, metaRefs: Set<MetadataRef>): TestNameRef[] {
@@ -534,11 +806,16 @@ export class TestDataHandler {
     constructor() {
         TestDataHandler.instance = this;
         makeObservable(this);
-        // setup a reaction on filterUpdated to debounce the filter refresh
+        // setup reactions to debounce the search and filter refresh
         reaction(
             () => this.filterUpdated,
             () => this.updateFilter(),
             { delay: filterRefreshMS }
+        );
+        reaction(
+            () => this.checkSearchUpdated,
+            () => this.onSearchUpdated(),
+            { delay: 100 }
         );
     }
 
@@ -567,8 +844,8 @@ export class TestDataHandler {
     }
 
     private checkSearchCallback(previous: string) {
-        if (this.searchCallback && previous != this.search.toString()) {
-            this.searchCallback(this.search.toString());
+        if (previous != this.search.toString()) {
+            this.setCheckSearchUpdated();
         }
     }
 
@@ -800,10 +1077,14 @@ export class TestDataHandler {
 
     private updateFilter() {
         if (this.checkUpdateFilter()) {
-            this.setSearchUpdated();
-            if (this.searchCallback) {
-                this.searchCallback(this.search.toString());
-            }
+            this.onSearchUpdated();
+        }
+    }
+
+    private onSearchUpdated() {
+        this.setSearchUpdated();
+        if (this.searchCallback) {
+            this.searchCallback(this.search.toString());
         }
     }
 
@@ -870,6 +1151,10 @@ export class TestDataHandler {
 
     async query(streamId?: StreamId, isSubQuery: boolean = false) {
 
+        if (this.queryLoading || this.subQueryLoading) {
+            await when(() => !this.queryLoading && !this.subQueryLoading);
+        }
+
         if (!streamId || !this.testStreams.has(streamId) || this.testStatus.has(streamId)) {
             isSubQuery? this.setSubQueryLoading(false): this.setQueryLoading(false);
             return;
@@ -896,7 +1181,7 @@ export class TestDataHandler {
         const queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
 
         for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
-            console.log(`Fetching from ${fetcherVersion.version} test sessions`)
+            console.debug(`Fetching from version ${fetcherVersion.version} test sessions`)
             await fetcherVersion.fetchTestSessions(testStreamRef, testStatus, queryWeeks, aggregateCommitDates);
         }
 
@@ -909,6 +1194,93 @@ export class TestDataHandler {
         }
     }
 
+    async queryTestData(testDataId: string): Promise<TestSessionDetails | undefined> {
+        if (this.testTestData.has(testDataId)) {
+            this.setTestDataQueryLoading(false);
+            return this.testTestData.get(testDataId);
+        }
+
+        this.setTestDataQueryLoading(true);
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            console.debug(`Fetching from version ${fetcherVersion.version} test data`)
+            try {
+                const sessionDetails = await fetcherVersion.fetchTestData(testDataId);
+                if (sessionDetails) {
+                    await this.query(sessionDetails.streamId);
+                    const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
+                    sessionDetails.session = session;
+                    this.testTestData.set(testDataId, sessionDetails)
+                    /// stop fetching if a valid object was pulled
+                    break;
+                }
+            }  catch(reason) {
+                /** ignore failed attempt to try with next version */
+                console.debug(`Failed to fetch from version ${fetcherVersion.version}: ${reason}`);
+            }
+        }
+
+        if (this.loaded) {
+            this.setTestDataQueryLoading(false);
+        }
+
+        return this.testTestData.get(testDataId);
+    }
+
+    async queryPhase(phase: TestPhaseStatus, streamId: StreamId, isSubQuery: boolean = false) {
+
+        const phaseKey = phase.key;
+        const test = phase.test!;
+        const testStatus = this.testStatus.get(streamId)?.tests.get(test);
+
+        const associatePhaseSession = () => {
+            if (!phase.session && testStatus) {
+                /// associate the corresponding phase session with the phase status
+                phase.associateSession(testStatus.getPhaseSessions(phaseKey));
+                /// associate the corresponding phase reference
+                phase.phaseRef = test.phases?.get(phaseKey);
+            }
+        }
+
+        if (!testStatus || testStatus.hasPhaseSession(phaseKey)) {
+            associatePhaseSession();
+            isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
+            return;
+        }
+
+        isSubQuery? this.setSubPhaseQueryLoading(true): this.setPhaseQueryLoading(true);
+
+        await this.query(streamId);
+
+        const state = this.filterState;
+        const queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
+
+        const testStreamRef = this.testStreams.get(streamId)!;
+
+        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+            /// fetch only from the matching version
+            if (fetcherVersion.version === test.version) {
+                console.debug(`Fetching from version ${fetcherVersion.version} test phase sessions`);
+                try {
+                    await fetcherVersion.fetchPhaseSessions(testStreamRef, testStatus, phaseKey, queryWeeks);
+                } catch (reason) {
+                    /** ignore failure as getting the related phase sessions is optional to display content */
+                    console.debug(`Failed to fetch from version ${fetcherVersion.version}: ${reason}`);
+                }
+                break;
+            }
+        }
+
+        /// sort phase session history by commit order descending
+        testStatus.sortPhaseSessions(phaseKey);
+
+        associatePhaseSession();
+
+        if (this.loaded) {
+            isSubQuery? this.setSubPhaseQueryLoading(false): this.setPhaseQueryLoading(false);
+        }
+    }
+
     // load immutable data for this view session
     private async load() {
 
@@ -916,7 +1288,7 @@ export class TestDataHandler {
         const testStreams = this.testStreams = new Map(allStreams.map((s) => [s, new TestStreamRef(s)]));
 
         for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
-            console.log(`Fetching from ${fetcherVersion.version} stream info`)
+            console.debug(`Fetching from version ${fetcherVersion.version} stream info`)
             await fetcherVersion.fetchStreamsInfo(testStreams);
         }
 
@@ -937,6 +1309,11 @@ export class TestDataHandler {
     }
 
     @action
+    setCheckSearchUpdated() {
+        this.checkSearchUpdated++;
+    }
+
+    @action
     setQueryLoading(value: boolean) {
         this.queryLoading = value;
     }
@@ -944,6 +1321,21 @@ export class TestDataHandler {
     @action
     setSubQueryLoading(value: boolean) {
         this.subQueryLoading = value;
+    }
+
+    @action
+    setTestDataQueryLoading(value: boolean) {
+        this.testDataQueryLoading = value;
+    }
+
+    @action
+    setPhaseQueryLoading(value: boolean) {
+        this.phaseQueryLoading = value;
+    }
+
+    @action
+    setSubPhaseQueryLoading(value: boolean) {
+        this.subPhaseQueryLoading = value;
     }
 
     get stream(): StreamId | undefined {
@@ -976,10 +1368,22 @@ export class TestDataHandler {
     searchUpdated: number = 0;
 
     @observable
+    checkSearchUpdated: number = 0;
+
+    @observable
     queryLoading: boolean = false;
 
     @observable
     subQueryLoading: boolean = false;
+
+    @observable
+    testDataQueryLoading: boolean = false;
+
+    @observable
+    phaseQueryLoading: boolean = false;
+
+    @observable
+    subPhaseQueryLoading: boolean = false;
 
     subscribeToFilter() {
         if (this.filterUpdated) { }
@@ -997,11 +1401,25 @@ export class TestDataHandler {
         if (this.subQueryLoading) { }
     }
 
+    subscribeToTestDataQueryLoading() {
+        if (this.testDataQueryLoading) { }
+    }
+
+    subscribeToPhaseQueryLoading() {
+        if (this.phaseQueryLoading) { }
+    }
+
+    subscribeToSubPhaseQueryLoading() {
+        if (this.subPhaseQueryLoading) { }
+    }
+
     private searchCallback?: (search: string) => void;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
 
     testStreams: Map<StreamId, TestStreamRef> = new Map();
+
+    testTestData: Map<TestDataId, TestSessionDetails> = new Map();
 
     // quantized common commits to land at same time in the views
     commitIdDates = new Map<string, Date>();
@@ -1011,4 +1429,62 @@ export class TestDataHandler {
     loaded = false;
 
     static instance: TestDataHandler;
+}
+
+export class ArtifactFactory {
+    constructor(jobId: string, stepId: string) {
+        this.jobId = jobId;
+        this.stepId = stepId;
+    }
+
+    private async getArtifactId() {
+
+        if (this.artifactId) {
+            return;
+        }
+
+        const v = await backend.getJobArtifactsV2(undefined, [`job:${this.jobId}/step:${this.stepId}`]);
+        const av2 = v?.artifacts.find(a => a.type === "step-saved")
+        if (av2?.id) {
+            this.artifactId = av2.id;
+        } else {
+            console.error("Unable to get step-saved artifacts for test report");
+        }
+
+    }
+
+    async getLink(referencePath: string): Promise<string> {
+
+        await this.getArtifactId();
+
+        return `${backend.serverUrl}/api/v2/artifacts/${this.artifactId}/file?path=${encodeURIComponent(referencePath)}&inline=true`;
+
+    }
+
+    async fetch(referencePath: string): Promise<any> {
+
+        const cacheKey = `job:${this.jobId}/step:${this.stepId}/${referencePath}`;
+        const cache = ArtifactFactory.cache.get(cacheKey);
+        if (!!cache) {
+            return cache;
+        }
+
+        const link = await this.getLink(referencePath);
+
+        return new Promise<any>((resolve, reject) => {
+            backend.fetch.get(link, {}).then((value) => {
+                ArtifactFactory.cache.set(cacheKey, value.data);
+                resolve(value.data);
+            }).catch((reason) => {
+                reject(reason);
+            });
+        });
+
+    }
+
+    private jobId: string;
+    private stepId: string;
+    private artifactId?: string;
+
+    private static cache: Map<string, any> = new Map();
 }

@@ -9,8 +9,8 @@ export type GetTestDataResponse = {
 	/// The key associated with this test data
 	key: string;
 
-	/// The change id related to the job
-	change: number;
+	/// The commit id related to the job
+	commitId: {name: string, order: number};
 
 	/// The job id of this test data
 	jobId: string;
@@ -28,6 +28,67 @@ export type GetTestDataResponse = {
 /// A test data
 export type TestData = GetTestDataResponse & {
     data: object;
+}
+
+/// An event entry
+export type EventEntry = {
+
+    time: string;
+
+    id: number;
+
+    level: EventLevel;
+
+    message: string;
+
+    format: string;
+
+    properties?: Record<string, string | number | Record<string, string | number | undefined> | undefined>;
+}
+
+/// The event level
+export enum EventLevel {
+
+    Unspecified = "Unspecified",
+
+    Information = "Information",
+
+    Warning = "Warning",
+
+    Error = "Error",
+
+    Critical = "Critical"
+}
+
+/// Known property types
+export enum LogPropertyType {
+    ImageCompare = "Image Compare"
+}
+
+/// Image Compare detailed properties
+export type ImageCompare = {
+    "$type": LogPropertyType.ImageCompare;
+    "$text": string;
+
+    //** The path to the unapproved image from the artifacts */
+    unapproved: string;
+
+    //** The path to the unapproved metadata associated with */
+    //** the image from the artifacts */
+    unapproved_metadata?: string;
+
+    //** The path to the approved image from the artifacts */
+    approved?: string;
+
+    //** The path to the approved metadata associated with */
+    //** the image from the artifacts */
+    approved_metadata?: string;
+
+    //** The path to the delta image from the artifacts */
+    difference?: string;
+
+    //** The path to the json report associated with the image from the artifacts */
+    difference_report?: string;
 }
 
 /// A test name request
@@ -172,7 +233,7 @@ export type GetTestPhaseResponse = {
     testKey: string;
 
     /// The test phases
-    testPhases: GetPhaseResponse[];
+    phases: GetPhaseResponse[];
 }
 
 /// Test outcome
@@ -236,8 +297,8 @@ export type GetTestSessionResponse = {
     /// The tag ids associated with the test session
     tagIds?: string[]
 
-    /// The duration of the test session
-    duration: string;
+    /// The duration of the test session in seconds
+    duration: number;
 
     /// The date time at which the test session started
     startDateTime: string;
@@ -288,8 +349,8 @@ export type GetTestPhaseSessionResponse = {
     /// The commit order associated with the phase session
     commitOrder: number;
 
-    /// The duration of the phase session
-    duration: string;
+    /// The duration of the phase session in seconds
+    duration: number;
 
     /// The date time at which the phase session started
     startDateTime: string;
@@ -314,6 +375,90 @@ export type GetTestPhaseSessionResponse = {
 
     /// The error finerprint from the event stream
     errorFingerprint?: string;
+}
+
+export type TestSessionSummaryResponse = {
+
+    /// The name of the test associated with the session
+    testName: string;
+
+    /// The date time at which the session started
+    dateTime: string;
+    
+    /// The time duration of the session
+    timeElapseSec: number;
+    
+    /// The total count of the phases to run during the session
+    phasesTotalCount: number;
+    
+    /// The count of the phases that succeeded
+    phasesSucceededCount: number;
+    
+    /// The count of the phases that which state stayed undefined
+    phasesUndefinedCount: number;
+    
+    /// The count of the phases that failed
+    phasesFailedCount: number;
+}
+
+export type PhaseSessionDetailsResponse = {
+    
+    /// The name of the phase
+    name: string;
+    
+    /// The key of the phase
+    key: string;
+    
+    /// The date time at which the phase started
+    dateTime: string;
+    
+    /// The duration of the phase
+    timeElapseSec: number;
+    
+    /// The outcome of the phase run
+    outcome: TestPhaseOutcome;
+
+    /// The device keys associated with this phase
+    deviceKeys: string[];
+    
+    /// The error fingerprint associated with the phase failure
+    errorFingerprint?: string;
+    
+    /// Whether or not the phase has warning reported
+    hasWarning?: boolean;
+    
+    /// The event stream path that details the phase events
+    eventStreamPath?: string;
+}
+
+export type DeviceDetailsResponse = {
+
+    /// The name of the device
+    name: string;
+
+    /// The path to the log artifact
+    appInstanceLogPath: string;
+
+    /// The metadata associated with the device
+    metadata: Record<string, string>;
+}
+
+export type TestSessionDetailsResponse = {
+
+    /// The test session summary
+    summary: TestSessionSummaryResponse;
+
+    /// The phase sessions run during the test session
+    phases: PhaseSessionDetailsResponse[];
+
+    /// The device details utilized during this test session
+    devices: Record<string, DeviceDetailsResponse>;
+
+    /// The metadata associated with the test session
+    metadata: Record<string, string>;
+
+    /// The tags associated with the test session
+    tags?: string[];
 }
 
 export async function getTestDataV2(id: string): Promise<TestData> {
