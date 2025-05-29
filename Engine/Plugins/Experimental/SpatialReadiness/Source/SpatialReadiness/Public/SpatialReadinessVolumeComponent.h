@@ -45,6 +45,6 @@ public:
 
 protected:
 
-	FSpatialReadinessVolume ReadinessVolume;
+	TOptional<FSpatialReadinessVolume> ReadinessVolume;
 };
 

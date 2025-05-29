@@ -24,22 +24,36 @@ void USpatialReadinessVolumeComponent::EndPlay(const EEndPlayReason::Type EndPla
 {
 	Super::EndPlay(EndPlayReason);
 
-	ReadinessVolume.MarkReady();
+	if (ReadinessVolume.IsSet())
+	{
+		ReadinessVolume->MarkReady();
+	}
 }
 
 bool USpatialReadinessVolumeComponent::IsReady() const
 {
-	return ReadinessVolume.IsReady();
+	if (ReadinessVolume.IsSet())
+	{
+		return ReadinessVolume->IsReady();
+	}
+
+	return false;
 }
 
 void USpatialReadinessVolumeComponent::MarkReady()
 {
-	ReadinessVolume.MarkReady();
+	if (ReadinessVolume.IsSet())
+	{
+		ReadinessVolume->MarkReady();
+	}
 }
 
 void USpatialReadinessVolumeComponent::MarkUnready()
 {
-	ReadinessVolume.MarkUnready();
+	if (ReadinessVolume.IsSet())
+	{
+		ReadinessVolume->MarkUnready();
+	}
 }
 
 void USpatialReadinessVolumeComponent::SetReadiness(bool bIsReady)
@@ -56,10 +70,16 @@ void USpatialReadinessVolumeComponent::SetReadiness(bool bIsReady)
 
 void USpatialReadinessVolumeComponent::SetDescription(const FString& InDescription)
 {
-	ReadinessVolume.SetDescription(InDescription);
+	if (ReadinessVolume.IsSet())
+	{
+		ReadinessVolume->SetDescription(InDescription);
+	}
 }
 
 void USpatialReadinessVolumeComponent::SetBounds(const FBox& InBounds)
 {
-	ReadinessVolume.SetBounds(InBounds);
+	if (ReadinessVolume.IsSet())
+	{
+		ReadinessVolume->SetBounds(InBounds);
+	}
 }

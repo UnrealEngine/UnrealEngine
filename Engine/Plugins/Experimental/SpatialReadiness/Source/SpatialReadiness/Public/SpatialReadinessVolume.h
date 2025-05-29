@@ -53,9 +53,6 @@ public:
 	// When a handle is destroyed, it will make the corresponding volume as ready
 	SPATIALREADINESS_API ~FSpatialReadinessVolume();
 
-	// The default constructor will create an invalid handle
-	FSpatialReadinessVolume() = default;
-
 	// Readiness handles are unique and cannot be copied
 	FSpatialReadinessVolume(const FSpatialReadinessVolume&) = delete;
 	FSpatialReadinessVolume& operator=(const FSpatialReadinessVolume&) = delete;
