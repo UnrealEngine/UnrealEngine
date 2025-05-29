@@ -452,11 +452,11 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			const float KnotOffset = -1.f * ChannelSpace.Min;
 			const float KnotScaleFactor = 1.f / (ChannelSpace.Max - ChannelSpace.Min);
 
-			TArray<float> Knots = Channel->GetKnotVector();
-			for (float& Knot : Knots)
+			TArray<FKnot> Knots = Channel->GetKnotVector();
+			for (FKnot& Knot : Knots)
 			{
-				Knot += KnotOffset;
-				Knot *= KnotScaleFactor;
+				Knot.Value += KnotOffset;
+				Knot.Value *= KnotScaleFactor;
 			}
 			Channel->SetKnotVector(Knots);
 		};

@@ -1020,42 +1020,8 @@ public:
 		{
 			TangentModes.RemoveAt(Index);
 		}
-    
-		if (Index == 0)
-		{
-			// Removing the first point - remove the first segment
-			InternalSpline.RemoveSegment(0);
-		}
-		else if (Index == NumPoints - 1 && !this->IsClosedLoop())
-		{
-			// Removing the last point - remove the last segment
-			InternalSpline.RemoveSegment(InternalSpline.GetNumSegments() - 1);
-		}
-		else
-		{
-			// Removing an internal point
-			// Get the parameter of the point being removed
-			float PointParam = InternalSpline.GetParameter((Index - 1) * 4 + 3);
-        
-			// For an internal point, we need to remove exactly 4 control points:
-			// - P2 and P3 from the previous segment (where P3 is the point)
-			// - P0 and P1 from the next segment (where P0 is the same point)
-        
-			// Start index for removal: P2 of previous segment
-			int32 StartRemoveIndex = (Index - 1) * 4 + 2;
-        
-			// Remove 4 consecutive control points
-			for (int32 i = 0; i < 4; ++i)
-			{
-				InternalSpline.RemoveValue(StartRemoveIndex);
-			}
-        
-			// Remove the knot associated with this point
-			
-			
-			const int32 ExpectedKnots = 3 * GetNumSegments() + 4;
-			InternalSpline.RemoveKnotsCompletely(PointParam, ExpectedKnots);
-		}
+
+		InternalSpline.RemovePoint(Index);
     
 		// Ensure tangent modes array size matches number of points after removal
 		if (TangentModes.Num() > GetNumPoints())
@@ -1582,14 +1548,14 @@ public:
 	    UpdateTangents();
     }
 
-	void SetKnotVector(const TArray<float>& InKnots)
+	void SetKnotVector(const TArray<FKnot>& InKnots)
 	{
 		InternalSpline.SetKnotVector(InKnots);
 
 		UpdateTangents();
 	}
 	
-	const TArray<float>& GetKnotVector() const
+	const TArray<FKnot>& GetKnotVector() const
 	{
 		return InternalSpline.GetKnotVector();
 	}

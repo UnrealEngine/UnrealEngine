@@ -35,6 +35,45 @@ struct FKnot
 	FKnot(float InValue, uint32 InMultiplicity = 1) 
 		: Value(InValue), Multiplicity(InMultiplicity) {}
 
+	/**
+	 * Converts a pair-based knot vector to a flat knot vector
+	 * @param PairKnots - The pair-based knot vector
+	 * @return Flat knot vector with multiplicities expanded
+	 */
+	static TArray<float> ConvertPairToFlatKnots(const TArray<FKnot>& PairKnots)
+	{
+		TArray<float> FlatKnots;
+		for (const FKnot& Knot : PairKnots)
+		{
+			for (uint32 i = 0; i < Knot.Multiplicity; ++i)
+			{
+				FlatKnots.Add(Knot.Value);
+			}
+		}
+		return FlatKnots;
+	}
+
+	static bool IsValidKnotVector(const TArray<FKnot>& InKnots, int32 Degree)
+	{
+		TArray<float> FlatKnots = ConvertPairToFlatKnots(InKnots);
+		// Need at least 2*(degree+1) knots
+		if (FlatKnots.Num() < 2*(Degree + 1))
+		{
+			return false;
+		}
+
+		// Check monotonicity
+		for (int32 i = 1; i < FlatKnots.Num(); ++i)
+		{
+			if (FlatKnots[i] < FlatKnots[i-1])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	bool operator==(const FKnot& Other) const
 	{
 		return FMath::IsNearlyEqual(Value, Other.Value) && Multiplicity == Other.Multiplicity;
@@ -85,9 +124,15 @@ public:
 	TBSpline() = default;
 	virtual ~TBSpline() override = default;
 
+	template<typename T, typename = void>
+	struct THasToString : std::false_type {};
+
+	template<typename T>
+	struct THasToString<T, std::void_t<decltype(std::declval<T>().ToString())>> : std::true_type {};
+	
 	void Dump() const
 	{
-		if constexpr (std::is_same_v<ValueType, float>)
+		if constexpr (std::is_floating_point_v<ValueType>)
 		{
 			UE_LOG(LogSpline, Verbose, TEXT("Values:"));
 			for (int32 Index = 0; Index < Values.Num(); ++Index)
@@ -95,13 +140,18 @@ public:
 				UE_LOG(LogSpline, Verbose, TEXT("  [%d] %f"), Index, Values[Index]);
 			}
 		}
+		else if constexpr (THasToString<ValueType>::value)
+		{
+			UE_LOG(LogSpline, Verbose, TEXT("Values:"));
+			for (int32 Index = 0; Index < Values.Num(); ++Index)
+			{
+				UE_LOG(LogSpline, Verbose, TEXT("  [%d] %s"), Index, *Values[Index].ToString());
+			}
+		}
 
 		UE_LOG(LogSpline, Verbose, TEXT("Knots:"));
-		for (int32 Index = 0; Index < PairKnots.Num(); ++Index)
-		{
-			const FKnot& Knot = PairKnots[Index];
-			UE_LOG(LogSpline, Verbose, TEXT("  [%d] Value: %f, Multiplicity: %u"), Index, Knot.Value, Knot.Multiplicity);
-		}
+		PrintKnotVector();
+		
 	}
 	
 	// ISplineInterface Implementation
@@ -227,7 +277,7 @@ public:
 	// Returns parameter value for a control point index using Greville Abscissae
     virtual float GetParameter(int32 Index) const
 	{
-		EnsureFlatKnotsCache();
+		UpdateFlatKnotsCache();
 		if (Index < 0 || Index + Degree >= FlatKnots.Num() - 1)
 			return 0.0f;
 
@@ -242,7 +292,7 @@ public:
 	// Find the control point index and local parameter for global parameter
 	virtual int32 FindIndexForParameter(float Parameter, float& OutLocalParam) const
 	{
-		EnsureFlatKnotsCache();
+		UpdateFlatKnotsCache();
         const TArray<float>& Knots = FlatKnots;
 		
 		if (Knots.IsEmpty())
@@ -297,10 +347,9 @@ public:
 		return Index;
 	}
 	// Knot vector management
-	const TArray<float>& GetKnotVector() const
+	const TArray<FKnot>& GetKnotVector() const
 	{
-		EnsureFlatKnotsCache();
-		return FlatKnots;
+		return PairKnots;
 	}
 	// Get the pair-based knot vector
     const TArray<FKnot>& GetPairKnots() const
@@ -308,68 +357,285 @@ public:
         return PairKnots;
     }
 	void ResetKnotVector() { PairKnots.Reset(); FlatKnots.Reset(); }
+		
 	/**
-     * Gets the array of distinct knot values (without duplicates)
-     * @return Array of distinct knot values in ascending order
-     */
-    TArray<float> GetDistinctKnotValues() const
+	 * Returns how many times a given knot value appears.
+	 * @param KnotIndex - Knot value to check
+	 * @return Number of times the knot appears
+	 */
+	int32 GetKnotMultiplicity(int32 KnotIndex) const
+	{
+		if (PairKnots.IsValidIndex(KnotIndex))
+		{
+			return PairKnots[KnotIndex].Multiplicity;
+		}
+		
+		return 0;
+	}
+
+	/**
+	 * Sets a custom knot vector using explicit knot/multiplicity pairs
+	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (see GetExpectedNumKnots)
+	 * @return True if the knot vector was valid and set successfully
+	 */
+	bool SetCustomKnots(const TArray<FKnot>& NewKnots)
+	{
+        const int32 RequiredKnots = GetExpectedNumKnots();
+		
+		// Validate knot multiplicities and calculate total expanded knots  
+		int32 TotalExpandedKnots = 0;
+		for (const FKnot& Knot : NewKnots)
+		{
+			if (Knot.Multiplicity == 0)
+			{
+				UE_LOG(LogSpline, Warning, TEXT("Invalid knot with zero multiplicity."));
+				return false;
+			}
+			TotalExpandedKnots += Knot.Multiplicity;
+		}
+    
+		if (TotalExpandedKnots < RequiredKnots)
+		{
+			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."), 
+				RequiredKnots, TotalExpandedKnots);
+			return false;
+		}
+
+		// Verify knot values are non-decreasing (strict comparison, no epsilon)
+		for (int32 i = 1; i < NewKnots.Num(); ++i)
+		{
+			if (NewKnots[i].Value < NewKnots[i - 1].Value)
+			{
+				UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector: knot values must be non-decreasing."));
+				return false;
+			}
+		}
+
+		// Directly assign the knots - no epsilon comparison needed
+		PairKnots = NewKnots;
+    
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
+    
+		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Degree: %d, Total Knots: %d, Unique Knots: %d"),
+			   NumKeys(), Degree, TotalExpandedKnots, NewKnots.Num());
+		PrintKnotVector();
+    
+		return true;
+	}
+
+	/**
+	 * Updates the knot vector based on current control points and settings
+	 * 
+	 * @param Points - Array of control points and their Knots
+	 * @param ParameterizationPolicy - Policy for generating knot vector
+	 */
+    virtual void Reparameterize(EParameterizationPolicy ParameterizationPolicy)
+	{
+    	const TArray<ValueType>& Points = Values;
+		int32 NumValues = Points.Num();
+		if (NumValues < Degree + 1)
+		{
+			UE_LOG(LogSpline, Warning, TEXT("Not enough points for B-spline: %d (need >= %d)"),
+				   NumValues, Degree + 1);
+			return;
+		}
+
+		const int32 KnotCount = NumValues + Degree + 1;
+		PairKnots.Reset();
+
+		switch (ParameterizationPolicy)
+		{
+		case EParameterizationPolicy::Uniform:
+			GenerateUniformKnots(KnotCount);
+			break;
+		case EParameterizationPolicy::ChordLength:
+			GenerateChordLengthKnots(KnotCount);
+			break;
+		case EParameterizationPolicy::Centripetal:
+			GenerateCentripetalKnots(KnotCount);
+			break;
+		}
+
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
+
+		UE_LOG(LogSpline, Verbose, TEXT("Updated knot vector - Points: %d, Degree: %d, Knots: %d"),
+			   Points.Num(), Degree, PairKnots.Num());
+	}
+	
+	/** 
+	 * Sets whether the spline should be clamped at endpoints
+	 * When true, the curve will interpolate the first and last control points
+	 */
+	void SetClampedEnds(bool bInClampEnds)
+	{
+		bClampEnds = bInClampEnds;
+	}
+
+	bool IsClampedEnds() const
+	{
+		return bClampEnds;
+	}
+
+	// Get the valid parameter range in knot space
+	FInterval1f GetKnotRange() const
+	{
+		UpdateFlatKnotsCache();
+		if (FlatKnots.Num() - Degree - 1 < 0)
+		{
+			return FInterval1f::Empty();
+		}
+		return FInterval1f(PairKnots[0].Value, PairKnots.Last().Value);
+	}
+	
+protected:
+	
+	/**
+	 *  Sets the value of a knot
+	 *  @param KnotIdx - Index of the knot to set
+	 *  @param NewValue - Value to set
+	**/
+	void SetKnot(int32 KnotIdx, float NewValue)
+	{
+		if (KnotIdx < 0 || KnotIdx >= PairKnots.Num() || PairKnots[KnotIdx].Value == NewValue)
+		{
+			// Nothing to replace
+			return;
+		}
+
+		PairKnots[KnotIdx].Value = NewValue;
+	}
+
+	/**
+	 * Removes a knot at the specified index.
+	 * 
+	 * @param KnotIdx - Index of the knot to remove
+	 * @return True if the knot was successfully removed, false if index was invalid
+	 */
+	bool RemoveKnot(int32 KnotIdx)
+	{
+		if (KnotIdx < 0 || KnotIdx >= PairKnots.Num())
+		{
+			return false;
+		}
+		PairKnots.RemoveAt(KnotIdx);
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
+		return true;
+	}
+
+	/**
+	 * Swaps two knots.
+	 * 
+	 * @param KnotIdxA - Index of first knot to swap.
+	 * @param KnotIdxB - Index of second knot to swap.
+	 */
+	void SwapKnots(int32 KnotIdxA, int32 KnotIdxB)
+	{
+		if (KnotIdxA < 0 || KnotIdxB < 0 || KnotIdxA >= PairKnots.Num() || KnotIdxB >= PairKnots.Num())
+		{
+			return;
+		}
+		
+		FKnot OldA = PairKnots[KnotIdxA];
+		PairKnots[KnotIdxA] = PairKnots[KnotIdxB];
+		PairKnots[KnotIdxB] = OldA;
+	}
+	
+	/**
+	 * Inserts a knot at the specified parameter value
+	 * 
+	 * @param InKnot - Knot to insert
+	 */
+	void InsertKnot(FKnot InKnot)
+	{
+		for (int32 i = 0; i < PairKnots.Num(); ++i)
+		{
+			if (PairKnots[i].Value == InKnot.Value)  // exact match
+			{
+				return;
+			}
+			else if (PairKnots[i].Value > InKnot.Value)
+			{
+				PairKnots.Insert(InKnot, i);
+				MarkFlatKnotsCacheDirty();
+				return;
+			}
+		}
+
+		PairKnots.Add(InKnot);
+		MarkFlatKnotsCacheDirty();
+	}
+
+	/**
+	 * Finds the nearest available knot value that does not conflict with existing knots.
+	 * @param DesiredParameter - The desired parameter value to find a valid knot for.
+	 * @return The nearest valid knot parameter that does not conflict with existing knots.
+	 */
+	float GetNearestAvailableKnotValue(float DesiredParameter) const
     {
-		TArray<float> Distinct;
+        if (PairKnots.Num() == 0)
+        {
+            return DesiredParameter;
+        }
+
+        // Get valid parameter space
+        FInterval1f ParamSpace = GetParameterSpace();
+
+		// Convert existing knots into a set for O(1) lookups
+		TSet<float> KnotValuesSet;
 		for (const FKnot& Knot : PairKnots)
 		{
-			Distinct.Add(Knot.Value);
+			KnotValuesSet.Add(Knot.Value);
 		}
-		return Distinct;
+		
+		// If no conflict, return immediately
+		if (!KnotValuesSet.Contains(DesiredParameter))
+		{
+			return DesiredParameter;
+		}
+		
+        // Find the closest valid parameter by walking outward alternately
+        float Left = DesiredParameter;
+        float Right = DesiredParameter;
+        bool bSearchLeft = true;
+        bool bSearchRight = true;
+        
+		// Search until valid parameter is found
+        while (bSearchLeft || bSearchRight)
+        {
+        	if (bSearchLeft)
+        	{
+        		Left = std::nextafter(Left, -std::numeric_limits<float>::infinity());
+        		if (!KnotValuesSet.Contains(Left))
+        		{
+        			return Left;
+        		}
+        	}
+
+        	if (bSearchRight)
+        	{
+        		Right = std::nextafter(Right, std::numeric_limits<float>::infinity());
+        		if (!KnotValuesSet.Contains(Right))
+        		{
+        			return Right;
+        		}
+        	}
+        }
+		// Fallback (shouldn't be reached normally)
+		return DesiredParameter;
     }
-    
-    /**
-     * Finds which distinct knot span contains a parameter
-     * @param Parameter - The parameter value to find
-     * @param OutStartKnot - Output parameter for span start value
-     * @param OutEndKnot - Output parameter for span end value
-     * @return True if a valid span was found
-     */
-    bool FindDistinctKnotSpan(float Parameter, float& OutStartKnot, float& OutEndKnot) const
-    {
-        TArray<float> DistinctKnots = GetDistinctKnotValues();
-        
-        if (DistinctKnots.Num() < 2)
-            return false;
-            
-        // Handle parameter outside range
-        if (Parameter <= DistinctKnots[0])
-        {
-            OutStartKnot = DistinctKnots[0];
-            OutEndKnot = DistinctKnots[1];
-            return true;
-        }
-        
-        if (Parameter >= DistinctKnots.Last())
-        {
-            OutStartKnot = DistinctKnots[DistinctKnots.Num() - 2];
-            OutEndKnot = DistinctKnots.Last();
-            return true;
-        }
-        
-        // Find span containing parameter
-        for (int32 i = 0; i < DistinctKnots.Num() - 1; ++i)
-        {
-            if (Parameter >= DistinctKnots[i] && Parameter < DistinctKnots[i + 1])
-            {
-                OutStartKnot = DistinctKnots[i];
-                OutEndKnot = DistinctKnots[i + 1];
-                return true;
-            }
-        }
-        
-        // Fallback - should not reach here
-        OutStartKnot = DistinctKnots[0];
-        OutEndKnot = DistinctKnots.Last();
-        return false;
-    }
+
+	virtual int32 GetExpectedNumKnots() const
+	{
+		const int32 NumValues = NumKeys();
+		// For closed loops, we repeat the first Degree points at the end
+		return this->IsClosedLoop()
+				   ? (NumValues + (2 * Degree) + 1) // closed loop: n + 2p + 1
+				   : (NumValues + Degree + 1);
+	}
 	
-	
-    
 	/** 
      * Generates a uniform knot vector with equal spacing
      * For clamped ends, multiplicity of degree+1 is used at endpoints
@@ -641,529 +907,62 @@ public:
 	}
 
 	/**
-	 * Inserts a knot at the specified parameter value
-	 * 
-	 * @param Value - Knot value where the knot should be inserted
-	 * @param Count - Number of times to insert the knot
+	 * Applies clamped multiplicity to the knot vector.
+	 * This ensures that the first and last knots have Degree + 1 multiplicity
 	 */
-	void InsertKnot(float Value, int32 Count = 1)
+	void ApplyClampedKnotsMultiplicity()
 	{
-		for (int32 i = 0; i < PairKnots.Num(); ++i)
+		if (IsClampedEnds() && PairKnots.Num() > 0)
 		{
-			if (PairKnots[i].Value == Value)  // exact match
-			{
-				PairKnots[i].Multiplicity += Count;
-				MarkFlatKnotsCacheDirty();
-				return;
-			}
-			else if (PairKnots[i].Value > Value)
-			{
-				PairKnots.Insert(FKnot(Value, Count), i);
-				MarkFlatKnotsCacheDirty();
-				return;
-			}
-		}
-
-		PairKnots.Add(FKnot(Value, Count));
-		MarkFlatKnotsCacheDirty();
-	}
-
-	/**
-	 * Replaces all instances of a knot.
-	 * 
-	 * @param KnotIdx - Index of the knot to replace
-	 * @param NewValue - Value to replace instances of OldValue
-	 */
-	void SetKnot(int32 KnotIdx, float NewValue)
-	{
-		if (KnotIdx < 0 || KnotIdx >= PairKnots.Num() || PairKnots[KnotIdx].Value == NewValue)
-		{
-			// Nothing to replace
-			return;
-		}
-
-		PairKnots[KnotIdx].Value = NewValue;
-	}
-
-	/**
-	 * Swaps all instances of two knots.
-	 * 
-	 * @param KnotIdxA - Index of first knot to swap.
-	 * @param KnotIdxB - Index of second knot to swap.
-	 */
-	void SwapKnots(int32 KnotIdxA, int32 KnotIdxB)
-	{
-		if (KnotIdxA < 0 || KnotIdxB < 0 || KnotIdxA >= PairKnots.Num() || KnotIdxB >= PairKnots.Num())
-		{
-			return;
-		}
-		
-		float OldA = PairKnots[KnotIdxA].Value;
-		PairKnots[KnotIdxA].Value = PairKnots[KnotIdxB].Value;
-		PairKnots[KnotIdxB].Value = OldA;
-	}
-
-	/**
-	 * Returns how many times a given knot value appears.
-	 * @param Value - Knot value to check
-	 * @return Number of times the knot appears
-	 */
-	int32 GetKnotMultiplicity(float Value) const
-	{
-		for (const FKnot& Knot : PairKnots)
-		{
-			if (Knot.Value == Value)
-			{
-				return static_cast<int32>(Knot.Multiplicity);
-			}
-		}
-		return 0;
-	}
-
-	
-	
-	bool RemoveKnotsCompletely(float Value, int32 ExpectedKnotCount)
-	{
-		const int32 Removed = PairKnots.RemoveAll([&](const FKnot& K)
-		{
-			return K.Value == Value;
-		});
-
-		if (Removed > 0)
-		{
-			// fix end knots if an end knot is removed
-			FixEndKnots(ExpectedKnotCount);
+			// enforce degree + 1 multiplicity at the endpoints
+			PairKnots[0].Multiplicity = Degree + 1;
+			PairKnots.Last().Multiplicity = Degree + 1;
 			MarkFlatKnotsCacheDirty();
-			return true;
 		}
-
-		return false;
-
-
-	}
-	/**
-	 * Removes a single occurrence of a knot value.
-	 * For clamped endpoints, we avoid removing knots if doing so would drop the multiplicity
-	 * below the required (Degree+1) at the endpoints.
-	 * @param Value - Knot value to remove
-	 * @param Count - Number of times to remove the knot
-	 * @return true if the knot was removed
-	 */
-	bool RemoveKnot(float Value, int32 Count = 1)
-	{
-		const TArray<FKnot> OriginalKnots = PairKnots;
-
-		for (int32 i = 0; i < PairKnots.Num(); ++i)
-		{
-			if (PairKnots[i].Value == Value)
-			{
-				bool bIsEndpoint =
-					(Value == GetKnotRange().Min && bClampEnds) ||
-					(Value == GetKnotRange().Max && bClampEnds);
-
-				uint32 MinRequiredMultiplicity = bIsEndpoint ? Degree + 1 : 1;
-				uint32 Current = PairKnots[i].Multiplicity;
-
-				if (Current <= MinRequiredMultiplicity)
-				{
-					UE_LOG(LogSpline, Warning, TEXT("Cannot remove knot %f below required multiplicity %u"), Value, MinRequiredMultiplicity);
-					return false;
-				}
-
-				uint32 NewCount = Current - Count;
-				if (NewCount < MinRequiredMultiplicity)
-				{
-					PairKnots.RemoveAt(i);
-				}
-				else
-				{
-					PairKnots[i].Multiplicity = NewCount;
-				}
-
-				// Validate
-				TArray<float> Flat = ConvertPairToFlatKnots(PairKnots);
-				if (!Math::FSplineValidation::IsValidKnotVector(Flat, Degree))
-				{
-					UE_LOG(LogSpline, Warning, TEXT("Knot removal resulted in invalid knot vector. Reverting."));
-					PairKnots = OriginalKnots;
-					return false;
-				}
-
-				MarkFlatKnotsCacheDirty();
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**
-	 * Converts a pair-based knot vector to a flat knot vector
-	 * @param PairKnots - The pair-based knot vector
-	 * @return Flat knot vector with multiplicities expanded
+	 * Updates the flat knot cache from the pair representation if the cache is dirty.
 	 */
-	static TArray<float> ConvertPairToFlatKnots(const TArray<FKnot>& PairKnots)
-	{
-		TArray<float> FlatKnots;
-		for (const FKnot& Knot : PairKnots)
-		{
-			for (uint32 i = 0; i < Knot.Multiplicity; ++i)
-			{
-				FlatKnots.Add(Knot.Value);
-			}
-		}
-		return FlatKnots;
-	}
-	/**
-	 * Sets a custom knot vector 
-	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (n + p + 1)
-	 * @param NumValues - Number of values (control points) in the spline
-	 * @return True if the knot vector was valid and set successfully
-	 */
-	bool SetCustomKnots(const TArray<float>& NewKnots)
-	{
-    	int32 NumValues = NumKeys();
-		// For closed loops, we repeat the first Degree points at the end
-		const int32 RequiredKnots = GetExpectedNumKnots();    
-		
-		if (NewKnots.Num() < RequiredKnots)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."), 
-				RequiredKnots, NewKnots.Num());
-			return false;
-		}
-
-		// Verify knot vector is non-decreasing
-		for (int32 i = 1; i < NewKnots.Num(); ++i)
-		{
-			if (NewKnots[i] < NewKnots[i - 1])
-			{
-				UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector: knots must be non-decreasing."));
-				return false;
-			}
-		}
-
-		// Convert flat knots to pair representation
-		PairKnots.Reset();
-    
-		if (NewKnots.Num() > 0)
-		{
-			float CurrentValue = NewKnots[0];
-			uint32 Multiplicity = 1;
-        
-			for (int32 i = 1; i < NewKnots.Num(); ++i)
-			{
-				if (FMath::IsNearlyEqual(NewKnots[i], CurrentValue))
-				{
-					// Same value, increase multiplicity
-					Multiplicity++;
-				}
-				else
-				{
-					// Different value, add previous knot and start new one
-					PairKnots.Add(FKnot(CurrentValue, Multiplicity));
-					CurrentValue = NewKnots[i];
-					Multiplicity = 1;
-				}
-			}
-        
-			// Add the last knot
-			PairKnots.Add(FKnot(CurrentValue, Multiplicity));
-		}
-    
-		// Mark the flat knots cache as dirty
-		MarkFlatKnotsCacheDirty();
-    
-		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Degree: %d, Knots: %d"),
-			   NumValues, Degree, NewKnots.Num());
-		for (int32 i = 0; i < NewKnots.Num(); ++i)
-		{
-			UE_LOG(LogSpline, Verbose, TEXT("  Knot[%d] = %f"), i, NewKnots[i]);
-		}
-    
-		
-		return true;
-	}
-
-	/**
-	 * Updates the knot vector based on current control points and settings
-	 * 
-	 * @param Points - Array of control points and their Knots
-	 * @param ParameterizationPolicy - Policy for generating knot vector
-	 */
-
-    virtual void Reparameterize(EParameterizationPolicy ParameterizationPolicy)
-	{
-    	const TArray<ValueType>& Points = Values;
-		int32 NumValues = Points.Num();
-		if (NumValues < Degree + 1)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Not enough points for B-spline: %d (need >= %d)"),
-				   NumValues, Degree + 1);
-			return;
-		}
-
-		const int32 KnotCount = NumValues + Degree + 1;
-		PairKnots.Reset();
-
-		switch (ParameterizationPolicy)
-		{
-		case EParameterizationPolicy::Uniform:
-			GenerateUniformKnots(KnotCount);
-			break;
-		case EParameterizationPolicy::ChordLength:
-			GenerateChordLengthKnots(KnotCount);
-			break;
-		case EParameterizationPolicy::Centripetal:
-			GenerateCentripetalKnots(KnotCount);
-			break;
-		}
-
-		// Mark the flat knots cache as dirty
-		MarkFlatKnotsCacheDirty();
-
-		UE_LOG(LogSpline, Verbose, TEXT("Updated knot vector - Points: %d, Degree: %d, Knots: %d"),
-			   Points.Num(), Degree, PairKnots.Num());
-	}
-	
-	/** 
-	 * Sets whether the spline should be clamped at endpoints
-	 * When true, the curve will interpolate the first and last control points
-	 */
-	void SetClampedEnds(bool bInClampEnds)
-	{
-		bClampEnds = bInClampEnds;
-	}
-
-	bool IsClampedEnds() const
-	{
-		return bClampEnds;
-	}
-
-	// Get the valid parameter range in knot space
-	FInterval1f GetKnotRange() const
-	{
-		TArray<float> Knots = GetKnotVector();
-		if (Knots.Num() - Degree - 1 < 0)
-		{
-			return FInterval1f::Empty();
-		}
-		if (bClampEnds)
-		{
-			// For clamped B-splines, the valid range is [Degree, NumKnots - Degree - 1]
-			return FInterval1f(Knots[Degree],Knots[Knots.Num() - Degree - 1]);
-		}
-		else
-		{
-			// For unclamped B-splines, the valid range is [FirstKnot, LastKnot]
-			return FInterval1f(Knots[0], Knots.Last());
-		}
-	}
-
-	// Ensure we have the correct number of knots at the endpoints
-	void FixEndKnots(const int32 ExpectedKnots)
-	{
-		if (PairKnots.Num() == 0)
-			return;
-        
-		// Calculate current flat knot count
-		int32 CurrentFlatCount = 0;
-		for (const FKnot& Knot : PairKnots)
-		{
-			CurrentFlatCount += static_cast<int32>(Knot.Multiplicity);
-		}
-    
-		// Calculate how many knots to add or remove
-		int32 Diff = ExpectedKnots - CurrentFlatCount;
-    
-		if (Diff == 0)
-		{
-			// Nothing to do
-			return;
-		}
-		else if (Diff > 0)
-		{
-			// Need to add knots - add them to the end with the same value as the last knot
-			FKnot& LastKnot = PairKnots.Last();
-			LastKnot.Multiplicity += static_cast<uint32>(Diff);
-		}
-		else // Diff < 0
-		{
-			// Need to remove knots - remove them from the end
-			uint32 KnotsToRemove = static_cast<uint32>(-Diff);
-        
-			// Start removing from the last knot
-			while (KnotsToRemove > 0 && PairKnots.Num() > 0)
-			{
-				FKnot& LastKnot = PairKnots.Last();
-            
-				if (LastKnot.Multiplicity <= KnotsToRemove)
-				{
-					// Remove the entire knot
-					KnotsToRemove -= LastKnot.Multiplicity;
-					PairKnots.RemoveAt(PairKnots.Num() - 1);
-				}
-				else
-				{
-					// Reduce multiplicity
-					LastKnot.Multiplicity -= KnotsToRemove;
-					KnotsToRemove = 0;
-				}
-			}
-		}
-    
-		MarkFlatKnotsCacheDirty();
-	}
-	// Fill the end of the knot vector with the specified knot value
-	void FillEndKnots(float NewEndKnot, const int32 ExpectedKnots)
-	{
-		// Calculate current flat knot count
-		int32 CurrentFlatCount = 0;
-		for (const FKnot& Knot : PairKnots)
-		{
-			CurrentFlatCount += static_cast<int32>(Knot.Multiplicity);
-		}
-    
-		// Calculate how many knots to add
-		int32 KnotsToAdd = FMath::Max(0, ExpectedKnots - CurrentFlatCount);
-    
-		if (KnotsToAdd == 0)
-		{
-			return;
-		}
-    
-		UE_LOG(LogSpline, Log, TEXT("Adding %d knots at new end parameter %f"),
-			   KnotsToAdd, NewEndKnot);
-    
-		// Check if the last knot has the same value
-		if (PairKnots.Num() > 0 && FMath::IsNearlyEqual(PairKnots.Last().Value, NewEndKnot))
-		{
-			// If the last knot has the same value, just increase its multiplicity
-			PairKnots.Last().Multiplicity += static_cast<uint32>(KnotsToAdd);
-		}
-		else
-		{
-			// Otherwise, add a new knot with the desired multiplicity
-			PairKnots.Add(FKnot(NewEndKnot, static_cast<uint32>(KnotsToAdd)));
-		}
-    
-		MarkFlatKnotsCacheDirty();
-	}
-	
-protected:
-	// Find a valid parameter value that doesn't conflict with existing knots
-    float GetNearestValidKnot(float DesiredParameter, float ExcludeValue) const
+	void UpdateFlatKnotsCache() const
     {
-        if (PairKnots.Num() == 0)
-        {
-            return DesiredParameter;
-        }
-
-        // Get valid parameter space
-        FInterval1f ParamSpace = GetParameterSpace();
-
-        // Check if DesiredParameter conflicts with any existing knot (excluding ExcludeValue)
-        bool bConflict = false;
-        for (const FKnot& Knot : PairKnots)
-        {
-            if (Knot.Value != ExcludeValue && Knot.Value == DesiredParameter)
-            {
-                bConflict = true;
-                break;
-            }
-        }
-
-        // If no conflict found, parameter is already valid
-        if (!bConflict)
-        {
-            return DesiredParameter;
-        }
-
-        // Find the closest valid parameter by walking outward alternately
-        float Left = DesiredParameter;
-        float Right = DesiredParameter;
-        bool bSearchLeft = true;
-        bool bSearchRight = true;
-        
-        // Continue as long as we have valid search directions
-        while (bSearchLeft || bSearchRight)
-        {
-            // Try moving left if still in valid range
-            if (bSearchLeft)
-            {
-                Left = std::nextafter(Left, -std::numeric_limits<float>::infinity());
-                
-                // Stop if we've moved outside the parameter space
-                if (Left < ParamSpace.Min)
-                {
-                    bSearchLeft = false;
-                    continue; // Skip to right search
-                }
-                
-                // Check if this value conflicts with any knot (excluding ExcludeValue)
-                bool bLeftValid = true;
-                for (const FKnot& Knot : PairKnots)
-                {
-                    if (Knot.Value != ExcludeValue && Knot.Value == Left)
-                    {
-                        bLeftValid = false;
-                        break;
-                    }
-                }
-                
-                if (bLeftValid)
-                {
-                    return Left; // Found valid parameter to the left
-                }
-            }
-            
-            // Try moving right if still in valid range
-            if (bSearchRight)
-            {
-                Right = std::nextafter(Right, std::numeric_limits<float>::infinity());
-                
-                // Stop if we've moved outside the parameter space
-                if (Right > ParamSpace.Max)
-                {
-                    bSearchRight = false;
-                    continue; // Skip to next iteration
-                }
-                
-                // Check if this value conflicts with any knot (excluding ExcludeValue)
-                bool bRightValid = true;
-                for (const FKnot& Knot : PairKnots)
-                {
-                    if (Knot.Value != ExcludeValue && Knot.Value == Right)
-                    {
-                        bRightValid = false;
-                        break;
-                    }
-                }
-                
-                if (bRightValid)
-                {
-                    return Right; // Found valid parameter to the right
-                }
-            }
-        }
-        
-        // If we couldn't find a valid parameter within range, return the closest boundary
-        return (FMath::Abs(ParamSpace.Min - DesiredParameter) < FMath::Abs(ParamSpace.Max - DesiredParameter)) 
-            ? ParamSpace.Min : ParamSpace.Max;
+    	if (bFlatKnotsCacheDirty)
+    	{
+    		FlatKnots = FKnot::ConvertPairToFlatKnots(PairKnots);
+    		bFlatKnotsCacheDirty = false;
+    	}
     }
-	
-	virtual int32 GetExpectedNumKnots() const
+
+	/**
+	 * Marks the flat knots cache as dirty.
+	 */
+	void MarkFlatKnotsCacheDirty() const
+    {
+    	bFlatKnotsCacheDirty = true;
+    }
+
+	/**
+	 * Prints the knot vector to the log for debugging.
+	 */
+	void PrintKnotVector() const
 	{
-		const int32 NumValues = NumKeys();
-		return this->IsClosedLoop()
-				   ? (NumValues + (2 * Degree) + 1) // closed loop: n + 2p + 1
-				   : (NumValues + Degree + 1);
+		for (int32 Index = 0; Index < PairKnots.Num(); ++Index)
+		{
+			const FKnot& Knot = PairKnots[Index];
+			UE_LOG(LogSpline, Verbose, TEXT("  [%d] Value: %f, Multiplicity: %u"), Index, Knot.Value, Knot.Multiplicity);
+		}
+		
+		for (int32 j = 0; j < this->FlatKnots.Num(); ++j)
+		{
+			UE_LOG(LogSpline, Verbose, TEXT("  FlatKnot[%d] = %f"), j, this->FlatKnots[j]);
+		}
 	}
 private:
+	
 	/** Find knot span using binary search */
 	int32 FindKnotSpan(float Parameter) const
 	{
-		EnsureFlatKnotsCache();
+		UpdateFlatKnotsCache();
 		const TArray<float>& Knots = FlatKnots;
 		// First, check that the knot vector is populated.
 		if (Knots.Num() == 0)
@@ -1261,45 +1060,19 @@ private:
     	TArray<float> Basis;
     	    
     	if (PairKnots.IsEmpty())
+    	{
     		return ValueType();
+    	}
 
-    	TArray<float> KnotVector = GetKnotVector();
+		UpdateFlatKnotsCache();
+		
     	int32 Span = FindKnotSpan(Parameter);
 				
-    	Math::ComputeBSplineBasisFunctions(KnotVector, Span, Parameter, Degree, Basis);
+    	Math::ComputeBSplineBasisFunctions(FlatKnots, Span, Parameter, Degree, Basis);
     	return TSplineInterpolationPolicy<ValueType>::InterpolateWithBasis(Window, Basis);
     }
 	
-protected:
-	// Ensure the flat knot cache is up to date
-	void EnsureFlatKnotsCache() const
-	{
-		if (bFlatKnotsCacheDirty)
-		{
-			RebuildFlatKnotsCache();
-			bFlatKnotsCacheDirty = false;
-		}
-	}
-    
-	// Rebuild the flat knot cache from the pair representation
-	void RebuildFlatKnotsCache() const
-	{
-		FlatKnots.Reset();
-		for (const FKnot& Knot : PairKnots)
-		{
-			for (uint32 i = 0; i < Knot.Multiplicity; ++i)
-			{
-				FlatKnots.Add(Knot.Value);
-			}
-		}
-	}
-    
-	// Mark the flat knot cache as dirty
-	void MarkFlatKnotsCacheDirty() const
-	{
-		bFlatKnotsCacheDirty = true;
-	}
-	
+protected:	
     TArray<ValueType> Values;
 
 	// Knot representation in pair form having multiplicity

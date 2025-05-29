@@ -3,6 +3,12 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ParameterizedTypes.h"
+
+namespace UE::Geometry::Spline
+{
+	struct FKnot;
+}
+
 namespace UE
 {
 namespace Geometry
@@ -144,26 +150,6 @@ struct FSplineValidation
 			}
 		}
     
-		return true;
-	}
-
-	static bool IsValidKnotVector(const TArray<float>& Knots, int32 Degree)
-	{
-		// Need at least 2*(degree+1) knots
-		if (Knots.Num() < 2*(Degree + 1))
-		{
-			return false;
-		}
-
-		// Check monotonicity
-		for (int32 i = 1; i < Knots.Num(); ++i)
-		{
-			if (Knots[i] < Knots[i-1])
-			{
-				return false;
-			}
-		}
-
 		return true;
 	}
 
