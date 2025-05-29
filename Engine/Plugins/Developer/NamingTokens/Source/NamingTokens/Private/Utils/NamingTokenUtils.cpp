@@ -98,6 +98,16 @@ FString UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(const FString& InTo
 	return Result;
 }
 
+FString UE::NamingTokens::Utils::CombineNamespaceAndTokenKey(const FString& InNamespace, const FString& InTokenKey)
+{
+	if (InNamespace.IsEmpty())
+	{
+		return InTokenKey;
+	}
+	
+	return FString::Printf(TEXT("%s%s%s"), *InNamespace, *GetNamespaceDelimiter(), *InTokenKey);
+}
+
 bool UE::NamingTokens::Utils::ValidateName(const FString& InName, FText& OutErrorMessage)
 {
 	OutErrorMessage = FText::GetEmpty();

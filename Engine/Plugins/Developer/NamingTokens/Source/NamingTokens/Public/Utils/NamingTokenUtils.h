@@ -40,6 +40,14 @@ namespace UE::NamingTokens::Utils
 	 */
 	NAMINGTOKENS_API FString RemoveNamespaceFromTokenKey(const FString& InTokenKey);
 
+	/**
+	 * Combine the namespace and token key using the delimiter.
+	 * @param InNamespace The namespace. If empty no combination is performed.
+	 * @param InTokenKey The token key.
+	 * @return The combined key.
+	 */
+	NAMINGTOKENS_API FString CombineNamespaceAndTokenKey(const FString& InNamespace, const FString& InTokenKey);
+
 	/** Validates a name used for a token key or namespace. */
 	NAMINGTOKENS_API bool ValidateName(const FString& InName, FText& OutErrorMessage);
 }

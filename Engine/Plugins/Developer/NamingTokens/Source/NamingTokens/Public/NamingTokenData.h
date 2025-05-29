@@ -19,9 +19,9 @@ struct FNamingTokenValueData
 	/** The token key. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString TokenKey;
-	/** The namespace of the token, if it was originally provided during evaluation. */
+	/** The namespace of the token key. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
-	FString ProvidedNamespace;
+	FString TokenNamespace;
 	/** The evaluated token text. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FText TokenValue;

@@ -106,6 +106,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
 	UE_API FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
 	UE_API FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
+
+	/**
+	 * Given a list of tokens, return a list of all found tokens and their values.
+	 * 
+	 * @param InTokenList A list of raw tokens. Tokens can include their namespace, but do not include brackets.
+	 * @param InFilter [Optional] Filter to determine which namespaces to use.
+	 * @param InContexts [Optional] Context objects to pass to naming tokens.
+	 *
+	 * @return Evaluation data for each token.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
+	UE_API TArray<FNamingTokenValueData> EvaluateTokenList(const TArray<FString>& InTokenList, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
+	UE_API TArray<FNamingTokenValueData> EvaluateTokenList(const TArray<FString>& InTokenList, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
 	
 	/**
 	 * Register tokens as a global namespace. This prevents the need to include the namespace in a token string.

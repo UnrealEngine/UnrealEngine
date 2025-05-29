@@ -190,8 +190,8 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 			}
 			
 			ValueData.TokenKey = SelectedToken ? SelectedToken->TokenKey : TokenKey;
+			ValueData.TokenNamespace = Namespace;
 			ValueData.TokenValue = TokenValue;
-			ValueData.ProvidedNamespace = TokenNamespace;
 			Result.TokenValues.Add(MoveTemp(ValueData));
 		}
 	}
@@ -317,10 +317,11 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString
 		UE_LOG(LogNamingTokens, Error, TEXT("Could not find function process for token %s"), *FormattedToken);
 		return ProcessedToken;
 	}
-		
+
+	// Replace both {token} and {namespace:token} in the formatted text.
 	FFormatNamedArguments Args;
 	Args.Add(InUserTokenString, ProcessedToken);
-	Args.Add(FString::Printf(TEXT("%s%s%s"), *GetNamespace(), *UE::NamingTokens::Utils::GetNamespaceDelimiter(), *InUserTokenString), ProcessedToken);
+	Args.Add(UE::NamingTokens::Utils::CombineNamespaceAndTokenKey(*GetNamespace(), *InUserTokenString), ProcessedToken);
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
 	return ProcessedToken;

@@ -287,6 +287,23 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenString(const F
 	return EvaluateTokenString(InTokenString, InFilter, {});
 }
 
+TArray<FNamingTokenValueData> UNamingTokensEngineSubsystem::EvaluateTokenList(const TArray<FString>& InTokenList, const FNamingTokenFilterArgs& InFilter,
+                                                                           const TArray<UObject*>& InContexts)
+{
+	const FString TokenStringCombined = FString::JoinBy(InTokenList, TEXT(", "),
+		[](const FString& InToken)
+		{
+			return UE::NamingTokens::Utils::CreateFormattedToken(FNamingTokenData(InToken));
+		});
+	FNamingTokenResultData Result = EvaluateTokenString(TokenStringCombined, InFilter, InContexts);
+	return Result.TokenValues;
+}
+
+TArray<FNamingTokenValueData> UNamingTokensEngineSubsystem::EvaluateTokenList(const TArray<FString>& InTokenList, const FNamingTokenFilterArgs& InFilter)
+{
+	return EvaluateTokenList(InTokenList, InFilter, {});
+}
+
 void UNamingTokensEngineSubsystem::RegisterGlobalNamespace(const FString& InNamespace)
 {
 	if (IsGlobalNamespaceRegistered(InNamespace))
