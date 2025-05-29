@@ -42,10 +42,10 @@ namespace CSVTools
 		static CsvCache csvCache = null;
 
 		static string formatString =
-            "Format: \n" +
-            "       -csvs <list> OR -csv <list> OR -csvDir <path>\n" +
-            "       [ -o <svgFilename> ]\n" +
-            "       -stats <stat names> (can include wildcards)\n" +
+			"Format: \n" +
+			"       -csvs <list> OR -csv <list> OR -csvDir <path>\n" +
+			"       [ -o <svgFilename> ]\n" +
+			"       -stats <stat names> (can include wildcards)\n" +
 			"     OR \n" +
 			"       -batchCommands <response file with commandlines>\n" +
 			"       -mt <number of threads> \n" +
@@ -59,8 +59,8 @@ namespace CSVTools
 			"       -compression <pixel error value>\n" +
 			"       -discardLastFrame <1|0> (default 1)\n" +
 			"       -filterOutZeros\n" +
-			"       -fixedPointGraphs 1|0 (default 1 - smaller graphs but no subpixel accuracy)\n"+
-			"       -fixedPointPrecisionScale <1..N> - scale for fixed point graph rendering (>1 gives subpixel accuracy)"+
+			"       -fixedPointGraphs 1|0 (default 1 - smaller graphs but no subpixel accuracy)\n" +
+			"       -fixedPointPrecisionScale <1..N> - scale for fixed point graph rendering (>1 gives subpixel accuracy)" +
 			"       -graphOnly\n" +
 			"       -hideEventNames <1|0>\n" +
 			"       -showAllEventNames <1|0> - don't filter out event names if they're too dense\n" +
@@ -87,7 +87,7 @@ namespace CSVTools
 			"       -smooth\n" +
 			"       -smoothKernelPercent <percentage>\n" +
 			"       -smoothKernelSize <numFrames>\n" +
-			"       -smoothMultithreaded <1|0>\n"+
+			"       -smoothMultithreaded <1|0>\n" +
 			"       -stacked\n" +
 			"       -stackTotalStat <stat name>\n" +
 			"		-minFilterStatValue <value>\n" +
@@ -100,15 +100,16 @@ namespace CSVTools
 			"       -title <name>\n" +
 			"       -forceLegendSort\n" +
 			"       -width <value> -height <value>\n" +
-            "       -writeErrorsToSVG\n" +
-            "       -percentile \n" +
-            "       -percentile90 \n" +
-            "       -percentile99 \n" +
+			"       -writeErrorsToSVG\n" +
+			"       -percentile \n" +
+			"       -percentile90 \n" +
+			"       -percentile99 \n" +
 			"       -uniqueId <string> : unique ID for JS (needed if this is getting embedded in HTML alongside other graphs)\n" +
 			"       -nocommandlineEmbed : don't embed the commandline in the SVG\n" +
 			"       -lineDecimalPlaces <N> (only effective with with -fixedPointGraphs 0. Default=3)\n" +
 			"       -frameOffset <N> : offset used for frame display name (default 0)\n" +
 			"       -csvColors <list> : list of hex colors. Applied in order to corresponding csvs when used with a list of csv files or csvDir\n" +
+			"		-view : open the graph in the default viewer\n" + 
 			"";
 
 		void Run(string[] args)
@@ -266,6 +267,12 @@ namespace CSVTools
 			try
 			{
 				generator.MakeGraph(graphParams, svgFilename, writeErrorsToSVG);
+
+				if ( GetBoolArg("view") )
+				{
+					ViewGraph(System.IO.Path.GetFullPath(svgFilename));
+				}
+
 			}
 			catch (System.Exception e)
 			{
@@ -321,6 +328,21 @@ namespace CSVTools
 			return argsOut.ToArray();
         }
 
+		void ViewGraph(string svgPath)
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				Console.WriteLine("View graph is not currently supported on this platform");
+				return;
+			}
+			System.Diagnostics.Process process = new System.Diagnostics.Process();
+			System.Diagnostics.ProcessStartInfo startInfo = new System.Diagnostics.ProcessStartInfo();
+			startInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+			startInfo.FileName = "explorer.exe";
+			startInfo.Arguments = svgPath;
+			process.StartInfo = startInfo;
+			process.Start();
+		}
 
 		GraphParams getGraphParamsFromArgs()
 		{
