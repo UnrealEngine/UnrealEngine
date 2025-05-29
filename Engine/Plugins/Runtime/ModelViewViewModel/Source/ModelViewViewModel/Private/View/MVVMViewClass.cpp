@@ -4,6 +4,8 @@
 #include "Types/MVVMFieldContext.h"
 #include "View/MVVMView.h"
 #include "View/MVVMViewModelContextResolver.h"
+#include "Modules/ModuleManager.h"
+#include "ModelViewViewModelModule.h"
 
 #include "Bindings/MVVMFieldPathHelper.h"
 #include "Blueprint/UserWidget.h"
@@ -747,7 +749,8 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 #if WITH_EDITOR
 	if (GEditor)
 	{
-		BlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
+		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+		Module.OnBlueprintCompiled.AddUObject(this, &UMVVMViewClass::HandleBlueprintCompiled);
 	}
 #endif
 }
@@ -765,8 +768,8 @@ void UMVVMViewClass::Destruct(UUserWidget* UserWidget)
 #if WITH_EDITOR
 	if (GEditor && BlueprintCompiledHandle.IsValid())
 	{
-		GEditor->OnBlueprintCompiled().Remove(BlueprintCompiledHandle);
-		BlueprintCompiledHandle.Reset();
+		FModelViewViewModelModule& Module = FModuleManager::GetModuleChecked<FModelViewViewModelModule>("ModelViewViewModel");
+		Module.OnBlueprintCompiled.Remove(BlueprintCompiledHandle);
 	}
 #endif
 }

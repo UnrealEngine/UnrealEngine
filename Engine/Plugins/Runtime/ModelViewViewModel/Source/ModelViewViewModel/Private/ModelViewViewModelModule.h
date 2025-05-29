@@ -23,6 +23,18 @@ public:
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface interface
 
+#if WITH_EDITOR
+	DECLARE_TS_MULTICAST_DELEGATE(FOnBlueprintCompiled)
+	FOnBlueprintCompiled OnBlueprintCompiled;
+#endif
+
 private:
 	void HandleDefaultExecutionModeChanged(IConsoleVariable* Variable);
+	void OnPostEngineInit();
+
+	void HandleBlueprintCompiled();
+#if WITH_EDITOR
+	FDelegateHandle OnBlueprintCompiledHandle;
+#endif
+
 };

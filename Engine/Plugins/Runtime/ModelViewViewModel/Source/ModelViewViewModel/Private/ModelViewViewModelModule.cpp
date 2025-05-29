@@ -5,6 +5,11 @@
 #include "Modules/ModuleManager.h"
 #include "Types/MVVMExecutionMode.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "ModelViewViewModelModule"
 
 void FModelViewViewModelModule::StartupModule()
@@ -15,6 +20,25 @@ void FModelViewViewModelModule::StartupModule()
 		HandleDefaultExecutionModeChanged(CVarDefaultExecutionMode);
 		CVarDefaultExecutionMode->OnChangedDelegate().AddRaw(this, &FModelViewViewModelModule::HandleDefaultExecutionModeChanged);
 	}
+
+#if WITH_EDITOR
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
+#endif
+}
+
+void FModelViewViewModelModule::OnPostEngineInit()
+{
+#if WITH_EDITOR
+	ensure(!OnBlueprintCompiledHandle.IsValid());
+	OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintCompiled);
+#endif
+}
+
+void FModelViewViewModelModule::HandleBlueprintCompiled()
+{
+#if WITH_EDITOR
+	OnBlueprintCompiled.Broadcast();
+#endif
 }
 
 void FModelViewViewModelModule::ShutdownModule()
@@ -26,6 +50,14 @@ void FModelViewViewModelModule::ShutdownModule()
 			CVarDefaultExecutionMode->OnChangedDelegate().RemoveAll(this);
 		}
 	}
+
+#if WITH_EDITOR
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	if (GEditor != nullptr && OnBlueprintCompiledHandle.IsValid())
+	{
+		GEditor->OnBlueprintCompiled().Remove(OnBlueprintCompiledHandle);
+	}
+#endif
 }
 
 void FModelViewViewModelModule::HandleDefaultExecutionModeChanged(IConsoleVariable* Variable)
