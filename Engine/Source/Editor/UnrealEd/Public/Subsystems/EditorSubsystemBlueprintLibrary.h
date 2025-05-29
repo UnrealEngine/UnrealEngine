@@ -24,7 +24,6 @@ public:
 	
 	/**
 	 * Toggle the Preview Platform.
-	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor")
 	static UNREALED_API void TogglePreviewPlatform();
@@ -34,4 +33,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor")
 	static UNREALED_API void SetPreviewPlatform(UPARAM(meta = (GetOptions = "GetPreviewPlatformOptions")) FName PreviewShaderPlatformName);
+
+	/**
+	 * Disable the Preview Platform.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor")
+	static UNREALED_API void DisablePreviewPlatform();
 };

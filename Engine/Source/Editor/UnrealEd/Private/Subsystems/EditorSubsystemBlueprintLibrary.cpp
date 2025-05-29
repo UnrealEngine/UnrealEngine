@@ -92,3 +92,9 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 		UE_LOG(LogBlueprint, Warning, TEXT("SetPreviewPlatform Blueprint Function could not find the PreviewShaderPlatform DeviceProfile combination: %s"), *PreviewShaderPlatformName.ToString());
 	}
 }
+
+void UEditorSubsystemBlueprintLibrary::DisablePreviewPlatform()
+{
+	FPreviewPlatformInfo DisablePreviewPlatformInfo(GMaxRHIFeatureLevel, GMaxRHIShaderPlatform, NAME_None, NAME_None, NAME_None, false, NAME_None);
+	GEditor->SetPreviewPlatform(DisablePreviewPlatformInfo, false);
+}
