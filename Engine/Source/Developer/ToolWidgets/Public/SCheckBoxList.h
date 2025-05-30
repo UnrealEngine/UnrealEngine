@@ -65,10 +65,10 @@ private:
 
 	TSharedRef<ITableRow> HandleGenerateRow(TSharedRef<CheckBoxList::FItemPair> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-	ECheckBoxState bAllCheckedState;
+	ECheckBoxState bAllCheckedState = ECheckBoxState::Unchecked;
 	TArray<TSharedRef<CheckBoxList::FItemPair>> Items;
 
-	const FCheckBoxStyle* CheckBoxStyle;
+	const FCheckBoxStyle* CheckBoxStyle = nullptr;
 	TSharedPtr<SListView<TSharedRef<CheckBoxList::FItemPair>>> ListView;
 
 	FOnCheckListItemStateChanged OnItemCheckStateChanged;

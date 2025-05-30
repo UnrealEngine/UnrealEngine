@@ -126,11 +126,15 @@ void SCheckBoxList::Construct(const FArguments& InArgs, const TArray<TSharedRef<
 		.HeaderRow(HeaderRowWidget)
 		.SelectionMode(ESelectionMode::None)
 	];
+
+	// Set the Global CheckBox to be correct
+	UpdateAllChecked();
 }
 
 int32 SCheckBoxList::AddItem(const FText& Text, bool bIsChecked)
 {
 	int32 ReturnValue = Items.Add(MakeShared<CheckBoxList::FItemPair>(SNew(STextBlock).Text(Text), bIsChecked));
+	UpdateAllChecked();	
 	ListView->RebuildList();
 	return ReturnValue;
 }
@@ -138,6 +142,7 @@ int32 SCheckBoxList::AddItem(const FText& Text, bool bIsChecked)
 int32 SCheckBoxList::AddItem(TSharedRef<SWidget> Widget, bool bIsChecked)
 {
 	int32 ReturnValue = Items.Add(MakeShared<CheckBoxList::FItemPair>(Widget, bIsChecked));
+	UpdateAllChecked();	
 	ListView->RebuildList();
 	return ReturnValue;
 }
@@ -145,6 +150,7 @@ int32 SCheckBoxList::AddItem(TSharedRef<SWidget> Widget, bool bIsChecked)
 void SCheckBoxList::RemoveAll()
 {
 	Items.Reset();
+	UpdateAllChecked();
 	ListView->RebuildList();
 }
 
@@ -153,6 +159,7 @@ void SCheckBoxList::RemoveItem(int32 Index)
 	if (Items.IsValidIndex(Index))
 	{
 		Items.RemoveAt(Index);
+		UpdateAllChecked();
 		ListView->RebuildList();
 	}
 }
