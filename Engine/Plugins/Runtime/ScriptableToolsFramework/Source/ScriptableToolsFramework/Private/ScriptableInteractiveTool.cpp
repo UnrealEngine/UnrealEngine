@@ -100,7 +100,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::Se
 	return this;
 }
 
-UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::SetPropertyAsHidden(FString PropertyName, bool bVisible)
+UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::SetPropertyAsHidden(FString PropertyName, bool bHidden)
 {
 	FProperty* Property = UELocal::FindValidPropertyByTypeAndName<FProperty>(
 		this, PropertyName, TEXT("SetHidden"));
@@ -108,7 +108,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveToolPropertySet::Se
 	{
 		return this;
 	}
-	if (!bVisible)
+	if (bHidden)
 	{
 		Property->ClearPropertyFlags(EPropertyFlags::CPF_EditConst);
 		Property->ClearPropertyFlags(EPropertyFlags::CPF_Edit);
