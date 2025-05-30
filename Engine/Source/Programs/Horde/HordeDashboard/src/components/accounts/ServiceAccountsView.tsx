@@ -10,7 +10,7 @@ import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { Breadcrumbs } from "../Breadcrumbs";
 import { TopNav } from "../TopNav";
-import ErrorHandler from "../ErrorHandler";
+import { errorDialogStore } from "../error/ErrorStore";
 import moment from "moment";
 
 class ServiceAccountHandler extends PollBase {
@@ -249,7 +249,7 @@ const ServiceAccountEditor: React.FC<{ accountIn?: GetServiceAccountResponse, on
 
       } catch (reason) {
          console.error(reason);
-         ErrorHandler.set({
+         errorDialogStore.set({
             reason: `${reason}`,
             title: `User Modification Error`,
             message: `There was an issue modifying the user.\n\nReason: ${reason}\n\nTime: ${moment.utc().format("MMM Do, HH:mm z")}`

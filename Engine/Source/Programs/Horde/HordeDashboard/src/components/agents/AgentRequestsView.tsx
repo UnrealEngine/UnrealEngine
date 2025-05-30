@@ -10,7 +10,7 @@ import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
 import { Breadcrumbs } from "../Breadcrumbs";
 import { TopNav } from "../TopNav";
-import ErrorHandler from "../ErrorHandler";
+import { errorDialogStore } from "../error/ErrorStore";
 import { useNavigate } from "react-router-dom";
 import moment from "moment";
 import { agentStore } from "./AgentStore"
@@ -111,7 +111,7 @@ const AgentsPanel: React.FC = observer(() => {
       } catch (reason) {
          console.error(reason);
 
-         ErrorHandler.set({
+         errorDialogStore.set({
             reason: reason,
             title: `Error Enrolling Agents`,
             message: `There was an error enrolling agents, reason: "${reason}"`

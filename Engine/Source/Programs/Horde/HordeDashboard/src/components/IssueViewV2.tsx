@@ -14,7 +14,7 @@ import { useWindowSize } from "../base/utilities/hooks";
 import { displayTimeZone, getHumanTime, getShortNiceTime } from "../base/utilities/timeUtils";
 import { getHordeStyling } from "../styles/Styles";
 import { getHordeTheme } from "../styles/theme";
-import { ErrorHandler } from "./ErrorHandler";
+import { errorDialogStore } from "./error/ErrorStore";
 import { useQuery } from "./JobDetailCommon";
 import { renderLine } from "./LogRender";
 import { UserSelect } from "./UserSelect";
@@ -3335,7 +3335,7 @@ const TestFixModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
                   if (errorReason) {
 
-                     ErrorHandler.set({
+                     errorDialogStore.set({
 
                         reason: `${errorReason}`,
                         title: `Error Creating Job`,

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ErrorHandler, ErrorInfo } from "../components/ErrorHandler";
+import { errorDialogStore, ErrorInfo, errorBarStore, ErrorReportType } from "../components/error/ErrorStore";
 import { GetDashboardChallengeResponse } from "./Api";
 import userInactivity from "./UserInactivity";
 //import { setDatadogUser } from './Datadog';
@@ -26,12 +26,26 @@ export type FetchResponse = {
     status: number;
 }
 
-function handleError(errorIn: ErrorInfo, force?: boolean) {
+function handleError(
+    errorIn: ErrorInfo, 
+    force?: boolean,
+    reportType?: ErrorReportType,
+    retryCallback?: () => boolean | Promise<boolean>
+) {
 
     const e = { ...errorIn, hordeError: true } as ErrorInfo;
 
-    ErrorHandler.set(e, force ?? false);
-
+    switch(reportType){
+        case ErrorReportType.Dialog:
+            errorDialogStore.set(e, force ?? false, retryCallback);
+            break;
+        case ErrorReportType.Bar:
+            errorBarStore.set(e, force ?? false, retryCallback);
+            break;
+        default:
+            errorDialogStore.set(e, force ?? false, retryCallback); // Make default Bar after dialog investigation
+            break;
+    }
 }
 
 /** Fetch convenience wrapper */
@@ -41,11 +55,16 @@ export class Fetch {
 
         url = this.buildUrl(url, config);
 
+        if(this.checkDebugMockStatus(url)){
+            return Promise.reject(new Error("Vite endpoint status debugging"))
+        }
+
         return new Promise<FetchResponse>(async (resolve, reject) => {
 
             try {
                 
                 const response = await fetch(url, this.buildRequest("GET")).then(response => {
+                    // Internal Server Error Response
                     if (!response.ok && response.status === 500) {
                         response.text().then(text => {
                             handleError({
@@ -59,7 +78,7 @@ export class Fetch {
                         return null;
                     }
 
-
+                    // 404 Not Found Response
                     if (!response.ok && response.status === 404 && config?.show404Error) {
                         response.json().then(o => {
                             handleError({
@@ -76,6 +95,31 @@ export class Fetch {
                         return null;
                     }
 
+                    // 401 Unauthorized Response - No Credentials
+                    if(!response.ok && response.status === 401){
+                        handleError({
+                            response,
+                            title: "401 Unauthorized",
+                            reason: "401 Unauthorized",
+                            mode: "GET",
+                            url,
+                            message: "You don't have access because you are not logged in. Try logging in again."
+                        }, true, ErrorReportType.Bar)
+                        return null;
+                    }
+
+                    // 403 Forbidden Response - Insufficient Permissions
+                    if(!response.ok && response.status === 403){
+                        handleError({
+                            response,
+                            title: "403 Forbidden",
+                            reason: "403 Forbidden",
+                            mode: "GET",
+                            url,
+                            message: "You don't have access to this page or some of its features"
+                        }, true, ErrorReportType.Bar)
+                        return null;
+                    }
 
                     return response;
                 });
@@ -126,6 +170,92 @@ export class Fetch {
                 reject(message);
             };
         });
+    }
+
+    // DEBUG code, used to test response status handling.
+    checkDebugMockStatus(url: string): boolean {
+        if(!import.meta.env.VITE_HORDE_DEBUG_MOCK_STATUS_ENDPOINTS){
+            // No debug settings found, return false to continue the calling function
+            return false;
+        }
+        
+        const mockStatusEndpoints: Record<string, [number, ErrorReportType]> = {};
+        // Parse the vite mock status envrionment variable into a record map-like object
+        import.meta.env.VITE_HORDE_DEBUG_MOCK_STATUS_ENDPOINTS
+            .split(",")
+            .forEach((triplet, index) => {
+                try {
+                    const [endpointRaw, statusRaw, reportTypeRaw] = triplet.split(":");
+                    
+                    // Endpoint parsing
+                    if(!endpointRaw){
+                        throw new Error(`Missing endpoint in triplet "${triplet}" at index ${index}`);
+                    }
+                    const endpoint = endpointRaw.trim();
+                    
+                    // Status parsing
+                    let status = 401;
+                    if(statusRaw){
+                        const parsedStatus = Number(statusRaw.trim());
+                        if(isNaN(parsedStatus) || parsedStatus < 100 || parsedStatus > 599) {
+                            console.warn(`Invalid status "${statusRaw}" in triplet "${triplet}" at index ${index}. Defaulting to status 401.`);
+                        }
+                        else {
+                            status = parsedStatus;
+                        }
+                    }
+                    else {
+                        console.warn(`No status provided in triplet "${triplet}" at index ${index}. Defaulting to status 401. If this was unintended, please use the following format: "endpoint:status:reportType".`);
+                    }
+
+                    // Report type parsing
+                    let reportType = ErrorReportType.Bar;
+                    if(reportTypeRaw){
+                        const parsedReportType = ErrorReportType[reportTypeRaw.trim() as keyof ErrorReportType];
+                        if(!parsedReportType){
+                            console.warn(`Invalid report type "${reportTypeRaw}" in triplet "${triplet}" at index ${index}. Defaulting to ErrorReportType "Bar".`);
+                        } 
+                        else {
+                            reportType = parsedReportType;
+                        }
+                    }
+                    else {
+                        console.warn(`No report type provided in triplet "${triplet}" at index ${index}. Defaulting to ErrorReportType "Bar". If this was unintended, please use the following format: "endpoint:status:reportType".`);
+                    }
+
+                    mockStatusEndpoints[endpoint] = [status, reportType];
+                } catch (e) {
+                    console.error("Issue with VITE Debug Env Var: VITE_HORDE_DEBUG_MOCK_STATUS_ENDPOINTS", e)
+                }
+            }); // No need for super careful list construction
+
+        // Determine if any entries match the current url
+        const match = Object.entries(mockStatusEndpoints).find(([endpoint]) => url.includes(endpoint));
+        // If a match is found, simulate a bad response with the given status and mock an error with the given report type
+        if(match) {
+            const [endpoint, [status, reportType]] = match;
+
+            const response = new Response(JSON.stringify({error: `Error ${status} (Mock)`}), {
+                status,
+                headers: {"Content-Type": "application/json"}
+            });
+
+            if (!response.ok) {
+                handleError({
+                    response,
+                    title: `Error ${status}`,
+                    reason: "Endpoint Status Debugging",
+                    mode: "GET",
+                    url,
+                }, true, reportType);
+
+                // A match was found, return true to return from the calling function early
+                return true;
+            }
+        }
+
+        // A match was not found, return false to continue calling function
+        return false;
     }
 
     post(url: string, data?: any, config?: FetchRequestConfig) {

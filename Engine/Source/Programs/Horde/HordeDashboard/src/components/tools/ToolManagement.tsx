@@ -9,7 +9,7 @@ import { GetToolDeploymentResponse, GetToolResponse, GetToolSummaryResponse, Too
 import dashboard from "../../backend/Dashboard";
 import { PollBase } from "../../backend/PollBase";
 import { getHordeStyling } from "../../styles/Styles";
-import ErrorHandler from "../ErrorHandler";
+import { errorDialogStore } from "../error/ErrorStore";
 
 class ToolHandler extends PollBase {
 
@@ -90,7 +90,7 @@ const ActionConfirmation: React.FC<{ handler: ToolHandler, request: UpdateDeploy
 
          if (errorReason) {
 
-            ErrorHandler.set({
+            errorDialogStore.set({
 
                reason: `${errorReason}`,
                title: `Error Updating Deployment`,

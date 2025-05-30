@@ -1,6 +1,6 @@
 import { Stack, Text } from "@fluentui/react";
 import { Component, ErrorInfo, ReactNode } from "react";
-import ErrorHandler from "./ErrorHandler";
+import { errorDialogStore } from "./ErrorStore";
 
 interface Props {
    children?: ReactNode;
@@ -21,13 +21,12 @@ class ErrorBoundary extends Component<Props, State> {
 
    public componentDidCatch(error: Error, errorInfo: ErrorInfo) {      
       console.error("Uncaught Exception:", error, errorInfo);
-      ErrorHandler.set({
+      errorDialogStore.set({
          reason: `${error}`,
          title: `Uncaught Exception`,
          message: `Error: ${error}\n\n${errorInfo?.componentStack}`
 
       }, true);
-
    }
 
    public render() {

@@ -5,14 +5,13 @@ import { IColumn, List, Stack, Text } from '@fluentui/react';
 import { getFocusStyle, mergeStyleSets } from '@fluentui/react/lib/Styling';
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { EventData, EventSeverity, GetLabelStateResponse, JobStepState } from '../backend/Api';
-import { JobDetails } from '../backend/JobDetails';
-import { JobEventHandler } from '../backend/JobEventHandler';
-import { renderLine } from './LogRender';
-import { StepStatusIcon } from './StatusIcon';
-import { getHordeStyling } from '../styles/Styles';
-import { getHordeTheme } from '../styles/theme';
-
+import { EventData, EventSeverity, GetLabelStateResponse, JobStepState } from '../../backend/Api';
+import { JobDetails } from '../../backend/JobDetails';
+import { JobEventHandler } from '../../backend/JobEventHandler';
+import { renderLine } from '../LogRender';
+import { StepStatusIcon } from '../StatusIcon';
+import { getHordeStyling } from '../../styles/Styles';
+import { getHordeTheme } from '../../styles/theme';
 
 let _styles: any;
 

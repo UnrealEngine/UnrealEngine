@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyleSets, MessageBar, MessageBarType, Separator, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
+import { divProperties, mergeStyleSets, MessageBar, MessageBarType, Separator, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { Markdown } from "../base/components/Markdown";
 import notices from '../backend/Notices';
 import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
+import { ErrorBar } from './error/ErrorBar';
 
 export type BreadcrumbItem = {
    text: string;
@@ -138,6 +139,12 @@ export const Breadcrumbs: React.FC<{ items: BreadcrumbItem[], title?: string, su
                <Stack grow />
             </Stack>
          </Stack>}
+
+         {!alert &&
+            <div style={{margin: "auto", position: "absolute", width: "fit-content", left: 0, right: 0}}>
+               <ErrorBar/>
+            </div>
+         }
       </Stack>
    </Stack>
    );

@@ -7,8 +7,8 @@ import backend from '../backend';
 import { JobState } from '../backend/Api';
 import dashboard from '../backend/Dashboard';
 
-import { ErrorHandler } from './ErrorHandler';
 import { JobDetailsV2 } from './jobDetailsV2/JobDetailsViewCommon';
+import { errorDialogStore } from './error/ErrorStore';
 
 export const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDetails }) => {
 
@@ -52,7 +52,7 @@ export const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer((
                   setState({ autoSubmit: value, inflight: false })
                }).catch(reason => {
 
-                  ErrorHandler.set({
+                  errorDialogStore.set({
                      reason: reason,
                      title: `Error Setting Auto-submit`,
                      message: `There was an error setting job to autosubmit, reason: "${reason}"`

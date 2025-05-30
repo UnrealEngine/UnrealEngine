@@ -13,7 +13,7 @@ import { ProjectStore } from "../../backend/ProjectStore";
 import templateCache from "../../backend/TemplateCache";
 import { copyToClipboard } from "../../base/utilities/clipboard";
 import { getHordeStyling } from "../../styles/Styles";
-import ErrorHandler from "../ErrorHandler";
+import { errorDialogStore } from "../error/ErrorStore";
 import { NewBuild } from "../NewBuild";
 import { JobDetailsV2 } from "../jobDetailsV2/JobDetailsViewCommon";
 
@@ -899,7 +899,7 @@ class BuildOptions {
             }
 
             if (errorReason) {
-               ErrorHandler.set({
+               errorDialogStore.set({
                   reason: `${errorReason}`,
                   title: `Preflight Template Error`,
                   message: `There was an issue with the specified preflight template.\n\nReason: ${errorReason}\n\nTime: ${moment.utc().format("MMM Do, HH:mm z")}`
@@ -2016,7 +2016,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                      errorReason += ".\nPerforce edge server replication for the change may be in progress. Please try again in a few minutes."
                   }
 
-                  ErrorHandler.set({
+                  errorDialogStore.set({
 
                      reason: `${errorReason}`,
                      title: `Error Creating Job`,

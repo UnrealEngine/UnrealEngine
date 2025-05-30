@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import backend, { useBackend } from '../backend';
 import { BoolParameterData, CreateJobRequest, GetJobsTabResponse, GroupParameterData, JobsTabData, ListParameterData, ListParameterItemData, ListParameterStyle, ParameterData, ParameterType, Priority, TabType, GetTemplateRefResponse, TextParameterData, ChangeQueryConfig } from '../backend/Api';
 import templateCache from '../backend/TemplateCache';
-import { ErrorHandler } from "../components/ErrorHandler";
+import { errorDialogStore } from "./error/ErrorStore";
 import { useQuery } from './JobDetailCommon';
 import { JobDetailsV2 } from './jobDetailsV2/JobDetailsViewCommon';
 import dashboard from '../backend/Dashboard';
@@ -918,7 +918,7 @@ export const NewBuild: React.FC<{ streamId: string; show: boolean; onClose: (new
             }
 
             if (errorReason) {
-               ErrorHandler.set({
+               errorDialogStore.set({
                   reason: `${errorReason}`,
                   title: `Preflight Template Error`,
                   message: `There was an issue with the specified preflight template.\n\nReason: ${errorReason}\n\nTime: ${moment.utc().format("MMM Do, HH:mm z")}`
@@ -1572,7 +1572,7 @@ export const NewBuild: React.FC<{ streamId: string; show: boolean; onClose: (new
                         errorReason += ".  Perforce edge server replication for the change may be in progress."
                      }
 
-                     ErrorHandler.set({
+                     errorDialogStore.set({
 
                         reason: `${errorReason}`,
                         title: `Error Creating Job`,

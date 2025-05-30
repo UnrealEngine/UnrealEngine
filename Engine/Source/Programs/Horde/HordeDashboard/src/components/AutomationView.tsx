@@ -16,7 +16,7 @@ import { getHumanTime, getShortNiceTime, msecToElapsed } from '../base/utilities
 import { AutomationSuiteDetails } from './AutomationSuiteDetails';
 import { AutomationViewSummary } from './AutomationViewSummary';
 import { Breadcrumbs } from './Breadcrumbs';
-import ErrorBoundary from './ErrorBoundary';
+import ErrorBoundary from './error/ErrorBoundary';
 import { TopNav } from './TopNav';
 import { getHordeStyling } from '../styles/Styles';
 

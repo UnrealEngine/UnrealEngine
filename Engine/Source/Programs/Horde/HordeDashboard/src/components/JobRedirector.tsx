@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import backend from '../backend';
 import { useQuery } from './JobDetailCommon';
-import ErrorHandler from './ErrorHandler';
+import {errorDialogStore} from "./error/ErrorStore";
 import { JobStepState } from 'horde/backend/Api';
 
 function setError(message: string) {
@@ -13,7 +13,7 @@ function setError(message: string) {
 
    message = `${message}\n\nReferring URL: ${encodeURI(window.location.href)}`
 
-   ErrorHandler.set({
+   errorDialogStore.set({
 
       title: `Error handling Preflight`,
       message: message

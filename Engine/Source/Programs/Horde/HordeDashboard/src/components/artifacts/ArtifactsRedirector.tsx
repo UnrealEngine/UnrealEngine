@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import ErrorHandler from '../ErrorHandler';
+import { errorDialogStore } from '../error/ErrorStore';
 import backend from '../../backend';
 
 function setError(artifactId: string, message: string) {
@@ -11,7 +11,7 @@ function setError(artifactId: string, message: string) {
 
    message = `${message}\n\nReferring URL: ${encodeURI(window.location.href)}`
 
-   ErrorHandler.set({
+   errorDialogStore.set({
 
       title: `Error Getting Artifact ${artifactId}`,
       message: message

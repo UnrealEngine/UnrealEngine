@@ -7,7 +7,7 @@ import backend from '../../backend';
 import { JobState } from '../../backend/Api';
 import dashboard from '../../backend/Dashboard';
 import { ISideRailLink } from '../../base/components/SideRail';
-import { ErrorHandler } from '../ErrorHandler';
+import { errorDialogStore } from '../error/ErrorStore';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { getHordeStyling } from '../../styles/Styles';
 
@@ -86,7 +86,7 @@ const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
                         setState({ autoSubmit: value, inflight: false })
                      }).catch(reason => {
 
-                        ErrorHandler.set({
+                        errorDialogStore.set({
                            reason: reason,
                            title: `Error Setting Auto-submit`,
                            message: `There was an error setting job to autosubmit, reason: "${reason}"`

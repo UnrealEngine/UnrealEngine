@@ -6,7 +6,7 @@ import { CreateJobRequest } from '../../backend/Api';
 import { Link, useNavigate } from 'react-router-dom';
 import { JobDetailsV2 } from './JobDetailsViewCommon';
 import { getHordeStyling } from '../../styles/Styles';
-import ErrorHandler from '../ErrorHandler';
+import { errorDialogStore } from '../error/ErrorStore';
 import moment from 'moment';
 
 export enum StepRetryType {
@@ -294,7 +294,7 @@ export const StepRetryModal: React.FC<{ stepId: string; jobDetails: JobDetailsV2
          navigate(`/job/${data.id}`);
       }).catch(reason => {
 
-         ErrorHandler.set({
+         errorDialogStore.set({
 
             reason: `${reason}`,
             title: `Error Creating Job`,

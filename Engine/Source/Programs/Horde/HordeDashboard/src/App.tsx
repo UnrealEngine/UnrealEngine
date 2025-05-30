@@ -16,7 +16,8 @@ import { AutomationView } from './components/AutomationView';
 import { DashboardView } from './components/DashboardView';
 import { DebugView } from './components/DebugView';
 import { DeviceView } from './components/devices/DeviceView';
-import { ErrorDialog, ErrorHandler } from './components/ErrorHandler';
+import { ErrorDialog } from './components/error/ErrorDialog';
+import { errorDialogStore } from './components/error/ErrorStore';
 import { JobRedirector } from './components/JobRedirector';
 import { LogView } from './components/LogView';
 import { NoticeView } from './components/NoticeView';
@@ -44,6 +45,7 @@ import hordePlugins from './legacyPlugins';
 import { preloadFonts } from './styles/Styles';
 import { darkTheme } from './styles/darkTheme';
 import { lightTheme } from './styles/lightTheme';
+import { ErrorBar } from './components/error/ErrorBar';
 
 let router: any;
 
@@ -79,12 +81,12 @@ const Main: React.FC = () => {
             return null;
 
          }).catch(reason => {
-            ErrorHandler.set({ title: "Error initializing site, unable to get user", reason: reason }, true);
+            errorDialogStore.set({ title: "Error initializing site, unable to get user", reason: reason }, true);
          })
 
 
       }).catch((reason) => {
-         ErrorHandler.set({ title: "Error initializing site", reason: reason }, true);
+         errorDialogStore.set({ title: "Error initializing site", reason: reason }, true);
       });
 
       return (<ThemeProvider applyTo='element' theme={dashboard.darktheme ? darkTheme : lightTheme}>
