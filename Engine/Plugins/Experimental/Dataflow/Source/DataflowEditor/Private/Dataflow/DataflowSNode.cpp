@@ -509,7 +509,8 @@ FReply SDataflowEdNode::OnShowHideInputs()
 				{
 					if (Input->GetCanHidePin())
 					{
-						MenuBuilder.AddMenuEntry(FText::FromName(Input->GetName()), LOCTEXT("UnhidePinTooltip", "Show/Hide pin"), FSlateIcon(),
+						FText InputName = Input->GetProperty() ? Input->GetProperty()->GetDisplayNameText() : FText::FromName(Input->GetName());
+						MenuBuilder.AddMenuEntry(InputName, LOCTEXT("UnhidePinTooltip", "Show/Hide pin"), FSlateIcon(),
 							FUIAction(
 								FExecuteAction::CreateUObject(DataflowGraphNode, &UDataflowEdNode::ToggleHideInputPin, Input->GetName()),
 								FCanExecuteAction::CreateUObject(DataflowGraphNode, &UDataflowEdNode::CanToggleHideInputPin, Input->GetName()),
