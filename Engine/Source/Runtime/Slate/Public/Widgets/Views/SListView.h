@@ -88,6 +88,7 @@ public:
 public:
 	SLATE_BEGIN_ARGS(SListView<ItemType>)
 		: _ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView"))
+		, _bEnableShadowBoxStyle(false)
 		, _OnGenerateRow()
 		, _OnGeneratePinnedRow()
 		, _OnRefreshRow()
@@ -126,6 +127,10 @@ public:
 		}
 
 		SLATE_STYLE_ARGUMENT( FTableViewStyle, ListViewStyle )
+		
+		SLATE_STYLE_ARGUMENT( FScrollBoxStyle, ShadowBoxStyle )
+
+		SLATE_ARGUMENT( bool, bEnableShadowBoxStyle)
 
 		SLATE_EVENT( FOnGenerateRow, OnGenerateRow )
 
@@ -272,6 +277,10 @@ public:
 
 		this->SetStyle(InArgs._ListViewStyle);
 
+		this->bShouldUseShadowBoxStyle = InArgs._bEnableShadowBoxStyle;
+
+		this->SetShadowBoxStyle(InArgs._ShadowBoxStyle);
+			
 		this->MaxPinnedItems = InArgs._MaxPinnedItems;
 		this->DefaultMaxPinnedItems = InArgs._MaxPinnedItems;
 		this->ScrollBarSlotPadding = InArgs._ScrollBarPadding;
@@ -1318,6 +1327,11 @@ public:
 	{
 		Style = InStyle;
 		SetBackgroundBrush( Style != nullptr ? &Style->BackgroundBrush : FStyleDefaults::GetNoBrush() );
+	}
+
+	void SetShadowBoxStyle(const FScrollBoxStyle* InScrollBoxStyle)
+	{
+		ShadowBoxStyle = InScrollBoxStyle;
 	}
 
 	/** Sets the OnEntryInitializer delegate. This delegate is invoked after initializing an entry being generated, before it may be added to the actual widget hierarchy. */
