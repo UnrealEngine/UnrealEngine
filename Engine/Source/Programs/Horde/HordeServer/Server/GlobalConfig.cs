@@ -338,30 +338,36 @@ namespace HordeServer.Server
 		}
 
 		/// <summary>
-		/// Gets the next scheduled downtime
+		/// Gets the next scheduled downtime or the current one if it is active
 		/// </summary>
 		/// <param name="now">The current time</param>
 		/// <returns>Start and finish time</returns>
 		public (DateTimeOffset StartTime, DateTimeOffset FinishTime) GetNext(DateTimeOffset now)
 		{
 			TimeSpan offset = TimeSpan.Zero;
-			if (Frequency == ScheduledDowntimeFrequency.Daily)
+			if (Frequency is ScheduledDowntimeFrequency.Daily or ScheduledDowntimeFrequency.Weekly)
 			{
 				double days = (now - StartTime).TotalDays;
-				if (days >= 1.0)
+				if (IsActive(now))
 				{
-					days -= days % 1.0;
+					// Clamp active schedule to "now"
+					offset = TimeSpan.FromDays(Math.Floor(days));
 				}
-				offset = TimeSpan.FromDays(days);
-			}
-			else if (Frequency == ScheduledDowntimeFrequency.Weekly)
-			{
-				double days = (now - StartTime).TotalDays;
-				if (days >= 7.0)
+				else
 				{
-					days -= days % 7.0;
+					// Round up to the next schedule window after "now"
+					if (days > 0.0)
+					{
+						if (Frequency == ScheduledDowntimeFrequency.Daily)
+						{
+							offset = TimeSpan.FromDays(Math.Ceiling(days));
+						}
+						else if (Frequency == ScheduledDowntimeFrequency.Weekly)
+						{
+							offset = TimeSpan.FromDays(Math.Ceiling(days / 7.0) * 7.0);
+						}
+					}
 				}
-				offset = TimeSpan.FromDays(days);
 			}
 			return (StartTime + offset, FinishTime + offset);
 		}

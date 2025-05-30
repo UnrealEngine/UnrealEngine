@@ -77,7 +77,7 @@ namespace HordeServer.Server
 			foreach (ScheduledDowntime schedule in globalConfig.Downtime)
 			{
 				DateTimeOffset start = schedule.GetNext(now).StartTime;
-				if (next == null || start < next)
+				if (start >= now && (next == null || start < next))
 				{
 					next = start;
 				}
