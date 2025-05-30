@@ -1948,7 +1948,7 @@ namespace UE::Audio::Insights
 					// Linear mode
 					+ SSegmentedControl<bool>::Slot(false)
 					.Text(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Lin"))
-					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_Text", "Displays amplitude values in linear scale."))
+					.ToolTip(LOCTEXT("SoundsDashboard_AmpDisplayMode_Linear_TooltipText", "Displays amplitude values in linear scale."))
 				],
 				NAME_None /*InExtensionHook*/,
 				LOCTEXT("SoundsDashboard_AmpPeakDisplayMode_ToolTipText", "Switches the amplitude display mode between decibels or linear scale."),
