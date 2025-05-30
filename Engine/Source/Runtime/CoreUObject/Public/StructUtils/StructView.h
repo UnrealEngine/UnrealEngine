@@ -150,14 +150,7 @@ public:
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	T* GetPtr() const
 	{
-		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
-		{
-			return ((T*)StructMemory);
-		}
-		else
-		{
-			return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
-		}
+		return UE::StructUtils::GetStructPtr<T, BaseStructT>(ScriptStruct, StructMemory);
 	}
 
 	/** Simplified accessor for members of the guaranteed minimum structure type */
@@ -353,14 +346,7 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	constexpr const T* GetPtr() const
 	{
-		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
-		{
-			return ((T*)StructMemory);
-		}
-		else
-		{
-			return UE::StructUtils::GetStructPtr<T>(ScriptStruct, StructMemory);
-		}
+		return UE::StructUtils::GetStructPtr<T, BaseStructT>(ScriptStruct, StructMemory);
 	}
 
 	/** Simplified accessor for members of the guaranteed minimum structure type */

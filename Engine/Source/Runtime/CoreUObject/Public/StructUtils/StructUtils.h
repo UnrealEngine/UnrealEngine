@@ -34,9 +34,9 @@ namespace UE::StructUtils
 		check(StructMemory != nullptr);
 		check(ScriptStruct != nullptr);
 		checkf(ScriptStruct == TBaseStructure<T>::Get() || ScriptStruct->IsChildOf(TBaseStructure<T>::Get()),
-			TEXT("Incompatible struct types. Source type: '%s' Target type: '%s'"),
-			*(TBaseStructure<T>::Get()->GetName()),
-			ScriptStruct ? *(ScriptStruct->GetName()) : TEXT("nullptr"));
+			TEXT("Incompatible struct types: Cannot cast '%s' to '%s'"),
+			*ScriptStruct->GetPathName(),
+			*TBaseStructure<T>::Get()->GetPathName());
 		return *((T*)StructMemory);
 	}
 
@@ -54,6 +54,33 @@ namespace UE::StructUtils
 		return nullptr;
 	}
 
+	/** Returns pointer to the struct, or nullptr if cast is not valid. */
+	template<typename T, typename BaseStructT>
+	T* GetStructPtr(const UScriptStruct* ScriptStruct, void* StructMemory)
+	{
+		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
+		{
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+			if (StructMemory && ScriptStruct)
+			{
+				// An extra guard to verify that ScriptStruct is actually safe to cast to T
+				if (ensureAlwaysMsgf(ScriptStruct == TBaseStructure<T>::Get() || ScriptStruct->IsChildOf(TBaseStructure<T>::Get()),
+					TEXT("Incompatible struct types: Cannot cast '%s' to '%s'. Falling back to return nullptr, but this may crash in shipping!"), *ScriptStruct->GetPathName(), *TBaseStructure<T>::Get()->GetPathName()))
+				{
+					return ((T*)StructMemory);
+				}
+			}
+			return nullptr;
+#else
+			return ((T*)StructMemory);
+#endif
+		}
+		else
+		{
+			return GetStructPtr<T>(ScriptStruct, StructMemory);
+		}
+	}
+
 	/** Returns const reference to the struct, this assumes that all data is valid. */
 	template<typename T>
 	const T& GetStructRef(const UScriptStruct* ScriptStruct, const void* StructMemory)
@@ -66,6 +93,13 @@ namespace UE::StructUtils
 	const T* GetStructPtr(const UScriptStruct* ScriptStruct, const void* StructMemory)
 	{
 		return GetStructPtr<T>(ScriptStruct, const_cast<void*>(StructMemory));
+	}
+
+	/** Returns const pointer to the struct, or nullptr if cast is not valid. */
+	template<typename T, typename BaseStructT>
+	const T* GetStructPtr(const UScriptStruct* ScriptStruct, const void* StructMemory)
+	{
+		return GetStructPtr<T, BaseStructT>(ScriptStruct, const_cast<void*>(StructMemory));
 	}
 
 	/** 

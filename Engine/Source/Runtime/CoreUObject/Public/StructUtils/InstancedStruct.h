@@ -428,14 +428,7 @@ public:
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	const T* GetPtr() const
 	{
-		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
-		{
-			return ((T*)InstancedStruct.GetMemory());
-		}
-		else
-		{
-			return InstancedStruct.GetPtr<T>();
-		}
+		return UE::StructUtils::GetStructPtr<T, BaseStructT>(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory());
 	}
 
 	/** Returns a mutable pointer to raw struct memory. */
@@ -455,14 +448,7 @@ public:
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	T* GetMutablePtr()
 	{
-		if constexpr (std::is_same_v<BaseStructT, std::decay_t<T>>)
-		{
-			return ((T*)InstancedStruct.GetMutableMemory());
-		}
-		else
-		{
-			return InstancedStruct.GetMutablePtr<T>();
-		}
+		return UE::StructUtils::GetStructPtr<T, BaseStructT>(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMutableMemory());
 	}
 
 	/** Returns True if the struct is valid.*/
