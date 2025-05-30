@@ -89168,6 +89168,7 @@
     <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/drag-handle.svg" Hash="977c589b434982b1f7a59187844dc10287cf8209" />
     <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Content/Slate/folder-closed.svg" Hash="1e2d17e4ea7d7f20b34f88edf328e70db236dbb1" />
     <File Name="Engine/Plugins/VirtualProduction/CinematicAssemblyTools/Resources/Icon128.png" Hash="8fd57655be990bed56646d0926210e60ed65cefd" />
+    <File Name="Engine/Plugins/VirtualProduction/CinematicSequenceNavigator/Resources/Icon128.png" Hash="44341cf7bdd98970407646cf9857fcdb33b33c43" />
     <File Name="Engine/Plugins/VirtualProduction/ClonerEffector/Content/Channels/NDC_Effector.uasset" Hash="175550fee70d94c321edaf58c81b54c5aa1f90eb" />
     <File Name="Engine/Plugins/VirtualProduction/ClonerEffector/Content/DynamicInputs/NDI_ClonerCirclePosition.uasset" Hash="6e75217dc9d7af2f46b154baaaac6154030fd394" />
     <File Name="Engine/Plugins/VirtualProduction/ClonerEffector/Content/DynamicInputs/NDI_ClonerCircleRadiusPosition.uasset" Hash="75012037764709543a5b9a3a86325a68fd3b1c55" />
