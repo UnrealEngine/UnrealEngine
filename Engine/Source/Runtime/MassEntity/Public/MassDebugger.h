@@ -8,7 +8,7 @@
 #include "Containers/ContainersFwd.h"
 #include "MassEntityQuery.h"
 #include "MassProcessor.h"
-#include "Misc/SpinLock.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Logging/TokenizedMessage.h"
 #include "UObject/ObjectKey.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -386,7 +386,7 @@ struct FMassDebugger
 	
 private:
 	static MASSENTITY_API TArray<FEnvironment> ActiveEnvironments;
-	static MASSENTITY_API UE::FSpinLock EntityManagerRegistrationLock;
+	static MASSENTITY_API UE::FTransactionallySafeMutex EntityManagerRegistrationLock;
 	static MASSENTITY_API bool bHasBreakpoint;
 	static MASSENTITY_API TMap<FName, const UScriptStruct*> FragmentsByName;
 
