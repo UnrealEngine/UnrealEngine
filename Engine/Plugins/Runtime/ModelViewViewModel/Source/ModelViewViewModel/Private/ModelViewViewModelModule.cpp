@@ -30,7 +30,10 @@ void FModelViewViewModelModule::OnPostEngineInit()
 {
 #if WITH_EDITOR
 	ensure(!OnBlueprintCompiledHandle.IsValid());
-	OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintCompiled);
+	if (GEditor != nullptr)
+	{
+		OnBlueprintCompiledHandle = GEditor->OnBlueprintCompiled().AddRaw(this, &FModelViewViewModelModule::HandleBlueprintCompiled);
+	}
 #endif
 }
 
