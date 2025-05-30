@@ -229,6 +229,11 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         return false;
     };
 
+    // TODO This is a terrible hack, maybe (:super) should be treated the same as (:local) and not show up here. 
+    if (VstIdentifier->GetSourceText() == "super") {
+       return SQualifierResult::NotRequired();
+    }
+
     switch (Expr->GetNodeType())
     {
     case EAstNodeType::Identifier_Function:
@@ -269,6 +274,14 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         return GetDefinitionQualifier(AsNullable<CExprIdentifierTypeAlias>(Expr)->_TypeAlias);
     }
     case EAstNodeType::Identifier_Data:
+        // TODO: The compiler can't handle type{x:int where (local:)x >= 0}
+        if (const CExprIdentifierData* IdentifierData = AsNullable<CExprIdentifierData>(Expr)) 
+        {
+            if (IdentifierData->_DataDefinition._EnclosingScope.GetKind() == CScope::EKind::Type) 
+            {
+                return SQualifierResult::NotRequired();
+            }
+        }
         return GetDefinitionQualifier(AsNullable<CExprIdentifierData>(Expr)->_DataDefinition);
 
     case EAstNodeType::Identifier_Self:
@@ -295,6 +308,11 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
             if (!ItAst)
             {
                 continue;
+            }
+            if (ItAst->GetNodeType() == EAstNodeType::Context_Package) 
+            {
+                auto Package = static_cast<const CAstPackage*>(ItAst);
+                return  SQualifierResult::Qualified(*Package->_VersePath);
             }
             auto ItExpr = ItAst->AsExpression();
             if (AsNullable<CExprIdentifierUnresolved>(ItExpr))
@@ -349,10 +367,20 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
                 return SQualifierResult::Failed();
             }
 
+            if (auto ClassDef = AsNullable<CExprClassDefinition>(ItExpr))
+            {
+                return  GetQualifierPath(ClassDef->_Class.AsQualifier());
+            }
+
             if (auto DataDef = AsNullable<CExprDataDefinition>(ItExpr))
             {
                 if (DataDef->Element() == Expr)
                 {
+                    // TODO: The compiler can't handle type{(local:)x:int where x >= 0}
+                    if (DataDef->_DataMember->_EnclosingScope.GetKind() == CScope::EKind::Type)
+                    {
+                        return SQualifierResult::NotRequired();
+                    }
                     return GetDefinitionQualifier(*DataDef->_DataMember);
                 }
                 else if (auto Var = AsNullable<CExprVar>(DataDef->Element()))
@@ -392,6 +420,10 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
             if (auto ModuleDef = AsNullable<CExprModuleDefinition>(ItExpr))
             {
                 return GetQualifierPath(ModuleDef->_SemanticModule->GetModule()->AsQualifier());
+            }
+            if (auto TypeAliasDef = AsNullable<CExprTypeAliasDefinition>(ItExpr))
+            {
+                return  GetDefinitionQualifier(*TypeAliasDef->_TypeAlias);
             }
         }
         return SQualifierResult::Failed();

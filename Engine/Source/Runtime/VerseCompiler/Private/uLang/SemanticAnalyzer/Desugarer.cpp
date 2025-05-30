@@ -623,7 +623,9 @@ private:
                 Move(ArgTuple));
         MakeMessageInvocation->SetNonReciprocalMappedVstNode(&DefinitionVst);
 
-        TSRef<CExpressionBase> MessageKeyIdentifier = AddMapping(MessageKeyVst, TSRef<CExprIdentifierUnresolved>::New(MessageKeySymbol));
+        // We explicitly desugar the identifier because the localizable definition may have an explicit qualifer.
+        // i.e. `(super_class:)MyMessage<localizes><override>:message="B"`
+        TSRef<CExpressionBase> MessageKeyIdentifier = DesugarIdentifier(MessageKeyVst);
 
         if (MessageKeyVst.HasAttributes())
         {

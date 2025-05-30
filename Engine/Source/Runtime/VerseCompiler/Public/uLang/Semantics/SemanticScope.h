@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Function.h"
@@ -134,7 +135,7 @@ public:
     UE_API bool IsSameOrChildOf(const CScope* Other) const;
 
     // Determines if this is either a function body or a nested scope within a function body
-    bool IsControlScope() const { return _Kind == EKind::ControlScope || _Kind == EKind::Function; }
+    bool IsControlScope() const { return _Kind == Cases<EKind::ControlScope, EKind::Function>; }
 
     // Determines if inside a type scope, ignoring control scope
     UE_API bool IsInsideTypeScope() const;
