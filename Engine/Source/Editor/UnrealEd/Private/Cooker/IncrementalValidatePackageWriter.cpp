@@ -357,6 +357,8 @@ void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& In
 		}
 		else
 		{
+			BeginPackageDiff(Info);
+
 			// Not incrementally skippable, so we expect it to change. No need to look for diffs, just save to disk.
 			if (bReadOnly)
 			{
@@ -381,6 +383,7 @@ void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& In
 			{
 				// Already saved in Phase 1; no need to diff it or save it now
 				SaveAction = ESaveAction::IgnoreResults;
+				BeginPackageDiff(Info);
 			}
 			else if (PackageStatus == EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive)
 			{
@@ -392,6 +395,7 @@ void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& In
 				// This is an IncrementallyModified package. It was found during Phase1 to be modified and would in a
 				// normal incremental cook be resaved rather than incrementally skipped. Resave it as normal.
 				SaveAction = ESaveAction::SaveToInner;
+				BeginPackageDiff(Info);
 				Inner->BeginPackage(Info);
 			}
 			break;

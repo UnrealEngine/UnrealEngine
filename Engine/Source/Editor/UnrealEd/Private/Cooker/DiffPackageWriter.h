@@ -150,6 +150,14 @@ protected:
 	UE::DiffWriter::FAccumulator& ConstructAccumulator(FName PackageName, UObject* Asset, uint16 MultiOutputIndex);
 	bool IsPackageDiffAllowed() const;
 
+	/** 
+	 * When BeginPackage is called, CommitPackage must be called as well. But sometimes we don't want or don't need to do all this and we just want to
+	 * initialize the internal variables as if BeginPackage was called. That's what BeginPackageDiff does.
+	 * For example FIncrementalValidatePackageWriter can use an internal writer so FDiffPackageWriter::BeginPackage/CommitPackage will not be called, but to
+	 * make sure the internal variables are correct and the object behaves as expected, BeginPackageDiff is called instead.
+	*/
+	void BeginPackageDiff(const FBeginPackageInfo& Info);
+
 	TRefCountPtr<UE::DiffWriter::FAccumulator> Accumulators[2];
 	FBeginPackageInfo BeginInfo;
 	TSet<FTopLevelAssetPath> CompareDenyListClasses;

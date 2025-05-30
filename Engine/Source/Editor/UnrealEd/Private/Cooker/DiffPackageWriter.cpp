@@ -148,14 +148,8 @@ void FDiffPackageWriter::RemoveParam(FString& InOutParams, const TCHAR* InParamT
 
 void FDiffPackageWriter::BeginPackage(const FBeginPackageInfo& Info)
 {
-	bIsDifferent = false;
-	bNewPackage = false;
-	bHasStartedSecondSave = false;
-	Accumulators[0].SafeRelease();
-	Accumulators[1].SafeRelease();
+	BeginPackageDiff(Info);
 
-	BeginInfo = Info;
-	Package = FindObjectFast<UPackage>(nullptr, BeginInfo.PackageName);
 	ConditionallyDumpObjList();
 	ConditionallyDumpObjects();
 	Inner->BeginPackage(Info);
@@ -251,6 +245,19 @@ bool FDiffPackageWriter::IsPackageDiffAllowed() const
 	}
 	return true;
 }
+
+void FDiffPackageWriter::BeginPackageDiff(const FBeginPackageInfo& Info)
+{
+	bIsDifferent = false;
+	bNewPackage = false;
+	bHasStartedSecondSave = false;
+	Accumulators[0].SafeRelease();
+	Accumulators[1].SafeRelease();
+
+	BeginInfo = Info;
+	Package = FindObjectFast<UPackage>(nullptr, BeginInfo.PackageName);
+}
+
 UE::DiffWriter::FMessageCallback FDiffPackageWriter::GetDiffWriterMessageCallback()
 {
 	return UE::DiffWriter::FMessageCallback([this](ELogVerbosity::Type Verbosity, FStringView Message)
