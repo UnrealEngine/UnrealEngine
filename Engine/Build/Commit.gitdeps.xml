@@ -73501,6 +73501,7 @@
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/lib/Win64/oo2tex_win64_debug.lib" Hash="22243ff6ca7d179f567885ae3f3a1e3278b8273b" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/lib/Win64/oo2texrt_win64.lib" Hash="5d83c2995164382aa6dda59d5f8683bcb6a5d8f6" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/lib/Win64/oo2texrt_win64_debug.lib" Hash="59d3e868112a46dbcc0cd9de5d004ff2e3e98651" />
+    <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/lib/WinArm64/oo2tex_winuwparm64.lib" Hash="dc58efcab457de138092cab758f425619ec47a75" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Linux/liboo2texlinux64.2.9.14.so" Hash="1381b7352613cc7917829dce238dcf6b1d1139b6" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Linux/liboo2texlinux64_dbg.2.9.14.so" Hash="57c89871230a4001e2f8962339b61626c35def1a" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Linux/liboo2texrtlinux64.2.9.14.so" Hash="9f77ffaa40fc419ae3410fc61749058fa05b93a6" />
@@ -73517,6 +73518,7 @@
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Mac/liboo2texrtmac64_dbg.2.9.14.dylib" Hash="8591954b4153bf085728a8c54b469588bf84a705" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Win64/oo2tex_win64_2.9.14.dll" Hash="74d553b75d5e73bafcc73501e610d0895100195c" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/Win64/oo2texrt_win64_2.9.14.dll" Hash="a0961a8a35dc401337e662d18690f37664db9782" />
+    <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/redist/WinArm64/oo2tex_9_winuwparm64_2.9.14.dll" Hash="6d656186ddff959026ff02070325fbba7cf3b284" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.14/src/oodle2_src_for_unreal_texture_2.9.14.zip" Hash="874a66b284fc69d9e9631e19c282b1880079693c" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.5/lib/Linux/liboo2texlinux64.a" Hash="e0b38ab3bb85879edbd13fe8d908165ab0d119b4" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.5/lib/Linux/liboo2texlinux64_dbg.a" Hash="0777c6e36fb46fb6b8e929db9d2908ac2b154f0f" />
@@ -143117,6 +143119,7 @@
     <Blob Hash="6d6417098537f96ae979929b5ed6c553f59bbb40" Size="17275" PackHash="3a0ca754fb5075578ba141166d40e909e1577010" PackOffset="1523903" />
     <Blob Hash="6d64de928e2a2bff12c97343858298bb2e6db3da" Size="564736" PackHash="ec03c9006be2b7f279812146ad8b0c5a5e751068" PackOffset="804872" />
     <Blob Hash="6d6533bba0369e24f22aec322af2d8da36d1e588" Size="75776" PackHash="3a11c7694b477b016202ae8f9fc65b2ee5775463" PackOffset="1910488" />
+    <Blob Hash="6d656186ddff959026ff02070325fbba7cf3b284" Size="588800" PackHash="ac9b2632d3a764779b41549005d9cb0dc30c920e" PackOffset="8" />
     <Blob Hash="6d6678aeb4636bd92e709b76d7d0a2ae5cf76ab3" Size="16357" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="376263" />
     <Blob Hash="6d69d8d29af200156a561b1a65a2118ffbbd069d" Size="27056" PackHash="092bcf6c16c21ef05166957b21332dd5d0c99ad0" PackOffset="960016" />
     <Blob Hash="6d6bc6a827eb89115db14252dd90f13e24dfc99d" Size="11581" PackHash="312bd4d2acc2c04a448a59f34080dd17fdf33bec" PackOffset="582314" />
@@ -173920,6 +173923,7 @@
     <Blob Hash="dc55d938fc2a862198f9feb14022a583fc134244" Size="8062" PackHash="5802dfaf6339bc9fe6a3e66a577a5b0fa7964c5e" PackOffset="1029798" />
     <Blob Hash="dc55ef7e1bd5d798f873773eb84130809a911352" Size="15449" PackHash="82117fe3d530f4984e338f0cf1903d919531a3a1" PackOffset="107074" />
     <Blob Hash="dc58dcea3ae5adee1206798464b3e8081f466871" Size="19359" PackHash="021547fda697414441560e7202b7779538f1c490" PackOffset="1394541" />
+    <Blob Hash="dc58efcab457de138092cab758f425619ec47a75" Size="11535286" PackHash="175a03981e7b06c4a9de7de6a7d181374879f8ab" PackOffset="8" />
     <Blob Hash="dc5d827c1d9d48ab41444350bdd6145bbd744ce7" Size="518" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="248968" />
     <Blob Hash="dc5f15ab9c2b4e1159547a56b0f220d8fe95bba9" Size="2296" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="358622" />
     <Blob Hash="dc5f84bae14fa0f22bd961883302b76836187929" Size="13128" PackHash="9bbf559ad2db603119295a38a93f4d162bf19255" PackOffset="1155906" />
@@ -184858,6 +184862,7 @@
     <Pack Hash="173c4967a986a1118dc58a5f443669f8af793dbb" Size="214924848" CompressedSize="85131347" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="17489afc5edf42fe63c16517c6240fe12a034c40" Size="20119" CompressedSize="11686" RemotePath="UnrealEngine-26246452" />
     <Pack Hash="17568ad113d1aba040c9c5c9ca5a5100ff5118f9" Size="2081005" CompressedSize="2005719" RemotePath="UnrealEngine-42458359" />
+    <Pack Hash="175a03981e7b06c4a9de7de6a7d181374879f8ab" Size="11535294" CompressedSize="2834482" RemotePath="UnrealEngine-43098395" />
     <Pack Hash="175fbf7f3d6b1e054f6679a7a920b4039a9dc855" Size="6220862" CompressedSize="11653" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="1760c56cdaf721238c4d6db0fe7d942ecc2558e1" Size="2097158" CompressedSize="723933" RemotePath="UnrealEngine-30299535" />
     <Pack Hash="176255dbf6f34c15b2a69346720bd8fd5386ea49" Size="1949" CompressedSize="422" RemotePath="UnrealEngine-37854649" />
@@ -190571,6 +190576,7 @@
     <Pack Hash="ac7a2a0f4cca086f5abf842575339cf4d5fc181f" Size="448522" CompressedSize="281819" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="ac7b1386e82322acf8e85172f02b75f10b134e40" Size="100647" CompressedSize="20658" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="ac9943b391aa1f509f05a925859bb23584578bfd" Size="1839023" CompressedSize="431934" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="ac9b2632d3a764779b41549005d9cb0dc30c920e" Size="588808" CompressedSize="270696" RemotePath="UnrealEngine-43098395" />
     <Pack Hash="aca2c34da62980dfedd2db688fb0c12ab8097dce" Size="23774284" CompressedSize="23075671" RemotePath="UnrealEngine-27612153" />
     <Pack Hash="aca95f3d0c0db513bf536357b4baef3e751d848b" Size="2008288" CompressedSize="622046" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="acb21ec8dec7d1641919c863e0833f0683fa5e93" Size="2096648" CompressedSize="877439" RemotePath="UnrealEngine-33809424" />

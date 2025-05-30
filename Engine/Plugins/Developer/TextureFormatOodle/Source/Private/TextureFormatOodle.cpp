@@ -815,7 +815,11 @@ public:
 
 	FTextureFormatOodle() : 
 		OodleTextureVersionLatest(OodleTextureVersion),
+#if !(PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC) // earlier versions of the DLL are not available on Windows Arm64
 		OodleTextureSdkVersionToUseIfNone("2.9.5")
+#else	
+		OodleTextureSdkVersionToUseIfNone("2.9.14")
+#endif
 	{
 		// OodleTextureSdkVersionToUseIfNone is the fallback version to use if none is in the Texture uasset
 		//	and also no remap pref is set
@@ -875,6 +879,7 @@ public:
 
 		const TCHAR * OodleTextureVersions[] =
 		{
+#if !(PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC) // earlier versions of the DLL are not available on Windows Arm64
 			TEXT("2.9.5"),
 			TEXT("2.9.6"),
 			TEXT("2.9.7"),
@@ -884,6 +889,7 @@ public:
 			TEXT("2.9.11"),
 			TEXT("2.9.12"),
 			TEXT("2.9.13"),
+#endif
 			TEXT("2.9.14"),
 		};
 		const int32 OodleTextureVersionsCount = (int32)( sizeof(OodleTextureVersions)/sizeof(OodleTextureVersions[0]) );

@@ -14,7 +14,7 @@ public class TextureFormatOodle : ModuleRules
 	{
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			DynamicLibNamePrefix = "oo2tex_win64_";
+			DynamicLibNamePrefix = (Target.Architecture == UnrealArch.Arm64) ? "oo2tex_9_winuwparm64_" : "oo2tex_win64_";
 			DynamicLibNameSuffix = ".dll";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
@@ -47,7 +47,7 @@ public class TextureFormatOodle : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PlatformDir = "Win64";
+			PlatformDir = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
 		}
 
 		string DynamicLibName = DynamicLibNamePrefix + Version + DynamicLibNameSuffix;
@@ -90,15 +90,20 @@ public class TextureFormatOodle : ModuleRules
 
 		// dynamic libs , for every version, not just current :
 
-		AddDynamicLibsForVersion("2.9.5");
-		AddDynamicLibsForVersion("2.9.6");
-		AddDynamicLibsForVersion("2.9.7");
-		AddDynamicLibsForVersion("2.9.8");
-		AddDynamicLibsForVersion("2.9.9");
-		AddDynamicLibsForVersion("2.9.10");
-		AddDynamicLibsForVersion("2.9.11");
-		AddDynamicLibsForVersion("2.9.12");
-		AddDynamicLibsForVersion("2.9.13");
+		bool bIsWinArm64 = Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && (Target.Architecture == UnrealArch.Arm64); // earlier versions of the DLL are not available on Windows Arm64
+
+		if (!bIsWinArm64)
+		{
+			AddDynamicLibsForVersion("2.9.5");
+			AddDynamicLibsForVersion("2.9.6");
+			AddDynamicLibsForVersion("2.9.7");
+			AddDynamicLibsForVersion("2.9.8");
+			AddDynamicLibsForVersion("2.9.9");
+			AddDynamicLibsForVersion("2.9.10");
+			AddDynamicLibsForVersion("2.9.11");
+			AddDynamicLibsForVersion("2.9.12");
+			AddDynamicLibsForVersion("2.9.13");
+		}
 		AddDynamicLibsForVersion("2.9.14");
 
 		string LatestOodleVersion = "2.9.14";
